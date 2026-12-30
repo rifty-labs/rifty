@@ -1345,6 +1345,8 @@ body {
     padding-block: 1px;
   }
   .rf-scm__open {
+    /* Wrap the filename, keeping both actions in their column. */
+    flex-basis: 0;
     min-height: 34px;
     gap: 6px;
   }
@@ -1365,23 +1367,29 @@ body {
   .rf-scm__actions {
     grid-template-columns: 44px 52px;
     gap: 8px;
-    & > :only-child {
-      grid-column: 1 / -1;
-      justify-self: end;
-      width: 58px;
+    &:has(> :only-child) {
+      grid-template-columns: 58px;
     }
   }
   .rf-scm__action {
     height: 28px;
     font-size: 12px;
-    border-color: var(--rf-switch-line);
+    background: var(--rf-hover-2);
+    border-color: var(--rf-control-line);
     & svg {
       display: none;
+    }
+    &:enabled:hover {
+      background: var(--rf-current);
     }
   }
   .rf-scm__action--discard {
     color: #ffb9c3;
+    border-color: transparent;
     background: transparent;
+    &:enabled:hover {
+      background: var(--rf-err-bg);
+    }
     &:enabled:is(:hover, :focus-visible) {
       border-color: #874b54;
     }

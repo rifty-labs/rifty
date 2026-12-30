@@ -471,11 +471,13 @@ test('the initial split gives four files one line on a laptop and preserves expl
   const rows = () =>
     tabs.evaluateAll((nodes) => new Set(nodes.map((n) => n.getBoundingClientRect().top)).size);
   const paneWidth = () => preview.evaluate((n) => n.clientWidth);
+  let automaticAt1280 = 0;
   for (const width of [1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     await expect(tabs.last()).toBeInViewport({ ratio: 0.99 });
     expect.soft(await rows(), String(width)).toBe(1);
     expect.soft(await paneWidth()).toBeGreaterThanOrEqual(360);
+    if (width === 1280) automaticAt1280 = await paneWidth();
     if (width >= 1280) {
       await expect
         .soft(
@@ -494,7 +496,11 @@ test('the initial split gives four files one line on a laptop and preserves expl
   expect(await paneWidth()).toBeGreaterThan(464);
   await page.setViewportSize({ width: 1280, height: 800 });
   const separator = page.getByRole('separator', { name: 'Resize preview' });
-  const initial = await paneWidth();
+  // The protocol can return before resize runs. Sample the first frame at 1280.
+  const initial = await preview.evaluate(
+    (el) => new Promise<number>((resolve) => requestAnimationFrame(() => resolve(el.clientWidth))),
+  );
+  expect(initial).toBe(automaticAt1280);
   await separator.press('End');
   const manual = await paneWidth();
   expect(manual).toBeGreaterThan(initial);

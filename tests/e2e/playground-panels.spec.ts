@@ -905,7 +905,8 @@ test('Git aligns actions across short and long paths and keeps Discard separate'
   expect.soft(revert.x - primary.x - primary.width).toBeGreaterThanOrEqual(8);
   expect.soft(revert.y).toBe(primary.y);
   const border = (el: Element) => getComputedStyle(el).borderColor;
-  expect.soft(await discard.evaluate(border)).toBe(await unstage.evaluate(border));
+  expect.soft(await discard.evaluate(border)).toBe('rgba(0, 0, 0, 0)');
+  expect.soft(await unstage.evaluate(border)).toBe(await stage.evaluate(border));
   expect.soft(await stage.evaluate(border)).not.toBe('rgba(0, 0, 0, 0)');
   const space = [];
   for (const action of [stage, discard, unstage]) {
@@ -1071,7 +1072,9 @@ test('in a compact Git panel the first file keeps its actions when another file 
   expect.soft(await undo.innerText()).toBe('Unstage');
 });
 
-test('Git gives a long filename the row before placing its actions below', async ({ page }) => {
+test('Git gives long paths the filename column and keeps file actions aligned', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await bootProjectFiles(page);
   await openShellTerminal(page);
@@ -1082,22 +1085,56 @@ test('Git gives a long filename the row before placing its actions below', async
     60_000,
   );
   await page.getByRole('tab', { name: 'GIT', exact: true }).click();
+  const command = (verb: string) =>
+    page.getByRole('button', { name: `${verb} src/${file}`, exact: true });
   const open = page.getByRole('button', { name: `src/${file}`, exact: true });
   await expect(open).toBeVisible({ timeout: 15_000 });
   const name = open.getByText(file, { exact: true });
-  const stage = page.getByRole('button', { name: `Stage src/${file}`, exact: true });
   await page.evaluate(() => document.fonts.ready);
-  for (const action of [stage, page.getByRole('button', { name: `Unstage src/${file}` })]) {
+  for (const action of [command('Stage'), command('Unstage'), command('Stage')]) {
     await expect(action).toBeVisible({ timeout: 15_000 });
     const label = (await name.boundingBox())!;
     expect.soft(label.height).toBeLessThanOrEqual(18);
     const target = (await action.boundingBox())!;
+    expect.soft(target.x - label.x - label.width).toBeGreaterThanOrEqual(12);
     const path = (await open.boundingBox())!;
-    expect.soft(target.y).toBeGreaterThanOrEqual(path.y + path.height + 4);
-    expect.soft(target.x + target.width).toBeLessThanOrEqual(path.x + path.width);
+    expect.soft(target.y + target.height / 2).toBeCloseTo(path.y + path.height / 2, 0);
     await action.click();
   }
-  await expect(stage).toBeEnabled();
+  const message = page.getByRole('textbox', { name: 'Commit message' });
+  await message.fill('Add preview controls');
+  await expect(page.getByRole('button', { name: 'Commit', exact: true })).toBeEnabled({
+    timeout: 15000,
+  });
+  await message.press('Control+Enter');
+  await expect(page.locator('.rf-scm__history')).toContainText('Add preview controls');
+  await runTerminalLineSettled(
+    page,
+    `node -e "for(const name of ['main.js','${file}'])require('fs').appendFileSync('src/'+name,' ')"`,
+    60000,
+  );
+  await expect(command('Discard')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole('button', { name: 'Discard src/main.js' })).toBeVisible({
+    timeout: 15000,
+  });
+  const label = (await name.boundingBox())!;
+  expect.soft(label.height).toBeLessThanOrEqual(34);
+  expect.soft(await name.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+  const path = (await open.boundingBox())!;
+  for (const action of ['Stage', 'Discard']) {
+    const short = (await page
+      .getByRole('button', { name: `${action} src/main.js`, exact: true })
+      .boundingBox())!;
+    const long = (await command(action).boundingBox())!;
+    expect.soft(long.x).toBe(short.x);
+    expect.soft(long.width).toBe(short.width);
+    expect.soft(long.x - label.x - label.width).toBeGreaterThanOrEqual(12);
+    expect.soft(long.y + long.height / 2).toBeCloseTo(path.y + path.height / 2, 0);
+  }
+  await name.click();
+  await expect(
+    page.getByRole('tab', { name: /preview-toolbar-controls.js.*Working Tree/ }),
+  ).toBeInViewport();
 });
 
 test('Git keeps ten short paths and history visible across both change groups', async ({
