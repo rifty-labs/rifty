@@ -50,7 +50,8 @@
   gap: 4px;
   background: none;
 }
-.rf-header .rf-rail .rf-iconbtn {
+.rf-header .rf-rail .rf-iconbtn,
+.rf-header[data-tools="true"] + .rf-shell .rf-sidebar__nav .rf-iconbtn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -65,6 +66,18 @@
 /* The open drawer owns the tabs. Keep the view switch in place. */
 .rf-header .rf-rail:has([aria-expanded="true"]) {
   visibility: hidden;
+}
+.rf-header[data-tools="true"] + .rf-shell .rf-sidebar {
+  overflow: visible;
+  & .rf-sidebar__nav .rf-iconbtn {
+    position: absolute;
+    top: -34px;
+    left: 12px;
+    color: var(--rf-text-dim);
+  }
+  & .rf-explorer .rf-explorer__head {
+    right: 10px;
+  }
 }
 .rf-shell > .rf-splitter {
   grid-area: 1 / 2;
@@ -131,8 +144,6 @@
 /* At 720–799 px the console spans both columns. Keep a phone-width page
    alongside the editor, with the same baseline across both toolbars. */
 .rf-editorarea[data-full-width-console="true"] {
-  /* Share the top row. The file strip can use the gap before the server tools. */
-  --rf-tabs-extra: max(0px, 475px + 1px + var(--rf-preview-w) - var(--rf-workspace-w));
   grid-template-rows: minmax(0, 1fr) 5px var(--rf-console-h);
   background: var(--rf-divider);
   & .rf-main {
@@ -141,40 +152,19 @@
   & .rf-editorslot {
     grid-area: 1 / 1;
   }
-  & .rf-editorhost {
-    overflow: visible;
-  }
-  & .rf-tabsbar {
-    z-index: 1;
-    width: calc(100% + var(--rf-tabs-extra));
-  }
-  & .rf-preview__chrome {
-    margin-left: var(--rf-tabs-extra);
-    padding-right: 4px;
-    gap: 1px;
-  }
-  & .rf-preview__address {
-    padding-inline: 5px;
-  }
-  & .rf-preview__status {
-    margin-right: 1px;
-  }
-  & .rf-preview__address .rf-switcher {
-    padding-inline: 1px;
-    gap: 3px;
-  }
-  & .rf-preview__address .rf-switcher svg {
-    width: 14px;
-  }
-  & .rf-preview__chrome > .rf-iconbtn {
-    width: 26px;
-  }
-  & .rf-preview__host {
-    font-size: 12.5px;
-    text-rendering: geometricPrecision;
-  }
-  & .rf-preview__address:has([data-phase="live"]) .rf-preview__host span {
-    display: inline;
+  & .rf-tabs[data-packed] {
+    & .rf-tab {
+      padding-inline: 7px 3px;
+      gap: 4px;
+      letter-spacing: -.02em;
+    }
+    & .rf-file-glyph {
+      display: none;
+    }
+    & .rf-tab__close {
+      width: 13px;
+      flex-grow: 0;
+    }
   }
   & .rf-main > .rf-splitter {
     grid-area: 2 / 1 / 3 / -1;
@@ -182,11 +172,6 @@
   }
   & .rf-main > .rf-splitter .rf-splitter__grip {
     inset-block: 0;
-    inset-inline: calc(50% - 24px);
-    width: 48px;
-    border-radius: 3px;
-    --rf-grip-bg: radial-gradient(circle, var(--rf-text-muted) 1.3px, transparent 1.75px) left
-      center / 8px 100% repeat-x;
   }
   & .rf-console {
     grid-area: 3 / 1 / 4 / -1;
@@ -224,7 +209,6 @@
   inset: -4px 0;
 }
 .rf-splitter__grip {
-  background: var(--rf-grip-bg, transparent);
   position: absolute;
   inset: 0 -1px;
 }
@@ -369,15 +353,6 @@ body.rf-resizing iframe {
   color: var(--rf-text);
   background-color: var(--rf-hover);
 }
-.rf-tab[data-active="false"]:not(:hover) + .rf-tab[data-active="false"]:not(:hover)::before {
-  content: "";
-  position: absolute;
-  inset-inline-start: -7px;
-  width: 1px;
-  height: 14px;
-  background: var(--rf-line-strong);
-  pointer-events: none;
-}
 .rf-tab__label,
 .rf-terminal-tab__label {
   overflow: hidden;
@@ -395,11 +370,14 @@ body.rf-resizing iframe {
   display: none;
 }
 .rf-tab__dot[data-dirty="true"] {
-  flex: none;
+  position: absolute;
+  top: 4px;
+  right: 5px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--rf-warn);
+  pointer-events: none;
 }
 .rf-tab__persistence-risk {
   color: var(--rf-err);
@@ -424,15 +402,10 @@ body.rf-resizing iframe {
   color: var(--rf-text-faint);
   cursor: pointer;
 }
-.rf-tab__close {
+.rf-tab__close,
+.rf-terminal-tab__close {
   opacity: 0.65;
   width: 20px;
-}
-@media (hover: hover) and (pointer: fine) {
-  .rf-tab__close,
-  .rf-terminal-tab__close {
-    opacity: 0;
-  }
 }
 .rf-terminal-tab:hover .rf-terminal-tab__close,
 .rf-terminal-tab__close:focus-visible,

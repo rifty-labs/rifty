@@ -157,6 +157,10 @@ test('the shared toolbar keeps four files and the selected five-digit port in vi
     expect.soft(await host.innerText()).toBe('localhost:30005');
     expect.soft(await host.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     const file = (await last.boundingBox())!;
+    const source = (await page.getByTestId('editor').boundingBox())!;
+    expect.soft(file.x + file.width).toBeLessThanOrEqual(source.x + source.width);
+    const chrome = (await page.locator('.rf-preview__chrome').boundingBox())!;
+    expect.soft(chrome.x).toEqual(source.x + source.width + 1);
     expect.soft((await servers.boundingBox())!.x).toBeGreaterThanOrEqual(file.x + file.width);
     await servers.click({ trial: true });
     await page.getByRole('button', { name: 'Open preview in new tab' }).click({ trial: true });
@@ -167,6 +171,32 @@ test('the shared toolbar keeps four files and the selected five-digit port in vi
       .frameLocator('iframe[title="Preview port 5174"]')
       .getByRole('heading', { name: 'Workspace anatomy' }),
   ).toBeVisible();
+});
+
+test('a two-row header groups the live project controls without moving Stop on edit', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 760 });
+  await bootProjectFiles(page);
+  const header = page.locator('header.rf-header');
+  await expect(header.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
+  await page.evaluate(() => document.fonts.ready);
+  const stop = header.getByRole('button', { name: 'Stop project process' });
+  const chat = header.getByRole('button', { name: '+chat' });
+  const before = (await stop.boundingBox())!;
+  expect.soft(await stop.innerText()).toBe('Stop project');
+  expect.soft((await chat.boundingBox())!.x - before.x - before.width).toBeGreaterThanOrEqual(24);
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// updated\n');
+  await expect(header.getByRole('button', { name: 'Save scratch project' })).toBeVisible();
+  expect(await stop.boundingBox()).toEqual(before);
+  const project = header.locator('.rf-chip__name');
+  expect(await project.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await header.getByRole('button', { name: 'Maximize editor' }).click();
+  await expect(header.locator('.rf-livepill__port')).toBeVisible();
+  expect(await project.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  expect(await stop.boundingBox()).toEqual(before);
 });
 
 test('a laptop header keeps search in place through the first edit', async ({ page }) => {
@@ -204,7 +234,45 @@ test('desktop search keeps its position and wording when Save appears', async ({
   expect(await project.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 });
 
-test('hover exposes the inactive close button without moving the filename or its neighbours', async ({
+test('marking a file dirty never sends its neighbours to the tab picker', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  const strip = page.getByRole('tablist', { name: 'Open editors' });
+  await expect(strip.getByRole('tab', { name: 'workspace.css' })).toBeInViewport();
+  await page.evaluate(() => document.fonts.ready);
+  // The marker disappears as soon as the edit reaches the filesystem.
+  const sample = await strip.evaluateHandle((el) => {
+    const positions = () =>
+      Array.from(el.children, (tab) => {
+        const { x, y, width } = tab.getBoundingClientRect();
+        return [x, y, width];
+      });
+    const clean = positions();
+    const marked = new Promise<number[][]>((resolve) => {
+      const changes = new MutationObserver(() => {
+        const dot = el.querySelector('.rf-tab__dot[data-dirty="true"]');
+        if (!dot?.getBoundingClientRect().width) return;
+        changes.disconnect();
+        resolve(positions());
+      });
+      changes.observe(el, { childList: true, attributes: true, subtree: true });
+    });
+    return { clean, marked };
+  });
+  await page.keyboard.insertText('// edited\n');
+  const { clean, marked } = await sample.evaluate(async (s) => ({
+    clean: s.clean,
+    marked: await s.marked,
+  }));
+  await sample.dispose();
+  expect(marked).toEqual(clean);
+});
+
+test('hover emphasizes the visible close button without moving the filename or its neighbours', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 800, height: 768 });
@@ -219,7 +287,9 @@ test('hover exposes the inactive close button without moving the filename or its
       .locator('.rf-tab__label')
       .evaluateAll((nodes) => nodes.map((item) => item.getBoundingClientRect().x));
   const before = await labels();
-  await expect.soft(close).toHaveCSS('opacity', '0', { timeout: 1000 });
+  const idle = await close.evaluate((node) => Number(getComputedStyle(node).opacity));
+  expect.soft(idle).toBeGreaterThanOrEqual(0.6);
+  expect.soft(idle).toBeLessThan(1);
   await css.hover();
   await expect(close).toHaveCSS('opacity', '1');
   expect(await labels()).toEqual(before);
@@ -261,6 +331,10 @@ test('narrow Split keeps the server, selected shell and all controls in one row'
     .toBeGreaterThanOrEqual(13);
   await expect.soft(server).toBeInViewport({ ratio: 0.99, timeout: 900 });
   await expect(shell).toBeInViewport({ ratio: 0.99 });
+  const stopServer = server.locator('..').getByRole('button', { name: /^Close / });
+  expect
+    .soft(await stopServer.evaluate((node) => Number(getComputedStyle(node).opacity)))
+    .toBeGreaterThanOrEqual(0.6);
   const problems = page.getByTestId('problems-tab');
   const items = (await tabs.boundingBox())!;
   expect.soft((await problems.boundingBox())!.y).toEqual(items.y);
@@ -398,6 +472,7 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
   await expect(unstage).toBeVisible({ timeout: 30000 });
   await expect(stage).toBeVisible({ timeout: 30000 });
   const short = page.locator('.rf-scm__path').filter({ hasText: 'src/main.js' });
+  const long = page.locator('.rf-scm__path').filter({ hasText: 'src/project-summary.js' });
   for (const narrow of [false, true]) {
     if (narrow) await page.getByRole('separator', { name: 'Resize sidebar' }).press('Home');
     const file = (await short.boundingBox())!;
@@ -405,7 +480,23 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
     const first = (await discard.boundingBox())!;
     const last = (await stage.boundingBox())!;
     if (narrow) expect.soft(undo.y).toBeGreaterThan(file.y + file.height);
-    else expect.soft(undo.y + undo.height / 2).toEqual(file.y + file.height / 2);
+    else {
+      expect.soft(undo.y + undo.height / 2).toEqual(file.y + file.height / 2);
+      const path = (await long.boundingBox())!;
+      expect.soft(last.y + last.height / 2).toEqual(path.y + path.height / 2);
+      const staged = (await page.locator('.rf-scm__row', { has: unstage }).boundingBox())!;
+      const unstaged = (await page.locator('.rf-scm__row', { has: stage }).boundingBox())!;
+      expect.soft(staged.height).toBe(unstaged.height);
+      expect.soft(staged.y + staged.height - undo.y).toBe(unstaged.y + unstaged.height - last.y);
+      const space = await unstage.evaluate((button) => {
+        const contents = document.createRange();
+        contents.selectNodeContents(button);
+        const outer = button.getBoundingClientRect();
+        const inner = contents.getBoundingClientRect();
+        return Math.min(inner.left - outer.left, outer.right - inner.right);
+      });
+      expect.soft(space).toBeGreaterThanOrEqual(5);
+    }
     expect.soft(undo.x).toBe(last.x);
     const message = (await page.getByLabel('Commit message').boundingBox())!;
     expect.soft(undo.x + undo.width).toBe(message.x + message.width);
@@ -563,16 +654,28 @@ test('the output resize grip does not cover text in the editor', async ({ page }
   await page.getByRole('button', { name: 'Split editor and preview' }).click();
   const handle = page.getByRole('separator', { name: /^Resize console/ });
   const grip = (await handle.locator('.rf-splitter__grip').boundingBox())!;
-  expect.soft(grip.width).toBeGreaterThanOrEqual(48);
+  expect.soft(grip.width).toBe(720);
   expect.soft(grip.height).toBeGreaterThanOrEqual(4);
   const code = (await page.getByTestId('editor').boundingBox())!;
   const preview = (await page.getByTestId('preview').boundingBox())!;
-  expect.soft(grip.x + grip.width).toBeLessThanOrEqual(preview.x - 16);
-  expect.soft(grip.x + grip.width / 2).toBe(360);
+  expect.soft(grip.x).toBe(code.x);
+  expect.soft(grip.x + grip.width).toBe(preview.x + preview.width);
   expect.soft(grip.y).toBeGreaterThanOrEqual(code.y + code.height);
   expect.soft(grip.y).toBeGreaterThanOrEqual(preview.y + preview.height);
   const terminal = (await page.getByTestId('terminal-panel').boundingBox())!;
   expect.soft(grip.y + grip.height).toBeLessThanOrEqual(terminal.y);
+  const y = grip.y + grip.height / 2;
+  await page.mouse.move(610, y);
+  await page.mouse.down();
+  await page.mouse.move(610, y - 32);
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await page.getByTestId('terminal-panel').boundingBox())!.height)
+    .toBe(terminal.height + 32);
+  await handle.press('Enter');
+  await expect
+    .poll(async () => (await page.getByTestId('terminal-panel').boundingBox())!.height)
+    .toBe(terminal.height);
 });
 
 test('manual Split shares the available height evenly between source and output on a small screen', async ({

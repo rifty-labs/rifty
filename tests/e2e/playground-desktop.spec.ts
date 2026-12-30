@@ -252,7 +252,8 @@ test('Git keeps long filenames readable above actions at minimum sidebar width',
   for (const narrow of [false, true]) {
     if (narrow) await page.getByRole('separator', { name: 'Resize sidebar' }).press('Home');
     expect.soft(await path.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
-    expect((await box(path)).bottom).toBeLessThan((await box(stage)).top);
+    if (narrow) expect((await box(path)).bottom).toBeLessThan((await box(stage)).top);
+    else expect((await box(discard)).left - (await box(path)).right).toBeGreaterThanOrEqual(10);
     expect.soft((await box(stage)).left - (await box(discard)).right).toBeGreaterThanOrEqual(12);
   }
 });
@@ -708,6 +709,9 @@ test('the palette finds saved projects, with the same storage indication in the 
   const card = launcher.locator('[data-project]', { hasText: 'Saved notes' });
   await expect(card).toBeVisible({ timeout: 60_000 });
   await expect(card).toContainText('This browser');
+  const edited = await box(card.locator('.rf-pcard__edited svg'));
+  const storage = await box(card.locator('.rf-pcard__store svg'));
+  expect.soft(edited.left).toBe(storage.left);
   const badge = page.locator('[data-storage-badge] svg');
   await expect(card.locator('.rf-pcard__store svg')).toHaveCSS(
     'color',

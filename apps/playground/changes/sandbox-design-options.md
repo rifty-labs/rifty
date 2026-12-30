@@ -26,8 +26,9 @@
 - Browser storage details show the site's current usage estimate when
   available. Export the active project's archive here or from its menu
   once the project stops.
-- Git wraps long paths above the actions and shows when a commit needs
-  staged changes or a message. The same requirements apply to the Commit
-  button and Ctrl+Enter or Cmd+Enter.
+- Git keeps Stage and Unstage aligned as paths wrap. In the narrowest
+  panel, actions sit below the path. The Commit button and Ctrl+Enter
+  or Cmd+Enter require staged changes and a message, with a hint for
+  the next step.
 - Stop the project or run it again from the header. CLI
   projects start with a taller terminal so the report fits on a laptop.

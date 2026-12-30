@@ -112,9 +112,11 @@ test('all four files stay reachable with normal type when entering and leaving S
   for (const tab of await tabs.all()) {
     await expect.soft(tab).toBeInViewport({ ratio: 0.99, timeout: 1200 });
     const label = tab.locator('.rf-tab__label');
-    const icon = (await tab.locator('.rf-file-glyph').boundingBox())!;
-    expect.soft(icon.x - (await tab.boundingBox())!.x).toBeGreaterThanOrEqual(6);
-    expect.soft((await label.boundingBox())!.x - icon.x - icon.width).toBeGreaterThanOrEqual(4);
+    const title = (await label.boundingBox())!;
+    const close = (await tab.getByRole('button', { name: /^Close / }).boundingBox())!;
+    expect.soft(title.x - (await tab.boundingBox())!.x).toBeGreaterThanOrEqual(6);
+    expect.soft(close.x - title.x - title.width).toBeGreaterThanOrEqual(4);
+    expect.soft(await label.innerText()).toMatch(/\.(js|css|json)$/);
     expect.soft(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   }
   await expect(page.getByTestId('preview')).toBeInViewport();
@@ -290,6 +292,8 @@ test('the narrow tab list stays with the files and leaves each preview tool reac
     expect(source.width).toBeGreaterThanOrEqual(399);
     const tabs = (await list.boundingBox())!;
     const picker = (await switcher.boundingBox())!;
+    expect.soft(picker.x + picker.width).toBeLessThanOrEqual(source.x + source.width);
+    expect.soft((await preview.locator('.rf-preview__chrome').boundingBox())!.x).toBe(result.x);
     expect.soft(picker.y).toBeGreaterThanOrEqual(tabs.y);
     expect.soft(picker.y + picker.height).toBeLessThanOrEqual(tabs.y + tabs.height);
     expect.soft(picker.x).toBeGreaterThanOrEqual(tabs.x + tabs.width);
@@ -736,6 +740,7 @@ test('the footer states the export prerequisite once and keeps the storage warni
   const exportStatus = footer.getByRole('button', { name: 'Export when stopped', exact: true });
   await expect(exportStatus).toBeDisabled({ timeout: 60000 });
   expect.soft(await exportStatus.innerText()).toBe('Export when stopped');
+  await expect.soft(exportStatus).not.toHaveCSS('box-shadow', 'none', { timeout: 1000 });
   await expect(exportStatus).toHaveAttribute('title', /stop the project/i);
   await expect(footer.locator('[data-storage-badge]')).toContainText(
     /persistent|may be cleared|unknown/i,

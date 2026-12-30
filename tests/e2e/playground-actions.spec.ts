@@ -423,6 +423,13 @@ test('the small workspace toolbar frees code space and offers Split by choice at
   await expect(filesTab).toBeFocused();
   await expect.soft(files).toBeHidden({ timeout: 1000 });
   await expect.soft(git).toBeHidden({ timeout: 1000 });
+  const dismiss = page.getByRole('button', { name: 'Hide files panel' });
+  expect.soft(await dismiss.innerText()).toBe('Close panel');
+  const dismissBox = (await dismiss.boundingBox())!;
+  expect
+    .soft(dismissBox.y + dismissBox.height / 2)
+    .toBeCloseTo(searchBox.y + searchBox.height / 2, 0);
+  expect.soft(dismissBox.x + dismissBox.width).toBeLessThan(searchBox.x);
   expect.soft(await view.boundingBox()).toEqual(original);
   expect.soft(await search.boundingBox()).toEqual(searchBox);
   await gitTab.click();
@@ -439,6 +446,9 @@ test('the small workspace toolbar frees code space and offers Split by choice at
   await page.keyboard.press('Escape');
   await expect(files).toBeFocused();
   await expect(files).toHaveAttribute('aria-expanded', 'false');
+  await files.click();
+  await dismiss.click();
+  await expect(files).toBeFocused();
   const split = header.getByRole('button', { name: 'Split editor and preview' });
   const position = await split.boundingBox();
   await split.click();

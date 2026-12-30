@@ -169,10 +169,9 @@ export function ProjectsTab(props: {
                 </Show>
                 <div class="rf-pcard__foot">
                   <span class="rf-pcard__edited">
-                    <Icon name="clock" size={12} /> <EditedAt value={p.editedAt} />
+                    <Icon name="clock" size={14} /> <EditedAt value={p.editedAt} />
                   </span>
                   <span class="rf-pcard__location">
-                    {props.storage === 'opfs' ? 'This browser' : 'This session'}
                     <span
                       class="rf-pcard__store"
                       data-tone={props.storage === 'opfs' && props.storagePersisted ? 'ok' : 'warn'}
@@ -184,8 +183,9 @@ export function ProjectsTab(props: {
                             : 'Browser storage may be cleared when disk space runs low'
                       }
                     >
-                      <Icon name="database" size={13} /> {storeLabel()}
+                      <Icon name="database" size={14} /> {storeLabel()}
                     </span>
+                    · {props.storage === 'opfs' ? 'This browser' : 'This session'}
                   </span>
                 </div>
                 <Show when={props.menuFor === p.id}>

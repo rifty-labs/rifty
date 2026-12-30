@@ -83,7 +83,6 @@
 }
 .rf-terminal-tab__close {
   margin-left: 4px;
-  width: 20px;
 }
 .rf-console__pane {
   --rf-tools-width: calc(var(--rf-tools-count) * (var(--rf-tool-size) + 3px));

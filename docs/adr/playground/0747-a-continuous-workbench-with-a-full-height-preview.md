@@ -15,8 +15,8 @@ with chat open. The terminal shortened the page even when only code needed more 
   share a column. The page gets its own full-height column while serving.
 - Keep Editor, Split and Preview together in the header. When the page is
   hidden, offer a separate tab beside the editor tabs.
-- Keep the lime mark. Inter for controls, JetBrains Mono for the project switcher,
-  code, paths and terminal. Cascadia Mono supplies single-cell symbols.
+- Keep the lime mark. Inter for controls and compact file lists, JetBrains Mono
+  for the project switcher, code and terminal. Cascadia Mono supplies single-cell symbols.
   All fonts are local.
   Supersedes ADR-0140 for chrome only.
 - Bound splitters by available space. At 600–940 px move Files/Git into a
