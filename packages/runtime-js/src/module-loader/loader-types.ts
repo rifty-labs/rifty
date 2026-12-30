@@ -26,7 +26,11 @@ export interface ModuleLoaderOptions {
 }
 
 export interface ModuleLoader {
-  /** Synchronous Node require, including fully synchronous plain-JS ESM graphs. */
+  /**
+   * Synchronous Node require, including fully synchronous plain-JS ESM graphs. Requires as a new
+   * module at `from` does (Node's `node -e` globals): through a replaced `Module` member, its
+   * `prototype.require` included.
+   */
   require(specifier: string, from?: string): unknown;
   /** Asynchronous import — works for both CJS and ESM. */
   import(specifier: string, from?: string): Promise<Record<string, unknown>>;
