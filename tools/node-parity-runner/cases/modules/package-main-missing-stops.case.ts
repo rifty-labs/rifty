@@ -28,7 +28,8 @@ try { console.log('import', (await import('hidden')).default); } catch (e) { con
   'project/e/sub/main.cjs': tell('no string'),
   'project/e/node_modules/hidden/index.js': "module.exports = 'other copy (parent node_modules)';",
   // Nor does `import` take `module` in its place.
-  'project/f/node_modules/hidden/package.json': '{"name":"hidden","main":["a.js"],"module":"m.mjs"}',
+  'project/f/node_modules/hidden/package.json':
+    '{"name":"hidden","main":["a.js"],"module":"m.mjs"}',
   'project/f/node_modules/hidden/m.mjs': "export default 'its module';",
   'project/f/node_modules/hidden/index.js': "module.exports = 'its index.js';",
   'project/f/main.mjs': "import hidden from 'hidden'; console.log('no string, import', hidden);",
