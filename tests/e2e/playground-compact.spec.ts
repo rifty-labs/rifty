@@ -394,7 +394,10 @@ test('saving a scratch in place keeps the project list and toolbar steady', asyn
   await page.locator('[data-action=open-launcher]').click();
   const launcher = page.getByTestId('launcher');
   await launcher.getByRole('button', { name: /^Projects/ }).click();
-  const toolbar = launcher.getByRole('button', { name: 'Reset sandbox', exact: true });
+  const toolbar = launcher.getByText('Manage browser data', { exact: true });
+  const erase = launcher.getByRole('button', { name: 'Reset sandbox', exact: true });
+  await expect.soft(erase).toBeHidden({ timeout: 500 });
+  await expect(toolbar).toBeVisible({ timeout: 1000 });
   const start = launcher.getByRole('button', { name: 'New from starter' });
   const search = page.locator('.rf-cmdbar');
   const searchBefore = await bounds(search);
@@ -421,6 +424,7 @@ test('saving a scratch in place keeps the project list and toolbar steady', asyn
   expect(await bounds(start)).toEqual(before);
   expect(await bounds(saved)).toEqual(tile);
   expect(await bounds(toolbar)).toEqual(reset);
+  await expect(erase).toBeHidden();
   expect(await bounds(launcher)).toEqual(panel);
   await expect(launcher.locator('[data-project][data-active=true]')).toBeFocused({ timeout: 1500 });
   await page.keyboard.press('Enter');

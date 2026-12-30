@@ -1143,10 +1143,28 @@ test('the global reset stays with its warning and outside the active project men
   await launcher.getByRole('button', { name: /^Projects/ }).click();
   await launcher.getByRole('button', { name: 'Save as project' }).click();
   await page.getByRole('button', { name: 'Save project', exact: true }).click();
+  const settings = launcher.getByText('Manage browser data', { exact: true });
+  const reset = launcher.getByRole('button', { name: 'Reset sandbox', exact: true });
+  await expect.soft(reset).toBeHidden({ timeout: 700 });
+  await expect(settings).toBeVisible({ timeout: 1200 });
+  await settings.press('Tab');
+  await expect(launcher.getByRole('searchbox')).toBeFocused();
+  await settings.press('Enter');
+  await expect(reset).toBeInViewport({ ratio: 0.99 });
+  await page.keyboard.press('Tab');
+  await expect(reset).toBeFocused();
+  await reset.press('Enter');
+  const dialog = page.locator('.rf-dialog[role="dialog"]');
+  await expect(dialog).toContainText('Reset browser sandbox?');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(reset).toBeFocused();
+  await settings.press('Space');
+  await expect(reset).toBeHidden();
+  await settings.press('Space');
   await launcher
     .getByRole('button', { name: 'Project actions', exact: true })
     .click({ timeout: 60000 });
-  const reset = launcher.getByRole('button', { name: 'Reset sandbox', exact: true });
   const effect = launcher.getByText('Deletes all projects and packages in this browser.');
   const menu = launcher.locator('.rf-projects__rowmenu');
   await expect

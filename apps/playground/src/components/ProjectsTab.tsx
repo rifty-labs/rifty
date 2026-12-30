@@ -71,22 +71,13 @@ export function ProjectsTab(props: {
                   <span>
                     {sc.dirty
                       ? 'edited just now · not yet saved'
-                      : 'Save to keep this scratch when you try another starter.'}
+                      : 'Save before choosing another starter.'}
                   </span>
                   <Show when={scratchActive()}>
                     <span class="rf-badge rf-badge--active">ACTIVE</span>
                   </Show>
                 </div>
               </div>
-              <button
-                type="button"
-                title={scratchAction()}
-                class="rf-btn rf-project-open"
-                disabled={props.ownerBlocked}
-                onClick={() => props.onSwitch('scratch')}
-              >
-                {scratchAction()} <Icon name="corner-down-left" size={15} />
-              </button>
               <Show when={scratchActive()}>
                 <button
                   type="button"
@@ -98,6 +89,15 @@ export function ProjectsTab(props: {
                   Save as project
                 </button>
               </Show>
+              <button
+                type="button"
+                title={scratchAction()}
+                class="rf-btn rf-project-open"
+                disabled={props.ownerBlocked}
+                onClick={() => props.onSwitch('scratch')}
+              >
+                {scratchAction()} <Icon name="corner-down-left" size={15} />
+              </button>
             </div>
           );
         }}
@@ -315,19 +315,24 @@ export function ProjectsTab(props: {
         </Show>
       </div>
       <Show when={!props.query}>
-        <div class="rf-projects__toolbar">
-          <button
-            type="button"
-            class="rf-btn rf-btn--danger-outline"
-            data-action="reset-browser-sandbox"
-            aria-describedby="rf-reset-effect"
-            title="Delete browser sandbox state and reload"
-            onClick={() => props.onResetSandbox()}
-          >
-            <Icon name="trash-bin" size={14} /> Reset sandbox
-          </button>
-          <span id="rf-reset-effect">Deletes all projects and packages in this browser.</span>
-        </div>
+        <details class="rf-projects__storage">
+          <summary>
+            <Icon name="chevron-right" size={15} /> Manage browser data
+          </summary>
+          <div class="rf-projects__toolbar">
+            <button
+              type="button"
+              class="rf-btn rf-btn--danger-outline"
+              data-action="reset-browser-sandbox"
+              aria-describedby="rf-reset-effect"
+              title="Delete browser sandbox state and reload"
+              onClick={() => props.onResetSandbox()}
+            >
+              <Icon name="trash-bin" size={14} /> Reset sandbox
+            </button>
+            <span id="rf-reset-effect">Deletes all projects and packages in this browser.</span>
+          </div>
+        </details>
       </Show>
     </div>
   );

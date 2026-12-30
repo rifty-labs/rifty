@@ -281,6 +281,7 @@ export async function resetSandboxThroughUi(page: Page): Promise<void> {
   await page.goto('/');
   const launcher = await openLauncher(page);
   await launcher.getByRole('button', { name: /^Projects/ }).click();
+  await launcher.getByText('Manage browser data', { exact: true }).click();
   await launcher.getByRole('button', { name: 'Reset sandbox' }).click();
   const dialog = page.locator('.rf-dialog[role="dialog"]');
   await expect(dialog).toContainText('Reset browser sandbox?');

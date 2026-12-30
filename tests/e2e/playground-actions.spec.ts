@@ -698,10 +698,24 @@ test('the active saved row has the same direct return action as its scratch', as
   expect.soft(primary).not.toBe(await save.evaluate(paint));
   await save.focus();
   await expect(picker.locator('footer')).toContainText('Save as project');
-  for (const width of [320, 390, 480, 510]) {
+  await save.press('Tab');
+  await expect.soft(originalReturn).toBeFocused({ timeout: 700 });
+  await expect.soft(picker.locator('footer')).toContainText('Return to editor', { timeout: 700 });
+  const input = picker.getByRole('searchbox');
+  await input.press('ArrowDown');
+  await expect(originalReturn).toBeFocused();
+  await originalReturn.press('ArrowUp');
+  await expect(input).toBeFocused();
+  await input.press('Enter');
+  await expect(picker).toBeHidden();
+  await page.locator('[data-action=open-launcher]').click();
+  await picker.getByRole('button', { name: /^Projects/ }).click();
+  for (const width of [1280, 800, 720, 651, 510, 480, 390, 320]) {
     await page.setViewportSize({ width, height: 740 });
-    const left = (await originalReturn.boundingBox())!;
-    const right = (await save.boundingBox())!;
+    const left = (await save.boundingBox())!;
+    const right = (await originalReturn.boundingBox())!;
+    expect.soft(left.height, String(width)).toBe(right.height);
+    expect.soft(right.height, String(width)).toBeLessThanOrEqual(34);
     expect.soft(right.y, String(width)).toBe(left.y);
     expect.soft(right.x - left.x - left.width).toBeGreaterThanOrEqual(8);
   }

@@ -576,6 +576,11 @@ test('a saved project offers the active workspace export and keeps reset outside
   await launcher.getByRole('button', { name: /^Projects/ }).click();
   await launcher.getByRole('button', { name: 'Save as project' }).click();
   await page.getByRole('button', { name: 'Save project', exact: true }).click();
+  const manage = launcher.getByText('Manage browser data', { exact: true });
+  await expect(launcher.getByRole('button', { name: 'Reset sandbox' })).toBeHidden({
+    timeout: 700,
+  });
+  await manage.click({ timeout: 1200 });
   await launcher
     .getByRole('button', { name: 'Project actions', exact: true })
     .click({ timeout: 60000 });

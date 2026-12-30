@@ -5,7 +5,12 @@ export function containTab(event: KeyboardEvent, root: HTMLElement): void {
     root.querySelectorAll<HTMLElement>(
       'button, input, textarea, select, summary, a[href], [tabindex]',
     ),
-  ).filter((el) => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length);
+  ).filter(
+    (el) =>
+      el.tabIndex >= 0 &&
+      !el.matches(':disabled') &&
+      el.checkVisibility({ visibilityProperty: true }),
+  );
   const first = targets[0];
   const last = targets.at(-1);
   if (first && last && document.activeElement === (event.shiftKey ? first : last)) {

@@ -116,7 +116,7 @@ export function Launcher(props: {
       return;
     const rows = Array.from(
       list.querySelectorAll<HTMLElement>(
-        '[data-preset]:enabled,[data-project][role="button"],.rf-scratch button:first-of-type:enabled',
+        '[data-preset]:enabled,[data-project][role="button"],.rf-scratch .rf-project-open:enabled',
       ),
     );
     const current = rows.indexOf(e.target as HTMLElement);
