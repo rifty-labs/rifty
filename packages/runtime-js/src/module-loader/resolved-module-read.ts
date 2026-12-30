@@ -221,11 +221,18 @@ export function readResolvedModule(
   if (route === 'main' && kind === 'esm') packageTypeOf(scope, filePath, 'import');
   const typescript = isTypeScriptFile(filePath);
   const text = typescript ? raw : kind === 'cjs' ? cjs : kind === 'esm' ? compiled : raw;
-  const source = scope
-    ? ((twinCandidate ? twinHook?.sourceFor?.(filePath, scope, text) : undefined) ??
-      tscTwinSource(scope, filePath, twinHook) ??
-      twinEntrySource(scope, filePath, text, twinHook))
-    : text;
+  // The loader asks for a CommonJS main's itself, as it compiles it.
+  const main =
+    route === 'main' && kind === 'esm' && !redirected
+      ? twinHook?.mainSource?.(filePath, scope?.dir ?? null)
+      : undefined;
+  const source =
+    main ??
+    (scope
+      ? ((twinCandidate ? twinHook?.sourceFor?.(filePath, scope, text) : undefined) ??
+        tscTwinSource(scope, filePath, twinHook) ??
+        twinEntrySource(scope, filePath, text, twinHook))
+      : text);
   return {
     id: filePath,
     twinCandidate,

@@ -3,12 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { TWIN_CATALOGUE } from './index.ts';
 
 describe('@riftydev/shadow-registry/twins catalogue contract', () => {
-  it('ships exactly the four verified redirect entries with no unused fields', () => {
+  it('ships exactly the five verified redirect entries with no unused fields', () => {
     expect(TWIN_CATALOGUE.map((entry) => entry.packageName)).toEqual([
       'esbuild',
       'rollup',
       'lightningcss',
       'typescript',
+      'pnpm',
     ]);
 
     for (const entry of TWIN_CATALOGUE) {
@@ -19,7 +20,9 @@ describe('@riftydev/shadow-registry/twins catalogue contract', () => {
         'twin',
       ]);
       expect(Object.keys(entry.twin).sort()).toEqual(['packageName', 'version']);
-      expect(entry.twin.version).toBe('same-as-trigger');
+      expect(entry.twin.version).toBe(
+        entry.packageName === 'pnpm' ? 'pinned-by-project' : 'same-as-trigger',
+      );
       expect(Object.keys(entry.redirects).length).toBeGreaterThan(0);
     }
 
@@ -55,6 +58,12 @@ describe('@riftydev/shadow-registry/twins catalogue contract', () => {
       admittedRange: '^7.1.2',
       redirects: { 'lib/tsc.js': 'dist/index.js' },
       twin: { packageName: '@typescript/typescript-wasip1-wasm', version: 'same-as-trigger' },
+    });
+    expect(byName.get('pnpm')).toEqual({
+      packageName: 'pnpm',
+      admittedRange: '>=12.9.1 <13',
+      redirects: { 'bin/pnpm.mjs': 'dist/pnpm.mjs' },
+      twin: { packageName: '@pnpm/wasm', version: 'pinned-by-project' },
     });
   });
 

@@ -38,6 +38,15 @@ throw new Error(${JSON.stringify(refusal.message)});
 ${text}`;
 };
 
+/** No twin is prepared for it here: its build is threads over one memory. */
+export function refuseThreadedTwin(name: string, version: string): void {
+  if (name === 'pnpm')
+    throw new NotImplementedError(
+      `pnpm@${version}`,
+      threadsRefused('pnpm 12 is a native program; its WebAssembly build'),
+    );
+}
+
 /**
  * A launch's hook without a twin to hand: `missing` names a package that needs one where it loads,
  * with neither the catalogue hook nor semver. Used where nothing is prepared (no hint) and by the
@@ -57,8 +66,10 @@ export function detectTwins(missing: (name: string, version: string) => never): 
       if (
         needsBrowserTwin(name, subpath, bytes) &&
         accepts(name, version, subpath, bytes, vfs, owner.dir)
-      )
+      ) {
+        refuseThreadedTwin(name, version);
         missing(name, version || 'unknown');
+      }
     },
   });
 }

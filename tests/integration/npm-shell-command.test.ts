@@ -1648,7 +1648,23 @@ describe('npm-shell-command — save flags + lifecycle aliases', () => {
     expect(pkg.devDependencies ?? {}).toEqual({});
   });
 
-  it('npm i -g <pkg> → directed browser-sandbox message, exit 1, no install', async () => {
+  // What makes an install global is npm's own reading of its settings; the original npm answers it.
+  it.each([
+    ['npm i -g typescript', true],
+    ['npm i typescript --location=global', true],
+    ['npm uninstall --location global typescript', true],
+    ['npm ci -g', true],
+    ['npm_config_global=true npm i typescript', true],
+    ['npm_config_global=1 npm i typescript', true],
+    ['NPM_CONFIG_GLOBAL=true npm i typescript', true],
+    ['npm_config_location=global npm i typescript', true],
+    ['npm_config_global=true npm i --no-global typescript', false],
+    ['npm_config_global= npm i typescript', false],
+    // npm reads an environment's `0` as `false`.
+    ['npm_config_global=0 npm i typescript', false],
+    ['npm_config_global=false npm i typescript', false],
+    ['npm i --location=global --location=project typescript', false],
+  ])('%s: global %s', async (line, global) => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
     const { install, calls } = makeRealInstall();
@@ -1658,12 +1674,42 @@ describe('npm-shell-command — save flags + lifecycle aliases', () => {
       createNpmShellCommand({ vfs, registry: fixtureRegistry, install }),
     );
 
-    const { exitCode, rec } = await runShell(shell, 'npm i -g typescript');
+    const { exitCode, rec } = await runShell(shell, line);
+    const said = rec.stderr.join('');
+    if (!global) return void expect(said).not.toContain('npm.global');
     expect(exitCode).toBe(1);
-    expect(rec.stderr.join('')).toContain(
-      "global installs aren't supported in the browser sandbox",
-    );
+    expect(said).toContain('Not implemented: npm.global (a global install needs the npm image');
     expect(calls).toEqual([]);
+    expect(await vfs.exists('/proj/package.json')).toBe(false);
+  });
+
+  it('a project in /usr/local is a project; a global package’s directory is not', async () => {
+    const vfs = new MemoryVfs();
+    const { install, calls } = makeRealInstall();
+    const at = async (cwd: string) => {
+      await vfs.mkdir(cwd, { recursive: true });
+      await vfs.writeFile(`${cwd}/package.json`, '{}');
+      const shell = new Shell({ cwd });
+      const npm = createNpmShellCommand({ vfs, registry: fixtureRegistry, install });
+      shell.registerCommand('npm', npm);
+      return (await runShell(shell, 'npm i typescript')).rec.stderr.join('');
+    };
+    expect(await at('/usr/local/app')).not.toContain('npm.global');
+    expect(calls).toHaveLength(1);
+    expect(await at('/usr/local/lib/node_modules/greets')).toContain('npm.global');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('a global install in a workspace root is no work of the workspace', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/proj', { recursive: true });
+    await vfs.writeFile('/proj/package.json', '{"workspaces":["packages/*"]}');
+    const shell = new Shell({ cwd: '/proj' });
+    shell.registerCommand('npm', createNpmShellCommand({ vfs, registry: fixtureRegistry }));
+    const said = async (line: string) => (await runShell(shell, line)).rec.stderr.join('');
+    expect(await said('npm i -g typescript')).toContain('npm.global');
+    expect(await said('npm uninstall -g typescript')).toContain('npm.global');
+    expect(await said('npm i typescript')).not.toContain('npm.global');
   });
 
   it('npm test / start / stop / restart alias to npm run <name>', async () => {

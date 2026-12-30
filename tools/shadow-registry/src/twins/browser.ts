@@ -41,6 +41,14 @@ export const BROWSER_TWINS = Object.freeze(
           maxBytes: 128 * 1024 * 1024, // 7.1.2: 57.6 MB unpacked, 14.1 MB tarball
         }),
       ];
+    if (rule.packageName === 'pnpm')
+      return [
+        Object.freeze({
+          ...rule,
+          requiredFiles: ['dist/pnpm.wasm', 'dist/run.mjs', 'dist/worker.mjs'],
+          maxBytes: 128 * 1024 * 1024, // 12.31.0: 66 MB unpacked, 21 MB tarball
+        }),
+      ];
     return [];
   }),
 );

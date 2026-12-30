@@ -1,6 +1,7 @@
 import type { FsSync } from '@riftydev/vfs';
 import { ROLLUP_NATIVE_SHIM } from '../rollup-shim.ts';
 import { esbuildEntry, esbuildInstallMain, esbuildLauncher } from '../twins/esbuild-install.ts';
+import { hasNativePnpm, pinnedPnpm, pnpmInstallMain, pnpmSource } from '../twins/pnpm.ts';
 import { hasNativeTsc, typescriptLauncher } from '../twins/typescript.ts';
 
 // Only the trigger paths ship in Node Workers. The owner supplies rules on first use.
@@ -10,10 +11,12 @@ const triggers = /* @__PURE__ */ new Map([
   ['rollup', ['dist/native.js']],
   ['lightningcss', ['node/index.js', 'node/index.mjs']],
   ['typescript', ['lib/tsc.js']],
+  ['pnpm', ['bin/pnpm.mjs']],
 ]);
 
-/** Installed, its twin is prepared before any program. tsc's 14 MB wait for {@link browserTwinLauncher}. */
-export const isBrowserTwinPackage = (name: string) => name !== 'typescript' && triggers.has(name);
+/** Installed, its twin is prepared before any program. tsc's 14 MB wait for {@link browserTwinLauncher}; pnpm's needs isolation. */
+export const isBrowserTwinPackage = (name: string) =>
+  name !== 'typescript' && name !== 'pnpm' && triggers.has(name);
 
 /** The package whose twin the program at `path` starts with. */
 export const browserTwinLauncher = (fs: FsSync, path: string) =>
@@ -36,15 +39,24 @@ export function needsBrowserTwin(name: string, subpath: string, bytes: Uint8Arra
 export const browserTwinHooks = {
   matches: matchesBrowserTwin,
   mainSource(fs: FsSync, id: string, dir: string | null) {
-    if (id.endsWith('/install.js') && globalThis.process.env.ESBUILD_BINARY_PATH === undefined)
-      return esbuildInstallMain(fs, id, dir);
+    if (!id.endsWith('/install.js')) return;
+    return (
+      pnpmInstallMain(fs, id, dir) ??
+      (globalThis.process.env.ESBUILD_BINARY_PATH === undefined
+        ? esbuildInstallMain(fs, id, dir)
+        : undefined)
+    );
   },
   accepts(name: string, version: string, path: string, bytes: Uint8Array, fs: FsSync, dir: string) {
     if (name === 'typescript') return hasNativeTsc(version);
+    if (name === 'pnpm') return hasNativePnpm(version);
     if (name !== 'esbuild') return true;
     return (
       globalThis.process.env.ESBUILD_BINARY_PATH === undefined &&
       esbuildEntry(path, bytes, version, fs, dir)
     );
   },
+  sourceFor: pnpmSource,
+  versionOf: (name: string, version: string, fs: FsSync) =>
+    name === 'pnpm' ? pinnedPnpm(fs, version, globalThis.process) : version,
 };

@@ -5,8 +5,8 @@
 export interface TwinRedirectTarget {
   /** Published twin package name (e.g. `'esbuild-wasm'`). */
   readonly packageName: string;
-  /** Twin version rule relative to the installed trigger package version. */
-  readonly version: 'same-as-trigger';
+  /** The installed trigger package's version, or the one its project pins (`versionOf`). */
+  readonly version: 'same-as-trigger' | 'pinned-by-project';
 }
 
 export interface TwinCatalogueEntry {

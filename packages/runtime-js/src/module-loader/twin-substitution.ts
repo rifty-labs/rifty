@@ -10,7 +10,7 @@ export interface TwinRedirectRule {
   readonly redirects: Readonly<Record<string, string>>;
   readonly twin: {
     readonly packageName: string;
-    readonly version: 'same-as-trigger';
+    readonly version: 'same-as-trigger' | 'pinned-by-project';
   };
 }
 
@@ -26,7 +26,7 @@ export interface TwinRedirectEvent {
 }
 
 export interface TwinSubstitutionOptions {
-  /** Only a resolved CommonJS main, never imports, preloads or require.resolve. */
+  /** Only the program's main, never what it imports, preloads or require.resolve. */
   readonly mainSource?: (fs: FsSync, id: string, dir: string | null) => string | undefined;
   readonly accepts?: (
     name: string,
@@ -36,6 +36,8 @@ export interface TwinSubstitutionOptions {
     fs: FsSync,
     dir: string,
   ) => boolean;
+  /** The twin's version for an installed package's; its own by default. Throws where there is none. */
+  readonly versionOf?: (name: string, version: string, fs: FsSync) => string;
   /** Synchronous prefilter before type-marker traversal or lazy catalogue access. */
   readonly matches?: (path: string, name: string | undefined) => boolean;
   /** A child can obtain the provider synchronously on first use. */
@@ -113,18 +115,22 @@ export function createTwinSubstitutionHook(
         options.catalogue.map((rule) => [rule.packageName, { rule, provider: options }]),
       );
       const subpath = realPath.slice(owner.dir === '/' ? 1 : owner.dir.length + 1);
-      const version = typeof owner.pkg.version === 'string' ? owner.pkg.version.trim() : '';
-      if (options.accepts && !options.accepts(packageName, version, subpath, bytes, vfs, owner.dir))
+      const installed = typeof owner.pkg.version === 'string' ? owner.pkg.version.trim() : '';
+      if (
+        options.accepts &&
+        !options.accepts(packageName, installed, subpath, bytes, vfs, owner.dir)
+      )
         return;
       let { rule, provider } = rules.get(packageName) ?? {};
       const request = () =>
-        options.onMissingRule?.(packageName, version || 'unknown', subpath, bytes);
+        options.onMissingRule?.(packageName, installed || 'unknown', subpath, bytes);
       if (!rule) {
         provider = request();
         rule = provider?.catalogue.find((item) => item.packageName === packageName);
       }
       if (!rule || !Object.hasOwn(rule.redirects, subpath)) return;
       if (rule.installedSource !== undefined && utf8.decode(bytes) === rule.installedSource) return;
+      const version = options.versionOf?.(packageName, installed, vfs) ?? installed;
       const feature = `twin-catalogue.${packageName}@${version || 'unknown'}`;
       if (!satisfies(version, rule.admittedRange)) {
         throw new NotImplementedError(
