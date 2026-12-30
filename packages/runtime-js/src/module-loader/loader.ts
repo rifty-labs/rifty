@@ -3,7 +3,7 @@ import { closeTurn, openTurn, runTurn } from '@riftydev/io/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { joinPath, linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
-import { __setCreateRequireImpl } from '../builtins/module.ts';
+import { type ModuleInstance, __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports, publishMainModule, runEsmMain } from '../builtins/node-entry-main.ts';
 import { nameEvalScript } from '../internal/error-stack-hook.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
@@ -15,7 +15,7 @@ import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-real
 import { callNoting } from '../internal/throw-place.ts';
 import { publishRuntimeGlobal } from '../internal/worker-globals.ts';
 import { takeBuiltinNames } from './builtin-names.ts';
-import { CJS_CACHE_MISS, tryLoadCachedCjs, visibleModule } from './cjs-cache.ts';
+import { CJS_CACHE_MISS, importedModule, tryLoadCachedCjs, visibleModule } from './cjs-cache.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import type { CjsAnalysis } from './cjs-source-rewrite.ts';
 import {
@@ -401,8 +401,8 @@ function createModuleLoaderCore(
     if (own || !nodeModule.asked() || cjsCache()[id]?.loaded)
       return executeCjs(resolved, importedCjsDeps(resolved));
     const options = hooks.active ? hooks.loading.importedOptions(resolved) : undefined;
-    nodeModule.Module._load(id, undefined, pendingMain?.id === id, options);
-    return (cjsCache()[id] ?? registry.get(id) ?? { exports: {} }).exports;
+    const load = () => nodeModule.Module._load(id, undefined, pendingMain?.id === id, options);
+    return importedModule(id, registry, cjsCache, load).exports;
   };
 
   const deps = {
@@ -571,7 +571,7 @@ function createModuleLoaderCore(
 
   const loader: ModuleLoader = {
     require(specifier, from = cwd) {
-      if (hooks.active || nodeModule.asked()) {
+      if (hooks.active || nodeModule.asked(deps.modulePrototype as ModuleInstance)) {
         const inside = vfs.statSyncOrNull(from)?.isDirectory;
         return detachedRequire(inside ? joinPath(from, '[module]') : from)(specifier);
       }

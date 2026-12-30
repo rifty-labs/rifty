@@ -51,3 +51,16 @@ export function cachedExports(
   if (runningEsmText.has(visible) && !visible.loaded) throw requireCycleError(visible.filename);
   return visible.exports;
 }
+
+/** Node's CommonJS translator reads a new module after `load`: `{}` unless that loaded the file, never an earlier load. */
+export function importedModule(
+  id: string,
+  registry: ModuleRegistry,
+  cache: () => Record<string, CjsModule>,
+  load: () => unknown,
+): { readonly exports: unknown } {
+  const earlier = registry.get(id);
+  load();
+  const made = registry.get(id);
+  return cache()[id] ?? (made === earlier ? undefined : made) ?? { exports: {} };
+}
