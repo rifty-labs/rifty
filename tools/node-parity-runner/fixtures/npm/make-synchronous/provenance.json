@@ -1,0 +1,30 @@
+{
+  "node": "v24.16.0",
+  "npm": "11.21.3",
+  "packages": [
+    {
+      "name": "make-synchronous",
+      "version": "3.0.0",
+      "file": "make-synchronous-3.0.0",
+      "tarball": "https://registry.npmjs.org/make-synchronous/-/make-synchronous-3.0.0.tgz",
+      "integrity": "sha512-Of/n4wEfjCIsz0AlumNnbWRRQxtNSnxqh2fElpjwMk8tFcQhZ8237uyJCtZRqm2yPMc9aQxmHmaRO8m8aEKKjg==",
+      "bytes": 8531
+    },
+    {
+      "name": "tagged-tag",
+      "version": "1.0.0",
+      "file": "tagged-tag-1.0.0",
+      "tarball": "https://registry.npmjs.org/tagged-tag/-/tagged-tag-1.0.0.tgz",
+      "integrity": "sha512-yEFYrVhod+hdNyx7g5Bnkkb0G6si8HJurOoOEgC8B/O0uXLHlaey/65KRv6cuWBNhBgHKAROVpc7QyYqE5gFng==",
+      "bytes": 1452
+    },
+    {
+      "name": "type-fest",
+      "version": "6.0.3",
+      "file": "type-fest-6.0.3",
+      "tarball": "https://registry.npmjs.org/type-fest/-/type-fest-6.0.3.tgz",
+      "integrity": "sha512-MOJXegkac3h+sWdVb6VY/ACclsa71z3BprNpedGV8ljIzYCo+LRWgyIkWhidKNoiNJOb6kUds1pNCyzQ2p6hJQ==",
+      "bytes": 322080
+    }
+  ]
+}
