@@ -767,7 +767,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       new Promise((resolve) => hostSetTimeout(resolve, 0));
     await drainGuestMicrotasks();
     // Node's run loop: drain, `'beforeExit'`, again while it left work or threw a handled error.
-    for (let again = true; again && !retired(); ) {
+    for (let again = true; (again || holdsLoop()) && !retired(); ) {
       while (holdsLoop()) {
         await new Promise<void>((resolve) => {
           wakeLifecycle = resolve;
@@ -782,6 +782,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       });
       await new Promise<void>((resolve) => afterBeforeExitTurns(resolve));
       again ||= holdsLoop();
+      // A host turn, as the root's: a kill and the parent get theirs, a longer chain of jobs its end.
+      await drainGuestMicrotasks();
     }
     // A handled throw interrupts the natural 'exit' emission, not the final status read.
     invokeGuest(() => life.beginNatural());

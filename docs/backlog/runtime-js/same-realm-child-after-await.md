@@ -21,6 +21,8 @@ held for the child, and `process.exit()` of the child stops no continuation. Lin
 | a chain of three `CompressionStream` | 3 | 1 |
 | a loop of `await` over `fs.realpath.native`, `util.promisify(fs.exists)` or `(await fs.promises.mkdtempDisposable(p)).remove()` | all | can end early, exit 0 |
 | `Promise.resolve().then(writeFile)`, then `process.exit()`; the same after a `Blob` read, `subtle`, `WebAssembly`, `timers/promises`, `dns.promises.lookup('127.0.0.1')`, a step of `fs.promises.glob`, a buffered `dir.read(cb)` | no file | the file |
+| `process.on('beforeExit', async () => { await null; throw new Error('x') })` | child exits 1 | child exits 0, the parent gets the rejection, as from the child's body |
+| the same with `process.exit(3)` for the throw | child exits 3 | child exits 3; a host without `installEventLoopKeepalive`'s traps also gets the exit signal as a rejection |
 
 `fs`, `zlib`, `exec`, `crypto.randomBytes`, `pbkdf2`, `generateKeyPair` and `dns` hold: each is bound to the child as a module of its
 own (parity `dns/same-realm-child`, `child_process/same-realm-fs-after-await`), a `FileHandle`, a `Dir` and a glob to the child that opened them. Children with a Worker (Workbench, the SDK with a Service Worker) are not affected.
