@@ -699,7 +699,7 @@ test('the port follows the preview and the external action names a separate tab'
     await expect(external).toBeInViewport({ ratio: 0.99 });
     await expect
       .soft(external)
-      .toContainText(/:5174.*new tab/is, { useInnerText: true, timeout: 1200 });
+      .toContainText(/:5174.*preview/is, { useInnerText: true, timeout: 1200 });
   }
 });
 
@@ -716,6 +716,10 @@ test('chat drafts and commit messages have the same visible outline as connectio
   const draft = await border(page.locator('.rf-ai__compose'));
   await page.locator('.rf-scm__message').focus();
   const focused = await border(page.locator('.rf-scm__message'));
+  await page.getByRole('textbox', { name: 'Message', exact: true }).focus();
+  await expect
+    .soft(page.locator('.rf-ai__compose'))
+    .toHaveCSS('outline-color', focused, { timeout: 800 });
   await page.getByRole('button', { name: 'Set up model' }).click();
   const field = await border(page.getByLabel('Model', { exact: true }));
   expect([message, draft]).toEqual([field, field]);
@@ -767,9 +771,9 @@ test('compact file extensions sit inside names and the new tab action names the 
       const action = page.getByRole('button', { name: 'Open preview in new tab' });
       expect
         .soft(await action.innerText())
-        .toMatch(width >= 700 ? /preview in new tab/i : /:5174.*New tab/s);
+        .toMatch(width >= 700 ? /preview in new tab/i : /:5174.*Preview/s);
       expect
-        .soft(width - (await bounds(action.locator('span:visible'))).right)
+        .soft(width - (await bounds(action.locator(':scope > span:visible'))).right)
         .toBeGreaterThanOrEqual(10);
     }
   }

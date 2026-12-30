@@ -723,6 +723,9 @@ body {
     grid-template-rows: 34px 32px;
     grid-template-columns: minmax(0, 1fr) clamp(184px, 100vw - 484px, 308px) minmax(0, 1fr);
   }
+  .rf-header[data-tools="true"]:has(.rf-views[data-split]) {
+    grid-template-columns: minmax(0, 1fr) clamp(210px, 100vw - 484px, 308px) minmax(0, 1.4fr);
+  }
   .rf-header .rf-header__actions {
     margin-left: auto;
   }
@@ -732,8 +735,12 @@ body {
   .rf-header__divider {
     margin-inline: 5px 1px;
   }
-  .rf-process:has(button) {
-    margin-right: clamp(12px, 10vw - 56px, 36px);
+  /* Keep room for Save and keep the running project beside its name. */
+  .rf-current-project {
+    width: clamp(214px, 50vw - 166px, 260px);
+  }
+  .rf-process {
+    margin-inline: 8px auto;
   }
   .rf-process:has(button) .rf-livepill {
     padding-inline: 8px;
@@ -1306,8 +1313,8 @@ body {
       left: 0;
       bottom: 0;
       width: 16px;
-      font-size: 11px;
-      font-weight: 600;
+      font-size: 11.5px;
+      font-weight: 650;
       text-align: center;
       border-radius: 3px;
       background: color-mix(in srgb, currentColor 13%, transparent);
@@ -1322,6 +1329,16 @@ body {
   }
   .rf-scm__action {
     height: 28px;
+    font-size: 12.5px;
+  }
+  .rf-scm__action:only-child {
+    grid-column: 1 / -1;
+    gap: 5px;
+    & svg {
+      display: block;
+      width: 14px;
+      height: 14px;
+    }
   }
   .rf-scm__action:first-child {
     font-weight: 560;
@@ -1332,7 +1349,7 @@ body {
     background: transparent;
     border: 0;
   }
-  .rf-scm__action svg {
+  .rf-scm__action:not(:only-child) svg {
     display: none;
   }
 }
@@ -2614,8 +2631,12 @@ button.rf-status__item:is(:disabled, [aria-disabled="true"]) {
   align-items: center;
   margin-inline: 2px 14px;
 }
-.rf-status__export span {
+button.rf-status__export[aria-disabled="true"] {
   color: var(--rf-text-faint);
+  border-color: transparent;
+}
+.rf-status__export span {
+  color: var(--rf-text-muted);
   font-weight: 450;
 }
 .rf-status__export {

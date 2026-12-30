@@ -65,7 +65,9 @@ test('the compact port and preview link stay legible with browser details a keyp
       .soft(await port.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize)))
       .toBeGreaterThanOrEqual(12);
     const open = page.getByRole('button', { name: 'Open preview in new tab' });
-    expect.soft(await open.innerText()).toMatch(width >= 700 ? /preview in new tab/i : /New tab/);
+    expect.soft(await open.innerText()).toMatch(width >= 700 ? /preview in new tab/i : /Preview/);
+    await expect.soft(open).not.toHaveCSS('box-shadow', 'none', { timeout: 500 });
+    await expect.soft(port).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 500 });
     const storage = page.locator('[data-storage-badge]');
     await storage.press('Enter');
     const info = page.getByRole('region', { name: 'Browser details' });
@@ -606,6 +608,12 @@ for (const scale of [1, 1.5, 2]) {
       await page.getByRole('button', { name: 'Split editor and preview' }).click();
       await expect(page.getByTestId('preview')).toBeInViewport();
       await expect(rows.first()).toContainText('hmr update /src/main.js');
+      const key = (await page
+        .getByTestId('terminal')
+        .locator('.rf-terminal__prompt-hint kbd')
+        .boundingBox())!;
+      const bar = (await page.locator('.rf-statusbar').boundingBox())!;
+      expect.soft(bar.y - key.y - key.height).toBeGreaterThanOrEqual(5);
       const head = (await page.locator('.rf-console__head').boundingBox())!;
       expect
         .soft((await rows.first().boundingBox())!.y - head.y - head.height)
@@ -810,10 +818,13 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   await expect(files).toBeInViewport();
   await page.getByRole('textbox', { name: 'Message', exact: true }).focus();
   expect(await accented()).toEqual([false, false, false]);
-  await expect(page.locator('.rf-ai__head')).toHaveCSS('box-shadow', /rgb\(199, 240, 90\)/, {
-    timeout: 800,
-  });
-  expect(await fill(page.locator('.rf-ai__head strong'))).toBe('rgba(0, 0, 0, 0)');
+  await expect
+    .soft(page.locator('.rf-ai__head strong'))
+    .toHaveCSS('box-shadow', /rgb\(199, 240, 90\)/, {
+      timeout: 800,
+    });
+  expect.soft(await fill(page.locator('.rf-ai__head strong'))).toBe(focused);
+  await expect.soft(page.locator('.rf-ai__head')).toHaveCSS('box-shadow', 'none', { timeout: 500 });
   expect.soft(await bottomInset(page.locator('.rf-ai__head strong'))).toBe(inset);
 });
 

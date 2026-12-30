@@ -340,7 +340,8 @@ test('external preview uses one line beside all four files with or without chat'
       await page.getByRole('button', { name: '+chat', exact: true }).click();
       await page.getByRole('button', { name: 'Show editor', exact: true }).click();
     }
-    const caption = open.getByText(width < 700 ? 'New tab' : 'Preview in new tab', { exact: true });
+    const caption = open.locator(':scope > span:visible');
+    expect.soft(await caption.innerText()).toBe(width < 700 ? 'Preview' : 'Preview in new tab');
     await expect.soft(caption).toBeInViewport({ ratio: 0.99, timeout: 700 });
     const lines = await caption.evaluate((node) => {
       const label = document.createRange();
@@ -511,11 +512,11 @@ test('compact Split keeps the files, server and all preview actions on a single 
     }
     await preview.getByRole('combobox', { name: 'Preview server' }).focus();
     const accent = await preview
-      .locator('.rf-preview__chrome')
+      .locator('.rf-preview__address')
       .evaluate((el) => getComputedStyle(el).boxShadow);
     expect.soft(accent).toContain('rgb(199, 240, 90)');
     await expect
-      .soft(preview.locator('.rf-preview__address'))
+      .soft(preview.locator('.rf-preview__chrome'))
       .toHaveCSS('box-shadow', 'none', { timeout: 300 });
     let previous: number | undefined;
     for (const name of ['Reload preview', 'Copy preview URL', 'Open preview in new tab']) {
@@ -647,9 +648,17 @@ test('the tablet toolbar groups the live project controls without moving Stop on
   const stop = header.getByRole('button', { name: 'Stop project process' });
   const chat = header.getByRole('button', { name: '+chat' });
   const before = (await stop.boundingBox())!;
+  const chip = (await header.locator('.rf-chip').boundingBox())!;
+  const git = (await header.getByRole('button', { name: 'Show Git panel' }).boundingBox())!;
+  const search = (await header.locator('.rf-cmdbar').boundingBox())!;
+  const view = (await header.locator('.rf-views').boundingBox())!;
+  const left = search.x - git.x - git.width;
+  const right = view.x - search.x - search.width;
+  expect.soft(Math.abs(left - right)).toBeLessThanOrEqual(24);
   expect.soft(await stop.innerText()).toBe('Stop');
   const live = (await header.locator('.rf-livepill').boundingBox())!;
   expect.soft(before.x - live.x - live.width).toBeLessThanOrEqual(10);
+  expect.soft(live.x - chip.x - chip.width).toBeLessThanOrEqual(110);
   expect.soft((await chat.boundingBox())!.x - before.x - before.width).toBeGreaterThanOrEqual(24);
   await page.getByTestId('editor').locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
@@ -823,7 +832,14 @@ test('the locked Export command and its explanation are visually distinct', asyn
   await expect(condition).toBeHidden();
   await expect(editor).toBeFocused();
   await expect(action.locator('svg')).toBeVisible();
-  await expect(action).toHaveCSS('border-top-width', '1px');
+  await expect.soft(action).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)', { timeout: 600 });
+  await expect
+    .soft(action)
+    .toHaveCSS(
+      'color',
+      await page.locator('.rf-statusbar').evaluate((el) => getComputedStyle(el).color),
+      { timeout: 600 },
+    );
   await expect(action).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(action).toHaveCSS('box-shadow', 'none');
 });

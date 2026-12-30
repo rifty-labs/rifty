@@ -38,12 +38,13 @@
   terminals run independently. The empty prompt shows the Ctrl+C shortcut
   while the project runs. With the panel hidden, the status bar shows
   whether the selected terminal is busy.
-  A picker lists every session when the tabs overflow.
+  A picker lists every session when the tabs overflow. Tall, narrow
+  terminals put session controls above the tabs.
 - Browser storage details show the site's current usage estimate when
   available. Hover, focus or tap an unavailable Export button for the reason.
   Export the active project's archive here or from its menu once it stops.
-- The default Git panel shows folders under filenames with Stage and
-  Unstage in one column. Discard follows Stage and asks for confirmation. Commit and
+- The default Git panel shows folders under filenames. Unstage fills
+  the space used by Stage and Discard. Discard asks for confirmation. Commit and
   Ctrl+Enter or Cmd+Enter require staged changes and a message. The
   panel shows the next step.
 - Stop the project or run it again from the header. CLI

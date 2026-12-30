@@ -118,6 +118,10 @@
     color: var(--rf-text-dim);
   }
 }
+/* Leave room below the shortcut when the prompt has spare rows. */
+.rf-editorarea[data-narrow-split="true"] .rf-terminal__prompt-hint:not([hidden]) {
+  height: max(18px, 100% - 5px);
+}
 .rf-terminal-tab__close {
   margin-left: 4px;
 }
@@ -229,61 +233,6 @@
     margin-left: 2px;
   }
 }
-/* Make room for actions above the tabs when the console is narrow but tall enough. */
-@container (min-width: 380px) and (max-width: 465px) and (min-height: 244px) {
-  .rf-console:has(.rf-terminal-tab + .rf-terminal-tab) {
-    & .rf-console__head,
-    & .rf-console__pane {
-      --rf-session-row: 34px;
-      --rf-help-width: 62px;
-      --rf-tools-pad: 7px;
-    }
-    & .rf-console__head {
-      height: calc(var(--rf-consolehead-h) + var(--rf-session-row));
-      padding-bottom: var(--rf-session-row);
-      position: relative;
-    }
-    & .rf-terminal-choices {
-      display: flex;
-      position: absolute;
-      inset: calc(var(--rf-consolehead-h) - 1px) 0 auto;
-      height: var(--rf-session-row);
-      border-top: 1px solid var(--rf-divider);
-    }
-    & .rf-terminal-tabs {
-      flex: 1;
-    }
-    & .rf-terminal-tabs .rf-terminal-tab {
-      padding-inline: 12px 7px;
-    }
-    & .rf-terminal-tab--problems {
-      padding-inline: 6px 10px;
-      margin-right: 0;
-    }
-    & .rf-switcher {
-      gap: 4px;
-      padding-inline: 7px;
-      margin-left: 0;
-    }
-    & .rf-terminal-action {
-      gap: 4px;
-      width: auto;
-      margin-left: 3px;
-      padding-inline: 7px;
-      font: 500 12px / 18px var(--rf-font-sans);
-      color: var(--rf-text-dim);
-    }
-    & .rf-terminal-action span,
-    & .rf-terminal-modehint__named,
-    & .rf-terminal-modehint summary span,
-    & .rf-switcher__kind {
-      display: inline;
-    }
-    & .rf-terminal-modehint__compact {
-      display: none;
-    }
-  }
-}
 @container (min-width: 680px) {
   .rf-terminal-tabsbar {
     padding-right: 16px;
@@ -344,7 +293,7 @@
   }
 }
 
-@container (min-width: 475px) and (max-width: 545px) {
+@container (min-width: 475px) and (max-width: 545px) and (height < 218px) {
   .rf-console:has(.rf-terminal-tab + .rf-terminal-tab) {
     & .rf-console__head,
     & .rf-console__pane {
@@ -369,15 +318,77 @@
       font-size: 12.5px;
     }
     & .rf-switcher {
-      margin-inline: 4px;
+      margin-inline: 8px;
+      padding-inline: 3px;
+      box-shadow: none;
+      background: transparent;
     }
     & .rf-switcher__short {
       display: inline;
     }
     & .rf-terminal-action {
-      background: var(--rf-hover);
       width: 24px;
       height: 24px;
+    }
+  }
+}
+
+/* Make room for actions above the tabs when the console is narrow but tall enough. */
+@container (min-width: 380px) and (max-width: 545px) and (min-height: 218px) {
+  .rf-console:has(.rf-terminal-tab + .rf-terminal-tab) {
+    & .rf-console__head,
+    & .rf-console__pane {
+      --rf-session-row: 38px;
+      --rf-help-width: 62px;
+      --rf-tools-pad: 7px;
+    }
+    & .rf-console__head {
+      height: calc(var(--rf-consolehead-h) + var(--rf-session-row));
+      padding-bottom: var(--rf-session-row);
+      position: relative;
+    }
+    & .rf-terminal-choices {
+      display: flex;
+      position: absolute;
+      inset: calc(var(--rf-consolehead-h) - 1px) 0 auto;
+      height: var(--rf-session-row);
+      border-top: 1px solid var(--rf-divider);
+    }
+    & .rf-terminal-tabs {
+      flex: 1;
+    }
+    & .rf-terminal-tabs .rf-terminal-tab {
+      padding-inline: 12px 7px;
+    }
+    & .rf-terminal-tabs .rf-terminal-tab__close {
+      width: 24px;
+      margin-left: 5px;
+    }
+    & .rf-terminal-tab--problems {
+      padding-inline: 6px 10px;
+      margin-right: 0;
+    }
+    & .rf-switcher {
+      gap: 4px;
+      padding-inline: 7px;
+      margin-inline: 0 12px;
+    }
+    & .rf-terminal-action {
+      gap: 4px;
+      width: auto;
+      margin-left: 3px;
+      padding-inline: 7px;
+      font: 500 12px / 18px var(--rf-font-sans);
+      color: var(--rf-text-dim);
+    }
+    & .rf-terminal-action span,
+    & .rf-terminal-modehint__named,
+    & .rf-terminal-modehint summary span,
+    & .rf-switcher__kind {
+      display: inline;
+    }
+    & .rf-terminal-modehint__compact {
+      display: none;
     }
   }
 }

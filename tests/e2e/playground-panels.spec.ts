@@ -207,7 +207,7 @@ test('hover keeps the extension and Close visible without moving the filename or
   );
 });
 
-test('narrow Split keeps the server, selected shell and all controls in one row', async ({
+test('narrow Split keeps the server and shell together and separates controls in a tall terminal', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 720, height: 760 });
@@ -226,7 +226,9 @@ test('narrow Split keeps the server, selected shell and all controls in one row'
   for (let i = 0; i < 3; i++) await add.click();
   const picker = page.getByRole('combobox', { name: 'Switch terminal' });
   await picker.selectOption({ label: 'Terminal 1' });
-  await expect.soft(picker.locator('..')).toContainText('5 tabs', {
+  const caption = picker.locator('..').locator(':scope > span');
+  await expect(picker.getByRole('option')).toHaveCount(5);
+  await expect.soft(caption).toHaveText('5 tabs', {
     useInnerText: true,
     timeout: 900,
   });
@@ -269,6 +271,16 @@ test('narrow Split keeps the server, selected shell and all controls in one row'
   await expect(page.locator('.rf-terminal-modehint[open]')).toContainText('Ctrl+C');
   await page.keyboard.press('Escape');
   const handle = page.getByRole('separator', { name: /^Resize console/ });
+  await handle.press('Shift+ArrowUp');
+  await handle.press('Shift+ArrowUp');
+  const expanded = (await add.boundingBox())!;
+  const list = (await picker.boundingBox())!;
+  expect.soft((await tabs.boundingBox())!.y).toBeGreaterThanOrEqual(expanded.y + expanded.height);
+  expect.soft(expanded.x - list.x - list.width).toBeGreaterThanOrEqual(10);
+  await expect.soft(caption).toHaveText('All 5 terminals', { useInnerText: true, timeout: 700 });
+  await expect.soft(add).toHaveText('New terminal', { useInnerText: true, timeout: 700 });
+  await expect(server).toBeInViewport({ ratio: 0.99 });
+  await expect(shell).toBeInViewport({ ratio: 0.99 });
   await handle.press('Home');
   const consolePanel = page.getByTestId('terminal-panel');
   expect((await consolePanel.locator('.rf-console__head').boundingBox())!.height).toBeLessThan(45);
@@ -537,6 +549,8 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
     return contents.getBoundingClientRect().width;
   });
   expect.soft(single.width - labelWidth).toBeGreaterThanOrEqual(14);
+  expect.soft(single.x + single.width).toBe(revert.x + revert.width);
+  await expect.soft(unstage.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 700 });
   const shortFile = (await short.boundingBox())!;
   expect.soft(single.y + single.height / 2).toBeCloseTo(shortFile.y + shortFile.height / 2, 0);
   expect.soft((await stage.boundingBox())!.x).toBe((await unstage.boundingBox())!.x);
@@ -628,7 +642,7 @@ test('in a compact Git panel the first file keeps its actions when another file 
   await expect(undo).toBeVisible({ timeout: 30_000 });
   const position = (await undo.boundingBox())!;
   expect.soft(position.x).toBe(first.x);
-  expect.soft(position.width).toBe(first.width);
+  expect.soft(position.x + position.width).toBe(last.x + last.width);
   expect.soft(position.y).toBe(first.y);
   const staged = (await path.boundingBox())!;
   expect.soft(position.y + position.height / 2).toBeCloseTo(staged.y + staged.height / 2, 0);
