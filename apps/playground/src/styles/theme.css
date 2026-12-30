@@ -697,7 +697,7 @@ body {
   .rf-header .rf-cmdbar {
     flex-basis: 96px;
     max-width: 290px;
-    padding-inline: 6px;
+    padding-inline: 8px;
     gap: 4px;
     font-variation-settings: "opsz" 32;
   }

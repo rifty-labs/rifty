@@ -267,11 +267,19 @@
   .rf-tabs[data-compact] .rf-tab__label {
     font-variation-settings: "opsz" 32;
   }
-  .rf-tabs[data-compact]:not([data-rows]) .rf-tab__label {
-    font-size: 12.5px;
+  @media (min-width: 600px) {
+    .rf-tabs[data-compact]:not([data-rows]) .rf-tab__label {
+      font-size: 12.5px;
+    }
   }
   .rf-tab:not([data-active="true"], :hover, :focus-within) .rf-tab__close {
     opacity: 0.72;
+  }
+}
+@media (max-width: 599px) {
+  .rf-tab__close {
+    width: 28px;
+    height: 28px;
   }
 }
 .rf-tab + .rf-tab::before {
