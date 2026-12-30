@@ -388,7 +388,7 @@ const matrices = [
       [
         '`add <pathspec…>` / `add .` / `-A` / `-u` / `-f`',
         '⚠️',
-        "An unmatched pathspec prevents staging. Missing tracked files stage as deletions. Use `-f` to include ignored files. Explicit operand diagnostics and replacement writes can differ from Git (backlog `shell/git-add-paths`). No pathspec prints git's `Nothing specified, nothing added.` (exit 0). Unknown flags throw `NotImplementedError('git.add.<flag>')` (exit 128).",
+        "An unmatched pathspec prevents staging, as does one beyond a symbolic link or inside a submodule, and a run inside a submodule without its repository. Missing tracked files stage as deletions. Use `-f` to include ignored files. Explicit operand diagnostics and replacement writes can differ from Git (backlog `shell/git-add-paths`). No pathspec prints git's `Nothing specified, nothing added.` (exit 0). Unknown flags throw `NotImplementedError('git.add.<flag>')` (exit 128).",
       ],
       [
         '`.gitignore` honored',
