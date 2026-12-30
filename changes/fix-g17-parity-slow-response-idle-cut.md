@@ -1,0 +1,1 @@
+- Parity: the `http/socket-order` matrix has a slow answer whose rest comes after the server's keep-alive limit (`S,WWs,`); an idle limit that cuts an answer on its way now reds it (G17). A scene stops waiting for a part once its socket's read side ended.
