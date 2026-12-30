@@ -370,9 +370,10 @@ export async function stashChanges(
   for (const { path, target, index } of edits) {
     const file = target && (target.mode === 0o100644 || target.mode === 0o100755);
     const bytes = file ? await ends.toWorktree(path, target.bytes) : target?.bytes;
-    if (target) await placeEntry(io, abs, path, target.mode, bytes);
-    else await removeFile(io, abs, path);
-    if ((index && !restoreIndex) || conflicts.size) staged.set(path, target);
+    const stat = target && (await placeEntry(io, abs, path, target.mode, bytes));
+    if (!target) await removeFile(io, abs, path);
+    if ((index && !restoreIndex) || conflicts.size)
+      staged.set(path, target && { ...target, ...(stat && { stat }) });
   }
   await writeStaged(repo, staged, conflicts);
   await retire();

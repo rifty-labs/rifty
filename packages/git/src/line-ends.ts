@@ -189,15 +189,13 @@ export class LineEnds {
 
   /**
    * The same, to tell whether the file is changed. As in git, one of another size than the index
-   * remembers is, if in line ends alone: `status` shows it, and nothing overwrites it. Where the
-   * index remembers no size (0, after a stash), only the file git writes for the blob is unchanged.
+   * remembers is, if in line ends alone: `status` shows it, and nothing overwrites it. The size 0
+   * remembers nothing: the content decides.
    */
   async toCompare(path: string, bytes: Uint8Array): Promise<Uint8Array> {
-    const blob = await this.toGit(path, bytes);
-    if (blob === bytes) return bytes;
-    const size = (await this.#index.entry(path))?.size;
-    if (size) return size === bytes.length ? blob : bytes;
-    return isWritten(await this.#conversion(this.#reading, path), blob, bytes) ? blob : bytes;
+    const entry = await this.#index.entry(path);
+    if (!entry || (entry.size && entry.size !== bytes.length)) return bytes;
+    return this.toGit(path, bytes);
   }
 
   /** The bytes git writes for the blob of `path`. */
@@ -214,14 +212,22 @@ export function readsAsGit(
 ): OperationFs {
   const root = `${normalizePath(dir)}/`.replace(/\/+$/, '/');
   let ends: Promise<LineEnds> | undefined;
+  const written = new Set<string>();
   const over = (fs: GitFs): GitFs => ({
     ...fs,
     promises: {
       ...fs.promises,
+      async writeFile(path, data, options) {
+        await fs.promises.writeFile(path, data, options);
+        const at = normalizePath(path);
+        // It is as it was written: read back for its stat, it is no edit to convert.
+        written.add(at);
+        if (at.endsWith('/index')) ends = undefined;
+      },
       async readFile(path, options) {
         const data = await fs.promises.readFile(path, options);
         const at = typeof data === 'string' || !data ? '' : normalizePath(path);
-        if (!at.startsWith(root) || at.startsWith(`${root}.git/`)) return data;
+        if (!at.startsWith(root) || at.startsWith(`${root}.git/`) || written.has(at)) return data;
         const bytes = data as Uint8Array;
         if (!hasCrlf(bytes)) return bytes;
         ends ??= LineEnds.open(disk.fs, dir);
