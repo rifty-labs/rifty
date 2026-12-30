@@ -1,0 +1,1 @@
+- `fetch` of a `data:` or `blob:` URL answers while a program has a global undici dispatcher, as in Node, which asks none for them: a `data:` URL of 48 KB or more, and any `blob:`, never settled there. Ink's Yoga reads its wasm so, `gemini-cli` hung on it. A body of theirs that nobody reads no longer holds the process.

@@ -1,0 +1,2 @@
+- A repository on a site the host lists in `corsProxy` clones and fetches without `RIFTY_GIT_CORS_PROXY` (ADR-0742).
+- A pack cut in the middle, by a proxy with a size limit for one, ends in the words of git and a hint at `--depth 1`; it was `Expected "8193 bytes of pkt-line data" …` or `aborted`. The repository was left as it was before too.

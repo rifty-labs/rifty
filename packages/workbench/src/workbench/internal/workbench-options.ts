@@ -1,5 +1,6 @@
 import { normalizePreviewPrefix, validateGuestMaxCpus } from '@riftydev/io';
-import { loopbackHost } from '@riftydev/io/internal/primitives';
+import { type CorsProxy, loopbackHost } from '@riftydev/io/internal/primitives';
+import { corsProxyOption } from '@riftydev/net';
 import {
   DEFAULT_READY_TIMEOUT_MS,
   configurePreviewServiceWorkerUrl,
@@ -80,6 +81,11 @@ export interface WorkbenchOptions {
    * downloaded by the first command that needs it.
    */
   readonly npmImageMode?: NpmImageMode;
+  /**
+   * The proxy for the listed `https:` origins, which let no page read them (GitHub's archives and
+   * git): `fetch`, `http(s)`, git and the original npm go to `<url>/<host>/<path>` (ADR-0742).
+   */
+  readonly corsProxy?: CorsProxy;
   /**
    * Guest programs see min(host logical cores, this) CPUs (ADR-0629): a positive integer;
    * omission keeps 4.
@@ -171,6 +177,10 @@ export function validateWorkbenchOptions(
       );
     }
   }
+  const corsProxy =
+    root.corsProxy === undefined
+      ? undefined
+      : corsProxyOption(root.corsProxy, urlContext.apiBaseUrl.href);
   const maxCpus =
     root.maxCpus === undefined ? undefined : validateGuestMaxCpus(root.maxCpus, 'maxCpus');
   const publicProjectRoot =
@@ -244,6 +254,7 @@ export function validateWorkbenchOptions(
       packageAcquisition,
       ...(npmImageUrl && { npmImageUrl: npmImageUrl.href }),
       ...(npmImageMode && { npmImageMode }),
+      ...(corsProxy && { corsProxy }),
       ...(maxCpus === undefined ? {} : { maxCpus }),
       ...(publicProjectRoot === undefined ? {} : { publicProjectRoot }),
     }),

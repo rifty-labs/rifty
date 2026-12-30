@@ -160,3 +160,13 @@ the request's `'close'`; in one process rifty the other way round, the bytes cam
 
 Owner net; trigger: the next goal (Node's http objects as streams) or a consumer hitting a missing
 `'close'`. RED first: the 8b rows.
+
+## `ref()` and `unref()` of a request's socket: what is left (2026-12-29, reviews of `client-socket-ref`)
+
+- `process.getActiveResourcesInfo()` during a request to the outside names two sockets, Node one; from a timer's callback after `unref()` Node still names its `Timeout`.
+- `req.reusedSocket` of a keep-alive agent is always `false`: `net/http-client-socket-reuse`.
+- Server and client in one process, both `unref()`ed: Node waits for the server's connection to close, rifty ends at once.
+- An answer of 1 MB nobody reads holds rifty longer than Node (the same before `ref()` was there).
+- On a Node host alone (the parity runner; both browser hosts deliver it all): `unref()`, then `end()` with 8 MB to a slow server outside:
+  the program ends before the host's `fetch` has sent it. `fetch` does not tell when an upload is away.
+- `unref()` with an upload over the window (2.5 MB) to a server that is busy: rifty ends when the server has read it, Node when the kernel has it.

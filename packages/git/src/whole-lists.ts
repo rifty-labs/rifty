@@ -3,6 +3,7 @@
  * error too, for all the server has: `fetch --prune` then deletes what was in the rest.
  */
 import type { GitHttpResponse, HttpClient } from 'isomorphic-git';
+import { brokenOff } from './errors.ts';
 
 const ascii = new TextDecoder('latin1');
 
@@ -46,19 +47,30 @@ async function collect(body: AsyncIterable<Uint8Array> | Iterable<Uint8Array>) {
   return new Uint8Array(await new Blob(chunks as BlobPart[]).arrayBuffer());
 }
 
+/** A pack whose connection is lost under it. */
+async function* toItsEnd(body: AsyncIterable<Uint8Array> | Iterable<Uint8Array>) {
+  try {
+    yield* body;
+  } catch (error) {
+    throw brokenOff(error);
+  }
+}
+
 export function refusesBrokenLists(http: HttpClient): HttpClient {
   return {
     async request({ body, ...request }): Promise<GitHttpResponse> {
       let listed = request.url.includes('/info/refs?service=');
       let sent = body;
-      if (body !== undefined && request.url.endsWith('/git-upload-pack')) {
+      const isPack = body !== undefined && request.url.endsWith('/git-upload-pack');
+      if (isPack) {
         const whole = await collect(body);
         listed = ascii.decode(whole.subarray(4, 19)) === 'command=ls-refs';
         // An array, as isomorphic-git itself gives it, whatever the type says.
         sent = [whole] as unknown as typeof body;
       }
       const response = await http.request({ ...request, ...(sent && { body: sent }) });
-      if (!listed || response.statusCode !== 200 || !response.body) return response;
+      if (response.statusCode !== 200 || !response.body) return response;
+      if (!listed) return isPack ? { ...response, body: toItsEnd(response.body) } : response;
       let bytes = await collect(response.body);
       const start = ascii.decode(bytes.subarray(0, 99));
       if ((sent !== undefined || ADVERTISES.test(start)) && !isWhole(bytes))

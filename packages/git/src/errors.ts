@@ -5,7 +5,7 @@
  * cross-origin smart-HTTP target with no CORS proxy is unreachable from a
  * browser page. Gaps throw a real {@link NotImplementedError} — never a stub.
  */
-import { NotImplementedError, browserGlobals } from '@riftydev/io';
+import { NotImplementedError, browserGlobals, throughCorsProxy } from '@riftydev/io';
 import type { PushedRef } from './types.ts';
 
 /**
@@ -376,6 +376,19 @@ export function assertOneLogin(
   }
 }
 
+/** A pack that ends in the middle; the first line is git's. */
+export const brokenOff = (cause?: unknown): Error =>
+  new Error(
+    'fetch-pack: unexpected disconnect while reading sideband packet\nhint: a proxy may limit the size of an answer; `--depth 1` asks for less',
+    { cause },
+  );
+
+/** isomorphic-git's word for it: the answer ended inside a packet. */
+export function cutPack(error: unknown): never {
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  throw code === 'ParseError' && /pkt-line data/.test(String(message)) ? brokenOff(error) : error;
+}
+
 /** Named remotes may allow the page. Refuse explicit cross-origin URLs before the request. */
 export function assertCorsReachable(url: string, corsProxy: string): void {
   assertOneLogin(url, corsProxy);
@@ -387,10 +400,10 @@ export function assertCorsReachable(url: string, corsProxy: string): void {
   } catch {
     return; // unparseable — let the transport guard / isomorphic-git surface it.
   }
-  if (target.origin !== loc.origin && !corsProxy) {
+  if (target.origin !== loc.origin && !corsProxy && !throughCorsProxy(target)) {
     throw new NotImplementedError(
       'git.cors',
-      'cross-origin git smart-HTTP needs a trusted proxy — export RIFTY_GIT_CORS_PROXY in the terminal or set it in the command environment. The proxy sees the repository login when requested.',
+      "cross-origin git smart-HTTP needs a trusted proxy — the host's `corsProxy` option, or export RIFTY_GIT_CORS_PROXY in the terminal or set it in the command environment. The proxy sees the repository login when requested.",
     );
   }
 }

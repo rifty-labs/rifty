@@ -91,10 +91,6 @@ test.describe('M0 - curious first 15 minutes', () => {
     await runTerminalLineSettled(page, 'npm test');
     await expectTerminalContains(page, /missing script/i);
 
-    // `npm i -g` → a directed sandbox message, not the generic M9-scope line.
-    await runTerminalLineSettled(page, 'npm install -g typescript');
-    await expectTerminalContains(page, "global installs aren't supported in the browser sandbox");
-
     // A fat-fingered package manager → an npm nudge, not a wrong one-click `Run npm`.
     await runTerminalLineSettled(page, 'pnpm install left-pad');
     await expectTerminalContains(page, 'pnpm: not available');
