@@ -526,12 +526,12 @@ export function TerminalPanel(props: {
                 Stop<span class="rf-stop__project"> project</span>
               </span>
             </strong>
-            <span>Stop the project and keep its terminal</span>
+            <span>Stop the app, keep its terminal</span>
             <strong>
               <Icon name="octagon-x" size={16} />
               Close tab
             </strong>
-            <span>Close the terminal and stop its command</span>
+            <span>Stop the command and close its tab</span>
           </div>
           <span class="rf-terminal-modehint__named">
             Choose{' '}

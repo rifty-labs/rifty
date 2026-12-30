@@ -71,6 +71,8 @@ export function BottomPanel(props: {
   // Problems tab. Terminal stays the default. The problem COUNT lives in the tab.
   const [view, setView] = createSignal<'terminal' | 'problems'>('terminal');
   const activeTerminal = () => (view() === 'terminal' ? props.activeSessionId : undefined);
+  const runningCount = () =>
+    props.sessions.filter((session) => session.status === 'running').length;
   function selectTerminal(id: string) {
     if (props.collapsed) props.onToggleCollapse();
     setView('terminal');
@@ -241,6 +243,7 @@ export function BottomPanel(props: {
             <span class="rf-switcher" title={`All ${props.sessions.length} terminals`}>
               <select
                 aria-label="Switch terminal"
+                title={`${runningCount()} running`}
                 value={props.activeSessionId}
                 onChange={(event) => selectTerminal(event.currentTarget.value)}
               >
@@ -297,10 +300,9 @@ export function BottomPanel(props: {
       </div>
       <div class="rf-console__body">
         <span aria-hidden="true" class="rf-terminal-close-hint">
-          <strong>Close this terminal and stop its command</strong>
+          <strong>Close terminal and stop command</strong>
           <span>
-            Use Stop<span class="rf-stop__project"> project</span> in the header to keep the
-            terminal open.
+            Stop<span class="rf-stop__project"> project</span> keeps the terminal open.
           </span>
         </span>
         {/* Terminal stays MOUNTED across a view switch (preserves xterm scrollback +

@@ -163,7 +163,7 @@
 }
 .rf-terminal-tab[data-running="true"] .rf-terminal-tab__close {
   opacity: 1;
-  color: var(--rf-text-faint);
+  color: #eab59b;
   & svg {
     width: 17px;
     height: 17px;
@@ -358,6 +358,8 @@
   }
   .rf-terminal-tab--problems {
     grid-column: 1;
+    padding-right: 11px;
+    margin-right: 3px;
   }
   .rf-terminal-tabs {
     grid-column: 2;
@@ -370,6 +372,13 @@
   }
   .rf-terminal-tabs .rf-terminal-tab:only-child {
     flex: 0 0 156px;
+  }
+  .rf-terminal-tabs
+    .rf-terminal-tab[data-project="true"]:only-child:not(:has(.rf-terminal-result)) {
+    flex-basis: 112px;
+    & .rf-terminal-tab__select {
+      padding-left: 10px;
+    }
   }
   .rf-terminal-tabs .rf-terminal-tab__select {
     flex: 1;
@@ -388,7 +397,7 @@
     margin: 0;
   }
   .rf-terminal-tabs .rf-terminal-tab:has(.rf-terminal-tab__select:focus-visible) {
-    outline: 2px solid var(--rf-accent);
+    outline: 2px solid var(--rf-field-focus);
     outline-offset: -2px;
     border-radius: var(--rf-r-xs);
   }
@@ -430,12 +439,26 @@
     grid-column: 3;
     margin-inline: 8px;
     gap: 4px;
-    padding-inline: 8px;
+    padding-inline: 7px;
     height: 27px;
     font-variation-settings: "opsz" 32;
   }
   .rf-terminal-tabsbar .rf-switcher__prefix {
     display: inline;
+  }
+  .rf-terminal-tabsbar .rf-switcher:has(option[data-running="true"]) {
+    padding-inline: 14px 5px;
+    & > span::before {
+      content: "";
+      position: absolute;
+      left: 5px;
+      top: calc(50% - 2.5px);
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--rf-ok-text);
+      pointer-events: none;
+    }
   }
   .rf-terminal-action {
     grid-column: 4;
@@ -443,7 +466,12 @@
 }
 /* A complete exit code takes priority over its icon. */
 @container command (width < 63px) {
-  .rf-terminal-tab__select[data-exit] .rf-terminal-status svg {
+  .rf-terminal-tab__select[data-exit]:not([data-exit="0"]) .rf-terminal-status svg {
+    display: none;
+  }
+}
+@container command (width < 52px) {
+  .rf-terminal-tab__select[data-exit="0"] .rf-terminal-status svg {
     display: none;
   }
 }

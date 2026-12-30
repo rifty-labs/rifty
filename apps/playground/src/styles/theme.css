@@ -63,9 +63,9 @@
 
   /* — surfaces — */
   --rf-bg-0: #171a21;
-  --rf-panel: #13161c;
-  --rf-toolbar: #191d25;
-  --rf-bar: #1c2028;
+  --rf-panel: #15171c;
+  --rf-toolbar: #1a1c22;
+  --rf-bar: #1c1e24;
   --rf-inset: #101319; /* fields, wells */
   --rf-pop: #232730; /* dropdowns, overlays, toasts */
   --rf-preview-bg: #101218; /* preview body */
@@ -104,10 +104,8 @@
   /* — neutral interaction washes — */
   --rf-hover: rgba(199, 216, 255, 0.07);
   --rf-hover-2: rgba(199, 216, 255, 0.13);
-  --rf-current: #353f51;
+  --rf-current: #323946;
   --rf-choice: #252b35;
-  --rf-choice-line: #485366;
-  --rf-tab-marker: #90a1ba;
   --rf-chip: rgba(255, 255, 255, 0.06);
   --rf-chip-active: rgba(255, 255, 255, 0.08);
 
@@ -194,7 +192,7 @@ body {
 }
 
 .rf-app :is(button, a, select, summary, [tabindex]):focus-visible {
-  outline: 2px solid var(--rf-accent);
+  outline: 2px solid var(--rf-field-focus);
   outline-offset: -2px;
 }
 /* Keep the left edge of search stable across project and view changes. */
@@ -494,8 +492,7 @@ body {
 }
 .rf-header .rf-chat-toggle[aria-pressed="true"] {
   transition-property: transform;
-  background: var(--rf-choice);
-  box-shadow: inset 0 0 0 1px var(--rf-choice-line);
+  background: var(--rf-current);
   color: var(--rf-text);
 }
 .rf-header .rf-run {
@@ -796,7 +793,7 @@ body {
   transform: scale(0.96);
 }
 .rf-btn:focus-visible {
-  outline: 2px solid var(--rf-accent);
+  outline: 2px solid var(--rf-field-focus);
   outline-offset: 1px;
 }
 .rf-btn:disabled {
@@ -832,7 +829,7 @@ body {
   color: var(--rf-text);
 }
 .rf-iconbtn:focus-visible {
-  outline: 2px solid var(--rf-accent);
+  outline: 2px solid var(--rf-field-focus);
   outline-offset: 1px;
 }
 .rf-iconbtn--sm {
@@ -1398,8 +1395,8 @@ body {
   color: var(--rf-text);
 }
 .rf-row[data-active="true"] {
-  background: var(--rf-current);
-  color: var(--rf-text);
+  background: var(--rf-accent-sel);
+  color: #ebf5d3;
   font-weight: 550;
 }
 .rf-row[data-selected="true"]:not([data-active="true"], [aria-describedby="rf-active-path"]) {
@@ -1433,7 +1430,7 @@ body {
   color: rgba(255, 255, 255, 0.25);
 }
 .rf-row:focus {
-  outline: 1px solid var(--rf-accent);
+  outline: 1px solid var(--rf-field-focus);
   outline-offset: -1px;
 }
 .rf-row__ico {
@@ -1860,7 +1857,7 @@ body {
   background: var(--rf-hover);
 }
 .rf-problems__item:focus-visible {
-  outline: 2px solid var(--rf-accent);
+  outline: 2px solid var(--rf-field-focus);
   outline-offset: -2px;
 }
 .rf-problems__sev {
@@ -2064,7 +2061,7 @@ body {
   font: 400 12px / 16px var(--rf-font-mono);
 }
 .rf-terminal-find__input:focus-visible {
-  outline: 1px solid var(--rf-accent);
+  outline: 1px solid var(--rf-field-focus);
 }
 .rf-terminal-find__button {
   display: inline-grid;
@@ -3368,8 +3365,7 @@ button.rf-status__item:disabled {
   color: var(--rf-text-faint);
 }
 .rf-launcher__tab[data-active="true"] {
-  background: var(--rf-current);
-  color: var(--rf-text);
+  font-weight: 600;
 }
 .rf-launcher__tab:hover,
 .rf-starters__cat:hover {
@@ -4032,7 +4028,7 @@ button.rf-status__item:disabled {
   flex: none;
 }
 .rf-explorer__context .rf-rowmenu__item:focus-visible {
-  outline: 1px solid var(--rf-accent);
+  outline: 1px solid var(--rf-field-focus);
   outline-offset: -1px;
   background: var(--rf-accent-sel);
   color: var(--rf-accent-text-2);

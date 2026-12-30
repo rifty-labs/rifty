@@ -32,12 +32,8 @@ test('shell help names the New terminal action and fits alongside the running pa
     await expect.soft(instruction.locator('strong')).toBeVisible({ timeout: 600 });
     await expect.soft(instruction.locator('strong svg')).toBeVisible({ timeout: 600 });
     await expect(body.locator('kbd')).toHaveText(['Enter', 'Ctrl+C']);
-    await expect
-      .soft(body)
-      .toContainText('Stop the project and keep its terminal', { timeout: 700 });
-    await expect
-      .soft(body)
-      .toContainText('Close the terminal and stop its command', { timeout: 700 });
+    await expect.soft(body).toContainText('Stop the app, keep its terminal', { timeout: 700 });
+    await expect.soft(body).toContainText('Stop the command and close its tab', { timeout: 700 });
     const keys = body.locator('.rf-terminal-modehint__keys');
     await expect
       .soft(body)
@@ -145,6 +141,7 @@ test.describe('touch tabs', () => {
     const close = page.getByRole('button', { name: 'Close Project and stop its running command' });
     const session = page.getByTestId('terminal');
     const original = await session.elementHandle();
+    await expect(close).toHaveCSS('opacity', '1');
     const prompts: string[] = [];
     page.on('dialog', async (dialog) => {
       prompts.push(dialog.message());
@@ -170,6 +167,10 @@ test.describe('touch tabs', () => {
     await bootProjectFiles(page);
     const tab = page.getByRole('tab', { name: 'workspace.css', exact: true });
     const extension = tab.locator('.rf-tab__extension');
+    await expect(tab.getByRole('button', { name: 'Close workspace.css' })).toHaveCSS(
+      'opacity',
+      '1',
+    );
     await expect(extension).toBeInViewport({ ratio: 0.99, timeout: 1200 });
     const box = (await extension.boundingBox())!;
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
@@ -463,7 +464,11 @@ test('a phone keeps the selected shell number visible beside its picker', async 
   await choice.selectOption({ label: 'Terminal 1' });
   const tab = page.getByRole('tab', { name: 'Terminal 1', exact: true });
   const text = tab.locator('.rf-terminal-tab__label');
-  await page.evaluate(() => document.fonts.ready);
+  // Workspace startup loads additional styles. Measure the selected tab with its final face.
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
+  await page.waitForFunction(
+    () => document.fonts.status === 'loaded' && document.fonts.check('12px Inter', 'Terminal 1'),
+  );
   for (const width of [320, 325, 330, 360, 390]) {
     await page.setViewportSize({ width, height: 720 });
     await expect(tab).toBeInViewport({ ratio: 0.99 });
@@ -741,7 +746,7 @@ test('compact Split keeps the files, server and all preview actions on a single 
     expect.soft(await address.evaluate((el) => getComputedStyle(el).boxShadow)).toBe('none');
     await page.keyboard.press('Shift+Tab');
     await expect(server).toBeFocused();
-    await expect.soft(server).toHaveCSS('outline-color', 'rgb(199, 240, 90)', { timeout: 600 });
+    await expect.soft(server).toHaveCSS('outline-color', 'rgb(164, 182, 210)', { timeout: 600 });
     await expect.soft(server).toHaveCSS('outline-width', '2px', { timeout: 600 });
     expect.soft(await address.evaluate((el) => getComputedStyle(el).boxShadow)).toBe('none');
     await expect

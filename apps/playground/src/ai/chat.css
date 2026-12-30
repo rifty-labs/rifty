@@ -411,7 +411,7 @@
   background: var(--rf-hover);
 }
 .rf-ai__attach:focus-within {
-  outline: 2px solid var(--rf-accent);
+  outline: 2px solid var(--rf-field-focus);
 }
 .rf-ai .rf-ai__attach input {
   position: absolute;

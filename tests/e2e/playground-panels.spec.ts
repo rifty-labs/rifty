@@ -174,7 +174,7 @@ test('marking a file dirty never sends its neighbours to the tab picker', async 
   expect(marked).toEqual(clean);
 });
 
-test('hover keeps the extension and Close visible without moving the filename or its neighbours', async ({
+test('hover reveals Close without moving the extension or neighbouring filenames', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 800, height: 768 });
@@ -191,7 +191,7 @@ test('hover keeps the extension and Close visible without moving the filename or
   const before = await labels();
   const extension = css.locator('.rf-tab__extension');
   await expect(extension).toHaveText('.css', { timeout: 750 });
-  await expect.soft(close).toHaveCSS('opacity', /^(1|0\.[89]\d*)$/, { timeout: 750 });
+  await expect.soft(close).toHaveCSS('opacity', '0', { timeout: 750 });
   const position = await close.boundingBox();
   const type = await extension.boundingBox();
   await css.hover();
@@ -328,14 +328,25 @@ test('narrow Split keeps one session and fixed controls, then pins the project w
     await expect.soft(closeProject).toHaveAttribute('title', 'Close and stop the running command');
   };
   await projectAction();
+  await page.mouse.move(0, 0);
+  await expect.soft(closeProject).toHaveCSS('opacity', '0', { timeout: 600 });
+  const first = (await server.locator('..').boundingBox())!;
+  const problemsText = (await problems.locator('.rf-terminal-tab__label').boundingBox())!;
+  expect.soft(first.width).toBeLessThanOrEqual(118);
+  expect.soft(first.x - problemsText.x - problemsText.width).toBeGreaterThanOrEqual(10);
+  await server.hover();
+  await expect.soft(closeProject).toHaveCSS('opacity', '1', { timeout: 600 });
+  expect.soft(await server.locator('..').boundingBox()).toEqual(first);
+  await page.mouse.move(0, 0);
   await server.focus();
+  await expect.soft(closeProject).toHaveCSS('opacity', '1', { timeout: 600 });
   await page.keyboard.press('Tab');
   await expect(closeProject).toBeFocused();
   const tip = page.locator('.rf-terminal-close-hint');
   await expect.soft(tip).toBeInViewport({ ratio: 0.99, timeout: 700 });
-  await expect.soft(tip).toContainText('Close this terminal and stop its command');
+  await expect.soft(tip).toContainText('Close terminal and stop command');
   await expect.soft(tip).toContainText('Stop project', { useInnerText: true, timeout: 550 });
-  await expect.soft(tip).toContainText('keep the terminal open');
+  await expect.soft(tip).toContainText('keeps the terminal open');
   await page.keyboard.press('Escape');
   await expect.soft(tip).toBeHidden({ timeout: 700 });
   await expect.soft(server).toBeFocused({ timeout: 700 });
@@ -390,9 +401,12 @@ test('narrow Split keeps one session and fixed controls, then pins the project w
   await expect(closeProject).toHaveAccessibleName(/stop its running command/);
   await expect(closeShell.locator('svg')).toBeInViewport({ ratio: 0.99 });
   await expect.soft(picker.locator('..')).not.toHaveCSS('box-shadow', 'none', { timeout: 700 });
+  await expect.soft(picker).toHaveAccessibleDescription(/1 running/, { timeout: 600 });
   expect
-    .soft(await closeProject.evaluate((node) => Number(getComputedStyle(node).opacity)))
-    .toBeGreaterThanOrEqual(0.6);
+    .soft(await caption.evaluate((el) => getComputedStyle(el, '::before').backgroundColor))
+    .toBe('rgb(91, 215, 155)');
+  await expect.soft(closeProject).not.toBeInViewport({ timeout: 600 });
+  await expect.soft(closeShell).toHaveCSS('opacity', '1', { timeout: 600 });
   const items = (await tabs.boundingBox())!;
   expect.soft((await problems.boundingBox())!.y).toEqual(items.y);
   const create = (await add.boundingBox())!;

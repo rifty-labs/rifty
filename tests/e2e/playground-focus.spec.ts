@@ -121,9 +121,9 @@ test('all four files stay reachable with normal type when entering and leaving S
   for (const button of await tabs.locator('.rf-tab__close').all()) {
     const box = (await button.boundingBox())!;
     expect.soft(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(24);
-    expect
-      .soft(await button.evaluate((el) => Number(getComputedStyle(el).opacity)))
-      .toBeGreaterThanOrEqual(0.65);
+    // A fine pointer reveals the close target as soon as it enters the tab.
+    await button.locator('..').hover();
+    await expect.soft(button).toHaveCSS('opacity', '1', { timeout: 600 });
     await button.click({ trial: true });
   }
   await first.hover();
@@ -494,6 +494,7 @@ test('terminal keyboard focus clears tab captions, icons and the pane focus line
       });
       await expect.soft(ring).toHaveCSS('outline-style', 'solid', { timeout: 400 });
       await expect.soft(ring).toHaveCSS('outline-width', '2px', { timeout: 400 });
+      await expect.soft(ring).toHaveCSS('outline-color', 'rgb(164, 182, 210)', { timeout: 400 });
       expect.soft(Math.min(...margins), String(width)).toBeGreaterThanOrEqual(4);
       await expect
         .soft(page.locator('.rf-console__head'))
@@ -772,7 +773,8 @@ test('compact tabs retain file types and space on either side of the filename', 
       expect
         .soft((await name.boundingBox())!.x - (await tab.boundingBox())!.x, String(width))
         .toBeGreaterThanOrEqual(6);
-      await expect(tab.locator('button')).toHaveCSS('opacity', /^(1|0\.[89]\d*)$/);
+      await tab.hover();
+      await expect(tab.locator('button')).toHaveCSS('opacity', '1');
       await expectFileTabClearance(tab);
     }
   }

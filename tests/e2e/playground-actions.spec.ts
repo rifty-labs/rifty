@@ -1061,7 +1061,7 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   const markerStyle = (el: Element) => getComputedStyle(el).boxShadow;
   const panelMarker = await files.evaluate(markerStyle);
   expect.soft(panelMarker).toContain('0px -2px');
-  expect.soft(panelMarker).not.toContain('rgb(199, 240, 90)');
+  expect.soft(panelMarker).toContain('rgb(199, 240, 90)');
   // Compare the last row's baseline with the adjacent panes, including wrapped tabs.
   await page.getByRole('tab', { name: 'workspace.css', exact: true }).click();
   await editor.locator('.view-line').first().click();
@@ -1069,7 +1069,7 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   const focused = await fill(tabs[0]!);
   const documentMarker = await tabs[0]!.evaluate(markerStyle);
   expect.soft(documentMarker).toContain('rgb(199, 240, 90)');
-  expect.soft(documentMarker).toContain('0px 2px');
+  expect.soft(documentMarker).toBe(panelMarker);
   const marker = await page
     .locator('.rf-tabsbar')
     .evaluate((el) => [
@@ -1080,7 +1080,9 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   const inset = await bottomInset(tabs[0]!);
   expect.soft(focused).not.toBe(idleFiles);
   expect.soft(idleFiles).not.toBe('rgba(0, 0, 0, 0)');
-  expect.soft(await fill(page.locator('.rf-row[data-active=true]'))).toBe(focused);
+  const currentFile = await fill(page.locator('.rf-row[data-active=true]'));
+  expect.soft(currentFile).toContain('199, 240, 90');
+  expect.soft(currentFile).not.toBe(focused);
   expect.soft(focused).not.toBe('rgba(0, 0, 0, 0)');
   await terminal.click();
   await expect.poll(accented).toEqual([false, true, false]);
@@ -1126,6 +1128,13 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   await expect(page.locator('.rf-ai__compose')).toHaveCSS('outline-style', 'solid');
   await expect.soft(page.locator('.rf-ai__head')).toHaveCSS('box-shadow', 'none', { timeout: 500 });
   expect.soft(await bottomInset(page.locator('.rf-ai__head strong'))).toBe(inset);
+  await page.locator('[data-action=open-launcher]').click();
+  const chooser = page.getByTestId('launcher');
+  for (const name of [/^Projects/, /^Starters/]) {
+    const section = chooser.getByRole('button', { name });
+    await section.click();
+    expect.soft(await section.evaluate(markerStyle)).toBe(panelMarker);
+  }
 });
 
 test('opening chat focuses setup until a model is ready and restores an existing draft', async ({

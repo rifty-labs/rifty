@@ -119,10 +119,9 @@
 .rf-tab__close,
 .rf-terminal-tab__close {
   color: var(--rf-text-dim);
-  opacity: 0.82;
 }
 .rf-terminal-tab__close {
-  width: 20px;
+  opacity: 0.82;
 }
 .rf-tab__close svg,
 .rf-terminal-tab__close svg {
@@ -133,9 +132,7 @@
 }
 .rf-terminal-tab:hover .rf-terminal-tab__close,
 .rf-terminal-tab__close:focus-visible,
-.rf-terminal-tab[data-active="true"] .rf-terminal-tab__close,
-.rf-tab:is(:hover, :focus-within) .rf-tab__close,
-.rf-tab[data-active="true"] .rf-tab__close {
+.rf-terminal-tab[data-active="true"] .rf-terminal-tab__close {
   opacity: 1;
 }
 .rf-tab__close:hover,
@@ -272,8 +269,14 @@
       font-size: 12.5px;
     }
   }
-  .rf-tab:not([data-active="true"], :hover, :focus-within) .rf-tab__close {
-    opacity: 0.72;
+}
+/* Reserve the hit area. Hover and focus reveal Close before it can be pressed. */
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .rf-tabs .rf-tab:not([data-active="true"], :hover, :focus-within) .rf-tab__close,
+  .rf-terminal-tabs
+    .rf-terminal-tab[data-running="true"]:not(:hover, :focus-within)
+    .rf-terminal-tab__close {
+    opacity: 0;
   }
 }
 @media (max-width: 599px) {
