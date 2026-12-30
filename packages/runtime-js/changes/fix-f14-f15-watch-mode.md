@@ -1,1 +1,1 @@
-- `node --watch` under `module.registerHooks`: a file whose load fails (types that do not strip, a hook that throws on it) is named to the watcher as Node names it, so saving its fix restarts the program instead of waiting for an edit of another file.
+- `node --watch` under `module.registerHooks`: a file whose load fails (types that do not strip, a hook that throws or exits on it) is named to the watcher before its load, as Node names it, so saving its fix restarts the program instead of waiting for an edit of another file.
