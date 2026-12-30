@@ -205,6 +205,8 @@ export function App(props: AppProps) {
     changes: [],
   });
   const [previewPorts, setPreviewPorts] = createSignal<readonly PlaygroundPreview[]>([]);
+  /** The URL the preview panel shows; the editor's Preview button opens the same. */
+  const [shownPreview, setShownPreview] = createSignal<string>();
   const [runState, setRunState] = createSignal<'stopped' | 'starting' | 'running'>('stopped');
   const [saveName, setSaveName] = createSignal('');
   const [renameName, setRenameName] = createSignal('');
@@ -1205,16 +1207,12 @@ export function App(props: AppProps) {
     if (path !== null) void openEditorFile(path);
   }
 
-  function previewUrl(): string | undefined {
-    return previewPorts()[0]?.url;
-  }
-
   function hasPreview(): boolean {
     const plan = bound()?.context.plan;
     return previewPorts().length > 0 || (plan?.kind !== 'node-cli' && runState() === 'starting');
   }
 
-  function openPreviewTab(url = previewPorts()[0]?.url): void {
+  function openPreviewTab(url = shownPreview()): void {
     if (url === undefined) {
       flashError('Preview is still starting');
       return;
@@ -1647,7 +1645,7 @@ export function App(props: AppProps) {
                         )
                       }
                       gitStatus={gitStatus}
-                      previewUrl={previewUrl}
+                      previewUrl={shownPreview}
                       onOpenPreviewTab={() => openPreviewTab()}
                       onError={flashError}
                     />
@@ -1673,6 +1671,7 @@ export function App(props: AppProps) {
                   onNotify={flashToast}
                   ports={previewPorts}
                   onPreviewChange={setAgentPreview}
+                  onShownChange={setShownPreview}
                 />
               </Show>
             </div>
