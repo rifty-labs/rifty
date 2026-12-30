@@ -679,9 +679,14 @@ test('workspace actions are searchable and preview and chat open from the palett
   await expect
     .soft(palette.getByRole('button', { name: 'Import workspace archive', exact: true }))
     .toHaveAccessibleDescription('Stop project to import', { timeout: 700 });
-  await expect(palette.getByRole('button', { name: 'Import workspace archive' })).toBeInViewport({
-    ratio: 0.99,
-  });
+  const unavailable = palette.getByRole('button', { name: 'Import workspace archive' });
+  await expect(unavailable).toBeInViewport({ ratio: 0.99 });
+  await expect(unavailable).toBeDisabled();
+  const tones = await unavailable.evaluate((el) => [
+    getComputedStyle(el).color,
+    getComputedStyle(el, '::after').color,
+  ]);
+  expect.soft(tones[1]).toBe(tones[0]);
   await expect(palette.getByRole('textbox')).toBeFocused();
   await palette.getByRole('textbox').fill('download');
   await expect

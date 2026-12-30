@@ -6,20 +6,24 @@
 - Search starters, scratch work and saved projects together. Use Ctrl+K or
   Cmd+K for commands, files, projects and starters. Save a scratch from
   the header even before the first edit. Saving before switching starts
-  only the chosen project.
+  only the chosen project. Find Reset sandbox under Manage browser data
+  in Projects.
 - Export current files and Git history to a .rifty.json archive from the status
   bar, project menu or command palette while the project runs. If only a
   separate server is running, stop it in Terminal. Import requires a stopped
-  workspace. Search for Export archive or its former name, Download
-  workspace archive. Browser details show storage usage and retention.
+  workspace. Open browser storage to import or export and check how
+  files are kept. Search for Export archive or its former name,
+  Download workspace archive.
 - Stop keeps the project's terminal for Run again. Closing a busy terminal
-  stops its command. Wider tabs show the command and exit code beneath
-  the terminal name. The terminal list shows the state of every session.
-  CLI projects open with a taller terminal.
+  stops its command and asks for confirmation on touchscreens. Wider tabs
+  show the command or exit code beside the name. Move between tabs with
+  arrow keys or choose from the session list. CLI projects open with a
+  taller terminal.
 - See the focused pane and selected tab separately. Use the tab picker for
   overflow and Reveal for folded paths. Git shows the next commit step
   and asks before discarding changes.
-- Chat offers model setup on first use. On small screens, switch to code,
+- Chat offers model setup on first use. Add another connection in the
+  model catalog below Apply. On small screens, switch to code,
   the terminal or the page and return to chat with the draft intact.
   Files can fold to a rail. Explicit layout choices survive viewport changes.
 - New Project files, Node worker map and React + Vite starters fit narrow

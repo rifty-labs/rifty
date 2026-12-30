@@ -49,21 +49,27 @@ with chat open. The terminal shortened the page even when only code needed more 
   preview keeps the conversation and draft mounted. Closing ends the session.
   CLI projects give their output more space until the user resizes the terminal.
   Keep Save beside the scratch name before and after editing. Group
-  status and Run or Stop with the project. Center search between the
-  project and the actions on the right. Without view controls, search grows.
+  status and Run or Stop with the project. Anchor search between
+  the project and actions. At 941 px and up it grows to the right when
+  view controls disappear, leaving Chat and Share labelled.
 - Stop keeps the primary terminal. Closing a busy tab hangs up its command.
-  Use a distinct close icon with a warning on hover or keyboard focus.
+  Warn on hover or keyboard focus and confirm a touch on a busy close.
   Keep Problems, sessions and tools on one row. At 475 px show the
-  command or shell state under each name. Keep the project visible
-  while paging through whole tabs. The native terminal picker lists each
-  session's command and state. The New button stays under the pointer.
+  command or exit code beside the name. Below 600 px show one whole tab.
+  Pin the project from 850 px when tabs overflow. Arrow keys move between
+  sessions. The native picker lists each command and state. New stays put.
 - Export flushes editor writes, then downloads the owner's consistent read
   (ADR-0278, ADR-0667). Stopping to export could interrupt a Vite dependency scan.
   Keep the standalone-server restriction when only a shell server is running.
-  Import replaces the tree and still requires a stopped workspace.
+  Group import and export with storage details. Keep a direct Export
+  shortcut above 940 px. Import replaces the tree. Recheck the stopped
+  workspace after selection and before handing the archive to the owner.
 - Keep the single project chooser of ADR-0165. Use searchable rows for starters
   and projects, retain setup costs, scratch actions, recovery and storage state.
+  Mark what Enter opens. Put browser reset behind Manage browser data.
   Escape dismisses either search. Before opening a project it clears the query.
+- Keep chat connection and run limits together. Separate applying the settings
+  from adding another model to the catalog.
 
 ## Consequences
 

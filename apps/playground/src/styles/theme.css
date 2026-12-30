@@ -2502,6 +2502,9 @@ body {
   font: 450 13px / 17px var(--rf-font-sans);
   color: var(--rf-text-faint);
 }
+.rf-palette__item[aria-label][title]:disabled::after {
+  color: inherit;
+}
 .rf-palette__item[data-file="true"] {
   display: grid;
   grid-template-columns: 16px minmax(0, min(39%, 214px)) minmax(0, 1fr);

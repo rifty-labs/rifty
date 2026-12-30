@@ -218,6 +218,7 @@ test('CLI shows the entire report by default and respects a manual console heigh
     timeout: 1500,
   });
   await expect.soft(projectTab).toHaveAccessibleDescription('Project · Exit 0', { timeout: 600 });
+  await expect.soft(projectTab.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 600 });
   await expect
     .soft(projectTab.locator('svg'))
     .toHaveCSS('color', 'rgb(91, 215, 155)', { timeout: 600 });
