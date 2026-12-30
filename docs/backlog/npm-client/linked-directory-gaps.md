@@ -25,6 +25,7 @@ Found in the reviews of PR #2020, against npm 11.21.3 on Node v24.16.0. None los
 | Its `node_modules`, or a package in it, is a link where a package has to go | a directory in its place | `npm-client.linked-directory`, nothing written |
 | A dangling link in `node_modules` nobody asks for | goes | stays |
 | `node_modules/.bin` is a link | installs | refused by the path |
+| A package with a command nested below it becomes a member of `workspaces`, only `package.json` edited (measured 2026-12-31; with the lock changed too, or deleted, it installs) | installs | refused by the path of that command, exit 1 |
 | A file of the user's at a directory's command | stays where the command has no file, else a link takes its place | goes where the command has no file and a script ran, else stays |
 | A linked directory inside another one | its packages are in the lock, not on disk | on disk too |
 | Its scripts are not reviewed (`allowScripts`) | `npm warn` names them | no word |
