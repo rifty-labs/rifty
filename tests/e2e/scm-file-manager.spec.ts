@@ -554,10 +554,11 @@ test.describe('GIT file manager', () => {
     );
 
     const shell = await openShellTerminal(page);
+    // Marker joined at run time: the echoed command line never spells it.
     await runShellLine(
       page,
       shell,
-      `test -f src/${dir}/${file} && test "$(find src/${dir} | wc -l)" -eq 2 && echo self-copy-refused-${seq}`,
+      `test -f src/${dir}/${file} && test "$(find src/${dir} | wc -l)" -eq 2 && echo self-copy-"refused"-${seq}`,
     );
     await expectShellContains(page, shell, `self-copy-refused-${seq}`);
   });
