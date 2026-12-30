@@ -419,18 +419,23 @@ describe('install — partial lockfile reuse', () => {
     }
   });
 
-  it('with no lock an uninstall takes what an install that runs no scripts has left', async () => {
+  // An install without scripts writes npm's record only where it writes no lock.
+  it.each([
+    ['installed without a lock', { packageLock: false }],
+    ['installed with one, which is not read now', {}],
+  ] as const)('packageLock false: an uninstall takes all it leaves alone: %s', async (_, first) => {
     const db = new Map<string, Map<string, FakeRegistryEntry>>();
     db.set('foo', new Map([['1.0.0', await makeEntry('foo', '1.0.0', { bar: '1.0.0' })]]));
     db.set('bar', new Map([['1.0.0', await makeEntry('bar', '1.0.0')]]));
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj', { recursive: true });
-    const registry = new CountingFakeRegistry(db);
-    const options = { vfs, cwd: '/proj', registry, packageLock: false as const };
-    await install('root', '1.0.0', { foo: '1.0.0' }, options);
-    await install('root', '1.0.0', {}, { ...options, uninstall: ['foo'] });
+    const options = { vfs, cwd: '/proj', registry: new CountingFakeRegistry(db) };
+    await install('root', '1.0.0', { foo: '1.0.0' }, { ...options, ...first });
+    const lock = await vfs.readFileText('/proj/package-lock.json').catch(() => null);
+    await install('root', '1.0.0', {}, { ...options, packageLock: false, uninstall: ['foo'] });
     expect(await vfs.exists('/proj/node_modules/foo')).toBe(false);
     expect(await vfs.exists('/proj/node_modules/bar')).toBe(false);
+    expect(await vfs.readFileText('/proj/package-lock.json').catch(() => null)).toBe(lock);
   });
 
   it('retries a failed root optional without re-resolving the retained required graph', async () => {

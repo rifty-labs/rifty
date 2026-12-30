@@ -195,6 +195,41 @@ describe('package-lock=false', () => {
     ]);
   });
 
+  it.each([
+    ['npm uninstall tool', {}],
+    ['npm install', { 'package.json': manifest() }],
+  ])('a tree of a lock, without a record of it: %s', ROW, async (line, edited: Files) => {
+    const projects = [await both.npmProject()];
+    for (const tier of TIERS) projects.push(await both.riftyProject(tier));
+    const outcomes = [];
+    for (const one of projects) {
+      await one.write({ 'package.json': manifest() });
+      await one.run('npm install tool');
+      await one.run('rm node_modules/.package-lock.json');
+      await one.write({ ...OFF, ...edited });
+      outcomes.push(left(await one.run(line)));
+    }
+    const [npm, ...ours] = outcomes;
+    expect(npm!.installed).toEqual({});
+    for (const [at, one] of ours.entries()) expect(one, TIERS[at]).toEqual(npm);
+  });
+
+  it('back over a lock older than the tree, commands go with their packages', ROW, async () => {
+    const files = { ...(await locked()), ...OFF, 'package.json': manifest() };
+    const projects = [await both.npmProject()];
+    for (const tier of TIERS) projects.push(await both.riftyProject(tier));
+    const outcomes = [];
+    for (const one of projects) {
+      await one.write(files);
+      await one.run('npm install tool');
+      await one.write({ '.npmrc': '', 'package.json': manifest() });
+      outcomes.push(left(await one.run('npm install')));
+    }
+    const [npm, ...ours] = outcomes;
+    expect(npm!.installed).toEqual({});
+    for (const [at, one] of ours.entries()) expect(one, TIERS[at]).toEqual(npm);
+  });
+
   it('npm ci reads the lock whatever it says', ROW, async () => {
     const files = {
       ...(await locked()),
