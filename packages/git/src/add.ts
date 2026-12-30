@@ -31,16 +31,21 @@ export async function addPaths(
   const fs = withShownConfig(files, dir, undefined, true);
   const repo: Repo = { fs, dir, cache: {} };
   const gitdir = await gitdirOf(fs, dir);
-  const ends = await LineEnds.open(files, dir, gitdir);
   const track = await tracksFileMode(fs, dir);
   const index = new Map<string, number>();
+  const oids = new Map<string, string>();
   await GitIndexManager.acquire(
     { fs: new FileSystem(fs), gitdir, cache: repo.cache, allowUnmerged: true },
     async (stage) => {
       // Of a conflict the mode of ours counts, else of the first side there is.
-      for (const entry of stage.entries) index.set(entry.path, (entry.stages[2] ?? entry).mode);
+      for (const entry of stage.entries) {
+        const ours = entry.stages[2] ?? entry;
+        index.set(entry.path, ours.mode);
+        oids.set(entry.path, ours.oid);
+      }
     },
   );
+  const ends = await LineEnds.open(files, dir, gitdir, { oids });
   const rules = new IgnoreRules({ fs, dir, gitdir });
   const directories = new Set([...index.keys()].flatMap(parentsOf));
   const [gone, there] = [new Set<string>(), new Set<string>()];

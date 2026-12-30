@@ -42,7 +42,8 @@ type IndexBlob = (path: string) => Promise<Uint8Array | null>;
 /** What the index holds for a path once the operation's writes are in: undefined, as now; null: none. */
 export type Pending = (path: string) => Uint8Array | null | undefined;
 
-async function indexBlobs(fs: GitFs, dir: string, gitdir: string): Promise<IndexBlob> {
+/** The object of each index entry, ours in a conflict. */
+export async function indexOids(fs: GitFs, gitdir: string): Promise<Map<string, string>> {
   const oids = new Map<string, string>();
   await GitIndexManager.acquire(
     { fs: new FileSystem(fs), gitdir, cache: {}, allowUnmerged: true },
@@ -50,6 +51,15 @@ async function indexBlobs(fs: GitFs, dir: string, gitdir: string): Promise<Index
       for (const entry of index.entries) oids.set(entry.path, (entry.stages[2] ?? entry).oid);
     },
   );
+  return oids;
+}
+
+function indexBlobs(
+  fs: GitFs,
+  dir: string,
+  gitdir: string,
+  oids: ReadonlyMap<string, string>,
+): IndexBlob {
   return async (path) => {
     const oid = oids.get(path);
     return oid ? (await git.readBlob({ fs, dir, gitdir, oid })).blob : null;
@@ -100,12 +110,15 @@ export class LineEnds {
     );
   }
 
-  /** `fs` reads the files and `.git/config` as they are. */
+  /** `fs` reads the files and `.git/config` as they are; `oids`: {@link indexOids}, read already. */
   static async open(
     fs: GitFs,
     dir: string,
     gitdir: string,
-    pending: Pending = () => undefined,
+    {
+      pending = () => undefined,
+      oids,
+    }: { pending?: Pending; oids?: ReadonlyMap<string, string> } = {},
   ): Promise<LineEnds> {
     const value = await getSwitch(fs, dir, 'core.autocrlf');
     // git refuses another word; here it is off (backlog `shell/git-config-isomorphic-readers`).
@@ -119,7 +132,7 @@ export class LineEnds {
       dir,
       gitdir,
       { autocrlf, eol },
-      await indexBlobs(fs, dir, gitdir),
+      indexBlobs(fs, dir, gitdir, oids ?? (await indexOids(fs, gitdir))),
       pending,
     );
   }

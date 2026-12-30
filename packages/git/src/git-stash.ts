@@ -140,7 +140,7 @@ export async function stashChanges(
     const edit = new Map(edits.map((edit) => [edit.path, edit])).get(path);
     return edit && (edit.target?.bytes ?? null);
   };
-  const lineEnds = once(() => LineEnds.open(fileFs, dir, repo.gitdir, pending));
+  const lineEnds = once(() => LineEnds.open(fileFs, dir, repo.gitdir, { pending }));
   let saved: string | undefined;
   /** What was restored is saved first; then pop and drop let the entry go. */
   let retire = async () => {};
