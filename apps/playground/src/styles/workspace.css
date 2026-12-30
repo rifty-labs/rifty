@@ -58,12 +58,16 @@
   .rf-header .rf-rail {
     gap: 0;
   }
-  .rf-header .rf-rail .rf-iconbtn {
-    width: 28px;
-    padding: 0;
-  }
-  .rf-header .rf-rail .rf-iconbtn span {
-    display: none;
+  .rf-header .rf-rail .rf-git-recovery {
+    position: relative;
+    &::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      width: 1px;
+      height: 13px;
+      background: var(--rf-line-strong);
+    }
   }
   .rf-header .rf-rail .rf-iconbtn[aria-expanded="true"] {
     background: var(--rf-hover-2);

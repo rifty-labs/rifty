@@ -32,7 +32,10 @@ test('the header and detached preview follow the selected server with multiple l
   );
   await page.getByRole('button', { name: 'Maximize editor' }).click();
   const header = page.locator('.rf-livepill');
-  expect.soft(await header.innerText()).toContain(':4305');
+  expect.soft(await header.innerText()).toBe('LIVE');
+  await expect
+    .soft(page.locator('.rf-tab-action__port'))
+    .toHaveText(':4305', { useInnerText: true, timeout: 1000 });
   expect.soft(await header.getAttribute('title')).toContain('4305');
   const opened = page.waitForEvent('popup');
   await page.getByRole('button', { name: 'Open preview in new tab' }).click();
@@ -55,14 +58,14 @@ test('the compact port and preview link stay legible with browser details a keyp
   await page.getByRole('button', { name: 'Maximize editor' }).click();
   for (const width of [800, 720, 620]) {
     await page.setViewportSize({ width, height: 768 });
-    const port = page.locator(width >= 720 ? '.rf-tab-action__port' : '.rf-livepill__port');
+    const port = page.locator('.rf-tab-action__port');
     await expect(port).toBeInViewport({ ratio: 0.99, timeout: 1500 });
     await expect(port).toHaveText(':5174');
     expect
       .soft(await port.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize)))
       .toBeGreaterThanOrEqual(12);
     const open = page.getByRole('button', { name: 'Open preview in new tab' });
-    expect.soft(await open.innerText()).toMatch(/preview in new tab/i);
+    expect.soft(await open.innerText()).toMatch(width >= 700 ? /preview in new tab/i : /New tab/);
     const storage = page.locator('[data-storage-badge]');
     await storage.press('Enter');
     const info = page.getByRole('region', { name: 'Browser details' });
@@ -423,10 +426,18 @@ test('the small workspace toolbar frees code space and offers Split by choice at
     expect.soft(box.width).toBeGreaterThanOrEqual(28);
     await expect(item).toBeInViewport({ ratio: 0.99 });
   }
-  for (const item of [files, git, search, chat, share]) {
-    await expect(item.locator('svg')).toBeInViewport({ ratio: 0.99 });
+  await expect(search.locator('svg')).toBeInViewport({ ratio: 0.99 });
+  await expect(search).toHaveAttribute('title', /\S/);
+  for (const [item, text] of [
+    [files, 'Files'],
+    [git, 'Git'],
+    [chat, 'Chat'],
+    [share, 'Share'],
+  ] as const) {
+    expect.soft(await item.innerText()).toBe(text);
     await expect(item).toHaveAttribute('title', /\S/);
   }
+  expect.soft(await share.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none');
   await files.focus();
   for (const next of [git, search, view.getByRole('button').first()]) {
     await page.keyboard.press('Tab');
@@ -488,8 +499,9 @@ test('the small workspace toolbar frees code space and offers Split by choice at
   const initial = await heading.elementHandle();
   for (const width of [720, 740, 800, 880, 940]) {
     await page.setViewportSize({ width, height: 768 });
-    await expect(share.locator('svg')).toBeInViewport({ ratio: 0.99 });
-    await expect(chat.locator('svg')).toBeInViewport({ ratio: 0.99 });
+    for (const control of [files, git, chat, share]) {
+      await expect(control.locator('span')).toBeInViewport({ ratio: 0.99, timeout: 1200 });
+    }
     expect.soft((await header.boundingBox())!.height).toBeLessThanOrEqual(48);
     await expect(preview).toBeInViewport({ ratio: 0.99 });
     await expect
@@ -589,6 +601,10 @@ for (const scale of [1, 1.5, 2]) {
       await page.getByRole('button', { name: 'Split editor and preview' }).click();
       await expect(page.getByTestId('preview')).toBeInViewport();
       await expect(rows.first()).toContainText('hmr update /src/main.js');
+      const head = (await page.locator('.rf-console__head').boundingBox())!;
+      expect
+        .soft((await rows.first().boundingBox())!.y - head.y - head.height)
+        .toBeGreaterThanOrEqual(2);
       await expect.poll(output, { timeout: 2500 }).toMatch(update);
       await page.getByRole('button', { name: 'Show editor', exact: true }).click();
       await expect.poll(output).toMatch(update);

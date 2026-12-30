@@ -195,16 +195,15 @@ test('CLI shows the entire report by default and respects a manual console heigh
     const search = await bounds(page.locator('[data-action=open-palette]'));
     const completed = await bounds(page.locator('.rf-livepill'));
     const run = await bounds(page.getByRole('button', { name: 'Run again', exact: true }));
-    const actions = await bounds(page.locator('.rf-header__actions'));
-    const left = search.left - run.right;
-    const right = actions.left - search.right;
     expect.soft(run.left - completed.right).toBeGreaterThanOrEqual(0);
     expect.soft(run.left - completed.right).toBeLessThanOrEqual(12);
-    expect.soft(Math.min(left, right)).toBeGreaterThanOrEqual(60);
-    if (width >= 1236) expect.soft((search.left + search.right) / 2).toBeCloseTo(width / 2, 0);
-    else expect.soft(Math.abs(left - right)).toBeLessThan(2);
+    expect.soft(completed.left - search.right).toBeGreaterThanOrEqual(32);
+    expect.soft((search.left + search.right) / 2).toBeCloseTo(width / 2, 0);
   };
-  await balanced(1024);
+  for (const width of [941, 1184, 1024]) {
+    await page.setViewportSize({ width, height: 768 });
+    await balanced(width);
+  }
   const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
   const output = async () => (await rows.allTextContents()).join('\n').replaceAll('\u00a0', ' ');
   await expect.poll(output).toContain('[cli] package report');
@@ -691,12 +690,14 @@ test('the port follows the preview and the external action names a separate tab'
   await page.getByRole('button', { name: 'Maximize preview' }).click();
   await expect.soft(header).toHaveText('LIVE', { useInnerText: true });
   await page.getByRole('button', { name: 'Maximize editor' }).click();
-  await expect(header).toContainText(':5174', { useInnerText: true });
+  await expect(header).toHaveText('LIVE', { useInnerText: true, timeout: 1200 });
   const external = page.getByRole('button', { name: 'Open preview in new tab' });
   for (const width of [800, 720, 620]) {
     await page.setViewportSize({ width, height: 768 });
     await expect(external).toBeInViewport({ ratio: 0.99 });
-    await expect.soft(external).toContainText(/new tab/i, { useInnerText: true });
+    await expect
+      .soft(external)
+      .toContainText(/:5174.*new tab/is, { useInnerText: true, timeout: 1200 });
   }
 });
 
@@ -762,8 +763,12 @@ test('compact file extensions sit inside names and the new tab action names the 
       .toBeGreaterThanOrEqual(4);
     if (width < 800) {
       const action = page.getByRole('button', { name: 'Open preview in new tab' });
-      expect.soft(await action.innerText()).toMatch(/(page|preview) in new tab/i);
-      expect.soft(width - (await bounds(action.locator('span'))).right).toBeGreaterThanOrEqual(10);
+      expect
+        .soft(await action.innerText())
+        .toMatch(width >= 700 ? /preview in new tab/i : /:5174.*New tab/s);
+      expect
+        .soft(width - (await bounds(action.locator('span:visible'))).right)
+        .toBeGreaterThanOrEqual(10);
     }
   }
 });

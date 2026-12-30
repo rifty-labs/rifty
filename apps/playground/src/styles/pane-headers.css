@@ -166,31 +166,33 @@
   color: var(--rf-text-dim);
 }
 .rf-tab-action__port {
+  /* Reserve a five-digit server port while the preview starts. */
+  min-width: calc(6ch + 10px);
+  padding-inline: 5px;
+  font: 550 12.5px / 20px var(--rf-font-mono);
+  border-radius: var(--rf-r-xs);
+  background: var(--rf-hover);
+  margin-right: 3px;
+}
+.rf-tab-action__port:empty {
+  visibility: hidden;
+}
+.rf-tab-action__short {
   display: none;
 }
-@media (min-width: 720px) and (max-width: 940px) {
-  .rf-tab-action .rf-tab-action__port {
-    display: inline;
-    font: 550 12.5px / 20px var(--rf-font-mono);
-    padding-inline: 5px;
-    border-radius: var(--rf-r-xs);
-    background: var(--rf-hover);
-    margin-right: 3px;
-  }
-}
-@container (max-width: 465px) {
-  .rf-tab-action {
-    padding-inline: 4px;
-  }
-  .rf-tab-action > span {
-    display: none;
-  }
-}
-@container (min-width: 466px) and (max-width: 699px) {
+@container (max-width: 699px) {
   .rf-tabsbar > .rf-tabs__actions:last-child {
-    margin-left: 3px;
-    padding-left: 8px;
-    margin-right: 10px;
+    margin-inline: 1px 10px;
+    padding-left: 5px;
+  }
+  .rf-tab-action__port {
+    font-size: 12px;
+    margin-right: 0;
+    padding-inline: 4px;
+    min-width: calc(6ch + 8px);
+  }
+  .rf-tab-action > span:first-of-type {
+    display: none;
   }
   .rf-tab-action {
     padding: 0;
@@ -198,12 +200,34 @@
     font-variation-settings: "opsz" 28;
   }
 }
-@container (max-width: 475px) {
+@container (min-width: 560px) and (max-width: 699px) {
+  .rf-tab-action__short {
+    display: inline;
+  }
+}
+@container (max-width: 559px) {
+  .rf-tabsbar > .rf-tabs__actions:last-child {
+    margin-inline: 0 6px;
+    padding-left: 2px;
+    box-shadow: none;
+  }
+  .rf-tab-action {
+    flex-direction: column-reverse;
+    gap: 1px;
+    height: 36px;
+    background: var(--rf-hover);
+  }
+  .rf-tab-action__port {
+    line-height: 14px;
+    min-width: 6ch;
+    padding: 0;
+    background: none;
+  }
   .rf-tabsbar .rf-switcher__kind {
     display: none;
   }
   .rf-tabsbar .rf-switcher {
-    padding-inline: 4px;
+    padding-inline: 3px;
     margin-left: 0;
   }
   .rf-tabsbar > .rf-switcher:last-child {
@@ -236,18 +260,16 @@
   .rf-tabs[data-compact]:not([data-rows]) .rf-tab__label {
     font-size: 12.5px;
   }
-  @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
-    .rf-tabs[data-compact]:not([data-rows]) .rf-tab + .rf-tab::before {
-      /* Midpoint between filenames while the close buttons are hidden. */
-      left: -10px;
-      height: 16px;
-    }
-    .rf-tabs[data-compact]:not([data-rows])
-      .rf-tab:not([data-active="true"], :hover, :focus-within)
-      .rf-tab__close {
-      opacity: 0;
-      pointer-events: none;
-    }
+  .rf-tab:not([data-active="true"], :hover, :focus-within) .rf-tab__close {
+    opacity: 0.72;
+  }
+}
+@container (max-width: 349px) {
+  .rf-tabs[data-rows] .rf-tab:first-child {
+    padding-left: 7px;
+  }
+  .rf-tabs[data-rows] .rf-tab__label {
+    font-variation-settings: "opsz" 32;
   }
 }
 

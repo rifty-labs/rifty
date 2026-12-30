@@ -112,7 +112,14 @@ test('all four files stay reachable with normal type when entering and leaving S
   const first = tabs.first();
   const close = first.getByRole('button', { name: 'Close main.js' });
   const before = await first.boundingBox();
-  await expect.soft(close).toHaveCSS('opacity', '0', { timeout: 900 });
+  for (const button of await tabs.locator('.rf-tab__close').all()) {
+    const box = (await button.boundingBox())!;
+    expect.soft(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(24);
+    expect
+      .soft(await button.evaluate((el) => Number(getComputedStyle(el).opacity)))
+      .toBeGreaterThanOrEqual(0.65);
+    await button.click({ trial: true });
+  }
   await first.hover();
   await expect(close).toHaveCSS('opacity', '1');
   await page.mouse.move(0, 0);
@@ -383,6 +390,13 @@ test('the palette footer leaves the last visible result uncovered', async ({ pag
   const palette = page.getByTestId('command-palette');
   const next = palette.getByRole('button', { name: 'More results' });
   await expect(next).toBeVisible();
+  const header = (await page.locator('header.rf-header').boundingBox())!;
+  await expect
+    .configure({ soft: true })
+    .poll(async () => (await page.locator('.rf-palette__panel').boundingBox())!.y - header.height, {
+      timeout: 1100,
+    })
+    .toBeGreaterThanOrEqual(8);
   const footer = palette.locator('footer');
   const covered = await footer.evaluate((el) => {
     const overlay = getComputedStyle(el, '::before');
@@ -695,6 +709,10 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   await expect.soft(rows.first()).toHaveCSS('letter-spacing', /^(normal|0px)$/, { timeout: 1000 });
   await expect.soft(rows.first()).toHaveCSS('font-size', '13px', { timeout: 1000 });
   await expect.soft(rows.first()).toHaveCSS('font-family', /^"JetBrains Mono"/, { timeout: 1000 });
+  const head = (await page.locator('.rf-console__head').boundingBox())!;
+  expect
+    .soft((await rows.first().boundingBox())!.y - head.y - head.height)
+    .toBeGreaterThanOrEqual(6);
   const markWidth = await rows.first().evaluate((el) => {
     const ctx = document.createElement('canvas').getContext('2d')!;
     const style = getComputedStyle(el);

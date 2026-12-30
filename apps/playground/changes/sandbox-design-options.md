@@ -6,7 +6,8 @@
   Compact layouts move Files and Git to the toolbar or a side rail.
   From 720 px a single row holds project and view controls.
   Copy the link or open the selected server in a new tab from the
-  preview toolbar, even with multiple ports live.
+  preview toolbar. In Editor, the selected port and the new tab action
+  stay together beside the files.
   Resize the preview to remember a width. Double-click its divider
   or press Enter there to restore automatic sizing.
 - The project chooser searches saved projects, scratch projects and starters
@@ -15,8 +16,7 @@
 - Search commands, files, projects and starters with Ctrl+K or Cmd+K. Save an edited
   scratch as a named project from the project header. Saving before
   switching starts only the selected project. Arrows mark wrapped lines.
-  Tabs color file extensions to match the tree. On the narrowest strips
-  with a mouse, hover or focus an inactive tab to reveal Close on the right.
+  Tabs color file extensions to match the tree and keep Close visible.
   Use the tab list or arrow keys to reach overflow files.
 - New Project files and Node worker map starters use a responsive file
   list. The Project files summary expression spans short lines.
@@ -44,7 +44,7 @@
   available. Hover, focus or tap an unavailable Export button for the reason.
   Export the active project's archive here or from its menu once it stops.
 - The default Git panel shows folders under filenames with Stage and
-  Unstage in one column. Discard asks for confirmation. Commit and
+  Unstage in one column. Discard has a label and asks for confirmation. Commit and
   Ctrl+Enter or Cmd+Enter require staged changes and a message. The
   panel shows the next step.
 - Stop the project or run it again from the header. CLI

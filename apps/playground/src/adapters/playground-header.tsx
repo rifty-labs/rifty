@@ -23,6 +23,7 @@ export function PlaygroundHeader(props: {
   state: 'stopped' | 'starting' | 'running' | 'switching';
   detail: string;
   chatOpen: boolean;
+  cliOnly: boolean;
   inlineRun: boolean;
   stacked: boolean;
   showRun: boolean;
@@ -63,6 +64,26 @@ export function PlaygroundHeader(props: {
         </button>
       </Show>
     </>
+  );
+  const cliOnRight = () => props.cliOnly && props.inlineRun && !props.onSelectSidebar;
+  const processControls = () => (
+    <span class="rf-process">
+      <span class="rf-livepill" data-state={props.state} title={props.detail}>
+        <Show
+          when={props.status === 'COMPLETED'}
+          fallback={<span class="rf-livepill__dot" aria-hidden="true" />}
+        >
+          <Icon name="circle-check" size={15} />
+        </Show>
+        <span>
+          {props.status}
+          <Show when={props.status === 'LIVE' && props.port !== undefined}>
+            <span class="rf-livepill__port"> :{props.port}</span>
+          </Show>
+        </span>
+      </span>
+      <Show when={props.inlineRun}>{runActions()}</Show>
+    </span>
   );
   const projectActions = () => (
     <>
@@ -120,23 +141,7 @@ export function PlaygroundHeader(props: {
             </button>
           </Show>
         </div>
-        <span class="rf-process">
-          <span class="rf-livepill" data-state={props.state} title={props.detail}>
-            <Show
-              when={props.status === 'COMPLETED'}
-              fallback={<span class="rf-livepill__dot" aria-hidden="true" />}
-            >
-              <Icon name="circle-check" size={15} />
-            </Show>
-            <span>
-              {props.status}
-              <Show when={props.status === 'LIVE' && props.port !== undefined}>
-                <span class="rf-livepill__port"> :{props.port}</span>
-              </Show>
-            </span>
-          </span>
-          <Show when={props.inlineRun}>{runActions()}</Show>
-        </span>
+        <Show when={!cliOnRight()}>{processControls()}</Show>
         <Show when={props.stacked}>{projectActions()}</Show>
       </div>
       <Show when={props.onSelectSidebar}>
@@ -155,6 +160,7 @@ export function PlaygroundHeader(props: {
         <span class="rf-kbd">{/Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</span>
       </button>
       <div class="rf-header__actions">
+        <Show when={cliOnRight()}>{processControls()}</Show>
         {props.views}
         <Show when={!props.inlineRun}>{runActions()}</Show>
         <Show when={!props.stacked}>{projectActions()}</Show>

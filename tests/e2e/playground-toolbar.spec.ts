@@ -340,11 +340,11 @@ test('external preview uses one line beside all four files with or without chat'
       await page.getByRole('button', { name: '+chat', exact: true }).click();
       await page.getByRole('button', { name: 'Show editor', exact: true }).click();
     }
-    const caption = open.getByText('Preview in new tab', { exact: true });
+    const caption = open.getByText(width < 700 ? 'New tab' : 'Preview in new tab', { exact: true });
     await expect.soft(caption).toBeInViewport({ ratio: 0.99, timeout: 700 });
-    const lines = await open.evaluate((node) => {
+    const lines = await caption.evaluate((node) => {
       const label = document.createRange();
-      label.selectNodeContents(node.querySelector('span')!);
+      label.selectNodeContents(node);
       return label.getBoundingClientRect().height;
     });
     expect.soft(lines).toBeLessThanOrEqual(18);

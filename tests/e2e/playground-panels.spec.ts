@@ -476,19 +476,34 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
   const short = page.locator('.rf-scm__path').filter({ hasText: 'src/main.js' });
   const long = page.locator('.rf-scm__path').filter({ hasText: 'src/project-summary.js' });
   const field = (await page.getByLabel('Commit message').boundingBox())!;
-  expect.soft(field.x).toBe(16);
+  expect.soft(field.x).toBe(12);
   expect.soft((await page.locator('.rf-scm__oid').first().boundingBox())!.x).toBe(field.x);
   const filename = (await long.getByText('project-summary.js', { exact: true }).boundingBox())!;
   expect.soft(filename.height).toBeLessThanOrEqual(18);
-  expect.soft(filename.x - field.x).toBeGreaterThanOrEqual(16);
+  expect.soft(filename.x).toBe(field.x);
   const folder = (await long.getByText('src/', { exact: true }).boundingBox())!;
-  expect.soft(folder.x).toBe(filename.x);
+  const badge = (await page
+    .locator('.rf-scm__row', { has: stage })
+    .locator('.rf-scm__badge')
+    .boundingBox())!;
+  expect.soft(badge.x).toBe(filename.x);
+  expect.soft(badge.y).toBe(folder.y);
+  const parentText = await long.locator('.rf-scm__parent').evaluate((node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return range.getBoundingClientRect().left;
+  });
+  expect.soft(parentText - badge.x - badge.width).toBeGreaterThanOrEqual(5);
   expect.soft(folder.y - filename.y - filename.height).toBeGreaterThanOrEqual(2);
   const revert = (await discard.boundingBox())!;
   expect.soft(revert.x - filename.x - filename.width).toBeGreaterThanOrEqual(12);
   expect.soft(revert.width).toBeGreaterThanOrEqual(24);
   expect.soft((await stage.boundingBox())!.x - revert.x - revert.width).toBeGreaterThanOrEqual(12);
-  await expect.soft(discard.locator('svg')).toBeVisible({ timeout: 900 });
+  await expect.soft(discard.getByText('Discard')).toBeInViewport({ ratio: 0.99, timeout: 900 });
+  expect
+    .soft(await discard.evaluate((node) => getComputedStyle(node).borderColor))
+    .not.toBe('rgba(0, 0, 0, 0)');
+  await discard.click({ trial: true });
   await expect(discard).toHaveAttribute('title', 'Discard src/project-summary.js');
   const reload = page.getByRole('button', { name: 'Reload preview' });
   await expect(reload).toBeVisible({ timeout: 60_000 });

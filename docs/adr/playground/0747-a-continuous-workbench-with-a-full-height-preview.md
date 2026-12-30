@@ -17,9 +17,8 @@ with chat open. The terminal shortened the page even when only code needed more 
   hidden, offer a separate tab beside the editor tabs. Pane headers stay the
   same height as files open and close. Filenames, Close and the server
   address share a baseline. Color the extension like its icon in the tree.
-  Reserve space for Close. Below 470 px reveal inactive close buttons on
-  hover or focus with a fine pointer. Keep them visible on touch screens.
-  Offer a list when the tabs overflow.
+  Keep Close visible on all tabs. Offer a list when the tabs overflow.
+  Show the selected port beside the new tab action when the page is hidden.
 - A cut in the lime diamond forms a prompt. Inter for controls and file
   tabs, JetBrains Mono for code and terminal.
   Cascadia Mono supplies single-cell symbols. All fonts are local.
@@ -42,6 +41,8 @@ with chat open. The terminal shortened the page even when only code needed more 
   page when folding the tree suffices and the user hasn't chosen a view.
   A newly created file leaves the tree available.
   CLI projects give their output more space until the user resizes the terminal.
+  On desktop put CLI status and Run in the view switcher's place while
+  there is no preview. Keep the search field centered.
 - Keep the single project chooser of ADR-0165. Use searchable rows for starters
   and projects, retain setup costs, scratch actions, recovery and storage state.
   Escape dismisses either search. Before opening a project it clears the query.

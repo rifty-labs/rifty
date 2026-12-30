@@ -1551,6 +1551,7 @@ export function App(props: AppProps) {
           )
         }
         launcherOpen={store.launcherOpen()}
+        cliOnly={isCli() && !hasPreview()}
         inlineRun={layout.inlineRun()}
         stacked={layout.stacked()}
         status={livePillLabel()}
