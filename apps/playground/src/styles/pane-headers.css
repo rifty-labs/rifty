@@ -171,7 +171,10 @@
 @media (min-width: 720px) and (max-width: 940px) {
   .rf-tab-action .rf-tab-action__port {
     display: inline;
-    font: 550 12.5px / 18px var(--rf-font-mono);
+    font: 550 12.5px / 20px var(--rf-font-mono);
+    padding-inline: 5px;
+    border-radius: var(--rf-r-xs);
+    background: var(--rf-hover);
     margin-right: 3px;
   }
 }
@@ -235,7 +238,9 @@
   }
   @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
     .rf-tabs[data-compact]:not([data-rows]) .rf-tab + .rf-tab::before {
-      display: none;
+      /* Midpoint between filenames while the close buttons are hidden. */
+      left: -10px;
+      height: 16px;
     }
     .rf-tabs[data-compact]:not([data-rows])
       .rf-tab:not([data-active="true"], :hover, :focus-within)

@@ -535,7 +535,7 @@ test('compact Split keeps the files, server and all preview actions on a single 
   }
 });
 
-test('manual Split fits a phone viewport beside the code and Preview restores its natural scale', async ({
+test('manual Split uses the actual pane width and keeps the starter readable at full scale', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 720, height: 760 });
@@ -550,43 +550,39 @@ test('manual Split fits a phone viewport beside the code and Preview restores it
   const viewport = () => title.evaluate((el) => el.ownerDocument.defaultView!.innerWidth);
   for (const width of [720, 735, 749, 767, 768, 783, 784, 799]) {
     await page.setViewportSize({ width, height: 760 });
-    await expect.poll(viewport).toBe(320);
-    // The inner viewport stays 320 px throughout the outer window resize.
     const target = Math.min(320, width - 464);
     await expect.poll(async () => (await frame.boundingBox())!.width).toBe(target);
-    const fraction = (await frame.boundingBox())!.width / 320;
-    expect.soft(fraction).toBeGreaterThanOrEqual(0.8);
-    expect.soft(fraction * 320).toBe(target);
-    expect.soft(fraction).toBeLessThanOrEqual(1);
-    const scale = page.locator('footer .rf-preview__scale');
-    if (width < 784) {
-      await expect(scale).toHaveText(`Preview zoom ${Math.floor(fraction * 100)}%`, {
-        timeout: 1200,
-      });
-      await expect.soft(scale).toBeInViewport({ ratio: 0.99, timeout: 600 });
-      const address = (await preview.locator('.rf-switcher').boundingBox())!;
-      const reload = (await preview.getByRole('button', { name: 'Reload preview' }).boundingBox())!;
-      await expect(scale).toHaveAttribute('title', /full size/i);
-      await expect.soft(preview.locator('.rf-switcher > svg')).toBeVisible({ timeout: 500 });
-      await expect(preview.locator('.rf-switcher')).not.toHaveCSS('box-shadow', 'none');
-      expect.soft(reload.x - address.x - address.width).toBeGreaterThanOrEqual(16);
-      expect.soft(address.x - (await preview.boundingBox())!.x).toBeGreaterThanOrEqual(8);
-      const zoom = (await scale.boundingBox())!;
-      const terminal = (await page.getByRole('button', { name: /Toggle terminal/ }).boundingBox())!;
-      const archive = (await page
-        .locator('footer')
-        .getByRole('button', { name: 'Export', exact: true })
-        .boundingBox())!;
-      expect.soft(zoom.x - terminal.x - terminal.width).toBeGreaterThanOrEqual(8);
-      expect.soft(archive.x - zoom.x - zoom.width).toBeGreaterThanOrEqual(24);
-    } else await expect(scale).toHaveCount(0);
+    await expect.poll(viewport, { timeout: 1500 }).toBe(target);
+    await expect(frame).toHaveCSS('zoom', '1');
+    const address = (await preview.locator('.rf-switcher').boundingBox())!;
+    const reload = (await preview.getByRole('button', { name: 'Reload preview' }).boundingBox())!;
+    await expect(preview.locator('.rf-switcher > svg')).toBeVisible();
+    await expect(preview.locator('.rf-switcher')).not.toHaveCSS('box-shadow', 'none');
+    expect.soft(reload.x - address.x - address.width).toBeGreaterThanOrEqual(16);
+    expect.soft(address.x - (await preview.boundingBox())!.x).toBeGreaterThanOrEqual(8);
+    const guest = frame.contentFrame();
+    await expect(guest.locator('.file-list li')).toHaveCount(4);
+    const readout = await guest.locator('html').evaluate((el) => {
+      const card = el.querySelector('.file-list li:last-child')!;
+      const heading = el.querySelector('h1')!;
+      return {
+        width: el.scrollWidth,
+        subtitle: Number.parseFloat(getComputedStyle(card.querySelector('span')!).fontSize),
+        lines: heading.clientHeight / Number.parseFloat(getComputedStyle(heading).lineHeight),
+        end: card.getBoundingClientRect().bottom,
+      };
+    });
+    expect.soft(readout.width).toBe(target);
+    expect.soft(readout.subtitle).toBeGreaterThanOrEqual(12);
+    expect.soft(readout.lines).toBeCloseTo(1, 1);
+    expect.soft(readout.end).toBeLessThanOrEqual((await frame.boundingBox())!.height);
   }
   await page.setViewportSize({ width: 720, height: 760 });
   await page.getByRole('button', { name: 'Show preview' }).click();
   await expect.poll(viewport).toBe(720);
-  await expect(page.locator('.rf-preview__scale')).toHaveCount(0);
+  await expect(frame).toHaveCSS('zoom', '1');
   await split.click();
-  await expect.poll(viewport).toBe(320);
+  await expect.poll(viewport).toBe(256);
   expect(await original.evaluate((el) => el.isConnected)).toBe(true);
 });
 

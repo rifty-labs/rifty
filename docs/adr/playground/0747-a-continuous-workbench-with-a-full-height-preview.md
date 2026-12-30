@@ -25,21 +25,18 @@ with chat open. The terminal shortened the page even when only code needed more 
   Cascadia Mono supplies single-cell symbols. All fonts are local.
   Supersedes ADR-0140 for chrome only.
 - Bound splitters by available space. At 600–940 px move Files/Git into
-  the header. From 720 px use one row, showing the port beside the
-  preview link while the page is hidden. From 720 to 799 px an
-  optional Split keeps the page beside code above a full-width terminal.
-  Below 784 px, fit a 320 px page at 80–100% and show the zoom in the
-  status bar. This leaves 463 px for code. Preview restores full scale.
-  From 800 px the page gets its own column by default.
-  Grow the editor to 600 px before widening
-  the page past 320 px, then to 640 px before widening past 368 px.
-  An explicit preview size overrides
-  that preference within the splitter bounds. An open chat reserves 500 px for
-  the editor before splitting with the page. Fold Files when four columns
-  would leave under 560 px for code. At 1280 px give chat 268 px,
-  code 600 px and the page 364 px. Reopening Files keeps both visible
-  at 500 px and 320 px. In four columns grow code to
-  600 px before widening the tree past 220 px. Keep Monaco, xterm and the preview
+  the header. From 720 px use one row. At 720–799 px Split is optional.
+  Keep 463 px for code above a full-width terminal. The page renders
+  at the remaining 256–320 px, so its media queries match the pane.
+  From 800 px the page gets its own column by default. Without chat,
+  grow the editor to 600 px before widening the page past 320 px, then
+  to 640 px before widening past 368 px. Explicit sizes take precedence
+  within the splitter bounds.
+- With chat open, reserve 500 px for code before splitting. Fold Files
+  automatically until 580 px of code and a 360 px page fit alongside it.
+  At 1280 px this gives code 604 px. Manually opening Files leaves
+  500 px of code and a 320 px page. At 1440 px all four panes fit with
+  the page still 360 px wide. Keep Monaco, xterm and the preview
   frame mounted across view changes. Persist explicit sizes, never viewport clamps
   or a tree folded temporarily for Split. Agent edits to existing files reveal the
   page when folding the tree suffices and the user hasn't chosen a view.
@@ -52,5 +49,5 @@ with chat open. The terminal shortened the page even when only code needed more 
 ## Consequences
 
 The page stays tall through terminal resizes. Long terminal rows wrap earlier.
-Focus and the temporary file drawer cost an action on a narrow screen. Returning
+A narrow pane can scroll horizontally on fixed-width sites. The file drawer costs an action. Returning
 to a wider viewport restores the user's desktop sizes.

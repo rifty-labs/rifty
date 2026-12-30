@@ -1,8 +1,8 @@
 - The editor and terminal share a column beside a full-height preview. Switch
   between Editor, Split and Preview without restarting the project. At
   720–799 px Split places the editor and page side by side above
-  the full-width terminal. Below 784 px the page fits at the scale shown
-  in the status bar. Choose Preview for full size.
+  the full-width terminal. The page renders at its pane width, down to
+  256 px. Choose Preview for the full window width.
   Compact layouts move Files and Git to the toolbar or a side rail.
   From 720 px a single row holds project and view controls.
   Copy the link or open the selected server in a new tab from the
@@ -18,13 +18,16 @@
   Tabs color file extensions to match the tree. On the narrowest strips
   with a mouse, hover or focus an inactive tab to reveal Close on the right.
   Use the tab list or arrow keys to reach overflow files.
-- New Project files starters show the summary expression across short
-  lines. The rendered page stays the same.
+- New Project files and Node worker map starters use a responsive file
+  list. The Project files summary expression spans short lines.
+  The React + Vite starter fits navigation, issue filters and cards in
+  narrow previews. Existing project files stay unchanged.
 - Files opens on the current document. Switching editors leaves manually
   folded directories closed. Use Reveal to reopen the path. In narrow
   sidebars the row menu keeps actions available without covering the name.
 - At 1280 px opening chat folds Files to give code and the page more
-  room. Reopen Files to see all four panes. Chat offers direct model
+  room. The page keeps 360 px when Files returns at 1440 px. Reopen
+  Files manually to see all four panes earlier. Chat offers direct model
   setup. Edits to existing files can reveal the
   running page beside code. Creating a file leaves the tree open.
   An explicit Split stays selected when narrowing down to a side rail.

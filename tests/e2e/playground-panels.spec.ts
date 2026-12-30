@@ -797,7 +797,16 @@ test('chat reserves space for source while keeping the file tree usable on a lar
   await expect(field).toBeInViewport({ timeout: 30000 });
   await expect(tree).toBeInViewport();
   expect.soft((await editor.boundingBox())!.width).toBeGreaterThanOrEqual(580);
-  expect.soft((await preview.boundingBox())!.width).toBeGreaterThanOrEqual(320);
+  const widePage = (await preview.boundingBox())!.width;
+  expect.soft(widePage).toBeGreaterThanOrEqual(360);
+  for (const width of [1280, 1340, 1400, 1420, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const pane = (await preview.boundingBox())!;
+    expect.soft(pane.width, String(width)).toBeGreaterThanOrEqual(360);
+    expect.soft(pane.width, String(width)).toBeLessThanOrEqual(widePage);
+    expect.soft((await editor.boundingBox())!.width).toBeGreaterThanOrEqual(580);
+  }
+  await expect(tree).toBeInViewport();
   const file = tree
     .getByRole('treeitem', { name: /^project-summary\.js/ })
     .locator('.rf-row__name');

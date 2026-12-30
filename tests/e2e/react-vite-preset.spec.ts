@@ -203,3 +203,41 @@ test.describe('Real npm project (React + Vite issue tracker)', () => {
     },
   );
 });
+
+test('the issue tracker keeps navigation, filters and details inside a narrow Split', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'workspace owner requires cross-origin isolation');
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 800, height: 768 });
+  await openPresetForLane(page, 'real-vite');
+  const frame = page.frameLocator(`iframe[title="Preview port ${PORT}"]`);
+  const nav = frame.getByRole('navigation');
+  await expect(nav).toBeVisible({ timeout: 120_000 });
+  const fits = async (name: string) => {
+    const geometry = await frame.locator('html').evaluate((el) => {
+      const view = el.ownerDocument.defaultView!;
+      return [el.scrollWidth, view.innerWidth];
+    });
+    expect.soft(geometry[0], name).toBe(geometry[1]);
+    for (const link of await nav.getByRole('link').all())
+      await expect.soft(link).toBeInViewport({ ratio: 0.99, timeout: 500 });
+  };
+  await fits('Dashboard, 320 px');
+  await page.setViewportSize({ width: 720, height: 760 });
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  await expect
+    .poll(() => nav.evaluate((el) => el.ownerDocument.defaultView!.innerWidth), { timeout: 1500 })
+    .toBe(256);
+  await fits('Dashboard');
+  await nav.getByRole('link', { name: 'Issues' }).click();
+  await expect(frame.locator('.filter-bar')).toBeVisible();
+  await fits('Issues');
+  await frame.locator('.issue-card').first().click();
+  await expect(frame.locator('.issue-detail')).toBeVisible();
+  await fits('Issue details');
+  await nav.getByRole('link', { name: 'Settings' }).click();
+  await expect(frame.locator('.settings form')).toBeVisible();
+  await fits('Settings');
+});

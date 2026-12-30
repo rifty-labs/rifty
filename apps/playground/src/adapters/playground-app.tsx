@@ -1667,7 +1667,6 @@ export function App(props: AppProps) {
           }
           preview={
             <PreviewPanel
-              scale={layout.geometry().previewScale}
               initialPort={previewPorts()[0]?.port}
               onOpenTab={openPreviewTab}
               onNotify={flashToast}
@@ -1777,7 +1776,6 @@ export function App(props: AppProps) {
             else layout.toggleConsole();
           }}
           terminalVisible={layout.terminalVisible()}
-          previewScale={layout.geometry().previewScale}
           terminalStatus={sessions().find((s) => s.id === activeSessionId())?.status}
         />
       </Show>

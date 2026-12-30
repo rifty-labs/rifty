@@ -62,23 +62,23 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
   const geometry = createMemo(() => {
     const { width, height } = size();
     const rail = compact() || collapsed();
-    // At 1280 px leave 190 for Files, 500 for source, 320 for the page and two dividers.
-    const chat =
-      !hasChat() || width < 740 ? 0 : width >= 1560 ? 348 : clampSize(width - 1012, 268, 316);
+    const chat = !hasChat() || width < 740 ? 0 : clampSize(width / 5, 268, 348);
+    const pageTarget = chat ? 360 : 368;
+    const codeTarget = chat ? 580 : 600;
     const minEditor = !chat && headerTools() ? 479 : 500;
     const minSplit = minEditor + LAYOUT_BOUNDS.previewW[0];
     const reservePreview = hasPreview() && width - chat - LAYOUT_BOUNDS.sidebarW[0] - 2 >= minSplit;
-    // In four columns give the editor its first 600 px before growing the tree past 220.
+    // A wider window may restore Files, but must not narrow the page to do it.
+    const columns = width - chat - (headerTools() ? 1 : 2);
     const sidebarRoom = width - chat - (reservePreview ? minSplit : minEditor) - 2;
     const maxSidebar = clampSize(
       chat && reservePreview
-        ? Math.min(sidebarRoom, Math.max(220, sidebarRoom - (600 - minEditor)))
+        ? Math.min(sidebarRoom, Math.max(200, columns - 600 - pageTarget))
         : sidebarRoom,
       ...LAYOUT_BOUNDS.sidebarW,
     );
     const preferredSide = headerTools() ? 0 : rail ? RAIL_WIDTH : Math.min(sidebarW(), maxSidebar);
     // Split can borrow the tree's space without changing the user's sidebar preference.
-    const columns = width - chat - (headerTools() ? 1 : 2);
     const splitWithRail = columns - preferredSide < minSplit && columns - RAIL_WIDTH >= minSplit;
     // When chat first opens, favour a readable line over a fourth column.
     const foldForChat =
@@ -87,7 +87,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
       !focus() &&
       view() === 'explorer' &&
       reservePreview &&
-      columns - preferredSide < 560 + LAYOUT_BOUNDS.previewW[0];
+      columns - preferredSide < codeTarget + pageTarget;
     const temporaryRail = foldForChat || (splitWithRail && focus() === 'split');
     const side = temporaryRail ? RAIL_WIDTH : preferredSide;
     // Size all tracks from one measurement. A new window width with the old
@@ -99,10 +99,14 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     const fullWidthConsole = optionalSplit && focus() === 'split' && hasPreview();
     const maxPreview = clampSize(available - minEditor, ...LAYOUT_BOUNDS.previewW);
     // Grow the editor to about 72 columns alongside a phone-sized page.
-    const code = clampSize(available - 368, 600, 640);
-    const fitted = clampSize(available - code, LAYOUT_BOUNDS.previewW[0], LAYOUT_DEFAULTS.previewW);
-    // Leave room for 53 code columns and the fold gutter.
+    const code = clampSize(available - pageTarget, codeTarget, 640);
     const phone = LAYOUT_BOUNDS.previewW[0];
+    const fitted = clampSize(
+      available - code,
+      phone,
+      foldForChat ? pageTarget : LAYOUT_DEFAULTS.previewW,
+    );
+    // Leave room for 53 code columns and the fold gutter.
     const preview = fullWidthConsole
       ? Math.min(phone, available - 463)
       : Math.min(previewW() ?? fitted, maxPreview);
@@ -111,7 +115,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     const defaultConsole = isCli()
       ? clampSize(height * 0.4, 275, 350)
       : headerTools()
-        ? clampSize(Math.floor(height / 5), fullWidthConsole ? 148 : 152, 256)
+        ? clampSize(Math.floor(height / 5), width >= 720 && width < 800 ? 140 : 152, 256)
         : clampSize(Math.floor(height * 0.23), 166, 256);
     const preferred = consoleH();
     return {
@@ -123,7 +127,6 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
       maxConsole,
       defaultConsole,
       preview,
-      previewScale: Math.min(1, preview / phone),
       bottom: Math.min(preferred === 'auto' ? defaultConsole : preferred, maxConsole),
       canSplit: available >= minSplit,
       canSplitWithSidebar: reservePreview,

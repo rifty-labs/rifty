@@ -685,6 +685,14 @@ body {
 .rf-header[data-tools="true"] + .rf-shell .rf-terminal {
   inset-block: 3px;
 }
+@media (min-width: 720px) and (max-width: 799px) {
+  .rf-header[data-tools="true"] + .rf-shell {
+    --rf-consolehead-h: 32px;
+  }
+  .rf-header[data-tools="true"] + .rf-shell .rf-terminal {
+    inset-block: 0;
+  }
+}
 @media (min-width: 600px) and (max-width: 940px) {
   :root {
     --rf-status-h: 28px;
@@ -710,11 +718,11 @@ body {
 }
 @media (min-width: 600px) and (max-width: 719px) {
   :root {
-    --rf-header-h: 73px;
+    --rf-header-h: 76px;
   }
   .rf-header[data-tools="true"] {
     padding: 2px 12px;
-    gap: 2px 8px;
+    gap: 5px 8px;
     grid-template-rows: 34px 32px;
     grid-template-columns: minmax(0, 1fr) clamp(184px, 100vw - 480px, 324px) minmax(0, 1fr);
   }
@@ -2763,13 +2771,6 @@ button.rf-status__item:is(:disabled, [aria-disabled="true"]) {
   border-top: 1px solid var(--rf-line-strong);
   padding-top: 12px;
   margin-top: 12px;
-}
-.rf-preview__scale {
-  border-left: 1px solid var(--rf-line-strong);
-  margin-left: 9px;
-  padding-left: 14px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 .rf-status__spacer {
   flex: 1;

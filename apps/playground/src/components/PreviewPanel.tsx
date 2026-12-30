@@ -67,7 +67,6 @@ type Phase = 'starting' | 'live' | 'error' | 'unreachable';
 
 export function PreviewPanel(props: {
   initialPort?: number;
-  scale?: number;
   onOpenTab?: (url: string) => void;
   /** Toast bridge for copy-URL feedback. */
   onNotify?: (message: string, tone: 'error' | 'success') => void;
@@ -291,7 +290,7 @@ export function PreviewPanel(props: {
               <Icon name="chevron-down" size={16} />
             </span>
           </Show>
-          <PhasePill phase={phase} scale={props.scale} />
+          <PhasePill phase={phase} />
         </div>
         <Show when={selectedEntry() !== undefined}>
           <button
@@ -330,7 +329,6 @@ export function PreviewPanel(props: {
               <iframe
                 ref={frame}
                 class="rf-preview__frame"
-                style={{ zoom: props.scale }}
                 src="about:blank"
                 title={`Preview port ${String(selectedEntry()?.port)}`}
               />
@@ -382,13 +380,10 @@ export function PreviewPanel(props: {
   );
 }
 
-function PhasePill(props: { phase: Accessor<Phase>; scale?: number }) {
-  const zoom = () => Math.floor((props.scale ?? 1) * 100);
+function PhasePill(props: { phase: Accessor<Phase> }) {
   const title = (): string =>
     props.phase() === 'live'
-      ? zoom() < 100
-        ? `Preview is live at ${zoom()}%. Select Preview for full size.`
-        : 'Preview is live'
+      ? 'Preview is live'
       : props.phase() === 'error'
         ? 'The page has not loaded yet'
         : props.phase() === 'unreachable'

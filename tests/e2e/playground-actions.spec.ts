@@ -496,8 +496,8 @@ test('the small workspace toolbar frees code space and offers Split by choice at
       .poll(() => editor.evaluate((el) => el.clientWidth))
       .toBeGreaterThanOrEqual(width < 800 ? 463 : 475);
     const viewport = await heading.evaluate((el) => el.ownerDocument.defaultView!.innerWidth);
-    expect(viewport).toBeGreaterThanOrEqual(320);
-    expect(await preview.evaluate((el) => el.clientWidth)).toBeGreaterThanOrEqual(viewport * 0.8);
+    expect(viewport).toBeGreaterThanOrEqual(Math.min(width - 464, 320));
+    expect(await preview.evaluate((el) => el.clientWidth)).toBe(viewport);
   }
   expect(await initial.evaluate((el) => el.isConnected)).toBe(true);
 });

@@ -309,7 +309,8 @@ test('the narrow tab list stays with the files and leaves each preview tool reac
     expect(result.y + result.height).toBeLessThanOrEqual(output.y);
     expect(result.x).toBeGreaterThanOrEqual(source.x + source.width);
     expect(result.width).toBeGreaterThanOrEqual(256);
-    expect(await frame.evaluate((el) => el.clientWidth)).toBeGreaterThanOrEqual(320);
+    expect(await frame.evaluate((el) => el.clientWidth)).toBe(result.width);
+    expect(await frame.evaluate((el) => getComputedStyle(el).zoom)).toBe('1');
     expect(source.width).toBeGreaterThanOrEqual(463);
     const tabs = (await list.boundingBox())!;
     const picker = (await switcher.boundingBox())!;
