@@ -543,7 +543,7 @@ const matrices = [
       [
         '`clone --recursive` / `--recurse-submodules`, `-b` / `--branch`, `-n` / `--no-checkout`',
         '⚠️',
-        'Recursion writes `submodule.active = .`. A branch wins over a tag of the same name, the default one too. `-b` also takes a tag, without the advice on a detached HEAD. With `-n` the clone has HEAD but no index or working files, and the next `checkout` or `switch` writes them. Recursive clone refuses a submodule pathspec or a gitlink in the selected tree before writing working files, even with `-n` (`git.clone.recurse-submodules`, 128). It removes a destination it created. Git skips submodules with `-n` and keeps the parent after a submodule download fails (1).',
+        'Recursion writes `submodule.active = .`. A branch wins over a tag of the same name, the default one too. `-b` also takes a tag, without the advice on a detached HEAD. With `-n` the clone has HEAD but no index or working files, and the first `checkout` or `switch` that names a branch or commit writes them, as a bare `git checkout` does; `checkout -b x` and `switch -c x` alone do not, as in git. Recursive clone refuses a submodule pathspec or a gitlink in the selected tree before writing working files, even with `-n` (`git.clone.recurse-submodules`, 128). It removes a destination it created. Git skips submodules with `-n` and keeps the parent after a submodule download fails (1).',
       ],
       [
         '`corsProxy`',
