@@ -4,19 +4,27 @@ import { indexOf, pair } from './_git-pair.ts';
 
 const OID = '1111111111111111111111111111111111111111';
 
-/** `s` a submodule with a file put in; `a` staged, then a directory; `l` a link to it; `n` new. */
+/**
+ * `s` and `q/t` submodules with a file put in; `a` staged, then a directory; `l` a link to it, `d`
+ * another in the place of a tracked directory; `n` new.
+ */
 async function laidOut() {
   const r = await pair();
   r.write('.gitmodules', '[submodule "s"]\n\tpath = s\n\turl = https://example.invalid/s.git\n');
   r.oracle('add', '.gitmodules');
-  r.oracle('update-index', '--add', '--cacheinfo', `160000,${OID},s`);
+  for (const name of ['s', 'q/t'])
+    r.oracle('update-index', '--add', '--cacheinfo', `160000,${OID},${name}`);
   r.oracle('commit', '-q', '-m', 'sub');
   r.write('a', 'staged\n');
   r.oracle('add', 'a');
   r.remove('a');
   r.write('a/f', 'new\n');
   r.link('a', 'l');
+  r.remove('d');
+  r.link('a', 'd');
   r.write('s/file', 'nested\n');
+  r.write('s/in/file', 'nested\n');
+  r.write('q/t/file', 'nested\n');
   r.write('n', 'new\n');
   r.takeOver();
   return r;
@@ -34,8 +42,26 @@ it.each([
   [['-C', 'a', 'add', '../l/f']],
   [['-C', 'a', 'add', '../s/./file']],
   [['add', 's/']],
+  // With a slash at its end a link is a directory's name, so what it leads to.
+  [['add', '-f', 'n', 'd/']],
+  [['add', 's/file', 'l/.']],
+  // The first submodule in the index is named, not the first path.
+  [['add', 's/file', 'q/t/file']],
+  // From inside a submodule nothing can be added, wherever it is.
+  [['-C', 's', 'add', '.']],
+  [['-C', 's', 'add', '-A']],
+  [['-C', 's', 'add', '-u']],
+  [['-C', 's', 'add', '../n']],
+  [['-C', 's/in', 'add', 'file']],
+  [['-C', 's', 'add', '../l/f']],
+  [['add', 'n', './nope']],
+  [['-C', 'a', 'add', '../n', '../nope']],
+  [['add', '-u', 'n', 'nope']],
+  [['add', '-u', 'b', './n', 'a/f']],
+  [['add', '-A', '-u', 'b']],
 ])('git %j', async (args) => {
   const r = await laidOut();
+  const before = r.state().index;
   const host = r.oracle(...args);
   const guest = await r.rifty(...args);
   expect({ status: guest.status, stderr: guest.stderr, index: indexOf(r) }).toEqual({
@@ -43,4 +69,5 @@ it.each([
     stderr: host.stderr,
     index: r.oracle('ls-files', '-s').stdout,
   });
+  if (host.status !== 0) expect(r.state().index).toEqual(before);
 });
