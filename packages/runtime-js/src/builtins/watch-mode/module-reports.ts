@@ -53,8 +53,8 @@ export interface ModuleReports {
   main(module: ResolvedModule, importedByName: boolean): void;
   /** A main found to be ES module text goes on to the ES module loader. */
   mainImported(module: ResolvedModule): void;
-  /** Under `module.registerHooks`: a module whose load threw once `import` resolved it. */
-  unloaded(module: ResolvedModule): void;
+  /** Under `module.registerHooks`: what `import` resolved to, before its load. */
+  importing(module: ResolvedModule): void;
 }
 
 const PACKAGE = /^((?:@[^/]+\/)?[^/]+)/;
@@ -178,7 +178,7 @@ export function reportModules(loader: ReportedLoader, send: Send, missing: boole
   };
   // The module `deps.resolve` has found, whatever it then finds in its text.
   let resolving: ResolvedModule | undefined;
-  // `unloaded` has told of the module this `import` failed on.
+  // `importing` has told of the module of this `import`; a hook may make another meanwhile.
   let told = false;
   resolver.resolve = (specifier, opts) => {
     resolving = resolveModule(specifier, opts);
@@ -187,19 +187,22 @@ export function reportModules(loader: ReportedLoader, send: Send, missing: boole
   deps.resolve = (specifier, fromFile, esm, ...rest) => {
     if (!esm) return resolve(specifier, fromFile, esm, ...rest);
     resolving = undefined;
+    const outer = told;
     told = false;
     try {
       resolving = resolve(specifier, fromFile, esm, ...rest);
+      if (resolving.kind === 'cjs' || resolving.kind === 'json')
+        cachedByImport[resolving.id] ??= !deps.registry.has(resolving.id);
+      if (!told) imported(urlOf(resolving));
+      return resolving;
     } catch (error) {
       if (told) throw error;
       if (resolving) imported(urlOf(resolving));
       else tellNotImported(error, specifier, fromFile);
       throw error;
+    } finally {
+      told = outer;
     }
-    if (resolving.kind === 'cjs' || resolving.kind === 'json')
-      cachedByImport[resolving.id] ??= !deps.registry.has(resolving.id);
-    imported(urlOf(resolving));
-    return resolving;
   };
   // A TypeScript file is told of before its types are stripped, which may throw.
   deps.loadSync = (module, parent) => {
@@ -239,16 +242,16 @@ export function reportModules(loader: ReportedLoader, send: Send, missing: boole
       required(known[asked]?.filename);
     },
     main(module, importedByName) {
+      if (told) return;
       if (importedByName) return imported(urlOf(module));
       main = module.id;
       required(module.id);
     },
     mainImported(module) {
       main = undefined;
-      imported(urlOf(module));
+      if (!told) imported(urlOf(module));
     },
-    unloaded(module) {
-      // Node names its URL as it makes the module's job, before the load.
+    importing(module) {
       told = true;
       imported(urlOf(module));
     },

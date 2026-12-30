@@ -547,22 +547,17 @@ export function createHookedLoading(
     attributes: ImportAttributes = NO_ATTRIBUTES,
   ): ResolvedModule {
     const { url, format, importAttributes } = resolveImport(specifier, parentURL, attributes);
-    const known = loaded.get(url);
-    if (known !== undefined) return known;
     const parsed = parseUrl(url);
     if (parsed === undefined) throw new ERR_INVALID_URL(url);
     const place = placeOf(url, parsed);
+    seams.reports()?.importing(place);
+    const known = loaded.get(url);
+    if (known !== undefined) return known;
     const earlier = seams.readImported(place);
     if (earlier !== undefined) return earlier;
     // Without a parent: the process's main.
     const isMain = parentURL === undefined;
-    let resolved: ResolvedModule;
-    try {
-      resolved = loadImport(url, place, format, importAttributes ?? attributes, isMain);
-    } catch (error) {
-      seams.reports()?.unloaded(place);
-      throw error;
-    }
+    const resolved = loadImport(url, place, format, importAttributes ?? attributes, isMain);
     loaded.set(url, resolved);
     if (resolved.kind === 'cjs') seams.staticNames(resolved);
     // Node's JSON translator: a file's value is in `require.cache` before anything runs.
