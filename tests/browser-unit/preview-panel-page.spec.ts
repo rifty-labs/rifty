@@ -13,6 +13,7 @@ const API = 5300;
 const SECOND = 6300;
 // `/open/<kinds>` of any server opens more of them in one turn, `/break` breaks `page` or heals it. `slow`:
 // a page that compiles, longer than the panel waits for one answer. `mute`: an API that does not answer.
+// `nego`: a page only to who asks for one (Accept text/html), JSON to anyone else.
 const MAIN = `const http = require('node:http');
 const compiled = new Promise((resolve) => { globalThis.compile = () => setTimeout(resolve, 6000); });
 const kinds = {
@@ -21,6 +22,7 @@ const kinds = {
   api: [${API}, 404, 'application/json'],
   mute: [${API}, 404, 'application/json'],
   second: [${SECOND}, 200, 'text/html'],
+  nego: [${PAGE}, 200, 'text/html'],
 };
 let broken = false;
 const open = (names) => {
@@ -32,8 +34,9 @@ const open = (names) => {
       else if (name === 'slow') { compile(); await compiled; }
       else if (name === 'mute') return void console.log('mute asked');
       const fails = broken && name === 'page';
-      res.writeHead(fails ? 500 : status, { 'content-type': type });
-      res.end(name === 'api' ? '{}' : '<h1>' + (fails ? 'broken' : name) + '</h1>');
+      const json = name === 'api' || (name === 'nego' && !(req.headers.accept ?? '').includes('text/html'));
+      res.writeHead(fails ? 500 : status, { 'content-type': json ? 'application/json' : type });
+      res.end(json ? '{}' : '<h1>' + (fails ? 'broken' : name) + '</h1>');
       if (req.url === '/') console.log(name + ' answered');
     }).listen(port);
   }
@@ -107,6 +110,18 @@ test.describe('the preview panel of a program with several servers', () => {
     await expect(log(page)).toContainText('mute asked');
     await expect(shown(page).locator('option')).toHaveCount(2);
     expect(await shownOf.evaluate((seen) => [...seen])).toEqual([String(PAGE)]);
+  });
+
+  test('stays on a page that only a document is answered with when an API opens later', async ({
+    page,
+  }) => {
+    await start(page, 'nego');
+    await expect(heading(page)).toHaveText('nego');
+    await open(page, PAGE, 'api');
+    await expect(log(page)).toContainText('api answered');
+    await expect(shown(page).locator('option')).toHaveCount(2);
+    await expect(shown(page)).toHaveValue(String(PAGE));
+    await expect(heading(page)).toHaveText('nego');
   });
 
   test('goes from an API to the page that opens later', async ({ page }) => {
