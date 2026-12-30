@@ -1,0 +1,1 @@
+- `npm install` takes a mirror's archives through `packageAcquisition.registryUrl` when the mirror names them under `registryOrigin` and the project has no key for it; before, the page asked the mirror itself, and one without CORS failed the install. A mirror's registry under a path of that origin, behind a proxy that forwards there, fails with E404 that names the path.

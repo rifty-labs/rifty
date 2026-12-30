@@ -56,6 +56,13 @@ export function projectRegistry(
     return isIts ? `${proxy}${pathname.slice(root.length)}${search}` : undefined;
   };
   const isConnected = (url: URL) => proxied(url)?.replace(/\/+$/, '') === proxy;
+  /** The path of a mirror's registry (Artifactory, Nexus) on the connected host that npm's settings
+   * do not name: the proxy serves the host's root, the archive was asked under that path twice. */
+  const underPath = (at: URL, from: URL, { packageName = '' }: { packageName?: string }) => {
+    const end = at.pathname.indexOf(`/${packageName}/-/`);
+    const path = packageName && at.host === served[1] && end > 0 ? at.pathname.slice(0, end) : '';
+    return path && `${from.host}${from.pathname}` !== `${at.host}${path}/` ? path : undefined;
+  };
   /** npm-registry-fetch's `pickRegistry`. */
   const registryOf = (name: string): Address => {
     const scopes = [name.startsWith('@') ? name.split('/')[0] : undefined, setting('scope')];
@@ -174,13 +181,20 @@ export function projectRegistry(
       const { url: at, basic } = replaced(resolved);
       const from = registryOf(options.packageName ?? '').url;
       const key = authorizationOf({ url: at, basic }, options.packageName);
-      // An address the connected registry itself names: its client knows the way there.
+      // Another host the connected registry names: its client knows the way there.
       const isItsOwn = !key && isConnected(from) && at.href === url.href;
-      const viaProxy = isItsOwn ? at.href : proxied(at);
+      const viaProxy = proxied(at) ?? (isItsOwn ? at.href : undefined);
       const client =
         viaProxy === undefined ? direct(at.href, options.packageName ?? at.href, key) : connected;
       return await client.getTarball(viaProxy ?? at.href, options).catch((error) => {
-        throw explained(error, options.packageName ?? at.href, new URL('/', at), key, viaProxy);
+        const under = error.code === 'E404' && viaProxy ? underPath(at, from, options) : undefined;
+        if (under === undefined)
+          throw explained(error, options.packageName ?? at.href, new URL('/', at), key, viaProxy);
+        const origin = `${new URL(home).origin}/`;
+        const reason = `the registry proxy serves ${origin} (registryOrigin) from its root: a registry under ${under}/ is not reached through it`;
+        throw Object.assign(new Error(`${error.message}: ${reason}`, { cause: error }), {
+          code: error.code,
+        });
       });
     },
   };

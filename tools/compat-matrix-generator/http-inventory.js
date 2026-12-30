@@ -314,7 +314,7 @@ export const httpMatrix = {
     [
       'Public registry mapping',
       '⚠️',
-      'Host opts in with `registryOrigin` beside `registryUrl`. Exact origin only. Other origins go direct under CORS. A Chromium fetch failure names the origin and cause. Playground uses its configured registry route because preflight with npm and pacote headers fails at the public registry. Chromium supplies Host, Connection, Content-Length, Accept-Encoding and User-Agent. Only GET, HEAD and POST under `/-/npm/v1/security/` (audit) are allowed. Audit uploads buffer in memory until end. An unterminated body never sends. Decoded responses omit encoded length and coding.',
+      "Host opts in with `registryOrigin` beside `registryUrl`. Exact origin only. Other origins go direct under CORS. rifty's `npm install` takes the archives a mirror names under `registryOrigin` (Verdaccio, Artifactory, Nexus) through `registryUrl` too, with or without a key (`npm-registry-mirror.test.ts`). ⚠️ The proxy is taken for the origin's root: a mirror's registry under a path (Artifactory `/artifactory/api/npm/<repo>/`, Nexus `/repository/<repo>/`) behind a proxy that forwards there fails the install with E404 that names the path, unless npm's settings name that address. A Chromium fetch failure names the origin and cause. Playground uses its configured registry route because preflight with npm and pacote headers fails at the public registry. Chromium supplies Host, Connection, Content-Length, Accept-Encoding and User-Agent. Only GET, HEAD and POST under `/-/npm/v1/security/` (audit) are allowed. Audit uploads buffer in memory until end. An unterminated body never sends. Decoded responses omit encoded length and coding.",
     ],
     [
       'Mapped registry credentials and publishing',
