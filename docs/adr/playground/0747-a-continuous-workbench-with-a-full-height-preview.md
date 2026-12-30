@@ -23,10 +23,11 @@ with chat open. The terminal shortened the page even when only code needed more 
   tabs, JetBrains Mono for code and terminal.
   Cascadia Mono supplies single-cell symbols. All fonts are local.
   Supersedes ADR-0140 for chrome only.
-- Bound splitters by available space. At 600–940 px move Files/Git into
-  the header. From 720 px use one row. At 720–799 px Split is optional.
-  Keep 463 px for code above a full-width terminal. The page renders
-  at the remaining 256–320 px, so its media queries match the pane.
+- Bound splitters by available space. At 600–940 px put Files, Git,
+  search and views in a row below project actions. At 720–799 px Split
+  is optional. Keep 479 px for code and 57 terminal columns.
+  The page renders at the remaining 240–319 px, so its media queries
+  match the pane. Resizing the terminal never shortens the page.
   From 800 px the page gets its own column by default. Without chat,
   grow the editor to 600 px before widening the page past 320 px, then
   to 640 px before widening past 368 px. Explicit sizes take precedence
@@ -41,8 +42,7 @@ with chat open. The terminal shortened the page even when only code needed more 
   page when folding the tree suffices and the user hasn't chosen a view.
   A newly created file leaves the tree available.
   CLI projects give their output more space until the user resizes the terminal.
-  On desktop put CLI status and Run in the view switcher's place while
-  there is no preview. Keep the search field centered.
+  Keep status and Run or Stop by the project name. Center desktop search.
 - Keep the single project chooser of ADR-0165. Use searchable rows for starters
   and projects, retain setup costs, scratch actions, recovery and storage state.
   Escape dismisses either search. Before opening a project it clears the query.

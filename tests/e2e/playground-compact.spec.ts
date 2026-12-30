@@ -197,7 +197,9 @@ test('CLI shows the entire report by default and respects a manual console heigh
     const run = await bounds(page.getByRole('button', { name: 'Run again', exact: true }));
     expect.soft(run.left - completed.right).toBeGreaterThanOrEqual(0);
     expect.soft(run.left - completed.right).toBeLessThanOrEqual(12);
-    expect.soft(completed.left - search.right).toBeGreaterThanOrEqual(32);
+    const project = await bounds(page.locator('.rf-current-project'));
+    expect.soft(completed.left - project.right).toBeGreaterThanOrEqual(8);
+    expect.soft(search.left - run.right).toBeGreaterThanOrEqual(32);
     expect.soft((search.left + search.right) / 2).toBeCloseTo(width / 2, 0);
   };
   for (const width of [941, 1184, 1024]) {

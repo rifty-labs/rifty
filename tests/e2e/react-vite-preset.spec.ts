@@ -229,8 +229,8 @@ test('the issue tracker keeps navigation, filters and details inside a narrow Sp
   await page.getByRole('button', { name: 'Split editor and preview' }).click();
   await expect
     .poll(() => nav.evaluate((el) => el.ownerDocument.defaultView!.innerWidth), { timeout: 1500 })
-    .toBe(256);
-  await fits('Dashboard');
+    .toBe(240);
+  await fits('Dashboard, 240 px');
   await nav.getByRole('link', { name: 'Issues' }).click();
   await expect(frame.locator('.filter-bar')).toBeVisible();
   await fits('Issues');

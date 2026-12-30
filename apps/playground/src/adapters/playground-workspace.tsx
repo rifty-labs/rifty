@@ -215,7 +215,7 @@ export function PlaygroundWorkspace(props: {
             onClick={layout.toggleSidebar}
           >
             <Icon name={layout.compact() ? 'x' : 'sidebar'} size={16} />
-            <Show when={layout.stacked()}>
+            <Show when={layout.headerTools()}>
               <span>Close panel</span>
             </Show>
           </button>
@@ -239,7 +239,7 @@ export function PlaygroundWorkspace(props: {
         class="rf-editorarea"
         data-preview={props.hasPreview ? 'on' : 'off'}
         data-surface={layout.mode()}
-        data-full-width-console={sizes().fullWidthConsole}
+        data-narrow-split={sizes().narrowSplit}
       >
         <div class="rf-main" data-console={layout.consoleCollapsed() ? 'collapsed' : 'open'}>
           <div class="rf-editorslot">{props.editor}</div>

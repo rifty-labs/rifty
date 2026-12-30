@@ -72,7 +72,7 @@ import './workspace.css';
 export function render() {
   const app = document.getElementById('app');
   if (!app) throw new Error('Missing #app root');
-
+  const summary = describeProject(project);
   const fileItems = formatFileList(project.files)
     .map((file) => '<li><code>' + file.path + '</code><span>' + file.reason + '</span></li>')
     .join('');
@@ -80,7 +80,7 @@ export function render() {
   app.innerHTML = '<main class="workspace-shell">'
     + '<p class="eyebrow">Project files</p>'
     + '<h1>' + project.name + '</h1>'
-    + '<p class="lede">' + describeProject(project) + '</p>'
+    + '<p class="lede">' + summary + '</p>'
     + '<section><h2>Open these in Explorer</h2>'
     + '<ul class="file-list">' + fileItems + '</ul></section>'
     + '</main>';

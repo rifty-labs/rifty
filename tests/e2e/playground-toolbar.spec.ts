@@ -550,7 +550,7 @@ test('manual Split uses the actual pane width and keeps the starter readable at 
   const viewport = () => title.evaluate((el) => el.ownerDocument.defaultView!.innerWidth);
   for (const width of [720, 735, 749, 767, 768, 783, 784, 799]) {
     await page.setViewportSize({ width, height: 760 });
-    const target = Math.min(320, width - 464);
+    const target = width - 480;
     await expect.poll(async () => (await frame.boundingBox())!.width).toBe(target);
     await expect.poll(viewport, { timeout: 1500 }).toBe(target);
     await expect(frame).toHaveCSS('zoom', '1');
@@ -582,7 +582,7 @@ test('manual Split uses the actual pane width and keeps the starter readable at 
   await expect.poll(viewport).toBe(720);
   await expect(frame).toHaveCSS('zoom', '1');
   await split.click();
-  await expect.poll(viewport).toBe(256);
+  await expect.poll(viewport).toBe(240);
   expect(await original.evaluate((el) => el.isConnected)).toBe(true);
 });
 
@@ -609,6 +609,9 @@ test('the shared toolbar keeps four files and the selected five-digit port in vi
     await page.setViewportSize({ width, height: 760 });
     await expect.soft(last).toBeInViewport({ ratio: 0.99, timeout: 1200 });
     expect.soft(await host.innerText()).toBe('localhost:30005');
+    const reload = (await page.getByRole('button', { name: 'Reload preview' }).boundingBox())!;
+    const address = (await servers.locator('..').boundingBox())!;
+    expect.soft(reload.x - address.x - address.width).toBeGreaterThanOrEqual(12);
     expect
       .soft(await host.evaluate((el) => el.scrollWidth - el.clientWidth), String(width))
       .toBe(0);
@@ -633,7 +636,7 @@ test('the shared toolbar keeps four files and the selected five-digit port in vi
   ).toBeVisible();
 });
 
-test('a single toolbar groups the live project controls without moving Stop on edit', async ({
+test('the tablet toolbar groups the live project controls without moving Stop on edit', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 800, height: 760 });
@@ -701,15 +704,11 @@ test('the view switch keeps each label, adding pane icons when they fit', async 
     const buttons = views.getByRole('button');
     await expect(buttons).toHaveCount(width < 720 ? 2 : 3);
     await expect(page.locator('.rf-header .rf-brand__mark')).toBeVisible();
-    expect
-      .soft(await page.locator('.rf-header .rf-wordmark').isVisible())
-      .toBe(width < 720 || width >= 800);
+    await expect.soft(page.locator('.rf-header .rf-wordmark')).toBeVisible({ timeout: 650 });
     expect
       .soft(await buttons.locator('span:visible').allTextContents())
       .toEqual(width < 720 ? ['Editor', 'Preview'] : ['Editor', 'Split', 'Preview']);
-    expect
-      .soft(await buttons.locator('svg:visible').count())
-      .toBe(width >= 720 && width < 878 ? 0 : await buttons.count());
+    expect.soft(await buttons.locator('svg:visible').count()).toBe(await buttons.count());
     expect
       .soft(await search.locator('.rf-kbd').evaluate((el) => el.clientHeight))
       .toBeLessThanOrEqual(20);

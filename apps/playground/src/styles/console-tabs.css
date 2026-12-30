@@ -1,5 +1,6 @@
 /* Keep the current session and its close action together at every panel width. */
 .rf-console {
+  --rf-control-h: min(30px, var(--rf-consolehead-h) - 2px);
   --rf-tools-pad: 8px;
   --rf-tool-size: 30px;
   --rf-tools-count: 2;
@@ -29,6 +30,12 @@
   }
   .rf-terminal-modehint summary span {
     display: none;
+  }
+}
+/* Leave 57 columns at normal letter spacing for build reports. */
+@container (min-width: 479px) and (max-width: 488px) {
+  .rf-terminal-shell .rf-terminal {
+    inset-inline: 8px 0;
   }
 }
 @container (max-width: 450px) {
@@ -119,13 +126,14 @@
 }
 .rf-console__head :is(.rf-terminal-action, .rf-console__toggle, .rf-pane-toggle) {
   width: var(--rf-tool-size);
-  height: 30px;
+  height: var(--rf-control-h);
 }
 .rf-terminal-tab--problems svg {
   display: none;
 }
 .rf-terminal-action span,
 .rf-terminal-modehint__named,
+.rf-terminal-tabsbar .rf-switcher__short,
 .rf-terminal-tabsbar .rf-switcher__kind {
   display: none;
 }
@@ -332,6 +340,44 @@
     padding: 0;
     & span {
       display: none;
+    }
+  }
+}
+
+@container (min-width: 475px) and (max-width: 545px) {
+  .rf-console:has(.rf-terminal-tab + .rf-terminal-tab) {
+    & .rf-console__head,
+    & .rf-console__pane {
+      --rf-tools-pad: 4px;
+      --rf-tool-size: 26px;
+      --rf-help-width: 26px;
+    }
+    & .rf-terminal-modehint summary span {
+      display: none;
+    }
+    & .rf-terminal-tab--problems {
+      padding-inline: 0 7px;
+      margin-right: 0;
+    }
+    & .rf-terminal-tab--problems .rf-terminal-tab__select {
+      padding-left: 6px;
+    }
+    & .rf-terminal-tabs .rf-terminal-tab {
+      padding-inline: 6px 2px;
+    }
+    & .rf-terminal-tab__select {
+      font-size: 12.5px;
+    }
+    & .rf-switcher {
+      margin-inline: 4px;
+    }
+    & .rf-switcher__short {
+      display: inline;
+    }
+    & .rf-terminal-action {
+      background: var(--rf-hover);
+      width: 24px;
+      height: 24px;
     }
   }
 }

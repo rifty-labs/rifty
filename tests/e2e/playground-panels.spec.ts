@@ -220,12 +220,13 @@ test('narrow Split keeps the server, selected shell and all controls in one row'
   const tabs = page.getByRole('tablist', { name: 'Console tabs' });
   const server = tabs.getByRole('tab', { name: 'Project', exact: true });
   const shell = tabs.getByRole('tab', { name: 'Terminal 1', exact: true });
-  await add.click();
   await expect.soft(add).toHaveText('New terminal', { useInnerText: true, timeout: 900 });
+  await add.click();
+  await expect(add.locator('svg')).toBeInViewport({ ratio: 0.99 });
   for (let i = 0; i < 3; i++) await add.click();
   const picker = page.getByRole('combobox', { name: 'Switch terminal' });
   await picker.selectOption({ label: 'Terminal 1' });
-  await expect.soft(picker.locator('..')).toContainText('5 terminals', {
+  await expect.soft(picker.locator('..')).toContainText('5 tabs', {
     useInnerText: true,
     timeout: 900,
   });
@@ -247,15 +248,23 @@ test('narrow Split keeps the server, selected shell and all controls in one row'
   const create = (await add.boundingBox())!;
   expect.soft(create.y).toBeGreaterThanOrEqual(items.y);
   expect.soft(create.y + create.height).toBeLessThanOrEqual(items.y + items.height);
-  expect.soft((await page.getByTestId('terminal-panel').boundingBox())!.width).toBe(720);
-  await expect.soft(add).toHaveText('New terminal', { useInnerText: true, timeout: 900 });
+  expect.soft((await page.getByTestId('terminal-panel').boundingBox())!.width).toBe(479);
+  await expect(add).toHaveAttribute('title', 'New terminal');
+  expect.soft(Math.min(create.width, create.height)).toBeGreaterThanOrEqual(24);
+  await expect(add.locator('svg')).toBeInViewport({ ratio: 0.99 });
   await problems.click();
   await expect(problems).toHaveAttribute('aria-selected', 'true');
   await shell.click();
   await expect(shell).toHaveAttribute('aria-selected', 'true');
   const help = page.locator('.rf-terminal-slot[data-active=true] summary');
   await expect(help).toHaveAccessibleName('Shell input help');
-  expect.soft((await help.boundingBox())!.x - create.x - create.width).toBeGreaterThanOrEqual(16);
+  expect
+    .soft(
+      (await help.locator('svg').boundingBox())!.x -
+        (await add.locator('svg').boundingBox())!.x -
+        (await add.locator('svg').boundingBox())!.width,
+    )
+    .toBeGreaterThanOrEqual(12);
   await help.click();
   await expect(page.locator('.rf-terminal-modehint[open]')).toContainText('Ctrl+C');
   await page.keyboard.press('Escape');
@@ -495,14 +504,21 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
   });
   expect.soft(parentText - badge.x - badge.width).toBeGreaterThanOrEqual(5);
   expect.soft(folder.y - filename.y - filename.height).toBeGreaterThanOrEqual(2);
+  const primary = (await stage.boundingBox())!;
   const revert = (await discard.boundingBox())!;
-  expect.soft(revert.x - filename.x - filename.width).toBeGreaterThanOrEqual(12);
-  expect.soft(revert.width).toBeGreaterThanOrEqual(24);
-  expect.soft((await stage.boundingBox())!.x - revert.x - revert.width).toBeGreaterThanOrEqual(12);
+  expect.soft(primary.x - filename.x - filename.width).toBeGreaterThanOrEqual(18);
+  expect.soft(revert.width).toBeGreaterThanOrEqual(40);
+  expect.soft(revert.x - primary.x - primary.width).toBeGreaterThanOrEqual(14);
   await expect.soft(discard.getByText('Discard')).toBeInViewport({ ratio: 0.99, timeout: 900 });
+  await stage.focus();
+  await page.keyboard.press('Tab');
+  await expect.soft(discard).toBeFocused({ timeout: 700 });
   expect
-    .soft(await discard.evaluate((node) => getComputedStyle(node).borderColor))
+    .soft(await stage.evaluate((node) => getComputedStyle(node).backgroundColor))
     .not.toBe('rgba(0, 0, 0, 0)');
+  expect
+    .soft(await discard.evaluate((node) => getComputedStyle(node).backgroundColor))
+    .toBe('rgba(0, 0, 0, 0)');
   await discard.click({ trial: true });
   await expect(discard).toHaveAttribute('title', 'Discard src/project-summary.js');
   const reload = page.getByRole('button', { name: 'Reload preview' });
@@ -531,8 +547,8 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
     if (narrow) await page.getByRole('separator', { name: 'Resize sidebar' }).press('Home');
     const file = (await short.boundingBox())!;
     const undo = (await unstage.boundingBox())!;
-    const first = (await discard.boundingBox())!;
-    const last = (await stage.boundingBox())!;
+    const first = (await stage.boundingBox())!;
+    const last = (await discard.boundingBox())!;
     if (narrow) expect.soft(undo.y).toBeGreaterThan(file.y + file.height);
     else {
       expect.soft(undo.y + undo.height / 2).toEqual(file.y + file.height / 2);
@@ -564,9 +580,9 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
       });
       expect.soft(space).toBeGreaterThanOrEqual(5);
     }
-    expect.soft(undo.x).toBe(last.x);
+    expect.soft(undo.x).toBe(first.x);
     const message = (await page.getByLabel('Commit message').boundingBox())!;
-    expect.soft(undo.x + undo.width).toBe(message.x + message.width);
+    expect.soft(last.x + last.width).toBe(message.x + message.width);
     expect.soft(last.x - first.x - first.width).toBeGreaterThanOrEqual(12);
     await expect.soft(discard).toBeInViewport({ ratio: 0.99 });
   }
@@ -589,8 +605,8 @@ test('in a compact Git panel the first file keeps its actions when another file 
   const discard = page.getByRole('button', { name: 'Discard src/main.js' });
   const path = page.locator('.rf-scm__path').filter({ hasText: 'src/main.js' });
   const filename = (await path.boundingBox())!;
-  const first = (await discard.boundingBox())!;
-  const last = (await stage.boundingBox())!;
+  const first = (await stage.boundingBox())!;
+  const last = (await discard.boundingBox())!;
   const row = (await page.locator('.rf-scm__row', { has: stage }).boundingBox())!;
   expect.soft(row.height).toBeLessThanOrEqual(42);
   expect.soft(first.height).toBeGreaterThanOrEqual(24);
@@ -611,9 +627,9 @@ test('in a compact Git panel the first file keeps its actions when another file 
   const undo = page.getByRole('button', { name: 'Unstage src/main.js' });
   await expect(undo).toBeVisible({ timeout: 30_000 });
   const position = (await undo.boundingBox())!;
-  expect.soft(position.x).toBe(last.x);
-  expect.soft(position.width).toBe(last.width);
-  expect.soft(position.y).toBe(last.y);
+  expect.soft(position.x).toBe(first.x);
+  expect.soft(position.width).toBe(first.width);
+  expect.soft(position.y).toBe(first.y);
   const staged = (await path.boundingBox())!;
   expect.soft(position.y + position.height / 2).toBeCloseTo(staged.y + staged.height / 2, 0);
   await page.getByRole('tab', { name: 'project-summary.js' }).click();
@@ -697,13 +713,11 @@ test('Git explains what is missing and commits only staged changes by keyboard',
   expect(await path.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
   expect((await stage.boundingBox())!.y).toBeLessThan((await path.boundingBox())!.y + 10);
   const label = (await path.boundingBox())!;
-  expect.soft((await discard.boundingBox())!.x - label.x - label.width).toBeGreaterThanOrEqual(10);
+  expect.soft((await stage.boundingBox())!.x - label.x - label.width).toBeGreaterThanOrEqual(10);
   const hint = (await message.boundingBox())!;
-  const action = (await stage.boundingBox())!;
+  const action = (await discard.boundingBox())!;
   expect.soft(action.x + action.width).toBeLessThanOrEqual(hint.x + hint.width);
-  expect((await stage.boundingBox())!.x - (await discard.boundingBox())!.x).toBeGreaterThanOrEqual(
-    54,
-  );
+  expect(action.x - (await stage.boundingBox())!.x).toBeGreaterThanOrEqual(54);
   await expect(commit).toHaveAccessibleDescription('Stage changes to commit');
   await stage.click();
   await expect(commit).toHaveAccessibleDescription('Enter a commit message');
@@ -752,31 +766,33 @@ test('the output resize grip does not cover text in the editor', async ({ page }
   await page.getByRole('button', { name: 'Split editor and preview' }).click();
   const handle = page.getByRole('separator', { name: /^Resize console/ });
   const grip = (await handle.locator('.rf-splitter__grip').boundingBox())!;
-  expect.soft(grip.width).toBe(720);
+  expect.soft(grip.width).toBe(479);
   expect.soft(grip.height).toBeGreaterThanOrEqual(4);
   const code = (await page.getByTestId('editor').boundingBox())!;
   const preview = (await page.getByTestId('preview').boundingBox())!;
   expect.soft(grip.x).toBe(code.x);
-  expect.soft(grip.x + grip.width).toBe(preview.x + preview.width);
+  expect.soft(grip.x + grip.width).toBe(preview.x - 1);
   expect.soft(grip.y).toBeGreaterThanOrEqual(code.y + code.height);
-  expect.soft(grip.y).toBeGreaterThanOrEqual(preview.y + preview.height);
+  expect.soft(grip.y).toBeLessThan(preview.y + preview.height);
   const terminal = (await page.getByTestId('terminal-panel').boundingBox())!;
   expect.soft(grip.y + grip.height).toBeLessThanOrEqual(terminal.y);
   const y = grip.y + grip.height / 2;
-  await page.mouse.move(610, y);
+  const x = grip.x + grip.width / 2;
+  await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(610, y - 32);
+  await page.mouse.move(x, y - 32);
   await page.mouse.up();
   await expect
     .poll(async () => (await page.getByTestId('terminal-panel').boundingBox())!.height)
     .toBe(terminal.height + 32);
+  expect(await page.getByTestId('preview').boundingBox()).toEqual(preview);
   await handle.press('Enter');
   await expect
     .poll(async () => (await page.getByTestId('terminal-panel').boundingBox())!.height)
     .toBe(terminal.height);
 });
 
-test('manual Split shares the available height evenly between source and output on a small screen', async ({
+test('manual Split keeps the page beside both source and terminal on a small screen', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 720, height: 760 });
@@ -791,7 +807,11 @@ test('manual Split shares the available height evenly between source and output 
   await expect(source).toBeVisible();
   const src = await source.boundingBox();
   const result = await output.boundingBox();
-  expect(Math.abs(src!.height - result!.height)).toBeLessThanOrEqual(18);
+  const terminal = (await page.getByTestId('terminal-panel').boundingBox())!;
+  expect(src!.y).toBe(result!.y);
+  expect(src!.width).toBe(terminal.width);
+  expect(result!.x).toBeGreaterThanOrEqual(terminal.x + terminal.width);
+  expect(result!.y + result!.height).toBe(terminal.y + terminal.height);
   await expect(page.getByTestId('terminal')).toBeInViewport();
 });
 

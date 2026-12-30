@@ -54,27 +54,7 @@
   width: 17px;
   height: 17px;
 }
-@media (min-width: 720px) and (max-width: 940px) {
-  .rf-header .rf-rail {
-    gap: 0;
-  }
-  .rf-header .rf-rail .rf-git-recovery {
-    position: relative;
-    &::before {
-      content: "";
-      position: absolute;
-      left: 0;
-      width: 1px;
-      height: 13px;
-      background: var(--rf-line-strong);
-    }
-  }
-  .rf-header .rf-rail .rf-iconbtn[aria-expanded="true"] {
-    background: var(--rf-hover-2);
-    color: var(--rf-accent);
-  }
-}
-@media (max-width: 719px) {
+@media (max-width: 940px) {
   .rf-header .rf-rail .rf-iconbtn,
   .rf-header[data-tools="true"] + .rf-shell .rf-sidebar__nav .rf-iconbtn {
     display: inline-flex;
@@ -163,36 +143,25 @@
   grid-row: 1;
 }
 
-/* At 720–799 px the console spans both columns. Keep a narrow page
-   alongside the editor, with the same baseline across both toolbars. */
-.rf-editorarea[data-full-width-console="true"] {
+/* A manual tablet Split keeps the page full-height. Reserve its divider,
+   but offer no resize when the editor is already at its minimum. */
+.rf-editorarea[data-narrow-split="true"] {
   --rf-tabbar-h: 40px;
-  grid-template-rows: minmax(0, 1fr) 5px var(--rf-console-h);
   background: var(--rf-divider);
-  & .rf-main {
-    display: contents;
-  }
-  & .rf-editorslot {
-    grid-area: 1 / 1;
+  & .rf-main[data-console="open"] {
+    grid-template-rows: minmax(0, 1fr) 4px var(--rf-console-h);
   }
   & .rf-main > .rf-splitter {
-    grid-area: 2 / 1 / 3 / -1;
-    background: linear-gradient(var(--rf-bg-0) 2px, var(--rf-divider) 2px 3px, var(--rf-panel) 3px);
+    background: linear-gradient(var(--rf-bg-0) 1px, var(--rf-divider) 1px 2px, var(--rf-panel) 2px);
   }
   & .rf-main > .rf-splitter .rf-splitter__grip {
     inset-block: 0;
   }
-  & .rf-console {
-    grid-area: 3 / 1 / 4 / -1;
-  }
   & > .rf-splitter {
     display: none;
   }
-  & .rf-pane {
-    grid-area: 1 / 3;
-  }
-  &:has(.rf-main[data-console="collapsed"]) {
-    grid-template-rows: minmax(0, 1fr) 0 var(--rf-consolehead-h);
+  & > .rf-pane {
+    grid-column: 3;
   }
 }
 

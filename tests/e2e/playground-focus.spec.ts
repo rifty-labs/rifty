@@ -307,18 +307,20 @@ test('the narrow tab list stays with the files and leaves each preview tool reac
     await page.setViewportSize({ width, height: 760 });
     await expect
       .poll(() => terminal.evaluate((node) => node.clientWidth), { timeout: 1500 })
-      .toBe(width);
+      .toBe(479);
     const source = (await editor.boundingBox())!;
     const output = (await terminal.boundingBox())!;
     const result = (await preview.boundingBox())!;
     expect(source.y + source.height).toBeLessThanOrEqual(output.y);
     expect(result.y).toEqual((await list.boundingBox())!.y);
-    expect(result.y + result.height).toBeLessThanOrEqual(output.y);
+    expect(result.y + result.height).toBe(output.y + output.height);
+    expect(output.x).toBe(source.x);
+    expect(output.width).toBe(source.width);
     expect(result.x).toBeGreaterThanOrEqual(source.x + source.width);
-    expect(result.width).toBeGreaterThanOrEqual(256);
+    expect(result.width).toBe(width - 480);
     expect(await frame.evaluate((el) => el.clientWidth)).toBe(result.width);
     expect(await frame.evaluate((el) => getComputedStyle(el).zoom)).toBe('1');
-    expect(source.width).toBeGreaterThanOrEqual(463);
+    expect(source.width).toBe(479);
     const tabs = (await list.boundingBox())!;
     const picker = (await switcher.boundingBox())!;
     expect.soft(picker.x + picker.width).toBeLessThanOrEqual(source.x + source.width);
@@ -335,13 +337,19 @@ test('the narrow tab list stays with the files and leaves each preview tool reac
   }
   const resize = page.getByRole('separator', { name: /^Resize console/ });
   const initial = (await preview.boundingBox())!;
+  const before = (await editor.boundingBox())!;
+  const outputHeight = (await terminal.boundingBox())!.height;
   await resize.press('ArrowUp');
-  await expect.poll(async () => (await preview.boundingBox())!.height).toBe(initial.height - 16);
+  await expect.poll(async () => (await terminal.boundingBox())!.height).toBe(outputHeight + 16);
+  // The divider moves in pixels. Monaco shows whole 18px lines.
+  expect((await editor.boundingBox())!.height).toBe(before.height - 18);
+  expect(await preview.boundingBox()).toEqual(initial);
   await resize.press('Enter');
   await page.getByRole('button', { name: 'Collapse panel' }).click();
   await expect
-    .poll(async () => (await preview.boundingBox())!.height)
-    .toBeGreaterThan(initial.height);
+    .poll(async () => (await editor.boundingBox())!.height)
+    .toBeGreaterThan(before.height);
+  expect(await preview.boundingBox()).toEqual(initial);
   await page.getByRole('button', { name: 'Expand panel' }).click();
   await expect.poll(() => preview.boundingBox()).toEqual(initial);
   await page.setViewportSize({ width: 800, height: 760 });
@@ -735,9 +743,7 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   await expect(rows.filter({ hasText: /^still-working\s*$/ })).toBeInViewport();
 });
 
-test('the compact toolbar separates Save from neighbouring controls in both layouts', async ({
-  page,
-}) => {
+test('project actions leave a gap above the tablet view switch', async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 760 });
   await bootProjectFiles(page);
   await page.getByTestId('editor').locator('.view-line').first().click();
@@ -749,12 +755,9 @@ test('the compact toolbar separates Save from neighbouring controls in both layo
     await page.setViewportSize({ width, height: 760 });
     const view = (await page.getByRole('group', { name: 'Workspace view' }).boundingBox())!;
     const action = (await save.boundingBox())!;
-    if (width < 720) expect.soft(view.y - action.y - action.height).toBeGreaterThanOrEqual(6);
-    else {
-      expect.soft(view.y + view.height / 2).toBeCloseTo(action.y + action.height / 2, 0);
-      const live = (await page.locator('.rf-livepill').boundingBox())!;
-      expect.soft(live.x - action.x - action.width).toBeGreaterThanOrEqual(12);
-    }
+    expect.soft(view.y - action.y - action.height).toBeGreaterThanOrEqual(width === 720 ? 4 : 6);
+    const live = (await page.locator('.rf-livepill').boundingBox())!;
+    expect.soft(live.x - action.x - action.width).toBeGreaterThanOrEqual(12);
   }
 });
 

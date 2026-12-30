@@ -94,9 +94,9 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     // sidebar and preview can shrink xterm to just a few cells before resize.
     const workspace = width - side - chat - (side ? 1 : 0);
     const available = workspace - 1;
-    // At tablet widths, a manually opened Split puts the console under both panes.
+    // A manual tablet Split can use a narrower page at its native width.
     const optionalSplit = headerTools() && !chat && width >= 720 && available < minSplit;
-    const fullWidthConsole = optionalSplit && focus() === 'split' && hasPreview();
+    const narrowSplit = optionalSplit && focus() === 'split' && hasPreview();
     const maxPreview = clampSize(available - minEditor, ...LAYOUT_BOUNDS.previewW);
     // Grow the editor to about 72 columns alongside a phone-sized page.
     const code = clampSize(available - pageTarget, codeTarget, 640);
@@ -106,9 +106,8 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
       phone,
       foldForChat ? pageTarget : LAYOUT_DEFAULTS.previewW,
     );
-    // Leave room for 53 code columns and the fold gutter.
-    const preview = fullWidthConsole
-      ? Math.min(phone, available - 463)
+    const preview = narrowSplit
+      ? available - minEditor
       : Math.min(previewW() ?? fitted, maxPreview);
     const maxConsole = clampSize(height - 225, ...LAYOUT_BOUNDS.consoleH);
     // Six terminal rows plus the header and insets. Taller windows show more history.
@@ -131,7 +130,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
       canSplit: available >= minSplit,
       canSplitWithSidebar: reservePreview,
       optionalSplit,
-      fullWidthConsole,
+      narrowSplit,
       splitWithRail,
       temporaryRail,
     };
@@ -191,7 +190,6 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     observe,
     compact,
     headerTools,
-    stacked: () => headerTools() && size().width < 720,
     inlineRun,
     drawer,
     mode,

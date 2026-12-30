@@ -195,6 +195,7 @@ export function BottomPanel(props: {
                 <span class="rf-switcher__kind">All </span>
                 <span>{props.sessions.length}</span>
                 <span class="rf-switcher__kind"> terminals</span>
+                <span class="rf-switcher__short"> tabs</span>
               </span>
               <Icon name="chevron-down" size={15} />
             </span>

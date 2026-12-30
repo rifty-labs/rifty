@@ -1,10 +1,9 @@
 - The editor and terminal share a column beside a full-height preview. Switch
-  between Editor, Split and Preview without restarting the project. At
-  720–799 px Split places the editor and page side by side above
-  the full-width terminal. The page renders at its pane width, down to
-  256 px. Choose Preview for the full window width.
+  between Editor, Split and Preview without restarting the project.
+  At 720–799 px choose Split to see the running page at its actual
+  pane width (240–319 px), or Preview for the full window width.
   Compact layouts move Files and Git to the toolbar or a side rail.
-  From 720 px a single row holds project and view controls.
+  From 600 to 940 px the second row groups Files, Git, search and views.
   Copy the link or open the selected server in a new tab from the
   preview toolbar. In Editor, the selected port and the new tab action
   stay together beside the files.
@@ -19,7 +18,7 @@
   Tabs color file extensions to match the tree and keep Close visible.
   Use the tab list or arrow keys to reach overflow files.
 - New Project files and Node worker map starters use a responsive file
-  list. The Project files summary expression spans short lines.
+  list. Project files prepares a short summary before rendering the markup.
   The React + Vite starter fits navigation, issue filters and cards in
   narrow previews. Existing project files stay unchanged.
 - Files opens on the current document. Switching editors leaves manually
@@ -44,7 +43,7 @@
   available. Hover, focus or tap an unavailable Export button for the reason.
   Export the active project's archive here or from its menu once it stops.
 - The default Git panel shows folders under filenames with Stage and
-  Unstage in one column. Discard has a label and asks for confirmation. Commit and
+  Unstage in one column. Discard follows Stage and asks for confirmation. Commit and
   Ctrl+Enter or Cmd+Enter require staged changes and a message. The
   panel shows the next step.
 - Stop the project or run it again from the header. CLI

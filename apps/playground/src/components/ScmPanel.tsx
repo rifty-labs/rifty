@@ -81,6 +81,16 @@ function ResourceGroup(props: {
                     when={props.kind === 'staged'}
                     fallback={
                       <>
+                        <button
+                          type="button"
+                          class="rf-scm__action"
+                          title={`Stage ${row.relativePath}`}
+                          aria-label={`Stage ${row.relativePath}`}
+                          disabled={props.pendingKey !== undefined}
+                          onClick={() => props.runAction('stage', row)}
+                        >
+                          <Icon name="plus" size={14} /> Stage
+                        </button>
                         <Show when={canDiscard(row)}>
                           <button
                             type="button"
@@ -93,16 +103,6 @@ function ResourceGroup(props: {
                             <Icon name="arrow-rotate-left" size={14} /> <span>Discard</span>
                           </button>
                         </Show>
-                        <button
-                          type="button"
-                          class="rf-scm__action"
-                          title={`Stage ${row.relativePath}`}
-                          aria-label={`Stage ${row.relativePath}`}
-                          disabled={props.pendingKey !== undefined}
-                          onClick={() => props.runAction('stage', row)}
-                        >
-                          <Icon name="plus" size={14} /> Stage
-                        </button>
                       </>
                     }
                   >
