@@ -682,11 +682,22 @@ test('workspace actions are searchable and preview and chat open from the palett
   const unavailable = palette.getByRole('button', { name: 'Import workspace archive' });
   await expect(unavailable).toBeInViewport({ ratio: 0.99 });
   await expect(unavailable).toBeDisabled();
-  const tones = await unavailable.evaluate((el) => [
-    getComputedStyle(el).color,
-    getComputedStyle(el, '::after').color,
-  ]);
-  expect.soft(tones[1]).toBe(tones[0]);
+  const hint = await unavailable.evaluate((el) => {
+    const style = getComputedStyle(el, '::after');
+    return {
+      color: style.color,
+      title: getComputedStyle(el).color,
+      column: style.gridColumnStart,
+      label: el.querySelector('.rf-palette__item-label')!.getBoundingClientRect().top,
+      bottom: el.getBoundingClientRect().bottom,
+      line: Number.parseFloat(style.lineHeight),
+    };
+  });
+  expect.soft(hint.title).toBe('rgb(178, 185, 200)');
+  expect.soft(hint.color).toBe('rgb(139, 146, 161)');
+  expect.soft(hint.column).toBe('2');
+  expect.soft(hint.bottom - hint.label).toBeGreaterThanOrEqual(19 + hint.line);
+  await expect(palette.getByRole('textbox')).toHaveCSS('color', 'rgb(237, 238, 242)');
   await expect(palette.getByRole('textbox')).toBeFocused();
   await palette.getByRole('textbox').fill('download');
   await expect
@@ -733,7 +744,8 @@ test('the status bar explains storage and live export, including narrow screens'
     .soft(bar.getByRole('button', { name: 'Export', exact: true }))
     .toHaveAttribute('title', /Download/, { timeout: 700 });
   await bar.locator('[data-storage-badge]').click();
-  await expect(bar.getByRole('button', { name: 'Export archive' })).toBeEnabled();
+  await expect(bar.getByRole('button', { name: /^Export/ })).toHaveCount(1, { timeout: 700 });
+  await expect(bar.getByRole('button', { name: 'Export', exact: true })).toBeEnabled();
   await expect(bar.getByRole('button', { name: 'Stop project' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(bar.locator('[data-storage-badge]')).toContainText(

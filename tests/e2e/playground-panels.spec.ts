@@ -132,7 +132,8 @@ test('browser details refresh site usage on open and explain a missing estimate'
   );
   await badge.click();
   await expect(details).toContainText('Site storage estimate unavailable');
-  await expect(details.getByRole('button', { name: 'Export archive' })).toBeEnabled();
+  await expect(details.getByRole('button', { name: 'Export archive' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeEnabled();
 });
 
 test('marking a file dirty never sends its neighbours to the tab picker', async ({ page }) => {

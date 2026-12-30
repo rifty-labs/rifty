@@ -71,6 +71,10 @@ export function StatusBar(props: {
     (props.exportDisabled
       ? 'Stop the separate server in Terminal before exporting.'
       : 'Download the editable workspace as a .rifty.json archive');
+  function download() {
+    details?.hidePopover();
+    props.onExport?.();
+  }
   const memory = (): boolean => props.storageMode === 'memory' || !props.isOpfs;
   const [detailsOpen, setDetailsOpen] = createSignal(false);
   const [usage] = createResource(() => detailsOpen() && !memory(), siteStorageUsage);
@@ -172,12 +176,14 @@ export function StatusBar(props: {
           type="button"
           class="rf-status__item rf-status__export"
           aria-label="Export"
-          onClick={() => props.onExport?.()}
+          onClick={download}
           disabled={props.exportDisabled}
           title={exportTitle()}
         >
           <Icon name="file-arrow-down" size={14} />
-          <span>Export</span>
+          <span>
+            Export<span class="rf-status__archive"> archive</span>
+          </span>
         </button>
         <button
           type="button"
@@ -246,36 +252,34 @@ export function StatusBar(props: {
             </p>
             <div class="rf-browser-details__actions">
               <button
-                class="rf-btn"
+                class="rf-btn rf-browser-details__export"
                 type="button"
                 disabled={props.exportDisabled}
-                onClick={() => {
-                  details?.hidePopover();
-                  props.onExport?.();
-                }}
+                title={exportTitle()}
+                onClick={download}
               >
                 <Icon name="file-arrow-down" size={15} /> Export archive
               </button>
               <Show when={props.onImport}>
-                <button
-                  class="rf-btn"
-                  type="button"
-                  disabled={!!props.importBlock}
-                  aria-describedby="rf-archive-import-hint"
-                  onClick={() => {
-                    details?.hidePopover();
-                    props.onImport?.();
-                  }}
-                >
-                  <Icon name="folder-open" size={15} /> Import archive
-                </button>
+                <div>
+                  <button
+                    class="rf-btn"
+                    type="button"
+                    disabled={!!props.importBlock}
+                    aria-describedby="rf-archive-import-hint"
+                    onClick={() => {
+                      details?.hidePopover();
+                      props.onImport?.();
+                    }}
+                  >
+                    <Icon name="folder-open" size={15} /> Import archive
+                  </button>
+                  <p id="rf-archive-import-hint" class="rf-browser-details__kind">
+                    {props.importBlock ?? 'Import replaces workspace files.'}
+                  </p>
+                </div>
               </Show>
             </div>
-            <Show when={props.onImport}>
-              <p id="rf-archive-import-hint" class="rf-browser-details__kind">
-                {props.importBlock ?? 'Import replaces workspace files.'}
-              </p>
-            </Show>
           </Show>
           <details class="rf-browser-details__capabilities">
             <summary>

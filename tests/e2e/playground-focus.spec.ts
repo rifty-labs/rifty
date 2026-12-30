@@ -1097,7 +1097,7 @@ test('live export includes the latest edit and leaves the same preview and proje
   expect(errors).toEqual([]);
 });
 
-test('both download actions are keyboard accessible while running and after stop', async ({
+test('export and storage are keyboard accessible while running and after stop', async ({
   page,
 }) => {
   await bootProjectFiles(page);
@@ -1107,7 +1107,7 @@ test('both download actions are keyboard accessible while running and after stop
   const badge = footer.locator('[data-storage-badge]');
   await expect(archive).toHaveAttribute('title', /Download/, { timeout: 1000 });
   await expect(badge).toContainText(/persistent|may be cleared|unknown/i);
-  await expect.soft(badge).toHaveAccessibleDescription(/export/i, { timeout: 500 });
+  await expect.soft(badge).toHaveAccessibleDescription(/import/i, { timeout: 500 });
   await footer.getByRole('button', { name: /Toggle terminal/ }).focus();
   const viewButtons = footer.getByRole('group', { name: 'Workspace view' }).getByRole('button');
   await expect(viewButtons).toHaveCount(3, { timeout: 1000 });
@@ -1119,8 +1119,9 @@ test('both download actions are keyboard accessible while running and after stop
   await expect.soft(badge).toBeFocused({ timeout: 500 });
   await badge.press('Enter');
   await page.keyboard.press('Tab');
-  await expect(footer.getByRole('button', { name: 'Export archive' })).toBeFocused();
-  await expect(footer.getByRole('button', { name: 'Export archive' })).toBeEnabled();
+  await expect(footer.getByText('Browser capabilities', { exact: true })).toBeFocused();
+  await expect(archive).toBeEnabled();
+  await expect(footer.getByRole('button', { name: 'Import archive' })).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(badge).toBeFocused();
   await expect(page.locator('.rf-livepill')).toContainText('LIVE');

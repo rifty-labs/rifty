@@ -2388,30 +2388,40 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.rf-palette__item[aria-label][title]::after {
-  content: attr(title);
+.rf-palette__input::selection {
+  color: var(--rf-text);
+  background: var(--rf-current);
 }
-.rf-palette__item[aria-label][title]::after,
 .rf-palette__item-hint {
-  margin-left: auto;
-  max-width: 55%;
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
   font: 450 13px / 17px var(--rf-font-sans);
   color: var(--rf-text-faint);
 }
-.rf-palette__item[aria-label][title]:disabled::after {
-  color: inherit;
-}
-.rf-palette__item[data-file="true"] {
+.rf-palette__item[data-description="false"]:has(.rf-palette__item-hint) {
   display: grid;
   grid-template-columns: 16px minmax(0, min(39%, 214px)) minmax(0, 1fr);
-  & .rf-palette__item-hint {
-    max-width: none;
-    margin: 0;
+}
+.rf-palette__item[data-file="true"] .rf-palette__item-hint {
+  font-family: var(--rf-font-mono);
+}
+/* Keep the reason under its action without changing the command name. */
+.rf-palette__item[aria-label][title] {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 2px 10px;
+  &::after {
+    content: attr(title);
+    grid-column: 2;
+    font: 450 12.5px / 17px var(--rf-font-sans);
     color: var(--rf-text-faint);
-    font: 450 13px / 17px var(--rf-font-mono);
+  }
+  &:disabled {
+    color: var(--rf-text-faint);
+  }
+  &:disabled::after {
+    color: var(--rf-disabled);
   }
 }
 .rf-palette__item[data-description="true"] {
@@ -2666,13 +2676,13 @@ button.rf-status__item:disabled {
 }
 .rf-status__export {
   flex: none;
+  min-width: 30px;
   justify-content: center;
-  margin-inline: 2px 14px;
-  height: 24px;
+  height: 28px;
   gap: 5px;
-  padding-inline: 6px;
+  padding-inline: 8px;
   color: var(--rf-text-dim);
-  border-radius: var(--rf-r-xs);
+  border-radius: var(--rf-r-xs) 0 0 var(--rf-r-xs);
   font-weight: 520;
 }
 .rf-browser-details {
@@ -2706,19 +2716,23 @@ button.rf-status__item:disabled {
   color: var(--rf-text-dim);
 }
 .rf-browser-details__actions {
-  display: flex;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  align-items: start;
   gap: 8px;
   margin-top: 12px;
+  text-align: center;
   & .rf-btn {
-    flex: 1;
+    width: 100%;
     justify-content: center;
     gap: 6px;
     padding-inline: 6px;
     font-size: 12.5px;
   }
-}
-.rf-browser-details__actions + p {
-  text-align: center;
+  & p {
+    line-height: 16px;
+  }
 }
 .rf-browser-details__actions .rf-btn:disabled {
   opacity: 1;
@@ -2800,8 +2814,12 @@ button.rf-status__item:disabled {
     padding: 0 4px;
   }
 }
+@media (max-width: 599px) {
+  .rf-status__export {
+    display: none;
+  }
+}
 @media (max-width: 940px) {
-  .rf-status__export,
   .rf-status__unsaved[data-ephemeral="true"] ~ .rf-status__badge .rf-status__scope,
   .rf-status__browser {
     display: none;
@@ -2871,7 +2889,27 @@ button.rf-status__item:disabled {
   }
   .rf-status__info {
     grid-column: 3;
+    gap: 0;
     justify-content: flex-end;
+  }
+  .rf-status__badge {
+    height: 28px;
+    padding-inline: 8px;
+    border-radius: 0 var(--rf-r-xs) var(--rf-r-xs) 0;
+  }
+  .rf-browser-details__export {
+    display: none;
+  }
+  @container (width < 380px) {
+    .rf-status__archive,
+    .rf-status__unsaved ~ .rf-status__badge .rf-status__browser {
+      display: none;
+    }
+  }
+  @container (width < 260px) {
+    .rf-status__export span {
+      display: none;
+    }
   }
   .rf-status__branch {
     max-width: 44%;
@@ -2879,13 +2917,19 @@ button.rf-status__item:disabled {
   .rf-status__spacer {
     display: none;
   }
-  @container (width < 438px) {
+  @container (width < 470px) {
     .rf-status__language {
       display: none;
     }
   }
-  @container (width < 520px) {
-    .rf-status__unsaved ~ .rf-status__language {
+  @container (width < 550px) {
+    .rf-status__unsaved ~ .rf-status__language,
+    .rf-status__unsaved ~ .rf-status__export .rf-status__archive {
+      display: none;
+    }
+  }
+  @container (width < 420px) {
+    .rf-status__unsaved ~ .rf-status__export span {
       display: none;
     }
   }
@@ -2897,12 +2941,8 @@ button.rf-status__item:disabled {
   }
 }
 @media (min-width: 600px) and (max-width: 940px) {
-  .rf-status__tools,
-  .rf-status__info {
+  .rf-status__tools {
     gap: 8px;
-  }
-  .rf-status__badge::before {
-    display: none;
   }
   .rf-statusbar .rf-views button {
     padding-inline: 5px;
@@ -2921,8 +2961,7 @@ button.rf-status__item:disabled {
     outline-offset: 0;
   }
   .rf-status__badge {
-    height: 28px;
-    padding-inline: 4px;
+    padding-right: 4px;
     gap: 6px;
     font: 480 12.5px / 16px var(--rf-font-sans);
     font-variation-settings: "opsz" 28;
@@ -2936,18 +2975,14 @@ button.rf-status__item:disabled {
       display: none;
     }
   }
-  .rf-status__info:has(.rf-status__unsaved) {
-    gap: 12px;
-    & .rf-status__unsaved {
-      padding-inline: 0;
-    }
+  .rf-status__unsaved {
+    padding-inline: 0 2px;
   }
-  @container (width < 260px) {
-    .rf-status__unsaved[data-ephemeral="false"] ~ .rf-status__badge {
-      padding-inline: 0;
+  @container (width < 272px) {
+    .rf-status__unsaved ~ .rf-status__badge {
       font-size: 12px;
     }
-    .rf-status__unsaved[data-ephemeral="false"] ~ .rf-status__badge svg {
+    .rf-status__unsaved ~ .rf-status__badge svg {
       display: none;
     }
   }

@@ -30,7 +30,9 @@ test('Export leaves a separate shell server running until its owner stops it', a
   await expect(archive).toHaveAttribute('title', /Terminal/);
   await page.locator('[data-storage-badge]').click();
   const panel = page.getByRole('region', { name: 'Browser details' });
-  await expect(panel.getByRole('button', { name: 'Export archive' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Export archive' })).toBeHidden();
+  await expect(archive).toBeDisabled();
+  await expect(archive).toHaveAccessibleDescription('Stop the server in Terminal');
   const blocked = panel.getByRole('button', { name: 'Import archive' });
   await expect.soft(blocked).toBeDisabled({ timeout: 800 });
   await expect
@@ -759,7 +761,7 @@ test('browser details explain the archive contents and still offer a download af
   });
   const badge = page.locator('[data-storage-badge]');
   const panel = page.getByRole('region', { name: 'Browser details' });
-  const exportCopy = panel.getByRole('button', { name: 'Export archive' });
+  const exportCopy = page.locator('footer').getByRole('button', { name: 'Export', exact: true });
   await badge.click();
   await expect(exportCopy).toBeEnabled({ timeout: 1500 });
   await expect(panel).toContainText('.rifty.json');
@@ -773,7 +775,7 @@ test('browser details explain the archive contents and still offer a download af
   await expect(page.locator('.rf-livepill')).toHaveAttribute('data-state', 'stopped');
   await badge.click();
   await expect(exportCopy).toBeEnabled();
-  await badge.press('Tab');
+  await badge.press('Shift+Tab');
   await expect(exportCopy).toBeFocused();
   const download = page.waitForEvent('download');
   await exportCopy.press('Enter');
@@ -785,7 +787,7 @@ test('browser details explain the archive contents and still offer a download af
   const restore = panel.getByRole('button', { name: 'Import archive' });
   await expect(restore).toBeEnabled({ timeout: 1000 });
   await expect(restore).toHaveAccessibleDescription(/replaces workspace files/i);
-  await exportCopy.press('Tab');
+  await badge.press('Tab');
   await expect(restore).toBeFocused();
   const file = page.waitForEvent('filechooser');
   await restore.press('Enter');
@@ -897,6 +899,7 @@ test('a running project can be exported from browser details without stopping', 
   await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
     timeout: 60000,
   });
+  await page.setViewportSize({ width: 390, height: 720 });
   await page.locator('[data-storage-badge]').click();
   const panel = page.getByRole('region', { name: 'Browser details' });
   await expect(panel.getByRole('button', { name: 'Stop project' })).toHaveCount(0);

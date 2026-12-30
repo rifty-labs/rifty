@@ -1151,7 +1151,8 @@ test('the direct Export action leaves the storage menu in place', async ({ page 
   const direct = (await action.boundingBox())!;
   await badge.click();
   const info = page.getByRole('region', { name: 'Browser details' });
-  await expect(info.getByRole('button', { name: 'Export archive' })).toBeEnabled();
+  await expect(info.getByRole('button', { name: 'Export archive' })).toBeHidden();
+  await expect(action).toBeEnabled();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Stop project process', exact: true }).click();
   await expect(page.locator('.rf-livepill')).toHaveAttribute('data-state', 'stopped', {
@@ -1165,8 +1166,11 @@ test('the direct Export action leaves the storage menu in place', async ({ page 
   const terminal = (await page.getByRole('button', { name: /Toggle terminal/ }).boundingBox())!;
   const storage = (await badge.boundingBox())!;
   expect.soft(edge.x - terminal.x - terminal.width).toBeGreaterThan(120);
-  expect.soft(storage.x - edge.x - edge.width).toBeGreaterThanOrEqual(10);
-  expect.soft(storage.x - edge.x - edge.width).toBeLessThanOrEqual(24);
+  expect.soft(storage.x).toBeCloseTo(edge.x + edge.width, 0);
+  expect.soft(edge.height).toBe(storage.height);
+  const icon = (await badge.locator('svg').boundingBox())!;
+  const label = (await action.locator(':scope > span').boundingBox())!;
+  expect.soft(icon.x - label.x - label.width).toBeGreaterThanOrEqual(14);
   const available = await action.evaluate((el) => [
     getComputedStyle(el).color,
     getComputedStyle(el).borderColor,
