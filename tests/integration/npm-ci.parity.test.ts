@@ -20,6 +20,8 @@ import {
 // Hang guard: a row is up to five npm processes.
 vi.setConfig({ testTimeout: 60_000 });
 
+const TELL =
+  'echo "$npm_package_optional|$npm_package_dev|$npm_package_peer|$npm_package_dev_optional" > told';
 const PUBLISHED: Published = {
   plain: { '1.0.0': {}, '1.1.0': {}, '2.0.0': {} },
   host: { '1.0.0': { dependencies: { plain: '^1.0.0' } } },
@@ -52,6 +54,16 @@ const PUBLISHED: Published = {
       optionalDependencies: { inside: '1.0.0' },
       bundleDependencies: ['inside'],
       bundled: { inside: { scripts: { install: 'exit 6' } } },
+    },
+  },
+  // What a bundled package's scripts are told: of one asked for, and of one nobody asks for.
+  told: {
+    '1.0.0': {
+      optionalDependencies: { asked: '1.0.0' },
+      bundleDependencies: ['asked', 'unasked'],
+      bundled: Object.fromEntries(
+        ['asked', 'unasked'].map((name) => [name, { scripts: { postinstall: TELL } }]),
+      ),
     },
   },
   // Its tarball is gone from the registry.
@@ -352,6 +364,21 @@ it.each(['npm install', 'npm ci'])(
     expect(ours.installed).toEqual(real.installed);
     expect(ours.own).toEqual(real.own);
     expect(ours.record).toEqual(real.record);
+  },
+);
+
+it.each(['npm install', 'npm ci'])(
+  "a bundled package's script is told its own marks; of one nobody asks for, every one: %s",
+  async (line) => {
+    const fields = { dependencies: { told: '1.0.0' } };
+    const files = line === 'npm ci' ? await locked(fields) : { 'package.json': manifest(fields) };
+    const [real, ours] = [await npm(files, line), await rifty(files, line)];
+    expect([real.code, ours.code], ours.output).toEqual([0, 0]);
+    const told = ({ installed }: Outcome) =>
+      ['asked', 'unasked'].map((name) => installed[`node_modules/told/node_modules/${name}/told`]);
+    expect(told(real)).toEqual(['1|||\n', '1|1|1|\n']);
+    expect(told(ours)).toEqual(told(real));
+    expect(ours.own).toEqual(real.own);
   },
 );
 
