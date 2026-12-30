@@ -76,7 +76,7 @@ export interface KeptConnection {
 }
 export const keptConnections = new Set<KeptConnection>();
 
-interface Hold {
+export interface Hold {
   hasRef(): boolean;
   readonly kind?: string;
   /** The handler of the server it serves: a server the realm had before a program serves no hold of it. */
@@ -128,10 +128,16 @@ export function holdLoop(
   kind = 'TCPSocketWrap',
   server?: PortHandler,
 ): () => void {
-  const hold = { hasRef, kind, server };
+  return takeHold({ hasRef, kind, server });
+}
+
+export function takeHold(hold: Hold): () => void {
   holds.add(hold);
   return () => void holds.delete(hold);
 }
+
+/** Of the present program, and ends with it. */
+export const isPrograms = (hold: Hold): boolean => programs(hold, earlier);
 
 /** Of a request from another process: ends the hold its bridge has on this one before the answer is out. */
 export const bridgeHold = new WeakMap<PortRequest, () => void>();
@@ -187,7 +193,7 @@ export const clientConnections = new Set<{ readonly timed: boolean }>();
 export function handleNames(): string[] {
   const names: string[] = [];
   for (const hold of holds)
-    if (programs(hold, earlier) && hold.hasRef() && hold.kind !== '')
+    if (isPrograms(hold) && hold.hasRef() && hold.kind !== '')
       names.push(hold.kind ?? 'TCPSocketWrap');
   for (const { timed } of clientConnections) {
     names.push('TCPSocketWrap');

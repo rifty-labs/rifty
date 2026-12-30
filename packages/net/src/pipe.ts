@@ -5,6 +5,7 @@
  * as `http/wire.ts`.
  */
 import type { Duplex } from '@riftydev/io';
+import type { Hold } from './port-registrations.ts';
 
 /** One read of libuv's: the largest `'data'`. */
 const READ = 65_536;
@@ -78,9 +79,9 @@ export interface PipeTools {
   readonly AbortController: new () => AbortController;
   readonly open: (name: string) => BroadcastChannel;
   readonly onRealmDeath: (realm: string, over: AbortSignal, died: () => void) => void;
-  readonly onProgramEnd: (end: () => void) => () => void;
-  /** `kind`: Node's name for the handle. */
-  readonly holdLoop: (hasRef: () => boolean, kind: string) => () => void;
+  readonly takeHold: (hold: Hold) => () => void;
+  /** Of the program the hold is of. */
+  readonly onProgramEnd: (hold: Hold, end: () => void) => () => void;
   readonly inFrame: (
     frame: object | null,
     run: () => void,
@@ -142,7 +143,7 @@ export class Pipe {
   /** It closes with a reset, not a FIN. */
   resets = false;
 
-  private constructor(line: PipeLine, tools: PipeTools) {
+  private constructor(line: PipeLine, tools: PipeTools, server?: Hold['server']) {
     this.#line = line;
     this.#tools = tools;
     this.#room = this.#window = line.tcp ? PORT_WINDOW : PATH_WINDOW;
@@ -150,14 +151,16 @@ export class Pipe {
     const { socket, refed } = line;
     // As libuv's: a request under way (a connect, a write that waits for room) holds the process past
     // `unref()`; a handle does while it reads.
-    this.#release = tools.holdLoop(
-      () =>
+    const hold: Hold = {
+      hasRef: () =>
         socket.connecting ||
         this.#blocked !== undefined ||
         (refed() && this.#wants && !this.#readEnded),
-      line.tcp ? 'TCPSocketWrap' : 'PipeWrap',
-    );
-    this.#forget = tools.onProgramEnd(() => {
+      kind: line.tcp ? 'TCPSocketWrap' : 'PipeWrap',
+      server,
+    };
+    this.#release = tools.takeHold(hold);
+    this.#forget = tools.onProgramEnd(hold, () => {
       this.#release();
       line.retire();
     });
@@ -191,8 +194,14 @@ export class Pipe {
   }
 
   /** The server's end. */
-  static accept(line: PipeLine, tools: PipeTools, realm: string, inflow?: Inflow): Pipe {
-    const pipe = new Pipe(line, tools);
+  static accept(
+    line: PipeLine,
+    tools: PipeTools,
+    realm: string,
+    inflow?: Inflow,
+    server?: Hold['server'],
+  ): Pipe {
+    const pipe = new Pipe(line, tools, server);
     pipe.#watch(realm);
     // Another process may hear them while the listener runs.
     if (realm === tools.realm) pipe.#unsaid = [];

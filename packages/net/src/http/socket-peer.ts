@@ -10,7 +10,7 @@ import { isIP, isIPv4 } from '@riftydev/io/internal';
 import { checkBlockList } from '../address-classes.ts';
 import { autoSelectFamilyDefaults } from '../auto-select-family.ts';
 import { type PathPeer, peerAt } from '../path-socket.ts';
-import type { ConnectionEnds } from '../port-registrations.ts';
+import type { ConnectionEnds, PortHandler } from '../port-registrations.ts';
 import { kRequest } from './agent-connect.ts';
 import { invalidArgType, nodeError } from './client-headers.ts';
 import { closedByPeer, responseTick, systemCause } from './client-socket.ts';
@@ -75,6 +75,8 @@ export interface SocketOptions {
   readonly readable?: boolean;
   readonly writable?: boolean;
   readonly signal?: AbortSignal;
+  /** Of a server's end: the handler of its server. */
+  readonly server?: PortHandler | undefined;
 }
 
 /** A program of the project at the other end of a path, or of a connection that this side let in. */

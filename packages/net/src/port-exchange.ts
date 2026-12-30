@@ -57,6 +57,16 @@ export function askHandler(handler: PortHandler, request: PortRequest): ReturnTy
   return handler(request instanceof Request ? request : requestOf(request));
 }
 
+/** Requests of this realm's own clients. */
+const askedHere = new WeakSet<PortRequest>();
+export const isAskedHere = (request: PortRequest): boolean => askedHere.has(request);
+
+/** `askHandler` for a client of this realm. */
+export function askHere(handler: PortHandler, request: PortRequest): ReturnType<Serve> {
+  askedHere.add(request);
+  return askHandler(handler, request);
+}
+
 function requestOf({ url, method, headers, body, signal }: PortRequest): Request {
   const init: RequestInit & { duplex: 'half' } = {
     method,

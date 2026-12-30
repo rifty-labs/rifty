@@ -288,7 +288,7 @@ function defineHttpServer(): HttpServerConstructor {
       });
     }
     const port = this._handle?.port ?? 0;
-    const connection = openConnection(this, port);
+    const connection = openConnection(this, port, request);
     let ended = (): void => {};
     const gone = new Promise<void>((resolve) => {
       ended = resolve;

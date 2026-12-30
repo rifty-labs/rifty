@@ -56,7 +56,7 @@ import type { RawExchange } from './http/strict.ts';
 import { theirSocket } from './http/their-socket.ts';
 import { listenPath } from './path-socket.ts';
 import type { Inflow, Pipe } from './pipe.ts';
-import { type PortAnswer, type PortRequest, portHandler } from './port-exchange.ts';
+import { type PortAnswer, type PortRequest, isAskedHere, portHandler } from './port-exchange.ts';
 import { type AcceptConnection, type PortHandler, kAccept } from './port-registrations.ts';
 import {
   LoopHandle,
@@ -389,9 +389,14 @@ interface Connection {
 /**
  * `net.js` `onconnection`: over `maxConnections` the connection is dropped. Else it is the
  * server's, which it keeps from `'close'`, until `close`. It holds the process until `handle` ends:
- * in Node a socket that has read EOF and writes nothing no longer does.
+ * in Node a socket that has read EOF and writes nothing no longer does. `request`: what it brought.
+ * One of this realm's own client is that client's hold too: no other tells of it.
  */
-export function openConnection(server: Server, localPort: number): Connection {
+export function openConnection(
+  server: Server,
+  localPort: number,
+  request?: PortRequest,
+): Connection {
   if (isFull(server)) {
     const local = { localAddress: '127.0.0.1', localPort, localFamily: 'IPv4' };
     const remote = { remoteAddress: '127.0.0.1', remotePort: 0, remoteFamily: 'IPv4' };
@@ -400,7 +405,7 @@ export function openConnection(server: Server, localPort: number): Connection {
   }
   server._connections++;
   server[kHolding]++;
-  const handle = new LoopHandle(server[kServe]);
+  const handle = new LoopHandle(request && isAskedHere(request) ? undefined : server[kServe]);
   let holds = true;
   const answered = (): void => {
     if (!holds) return;
@@ -436,7 +441,9 @@ const acceptPipe: NonNullable<Server[typeof acceptBytes]> = function (
   }
   this._connections++;
   this[kHolding]++;
-  const socket = Socket.accept(pipe, connection, realm, this, ends, inflow, () => {
+  const { allowHalfOpen, highWaterMark, [kServe]: server } = this;
+  const options = { allowHalfOpen, highWaterMark, server };
+  const socket = Socket.accept(pipe, connection, realm, options, ends, inflow, () => {
     this._connections--;
     this[kHolding]--;
     this._emitCloseIfDrained();
@@ -601,7 +608,7 @@ function defineServer(): ServerConstructor {
   proto[acceptBytes] = acceptPipe;
 
   proto[serveRequest] = async function serveFramed(this: Server, request) {
-    const connection = openConnection(this, this._handle?.port ?? 0);
+    const connection = openConnection(this, this._handle?.port ?? 0, request);
     const socket = new HttpFramedSocket(true, this);
     const unhold = (): void => {
       if (socket.writableEnded) return;

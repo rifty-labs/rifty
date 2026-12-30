@@ -12,7 +12,7 @@ import {
   type PortAnswer,
   type PortRequest,
   arriving,
-  askHandler,
+  askHere,
   responseOf,
 } from '../port-exchange.ts';
 import { localServer } from '../port-registrations.ts';
@@ -47,7 +47,7 @@ export async function askPort(
   refed?: () => boolean,
 ): Promise<PortAnswer> {
   const handler = getHandler(port) ?? ((await bindWon(port)) ? getHandler(port) : null);
-  if (handler) return askHandler(handler, arriving(request));
+  if (handler) return askHere(handler, arriving(request));
   const refused = connRefusedError(address, port);
   return askSiblingRealm(port, request, CROSS_REALM_PROBE_MS, refused, undefined, refed);
 }

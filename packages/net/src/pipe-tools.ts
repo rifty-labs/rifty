@@ -31,8 +31,13 @@ import {
 import { handleCompletion, peerEOF } from './http/client-socket.ts';
 import { CROSS_REALM_PROBE_MS } from './http/exchange.ts';
 import type { PipeKnock, PipeTools } from './pipe.ts';
-import { type ConnectionEnds, type PortRegistration, localServer } from './port-registrations.ts';
-import { holdLoop } from './registry.ts';
+import {
+  type ConnectionEnds,
+  type PortRegistration,
+  isPrograms,
+  localServer,
+  takeHold,
+} from './port-registrations.ts';
 
 /** The fields in Node's order: a `listen` error alone has `code` first. */
 export function systemError(syscall: string, code: string, errno: number): Error {
@@ -54,8 +59,8 @@ export const PIPE_TOOLS: PipeTools = {
   AbortController,
   open: (connection) => ownTarget(openHostBroadcastChannel(exchangeName(connection))),
   onRealmDeath,
-  onProgramEnd: registerSocketEnd,
-  holdLoop,
+  takeHold,
+  onProgramEnd: (hold, end) => registerSocketEnd(() => void (isPrograms(hold) && end())),
   inFrame: runInFrame as PipeTools['inFrame'],
   bindFrame,
   turn: deferTask,
