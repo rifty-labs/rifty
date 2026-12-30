@@ -402,7 +402,7 @@ function createModuleLoaderCore(
       return executeCjs(resolved, importedCjsDeps(resolved));
     const options = hooks.active ? hooks.loading.importedOptions(resolved) : undefined;
     const load = () => nodeModule.Module._load(id, undefined, pendingMain?.id === id, options);
-    return importedModule(id, registry, cjsCache, load).exports;
+    return importedModule(id, registry, customJsRegistry, cjsCache, load).exports;
   };
 
   const deps = {
