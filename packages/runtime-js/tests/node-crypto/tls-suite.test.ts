@@ -85,7 +85,7 @@ describe("Node v24.16.0's test-tls-*.js over the product's OpenSSL and C++", () 
 });
 
 it(
-  'a connection, its context and certificate go once nothing holds them, and stay while something does; 500 handshakes add no memory',
+  'a connection, its context and certificate go once nothing holds them, and stay while something does; 1000 handshakes add no memory',
   {
     timeout: 90_000,
   },
