@@ -55,7 +55,12 @@ export function BottomPanel(props: {
   onOpenProblem?(path: string, line: number, column: number): void;
 }) {
   const sessionIds = createMemo(() => props.sessions.map((session) => session.id));
-  const running = () => props.sessions.filter((session) => session.status === 'running').length;
+  const activity = () => {
+    const running = props.sessions.filter((session) => session.status === 'running');
+    if (!running.length) return 'All idle';
+    if (running.length === 1) return `${running[0]!.title} running`;
+    return `${running.length} of ${props.sessions.length} running`;
+  };
   const sessionById = (id: string) => props.sessions.find((session) => session.id === id);
 
   // Bottom-panel tab strip (ADR-0166 P1.9c): terminal sessions plus the permanent
@@ -170,7 +175,7 @@ export function BottomPanel(props: {
                                 </>
                               )}
                             </Show>
-                            <Show when={current().lastCommand}>
+                            <Show when={isRunning() && current().lastCommand}>
                               {(command) => (
                                 <span class="rf-terminal-tab__command"> · {command()}</span>
                               )}
@@ -197,7 +202,10 @@ export function BottomPanel(props: {
                             props.onCloseSession(id, isActive());
                           }}
                         >
-                          <Icon name={isRunning() ? 'power' : 'x'} size={16} />
+                          <Icon name="x" size={16} />
+                          <Show when={isRunning() && props.sessions.length === 1}>
+                            <span>Close &amp; stop</span>
+                          </Show>
                         </button>
                       </div>
                     )}
@@ -234,9 +242,7 @@ export function BottomPanel(props: {
               onClick={() => selectTerminal(props.activeSessionId)}
             >
               Terminals
-              <span class="rf-terminal-activity">
-                {running()} of {props.sessions.length} running
-              </span>
+              <span class="rf-terminal-activity">{activity()}</span>
             </button>
           </Show>
           <button

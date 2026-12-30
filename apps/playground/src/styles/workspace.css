@@ -41,7 +41,7 @@
   height: 36px;
 }
 .rf-shell .rf-rail .rf-iconbtn {
-  width: 42px;
+  width: calc(100% - 4px);
   height: 46px;
   gap: 5px;
   white-space: nowrap;

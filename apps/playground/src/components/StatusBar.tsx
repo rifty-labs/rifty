@@ -162,7 +162,7 @@ export function StatusBar(props: {
               Terminal
               <Show when={!props.terminalVisible && props.terminalStatus}>
                 <span class="rf-status__command">
-                  <span> · </span>
+                  {' · '}
                   {props.terminalStatus === 'running' ? 'Running' : 'Ready'}
                 </span>
               </Show>
@@ -209,10 +209,10 @@ export function StatusBar(props: {
             onFocus={() => setExplaining(true)}
             onBlur={() => setExplaining(false)}
           >
-            <Icon name={locked() ? 'file' : 'file-arrow-down'} size={14} />
+            <Icon name={locked() ? 'lock' : 'file-arrow-down'} size={14} />
             Export
             <Show when={locked()}>
-              <span aria-hidden="true">after stop</span>
+              <span aria-hidden="true">· Stop project first</span>
             </Show>
           </button>
           <Show when={locked()}>
@@ -235,24 +235,15 @@ export function StatusBar(props: {
           title={`Browser details · ${storageLabel()} · ${storageTitle()}`}
         >
           <Icon name="database" size={14} />
-          <Show
-            when={!memory()}
-            fallback={
-              <span>
-                <span class="rf-status__scope">
-                  Memory<span class="rf-status__separator"> · </span>
-                </span>
-                Session only
-              </span>
-            }
-          >
-            <span>
-              <span class="rf-status__scope">
-                <span>Browser </span>storage<span class="rf-status__separator"> · </span>
-              </span>
-              {durability()}
+          <span>
+            <span class="rf-status__scope">
+              <Show when={!memory()} fallback="Memory">
+                <span class="rf-status__browser">Browser </span>storage
+              </Show>
+              <span class="rf-status__archive"> &amp; export</span> ·{' '}
             </span>
-          </Show>
+            {memory() ? 'Session only' : durability()}
+          </span>
         </button>
         <section
           ref={details}

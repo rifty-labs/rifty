@@ -101,7 +101,6 @@
   justify-content: flex-end;
   height: 100%;
   padding-bottom: 1px;
-  gap: 7px;
   background: var(--rf-bg-0);
   width: calc(100cqw - 22px);
   white-space: nowrap;
@@ -112,6 +111,10 @@
   font-weight: 470;
   pointer-events: none;
   user-select: none;
+  & > span {
+    display: flex;
+    gap: 7px;
+  }
   & kbd {
     padding-inline: 4px;
     border-radius: var(--rf-r-xs);
@@ -120,6 +123,10 @@
     font: 500 11.5px / 17px var(--rf-font-sans);
     color: var(--rf-text-dim);
   }
+}
+/* Keep the empty input row covered while a program owns stdin. */
+.rf-terminal:not(:hover, :focus-within) .rf-terminal__prompt-hint > span {
+  visibility: hidden;
 }
 /* Leave room below the shortcut when the prompt has spare rows. */
 @media (min-width: 720px) and (max-width: 799px) {
@@ -130,15 +137,18 @@
 .rf-terminal-tab__close {
   margin-left: 4px;
 }
+.rf-terminal-tab__close span {
+  display: none;
+}
 .rf-terminal-tab[data-running="true"] .rf-terminal-tab__close {
   opacity: 1;
-  color: #ffb1a8;
-  background: #ff84781b;
 }
 .rf-terminal-close-hint {
   display: none;
 }
-.rf-console__head:has(.rf-terminal-tab[data-running="true"] .rf-terminal-tab__close:focus-visible)
+.rf-console__head:has(
+    .rf-terminal-tab[data-running="true"] .rf-terminal-tab__close:is(:hover, :focus-visible)
+  )
   + .rf-console__body
   .rf-terminal-close-hint {
   display: block;
@@ -301,6 +311,25 @@
       margin-left: 8px;
     }
   }
+  .rf-terminal-tabs .rf-terminal-tab .rf-terminal-tab__close:has(span) {
+    position: relative;
+    margin-left: 16px;
+    width: auto;
+    padding-inline: 4px 6px;
+    gap: 3px;
+    font: 480 12px / 16px var(--rf-font-sans);
+    white-space: nowrap;
+    &::before {
+      content: "";
+      position: absolute;
+      left: -6px;
+      height: 14px;
+      border-left: 1px solid var(--rf-line-strong);
+    }
+    & span {
+      display: inline;
+    }
+  }
   .rf-terminal-modehint__named {
     display: inline;
   }
@@ -355,6 +384,18 @@
       margin-left: 4px;
     }
   }
+  .rf-terminal-tabs[data-compact]:not(:has(> :nth-child(3)))
+    .rf-terminal-tab[data-running="false"]:has(.rf-terminal-tab__prefix) {
+    & .rf-terminal-tab__prefix {
+      display: inline;
+    }
+    & .rf-terminal-tab__select svg {
+      display: none;
+    }
+    & .rf-terminal-tab__select {
+      font-size: 12.5px;
+    }
+  }
 }
 @container (min-width: 475px) and (width < 576px) {
   .rf-console__head .rf-terminal-action {
@@ -400,8 +441,19 @@
           font: 520 12.5px / 16px var(--rf-font-sans);
           font-variation-settings: "opsz" 32;
         }
-        & .rf-terminal-tab__label {
+        &[data-running="true"] .rf-terminal-tab__label {
           display: flex;
+        }
+        &[data-running="false"] {
+          & .rf-terminal-tab__prefix {
+            display: inline;
+          }
+          & .rf-terminal-tab__select {
+            font-size: 12px;
+            & svg {
+              display: none;
+            }
+          }
         }
         & .rf-terminal-tab__command {
           display: block;
@@ -442,6 +494,9 @@
       }
     }
     & .rf-terminal-activity {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 132px;
       font: 460 12px / 16px var(--rf-font-sans);
       color: var(--rf-text-faint);
     }

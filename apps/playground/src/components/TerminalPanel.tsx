@@ -324,7 +324,9 @@ export function TerminalPanel(props: {
     promptHint.className = 'rf-terminal__prompt-hint';
     const interrupt = document.createElement('kbd');
     interrupt.textContent = 'Ctrl+C';
-    promptHint.append(interrupt, ' to interrupt');
+    const shortcut = document.createElement('span');
+    shortcut.append(interrupt, ' to interrupt');
+    promptHint.append(shortcut);
     createEffect(() => {
       promptHint.hidden = !props.running;
     });
@@ -513,7 +515,7 @@ export function TerminalPanel(props: {
             </strong>
             <span>Stop the project and keep its terminal</span>
             <strong>
-              <Icon name="power" size={15} />
+              <Icon name="x" size={15} />
               Close
             </strong>
             <span>Close the terminal and stop its command</span>

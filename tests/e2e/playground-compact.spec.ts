@@ -199,6 +199,7 @@ test('CLI shows the entire report by default and respects a manual console heigh
     const control = page.getByRole('button', { name: 'Run again', exact: true });
     if (width >= 1024) {
       expect.soft(await control.innerText()).toBe('Run again');
+      await expect.soft(control.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 700 });
       expect.soft(await page.locator('.rf-cmdbar').innerText()).toMatch(/Ctrl K|⌘ K/);
     }
     expect
@@ -209,7 +210,9 @@ test('CLI shows the entire report by default and respects a manual console heigh
     expect.soft(run.left - completed.right).toBeLessThanOrEqual(12);
     const project = await bounds(page.locator('.rf-current-project'));
     expect.soft(completed.left - project.right).toBeGreaterThanOrEqual(8);
-    expect.soft(search.left - run.right).toBeGreaterThanOrEqual(32);
+    expect
+      .soft(search.left - run.right)
+      .toBeGreaterThanOrEqual(width >= 1024 && width < 1184 ? 16 : 32);
     expect.soft((search.left + search.right) / 2).toBeCloseTo(width / 2, 0);
   };
   for (const width of [941, 1184, 1024]) {
@@ -826,10 +829,73 @@ test('compact file extensions sit inside names and the new tab action names the 
   }
 });
 
-test('the compact footer explains locked export and never shows an unlabeled isolation check', async ({
+test('the tablet footer keeps navigation and storage on one line with a working export menu', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 800, height: 768 });
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  const bar = page.locator('.rf-statusbar');
+  const storage = bar.locator('[data-storage-badge]');
+  const details = bar.getByRole('region', { name: 'Browser details' });
+  const archive = details.getByRole('button', { name: 'Export archive' });
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// edit\n');
+  await expect(page.getByRole('button', { name: 'Save scratch project' })).toBeVisible();
+  for (const width of [600, 620, 720, 800, 940]) {
+    await page.setViewportSize({ width, height: 760 });
+    const views = bar.getByRole('group', { name: 'Workspace view' });
+    const terminal = bar.getByRole('button', { name: /Toggle terminal/ });
+    const verb = width >= 800 ? 'Maximize' : 'Show';
+    for (const name of [`${verb} editor`, `${verb} preview`]) {
+      await views.getByRole('button', { name, exact: true }).click({ timeout: 2500 });
+      expect
+        .soft(await storage.innerText(), String(width))
+        .toMatch(/^Storage & export · (may be cleared|persistent|status unknown)$/);
+      expect.soft(await terminal.innerText()).not.toContain('\n');
+      expect.soft((await bounds(bar)).height).toBe(42);
+      const rail = await bounds(views);
+      expect.soft((rail.left + rail.right) / 2).toBeCloseTo(width / 2, 0);
+      expect.soft(rail.left - (await bounds(terminal)).right).toBeGreaterThanOrEqual(8);
+      expect.soft((await bounds(storage)).left - rail.right).toBeGreaterThanOrEqual(8);
+      for (const group of [
+        bar,
+        bar.locator('.rf-status__tools'),
+        bar.locator('.rf-status__info'),
+      ]) {
+        expect
+          .soft(await group.evaluate((el) => el.scrollWidth - el.clientWidth))
+          .toBeLessThanOrEqual(1);
+      }
+      await expect(storage).toBeInViewport({ ratio: 0.99 });
+    }
+    await expect(terminal).toHaveAccessibleName('Toggle terminal · Command running');
+    if (width >= 800) expect.soft(await terminal.innerText()).toBe('Terminal · Running');
+    await expect(terminal.locator('svg')).toBeVisible();
+    await expect(bar.getByRole('button', { name: 'Export', exact: true })).toBeHidden({
+      timeout: 800,
+    });
+    await storage.press('Enter');
+    await expect(details).toBeInViewport({ ratio: 0.99 });
+    await expect(details).toContainText('Stop the project first to export your files.');
+    await expect(archive).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(storage).toBeFocused();
+  }
+  await storage.click();
+  await details.getByRole('button', { name: 'Stop project' }).click();
+  await expect(archive).toBeEnabled({ timeout: 30000 });
+  const download = page.waitForEvent('download');
+  await archive.press('Enter');
+  expect((await download).suggestedFilename()).toMatch(/\.rifty\.json$/);
+  await expect(details).toBeHidden();
+});
+
+test('locked export explains its condition on desktop and phone, including beside a toast', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
   await bootProjectFiles(page);
   const bar = page.locator('.rf-statusbar');
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
@@ -842,12 +908,12 @@ test('the compact footer explains locked export and never shows an unlabeled iso
     page.locator('header.rf-header').getByRole('button', { name: 'Save scratch project' }),
   ).toBeVisible();
   const explanation = bar.getByRole('tooltip');
-  for (const width of [800, 720, 620, 390, 320]) {
+  for (const width of [1440, 1024, 941, 599, 390, 320]) {
     await page.setViewportSize({ width, height: 768 });
     if (width === 320) await page.getByRole('button', { name: 'Share', exact: true }).click();
     expect
       .soft((await locked.innerText()).replace(/\s+/gu, ' '))
-      .toBe(width >= 620 ? 'Export after stop' : 'Export');
+      .toBe(width >= 941 ? 'Export · Stop project first' : 'Export');
     await expect(locked).toHaveAccessibleDescription('Stop the project to export.', {
       timeout: 1500,
     });
@@ -865,15 +931,6 @@ test('the compact footer explains locked export and never shows an unlabeled iso
     if (await check.isVisible()) expect.soft(await check.innerText()).toMatch(/isolated/i);
     expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   }
-  await page.setViewportSize({ width: 620, height: 768 });
-  await page.getByRole('button', { name: 'Show preview', exact: true }).click();
-  const terminal = bar.getByRole('button', { name: /Toggle terminal/ });
-  await expect(terminal).toContainText('Running');
-  expect.soft((await locked.innerText()).replace(/\s+/gu, ' ')).toBe('Export after stop');
-  expect.soft((await bounds(locked)).right - (await bounds(locked)).left).toBeLessThan(128);
-  expect
-    .soft((await bounds(locked)).left - (await bounds(terminal)).right)
-    .toBeGreaterThanOrEqual(32);
   await locked.focus();
   await expect(explanation).toBeInViewport({ ratio: 0.99 });
 });

@@ -25,7 +25,8 @@ with chat open. The terminal shortened the page even when only code needed more 
   Supersedes ADR-0140 for chrome only.
 - Bound splitters by available space. At 600–940 px keep one project
   header with search. Put Files, Git, Terminal and the view switcher in
-  the status bar to leave two rows above the code. At 720–799 px Split
+  the status bar to leave two rows above the code. Storage and export
+  share a menu here. At 720–799 px Split
   is optional. Keep 479 px for code and 57 terminal columns.
   The page renders at the remaining 240–319 px, so its media queries
   match the pane. Resizing the terminal never shortens the page.
@@ -35,7 +36,8 @@ with chat open. The terminal shortened the page even when only code needed more 
   within the splitter bounds.
 - With chat open, reserve 500 px for code before splitting. Fold Files
   automatically until 580 px of code and a 360 px page fit alongside it.
-  At 1280 px this gives code 604 px. Manually opening Files leaves
+  At 1280 px the 50 px rail leaves 600 px for code. It can narrow to
+  46 px to preserve Split. Manually opening Files leaves
   500 px of code and a 320 px page. At 1440 px all four panes fit with
   the page still 360 px wide. Keep Monaco, xterm and the preview
   frame mounted across view changes. Persist explicit sizes, never viewport clamps

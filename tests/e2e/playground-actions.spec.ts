@@ -637,6 +637,11 @@ for (const scale of [1, 1.5, 2]) {
       const update = /hmr update \/src\/main\.js\s*>/;
       const output = async () => (await rows.allTextContents()).join('');
       await expect.poll(output, { timeout: 30000 }).toMatch(update);
+      const term = page.getByTestId('terminal');
+      const shortcut = term.locator('.rf-terminal__prompt-hint kbd');
+      await expect.soft(shortcut).toBeHidden({ timeout: 600 });
+      await term.hover();
+      await expect(shortcut).toBeVisible();
       const editorKey = (await page
         .locator('.rf-terminal__prompt-hint kbd')
         .first()
@@ -649,6 +654,8 @@ for (const scale of [1, 1.5, 2]) {
       await page.getByRole('button', { name: 'Split editor and preview' }).click();
       await expect(page.getByTestId('preview')).toBeInViewport();
       await expect(rows.first()).toContainText('hmr update /src/main.js');
+      await term.hover();
+      await expect(shortcut).toBeVisible();
       const key = (await page
         .getByTestId('terminal')
         .locator('.rf-terminal__prompt-hint kbd')
@@ -776,13 +783,17 @@ test('search keeps a useful prompt at each width and opens the palette from the 
       await search.press('Enter');
       await expect(page.getByTestId('command-palette').getByRole('textbox')).toBeFocused();
       await page.keyboard.press('Escape');
-      if (width >= 720 && !(await page.locator('header.rf-header a').count()))
+      await expect
+        .soft(search)
+        .toHaveAttribute('aria-keyshortcuts', /Control\+k/i, { timeout: 500 });
+      if (width >= 800 && !(await page.locator('header.rf-header a').count()))
         expect.soft(await search.innerText()).toMatch(/Ctrl K|⌘ K/);
     }
     if (width >= 720 || !(await page.locator('header.rf-header a').count()))
       expect.soft(await search.innerText(), String(width)).toMatch(/Search/);
     const hint = search.locator('.rf-cmdbar__hint');
-    if (width >= 800) expect.soft(await hint.innerText(), String(width)).toBe('Search all');
+    if (width >= 800 || (width === 720 && !(await page.locator('header.rf-header a').count())))
+      expect.soft(await hint.innerText(), String(width)).toBe('Search all');
     expect.soft(await hint.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     await expect(search).toBeInViewport({ ratio: 0.99 });
   }

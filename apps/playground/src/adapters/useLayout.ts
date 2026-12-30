@@ -10,7 +10,6 @@ import {
 import { clampSize } from '../glue/splitter-size.ts';
 
 type Surface = 'editor' | 'preview' | 'terminal' | 'work' | 'split';
-const RAIL_WIDTH = 46;
 export type LayoutController = ReturnType<typeof useLayout>;
 
 // Persist user preferences. The live bounds include banners, chat and compact navigation,
@@ -77,9 +76,10 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
         : sidebarRoom,
       ...LAYOUT_BOUNDS.sidebarW,
     );
-    const preferredSide = bottomTools() ? 0 : rail ? RAIL_WIDTH : Math.min(sidebarW(), maxSidebar);
+    const railWidth = clampSize(columns - minSplit, 46, 50);
+    const preferredSide = bottomTools() ? 0 : rail ? railWidth : Math.min(sidebarW(), maxSidebar);
     // Split can borrow the tree's space without changing the user's sidebar preference.
-    const splitWithRail = columns - preferredSide < minSplit && columns - RAIL_WIDTH >= minSplit;
+    const splitWithRail = columns - preferredSide < minSplit && columns - railWidth >= minSplit;
     // When chat first opens, favour a readable line over a fourth column.
     const foldForChat =
       chat > 0 &&
@@ -89,7 +89,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
       reservePreview &&
       columns - preferredSide < codeTarget + pageTarget;
     const temporaryRail = foldForChat || (splitWithRail && focus() === 'split');
-    const side = temporaryRail ? RAIL_WIDTH : preferredSide;
+    const side = temporaryRail ? railWidth : preferredSide;
     // Size all tracks from one measurement. A new window width with the old
     // sidebar and preview can shrink xterm to just a few cells before resize.
     const workspace = width - side - chat - (side ? 1 : 0);

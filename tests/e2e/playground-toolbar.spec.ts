@@ -698,9 +698,9 @@ test('the tablet toolbar groups the live project controls without moving Stop on
   const search = (await header.locator('.rf-cmdbar').boundingBox())!;
   const view = (await page.locator('.rf-statusbar .rf-views').boundingBox())!;
   const terminal = (await page.getByRole('button', { name: /Toggle terminal/ }).boundingBox())!;
-  const download = (await page.locator('.rf-status__export').boundingBox())!;
+  const details = (await page.locator('[data-storage-badge]').boundingBox())!;
   expect.soft(view.x - terminal.x - terminal.width).toBeGreaterThanOrEqual(10);
-  expect.soft(download.x - view.x - view.width).toBeGreaterThanOrEqual(10);
+  expect.soft(details.x - view.x - view.width).toBeGreaterThanOrEqual(10);
   expect.soft(await stop.innerText()).toBe('Stop');
   const live = (await header.locator('.rf-livepill').boundingBox())!;
   expect.soft(before.x - live.x - live.width).toBeLessThanOrEqual(10);
@@ -711,6 +711,9 @@ test('the tablet toolbar groups the live project controls without moving Stop on
   await page.keyboard.insertText('// updated\n');
   await expect(header.getByRole('button', { name: 'Save scratch project' })).toBeVisible();
   expect(await stop.boundingBox()).toEqual(before);
+  const save = (await header.locator('.rf-project-save').boundingBox())!;
+  const edited = (await header.locator('.rf-chip').boundingBox())!;
+  expect.soft(save.x - edited.x - edited.width).toBeGreaterThanOrEqual(8);
   const project = header.locator('.rf-chip__name');
   expect(await project.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   expect(await header.locator('.rf-cmdbar').boundingBox()).toEqual(search);
@@ -911,7 +914,7 @@ test('the locked Export command and its explanation are visually distinct', asyn
   await expect(condition).toBeHidden();
   await expect(editor).toBeFocused();
   await expect(action.locator('svg')).toBeVisible();
-  await expect.soft(action).toHaveCSS('border-top-color', 'rgb(65, 72, 84)', { timeout: 600 });
+  await expect.soft(action).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)', { timeout: 600 });
   await expect.soft(action).toHaveCSS('color', 'rgb(178, 185, 200)', { timeout: 600 });
   await expect(action).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(action).toHaveCSS('box-shadow', 'none');

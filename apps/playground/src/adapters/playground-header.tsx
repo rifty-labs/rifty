@@ -113,6 +113,7 @@ export function PlaygroundHeader(props: {
         data-action="open-palette"
         onClick={props.onSearch}
         aria-label={COMMAND_SEARCH}
+        aria-keyshortcuts="Control+k Meta+k"
         title={COMMAND_SEARCH}
       >
         <Icon name="search" size={16} />
