@@ -18,6 +18,8 @@ const host = {
 };
 
 export default defineConfig({
+  // A mirror names its archives by its own address: the page asks them through the proxy too.
+  define: { __RIFTY_REGISTRY_ORIGIN__: JSON.stringify(target ? new URL(target).origin : null) },
   publicDir: 'build/public',
   server: host,
   preview: host,

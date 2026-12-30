@@ -1,5 +1,8 @@
 import type { WorkbenchOptions } from '@riftydev/workbench';
 
+/** The origin of `RIFTY_REGISTRY_TARGET` when Vite started or built (vite.config.ts). */
+declare const __RIFTY_REGISTRY_ORIGIN__: string | null;
+
 export const options: WorkbenchOptions = {
   deployment: {
     workers: {
@@ -14,6 +17,7 @@ export const options: WorkbenchOptions = {
   packageAcquisition: {
     installOnRun: true,
     registryUrl: new URL('/npm-registry/', location.origin).href,
+    ...(__RIFTY_REGISTRY_ORIGIN__ && { registryOrigin: __RIFTY_REGISTRY_ORIGIN__ }),
   },
   storage: { persistence: 'required', namespace: 'embed-example' },
 };
