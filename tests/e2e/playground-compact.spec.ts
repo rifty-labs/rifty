@@ -489,7 +489,7 @@ test('unsaved edits never push the browser warning behind the isolation indicato
   }
 });
 
-test('header search remains centred clear of project and actions down to its icon breakpoint', async ({
+test('header search stays centred between the project controls and the view switch', async ({
   page,
 }) => {
   await bootProjectFiles(page);
@@ -498,7 +498,12 @@ test('header search remains centred clear of project and actions down to its ico
   for (const width of [1440, 1280, 1201, 1200, 1184, 1160, 1081]) {
     await page.setViewportSize({ width, height: 768 });
     const bar = await bounds(page.locator('.rf-cmdbar'));
-    expect.soft(Math.abs(bar.left + bar.right - width), `search at ${width}px`).toBeLessThan(2);
+    const process = await bounds(page.locator('.rf-process'));
+    const controls = await bounds(page.locator('.rf-header__actions'));
+    expect
+      .soft(Math.abs(bar.left - process.right - (controls.left - bar.right)), String(width))
+      .toBeLessThan(2);
+    expect.soft(bar.width).toBeGreaterThanOrEqual(160);
     expect(bar.left - (await bounds(status)).right).toBeGreaterThanOrEqual(6);
     expect(
       (await bounds(page.locator('.rf-header__actions'))).left - bar.right,
@@ -598,7 +603,7 @@ test('the edited scratch has a direct save action and keeps the edited file afte
     await page.setViewportSize({ width, height: 760 });
     await expect(save).toBeInViewport({ ratio: 0.99 });
     if (width >= 620) {
-      await expect.soft(save).toHaveText(width >= 800 ? 'Save as project' : 'Save…', {
+      await expect.soft(save).toHaveText(width >= 720 ? 'Save as project' : 'Save as…', {
         useInnerText: true,
         timeout: 500,
       });

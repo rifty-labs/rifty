@@ -295,9 +295,10 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                               type="button"
                               class="rf-palette__archives"
                               onClick={() => {
-                                highlight(first());
-                                inputEl?.focus({ preventScroll: true });
-                                if (listEl) listEl.scrollTop = listEl.scrollHeight;
+                                const item = first();
+                                search('archive');
+                                highlight(item);
+                                inputEl?.select();
                               }}
                             >
                               {ARCHIVE_SECTION} <Icon name="chevron-down" size={15} />

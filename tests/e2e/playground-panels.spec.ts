@@ -293,6 +293,7 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
   const tip = page.locator('.rf-terminal-close-hint');
   await expect.soft(tip).toBeInViewport({ ratio: 0.99, timeout: 700 });
   await expect.soft(tip).toContainText('Close this terminal and stop its command');
+  await expect.soft(tip).toContainText('Stop project', { useInnerText: true, timeout: 550 });
   await expect.soft(tip).toContainText('keep the terminal open');
   await page.keyboard.press('Escape');
   await expect.soft(tip).toBeHidden({ timeout: 700 });
@@ -384,7 +385,7 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
   expect.soft(expanded.x).toBe(initial.x);
   expect
     .soft((await page.locator('.rf-console__head').boundingBox())!.height)
-    .toBeLessThanOrEqual(76);
+    .toBeLessThanOrEqual(68);
   await expect.soft(problemsLabel).toBeVisible({ timeout: 700 });
   await projectAction();
   await expect
@@ -392,8 +393,8 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
     .not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 700 });
   const pinned = (await server.boundingBox())!;
   expect.soft((await server.locator('..').boundingBox())!.width).toBeLessThanOrEqual(120);
-  expect.soft(pinned.y + pinned.height).toBeLessThanOrEqual((await shell.boundingBox())!.y);
-  expect.soft(pinned.y).toBe((await problems.boundingBox())!.y);
+  expect.soft(pinned.y).toBeGreaterThan((await problems.boundingBox())!.y);
+  expect.soft(pinned.y).toBe((await shell.boundingBox())!.y);
   const result = tabs.locator('[aria-selected=true] .rf-terminal-result');
   await expect(busy).toHaveCount(1);
   await expect(busy.getByRole('tab')).toHaveAccessibleName('Project');
@@ -410,8 +411,8 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
     const name = (await session.getAttribute('aria-label'))!;
     expect.soft(name).toMatch(/^(Project|Terminal [1-4])$/);
     expect.soft(await text.innerText()).toBe(name);
-    if (name !== 'Project')
-      expect.soft((await session.boundingBox())!.y).toBe((await shell.boundingBox())!.y);
+    expect.soft((await session.boundingBox())!.y).toBe(pinned.y);
+    expect.soft((await session.boundingBox())!.height).toBe(pinned.height);
     expect.soft(await text.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     await expect
       .soft(session.locator('..').getByRole('button', { name: /^Close / }))
@@ -432,6 +433,7 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
   await expect(end.locator('svg')).toBeInViewport({ ratio: 0.99 });
   await expect(end).toHaveAccessibleName(/stop its running command/);
   expect((await end.boundingBox())!.width).toBeGreaterThanOrEqual(24);
+  await expect.soft(result).toContainText('Terminal 4', { useInnerText: true, timeout: 700 });
   await expect.soft(result).toContainText('node', { useInnerText: true, timeout: 700 });
   await expect.soft(result).not.toContainText('Interval');
   await expect.soft(result).toBeInViewport({ ratio: 0.99, timeout: 600 });
@@ -458,6 +460,16 @@ test('narrow Split keeps New terminal steady and reveals five sessions when tall
       .soft(item)
       .toHaveAttribute('title', /^Terminal [123] · node · Exit 0$/u, { timeout: 700 });
     await expect.soft(item).toHaveAccessibleDescription(/node · Exit 0/, { timeout: 700 });
+    await expect(item).toHaveAttribute('aria-selected', 'true');
+    const mark = item.locator('svg');
+    await expect.soft(mark).toBeInViewport({ ratio: 0.99, timeout: 650 });
+    const summary = (await result.boundingBox())!;
+    const glyph = await mark.boundingBox();
+    expect.soft(glyph?.y).toBeGreaterThanOrEqual(summary.y);
+    expect
+      .soft((glyph?.y ?? 0) + (glyph?.height ?? 0))
+      .toBeLessThanOrEqual(summary.y + summary.height);
+
     await expect.soft(result).toContainText('node · Exit 0', { timeout: 700 });
     expect
       .soft(await item.locator('svg path').getAttribute('d'))
@@ -536,7 +548,10 @@ test('double-digit terminal names stay whole after their command finishes', asyn
     await expect.soft(tab).toBeInViewport({ ratio: 0.99 });
     await expect
       .soft(tab.locator('.rf-terminal-result'))
-      .toHaveText('echo · Exit 0', { useInnerText: true, timeout: 450 });
+      .toContainText('echo · Exit 0', { useInnerText: true, timeout: 450 });
+    await expect
+      .soft(tab.locator('.rf-terminal-result'))
+      .toContainText(await name.innerText(), { useInnerText: true, timeout: 450 });
   }
 });
 
@@ -791,7 +806,7 @@ test('Git aligns actions across short and long paths and keeps Discard separate'
   expect.soft(folder.y - filename.y - filename.height).toBeGreaterThanOrEqual(2);
   const primary = (await stage.boundingBox())!;
   const revert = (await discard.boundingBox())!;
-  expect.soft(primary.x - filename.x - filename.width).toBeGreaterThanOrEqual(10);
+  expect.soft(primary.x - filename.x - filename.width).toBeGreaterThanOrEqual(14);
   expect.soft(primary.width).toBeGreaterThanOrEqual(44);
   expect.soft(revert.width).toBeGreaterThanOrEqual(44);
   expect.soft(revert.x - primary.x - primary.width).toBeGreaterThanOrEqual(8);
@@ -1226,13 +1241,15 @@ test('project controls stay together and leave a clear gap before workspace sear
     expect.soft(project.x - brand.x - brand.width, String(width)).toBeGreaterThanOrEqual(10);
     expect.soft(live.x - project.x - project.width, String(width)).toBeLessThanOrEqual(24);
     expect.soft(button.x - live.x - live.width).toBeLessThanOrEqual(10);
-    expect.soft(await stop.innerText()).toBe(width >= 1236 ? 'Stop project' : 'Stop');
+    expect.soft(await stop.innerText()).toBe('Stop project');
     if (width <= 940) expect.soft(chat.x - button.x - button.width).toBeGreaterThanOrEqual(16);
     else {
       const view = (await header.locator('.rf-views').boundingBox())!;
       expect.soft(search.x - button.x - button.width).toBeGreaterThanOrEqual(32);
       expect.soft(view.x - search.x - search.width).toBeGreaterThanOrEqual(28);
-      expect.soft(Math.abs(search.x + search.width / 2 - width / 2)).toBeLessThan(10);
+      expect
+        .soft(Math.abs(search.x - button.x - button.width - (view.x - search.x - search.width)))
+        .toBeLessThanOrEqual(1);
     }
   }
 });

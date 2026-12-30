@@ -193,6 +193,7 @@ export function BottomPanel(props: {
                                 class="rf-terminal-result"
                                 data-ok={exit() === undefined ? undefined : exit() === 0}
                               >
+                                <strong>{current().title}</strong>
                                 <code>{command()}</code>
                                 <Show when={exit() !== undefined}>
                                   <span> · Exit {exit()}</span>
@@ -283,7 +284,10 @@ export function BottomPanel(props: {
       <div class="rf-console__body">
         <span aria-hidden="true" class="rf-terminal-close-hint">
           <strong>Close this terminal and stop its command</strong>
-          <span>Use Stop in the header to keep the terminal open.</span>
+          <span>
+            Use Stop<span class="rf-stop__project"> project</span> in the header to keep the
+            terminal open.
+          </span>
         </span>
         {/* Terminal stays MOUNTED across a view switch (preserves xterm scrollback +
             the live attach); only its visibility toggles. The Problems body is

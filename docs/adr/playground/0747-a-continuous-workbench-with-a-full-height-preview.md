@@ -44,11 +44,12 @@ with chat open. The terminal shortened the page even when only code needed more 
   page when folding the tree suffices and the user hasn't chosen a view.
   A newly created file leaves the tree available.
   CLI projects give their output more space until the user resizes the terminal.
-  Keep status and Run or Stop by the project name. Center desktop search
-  with preview controls. CLI uses that space for search and Save.
+  Group status and Run or Stop with the project. Center search between
+  that group and the view controls. CLI uses the extra space for search and Save.
 - Stop keeps the primary terminal. Closing a busy tab hangs up its command.
   Use a distinct close icon with a warning on hover or keyboard focus.
-  Put the last command and exit code on their own tab in a tall, narrow console.
+  Keep sessions in one row. In a tall compact panel put the result on
+  the selected tab or name the session with its result above the row.
 - Export flushes editor writes, then downloads the owner's consistent read
   (ADR-0278, ADR-0667). Stopping to export could interrupt a Vite dependency scan.
   Keep the standalone-server restriction when only a shell server is running.

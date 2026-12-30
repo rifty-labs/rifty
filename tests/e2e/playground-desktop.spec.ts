@@ -633,7 +633,9 @@ test('workspace actions are searchable and preview and chat open from the palett
   const archiveJump = palette.getByRole('button', { name: 'Import & export' });
   await expect(archiveJump).toBeInViewport({ ratio: 0.99, timeout: 900 });
   await archiveJump.click();
-  const exportItem = palette.getByRole('button', { name: /Download workspace archive/ });
+  const exportItem = palette.getByRole('button', { name: 'Export archive', exact: true });
+  await expect(palette.locator('.rf-palette__item')).toHaveCount(2, { timeout: 1200 });
+  await expect(palette.getByRole('textbox')).toHaveValue('archive');
   await expect(exportItem).toBeInViewport({ ratio: 0.99 });
   await expect(exportItem).toHaveAttribute('data-active', 'true');
   await expect(palette.getByRole('button', { name: 'Import workspace archive' })).toBeInViewport({

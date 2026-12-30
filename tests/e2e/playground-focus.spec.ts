@@ -441,8 +441,49 @@ test('archive navigation and paging leave room for the longest palette action', 
       .toBeGreaterThanOrEqual(8);
   }
   await jump.press('Enter');
-  await expect(palette.locator('[data-active=true]')).toHaveText('Download workspace archive');
+  await expect(palette.locator('[data-active=true]')).toHaveText('Export archive');
+  await expect(palette.locator('.rf-starters__card')).toHaveCount(0);
   await expect(input).toBeFocused();
+});
+
+test('terminal keyboard focus clears tab captions, icons and the pane focus line', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
+  await page.evaluate(() => document.fonts.ready);
+  const project = page.getByRole('tab', { name: 'Project', exact: true });
+  const problems = page.getByTestId('problems-tab');
+  await problems.focus();
+  await page.keyboard.press('Tab');
+  await expect(project).toBeFocused();
+  await page.keyboard.press('Control+k');
+  const palette = page.getByTestId('command-palette');
+  await palette.getByRole('textbox').fill('export');
+  const download = page.waitForEvent('download');
+  await page.keyboard.press('Enter');
+  await download;
+  await expect(project).toBeFocused();
+  for (const width of [1440, 1280, 1024, 800, 720, 620]) {
+    await page.setViewportSize({ width, height: 760 });
+    for (const tab of [project, problems]) {
+      await tab.focus();
+      const margins = await tab.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const border = el.closest('.rf-console__head')!.getBoundingClientRect();
+        const bounds = Array.from(el.querySelectorAll('svg path,.rf-terminal-tab__label'))
+          .map((node) => node.getBoundingClientRect())
+          .filter((b) => b.width);
+        return [
+          Math.min(...bounds.map((b) => b.left)) - box.left,
+          box.right - Math.max(...bounds.map((b) => b.right)),
+          border.bottom - box.bottom,
+        ];
+      });
+      await expect.soft(tab).toHaveCSS('outline-style', 'solid', { timeout: 400 });
+      expect.soft(Math.min(...margins), String(width)).toBeGreaterThanOrEqual(4);
+    }
+  }
 });
 
 test('moving through editor tabs leaves every click target in place', async ({ page }) => {

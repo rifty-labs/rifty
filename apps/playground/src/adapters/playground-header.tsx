@@ -46,7 +46,9 @@ export function PlaygroundHeader(props: {
       >
         <Icon name="save" size={16} />
         <span class="rf-save-title">Save as project</span>
-        <span class="rf-save-short">Save…</span>
+        <span class="rf-save-short">
+          Save<span> as</span>…
+        </span>
       </button>
     </Show>
   );

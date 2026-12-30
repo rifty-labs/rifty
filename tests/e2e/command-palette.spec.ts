@@ -60,7 +60,12 @@ test('Ctrl+K scrolls the active command, restores focus and reopens unfiltered',
   // 0.40625px above the bottom of the last 32px row on a 720px viewport.
   await expect(active).toBeInViewport({ ratio: 31 / 32 });
   await input.press('ArrowUp');
-  await expect(active).toHaveText('Download workspace archive');
+  await expect(active).toHaveText('Export archive');
+  // The previous name remains searchable after the visible action is renamed.
+  await input.fill('Download workspace archive');
+  await expect(active).toHaveText('Export archive');
+  await input.fill('export');
+  await expect(active.locator('mark')).toHaveText('Export');
   await input.fill('no such palette entry');
   await expect(palette).toContainText('Nothing matches');
   await input.press('Enter');

@@ -317,6 +317,27 @@ test('the shell list identifies its total while keeping two sessions directly ac
   }
 });
 
+test('a phone keeps the selected shell number visible beside its picker', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await bootProjectFiles(page);
+  const add = page.getByRole('button', { name: 'New terminal', exact: true });
+  for (let n = 0; n < 4; n++) await add.click();
+  const choice = page.getByRole('combobox', { name: 'Switch terminal' });
+  await choice.selectOption({ label: 'Terminal 1' });
+  const tab = page.getByRole('tab', { name: 'Terminal 1', exact: true });
+  const text = tab.locator('.rf-terminal-tab__label');
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 325, 330, 360, 390]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect(tab).toBeInViewport({ ratio: 0.99 });
+    expect
+      .soft(await text.evaluate((el) => el.scrollWidth - el.clientWidth), String(width))
+      .toBe(0);
+    expect.soft(await text.innerText()).toBe('Terminal 1');
+    await expect(choice).toBeInViewport({ ratio: 0.99 });
+  }
+});
+
 test('the history leaves room between the revision and the commit subject', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await bootProjectFiles(page);
@@ -751,7 +772,7 @@ test('the tablet toolbar groups the live project controls without moving Stop on
   const details = (await page.locator('[data-storage-badge]').boundingBox())!;
   expect.soft(view.x - terminal.x - terminal.width).toBeGreaterThanOrEqual(10);
   expect.soft(details.x - view.x - view.width).toBeGreaterThanOrEqual(10);
-  expect.soft(await stop.innerText()).toBe('Stop');
+  expect.soft(await stop.innerText()).toBe('Stop project');
   const live = (await header.locator('.rf-livepill').boundingBox())!;
   expect.soft(before.x - live.x - live.width).toBeLessThanOrEqual(10);
   expect.soft(live.x - chip.x - chip.width).toBeLessThanOrEqual(110);

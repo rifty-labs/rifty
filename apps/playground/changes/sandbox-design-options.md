@@ -9,7 +9,8 @@
 - Export current files and Git history to a .rifty.json archive from the status
   bar, project menu or command palette while the project runs. If only a
   separate server is running, stop it in Terminal. Import requires a stopped
-  workspace. Browser details show storage usage and retention.
+  workspace. Search for Export archive or its former name, Download
+  workspace archive. Browser details show storage usage and retention.
 - Stop keeps the project's terminal for Run again. Closing a busy terminal
   stops its command. The selected shell shows its command and exit code in
   a tall compact panel. CLI projects open with a taller terminal.
