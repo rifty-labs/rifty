@@ -170,8 +170,6 @@ export function useLayout(
       setWorkspaceMode(undefined);
       if (maximized() !== 'terminal') setMaximized(undefined);
     }
-    if (focus() === 'split' && !hasChat() && !geometry().splitWithRail && !geometry().optionalSplit)
-      setWorkspaceMode(undefined);
     if (focus() === 'work' && !hasChat()) setWorkspaceMode(undefined);
   });
 

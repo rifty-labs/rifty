@@ -2762,12 +2762,12 @@ button.rf-status__item:disabled {
   transform: translateY(1px) rotate(-45deg);
   margin-inline: 3px;
 }
-.rf-status__badge:has(+ :popover-open) {
+.rf-status__badge[aria-expanded="true"] {
   background: var(--rf-hover-2);
   color: var(--rf-text);
 }
 .rf-status__terminal[aria-pressed="true"]::after,
-.rf-status__badge:has(+ :popover-open)::after {
+.rf-status__badge[aria-expanded="true"]::after {
   transform: translateY(-1px) rotate(135deg);
 }
 .rf-status__export {
@@ -2783,6 +2783,7 @@ button.rf-status__item:disabled {
 }
 .rf-browser-details {
   position: fixed;
+  z-index: 1001;
   inset: auto 8px calc(var(--rf-status-h) + 6px) auto;
   width: min(332px, 100vw - 16px);
   max-height: calc(100dvh - var(--rf-status-h) - 16px);
@@ -2879,7 +2880,7 @@ button.rf-status__item:disabled {
 .rf-status__badge > span {
   color: var(--rf-text-muted);
 }
-.rf-status__badge:is(:hover, :focus-visible, :has(+ :popover-open)) > span,
+.rf-status__badge:is(:hover, :focus-visible, [aria-expanded="true"]) > span,
 .rf-statusbar[data-storage-mode="memory"] .rf-status__badge > span {
   color: inherit;
 }
@@ -2994,10 +2995,10 @@ button.rf-status__item:disabled {
     border-radius: 0 var(--rf-r-xs) var(--rf-r-xs) 0;
   }
   /* The expanded storage controls own both actions. Keep the trigger still. */
-  .rf-status__info:has(:popover-open) .rf-status__export {
+  .rf-status__info[data-details-open] .rf-status__export {
     visibility: hidden;
   }
-  .rf-status__badge:has(+ :popover-open) {
+  .rf-status__badge[aria-expanded="true"] {
     border-radius: var(--rf-r-xs);
     &::before {
       content: none;

@@ -149,17 +149,34 @@ export function PlaygroundWorkspace(props: {
   let shell!: HTMLDivElement;
   const drawerOpen = () => layout.compact() && layout.drawer();
 
+  function focusDrawer() {
+    sidebar.querySelector<HTMLElement>('.rf-sidebar__tab[aria-selected="true"]')?.focus();
+  }
+
+  function recoverFocus(event: FocusEvent) {
+    if (event.relatedTarget !== null) return;
+    // Stage, rename and menu commands can remove the focused control. Let a
+    // more specific focus handoff (e.g. the renamed row) take precedence.
+    requestAnimationFrame(() => {
+      if (drawerOpen() && document.activeElement === document.body) focusDrawer();
+    });
+  }
+
   createEffect((previous: SidebarView | undefined) => {
     const current = drawerOpen() ? layout.view() : undefined;
     if (current) {
       // A menu can return focus to its row while dismissing on Tab. Check the
       // resulting focus after Solid's delegated row and input handlers.
       document.addEventListener('keydown', drawerKey);
-      onCleanup(() => document.removeEventListener('keydown', drawerKey));
+      document.addEventListener('focusout', recoverFocus);
+      onCleanup(() => {
+        document.removeEventListener('keydown', drawerKey);
+        document.removeEventListener('focusout', recoverFocus);
+      });
     }
     if (current !== previous)
       queueMicrotask(() => {
-        if (current) sidebar.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+        if (current) focusDrawer();
         else if (
           sidebar.contains(document.activeElement) ||
           document.activeElement === document.body
@@ -184,7 +201,9 @@ export function PlaygroundWorkspace(props: {
   }
 
   function drawerKey(e: KeyboardEvent) {
-    if (e.defaultPrevented || !sidebar.contains(document.activeElement)) return;
+    if (e.defaultPrevented || (e.key !== 'Escape' && e.key !== 'Tab')) return;
+    if (document.activeElement === document.body) focusDrawer();
+    if (!sidebar.contains(document.activeElement)) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       layout.closeDrawer();

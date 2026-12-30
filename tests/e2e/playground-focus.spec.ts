@@ -1382,3 +1382,97 @@ test('Toggle terminal returns from Problems to the same session, including from 
   await expect(shell).toBeHidden();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('the Files and Git drawers keep keyboard control when an action removes its target', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  const files = page.getByRole('button', { name: 'Show files panel' });
+  const git = page.getByRole('button', { name: 'Show Git panel' });
+  const focusInside = () =>
+    page.locator('.rf-sidebar').evaluate((el) => el.contains(document.activeElement));
+  await files.click();
+  const row = page.getByRole('treeitem', { name: /^README\.md/ });
+  await row.focus();
+  await row.getByRole('button', { name: 'More actions for README.md' }).press('Enter');
+  await page.getByRole('menuitem', { name: 'Copy', exact: true }).press('Enter');
+  await expect(page.getByRole('menu')).toBeHidden();
+  await expect.poll(focusInside, { timeout: 1200 }).toBe(true);
+  await page.keyboard.press('Tab');
+  expect(await focusInside()).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(files).toBeFocused();
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// stage me\n');
+  await git.click();
+  const stage = page.getByRole('button', { name: 'Stage src/main.js', exact: true });
+  await stage.press('Enter');
+  const unstage = page.getByRole('button', { name: 'Unstage src/main.js', exact: true });
+  await expect(unstage).toBeVisible();
+  await expect.poll(focusInside).toBe(true);
+  await unstage.press('Enter');
+  await expect(stage).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(git).toBeFocused();
+});
+
+test('an explicit tablet Split survives both wider and narrower windows', async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  const split = page.getByRole('button', { name: 'Split editor and preview' });
+  const preview = page.getByTestId('preview');
+  await expect(preview).toBeHidden();
+  await split.click();
+  await expect(preview).toBeInViewport();
+  for (const width of [800, 719]) {
+    await page.setViewportSize({ width, height: 760 });
+    if (width === 800)
+      await expect(page.getByRole('button', { name: 'Maximize preview' })).toBeVisible();
+    else await expect(preview).toBeHidden();
+    await page.setViewportSize({ width: 720, height: 760 });
+    await expect(split).toHaveAttribute('aria-pressed', 'true', { timeout: 1200 });
+    await expect(preview).toBeInViewport();
+    await expect(page.getByTestId('editor')).toBeInViewport();
+  }
+  await page.getByRole('button', { name: 'Show editor', exact: true }).click();
+  await expect(preview).toBeHidden();
+});
+
+test('storage and both exports work without the Popover API', async ({ page }) => {
+  await page.addInitScript(() => {
+    for (const name of ['popover', 'showPopover', 'hidePopover', 'togglePopover']) {
+      Reflect.deleteProperty(HTMLElement.prototype, name);
+    }
+  });
+  await bootProjectFiles(page);
+  await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
+  const bar = page.locator('footer.rf-statusbar');
+  const badge = bar.locator('[data-storage-badge]');
+  const details = bar.getByRole('region', { name: 'Browser details' });
+  const shortcut = bar.getByRole('button', { name: 'Export', exact: true });
+  await expect(details).toBeHidden();
+  const direct = page.waitForEvent('download', { timeout: 10_000 });
+  await shortcut.click();
+  expect((await direct).suggestedFilename()).toMatch(/\.rifty\.json$/);
+  await badge.press('Enter');
+  await expect(details).toBeInViewport({ ratio: 0.99 });
+  await expect(shortcut).toBeHidden();
+  await page.keyboard.press('Tab');
+  const archive = details.getByRole('button', { name: 'Export archive' });
+  await expect(archive).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(details).toBeHidden();
+  await expect(badge).toBeFocused();
+  await badge.click();
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await expect(details).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 760 });
+  await badge.click();
+  await expect(details).toBeInViewport({ ratio: 0.99 });
+  const fromPanel = page.waitForEvent('download');
+  await archive.click();
+  expect((await fromPanel).suggestedFilename()).toMatch(/\.rifty\.json$/);
+  await expect(details).toBeHidden();
+});
