@@ -731,9 +731,9 @@ test('compact file glyphs stay separate from labels and the new tab action names
   await page.evaluate(() => document.fonts.ready);
   for (const width of [1280, 800, 720, 620]) {
     await page.setViewportSize({ width, height: 760 });
-    const glyph = await bounds(entry.locator('.rf-file-glyph'));
-    const label = await bounds(entry.locator('.rf-tab__label'));
-    expect.soft(label.left - glyph.right).toBeGreaterThanOrEqual(5);
+    const icon = await bounds(entry.locator('.rf-file-glyph'));
+    const name = await bounds(entry.locator('.rf-tab__label'));
+    expect.soft(Math.max(name.left - icon.right, name.top - icon.bottom)).toBeGreaterThanOrEqual(5);
     if (width < 800) {
       const action = page.getByRole('button', { name: 'Open preview in new tab' });
       expect.soft(await action.innerText()).toMatch(/(page|preview) in new tab/i);

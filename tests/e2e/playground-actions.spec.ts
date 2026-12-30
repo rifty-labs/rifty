@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { bootProjectFiles, openShellTerminal, runTerminalLine } from './helpers/playground.ts';
+import {
+  bootProjectFiles,
+  holdChatImport,
+  openShellTerminal,
+  runTerminalLine,
+} from './helpers/playground.ts';
 
 test.beforeEach(({ browserName }) => {
   test.skip(browserName !== 'chromium', 'The workbench requires cross-origin isolation');
@@ -775,14 +780,7 @@ test('opening a pane sends typing to its input and settings return to the draft'
 });
 
 test('a delayed chat import leaves focus with a user who moved back to code', async ({ page }) => {
-  let release = () => {};
-  const held = new Promise<void>((done) => {
-    release = done;
-  });
-  await page.route('**/src/ai/AiChatPanel.tsx*', async (route) => {
-    await held;
-    await route.continue();
-  });
+  const release = await holdChatImport(page);
   try {
     await bootProjectFiles(page);
     await page.getByRole('button', { name: '+chat', exact: true }).click();

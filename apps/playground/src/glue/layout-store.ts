@@ -33,7 +33,7 @@ export interface StorageLike {
 export const LAYOUT_KEY = 'rf.layout.v2';
 
 export const LAYOUT_DEFAULTS: LayoutState = {
-  sidebarW: 300,
+  sidebarW: 314,
   consoleH: 'auto',
   previewW: 472,
   autoPreview: true,

@@ -384,6 +384,7 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
       expect.soft(last.y + last.height / 2).toEqual(path.y + path.height / 2);
       const name = long.getByText('project-summary.js', { exact: true });
       await expect(name).toBeVisible({ timeout: 1200 });
+      await expect.soft(name).toHaveCSS('letter-spacing', 'normal', { timeout: 750 });
       const title = (await name.boundingBox())!;
       const folder = (await long.getByText('src/', { exact: true }).boundingBox())!;
       expect.soft(title.height).toBeLessThanOrEqual(18);

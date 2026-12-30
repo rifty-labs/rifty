@@ -66,13 +66,15 @@ export function ProjectsTab(props: {
                   <Show when={sc.dirty}>
                     <span class="rf-scratch__dot" aria-hidden="true" />
                   </Show>
+                </div>
+                <div class="rf-scratch__sub">
+                  <span>
+                    from {searchMatch(g.label, props.query)} starter ·{' '}
+                    {sc.dirty ? 'edited just now · not yet saved' : 'no edits yet'}
+                  </span>
                   <Show when={scratchActive()}>
                     <span class="rf-badge rf-badge--active">ACTIVE</span>
                   </Show>
-                </div>
-                <div class="rf-scratch__sub">
-                  from {searchMatch(g.label, props.query)} starter ·{' '}
-                  {sc.dirty ? 'edited just now · not yet saved' : 'no edits yet'}
                 </div>
               </div>
               <button

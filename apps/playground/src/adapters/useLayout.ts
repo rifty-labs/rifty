@@ -84,7 +84,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     const fullWidthConsole = optionalSplit && focus() === 'split' && hasPreview();
     const maxPreview = clampSize(available - minEditor, ...LAYOUT_BOUNDS.previewW);
     // Reserve one strip of tabs before growing the page beyond phone width.
-    const fitted = clampSize(available - 608, LAYOUT_BOUNDS.previewW[0], LAYOUT_DEFAULTS.previewW);
+    const fitted = clampSize(available - 600, LAYOUT_BOUNDS.previewW[0], LAYOUT_DEFAULTS.previewW);
     const preview = Math.min(previewW() ?? fitted, maxPreview);
     const maxConsole = clampSize(height - 225, ...LAYOUT_BOUNDS.consoleH);
     const defaultConsole = isCli()

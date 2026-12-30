@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { bootProjectFiles, openShellTerminal, runTerminalLine } from './helpers/playground.ts';
+import {
+  bootProjectFiles,
+  holdChatImport,
+  openShellTerminal,
+  runTerminalLine,
+} from './helpers/playground.ts';
 
 test.beforeEach(({ browserName }) => {
   test.skip(browserName !== 'chromium', 'The workbench requires cross-origin isolation');
@@ -110,6 +115,28 @@ test('widening the compact editor never sends a visible file to the picker', asy
   expect((await page.getByTestId('editor').boundingBox())!.height).toBeGreaterThanOrEqual(430);
 });
 
+test('a fifth file fits on the laptop without reserving space for a redundant list', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await bootProjectFiles(page);
+  await page.getByRole('button', { name: 'Show files panel' }).click();
+  await page.getByRole('treeitem', { name: /^README\.md/ }).click();
+  await page.evaluate(() => document.fonts.ready);
+  const tabs = page.getByRole('tablist', { name: 'Open editors' }).getByRole('tab');
+  await expect(tabs).toHaveCount(5);
+  await expect
+    .soft(page.getByRole('combobox', { name: 'Switch editor' }))
+    .toBeHidden({ timeout: 1000 });
+  for (const tab of await tabs.all())
+    await expect.soft(tab).toBeInViewport({ ratio: 0.99, timeout: 600 });
+  await page.setViewportSize({ width: 800, height: 768 });
+  const picker = page.getByRole('combobox', { name: 'Switch editor' });
+  await expect(picker).toBeVisible();
+  await picker.selectOption({ label: 'main.js' });
+  await expect(tabs.first()).toBeInViewport({ ratio: 0.99 });
+});
+
 test('the saved row marks the current project once and separates storage from the scope', async ({
   page,
 }) => {
@@ -117,6 +144,7 @@ test('the saved row marks the current project once and separates storage from th
   await page.locator('[data-action=open-launcher]').click();
   const launcher = page.getByTestId('launcher');
   await launcher.getByRole('button', { name: /^Projects/ }).click();
+  await expect.soft(launcher.locator('.rf-scratch__sub')).toContainText('ACTIVE', { timeout: 750 });
   await launcher.getByRole('button', { name: 'Save as project' }).click();
   await page.getByRole('button', { name: 'Save project', exact: true }).click();
   const current = launcher.locator('.rf-pcard[data-active=true]');
@@ -148,6 +176,15 @@ test('the saved row marks the current project once and separates storage from th
   });
   expect(spacing[0]).toBeGreaterThanOrEqual(4);
   expect(spacing[0]).toBeCloseTo(spacing[1]!, 0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+KeyK');
+  const palette = page.getByTestId('command-palette');
+  await palette
+    .getByRole('textbox')
+    .fill((await page.locator('.rf-chip__name').innerText()).trim());
+  await expect
+    .soft(palette.locator('.rf-palette__item-hint').filter({ hasText: 'ACTIVE' }))
+    .toHaveCount(1, { timeout: 1000 });
 });
 
 test('the shell list identifies its total while keeping two sessions directly accessible', async ({
@@ -299,18 +336,18 @@ test('compact Split keeps the files, server and all preview actions on a single 
         const cell = item.getBoundingClientRect();
         const label = item.querySelector('.rf-tab__label')!;
         const text = label.getBoundingClientRect();
-        const type = label.querySelector('.rf-tab__extension');
         const glyph = item.querySelector('.rf-file-glyph')!.getBoundingClientRect();
         const close = item.querySelector('button')!.getBoundingClientRect();
         return {
           y: cell.top + cell.height / 2,
           height: cell.height,
-          type:
-            glyph.width > 0 ||
-            (!!type && getComputedStyle(type).color !== getComputedStyle(label).color),
+          icon: glyph.width,
+          tracking: getComputedStyle(label).letterSpacing,
           clipped: label.scrollWidth - label.clientWidth,
           start: text.left - cell.left,
-          gap: close.left - text.right,
+          gap: text.top - close.bottom,
+          markGap: text.top - item.querySelector('button path')!.getBoundingClientRect().bottom,
+          target: close.width,
           close: close.height,
         };
       }),
@@ -321,10 +358,13 @@ test('compact Split keeps the files, server and all preview actions on a single 
     for (const cell of cells) {
       expect.soft(cell.y).toBeCloseTo(baseline, 0);
       expect.soft(cell.height).toBeGreaterThanOrEqual(38);
-      expect.soft(cell.type).toBe(true);
+      expect.soft(cell.icon).toBeGreaterThanOrEqual(14);
+      expect.soft(cell.tracking).toBe('normal');
       expect.soft(cell.clipped).toBe(0);
       expect.soft(cell.start).toBeGreaterThanOrEqual(6);
-      expect.soft(cell.gap).toBeGreaterThanOrEqual(4);
+      expect.soft(cell.gap).toBeGreaterThanOrEqual(0);
+      expect.soft(cell.markGap).toBeGreaterThanOrEqual(6);
+      expect.soft(cell.target).toBeGreaterThanOrEqual(24);
       expect.soft(cell.close).toBeGreaterThanOrEqual(24);
     }
     const strip = page.getByRole('tablist', { name: 'Open editors' });
@@ -488,11 +528,15 @@ test('crowded Split keeps pane headings aligned in Files, Git and chat', async (
   await page.evaluate(() => document.fonts.ready);
   await page.getByRole('separator', { name: 'Resize preview' }).press('End');
   const aligned = async () => {
-    const edges = await page
-      .locator(
-        '.rf-tabsbar:visible,.rf-preview__chrome:visible,.rf-sidebar__nav:visible,.rf-ai__head:visible',
+    const edges = await page.evaluate(() =>
+      Array.from(
+        document.querySelectorAll('.rf-tabsbar,.rf-preview__chrome,.rf-sidebar__nav,.rf-ai__head'),
       )
-      .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().bottom));
+        .filter((node) => node.checkVisibility())
+        .map((node) => node.getBoundingClientRect().bottom),
+    );
+    expect.soft(edges).toHaveLength(3);
+    expect.soft(Math.min(...edges)).toBeGreaterThan(0);
     expect.soft(new Set(edges).size).toBe(1);
   };
   const close = page.getByRole('button', { name: 'Close workspace.css', exact: true });
@@ -507,9 +551,18 @@ test('crowded Split keeps pane headings aligned in Files, Git and chat', async (
   await aligned();
   await page.getByRole('tab', { name: 'GIT', exact: true }).click();
   await aligned();
-  await page.getByRole('button', { name: '+chat', exact: true }).click();
-  await page.getByRole('button', { name: 'Split editor and preview', exact: true }).click();
-  await expect(page.getByTestId('ai-panel')).toBeVisible();
+  const chat = page.getByTestId('ai-panel');
+  const release = await holdChatImport(page);
+  try {
+    await page.getByRole('button', { name: '+chat', exact: true }).click();
+    await page.getByRole('button', { name: 'Split editor and preview', exact: true }).click();
+    await expect(chat).toHaveAttribute('data-status', 'loading');
+    await expect(chat).toBeVisible();
+    await aligned();
+  } finally {
+    release();
+  }
+  await expect(chat.getByLabel('Message', { exact: true })).toBeVisible({ timeout: 30_000 });
   await aligned();
   await last.click();
   await expect(last).toHaveAttribute('aria-selected', 'true');

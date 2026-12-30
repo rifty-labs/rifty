@@ -148,6 +148,7 @@
 }
 .rf-tabs__actions {
   display: flex;
+  margin-left: 5px;
   padding-left: 3px;
   box-shadow: inset 1px 0 var(--rf-line-strong);
 }
@@ -174,93 +175,24 @@
 }
 @container (min-width: 466px) and (max-width: 699px) {
   .rf-tabsbar > .rf-tabs__actions:last-child {
-    margin-left: 5px;
-    padding-left: 6px;
+    margin-left: 0;
+    padding-left: 8px;
     margin-right: 10px;
+    box-shadow: none;
   }
   .rf-tab-action {
     padding: 0;
     gap: 4px;
-    letter-spacing: -.02em;
-    font-variation-settings: "opsz" 32;
-    text-rendering: geometricPrecision;
-  }
-}
-@container (min-width: 466px) and (max-width: 619px) {
-  .rf-tab-action > span {
-    width: 64px;
-    line-height: 14px;
-    text-align: left;
-    white-space: normal;
-    text-wrap: balance;
-  }
-}
-
-/* Use the current strip width immediately, including the first frame of a
-   splitter drag. Only the overflow menu needs a layout measurement. */
-@container (max-width: 592px) {
-  .rf-tabs:has(> :nth-child(3)) {
-    & .rf-tab {
-      flex-grow: 1;
-      justify-content: center;
-      min-width: 0;
-      padding-inline: 9px 5px;
-      gap: 4px;
-      font-variation-settings: "opsz" 32;
-      letter-spacing: -.01em;
-    }
-    & .rf-tab__close {
-      width: 17px;
-    }
-    & .rf-file-glyph {
-      width: 14px;
-      margin-right: 1px;
-      font-variation-settings: normal;
-      font-size: 11px;
-    }
-    & .rf-tab__label {
-      padding: 0;
-    }
-  }
-}
-@container (min-width: 593px) and (max-width: 735px) {
-  .rf-tabs:has(> :nth-child(5)) .rf-tab {
-    padding-inline: 8px 4px;
-    gap: 5px;
-    min-width: 0;
-    flex-grow: 1;
-    justify-content: center;
-    font-variation-settings: "opsz" 32;
-    letter-spacing: -.01em;
-  }
-  .rf-tabs:has(> :nth-child(5)) .rf-tab__close {
-    width: 16px;
-  }
-}
-@container (max-width: 520px) {
-  .rf-tabs:has(> :nth-child(3)) .rf-tab {
-    padding-inline: 7px 4px;
-    letter-spacing: -.02em;
-    font-weight: 475;
-  }
-  .rf-tabs:has(> :nth-child(3)) .rf-tab__close {
-    width: 14px;
-  }
-  .rf-tabs:has(> :nth-child(3)) .rf-file-glyph {
-    width: 13px;
+    font-variation-settings: "opsz" 18;
   }
 }
 @container (max-width: 475px) {
-  .rf-tabs:has(> :nth-child(3)) .rf-tab {
-    padding-inline: 6px 2px;
-  }
   .rf-tabsbar .rf-switcher__kind {
     display: none;
   }
   .rf-tabsbar .rf-switcher {
     padding-inline: 4px;
     margin-left: 0;
-    font-variation-settings: "opsz" 28;
   }
   .rf-tabsbar > .rf-switcher:last-child {
     margin-right: 6px;
@@ -269,31 +201,103 @@
     width: 12px;
   }
 }
-@container (max-width: 360px) {
-  .rf-tabs:has(> :nth-child(3)) .rf-tab {
-    padding-inline: 6px 3px;
-  }
-  .rf-tabs:has(> :nth-child(3)) .rf-file-glyph {
-    width: 12px;
-    margin-right: 0;
-  }
-  .rf-tabs:has(> :nth-child(3)) .rf-tab__close {
-    width: 13px;
+
+/* Compact tabs put the name below a separate 24px row for the glyph
+   and Close. Use the space in the actual strip, not the outer window. */
+@container (max-width: 680px) {
+  .rf-tabs:has(> :nth-child(5)) .rf-tab {
+    padding-inline: 8px 4px;
+    gap: 5px;
+    & .rf-tab__close {
+      width: 16px;
+    }
   }
 }
-
-/* A narrow manual split can carry the type on the filename itself.
-   Keep the glyph on extensionless files. */
-.rf-editorarea[data-full-width-console="true"] .rf-tabs:has(> :nth-child(4)) {
-  & .rf-tab:has(.rf-tab__extension) .rf-file-glyph {
-    display: none;
+@container (max-width: 592px) {
+  .rf-tabs:has(> :nth-child(4)) .rf-tab {
+    flex-grow: 1;
+    justify-content: center;
+    padding-inline: 8px 4px;
+    gap: 5px;
+    font-variation-settings: "opsz" 18;
+    & .rf-tab__close {
+      width: 16px;
+    }
   }
-  & .rf-tab {
-    padding-inline: 6px 4px;
+}
+@container (max-width: 640px) {
+  .rf-tabs:has(> :nth-child(4)) .rf-tab {
+    min-width: min(90px, 100%);
+    grid-template-columns: 16px minmax(0, 1fr) 20px;
+    grid-template-rows: 24px 16px;
+    justify-items: start;
+    align-content: start;
+    & .rf-file-glyph {
+      grid-area: 1 / 1;
+      margin-bottom: 2px;
+    }
+    & .rf-tab__label {
+      grid-area: 2 / 1 / 3 / -1;
+      line-height: 16px;
+      padding: 0;
+    }
+    & .rf-tab__close {
+      grid-area: 1 / 3;
+    }
+    & .rf-tab__dot {
+      top: 9px;
+      left: calc(var(--rf-tab-inset) + 18px);
+    }
+    & .rf-tab__persistence-risk {
+      grid-area: 1 / 2;
+    }
   }
-  & .rf-tab__extension {
-    color: var(--rf-file-ink, inherit);
+}
+@container (max-width: 640px) {
+  .rf-tabs:has(> :nth-child(5)) .rf-tab {
+    --rf-tab-inset: 11px;
+    display: grid;
+    flex-grow: 1;
+    gap: 0;
+    padding-inline: var(--rf-tab-inset);
+    font-variation-settings: normal;
+    border-right: 1px solid var(--rf-divider);
+    &::before {
+      display: none;
+    }
+    & .rf-tab__close {
+      width: 24px;
+      margin-left: -1px;
+    }
+    & .rf-tab__persistence-risk {
+      margin-left: 10px;
+    }
   }
+}
+@container (max-width: 550px) {
+  .rf-tabs:has(> :nth-child(4)) .rf-tab {
+    --rf-tab-inset: 11px;
+    display: grid;
+    flex-grow: 1;
+    gap: 0;
+    padding-inline: var(--rf-tab-inset);
+    font-variation-settings: normal;
+    border-right: 1px solid var(--rf-divider);
+    &::before {
+      display: none;
+    }
+    & .rf-tab__close {
+      width: 24px;
+      margin-left: -1px;
+    }
+    & .rf-tab__persistence-risk {
+      margin-left: 10px;
+    }
+  }
+}
+.rf-editorarea[data-full-width-console="true"] .rf-tabs:has(> :nth-child(4)) .rf-tab {
+  --rf-tab-inset: 7px;
+  min-width: 0;
 }
 
 .rf-tab + .rf-tab::before {

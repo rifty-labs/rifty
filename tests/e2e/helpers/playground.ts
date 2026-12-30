@@ -25,6 +25,18 @@ export async function waitForProjectIndex(page: Page): Promise<void> {
   });
 }
 
+export async function holdChatImport(page: Page): Promise<() => void> {
+  let release!: () => void;
+  const held = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route('**/src/ai/AiChatPanel.tsx*', async (route) => {
+    await held;
+    await route.continue();
+  });
+  return release;
+}
+
 async function terminalSlot(page: Page, slot: TerminalTarget): Promise<Locator> {
   if (slot === 'active') return page.locator('.rf-terminal-slot[data-active="true"]');
   if (typeof slot === 'number') return page.locator('.rf-terminal-slot').nth(slot);
@@ -230,6 +242,30 @@ export async function bootStarter(page: Page, id = 'project-files'): Promise<voi
 
 export async function bootProjectFiles(page: Page): Promise<void> {
   await bootStarter(page, 'project-files');
+}
+
+/** Inline tabs put Close after the filename. Compact tabs reserve the upper
+ * corner so the whole lower line remains a selection target. */
+export async function expectFileTabClearance(tab: Locator): Promise<void> {
+  const box = await tab.evaluate((node) => {
+    const label = node.querySelector('.rf-tab__label')!.getBoundingClientRect();
+    const close = node.querySelector('button')!.getBoundingClientRect();
+    const mark = node.querySelector('button path')!.getBoundingClientRect();
+    return {
+      above: close.bottom <= label.top,
+      clearance: label.top - mark.bottom,
+      width: close.width,
+      height: close.height,
+      after: close.left - label.right,
+    };
+  });
+  if (box.above) {
+    expect.soft(box.clearance).toBeGreaterThanOrEqual(6);
+    expect.soft(box.width).toBeGreaterThanOrEqual(24);
+    expect.soft(box.height).toBeGreaterThanOrEqual(24);
+  } else {
+    expect.soft(box.after).toBeGreaterThanOrEqual(4);
+  }
 }
 
 export async function bootShell(page: Page): Promise<void> {

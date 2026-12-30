@@ -1,6 +1,7 @@
 import { type Locator, expect, test } from '@playwright/test';
 import {
   bootProjectFiles,
+  expectFileTabClearance,
   openPresetForLane,
   openShellTerminal,
   runTerminalLineSettled,
@@ -114,9 +115,8 @@ test('all four files stay reachable with normal type when entering and leaving S
     await expect.soft(tab).toBeInViewport({ ratio: 0.99, timeout: 1200 });
     const label = tab.locator('.rf-tab__label');
     const title = (await label.boundingBox())!;
-    const close = (await tab.getByRole('button', { name: /^Close / }).boundingBox())!;
     expect.soft(title.x - (await tab.boundingBox())!.x).toBeGreaterThanOrEqual(6);
-    expect.soft(close.x - title.x - title.width).toBeGreaterThanOrEqual(4);
+    await expectFileTabClearance(tab);
     expect.soft(await label.innerText()).toMatch(/\.(js|css|json)$/);
     expect.soft(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   }
@@ -559,15 +559,10 @@ test('compact tabs retain file types and space on either side of the filename', 
     expect.soft(rendered.equals(unclipped), `whole glyphs at ${width}px`).toBe(true);
     for (const tab of await tabs.all()) {
       const glyph = tab.locator('.rf-file-glyph');
-      const label = tab.locator('.rf-tab__label');
-      const close = tab.getByRole('button', { name: /^Close / });
       await expect.soft(glyph).toBeVisible({ timeout: 250 });
       const icon = (await glyph.boundingBox())!;
-      const name = (await label.boundingBox())!;
       expect.soft(icon.x - (await tab.boundingBox())!.x, String(width)).toBeGreaterThanOrEqual(6);
-      expect
-        .soft((await close.boundingBox())!.x - (name.x + name.width), String(width))
-        .toBeGreaterThanOrEqual(4);
+      await expectFileTabClearance(tab);
     }
   }
 });

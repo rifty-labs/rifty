@@ -270,13 +270,13 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                               </span>
                               <span class="rf-palette__item-label">
                                 <span>{searchMatch(item.label, query())}</span>
-                                <Show when={item.currentProject}>
-                                  <span class="rf-badge rf-badge--active">ACTIVE</span>
-                                </Show>
                               </span>
-                              {item.hint && (
+                              {(item.hint || item.currentProject) && (
                                 <span class="rf-palette__item-hint">
-                                  {searchMatch(item.hint, query())}
+                                  {item.hint && <span>{searchMatch(item.hint, query())}</span>}
+                                  <Show when={item.currentProject}>
+                                    <span class="rf-badge rf-badge--active">ACTIVE</span>
+                                  </Show>
                                 </span>
                               )}
                             </>
