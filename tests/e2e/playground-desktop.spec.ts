@@ -270,8 +270,46 @@ test('chat leaves room for code and offers a direct path to model setup', async 
   const chat = page.getByTestId('ai-panel');
   await expect(chat).toBeVisible();
   await expect.poll(async () => (await box(editor)).width).toBeGreaterThanOrEqual(500);
+  const preview = page.getByTestId('preview');
+  const tree = page.getByRole('tree', { name: 'Workspace files' });
+  await expect.soft(preview).toBeInViewport({ ratio: 0.99, timeout: 1600 });
+  await expect(tree).toBeInViewport({ ratio: 0.99 });
+  const file = tree
+    .getByRole('treeitem', { name: /^project-summary\.js/ })
+    .locator('.rf-row__name');
+  expect.soft(await file.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  const files = await box(page.getByRole('tab', { name: 'Files', exact: true }));
+  const tools = await box(page.locator('.rf-explorer .rf-explorer__head'));
+  expect.soft(tools.top).toBe(files.top);
+  const resize = page.getByRole('separator', { name: 'Resize sidebar' });
+  await resize.press('Home');
+  const controls = await page
+    .locator('.rf-sidebar__nav button, .rf-explorer .rf-explorer__head button')
+    .evaluateAll((elements) =>
+      elements
+        .map((el) => {
+          const { left, right, width } = el.getBoundingClientRect();
+          return { left, right, width };
+        })
+        .sort((a, b) => a.left - b.left),
+    );
+  expect(controls).toHaveLength(6);
+  for (const [i, button] of controls.entries()) {
+    expect.soft(button.width).toBeGreaterThanOrEqual(24);
+    if (i > 0) expect.soft(button.left).toBeGreaterThanOrEqual(controls[i - 1]!.right);
+  }
+  await resize.press('Enter');
+  const code = await box(editor);
+  const pageArea = await box(preview);
+  expect.soft(pageArea.width).toBeGreaterThanOrEqual(320);
+  expect.soft(pageArea.left).toBeGreaterThanOrEqual(code.right);
+  expect.soft(pageArea.right).toBeLessThanOrEqual((await box(chat)).left);
+  await expect(page.getByRole('tab', { name: 'workspace.css', exact: true })).toBeInViewport();
   await chat.getByRole('button', { name: 'Set up model' }).click();
   await expect(chat.getByLabel('Base URL', { exact: true })).toBeVisible();
+  const limits = chat.locator('.rf-ai__limits label');
+  expect.soft((await box(limits.first())).height).toEqual((await box(limits.last())).height);
+  expect.soft((await box(limits.last())).height).toBeLessThan(70);
   await chat.getByRole('button', { name: 'Settings', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
   await chat.getByText('Attach files', { exact: true }).click();
@@ -746,6 +784,8 @@ test('chat can make room to split code and preview using one visible action', as
   await expect(heading).toBeVisible({ timeout: 60_000 });
   const live = await heading.elementHandle();
   await page.getByRole('button', { name: '+chat', exact: true }).click();
+  await expect.soft(heading).toBeInViewport({ timeout: 1200 });
+  await page.setViewportSize({ width: 1220, height: 800 });
   const split = page.getByRole('button', { name: 'Split editor and preview', exact: true });
   await expect(split).toBeVisible();
   await page.getByRole('button', { name: 'Show preview', exact: true }).click();

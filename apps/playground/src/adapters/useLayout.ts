@@ -28,8 +28,8 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
   const [focus, setFocus] = createSignal<Surface>();
   const [size, setSize] = createSignal({ width: window.innerWidth, height: window.innerHeight });
   const compact = createMemo(() => size().width < 1160);
-  const inlineStop = () => size().width >= 600;
-  const headerTools = createMemo(() => inlineStop() && size().width <= 940);
+  const inlineRun = () => size().width >= 600;
+  const headerTools = createMemo(() => inlineRun() && size().width <= 940);
   const persist = () =>
     saveLayout(storage, {
       sidebarW: sidebarW(),
@@ -62,7 +62,9 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
   const geometry = createMemo(() => {
     const { width, height } = size();
     const rail = compact() || collapsed();
-    const chat = !hasChat() || width < 740 ? 0 : width >= 1560 ? 348 : width >= 1280 ? 316 : 288;
+    // At 1280 px leave 190 for Files, 500 for source, 320 for the page and two dividers.
+    const chat =
+      !hasChat() || width < 740 ? 0 : width >= 1560 ? 348 : clampSize(width - 1012, 268, 316);
     const minEditor = !chat && headerTools() ? 479 : 500;
     const minSplit = minEditor + LAYOUT_BOUNDS.previewW[0];
     const reservePreview = hasPreview() && width - chat - LAYOUT_BOUNDS.sidebarW[0] - 2 >= minSplit;
@@ -97,12 +99,10 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
       ? Math.min(phone, available - 463)
       : Math.min(previewW() ?? fitted, maxPreview);
     const maxConsole = clampSize(height - 225, ...LAYOUT_BOUNDS.consoleH);
-    // Allow five terminal rows including the shell prompt at up to 24 px per row.
+    // Five 18 px rows, a header and insets, including fractional display scaling.
     const defaultConsole = isCli()
       ? clampSize(height * 0.4, 275, 350)
-      : fullWidthConsole
-        ? clampSize(Math.floor(height * 0.24), 160, 256)
-        : clampSize(Math.floor(height / 4), headerTools() ? 162 : 174, 256);
+      : clampSize(Math.floor(height / 5), headerTools() ? 136 : 152, 256);
     const preferred = consoleH();
     return {
       chat,
@@ -176,7 +176,7 @@ export function useLayout(hasPreview: () => boolean, hasChat: () => boolean, isC
     observe,
     compact,
     headerTools,
-    inlineStop,
+    inlineRun,
     drawer,
     mode,
     terminalVisible: () => mode() !== 'preview' && mode() !== 'editor' && !consoleCollapsed(),

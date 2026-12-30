@@ -17,7 +17,9 @@ with chat open. The terminal shortened the page even when only code needed more 
   hidden, offer a separate tab beside the editor tabs. Pane headers stay the
   same height as files open and close. Filenames, Close and the server
   address share a baseline. Color the extension like its icon in the tree.
-  Keep Close visible and offer a list when the tabs overflow.
+  Reserve space for Close. Below 470 px reveal inactive close buttons on
+  hover or focus with a fine pointer. Keep them visible on touch screens.
+  Offer a list when the tabs overflow.
 - A cut in the lime diamond forms a prompt. Inter for controls and file
   tabs, JetBrains Mono for code and terminal.
   Cascadia Mono supplies single-cell symbols. All fonts are local.
@@ -32,7 +34,8 @@ with chat open. The terminal shortened the page even when only code needed more 
   the page past 320 px, then to 640 px before widening past 368 px.
   An explicit preview size overrides
   that preference within the splitter bounds. An open chat reserves 500 px for
-  the editor before splitting with the page. In four columns grow code to
+  the editor before splitting with the page. At 1280 px give chat 268 px,
+  the tree 190 px and the page 320 px. In four columns grow code to
   600 px before widening the tree past 220 px. Keep Monaco, xterm and the preview
   frame mounted across view changes. Persist explicit sizes, never viewport clamps
   or a tree folded temporarily for Split. Agent edits to existing files reveal the

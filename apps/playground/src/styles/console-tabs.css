@@ -90,7 +90,7 @@
   align-items: flex-end;
   justify-content: flex-end;
   height: 100%;
-  padding-bottom: 3px;
+  padding-bottom: 1px;
   gap: 7px;
   background: var(--rf-bg-0);
   width: calc(100cqw - 22px);

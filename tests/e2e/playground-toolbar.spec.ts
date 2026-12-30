@@ -336,7 +336,10 @@ test('external preview uses one line beside all four files with or without chat'
   await page.evaluate(() => document.fonts.ready);
   for (const width of [620, 650, 720, 1280]) {
     await page.setViewportSize({ width, height: 760 });
-    if (width === 1280) await page.getByRole('button', { name: '+chat', exact: true }).click();
+    if (width === 1280) {
+      await page.getByRole('button', { name: '+chat', exact: true }).click();
+      await page.getByRole('button', { name: 'Show editor', exact: true }).click();
+    }
     const caption = open.getByText('Preview in new tab', { exact: true });
     await expect.soft(caption).toBeInViewport({ ratio: 0.99, timeout: 700 });
     const lines = await open.evaluate((node) => {
@@ -745,7 +748,7 @@ test('crowded Split keeps pane headings aligned in Files, Git and chat', async (
         .filter((node) => node.checkVisibility())
         .map((node) => node.getBoundingClientRect().bottom),
     );
-    expect.soft(edges).toHaveLength(3);
+    expect.soft(edges).toHaveLength((await page.getByTestId('ai-panel').isVisible()) ? 4 : 3);
     expect.soft(Math.min(...edges)).toBeGreaterThan(0);
     expect.soft(new Set(edges).size).toBe(1);
   };
@@ -799,9 +802,9 @@ test('the locked Export command and its explanation are visually distinct', asyn
   const edge = (await action.boundingBox())!;
   const terminal = (await page.getByRole('button', { name: /Toggle terminal/ }).boundingBox())!;
   const storage = (await page.locator('[data-storage-badge]').boundingBox())!;
-  expect.soft(edge.x - terminal.x - terminal.width).toBeGreaterThanOrEqual(8);
-  expect.soft(edge.x - terminal.x - terminal.width).toBeLessThan(32);
-  expect.soft(storage.x - edge.x - edge.width).toBeGreaterThan(120);
+  expect.soft(edge.x - terminal.x - terminal.width).toBeGreaterThan(120);
+  expect.soft(storage.x - edge.x - edge.width).toBeGreaterThanOrEqual(10);
+  expect.soft(storage.x - edge.x - edge.width).toBeLessThanOrEqual(24);
   const box = (await condition.boundingBox())!;
   expect(Math.abs(box.x + box.width / 2 - edge.x - edge.width / 2)).toBeLessThan(2);
   expect(edge.y - box.y - box.height).toBeGreaterThanOrEqual(4);

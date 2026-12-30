@@ -14,14 +14,16 @@
 - Search commands, files, projects and starters with Ctrl+K or Cmd+K. Save an edited
   scratch as a named project from the project header. Saving before
   switching starts only the selected project. Arrows mark wrapped lines.
-  Tabs color file extensions to match the tree and keep Close on the right.
+  Tabs color file extensions to match the tree. On the narrowest strips
+  with a mouse, hover or focus an inactive tab to reveal Close on the right.
   Use the tab list or arrow keys to reach overflow files.
 - New Project files starters show the summary expression across short
   lines. The rendered page stays the same.
 - Files opens on the current document. Switching editors leaves manually
   folded directories closed. Use Reveal to reopen the path. In narrow
   sidebars the row menu keeps actions available without covering the name.
-- Chat offers direct model setup. Edits to existing files can reveal the
+- Chat keeps the tree, code and running page together at 1280 px.
+  It offers direct model setup. Edits to existing files can reveal the
   running page beside code. Creating a file leaves the tree open.
   Choosing a view takes precedence.
 - Clicking a view focuses its pane. Keyboard navigation stays in the

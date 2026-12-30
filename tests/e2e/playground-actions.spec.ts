@@ -558,6 +558,12 @@ for (const scale of [1, 1.5, 2]) {
         await page.getByRole('button', { name, exact: true }).click();
         const first = rows.filter({ hasText: /VITE.*ready in/ });
         await expect.soft(first).toBeInViewport({ ratio: 0.99, timeout: 1300 });
+        const rowHeight = (await first.boundingBox())!.height;
+        expect.soft(rowHeight).toBeGreaterThanOrEqual(17);
+        expect.soft(rowHeight).toBeLessThanOrEqual(19);
+        expect
+          .soft((await page.getByTestId('terminal-panel').boundingBox())!.height)
+          .toBeLessThanOrEqual(140);
         await expect(rows.filter({ hasText: /Local:.*localhost/ })).toBeInViewport({ ratio: 0.99 });
         await expect(rows.filter({ hasText: /Network:.*host/ })).toBeInViewport({ ratio: 0.99 });
       }

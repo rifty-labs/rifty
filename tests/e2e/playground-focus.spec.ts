@@ -108,6 +108,17 @@ test('all four files stay reachable with normal type when entering and leaving S
   await expect(lines).toHaveCSS('font-size', '14px');
   await expect.soft(picker).toBeHidden({ timeout: 1500 });
   await expect.configure({ soft: true }).poll(within, { timeout: 1500 }).toBe(true);
+  await page.mouse.move(0, 0);
+  const first = tabs.first();
+  const close = first.getByRole('button', { name: 'Close main.js' });
+  const before = await first.boundingBox();
+  await expect.soft(close).toHaveCSS('opacity', '0', { timeout: 900 });
+  await first.hover();
+  await expect(close).toHaveCSS('opacity', '1');
+  await page.mouse.move(0, 0);
+  await close.focus();
+  await expect(close).toHaveCSS('opacity', '1');
+  expect(await first.boundingBox()).toEqual(before);
   for (const name of ['workspace.css', 'project.json', 'project-summary.js', 'main.js']) {
     const selected = tabs.filter({ hasText: name });
     await expect(selected).toBeInViewport({ ratio: 0.99 });
@@ -762,7 +773,7 @@ test('the footer states the export prerequisite once and keeps the storage warni
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
   const exportStatus = footer.getByRole('button', { name: 'Export', exact: true });
   await expect(exportStatus).toBeDisabled({ timeout: 1200 });
-  expect.soft(await exportStatus.innerText()).toBe('Export');
+  expect.soft((await exportStatus.innerText()).replace(/\s+/gu, ' ')).toBe('Export (stop first)');
   const reason = footer.getByText('Stop the project to export.', { exact: true });
   await expect(reason).toHaveCount(1);
   await expect(reason).toBeHidden();

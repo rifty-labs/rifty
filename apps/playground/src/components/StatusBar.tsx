@@ -160,41 +160,6 @@ export function StatusBar(props: {
           </span>
         </button>
       </Show>
-      <span
-        class="rf-status__download"
-        onMouseEnter={() => setExplaining(true)}
-        onMouseLeave={(event) => {
-          if (!event.currentTarget.matches(':focus-within')) setExplaining(false);
-        }}
-      >
-        <button
-          type="button"
-          class="rf-status__item rf-status__export"
-          onClick={() => {
-            if (props.exportDisabled) setExplaining(true);
-            else props.onExport?.();
-          }}
-          disabled={props.exportDisabled && !locked()}
-          aria-disabled={locked() || undefined}
-          title={locked() ? undefined : exportTitle()}
-          aria-describedby={locked() ? 'rf-export-help' : undefined}
-          onFocus={() => setExplaining(true)}
-          onBlur={() => setExplaining(false)}
-        >
-          <Icon name={locked() ? 'info' : 'file-arrow-down'} size={14} />
-          Export
-        </button>
-        <Show when={locked()}>
-          <span
-            id="rf-export-help"
-            class="rf-status__export-help"
-            role="tooltip"
-            hidden={!explaining()}
-          >
-            Stop the project to export.
-          </span>
-        </Show>
-      </span>
       <span class="rf-status__spacer" />
       <Show when={props.dirty}>
         <span class="rf-status__unsaved" data-ephemeral={memory()}>
@@ -209,6 +174,45 @@ export function StatusBar(props: {
           .join(' · ')}
       >
         {languageNames[props.language] ?? props.language}
+      </span>
+      <span
+        class="rf-status__download"
+        onMouseEnter={() => setExplaining(true)}
+        onMouseLeave={(event) => {
+          if (!event.currentTarget.matches(':focus-within')) setExplaining(false);
+        }}
+      >
+        <button
+          type="button"
+          class="rf-status__item rf-status__export"
+          aria-label="Export"
+          onClick={() => {
+            if (props.exportDisabled) setExplaining(true);
+            else props.onExport?.();
+          }}
+          disabled={props.exportDisabled && !locked()}
+          aria-disabled={locked() || undefined}
+          title={locked() ? undefined : exportTitle()}
+          aria-describedby={locked() ? 'rf-export-help' : undefined}
+          onFocus={() => setExplaining(true)}
+          onBlur={() => setExplaining(false)}
+        >
+          <Icon name="file-arrow-down" size={14} />
+          Export
+          <Show when={locked()}>
+            <span aria-hidden="true">(stop first)</span>
+          </Show>
+        </button>
+        <Show when={locked()}>
+          <span
+            id="rf-export-help"
+            class="rf-status__export-help"
+            role="tooltip"
+            hidden={!explaining()}
+          >
+            Stop the project to export.
+          </span>
+        </Show>
       </span>
       <button
         type="button"

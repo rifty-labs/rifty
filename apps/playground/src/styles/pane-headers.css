@@ -134,8 +134,7 @@
 .rf-terminal-tab:hover .rf-terminal-tab__close,
 .rf-terminal-tab__close:focus-visible,
 .rf-terminal-tab[data-active="true"] .rf-terminal-tab__close,
-.rf-tab:hover .rf-tab__close,
-.rf-tab__close:focus-visible,
+.rf-tab:is(:hover, :focus-within) .rf-tab__close,
 .rf-tab[data-active="true"] .rf-tab__close {
   opacity: 1;
 }
@@ -223,6 +222,14 @@
 @container (max-width: 469px) {
   .rf-tabs[data-compact]:not([data-rows]) .rf-tab__label {
     font-size: 12.5px;
+  }
+  @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+    .rf-tabs[data-compact]:not([data-rows])
+      .rf-tab:not([data-active="true"], :hover, :focus-within)
+      .rf-tab__close {
+      opacity: 0;
+      pointer-events: none;
+    }
   }
 }
 
@@ -330,6 +337,9 @@
   }
   & .rf-switcher {
     gap: 2px;
+  }
+  & .rf-switcher:has(option:only-child) > svg {
+    display: none;
   }
 }
 .rf-preview__scale {

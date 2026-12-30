@@ -84,6 +84,8 @@ test('compact pane controls mark the visible surface and keep Split in the same 
   const code = group.getByRole('button', { name: 'Show editor' });
   const preview = group.getByRole('button', { name: 'Show preview' });
   const split = group.getByRole('button', { name: 'Split editor and preview' });
+  await expect.soft(split).toHaveAttribute('aria-pressed', 'true', { timeout: 1200 });
+  await code.click();
   await expect(code).toHaveAttribute('aria-pressed', 'true');
   await expect(preview).toHaveAttribute('aria-pressed', 'false');
   await expect(split).toBeInViewport();
@@ -144,7 +146,7 @@ test('the selected port stays legible next to preview actions at phone width', a
 test('Split keeps the view switch, restores the tree and leaves the running page intact', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setViewportSize({ width: 1220, height: 800 });
   await bootProjectFiles(page);
   const heading = page.frameLocator('[data-testid=preview] iframe').getByRole('heading', {
     name: 'Workspace anatomy',
@@ -189,14 +191,19 @@ test('CLI shows the entire report by default and respects a manual console heigh
   await openPresetForLane(page, 'cli-report');
   const done = '[cli] completed with exit code 0';
   await expect.poll(() => terminalBuffer(page), { timeout: 90_000 }).toContain(done);
-  const search = await bounds(page.locator('[data-action=open-palette]'));
-  expect(Math.abs((search.left + search.right) / 2 - 512)).toBeLessThan(1);
-  const completed = await bounds(page.locator('.rf-livepill'));
-  const run = await bounds(page.getByRole('button', { name: 'Run again', exact: true }));
-  const left = search.left - completed.right;
-  const right = run.left - search.right;
-  expect(Math.min(left, right)).toBeGreaterThanOrEqual(60);
-  expect(Math.abs(left - right)).toBeLessThan(90);
+  const balanced = async () => {
+    const search = await bounds(page.locator('[data-action=open-palette]'));
+    const completed = await bounds(page.locator('.rf-livepill'));
+    const run = await bounds(page.getByRole('button', { name: 'Run again', exact: true }));
+    const actions = await bounds(page.locator('.rf-header__actions'));
+    const left = search.left - run.right;
+    const right = actions.left - search.right;
+    expect.soft(run.left - completed.right).toBeGreaterThanOrEqual(0);
+    expect.soft(run.left - completed.right).toBeLessThanOrEqual(12);
+    expect.soft(Math.min(left, right)).toBeGreaterThanOrEqual(60);
+    expect.soft(Math.abs(left - right)).toBeLessThan(2);
+  };
+  await balanced();
   const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
   const output = async () => (await rows.allTextContents()).join('\n').replaceAll('\u00a0', ' ');
   await expect.poll(output).toContain('[cli] package report');
@@ -209,6 +216,7 @@ test('CLI shows the entire report by default and respects a manual console heigh
   expect(manual).toBeLessThan(initial);
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect.poll(height).toBe(manual);
+  await balanced();
   await resize.press('Enter');
   await expect.poll(height).toBeGreaterThan(manual);
   await expect.poll(output).toContain('[cli] package report');
@@ -234,7 +242,7 @@ test('compact status identifies the storage at risk and formats the language nam
 test('Split keeps the full port and all three view labels at the minimum preview width', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setViewportSize({ width: 1220, height: 800 });
   await bootProjectFiles(page);
   const host = page.locator('.rf-preview__host');
   await expect(host).toContainText(':5174', { timeout: 60_000 });
@@ -242,7 +250,7 @@ test('Split keeps the full port and all three view labels at the minimum preview
   const split = page.getByRole('button', { name: 'Split editor and preview' });
   await split.click();
   const preview = page.getByTestId('preview');
-  for (const width of [1280, 1220, 1184, 1440, 1420, 1511]) {
+  for (const width of [1220, 1184, 1280, 1440, 1420, 1511]) {
     await page.setViewportSize({ width, height: 800 });
     await expect(split).toHaveAttribute('aria-pressed', 'true');
     await expect(preview).toBeInViewport({ ratio: 0.99 });
@@ -644,6 +652,7 @@ test('a live preview can open in its own tab while chat and code stay visible', 
     timeout: 60_000,
   });
   await page.getByRole('button', { name: '+chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Show editor', exact: true }).click();
   await expect(page.getByTestId('preview')).toBeHidden();
   const external = page.getByRole('button', { name: 'Open preview in new tab', exact: true });
   await expect(external).toBeInViewport({ ratio: 0.99 });
@@ -775,7 +784,9 @@ test('the compact footer explains locked export and never shows an unlabeled iso
   for (const width of [800, 720, 620, 390, 320]) {
     await page.setViewportSize({ width, height: 768 });
     if (width === 320) await page.getByRole('button', { name: 'Share', exact: true }).click();
-    expect.soft(await locked.innerText()).toBe('Export');
+    expect
+      .soft((await locked.innerText()).replace(/\s+/gu, ' '))
+      .toBe(width >= 620 ? 'Export (stop first)' : 'Export');
     await expect(locked).toHaveAccessibleDescription('Stop the project to export.', {
       timeout: 1500,
     });
