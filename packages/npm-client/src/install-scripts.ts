@@ -81,9 +81,11 @@ type Tarball = ResolvedPackage & {
   readonly hasInstallScript?: true;
 };
 
-/** Which of the packages have install scripts; npm reads them where the registry or the lock says. */
+/** Which of the packages have install scripts; npm reads them where the registry or the lock says,
+ * and goes into a tarball only by the lock. */
 export function scriptedPackages(
   packages: readonly PreparedInstallPackage<Tarball>[],
+  { packages: locked }: Lockfile,
 ): readonly ScriptedPackage[] {
   const found: ScriptedPackage[] = [];
   for (const { package: pkg, relativePath } of packages) {
@@ -103,10 +105,10 @@ export function scriptedPackages(
       });
     };
     if (pkg.hasInstallScript || Object.hasOwn(files, 'binding.gyp')) add('', false);
-    if (!bundles(manifestIn(files, 'package.json'))) continue;
+    if (!locked[relativePath]?.bundleDependencies?.length) continue;
     for (const file of Object.keys(files)) {
       const dir = BUNDLED_MANIFEST.exec(file)?.[1];
-      if (dir !== undefined) add(dir, true);
+      if (dir !== undefined && locked[`${relativePath}/${dir}`.slice(0, -1)]) add(dir, true);
     }
   }
   return found.sort(byDepth(({ installPath }) => installPath));
@@ -144,12 +146,6 @@ const byDepth =
     const depth = (path: string) => path.split('/node_modules/').length;
     return depth(a) - depth(b) || a.localeCompare(b, 'en');
   };
-
-/** npm looks into the `node_modules` of a tarball only where its package bundles something. */
-function bundles(manifest: Readonly<Record<string, unknown>>): boolean {
-  const names = manifest.bundleDependencies ?? manifest.bundledDependencies;
-  return names === true || (!!names && Object.keys(names).length > 0);
-}
 
 function manifestIn(
   files: Readonly<Record<string, Uint8Array>>,

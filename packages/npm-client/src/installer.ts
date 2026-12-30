@@ -539,6 +539,7 @@ export async function install(
             !twinPaths.has(relativePath) &&
             !isPatched(pkg.registryName ?? pkg.name, pkg.version),
         ),
+        lockfile,
       )
     : [];
   // Not of a tree that has been replaced.
