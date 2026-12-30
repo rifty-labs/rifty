@@ -536,7 +536,9 @@ test('the tablet workspace groups navigation at the bottom and offers Split by c
     } else await expect.soft(item.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 500 });
     await expect(item).toHaveAttribute('title', /\S/);
   }
-  expect.soft(await share.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none');
+  const weight = (el: Element) => getComputedStyle(el).boxShadow;
+  expect.soft(await share.evaluate(weight)).toBe('none');
+  expect.soft(await header.locator('.rf-project-save').evaluate(weight)).not.toBe('none');
   await search.focus();
   await page.keyboard.press('Tab');
   if (await header.getByRole('link').count()) await page.keyboard.press('Tab');
@@ -636,14 +638,33 @@ test('the active saved row has the same direct return action as its scratch', as
   await page.locator('[data-action=open-launcher]').click();
   const picker = page.getByTestId('launcher');
   await picker.getByRole('button', { name: /^Projects/ }).click();
-  await expect(picker.getByRole('button', { name: 'Return to editor' })).toBeVisible();
-  await picker.getByRole('button', { name: 'Save as project' }).click();
+  const originalReturn = picker.getByRole('button', { name: 'Return to editor' });
+  await expect(originalReturn).toBeVisible();
+  const paint = (el: Element) => getComputedStyle(el).backgroundColor;
+  const secondary = await originalReturn.evaluate(paint);
+  const save = picker.getByRole('button', { name: 'Save as project' });
+  expect.soft(await save.evaluate(paint)).toBe('rgb(199, 240, 90)');
+  expect.soft(secondary).not.toBe(await save.evaluate(paint));
+  for (const width of [320, 390, 480, 510]) {
+    await page.setViewportSize({ width, height: 740 });
+    const left = (await originalReturn.boundingBox())!;
+    const right = (await save.boundingBox())!;
+    expect.soft(right.y, String(width)).toBe(left.y);
+    expect.soft(right.x - left.x - left.width).toBeGreaterThanOrEqual(8);
+  }
+  await save.click();
   await page.locator('.rf-dialog__input').fill('Shared notes');
   await page.getByRole('button', { name: 'Save project', exact: true }).click();
   const saved = picker.locator('[data-project][data-active=true]');
   await expect(saved).toBeVisible({ timeout: 60000 });
   const back = saved.getByText('Return to editor', { exact: true });
   await expect(back).toBeInViewport({ timeout: 1500 });
+  expect.soft(await back.evaluate(paint)).toBe(secondary);
+  await page.setViewportSize({ width: 320, height: 740 });
+  const edited = saved.locator('time');
+  await expect(edited).toBeVisible();
+  expect.soft((await edited.boundingBox())!.height).toBeLessThanOrEqual(19);
+  expect.soft(await saved.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   await page.setViewportSize({ width: 651, height: 740 });
   const name = saved.getByText('Shared notes', { exact: true });
   expect(await name.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
@@ -944,12 +965,18 @@ test('the focus accent follows the keyboard between editor, terminal and files',
       return bar.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom;
     });
   const idleFiles = await fill(files);
-  await expect.soft(files).toHaveCSS('box-shadow', 'none', { timeout: 500 });
+  const markerStyle = (el: Element) => getComputedStyle(el).boxShadow;
+  const panelMarker = await files.evaluate(markerStyle);
+  expect.soft(panelMarker).toContain('0px -2px');
+  expect.soft(panelMarker).not.toContain('rgb(199, 240, 90)');
   // Compare the last row's baseline with the adjacent panes, including wrapped tabs.
   await page.getByRole('tab', { name: 'workspace.css', exact: true }).click();
   await editor.locator('.view-line').first().click();
   await expect.poll(accented).toEqual([true, false, false]);
   const focused = await fill(tabs[0]!);
+  const documentMarker = await tabs[0]!.evaluate(markerStyle);
+  expect.soft(documentMarker).toContain('rgb(199, 240, 90)');
+  expect.soft(documentMarker).toContain('0px 2px');
   const marker = await page
     .locator('.rf-tabsbar')
     .evaluate((el) => [
@@ -965,6 +992,8 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   await terminal.click();
   await expect.poll(accented).toEqual([false, true, false]);
   expect.soft(await fill(tabs[1]!)).toBe(idleFiles);
+  expect.soft(await tabs[1]!.evaluate(markerStyle)).toBe(panelMarker);
+  expect.soft(await tabs[0]!.evaluate(markerStyle)).toBe(documentMarker);
   expect.soft(await bottomInset(tabs[1]!)).toBe(inset);
   expect.soft(await fill(tabs[0]!)).toBe(focused);
   await files.focus();
@@ -976,6 +1005,7 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   await page.getByRole('textbox', { name: 'Commit message' }).focus();
   await expect.poll(accented).toEqual([false, false, true]);
   expect.soft(await fill(git)).toBe(idleFiles);
+  expect.soft(await git.evaluate(markerStyle)).toBe(panelMarker);
   await files.click();
   await page.getByRole('button', { name: '+chat', exact: true }).click();
   await expect(files).toBeHidden();
@@ -983,8 +1013,11 @@ test('the focus accent follows the keyboard between editor, terminal and files',
   await expect(files).toBeInViewport();
   await page.getByRole('textbox', { name: 'Message', exact: true }).focus();
   expect(await accented()).toEqual([false, false, false]);
-  expect.soft(await fill(page.locator('.rf-chat-toggle'))).toBe(idleFiles);
-  expect.soft(await fill(page.locator('.rf-views [aria-pressed=true]'))).toBe(idleFiles);
+  const mode = page.locator('.rf-views [aria-pressed=true]');
+  const selectedMode = await fill(mode);
+  expect.soft(await fill(page.locator('.rf-chat-toggle'))).toBe(selectedMode);
+  expect.soft(selectedMode).not.toBe(focused);
+  expect.soft(await mode.evaluate(markerStyle)).not.toBe(panelMarker);
   const chatTitle = page.locator('.rf-ai__head strong');
   const titleInk = () => chatTitle.evaluate((el) => getComputedStyle(el).color);
   const activeInk = await titleInk();

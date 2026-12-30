@@ -671,14 +671,18 @@ test('workspace actions are searchable and preview and chat open from the palett
   await expect.soft(palette.getByRole('textbox')).toHaveValue('Import & export', { timeout: 800 });
   await expect(exportItem).toBeInViewport({ ratio: 0.99 });
   await expect(exportItem).toHaveAttribute('data-active', 'true');
+  await expect
+    .soft(palette.getByRole('button', { name: 'Import workspace archive', exact: true }))
+    .toHaveAccessibleDescription('Requires a stopped workspace', { timeout: 700 });
   await expect(palette.getByRole('button', { name: 'Import workspace archive' })).toBeInViewport({
     ratio: 0.99,
   });
   await expect(palette.getByRole('textbox')).toBeFocused();
   await palette.getByRole('textbox').fill('download');
-  await expect
-    .soft(palette.locator('.rf-palette__section'))
-    .toContainText('Download', { timeout: 700 });
+  await expect.soft(exportItem).toHaveAccessibleDescription('Download a copy', { timeout: 700 });
+  expect
+    .soft(await exportItem.evaluate((el) => getComputedStyle(el, '::after').content))
+    .toContain('Download a copy');
   await expect(exportItem).toHaveAttribute('data-active', 'true');
   await palette.getByRole('textbox').fill('archive');
   await expect(palette.locator('.rf-palette__item')).toHaveCount(2);

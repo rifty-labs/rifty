@@ -228,11 +228,13 @@ test('CLI shows the entire report by default and respects a manual console heigh
     const control = page.getByRole('button', { name: 'Run again', exact: true });
     await expect.soft(page.locator('header.rf-header .rf-wordmark')).toBeVisible({ timeout: 450 });
     const save = page.getByRole('button', { name: 'Save scratch project' });
-    if (await save.isVisible()) {
-      const saveBox = await bounds(save);
-      expect.soft(saveBox.left - search.right).toBeGreaterThanOrEqual(12);
-      expect.soft(await save.innerText()).toBe('Save as project');
-    }
+    await expect(save).toBeVisible();
+    const saveBox = await bounds(save);
+    const projectName = await bounds(page.locator('.rf-chip'));
+    expect.soft(saveBox.left, String(width)).toBeCloseTo(projectName.right, 0);
+    expect.soft(completed.left - saveBox.right, String(width)).toBeGreaterThanOrEqual(12);
+    expect.soft(completed.left - saveBox.right, String(width)).toBeLessThanOrEqual(20);
+    expect.soft(await save.innerText()).toBe('Save as project');
     if (width >= 1024) {
       expect.soft(await control.innerText()).toBe('Run again');
       await expect.soft(control.locator('svg')).toBeInViewport({ ratio: 0.99, timeout: 700 });
@@ -246,18 +248,18 @@ test('CLI shows the entire report by default and respects a manual console heigh
     expect
       .soft(Math.abs(actions.left - search.right - (search.left - run.right)), String(width))
       .toBeLessThanOrEqual(2);
-    expect.soft(run.left - completed.right).toBeGreaterThanOrEqual(0);
+    expect.soft(run.left - completed.right).toBeGreaterThanOrEqual(8);
     expect.soft(run.left - completed.right).toBeLessThanOrEqual(12);
     const project = await bounds(page.locator('.rf-current-project'));
     expect.soft(completed.left - project.right).toBeGreaterThanOrEqual(8);
-    expect
-      .soft(search.left - run.right)
-      .toBeGreaterThanOrEqual(width >= 1024 && width < 1184 ? 16 : 32);
+    // Reserve the same gutters as Split. Project controls can reach the midpoint on laptops.
+    const gap = width < 1024 ? 12 : width < 1236 ? 24 : 32;
+    expect.soft(search.left - run.right).toBeGreaterThanOrEqual(gap);
+    expect.soft(search.left).toBeLessThanOrEqual(Math.max(width / 2, run.right + gap));
     // CLI has no view switcher. Search uses the space between process and actions.
     if (positions.has(width)) expect.soft(search.left).toBe(positions.get(width));
     positions.set(width, search.left);
     expect.soft(search.width).toBeGreaterThanOrEqual(Math.min(300, Math.max(160, width - 842)));
-    expect.soft(search.left).toBeLessThan(width / 2);
     expect.soft(search.right).toBeGreaterThan(width / 2);
   };
   for (const width of [941, 1184, 1024]) {
@@ -636,11 +638,12 @@ test('the scratch can be saved before editing and keeps the edited file after re
   await expect(project).toHaveAttribute('data-dirty', 'true');
   expect(await bounds(save)).toEqual(original);
   expect(await fill()).not.toBe(quiet);
+  await expect.soft(project).toHaveAccessibleName(/Scratch.*Edited/i, { timeout: 500 });
   for (const width of [320, 390, 620, 720, 800]) {
     await page.setViewportSize({ width, height: 760 });
     await expect(save).toBeInViewport({ ratio: 0.99 });
     if (width >= 620) {
-      await expect.soft(save).toHaveText(width >= 720 ? 'Save as project' : 'Save as…', {
+      await expect.soft(save).toHaveText('Save as project', {
         useInnerText: true,
         timeout: 500,
       });

@@ -11,12 +11,14 @@ export function ProjectSwitcherChip(props: {
   dirty: boolean;
   onOpen(): void;
 }) {
+  const scratch = () => props.scratch && props.name.endsWith(SCRATCH_SUFFIX);
   return (
     <button
       type="button"
       class="rf-chip"
       data-action="open-launcher"
       data-dirty={props.dirty}
+      aria-label={scratch() && props.dirty ? `${props.name} · Edited` : props.name}
       title={`Open the project launcher · ${props.name}`}
       onClick={() => props.onOpen()}
     >
@@ -26,12 +28,12 @@ export function ProjectSwitcherChip(props: {
         </span>
       </Show>
       <span class="rf-chip__name">
-        <Show when={props.scratch && props.name.endsWith(SCRATCH_SUFFIX)} fallback={props.name}>
+        <Show when={scratch()} fallback={props.name}>
           {props.name.slice(0, -SCRATCH_SUFFIX.length)}
           <span class="rf-chip__scratch">{SCRATCH_SUFFIX}</span>
         </Show>
       </span>
-      <Show when={props.dirty}>
+      <Show when={props.dirty && !scratch()}>
         <span class="rf-chip__dot" aria-hidden="true" />
       </Show>
       <span class="rf-chip__chev" aria-hidden="true">

@@ -1540,7 +1540,6 @@ export function App(props: AppProps) {
         views={!layout.bottomTools() && views()}
         launcherOpen={store.launcherOpen()}
         inlineRun={layout.inlineRun()}
-        saveInActions={isCli() && !hasPreview() && layout.inlineRun() && !layout.bottomTools()}
         status={livePillLabel()}
         port={activePreview()?.port}
         state={livePillState()}

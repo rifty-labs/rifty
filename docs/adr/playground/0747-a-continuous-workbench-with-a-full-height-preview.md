@@ -22,6 +22,8 @@ with chat open. The terminal shortened the page even when only code needed more 
 - A cut in the lime diamond forms a prompt. Inter for controls and file tabs,
   JetBrains Mono for the active project name, code and terminal.
   Cascadia Mono supplies single-cell symbols. All fonts are local.
+  Reserve the lime top edge for the current document. A neutral underline
+  marks the selected panel tab and an outline marks each active view.
   Supersedes ADR-0140 for chrome only.
 - Bound splitters by available space. At 600–940 px keep one project
   header with search. Put Files, Git, Terminal and the view switcher in
@@ -47,8 +49,8 @@ with chat open. The terminal shortened the page even when only code needed more 
   preview keeps the conversation and draft mounted. Closing ends the session.
   CLI projects give their output more space until the user resizes the terminal.
   Keep Save beside the scratch name before and after editing. Group
-  status and Run or Stop with the project. Center search between
-  that group and the view controls. CLI uses the extra space for search and Save.
+  status and Run or Stop with the project. Center search between the
+  project and the actions on the right. Without view controls, search grows.
 - Stop keeps the primary terminal. Closing a busy tab hangs up its command.
   Use a distinct close icon with a warning on hover or keyboard focus.
   Keep Problems, sessions and tools on one row. At 475 px show the

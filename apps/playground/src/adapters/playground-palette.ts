@@ -154,6 +154,7 @@ export function archiveItems(
       sectionNote: '.rifty.json',
       label: 'Export archive',
       keyword: 'download workspace archive',
+      description: 'Download a copy',
       icon: 'file-arrow-down',
       enter: 'Export archive',
       disabled: exportBlocked,
@@ -164,6 +165,9 @@ export function archiveItems(
       section: ARCHIVE_SECTION,
       sectionNote: '.rifty.json',
       label: 'Import workspace archive',
+      get description() {
+        return importBlocked() ? 'Requires a stopped workspace' : 'Replace workspace files';
+      },
       icon: 'folder-open',
       disabled: importBlocked,
       run: chooseArchive,

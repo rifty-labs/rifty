@@ -90,7 +90,7 @@ export function ProjectsTab(props: {
               <Show when={scratchActive()}>
                 <button
                   type="button"
-                  class="rf-btn rf-btn--outline"
+                  class="rf-btn rf-btn--lime"
                   data-action="save-scratch"
                   disabled={props.ownerBlocked}
                   onClick={() => props.onSave()}

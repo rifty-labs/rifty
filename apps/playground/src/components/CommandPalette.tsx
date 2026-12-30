@@ -34,6 +34,7 @@ export interface PaletteItem {
   /** Dim mono hint on the right (e.g. a path or shortcut). */
   readonly hint?: string;
   readonly keyword?: string;
+  readonly description?: string;
   readonly enter?: string;
   readonly starter?: Preset;
   readonly sectionNote?: string;
@@ -105,13 +106,6 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
   const active = () => matches().items[cursor()];
   const isActive = createSelector(active);
   const archive = () => !query().trim() && matches().groups.get(ARCHIVE_SECTION)?.[0];
-
-  function sectionNote(section: string) {
-    const group = matches().groups.get(section);
-    const first = group?.[0];
-    if (group?.length === 1 && first?.id === 'act:export-workspace') return 'Download .rifty.json';
-    return first?.sectionNote;
-  }
 
   function search(value: string) {
     batch(() => {
@@ -238,10 +232,8 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                   <>
                     <div class="rf-palette__section">
                       {section}
-                      <Show when={sectionNote(section)}>
-                        {(note) => (
-                          <span class="rf-starters__headnote">{searchMatch(note(), query())}</span>
-                        )}
+                      <Show when={matches().groups.get(section)?.[0]?.sectionNote}>
+                        {(note) => <span class="rf-starters__headnote">{note()}</span>}
                       </Show>
                     </div>
                     <For each={matches().groups.get(section)}>
@@ -253,7 +245,8 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                           }
                           data-file={item.icon === 'file'}
                           data-description={!!item.glyph}
-                          title={item.hint}
+                          aria-label={item.description ? item.label : undefined}
+                          title={item.description ?? item.hint}
                           data-active={isActive(item)}
                           disabled={item.disabled?.()}
                           onPointerMove={() => {
