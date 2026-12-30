@@ -15,7 +15,7 @@ import '@riftydev/runtime-js';
 // - Stop after the child ended: the parent's listener alone, status 3;
 // - a supervisor that starts its child again unless it is stopping: its listener first, status 0;
 // - a `detached` child is in a group of its own: it finishes, status 6 (the child's);
-// - a process sees no other process's listener: SIGINT count 0, status 130; an uncaught error 1.
+// - a process sees no other process's SIGINT listener: count 0, status 130.
 // Concurrency faults at the Stop boundary: Stop races the child's listener, the child's end, and
 // a listener the page (same realm) holds.
 
@@ -74,7 +74,6 @@ function fixture() {
     '/project/finishes.cjs': "console.log('child up'); setTimeout(() => process.exit(6), 200);",
     '/project/detaching.cjs': DETACHING,
     '/project/ends.cjs': '',
-    '/project/throws.cjs': "throw new Error('boom');",
   });
   setSyncMirror(fs);
   // Writable: a child's callbacks run as its parent (`child_process-owner.ts`).
@@ -193,18 +192,14 @@ describe('no-COI Stop: SIGINT to the command group (fault: Stop races its proces
   });
 });
 
-it.each([
-  ['exit', 'ends.cjs', 0],
-  ['beforeExit', 'ends.cjs', 0],
-  ['uncaughtException', 'throws.cjs', 1],
-])("the page's %s listener is not the command's", async (event, file, exitCode) => {
+it.each(['exit', 'beforeExit'])("the page's %s listener is not the command's", async (event) => {
   const { run } = fixture();
   const page = (): void => {
     riftyProcess.exitCode = 9;
   };
   riftyProcess.on(event, page);
   try {
-    expect(await run(`node ${file}`)).toMatchObject({ status: 'exited', exitCode });
+    expect(await run('node ends.cjs')).toMatchObject({ status: 'exited', exitCode: 0 });
     expect(riftyProcess.listeners(event)).toEqual([page]);
   } finally {
     riftyProcess.off(event, page);

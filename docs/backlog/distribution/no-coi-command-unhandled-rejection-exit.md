@@ -41,6 +41,10 @@ A callback `runtime.eval` left behind that throws while a command's shell waits 
 require('fs'); const t = setInterval(() => { if (!fs.existsSync('/p/trigger')) return; clearInterval(t);
 process.nextTick(() => { throw Error('left') }) }, 0)`; then `project.run('echo a > trigger; sleep 0.4; echo done')`.
 
+Where the page has an `uncaughtException` or `unhandledRejection` listener (`runtime.eval`), a command that fails with one
+gets that listener's outcome, not Node's report and 1 (2026-12-31, main too, PR #2160 review). Hiding the listener from the
+command makes the page's own async error end the command instead: the error's owner has to go with its async chain.
+
 Not loud: runBin keeps such a handle (ADR-0423 retains live refcounts), so its
 callbacks run after runBin returned, in the reused realm; Node's process is
 gone. Sibling in-process owners without a natural `exit()`: the Node-hosted

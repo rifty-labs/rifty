@@ -626,8 +626,6 @@ test("no-COI Stop: a child its parent waits for hears it, the page's listener do
     'detaching.cjs': GROUP_DETACHING,
     'finishes.cjs': FINISHES,
     'ends.cjs': '',
-    'throws.cjs': `setTimeout(() => { throw new Error('boom'); }, 0);`,
-    'rejects.cjs': `Promise.reject(new Error('boom'));`,
   };
   const node = [
     await groupOnNode(files, 'parent.cjs', 'child up'),
@@ -680,15 +678,11 @@ test("no-COI Stop: a child its parent waits for hears it, the page's listener do
       );
       const counts = await stopAt('node counts.cjs', 'up');
       const ends = [parent, counts, await stopAt('node own.cjs', 'up'), ...group];
-      // Nor is any other listener of the page's.
+      // Nor are the page's listeners of its own end.
       await sandbox.runtime.eval(
-        `for (const event of ['exit', 'beforeExit', 'uncaughtException', 'unhandledRejection']) process.on(event, () => { process.exitCode = 9; })`,
+        `for (const event of ['exit', 'beforeExit']) process.on(event, () => { process.exitCode = 9; })`,
       );
-      const alone = [];
-      for (const name of ['ends', 'throws', 'rejects']) {
-        const { exitCode, stderr } = await project.run(`node ${name}.cjs`).completion;
-        alone.push([exitCode, stderr.includes('Error: boom')]);
-      }
+      const { exitCode: alone } = await project.run('node ends.cjs').completion;
       await sandbox.runtime.eval(
         `require('node:fs').writeFileSync('/app/page.json', JSON.stringify([process.listenerCount('SIGINT'), globalThis.heard ?? 0]))`,
       );
@@ -701,11 +695,7 @@ test("no-COI Stop: a child its parent waits for hears it, the page's listener do
   expect(rifty).toEqual({
     ends: node.map((end) => ({ status: 'cancelled', ...end })),
     // Node: a new process hears no other's.
-    alone: [
-      [0, false],
-      [1, true],
-      [1, true],
-    ],
+    alone: 0,
     pageAfter: [1, 0],
   });
 });
