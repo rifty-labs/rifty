@@ -306,6 +306,7 @@ export function PreviewPanel(props: {
             onClick={reload}
           >
             <Icon name="rotate-ccw" size={16} />
+            <span>Reload</span>
           </button>
           <button
             type="button"
@@ -315,6 +316,7 @@ export function PreviewPanel(props: {
             onClick={() => void copyUrl()}
           >
             <Icon name="copy" size={16} />
+            <span>Copy URL</span>
           </button>
           <button
             type="button"
@@ -324,6 +326,7 @@ export function PreviewPanel(props: {
             onClick={openTab}
           >
             <Icon name="external-link" size={16} />
+            <span>New tab</span>
           </button>
         </Show>
       </div>

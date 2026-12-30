@@ -112,7 +112,8 @@ export function FileExplorer(props: {
 
   const [rootValue, setRootValue] = createSignal(props.root);
   let rootNow = props.root;
-  const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set([props.root]));
+  // Seed the tree once. Later tab changes must respect a manual fold.
+  const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(expandedTo(props.activePath));
   const [nonce, setNonce] = createSignal(0);
   const [edit, setEdit] = createSignal<ExplorerEditState | null>(null);
   const [editName, setEditName] = createSignal('');
@@ -134,6 +135,14 @@ export function FileExplorer(props: {
   function isUnderNodeModules(path: string): boolean {
     const nmPath = nodeModulesPath();
     return nmPath !== null && (path === nmPath || path.startsWith(`${nmPath}/`));
+  }
+  function expandedTo(path?: string, current?: ReadonlySet<string>) {
+    const next = new Set(current).add(rootNow);
+    const prefix = rootNow === '/' ? '/' : `${rootNow}/`;
+    if (!path?.startsWith(prefix) || isUnderNodeModules(path)) return next;
+    for (let dir = dirname(path); dir !== rootNow && dir.startsWith(prefix); dir = dirname(dir))
+      next.add(dir);
+    return next;
   }
   /** Fetch (or replay from cache) one node_modules directory level on expand. */
   function loadNodeModules(path: string): void {
@@ -164,7 +173,7 @@ export function FileExplorer(props: {
     if (nextRoot === rootNow) return;
     rootNow = nextRoot;
     setRootValue(nextRoot);
-    setExpanded(new Set([nextRoot]));
+    setExpanded(expandedTo(props.activePath));
     setEdit(null);
     setEditName('');
     setSelectedPaths(new Set<string>());
@@ -221,10 +230,8 @@ export function FileExplorer(props: {
     });
   }
   function reveal(path: string) {
-    const next = new Set(expanded());
-    for (let dir = dirname(path); dir !== root() && dir !== '/'; dir = dirname(dir)) next.add(dir);
     selectSingle(path);
-    setExpanded(next);
+    setExpanded(expandedTo(path, expanded()));
     focusEntry(path);
   }
   createEffect(() => typing.rows() && entryGone(edit(), vfs) && cancelEdit());

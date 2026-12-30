@@ -32,9 +32,9 @@ export interface StorageLike {
 export const LAYOUT_KEY = 'rf.layout.v2';
 
 export const LAYOUT_DEFAULTS: LayoutState = {
-  sidebarW: 256,
+  sidebarW: 292,
   consoleH: 'auto',
-  previewW: 480,
+  previewW: 472,
   sidebarCollapsed: false,
   consoleCollapsed: false,
   // Explorer is the boot default — the file manager is the headline feature.

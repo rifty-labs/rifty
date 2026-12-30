@@ -17,6 +17,7 @@ test('the active file is distinct from its parent, which keeps keyboard control 
   await page.setViewportSize({ width: 1280, height: 800 });
   await bootProjectFiles(page);
   const folder = page.getByRole('treeitem', { name: /^src\b/ });
+  await folder.click();
   const reveal = folder.getByRole('button', { name: 'Reveal src/main.js in Files' });
   const box = (row: Locator) => row.evaluate((el) => el.getBoundingClientRect().left);
   const fill = (row: Locator) => row.evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -179,6 +180,7 @@ test('search shows literal matches in the launcher and the command palette', asy
 test('a clicked folder has a focus outline distinct from the current file', async ({ page }) => {
   await bootProjectFiles(page);
   const src = page.getByRole('treeitem', { name: /^src\b/ });
+  await src.click();
   await src.locator('.rf-row__name').click();
   await expect(src).toBeFocused();
   await expect(src).toHaveCSS('outline-style', 'solid', { timeout: 1200 });
@@ -269,6 +271,9 @@ test('the narrow tab list stays with the files and leaves each preview tool reac
   }
   await expect(switcher).toBeInViewport();
   await expect(switcher.getByRole('option')).toHaveCount(8);
+  for (const name of await list.locator('.rf-tab__label').all()) {
+    expect.soft(await name.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  }
   for (const label of ['workspace.css', 'project.json', 'project-summary.js', 'main.js']) {
     await switcher.selectOption({ label });
     const selected = list.getByRole('tab', { name: label, exact: true });
@@ -339,6 +344,7 @@ test('a folded path identifies the open document separately from the folder cont
 }) => {
   await bootProjectFiles(page);
   const directory = page.getByRole('treeitem', { name: 'src', exact: true });
+  await directory.click();
   const current = directory.getByRole('button', { name: 'Reveal src/main.js in Files' });
   const name = directory.locator('.rf-row__name');
   await expect(current).toBeVisible();
@@ -401,6 +407,13 @@ test('a collapsed path stays above the whole tree when another folder sorts firs
   await page.setViewportSize({ width: 1440, height: 900 });
   await openPresetForLane(page, 'cli-report');
   const first = page.getByRole('treeitem', { name: /^data\b/ });
+  await expect(first).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('treeitem', { name: /^cli\.js/ })).toHaveAttribute(
+    'data-active',
+    'true',
+    { timeout: 3000 },
+  );
+  await page.getByRole('treeitem', { name: 'src', exact: true }).click();
   const active = page.getByRole('button', { name: 'Reveal src/cli.js in Files' });
   await expect(active).toBeVisible();
   const bottom = async () => {

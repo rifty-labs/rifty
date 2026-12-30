@@ -255,6 +255,12 @@ test('Files reveals the active editor on demand and respects manual folder colla
 }) => {
   await bootProjectFiles(page);
   const src = page.getByRole('treeitem', { name: /^src\b/ });
+  await expect(src).toHaveAttribute('aria-expanded', 'true', { timeout: 3000 });
+  await expect(page.getByRole('treeitem', { name: /^main\.js/ })).toHaveAttribute(
+    'data-active',
+    'true',
+  );
+  await src.click();
   await expect(src).toHaveAttribute('aria-expanded', 'false', { timeout: 3000 });
   const reveal = page.getByRole('button', { name: 'Reveal src/main.js in Files' });
   await expect(reveal).toContainText('src/main.js', { timeout: 1500 });
@@ -300,6 +306,7 @@ test('folder actions leave the current file readable and return keyboard focus o
   await page.setViewportSize({ width: 1280, height: 800 });
   await bootProjectFiles(page);
   const folder = page.getByRole('treeitem', { name: 'src', exact: true });
+  await folder.click();
   const more = folder.getByRole('button', { name: 'More actions for src' });
   const path = folder.locator('#rf-active-path');
   await folder.hover();
@@ -329,6 +336,7 @@ test('right-click names the target of file actions and Escape dismisses just the
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await bootProjectFiles(page);
+  await page.getByRole('treeitem', { name: 'src', exact: true }).click();
   const file = page.getByRole('button', { name: 'Reveal src/main.js in Files' });
   await file.click({ button: 'right' });
   const menu = page.getByRole('menu');

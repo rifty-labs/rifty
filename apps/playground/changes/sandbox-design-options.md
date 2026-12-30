@@ -1,7 +1,8 @@
 - The editor and terminal share a column beside a full-height preview. Switch
   between Editor, Split and Preview without restarting the project. At
   720–799 px Split places the editor and page side by side above
-  the full-width terminal. Compact layouts move Files and Git
+  the full-width terminal. Crowded tabs use two rows beside labeled
+  preview actions. Compact layouts move Files and Git
   to the toolbar or a side rail. Copy the link or open the selected server in
   a new tab from the preview toolbar, even with multiple ports live.
 - The project chooser searches saved projects, scratch projects and starters
@@ -11,8 +12,8 @@
   scratch as a named project from the project header. Saving before
   switching starts only the selected project. When editor tabs overflow,
   use the tab list or arrow keys.
-- Use Reveal above the file tree to find the current file in a folded folder.
-  Switching editors leaves manually folded directories closed. In narrow
+- Files opens on the current document. Switching editors leaves manually
+  folded directories closed. Use Reveal to reopen the path. In narrow
   sidebars the row menu keeps actions available without covering the name.
 - Chat offers direct model setup. Edits to existing files can reveal the
   running page beside code. Creating a file leaves the tree open.
@@ -26,9 +27,9 @@
 - Browser storage details show the site's current usage estimate when
   available. Export the active project's archive here or from its menu
   once the project stops.
-- Git keeps Stage and Unstage aligned as paths wrap. In the narrowest
-  panel, actions sit below the path. The Commit button and Ctrl+Enter
-  or Cmd+Enter require staged changes and a message, with a hint for
-  the next step.
+- In the default Git panel, the parent directory sits below the filename.
+  In the narrowest panel, actions sit below the path. The Commit button
+  and Ctrl+Enter or Cmd+Enter require staged changes and a message, with
+  a hint for the next step.
 - Stop the project or run it again from the header. CLI
   projects start with a taller terminal so the report fits on a laptop.

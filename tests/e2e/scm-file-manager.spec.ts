@@ -865,7 +865,11 @@ test.describe('GIT file manager', () => {
       .locator('.rf-row[role="treeitem"][data-kind="dir"]', { hasText: 'src' })
       .first();
     await expect(srcRow).toBeVisible({ timeout: 30_000 });
+    await expect(srcRow).toHaveAttribute('aria-expanded', 'true', { timeout: 3_000 });
     await expect(srcRow).toHaveAttribute('data-git', 'modified', { timeout: 30_000 });
+    await srcRow.click();
+    await expect(srcRow).toHaveAttribute('aria-expanded', 'false');
+    await expect(srcRow).toHaveAttribute('data-git', 'modified');
     await srcRow.click();
     const mainRow = page
       .locator('.rf-row[role="treeitem"][data-kind="file"]', { hasText: 'main.js' })
@@ -977,7 +981,11 @@ test.describe('GIT file manager', () => {
     const srcRow = page
       .locator('.rf-row[role="treeitem"][data-kind="dir"]', { hasText: 'src' })
       .first();
+    await expect(srcRow).toHaveAttribute('aria-expanded', 'true', { timeout: 3_000 });
     await expect(srcRow).toHaveAttribute('data-git', 'modified', { timeout: 30_000 });
+    await srcRow.click();
+    await expect(srcRow).toHaveAttribute('aria-expanded', 'false');
+    await expect(srcRow).toHaveAttribute('data-git', 'modified');
     await srcRow.click();
     const mainRow = page
       .locator('.rf-row[role="treeitem"][data-kind="file"]', { hasText: 'main.js' })
@@ -1060,7 +1068,11 @@ test.describe('GIT file manager', () => {
     const srcRow = page
       .locator('.rf-row[role="treeitem"][data-kind="dir"]', { hasText: 'src' })
       .first();
+    await expect(srcRow).toHaveAttribute('aria-expanded', 'true', { timeout: 3_000 });
     await expect(srcRow).toHaveAttribute('data-git', 'modified', { timeout: 30_000 });
+    await srcRow.click();
+    await expect(srcRow).toHaveAttribute('aria-expanded', 'false');
+    await expect(srcRow).toHaveAttribute('data-git', 'modified');
     await srcRow.click();
     const mainRow = page
       .locator('.rf-row[role="treeitem"][data-kind="file"]', { hasText: 'main.js' })

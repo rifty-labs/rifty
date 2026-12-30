@@ -16,6 +16,18 @@ function shortOid(entry: LogEntry): string {
   return entry.oid.slice(0, 7);
 }
 
+function ResourcePath(props: { path: string }) {
+  const split = () => props.path.lastIndexOf('/') + 1;
+  return (
+    <span class="rf-scm__path">
+      <Show when={split()}>
+        <span class="rf-scm__parent">{props.path.slice(0, split())}</span>
+      </Show>
+      <span>{props.path.slice(split())}</span>
+    </span>
+  );
+}
+
 function ResourceGroup(props: {
   kind: 'staged' | 'changes';
   title: string;
@@ -44,7 +56,7 @@ function ResourceGroup(props: {
                   <span class="rf-scm__badge" aria-hidden="true">
                     !
                   </span>
-                  <span class="rf-scm__path">{row.relativePath}</span>
+                  <ResourcePath path={row.relativePath} />
                 </span>
               </div>
             ) : (
@@ -53,11 +65,16 @@ function ResourceGroup(props: {
                 data-code={row.badge}
                 title={`rifty-git status: ${row.code} ${row.relativePath}`}
               >
-                <button type="button" class="rf-scm__open" onClick={() => props.onOpen(row)}>
+                <button
+                  type="button"
+                  class="rf-scm__open"
+                  aria-label={row.relativePath}
+                  onClick={() => props.onOpen(row)}
+                >
                   <span class="rf-scm__badge" aria-hidden="true">
                     {row.badge}
                   </span>
-                  <span class="rf-scm__path">{row.relativePath}</span>
+                  <ResourcePath path={row.relativePath} />
                 </button>
                 <span class="rf-scm__actions">
                   <Show

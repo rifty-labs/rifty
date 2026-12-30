@@ -152,20 +152,6 @@
   & .rf-editorslot {
     grid-area: 1 / 1;
   }
-  & .rf-tabs[data-packed] {
-    & .rf-tab {
-      padding-inline: 7px 3px;
-      gap: 4px;
-      letter-spacing: -.02em;
-    }
-    & .rf-file-glyph {
-      display: none;
-    }
-    & .rf-tab__close {
-      width: 13px;
-      flex-grow: 0;
-    }
-  }
   & .rf-main > .rf-splitter {
     grid-area: 2 / 1 / 3 / -1;
     background: linear-gradient(var(--rf-bg-0) 2px, var(--rf-divider) 2px 3px, var(--rf-panel) 3px);
@@ -184,6 +170,76 @@
   }
   &:has(.rf-main[data-console="collapsed"]) {
     grid-template-rows: minmax(0, 1fr) 0 var(--rf-consolehead-h);
+  }
+}
+
+/* Use the second line for preview actions when the editor needs two rows. */
+.rf-preview__chrome > .rf-iconbtn span {
+  display: none;
+}
+.rf-editorarea[data-full-width-console="true"]:has(.rf-tabs[data-packed] > :nth-child(4)) {
+  --rf-tabbar-h: 61px;
+  & .rf-tabs,
+  & .rf-preview__chrome {
+    display: grid;
+    grid-auto-rows: 30px;
+    background-image: linear-gradient(
+      transparent 29px,
+      var(--rf-divider) 29px 30px,
+      transparent 30px
+    );
+  }
+  & .rf-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  & .rf-tabs .rf-tab {
+    max-width: none;
+    justify-content: start;
+  }
+  & .rf-tabs:not([data-rows]) .rf-tab {
+    padding-inline: 10px 6px;
+    gap: 6px;
+    letter-spacing: normal;
+    font-variation-settings: normal;
+  }
+  & .rf-tab:nth-child(even) {
+    border-left: 1px solid var(--rf-divider);
+  }
+  & .rf-tabs .rf-file-glyph {
+    width: 16px;
+    margin: 0;
+    flex-grow: 0;
+  }
+  & .rf-tabs .rf-tab__close {
+    margin-left: auto;
+    width: 20px;
+    flex-grow: 0;
+  }
+  & .rf-preview__chrome {
+    grid-template-columns: repeat(3, 1fr);
+    padding: 0;
+    gap: 0;
+  }
+  & .rf-preview__address {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  & .rf-preview__address .rf-switcher {
+    flex: 1;
+    justify-content: space-between;
+  }
+  & .rf-preview__chrome > .rf-iconbtn {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    gap: 6px;
+    font: 500 12px / 18px var(--rf-font-sans);
+    &::before {
+      display: none;
+    }
+    & span {
+      display: inline;
+    }
   }
 }
 
@@ -626,14 +682,19 @@ body.rf-resizing iframe {
   align-items: center;
   justify-content: center;
   height: 28px;
-  padding: 0 7px;
-  gap: 5px;
+  padding: 0 6px;
+  gap: 4px;
   color: var(--rf-text-faint);
   font: 510 12px / 1 var(--rf-font-sans);
   background: none;
   border: 0;
   border-radius: 4px;
   cursor: pointer;
+}
+@media (max-width: 599px), (min-width: 941px) and (max-width: 1279px) {
+  .rf-views svg {
+    display: none;
+  }
 }
 .rf-views button:hover {
   background: var(--rf-hover);

@@ -133,6 +133,66 @@ test('browser details refresh site usage on open and explain a missing estimate'
   await expect(details.getByRole('button', { name: 'Stop project' })).toBeEnabled();
 });
 
+test('compact Split lines up two rows of file tabs with the address and preview actions', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 720, height: 760 });
+  await bootProjectFiles(page);
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  const preview = page.getByTestId('preview');
+  await expect(preview.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
+    timeout: 60_000,
+  });
+  await page.evaluate(() => document.fonts.ready);
+  const tabs = page.getByRole('tablist', { name: 'Open editors' }).getByRole('tab');
+  for (const width of [720, 779, 799]) {
+    await page.setViewportSize({ width, height: 760 });
+    const cells = await tabs.evaluateAll((items) =>
+      items.map((item) => {
+        const { x, y, width, height } = item.getBoundingClientRect();
+        const glyph = item.querySelector('.rf-file-glyph')!.getBoundingClientRect();
+        const text = item.querySelector('.rf-tab__label')!.getBoundingClientRect();
+        const close = item.querySelector('button')!.getBoundingClientRect();
+        return {
+          x,
+          y,
+          width,
+          height,
+          icon: glyph.width,
+          gap: close.left - text.right,
+          edge: x + width - close.right,
+        };
+      }),
+    );
+    expect(cells).toHaveLength(4);
+    expect.soft(cells[0]!.x).toEqual(cells[2]!.x);
+    expect.soft(cells[1]!.x).toEqual(cells[3]!.x);
+    expect.soft(cells[0]!.y + cells[0]!.height).toEqual(cells[2]!.y);
+    for (const cell of cells) {
+      expect.soft(cell.icon).toBeGreaterThanOrEqual(14);
+      expect.soft(cell.gap).toBeGreaterThanOrEqual(6);
+      expect.soft(cell.edge).toBeGreaterThanOrEqual(6);
+    }
+    const host = (await preview.locator('.rf-preview__host').boundingBox())!;
+    expect.soft(host.y + host.height / 2).toBeCloseTo(cells[0]!.y + cells[0]!.height / 2, 0);
+    await preview.getByRole('combobox', { name: 'Preview server' }).focus();
+    const accent = await preview
+      .locator('.rf-preview__address')
+      .evaluate((el) => getComputedStyle(el).boxShadow);
+    expect.soft(accent).toContain('rgb(199, 240, 90)');
+    for (const [name, label] of [
+      ['Reload preview', 'Reload'],
+      ['Copy preview URL', 'Copy URL'],
+      ['Open preview in new tab', 'New tab'],
+    ] as const) {
+      const action = preview.getByRole('button', { name });
+      const box = (await action.boundingBox())!;
+      expect.soft(await action.innerText()).toBe(label);
+      expect.soft(box.y + box.height / 2).toBeCloseTo(cells[2]!.y + cells[2]!.height / 2, 0);
+    }
+  }
+});
+
 test('the shared toolbar keeps four files and the selected five-digit port in view', async ({
   page,
 }) => {
@@ -213,6 +273,33 @@ test('a laptop header keeps search in place through the first edit', async ({ pa
   expect.soft(await search.boundingBox()).toEqual(before);
   const title = page.locator('.rf-chip__name');
   expect.soft(await title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+});
+
+test('the view switch pairs each label with its pane icon without wrapping Search', async ({
+  page,
+}) => {
+  await bootProjectFiles(page);
+  const views = page.getByRole('group', { name: 'Workspace view' });
+  const search = page.locator('.rf-cmdbar');
+  await expect(views).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [620, 720, 800, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 760 });
+    const buttons = views.getByRole('button');
+    await expect(buttons).toHaveCount(width < 720 ? 2 : 3);
+    expect.soft(await page.locator('.rf-header .rf-wordmark').isVisible()).toBe(true);
+    expect.soft(await buttons.locator('svg:visible').count()).toBe(await buttons.count());
+    expect
+      .soft(await search.locator('.rf-kbd').evaluate((el) => el.clientHeight))
+      .toBeLessThanOrEqual(20);
+    expect
+      .soft(
+        await search.locator('.rf-cmdbar__hint').evaluate((el) => el.scrollWidth - el.clientWidth),
+      )
+      .toBe(0);
+    const box = (await search.boundingBox())!;
+    expect.soft((await views.boundingBox())!.x - box.x - box.width).toBeGreaterThanOrEqual(8);
+  }
 });
 
 test('desktop search keeps its position and wording when Save appears', async ({ page }) => {
@@ -484,6 +571,17 @@ test('Git aligns actions across short and wrapped paths and keeps Discard separa
       expect.soft(undo.y + undo.height / 2).toEqual(file.y + file.height / 2);
       const path = (await long.boundingBox())!;
       expect.soft(last.y + last.height / 2).toEqual(path.y + path.height / 2);
+      const name = long.getByText('project-summary.js', { exact: true });
+      await expect(name).toBeVisible({ timeout: 1200 });
+      const title = (await name.boundingBox())!;
+      const folder = (await long.getByText('src/', { exact: true }).boundingBox())!;
+      expect.soft(title.height).toBeLessThanOrEqual(18);
+      expect.soft(title.y + title.height).toBeLessThanOrEqual(folder.y);
+      expect.soft(title.x).toBe(folder.x);
+      expect.soft(first.x - title.x - title.width).toBeGreaterThanOrEqual(10);
+      await expect(
+        page.getByRole('button', { name: 'src/project-summary.js', exact: true }),
+      ).toBeVisible();
       const staged = (await page.locator('.rf-scm__row', { has: unstage }).boundingBox())!;
       const unstaged = (await page.locator('.rf-scm__row', { has: stage }).boundingBox())!;
       expect.soft(staged.height).toBe(unstaged.height);

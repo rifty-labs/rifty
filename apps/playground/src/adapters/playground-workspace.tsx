@@ -51,6 +51,7 @@ export function WorkspaceViews(props: { layout: LayoutController; focusEditor():
         aria-pressed={view() === 'editor'}
         onClick={(event) => switchTo('editor', event)}
       >
+        <Icon name="code" size={15} />
         <span>Editor</span>
       </button>
       <Show when={offerSplit()}>
@@ -59,12 +60,13 @@ export function WorkspaceViews(props: { layout: LayoutController; focusEditor():
           aria-label={splitLabel()}
           title={
             geometry().splitWithRail && !geometry().temporaryRail
-              ? 'Temporarily hide the sidebar to show both panes'
+              ? 'Show the preview beside the editor and temporarily hide the sidebar'
               : splitLabel()
           }
           aria-pressed={view() === 'split'}
           onClick={(event) => switchTo('split', event)}
         >
+          <Icon name="split" size={15} />
           <span>Split</span>
         </button>
       </Show>
@@ -76,6 +78,7 @@ export function WorkspaceViews(props: { layout: LayoutController; focusEditor():
         aria-pressed={view() === 'preview'}
         onClick={(event) => switchTo('preview', event)}
       >
+        <Icon name="browser" size={15} />
         <span>Preview</span>
       </button>
     </fieldset>
