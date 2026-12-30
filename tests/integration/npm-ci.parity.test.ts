@@ -47,6 +47,13 @@ const PUBLISHED: Published = {
     },
   },
   inner: { '1.0.0': {} },
+  carrier: {
+    '1.0.0': {
+      optionalDependencies: { inside: '1.0.0' },
+      bundleDependencies: ['inside'],
+      bundled: { inside: { scripts: { install: 'exit 6' } } },
+    },
+  },
   // Its tarball is gone from the registry.
   withdrawn: { '1.0.0': {} },
   // What stands in: bcryptjs, esbuild-wasm from its own tarball; for lightningcss from ^1.23.0.
@@ -329,6 +336,24 @@ it('a script that fails ends it with that code and leaves no package', async () 
   expect([ours.code, ours.installed, ours.record], ours.output).toEqual([3, {}, null]);
   expect(ours.own).toEqual(real.own);
 });
+
+it.each(['npm install', 'npm ci'])(
+  'an optional package bundled in a required one whose script fails leaves alone: %s',
+  async (line) => {
+    const fields = { dependencies: { carrier: '1.0.0', plain: '1.0.0' } };
+    const files = line === 'npm ci' ? await locked(fields) : { 'package.json': manifest(fields) };
+    const [real, ours] = [await npm(files, line), await rifty(files, line)];
+    expect([real.code, ours.code], ours.output).toEqual([0, 0]);
+    expect(real.installed).toHaveProperty(['node_modules/carrier/package.json']);
+    expect(real.installed).toHaveProperty(['node_modules/plain/package.json']);
+    expect(real.installed).not.toHaveProperty([
+      'node_modules/carrier/node_modules/inside/package.json',
+    ]);
+    expect(ours.installed).toEqual(real.installed);
+    expect(ours.own).toEqual(real.own);
+    expect(ours.record).toEqual(real.record);
+  },
+);
 
 it("the project's own script that fails ends it with that code and leaves the packages", async () => {
   const scripts = { prepare: 'exit 5' };
