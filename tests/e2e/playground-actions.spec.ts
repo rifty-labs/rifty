@@ -114,6 +114,10 @@ test('the header and detached preview follow the selected server with multiple l
   await expect
     .soft(page.locator('.rf-tab-action__port'))
     .toHaveText(':4305', { useInnerText: true, timeout: 1000 });
+  const live = (await header.boundingBox())!;
+  const port = (await page.locator('.rf-tab-action__port').boundingBox())!;
+  expect.soft(port.x - live.x - live.width).toBeGreaterThanOrEqual(4);
+  expect.soft(port.y + port.height / 2).toBeCloseTo(live.y + live.height / 2, 0);
   expect.soft(await header.getAttribute('title')).toContain('4305');
   const opened = page.waitForEvent('popup');
   await page.getByRole('button', { name: 'Open preview in new tab' }).click();
@@ -145,6 +149,11 @@ test('the compact port and preview link stay legible with browser details a keyp
     const open = page.getByRole('button', { name: 'Open preview in new tab' });
     expect.soft(await open.innerText()).toMatch(/LIVE\s*:5174/);
     await expect(open).toHaveAttribute('title', 'Open preview in new tab');
+    const link = (await open.boundingBox())!;
+    const state = (await open.locator('.rf-livepill').boundingBox())!;
+    const address = (await port.boundingBox())!;
+    expect.soft(state.y - link.y).toBeGreaterThanOrEqual(2);
+    expect.soft(link.y + link.height - address.y - address.height).toBeGreaterThanOrEqual(2);
     await expect(open.locator('svg')).toBeInViewport({ ratio: 0.99 });
     await expect.soft(open).not.toHaveCSS('box-shadow', 'none', { timeout: 500 });
     await expect.soft(port).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)', { timeout: 500 });

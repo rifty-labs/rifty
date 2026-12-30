@@ -278,9 +278,11 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.rf-chip__name:not(:has(.rf-chip__scratch)) {
+  padding-top: 2px;
+}
 .rf-chip__scratch {
   display: block;
-  min-width: 96px;
   overflow: hidden;
   text-overflow: ellipsis;
   text-transform: capitalize;
@@ -288,6 +290,11 @@ body {
   font: 470 12px / 14px var(--rf-font-sans);
   font-variation-settings: "opsz" 28;
   letter-spacing: normal;
+}
+@media (max-width: 1023px) {
+  .rf-chip__scratch {
+    min-width: 96px;
+  }
 }
 .rf-chip__chev {
   display: flex;
@@ -316,7 +323,7 @@ body {
   padding-right: 14px;
   position: relative;
 }
-.rf-chip:has(+ .rf-project-save)::after {
+.rf-chip:has(+ .rf-project-save[data-dirty="false"])::after {
   content: "";
   position: absolute;
   right: 0;
@@ -499,6 +506,12 @@ body {
 }
 .rf-header__actions:has(a) {
   flex-basis: calc(var(--tools-space) + 42px);
+}
+@media (min-width: 1280px) {
+  .rf-header:has(.rf-tab-action) {
+    --tools-space: 402px;
+    gap: 14px;
+  }
 }
 .rf-header .rf-stop,
 .rf-header .rf-chat-toggle {
@@ -1340,7 +1353,7 @@ body {
   .rf-scm__path {
     flex-flow: row wrap;
     gap: 2px 0;
-    font: 510 12.5px / 16px var(--rf-font-sans);
+    font: 510 13px / 16px var(--rf-font-sans);
     font-variation-settings: "opsz" 32;
   }
   .rf-scm__parent {
@@ -1382,7 +1395,7 @@ body {
     }
     & .rf-scm__path {
       display: block;
-      font: 510 13px / 18px var(--rf-font-sans);
+      line-height: 18px;
     }
     & .rf-scm__actions {
       display: flex;

@@ -1007,6 +1007,8 @@ test('Git aligns actions across short and long paths and keeps Discard separate'
     expect.soft(await action.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   }
   const shortFile = (await short.boundingBox())!;
+  const typeSize = (element: Element) => getComputedStyle(element).fontSize;
+  expect.soft(await short.evaluate(typeSize)).toBe(await long.evaluate(typeSize));
   expect.soft(shortFile.height).toBeLessThanOrEqual(18);
   const parent = (await short.getByText('src/', { exact: true }).boundingBox())!;
   const entry = (await short.getByText('main.js', { exact: true }).boundingBox())!;
@@ -1104,6 +1106,9 @@ test('in a compact Git panel the first file keeps its actions when another file 
     });
   await page.getByLabel('Commit message').fill('Document the entry');
   const scratch = await paint();
+  expect
+    .soft(await page.locator('.rf-chip').evaluate((el) => getComputedStyle(el, '::after').content))
+    .toBe('none');
   await stage.click();
   await expect(page.locator('.rf-scm__commitbtn')).toBeEnabled();
   expect.soft(await paint()).toEqual(scratch);

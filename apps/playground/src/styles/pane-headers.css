@@ -199,14 +199,15 @@
   /* The whole address has one tooltip, including over its status. */
   pointer-events: none;
 }
-@media (min-width: 600px) {
+@media (600px <= width < 1280px) {
   .rf-header .rf-tab-action {
     flex-direction: column;
     align-items: start;
     padding-inline: 5px;
     gap: 0;
   }
-  .rf-tab-action .rf-livepill {
+  .rf-tab-action .rf-livepill,
+  .rf-tab-action__port {
     line-height: 14px;
   }
 }
