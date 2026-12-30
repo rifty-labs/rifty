@@ -652,7 +652,8 @@ export function FileExplorer(props: {
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           e.stopPropagation();
-          if (e.key === 'Enter' && !e.isComposing) {
+          if (e.isComposing) return;
+          if (e.key === 'Enter') {
             e.preventDefault();
             void submitEdit();
           } else if (e.key === 'Escape') {
