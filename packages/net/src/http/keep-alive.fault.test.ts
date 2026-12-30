@@ -5,8 +5,9 @@ import http from './index.ts';
 
 // Slow peer: the server's answer outlasts its keepAliveTimeout. Node 24 clears that wait once a request
 // arrives (`parserOnIncoming`), and starts it again from the next answer. Parity: `http/keep-alive-after-slow-reply`.
-const KEEP_MS = 50;
-const SLOW_MS = 4 * KEEP_MS;
+// A process that stands still for 1 s between an answer and the next request changes nothing.
+const KEEP_MS = 1_500;
+const SLOW_MS = 2_000;
 
 it('a reply slower than keepAliveTimeout keeps the connection; the wait after the next one ends it', async () => {
   const served: string[] = [];

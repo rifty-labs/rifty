@@ -1,21 +1,21 @@
 import type { ParityCase } from '../../src/types.ts';
 
 // C05: a request sent inside keepAliveTimeout whose answer outlasts it; the next one on that socket is still served.
+// Times: a process that stands still for 1 s between any two steps changes nothing, on Node either.
 const c: ParityCase = {
   kind: 'http',
   drainCapMs: 20_000,
   code: String.raw`
     const http = require('node:http');
     const net = require('node:net');
-    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     (async () => {
       const served = [];
       const server = http.createServer((req, res) => {
         served.push(req.url);
-        if (req.url === '/slow') setTimeout(() => res.end('slow-done'), 900);
+        if (req.url === '/slow') setTimeout(() => res.end('slow-done'), 2000);
         else res.end('fast-done');
       });
-      server.keepAliveTimeout = 300;
+      server.keepAliveTimeout = 1500;
       server.keepAliveTimeoutBuffer = 0;
       await new Promise((r) => server.listen(0, '127.0.0.1', r));
       const s = net.connect({ port: server.address().port, host: '127.0.0.1' });
@@ -34,7 +34,7 @@ const c: ParityCase = {
       s.on('close', () => log.push('close'));
       await new Promise((r) => s.on('connect', r));
       get('/fast');
-      await Promise.race([new Promise((r) => s.on('close', r)), wait(4000)]);
+      await new Promise((r) => s.on('close', r));
       console.log(log.join(' | '));
       console.log('served: ' + served.join(' '));
       s.destroy(); server.close(); server.closeAllConnections();
