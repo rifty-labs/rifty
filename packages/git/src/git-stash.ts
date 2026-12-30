@@ -137,7 +137,7 @@ export async function stashChanges(
   const emptyDirs: string[] = [];
   // Each file written is converted as the index will have it: with the edits in.
   const pending = (path: string) => {
-    const edit = edits.findLast((edit) => edit.path === path);
+    const edit = new Map(edits.map((edit) => [edit.path, edit])).get(path);
     return edit && (edit.target?.bytes ?? null);
   };
   const lineEnds = once(() => LineEnds.open(fileFs, dir, repo.gitdir, pending));
