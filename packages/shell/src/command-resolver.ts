@@ -11,10 +11,7 @@
  * visible immediately. A path or `PATH` candidate is walked as execve walks it
  * (`reach`: a link followed where it stands, `..` after it physical); the file
  * is handed on by the pathname as written (`entry/name`), as dash execs a PATH
- * hit; the executable bit is carried, not enforced (ADR-0596), but a bash script without it is
- * passed over (bash's search, execvp's EACCES), its first one kept as the answer when nothing runs.
- * Naming a command (`command -v`, `which`) takes the first such hit, as starting one in bash does;
- * only dash's start (`run`: execvp) goes on past a file whose `#!` interpreter does not start.
+ * hit; the executable bit is carried, not enforced (ADR-0596).
  */
 
 import type { FsSync } from '@riftydev/vfs';
@@ -27,7 +24,7 @@ import {
 import {
   deniedBash,
   executable,
-  interpreterFault,
+  lacksInterpreter,
   pathDirectories,
   programDirName,
 } from './executable-file.ts';
@@ -46,21 +43,12 @@ export type CommandResolution =
       readonly source: 'direct' | 'path' | 'bin';
       /** A bash script without its execute bit: the error of a start, not a program. */
       readonly denied?: boolean;
-      /** The upward `.bin` search's first file of the name, passed over: npx's bin directory. */
-      readonly passed?: string;
     }
   | {
       readonly kind: 'miss';
       readonly reason: MissReason;
     };
-/** `denied`: execve's EACCES at the `#!` interpreter of each file found. */
-export type MissReason =
-  | 'bare'
-  | 'missing-path'
-  | 'not-directory'
-  | 'directory'
-  | 'loop'
-  | 'denied';
+export type MissReason = 'bare' | 'missing-path' | 'not-directory' | 'directory' | 'loop';
 
 function errorCode(error: unknown): string | undefined {
   return typeof error === 'object' && error !== null && 'code' in error
@@ -73,14 +61,13 @@ function parentPath(path: string): string {
   return slash <= 0 ? '/' : path.slice(0, slash);
 }
 
-/** The regular file at `path` (absent or a non-file: `undefined`). */
-function regularFile(fs: FsSync, path: string): { mode?: number } | undefined {
+/** A regular file is at `path` (absent or a non-file: `false`). */
+function regularFile(fs: FsSync, path: string): boolean {
   try {
-    const stat = fs.statSync(path);
-    return stat.isFile ? stat : undefined;
+    return fs.statSync(path).isFile;
   } catch (error) {
     const code = errorCode(error);
-    if (code === 'ENOENT' || code === 'ENOTDIR') return undefined;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
     throw error;
   }
 }
@@ -89,8 +76,10 @@ export class CommandResolver {
   constructor(
     private readonly registered: ReadonlyMap<string, ShellCommand>,
     private readonly fileSystem: () => FsSync,
-    /** `/bin/sh`'s search: `PATH` only, a program dir's program among its files. */
+    /** `/bin/sh`'s search (dash `execvp`): `PATH` only, past a file whose interpreter is absent. */
     private readonly binSh = false,
+    /** A bash process: stops at the first executable file, though its interpreter is absent. */
+    private readonly bash = false,
   ) {}
 
   resolve(
@@ -99,37 +88,16 @@ export class CommandResolver {
     env: Readonly<Record<string, string>> = {},
     /** Programs only: `exec`. */
     exec = false,
-    /** What a dash starts: past a file whose interpreter does not start (execvp). */
-    run = false,
   ): CommandResolution {
-    if (this.binSh) return this.resolveBinSh(name, cwd, env, exec, run);
+    if (this.binSh) return this.resolveBinSh(name, cwd, env, exec);
     // bash is a file on PATH: a project's own may come first, and `$BASH` is the one found.
     const command = name === 'bash' ? undefined : this.registered.get(name);
     if (command) return { kind: 'registered', command };
 
-    if (name.includes('/')) return this.resolveDirect(name, cwd, run);
-    if (run && env.PATH !== undefined) {
-      const found = this.resolveProgram(name, cwd, env, run, exec);
-      if (found.kind !== 'miss') return found;
-      const bin = this.resolveBin(name, cwd, run);
-      return bin.kind === 'file' && !bin.denied ? bin : found;
-    }
-    return this.resolvePath(name, cwd, env) ?? this.resolveBin(name, cwd, run);
-  }
-
-  /**
-   * How a search takes a file it found, the one rule of each: fit; `denied`, passed over for its
-   * execute bit; or execve's error at its interpreter, which a dash's start (`run`) goes on past.
-   */
-  private verdict(
-    found: { readonly path: string; readonly stat?: { mode?: number } },
-    cwd: string,
-    run = false,
-  ): 'fit' | 'denied' | 'ENOENT' | 'EACCES' {
-    const fs = this.fileSystem();
-    // A typed line stops at a broken one without its bit (path-and-exec-file.test.ts).
-    if (deniedBash(fs, found, this.binSh || run)) return 'denied';
-    return (run && interpreterFault(fs, cwd, found.path)) || 'fit';
+    if (name.includes('/')) return this.resolveDirect(name, cwd);
+    const found = this.resolvePath(name, cwd, env);
+    if (found !== null) return found;
+    return this.resolveBin(name, cwd);
   }
 
   /** A registered command that is also a program file (`cat`, `echo`, `node`, `ps`); not `cd`, `help`. */
@@ -145,53 +113,40 @@ export class CommandResolver {
     cwd: string,
     env: Readonly<Record<string, string>>,
     exec: boolean,
-    run: boolean,
   ): CommandResolution {
     const builtin = !exec && DASH_BUILTIN_NAMES.has(name) ? this.registered.get(name) : undefined;
     if (builtin) return { kind: 'registered', command: builtin };
-    return this.resolveProgram(name, cwd, env, run, exec);
+    return this.resolveProgram(name, cwd, env);
   }
 
-  /** A file or this machine's program on `PATH`; no builtin, no upward `.bin`. `run`: execvp's. */
+  /** `execvp`'s search: a file or this machine's program on `PATH`; no builtin, no upward `.bin`. */
   resolveProgram(
     name: string,
     cwd: string,
     env: Readonly<Record<string, string>>,
-    run = false,
-    exec = false,
   ): CommandResolution {
-    if (name.includes('/')) return this.resolveDirect(name, cwd, run);
+    if (name.includes('/')) return this.resolveDirect(name, cwd);
     const fs = this.fileSystem();
     // What stands there without running: the search goes on, the last one is the error.
     let denied: CommandResolution | undefined;
     let reason: MissReason = name === '' ? 'directory' : 'bare';
-    let failed: MissReason | undefined;
     for (const spelled of spellings(name, env.PATH ?? '')) {
       const reached = reach(fs, cwd, spelled);
       if (reached.kind === 'file') {
-        const file = { kind: 'file', path: reached.path, spelled, source: 'path' } as const;
-        const verdict = this.verdict(reached, cwd, run);
-        if (verdict === 'fit') return file;
-        if (verdict === 'denied') {
-          // After a directory bash's search keeps none.
-          if (reason !== 'directory') denied ??= { ...file, denied: true };
-          continue;
-        }
-        // dash's search by name starts at the first file with its bit, its `exec` at the first entry.
-        if (!failed && !exec) {
-          denied = undefined;
-          reason = 'bare';
-        }
-        failed = verdict === 'EACCES' ? 'denied' : (failed ?? 'bare');
+        if (deniedBash(fs, reached))
+          denied ??= { kind: 'file', path: reached.path, spelled, source: 'path', denied: true };
+        else if (
+          (this.bash && executable(reached.stat ?? {})) ||
+          !lacksInterpreter(fs, reached.path)
+        )
+          return { kind: 'file', path: reached.path, spelled, source: 'path' };
       } else if (reached.kind !== 'missing') reason = 'directory';
       else if (reached.path) {
         const program = this.program(programDirName(reached.path) ?? '');
         if (program) return { kind: 'registered', command: program, spelled };
       } else if (reached.code === 'ELOOP') reason = 'loop';
     }
-    if (!failed) return denied ?? { kind: 'miss', reason };
-    // A file it started and could not: execve's error, any EACCES of the search before an ENOENT.
-    return { kind: 'miss', reason: denied || reason === 'directory' ? 'denied' : failed };
+    return denied ?? { kind: 'miss', reason };
   }
 
   /** POSIX `PATH` search; `null` when `PATH` is unset or holds no such file. */
@@ -208,7 +163,7 @@ export class CommandResolver {
       const reached = reach(fs, cwd, spelled);
       if (reached.kind === 'file') {
         const file = { kind: 'file', path: reached.path, spelled, source: 'path' } as const;
-        if (this.verdict(reached, cwd) === 'fit') return file;
+        if (!deniedBash(fs, reached)) return file;
         denied ??= { ...file, denied: true };
       }
       if (name === 'bash' && reached.kind === 'missing' && programDirName(reached.path ?? ''))
@@ -217,27 +172,16 @@ export class CommandResolver {
     return denied;
   }
 
-  /** Each ancestor's `node_modules/.bin` as a `PATH` entry after `PATH`'s, spelled absolute. */
-  resolveBin(name: string, cwd: string, run = false): CommandResolution {
+  resolveBin(name: string, cwd: string): CommandResolution {
     if (name === '') return { kind: 'miss', reason: 'bare' };
 
     const fs = this.fileSystem();
-    let denied: Extract<CommandResolution, { kind: 'file' }> | undefined;
-    let past = false;
     let dir = normalizePath(cwd);
     for (;;) {
       const candidate = joinPath(dir, 'node_modules', '.bin', name);
-      const stat = regularFile(fs, candidate);
-      if (stat) {
-        const file = { kind: 'file', path: candidate, spelled: candidate, source: 'bin' } as const;
-        const verdict = this.verdict({ path: candidate, stat }, cwd, run);
-        // Past one that does not start, a file without its bit is no answer, though it starts here.
-        if (verdict === 'fit' && (!past || executable(stat)))
-          return denied ? { ...file, passed: denied.path } : file;
-        past = true;
-        if (verdict === 'denied') denied ??= { ...file, denied: true };
-      }
-      if (dir === '/') return denied ?? { kind: 'miss', reason: 'bare' };
+      if (regularFile(fs, candidate))
+        return { kind: 'file', path: candidate, spelled: candidate, source: 'bin' };
+      if (dir === '/') return { kind: 'miss', reason: 'bare' };
       dir = parentPath(dir);
     }
   }
@@ -268,18 +212,12 @@ export class CommandResolver {
     }
   }
 
-  /**
-   * A name with `/`, walked as execve walks it; an absent program dir's program is this machine's.
-   * `run`: execvp's start.
-   */
-  private resolveDirect(name: string, cwd: string, run = false): CommandResolution {
+  /** A name with `/`, walked as execve walks it; an absent program dir's program is this machine's. */
+  private resolveDirect(name: string, cwd: string): CommandResolution {
     const fs = this.fileSystem();
     const reached = reach(fs, cwd, name);
     if (reached.kind === 'file') {
-      const verdict = this.verdict(reached, cwd, run);
-      if (verdict === 'ENOENT') return { kind: 'miss', reason: 'missing-path' };
-      if (verdict === 'EACCES') return { kind: 'miss', reason: 'denied' };
-      const denied = verdict === 'denied';
+      const denied = deniedBash(fs, reached);
       return { kind: 'file', path: reached.path, spelled: name, source: 'direct', denied };
     }
     if (reached.kind === 'dir') return { kind: 'miss', reason: 'directory' };

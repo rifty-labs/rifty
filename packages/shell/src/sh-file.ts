@@ -7,8 +7,8 @@
 import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
-import { type Admitted, envMissMessage, startFile } from './executable-file.ts';
-import { physicalCwd } from './program-dirs.ts';
+import { type Admitted, envMissMessage, executable, startFile } from './executable-file.ts';
+import { physicalCwd, reach } from './program-dirs.ts';
 import { parseLine } from './script-syntax.ts';
 import { shText } from './sh-open.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from './types.ts';
@@ -27,6 +27,20 @@ export function checkShFile(path: string, bytes: Uint8Array): void {
   } catch (error) {
     if (!(error instanceof ScriptSyntaxError)) throw error;
   }
+}
+
+const EXECVE = {
+  ENOENT: 'No such file or directory',
+  ENOTDIR: 'Not a directory',
+  ELOOP: 'Too many levels of symbolic links',
+};
+
+/** Why `execve` does not start `interpreter`, no program of this machine (a script there: its own). */
+function interpreterError(fs: FsSync, cwd: string, interpreter: string): string {
+  const there = reach(fs, cwd, interpreter);
+  if (there.kind === 'missing') return EXECVE[there.code];
+  const script = there.kind === 'file' && executable(there.stat ?? {});
+  return script ? EXECVE.ENOENT : 'Permission denied';
 }
 
 export type FileExecutor = (
@@ -56,19 +70,13 @@ export async function runFile(
   args: string[],
   ctx: CommandContext,
   externalNpx: boolean,
-  /** `name`: the bash process (`$0`) whose diagnostic this is; `exec`: its `exec` started it. */
+  /** `name`: the bash process (`$0`) that starts it; `exec`: by its `exec`. */
   diagnostic?: { where: string; name?: string; exec?: boolean },
 ): Promise<ShellCommandResult> {
   const { path } = file;
   const noExecutor = () => {
     ctx.stderr.write(`${cmd}: cannot execute ${path}: no Node executor configured\n`);
     return 126;
-  };
-  /** The file as bash names it: as found; by its `exec`, the full pathname. */
-  const named = () => {
-    const { spelled } = file;
-    if (!diagnostic?.name || !diagnostic.exec || spelled.startsWith('/')) return spelled;
-    return `${ctx.cwd === '/' ? '' : ctx.cwd}/${spelled.replace(/^\.\//u, '')}`;
   };
   let started: ReturnType<typeof startFile>;
   try {
@@ -80,7 +88,7 @@ export async function runFile(
   if (!execBin && (started.kind === 'sh' || started.kind === 'sh-words')) return noExecutor();
   switch (started.kind) {
     case 'denied':
-      ctx.stderr.write(`${diagnostic?.where ?? ''}${named()}: Permission denied\n`);
+      ctx.stderr.write(`${diagnostic?.where ?? ''}${file.spelled}: Permission denied\n`);
       return 126;
     case 'bash':
       return own.bash([...started.argv], { ...ctx, argv0: cmd, executable: started.path });
@@ -111,19 +119,30 @@ export async function runFile(
     case 'env-miss':
       ctx.stderr.write(envMissMessage(started.program, started.denied));
       return started.denied ? 126 : 127;
-    case 'no-interpreter': {
-      const { interpreter, denied } = started;
-      const cr = interpreter.endsWith('\r');
-      const shown = cr ? `${interpreter.slice(0, -1)}^M` : interpreter;
-      const words = `${shown}: bad interpreter: ${denied ? 'Permission denied' : 'No such file or directory'}`;
-      if (diagnostic?.name !== undefined) {
-        ctx.stderr.write(`${diagnostic.name}: ${named()}: ${words}\n`);
+    case 'no-interpreter':
+      if (diagnostic?.name !== undefined && !cmd.includes('/')) {
+        // bash at a PATH hit: what it reads, without the line; the file found, by `exec` in full.
+        const reader = diagnostic.where.replace(/line \d+: $/u, '');
+        const { spelled } = file;
+        const full = diagnostic.exec && !spelled.startsWith('/');
+        const named = full ? joinPath(ctx.cwd, spelled) : spelled;
+        const shown = started.interpreter.replace(/\r$/u, '^M');
+        const why = interpreterError(fs, ctx.cwd, started.interpreter);
+        ctx.stderr.write(`${reader}${named}: ${shown}: bad interpreter: ${why}\n`);
         return 126;
       }
-      // Declared (bash-path-interpreter.test.ts): typed, the name as typed; an absent one is 127.
-      ctx.stderr.write(`${cmd}: ${words}\n`);
-      return cr || denied ? 126 : 127;
-    }
+      if (started.interpreter.endsWith('\r')) {
+        const prefix = diagnostic?.name ? `${diagnostic.name}: ` : '';
+        ctx.stderr.write(
+          `${prefix}${cmd}: ${started.interpreter.slice(0, -1)}^M: bad interpreter: No such file or directory\n`,
+        );
+        return 126;
+      }
+      // `/bin/sh` (dash) reports the failed execve as a miss: 127.
+      ctx.stderr.write(
+        `${cmd}: ${started.interpreter}: bad interpreter: No such file or directory\n`,
+      );
+      return 127;
     case 'shell-command':
       throw new NotImplementedError(
         'shell.exec.env-command',

@@ -1,10 +1,10 @@
 #!/bin/sh
 # Records bash-path-interpreter-5.3.9.json: the host rows of tests/bash-path-interpreter.test.ts,
-# answered by GNU bash 5.3.9 on CI's userland (ubuntu 24.04: dash, GNU env, which, xargs).
+# answered by GNU bash 5.3.9 on CI's userland (ubuntu 24.04: dash, GNU env, which).
 # Re-capture is a reviewed act.
 #   packages/shell/fixtures/bash/capture-bash-path-interpreter.sh /path/to/bash-5.3.9
 # The binary runs in the container as its /usr/bin/bash (/bin/bash); it needs glibc <= 2.39.
-# Node and npm: the ones on this PATH, mounted read-only.
+# Node: the one on this PATH, mounted read-only.
 set -eu
 bash53=$(realpath "${1:?usage: $0 /path/to/bash-5.3.9}")
 [ "$("$bash53" -c 'echo "$BASH_VERSION"')" = '5.3.9(1)-release' ] || {

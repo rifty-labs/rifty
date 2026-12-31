@@ -179,8 +179,7 @@ export function npx(
     assertCommand?.(bin, argv);
     if (selected.kind !== 'file') return fail(`sh: 1: ${bin}: not found\n`, 127);
     const file = selected;
-    // The first `.bin` that holds the name is npm's, though its file lacks its bit.
-    return started(file.passed ?? file.path, async (script) => {
+    return started(file.path, async (script) => {
       // npm's sh starts it: by its `#!` line, node options included.
       const own = { ...ctx, cwd: script.cwd, env: asSh(script).env };
       const exit = await (execBin && startsNativeNode(fileSystem(), file.path, own)

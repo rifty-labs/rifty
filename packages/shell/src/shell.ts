@@ -30,7 +30,7 @@ import { bashCmd, shCmd, shFileHere } from './commands/sh.ts';
 import { timeoutCmd } from './commands/timeout.ts';
 import { xargsCmd } from './commands/xargs.ts';
 import { Replaced } from './exec-commands.ts';
-import { type Admitted, DEFAULT_PATH } from './executable-file.ts';
+import { type Admitted, DEFAULT_PATH, lacksInterpreter } from './executable-file.ts';
 import {
   Display,
   type Fds,
@@ -192,6 +192,7 @@ export class Shell {
       this.commands,
       () => this.activeFileSystem(),
       this.binSh,
+      !!this.bashStart,
     );
     const builtins = builtinCommands(
       {
@@ -439,10 +440,8 @@ export class Shell {
     name: string,
     { state, search, standard }: Pick<Call, 'state' | 'search' | 'standard'>,
     exec = false,
-    /** To start it as execvp does: on past a file whose interpreter does not start. */
-    run = false,
   ): CommandResolution {
-    const found = this.commandResolver.resolve(name, state.cwd, searchOn(search), exec, run);
+    const found = this.commandResolver.resolve(name, state.cwd, searchOn(search), exec);
     const own = standard && found.kind === 'file' && found.source === 'bin';
     return own ? { kind: 'miss', reason: 'bare' } : found;
   }
@@ -750,15 +749,16 @@ export class Shell {
   private resolve(call: Call, exec: boolean): ShellCommand | number {
     const { name: cmd, state } = call;
     const dash = !this.bash;
-    // A dash starts as execvp does; a bash stops at the file it found.
-    const found = this.find(cmd, call, exec, dash);
+    const fs = this.activeFileSystem();
+    const found = this.find(cmd, call, exec);
     // `cd`, `help`, `jobs` are the shell's alone.
     if (found.kind === 'registered' && !(exec && BUILTIN_ONLY.has(cmd))) {
       if (found.command === this.commands.get('bash'))
         return (args, ctx) => found.command(args, { ...ctx, executable: found.spelled ?? cmd });
       return found.command;
     }
-    if (found.kind !== 'file' || (dash && found.denied)) {
+    // To a dash a file whose interpreter is missing is not there.
+    if (found.kind !== 'file' || (dash && (found.denied || lacksInterpreter(fs, found.path)))) {
       if (!exec && isMissingBuiltin(cmd, !dash))
         throw new NotImplementedError('shell.builtin', cmd);
       const denied = found.kind === 'file' && found.denied ? 'directory' : 'bare';

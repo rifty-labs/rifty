@@ -44,34 +44,6 @@ it('npm 11.21.3 exits silently for an invalid loglevel', async () => {
   expect({ code, out }).toEqual({ code: 1, out: '' });
 });
 
-it('the first .bin that holds the name is first on PATH, though a parent runs it (npm 11.21.3)', async () => {
-  const fsSync = new LinkResolvingFsSync(createMemoryFs().fsSync);
-  // Recorded beside npm: `npx --no-install outer`, packages/shell/tests/bash-path-interpreter.test.ts.
-  for (const [path, text, mode] of [
-    ['/p/w/package.json', '{"name":"w","version":"1.0.0"}', 0o644],
-    ['/p/w/node_modules/.bin/outer', '#!/bin/bash\necho ran\n', 0o644],
-    ['/p/node_modules/.bin/outer', '#!/bin/bash\nhelper\n', 0o755],
-    ['/p/w/node_modules/.bin/helper', '#!/bin/bash\necho helper of w\n', 0o755],
-    ['/p/node_modules/.bin/helper', '#!/bin/bash\necho helper of the parent\n', 0o755],
-  ] as const) {
-    fsSync.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
-    fsSync.writeFileSync(path, new TextEncoder().encode(text), mode);
-  }
-  const shell = new Shell({
-    cwd: '/p/w',
-    env: { PATH: '/usr/bin:/bin', HOME: '/home/u' },
-    fileSystem: fsSync,
-    npxContext: localNpxContext,
-    execBin: async () => 0,
-  });
-  const { exitCode, stdout, stderr } = await shell.run('npx --no-install outer');
-  expect({ exitCode, stdout, stderr }).toEqual({
-    exitCode: 0,
-    stdout: 'helper of w\n',
-    stderr: '',
-  });
-});
-
 const MONOREPO = {
   '/app/package.json': '{"name":"root","version":"1.0.0","workspaces":["ws/*"]}',
   '/app/ws/a/package.json': '{"name":"a","version":"1.0.0"}',
