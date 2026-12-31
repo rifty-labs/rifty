@@ -141,7 +141,7 @@ function sectionsOf(text: string): Section[] {
   const cut = lines.pop() as string;
   const blank = (line: string) => line === '' || line === '\r';
   // Header lines rifty does not read.
-  const unread = /^(index |(dis)?similarity index |old mode \d+\r?$)/;
+  const unread = /^(index |(dis)?similarity index )/;
   const sections: Section[] = [];
   let current: Section | undefined;
   // git ends a patch at a blank line, and at one it does not know. What follows, up to the next patch, it
@@ -184,7 +184,7 @@ function sectionsOf(text: string): Section[] {
     const names =
       line.startsWith('--- ') &&
       lines[i + 1]?.startsWith('+++ ') &&
-      ((!current?.named && !ended) || (lines[i + 2] ?? cut).startsWith('@@ -'));
+      ((!current?.named && !ended) || lines[i + 2]?.startsWith('@@ -'));
     if (names) {
       // A patch in the text of what could not be read, or another file: not to be told apart.
       if (current?.refused !== undefined && (current.named || ended))
@@ -216,10 +216,19 @@ function sectionsOf(text: string): Section[] {
       i = last;
       continue;
     }
+    if (current.hunks.length > 0 || current.head === undefined) {
+      // No header line here.
+      if (line.startsWith('\\')) current.refused ??= 'no-newline';
+      else {
+        if (!unread.test(line)) current.refused ??= 'format';
+        ended = true;
+      }
+      continue;
+    }
     // A name without the other one: git finds none for the file.
     if (line.startsWith('--- ') && !current.named && !current.sole && !current.moved)
       throw refusal('format');
-    const sole = /^(new|deleted) file mode (\d+)\r?$/.exec(line);
+    const sole = /^(new|deleted) file mode ([0-7]{6})\r?$/.exec(line);
     const moved = /^(rename|copy) (?:from|to) (.*?)\r?$/.exec(line);
     if (sole) {
       current.sole = sole[1] as 'new' | 'deleted';
@@ -230,9 +239,12 @@ function sectionsOf(text: string): Section[] {
       if (moved[2]?.startsWith('"')) throw refusal('path');
       current.moved = [...(current.moved ?? []), moved[2] as string];
       if (/^(rename|copy) to /.test(line)) current.refused ??= moved[1] as string;
-    } else if (line.startsWith('new mode ')) current.refused ??= 'mode';
-    else if (/^(Binary files |GIT binary patch)/.test(line)) current.refused ??= 'binary';
-    else if (line.startsWith('\\') && current.hunks.length > 0) current.refused ??= 'no-newline';
+    } else if (/^old mode 100[0-7]{3}\r?$/.test(line)) {
+      // git writes both. One alone is no change.
+      if (!/^new mode 100[0-7]{3}\r?$/.test(lines[++i] ?? '')) throw refusal('mode');
+      current.refused ??= 'mode';
+    } else if (/^(Binary files .* differ$|GIT binary patch)/.test(line))
+      current.refused ??= 'binary';
     else if (!unread.test(line)) {
       current.refused ??= 'format';
       ended = true;
@@ -293,15 +305,19 @@ export function readPatch(text: string, directory: string): PatchFile[] {
       file.oldPath &&= `${directory}/${file.oldPath}`;
       file.newPath &&= `${directory}/${file.newPath}`;
     }
-    // git stops at a patch that changes nothing, and at what is wrong in a file it leaves out.
-    const changes = file.hunks.length > 0 || file.sole || file.moved?.[1];
-    if (!changes && (file.refused ?? 'format') === 'format') throw refusal('format');
+    // git stops at a patch that changes nothing, also of a file it leaves out.
+    const changes =
+      file.hunks.length > 0 ||
+      (file.sole && !(file.named && file.refused === undefined)) ||
+      file.moved?.[1] ||
+      file.refused === 'mode' ||
+      file.refused === 'binary';
+    if (!changes) throw refusal(file.refused ?? 'format');
     const names = file.moved ?? [file.oldPath, file.newPath];
     if (names.every((name) => name === null)) throw refusal('path');
     if (!names.some((name) => name !== null && below(name))) continue;
     if (file.refused !== undefined) throw refusal(file.refused);
-    if ((file.named && file.hunks.length === 0) || (file.stray && directory !== ''))
-      throw refusal('format');
+    if (file.stray && directory !== '') throw refusal('format');
     files.push(file);
   }
   return files;
