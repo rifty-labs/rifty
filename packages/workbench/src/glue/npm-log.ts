@@ -28,10 +28,8 @@ export interface NpmLog {
   /** npm's own stdout: progress, summary, script banner. */
   output(text: string): void;
   warn(text: string): void;
-  /** A failure npm meets too. */
+  /** A failure npm meets too. rifty's own refusals go to `ctx.stderr`, at every level. */
   error(text: string): void;
-  /** rifty's own, at every level. */
-  refusal(text: string): void;
 }
 
 /** What the built-in npm prints at its `loglevel`, redacted as npm's display does. */
@@ -45,7 +43,6 @@ export function npmLog(ctx: NpmOutput): NpmLog {
     output: from('error', ctx.stdout),
     warn: from('warn', ctx.stderr),
     error: from('error', ctx.stderr),
-    refusal: from('silent', ctx.stderr),
   };
 }
 

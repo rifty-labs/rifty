@@ -1,6 +1,6 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { type JsonLayout, jsonLayout, serializeWithLayout } from '@riftydev/npm-client';
-import { isDirectorySpec, nonRegistrySpec } from '@riftydev/npm-client/internal';
+import { isDirectorySpec } from '@riftydev/npm-client/internal';
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import valid from 'semver/functions/valid.js';
@@ -52,20 +52,20 @@ const DEFAULT_PROJECT_VERSION = '0.0.0';
  */
 export function parseSpec(spec: string): { name: string; range: string } {
   const directUnsupported = unsupportedDependencySpec(spec);
-  if (directUnsupported) throw nonRegistrySpec(directUnsupported, spec);
+  if (directUnsupported) throwUnsupportedDependencySpec(spec, directUnsupported);
   if (spec.startsWith('@')) {
     const at = spec.indexOf('@', 1);
     if (at < 0) return { name: spec, range: '*' };
     const range = spec.slice(at + 1) || '*';
     const unsupported = unsupportedDependencySpec(range);
-    if (unsupported) throw nonRegistrySpec(unsupported, spec);
+    if (unsupported) throwUnsupportedDependencySpec(spec, unsupported);
     return { name: spec.slice(0, at), range };
   }
   const at = spec.indexOf('@');
   if (at < 0) return { name: spec, range: '*' };
   const range = spec.slice(at + 1) || '*';
   const unsupported = unsupportedDependencySpec(range);
-  if (unsupported) throw nonRegistrySpec(unsupported, spec);
+  if (unsupported) throwUnsupportedDependencySpec(spec, unsupported);
   return { name: spec.slice(0, at), range };
 }
 
@@ -114,6 +114,13 @@ function unsupportedDependencySpec(range: string): string | null {
 
 function isGithubShorthand(spec: string): boolean {
   return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:[#@].+)?$/.test(spec);
+}
+
+function throwUnsupportedDependencySpec(spec: string, feature: string): never {
+  throw new NotImplementedError(
+    `npm-client.dependency-spec.${feature}`,
+    `${spec} is outside registry semver/tag installs`,
+  );
 }
 
 export async function readPackageJson(vfs: Vfs, cwd: string): Promise<ProjectPackageJson> {

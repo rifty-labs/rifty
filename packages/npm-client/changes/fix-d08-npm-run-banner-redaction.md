@@ -1,1 +1,0 @@
-- The refusal of a dependency that is not of a registry sets an address in it apart (`dependency a@ https://…`), so that npm's redaction hides its password.

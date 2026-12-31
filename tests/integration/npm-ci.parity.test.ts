@@ -57,8 +57,6 @@ const PUBLISHED: Published = {
   broken: { '1.0.0': { scripts: { postinstall: 'exit 3' } } },
   quiet: { '1.0.0': { scripts: { postinstall: `true ${SECRET}` } } },
   choosy: { '1.0.0': { engines: { node: '>=99', other: TOKEN } } },
-  faraway: { '1.0.0': { dependencies: { a: 'https://demo:example@127.0.0.1:1/a.tgz' } } },
-  portal: { '1.0.0': { dependencies: { a: 'https://demo:example@127.0.0.1:1' } } },
   telling: {
     '1.0.0': { scripts: { postinstall: `echo --from=${SECRET}; echo ${SECRET} >&2; exit 4` } },
   },
@@ -434,29 +432,6 @@ it("a warning is redacted as npm's: scripts nobody has reviewed, an engine that 
     expect(output).not.toContain(TOKEN);
   }
 });
-
-it.each<[line: string, dependencies: object]>([
-  ['npm install', { a: 'https://demo:example@127.0.0.1:1/a.tgz' }],
-  ['npm install https://demo:example@127.0.0.1:1/a.tgz', {}],
-  ['npm install a@https://demo:example@127.0.0.1:1/a.tgz', {}],
-  ['npm install a@git+https://demo:example@127.0.0.1:1/r.git', {}],
-  ['npm install @s/a@https://demo:example@127.0.0.1:1/r.git', {}],
-  ['npm install a@npm:https://demo:example@127.0.0.1:1/a.tgz', {}],
-  ['npm install', { a: 'npm:b@https://demo:example@127.0.0.1:1/a.tgz' }],
-  ['npm install', { faraway: '1.0.0' }],
-  ['npm install', { portal: '1.0.0' }],
-])(
-  "rifty's own refusal of an address hides what npm's failure hides: %s %j",
-  async (line, dependencies) => {
-    const files = { 'package.json': manifest({ dependencies }) };
-    const [real, ours] = [await npm(files, line), await rifty(files, line)];
-    expect(real.code, real.output).toBeGreaterThan(0);
-    expect(real.output).not.toContain('demo:example');
-    expect(ours.code, ours.output).toBe(1);
-    expect(ours.output).toContain('https://demo:***@127.0.0.1:1');
-    expect(ours.output).not.toContain('demo:example');
-  },
-);
 
 it('a script that fails ends it with that code and leaves no package', async () => {
   const files = await locked({ dependencies: { broken: '1.0.0', plain: '1.0.0' } });

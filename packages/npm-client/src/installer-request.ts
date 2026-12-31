@@ -9,7 +9,6 @@ import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import type { InstallOptions } from './installer.ts';
-import { nonRegistrySpec } from './non-registry-spec.ts';
 import { parseNpmAlias } from './npm-alias.ts';
 import { type OverrideMap, hasNested, withoutNested } from './overrides.ts';
 
@@ -180,7 +179,10 @@ function assertRegistryDependencySpecs(
     const feature = unsupportedDependencyName(name) ?? unsupportedDependencySpec(range);
     if (feature) {
       // TODO(backlog: npm-client/tar-symlink-and-nonregistry-dep-tracking)
-      throw nonRegistrySpec(feature, `${name}@${range}`);
+      throw new NotImplementedError(
+        `npm-client.dependency-spec.${feature}`,
+        `${name}@${range} is outside registry semver/tag installs`,
+      );
     }
   }
 }
@@ -191,7 +193,10 @@ function assertRegistryOverrideTargets(overrides: OverrideMap | undefined): void
     const feature = unsupportedOverrideTargetSpec(target);
     if (!feature) continue;
     // TODO(backlog: npm-client/tar-symlink-and-nonregistry-dep-tracking)
-    throw nonRegistrySpec(feature, `${name} -> ${target}`, 'override');
+    throw new NotImplementedError(
+      `npm-client.dependency-spec.${feature}`,
+      `override ${name} -> ${target} is outside registry semver/tag installs`,
+    );
   }
 }
 
