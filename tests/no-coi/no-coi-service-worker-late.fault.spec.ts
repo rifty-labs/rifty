@@ -195,3 +195,38 @@ test("[fault: silent-peer] a late answer from a service worker without preview r
     site.close();
   }
 });
+
+test("[fault: provenance-lie] a late answer beside an earlier active service worker with other parts: the sandbox tells its own worker's parts, not the outgoing one's", async ({
+  context,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  // Both ways at once: they wait the same 30 s.
+  const late = async (earlier: string, script: string) => {
+    const site = await startSite(baseURL as string, script);
+    const page = await context.newPage();
+    try {
+      await page.goto(`${site.url}/no-coi-harness.html`);
+      await page.evaluate(
+        (earlier) => navigator.serviceWorker.register(earlier, { scope: '/', type: 'module' }),
+        earlier,
+      );
+      await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated');
+      await recordRegistrations(page);
+      expect(await open(page, 'sandbox', script)).toBe(silent(script));
+      site.answer();
+      await answered(page, 'sandbox');
+      const told = await preview(page, 'sandbox');
+      await page.evaluate(() => (globalThis as Opened).opened.sandbox?.dispose());
+      return told;
+    } finally {
+      await page.close();
+      site.close();
+    }
+  };
+  const [routing, without] = await Promise.all([late(SET_SW, '/sw.js'), late('/sw.js', SET_SW)]);
+  expect({ routing, without }).toEqual({
+    routing: { hmr: { feature: 'toolchain.dev-hmr', status: 'working' }, started: 'started' },
+    without: REFUSED,
+  });
+});
