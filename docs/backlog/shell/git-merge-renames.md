@@ -17,10 +17,10 @@ without resolving competing matches. It can also refuse a clean merge. For examp
 
 It refuses a swap too: `a/1` becomes `b/1` on one side, `b/2` becomes `a/2` on the other. Git leaves both and warns.
 
-Above 100,000 candidate pairs, both sides together, rifty refuses (`git.<verb>.rename-limit`). Git 2.53.0 compares up to `merge.renameLimit`
-squared on each side, 49,000,000 by default, then merges without the comparison and warns. So 10 files deleted on both sides
-beside 10,001 unrelated new ones merge in git and are refused here. `merge.renameLimit` and
-`diff.renameLimit` are not read: with a small one git merges, both names in the commit, what rifty refuses.
+rifty compares contents up to 100,000 pairs on each side, git up to `merge.renameLimit` squared, 49,000,000 by default.
+Past its limit rifty goes on as git past its own: exact moves and files of the same name still count, the rest merges
+with a warning. Between the two limits git still stops: 10 files deleted on both sides beside 10,001 new ones, one of
+them a deleted file with a line more, are rename/delete in git and a merge with a warning here.
 
 In a base with `f`, `d/e` and more:
 

@@ -53,6 +53,7 @@ import {
   renderMergeError,
   renderNetworkError,
   takeMergeFlag,
+  warnTo,
 } from './_git-merge.ts';
 import { doMv, movesOf, parseMv } from './_git-mv.ts';
 import {
@@ -784,7 +785,14 @@ async function doMerge(g: Git, args: string[], ctx: CommandContext): Promise<num
   if (!theirs) return renderCheckoutError(new NotImplementedError('git.merge.no-target'), ctx);
   try {
     const { author, committer } = await bothFrom(g, ctx.env);
-    const res = await g.merge({ theirs, author, committer, cwd: ctx.cwd, ...flags });
+    const res = await g.merge({
+      theirs,
+      author,
+      committer,
+      cwd: ctx.cwd,
+      warn: warnTo(ctx),
+      ...flags,
+    });
     if (res.alreadyMerged) ctx.stdout.write('Already up to date.\n');
     else if (res.fastForward) ctx.stdout.write('Fast-forward\n');
     else if (res.mergeCommit) ctx.stdout.write(`Merge made by the 'ort' strategy.\n`);
@@ -813,6 +821,7 @@ async function doCherryPick(g: Git, args: string[], ctx: CommandContext): Promis
       oid,
       committer: await committerFrom(g, ctx.env),
       cwd: ctx.cwd,
+      warn: warnTo(ctx),
     });
     const branch = (await g.currentBranch()) ?? 'HEAD';
     const { subject } = splitMessage((await g.log({ depth: 1 }))[0]?.message ?? '');
@@ -1274,7 +1283,13 @@ async function doNetwork(
         await g.fetch({ ...target, ...(tags ? { tags: true } : {}) });
         break;
       case 'pull':
-        await g.pull({ ...target, ...how, ...(await bothFrom(g, ctx.env)), cwd: ctx.cwd });
+        await g.pull({
+          ...target,
+          ...how,
+          ...(await bothFrom(g, ctx.env)),
+          cwd: ctx.cwd,
+          warn: warnTo(ctx),
+        });
         break;
     }
     return 0;

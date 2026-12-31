@@ -342,35 +342,114 @@ it('files moved alike on both sides are not compared', async () => {
   expect(reread('rev-parse', 'HEAD^{tree}')).toEqual(oracle('rev-parse', 'HEAD^{tree}'));
 });
 
-it.each([false, true])('large shared deletion (exact move %s)', async (exact) => {
-  const { oracle, rifty, write, takeOver, state } = await pair();
-  const run = (...args: string[]) => expect(oracle(...args).status).toBe(0);
-  for (let i = 0; i < 320; i++) write(`src/${i}`, `original ${i}\n`);
-  run('add', '.');
-  run('commit', '-m', 'files');
-  run('checkout', '-b', 'side');
-  run('rm', '-r', 'src');
-  for (let i = 0; i < 320; i++) {
-    write(`dst/${i}`, exact && i === 319 ? 'original 319\n' : `independent ${i}\n`);
-  }
-  run('add', '.');
-  run('commit', '-m', 'side');
-  run('checkout', 'main');
-  run('rm', '-r', 'src');
-  run('commit', '-m', 'ours');
+/** Both sides delete `old/*`; theirs adds `new/*`, ours what `ours` says. Written past the working tree: thousands. */
+async function many(
+  gone: number,
+  added: number,
+  first: (old: string) => [name: string, content: string] | undefined,
+  { ours = [], common = 0 }: { ours?: [string, string][]; common?: number } = {},
+) {
+  const repo = await pair();
+  const run = (...args: string[]) => expect(repo.oracle(...args).status).toBe(0);
+  const old = (i: number) => Array.from({ length: 5 }, (_, n) => `old ${i} ${n}\n`).join('');
+  const file = (path: string, text: string) =>
+    `M 100644 inline ${path}\ndata ${text.length}\n${text}\n`;
+  const range = (n: number, each: (i: number) => string) =>
+    Array.from({ length: n }, (_, i) => each(i)).join('');
+  const commit = (branch: string, mark: number, from: string) =>
+    `commit refs/heads/${branch}\nmark :${mark}\ncommitter T <t@e> 1700000000 +0000\ndata 1\nx\nfrom ${from}\n`;
+  const alike = range(common, (i) => file(`same/${i}`, `same ${i}\n`));
+  const special = first(old(0));
+  const start = repo.oracle('rev-parse', 'HEAD').stdout.trim();
+  repo.feed(
+    [
+      commit('base', 1, start),
+      range(gone, (i) => file(`old/${i}`, old(i))),
+      commit('ours', 2, ':1'),
+      'D old\n',
+      alike,
+      ours.map(([path, text]) => file(path, text)).join(''),
+      commit('side', 3, ':1'),
+      'D old\n',
+      alike,
+      special ? file(...special) : '',
+      range(added - Number(special !== undefined), (i) => file(`new/x${i}`, `new ${i}\n`)),
+    ].join(''),
+  );
+  run('checkout', '-q', 'ours');
+  return repo;
+}
+const SKIPPED = 'warning: exhaustive rename detection was skipped due to too many files.\n';
+const OURS = `${SKIPPED}warning: rifty compares at most 100000 pairs of files on each side; a file renamed and changed may have gone unnoticed.\n`;
+const none = () => undefined;
+const exact = (old: string): [string, string] => ['new/moved', old];
+const similar = (old: string): [string, string] => ['new/moved', `${old}more\n`];
+const sameName = (old: string): [string, string] => ['new/0', `${old}more\n`];
+/** `git`: its exit code; `words`: what rifty says when it merges, 'git': the words of git. */
+const LIMITS: [string, Parameters<typeof many>, string | undefined, git: number, words?: string][] =
+  [
+    ['100,000 pairs', [10, 10_000, none], undefined, 0, ''],
+    ['100,010 pairs', [10, 10_001, none], undefined, 0, OURS],
+    // The one a git with its larger limit stops at.
+    ['100,010 pairs, one alike', [10, 10_001, similar], undefined, 1, OURS],
+    ['100,010 pairs, one the same', [10, 10_001, exact], undefined, 1],
+    ['100,010 pairs, one alike by the same name', [10, 10_001, sameName], undefined, 1],
+    ['past the limit of git', [7001, 7001, none], undefined, 0, OURS],
+    ['past the limit of git, one alike', [7001, 7001, similar], undefined, 0, OURS],
+    ['past the limit of git, one the same', [7001, 7001, exact], undefined, 1],
+    ['a limit of 1, one alike', [3, 3, similar], 'merge.renameLimit=1', 0, 'git'],
+    ['a limit of 1, one the same', [3, 3, exact], 'merge.renameLimit=1', 1],
+    ['a limit of 1, one alike by the same name', [3, 3, sameName], 'merge.renameLimit=1', 1],
+    ['a limit of 1 for diffs', [3, 3, similar], 'diff.renameLimit=1', 0, 'git'],
+    [
+      'a limit of 1 for diffs, 3 for merges',
+      [3, 3, similar],
+      'diff.renameLimit=1 merge.renameLimit=3',
+      1,
+    ],
+    ['a limit of 0: the default', [3, 3, similar], 'merge.renameLimit=0', 1],
+    [
+      '230 gone and new on both sides, and one more',
+      [230, 1, none, { common: 230 }],
+      undefined,
+      0,
+      '',
+    ],
+  ];
+it.each(LIMITS)('limit: %s', { timeout: 60_000 }, async (_, args, settings, git, words) => {
+  const { oracle, rifty, reread, takeOver, state } = await many(...args);
+  for (const setting of settings?.split(' ') ?? [])
+    expect(oracle('config', ...setting.split('=')).status).toBe(0);
   takeOver();
-  expect(oracle('merge', 'side').status).toBe(exact ? 1 : 0);
-  const before = state();
+  const real = oracle('merge', 'side');
+  expect(real.status).toBe(git);
+  const before = words === undefined ? state() : undefined;
   const mine = await rifty('merge', 'side');
-  expect(mine.status).toBe(128);
-  if (exact) {
+  if (before) {
     expect(mine.stderr).toContain('git.merge.rename-conflict');
-    expect(mine.stderr).toContain('src/319');
-  } else {
-    expect(mine.stderr).toContain('git.merge.rename-limit');
-    expect(mine.stderr).toContain('320 deleted');
-    expect(mine.stderr).toContain('320 added');
-    expect(mine.stderr).toContain('merge in smaller parts');
+    expect(state()).toEqual(before);
+    return;
   }
-  expect(state()).toEqual(before);
+  expect(mine).toMatchObject({ status: 0, stderr: words === 'git' ? real.stderr : words });
+  if (git === 0)
+    expect(reread('rev-parse', 'HEAD^{tree}')).toEqual(oracle('rev-parse', 'HEAD^{tree}'));
+});
+
+it.each(['cherry-pick', 'pull'])('%s warns of the limit as git does', async (verb) => {
+  const { oracle, rifty, takeOver, cwd } = await many(3, 3, similar);
+  expect(oracle('config', 'merge.renameLimit', '1').status).toBe(0);
+  takeOver();
+  let args = ['cherry-pick', 'side'];
+  if (verb === 'pull') {
+    if (!gitHttpBackendAvailable()) return;
+    const { server, port } = await startGitServer(dirname(cwd));
+    onTestFinished(() => void server.close());
+    args = ['pull', '--no-rebase', `http://localhost:${port}/r/.git`, 'side'];
+  }
+  const mine = await rifty(...args);
+  const real = oracle(verb, ...(verb === 'pull' ? ['--no-rebase', '--no-edit', '.'] : []), 'side');
+  expect([mine.status, real.status]).toEqual([0, 0]);
+  const warnings = (text: string) => text.split('\n').filter((line) => line.startsWith('warning'));
+  expect(warnings(mine.stderr)).toEqual(warnings(real.stderr));
+  expect(warnings(mine.stderr)).toHaveLength(2);
 });
