@@ -227,7 +227,15 @@ describe("an outside WebSocket holds the loop until it is closed, as Node's sock
           }
         })(url + path),
     ],
-    ['of the instance', (path) => Object.defineProperty(open(path), 'readyState', own(() => 1))],
+    [
+      'of the instance',
+      (path) =>
+        Object.defineProperty(
+          open(path),
+          'readyState',
+          own(() => 1),
+        ),
+    ],
     [
       'that throws',
       (path) =>
@@ -249,7 +257,11 @@ describe("an outside WebSocket holds the loop until it is closed, as Node's sock
   it('no hold after its close, with a `readyState` put on the prototype', async () => {
     const { prototype } = WebSocket;
     const before = Object.getOwnPropertyDescriptor(prototype, 'readyState') as PropertyDescriptor;
-    Object.defineProperty(prototype, 'readyState', own(() => 1));
+    Object.defineProperty(
+      prototype,
+      'readyState',
+      own(() => 1),
+    );
     try {
       await event(open('/close'), 'close');
       expect(activeRefs()).toBe(0);
@@ -259,7 +271,11 @@ describe("an outside WebSocket holds the loop until it is closed, as Node's sock
   });
 
   it("a program's `readyState` of 3 and its own close event: the open socket holds on", async () => {
-    const socket = Object.defineProperty(open(), 'readyState', own(() => 3));
+    const socket = Object.defineProperty(
+      open(),
+      'readyState',
+      own(() => 3),
+    );
     await event(socket, 'open');
     socket.dispatchEvent(new Event('close'));
     expect(activeRefs()).toBe(1);

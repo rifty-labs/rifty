@@ -136,9 +136,14 @@ const rows = (to: To): Record<string, { code: string; declared?: (node: string) 
     // backlog net/outside-upgrade-socket-hold: the browser's WebSocket holds it, not the socket.
     declared: (node) => `${node}H|held\nH|close\n`,
   },
+  'upgrade, end()': {
+    code: upgrade(to, '/', "socket.removeAllListeners('data').resume().end();"),
+    // backlog net/outside-upgrade-socket-hold: the browser's WebSocket stays open.
+    declared: (node) => node.replace('H|close\n', 'H|held\nH|close\n'),
+  },
   'upgrade, the server gone without a Close': {
     code: upgrade(to, '/drop', ''),
-    // backlog net/outside-upgrade-socket-hold: the browser's `error` event comes first.
+    // backlog net/outside-upgrade-socket-hold: undici's `error` event comes first; Chromium has none.
     declared: (node) => node.replace('H|close\n', 'H|error WebSocket connection failed\nH|close\n'),
   },
 });

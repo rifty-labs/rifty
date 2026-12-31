@@ -202,6 +202,9 @@ function installWebSocketKeepalive(target: HostAsyncTarget): void {
   if (typeof target.WebSocket !== 'function') return;
   const addEventListener = EventTarget.prototype.addEventListener;
   const removeEventListener = EventTarget.prototype.removeEventListener;
+  // A program may put its own `readyState` in front (a subclass's, say).
+  const readyState = Object.getOwnPropertyDescriptor(target.WebSocket.prototype, 'readyState')
+    ?.get as AnyFunction;
   serveNodeSockets(target.WebSocket.prototype);
   wrapConstructor(target, 'WebSocket', (original, args, newTarget) => {
     assertGuestAlive();
@@ -225,7 +228,7 @@ function installWebSocketKeepalive(target: HostAsyncTarget): void {
     // Native listener API: a subclass override must not run before its constructor.
     const release = (): void => {
       // CLOSED, not `isTrusted`: Node's own (undici) are not. A program's `close` of an open one ends nothing.
-      if (socket.readyState !== CLOSED) return;
+      if (reflectApply(readyState, socket, []) !== CLOSED) return;
       reflectApply(removeEventListener, socket, ['close', release]);
       closed();
       keepaliveUnref('TCPSocketWrap');
