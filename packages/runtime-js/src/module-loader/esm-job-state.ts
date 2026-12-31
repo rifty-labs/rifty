@@ -22,7 +22,14 @@ const captureStackTrace = primordials.ErrorCaptureStackTrace as (
   below: () => unknown,
 ) => void;
 const isPrototypeOf = primordials.ObjectPrototypeIsPrototypeOf;
+const getOwnPropertyDescriptor =
+  primordials.ObjectGetOwnPropertyDescriptor as typeof Object.getOwnPropertyDescriptor;
+const ReferenceError = primordials.ReferenceError as ReferenceErrorConstructor;
 const ReferenceErrorPrototype = primordials.ReferenceErrorPrototype as object;
+/** Getters of slots that read what is no ES module: what a guest's getter throws there is the guest's. */
+export const foreignReads = new (primordials.SafeWeakSet as unknown as WeakSetConstructor)<
+  () => unknown
+>();
 
 export function currentJob(record: ModuleRecord, deps: EsmLoaderDeps): EsmJob | undefined {
   if (deps.registry.get(record.id) !== record) return undefined;
@@ -270,7 +277,8 @@ export function rebuildExports(record: ModuleRecord): void {
       try {
         value = record.slots[key];
       } catch (error) {
-        throw fromReader(error, get);
+        const read = getOwnPropertyDescriptor(record.slots, key)?.get;
+        throw read && foreignReads.has(read) ? error : fromReader(error, get);
       }
       if (value === UNINITIALIZED_EXPORT) {
         throw fromReader(new ReferenceError(`Cannot access '${key}' before initialization`), get);
