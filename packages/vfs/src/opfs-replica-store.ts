@@ -406,6 +406,11 @@ export class OpfsReplicaStore implements ReplicaPersistence {
     throw new VfsError('ENOENT', path);
   }
 
+  /** A read failed on it: the next commit writes the tree, unless a landed one has replaced it. */
+  private damaged(segment: string): void {
+    if (this.#segments.includes(segment)) this.#forceBase = true;
+  }
+
   private async nativeEntry(entry: CommittedReplicaEntry): Promise<File | null> {
     const location = entry.location;
     if (!location) return null; // Empty mounted root has no persisted record yet.
@@ -421,7 +426,7 @@ export class OpfsReplicaStore implements ReplicaPersistence {
         throw new ReplicaCorruptionError('Native replica metadata changed');
       return file;
     } catch (error) {
-      this.#forceBase = true;
+      this.damaged(location.segment);
       throw error;
     }
   }
@@ -437,11 +442,11 @@ export class OpfsReplicaStore implements ReplicaPersistence {
         throw new VfsError('EIO', path, 'Missing native file record');
       const content = file.slice(location.offset, location.offset + location.size);
       const bytes = await blobBytes(content).catch((error) => {
-        this.#forceBase = true;
+        this.damaged(location.segment);
         throw error;
       });
       if (bytes.length !== location.size || (await replicaDigest(bytes)) !== location.digest) {
-        this.#forceBase = true;
+        this.damaged(location.segment);
         throw new VfsError('EIO', path, 'Native replica content checksum mismatch');
       }
       return bytes;
