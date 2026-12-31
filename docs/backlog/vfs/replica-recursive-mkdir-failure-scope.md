@@ -60,9 +60,15 @@ Does the chain scope cost a measurable barrier or forced commit anywhere?
 Decide it by count: extra barriers and forced commits per install (above: 0
 reads waited for the no-COI installer, so 0 inferred), and per embedder
 `asyncVfs()` read after a `mkdir -p` (`initBackend({ namespace })`, then
-`new Shell({})` running `git init && mkdir -p src/lib && git status`: shell
-`ls` reads the sync mirror, `git` the replica's async view), with and without
-the existing ancestors in the scope. Open: whether batch mode needs the chain
+`mkdirSync('/w')` and `new Shell({ cwd: '/w' })` running
+`git init && mkdir -p src/lib && git status`: shell `ls` reads the sync mirror,
+`git` the replica's async view), with and without the existing ancestors in the
+scope. The cwd must exist before the `mkdir -p`: at Shell's default `/` the chain
+is `/src`, `/src/lib`, both new, so both variants have the same scope, and
+`/.git` is not under it. Shipped `OpfsFsSync` (replica, only the native commit supplied), main
+`03edf5bf6`: after `mkdir -p /src/lib` a read of `/.git/HEAD` takes no barrier;
+after `mkdir -p /w/src/lib`, one of `/w/.git/HEAD` does. The Shell + git run
+itself not done. Open: whether batch mode needs the chain
 at all (batches commit in FIFO order, so the files-layout race may not exist
 there), and whether a pending chain makes a cached install write a package it
 could skip (the counts above match main before #1428, where the clean check is
