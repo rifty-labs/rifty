@@ -1,0 +1,139 @@
+/**
+ * Fault classes: torn-state × corruption-detection × quota-perm-fail (docs/process/rules/fault-classes.md).
+ * Real `OpfsFsSync` + `OpfsReplicaStore`; a listed segment is damaged on the disk and a read finds it while
+ * the HEAD of an append is being closed, after a refused tree or not. That HEAD lands listing the damaged
+ * segment: the batch is not reported saved, and the next commit writes the whole tree. The native OPFS is
+ * the absent browser API (a map of files, each replaced on `close`; a write over `room` is refused).
+ */
+import { afterEach, expect, it, vi } from 'vitest';
+import { replicaRetry } from './fs-sync.ts';
+import { OpfsReplicaStore } from './opfs-replica-store.ts';
+import { OpfsFsSync, type PairedAsyncSurface } from './opfs-sync.ts';
+
+const KB = 1024;
+const MB = 1024 * KB;
+
+interface Disk {
+  room: number;
+  refused: number;
+  /** Awaited before HEAD is replaced. */
+  atHead?: () => Promise<void>;
+}
+
+function nativeOpfs(files: Map<string, Uint8Array<ArrayBuffer>>, disk: Disk) {
+  class NativeFile {
+    constructor(readonly name: string) {}
+    async getFile() {
+      return new File([files.get(this.name) ?? new Uint8Array()], this.name);
+    }
+    async createSyncAccessHandle() {
+      return { close() {} };
+    }
+    async createWritable() {
+      let next = new Uint8Array();
+      return {
+        write: async (bytes: Uint8Array<ArrayBuffer>) => {
+          next = new Uint8Array(bytes);
+        },
+        close: async () => {
+          if (this.name === 'HEAD') await disk.atHead?.();
+          if (next.length > disk.room) {
+            disk.refused++;
+            throw new DOMException('no-room', 'QuotaExceededError');
+          }
+          files.set(this.name, next as Uint8Array<ArrayBuffer>);
+        },
+        abort: async () => {},
+      };
+    }
+  }
+  vi.stubGlobal('FileSystemFileHandle', NativeFile);
+  const directory = {
+    getDirectoryHandle: async () => directory,
+    async *[Symbol.asyncIterator]() {
+      yield ['.rifty-replica-v1', directory];
+    },
+    async getFileHandle(name: string, options?: { create?: boolean }) {
+      if (!files.has(name) && !options?.create) throw new DOMException('missing', 'NotFoundError');
+      return new NativeFile(name);
+    },
+    removeEntry: async (name: string) => files.delete(name),
+  };
+  return directory as unknown as FileSystemDirectoryHandle;
+}
+
+const surface: PairedAsyncSurface = {
+  readFile: () => Promise.reject(new Error('replica reads its image')),
+  writeFile: () => Promise.reject(new Error('replica writes its image')),
+  rm: () => Promise.reject(new Error('replica writes its image')),
+};
+
+const mounted: OpfsFsSync[] = [];
+afterEach(() => {
+  for (const fs of mounted.splice(0)) fs.closeAll();
+  vi.unstubAllGlobals();
+});
+
+async function mount(files: Map<string, Uint8Array<ArrayBuffer>>, disk: Disk) {
+  const { store, images } = await OpfsReplicaStore.open(nativeOpfs(files, disk));
+  const fs = new OpfsFsSync(nativeOpfs(files, disk), surface, {
+    replica: store,
+    initialImage: images,
+  });
+  mounted.push(fs);
+  return { fs, store, issue: store.layoutIssue?.kind };
+}
+
+const listed = (files: Map<string, Uint8Array<ArrayBuffer>>) =>
+  (JSON.parse(new TextDecoder().decode(files.get('HEAD'))) as { segments: string[] }).segments;
+
+for (const refusedTree of [true, false])
+  it(`a HEAD that lands while a read finds a listed segment damaged does not certify its batch${refusedTree ? ', after a refused tree' : ''}`, async () => {
+    const files = new Map<string, Uint8Array<ArrayBuffer>>();
+    const disk: Disk = { room: Number.POSITIVE_INFINITY, refused: 0 };
+    const { fs, store } = await mount(files, disk);
+    fs.writeFileSync('/dep', new Uint8Array(512 * KB).fill(1));
+    expect((await fs.flush()).total).toBe(0);
+    if (refusedTree) {
+      // 4 MiB of garbage: the next commit is due for the whole tree.
+      fs.writeFileSync('/big', new Uint8Array(4 * MB).fill(2));
+      expect((await fs.flush()).total).toBe(0);
+      fs.writeFileSync('/big', Uint8Array.of(3));
+      expect((await fs.flush()).total).toBe(0);
+      // The tree (/dep) does not fit, the batch does.
+      disk.room = 64 * KB;
+    }
+    const seed = `segment-${listed(files)[0]}.bin`;
+    files.set(seed, new Uint8Array(files.get(seed)?.length ?? 0));
+    let read: unknown = null;
+    disk.atHead = async () => {
+      disk.atHead = undefined;
+      read = await store.readFile('/dep').then(
+        () => 'read',
+        (error: Error) => error.name,
+      );
+    };
+    fs.writeFileSync('/final', Uint8Array.of(4));
+    const report = await fs.flush();
+    expect(read, 'the read reached the damage while HEAD was being written').not.toBe('read');
+    expect(read).not.toBeNull();
+    expect(disk.refused, 'the tree was refused, its batch alone landed').toBe(refusedTree ? 1 : 0);
+    expect(report.total, 'a batch HEAD lists beside a segment found damaged is not saved').toBe(1);
+    // The disk has room again; the retry writes the whole tree.
+    disk.room = Number.POSITIVE_INFINITY;
+    fs.writeFileSync('/dep', new Uint8Array(512 * KB).fill(5));
+    replicaRetry(fs)?.(() => true);
+    expect((await fs.flush()).total).toBe(0);
+    expect(listed(files)).toHaveLength(1);
+    const live = {
+      final: [...fs.readFileBytesSync('/final')],
+      dep: fs.readFileBytesSync('/dep')[0],
+    };
+    fs.closeAll();
+    const reopened = await mount(files, disk);
+    expect(reopened.issue).toBeUndefined();
+    expect({
+      final: [...reopened.fs.readFileBytesSync('/final')],
+      dep: reopened.fs.readFileBytesSync('/dep')[0],
+    }).toEqual(live);
+  });
