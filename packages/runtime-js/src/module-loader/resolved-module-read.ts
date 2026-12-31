@@ -193,8 +193,8 @@ export function readResolvedModule(
   const { bytes, path: filePath } = vfs.readFileReal(resolvedPath);
   // Before any other read: no code runs between the read and its lookup.
   const known = precomputed?.(bytes, filePath);
-  // `require` reads it in its `.js` handler, not here.
-  const scope = findScope(filePath, route === 'require' ? undefined : route);
+  // `require` reads it in its `.js` handler and `runMain` for the main, not here.
+  const scope = findScope(filePath, route === 'import' ? route : undefined);
   const type = route === 'require' ? scope?.pkg.type : packageTypeOf(scope, filePath, route);
   // Module format follows the nearest scope. Type markers inherit package ownership.
   let owner = scope;

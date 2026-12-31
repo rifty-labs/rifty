@@ -231,6 +231,7 @@ export function createResolver(
         own ? scopeOf(opts.fromFile, 'require') : scopeOf(joinPath(fromDir, 'package.json'));
       const { asking = found() } = opts;
       if (asking?.broken) throw asking.broken;
+      void asking?.pkg.exports;
       return asking;
     };
     if (opts.exact && isAbsolute(specifier)) {
@@ -299,7 +300,6 @@ export function createResolver(
     const cached = memo ? resolveCache.get(resolveKey) : undefined;
     const asks = !opts.esm && !opts.main && (!itself || opts.byModule);
     const asking = asks ? askingPackage() : undefined; // Node's `require` reads it first.
-    void asking?.pkg.exports;
     if (cached !== undefined) return fileTarget(cached, opts.esm);
 
     const answer = { exported: false };

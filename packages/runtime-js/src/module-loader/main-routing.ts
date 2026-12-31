@@ -64,6 +64,7 @@ export function esmMainOf(file: string, resolver: Resolver): ResolvedModule | un
     if ((error as { code?: unknown }).code === 'ERR_INVALID_PACKAGE_CONFIG') throw error;
     return undefined;
   }
+  if (!importsEveryMain()) resolver.typeScope(main.id, 'main');
   return isEsmMain(main) ? main : undefined;
 }
 
