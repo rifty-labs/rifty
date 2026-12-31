@@ -11,7 +11,7 @@ import {
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import type { IpcFrame, SignalOutcome } from '@riftydev/kernel';
 import { assertGuestAlive, isIgnoredByDefault, signalBit } from '@riftydev/kernel/internal';
-import { readByLoop } from '../internal/event-loop-keepalive.ts';
+import { afterJobs, readByLoop } from '../internal/event-loop-keepalive.ts';
 import { invalidArgType } from '../internal/node-received.ts';
 import { endCoverage } from '../module-loader/coverage-edits.ts';
 import { inspect } from '../repl/inspect.ts';
@@ -150,9 +150,10 @@ const groupRaise = new WeakMap<object, (signal: SignalName, afterListener: () =>
 /**
  * A terminal's key to `process`, whose group hears it in `afterListener`. Invariant: what a child
  * makes of the key is not seen by its parent before the parent's listener has run, with all it
- * queued that waits for no real time (promise jobs, ticks, immediates, 0 ms timers). In Node a
- * death takes time and comes as an event of the loop of its own; here a child is gone at once, so
- * `afterListener` is a timer behind them. Not called where the process ends first.
+ * queued that waits for no real time (promise jobs, ticks, immediates, 0 ms timers), and a
+ * rejection they left is reported. In Node a death takes time and comes as an event of the loop of
+ * its own; here a child is gone at once, so `afterListener` waits a timer behind them, then
+ * `afterJobs`. Not called where the process ends first.
  */
 export function raiseGroupSignal(
   process: object,
@@ -239,7 +240,7 @@ export class ProcessSignals {
       try {
         this.#emit(signal);
       } finally {
-        if (afterListener) setTimeout(afterListener, 0).unref();
+        if (afterListener) setTimeout(() => afterJobs(afterListener), 0).unref();
       }
     }, 0).unref();
   }

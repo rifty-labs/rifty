@@ -667,12 +667,25 @@ export function onNodeProcessEnd(process: unknown, ended: () => void): void {
 }
 
 /**
+ * `done`, once the promise jobs and ticks queued by now have run and a rejection they left is
+ * reported (ADR-0445 rule 7): the first host task is behind those jobs, the second behind the
+ * `unhandledrejection` one of them left. One that came and was handled may have left another: the
+ * wait starts again.
+ */
+export function afterJobs(done: () => void): void {
+  const state = keepaliveState();
+  const { hostSetTimeout } = state;
+  const seen = state.rejectionEvents;
+  const end = (): void => (state.rejectionEvents === seen ? done() : afterJobs(done));
+  hostSetTimeout(() => hostSetTimeout(end, 0), 0);
+}
+
+/**
  * A kernel child's natural exit. Its parent cuts output, files and status at the exit request, and
- * Node runs every job the `'exit'` listeners queued before it reads `exitCode`: the first host task
- * is behind those jobs, the second behind the `unhandledrejection` one of them left (ADR-0445 rule 7).
- * One that came and was handled may have left another: the wait starts again. Timer, I/O, message,
- * child and signal callbacks pass a gate the exiting process has closed; a task the browser delivers
- * itself (a raw port, `crypto.subtle`) does not (compat ⚠️). Rejects with the exit signal.
+ * Node runs every job the `'exit'` listeners queued before it reads `exitCode` ({@link afterJobs}).
+ * Timer, I/O, message, child and signal callbacks pass a gate the exiting process has closed; a task
+ * the browser delivers itself (a raw port, `crypto.subtle`) does not (compat ⚠️). Rejects with the
+ * exit signal.
  */
 export function exitNodeProcessAfterJobs(process: unknown): Promise<never> {
   return new PromiseConstructorPrimordial<never>((_, reject) => {
@@ -684,23 +697,12 @@ export function exitNodeProcessAfterJobs(process: unknown): Promise<never> {
       if (outcome.kind === 'exited') return reject(outcome.signal);
       if (outcome.kind !== 'handled') return reject(terminateFatal(error, process) ?? error);
     }
-    const state = keepaliveState();
-    const { hostSetTimeout } = state;
-    const endAfterJobs = (): void => {
-      const seen = state.rejectionEvents;
-      const end = (): void => {
-        if (state.rejectionEvents !== seen) {
-          endAfterJobs();
-          return;
-        }
-        try {
-          terminateNodeProcess(process, 0);
-        } catch (signal) {
-          reject(signal);
-        }
-      };
-      hostSetTimeout(() => hostSetTimeout(end, 0), 0);
-    };
-    endAfterJobs();
+    afterJobs(() => {
+      try {
+        terminateNodeProcess(process, 0);
+      } catch (signal) {
+        reject(signal);
+      }
+    });
   });
 }
