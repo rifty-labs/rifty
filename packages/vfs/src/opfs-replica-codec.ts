@@ -6,6 +6,8 @@ import { dirnameNormalized, normalizeAbsolute } from './path.ts';
 import { DEFAULT_DIR_MODE, DEFAULT_FILE_MODE, PERMISSION_BITS } from './stat-metadata.ts';
 import { takeTurns } from './turns.ts';
 
+/** At load: a program may put its own in its place, whose callbacks end with it (ADR-0697). */
+const HostPromise = Promise;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
 const MAGIC = encoder.encode('RIFTYRP1');
@@ -179,7 +181,9 @@ export async function encodeSegment(
   };
   const metadata: Uint8Array<ArrayBuffer>[] = [];
   for (let start = 0; start < records.length; start += DIGESTS) {
-    metadata.push(...(await Promise.all(records.slice(start, start + DIGESTS).map(encodeRecord))));
+    metadata.push(
+      ...(await HostPromise.all(records.slice(start, start + DIGESTS).map(encodeRecord))),
+    );
     await turn();
   }
   const header = encoder.encode(
@@ -264,7 +268,7 @@ export async function decodeSegment(
   if (count > (bytes.length - cursor) / 4) corrupt('Invalid frame count');
   const metadata = Array.from({ length: count }, readMetadata);
   const dataStart = cursor;
-  return Promise.all(
+  return HostPromise.all(
     metadata.map(async ({ value, offset: metadataOffset, raw }) => {
       const path = pathValue(value.path);
       let record: ReplicaRecord;

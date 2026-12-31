@@ -15,8 +15,8 @@ text matching. The sh that runs a file parses the whole of it before it runs any
 parser loads with `Shell`, no part of every program's start. One sh entry
 (`sh` argv, options parsed once) serves `startFile`, `sh file` and `sh -c`. In the COI Workbench
 a node-entry Worker runs the file; a top-level `exec node file` continues that Worker as the
-program (same pid, ppid, stdio), as `execve`. No kernel protocol change. Local `npx` keeps its
-route for now.
+program (same pid, ppid, stdio), as `execve`. No kernel protocol change. Local `npx`
+starts its program by this route too (2026-12-30).
 
 A sh file runs on the line's own tree, `Runner` and commands (2026-12-24): one executor with the
 `sh` dialect. In its Worker the shell stands on the process's own stdio (`processCommandIo`); its

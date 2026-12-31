@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { ToolchainSandbox } from '../../packages/rifty/src/index.ts';
+import { RESTART_LIVENESS_TIMEOUT_MS } from '../../packages/rifty/src/sandbox-restart.ts';
 import { httpsSite } from '../https-site.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
@@ -20,15 +21,18 @@ interface Seen {
   next(): Promise<Told>;
 }
 
-async function open(page: Page, origin = ''): Promise<void> {
+async function open(page: Page, origin = '', namespace?: string): Promise<void> {
   await page.goto(`${origin}/no-coi-harness.html`);
   await page.evaluate(
-    async ({ root, program }) => {
+    async ({ root, program, namespace }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = (await createSandbox({
         requireCrossOriginIsolation: false,
         serviceWorkerUrl: '/sw.js',
-        storage: { persistence: 'ephemeral' },
+        storage:
+          namespace === undefined
+            ? { persistence: 'ephemeral' }
+            : { namespace, persistence: 'required' },
         toolchain: {
           workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
           registryUrl: '/npm-registry',
@@ -64,7 +68,7 @@ async function open(page: Page, origin = ''): Promise<void> {
       );
       Object.assign(globalThis, { seen: { sandbox, told, next } satisfies Seen });
     },
-    { root: process.cwd().replaceAll('\\', '/'), program },
+    { root: process.cwd().replaceAll('\\', '/'), program, namespace },
   );
 }
 
@@ -277,6 +281,51 @@ test('no-COI: after a restart, also of a program that crashed, its new ports are
     ...[`/preview/${port}/?riftyRestart=2`, 'main', 503],
   ]);
 });
+
+for (const caller of ['restart', 'stopResident'] as const)
+  test(`no-COI on OPFS, ${caller}(): the program's ports are told gone at its stop, before the flush ends`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    // ADR-0697: its ports go at the stop. A program that writes without a pause dies at its 1 s bound, and
+    // `exit reset` follows the flush's end at once.
+    await open(page, '', `kit-ports-stop-${caller}`);
+    const observed = await page.evaluate(
+      async ({ port, caller, bound }) => {
+        const { sandbox, next } = Reflect.get(globalThis, 'seen') as Seen;
+        try {
+          const { previewUrl } = await sandbox.toolchain.startBin({
+            cwd: '/app',
+            binPath: '/app/node_modules/.bin/ports',
+            args: [String(port)],
+            port,
+          });
+          const up = await next();
+          const writing = await (await fetch(`${previewUrl}write`)).text();
+          const call =
+            caller === 'restart'
+              ? sandbox.restart({ preview: { src: '' } })
+              : sandbox.stopResident();
+          const gone = await next();
+          const goneAt = performance.now();
+          const exit = await next();
+          const beforeFlushEnd = performance.now() - goneAt >= bound / 2;
+          await call;
+          return { up, writing, gone, exit, beforeFlushEnd };
+        } finally {
+          sandbox.dispose();
+        }
+      },
+      { port: PORT + 12, caller, bound: RESTART_LIVENESS_TIMEOUT_MS },
+    );
+    expect(observed).toEqual({
+      up: [`${PORT + 12}`, ['main']],
+      writing: 'writing',
+      gone: ['', []],
+      exit: ['exit reset', []],
+      beforeFlushEnd: true,
+    });
+  });
 
 test('no-COI: each listener hears the ports in order, also where one stops the program', async ({
   page,
