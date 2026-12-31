@@ -131,28 +131,55 @@ function readHunk(lines: readonly string[], at: number): PatchHunk | string {
 function sectionsOf(text: string): Section[] {
   // CR is data inside a hunk. Strip it only when reading a header.
   const lines = text.split('\n');
+  // A last line without its LF: git takes it for no line of a hunk or of a header.
+  const cut = lines.pop() as string;
+  const blank = (line: string) => line === '' || line === '\r';
+  // Header lines rifty does not read.
+  const unread = /^(index |(dis)?similarity index )/;
   const sections: Section[] = [];
   let current: Section | undefined;
+  // git ends a patch at a blank line. What follows, up to the next patch, it does not read; but a
+  // hunk there stops them all.
+  let ended = false;
+  // A `diff --git` line with no header line after it is no patch. One without its names stops them
+  // all, unless less than 6 bytes follow it, which git does not read.
+  let lone = -1;
+  const drop = () => {
+    if (lone < 0) return;
+    const { head } = sections.pop() as Section;
+    const rest = new TextEncoder().encode([...lines.slice(lone + 1), cut].join('\n'));
+    if (rest.length >= 6 && namedTwice(head as string) === null) throw refusal('path');
+    [current, lone, ended] = [sections.at(-1), -1, true];
+  };
   const start = (head?: string): Section => {
+    drop();
     current = { oldPath: null, newPath: null, hunks: [], ...(head === undefined ? {} : { head }) };
     sections.push(current);
+    ended = false;
     return current;
   };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] as string;
-    if (line.startsWith('diff --git ')) {
-      start(line);
+    if (blank(line)) {
+      drop();
+      ended = true;
       continue;
     }
+    if (line.startsWith('diff --git ')) {
+      start(line);
+      lone = i;
+      continue;
+    }
+    lone = -1;
     // Another file of `diff -u` after one that has its names: no line of a hunk begins with `@@`.
     const names =
       line.startsWith('--- ') &&
       lines[i + 1]?.startsWith('+++ ') &&
-      (!current?.named || lines[i + 2]?.startsWith('@@ '));
+      ((!current?.named && !ended) || lines[i + 2]?.startsWith('@@ '));
     if (names) {
       // A patch in the text of what could not be read, or another file: not to be told apart.
       if (current?.named && current.refused !== undefined) throw refusal(current.refused);
-      const file: Section = !current || current.named ? start() : current;
+      const file: Section = !current || current.named || ended ? start() : current;
       file.named = true;
       const plain = file.head === undefined;
       file.newPath = nameOf((lines[++i] as string).slice(4), plain);
@@ -164,7 +191,11 @@ function sectionsOf(text: string): Section[] {
           .filter((n) => !n.startsWith('/dev/null'));
       continue;
     }
-    if (line === '' || current?.refused !== undefined) continue;
+    if (ended) {
+      if (line.startsWith('@@ -')) throw refusal('corrupt');
+      continue;
+    }
+    if (current?.refused !== undefined) continue;
     if (!current) throw refusal('format');
     if (line.startsWith('@@ ') && current.named) {
       const hunk = readHunk(lines, i);
@@ -189,7 +220,15 @@ function sectionsOf(text: string): Section[] {
     } else if (/^(old|new) mode /.test(line)) current.refused = 'mode';
     else if (/^(Binary files |GIT binary patch)/.test(line)) current.refused = 'binary';
     else if (line.startsWith('\\')) current.refused = 'no-newline';
-    else if (!/^(index |(dis)?similarity index )/.test(line)) current.refused = 'format';
+    else if (!unread.test(line)) current.refused = 'format';
+  }
+  drop();
+  // A line cut short after a header or a hunk: git stops at a hunk header, skips any other line that
+  // rifty does not skip.
+  if (!ended && !blank(cut) && !unread.test(cut) && !cut.startsWith('diff --git ')) {
+    if (!current) throw refusal('format');
+    if (cut.startsWith('@@ -')) throw refusal('corrupt');
+    current.refused ??= cut.startsWith('\\') ? 'no-newline' : 'format';
   }
   return sections;
 }
