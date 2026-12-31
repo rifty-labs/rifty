@@ -285,7 +285,7 @@ async function installProject(
     // npm ends by the script's signal before it reports.
     if (exit.signal !== null) return result;
     if (exit.code !== 0) {
-      log.error(scriptFailureReport({ command: line, path }, exit));
+      log.error(ctx.config.npm.redactLog(scriptFailureReport({ command: line, path }, exit)));
       return exit.code;
     }
   }
@@ -429,7 +429,8 @@ async function runPackageScript(
     // npm says so of a member alone; it ends by the script's signal before.
     if (ctx.isMember && exit.signal === null) {
       log.error(npmError(`Lifecycle script \`${scriptName}\` failed with error:`));
-      log.error(scriptFailureReport({ command: line, path, workspace }, exit));
+      const report = scriptFailureReport({ command: line, path, workspace }, exit);
+      log.error(ctx.config.npm.redactLog(report));
     }
     return result;
   }

@@ -192,7 +192,8 @@ export function reportAsNpm(error: unknown, context: NpmOutput): number | undefi
   }
   if (!(error instanceof InstallScriptError)) return undefined;
   const { script, exit } = error;
-  npmLog(context).error(scriptFailureReport(script, exit));
+  const report = scriptFailureReport(script, exit);
+  npmLog(context).error(context.config?.npm.redactLog(report) ?? report);
   if (/\b(?:node-(?:pre-)?gyp|prebuild-install)\b/.test(script.command))
     context.stderr.write(
       `npm: ${packageOf(script.path)} builds a native addon: there is no compiler here, and no .node file would load (docs/public/compat/incompatible-packages.md)\n`,
