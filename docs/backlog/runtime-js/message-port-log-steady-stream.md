@@ -16,6 +16,8 @@ Not the same as `message-port-log-gives-memory-back` (a log that *was* full of u
 
 Tried: a `WRAP` length word, the writer going on at the ring's start over heard bytes once 64 KiB are committed (`reference/…/wrap-fix.patch`). Commits 0.10 MiB at window 2. Price: after a wrap the writer has only the committed bytes before the reader until the reader passes the word; a stream and then a stalled listener with 401 × 50 KB unread: main reads 401 synchronously, the patch 2, then `gap` → `receiveMessageOnPort` throws `NotImplementedError('worker_threads.receiveMessageOnPort.unread')` far under the documented 64 MiB (`acceptance.ts` row 2, green on main, red on the patch).
 
+An unverified idea: the writer goes on in a new log at a message's number while the old one still holds unread ones (`reference/message-port-log-steady-stream/new-log-probe.ts`). Measured in one thread: peak 0.68 MiB at window 2 × 50 KB, a stalled listener's 401 of 401 read synchronously. Not checked: handing the new buffer over between threads.
+
 ## Next
 
 Owner runtime-js. Trigger: a program short of memory by a pipelined port, or a redesign of the log. A new protocol of the log goes through §Class-kill (`docs/process/rules/fault-classes.md`). Done when both rows of `acceptance.ts` are green beside `message-port-log.fault.test.ts`, with the compat row's steady-stream clause removed.

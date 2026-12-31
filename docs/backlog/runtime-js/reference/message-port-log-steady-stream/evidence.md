@@ -25,4 +25,4 @@ fix:  committed 0.10 MiB; of 401 unread, 2 read synchronously, then 'gap'
 
 ## Cost of a message in the log alone, not of `postMessage` (5 runs, each a median of 25 interleaved rounds)
 
-100 B, window 1: main 608–702 ns, patch 680–765. 100 B, window 2: main 642–723, patch 651–728. 1 KB, window 2: main 900–1218, patch 802–1064.
+100 B, window 1: main 608–702 ns, patch 680–765. 100 B, window 2: main 642–723, patch 651–728. 100 B, window 8: main 654–766, patch 639–834. 1 KB, window 2: main 900–1218, patch 802–1064.
