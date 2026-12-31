@@ -25,3 +25,6 @@ Node (`http.get`, then `req.destroy()`).
 Chromium 148 does not tell the service worker: `event.request.signal` stays silent when the page aborts before the
 head (measured without DevTools, 2026-12-26). From the page's bridge on the abort travels (`preview-port.test.ts`), so
 what is missing is only a sign from the browser. A body that has begun is cancelled, and the server hears that.
+
+So a request the page gave up can still reach an `https.Server` twice (by the code of `https-page.ts`, not measured): its
+used connection lost unanswered, it goes again, where Chromium has dropped it.
