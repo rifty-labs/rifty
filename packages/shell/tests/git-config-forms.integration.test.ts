@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { installMemoryFs } from '@riftydev/vfs/internal';
 import { beforeAll, expect, it } from 'vitest';
@@ -286,4 +286,169 @@ it('conflicting actions, bad names and missing operands fail before a write', as
     clean,
   );
   expect(rifty).toEqual(git);
+});
+
+it('extensions.worktreeConfig: .git/config.worktree after .git/config, -c after both; written: .git/config', async () => {
+  const { git, rifty } = await session(
+    (r) => {
+      r.git('config', 'extensions.worktreeConfig', 'true').git('config', 'core.hooksPath', 'local');
+      r.write('.git/config.worktree', '[core]\n\thooksPath = custom\n');
+    },
+    [
+      ['config', 'core.hooksPath'],
+      ['config', '--get-all', 'core.hooksPath'],
+      ['config', '--show-origin', 'core.hooksPath'],
+      ['config', '--show-origin', '--get-all', 'core.hooksPath'],
+      ['config', '--local', '--get-all', 'core.hooksPath'],
+      ['config', '--list', '--show-origin'],
+      ['-c', 'core.hooksPath=once', 'config', '--show-origin', '--get-all', 'core.hooksPath'],
+      ['config', 'core.hooksPath', 'written'],
+      ['config', 'core.hooksPath'],
+      ['config', 'extensions.worktreeConfig', 'false'],
+      ['config', '--get-all', 'core.hooksPath'],
+      ['config', 'extensions.worktreeConfig', 'maybe'],
+      ['config', 'core.hooksPath'],
+    ],
+    'sub',
+    clean,
+  );
+  expect(rifty).toEqual(git);
+});
+
+// The one error of the first reading of the config that is no longer `git: …`, status 1.
+it('a bad boolean for extensions.worktreeConfig stops every command, --local too', async () => {
+  const { git, rifty } = await session(
+    (r) => r.git('config', 'extensions.worktreeConfig', 'maybe'),
+    [['status', '--short'], ['branch'], ['config', '--local', 'core.bare'], ['log']],
+    '',
+    clean,
+  );
+  expect(rifty).toEqual(git);
+});
+
+it('a .git/config.worktree git cannot read stops every command, without the extension none', async () => {
+  const lines = [
+    ['status', '--short'],
+    ['config', 'core.bare'],
+  ];
+  const bad = (r: Repo) => r.write('.git/config.worktree', '[core\n');
+  const off = await session(bad, lines, '', clean);
+  expect(off.rifty).toEqual(off.git);
+  const on = await session(
+    (r) => bad(r.git('config', 'extensions.worktreeConfig', 'true')),
+    lines,
+    '',
+    clean,
+  );
+  // rifty names the line as its gap: `git.config (bad config line 1 …)`.
+  const codes = ({ said }: typeof on.git) => said.map((line) => (line as { code: number }).code);
+  expect(codes(on.rifty)).toEqual([128, 128]);
+  expect(codes(on.git)).toEqual([128, 128]);
+});
+
+const HOOKS = '[core]\n\thooksPath = custom\n';
+const ON = '[extensions]\n\tworktreeConfig = true\n';
+const READS = [
+  ['config', '--show-origin', '--get-all', 'core.hooksPath'],
+  ['status', '--short'],
+];
+/** `config`: the whole text of `.git/config`, from what `git init` wrote. */
+const layers = (config: (text: string) => string, own: string) => (r: Repo) => {
+  const file = join(r.dir, '.git/config');
+  writeFileSync(file, config(readFileSync(file, 'utf8')));
+  r.write('.git/config.worktree', own);
+};
+const versioned = (line: string) => (text: string) =>
+  text.replace(/^\trepositoryformatversion.*\n/m, line) + ON;
+
+it.each<[string, (r: Repo) => void]>([
+  ['a BOM before config.worktree', layers((text) => text + ON, `\uFEFF${HOOKS}`)],
+  ['a BOM alone in config.worktree', layers((text) => text + ON, '\uFEFF')],
+  // Then git goes by no extension, and pushes, runs hooks and commits by `.git/config` alone.
+  ['no core.repositoryformatversion', layers(versioned(''), HOOKS)],
+  [
+    'core.repositoryformatversion = -1',
+    layers(versioned('\trepositoryformatversion = -1\n'), HOOKS),
+  ],
+  [
+    'the version in config.worktree alone',
+    layers(versioned(''), `[core]\n\trepositoryformatversion = 0\n${HOOKS}`),
+  ],
+  ['core.repositoryformatversion = 1', layers(versioned('\trepositoryformatversion = 1\n'), HOOKS)],
+  [
+    'extensions.worktreeConfig = maybe, then true',
+    layers((text) => text + ON.replace('true', 'maybe') + ON, HOOKS),
+  ],
+])('extensions.worktreeConfig beside git: %s', async (_, setup) => {
+  const { git, rifty } = await session(setup, READS, '', clean);
+  expect(rifty).toEqual(git);
+});
+
+it('a bad boolean for extensions.worktreeConfig stops init of the same repository, not of another', async () => {
+  const { git, rifty } = await session(
+    (r) => r.git('config', 'extensions.worktreeConfig', 'maybe'),
+    [['init'], ['init', '-b', 'main'], ['init', '-q', 'sub']],
+    '',
+    clean,
+  );
+  expect(rifty.said).toEqual(git.said);
+});
+
+it('-c after .git/config.worktree in every command, not in git config alone', async () => {
+  const mode = ['-c', 'core.filemode=true'];
+  const { git, rifty } = await session(
+    (r) => {
+      r.write('a', '1\n').write('b', '1\n').git('add', '.').git('commit', '-qm', 'one');
+      r.git('config', 'extensions.worktreeConfig', 'true');
+      r.write('.git/config.worktree', '[core]\n\tabbrev = 12\n\tfilemode = false\n');
+      r.chmod('a', 0o755);
+    },
+    [
+      ['log', '--oneline'],
+      ['-c', 'core.abbrev=5', 'log', '--oneline'],
+      ['-c', 'core.abbrev=5', 'rev-parse', '--short', 'HEAD'],
+      ['status', '--short'],
+      [...mode, 'status', '--short'],
+      [...mode, 'reset'],
+      [...mode, 'add', 'a'],
+      [...mode, 'status', '--short'],
+    ],
+    '',
+    clean,
+  );
+  expect(rifty).toEqual(git);
+});
+
+it.each<[string, shared: string, own: string]>([
+  ['true in .git/config', 'true', ''],
+  ['true in config.worktree', 'false', 'true'],
+  ['input in config.worktree', 'false', 'input'],
+  ['false in config.worktree', 'true', 'false'],
+])('core.autocrlf, %s: every command by the same layers', async (_, shared, own) => {
+  const setup = (r: Repo) => {
+    r.write('.gitattributes', 'raw -text\n').write('raw', 'a\n').write('t', 'a\n');
+    r.git('add', '.').git('commit', '-qm', 'one');
+    r.git('config', 'extensions.worktreeConfig', 'true').git('config', 'core.autocrlf', shared);
+    if (own) r.write('.git/config.worktree', `[core]\n\tautocrlf = ${own}\n`);
+    r.write('raw', 'a\r\nb\r\n').write('t', 'a\r\nb\r\n');
+  };
+  const rows = [
+    [['add', '.']],
+    [['commit', '-qam', 'two']],
+    [['commit', '-qm', 'two', 'raw', 't']],
+    [['stash'], ['stash', 'pop']],
+    [
+      ['status', '--short'],
+      ['ls-files', '-m'],
+    ],
+  ];
+  for (const lines of rows) {
+    const { git, rifty } = await session(setup, lines, '', clean);
+    // git also warns of the line ends it will replace.
+    const held = ({ said, ...rest }: typeof git) => ({
+      ...rest,
+      codes: said.map((line) => (line as { code: number }).code),
+    });
+    expect(held(rifty), String(lines[0])).toEqual(held(git));
+  }
 });
