@@ -50,3 +50,66 @@ it.each(['abort', 'cancel'] as const)(
     await new Promise((resolve) => server.close(resolve));
   },
 );
+
+/** The client's signal, then its reader's cancel: a program's `res.destroy()` is heard as both. */
+async function leaveTwice(port: number, between?: Promise<unknown>): Promise<void> {
+  const client = new AbortController();
+  const response = await dispatchToPort(
+    port,
+    new Request(`http://localhost:${port}/`, { signal: client.signal }),
+  );
+  const reader = response.body!.getReader();
+  const read = reader.read();
+  client.abort();
+  if (between) await between;
+  void reader.cancel();
+  await read;
+}
+
+it('a leave heard again after the drain does not cut short an end() on its way', async () => {
+  const events: string[] = [];
+  let closed!: () => void;
+  const serverClosed = new Promise<void>((resolve) => {
+    closed = resolve;
+  });
+  let drained!: () => void;
+  const drain = new Promise<void>((resolve) => {
+    drained = resolve;
+  });
+  const server = createServer({ highWaterMark: 1024 }, async (_req, res) => {
+    for (const name of ['drain', 'finish', 'close']) res.on(name, () => events.push(name));
+    res.on('close', closed);
+    res.on('drain', drained);
+    res.write(new Uint8Array(4096));
+    await drain;
+    // Behind the second leave, however many jobs it takes; ahead of any turn of the loop.
+    for (let i = 0; i < 20; i++) await null;
+    res.end();
+  }).listen(0);
+  await leaveTwice((server.address() as { port: number }).port, drain);
+  await serverClosed;
+  expect(events).toEqual(['drain', 'finish', 'close']);
+  await new Promise((resolve) => server.close(resolve));
+});
+
+it('a producer without an end stops at the client that left: it does not hold the loop', async () => {
+  const ENOUGH = 10_000;
+  let writes = 0;
+  let closed!: () => void;
+  const serverClosed = new Promise<void>((resolve) => {
+    closed = resolve;
+  });
+  const server = createServer({ highWaterMark: 1024 }, (_req, res) => {
+    res.on('close', closed);
+    const more = (): void => {
+      while (++writes < ENOUGH) if (!res.write(new Uint8Array(4096))) return;
+      res.end();
+    };
+    res.on('drain', more);
+    more();
+  }).listen(0);
+  await leaveTwice((server.address() as { port: number }).port);
+  await serverClosed;
+  expect(writes).toBeLessThan(ENOUGH);
+  await new Promise((resolve) => server.close(resolve));
+});

@@ -9,12 +9,14 @@ const c: ParityCase = {
   kind: 'http',
   code: `
     const http = require('node:http');
+    const { once } = require('node:events');
     async function scene(name, size, endIn) {
       const log = [];
       let closed;
       const serverClosed = new Promise((r) => (closed = r));
       const server = http.createServer({ highWaterMark: 1024 }, (req, res) => {
         res.on('drain', () => { log.push('drain'); if (endIn === 'drain') res.end(); });
+        if (endIn === 'await') once(res, 'drain').then(() => res.end());
         res.on('finish', () => log.push('finish'));
         res.on('close', () => { log.push('close'); closed(); });
         res.on('error', (e) => log.push('error:' + e.code));
@@ -41,6 +43,7 @@ const c: ParityCase = {
     (async () => {
       await scene('past the mark, end() in drain', 4096, 'drain');
       await scene('past the mark, end() in the callback', 4096, 'cb');
+      await scene('past the mark, end() after await once(drain)', 4096, 'await');
       await scene('under the mark, end() at once', 512, 'now');
     })();
   `,
