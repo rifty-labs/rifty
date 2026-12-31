@@ -305,6 +305,25 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
     },
     [p()],
   ],
+  'an empty url takes back those before it': [
+    (r, up) => {
+      r.git('config', 'extensions.worktreeConfig', 'true');
+      r.git('config', '--add', 'remote.origin.url', '');
+      r.git('config', '--add', 'remote.origin.url', up.dir);
+      r.write('.git/config.worktree', '[remote "gone"]\n\turl = /x\n\turl =\n');
+    },
+    [p('origin', 'main'), p('gone', 'main')],
+  ],
+  'an empty pushurl takes back those before it': [
+    (r, up) => {
+      r.git('config', 'remote.origin.pushurl', '/nowhere');
+      r.git('config', '--add', 'remote.origin.pushurl', '');
+      r.git('config', 'remote.other.pushurl', '/nowhere');
+      r.git('config', '--add', 'remote.other.pushurl', '');
+      r.git('config', '--add', 'remote.other.pushurl', up.dir);
+    },
+    [p('origin', 'main'), p('other', 'main:other')],
+  ],
   'the address a remote has for pushes': [
     (r, up) =>
       r.git('config', 'remote.origin.url', '/x').git('config', 'remote.origin.pushurl', up.dir),
