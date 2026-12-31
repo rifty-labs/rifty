@@ -6,6 +6,7 @@ import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './
 import { npmRecordings } from './fixtures/npm-express/scenario.ts';
 import { lines, npxFiles, shim } from './fixtures/npx-env.ts';
 import { cases, files, measured, oracle } from './fixtures/npx-oracle.ts';
+import * as workspace from './fixtures/npx-workspace.ts';
 
 for (const pkg of ['cross-env', 'concurrently'])
   test(`npx child ${pkg}`, async ({ page }) => {
@@ -61,6 +62,32 @@ test('installed npx environment matches npm 11', async ({ page }) => {
     for (const [index, line] of cases.entries()) {
       const { exit, out } = await execLine(page, `cd /scratch && ${line}`);
       expect.soft(measured(exit, out), line).toEqual(expected[index]);
+    }
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+// The packages a setting chooses: npm's own exec, as for `-w`.
+test('npx in the packages a setting chooses matches npm 11', async ({ page }) => {
+  const expected = workspace.oracle();
+  await gotoHarness(page);
+  await page.context().route('**/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
+  await bootOwner(page, {
+    workspaceId: 'bu-npx-workspace',
+    template: 'hidden-empty',
+    publicProjectRoot: '/scratch',
+    registryOrigin: new URL(registryUpstream({})).origin,
+    persistence: 'ephemeral',
+    npmImageUrl: '/npm.bin',
+    npmImageMode: 'fallback',
+  });
+  try {
+    for (const [path, body] of Object.entries(workspace.files))
+      await writeOwnerFile(page, `/scratch/${path}`, body);
+    for (const [index, line] of workspace.cases.entries()) {
+      const { exit, out } = await execLine(page, `cd /scratch && ${line}`);
+      expect.soft(workspace.measured(exit, out, '/scratch'), line).toEqual(expected[index]);
     }
   } finally {
     await closeOwner(page);
