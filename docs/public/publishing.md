@@ -23,7 +23,7 @@ Build is `tsup` (`pnpm build:libs`). First-party `@riftydev/*` and external deps
 
 `@riftydev/isolate-host` and `@riftydev/isolate-guest` are built and gated like the rest (`build:libs`, `check:third-party-notices`, `sync:publish` + `check:publish-config-drift`), but the tag's filter excludes them (`--filter '!@riftydev/isolate-*'`) until the isolate goal is release-ready — user's decision, relayed by the manager thread 2026-12-03 (kill condition: `docs/backlog/epics/isolate-host-npm-delivery/map.md`). Without it a tag would version and publish both. `pnpm -r publish` (pnpm 11.5.2, `recursivePublish`) publishes one package at a time in dependency order and stops at the first failure; names already out stay out. OIDC cannot create the missing `isolate-guest` name, so a tag would stop partway through the release. Once it exists, `isolate-host` would go out as a stable `latest` over its hand draft. On npm today: `isolate-host` only as the hand draft `0.1.0-draft.1` (`latest` + `next`), `isolate-guest` absent. Drafts go by hand with `--only` (below, «A single package's draft prerelease by hand»); `first-publish.sh` without `--only` and `setup-trusted-publishers.sh` without `--only` skip both.
 
-The filter is copied in `release.yml` (version + publish steps), `first-publish.sh`, `setup-trusted-publishers.sh` and the manual form below; `tools/checks/release-set.test.ts` runs it through `pnpm ls` and fails on a drifted copy, on a selection other than the built public packages minus the two, and on a released package depending on either.
+The filter is copied in `release.yml` (version + publish steps), `first-publish.sh`, `setup-trusted-publishers.sh` and the manual form below; `tools/checks/release-set.test.ts` runs it through `pnpm ls` and fails on a drifted copy, on a selection other than the built public packages minus `EXCLUDED`, and on a released package depending on one of those.
 
 To end the exclusion (each step before the next):
 
@@ -36,7 +36,7 @@ Host only (the epic's 2026-11-25 decision keeps `isolate-guest` off npm): skip s
 
 ### React is held until its name is bootstrapped
 
-`@riftydev/react` is not on npm (404, 2026-12-28). OIDC cannot create the name, and `pnpm -r publish` stops at the first failure, so a tag with it would stop partway. The filter copies carry `--filter '!@riftydev/react'` and `EXCLUDED` in `tools/checks/release-set.test.ts` names it: a tag ships 17 names, the counts of 18 below include React. Its changelog entries stay out of a tag's notes while it is held.
+`@riftydev/react` is not on npm (404, 2026-12-28). OIDC cannot create the name, and `pnpm -r publish` stops at the first failure, so a tag with it would stop partway. The filter copies carry `--filter '!@riftydev/react'` and `EXCLUDED` in `tools/checks/release-set.test.ts` names it: a tag ships 17 names, the counts of 18 and 16 here include React. Its changelog entries stay out of a tag's notes while it is held.
 
 To end it: §React name bootstrap (user: token and 2FA), then remove that filter from every copy, React from `EXCLUDED` and this section, and tag within the trust entry's 48 hours (§Phase 2).
 
@@ -95,7 +95,7 @@ After each name's one-time token bootstrap and trusted-publisher setup, tagged r
 
 ### After the tag: every name it publishes, then the GitHub Release
 
-The names are those the publish step's filter selects: `./packages/*`, shadow-registry and eddy, minus `EXCLUDED` in `tools/checks/release-set.test.ts` (§React is held).
+The names are those the publish step's filter selects: `./packages/*`, shadow-registry and eddy, minus `EXCLUDED` in `tools/checks/release-set.test.ts`.
 
 1. `release.yml` is green, and each of those names has a line `✅ Published package` in one of the run's attempts. A re-run skips the versions that are already out, so its own log can have fewer.
 2. Each of them answers from the registry: `npm view <pkg>@X.Y.Z version`. This can take up to an hour: for v0.13.0 the log had `@riftydev/workbench` published at 00:19:39 UTC, the registry's own time for it is 01:14:55 (`@riftydev/runtime-js`: 00:19:19 and 00:23:27). A `404` in that time is not a failed publish: wait, do not publish again.
@@ -204,7 +204,7 @@ pnpm -r --filter "./packages/*" --filter '!@riftydev/isolate-*' --filter '!@rift
   publish --access public --no-git-checks
 ```
 
-The tag's 18 names now exist on the registry. Of the excluded two, `isolate-host` exists as a hand draft and `isolate-guest` not yet (§Isolate packages). Revoke the token after Phase 2.
+Revoke the token after Phase 2.
 
 ### Phase 2 — add a GitHub Actions trusted publisher to EACH package
 

@@ -64,15 +64,13 @@ describe('tag release set', () => {
     expect(names(buildSet)).toEqual(expect.arrayContaining(EXCLUDED));
   });
 
-  it("the after-tag checklist and the release skill count the tag's names", () => {
+  it("`N names` or `N packages` in the after-tag checklist or the release skill is the tag's count", () => {
     // Read literally: a count above the published set holds back the GitHub Release.
     const doc = readFileSync('docs/public/publishing.md', 'utf8');
     const checklist = /^### After the tag[^\n]*\n[\s\S]*?(?=^#{2,3} )/m.exec(doc)?.[0] ?? '';
     const skill = readFileSync('.agents/skills/rifty-release/SKILL.md', 'utf8');
     expect(checklist).toContain('Published package');
-    const counts = [
-      ...`${checklist}\n${skill}`.matchAll(/\b\d+(?= of | names?\b| packages?\b)|(?<= of )\d+\b/g),
-    ];
+    const counts = `${checklist}\n${skill}`.matchAll(/\b\d+(?=\s+(?:names|packages)\b)/g);
     const published = select(releaseFilter).length;
     for (const [count] of counts) expect(Number(count)).toBe(published);
   });

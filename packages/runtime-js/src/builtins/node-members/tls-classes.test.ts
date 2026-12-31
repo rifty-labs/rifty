@@ -56,7 +56,13 @@ it('read and write refuse by the stream error, the handshake and its members by 
   expect(await callback).toMatchObject({ feature: 'tls.TLSSocket.write' });
   expect(await writeError).toMatchObject({ feature: 'tls.TLSSocket.write' });
 
-  const handshake = new TLSSocket(under()) as Duplex & { getPeerCertificate(): unknown };
-  expect(() => handshake.on('secureConnect', () => {})).toThrow('tls.TLSSocket.secureConnect');
-  expect(() => handshake.getPeerCertificate()).toThrow('tls.TLSSocket.getPeerCertificate');
+  const handshake = new TLSSocket(under()) as Duplex & Record<string, () => unknown>;
+  for (const event of ['secureConnect', 'secure', 'session', 'keylog', 'OCSPResponse'])
+    expect(() => handshake.on(event, () => {})).toThrow(
+      expect.objectContaining({ feature: `tls.TLSSocket.${event}` }),
+    );
+  for (const member of ['getPeerCertificate', 'getCipher'])
+    expect(() => handshake[member]?.()).toThrow(
+      expect.objectContaining({ feature: `tls.TLSSocket.${member}` }),
+    );
 });
