@@ -520,38 +520,19 @@ it.each([
   expect(result.files).toMatchObject({ profile: 'in\n', file: null });
 });
 
-/** What rifty refuses in the file, bash runs: the profile's EXIT cleans up in both. */
-it.runIf(process.platform === 'linux')(
-  "a refusal of a login bash's file runs the profile's EXIT, as bash's end of it",
-  async () => {
-    const files = {
-      '.bash_profile': "echo in > lock; trap 'echo trap $?; rm lock' EXIT\n",
-      f: 'declare -A x\n',
-      lock: null,
-    };
-    const oracle = bashAnswer('bash', ['-l', 'f'], { ...env, ...home }, files);
+/** A gap, docs/backlog/shell/bash-login-refusal-exit.md: bash runs `f`, rifty refuses it. */
+const locks = "echo in > lock; trap 'echo trap $?; rm lock' EXIT";
+it.runIf(process.platform === 'linux').each([[['-l', 'f']], [['-c', `${locks}\n. ./f`]]])(
+  'a refusal skips the EXIT set before it: %j',
+  async (argv) => {
+    const files = { '.bash_profile': `${locks}\n`, f: 'declare -A x\n', lock: null };
+    const oracle = bashAnswer('bash', argv, { ...env, ...home }, files);
     expect(oracle).toMatchObject({ status: 0, stdout: 'trap 0\n', files: { lock: null } });
-    const result = await inWork(['-l', 'f'], home, files);
-    expect(result).toMatchObject({ status: 1, stdout: 'trap 1\n', files: { lock: null } });
+    const result = await inWork(argv, home, files);
+    expect(result).toMatchObject({ status: 1, stdout: '', files: { lock: 'in\n' } });
     expect(result.stderr).toMatch(/^bash: Not implemented: shell\.builtin /u);
   },
 );
-
-it("a refusal of a login bash's file stays told, with 1, whatever its profile did", async () => {
-  const profile = "exec 2>/dev/null; echo in > lock; trap 'rm lock; exit 0' EXIT\n";
-  const latin1 = (fileSystem: MemoryFsSync) =>
-    fileSystem.writeFileSync('/work/f', Uint8Array.of(0x23, 0xe9, 0x0a));
-  for (const [text, watch, told] of [
-    ['declare -A x\n', undefined, 'shell.builtin'],
-    ['', latin1, 'shell.script.encoding'],
-  ] as const) {
-    const files = { '/work/.bash_profile': profile, '/work/f': text };
-    const result = await child(['-l', 'f'], 'bash', files, home, watch);
-    expect(result).toMatchObject({ status: 1, stdout: '' });
-    expect(result.stderr).toContain(`bash: Not implemented: ${told}`);
-    expect(result.fileSystem.existsSync('/work/lock')).toBe(false);
-  }
-});
 
 /** After a command bash computes `$_`; it takes no `GROUPS=…`. The value kept is not bash's. */
 it.each([

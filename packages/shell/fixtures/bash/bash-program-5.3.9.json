@@ -1467,5 +1467,16 @@
       "bin/foo": "echo b\n",
       "b/foo": null
     }
+  },
+  "[\"bash\",\"-c\",\"echo in > lock; trap 'echo trap $?; rm lock' EXIT\\n. ./f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"echo in > lock; trap 'echo trap $?; rm lock' EXIT\\n\",\"f\":\"declare -A x\\n\",\"lock\":null}]": {
+    "stdout": "trap 0\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "echo in > lock; trap 'echo trap $?; rm lock' EXIT\n",
+      "f": "declare -A x\n",
+      "lock": null
+    }
   }
 }
