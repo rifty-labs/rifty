@@ -26,13 +26,15 @@ export interface RiftyProviderProps {
   project: ProjectDefinition<PreviewHandle>;
   /** Optional local display of untrusted terminal output when startup fails. */
   onStartupFailureOutput?: (output: string) => void;
+  /** `false` opens files only: no dev server, terminal or preview. Opening may still install packages. Default `true`. */
+  run?: boolean;
   children: ReactNode;
 }
 
 interface Project {
   editor: EditorSession;
   session: ProjectSession<PreviewHandle>;
-  run: ProjectRun<PreviewHandle>;
+  run: ProjectRun<PreviewHandle> | null;
   preview: PreviewHandle | null;
   output: () => string;
 }
@@ -49,7 +51,7 @@ export function useProject(): Project | null {
 // live providers still contend through Workbench's own page and origin claims.
 let closing = Promise.resolve();
 
-type Result = Pick<RiftyProviderProps, 'options' | 'project'> &
+type Result = Pick<RiftyProviderProps, 'options' | 'project' | 'run'> &
   ({ value: Project } | { error: unknown });
 
 export function RiftyProvider({
@@ -59,6 +61,7 @@ export function RiftyProvider({
   onEditorBusyChange,
   onUnsavedDocument,
   onStartupFailureOutput,
+  run: running = true,
   children,
 }: RiftyProviderProps) {
   if (typeof document === 'undefined')
@@ -70,7 +73,10 @@ export function RiftyProvider({
     reportBusy.current = onEditorBusyChange;
     reportOutput.current = onStartupFailureOutput;
   }, [onEditorBusyChange, onStartupFailureOutput]);
-  const current = result?.options === options && result.project === project ? result : null;
+  const current =
+    result?.options === options && result.project === project && result.run === running
+      ? result
+      : null;
   const active = current && 'value' in current ? current.value.editor : undefined;
   const busy = active?.busy ?? false;
   useLayoutEffect(() => active?.onUnsavedDocument(onUnsavedDocument), [active, onUnsavedDocument]);
@@ -92,7 +98,8 @@ export function RiftyProvider({
       if (!workbench || disposed) return;
       const session = await workbench.openProject(project);
       if (disposed) return;
-      run = session.run();
+      const started = running ? session.run() : undefined;
+      run = started;
       editor = createEditorSession(session.documents, initialPath ?? null, () => {
         if (disposed) return;
         setResult((current) =>
@@ -101,19 +108,27 @@ export function RiftyProvider({
             : current,
         );
       });
+      const key = { options, project, run: running };
+      if (!started) {
+        setResult({
+          ...key,
+          value: { session, run: null, editor, preview: null, output: () => '' },
+        });
+        return;
+      }
       // attach() is live only. Capture from run claim, before React commits
       // or a view imports xterm. Retain a bounded tail for later views.
       const limit = 1_000_000;
       let history = '';
-      detach = run.terminal.attach((chunk) => {
+      detach = started.terminal.attach((chunk) => {
         history += chunk;
         if (history.length > limit) {
           history = `[earlier output omitted]\n${history.slice(-limit / 2)}`;
         }
       });
-      const value = { session, run, editor, output: () => history };
-      setResult({ options, project, value: { ...value, preview: null } });
-      const preview = await run.ready.catch((error: unknown) => {
+      const value = { session, run: started, editor, output: () => history };
+      setResult({ ...key, value: { ...value, preview: null } });
+      const preview = await started.ready.catch((error: unknown) => {
         // Keep guest data separate from exceptions sent to error reporting.
         if (!disposed && history) {
           try {
@@ -125,12 +140,12 @@ export function RiftyProvider({
         throw error;
       });
       if (disposed) return;
-      setResult({ options, project, value: { ...value, preview } });
-      const exit = await run.exited;
+      setResult({ ...key, value: { ...value, preview } });
+      const exit = await started.exited;
       throw new Error(`Preview process exited (code ${exit.code})`);
     }
     void start().catch((error: unknown) => {
-      if (!disposed) setResult({ options, project, error });
+      if (!disposed) setResult({ options, project, run: running, error });
     });
     return () => {
       disposed = true;
@@ -154,7 +169,7 @@ export function RiftyProvider({
         release.catch((error: unknown) => console.error('Workbench close failed', error)),
       ]).then(() => undefined);
     };
-  }, [options, project]);
+  }, [options, project, running]);
   if (current && 'error' in current) throw current.error;
   return <Context.Provider value={current?.value ?? null}>{children}</Context.Provider>;
 }
