@@ -46,5 +46,6 @@ there too, on `main` as well.
 ## Next
 
 RED first: `besideRoutingFailed` in the real-clock row of `tests/no-coi/no-coi-service-worker-late.fault.spec.ts`
-expects `working`, `started` and no late warning. Then `partsOf` waits for the end of the new worker's `install` and,
-when that worker is `redundant`, reads `registration.active`.
+expects `working`, `started` and no late warning. Then `partsOf` asks the new worker as now, waits for the end of its
+`install` and, when it is `redundant`, asks `registration.active`. In that order: the test's worker fails its `install`
+only once asked, so a wait before the question never ends.

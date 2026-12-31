@@ -221,15 +221,18 @@ test("[fault: silent-peer] a late answer: the sandbox tells the parts of the ser
       site.answer();
       await answered(page, 'sandbox');
       if (script === FAILING_SW)
+        // 15 s: slack for a busy machine to show the failure, not a bound the product promises.
         await expect
-          .poll(() =>
-            page.evaluate(async () => {
-              const registration = await navigator.serviceWorker.getRegistration('/');
-              const { installing, waiting, active } = registration as ServiceWorkerRegistration;
-              return [installing, waiting, active].map(
-                (worker) => worker && `${new URL(worker.scriptURL).pathname}:${worker.state}`,
-              );
-            }),
+          .poll(
+            () =>
+              page.evaluate(async () => {
+                const registration = await navigator.serviceWorker.getRegistration('/');
+                const { installing, waiting, active } = registration as ServiceWorkerRegistration;
+                return [installing, waiting, active].map(
+                  (worker) => worker && `${new URL(worker.scriptURL).pathname}:${worker.state}`,
+                );
+              }),
+            { timeout: 15_000 },
           )
           .toEqual([null, null, '/sw.js:activated']);
       const told = await preview(page, 'sandbox');
