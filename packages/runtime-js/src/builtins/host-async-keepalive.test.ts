@@ -4,8 +4,9 @@
  * boundary is V8's compile timing: the target's `compile`/`instantiate` return promises this test
  * settles. The wrapper, the ref count and `awaitDrain` are the real ones.
  */
+import { createRequire } from 'node:module';
 import { setProcessEndingProbe } from '@riftydev/io';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { activeRefs, awaitDrain, resetKeepalive } from '../internal/event-loop-keepalive.ts';
 import { installWebAssemblyHold } from './host-async-hold.ts';
 import { installHostAsyncKeepalive } from './host-async-keepalive.ts';
@@ -139,6 +140,80 @@ describe('a call begun once the process is ending', () => {
     installWebAssemblyHold({ WebAssembly } as never, () => true);
     await expect(WebAssembly.compile(bytes())).rejects.toThrow('getter');
     await expect(WebAssembly.instantiate(bytes())).rejects.toThrow('getter');
+    expect(activeRefs()).toBe(0);
+  });
+});
+
+/** What the test takes of the npm `ws` server (the tree has no `@types/ws`). */
+interface Peer {
+  close(code: number, reason: string): void;
+  terminate(): void;
+}
+interface Wss {
+  once(event: 'listening', listener: () => void): unknown;
+  on(event: 'connection', listener: (peer: Peer, req: { readonly url?: string }) => void): unknown;
+  address(): { readonly port: number };
+  readonly clients: Set<Peer>;
+  close(done: () => void): void;
+}
+const { WebSocketServer } = createRequire(import.meta.url)('ws') as {
+  WebSocketServer: new (options: { host: string; port: 0 }) => Wss;
+};
+
+// Node's own `WebSocket` (undici): its events are not trusted. A class of its own: the hold wraps it in place.
+describe("an outside WebSocket holds the loop until it is closed, as Node's socket", () => {
+  let wss: Wss;
+  let url: string;
+  beforeAll(async () => {
+    wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    wss.on('connection', (peer, req) => {
+      if (req.url === '/close') peer.close(1000, 'bye');
+      else if (req.url === '/terminate') peer.terminate();
+    });
+    await new Promise<void>((resolve) => wss.once('listening', resolve));
+    url = `ws://127.0.0.1:${wss.address().port}`;
+  });
+  afterAll(async () => {
+    for (const peer of wss.clients) peer.terminate();
+    await new Promise<void>((resolve) => wss.close(resolve));
+  });
+  const open = (path = '/') => {
+    const target = { WebSocket: class extends WebSocket {} };
+    installHostAsyncKeepalive(target as never);
+    return new target.WebSocket(url + path);
+  };
+  const event = (socket: WebSocket, name: 'open' | 'close') =>
+    new Promise((resolve) => socket.addEventListener(name, resolve, { once: true }));
+
+  it.each(['/close', '/terminate'])(
+    'the server ends it (%s): no hold after its close',
+    async (path) => {
+      const socket = open(path);
+      expect(activeRefs()).toBe(1);
+      await event(socket, 'close');
+      expect(activeRefs()).toBe(0);
+    },
+  );
+
+  it('the client closes it: no hold after its close', async () => {
+    const socket = open();
+    await event(socket, 'open');
+    socket.close();
+    expect(activeRefs()).toBe(1);
+    await event(socket, 'close');
+    expect(activeRefs()).toBe(0);
+  });
+
+  it("a program's own close event ends nothing: the open socket holds on", async () => {
+    const sockets = [open(), open(), open()];
+    await Promise.all(sockets.map((socket) => event(socket, 'open')));
+    sockets[0]?.dispatchEvent(new Event('close'));
+    expect(activeRefs()).toBe(3);
+    sockets[0]?.close();
+    await event(sockets[0] as WebSocket, 'close');
+    expect(activeRefs()).toBe(2);
+    for (const socket of sockets.slice(1)) socket.close();
+    await Promise.all(sockets.slice(1).map((socket) => event(socket, 'close')));
     expect(activeRefs()).toBe(0);
   });
 });
