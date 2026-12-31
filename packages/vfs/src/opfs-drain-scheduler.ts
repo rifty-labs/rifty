@@ -83,6 +83,9 @@ export interface DrainSchedulerHooks {
    * one is transitively fenced behind a timed-out op, or capacity-starved while a
    * timed-out holder wedges a full lane window (then released). */
   onTimeout(operation: PersistOperation, error: Error): void;
+  /** Record that the ops failed, before anyone waiting hears of it. At the bottom of the stack: a task's own
+   * `catch` may run at its end (E07), or the task not start at all. */
+  onFailure?(operations: readonly PersistOperation[], error: unknown): void;
 }
 
 /** Reporting bound for one ACTIVE OPFS side effect. Starts at lane admission
@@ -146,11 +149,9 @@ interface ScheduledOp {
   ) => void;
 }
 
-/** An executor's throw (end of the stack, E07) rejects its promise unseen: seen, and the caller's to throw. */
-function unseen(promise: Promise<unknown>): RangeError {
-  promise.catch(() => {});
-  return new RangeError('Maximum call stack size exceeded');
-}
+/** For a promise whose executor ran out of stack (E07): rejected, and nobody else would see it. Attached in
+ * place: a function first called there is not compiled yet, and has no stack to be. */
+const noop = () => {};
 
 function resetReporting(op: ScheduledOp): void {
   let settle: (() => void) | undefined;
@@ -161,7 +162,10 @@ function resetReporting(op: ScheduledOp): void {
       resolve();
     };
   });
-  if (!settle) throw unseen(reporting);
+  if (!settle) {
+    reporting.catch(noop);
+    throw new RangeError('Maximum call stack size exceeded');
+  }
   op.reportingSettled = false;
   op.reporting = reporting;
   op.settleReporting = settle;
@@ -338,7 +342,10 @@ export class OpfsDrainScheduler {
     const settled = new HostPromise<Awaited<ScheduledOp['settled']>>((resolve) => {
       settleOp = resolve;
     });
-    if (!settleOp) throw unseen(settled);
+    if (!settleOp) {
+      settled.catch(noop);
+      throw new RangeError('Maximum call stack size exceeded');
+    }
     const op: ScheduledOp = {
       operation,
       structural,
@@ -355,8 +362,10 @@ export class OpfsDrainScheduler {
       settleOp,
     };
     resetReporting(op);
+    // Before the op is stored: an op left there by a throw (E07) would never settle.
+    const deps = this.batch ? undefined : this.collectDependencies(op);
     this.pending.set(operation.sequence, op);
-    if (this.batch) {
+    if (!deps) {
       for (const path of operation.paths) {
         this.registry.set(path, op);
         const parent = dirnameNormalized(path);
@@ -388,7 +397,6 @@ export class OpfsDrainScheduler {
       }
       return;
     }
-    const deps = this.collectDependencies(op);
     for (const dep of deps) dep.dependents.add(op);
     op.pendingDeps = deps.size;
     for (const path of paths) {
@@ -621,6 +629,8 @@ export class OpfsDrainScheduler {
     if (this.activeCount > 0 || this.ready.length === 0) return;
     const batch = this.batch;
     if (!batch) throw new Error('Missing OPFS batch executor');
+    // First: it throws at the end of the stack (E07), and the ops stay ready for the next barrier.
+    for (const op of this.ready) if (op.reportingSettled) resetReporting(op);
     this.gatherTimer?.clear();
     this.gatherTimer = null;
     this.gatherBytes.clear();
@@ -631,7 +641,6 @@ export class OpfsDrainScheduler {
     for (const op of ops) {
       op.phase = 'active';
       op.blockedBehind = null;
-      if (op.reportingSettled) resetReporting(op);
     }
     const timer = this.armRealmTimer(() => {
       for (const op of ops) {
@@ -685,12 +694,9 @@ export class OpfsDrainScheduler {
       if (!op.run) throw new Error('Missing per-file OPFS executor');
       outcome = op.run(op.operation);
     } catch (error) {
-      // Tasks record their own failures in the ledger; a synchronous throw
-      // still settles — as a failure-settle (never advances progress).
       outcome = HostPromise.reject(error);
     }
-    // Task rejection = failure-settle signal (ADR-0359): tasks record their
-    // ledger failure, then rethrow; it never escapes the scheduler.
+    // Task rejection = failure-settle signal (ADR-0359); it never escapes the scheduler.
     outcome.then(
       () => finish(true),
       (error) => finish(false, error),
@@ -699,6 +705,10 @@ export class OpfsDrainScheduler {
 
   /** Settles ops that ended together: one op, or a whole atomic batch (one commit). */
   private settle(ops: readonly ScheduledOp[], succeeded: boolean, error?: unknown): void {
+    if (!succeeded) {
+      const failed = ops.map(({ operation }) => operation);
+      this.hooks.onFailure?.(failed, error);
+    }
     for (const op of ops) {
       op.settleReporting();
       op.settleOp(succeeded ? { ok: true } : { ok: false, error });

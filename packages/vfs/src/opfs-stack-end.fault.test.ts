@@ -9,12 +9,13 @@
  * Oracle, once an op was offered to the drain and wherever the call threw: a change the program's memory
  * holds is on disk or in the next `flush()` as a failure; replica: after the next write a reopen is the live
  * tree and no failure is left. Not judged, backlog `vfs/opfs-stack-end-memory-ahead`: a throw before the
- * offer, a drain that stopped (per-file, `flush()` never settles), a barrier called at the end of the stack.
+ * offer, a drain stopped by a barrier called at the end of the stack.
  * The OPFS native side is the absent browser API (a map of files); the per-file surface a map of paths. The
  * drain's clock is supplied (the OS boundary), an inert one: no row waits on time.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { replicaRetry } from './fs-sync.ts';
+import { OpfsDrainScheduler } from './opfs-drain-scheduler.ts';
 import { OpfsReplicaStore } from './opfs-replica-store.ts';
 import { OpfsFsSync, type PairedAsyncSurface } from './opfs-sync.ts';
 
@@ -518,7 +519,12 @@ function perFile() {
         if (key === path || key.startsWith(`${path}/`)) disk.delete(key);
     },
   };
-  const fs = new OpfsFsSync(nativeOpfs(new Map()), surface, { timers: INERT });
+  const directory = (at: string): unknown => ({
+    getDirectoryHandle: async (name: string) => directory(`${at}/${name}`),
+    removeEntry: async (name: string) => surface.rm(`${at}/${name}`),
+  });
+  const root = directory('') as FileSystemDirectoryHandle;
+  const fs = new OpfsFsSync(root, surface, { timers: INERT });
   mounted.push(fs);
   return { fs, disk };
 }
@@ -579,7 +585,7 @@ it(
       async ({ fs, disk }, trial) => {
         if (!inDrain(fs, trial)) return;
         const flushed = await inTurn(fs.flush());
-        if (flushed === 'hang') return; // the drain stopped (see the header)
+        if (flushed === 'hang') return void wrong.push(`flush never settles; threw ${site(trial)}`);
         const { total } = flushed.value;
         reported += total;
         const moved = disk.has('/e/f') && !disk.has('/d/f');
@@ -610,7 +616,7 @@ it(
       async ({ fs, disk }, trial) => {
         if (!inDrain(fs, trial)) return;
         const flushed = await inTurn(fs.flush());
-        if (flushed === 'hang') return; // the drain stopped (see the header)
+        if (flushed === 'hang') return void wrong.push(`flush never settles; threw ${site(trial)}`);
         reported += flushed.value.total;
         if (flushed.value.total === 0 && !disk.has('/x'))
           wrong.push(`flush answers 0 failures, the disk is not memory; threw ${site(trial)}`);
@@ -624,42 +630,193 @@ it(
   },
 );
 
+/** Per-file, warm code: the drain runs the op inside its hand-off, so the native walk may be what runs out of
+ * stack. The call then returns, and only the drain knows. */
+it(
+  'per-file rmSync at every distance from the end of the stack, thrown or not: removed on disk or reported, and the next write and rmSync end the failure',
+  {
+    timeout: 120_000,
+  },
+  async () => {
+    const wrong: string[] = [];
+    let quiet = 0;
+    const make = async () => {
+      const subject = perFile();
+      subject.fs.mkdirSync('/d');
+      subject.fs.writeFileSync('/d/f', bytes);
+      await subject.fs.flush();
+      ready(subject.fs);
+      return subject;
+    };
+    for (let index = 0; index < 400; index += 1) {
+      const { fs } = await make();
+      fs.mkdirSync('/d/m');
+      await fs.flush();
+    }
+    await sweep(
+      make,
+      ({ fs }) => fs.rmSync('/d/f'),
+      async ({ fs, disk }, trial) => {
+        if (trial.error !== undefined && !inDrain(fs, trial)) return;
+        const flushed = await inTurn(fs.flush());
+        if (flushed === 'hang') return void wrong.push(`flush never settles; threw ${site(trial)}`);
+        const { total } = flushed.value;
+        if (trial.error === undefined && total > 0) quiet += 1;
+        if (total === 0 && disk.has('/d/f'))
+          wrong.push(`flush answers 0 failures, the disk is not memory; threw ${site(trial)}`);
+        if (trial.error !== undefined) return;
+        fs.writeFileSync('/d/f', bytes);
+        await fs.flush();
+        fs.rmSync('/d/f');
+        const { failures } = await fs.flush();
+        if (failures.length > 0) wrong.push(`${failures[0]?.path} outlives them`);
+      },
+    );
+    expect(quiet).toBeGreaterThan(0);
+    expect([...new Set(wrong)]).toEqual([]);
+  },
+);
+
+it('per-file: a write whose surface throws in the call is one failure of its path, and the next write ends it', async () => {
+  let full = true;
+  const fs = new OpfsFsSync(
+    nativeOpfs(new Map()),
+    {
+      readFile: () => Promise.reject(new Error('not read here')),
+      writeFile: () => {
+        if (full) throw new RangeError('Maximum call stack size exceeded');
+        return Promise.resolve();
+      },
+      rm: async () => {},
+    },
+    { timers: INERT },
+  );
+  mounted.push(fs);
+  fs.writeFileSync('/x', bytes);
+  expect((await fs.flush()).failures.map(({ path }) => path)).toEqual(['/x']);
+  full = false;
+  fs.writeFileSync('/x', bytes);
+  expect((await fs.flush()).failures).toEqual([]);
+});
+
+const BARRIERS: Record<string, (fs: OpfsFsSync) => Promise<unknown>> = {
+  flush: (fs) => fs.flush(),
+  fence: (fs) => fs.fence(),
+};
+for (const [name, barrier] of Object.entries(BARRIERS))
+  it(
+    `replica ${name} at every distance from the end of the stack: a batch refused there is a failure of the next flush`,
+    {
+      timeout: 120_000,
+    },
+    async () => {
+      const wrong: string[] = [];
+      let refused = 0;
+      let files = new Map<string, Uint8Array<ArrayBuffer>>();
+      await sweep(
+        async () => {
+          files = new Map();
+          const fs = await mount(files);
+          fs.writeFileSync('/x', new Uint8Array([0]));
+          await fs.flush();
+          fs.writeFileSync('/x', bytes);
+          return { fs, asked: Promise.resolve() as Promise<unknown> };
+        },
+        (subject) => {
+          subject.asked = barrier(subject.fs);
+        },
+        async ({ fs, asked }) => {
+          asked.catch(() => {}); // a barrier may answer the end of the stack itself
+          const next = await within(fs.flush(), 5_000);
+          if (next === 'hang') return; // the drain stopped (see the header)
+          if (next.value.total > 0) refused += 1;
+          else if (!same(fs, await mount(new Map(files))))
+            wrong.push('flush answers 0 failures, the disk is not memory');
+        },
+        20,
+      );
+      expect(refused).toBeGreaterThan(0);
+      expect([...new Set(wrong)]).toEqual([]);
+    },
+  );
+
+it(
+  'a replica barrier at every distance from the end of the stack, over ops a timed-out batch let go: they land at the next one',
+  {
+    timeout: 120_000,
+  },
+  async () => {
+    const wrong: string[] = [];
+    await sweep(
+      async () => {
+        const saved = new Set<string>();
+        let expire = () => {};
+        let land = () => {};
+        const landing = new Promise<void>((resolve) => {
+          land = resolve;
+        });
+        const drain = new OpfsDrainScheduler(
+          { onTimeout: () => {} },
+          undefined,
+          async (operations) => {
+            if (operations[0]?.paths[0] === '/first') await landing;
+            for (const { paths } of operations) for (const path of paths) saved.add(path);
+          },
+          {
+            ...INERT,
+            setTimeout: (run) => {
+              expire = run;
+              return INERT.setTimeout();
+            },
+          },
+        );
+        drain.enqueue('write', ['/first']);
+        const first = drain.settledBarrier();
+        expire(); // the batch's own watchdog
+        drain.enqueue('write', ['/x']); // let go at once: behind a timed-out batch
+        land();
+        await first;
+        return { drain, saved, asked: Promise.resolve() };
+      },
+      (subject) => {
+        subject.asked = subject.drain.reportingBarrier();
+      },
+      async ({ drain, saved, asked }, trial) => {
+        void asked.catch(() => {}); // a barrier may answer the end of the stack itself
+        // The other throws of a barrier called there: backlog vfs/opfs-stack-end-memory-ahead.
+        if (!String((trial.error as Error | undefined)?.stack).includes('resetReporting')) return;
+        if ((await inTurn(drain.settledBarrier())) === 'hang' || !saved.has('/x'))
+          wrong.push(`the drain stopped; threw ${site(trial)}`);
+      },
+    );
+    expect(met('resetReporting')).toBe(true);
+    expect([...new Set(wrong)]).toEqual([]);
+  },
+);
+
 /**
- * A sweep meets this by chance: V8 calls the executor where its frame does not fit and Node's rejection hook
- * does (`main` 2140baaddc: this file run whole, on one core or in CI). Here the moment is given, the
- * promise is rejected by the engine; the sweeps above hold the real one (no rejection is left unhandled).
+ * The executor's own frame, not the constructor's, is what does not fit: the engine rejects the promise and
+ * returns it. A wide band of heights once `enqueue` is compiled and its executor is not (the compiler needs
+ * far more stack), so each height takes a fresh module. Node's rejection hook runs at the bottom first: one
+ * that does not fit either is a rejection nobody is told of.
  */
-it('a promise executor of the drain that throws: the enqueue throws it, no rejection is left unhandled, the drain goes on', async () => {
-  let constructed = 0;
-  let failing = 0;
-  class HostPromise<T> extends Promise<T> {
-    static override get [Symbol.species]() {
-      return Promise;
-    }
-    // The engine's own: they construct without calling an executor of the drain's.
-    static override readonly resolve = Promise.resolve.bind(Promise);
-    static override readonly reject = Promise.reject.bind(Promise);
-    static override readonly all = Promise.all.bind(Promise);
-    static override readonly allSettled = Promise.allSettled.bind(Promise);
-    constructor(executor: ConstructorParameters<typeof Promise<T>>[0]) {
-      super((resolve, reject) => {
-        constructed += 1;
-        if (constructed === failing) throw new RangeError('Maximum call stack size exceeded');
-        executor(resolve, reject);
-      });
-    }
-  }
+it('a promise executor of the drain that runs out of stack: the enqueue throws, no rejection is left unhandled, the drain goes on', async () => {
   const unhandled: unknown[] = [];
   const onUnhandled = (reason: unknown) => void unhandled.push(reason);
-  vi.stubGlobal('Promise', HostPromise);
-  vi.resetModules();
-  const { OpfsDrainScheduler } = await import('./opfs-drain-scheduler.ts');
-  vi.unstubAllGlobals();
+  const turn = () => new Promise((resolve) => setImmediate(resolve));
   process.on('unhandledRejection', onUnhandled);
   let thrown = 0;
   try {
-    for (failing = 1; ; failing += 1) {
-      constructed = 0;
+    for (let index = 0; index < 50; index += 1)
+      new Promise(() => {
+        throw new Error('seen');
+      }).catch(() => {});
+    await turn();
+    for (let height = 20; ; height += 20) {
+      if (height > MAX_HEIGHT)
+        throw new Error(`the executor never fits below ${MAX_HEIGHT} frames`);
+      vi.resetModules();
+      const { OpfsDrainScheduler } = await import('./opfs-drain-scheduler.ts');
       const called: string[] = [];
       const drain = new OpfsDrainScheduler(
         { onTimeout: () => {} },
@@ -667,19 +824,23 @@ it('a promise executor of the drain that throws: the enqueue throws it, no rejec
         async (operations) => void called.push(...operations.flatMap(({ paths }) => paths)),
         INERT,
       );
+      // Compiles `enqueue` and stops before its first promise.
+      expect(() => drain.enqueue('write', ['/x'], async () => {})).toThrow('one execution mode');
       let error: unknown;
-      try {
-        drain.enqueue('write', ['/x']);
-      } catch (caught) {
-        error = caught;
-      }
-      if (constructed < failing) break; // past the promises of an enqueue
-      expect(error, `executor ${failing}`).toBeInstanceOf(RangeError);
+      atHeight(height, () => {
+        try {
+          drain.enqueue('write', ['/x']);
+        } catch (caught) {
+          error = caught;
+        }
+      });
+      if (error === undefined) break;
+      expect(error).toBeInstanceOf(RangeError);
+      await turn();
       thrown += 1;
       drain.enqueue('write', ['/later']);
-      expect(await inTurn(drain.settledBarrier()), `executor ${failing}`).not.toBe('hang');
+      expect(await inTurn(drain.settledBarrier()), `height ${height}`).not.toBe('hang');
       expect(called).toEqual(['/later']);
-      await new Promise((resolve) => setImmediate(resolve));
     }
   } finally {
     process.off('unhandledRejection', onUnhandled);

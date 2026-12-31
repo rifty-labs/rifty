@@ -53,13 +53,14 @@ it('a retry of the whole tree names the root alone: its batch writes all below i
   ]);
   index.get('/')?.children?.add('d').add('a');
   index.get('/d')?.children?.add('f');
-  const offered: string[] = [];
-  lostTwo().retryReplica(
-    () => true,
-    index,
-    ({ op, paths }) => offered.push(`${op} ${paths.join(' ')}`),
-  );
-  expect(offered).toEqual(['rm /']);
+  // Asked for one project only too: the failure answers for every path of it.
+  for (const matches of [() => true, (path: string) => path.startsWith('/d/')]) {
+    const offered: string[] = [];
+    lostTwo().retryReplica(matches, index, ({ op, paths }) =>
+      offered.push(`${op} ${paths.join(' ')}`),
+    );
+    expect(offered).toEqual(['rm /']);
+  }
 });
 
 it('a landing that deletes roots heals every entry at or under each, and no other', () => {

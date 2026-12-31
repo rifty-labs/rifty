@@ -84,7 +84,8 @@ export class PersistLedger {
     const replace = new Set<string>();
     const entries = new Set<string>();
     for (const [path, failure] of this.failures) {
-      if (!matches(path)) continue;
+      const whole = path === '/' && failure.subtreeSequence !== undefined; // answers for every path
+      if (!whole && !matches(path)) continue;
       if (failure.subtreeSequence !== undefined || !index.has(path)) replace.add(path);
       else entries.add(path);
     }
@@ -100,6 +101,16 @@ export class PersistLedger {
     for (const [path, { carried, failure, operationSequence: sequence }] of this.failures)
       if (carried !== undefined) lost.push({ paths: [path], op: failure.op, sequence });
     return lost;
+  }
+
+  /** Per-file ops that settled as failed. The mirror already reflects the intent; the divergence is recorded, so a
+   * caller that promises durability (install stamp) can see it. A mkdir names its leaf; a rename all it
+   * moved: any of it can differ now, and a cross-root move must not be missed. */
+  recordFailed(operations: readonly PersistOperation[], err: unknown): void {
+    for (const operation of operations)
+      if (operation.op === 'mkdir')
+        this.record(operation.paths.at(-1) ?? '/', 'mkdir', err, operation.sequence);
+      else this.recordOperation(operation, err);
   }
 
   /** A failed replica batch: carried if a sync request covered one of its ops or one is carried. */
