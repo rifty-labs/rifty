@@ -1,0 +1,1 @@
+- The banner of `npm run` and of a project's install scripts is redacted as npm 11.21.3 does (`https://demo:***@…`, `npm_***`, UUIDs), and with `json` from `.npmrc` or `npm_config_json` goes to stderr, not only with `--json`.
