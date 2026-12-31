@@ -2,7 +2,7 @@
 import { Buffer, loadBuiltin, primordials } from '@riftydev/io';
 import { kIsNodeError } from '@riftydev/io/errors';
 import { getStringWidth } from '@riftydev/io/internal';
-import { normalizePath, syncMirror } from '@riftydev/vfs/internal';
+import { normalizePath } from '@riftydev/vfs/internal';
 import { validators } from '../internal/node-validators.ts';
 import {
   URLConstructor,
@@ -35,8 +35,7 @@ export const openSourceMaps = (exposed: SourceMapClass): SourceMaps =>
       },
     },
     kIsNodeError,
-    readText: (path, tree) =>
-      utf8.decode(tree === undefined ? syncMirror().readFileBytesSync(path) : tree(path)),
+    decode: (bytes) => utf8.decode(bytes),
     getStringWidth,
     validators,
     URLConstructor,

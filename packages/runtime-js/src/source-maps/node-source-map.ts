@@ -25,7 +25,7 @@ export interface MappedFile {
   /** Its `sourceURL`: a second name of the map. */
   readonly alias: string | undefined;
   readonly support: SourceMapsSupport;
-  /** Its loader's tree: a map beside it is read there. */
+  /** Its loader's tree: a map beside it and the map's sources are read there. */
   readonly read: ReadFile;
 }
 
@@ -84,8 +84,8 @@ export interface SourceMapHost {
     from(data: string, encoding: 'base64'): { toString(encoding: 'utf8'): string };
   };
   readonly kIsNodeError: symbol;
-  /** A file of the program, as Node's `utf8`: of `tree` when there is one. */
-  readonly readText: (path: string, tree: ReadFile | undefined) => string;
+  /** A file of a program, as Node's `utf8`. */
+  readonly decode: (bytes: Uint8Array) => string;
   readonly getStringWidth: (text: string) => number;
   readonly validators: { readonly validateObject: unknown; readonly validateBoolean: unknown };
   readonly URLConstructor: typeof URL;
@@ -118,7 +118,7 @@ export interface SourceMaps {
 
 export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost): SourceMaps {
   const { URLConstructor, pathToFileURL, fileURLToPath, validators } = host;
-  const { Symbol } = host.primordials;
+  const { SafeWeakMap, Symbol } = host.primordials;
   const isAbsolute = (path: string): boolean => path[0] === '/';
   const parseURL = (input: string, base?: string): URL | null => {
     try {
@@ -127,11 +127,21 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
       return null;
     }
   };
-  /** The tree of the module whose map is read. */
+  /** The tree of the module whose map, or a source of it, is read. */
   let tree: ReadFile | undefined;
+  /** By a map's data, and by the map Node makes of it at the first look. */
+  const trees = new SafeWeakMap<object, ReadFile>();
+  function within<T>(map: object | undefined, read: () => T): T {
+    tree = map && trees.get(map);
+    try {
+      return read();
+    } finally {
+      tree = undefined;
+    }
+  }
   const bindings: Readonly<Record<string, unknown>> = {
     buffer: { Buffer: host.Buffer },
-    fs: { readFileSync: (path: string) => host.readText(path, tree) },
+    fs: { readFileSync: (path: string) => host.decode((tree as ReadFile)(path)) },
     'internal/errors': {
       kIsNodeError: host.kIsNodeError,
       // The switch is the start's (`index.ts`), which asks for the formatter.
@@ -161,6 +171,8 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
   const mapData = Symbol('source_map_data');
   /** No data and no URL: Node writes no such entry, so `cache()` knows `forget`'s. */
   const FORGOTTEN = { __proto__: null, data: null, sourceMapURL: null };
+  const entryOf = (module: MappedModule) =>
+    module as unknown as Record<symbol, { readonly data: object | null } | undefined>;
   const internalBindings: Readonly<Record<string, unknown>> = {
     errors: {
       setSourceMapsEnabled() {},
@@ -178,7 +190,12 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
   );
   const own = require('internal/source_map/source_map') as { SourceMap: SourceMapClass };
   const { SourceMap } = own;
-  own.SourceMap = host.exposed;
+  // `new` gives what it returns: an instance of `module.SourceMap`.
+  own.SourceMap = function mapOf(data: object, options: object) {
+    const map = new host.exposed(data, options);
+    trees.set(map, trees.get(data) as ReadFile);
+    return map;
+  } as unknown as SourceMapClass;
   const node = require('internal/source_map/source_map_cache') as NodeSourceMaps;
   const { prepareStackTraceWithSourceMaps } =
     require('internal/source_map/prepare_stack_trace') as {
@@ -197,9 +214,10 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
   return {
     SourceMap,
     findSourceMap: node.findSourceMap,
-    getSourceLine: node.getSourceLine,
+    getSourceLine: (map, source, line) => within(map, () => node.getSourceLine(map, source, line)),
     prepareStackTrace: prepareStackTraceWithSourceMaps,
-    getErrorSource,
+    getErrorSource: (file, line, column) =>
+      within(node.findSourceMap(file), () => getErrorSource(file, line, column)),
     keep(modules, now) {
       try {
         for (const [url, held] of modules) {
@@ -212,6 +230,8 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
           const { file, source, alias, mappingURL } = found;
           tree = found.read;
           node.maybeCacheSourceMap(file, source, module, false, alias, mappingURL);
+          const data = entryOf(module)[mapData]?.data;
+          if (data) trees.set(data, tree);
         }
       } finally {
         tree = undefined;
@@ -219,7 +239,7 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
       }
     },
     forget(module) {
-      const own = module as unknown as Record<symbol, unknown>;
+      const own = entryOf(module);
       if (own[mapData] !== undefined) own[mapData] = FORGOTTEN;
     },
     cache() {
