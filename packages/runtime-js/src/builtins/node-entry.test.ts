@@ -208,6 +208,34 @@ describe('runNodeEntry', () => {
     }
   });
 
+  // Node 24.16 over npm's links, the same preload: MODULE_NOT_FOUND, ERR_INVALID_PACKAGE_CONFIG; neither file runs.
+  it.each([
+    ['is gone', '../gone/cli.js', {}, 'ERR_MODULE_NOT_FOUND'],
+    [
+      'has a broken package.json',
+      '../broken',
+      { '/proj/node_modules/broken/package.json': '{' },
+      'ERR_INVALID_PACKAGE_CONFIG',
+    ],
+  ])('a .bin launcher whose target %s runs no file of the cwd', async (_, target, files, code) => {
+    const vfs = new MemoryFsSync();
+    setSyncMirror(vfs);
+    vfs.loadFixture({
+      '/proj/pre.cjs': "require('module').wrapper[0] += 'var marker = 1;';",
+      '/proj/node_modules/.bin/cli': `#!/usr/bin/env node\nimport('${target}');\n`,
+      '/gone/cli.js': 'globalThis.__foreign = true;',
+      '/broken/index.js': 'globalThis.__foreign = true;',
+      ...files,
+    });
+    startWith(['-r', '/proj/pre.cjs']);
+    onTestFinished(() => void Reflect.deleteProperty(g, '__foreign'));
+    const entryPath = '/proj/node_modules/.bin/cli';
+    await expect(runNodeEntry({ vfs, entryPath, cwd: '/proj', bin: true })).rejects.toMatchObject({
+      code,
+    });
+    expect(g.__foreign).toBeUndefined();
+  });
+
   it('runs a Prettier-style CJS bin that builds its ESM importer with Function', async () => {
     const vfs = new MemoryFsSync();
     setSyncMirror(vfs);

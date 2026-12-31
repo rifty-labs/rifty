@@ -29,13 +29,13 @@ export default {
 (async () => {
   for (const pre of ['spaces', 'arrow', 'before', 'behind'])
     for (const main of ['plain.js', 'shadow.js'])
-      await run(['-r', './' + pre + '.cjs', main], { show: (text) => report(text).slice(0, 1) });
+      await run(['-r', './' + pre + '.cjs', main], { show: report });
 })();
 `,
   nodeDeclared: (stdout) =>
     stdout.replace(
       /^(\["-r","[^"]*","([^"]*)"\] undefined )\[0,null,"ran (?:number|undefined)\\n",\[\]\]$/gm,
       (_, run, main) =>
-        `${run}${JSON.stringify([1, null, '', [`NotImplementedError: Not implemented: module.wrapper (<cwd>/${main}: ${REFUSED})`]])}`,
+        `${run}${JSON.stringify([1, null, '', [`NotImplementedError: Not implemented: module.wrapper (<cwd>/${main}: ${REFUSED})`, "  feature: 'module.wrapper'", '}']])}`,
     ),
 } satisfies ParityCase;
