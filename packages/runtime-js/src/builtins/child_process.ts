@@ -71,7 +71,7 @@ import {
   spawnOptions,
 } from './child_process-spawn-options.ts';
 import { execFileSync, execSync, spawnSync } from './child_process-spawn-sync.ts';
-import { hostTerminalStdio } from './child_process-terminal.ts';
+import { type ChildTerminal, childOutputs, hostTerminalStdio } from './child_process-terminal.ts';
 import { spawnUnder } from './child_process-under.ts';
 import {
   nodeWorkerRouteAvailable,
@@ -457,7 +457,7 @@ function spawnNodeEntry(
       'a same-realm child runs in its parent realm and cannot start with its own options',
     );
   }
-  return spawnViaSameRealm(launch, command, args, opts, stdio, ipc);
+  return spawnViaSameRealm(launch, command, args, opts, stdio, ipc, terminal);
 }
 
 function validateSerialization(value: unknown): NodeIpcSerialization {
@@ -479,6 +479,7 @@ function spawnViaSameRealm(
   opts: StartOptions,
   stdio: ReturnType<typeof resolveWorkerStdio>,
   ipc: NodeIpcSerialization | null,
+  terminal: ChildTerminal | undefined,
 ): number {
   const receiver = captureParent();
   const wiring: { handle?: ProcessHandle } = {};
@@ -521,6 +522,7 @@ function spawnViaSameRealm(
         stdoutPush: pushInto(stdout),
         stderrPush: pushInto(stderr),
         stdinPipe,
+        outputs: childOutputs(terminal),
         federated: parent.federated,
       });
     },

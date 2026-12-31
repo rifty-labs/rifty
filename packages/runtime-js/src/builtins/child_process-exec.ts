@@ -70,7 +70,7 @@ import { defineReallyExit } from './process-really-exit.ts';
 import { makeStdioWriter } from './process-stdio-writer.ts';
 import { processStreams } from './process-streams.ts';
 import { installProcessWarnings } from './process-warnings.ts';
-import { captureProcessStdio } from './stdio-fd-source.ts';
+import { type Outputs, captureProcessStdio, nameOutputs } from './stdio-fd-source.ts';
 import timersModule, { createTimerScope, clearImmediate, timersPromises } from './timers.ts';
 import utilModule, { childUtilModule } from './util.ts';
 
@@ -93,6 +93,7 @@ export interface ExecScriptArgs {
   stdoutPush: (chunk: unknown) => void;
   stderrPush: (chunk: unknown) => void;
   stdinPipe: SameRealmStdinPipe;
+  outputs: Outputs;
   /** Trusted parent realm authority inherited by this logical child. */
   federated: boolean;
 }
@@ -377,6 +378,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     );
     childProcess.stdin = a.stdinPipe.attach(deferStdio, stream.Duplex);
     captureProcessStdio(childProcess);
+    nameOutputs(childProcess, a.outputs);
     const release = (identity: object) => {
       ownedChildren.delete(identity);
       lifecycleWake();
