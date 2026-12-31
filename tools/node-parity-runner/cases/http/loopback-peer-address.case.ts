@@ -22,6 +22,7 @@ export default {
   code: `
     const http = require('node:http');
     const process = require('node:process');
+    const net = require('node:net');
     const { spawn } = require('node:child_process');
     const seen = (s) => [s.remoteAddress, s.remoteFamily, s.localAddress].join(' ');
     const serve = (req, res) => res.end('server ' + seen(req.socket));
@@ -54,9 +55,19 @@ export default {
       const { port } = four.address();
       console.log('127.0.0.1', 'family 4', await get(port, { host: 'localhost', family: 4, agent: false }));
       console.log('127.0.0.1', '127.0.0.1', await get(port, { host: '127.0.0.1', agent: false }));
+      // IPv4 on the wire, however the client spells it.
+      console.log('127.0.0.1', '::ffff:127.0.0.1', await get(port, { host: '::ffff:127.0.0.1', agent: false }));
       const agent = new http.Agent({ family: 4 });
       console.log('127.0.0.1', "the agent's family 4", await get(port, { host: 'localhost', agent }));
       console.log('127.0.0.1', 'fetch 127.0.0.1', await fetched('http://127.0.0.1:' + port + '/'));
+      // The program's own connection, and its own bytes over one.
+      const own = { port: dual.address().port, host: 'localhost', family: 6 };
+      console.log('dual-stack', 'a connection by family 6, for another host', await get(own.port, { host: 'my.test', createConnection: () => net.connect(own) }));
+      console.log('dual-stack', 'bytes by family 6', await new Promise((ok) => {
+        let text = '';
+        const c = net.connect(own, () => c.write('GET / HTTP/1.1\\r\\nHost: a\\r\\nConnection: close\\r\\n\\r\\n'));
+        c.on('data', (d) => (text += d)).on('end', () => ok(/server [^\\r]*/.exec(text)[0])).on('error', (e) => ok('error ' + e.code));
+      }));
       const env = { PORT: String(dual.address().port) };
       const proc = spawn(process.execPath, [process.cwd() + '/child.cjs'], { cwd: process.cwd(), env });
       let out = '';

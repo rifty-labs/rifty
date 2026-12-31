@@ -52,7 +52,9 @@ it('takes the client from any URL a page sends, and claims IPv6 only for its loo
     (await dispatchToPort(port, new Request(`http://${host}:${port}/`))).text();
   expect(await seen('[::1]')).toBe('::1 IPv6 ::1');
   expect(await seen('[::]')).toBe('::1 IPv6 ::1');
+  // IPv4 at a server without a host is not Node's `::ffff:127.0.0.1` (compat `http.md`), however it is spelled.
   expect(await seen('localhost')).toBe('127.0.0.1 IPv4 127.0.0.1');
+  expect(await seen('[::ffff:127.0.0.1]')).toBe('127.0.0.1 IPv4 127.0.0.1');
   // A preview page's own origin, and a host that is no loopback: no address is known.
   expect(await seen('preview.local')).toBe('127.0.0.1 IPv4 127.0.0.1');
   expect(await seen('[2001:db8::1]')).toBe('127.0.0.1 IPv4 127.0.0.1');
