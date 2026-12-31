@@ -4,7 +4,7 @@
 // judgement (templates out) — median / p90 / max over all, and by call index on its worker; what the free leaves
 // (the least read of the 150 ms course, or the settled read); glibc's numbers at judgement; peaks; latency.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 const MiB = 1024 * 1024;
 const q = (xs, p) => {
@@ -221,10 +221,15 @@ export function block(dir) {
 
 if (process.argv[1]?.endsWith('analyze.mjs')) {
   const out = process.argv[2];
-  const dirs = readdirSync(out)
-    .filter((d) => existsSync(join(out, d, 'calls.json')))
-    .sort();
-  const res = dirs.map((d) => block(join(out, d)));
+  // The plan's blocks as plan.mjs recorded them: none, or one failed, and there is no table.
+  const plan = readFileSync(join(out, 'blocks.jsonl'), 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l));
+  const failed = plan.filter((b) => b.status !== 0).map((b) => b.block);
+  if (plan.length === 0 || failed.length > 0)
+    throw new Error(`${out}: ${plan.length} blocks, failed: ${failed.join(' ') || 'none'}`);
+  const res = plan.map((b) => block(join(out, basename(b.dir))));
   if (process.argv.includes('--json')) console.log(JSON.stringify(res, null, 1));
   else {
     const f = (x) => (Number.isFinite(x) ? (Math.abs(x) < 10 ? x.toFixed(1) : x.toFixed(0)) : '—');

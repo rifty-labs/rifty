@@ -1,9 +1,10 @@
 // Blocks in the order given, one consumer process each, in one hold (run.sh takes the lock):
 //   node plan.mjs --variants <dir> --artifact <tar.gz> --out <dir> [--max-load 20] block…
 // block = variant:seq:conc:calls[:idleMs], e.g. main:rotation:1:600 away:xlsx:1:150:30000.
-// Before each block: load1 ≤ --max-load (waits ≤ 15 min). Appends <out>/blocks.jsonl.
+// Before each block: load1 ≤ --max-load (waits ≤ 15 min). Appends <out>/blocks.jsonl. `--out` absent or empty;
+// a failed block ends the plan, exit 1.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +21,8 @@ const maxLoad = Number(arg('--max-load', 20));
 const blocks = process.argv
   .slice(2)
   .filter((a, i, all) => !a.startsWith('--') && !all[i - 1]?.startsWith('--'));
+if (existsSync(out) && readdirSync(out).length > 0)
+  throw new Error(`${out} not empty: give a fresh --out`);
 mkdirSync(out, { recursive: true });
 for (const [k, block] of blocks.entries()) {
   const [variant, seq, conc, calls, idle = '0'] = block.split(':');
@@ -59,6 +62,9 @@ for (const [k, block] of blocks.entries()) {
     join(out, 'blocks.jsonl'),
     `${JSON.stringify({ k, block, dir, load0, load1: loadavg()[0], status: r.status, t0: Date.now() })}\n`,
   );
-  if (r.status !== 0) process.stderr.write(`block ${block} failed: ${r.status}\n`);
+  if (r.status !== 0) {
+    process.stderr.write(`block ${block} failed: ${r.status ?? r.signal}\n`);
+    process.exit(1);
+  }
 }
 process.stderr.write(`[${new Date().toISOString()}] plan done\n`);

@@ -7,6 +7,8 @@ every option is a throwaway text patch or spawn setting on a copy of the built p
 build, the four-library template (`../isolate-host-exec-phase-breakdown/make-template.ts`), the measurement addon (`minfo.c`) and the
 variant builds, then each hold's blocks under `/tmp/rifty-heavy.lock` (`plan.mjs`: one consumer process per block, load1 ≤ 20
 before each), then the tables (`analyze.mjs`, `pairs.mjs`, `penalty.mjs`, `warm.mjs`). Time: h1 ~22 min, h2 ~41, h3 ~32, h4 ~6 (`layer.sh`, §Is it the layer's?).
+A hold's dir that is not empty (`OUT/h1` of an earlier run) is refused: remove it or give another `OUT`; template, addon and
+builds in `OUT` are reused. A failed block (driver error or a call not ok) stops the hold with exit 1 and no table.
 Raw runs: `runs/h{1,2,3,4}.tar.gz` hold every block's `calls.json` (consumer), `plog/<pid>.jsonl` (worker), `rss.json` and
 `smaps.json`. Tables as printed: `runs/h{1,2,3}.md`, `runs/h4-*.md`.
 
