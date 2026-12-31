@@ -13,6 +13,9 @@ const STARTS = {
   '#!': [t('#!/usr/bin/env node\nconsole.log(1);\n')],
   '#!, split': [t('#'), t('!/usr/bin/env node\n')],
   'From, split': [t('Fr'), t('om the server')],
+  // HTML behind such a start is text: no script of it runs, the page's does not go in.
+  '#!<script>': [t('#!<html><script>document.write("ran")</script><h1>one</h1>')],
+  'From <script>': [t('From <html><script>document.write("ran")</script><h1>one</h1>')],
   '%!': [t('%! a script')],
   '%!PS-Adobe-': [t('%!PS-Adobe-3.0\n')],
   '%PDF-': [t('%PDF-1.7\n')],
