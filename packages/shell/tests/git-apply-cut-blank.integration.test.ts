@@ -1,0 +1,124 @@
+/**
+ * `git apply` of a patch cut short, and of one with blank lines (LF, CRLF), beside git 2.53. A line
+ * without its LF is no line of a hunk, nor of a header; a blank line ends a patch.
+ */
+import { beforeAll, expect, it } from 'vitest';
+import { Repo, base, session } from './_host-git.ts';
+
+beforeAll(() => {
+  new Repo(base).mkdir('.').git('init', '-qb', 'main');
+});
+
+async function apply(files: Record<string, string>, patch: string) {
+  return session(
+    (r) => {
+      for (const [path, text] of Object.entries(files)) r.write(path, text);
+      r.write('p', patch);
+    },
+    [['apply', 'p']],
+  );
+}
+
+/** What git does, or, where git applies nothing, a refusal with the same code. */
+async function asGit(files: Record<string, string>, patch: string, code: number) {
+  const { git, rifty } = await apply(files, patch);
+  expect(git.said[0]).toMatchObject({ code });
+  if (code === 0) expect(rifty).toEqual(git);
+  else {
+    expect(rifty.said[0]).toMatchObject({ code });
+    expect(rifty.files).toEqual(git.files);
+    expect(rifty.index).toEqual(git.index);
+  }
+}
+
+const del =
+  'diff --git a/d b/d\ndeleted file mode 100644\nindex 1111111..0000000\n--- a/d\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n';
+const edit =
+  'diff --git a/f b/f\nindex 1111111..2222222 100644\n--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n one\n-old\n+incomplete line\n three\n';
+const last = edit.replace('-1,3 +1,3', '-1,2 +1,2').replace(' three\n', '');
+const files = { d: 'gone\n', f: 'one\nold\nthree\n' };
+const at = (text: string, part: string, more = 0) => text.slice(0, text.indexOf(part) + more);
+
+it.each([
+  ['inside the last added line', del + at(last, 'incomple', 8), 128],
+  ['before the LF of the last added line', (del + last).slice(0, -1), 128],
+  ['inside the last line of context', (del + edit).slice(0, -3), 128],
+  ['inside a removed line', del + at(edit, '-old', 2), 128],
+  ['inside a hunk header', del + at(edit, '@@ -1,3', 9), 128],
+  ['after `+++ `', del + at(edit, '+++ ', 4), 128],
+  ['before the LF of the last line of context', (del + edit).slice(0, -1), 128],
+  ['in the `index` line of a later file', `${del}diff --git a/f b/f\nindex 111`, 0],
+  [
+    'in the `index` line of a new file',
+    `${del}diff --git a/n b/n\nnew file mode 100644\nindex 0`,
+    0,
+  ],
+  ['after a later `diff --git` line', `${del}diff --git a/f b/f`, 0],
+  ['in a later `diff --git` line', `${del}diff --git a/f b/`, 0],
+  ['after the LF of a later `diff --git` line', `${del}diff --git a/f b/f\n`, 0],
+])('a patch cut %s does as git does', async (_, patch, code) => {
+  await asGit(files, patch, code);
+});
+
+it.each([
+  ['empty', '', 128],
+  ['not empty', 'data\n', 128],
+])('a deletion of an %s file cut after its mode does as git does', async (_, text, code) => {
+  await asGit({ e: text }, 'diff --git a/e b/e\ndeleted file mode 100644', code);
+});
+
+const crlf = (text: string) => text.replaceAll('\n', '\r\n');
+const x =
+  'diff --git a/x b/x\nindex 1111111..2222222 100644\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n';
+const y = x.replaceAll('/x', '/y');
+const xy = { x: 'a\r\n', y: 'a\r\n' };
+const twoHunks = (blank: string) =>
+  `diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n-one\n+ONE\n old\n${blank}@@ -3 +3 @@\n-three\n+THREE\n`;
+
+it.each([
+  ['a CRLF blank line between CRLF files', `${crlf(x)}\r\n${crlf(y)}`, xy, 0],
+  ['CRLF and LF blank lines between CRLF files', `${crlf(x)}\r\n\n\r\n${crlf(y)}`, xy, 0],
+  ['a CRLF blank line after the last CRLF file', `${crlf(x)}\r\n`, xy, 0],
+  ['a CRLF blank line after an LF patch', `${x}\r\n`, { x: 'a\n' }, 0],
+  ['an LF blank line after an LF patch', `${x}\n`, { x: 'a\n' }, 0],
+  ['a CR after the last LF', `${x}\r`, { x: 'a\n' }, 0],
+  ['a CRLF blank line before the first file', `\r\n${x}`, { x: 'a\n' }, 0],
+  ['a CRLF blank line after `diff --git`', x.replace('\n', '\n\r\n'), { x: 'a\n' }, 0],
+  ['an LF blank line after `diff --git`', x.replace('\n', '\n\n'), { x: 'a\n' }, 0],
+  ['a CRLF blank line after a CRLF `diff --git`', crlf(x).replace('\n', '\n\r\n'), xy, 128],
+  [
+    'a CRLF blank line after the last, CRLF `diff --git`',
+    `${crlf(x)}diff --git a/y b/y\r\n\r\n`,
+    xy,
+    0,
+  ],
+  ['a CRLF blank line between hunks', twoHunks('\r\n'), files, 128],
+  ['an LF blank line between hunks', twoHunks('\n'), files, 128],
+  ['a CRLF blank line before a hunk', x.replace('@@', '\r\n@@'), { x: 'a\n' }, 128],
+  ['an LF blank line after `index`', x.replace('--- ', '\n--- '), { x: 'a\n' }, 128],
+  ['a CRLF blank line inside a hunk', edit.replace(' one\n', ' one\n\r\n'), files, 128],
+])('a patch with %s does as git does', async (_, patch, before, code) => {
+  await asGit(before, patch, code);
+});
+
+it.each([
+  [
+    'an LF blank line in a hunk, an empty line of context',
+    edit.replace('-1,3 +1,3', '-1,4 +1,4').replace(' one\n', ' one\n\n'),
+    'corrupt',
+  ],
+  [
+    '`\\ No newline at end of file` without its LF',
+    `${x}\\ No newline at end of file`,
+    'no-newline',
+  ],
+])('refuses a patch with %s and changes no file', async (_, patch, reason) => {
+  const { git, rifty } = await apply({ f: 'one\n\nold\nthree\n', x: 'a\n' }, patch);
+  expect(git.said[0]).toMatchObject({ code: 0 });
+  expect(rifty.said[0]).toMatchObject({
+    code: 128,
+    err: expect.stringContaining(`git.apply.${reason}`),
+  });
+  expect(rifty.files).toContain('f one\n\nold\nthree\n');
+  expect(rifty.files).toContain('x a\n');
+});
