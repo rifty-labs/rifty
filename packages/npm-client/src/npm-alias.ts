@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io/internal/primitives';
+import { nonRegistrySpec } from './non-registry-spec.ts';
 
 /** Registry identity of an npm alias; placement keeps the dependency key. */
 export function parseNpmAlias(spec: string | null): { name: string; range: string } | null {
@@ -11,7 +11,7 @@ export function parseNpmAlias(spec: string | null): { name: string; range: strin
     !/^(?:@[a-z0-9_.-]+\/)?[a-z0-9_.-]+$/i.test(name) ||
     /^(?:npm:|file:|https?:|git\+|workspace:)/i.test(range)
   ) {
-    throw new NotImplementedError('npm-client.dependency-spec.npm-alias-target', spec);
+    throw nonRegistrySpec('npm-alias-target', spec);
   }
   return { name, range };
 }

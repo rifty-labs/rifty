@@ -66,7 +66,6 @@ export interface ArboristOptions {
 export interface NpaSpec {
   readonly type: 'version' | 'range' | 'tag' | 'alias' | 'git' | 'remote' | 'file' | 'directory';
   readonly raw: string;
-  readonly rawSpec: string;
   readonly name: string | null;
   readonly fetchSpec: string;
   readonly subSpec?: NpaSpec;

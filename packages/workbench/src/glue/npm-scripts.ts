@@ -309,7 +309,7 @@ async function projectScript(
   return builds ? 'node-gyp rebuild' : undefined;
 }
 
-/** npm's display: with `json`, as read before `validate`, on stderr. */
+/** npm's display: with `json` on stderr. `flat` has it as npm's display reads it, before `validate`. */
 function printBanner(ctx: NpmContext, log: NpmLog, banner: string): void {
   (ctx.config.flat.json ? log.error : log.output)(banner);
 }

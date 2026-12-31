@@ -3,13 +3,13 @@
  * where, over rifty's VFS and registry client (ADR-0665). It reads the project's package.json,
  * package-lock.json and `node_modules`, and writes nothing.
  */
-import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { Vfs } from '@riftydev/vfs';
 import { VfsError, dirname, joinPath } from '@riftydev/vfs/internal';
 import { packageIn } from './installed-tree-cleanup.ts';
 import type { ArboristModules, ArboristNode, NpaSpec } from './internal/arborist/arborist-types.ts';
 import createNpmArborist from './internal/arborist/generated/arborist.js';
 import { lockfilePathBareName } from './lockfile-lookup.ts';
+import { nonRegistrySpec } from './non-registry-spec.ts';
 import type { Packument } from './registry.ts';
 import { manifestIntegrity } from './tarball-integrity.ts';
 
@@ -320,11 +320,7 @@ async function registryManifest(
 ): Promise<NpmManifest> {
   const spec = request.subSpec ?? npm.npa(request);
   if (spec.name === null || !['version', 'range', 'tag'].includes(spec.type))
-    throw new NotImplementedError(
-      `npm-client.dependency-spec.${spec.type}`,
-      // Apart from the name: npm's `redactLog` knows an address by the whole word.
-      `${request.name}: ${request.rawSpec}`,
-    );
+    throw nonRegistrySpec(spec.type, request.raw);
   const packument = await host.packument(spec.name, spec.fetchSpec);
   const picked = npm.pickManifest(packument, spec.fetchSpec, {
     nodeVersion: NODE_VERSION,
