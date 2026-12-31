@@ -1,93 +1,38 @@
 /**
- * Walk `cases/` for `*.case.ts`, run each in Node and in rifty, diff the
- * stdouts. Exits non-zero on any divergence so CI can fail the build.
+ * Run the parity cases (`run-suite.ts`) in a child and own the verdict: a default case runs on the
+ * child's own process, so its `process.exit`, exit listeners and `exitCode` reach the child's exit
+ * status. Exits non-zero on any divergence or on a run that did not finish, so CI can fail the build.
  */
-import { readdir, stat } from 'node:fs/promises';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { runCase } from './run-case.ts';
-import type { CaseRun, ParityCase } from './types.ts';
+import { spawn } from 'node:child_process';
+import type { Readable } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 
-const here = new URL('..', import.meta.url);
-// The runner's own test gives another directory.
-const casesDir = process.argv[3] ? pathToFileURL(`${process.argv[3]}/`) : new URL('cases/', here);
-
-async function walk(dir: URL): Promise<string[]> {
-  const out: string[] = [];
-  const entries = await readdir(dir);
-  for (const name of entries) {
-    const child = new URL(
-      `${name}${(await stat(fileURLToPath(new URL(name, dir)))).isDirectory() ? '/' : ''}`,
-      dir,
-    );
-    if (child.pathname.endsWith('/')) {
-      out.push(...(await walk(child)));
-    } else if (name.endsWith('.case.ts')) {
-      out.push(fileURLToPath(child));
-    }
-  }
-  return out;
-}
-
-async function runOne(file: string): Promise<CaseRun> {
-  const mod = (await import(pathToFileURL(file).href)) as { default?: ParityCase };
-  if (!mod.default) {
-    return {
-      file,
-      nodeStdout: '',
-      riftyStdout: '',
-      match: false,
-      error: 'case file has no default export',
-    };
-  }
-  return runCase(file, mod.default);
-}
-
-const allFiles = await walk(casesDir);
-// Optional substring filter (dev ergonomics): `tsx cli.ts <substr>` runs only
-// cases whose path contains <substr>. No arg = the full suite (CI path). Filters
-// nothing on a non-match-all so a typo'd filter visibly runs 0 cases.
-const filter = process.argv[2];
-const files = filter ? allFiles.filter((f) => f.includes(filter)) : allFiles;
-console.log(`node-parity-runner: ${files.length} case(s)${filter ? ` matching '${filter}'` : ''}`);
-
-let ran = 0;
-// Whatever ends the process before the last case: a file that does not load, a listener that swallows
-// the error, `process.exit(0)`.
-process.on('exit', () => {
-  if (ran === files.length) return;
-  console.error(`run cut short: ${ran} of ${files.length} case(s)`);
+const suite = fileURLToPath(new URL('run-suite.ts', import.meta.url));
+const child = spawn(process.execPath, [...process.execArgv, suite, ...process.argv.slice(2)], {
+  stdio: ['inherit', 'inherit', 'inherit', 'pipe'],
+});
+let report = '';
+(child.stdio[3] as Readable).setEncoding('utf8').on('data', (chunk: string) => {
+  report += chunk;
+});
+child.on('error', (error) => {
+  console.error(error);
   process.exitCode = 1;
 });
-
-let failures = 0;
-for (const file of files) {
-  const rel = file.replace(`${fileURLToPath(casesDir)}`, '');
-  const result = await runOne(file);
-  if (result.match) {
-    console.log(`  ✓ ${rel}`);
-  } else {
-    failures++;
-    console.log(`  ✗ ${rel}`);
-    if (result.error) console.log(`    error: ${result.error}`);
-    if (result.diff) {
-      console.log('    diff (- node / + rifty):');
-      for (const line of result.diff.split('\n')) console.log(`      ${line}`);
-    } else {
-      console.log(`    node:   ${JSON.stringify(result.nodeStdout)}`);
-      console.log(`    rifty:  ${JSON.stringify(result.riftyStdout)}`);
-    }
+child.on('close', () => {
+  const lines = report.split('\n');
+  const field = (key: string) =>
+    lines.filter((line) => line.startsWith(`${key} `)).map((line) => line.slice(key.length + 1));
+  const [failures] = field('done');
+  if (failures !== undefined) {
+    process.exitCode = failures === '0' ? 0 : 1;
+    return;
   }
-  ran++;
-}
-
-if (failures > 0) {
-  console.log(`${failures} case(s) failed`);
-  process.exit(1);
-} else {
-  console.log('all cases match');
-  // Force exit (symmetric with the failure branch above). Running the cases
-  // leaves open handles the runner doesn't own — native esbuild services used
-  // by the two TS transform boundaries — so without this the process never exits and CI hangs
-  // (observed: ~53 min orphaned `esbuild` pid before the job was killed).
-  process.exit(0);
-}
+  // Whatever ends the child before the last case: a file that does not load, a listener that
+  // swallows the error, `process.exit(0)`.
+  const ran = lines.filter((line) => line === 'end').length;
+  const started = field('start');
+  const during = started.length > ran ? `, during ${started.at(-1)}` : '';
+  console.error(`run cut short: ${ran} of ${field('total')[0] ?? '?'} case(s)${during}`);
+  process.exitCode = 1;
+});
