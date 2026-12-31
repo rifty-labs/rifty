@@ -624,6 +624,14 @@ function findMain(loader: ModuleLoader, vfs: FsSync, entryPath: string, bin: boo
       );
     }
     specifier = target;
+    try {
+      // `Module._load` and a replaced `runMain` find from the cwd.
+      const at = { fromFile: entryPath, esm: true, main: true };
+      const found = loader.resolver.resolvePath(target, at);
+      if (found.kind === 'file') specifier = found.path;
+    } catch {
+      // Its load reports it.
+    }
   }
   if (nodeStartupOptions().imports.length > 0) {
     try {
