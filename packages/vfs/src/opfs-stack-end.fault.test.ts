@@ -623,3 +623,67 @@ it(
     expect([...new Set(wrong)]).toEqual([]);
   },
 );
+
+/**
+ * A sweep meets this by chance: V8 calls the executor where its frame does not fit and Node's rejection hook
+ * does (`main` 2140baaddc: this file run whole, on one core or in CI). Here the moment is given, the
+ * promise is rejected by the engine; the sweeps above hold the real one (no rejection is left unhandled).
+ */
+it('a promise executor of the drain that throws: the enqueue throws it, no rejection is left unhandled, the drain goes on', async () => {
+  let constructed = 0;
+  let failing = 0;
+  class HostPromise<T> extends Promise<T> {
+    static override get [Symbol.species]() {
+      return Promise;
+    }
+    // The engine's own: they construct without calling an executor of the drain's.
+    static override readonly resolve = Promise.resolve.bind(Promise);
+    static override readonly reject = Promise.reject.bind(Promise);
+    static override readonly all = Promise.all.bind(Promise);
+    static override readonly allSettled = Promise.allSettled.bind(Promise);
+    constructor(executor: ConstructorParameters<typeof Promise<T>>[0]) {
+      super((resolve, reject) => {
+        constructed += 1;
+        if (constructed === failing) throw new RangeError('Maximum call stack size exceeded');
+        executor(resolve, reject);
+      });
+    }
+  }
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => void unhandled.push(reason);
+  vi.stubGlobal('Promise', HostPromise);
+  vi.resetModules();
+  const { OpfsDrainScheduler } = await import('./opfs-drain-scheduler.ts');
+  vi.unstubAllGlobals();
+  process.on('unhandledRejection', onUnhandled);
+  let thrown = 0;
+  try {
+    for (failing = 1; ; failing += 1) {
+      constructed = 0;
+      const called: string[] = [];
+      const drain = new OpfsDrainScheduler(
+        { onTimeout: () => {} },
+        undefined,
+        async (operations) => void called.push(...operations.flatMap(({ paths }) => paths)),
+        INERT,
+      );
+      let error: unknown;
+      try {
+        drain.enqueue('write', ['/x']);
+      } catch (caught) {
+        error = caught;
+      }
+      if (constructed < failing) break; // past the promises of an enqueue
+      expect(error, `executor ${failing}`).toBeInstanceOf(RangeError);
+      thrown += 1;
+      drain.enqueue('write', ['/later']);
+      expect(await inTurn(drain.settledBarrier()), `executor ${failing}`).not.toBe('hang');
+      expect(called).toEqual(['/later']);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+  expect(thrown).toBeGreaterThan(0);
+  expect(unhandled).toEqual([]);
+});

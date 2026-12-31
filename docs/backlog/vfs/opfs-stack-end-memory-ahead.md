@@ -20,7 +20,8 @@ Counts: Node v24.16.0, one call at each of 61 heights × 17 one-slot steps (1 03
 a fresh mount each, `main` `2140baaddc` → #2218.
 
 1. **The drain stops: per-file `flush()` never settles.** `enqueue` stores into `pending` before the calls that can
-   throw. `writeFileSync` 31 → 32 trials, `mkdirSync` 32 → 29, `rmSync` 32 → 32, `renameSync` 33 → 32; two
+   throw. Five runs each: `writeFileSync` 31 → 26–32 trials, `mkdirSync` 32 → 29, `rmSync` 32 → 32, `renameSync`
+   33 → 32; two
    `writeFileSync`, each caught, on warm code 33 → 32, all thrown in `collectDependencies`. To see it: in
    `opfs-stack-end.fault.test.ts`, make the per-file rows fail where they return on `'hang'`. The scheduler's own
    PR takes it: branch `t3/fix-e07-scheduler`.

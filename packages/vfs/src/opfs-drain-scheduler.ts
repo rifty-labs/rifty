@@ -146,15 +146,25 @@ interface ScheduledOp {
   ) => void;
 }
 
+/** An executor's throw (end of the stack, E07) rejects its promise unseen: seen, and the caller's to throw. */
+function unseen(promise: Promise<unknown>): RangeError {
+  promise.catch(() => {});
+  return new RangeError('Maximum call stack size exceeded');
+}
+
 function resetReporting(op: ScheduledOp): void {
-  op.reportingSettled = false;
-  op.reporting = new HostPromise<void>((resolve) => {
-    op.settleReporting = () => {
+  let settle: (() => void) | undefined;
+  const reporting = new HostPromise<void>((resolve) => {
+    settle = () => {
       if (op.reportingSettled) return;
       op.reportingSettled = true;
       resolve();
     };
   });
+  if (!settle) throw unseen(reporting);
+  op.reportingSettled = false;
+  op.reporting = reporting;
+  op.settleReporting = settle;
 }
 
 /** Yields '/a', '/a/b', … up to and including `path` itself ('/' yields '/'). */
@@ -324,10 +334,11 @@ export class OpfsDrainScheduler {
     if (structural && !this.batch) this.dirHandles.clear();
     this.sequence += 1;
     const operation: PersistOperation = { paths: [...paths], op: kind, sequence: this.sequence };
-    let settleOp!: ScheduledOp['settleOp'];
+    let settleOp: ScheduledOp['settleOp'] | undefined;
     const settled = new HostPromise<Awaited<ScheduledOp['settled']>>((resolve) => {
       settleOp = resolve;
     });
+    if (!settleOp) throw unseen(settled);
     const op: ScheduledOp = {
       operation,
       structural,
