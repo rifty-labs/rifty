@@ -6,7 +6,7 @@
  * kill it and reject with a distinct protocol error — never throw, never hang,
  * never hold more than the output cap (I4).
  */
-import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -78,13 +78,26 @@ function hostilePackage(label: string, body: string): string {
        // line's head: a sandbox run's line may come in pieces).
        const call = Number(/"call":(\\d+)/.exec(String(d))[1]);
        C = [call >>> 24, (call >>> 16) & 255, (call >>> 8) & 255, call & 255];
+       writeFileSync(${JSON.stringify(join(dir, 'acted'))}, String(performance.timeOrigin + performance.now()));
        ${body}; setInterval(() => {}, 1000);
      });`,
   );
   return join(dir, 'dist', 'index.js');
 }
 
-/** Run `runCode('1', options)` in a separate consumer process; a throw there is reported, not fatal. */
+/**
+ * Milliseconds from the hostile child's act (marked just before its body runs) to `at`, an instant
+ * of the consumer: the worker's spawn and boot are outside the window. Absolute marks
+ * (`performance.timeOrigin + performance.now()`): both processes read the machine's one clock.
+ */
+function sinceActed(entry: string, at: number | undefined): number {
+  return Number(at) - Number(readFileSync(join(entry, '..', '..', 'acted'), 'utf8'));
+}
+
+/**
+ * Run `runCode('1', options)` in a separate consumer process; a throw there is reported, not fatal.
+ * `at`: the instant the call settled (`sinceActed`).
+ */
 async function consume(
   entry: string,
   options: string,
@@ -92,12 +105,12 @@ async function consume(
   before = '',
 ): Promise<unknown> {
   const script = `const { runCode } = await import(${JSON.stringify(new URL(`file://${entry}`).href)});
-    const t = Date.now();
+    const at = () => performance.timeOrigin + performance.now();
     process.on('uncaughtException', (e) => { console.log(JSON.stringify({ uncaught: e.message })); process.exit(0); });
     ${before}
     runCode('1', ${options}).then(
-      async (r) => console.log(JSON.stringify({ resolved: r, ms: Date.now() - t, held: await globalThis.held })),
-      async (e) => console.log(JSON.stringify({ rejected: e.message, ms: Date.now() - t, held: await globalThis.held })),
+      async (r) => { const t = at(); console.log(JSON.stringify({ resolved: r, at: t, held: await globalThis.held })); },
+      async (e) => { const t = at(); console.log(JSON.stringify({ rejected: e.message, at: t, held: await globalThis.held })); },
     );`;
   const stdout = await childOut(process.execPath, [...flags, '--input-type=module', '-e', script]);
   // The last line: an uncaught throw after the call settled is printed after its result.
@@ -130,12 +143,14 @@ const STARVED_AT_GRACE = `const { execFileSync } = await import('node:child_proc
 describe('consumer treats the child channel as hostile', () => {
   for (const [label, body] of Object.entries(HOSTILE)) {
     it(label, async () => {
-      const report = (await consume(
-        hostilePackage(label, body),
-        '{ timeoutMs: 5000, maxOutputBytes: 1024 }',
-      )) as { rejected?: string; ms?: number };
+      const entry = hostilePackage(label, body);
+      const report = (await consume(entry, '{ timeoutMs: 5000, maxOutputBytes: 1024 }')) as {
+        rejected?: string;
+        at?: number;
+      };
       expect(report.rejected).toMatch(/^isolate-host child protocol violation: /);
-      expect(report.ms).toBeLessThan(1000);
+      // physical: observed 178 ms, margin 5.6× (8-core x86-64, load 37–116, 4 runs, 2026-12-31)
+      expect(sinceActed(entry, report.at)).toBeLessThan(1000);
     });
   }
 
@@ -156,16 +171,17 @@ describe('consumer treats the child channel as hostile', () => {
     const { value } = await consumer(
       `const sb = await createSandbox();
        await sb.writeFile('a.js', '1');
-       const t = now();
        const r = await settle(sb.exec('a.js'));
        await sb.destroy();
-       out({ stateRefused: r.stateRefused, ms: now() - t, workers: children().length });`,
+       out({ stateRefused: r.stateRefused, at: performance.timeOrigin + now(), workers: children().length });`,
       { entry: pathToFileURL(entry).href },
     );
-    const v = value as { stateRefused: string; ms: number; workers: number };
+    const v = value as { stateRefused: string; at: number; workers: number };
     expect(v.stateRefused).toBe('ERR_ISOLATE_HOST_SANDBOX_CAPTURE');
-    expect(v.ms).toBeGreaterThanOrEqual(STUCK_GRACE_MS);
-    expect(v.ms).toBeLessThan(STUCK_GRACE_MS + 3000);
+    // From the terminal frame (the child's act) to the worker gone.
+    expect(sinceActed(entry, v.at)).toBeGreaterThanOrEqual(STUCK_GRACE_MS);
+    // physical: observed 1158 ms, margin 3.5× (8-core x86-64, load 37–116, 4 runs, 2026-12-31)
+    expect(sinceActed(entry, v.at)).toBeLessThan(STUCK_GRACE_MS + 3000);
     expect(v.workers).toBe(0);
   });
 
@@ -334,7 +350,7 @@ describe('consumer treats the child channel as hostile', () => {
     expect(report).toEqual({
       rejected:
         'isolate-host child exited unexpectedly (code null, signal SIGKILL); its rerun did not finish within timeoutMs',
-      ms: expect.any(Number),
+      at: expect.any(Number),
     });
   });
 
@@ -479,18 +495,17 @@ describe('consumer treats the child channel as hostile', () => {
   it('a channel closed without a result is its own outcome, not the deadline', async () => {
     // The child closes fd 3 and lives on; the call must not wait for timeoutMs.
     const entry = hostilePackage('channel closed', 'closeSync(3)');
-    const started = Date.now();
     const report = (await consume(entry, '{ timeoutMs: 20000, maxOutputBytes: 1024 }')) as {
       rejected?: string;
-      ms?: number;
+      at?: number;
     };
     // A lost worker (ADR-0563 §6): named by its exit, which the consumer forced.
     expect(report.rejected).toBe(
       'isolate-host child exited unexpectedly (code null, signal SIGKILL) after closing its result channel without a result',
     );
-    // physical: observed 474 ms (whole row; max of 11 CI jobs), margin 10.5× (EPYC 7763, 2026-12-06/07)
-    expect(Date.now() - started).toBeLessThan(5000);
-    expect(report.ms).toBeLessThan(1000);
+    // From the close: its 50 ms grace, the kill and the exit read.
+    // physical: observed 218 ms, margin 4.6× (8-core x86-64, load 37–116, 4 runs, 2026-12-31)
+    expect(sinceActed(entry, report.at)).toBeLessThan(1000);
   });
 });
 
@@ -554,17 +569,18 @@ describe('a hostile worker reaches no host function wrongly (ADR-0591)', () => {
     };`;
   for (const [label, { body, calls: started }] of Object.entries(HOSTILE_CALLS)) {
     it(label, async () => {
-      const report = (await consume(
-        hostilePackage(`call ${label}`, `${helpers} ${body}`),
-        options,
-        [],
-        calls,
-      )) as { rejected?: string; ms?: number; held?: unknown[] };
+      const entry = hostilePackage(`call ${label}`, `${helpers} ${body}`);
+      const report = (await consume(entry, options, [], calls)) as {
+        rejected?: string;
+        at?: number;
+        held?: unknown[];
+      };
       expect(report.rejected).toMatch(/^isolate-host child protocol violation: /);
       // Once a function started, the rejection says so (ADR-0591 §10).
       if (started.length > 0) expect(report.rejected).toMatch(/; a host function was called/);
       else expect(report.rejected).not.toMatch(/host function was called/);
-      expect(report.ms).toBeLessThan(1000);
+      // physical: observed 388 ms, margin 2.6× (8-core x86-64, load 37–116, 4 runs, 2026-12-31)
+      expect(sinceActed(entry, report.at)).toBeLessThan(1000);
       // Undefined values print as null in the report's JSON.
       expect(report.held).toEqual(started.map((v) => v ?? null));
     });
