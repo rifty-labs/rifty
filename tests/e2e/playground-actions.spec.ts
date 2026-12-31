@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import {
   bootProjectFiles,
+  fontsReady,
   holdPanelImport,
   openShellTerminal,
   runTerminalLine,
@@ -474,7 +475,7 @@ test('footer hints fit when starting or searching on a phone', async ({ page }) 
   await page.goto('/');
   const footer = page.getByTestId('launcher').locator('footer');
   await expect(footer).toBeVisible({ timeout: 30_000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const overflow = (section: typeof footer) =>
     section.evaluate((el) => el.scrollWidth - el.clientWidth);
   const placeholderRoom = (field: typeof footer) =>
@@ -525,7 +526,7 @@ test('the 620px file strip still has three named tabs and terminal Help fits wit
   await expect(page.getByRole('button', { name: 'Open preview in new tab' })).toBeVisible({
     timeout: 60_000,
   });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const tabs = page.getByRole('tablist', { name: 'Open editors' });
   await expect
     .soft(tabs.getByRole('tab', { name: /project\.json/ }))
@@ -946,7 +947,7 @@ test('the full-width editor at 720px keeps file paths and member names together 
   await expect(page.getByTestId('preview')).toBeHidden();
   const lines = page.getByTestId('editor').locator('.view-line');
   await expect(lines.first()).toBeVisible({ timeout: 60000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   await expect
     .poll(
       async () =>

@@ -47,7 +47,7 @@ test('compact chooser aligns the title and shows the first server starter above 
   await page.goto('/');
   const heading = page.getByRole('heading', { name: 'Open a playground' });
   await expect(heading).toBeVisible({ timeout: 30000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const brand = page.locator('.rf-launcher__veil > .rf-brand');
   expect(Math.abs((await bounds(heading)).center - (await bounds(brand)).center)).toBeLessThan(3);
   const row = page.locator('[data-preset=express-sqlite]');
@@ -392,7 +392,7 @@ test('the compact catalog fits two complete server starters with their descripti
   const gallery = page.getByTestId('gallery');
   const socket = gallery.locator('[data-preset=socket-lab]');
   await expect(socket).toBeVisible({ timeout: 30_000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const descriptions = gallery.locator('.rf-starters__blurb');
   const sizes = await descriptions.evaluateAll((rows) =>
     rows.map((el) => el.getBoundingClientRect().height),
@@ -484,7 +484,7 @@ test('the compact editor fits source lines through the list markup at a readable
   await bootProjectFiles(page);
   const editor = page.getByTestId('editor');
   await expect(editor.locator('.view-line').first()).toBeVisible({ timeout: 60_000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const visible = () =>
     editor.evaluate((el) => {
       const bottom = el.getBoundingClientRect().bottom;
@@ -565,7 +565,7 @@ test('header search stays centred between project and run controls in web and CL
   await openPresetForLane(page, 'cli-report');
   await expect(page.locator('header.rf-header .rf-run')).toBeVisible({ timeout: 60000 });
   await expect(status).toHaveText(/completed/i, { timeout: 60000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   for (const [width, position] of positions) {
     await page.setViewportSize({ width, height: 768 });
     const bar = await bounds(page.locator('.rf-cmdbar'));
@@ -668,7 +668,7 @@ test('the scratch can be saved before editing and keeps the edited file after re
   const save = header.getByRole('button', { name: 'Save scratch project', exact: true });
   const editor = page.getByTestId('editor');
   await expect(header.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   await expect(save).toBeEnabled({ timeout: 1500 });
   const original = await bounds(save);
   const fill = () => save.evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -760,7 +760,7 @@ test('wrapped code keeps a continuation indent and room for two-digit line numbe
   const editor = page.getByTestId('editor');
   const lines = editor.locator('.view-line');
   await expect(lines.first()).toBeVisible({ timeout: 60000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   await expect
     .poll(async () => {
       const text = (await lines.allTextContents()).map((line) => line.replaceAll('\u00a0', ' '));
@@ -817,7 +817,7 @@ test('a compact workbench keeps three complete file targets and the same type ac
   await bootProjectFiles(page);
   const lines = page.getByTestId('editor').locator('.view-lines').first();
   await expect(lines).toBeVisible({ timeout: 60_000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const metrics = () =>
     lines.evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight]);
   const split = await metrics();
@@ -961,7 +961,7 @@ test('compact file extensions sit inside names and the new tab action names the 
   });
   const tabs = page.getByRole('tablist', { name: 'Open editors' });
   const entry = tabs.getByRole('tab', { name: /main\.js/ });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   for (const width of [1280, 800, 720, 620]) {
     await page.setViewportSize({ width, height: 760 });
     const extension = await bounds(entry.locator('.rf-tab__extension'));
@@ -1153,7 +1153,7 @@ test('narrow editor and page keep the view controls in the same position', async
   const group = page.getByRole('group', { name: 'Workspace view' });
   const preview = group.getByRole('button', { name: 'Show preview' });
   await expect(preview).toBeVisible();
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const initial = await bounds(preview);
   await preview.click();
   await expect(preview).toHaveAttribute('aria-pressed', 'true');
