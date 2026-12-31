@@ -165,7 +165,7 @@ function sectionsOf(text: string): Section[] {
   const drop = () => {
     if (lone < 0) return;
     stray = sections.pop()?.head as string;
-    const few = /^\p{ASCII}{0,5}$/u.test([...lines.slice(lone + 1), cut].join('\n'));
+    const few = [...lines.slice(lone + 1), cut].join('\n').length < 6;
     if (!few && namedTwice(stray) === null) throw refusal('path');
     [current, lone, ended] = [sections.at(-1), -1, true];
   };
