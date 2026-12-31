@@ -122,6 +122,13 @@ export function handleCompletion(run: () => void): void {
 }
 
 export const kFamily = Symbol('family');
+/** Sets the server's end of a local exchange (`client.ts`). */
+export const kServer = Symbol('server');
+
+interface PeerName {
+  readonly address: string;
+  readonly family: string;
+}
 
 /** HTTP owns the wire. Only the message can write through fetch. */
 export class HttpSocketStream extends Duplex {
@@ -144,6 +151,8 @@ interface Target {
 
 export class ClientSocket extends HttpSocketStream {
   #family: unknown;
+  #server: PeerName | undefined;
+  #remote: PeerName | undefined;
   readonly #target: Target | undefined;
 
   constructor(target?: Target, options: object = { allowHalfOpen: true }) {
@@ -170,6 +179,24 @@ export class ClientSocket extends HttpSocketStream {
 
   set [kFamily](family: unknown) {
     this.#family = family;
+  }
+
+  set [kServer](server: PeerName) {
+    this.#server = server;
+  }
+
+  /** Once asked for, it outlives the connection (`net.js` `_getpeername`). */
+  get #peerName(): PeerName | undefined {
+    if (!this.destroyed) this.#remote ??= this.#server;
+    return this.#remote;
+  }
+
+  get remoteAddress(): string | undefined {
+    return this.#peerName?.address;
+  }
+
+  get remoteFamily(): string | undefined {
+    return this.#peerName?.family;
   }
 
   /** Only a registered local HTTP handler can report a connect event. */

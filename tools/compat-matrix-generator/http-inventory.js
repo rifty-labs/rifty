@@ -198,7 +198,7 @@ export const httpMatrix = {
     [
       '`req.socket` / `req.connection` / `res.socket`',
       '⚠️',
-      "One Duplex per request: `destroy()` resets the exchange, `setTimeout`, `'timeout'`, `'close'` as in Node; its error is the server's `'clientError'`. Addresses are `127.0.0.1` (Node `::ffff:127.0.0.1` on a dual-stack listen), `remotePort` `0`. Absent: `address()`, `bytesRead`, `bytesWritten`",
+      "One Duplex per request: `destroy()` resets the exchange, `setTimeout`, `'timeout'`, `'close'` as in Node; its error is the server's `'clientError'`. Addresses as in Node (parity `http/loopback-peer-address`): a request by IPv6 (`family: 6`, `::1`, `[::1]`) is `::1` `IPv6` at both ends, one by IPv4 `127.0.0.1` `IPv4`. Not Node's: IPv4 at a server that listens without a host is `127.0.0.1` there (Node `::ffff:127.0.0.1` `IPv6`); the server's `remotePort` is `0`; the client's socket tells `remoteAddress` and `remoteFamily` once the answer came, and no `localAddress`, `localPort`, `remotePort`; the sockets of an upgrade are `127.0.0.1` at both ends, without `remoteFamily`. Absent: `address()`, `bytesRead`, `bytesWritten`",
     ],
     [
       'Response header introspection',
