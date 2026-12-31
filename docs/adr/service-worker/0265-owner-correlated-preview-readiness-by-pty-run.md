@@ -59,3 +59,6 @@ restarts) fail routed HTTP proof.
 
 2026-12-27 (#1757): such a `502` is "not yet": the proof asks again every 100 ms and fails at its bound. Vite 8
 closes its port and opens it again before it serves.
+
+2026-12-31 (#2186): a SW unverified or changed around the probe no longer fails the proof: it asks again, any status,
+within the same bound.
