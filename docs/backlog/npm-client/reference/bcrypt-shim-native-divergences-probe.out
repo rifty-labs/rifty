@@ -1,0 +1,26 @@
+lone surrogate hashSync | native | ok $2b$04$abcdefghijklmnopqrstuuubq4By60y05tjUY9lQYIgocJ/GauB3W
+lone surrogate hashSync | shim | ok $2b$04$abcdefghijklmnopqrstuuC3Ae3zgho0eZWLdNV5df1fa/AGqaPmG
+Uint8Array hashSync | native | throws data must be a string or Buffer and salt must either be a salt string or a number of rounds
+Uint8Array hashSync | shim | throws Illegal arguments: object, string
+null hashSync | native | throws data and salt arguments required
+null hashSync | shim | throws Illegal arguments: object, string
+number compareSync | native | throws data must be a string or Buffer and hash must be a string
+number compareSync | shim | throws Illegal arguments: number, string
+bad salt hashSync | native | throws Invalid salt. Salt must be in the form of: $Vers$log2(NumRounds)$saltvalue
+bad salt hashSync | shim | throws Invalid salt version: no
+lone surrogate == Buffer 61 EF BF BD 62 | native | ok true
+lone surrogate == Buffer 61 EF BF BD 62 | shim | ok false
+lone surrogate == Buffer 61 ED A0 80 62 | native | ok false
+lone surrogate == Buffer 61 ED A0 80 62 | shim | ok true
+genSaltSync(4, a) prefix | native | ok $2a$04$
+genSaltSync(4, a) prefix | shim | ok $2b$04$
+genSaltSync(4, y) prefix | native | throws minor must be either "a" or "b"
+genSaltSync(4, y) prefix | shim | ok $2b$04$
+compareSync('a', shim's $2y$ hash) | native | ok false
+compareSync('a', shim's $2y$ hash) | shim | ok true
+$2y$ hashSync | native | throws Invalid salt. Salt must be in the form of: $Vers$log2(NumRounds)$saltvalue
+$2y$ hashSync | shim | ok $2y$04$abcdefghijklmnopqrstuuMFdJu9yVgmagVAIC24fOZkaFqd3s9JC
+$2a$ 255 bytes hashSync | native | ok $2a$04$abcdefghijklmnopqrstuuBzzIgyKkz7xMWYSzkIjUSnxEQFQ0WNe
+$2a$ 255 bytes hashSync | shim | ok $2a$04$abcdefghijklmnopqrstuuBzzIgyKkz7xMWYSzkIjUSnxEQFQ0WNe
+$2a$ 255 vs 254 bytes same hash | native | ok true
+$2a$ 255 vs 254 bytes same hash | shim | ok true
