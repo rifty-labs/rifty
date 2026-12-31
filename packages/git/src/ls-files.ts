@@ -10,7 +10,8 @@ import { gitdirOf, tracksFileMode, tracksLinks } from './repo-config.ts';
 import { GITLINK, diskMode, entryAt, executableChanged } from './worktree-entry.ts';
 
 export interface ListInput {
-  readonly cached: boolean;
+  /** Select all index entries or filter them in the same pass, e.g. regular files for git grep. */
+  readonly cached: boolean | ((mode: number, assumeValid: boolean) => boolean);
   readonly others: boolean;
   readonly modified: boolean;
   readonly deleted: boolean;
@@ -123,7 +124,8 @@ export async function lsFiles(fs: GitFs, dir: string, ask: ListInput): Promise<L
   for (const entry of entries) {
     const { path, mode, flags, oid } = entry;
     if (!ask.matches(path, mode === GITLINK)) continue;
-    if (ask.cached) rows.push({ tag: flags.stage ? 'M' : 'H', path });
+    if (typeof ask.cached === 'function' ? ask.cached(mode, flags.assumeValid) : ask.cached)
+      rows.push({ tag: flags.stage ? 'M' : 'H', path });
     if (!ask.deleted && !ask.modified) continue;
     const { stat } = await entryAt(io, abs, path);
     if (ask.deleted && !stat) rows.push({ tag: 'R', path });

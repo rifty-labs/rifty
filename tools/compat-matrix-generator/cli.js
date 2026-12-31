@@ -416,6 +416,11 @@ const matrices = [
         'Index entries and untracked files, cwd-relative by default. Untracked files first. One row per requested state per index stage. Standard exclusions use `.gitignore` and `.git/info/exclude`, without `core.excludesFile`. Does not inspect changes inside submodules. Other modes including `--error-unmatch` are refused by name.',
       ],
       [
+        '`grep [-nlichqIEF] [-e <pattern>…] [--] [<path>…]`',
+        '⚠️',
+        'Tracked regular files on disk, once per path in index order, from the current directory. Basic regex by default, `-E` extended, `-F` literal, as in [grep](shell.md) with the regex rules of Git. `diff`, `-diff`, `binary` and `diff.<driver>.binary` override the NUL test. Like `log` and `diff`, plain output even on a terminal, no pager. ❌ Revisions, other options (including `-w`, `-P`, `--cached`, `--untracked`, `--no-index`, context, submodules), unsupported pathspec magic, `grep.*` settings, `core.attributesFile`, config includes, `submodule.recurse=true`, forced colour, assume-unchanged entries and unsupported attribute rules fail by name before output. Backreferences and buffer anchors have the same refusal as shell grep.',
+      ],
+      [
         'Pathspecs in `diff`, `ls-files` and `status`',
         '⚠️',
         'An ordinary `*` or `?` crosses directories. `:(glob)` matches components and `**/` takes zero or more directories. `:(top)` and `:/` start at the root. `:(exclude)`, `:!` and `:^` remove matches. A bracketed path takes both its literal spelling and matching names. Beside the index `:!app/[slug]/*` does not leave out what is staged in the directory of that name, as in git, which then also lists files there that did not change; `:!app/[slug]` leaves out the directory. Other magic, including `:(icase)` and `:(attr:…)`, is refused by name.',

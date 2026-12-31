@@ -1,9 +1,15 @@
-import type { makeGit } from '@riftydev/git';
+import { configBoolean, type makeGit } from '@riftydev/git';
 import type { CommandContext } from '../types.ts';
+import { attributesOf } from './_git-attributes.ts';
 import { type PathspecMapper, renderCheckoutOrFatal } from './_git-checkout.ts';
-import { type VerbOptions, lacking, parseOptions } from './_git-options.ts';
+import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
 import { readPaths, relative } from './_git-pathspec.ts';
 import { quotePath, quotesHigh } from './_git-quote.ts';
+import { splitRevisions } from './_git-revision.ts';
+import { decodeText, encodeText } from './_line-text.ts';
+import { PatternError, literalNode, parsePattern } from './_posix-regex.ts';
+import { lineMatcher, requiredTexts } from './_regex-match.ts';
+import { commandFileSystem, lstatOrNull } from './_shared.ts';
 
 const LIST: VerbOptions = {
   verb: 'ls-files',
@@ -97,5 +103,44 @@ export async function doLsFiles(
     return 0;
   } catch (e) {
     return renderCheckoutOrFatal(e, ctx);
+  }
+}
+
+// Pass the shell's already loaded modules as in sed.ts.
+const parts = {
+  attributesOf,
+  commandFileSystem,
+  configBoolean,
+  decodeText,
+  encodeText,
+  GitUsageError,
+  lineMatcher,
+  literalNode,
+  lstatOrNull,
+  parseOptions,
+  parsePattern,
+  PatternError,
+  quotePath,
+  quotesHigh,
+  readPaths,
+  relative,
+  requiredTexts,
+  splitRevisions,
+};
+export type GrepParts = typeof parts;
+
+export async function doGrep(
+  g: ReturnType<typeof makeGit>,
+  args: string[],
+  ctx: CommandContext,
+  root: string,
+  map: PathspecMapper,
+) {
+  const { search } = await import('./_git-grep.ts');
+  ctx.signal?.throwIfAborted();
+  try {
+    return await search(g, args.slice(1), ctx, root, map, parts);
+  } catch (error) {
+    return renderCheckoutOrFatal(error, ctx);
   }
 }

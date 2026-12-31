@@ -1,0 +1,1 @@
+- Let `lsFiles` filter cached entries by mode and assume-unchanged flag in one pass for `git grep`.

@@ -105,7 +105,7 @@ export function logPath(typed: string, mapPathspec: PathspecMapper): string | Br
 }
 
 /** Git applies exclusions to the union of the other paths. An exclusion alone
- * starts with the command's default scope: cwd for ls-files, repo for diff and status. */
+ * starts with the command's default scope: cwd for ls-files and grep, repo for diff and status. */
 export function readPaths(verb: string, typed: readonly string[], map: PathspecMapper) {
   const include: ((file: string, tree?: boolean) => boolean)[] = [];
   const exclude: typeof include = [];
@@ -165,7 +165,7 @@ export function readPaths(verb: string, typed: readonly string[], map: PathspecM
       (dir) => !takes(dir) && (start.startsWith(dir) || (wild >= 0 && dir.startsWith(start))),
     );
   }
-  const scope = verb === 'ls-files' ? map('.') : '.';
+  const scope = verb === 'ls-files' || verb === 'grep' ? map('.') : '.';
   const excludes = (file: string) => exclude.some((t) => t(file));
   /** A submodule answers to `sub/` too, to no pattern with a slash at its end. */
   const matches: PathPicker = (file, submodule = false, tree = false) => {
