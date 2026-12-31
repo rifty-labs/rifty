@@ -1,0 +1,1 @@
+- `fs.watchFile` in a no-COI child whose owner gave no answer to the first stat (busy 30 s): the stat is asked once more, so an edit before the first poll is told from the file it replaced (`1->2`, as Node); on main nothing was told. No answer again: `watchFile` throws the transport error `statSync` throws, and nothing is left watching.

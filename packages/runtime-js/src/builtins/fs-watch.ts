@@ -609,7 +609,7 @@ function assertWatchFileOptions(opts: WatchFileOptions): void {
 interface PollEntry {
   timer: ReturnType<typeof setInterval>;
   listeners: PollListener[];
-  last: FileSnapshot | undefined;
+  last: FileSnapshot;
   /** Node ENOENT contract: a missing-at-start target gets ONE zeroed listener call. */
   notifyMissingOnce: boolean;
   bigint: boolean;
@@ -690,7 +690,9 @@ export function watchFile(
     addPollListener(target, existing, cb);
     return;
   }
-  const initial = answered(() => snapshotFile(target));
+  // The base every poll compares with (Node's first stat). No answer (without isolation: owner busy
+  // 30 s) → asked once more; none again → the transport's error, as `statSync`. E05.
+  const initial = answered(() => snapshotFile(target)) ?? snapshotFile(target);
   const unwritten = writesSince();
   const entry: PollEntry = {
     timer: setInterval(() => {
@@ -699,7 +701,7 @@ export function watchFile(
       const next = answered(() => snapshotFile(target));
       if (!next) return;
       looked();
-      const prev = entry.last ?? next;
+      const prev = entry.last;
       // Missing at watchFile() time and still missing: Node invokes the
       // listener ONCE with all fields zeroed (curr === prev === zeros).
       const missing = entry.notifyMissingOnce && !next.exists;
@@ -711,7 +713,7 @@ export function watchFile(
     }, interval),
     listeners: [],
     last: initial,
-    notifyMissingOnce: !initial?.exists,
+    notifyMissingOnce: !initial.exists,
     bigint: opts.bigint === true,
   };
   if (opts.persistent === false) {
