@@ -129,16 +129,6 @@ Remove when `typescript` picks the wasm build itself on a platform without a bin
   - Rejected: to give the package before the disk has answered. A refusal that comes later finds the cache in use. Left there it
     closed the project at the user's next edit and kept small files unsaved; deleted, it was gone under the program and under
     whoever had kept its path.
-- 2026-12-31 (E04): «what the disk had refused before is left alone» went by the path and lost small project writes: a write
-  still pending when the report listed it, or a small rewrite of a path refused before, shared the refused cache's batch and
-  was never written again. Now such a path goes again when a save of it has failed since that report (`attempt`, the failure
-  report). It goes in a second batch, after the one described above: it may be too big for the disk still.
-  - A move refused before the package, then a small write at the old name in the package's batch: that write goes again and
-    replaces the only copy on the disk. The store does so without a twin too, and a twin is to be no worse than that
-    (`backlog/vfs/replica-commit-after-failed-commit.md`).
-  - Rejected: to write a refused batch again in parts, so that a big file keeps no small one back. What of it hangs together
-    is not known, and parts wiped the only copy of moved and rotated files
-    (`backlog/playground/twin-refusal-small-write-beside-big-file.md`).
-  - The five minutes of the wait count from the ask, the first 30 s report within them. The fence is taken before that report,
-    so writes queued after the package's no longer hold it; its answer still waits for a write beside it, at most one report
-    time and never past the five minutes.
+- 2026-12-31 (E04): the five minutes count from the ask, the first 30 s report within them (it was 330 s). The fence is taken
+  before that report, so writes queued after the package's no longer hold it; its answer still waits for a write beside it,
+  at most one report time and never past the five minutes.
