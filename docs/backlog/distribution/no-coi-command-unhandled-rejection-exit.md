@@ -44,6 +44,8 @@ process.nextTick(() => { throw Error('left') }) }, 0)`; then `project.run('echo 
 Where the page has an `uncaughtException` or `unhandledRejection` listener (`runtime.eval`), a command that fails with one
 gets that listener's outcome, not Node's report and 1 (2026-12-31, main too, PR #2160 review). Hiding the listener from the
 command makes the page's own async error end the command instead: the error's owner has to go with its async chain.
+The same for a signal a process sends itself: the page's SIGINT listener takes the command's `process.kill(process.pid, 'SIGINT')`
+(Node: 130); hidden, the page's own `kill` ends the command.
 
 Not loud: runBin keeps such a handle (ADR-0423 retains live refcounts), so its
 callbacks run after runBin returned, in the reused realm; Node's process is

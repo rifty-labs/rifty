@@ -16,7 +16,7 @@ import '@riftydev/runtime-js';
 // - a supervisor that starts its child again unless it is stopping: its listener first, status 0;
 // - a child the parent's listener starts did not get it: it finishes, status 6;
 // - a `detached` child is in a group of its own: it finishes, status 6 (the child's);
-// - a process sees no other process's SIGINT listener: count 0, status 130.
+// - a process's Stop runs no other process's SIGINT listener: status 130.
 // Concurrency faults at the Stop boundary: Stop races the child's listener, the child's end, and
 // a listener the page (same realm) holds.
 
@@ -47,7 +47,7 @@ const GONE_PARENT = `${T} const c = require('node:child_process').spawn('node', 
 const t = setInterval(() => {}, 1000);
 process.on('SIGINT', () => { console.log('parent: SIGINT'); process.exitCode = 3; clearInterval(t); });
 c.on('exit', (code) => console.log('child exit ' + code));`;
-const COUNT = `${T} console.log(process.listenerCount('SIGINT')); setInterval(() => {}, 1000); console.log('up');`;
+const NO_LISTENER = `${T} setInterval(() => {}, 1000); console.log('up');`;
 const OWN = `${T} const t = setInterval(() => {}, 1000);
 process.on('SIGINT', () => { process.exitCode = 5; clearInterval(t); }); console.log('up');`;
 const SUPERVISOR = `const { spawn } = require('node:child_process'); let stopping = false; let starts = 0;
@@ -71,7 +71,10 @@ function fixture() {
     '/project/late-parent.cjs': LATE_PARENT,
     '/project/quick.cjs': '',
     '/project/gone-parent.cjs': GONE_PARENT,
-    '/project/count.cjs': COUNT,
+    '/project/no-listener.cjs': NO_LISTENER,
+    '/project/long.cjs': `${T} setTimeout(() => { process.exitCode = 7; }, 300); console.log('up');`,
+    '/project/term-child.cjs': `for (const s of ['SIGTERM', 'SIGCONT']) process.on(s, () => console.log(s)); setTimeout(() => process.exit(0), 600);`,
+    '/project/term-parent.cjs': `require('node:child_process').spawn('node', ['term-child.cjs'], { stdio: 'inherit' }); process.on('SIGTERM', () => {});`,
     '/project/own.cjs': OWN,
     '/project/plain.cjs': "console.log('child up'); setInterval(() => {}, 1000);",
     '/project/supervisor.cjs': SUPERVISOR,
@@ -87,8 +90,8 @@ function fixture() {
     writable: true,
     value: riftyProcess,
   });
-  /** Stopped once its stdout has `at`. */
-  const run = async (command: string, at?: string) => {
+  /** Stopped, or what `act` does, once its stdout has `at`. */
+  const run = async (command: string, at?: string, act?: () => void) => {
     let stdout = '';
     const stop = new AbortController();
     const result = await runNoCoiProjectCommand(
@@ -102,7 +105,8 @@ function fixture() {
           if (stream !== 'stdout') return;
           const before = stdout;
           stdout += chunk;
-          if (at && !before.includes(at) && stdout.includes(at)) hostTimeout(() => stop.abort(), 0);
+          if (at && !before.includes(at) && stdout.includes(at))
+            hostTimeout(act ?? (() => stop.abort()), 0);
         },
       },
     );
@@ -164,10 +168,10 @@ describe('no-COI Stop: SIGINT to the command group (fault: Stop races its proces
       };
       riftyProcess.on('SIGINT', page);
       try {
-        expect(await run('node count.cjs', 'up')).toEqual({
+        expect(await run('node no-listener.cjs', 'up')).toEqual({
           status: 'cancelled',
           exitCode: 130,
-          stdout: '0\nup\n',
+          stdout: 'up\n',
         });
         expect(await run('node own.cjs', 'up')).toMatchObject({ status: 'cancelled', exitCode: 5 });
         expect(heard).toEqual([]);
@@ -237,4 +241,27 @@ it("the page's listener keeps the store it was added in, whatever the command li
   } finally {
     riftyProcess.off('SIGINT', page);
   }
+});
+
+it("the page's signal to itself is heard by the page, and is not the command's", async () => {
+  const { run } = fixture();
+  let heard = 0;
+  const page = (): void => {
+    heard += 1;
+  };
+  riftyProcess.on('SIGINT', page);
+  try {
+    const end = await run('node long.cjs', 'up', () =>
+      riftyProcess.kill(riftyProcess.pid, 'SIGINT'),
+    );
+    expect(end).toEqual({ status: 'exited', exitCode: 7, stdout: 'up\n' });
+    expect(heard).toBe(1);
+  } finally {
+    riftyProcess.off('SIGINT', page);
+  }
+});
+
+it('signals sent in a row reach a child in that order (`timeout`: SIGTERM, then SIGCONT)', async () => {
+  const { run } = fixture();
+  expect((await run('timeout 0.2 node term-parent.cjs')).stdout).toBe('SIGTERM\nSIGCONT\n');
 });

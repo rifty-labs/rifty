@@ -1,4 +1,4 @@
-import { type SignalName, captureEventEmitterListenerScope } from '@riftydev/io';
+import { type SignalName, captureEventEmitterListenerScope, isSignalName } from '@riftydev/io';
 import { globalProcessManager } from '@riftydev/kernel';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
@@ -26,6 +26,8 @@ export interface NoCoiInvocationScope {
   killChildren(): void;
   /** The processes it has started by now in its group: the returned call sends the signal to them and theirs. */
   childrenInGroup(): (signal: SignalName) => void;
+  /** The signal listeners there before it, the page's: Stop is not theirs. */
+  readonly signalListenersBefore: ReadonlyMap<string, ReturnType<typeof riftyProcess.rawListeners>>;
   end(): void;
 }
 
@@ -43,6 +45,12 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
     riftyProcess.stdout,
     riftyProcess.stderr,
   ].map(captureEventEmitterListenerScope);
+  const signalListenersBefore = new Map(
+    riftyProcess
+      .eventNames()
+      .filter(isSignalName)
+      .map((name) => [name, riftyProcess.rawListeners(name)]),
+  );
   const children = () =>
     globalProcessManager
       .snapshot()
@@ -57,6 +65,7 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
     closeSockets();
   };
   return {
+    signalListenersBefore,
     clearWork,
     killChildren,
     childrenInGroup() {
