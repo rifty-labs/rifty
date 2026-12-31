@@ -140,7 +140,13 @@ const replaced = `Object.defineProperty(WebSocket.prototype, 'binaryType', {
   configurable: true, get: () => 'blob', set() {},
 });`;
 
-/** Binary frames, byte for byte, of a program that replaces `WebSocket.prototype.binaryType`. */
+/** Its browser class replaced by what makes the browser's sockets, and has a prototype of its own or none. */
+const inPlace = (made: string) =>
+  `globalThis.WebSocket = Object.assign(${made}, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });`;
+const wrapped = `const Browser = WebSocket;
+${inPlace('function (url, protocols) { return new Browser(url, protocols); }')}`;
+
+/** Binary frames, byte for byte, of a program that changes the realm's `WebSocket`. */
 export function binaryPrograms(to: UpgradeTo) {
   const body = `let n = 0;
   socket.on('data', (data) => {
@@ -154,6 +160,8 @@ export function binaryPrograms(to: UpgradeTo) {
   return {
     'binary-replaced-before.cjs': `${replaced}\n${p(body)}`,
     'binary-replaced-after.cjs': p(`${replaced}\n  ${body}`),
+    'binary-class-wrapped.cjs': `${wrapped}\n${p(body)}`,
+    'binary-class-bound.cjs': `${inPlace('WebSocket.bind(null)')}\n${p(body)}`,
     // Every descriptor inherits it: Node's own modules load before.
     'binary-object-value.cjs': `require('node:http');\nObject.prototype.value = 1;\n${p(body)}`,
   };

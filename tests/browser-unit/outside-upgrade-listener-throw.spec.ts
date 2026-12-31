@@ -22,7 +22,7 @@ const place = (output: string): readonly string[] | undefined =>
 // C32: what a listener of a WebSocket to the outside, opened by `http.request` with `Upgrade`, throws is
 // uncaught, told before the ticks and jobs it queued; its exit and the place its report names as Node's.
 // Each program verbatim in live Node and as `node <file>` in the COI Workbench terminal, against the npm
-// `ws` server. And a binary frame past the program's own `WebSocket.prototype.binaryType`.
+// `ws` server. And a binary frame past the program's own `WebSocket`.
 test('a throw of a listener of an outside upgraded socket is uncaught, in Node order', async ({
   page,
 }) => {
