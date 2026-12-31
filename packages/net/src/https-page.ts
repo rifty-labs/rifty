@@ -61,7 +61,7 @@ export async function askTlsForPage(
   const body = request.body && new Uint8Array(await new Response(request.body).arrayBuffer());
   for (let resent = 0; ; resent += 1) {
     // The pool has as many as were busy at once, and other requests give theirs back: then one of its own.
-    const from = resent < CONNECTIONS ? agent : new HttpsAgent({ keepAlive: true });
+    const from = resent < CONNECTIONS ? agent : ofOneRequest();
     const { client, response } = open(to, request, from, ask);
     let heard = false;
     client.once('socket', ((socket: { once(event: 'data', listener: () => void): void }) =>
@@ -77,6 +77,13 @@ export async function askTlsForPage(
       if (!ended || !client.reusedSocket || heard) throw error;
     }
   }
+}
+
+/** Its connection says keep-alive as the pool's do, and closes once let go: nothing else can use it. */
+function ofOneRequest(): HttpsAgent {
+  const agent = new HttpsAgent({ keepAlive: true });
+  agent.on('free', () => agent.destroy());
+  return agent;
 }
 
 function open(to: To, request: PortRequest, agent: HttpsAgent, ask: Ask) {
