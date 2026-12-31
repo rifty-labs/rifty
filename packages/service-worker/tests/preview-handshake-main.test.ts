@@ -335,6 +335,39 @@ describe('main-thread setupPreviewBridge handshake', () => {
     }
   });
 
+  it.each([1, 500, 999])(
+    '[fault: observable-order] a deploy over one that goes on waiting, %i ms after a beat: silent for a beat of its own, goodbye too',
+    async (phase) => {
+      vi.useFakeTimers();
+      const env = installNavigator();
+      try {
+        const bridge = () =>
+          setupPreviewBridge(async () => ({
+            status: 200,
+            statusText: 'OK',
+            headers: {},
+            body: null,
+          }));
+        const teardown = bridge();
+        const tornInSwap = bridge();
+        await vi.advanceTimersByTimeAsync(0);
+        env.registration.waiting = {};
+        await vi.advanceTimersByTimeAsync(3_000 + phase);
+        env.controller.postMessage.mockClear();
+        env.registration.waiting = {};
+        tornInSwap();
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(env.controller.postMessage).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(env.controller.postMessage).toHaveBeenCalledTimes(1);
+        teardown();
+      } finally {
+        env.restore();
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('a controller that comes while the next worker installs already hears at once', async () => {
     vi.useFakeTimers();
     const env = installNavigator();

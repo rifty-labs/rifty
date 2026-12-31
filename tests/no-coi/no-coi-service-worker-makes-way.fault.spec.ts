@@ -6,6 +6,8 @@ import { expect, test } from './fixtures/test.ts';
 // sends it in that stop starts it again with no hurry to stop: the swap then waits for it to idle (30 s), up
 // to 5 min where something keeps it busy, and forever-ish here, where DevTools is on every service worker.
 
+test.skip(({ browserName }) => browserName !== 'chromium', 'CDP; Chromium behaviour');
+
 const root = process.cwd().replaceAll('\\', '/');
 const server = `require('node:http').createServer((q, r) => r.end('up')).listen(5198);`;
 /** A file the preview's bridge loads late (`bridgeCrossRealmPreview`). */

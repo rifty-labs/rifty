@@ -476,22 +476,23 @@ export function setupPreviewBridge(
     );
   };
   readRegistration();
-  /** Beats a newer worker has been waiting for. */
-  let waited = 0;
+  /** The newer worker that waited at the last beat. */
+  let waited: ServiceWorker | null = null;
   /**
    * A newer worker installs, or has just: Chromium stops the controller to swap them. A post in that stop
    * starts it again with no hurry to stop, and the next beat keeps it: the update waits up to 5 min (#2065).
-   * One that still waits a beat later is not being swapped in: the controller serves on, and where it was
+   * One that still waits a beat later is not swapped in at once: the controller serves on, and where it was
    * started again only the beat tells it the ports.
    */
   const makesWay = (): boolean =>
-    registration?.installing != null || (registration?.waiting != null && waited < 2);
+    registration?.installing != null ||
+    (registration?.waiting != null && registration.waiting !== waited);
   const announceReady = (): void => {
     if (!makesWay()) postHandshake(SW_PREVIEW_READY, opts);
   };
   const beat = (): void => {
-    waited = registration?.waiting ? waited + 1 : 0;
     announceReady();
+    waited = registration?.waiting ?? null;
   };
   const controllerChanged = (): void => {
     // Of the one before. The new one hears at once.
