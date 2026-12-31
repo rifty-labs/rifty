@@ -93,10 +93,12 @@ Each PR writes its entries as a fragment, one file per affected package: `<pkg d
 
 After each name's one-time token bootstrap and trusted-publisher setup, tagged releases ship the 18 names tokenlessly.
 
-### After the tag: 18 of 18, then the GitHub Release
+### After the tag: every name it publishes, then the GitHub Release
 
-1. `release.yml` is green, and each of the 18 names has a line `✅ Published package` in one of the run's attempts. A re-run skips the versions that are already out, so its own log can have fewer.
-2. All 18 names answer from the registry: `npm view <pkg>@X.Y.Z version`. This can take up to an hour: for v0.13.0 the log had `@riftydev/workbench` published at 00:19:39 UTC, the registry's own time for it is 01:14:55 (`@riftydev/runtime-js`: 00:19:19 and 00:23:27). A `404` in that time is not a failed publish: wait, do not publish again.
+The names are those the publish step's filter selects: `./packages/*`, shadow-registry and eddy, minus `EXCLUDED` in `tools/checks/release-set.test.ts` (§React is held).
+
+1. `release.yml` is green, and each of those names has a line `✅ Published package` in one of the run's attempts. A re-run skips the versions that are already out, so its own log can have fewer.
+2. Each of them answers from the registry: `npm view <pkg>@X.Y.Z version`. This can take up to an hour: for v0.13.0 the log had `@riftydev/workbench` published at 00:19:39 UTC, the registry's own time for it is 01:14:55 (`@riftydev/runtime-js`: 00:19:19 and 00:23:27). A `404` in that time is not a failed publish: wait, do not publish again.
 3. A clean install of the new version works in an empty directory outside the repo.
 4. Only then publish the GitHub Release: it tells people to install a version that must already be there.
 
