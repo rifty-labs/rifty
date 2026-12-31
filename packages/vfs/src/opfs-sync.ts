@@ -150,7 +150,7 @@ export class OpfsFsSync implements FsSync {
       {
         bytesOf: (path) => this.content.get(path)?.byteLength ?? 0,
         onTimeout: (operation, error) => this.ledger.recordOperation(operation, error, true),
-        onFailure: (ops, e) => this.ledger.recordMissed(ops, e, this.scheduler.syncedThrough),
+        onFailure: (ops, e) => this.ledger.recordSettled(ops, e, this.replica && this.scheduler),
       },
       options.ioReportTimeoutMs,
       this.replica ? (operations) => this.persistReplicaBatch(operations) : undefined,
@@ -598,11 +598,16 @@ export class OpfsFsSync implements FsSync {
     operation: { readonly paths: readonly string[]; readonly op: PersistFailure['op'] },
     task?: (operation: PersistOperation) => Promise<void>,
   ): void {
-    const sequence = this.scheduler.sequence + 1; // the one drain hand-off; a throw: memory ahead (E07)
+    const { ledger, scheduler } = this;
+    const sequence = scheduler.sequence + 1;
     try {
-      this.scheduler.enqueue(operation.op, operation.paths, this.replica ? undefined : task);
+      scheduler.enqueue(operation.op, operation.paths, this.replica ? undefined : task);
     } catch (error) {
-      this.ledger.unqueued = { ...operation, sequence, error, next: this.ledger.unqueued };
+      if (scheduler.sequence < sequence) {
+        const { paths, op } = operation; // not queued, memory is ahead (E07): stores alone, no call fits
+        scheduler.sequence = sequence;
+        ledger.unqueued = { paths, op, sequence, error, next: ledger.unqueued };
+      }
       throw error;
     }
   }
@@ -662,24 +667,19 @@ export class OpfsFsSync implements FsSync {
 
   private async persistReplicaBatch(operations: readonly PersistOperation[]): Promise<void> {
     const replica = this.replica;
-    const last = operations.at(-1);
-    if (!replica || !last) throw new Error('Invalid replica batch');
-    try {
-      const { records, mutations } = this.captureReplicaRecords(operations, this.ledger.carried());
-      const unsaved = this.ledger.failures.size > 0;
-      const result = await replica.commit(mutations, records, unsaved, (held) =>
-        [...this.index.keys()]
-          .sort((a, b) => a.length - b.length || a.localeCompare(b))
-          .map((path) => held.get(path) ?? this.replicaImage(path)),
-      );
-      if (result.base) {
-        // A complete image also proves absent paths and earlier failed state.
-        for (const path of this.ledger.failures.keys()) this.ledger.heal(path, last.sequence);
-      } else this.ledger.healLanded(records, last.sequence);
-    } catch (error) {
-      this.ledger.recordBatch(operations, error, this.scheduler.syncedThrough);
-      throw error;
-    }
+    if (!replica || operations.length === 0) throw new Error('Invalid replica batch');
+    const through = this.scheduler.sequence; // the capture is memory now: an unqueued op's too (E07)
+    const { records, mutations } = this.captureReplicaRecords(operations, this.ledger.carried());
+    const unsaved = this.ledger.failures.size > 0;
+    const result = await replica.commit(mutations, records, unsaved, (held) =>
+      [...this.index.keys()]
+        .sort((a, b) => a.length - b.length || a.localeCompare(b))
+        .map((path) => held.get(path) ?? this.replicaImage(path)),
+    );
+    if (result.base) {
+      // A complete image also proves absent paths and earlier failed state.
+      for (const path of this.ledger.failures.keys()) this.ledger.heal(path, through);
+    } else this.ledger.healLanded(records, through);
   }
 
   /** Private pairing bridge; errors belong to these admitted operations only. */

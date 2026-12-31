@@ -24,16 +24,16 @@ export class PersistLedger {
   get failures(): Map<string, TrackedPersistFailure> {
     const unqueued = this.unqueued;
     if (unqueued) {
-      this.unqueued = null;
       const newestFirst: Unqueued[] = [];
       for (let next: Unqueued | null = unqueued; next; next = next.next) newestFirst.push(next);
       for (const operation of newestFirst.reverse()) {
-        this.recordOperation(operation, operation.error);
         for (const path of operation.paths) {
+          this.#record(path, operation.op, operation.error, operation.sequence, false);
           const tracked = this.#failures.get(path);
-          if (tracked) tracked.carried = true;
+          if (tracked) tracked.carried = operation.sequence;
         }
       }
+      this.unqueued = null; // last: a throw before it leaves the marks for the next read
     }
     return this.#failures;
   }
@@ -95,24 +95,38 @@ export class PersistLedger {
     return lost;
   }
 
-  /** A failure-settle its task or batch left unrecorded (no room at the end of the stack, E07). */
-  recordMissed(operations: readonly PersistOperation[], err: unknown, syncedThrough: number): void {
-    const recorded = ({ paths, sequence }: PersistOperation) =>
-      paths.some((path) => (this.failures.get(path)?.operationSequence ?? -1) >= sequence);
-    const missed = operations.filter((operation) => !recorded(operation));
-    if (missed.length > 0) this.recordBatch(missed, err, syncedThrough);
+  /** A failure-settle. A replica batch's record; per-file, what its task left unrecorded (no room at the
+   * end of the stack, E07); a structural op's timeout report is no record of it. */
+  recordSettled(
+    operations: readonly PersistOperation[],
+    err: unknown,
+    replica: { readonly syncedThrough: number } | undefined,
+  ): void {
+    if (replica) {
+      this.recordBatch(operations, err, replica.syncedThrough);
+      return;
+    }
+    const recorded = ({ op, paths, sequence }: PersistOperation) =>
+      paths.some((path) => {
+        const failure = this.failures.get(path);
+        const structural = op === 'rm' || op === 'rename';
+        const at = structural ? failure?.subtreeSequence : failure?.operationSequence;
+        return at !== undefined && at >= sequence;
+      });
+    for (const operation of operations)
+      if (!recorded(operation)) this.recordOperation(operation, err);
   }
 
   /** A failed replica batch: carried if a sync request covered one of its ops or one is carried. */
   recordBatch(operations: readonly PersistOperation[], err: unknown, syncedThrough: number): void {
     let carry = operations.some(({ sequence }) => sequence <= syncedThrough);
-    for (const { carried } of this.failures.values()) carry ||= carried === true;
+    for (const { carried } of this.failures.values()) carry ||= carried !== undefined;
     for (const operation of operations) this.recordOperation(operation, err);
     if (!carry) return;
-    for (const { paths } of operations)
+    for (const { paths, sequence } of operations)
       for (const path of paths) {
         const tracked = this.failures.get(path);
-        if (tracked) tracked.carried = true;
+        if (tracked) tracked.carried = sequence;
       }
   }
 
@@ -123,7 +137,18 @@ export class PersistLedger {
     operationSequence: number,
     provisional = false,
   ): void {
-    const current = this.failures.get(path);
+    this.failures; // the marks first
+    this.#record(path, op, err, operationSequence, provisional);
+  }
+
+  #record(
+    path: string,
+    op: PersistFailure['op'],
+    err: unknown,
+    operationSequence: number,
+    provisional: boolean,
+  ): void {
+    const current = this.#failures.get(path);
     const subtreeSequence =
       !provisional && (op === 'rm' || op === 'rename')
         ? Math.max(operationSequence, current?.subtreeSequence ?? 0)
@@ -133,7 +158,7 @@ export class PersistLedger {
       return;
     }
     const message = err instanceof Error ? err.message : String(err);
-    this.failures.set(path, {
+    this.#failures.set(path, {
       failure: { path, op, message },
       operationSequence,
       subtreeSequence,
@@ -144,7 +169,8 @@ export class PersistLedger {
   heal(path: string, operationSequence: number, entryOnly = false): void {
     const current = this.failures.get(path);
     if (!current || (entryOnly && current.subtreeSequence !== undefined)) return;
-    current.carried = undefined; // healed: what it lost is saved again
+    if (current.carried !== undefined && current.carried <= operationSequence)
+      current.carried = undefined; // healed: what it lost is saved again
     if (current.operationSequence <= operationSequence) {
       this.failures.delete(path);
     } else if (

@@ -84,7 +84,7 @@ export interface DrainSchedulerHooks {
    * one is transitively fenced behind a timed-out op, or capacity-starved while a
    * timed-out holder wedges a full lane window (then released). */
   onTimeout(operation: PersistOperation, error: Error): void;
-  /** A failure-settle, at the bottom of the stack: record it unless its task or batch did (E07). */
+  /** A failure-settle, at the bottom of the stack: at the end of it a task has no room to record its own (E07). */
   onFailure?(operations: readonly PersistOperation[], error: unknown): void;
 }
 
@@ -150,27 +150,12 @@ interface ScheduledOp {
 /** A promise and its resolve; an executor's throw (end of the stack, E07) would reject it unseen. */
 function deferred<T>() {
   let resolve: ((value: T | PromiseLike<T>) => void) | undefined;
-  let reject: ((error: unknown) => void) | undefined;
-  const promise = new Promise<T>((settle, fail) => {
+  const promise = new Promise<T>((settle) => {
     resolve = settle;
-    reject = fail;
   });
-  if (resolve && reject) return { promise, resolve, reject };
+  if (resolve) return { promise, resolve };
   promise.catch(() => {}); // its rejection is this throw
   throw new RangeError('Maximum call stack size exceeded');
-}
-
-/** Settles `finish` with the outcome of `start`'s call. Its handlers go on before the commit; after it
- * only a resolve or a reject of a promise that has them: a handler put on a rejected promise on the
- * program's stack wakes the host's hook there, which can throw at its end (E07) — `finish` never runs
- * and the rejection has no owner. A rejected outcome is adopted from a microtask. */
-function launcher(finish: (succeeded: boolean, error?: unknown) => void) {
-  const { promise, resolve, reject } = deferred<void>();
-  promise.then(
-    () => finish(true),
-    (error) => finish(false, error),
-  );
-  return { resolve, reject };
 }
 
 function resetReporting(op: ScheduledOp): void {
@@ -184,11 +169,13 @@ function resetReporting(op: ScheduledOp): void {
   };
 }
 
-/** Stack the built-ins a commit calls after it need (they check the stack too, E07): a commit starts
- * past {@link room}, so a throw at the end of the stack comes before its first store. Argument slots,
- * pushed by the call itself: no tier folds them away, as it could a pure recursion. */
+/** Stack the calls after a commit's first store need (E07: built-ins check the stack too, and a handler
+ * put on a rejected promise wakes the host's hook): a commit starts past {@link room}, so a throw at the
+ * end of the stack comes before it. Argument slots (2 KB, observed enough in Node 24 and Chromium 148), pushed by the
+ * call itself: no tier folds them away, as it does a pure recursion. */
 const COMMIT_ROOM = new Array<number>(256).fill(0);
-const room = (slots: readonly number[]) => Reflect.apply(Math.max, undefined, slots);
+const nothing = () => {};
+const room = (slots: readonly number[]) => Reflect.apply(nothing, undefined, slots);
 
 /** Yields '/a', '/a/b', … up to and including `path` itself ('/' yields '/'). */
 function* pathPrefixes(path: string): Generator<string> {
@@ -209,7 +196,8 @@ function* pathPrefixes(path: string): Generator<string> {
 }
 
 export class OpfsDrainScheduler {
-  /** The latest queued op's; read-only outside (a plain field: a read is no call, E07). */
+  /** The latest op's. A hand-off that threw before its op was queued spends one too (E07): a plain
+   * field, a store there is no call. */
   sequence = 0;
   private activeCount = 0;
   /** Unsettled ops keyed by sequence — the flush/fence watermark universe. */
@@ -315,11 +303,11 @@ export class OpfsDrainScheduler {
       // Never admitted inside the caller's mutation: due ops wait for main's microtask.
       if (this.gatherWait() > 0) this.armGather();
       else if (!this.batchScheduled) {
-        this.batchScheduled = true;
         queueMicrotask(() => {
           this.batchScheduled = false;
           this.admit();
         });
+        this.batchScheduled = true; // after the call: a throw leaves the next enqueue to schedule it
       }
       return;
     }
@@ -339,7 +327,7 @@ export class OpfsDrainScheduler {
     }
     room(COMMIT_ROOM);
     this.register(op, parents, deps);
-    if (op.pendingDeps === 0) this.admit();
+    this.admit(); // fenced or not: an op before it that a throw left ready starts (E07)
   }
 
   /** Queues `op`: stores and built-ins alone, past {@link room} (E07). */
@@ -568,12 +556,12 @@ export class OpfsDrainScheduler {
     const operations = ops.map((op) => op.operation);
     for (const op of ops) if (op.reportingSettled) resetReporting(op);
     const now = this.timers.now();
-    const settle = launcher((ok, error) => {
+    const finish = (ok: boolean, error?: unknown) => {
       timer.clear();
       this.refused = ok ? 0 : this.refused + 1;
       this.lastRefusal = this.timers.now();
       this.settle(ops, ok, error);
-    });
+    };
     room(COMMIT_ROOM); // before the watchdog: one armed for ops a throw left ready would fire
     const timer = this.armRealmTimer(() => {
       for (const op of ops) {
@@ -595,11 +583,16 @@ export class OpfsDrainScheduler {
       op.phase = 'active';
       op.blockedBehind = null;
     }
+    let outcome: Promise<void>;
     try {
-      settle.resolve(batch(operations));
+      outcome = batch(operations);
     } catch (error) {
-      settle.reject(error);
+      outcome = Promise.reject(error);
     }
+    outcome.then(
+      () => finish(true),
+      (error) => finish(false, error),
+    );
     gather?.clear(); // last: a gather timer left armed by a throw finds nothing due
   }
 
@@ -613,10 +606,10 @@ export class OpfsDrainScheduler {
     if (op.reportingSettled) resetReporting(op);
     // Task rejection = failure-settle signal (ADR-0359): tasks record their
     // ledger failure, then rethrow; it never escapes the scheduler.
-    const settle = launcher((succeeded, error) => {
+    const finish = (succeeded: boolean, error?: unknown) => {
       timer.clear();
       this.settle([op], succeeded, error);
-    });
+    };
     room(COMMIT_ROOM); // before the watchdog, as a batch's
     const timer = this.armRealmTimer(() => {
       op.timedOut = true;
@@ -630,11 +623,16 @@ export class OpfsDrainScheduler {
     this.activeCount += 1;
     op.phase = 'active';
     op.blockedBehind = null;
+    let outcome: Promise<void>;
     try {
-      settle.resolve(run(op.operation));
+      outcome = run(op.operation);
     } catch (error) {
-      settle.reject(error); // a synchronous throw still settles — as a failure-settle
+      outcome = Promise.reject(error); // a synchronous throw still settles — as a failure-settle
     }
+    outcome.then(
+      () => finish(true),
+      (error) => finish(false, error),
+    );
   }
 
   /** Settles ops that ended together: one op, or a whole atomic batch (one commit). */

@@ -12,8 +12,8 @@ code: [packages/vfs/src/opfs-sync.ts, packages/vfs/src/opfs-persist-ledger.ts]
 
 Residual of E07 (PR `t3/fix-e07-drain-enqueue-stack-overflow`). That PR makes a throw anywhere inside
 `OpfsDrainScheduler` leave the op queued whole or not at all, and makes `enqueuePending` (now the one hand-off of
-every op to the drain) mark an op whose `enqueue` threw in the ledger, so `flush()` reports it and the next replica
-batch writes it from memory. Its fault test `opfs-stack-end.fault.test.ts` judges only throws with an
+every op to the drain) mark an op that `enqueue` threw on before queueing it in the ledger, so `flush()` reports it
+and the next replica batch writes it from memory. Its fault test `opfs-stack-end.fault.test.ts` judges only throws with an
 `OpfsDrainScheduler` frame on the stack. No match in `docs/backlog`, `docs/process/traps.md`, ADR §Declined
 concepts (`grep -rliE "end of the stack|out of stack|RangeError|memory ahead"`); related, other mechanisms:
 `opfs-sync-rm-throw-mid-recursion-leaves-unlisted-subtree.md` (index vs listing), open #2123's
@@ -40,11 +40,16 @@ not split here.
 Per-file layout (`installOpfsFs` default, `boot.ts` without `storage`): even a throw the hand-off records stays a
 failure until a later op heals the path or `refreshIndex` — no memory image is rewritten.
 
+Reported, not healed: a `flush()` called at the end of the stack may start a batch whose capture runs out of it
+(60 of 1 156 trials, Node v24.16.0). The batch is refused as one a full disk refuses: `flush()` answers the failure
+until a write of the path, a retry or a complete image; a later batch carries it only if a sync request covered it.
+
 ## Question
 
 How does a mutation make its memory change and its drain hand-off one step, so that no `RangeError` position
 leaves memory ahead of the disk unrecorded? Known options, none decided: register the op (or a memory-ahead
 mark with a plain store) before the first memory store of every mutation; one wrapper frame around each
 mutation's whole body that records on any throw (its own prologue precedes all memory stores). Both touch every
-mutation in `opfs-sync.ts` (open #2123 edits the same file). A reachability probe in Chromium is open: the
-counts above are Node's interpreted tier.
+mutation in `opfs-sync.ts` (open #2123 edits the same file). In Chromium the drain-side throws are reached
+(`tests/browser-unit/opfs-stack-end.spec.ts`); its sweep meets the ones above too (`stampContent`), not counted
+there: the counts above are Node's interpreted tier.

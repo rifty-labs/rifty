@@ -12,9 +12,9 @@
  * throws inside the drain (a `OpfsDrainScheduler` frame on the stack): a throw between a mutation's memory
  * change and its hand-off to the drain is backlog `vfs/opfs-stack-end-memory-ahead`. The OPFS native side is
  * the absent browser API (a map of files); the per-file surface a map of paths. The drain's clock is
- * supplied (the OS boundary), an inert one — no row waits on time: Node's setTimeout is JS, and a throw
- * inside it tears Node's own timer list (`TypeError … 'expiry'`); a browser's is native.
+ * supplied (the OS boundary), an inert one — no row waits on time; the drain rows run on the realm's too.
  */
+import { setFlagsFromString } from 'node:v8';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { OpfsDrainScheduler, type PersistOperation } from './opfs-drain-scheduler.ts';
 import { OpfsReplicaStore } from './opfs-replica-store.ts';
@@ -52,8 +52,7 @@ const seen: string[] = [];
 const met = (fragment: string) => seen.some((stack) => stack.includes(fragment));
 
 /**
- * Every distance, twice — on code as compiled at first, then after `warm` calls at the bottom and a
- * turn for the optimizer (a frame's size, and so where a throw lands, depends on the tier): `call` once
+ * Every distance, twice — on code no optimizer touches, then after `warm` calls at the bottom (a frame's size, and so where a throw lands, depends on the tier): `call` once
  * at each height and stack slot, from a fresh `make()`, until {@link CLEAR} heights in a row never
  * throw; `judge` after each, at the bottom. No rejection is left unhandled at any of them.
  */
@@ -68,16 +67,18 @@ async function sweep<T>(
   const onUnhandled = (reason: unknown) => void unhandled.push(reason);
   process.on('unhandledRejection', onUnhandled);
   try {
-    for (const pass of ['cold', 'warm'])
+    for (const pass of ['cold', 'warm']) {
+      for (const tier of ['opt', 'maglev'])
+        setFlagsFromString(pass === 'cold' ? `--no-${tier}` : `--${tier}`);
       for (let index = 0; index < (pass === 'cold' ? 1 : warm); index += 1) {
         call(await make());
         if (pass === 'cold' || index === warm - 1) {
-          if (pass === 'warm') await new Promise((resolve) => hostSetTimeout(resolve, 50));
           atHeight(-1, () => {});
           for (const slots of SLOTS) through(() => {}, ...slots);
           await sweepOnce(make, call, judge);
         }
       }
+    }
     await new Promise((resolve) => hostSetTimeout(resolve, 0));
   } finally {
     process.off('unhandledRejection', onUnhandled);
@@ -156,7 +157,10 @@ afterAll(() => {
 });
 
 /** The disk: one directory of files, each replaced on `close`. */
-function nativeOpfs(files: Map<string, Uint8Array<ArrayBuffer>>): FileSystemDirectoryHandle {
+function nativeOpfs(
+  files: Map<string, Uint8Array<ArrayBuffer>>,
+  landing: () => Promise<void> = async () => {},
+): FileSystemDirectoryHandle {
   class NativeFile {
     constructor(readonly name: string) {}
     async getFile() {
@@ -172,6 +176,7 @@ function nativeOpfs(files: Map<string, Uint8Array<ArrayBuffer>>): FileSystemDire
           next = new Uint8Array(bytes);
         },
         close: async () => {
+          await landing();
           files.set(this.name, next as Uint8Array<ArrayBuffer>);
         },
         abort: async () => {},
@@ -200,8 +205,11 @@ const replicaSurface: PairedAsyncSurface = {
 };
 
 const mounted: OpfsFsSync[] = [];
-async function mount(files: Map<string, Uint8Array<ArrayBuffer>>): Promise<OpfsFsSync> {
-  const { store, images } = await OpfsReplicaStore.open(nativeOpfs(files));
+async function mount(
+  files: Map<string, Uint8Array<ArrayBuffer>>,
+  landing?: () => Promise<void>,
+): Promise<OpfsFsSync> {
+  const { store, images } = await OpfsReplicaStore.open(nativeOpfs(files, landing));
   const fs = new OpfsFsSync(nativeOpfs(files), replicaSurface, {
     replica: store,
     initialImage: images,
@@ -282,8 +290,9 @@ for (const [name, call] of Object.entries(REPLICA_CALLS))
           if (first.value.total === 0 && JSON.stringify([...disk]) !== JSON.stringify([...live]))
             wrong.push(`flush answers 0 failures, the disk is not memory; threw ${at}`);
           fs.writeFileSync('/later', bytes);
-          if ((await within(fs.flush(), 5_000)) === 'hang')
-            return void wrong.push(`the next flush never settles; threw ${at}`);
+          const next = await within(fs.flush(), 5_000);
+          if (next === 'hang') return void wrong.push(`the next flush never settles; threw ${at}`);
+          if (next.value.total > 0) wrong.push(`a failure outlives the next write; threw ${at}`);
           const reopened = walk(await mount(new Map(files)));
           if (JSON.stringify([...reopened]) !== JSON.stringify([...walk(fs)]))
             wrong.push(`after the next write a reopen is not memory; threw ${at}`);
@@ -293,6 +302,222 @@ for (const [name, call] of Object.entries(REPLICA_CALLS))
       expect([...new Set(wrong)]).toEqual([]);
     },
   );
+
+/** The first line of a trial's throw: where it was. */
+const site = ({ error }: Trial) =>
+  error instanceof Error ? String(error.stack).split('\n')[1]?.trim() : 'nothing';
+
+const same = (a: OpfsFsSync, b: OpfsFsSync) =>
+  JSON.stringify([...walk(a)]) === JSON.stringify([...walk(b)]);
+
+for (const before of ['queued', 'in flight'])
+  it(
+    `replica writeFileSync with a batch ${before} at every distance from the end of the stack: the next write saves it and ends its failure`,
+    {
+      timeout: 300_000,
+    },
+    async () => {
+      const wrong: string[] = [];
+      let files = new Map<string, Uint8Array<ArrayBuffer>>();
+      let land = () => {};
+      let landing = Promise.resolve();
+      await sweep(
+        async () => {
+          files = new Map();
+          landing = Promise.resolve();
+          const fs = await mount(files, () => landing);
+          fs.writeFileSync('/x', new Uint8Array([0]));
+          await fs.flush();
+          if (before === 'in flight')
+            landing = new Promise((resolve) => {
+              land = resolve;
+            });
+          fs.writeFileSync(before === 'in flight' ? '/x' : '/other', new Uint8Array([1]));
+          if (before === 'in flight') void fs.flush();
+          return fs;
+        },
+        (fs) => fs.writeFileSync('/x', new Uint8Array([2])),
+        async (fs, trial) => {
+          land();
+          if (!inDrain(trial)) return void (await fs.flush());
+          const first = (await fs.flush()).total;
+          // The batch still queued captures the change, and so ends its failure itself.
+          if (first > 0 && before === 'queued')
+            wrong.push(`saved, yet a failure; threw ${site(trial)}`);
+          if (first === 0 && !same(fs, await mount(new Map(files))))
+            wrong.push(`flush answers 0 failures, the disk is not memory; threw ${site(trial)}`);
+          fs.writeFileSync('/later', bytes);
+          if ((await fs.flush()).total > 0)
+            wrong.push(`a failure outlives the next write; threw ${site(trial)}`);
+          if (!same(fs, await mount(new Map(files))))
+            wrong.push(`after the next write a reopen is not memory; threw ${site(trial)}`);
+        },
+      );
+      expect(met('OpfsDrainScheduler.enqueue')).toBe(true);
+      expect([...new Set(wrong)]).toEqual([]);
+    },
+  );
+
+const READS: Record<string, (fs: OpfsFsSync) => unknown> = {
+  syncFile: (fs) => fs.syncFile('/x'),
+  isPersistenceClean: (fs) => fs.isPersistenceClean('/x'),
+};
+for (const [name, read] of Object.entries(READS))
+  it(
+    `replica ${name} at every distance from the end of the stack keeps the failure of a write the drain never got`,
+    {
+      timeout: 300_000,
+    },
+    async () => {
+      const wrong: string[] = [];
+      let files = new Map<string, Uint8Array<ArrayBuffer>>();
+      let height = 1;
+      let marked = 0;
+      await sweep(
+        async () => {
+          for (; ; height += 1) {
+            if (height > MAX_HEIGHT) throw new Error('no write threw inside the drain');
+            files = new Map();
+            const fs = await mount(files);
+            fs.writeFileSync('/x', new Uint8Array([0]));
+            await fs.flush();
+            let error: unknown;
+            atHeight(height, () => {
+              try {
+                fs.writeFileSync('/x', bytes);
+              } catch (thrown) {
+                error = thrown;
+              }
+            });
+            if (inDrain({ error })) return fs;
+            if (error === undefined) height = 0; // past the window (a tier change): from its start
+          }
+        },
+        (fs) => void Promise.resolve(read(fs)).catch(() => {}), // EIO is its answer
+        async (fs, trial) => {
+          marked += 1;
+          const { total } = await fs.flush();
+          if (total === 0 && !same(fs, await mount(new Map(files))))
+            wrong.push(`flush answers 0 failures, the disk is not memory; threw ${site(trial)}`);
+        },
+        20,
+      );
+      expect(marked).toBeGreaterThan(0);
+      expect(met('PersistLedger')).toBe(true);
+      expect([...new Set(wrong)]).toEqual([]);
+    },
+  );
+
+const FS_BARRIERS: Record<string, (fs: OpfsFsSync) => Promise<unknown>> = {
+  flush: (fs) => fs.flush(),
+  fence: (fs) => fs.fence(),
+};
+for (const [name, barrier] of Object.entries(FS_BARRIERS))
+  it(
+    `replica ${name} at every distance from the end of the stack: the write before it is saved or reported`,
+    {
+      timeout: 300_000,
+    },
+    async () => {
+      const wrong: string[] = [];
+      let files = new Map<string, Uint8Array<ArrayBuffer>>();
+      await sweep(
+        async () => {
+          files = new Map();
+          const fs = await mount(files);
+          fs.writeFileSync('/x', new Uint8Array([0]));
+          await fs.flush();
+          fs.writeFileSync('/x', bytes);
+          return fs;
+        },
+        (fs) => void barrier(fs).catch((error) => seen.push(String(error.stack))),
+        async (fs, trial) => {
+          const flushed = await within(fs.flush(), 5_000);
+          if (flushed === 'hang')
+            return void wrong.push(`flush never settles; threw ${site(trial)}`);
+          if (flushed.value.total === 0 && !same(fs, await mount(new Map(files))))
+            wrong.push(`flush answers 0 failures, the disk is not memory; threw ${site(trial)}`);
+        },
+      );
+      expect(met('OpfsDrainScheduler.')).toBe(true);
+      expect([...new Set(wrong)]).toEqual([]);
+    },
+  );
+
+/** Per-file: a disk of paths, and a mount over it. */
+function perFile() {
+  const disk = new Map<string, string>();
+  const surface: PairedAsyncSurface = {
+    readFile: () => Promise.reject(new Error('not read here')),
+    writeFile: async (path, data) => {
+      disk.set(path, Array.from(data).join(','));
+    },
+    rm: async (path) => {
+      for (const key of [...disk.keys()])
+        if (key === path || key.startsWith(`${path}/`)) disk.delete(key);
+    },
+  };
+  const fs = new OpfsFsSync(nativeOpfs(new Map()), surface, { timers: INERT });
+  mounted.push(fs);
+  return { fs, disk };
+}
+
+it(
+  'per-file writeFileSync at every distance from the end of the stack: the next write of its directory goes with no barrier',
+  {
+    timeout: 120_000,
+  },
+  async () => {
+    const wrong: string[] = [];
+    await sweep(
+      async () => {
+        const subject = perFile();
+        subject.fs.mkdirSync('/d');
+        await subject.fs.flush();
+        return subject;
+      },
+      ({ fs }) => fs.writeFileSync('/d/x', bytes),
+      async ({ fs, disk }, trial) => {
+        if (!inDrain(trial)) return;
+        fs.writeFileSync('/d/later', bytes);
+        await new Promise((resolve) => setImmediate(resolve));
+        if (!disk.has('/d/later'))
+          wrong.push(`the next write waits for a barrier; threw ${site(trial)}`);
+      },
+    );
+    expect(met('OpfsDrainScheduler.activate')).toBe(true);
+    expect([...new Set(wrong)]).toEqual([]);
+  },
+);
+
+it(
+  'per-file renameSync of a directory at every distance from the end of the stack: moved on disk or reported, never both',
+  {
+    timeout: 120_000,
+  },
+  async () => {
+    const wrong: string[] = [];
+    await sweep(
+      async () => {
+        const subject = perFile();
+        subject.fs.mkdirSync('/d');
+        subject.fs.writeFileSync('/d/f', bytes);
+        await subject.fs.flush();
+        return subject;
+      },
+      ({ fs }) => fs.renameSync('/d', '/e'),
+      async ({ fs, disk }, trial) => {
+        if (!inDrain(trial)) return;
+        const { total } = await fs.flush();
+        const moved = disk.has('/e/f') && !disk.has('/d/f');
+        if (moved === total > 0)
+          wrong.push(`moved on disk: ${moved}, failures: ${total}; threw ${site(trial)}`);
+      },
+    );
+    expect(met('OpfsDrainScheduler.activate')).toBe(true);
+    expect([...new Set(wrong)]).toEqual([]);
+  },
+);
 
 it(
   'per-file writeFileSync at every distance from the end of the stack: memory is written or reported, flush settles',
@@ -350,11 +575,18 @@ function wide<A>(call: (arg: A) => Promise<void>, began: A[]): (arg: A) => Promi
 
 interface DrainOptions {
   readonly wide?: boolean;
+  /** The realm's clock, not the inert one. */
+  readonly realClock?: boolean;
+  /** Ops queued before the call (replica, held): the queue's own stores grow. */
+  readonly queued?: number;
 }
 
 /** A drain whose op answers at once; `called` the paths each task or batch was called with, `reported`
  * those of each failure-settle its hook got. A task's own failure inside is its own to record. */
-function drain(mode: 'replica' | 'per-file', { wide: isWide }: DrainOptions = {}) {
+function drain(
+  mode: 'replica' | 'per-file',
+  { wide: isWide, realClock, queued = 0 }: DrainOptions = {},
+) {
   const tasks: PersistOperation[] = [];
   const failed: PersistOperation[] = [];
   const batches: (readonly PersistOperation[])[] = [];
@@ -374,13 +606,15 @@ function drain(mode: 'replica' | 'per-file', { wide: isWide }: DrainOptions = {}
     },
     undefined,
     mode === 'replica' ? (isWide ? wide(batch, batches) : batch) : undefined,
-    INERT,
+    realClock ? undefined : INERT,
   );
   const task = isWide ? wide(write, tasks) : write;
   const enqueue = (path: string) =>
     mode === 'replica'
       ? scheduler.enqueue('write', [path])
       : scheduler.enqueue('write', [path], task);
+  if (queued > 0) scheduler.hold(); // no batch starts by itself: they stay queued
+  for (let index = 0; index < queued; index += 1) enqueue(`/q/${index}`);
   const called = () => [...tasks, ...batches.flat()].flatMap(({ paths }) => paths);
   const reported = () => failed.flatMap(({ paths }) => paths);
   return { scheduler, called, reported, enqueue };
@@ -390,6 +624,15 @@ function drain(mode: 'replica' | 'per-file', { wide: isWide }: DrainOptions = {}
 const SCHEDULER_ROWS: [string, 'replica' | 'per-file', DrainOptions, string[]][] = [
   ['replica', 'replica', {}, ['OpfsDrainScheduler.enqueue']],
   ['per-file', 'per-file', {}, ['OpfsDrainScheduler.enqueue', 'OpfsDrainScheduler.activate']],
+  ['replica, on the realm clock,', 'replica', { realClock: true }, ['OpfsDrainScheduler.enqueue']],
+  [
+    'per-file, on the realm clock,',
+    'per-file',
+    { realClock: true },
+    ['OpfsDrainScheduler.enqueue', 'OpfsDrainScheduler.activate'],
+  ],
+  ['replica, 16 ops queued,', 'replica', { queued: 16 }, ['OpfsDrainScheduler.enqueue']],
+  ['replica, 17 ops queued,', 'replica', { queued: 17 }, ['OpfsDrainScheduler.enqueue']],
   ['per-file, a wide task', 'per-file', { wide: true }, ['OpfsDrainScheduler.activate', 'wide']],
 ];
 
