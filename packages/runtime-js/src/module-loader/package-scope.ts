@@ -55,3 +55,18 @@ export function findPackageScope(
     dir = parent;
   }
 }
+
+/** The package of a `require` from `dir`, once per directory of `asked`: a broken one throws. `keep`: see `absent`. */
+export function readAskingPackage(
+  vfs: ModuleTree,
+  pkgCache: PkgCache,
+  asked: { has(dir: string): boolean; set(dir: string, asked: true): unknown },
+  dir: string,
+  keep: boolean,
+): void {
+  if (asked.has(dir)) return;
+  const asking = findPackageScope(vfs, pkgCache, joinPath(dir, 'package.json'), keep);
+  if (asking?.broken) throw asking.broken;
+  void asking?.pkg.exports;
+  asked.set(dir, true);
+}

@@ -53,13 +53,15 @@ export function createCjsResolution(
 
   /**
    * `request` from `fromFile`'s package and names, then in `lookup`; undefined where none has it.
-   * `own`: only the module rifty has in place of a package's native binding.
+   * `own`: only the module rifty has in place of a package's native binding. `asking`: Node's `trySelf`
+   * or `imports`, which read the package of `fromFile`, the asking module's.
    */
   function find(
     request: string,
     fromFile: string,
     lookup?: Iterable<string>,
     own = false,
+    asking = false,
   ): string | undefined {
     try {
       const target = resolver.resolvePath(request, {
@@ -67,6 +69,7 @@ export function createCjsResolution(
         esm: false,
         lookup,
         ownSearch: own,
+        byModule: asking,
       });
       if (target.kind === 'builtin') return own ? target.id.slice(5) : undefined;
       if (own) return undefined;
@@ -138,7 +141,9 @@ export function createCjsResolution(
     if (from !== undefined && !/^(?:\/|\.\.?(?:\/|$))/.test(request)) {
       const imports = request[0] === '#';
       const name = !imports || (parent?.id !== 'internal/preload' && hasImports(from));
-      const own = name && underSet(conditions, () => find(request, from, imports ? undefined : []));
+      const own =
+        name &&
+        underSet(conditions, () => find(request, from, imports ? undefined : [], false, true));
       if (own) {
         if (!imports && conditions === defaults)
           Module._pathCache[`${request}\0${paths?.join('\0')}`] = own;

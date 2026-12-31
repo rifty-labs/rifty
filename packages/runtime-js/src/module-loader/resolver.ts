@@ -21,6 +21,7 @@ import {
   type PkgCache,
   createPkgCache,
   findPackageScope,
+  readAskingPackage,
   readPackageJson,
 } from './package-scope.ts';
 import { withWatcherBinding } from './parcel-watcher-binding.ts';
@@ -217,12 +218,16 @@ export function createResolver(
     const itself = specifier === opts.fromFile && isAbsolute(specifier);
     const isFile = itself || (opts.byModule && modules.has(opts.fromFile));
     const fromDir = isFile ? dirname(opts.fromFile) : dirOf(opts.fromFile);
+    // Node's `require` reads the asking package first (`imports`, `trySelf`), the entry's aside.
+    const asks = !opts.esm && !opts.main && (!itself || opts.byModule);
+    const keep = opts.byModule === true && fromDir !== opts.fromFile;
     if (opts.exact && isAbsolute(specifier)) {
       if (resolveExactPackageTarget(vfs, specifier)) return fileTarget(specifier, opts.esm);
       throw importNotFound(vfs, pkgCache, specifier, opts.fromFile, fromDir);
     }
 
     if (specifier.startsWith('#')) {
+      if (asks) readAskingPackage(vfs, pkgCache, askedFrom, fromDir, keep);
       const order = orderFor(opts.esm);
       const filePath = resolveImportsSpecifier(
         tree,
@@ -278,14 +283,7 @@ export function createResolver(
     // A new URL of a deleted file is not found: a memo would answer for it.
     const memo = !byUrl && !opts.lookup && !conditionsImposed();
     const cached = memo ? resolveCache.get(resolveKey) : undefined;
-    // Node's `require` reads the asking package first.
-    if (!opts.esm && !opts.main && !itself && !askedFrom.has(fromDir)) {
-      const keep = opts.byModule && fromDir !== opts.fromFile;
-      const asking = findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'), keep);
-      if (asking?.broken) throw asking.broken;
-      void asking?.pkg.exports;
-      askedFrom.set(fromDir, true);
-    }
+    if (asks) readAskingPackage(vfs, pkgCache, askedFrom, fromDir, keep);
     if (cached !== undefined) return fileTarget(cached, opts.esm);
 
     const answer = { exported: false };
