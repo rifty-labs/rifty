@@ -26,7 +26,8 @@ parity runner (`pnpm -s test:parity repro <that dir>`) and in Chromium 148.0.777
     pipe 50000      Node  drain finish close                                               rifty  close
     endNow 100000   both  cb:ok finish close
 
-For this client only (`req.destroy()` the same): after a `fetch` that cancels or a destroyed `net` socket rifty's lines are others.
+For this client only (`req.destroy()` the same). After a destroyed `net` socket no `'drain'` or `'finish'` either, but other
+callbacks; after a `fetch` that cancels the events are others.
 
 Node v24.16.0 (Linux, three runs alike): `'drain'` and `'finish'` come while the body fits the OS send buffer, past
 it `ECANCELED` and no `'finish'`; so an `end()` only in `'drain'` never runs in Node either, for a large body.

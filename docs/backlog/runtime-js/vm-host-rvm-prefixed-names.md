@@ -44,7 +44,7 @@ sloppy function that reads `this` (`$rvm.T …`); `$rvmo` as a top-level `var` a
 
 Causes, by code reading: the `with` scope's `has` answers `false` for every name starting with `PREFIX` (`$rvm`), so a
 name the rewrite leaves as written resolves past the context; a program binding of a generated name shadows what the
-rewritten code calls; the undo of `toString` strips generated spellings from any function's text, that of errors `$rvmf_` from any error's.
+rewritten code calls; the undo strips generated spellings from the text of any function, and from any error's `$rvmf_` and the generated calls V8 quotes (`$rvm.T(...)`).
 
 Not fixed: audit grade S4 (no real code spells `$rvm…`). Why a per-compilation prefix does not close the class,
 by code reading: direct `eval` text is rewritten at run time and must call the outer script's helpers

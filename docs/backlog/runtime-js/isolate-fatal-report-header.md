@@ -28,7 +28,7 @@ The place is V8's message location, which JS cannot read. Chromium gives it in t
   socket to a server outside, main before #2189 (`0d87be97aa`) and after (`ab6998de28`):
 
       throw in the uncaughtException listener   Node  its line           before  its line            after  none
-      emit('error') nobody hears                Node  node:events:487    before  the emit's line     after  none
+      emit('error') nobody hears                Node  node:events:487    before  where it was made   after  none
       throw of an error made before             Node  the throw's line   before  where it was made   after  none
       throw new Error(…)                        all   its line
 

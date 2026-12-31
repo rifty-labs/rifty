@@ -1,5 +1,6 @@
 // Copy to tests/browser-unit/zz-place.spec.ts, then:
 // RIFTY_PLAYGROUND_PORT=5299 npx playwright test --config playwright.browser-unit.config.ts zz-place
+// Before #2189: copy the imported websocket-outside-listener-programs.ts too.
 // Prints, per program, the fatal report's head: Node, then `node <file>` in the COI Workbench.
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -29,7 +30,8 @@ const acts: Record<string, string> = {
 function act() { throw new Error('first'); }`,
   "2 emit('error') unheard": `const e = new (require('node:events'))();
 function act() {
-  e.emit('error', new Error('unheard'));
+  const err = new Error('unheard');
+  e.emit('error', err);
 }`,
   '3 throw of an error made before': `const made = new Error('made before');
 function act() {

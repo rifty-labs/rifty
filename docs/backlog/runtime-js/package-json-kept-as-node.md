@@ -36,7 +36,7 @@ asks first, then writes `sub/package.json` (`name` `me`, `exports` `./b.cjs`), t
 | `require(__filename)` | installed `me` | `sub/b.cjs`, silently |
 | `require.resolve('#a')`, `require.resolve(__filename)`, `require.resolve('a', {})`, `module.require('../a.cjs')`, `Module._load`, `Module._resolveFilename`, `import('a')`, `import('#a')` | installed `me` | `sub/b.cjs`, silently |
 | `require('#a')`, then `{"type":"module"}` written, `require('./y.js')` | CommonJS | `ReferenceError` |
-| `require.resolve` with options, `module.require`, `Module._load` or `Module._resolveFilename`, then `require('../a.cjs')` | installed `me` | `sub/b.cjs`, silently |
+| `require.resolve('a', {})` (or `{ paths }`), `module.require('../a.cjs')`, `Module._load('../a.cjs', module)` or `Module._resolveFilename('a', module)`, then `require('../a.cjs')` | installed `me` | `sub/b.cjs`, silently |
 | `require('../a.cjs')`, `require.resolve('a')`, also after `#a`, `__filename` or `import('a')` | installed `me` | installed `me` |
 | none | `sub/b.cjs` | `sub/b.cjs` |
 
