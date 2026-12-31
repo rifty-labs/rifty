@@ -1,0 +1,1 @@
+- `import.meta.main` of an ES module from `node -e`/`--eval`/stdin or an `eval: true` Worker is Node's: `true` with `--input-type=module`/`module-typescript` or with module syntax under `--no-strip-types` (code under `if (import.meta.main)` ran nowhere before), `false` for module syntax detected beside the type stripper.

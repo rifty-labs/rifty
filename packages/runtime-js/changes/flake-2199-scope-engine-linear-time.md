@@ -1,0 +1,1 @@
+- `node:vm` (`host` engine): the engine's parse of a script is linear in the `let`/`const`/`class` one scope declares (acorn searched a scope's names: 80 000 `const`s in a block ran in ~7 s, now ~0.3 s). A script with `async`, `await` or `import()` is still parsed once more by acorn's own search.

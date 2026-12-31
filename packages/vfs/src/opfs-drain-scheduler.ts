@@ -103,6 +103,8 @@ const REPLICA_GATHER_MAX_OPS = 4096;
 /** Replica: a gather whose capture copies this many file bytes is admitted at once (ADR-0643). */
 const REPLICA_GATHER_MAX_BYTES = 16 * 1024 * 1024;
 
+/** At load: a program may put its own in its place, whose callbacks end with it (ADR-0697). */
+const HostPromise = Promise;
 /** The clock a replica drain reads and arms: its gather deadline and batch watchdog (ADR-0643). */
 export interface DrainTimers {
   readonly now: () => number;
@@ -150,7 +152,7 @@ interface ScheduledOp {
 /** A promise and its resolve; an executor's throw (end of the stack, E07) would reject it unseen. */
 function deferred<T>() {
   let resolve: ((value: T | PromiseLike<T>) => void) | undefined;
-  const promise = new Promise<T>((settle) => {
+  const promise = new HostPromise<T>((settle) => {
     resolve = settle;
   });
   if (resolve) return { promise, resolve };
@@ -276,7 +278,7 @@ export class OpfsDrainScheduler {
       blockedBehind: null,
       pendingDeps: 0,
       dependents: new Set(),
-      reporting: Promise.resolve(),
+      reporting: HostPromise.resolve(),
       reportingSettled: true,
       settleReporting: () => {},
       settled: settled.promise,
@@ -402,7 +404,7 @@ export class OpfsDrainScheduler {
     this.hurry();
     const barriers: Promise<void>[] = [];
     for (const op of this.pending.values()) barriers.push(op.reporting);
-    return Promise.allSettled(barriers).then(() => undefined);
+    return HostPromise.allSettled(barriers).then(() => undefined);
   }
 
   /** Observes flush progress over the CURRENT pending watermark (ADR-0359).
@@ -431,7 +433,7 @@ export class OpfsDrainScheduler {
     this.hurry();
     const barriers: ScheduledOp['settled'][] = [];
     for (const op of this.pending.values()) barriers.push(op.settled);
-    return Promise.all(barriers).then(() => undefined);
+    return HostPromise.all(barriers).then(() => undefined);
   }
 
   /** Paired native mutations await their own real result, not a later ledger snapshot. */
@@ -445,7 +447,7 @@ export class OpfsDrainScheduler {
     }
     this.hurry();
     const admitted = [...this.pending.values()].filter((op) => op.operation.sequence > before);
-    const results = await Promise.all(admitted.map((op) => op.settled));
+    const results = await HostPromise.all(admitted.map((op) => op.settled));
     for (const result of results) if (!result.ok) throw result.error;
   }
 
@@ -586,7 +588,7 @@ export class OpfsDrainScheduler {
     try {
       outcome = batch(operations);
     } catch (error) {
-      outcome = Promise.reject(error);
+      outcome = HostPromise.reject(error);
     }
     outcome.then(
       () => finish(true),
@@ -626,7 +628,7 @@ export class OpfsDrainScheduler {
     try {
       outcome = run(op.operation);
     } catch (error) {
-      outcome = Promise.reject(error); // a synchronous throw still settles — as a failure-settle
+      outcome = HostPromise.reject(error); // a synchronous throw still settles — as a failure-settle
     }
     outcome.then(
       () => finish(true),

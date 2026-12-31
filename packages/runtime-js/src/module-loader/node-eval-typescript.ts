@@ -12,6 +12,8 @@ import { detectJavaScriptKind, isBrokenEsModule } from './resolver-profile.ts';
 export interface NodeEvalProgram {
   readonly source: string;
   readonly module: boolean;
+  /** Node's main (`import.meta.main`): `evalModuleEntryPoint`'s, not `evalTypeScriptModuleEntryPoint`'s. */
+  readonly main?: true;
   /** Why the text is no TypeScript either: Node prints it beside the JavaScript error. */
   readonly refusal?: string;
   /** No script by Node's `evalTypeScript`, which compiles before the `--import` preloads run. */
@@ -44,17 +46,21 @@ export function nodeEvalProgram(
   /** The host runs ES module source. */
   esModule: boolean,
 ): NodeEvalProgram {
-  if (inputType === 'module') return { source, module: true };
-  if (stripTypes && inputType?.endsWith('-typescript'))
-    return { source: strip(source), module: inputType === 'module-typescript' };
+  if (inputType === 'module') return { source, module: true, main: true };
+  if (stripTypes && inputType?.endsWith('-typescript')) {
+    const module = inputType === 'module-typescript';
+    return { source: strip(source), module, ...(module && { main: true }) };
+  }
   if (inputType !== undefined || parsesAsJavaScriptScript(source)) return { source, module: false };
   // Node's detection for eval source has no CommonJS wrapper: a script that redeclares `module`
   // or `require` stays one.
   const isWhole = (text: string) =>
     esModule && detectJavaScriptKind(undefined, text, true) === 'esm';
-  if (isWhole(source)) return { source, module: true };
+  // Detected: Node's main only with no stripper (`evalTypeScript` tries the text first).
+  const main = !stripTypes && ({ main: true } as const);
+  if (isWhole(source)) return { source, module: true, ...main };
   if (esModule && isBrokenEsModule(source))
-    return { source, module: true, ...(stripTypes && { untried: true }) };
+    return { source, module: true, ...main, ...(stripTypes && { untried: true }) };
   if (!stripTypes) return { source, module: false };
   const program = stripped(source);
   if (program.refusal !== undefined) return { ...program, module: false, broken: true };
