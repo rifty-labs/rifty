@@ -5,6 +5,7 @@
 import { MemoryFsSync, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import '../../src/builtins/index.ts';
+import { kept } from '../../src/internal/collected.test-helper.ts';
 import { formatStackTrace } from '../../src/internal/error-stack-hook.ts';
 import { createModuleLoader } from '../../src/module-loader/loader.ts';
 import type { ModuleLoader } from '../../src/module-loader/loader.ts';
@@ -94,5 +95,66 @@ describe('a map beside the module, loader tree ≠ realm mirror', () => {
       '/lib/a.ts:2:1',
       ['file:///lib/a.ts'],
     ]);
+  });
+});
+
+/** The map has no `sourcesContent`: the line is read from the source's file. */
+describe('a source beside the map, loader tree ≠ realm mirror', () => {
+  const text = (name: string) => `// 1\nassert.ok(${name} === 1);\n`;
+  const CHECK = `const assert = require('node:assert'); exports.check = () => {
+assert.ok(process.built === 1);
+};
+${LINK}
+`;
+  const QUOTED = 'The expression evaluated to a falsy value:\n\n  assert.ok(own === 1)\n';
+  const message = (): string => {
+    const { check } = loader.require('./b.js', '/lib/entry.cjs') as { check(): void };
+    Error.prepareStackTrace = (e, trace) => formatStackTrace(e, trace);
+    try {
+      check();
+      return 'no throw';
+    } catch (error) {
+      return (error as Error).message;
+    } finally {
+      Error.prepareStackTrace = realmHook;
+    }
+  };
+  /** What `assert` quotes, and the line the fatal report has for the same place. */
+  const lines = () => [message(), maps.mappedErrorSource('/lib/b.js', 2, 8)];
+  const OWN = [QUOTED, '/lib/a.ts:2\nassert.ok(own === 1);\n^\n'];
+  beforeEach(() => own.loadFixture({ '/lib/b.js': CHECK, '/lib/a.ts': text('own') }));
+
+  it('another source at the path in the mirror: the loader’s own', () => {
+    realm.loadFixture({ '/lib/a.ts': text('foreign') });
+    expect(lines()).toEqual(OWN);
+  });
+
+  it('another map and another source in the mirror: the loader’s own', () => {
+    realm.loadFixture({ '/lib/a.js.map': map('a.ts'), '/lib/a.ts': text('foreign') });
+    expect(lines()).toEqual(OWN);
+  });
+
+  it('only in the mirror: no line, as a source not found', () => {
+    own.rmSync('/lib/a.ts');
+    realm.loadFixture({ '/lib/a.ts': text('foreign') });
+    expect(lines()).toEqual(['false == true', undefined]);
+  });
+
+  it('the loader’s tree is the mirror (the Worker’s): read there', () => {
+    setSyncMirror(own);
+    expect(lines()).toEqual(OWN);
+  });
+
+  it('a map dropped by a reload does not hold the tree it was read from', async () => {
+    const mapped = () => {
+      const read = (path: string) => own.readFileBytesSync(path);
+      maps.keepSourceMap('/lib/c.mjs', ESM, read);
+      const found = maps.findSourceMap('/lib/c.mjs') as object;
+      expect(maps.getSourceLine(found, 'file:///lib/a.ts', 1)).toBe('assert.ok(own === 1);');
+      return [new WeakRef(read), new WeakRef(found)];
+    };
+    const held = mapped();
+    maps.keepSourceMap('/lib/c.mjs', 'export {};', own.readFileBytesSync);
+    expect(await kept(held)).toBe(0);
   });
 });
