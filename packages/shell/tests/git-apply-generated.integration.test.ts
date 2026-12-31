@@ -62,7 +62,7 @@ function diffOf(before: Tree, after: Tree, exec: readonly string[], ...how: stri
   put(before);
   run('-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-qm', 'before');
   put(after, exec);
-  const patch = run('diff', '--cached', ...how);
+  const patch = run(...how);
   rmSync(dir, { recursive: true });
   return patch;
 }
@@ -99,8 +99,18 @@ it(`${PATCHES} random broken patches apply as git applies them`, async () => {
       }
     }
     const exec = PATHS.filter(() => next() < 0.1);
+    const config = pick([[], ['-c', 'diff.suppressBlankEmpty=true']]);
     const renames = pick(['-M', '--no-renames']);
-    let patch = diffOf(before, after, exec, `-U${pick([1, 3, 3])}`, renames);
+    let patch = diffOf(
+      before,
+      after,
+      exec,
+      ...config,
+      'diff',
+      '--cached',
+      `-U${pick([1, 3, 3])}`,
+      renames,
+    );
     if (patch === '') continue;
     const how = pick(['cut', 'bytes', 'both', 'blank', 'blank, cut', 'blank, cut', 'whole']);
     if (next() < 0.3) patch = patch.replace(/^(diff --git|index|new file|deleted file) .*\n/gm, '');

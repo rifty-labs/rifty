@@ -139,6 +139,11 @@ const end = '\\ No newline at end of file\n';
 const moved = (one: string, two: string, how = 'rename') =>
   `diff --git a/y b/z\nsimilarity index 100%\n${how} ${one}\nrename ${two}\n`;
 
+const movedEdit = moved('from y', 'to z');
+/** As `diff.suppressBlankEmpty` and editors write it: without its space. */
+const emptyLine = (header: string) =>
+  `${header.includes('+++') ? header : `${header}--- a/y\n+++ b/z\n`}@@ -1,2 +1,2 @@\n-a\n+b\n\n`;
+
 it.each([
   ['cut in `+++ ` of a file', `${below}${at(y, '+++ ', 7)}`, 128],
   ['cut after the `index` line of a file', `${below}${at(y, '--- ')}`, 128],
@@ -153,6 +158,15 @@ it.each([
     `${below}${y.replace('-a\n', '-a\n\\ No\n')}`,
     128,
   ],
+  ['with an empty line of context in a file of another mode', below + emptyLine(mode), 0],
+  ['with an empty line of context in a file moved', below + emptyLine(movedEdit), 0],
+  [
+    'with a move and a new file in one of a file',
+    `${below}${movedEdit}new file mode 100644\n`,
+    128,
+  ],
+  ['with a move without a name of a file', `${below}${moved('from ', 'to z')}`, 128],
+  ['with `+++ ` alone of a file of another mode', `${below}${at(mode, '---')}+++ b/y\n`, 128],
   ['with two names it is moved from of a file', `${below}${moved('from y', 'from z')}`, 128],
   ['with half a copy, half a move of a file', `${below}${moved('from y', 'to z', 'copy')}`, 128],
   ['with a hunk without names of a file', `${below}${at(mode, '---')}@@ -1 +1 @@\n-q\n`, 128],
@@ -175,6 +189,19 @@ it.each([
   expect(git.said[0]).toMatchObject({ code });
   expect(rifty.said[0]).toMatchObject({ code });
   expect(rifty.files).toEqual(git.files);
+});
+
+it.each([
+  ['in the middle', '@@ -1,4 +1,4 @@\n one\n\n-old\n+new\n three\n', 0],
+  ['at the end', '@@ -1,2 +1,2 @@\n-one\n+ONE\n\n', 0],
+  ['as the last one, cut before its LF', '@@ -1,2 +1,2 @@\n-one\n+ONE\n', 128],
+])('a hunk with an empty line of context %s does as git does', async (_, hunk, code) => {
+  await asGit({ f: 'one\n\nold\nthree\n' }, `--- a/f\n+++ b/f\n${hunk}`, code);
+});
+
+it('the last of two modes of a new file is its mode', async () => {
+  const twice = made.replace('new file mode', 'new file mode 100755\nnew file mode');
+  await asGit({}, twice, 0);
 });
 
 it('names twice in a file left out change none in the directory', async () => {
@@ -209,11 +236,6 @@ it.each([
 });
 
 it.each([
-  [
-    'an LF blank line in a hunk, an empty line of context',
-    edit.replace('-1,3 +1,3', '-1,4 +1,4').replace(' one\n', ' one\n\n'),
-    'corrupt',
-  ],
   [
     '`\\ No newline at end of file` without its LF',
     `${x}\\ No newline at end of file`,
