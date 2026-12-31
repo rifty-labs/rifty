@@ -309,9 +309,9 @@ async function projectScript(
   return builds ? 'node-gyp rebuild' : undefined;
 }
 
-/** npm's display: redacted as all it prints; with `json`, from any source, on stderr. */
+/** npm's display: redacted as all it prints; with `json`, as read before `validate`, on stderr. */
 function printBanner(ctx: NpmContext, log: NpmLog, banner: string): void {
-  (ctx.config.get('json') ? log.error : log.output)(ctx.config.npm.redactLog(banner));
+  (ctx.config.flat.json ? log.error : log.output)(ctx.config.npm.redactLog(banner));
 }
 
 /** What npm prints before a script: `@npmcli/run-script` `run-script-pkg.js`, the words as given. */
