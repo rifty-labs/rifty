@@ -19,6 +19,11 @@ const monorepo = (dir: string, npmrc?: string): Record<string, string> => ({
   [`${dir}/ws/without/node_modules/keep`]: '',
   [`${dir}/ws/without/sub/keep`]: '',
   [`${dir}/node_modules/.bin/probe`]: "#!/usr/bin/env node\nimport('../../probe.cjs');\n",
+  // Of two programs npm picks none; `b` has one of that name.
+  [`${dir}/node_modules/multi/package.json`]:
+    '{"name":"multi","version":"1.0.0","bin":{"x":"x.js","y":"y.js"}}',
+  [`${dir}/ws/b/node_modules/.bin/multi`]:
+    "#!/usr/bin/env node\nimport('../../../../probe.cjs');\n",
   [`${dir}/probe.cjs`]: PROBE,
   ...(npmrc === undefined ? {} : { [`${dir}/.npmrc`]: npmrc }),
 });
@@ -57,6 +62,11 @@ export const cases = [
   'cd plain/ws/a && npm_config_workspace=a npx probe',
   'cd plain/ws/a/sub && npm_config_workspace=a npx probe',
   'cd plain/ws/a && npm_config_workspace=. npx probe',
+  'cd plain/ws/a && npm_config_workspace=../a/ npx probe',
+  'cd plain/ws/a && npm_config_workspace=.. npx probe',
+  'cd plain && npm_config_workspace=nope npm_config_include_workspace_root=true npx probe',
+  'cd plain && npm_config_workspace=b npx multi',
+  'cd plain && npm_config_workspace=nope npx multi',
   'cd plain/ws/a && npm_config_workspace=a npm_config_workspaces=false npx probe',
   'cd plain/ws/a && npm_config_workspace=a npm_config_include_workspace_root=true npx probe',
   'cd plain/ws/a && npm_config_include_workspace_root=false npx probe',

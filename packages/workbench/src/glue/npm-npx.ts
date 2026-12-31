@@ -1,15 +1,18 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
+import { matchesGlob, relative, resolve } from '@riftydev/runtime-js/builtins/path';
 import type { ShellOptions } from '@riftydev/shell';
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
-import { npmSettings } from './npm-config.ts';
+import { type NpmSettings, npmSettings } from './npm-config.ts';
 import { lifecycleEnv, npmCommandEnv } from './npm-lifecycle.ts';
 import { npmLog, validateLogLevel } from './npm-log.ts';
 import { quoteShellWord } from './npm-script-arguments.ts';
 import {
   type NpmProject,
   checkSettings,
+  includesWorkspace,
   npmProject,
+  npmWorkspaceDeclaration,
   otherPackages,
   readManifestFile,
 } from './npm-scripts.ts';
@@ -41,15 +44,13 @@ export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
   });
   if (config === 1) return config;
   const member = project?.member;
-  const named = config.get('workspace') as readonly string[];
-  // `workspaces` alone, or the member's own name: npm starts it there, as without.
-  const itself =
-    member !== undefined &&
-    config.get('workspaces') !== false &&
-    !config.get('include-workspace-root') &&
-    (!named.length || (await namesOnly(vfs, named, member, ctx.cwd)));
-  const chosenBy = itself ? undefined : otherPackages({ config, isMember: member !== undefined });
-  if (chosenBy) return chosenBy;
+  const cwd = member ?? ctx.cwd;
+  const chosenBy = otherPackages({ config, isMember: member !== undefined });
+  if (chosenBy) {
+    // Where npm finds none, or cannot read them, it is npm that says so.
+    const chosen = await chosenPackages(vfs, config, member, ctx.cwd).catch(() => []);
+    if (chosen.length !== 1 || chosen[0] !== cwd) return chosenBy;
+  }
   try {
     validateLogLevel(config);
   } catch {
@@ -62,7 +63,6 @@ export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
   const shell = config.get('script-shell');
   if (shell && !/^(?:\/(?:usr\/)?bin\/)?(?:ba|da)?sh$/.test(String(shell)))
     throw new NotImplementedError('npm.exec.script-shell', String(shell));
-  const cwd = member ?? ctx.cwd;
   const env = lifecycleEnv(npmCommandEnv(config.env, 'exec', member !== undefined), {
     event: 'npx',
     command: quoteShellWord(bin, true),
@@ -78,8 +78,59 @@ export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
   return { cwd, env };
 };
 
-/** By its name: npm takes the word for a path from `cwd` too, `<cwd>/<name>` and those in it. */
-async function namesOnly(vfs: Vfs, named: readonly string[], member: string, cwd: string) {
-  const { name } = await readManifestFile(vfs, member).catch(() => ({ name: undefined }));
-  return named.every((word) => word === name) && !(await vfs.exists(joinPath(cwd, String(name))));
+/** The directories npm starts in, once in each: `lib/utils/get-workspaces.js` of npm 11.21.3. */
+async function chosenPackages(
+  vfs: Vfs,
+  config: NpmSettings,
+  member: string | undefined,
+  cwd: string,
+): Promise<string[]> {
+  if (config.get('workspaces') === false) return [];
+  const root = config.localPrefix;
+  const { name, workspaces } = await readManifestFile(vfs, root);
+  const named = config.get('workspace') as readonly string[];
+  const words = named.length === 0 && member ? [member] : named;
+  // By name, as npm: one of the root's name takes its place.
+  const chosen = new Map<unknown, string>();
+  if (config.get('include-workspace-root')) chosen.set(name, root);
+  for (const [own, path] of await members(vfs, root, workspaces)) {
+    const at = relative(cwd, path);
+    const isNamed = (word: string) =>
+      word === own ||
+      resolve(cwd, word) === path ||
+      [relative(root, resolve(cwd, word)), word].some((dir) =>
+        matchesGlob(word.startsWith('./') ? `./${at}` : at, `${dir}/*`),
+      );
+    if (words.length === 0 || words.some(isNamed)) chosen.set(own, path);
+  }
+  return [...chosen.values()];
+}
+
+/** `@npmcli/map-workspaces`: each directory with a package.json that `workspaces` names, by its name. */
+async function members(vfs: Vfs, root: string, workspaces: unknown): Promise<Map<string, string>> {
+  const found = new Map<string, string>();
+  if (!workspaces) return found;
+  const patterns = npmWorkspaceDeclaration(workspaces);
+  const depth = patterns.some((pattern) => pattern.includes('**'))
+    ? Number.POSITIVE_INFINITY
+    : Math.max(...patterns.map((pattern) => pattern.split('/').length));
+  const walk = async (below: string, level: number): Promise<void> => {
+    for (const entry of await vfs.readdir(joinPath(root, below))) {
+      const at = below ? `${below}/${entry.name}` : entry.name;
+      const path = joinPath(root, at);
+      const { isDirectory } = entry.isSymbolicLink
+        ? await vfs.stat(path).catch(() => entry)
+        : entry;
+      if (!isDirectory || entry.name === 'node_modules') continue;
+      if (includesWorkspace(at, patterns) && (await vfs.exists(`${path}/package.json`))) {
+        const { name } = await readManifestFile(vfs, path);
+        const own = name ? String(name) : (/(?:@[^/]*\/)?[^/]+$/.exec(path)?.[0] ?? path);
+        if (found.has(own)) throw new Error(`two workspaces named ${own}`);
+        found.set(own, path);
+      }
+      if (level < depth && !entry.isSymbolicLink) await walk(at, level + 1);
+    }
+  };
+  await walk('', 1);
+  return found;
 }

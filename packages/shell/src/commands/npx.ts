@@ -93,6 +93,19 @@ export function npx(
     const argv = args.slice(index);
     const bare = !/[@/\\:]/u.test(name);
     let bin = name;
+    /** The packages a setting chooses, before what is wrong with the program here. */
+    const started = async <T>(binDir: string | undefined, then: (script: Started) => T) => {
+      const script = npxContext
+        ? await npxContext(asyncFileSystem(), ctx, bin, binDir, args[0] === '--no-install')
+        : { cwd, env: ctx.env };
+      if (typeof script === 'number') return script;
+      return typeof script === 'string' ? other(`npm.exec.${script}`, args, ctx) : then(script);
+    };
+    const fail = (text: string, code: number) =>
+      started(undefined, () => {
+        ctx.stderr.write(text);
+        return code;
+      });
     let selected: CommandResolution = bare
       ? resolveBin(name, cwd)
       : { kind: 'miss', reason: 'bare' };
@@ -109,31 +122,21 @@ export function npx(
         return other('shell.npx.directories-bin', args, ctx);
       }
       const own = packageBin(name, binsOf(found));
-      if (own === undefined) {
-        ctx.stderr.write('npm error could not determine executable to run\n');
-        return 1;
-      }
+      if (own === undefined) return fail('npm error could not determine executable to run\n', 1);
       bin = own;
       selected = resolveBin(bin, cwd);
     }
     // The program's name, whichever way it was asked for.
     assertCommand?.(bin, argv);
-    if (selected.kind !== 'file') {
-      ctx.stderr.write(`sh: 1: ${bin}: not found\n`);
-      return 127;
-    }
+    if (selected.kind !== 'file') return fail(`sh: 1: ${bin}: not found\n`, 127);
     if (!execute) {
       ctx.stderr.write(`${bin}: cannot execute ${selected.path}: no Node executor configured\n`);
       return 126;
     }
+    const { path } = selected;
     // npm prepends the bin directory only on a direct hit, before package-name lookup.
-    const binDir = name === bin ? dirname(selected.path) : undefined;
-    const noInstall = args[0] === '--no-install';
-    const script = npxContext
-      ? await npxContext(asyncFileSystem(), ctx, bin, binDir, noInstall)
-      : { cwd, env: ctx.env };
-    if (typeof script === 'number') return script;
-    if (typeof script === 'string') return other(`npm.exec.${script}`, args, ctx);
-    return execute(selected.path, argv, { ...ctx, cwd: script.cwd, env: asSh(script).env });
+    return started(name === bin ? dirname(path) : undefined, (script) =>
+      execute(path, argv, { ...ctx, cwd: script.cwd, env: asSh(script).env }),
+    );
   };
 }

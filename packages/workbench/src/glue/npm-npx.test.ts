@@ -52,6 +52,8 @@ const MONOREPO = {
   '/app/ws/without/node_modules/keep': '',
   '/app/ws/without/sub/keep': '',
   '/app/node_modules/.bin/probe': '#!/usr/bin/env node\n',
+  // Of two programs npm picks none; `b` has one of that name.
+  '/app/node_modules/multi/package.json': '{"name":"multi","bin":{"x":"x.js","y":"y.js"}}',
   // A project without workspaces.
   '/app/single/package.json': '{"name":"single","version":"1.0.0"}',
   '/app/single/node_modules/.bin/probe': '#!/usr/bin/env node\n',
@@ -105,8 +107,13 @@ const CHOSEN = [
     'workspace',
   ],
   ["printf 'workspace[]=a\\nworkspace[]=b\\n' > .npmrc && cd ws/a && npx probe x", 'workspace'],
-  // npm asks for `<cwd>/a` and `<cwd>/a/*` by that word too.
-  ['cd ws/a && mkdir a && npm_config_workspace=a npx probe x', 'workspace'],
+  // That word names a member below it too.
+  [
+    'echo \'{"name":"root","workspaces":["ws/**"]}\' > package.json && cd ws/a && mkdir a && echo \'{"name":"in"}\' > a/package.json && npm_config_workspace=a npx probe x',
+    'workspace',
+  ],
+  // The directory of both.
+  ['cd ws/a && npm_config_workspace=.. npx probe x', 'workspace'],
 ] as const;
 
 describe('the packages a setting chooses go to npm exec, as `-w` does', () => {
@@ -129,6 +136,17 @@ describe('the packages a setting chooses go to npm exec, as `-w` does', () => {
     });
   });
 
+  it('before what is wrong with the program here', async () => {
+    const asked: string[][] = [];
+    const shell = monorepo((args) => asked.push(args));
+    expect(await shell.run('npm_config_workspace=b npx multi x')).toMatchObject({ exitCode: 0 });
+    expect(asked).toEqual([['multi', 'x']]);
+    expect(await shell.run('npx multi x')).toMatchObject({
+      exitCode: 1,
+      stderr: 'npm error could not determine executable to run\n',
+    });
+  });
+
   // npm 11.21.3 starts it once, where it would without the setting: rifty does, image or not.
   it.each([
     ['npm_config_workspaces=false npx probe', 'bin cwd=/app name=root\n'],
@@ -148,6 +166,20 @@ describe('the packages a setting chooses go to npm exec, as `-w` does', () => {
     ['cd ws/a && npx probe', 'bin cwd=/app/ws/a name=root\n'],
     ['cd ws/a && npm_config_workspaces=true npx probe', 'bin cwd=/app/ws/a name=root\n'],
     ['cd ws/a && npm_config_workspace=a npx probe', 'bin cwd=/app/ws/a name=root\n'],
+    ['cd ws/a && npm_config_workspace=. npx probe', 'bin cwd=/app/ws/a name=root\n'],
+    ['cd ws/a && npm_config_workspace=../a/ npx probe', 'bin cwd=/app/ws/a name=root\n'],
+    ['cd ws/a && npm_config_workspace=/app/ws/a npx probe', 'bin cwd=/app/ws/a name=root\n'],
+    ["printf 'workspace=\\n' > .npmrc && cd ws/a && npx probe", 'bin cwd=/app/ws/a name=root\n'],
+    ['cd ws/a && mkdir a && npm_config_workspace=a npx probe', 'bin cwd=/app/ws/a name=root\n'],
+    // The root, with no member beside it.
+    [
+      'npm_config_workspace=nope npm_config_include_workspace_root=true npx probe',
+      'bin cwd=/app name=root\n',
+    ],
+    [
+      'cd single && npm_config_workspaces=true npm_config_include_workspace_root=true npx probe',
+      'bin cwd=/app/single name=single\n',
+    ],
     [
       "printf 'workspace=a\\n' > .npmrc && cd ws/a/sub && npx probe",
       'bin cwd=/app/ws/a name=root\n',

@@ -27,9 +27,6 @@ Measured against the same npm at 6785da32db, local `npx` in both modes:
 - `global=true` anywhere: npm exits 1, rifty runs the program.
 - `workspace=true` or `=false` in a .npmrc is no name: npm exits 1
   (`filters.reduce is not a function`), rifty runs the program.
-- `workspace=.` or another path to the member it is called in (an empty one of
-  .npmrc too): npm runs the program there. rifty too with npm's image; without
-  it `npm.exec.workspace`.
 - Two members of one name: npm exits 1, rifty runs the program.
 - A member whose package.json is not JSON: npm exits 1 in every member, rifty
   runs the program. With `packages/**` a package inside a member's
