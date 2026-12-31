@@ -28,7 +28,7 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
 | `fd_fdstat_set_rights` | ❌ | `E_NOSYS` — per-fd rights downgrade not modelled |
 | `fd_filestat_get` | ✅ | Routes to `syncMirror().statSync` for fd's path; reports size + mtime (atime/ctime = 0) |
 | `fd_filestat_set_size` | ✅ | Enforces `RIGHTS_FD_FILESTAT_SET_SIZE` (`E_NOTCAPABLE` if absent); resizes fd data locally; shrink/grow zero-fills and writes through to `syncMirror()` when the fd has a path. Invalid/unsafe sizes → `E_INVAL` |
-| `fd_filestat_set_times` | ✅ | As `path_filestat_set_times`; stdio → `E_NOTCAPABLE` (uvwasi on a pipe) |
+| `fd_filestat_set_times` | ✅ | As `path_filestat_set_times`; stdio → `E_NOTCAPABLE` (uvwasi on a pipe). By the fd's path: a preopen's directory renamed after `new WASI` and its name made again, the new directory's times change (Node: the opened one's). `backlog/runtime-js/cwd-held-directory` |
 | `fd_pread` | ✅ | Positional read from fd data; leaves cursor unchanged and enforces `RIGHTS_FD_READ` + `RIGHTS_FD_SEEK` per preview1 (`E_NOTCAPABLE` if absent). Invalid/unsafe offsets → `E_INVAL`; out-of-memory iovecs → `E_FAULT` |
 | `fd_prestat_get` | ✅ | Reports preopen type + name length |
 | `fd_prestat_dir_name` | ✅ | Copies preopen name into guest memory |
@@ -76,6 +76,16 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
   guests and vice versa.
 - Symbolic links are VFS nodes (ADR-0596); hard links are not (`path_link`
   answers `EPERM`, `E_XDEV` across mounts).
+- `node:wasi` `preopens`: opened as the WASI is made (`uvwasi_init`), then kept as that path. A
+  relative one from the cwd's directory after `process.chdir`: moved, its new name; removed,
+  `UVWASI_ENOENT`, also when the old name holds a new directory (parity `wasi/preopen-held-cwd`). The
+  process's startup cwd is a name, not held (`backlog/runtime-js/cwd-held-directory`).
+- ⚠️ After `process.chdir('a')`, `a` renamed to `b` and `a` made again, `node:fs` relative paths act in
+  the new `a`, a `node:wasi` relative preopen in `b` (Node: both in `b`). A file one side writes the
+  other does not find (`ENOENT`, the guest's errno 44); if the other directory holds a file of that
+  name, that one is read or overwritten, silently. A relative `process.chdir` (`.`, `sub`, `..`) after
+  the rename also starts from the old name, and a preopen made after it follows
+  (`backlog/runtime-js/cwd-held-directory`).
 - `node:wasi` `new WASI({ version })` supports `'preview1'` only.
   `'unstable'` (snapshot0 / `wasi_unstable`) is a Node-valid value rifty does
   NOT implement — it loud-throws `NotImplementedError` rather than flatten to

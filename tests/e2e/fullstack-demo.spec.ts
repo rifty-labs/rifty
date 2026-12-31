@@ -45,6 +45,7 @@ test.describe('Fullstack demo — Express + node:sqlite through the SW preview b
       // The real install progress and server/API observations below prove that boot
       // proceeded; the chip shows the scratch name, not the starter id.
       await openPresetForLane(page, 'express-sqlite');
+      await expect(page.locator('.rf-chip__name')).toHaveText('Express + SQLite scratch');
       // From-scratch preset (ADR-0135, revised): the visible `npm install` runs in
       // the OWNER realm (which serves the preview), streaming each package to the
       // terminal before the node server boots co-resident in the owner (ADR-0148).
@@ -230,9 +231,11 @@ test.describe('Fullstack demo — Express + node:sqlite through the SW preview b
       await expect.poll(async () => (await fetchTodos()).count, { timeout: 45_000 }).toBe(3);
       expect(await terminalBuffer(page, 0)).not.toContain('EADDRINUSE');
 
+      const project = page.locator('.rf-terminal-tab[data-project="true"]');
+      await expect(project).toHaveAttribute('data-running', 'true');
       const queuedMarker = `express-queued-after-close-${Date.now()}`;
       await runTerminalLine(page, `echo "console.log('${queuedMarker}')" >> src/main.js`);
-      await page.getByRole('tab', { name: 'Express + SQLite scratch', exact: true }).click();
+      await project.getByRole('tab', { name: 'Project', exact: true }).click();
       await page.locator('.rf-terminal-slot[data-active="true"] [data-testid="terminal"]').click();
       await page.keyboard.press('Control+c');
       await expect
@@ -242,11 +245,7 @@ test.describe('Fullstack demo — Express + node:sqlite through the SW preview b
         })
         .toBe(false);
       // HTTP absence does not settle the foreground process or its admitted output.
-      await expect(
-        page.locator('.rf-terminal-tab').filter({
-          has: page.getByRole('tab', { name: 'Express + SQLite scratch', exact: true }),
-        }),
-      ).toHaveAttribute('data-running', 'false', { timeout: 45_000 });
+      await expect(project).toHaveAttribute('data-running', 'false', { timeout: 45_000 });
       const stopOutputMarker = `NODEMON_STOP_OUTPUT_${Date.now()}`;
       await runTerminalLineSettled(page, `echo ${stopOutputMarker}`);
       await expect

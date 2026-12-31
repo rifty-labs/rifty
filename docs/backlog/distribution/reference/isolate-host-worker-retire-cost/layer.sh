@@ -5,6 +5,8 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=$1 variants=$2 artifact=$3 addon=$4
+# Its files are appended to: a second run into the same dir would mix with the first.
+if [ -n "$(ls -A "$out" 2>/dev/null)" ]; then echo "$out not empty: give a fresh dir" >&2; exit 1; fi
 mkdir -p "$out"
 while [ "$(cut -d' ' -f1 /proc/loadavg | cut -d. -f1)" -ge 20 ]; do sleep 10; done
 echo "[$(date -Is)] load $(cut -d' ' -f1-3 /proc/loadavg)" | tee -a "$out/loads.txt"

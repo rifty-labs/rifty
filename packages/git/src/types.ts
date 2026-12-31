@@ -120,11 +120,15 @@ export interface MakeGitOptions {
 /** Args for `clone()` — smart-HTTP only (transport guarded). */
 export interface CloneArgs {
   url: string;
+  /** A ref of the server; a short one is a tag before a branch. */
   ref?: string;
+  /** `-b`, in place of `ref`: a branch by its name, else the tag of that name. */
+  branch?: string;
   singleBranch?: boolean;
   depth?: number;
   noTags?: boolean;
   noCheckout?: boolean;
+  recurseSubmodules?: boolean;
 }
 
 /** Args for `fetch()` — `url`/`remote` optional (fall back to the remote's config). */
@@ -224,6 +228,8 @@ export type CheckoutInput =
       force?: boolean;
       /** Leave HEAD on the commit even when `ref` names a branch. */
       detach?: boolean;
+      /** `git switch` without a commit: where there is no index it writes no files. */
+      refsOnly?: boolean;
       /** Absolute directory of the caller: it stays when the switch empties it. */
       cwd?: string;
     }
@@ -276,8 +282,16 @@ export interface DiffHunk {
   oldLines: number;
   newStart: number;
   newLines: number;
-  /** Lines prefixed `' '` (context) | `'-'` (removed) | `'+'` (added). */
+  /**
+   * Lines prefixed `' '` (context) | `'-'` (removed) | `'+'` (added). Read as UTF-8: a leading BOM
+   * and bytes that are not UTF-8 are lost, and a change of them alone has no hunk.
+   */
   lines: string[];
+}
+
+/** A hunk of {@link DiffEntry.byteHunks}: each line the bytes of the file, its prefix first. */
+export interface DiffByteHunk extends Omit<DiffHunk, 'lines'> {
+  lines: Uint8Array[];
 }
 
 /** One file's diff: structured data, not byte-exact `git diff` text. */
@@ -292,6 +306,11 @@ export interface DiffEntry {
   oldMode?: string;
   newMode?: string;
   hunks: DiffHunk[];
+  /**
+   * The hunks of the bytes, as git prints them, whatever the encoding. Where `hunks` loses bytes,
+   * their number and ranges can differ from those here.
+   */
+  byteHunks: DiffByteHunk[];
   /** Binary content — rendered as git's `Binary files … differ` (no text hunks). */
   binary?: boolean;
   /** Added and deleted lines, a missing newline at the end told apart; none of binary content. */

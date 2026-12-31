@@ -1,48 +1,28 @@
 /** What a specifier that names no file is, in Node v24.16.0's two shapes. */
 import { nodeError } from '../internal/node-validators.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
-import { ModuleLoadError } from './errors.ts';
 
 /** What a `Require stack` reads of a module. */
 export interface Requirer {
   readonly id?: string | undefined;
   readonly filename?: string | null | undefined;
-  readonly parent?: Requirer | null | undefined;
-  readonly _compile?: unknown;
 }
 /**
- * Node's `requireStack`: the module that asks, the one that loaded it, and so on. A caller's plain
- * object (`Module._resolveFilename(request, { id, paths })`) is no module: its `parent` is not read.
+ * Node's `requireStack`: the module that asks, the one it was made with, and so on. `parentOf` is
+ * Node's slot (`moduleParentOf`): an object no `Module` made, nor `parent`'s setter, has none.
  */
-export function requireStackOf(requirer: Requirer | null | undefined): string[] {
+export function requireStackOf(
+  requirer: unknown,
+  parentOf: (module: unknown) => unknown,
+): string[] {
   const stack: string[] = [];
-  for (let cursor = requirer; cursor; cursor = cursor._compile ? cursor.parent : undefined)
-    stack.push((cursor.filename || cursor.id) as string);
+  for (let cursor = requirer; cursor; cursor = parentOf(cursor))
+    stack.push(((cursor as Requirer).filename || (cursor as Requirer).id) as string);
   return stack;
 }
 /** Node's text of a miss. */
 export const cannotFind = (request: string, stack: readonly string[]): string =>
   `Cannot find module '${request}'${stack.length > 0 ? '\nRequire stack:\n- ' : ''}${stack.join('\n- ')}`;
-
-/**
- * `require()` that finds nothing, and an entry that is not there (Node runs it through its CommonJS
- * loader, `requireStack: []`): `loader.import(entryPath, entryPath)` names itself.
- */
-export function requireNotFound(
-  specifier: string,
-  fromFile: string,
-  entry: boolean,
-  requirer?: Requirer,
-): ModuleLoadError {
-  const stack = requirer ? requireStackOf(requirer) : entry ? [] : [fromFile];
-  return new ModuleLoadError(
-    'MODULE_NOT_FOUND',
-    specifier,
-    cannotFind(specifier, stack),
-    fromFile,
-    stack,
-  );
-}
 
 const importError = (code: string, text: (subject: string, importer: string) => string) =>
   nodeError(

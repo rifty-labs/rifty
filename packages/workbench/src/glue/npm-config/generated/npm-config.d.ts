@@ -4,7 +4,11 @@ export interface NpmConfig {
   readonly env: Readonly<Record<string, string>>;
   /** By source, the strongest first; each inherits from the next. */
   readonly list: readonly Readonly<Record<string, unknown>>[];
-  readonly data: ReadonlyMap<string, { readonly data: Readonly<Record<string, unknown>> }>;
+  /** `source`: the file, or `environment`, `command line options`. */
+  readonly data: ReadonlyMap<
+    string,
+    { readonly data: Readonly<Record<string, unknown>>; readonly source: string | null }
+  >;
   readonly definitions: Readonly<Record<string, object>>;
   /** nopt's: the command and its operands. */
   readonly parsedArgv: { readonly remain: readonly string[] };

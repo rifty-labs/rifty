@@ -6,8 +6,8 @@ import type {
   PlaygroundProjectPlan,
   VitePlaygroundPlan,
 } from '@riftydev/workbench/playground';
-import { type Starter, seedFilesForStarter } from '../glue/starter.ts';
-import type { PresetSetup } from '../presets.ts';
+import { type Starter, seedFilesForStarter, starterById } from '../glue/starter.ts';
+import { DEFAULT_PRESET, PRESETS, type Preset, type PresetSetup } from '../presets.ts';
 import { resolveProjectSpec } from '../templates/registry.ts';
 
 const SEED_ROOT = '/__rifty_playground_plan__';
@@ -18,6 +18,24 @@ export interface PlaygroundProjectPlanInput {
   readonly setup: PresetSetup;
   /** First install replays it (ADR-0586); from-scratch only. */
   readonly lockfile?: string;
+}
+
+export function presetForId(id: string): Preset {
+  return PRESETS.find((preset) => preset.id === id) ?? DEFAULT_PRESET;
+}
+
+export function planFor(
+  projectId: string,
+  starterId: string,
+  lockfile?: string,
+): PlaygroundProjectPlan {
+  const preset = presetForId(starterId);
+  return toPlaygroundProjectPlan({
+    projectId,
+    starter: starterById(preset.id),
+    setup: preset.setup,
+    ...(lockfile === undefined ? {} : { lockfile }),
+  });
 }
 
 function projectFiles(starter: Starter): Readonly<Record<string, string>> {

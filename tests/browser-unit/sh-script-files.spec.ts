@@ -537,8 +537,7 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
       ['sh refused.sh', why],
       ['exec ./refused.sh', why],
       ['npm run refused', why],
-      // Local npx runs node files only, whatever a sh file holds (ADR-0618).
-      ['npx refused', 'runtime-js.bin-launcher ('],
+      ['npx refused', 'shell.builtin (/home/project/node_modules/.bin/refused: line 4: `umask`'],
     ] as const) {
       const run = await terminalRun(page, line);
       expect.soft(run.status, `${line}\n${JSON.stringify(run)}`).toBe(1);

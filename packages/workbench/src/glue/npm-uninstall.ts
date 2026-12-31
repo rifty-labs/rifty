@@ -2,7 +2,7 @@ import type { Lockfile } from '@riftydev/npm-client';
 import { DEPENDENCY_SECTIONS, type ProjectPackageJson } from './npm-package-json.ts';
 
 /** npm takes every save flag here and ignores it. */
-export const UNINSTALL_SAVE_FLAG = /^--save(?:-(?:prod|dev|optional|peer|bundle|exact))?$/;
+export const UNINSTALL_SAVE_FLAG = /^--save(?:-(?:prod|dev|optional|peer|bundle))?$/;
 
 /** What npm-package-arg reads as a bare name; an archive, a path or a version is not one. */
 const PACKAGE_NAME =
