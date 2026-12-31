@@ -9,7 +9,7 @@
  * Oracle, wherever the call threw: no op is left half-queued (every barrier settles, the drain goes idle),
  * an op the drain took has its task or batch called or its failure reported, and a change the program's memory holds is on disk or in the next
  * `flush()` as a failure; after the next write, a reopen is the live tree. Rows over `OpfsFsSync` judge the
- * throws from the drain's `enqueue` on: a throw between a mutation's memory
+ * throws once an op was offered to the drain: a throw between a mutation's memory
  * change and its hand-off to the drain is backlog `vfs/opfs-stack-end-memory-ahead`. The OPFS native side is
  * the absent browser API (a map of files); the per-file surface a map of paths. The drain's clock is
  * supplied (the OS boundary), an inert one — no row waits on time; the drain rows run on the realm's too.
@@ -114,20 +114,24 @@ async function sweepOnce<T>(
   }
 }
 
-const sequenceOf = (fs: OpfsFsSync) =>
-  (fs as unknown as { readonly scheduler: OpfsDrainScheduler }).scheduler.sequence;
+const offered = (fs: OpfsFsSync) =>
+  (fs as unknown as { readonly ledger: { readonly offered: number } }).ledger.offered;
 const readyAt = new WeakMap<OpfsFsSync, number>();
 /** The mount as its call finds it. */
 const ready = (fs: OpfsFsSync) => {
-  readyAt.set(fs, sequenceOf(fs));
+  readyAt.set(fs, offered(fs));
   return fs;
 };
-/** A throw from the drain's `enqueue` on (the rows' scope; see the header): a frame of the drain, or a
- * sequence spent, for the hand-off's own `catch` may be what threw. */
-const inDrain = (fs: OpfsFsSync, { error }: Trial) =>
-  error instanceof RangeError &&
-  (String(error.stack).includes('OpfsDrainScheduler.') ||
-    sequenceOf(fs) > (readyAt.get(fs) ?? Number.POSITIVE_INFINITY));
+/** A throw once an op was offered to the drain (the rows' scope; see the header), wherever it came from. */
+const inDrain = (fs: OpfsFsSync, { error }: Trial) => {
+  const before = readyAt.get(fs);
+  if (before === undefined) throw new Error('the row did not mark its mount ready');
+  // Either sign: the count alone would not see a throw it failed to count.
+  return (
+    error instanceof RangeError &&
+    (offered(fs) > before || String(error.stack).includes('OpfsDrainScheduler.'))
+  );
+};
 
 const hostSetTimeout = globalThis.setTimeout;
 /** The drain's clock (see the header): it stands, and arms nothing. */
@@ -264,6 +268,20 @@ const REPLICA_CALLS: Record<string, (fs: OpfsFsSync) => void> = {
   chmodSync: (fs) => fs.chmodSync('/d/f', 0o600),
   utimes: (fs) => fs.utimes('/d/f', 1_000, 2_000),
   symlinkSync: (fs) => fs.symlinkSync('/d/f', '/d/l'),
+  'writeFileSync, rmSync and chmodSync, each caught,': (fs) => {
+    let thrown: unknown;
+    for (const change of [
+      () => fs.writeFileSync('/d/x', bytes),
+      () => fs.rmSync('/d/f'),
+      () => fs.chmodSync('/d', 0o700),
+    ])
+      try {
+        change();
+      } catch (error) {
+        thrown = error;
+      }
+    if (thrown) throw thrown;
+  },
 };
 
 for (const [name, call] of Object.entries(REPLICA_CALLS))
@@ -388,6 +406,7 @@ for (const [name, read] of Object.entries(READS))
             const fs = await mount(files);
             fs.writeFileSync('/x', new Uint8Array([0]));
             await fs.flush();
+            ready(fs);
             let error: unknown;
             atHeight(height, () => {
               try {
@@ -396,7 +415,7 @@ for (const [name, read] of Object.entries(READS))
                 error = thrown;
               }
             });
-            if (inDrain(fs, { error })) return ready(fs);
+            if (inDrain(fs, { error })) return fs;
             if (error === undefined) height = 0; // past the window (a tier change): from its start
           }
         },
@@ -566,6 +585,80 @@ it(
   },
 );
 
+it('per-file renameSync of a directory queued behind a timed-out write is no lost op: it lands and leaves no failure', async () => {
+  let expire = () => {};
+  let answer = () => {};
+  const hanging = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const fs = new OpfsFsSync(
+    nativeOpfs(new Map()),
+    {
+      readFile: () => Promise.reject(new Error('not read here')),
+      writeFile: (path) => (path === '/d/f' ? hanging : Promise.resolve()),
+      rm: async () => {},
+    },
+    {
+      timers: {
+        ...INERT,
+        setTimeout: (run) => {
+          expire = run;
+          return INERT.setTimeout();
+        },
+      },
+    },
+  );
+  mounted.push(fs);
+  fs.mkdirSync('/d');
+  await fs.flush();
+  fs.writeFileSync('/d/f', bytes);
+  expire(); // the write's own watchdog, the last armed
+  fs.renameSync('/d', '/e'); // reported blocked from inside its hand-off
+  expect((await fs.flush()).total).toBeGreaterThan(0);
+  answer();
+  await fs.fence();
+  expect((await fs.flush()).failures).toEqual([]);
+});
+
+it(
+  'per-file writeFileSync of two files, each caught, at every distance from the end of the stack: each is on the disk or a failure answers for it',
+  {
+    timeout: 120_000,
+  },
+  async () => {
+    const wrong: string[] = [];
+    let whole = 0;
+    await sweep(
+      () => {
+        const subject = perFile();
+        ready(subject.fs);
+        return subject;
+      },
+      ({ fs }) => {
+        let thrown: unknown;
+        for (const path of ['/x', '/y'])
+          try {
+            fs.writeFileSync(path, bytes);
+          } catch (error) {
+            thrown = error;
+          }
+        if (thrown) throw thrown;
+      },
+      async ({ fs, disk }, trial) => {
+        if (!inDrain(fs, trial)) return;
+        const report = await fs.flush();
+        const offeredAll = offered(fs) - (readyAt.get(fs) ?? 0) === 2;
+        if (report.failures[0]?.path === '/') whole += 1;
+        for (const path of ['/x', '/y'])
+          if (offeredAll && !disk.has(path) && !report.anyFailure?.((failed) => failed === path))
+            wrong.push(`${path} is lost and no failure answers for it; threw ${site(trial)}`);
+      },
+    );
+    expect(whole).toBeGreaterThan(0); // two lost in a row: which ones is not known
+    expect([...new Set(wrong)]).toEqual([]);
+  },
+);
+
 it(
   'per-file renameSync of a directory at every distance from the end of the stack: moved on disk or reported, never both',
   {
@@ -633,6 +726,9 @@ it(
           : undefined;
         if (flushed.value.total === 0 && disk.get('/x') !== live)
           wrong.push(`flush answers 0 failures, the disk is not memory; threw ${at}`);
+        fs.writeFileSync('/x', bytes);
+        if ((await fs.flush()).total > 0)
+          wrong.push(`a failure outlives the next write of its path; threw ${at}`);
       },
     );
     for (const site of ['OpfsDrainScheduler.enqueue', 'OpfsDrainScheduler.activate'])

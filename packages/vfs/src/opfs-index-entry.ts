@@ -125,11 +125,13 @@ export function addBelow(
   path: string,
   into: Set<string>,
 ): void {
-  for (const name of index.get(path)?.children ?? []) {
-    const child = `${path === '/' ? '' : path}/${name}`;
-    into.add(child);
-    addBelow(index, child, into);
-  }
+  const walk = [path];
+  for (const dir of walk)
+    for (const name of index.get(dir)?.children ?? []) {
+      const child = `${dir === '/' ? '' : dir}/${name}`;
+      into.add(child);
+      walk.push(child);
+    }
 }
 
 /** The paths of `paths` under no other of them, and whether one is under (`self`: or at) such a root. */

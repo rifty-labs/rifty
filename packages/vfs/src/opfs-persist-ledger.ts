@@ -8,33 +8,44 @@ import {
 } from './opfs-sync-types.ts';
 import { dirnameNormalized } from './path.ts';
 
-/** An op a mutation made in memory and could not hand to the drain (E07), with the ones before it. */
-export interface Unqueued {
-  operation: Pick<PersistOperation, 'paths' | 'op'>;
+/** The drain's count of the ops it queued: every op offered to it has a sequence, or was lost. */
+interface QueuedCount {
   sequence: number;
-  error: unknown;
-  next: Unqueued | null;
 }
+const LOST = 'Maximum call stack size exceeded before the change was queued to be saved';
 
 /** `OpfsFsSync`'s exact, uncapped logical-path failures; later successful state heals them. */
 export class PersistLedger {
   readonly #failures = new Map<string, TrackedPersistFailure>();
-  /** Set by a hand-off's throw at the end of the stack, where only a store fits; {@link failures}
-   * takes them at its next read, carried: the next replica batch writes them from memory. */
-  unqueued: Unqueued | null = null;
+  /** Ops offered to the drain, counted before it is asked. More than it queued: the difference threw on
+   * the way (the end of the stack, E07), and memory is ahead of the disk. */
+  offered = 0;
+  /** The first op offered since the counts last agreed, and its sequence. */
+  offer: Pick<PersistOperation, 'paths' | 'op'> = { paths: [], op: 'write' };
+  offerSequence = 0;
 
+  constructor(private readonly drain: QueuedCount = { sequence: 0 }) {}
+
+  /** With the ops lost since the last read, carried: the next replica batch writes them from memory. */
   get failures(): Map<string, TrackedPersistFailure> {
-    const unqueued = this.unqueued;
-    if (unqueued) {
-      const newestFirst: Unqueued[] = [];
-      for (let next: Unqueued | null = unqueued; next; next = next.next) newestFirst.push(next);
-      for (const { operation, sequence, error } of newestFirst.reverse())
-        for (const path of operation.paths) {
-          this.#record(path, operation.op, error, sequence, false);
+    const lost = this.offered - this.drain.sequence;
+    if (lost > 0) {
+      const { paths, op } = this.offer;
+      if (lost === 1)
+        for (const path of paths) {
+          this.#record(path, op, LOST, this.offerSequence, false);
           const tracked = this.#failures.get(path);
-          if (tracked) tracked.carried = sequence;
+          if (tracked) tracked.carried = this.offerSequence;
         }
-      this.unqueued = null; // last: a throw before it leaves the marks for the next read
+      // Which ones is not known: the whole tree.
+      else
+        this.#failures.set('/', {
+          failure: { path: '/', op: 'write', message: LOST },
+          operationSequence: this.offered,
+          subtreeSequence: this.offered,
+          carried: this.offered,
+        });
+      this.drain.sequence = this.offered; // last: a throw before it leaves the difference for the next read
     }
     return this.#failures;
   }
@@ -49,7 +60,9 @@ export class PersistLedger {
       failures,
       total: this.failures.size,
       anyFailure: (predicate) => {
-        for (const [path, { failure }] of this.failures) if (predicate(path, failure)) return true;
+        for (const [path, { failure, subtreeSequence }] of this.failures)
+          if ((path === '/' && subtreeSequence !== undefined) || predicate(path, failure))
+            return true;
         return false;
       },
     };
@@ -138,7 +151,8 @@ export class PersistLedger {
     operationSequence: number,
     provisional = false,
   ): void {
-    this.failures; // the marks first
+    // What was lost first. Not for a report from inside a hand-off: its op is offered, not queued yet.
+    if (!provisional) this.failures;
     this.#record(path, op, err, operationSequence, provisional);
   }
 

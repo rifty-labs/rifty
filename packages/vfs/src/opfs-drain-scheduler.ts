@@ -196,8 +196,7 @@ function* pathPrefixes(path: string): Generator<string> {
 }
 
 export class OpfsDrainScheduler {
-  /** The latest op's. A hand-off that threw before its op was queued spends one too (E07): a plain
-   * field, a store there is no call. */
+  /** The latest queued op's; the ledger raises it past the ops it found lost (E07). */
   sequence = 0;
   private activeCount = 0;
   /** Unsettled ops keyed by sequence — the flush/fence watermark universe. */

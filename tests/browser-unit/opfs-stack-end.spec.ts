@@ -35,5 +35,5 @@ for (const layout of ['replica', 'files'] as const)
     test.info().annotations.push({ type: 'reached', description: JSON.stringify(result) });
     expect(result.reported).toBeGreaterThan(0); // the sweep met writes the drain never got
     expect(result).toMatchObject({ silent: 0, last: true, unhandled: [] });
-    if (layout === 'replica') expect(result.lost).toBe(0);
+    if (layout === 'replica') expect(result).toMatchObject({ lost: 0, total: 0 });
   });

@@ -92,7 +92,8 @@ async function run({ namespace, layout }: Input) {
   const silent = lost.filter((path) => !report.anyFailure?.((failed) => failed === path)).length;
   const last = reopened.existsSync('/last');
   reopened.closeAll();
-  return { thrown: thrown.length, reported, lost: lost.length, silent, last, unhandled };
+  const { total } = report;
+  return { thrown: thrown.length, reported, total, lost: lost.length, silent, last, unhandled };
 }
 
 self.onmessage = ({ data }: MessageEvent<Input>) => {

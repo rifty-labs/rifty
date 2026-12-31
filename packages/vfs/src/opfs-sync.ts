@@ -40,7 +40,7 @@ import {
   uncountChild,
   unlinkChild,
 } from './opfs-index-entry.ts';
-import { PersistLedger, type Unqueued } from './opfs-persist-ledger.ts';
+import { PersistLedger } from './opfs-persist-ledger.ts';
 import { type IndexEntry, OpfsPreloadError, walkOpfsTree } from './opfs-preload.ts';
 import type { ReplicaImage, ReplicaPersistence, ReplicaRecord } from './opfs-replica-types.ts';
 import { opfsStat } from './opfs-stat.ts';
@@ -74,7 +74,7 @@ declare const navigator: { storage?: { getDirectory(): Promise<FileSystemDirecto
 export class OpfsFsSync implements FsSync {
   readonly [retryReplicaFailures]?: ReplicaRetry;
   private readonly handles = new Map<string, FileSystemSyncAccessHandle>();
-  private readonly ledger = new PersistLedger();
+  private readonly ledger: PersistLedger;
   private readonly index = new Map<string, IndexEntry>();
   /** atime/mtime side-table — see file header (ADR-0029). */
   private readonly times = new Map<string, { atime: number; mtime: number }>();
@@ -158,6 +158,7 @@ export class OpfsFsSync implements FsSync {
       this.replica ? (operations) => this.persistReplicaBatch(operations) : undefined,
       options.timers,
     );
+    this.ledger = new PersistLedger(this.scheduler);
     const replica = this.replica;
     if (replica)
       this[retryReplicaFailures] = (matches) => {
@@ -600,23 +601,15 @@ export class OpfsFsSync implements FsSync {
     operation: { readonly paths: readonly string[]; readonly op: PersistFailure['op'] },
     task?: (operation: PersistOperation) => Promise<void>,
   ): void {
-    const { ledger, scheduler } = this;
-    const sequence = scheduler.sequence + 1;
-    try {
-      scheduler.enqueue(operation.op, operation.paths, this.replica ? undefined : task);
-    } catch (error) {
-      if (scheduler.sequence < sequence) {
-        // Not queued: memory is ahead (E07). Stores alone: V8 checks the stack for a call and a filled literal.
-        scheduler.sequence = sequence;
-        const mark = {} as Unqueued;
-        mark.operation = operation;
-        mark.sequence = sequence;
-        mark.error = error;
-        mark.next = ledger.unqueued;
-        ledger.unqueued = mark;
-      }
-      throw error;
+    // Offered before the drain is asked, queued when it registers the op: a throw anywhere between (the end
+    // of the stack, E07) leaves the two apart, and nothing has to run after it. Stores alone.
+    const { ledger } = this;
+    ledger.offered += 1;
+    if (ledger.offered === this.scheduler.sequence + 1) {
+      ledger.offer = operation;
+      ledger.offerSequence = ledger.offered;
     }
+    this.scheduler.enqueue(operation.op, operation.paths, this.replica ? undefined : task);
   }
 
   /** Capture final batch state before any async native work; no queued byte mirror. */
@@ -668,8 +661,8 @@ export class OpfsFsSync implements FsSync {
   private async persistReplicaBatch(operations: readonly PersistOperation[]): Promise<void> {
     const replica = this.replica;
     if (!replica || operations.length === 0) throw new Error('Invalid replica batch');
-    const through = this.scheduler.sequence; // the capture is memory now: an unqueued op's too (E07)
     const { records, mutations } = this.captureReplicaRecords(operations, this.ledger.carried());
+    const through = this.scheduler.sequence; // the capture is memory now, what the ledger found lost too (E07)
     const unsaved = this.ledger.failures.size > 0;
     const result = await replica.commit(mutations, records, unsaved, (held) =>
       [...this.index.keys()]
