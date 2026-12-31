@@ -28,6 +28,14 @@ Measured against the same npm at 6785da32db, local `npx` in both modes:
 - `workspace=true` or `=false` in a .npmrc is no name: npm exits 1
   (`filters.reduce is not a function`), rifty runs the program.
 - Two members of one name: npm exits 1, rifty runs the program.
+- A root that is its own member by `./`: `"workspaces": ["./ws/a", "./"]`,
+  `cd ws/a && npm_config_workspace='!b' npx probe`. npm runs it in the root and
+  in `ws/a`, rifty in `ws/a` alone (`includesWorkspace` reads `./` as an empty
+  pattern; `.` it reads right).
+- A member that is a link, `"workspaces": ["ws/*", "lib/**"]`, `ws/l` a link to
+  the package `m`, `workspace[]=a` and `workspace[]=m` in .npmrc: npm in `ws/a`
+  runs the program in both, rifty in `ws/a` alone (a `**` in any pattern stops
+  its look through links).
 - A member whose package.json is not JSON: npm exits 1 in every member, rifty
   runs the program. With `packages/**` a package inside a member's
   `node_modules` counts as a member.
