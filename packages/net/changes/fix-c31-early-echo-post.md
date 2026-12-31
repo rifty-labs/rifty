@@ -1,0 +1,1 @@
+- A preview page that is behind in hearing its server (a busy page, a debugger's pause) gets the answer of a server that closes its port, answers and exits, instead of `502 socket hang up` (GET, HEAD, POST) or a body that errors (`Failed to fetch`). Each wait for what the page's Worker had heard ended with the first echo of the exchange, before the answer behind it.
