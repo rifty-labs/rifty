@@ -275,8 +275,7 @@ interface Bound extends Required<Pick<MakeGitOptions, 'fs' | 'dir' | 'http' | 'c
 
 /** The facade over the fs of one operation. */
 function gitOver(opts: MakeGitOptions, bound: Bound, disk: OperationFs): Git {
-  const carrier = readsAsGit(disk, opts.dir, 'toCompare');
-  const stored = readsAsGit(disk, opts.dir, 'toGit');
+  const { compared: carrier, stored } = readsAsGit(disk, opts.dir);
   // isomorphic-git types fs as a union of callback and promise clients.
   const shown = (from: GitFs) => withShownConfig(from, opts.dir);
   const shownFs = shown(carrier.fs);
@@ -512,7 +511,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, disk: OperationFs): Git {
     init: (branch) => initRepository(carrier.fs, dir, branch),
     async add(filepath, addOpts = {}) {
       const paths = typeof filepath === 'string' ? [filepath] : filepath;
-      await addPaths(stored.statusFs(), dir, paths, addOpts.force);
+      await addPaths(shown(stored.statusFs()), dir, paths, addOpts.force);
     },
     assertAddable: (paths, from) => assertAddable(statusFs(), dir, paths, from),
     async remove(filepath) {
@@ -591,7 +590,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, disk: OperationFs): Git {
     },
     lineEnds: () => LineEnds.open(disk.fs, dir),
     listFiles: () => git.listFiles({ fs, dir }),
-    lsFiles: (input) => lsFiles(shownFs, dir, input),
+    lsFiles: (input) => lsFiles(carrier.fs, dir, input),
     listNamed: async () => (await allStageBlobs(ENTRIES)).map(named),
     move: (moves) => moveEntries({ fs: carrier.fs, dir }, moves),
     unmergedPaths: () => unmergedPaths(carrier.fs, dir),

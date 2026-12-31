@@ -36,12 +36,14 @@ With it, still:
 - With `input`, or with `true` under `eol=lf`: `restore <file>` and `checkout -- <file>` from the index do not put
   the stat of the file they write into it. Where it has the size of the CRLF file added before, the same text saved
   with CRLF again counts as unchanged, and `switch` or `merge` overwrites it; git shows ` M` and refuses. The same
-  after a `reset` or `restore --staged` that changes the entry of an LF file: the index has no stat of it
-  (`NO_FILE`), git takes a new one. The line ends are lost, no text.
+  after a `reset`, `restore --staged` or `stash pop --index` that changes the entry of an LF file: the index has no
+  stat of it (`NO_FILE`), git takes a new one. The line ends are lost, no text.
 - `switch`, `merge` and `cherry-pick` read a file whose stat the index knows, too: CRLF added, and `-text` given to it
   afterwards, they refuse where git goes on (`holds` in `switch-tree.ts`).
 - `.gitattributes` deleted from the disk and still in the index decides in `commit -a` and `stash push`; git takes
-  the deletion first. A CRLF file it gave `-text` is stored with CRLF, where git stores LF.
+  the deletion first. A CRLF file it gave `-text` is stored with CRLF, where git stores LF, unless its blob had CRLF before.
+- `add <file>` of one already staged, and `add -f`, read a file git passes over by its stat: CRLF added, and `-text`
+  given to it afterwards, they stage it anew with CRLF.
 - A file with the CRLF of its committed blob, under `text` or `eol`, counts as unchanged. git compares the
   content of a file written in the same second as the index (racy git), which is so after each `stash push`:
   ` M`, and `stash pop` refuses ("Your local changes … would be overwritten"). Here it pops. `add` of such a file

@@ -3,8 +3,8 @@
  * files say of them what host git 2.53 says, and `commit -a` stores the same blobs.
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { makeGit } from '@riftydev/git';
 import { resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -23,6 +23,10 @@ async function repository(files: Record<string, string>, settings: Record<string
   const { cwd, disk, oracle, write, run } = repo;
   /** git looks into a file again that is as young as its index: these are old. */
   const old = (path: string) => {
+    if (path.includes('/')) {
+      mkdirSync(dirname(join(cwd, path)), { recursive: true });
+      disk.mkdirSync(dirname(join('/r', path)), { recursive: true });
+    }
     write(path, files[path] as string);
     utimesSync(join(cwd, path), 1e9, 1e9);
   };
@@ -332,6 +336,23 @@ it.each([
   write('a', CRLF);
   await both('reset', '--mixed', 'HEAD~1');
   expect(await same('status', '--porcelain')).toBe('');
+});
+
+it('an add that is refused stages none of its CRLF files', async () => {
+  const { write, compare, both, disk, cwd, sameIndex } = await repository(
+    { a: LF, 'b/f': LF },
+    { 'core.autocrlf': 'true' },
+  );
+  symlinkSync('b', join(cwd, 'l'));
+  disk.symlinkSync('b', '/r/l');
+  write('a', `${CRLF}edit\r\n`);
+  write('b/f', `${CRLF}edit\r\n`);
+  const before = disk.readFileBytesSync('/r/.git/index').slice();
+  await compare(128, 'add', 'a', 'b/f', 'l/f');
+  expect(disk.readFileBytesSync('/r/.git/index')).toEqual(before);
+  sameIndex();
+  await both('add', 'a', 'b/f');
+  sameIndex();
 });
 
 it('attributes deleted with the same add do not decide its files', async () => {

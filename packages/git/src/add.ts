@@ -5,7 +5,6 @@ import { FileSystem } from 'isomorphic-git/models';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
-import { withShownConfig } from './isomorphic-config.ts';
 import { gitdirOf, tracksFileMode } from './repo-config.ts';
 import { statusMatrix } from './status.ts';
 import { parentsOf, worktreeMode } from './worktree-entry.ts';
@@ -83,12 +82,11 @@ export async function assertAddable(
 
 // isomorphic-git reads the rules otherwise than git: they are asked here, and it is told to add.
 export async function addPaths(
-  files: GitFs,
+  fs: GitFs,
   dir: string,
   specs: readonly string[],
   force = false,
 ): Promise<void> {
-  const fs = withShownConfig(files, dir);
   const repo: Repo = { fs, dir, cache: {} };
   const gitdir = await gitdirOf(fs, dir);
   const track = await tracksFileMode(fs, dir);

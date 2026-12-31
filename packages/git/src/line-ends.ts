@@ -197,12 +197,13 @@ export class LineEnds {
   }
 }
 
-/** One operation over the files of `dir`, each read as `how` says. */
-export function readsAsGit(
-  disk: OperationFs,
-  dir: string,
-  how: 'toGit' | 'toCompare',
-): OperationFs {
+/** One operation over the files of `dir`: read to be compared with the index, and to be stored. */
+export const readsAsGit = (disk: OperationFs, dir: string) => ({
+  compared: readsBy('toCompare', disk, dir),
+  stored: readsBy('toGit', disk, dir),
+});
+
+function readsBy(how: 'toGit' | 'toCompare', disk: OperationFs, dir: string): OperationFs {
   const root = `${normalizePath(dir)}/`.replace(/\/+$/, '/');
   let ends: Promise<LineEnds | undefined> | undefined;
   const written = new Set<string>();
