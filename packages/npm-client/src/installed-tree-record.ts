@@ -86,7 +86,7 @@ function isUnder(path: string, installed: ReadonlySet<string>): boolean {
 }
 
 /** The packages of `incoming` the record says are finished and disk still holds, not through a link;
- * `anew`: npm replaces them all the same, for a command that is gone (`binsExist`). */
+ * `anew`: npm replaces them all the same, for a command that is gone (`binsExist`), with no record too. */
 export async function finishedPackages(
   vfs: Vfs,
   cwd: string,
@@ -97,14 +97,13 @@ export async function finishedPackages(
 ): Promise<{ readonly finished: ReadonlySet<string>; readonly anew: ReadonlySet<string> }> {
   const finished = new Set<string>();
   const anew = new Set<string>();
-  if (record === null) return { finished, anew };
-  const recorded = recordedPackages(record);
+  const recorded = record === null ? null : recordedPackages(record);
   const { locate } = treeReader(vfs, cwd);
   const without = new Set<string>();
   for (const { nodeModulesDir, command, owner, target } of bins) {
     const dir = joinPath(cwd, nodeModulesDir);
     const bin = `${nodeModulesDir}/.bin/${command}`;
-    const found = await locate(bin);
+    const found = await locate(bin).catch(() => undefined); // no project yet
     const files = [joinPath(dir, owner, target)];
     // The link by its text: a raw store refuses exists() on one.
     if (found?.at === bin && found.link) {
@@ -115,11 +114,14 @@ export async function finishedPackages(
     if (found?.at !== bin || there.includes(false)) without.add(`${nodeModulesDir}/${owner}`);
   }
   for (const { relativePath, package: pkg } of incoming) {
-    const before = recorded[relativePath];
+    const before = recorded?.[relativePath];
     const next = lockfile.packages[relativePath];
-    if (!before || !next) continue;
-    if (before.version !== next.version) continue;
-    if (before.name !== next.name || before.integrity !== next.integrity) continue;
+    if (!next) continue;
+    // No record: only a command that is gone tells; the disk is the rest (`lacking`).
+    if (recorded === null) {
+      if (!without.has(relativePath)) continue;
+    } else if (!before || before.version !== next.version) continue;
+    else if (before.name !== next.name || before.integrity !== next.integrity) continue;
     const manifest = pkg.files['package.json'];
     const wanted = manifest && identity(new TextDecoder().decode(manifest));
     if (!(await holds(vfs, joinPath(cwd, relativePath), wanted))) continue;
