@@ -12,6 +12,8 @@ import '@riftydev/runtime-js';
 //   exit 7, 'original'; then `process.exit(3)`: exit 3, 'original'
 // - a promise job or an async `finally` queued, then a throw: exit 1, 'original'
 // - an `'exit'` listener's write at the fatal: exit 1, 'exit'
+// - `main().catch((e) => { e.exitCode = 1; throw e; })` with `process.exit(0)` behind it: exit 0
+// - `-p`, an `exit(3)` from a later callback or job: '42', exit 3 (Node prints it as the process exits)
 // - `main().catch(report)` with `process.exit(0)` behind it: 'done', nothing on stderr
 // - a rejected top-level await ends no process: the test runs, exit 1, 'changed'
 
@@ -60,6 +62,10 @@ await Promise.reject(new Error('rejected at load'));
   '/project/reports.js': `async function main() { await null; require('node:fs').writeFileSync('data.txt', 'changed'); console.log('saved'); }
 main().catch((error) => { console.error('FATAL', error); process.exit(1); }).catch(() => {});
 console.log('done');
+process.exit(0);
+`,
+  '/project/marks.js': `async function main() { await null; require('node:fs').writeFileSync('data.txt', 'changed'); }
+main().catch((error) => { error.exitCode = 1; throw error; }).catch(() => {});
 process.exit(0);
 `,
   '/project/reports-body.js': `const test = require('node:test');
@@ -135,6 +141,20 @@ describe('no-COI command: work resumed after the terminal reaches no project fil
     expect(body).toMatchObject({ exitCode: 7, saved: 'original', stdout: '' });
     expect(body.stderr).toContain('Error: at load');
     expect(body.stderr).not.toContain('FATAL');
+  });
+
+  it('a program that marks the error of its cut call does not change its status', async () => {
+    const { run } = fixture();
+    expect(await run('node marks.js')).toMatchObject({ exitCode: 0, saved: 'original' });
+    expect(await run('node marks.js && node second.js')).toMatchObject({ saved: 'second' });
+  });
+
+  it.each([
+    'fs.readFile("data.txt", () => process.exit(3)); 42',
+    'Promise.resolve().then(() => process.exit(3)).catch(() => {}); 42',
+  ])("-p '%s' prints its value, exit 3", async (source) => {
+    const { run } = fixture();
+    expect(await run(`node -p '${source}'`)).toMatchObject({ exitCode: 3, stdout: '42\n' });
   });
 
   it("what is printed up to the terminal arrives: an 'exit' listener's line, the report", async () => {
