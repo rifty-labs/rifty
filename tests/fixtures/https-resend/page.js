@@ -31,6 +31,7 @@ async (scene) => {
       ['GET, part of the head', '/head-part?id=h'],
       ['GET, the head alone', '/head?id=c'],
       ['GET, part of the body', '/body-part?id=d'],
+      ['GET, a broken TLS record', '/broken?id=t'],
       // A page cannot say it: `Expect` is a forbidden request header.
       [
         'POST with Expect: 100-continue',

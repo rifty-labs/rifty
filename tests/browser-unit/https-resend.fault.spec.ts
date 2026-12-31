@@ -57,7 +57,7 @@ async function onTheHost(browser: Browser, dir: string): Promise<Record<string, 
 }
 
 // #2201: Chromium sends a request again where a connection it had used before ends without a byte of
-// the answer; never on a new connection, never past the answer's first byte. A page of the preview
+// the answer; never on a new connection, nor once a part of the answer came and the connection closed. A page of the preview
 // asks an `https.Server` of the project the same. Fault: the connection lost at each phase of one
 // request (network, loss); outcome: the answer, or the failure Chromium has, never a hang or a body twice
 // where Chromium sends it once.

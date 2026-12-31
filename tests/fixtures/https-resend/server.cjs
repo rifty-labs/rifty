@@ -14,9 +14,12 @@ const seen = [];
 const served = new WeakMap();
 const faulted = new Set();
 const holds = [];
+/** The TCP connections under the TLS ones, by the client's port. */
+const raws = new Map();
 
 function fault(socket, name, res) {
   if (name === '/drop') return socket.destroy();
+  if (name === '/broken') return raws.get(socket.remotePort).write('no TLS record');
   if (name === '/head-part') return socket.end('HTTP/1.1 200 OK\r\nContent-Le');
   res.writeHead(200, { 'content-type': 'text/plain', 'content-length': '10' });
   if (name === '/body-part') res.write('part');
@@ -65,5 +68,6 @@ for (const [i, scene] of scenes.entries()) {
     });
     req.on('end', () => handle(scene, req, res, body));
   });
+  server.on('connection', (raw) => raws.set(raw.remotePort, raw));
   server.listen(Number(process.argv[2 + i]), () => console.log('listening'));
 }
