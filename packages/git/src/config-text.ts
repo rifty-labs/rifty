@@ -84,6 +84,22 @@ function configItems(config: string, file = SHARED): ConfigItem[] {
 export function configEntries(config: string): ConfigEntry[] {
   return settingsOf(configItems(config));
 }
+/** {@link configEntries} of a file other than `.git/config`, by its stricter grammar. */
+export const fileEntries = (config: string, file: string): ConfigEntry[] =>
+  settingsOf(configItems(config, file));
+
+/** Files git reads one after another: a setting before the first header of one is in no section. */
+export function joinedConfig(files: readonly (readonly [text: string, file?: string])[]): string {
+  return files
+    .map(([text, file], i) => {
+      if (i === 0) return text;
+      const [first, ...rest] = configItems(text, file);
+      if (first?.name === undefined) return text;
+      // No key of git's is without a section: none to read.
+      return text.slice(rest.find(({ name }) => name === undefined)?.start ?? text.length);
+    })
+    .join('\n\n');
+}
 const settingsOf = (items: ConfigItem[]): ConfigEntry[] =>
   items.flatMap(({ section, subsection, name, value }) =>
     name === undefined ? [] : [{ section, subsection, name, value }],

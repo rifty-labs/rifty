@@ -1691,7 +1691,7 @@ async function runGit(
       // not a commit half way.
       await g.getConfig('core.bare');
     } catch (error) {
-      return renderCheckoutError(error, ctx);
+      return renderCheckoutOrFatal(error, ctx);
     }
     const portableCtx =
       shellGit.assertPortablePaths === undefined
