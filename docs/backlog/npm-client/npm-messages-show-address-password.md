@@ -23,11 +23,12 @@ npm 11.21.3 beside rifty (`npmBesideRifty`, tier `coi`), nothing listening at `H
 | `npm uninstall <npm token>@1.0.0` | `npm rm npm_***` | `npm rm <the token>` |
 | `npm help https://demo:example@H/a` | `No matches in help for: https://demo:***@H/a` | `npm.help.topic (https://demo:example@H/a help is …)` |
 
-Without COI the refusal goes past `npmLog` altogether: `createNoCoiCommandInstalls` throws it, the shell prints it (run in
-Node, no browser). The line `$ npm install a@https://…` of a first install shows the password as well: seen of `npmLog`
+Two causes. No refusal goes through `npmLog`, which redacts: `reportInstallError` writes to `ctx.stderr`; without COI
+`createNoCoiCommandInstalls` throws and the shell prints (run in Node, no browser); so do `npm uninstall` and `npm help`.
+Hence the `ssh://` of the table, a word of its own in the refusal, shows its password too. The line `$ npm install a@https://…` of a first install shows the password as well: seen of `npmLog`
 given that line, not of an install.
 
-`redactLog` knows an address only as a whole word between blanks and `=`, its scheme in small letters. npm's messages
+And the texts: `redactLog` knows an address only as a whole word between blanks and `=`, its scheme in small letters. npm's messages
 hold a normalized address so; rifty's hold what was typed, stuck to a name, `npm:` or a bracket.
 
 Tried in #2214 and taken out after three rounds of review: `npmLog.refusal`, and one constructor of the refusals that
@@ -39,4 +40,5 @@ Dedup: `shell/git-push-hint-shows-login` is git's; no npm-client item, traps or 
 ## Question
 
 Do rifty's refusals name the address at all, or only the package and the kind (`http-tarball`, `git`)? Without it there
-is nothing to hide; with it, each text has to hold it as `redactLog` knows it: normalized, a word of its own.
+is nothing to hide; with it, each refusal has to go through `npmLog` and hold it as `redactLog` knows it: normalized, a
+word of its own.
