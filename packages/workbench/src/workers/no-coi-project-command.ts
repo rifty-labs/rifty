@@ -175,9 +175,11 @@ export async function runNoCoiProjectCommand(
       exitCode: riftyProcess.exitCode,
     };
     // The program may have kept its `console.log`. Nothing after its terminal, as Node's: a `catch`
-    // would report the cut call as a failure.
+    // would report the cut call as a failure. `-p` prints its value there (Node: as it exits).
+    const printsValue = entry.kind === 'eval' && entry.print;
     const print = (to: 'stdout' | 'stderr') => (chunk: string) => {
-      if (!isGuestDead() && readNodeProcessTerminal(riftyProcess) === null) ctx[to].write(chunk);
+      if (isGuestDead()) return;
+      if (printsValue || readNodeProcessTerminal(riftyProcess) === null) ctx[to].write(chunk);
     };
     const restoreConsole = installConsole({ stdout: print('stdout'), stderr: print('stderr') });
     // fd 1/2 themselves (`fs.writeSync`, an inheriting child): the exact bytes, as Node's.
@@ -213,7 +215,13 @@ export async function runNoCoiProjectCommand(
       // ADR-0445: each invocation starts with an unset exitCode, not exiting.
       resetNodeProcessExit(riftyProcess);
       // Its terminal ends what it does: a promise job queued before it (a `node:test` body) runs, nothing it calls returns.
-      watchGuestEnd(() => readNodeProcessTerminal(riftyProcess));
+      // A copy: the status is the terminal's, whatever a `catch` writes on what it caught.
+      watchGuestEnd(() => {
+        const terminal = readNodeProcessTerminal(riftyProcess);
+        if (terminal === null) return null;
+        const { code, exitCode } = terminal;
+        return Object.assign(new Error(terminal.message), { code, exitCode });
+      });
       setProcessCwd(ctx.cwd);
       try {
         // ADR-0594 §7: this shared realm keeps main's sequential drain (the entry's evaluation
