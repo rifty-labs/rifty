@@ -174,9 +174,10 @@ export async function runNoCoiProjectCommand(
       cwd: riftyProcess.cwd(),
       exitCode: riftyProcess.exitCode,
     };
-    // The program may have kept its `console.log`.
+    // The program may have kept its `console.log`. Nothing after its terminal, as Node's: a `catch`
+    // would report the cut call as a failure.
     const print = (to: 'stdout' | 'stderr') => (chunk: string) => {
-      if (!isGuestDead()) ctx[to].write(chunk);
+      if (!isGuestDead() && readNodeProcessTerminal(riftyProcess) === null) ctx[to].write(chunk);
     };
     const restoreConsole = installConsole({ stdout: print('stdout'), stderr: print('stderr') });
     // fd 1/2 themselves (`fs.writeSync`, an inheriting child): the exact bytes, as Node's.

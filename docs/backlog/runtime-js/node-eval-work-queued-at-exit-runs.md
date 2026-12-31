@@ -113,9 +113,9 @@ of an `'exit'` listener still write files, which are saved; their output is drop
 
 2026-12-31 (B18, `t3/fix-b18-node-test-fatal-load`): a no-COI project command cuts its program's calls at the
 terminal — ADR-0651's border (`assertGuestAlive`) reads the invocation's terminal (`watchGuestEnd`) until the
-invocation ends: a queued job, a `finally`, a `node:test` body behind a load error still run and print, but
-no file, process or request call returns (fault `no-coi-project-command-terminal.fault.test.ts`, spec
-`no-coi-node-test-load-error.spec.ts`). Left: their output (`declared:` rows), `runBin`/`startBin`, no-COI child
+invocation ends: a queued job, a `finally`, a `node:test` body behind a load error still run, but
+print nothing, and no file, process or request call returns (fault `no-coi-project-command-terminal.fault.test.ts`, spec
+`no-coi-node-test-load-error.spec.ts`). The `declared:` rows are Node's since. Left: `runBin`/`startBin`, no-COI child
 Workers, the isolate.
 
 ## Challenge
