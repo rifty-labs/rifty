@@ -129,8 +129,12 @@ export class ServerSocket extends Duplex implements MessageSocket {
   static #leave(socket: ServerSocket): void {
     if (socket.#leaving) return;
     socket.#leaving = socket.#reply.settling;
-    if (socket.#leaving) afterLeaving(() => socket.destroy());
-    else socket.destroy();
+    if (!socket.#leaving) {
+      socket.destroy();
+      return;
+    }
+    socket.#reply.leave();
+    afterLeaving(() => socket.destroy());
   }
 
   /**

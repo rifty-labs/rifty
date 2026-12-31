@@ -72,7 +72,7 @@ export class Reply {
   #unread = 0;
   /** The waiting write whose bytes the reader took. */
   #taken: ((err?: Error) => void) | undefined;
-  /** Bytes written since the reader cancelled: it makes no room for them. */
+  /** Bytes written since the client left: nobody reads them, nothing makes room for them. */
   #lost: number | undefined;
 
   constructor(method: string, highWaterMark: number, hooks: ReplyHooks) {
@@ -101,7 +101,6 @@ export class Reply {
         },
         cancel: () => {
           this.#framing = 'done';
-          this.#lost = 0;
           hooks.gone();
         },
       },
@@ -137,8 +136,16 @@ export class Reply {
     return this.#ready !== undefined && this.#ready === this.#taken && this.#unread <= WINDOW_BYTES;
   }
 
+  /** The client left; its connection closes a little later. */
+  leave(): void {
+    this.#lost = 0;
+  }
+
   write(bytes: Uint8Array): void {
-    if (this.#lost !== undefined) this.#lost += bytes.byteLength;
+    if (this.#lost !== undefined) {
+      this.#lost += bytes.byteLength;
+      return;
+    }
     let rest = bytes;
     if (this.#framing === 'head') {
       rest = this.#head ? unpooledConcat([this.#head, rest]) : rest;
