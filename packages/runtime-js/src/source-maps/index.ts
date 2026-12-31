@@ -38,7 +38,7 @@ export interface SourceMapsRecord {
   pending: PendingMaps;
   /** A CommonJS module lets go of its maps with itself; an ES module stays. */
   modules: SafeMapLike<object, MappedModule>;
-  esModules: SafeMapLike<string, MappedModule>;
+  esModules: SafeMapLike<string, MappedModule> & { readonly size: number };
   /** Every name `pending` had, a URL: only a frame there can be mapped. */
   files: SafeMapLike<string, true>;
   /** Node's, once a map was needed. */
@@ -205,11 +205,12 @@ export function keepSourceMap(file: string, source: string, read: ReadFile, modu
     (support.nodeModules || !matches(UNDER_NODE_MODULES, file))
       ? magicComment(source, 'sourceMappingURL', sourceType)
       : undefined;
-  const url = urlOf(file);
   if (mappingURL === undefined) {
-    if (module === undefined) forget(url);
+    // No work for a program without maps: none to forget.
+    if (module === undefined && esModules.size > 0) forget(urlOf(file));
     return;
   }
+  const url = urlOf(file);
   const throws = matches(NO_DATA, mappingURL);
   // What it fails to replace stays.
   if (throws) node();
