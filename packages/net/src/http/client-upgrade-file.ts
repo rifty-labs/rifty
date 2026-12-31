@@ -299,6 +299,8 @@ export function clientUpgrades({
     const cid = `http-native-ws-${dateNow().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     let opened = false;
     let closed = false;
+    /** Its `end()` before a Close: the server's answer is its FIN, no frame. */
+    let shut = false;
     const native = new WebSocket(wsUrl, [...protocols]);
     native.binaryType = 'arraybuffer';
 
@@ -329,11 +331,22 @@ export function clientUpgrades({
         }
       }
     };
-    const socket = new WebSocketClientSocket({ cid, sendBridgeFrame: sendNative });
+    // Its hold, not the browser's socket: that one may wait for a server that reads nothing.
+    const handle = new LoopHandle();
+    const socket = new WebSocketClientSocket({
+      cid,
+      handle,
+      sendBridgeFrame: sendNative,
+      shutdown: () => {
+        shut = true;
+        sendNative({ type: 'close', cid, from: 'client' });
+      },
+    });
 
     const cleanup = (): void => {
       if (closed) return;
       closed = true;
+      handle.end();
       native.removeEventListener('open', onOpen);
       native.removeEventListener('message', onMessage);
       native.removeEventListener('close', onClose);
@@ -373,7 +386,8 @@ export function clientUpgrades({
         onError();
         return;
       }
-      WebSocketClientSocket.receiveClose(socket, event.code, event.reason);
+      if (shut) WebSocketClientSocket.receiveClose(socket, 1006);
+      else WebSocketClientSocket.receiveClose(socket, event.code, event.reason);
       cleanup();
     };
 

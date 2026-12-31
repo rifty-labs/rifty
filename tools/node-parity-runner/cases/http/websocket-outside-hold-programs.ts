@@ -18,6 +18,8 @@ export interface HoldProgram {
   readonly code: string;
   /** Its npm `ws` tree (`fixtures/npm/ws/<tree>`). */
   readonly ws?: 'v7' | 'v8';
+  /** Node's stdout as rifty gives it, its backlog item named. */
+  readonly declared?: (node: string) => string;
 }
 
 interface Peer {
@@ -177,6 +179,11 @@ export const holdPrograms = (to: HoldTo): Record<string, HoldProgram> => ({
   },
   'upgrade, destroy(), the server reads nothing': {
     code: upgrade(to, '/mute', 'watch();\n  socket.destroy();'),
+  },
+  'upgrade, end(), the server reads nothing': {
+    code: upgrade(to, '/mute', "watch();\n  socket.removeAllListeners('data').resume().end();"),
+    // backlog net/outside-upgrade-socket-hold: Node's FIN is answered, the browser's Close is not read.
+    declared: (node) => node.replace('H|close\n', 'H|held\nH|close\n'),
   },
   // Faults.
   'upgrade, end() twice': {

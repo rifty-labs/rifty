@@ -109,7 +109,9 @@ test('an outside upgraded socket holds the process until unref(), end() or destr
         try {
           const run = await runOwnerCommand(page, `node ${path}`, 20_000);
           expect.soft(run.timedOut, `${name}: ${run.out}`).toBe(false);
-          expect.soft(rows(run.out), `${name}: ${run.out}`).toEqual(rows(oracle?.stdout ?? ''));
+          const node = oracle?.stdout ?? '';
+          const declared = guest[name]?.declared?.(node) ?? node;
+          expect.soft(rows(run.out), `${name}: ${run.out}`).toEqual(rows(declared));
           expect.soft(run.exit, `${name}: ${run.out}`).toBe(oracle?.code);
         } finally {
           release();

@@ -13,6 +13,7 @@ import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
 import type { ParityCase } from '../../src/types.ts';
 import {
+  type HoldProgram,
   type HoldServer,
   type HoldTo,
   holdNames,
@@ -54,7 +55,7 @@ describe('an outside upgraded socket holds the process as Node’s, faults aroun
   // Those three are `websocket-outside-hold.test.ts`'s on this host.
   for (const name of holdNames.slice(3)) {
     it(name, async () => {
-      const { code, ws } = holdPrograms(to)[name] as { code: string; ws?: 'v7' | 'v8' };
+      const { code, ws, declared } = holdPrograms(to)[name] as HoldProgram;
       const program: ParityCase = {
         kind: 'http',
         patchesSharedRealm: true,
@@ -64,7 +65,7 @@ describe('an outside upgraded socket holds the process as Node’s, faults aroun
       };
       const node = await heldRun(() => runInNode(program));
       expect(node).toMatch(/^H\|/);
-      expect(await heldRun(() => runInRifty(program))).toBe(node);
+      expect(await heldRun(() => runInRifty(program))).toBe(declared?.(node) ?? node);
     }, 30_000);
   }
 });

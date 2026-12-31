@@ -164,6 +164,20 @@ function hostChannel(Native: typeof BroadcastChannel): typeof BroadcastChannel {
   };
 }
 
+/** rifty's own sockets (an outside upgrade): their `LoopHandle` holds, not the guest's wrapper; closed at its death. */
+function hostSocket(
+  Native: typeof WebSocket,
+  listen: typeof EventTarget.prototype.addEventListener,
+): typeof WebSocket {
+  return class WebSocket extends Native {
+    constructor(url: string | URL, protocols?: string | string[]) {
+      assertGuestAlive();
+      super(url, protocols);
+      reflectApply(listen, this, ['close', closeAtDeath(this), { once: true }]);
+    }
+  };
+}
+
 /** By `fetch`'s rule; what is no URL is the class's to refuse. */
 function namesProject(url: string): boolean {
   try {
@@ -207,6 +221,8 @@ function installWebSocketKeepalive(target: HostAsyncTarget): void {
   const readyState = Object.getOwnPropertyDescriptor(target.WebSocket.prototype, 'readyState')
     ?.get as AnyFunction;
   serveNodeSockets(target.WebSocket.prototype);
+  if ((target as object) === globalThis)
+    captureHostWebSocket(hostSocket(target.WebSocket, addEventListener));
   wrapConstructor(target, 'WebSocket', (original, args, newTarget) => {
     assertGuestAlive();
     if (args.length) {
@@ -238,7 +254,6 @@ function installWebSocketKeepalive(target: HostAsyncTarget): void {
     keepaliveRef('TCPSocketWrap');
     return socket;
   });
-  if ((target as object) === globalThis) captureHostWebSocket();
 }
 
 /**

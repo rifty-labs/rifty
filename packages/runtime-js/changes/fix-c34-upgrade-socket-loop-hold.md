@@ -1,0 +1,1 @@
+- rifty's own outside WebSocket (an `http.request` upgrade) no longer counts in the hold of the program's global `WebSocket`; it is closed at the program's death as that one is (C34).
