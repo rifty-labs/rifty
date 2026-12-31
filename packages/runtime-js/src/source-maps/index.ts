@@ -37,7 +37,7 @@ export interface SourceMapsRecord {
   pending: PendingMaps;
   /** A CommonJS module lets go of its maps with itself; an ES module stays. */
   modules: SafeMapLike<object, MappedModule>;
-  esModules: SafeMapLike<string, MappedModule>;
+  esModules: SafeMapLike<string, MappedModule> & { readonly size: number };
   /** Every name `pending` had, a URL: only a frame there can be mapped. */
   files: SafeMapLike<string, true>;
   /** Node's, once a map was needed. */
@@ -192,19 +192,27 @@ const matches = (pattern: RegExp, text: string): boolean =>
 
 /**
  * A module compiled from `source` under `file`, its name in a stack: Node keeps its map while source
- * maps are on or coverage is measured, for a CommonJS one as long as there is its `module`.
+ * maps are on or coverage is measured, for a CommonJS one as long as there is its `module`. An ES
+ * module's is its URL's last compilation's: Node compiles a URL once, rifty again after
+ * `loader.invalidate()`.
  */
 export function keepSourceMap(file: string, source: string, module?: object): void {
   const { pending, files, modules, esModules, support } = record();
-  if (!support.enabled && coverage.process === undefined) return;
-  if (!support.nodeModules && matches(UNDER_NODE_MODULES, file)) return;
   const sourceType = module === undefined ? 'module' : 'commonjs';
-  const mappingURL = magicComment(source, 'sourceMappingURL', sourceType);
-  if (mappingURL === undefined) return;
+  const mappingURL =
+    (support.enabled || coverage.process !== undefined) &&
+    (support.nodeModules || !matches(UNDER_NODE_MODULES, file))
+      ? magicComment(source, 'sourceMappingURL', sourceType)
+      : undefined;
+  if (mappingURL === undefined) {
+    // No work for a program without maps: none to forget.
+    if (module === undefined && esModules.size > 0) forget(urlOf(file));
+    return;
+  }
+  const url = urlOf(file);
   const throws = matches(NO_DATA, mappingURL);
   // What it fails to replace stays.
   if (throws) node();
-  const url = urlOf(file);
   const alias = magicComment(source, 'sourceURL', sourceType);
   // With another alias it is another entry: Node's cache keeps the name of the one before.
   const name = alias === undefined ? url : `${url}\n${alias}`;
@@ -220,6 +228,18 @@ export function keepSourceMap(file: string, source: string, module?: object): vo
   if (alias !== undefined) files.set(urlOf(alias), true);
   // A program that measures may remove what it built before its end.
   if (throws || coverage.process !== undefined) node();
+}
+
+/** The ES module at `url` names no map now: its names find none, read or not. */
+function forget(url: string): void {
+  const { esModules, pending, node: known } = record();
+  const maps = esModules.get(url);
+  if (maps === undefined) return;
+  for (const [name] of maps) {
+    maps.delete(name);
+    pending.delete(name);
+  }
+  known?.forget(maps);
 }
 
 /** Node's `getSourceMapErrorSource`: the place and the line of the source, the `^` below. */
