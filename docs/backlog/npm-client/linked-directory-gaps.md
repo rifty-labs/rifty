@@ -27,6 +27,8 @@ Found in the reviews of PR #2020, against npm 11.21.3 on Node v24.16.0. None los
 | `node_modules/.bin` is a link | installs | refused by the path |
 | A package with a command nested below it becomes a member of `workspaces`, only `package.json` edited (measured 2026-12-31; with the lock changed too, or deleted, it installs) | installs | refused by the path of that command, exit 1, and again the next time: the link is made by then |
 | A file of the user's at a directory's command | stays where the command has no file, else a link takes its place | goes where the command has no file and a script ran, else stays |
+| A command of a package in its `node_modules` is gone, and no record of the tree rifty trusts (written in this session, or kept by an install stamp) names the package: `node_modules/.package-lock.json` deleted, of another session, of an install that was killed, or without it (measured 2026-12-31) | the package is put there anew, its scripts run again | only the missing files and the launcher come back; the scripts run only where a file was missing, over what they changed before |
+| Two packages in its `node_modules` have the same command, and it is gone (measured 2026-12-31; the project's own `node_modules` too) | both are put there anew, the scripts of both run | only the one the launcher runs |
 | A linked directory inside another one | its packages are in the lock, not on disk | on disk too |
 | Its scripts are not reviewed (`allowScripts`) | `npm warn` names them | no word |
 

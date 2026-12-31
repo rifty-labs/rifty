@@ -9,16 +9,22 @@ import { type Page, expect, test } from './fixtures/test.ts';
 const root = process.cwd().replaceAll('\\', '/');
 
 /** Opens a required-OPFS sandbox in `namespace`, runs `body` with it, disposes it. */
-function withSandbox<T, A>(page: Page, namespace: string, arg: A, body: string): Promise<T> {
+function withSandbox<T, A>(
+  page: Page,
+  namespace: string,
+  arg: A,
+  body: string,
+  worker = 'packages/workbench/src/workers/no-coi-toolchain-worker.ts',
+): Promise<T> {
   return page.evaluate(
-    async ({ root, namespace, arg, body }) => {
+    async ({ root, namespace, arg, body, worker }) => {
       const sdk = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await sdk.createSandbox({
         requireCrossOriginIsolation: false,
         skipServiceWorker: true,
         storage: { namespace, persistence: 'required' },
         toolchain: {
-          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          workerUrl: `/@fs${root}/${worker}`,
         },
       });
       // When the old Worker is let go: restart emits `exit` (reset) right before its dispose.
@@ -43,7 +49,7 @@ function withSandbox<T, A>(page: Page, namespace: string, arg: A, body: string):
         sandbox.dispose();
       }
     },
-    { root, namespace, arg, body },
+    { root, namespace, arg, body, worker },
   ) as Promise<T>;
 }
 
@@ -119,9 +125,10 @@ test('a wedged OPFS write is let go at the storage bound, unflushed and not kept
     nativeReplicaProbeSource,
     `
     // Native OPFS boundary: the segment write carrying this path never settles. The realm then
-    // spins (after the probe answered), so the vfs's own 30 s report timer cannot answer the flush:
-    // only the page-side total lets the Worker go.
-    const patched = await sandbox.runtime.eval(arg + "\\nobserveNativeReplicaWrites(records => { if (!records.some(r => r.path === '/wedge/a.txt')) return; setTimeout(() => { while (true) {} }, ${RESTART_LIVENESS_TIMEOUT_MS * 1.5}); return new Promise(() => {}); });");
+    // spins (after the probe answered; on the host clock: the guest's timers die at the stop,
+    // ADR-0697), so the vfs's own 30 s report timer cannot answer the flush: only the page-side
+    // total lets the Worker go.
+    const patched = await sandbox.runtime.eval(arg + "\\nobserveNativeReplicaWrites(records => { if (!records.some(r => r.path === '/wedge/a.txt')) return; globalThis[Symbol.for('rifty.realm.v1')].browserGlobals.scheduler.postTask(() => { while (true) {} }, { delay: ${RESTART_LIVENESS_TIMEOUT_MS * 1.5} }); return new Promise(() => {}); });");
     if (!patched.ok) throw new Error('native boundary patch failed');
     // The probe answers late (behind this CPU turn) but live: the total still counts from the call.
     const busy = sandbox.runtime.eval('const t = Date.now(); while (Date.now() - t < ${0.7 * RESTART_LIVENESS_TIMEOUT_MS}) {}').then(() => performance.now());
@@ -182,21 +189,105 @@ test('restart while a command runs: what it wrote is saved first, and reported u
   expect(value.disposedAfterMs).toBeLessThan(RESTART_LIVENESS_TIMEOUT_MS);
 });
 
-test('restart finds the storage free while the browser still runs the old Worker', async ({
+// Beside a command the stop kills nothing: what else runs writes past the flush. Counted at the call, a
+// command makes the report `true`, also one over before the flush, everything on disk (declared, README).
+for (const writer of [true, false])
+  test(`restart as a command ends during its flush, ${writer ? 'an eval writing on' : 'nothing else running'}: reported unflushed`, async ({
+    page,
+  }) => {
+    await page.goto('/no-coi-harness.html');
+    const value = await withSandbox<
+      { report: unknown; status: string; seen: number; saved: number; made: boolean; more: string },
+      string
+    >(
+      page,
+      `kit-restart-command-ends-${writer ? 'writer' : 'alone'}`,
+      nativeReplicaProbeSource,
+      `
+      let seen = 0;
+      sandbox.runtime.on((event) => {
+        if (event.type === 'stdout') for (const [, n] of event.chunk.matchAll(/W (\\d+)/g)) seen = Number(n);
+      });
+      const held = await sandbox.runtime.eval(arg + "\\nobserveNativeReplicaWrites(() => new Promise((r) => globalThis[Symbol.for('rifty.realm.v1')].browserGlobals.scheduler.postTask(r, { delay: 2000 })));");
+      if (!held.ok) throw new Error('native boundary patch failed');
+      if (${writer}) {
+        const writing = await sandbox.runtime.eval("const fs = require('node:fs'); let n = 0; new BroadcastChannel('write').onmessage = () => setInterval(() => { fs.writeFileSync('/n.txt', String(++n)); console.log('W ' + n); }, 10); 1");
+        if (!writing.ok) throw new Error('no writer');
+      }
+      const project = sandbox.project({ root: '/cmd' });
+      await project.fs.writeFile('package.json', '{"name":"cmd","version":"1.0.0"}');
+      const active = project.run('mkdir made && echo ENTERED');
+      await new Promise((entered) => active.onOutput(({ chunk }) => { if (chunk.includes('ENTERED')) entered(); }));
+      const status = active.completion.then((outcome) => outcome.status);
+      // The command is done but for its own flush: one disk op, held 2 s. What comes now waits for the
+      // next segment, and the restart's flush with it: the command's outcome comes first.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      if (${writer}) {
+        new BroadcastChannel('write').postMessage('now');
+        while (seen === 0) await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      sandbox.runtime.writeFile('/more.txt', 'more');
+      const { report } = await restart();
+      const saved = await sandbox.fs.readFile('/n.txt', 'utf8').then(Number, () => 0);
+      return { report, status: await status, seen, saved, made: (await project.fs.stat('made')).isDirectory, more: await sandbox.fs.readFile('/more.txt', 'utf8') };
+      `,
+    );
+    console.log(`a command ends during the flush: ${JSON.stringify(value)}`);
+    expect(value).toMatchObject({
+      report: { unflushedWrites: true, resident: null },
+      status: 'exited', // before the Worker went
+      made: true,
+      more: 'more',
+    });
+    // What the report is for: the writer's last writes are not there.
+    if (writer) expect(value.saved).toBeLessThan(value.seen);
+  });
+
+test('restart right after a project file write: the write is told done, and nothing is reported lost', async ({
   page,
 }) => {
   await page.goto('/no-coi-harness.html');
-  const value = await withSandbox<
-    { report: unknown; phases: string[]; file: string; answered: string[] },
-    null
-  >(
+  const value = await withSandbox(
     page,
-    'kit-restart-old-thread',
+    'kit-restart-project-write',
     null,
     `
-    // A busy Worker: Chromium runs it on for some 2 s after terminate() (ADR-0428), and what it holds with it.
-    const patched = await sandbox.runtime.eval("const page = new BroadcastChannel('old-thread'); page.onmessage = () => { page.postMessage('a turn'); while (true) {} };");
-    if (!patched.ok) throw new Error('the program did not load');
+    const project = sandbox.project({ root: '/app' });
+    const rounds = [];
+    for (const n of [1, 2, 3, 4, 5]) {
+      const writing = project.fs.writeFile('a.txt', 'kept ' + n).then(() => 'done', (error) => error.name);
+      const { report } = await restart();
+      rounds.push([await writing, report.unflushedWrites, await project.fs.readFile('a.txt', 'utf8').catch((error) => error.code)]);
+    }
+    return rounds;
+    `,
+  );
+  expect(value).toEqual([1, 2, 3, 4, 5].map((n) => ['done', false, `kept ${n}`]));
+});
+
+// Beside a command nothing dies and the store is not sealed (ADR-0697): the Worker's own end alone frees it.
+// `true` there: a command's effects are never vouched for.
+for (const [beside, begin, unflushedWrites] of [
+  ['', '', false],
+  [
+    ' beside a command',
+    `const active = sandbox.project({ root: '/cmd' }).run('echo ENTERED && sleep 20');
+    await new Promise((entered) => active.onOutput(({ chunk }) => { if (chunk.includes('ENTERED')) entered(); }));`,
+    true,
+  ],
+] as const)
+  test(`restart${beside} finds the storage free while the browser still runs the old Worker`, async ({
+    page,
+  }) => {
+    await page.goto('/no-coi-harness.html');
+    const value = await withSandbox<
+      { report: unknown; phases: string[]; file: string; answered: string[] },
+      null
+    >(
+      page,
+      `kit-restart-old-thread${beside.replaceAll(' ', '-')}`,
+      null,
+      `
     const old = new BroadcastChannel('old-thread');
     const answered = [];
     old.onmessage = ({ data }) => answered.push(data);
@@ -209,15 +300,17 @@ test('restart finds the storage free while the browser still runs the old Worker
       const from = performance.now();
       while (performance.now() - from < 300);
     });
+    ${begin}
     sandbox.runtime.writeFile('/kept/a.txt', 'kept');
     const { report } = await restart();
     return { report, phases, file: await sandbox.fs.readFile('/kept/a.txt', 'utf8'), answered };
     `,
-  );
-  expect(value).toEqual({
-    report: { unflushedWrites: false, resident: null },
-    phases: ['worker-spawned', 'storage-admitted', 'toolchain-ready'],
-    file: 'kept',
-    answered: [], // the program got no turn after the Worker's answer
+      'tests/no-coi/fixtures/sdk-busy-thread-worker.ts',
+    );
+    expect(value).toEqual({
+      report: { unflushedWrites, resident: null },
+      phases: ['worker-spawned', 'storage-admitted', 'toolchain-ready'],
+      file: 'kept',
+      answered: [], // the old Worker took no turn after its answer
+    });
   });
-});

@@ -19,6 +19,10 @@ const lines = [];
 for (const f of readdirSync(join(dir, 'plog')).filter((f) => f.endsWith('.txt')))
   for (const l of readFileSync(join(dir, 'plog', f), 'utf8').split('\n'))
     if (l) lines.push({ pid: f.split('.')[0], l });
+const { record } = JSON.parse(readFileSync(join(dir, 'calls.json'), 'utf8'));
+const bad = record.filter((r) => !r.ok).length;
+if (lines.length === 0 || bad > 0)
+  throw new Error(`${dir}: ${lines.length} allocations logged, ${bad} calls not ok`);
 const parsed = lines.map(({ pid, l }) => {
   const [head, ...frames] = l.split(' | ');
   const [bytes, fn, tid, ...name] = head.split(' ');
@@ -128,7 +132,7 @@ for (const p of parsed) {
 }
 const MiB = 1024 * 1024;
 const total = parsed.reduce((a, p) => a + p.bytes, 0);
-const calls = JSON.parse(readFileSync(join(dir, 'calls.json'), 'utf8')).record.length;
+const calls = record.length;
 console.log(
   `${dir.split('/').pop()}: ${parsed.length} allocations ≥ 128 KiB, ${(total / MiB).toFixed(0)} MiB, ${calls} calls`,
 );

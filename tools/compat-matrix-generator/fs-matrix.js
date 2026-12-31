@@ -92,8 +92,8 @@ export const fsMatrix = {
     ],
     [
       '`fs.promises` file ops',
-      '✅',
-      "`readFile`, `writeFile`, `appendFile` (a `FileHandle` in the path's place: from its offset), `readdir`, `copyFile`, `rename`, `rm`, `rmdir`, `cp`, `access`, `utimes`, `lutimes`, `mkdtempDisposable` (below Chromium 127, rifty defines `Symbol.asyncDispose` = `Symbol.for('nodejs.asyncDispose')` in owned worker realms matching Node v20.19 so downleveled `await using` disposes cleanly; unowned/page-realm direct calls keep `Symbol` untouched and fail loudly without a pre-load polyfill), `open` (row `FileHandle`); `lchmod` rejects `ERR_METHOD_NOT_IMPLEMENTED` as Node on Linux. Parity `fs/module-members-real`",
+      '⚠️',
+      "`readFile`, `writeFile`, `appendFile` (a `FileHandle` in the path's place: from its offset), `readdir`, `copyFile`, `rename`, `rm`, `rmdir`, `cp`, `access`, `utimes`, `lutimes`, `mkdtempDisposable` (below Chromium 127, rifty defines `Symbol.asyncDispose` = `Symbol.for('nodejs.asyncDispose')` in owned worker realms matching Node v20.19 so downleveled `await using` disposes cleanly; unowned/page-realm direct calls keep `Symbol` untouched and fail loudly without a pre-load polyfill), `open` (row `FileHandle`); `lchmod` rejects `ERR_METHOD_NOT_IMPLEMENTED` as Node on Linux. Parity `fs/module-members-real`. A rejected call's `stack` lacks the awaiting program's `at async` frame where Node has it (`backlog/runtime-js/fs-promises-error-async-frame`)",
     ],
     [
       'fd table',

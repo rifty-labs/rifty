@@ -23,14 +23,15 @@ import {
 } from './client-connection.ts';
 import { type OutgoingHeaderValue, invalidArgType, nodeError } from './client-headers.ts';
 import { ClientRequest } from './client-request.ts';
-import { kFamily, socketRefusal } from './client-socket.ts';
+import { kFamily, kServer, socketRefusal } from './client-socket.ts';
 import type { ClientTransport, OutgoingRequest, TransportResult } from './client-transport.ts';
 import { connRefusedError, isWebSocketUpgradeHeaders } from './client-upgrade.ts';
 import { transportDecodedHeaders } from './decoded-headers.ts';
-import { askPort, askedAddress } from './exchange.ts';
+import { askPort, askedAddress, urlAt } from './exchange.ts';
 import { openUpgrade } from './open-upgrade.ts';
 import { fetchHttp } from './registry-route.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
+import { familyOf, loopbackEnds } from './socket-peer.ts';
 import { Socket } from './socket.ts';
 import { strict } from './strict-tools.ts';
 
@@ -85,10 +86,7 @@ export function buildRequestUrl(opts: RequestOptions): string {
   return `${protocol}//localhost${port}${path}`;
 }
 
-type ClientRoute =
-  | { kind: 'local'; port: number }
-  | { kind: 'refused'; address: string; port: number }
-  | { kind: 'fetch' };
+type ClientRoute = { kind: 'local' | 'refused'; address: string; port: number } | { kind: 'fetch' };
 
 /**
  * Route an outgoing client request. `http:` + loopback host: a registered port
@@ -107,9 +105,9 @@ function routeClientRequest(host: string, { url, socket }: OutgoingRequest): Cli
   if (parsed.protocol !== 'http:' || !isLoopbackHost(parsed.hostname)) return { kind: 'fetch' };
   const port = parsed.port === '' ? 80 : Number(parsed.port);
   if (!Number.isInteger(port)) return { kind: 'fetch' };
-  if (getHandler(port) !== null) return { kind: 'local', port };
   const dialled = socket instanceof Socket ? socket.dialled : undefined;
-  return { kind: 'refused', address: dialled ?? askedAddress(host, socket[kFamily]), port };
+  const address = dialled ?? askedAddress(host, socket[kFamily]);
+  return { kind: getHandler(port) === null ? 'refused' : 'local', address, port };
 }
 
 function headerRecord(pairs: readonly [string, string][]): Record<string, string> {
@@ -161,8 +159,13 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
   if (route.kind !== 'fetch') {
     // Not bound in this realm: a sibling's port, or refused.
     const address = route.kind === 'refused' ? route.address : '127.0.0.1';
-    const sent = { ...out, headers: [...out.headers, ...out.framing] };
-    return { response: await askPort(route.port, address, sent) };
+    const url = urlAt(out.url, route.address);
+    const sent = { ...out, url, headers: [...out.headers, ...out.framing] };
+    const response = await askPort(route.port, address, sent);
+    // A server answered: it was connected. Node has the address from `'connect'` on.
+    const { remote } = loopbackEnds(route.address, route.port, 0);
+    out.socket[kServer] = { address: remote.address, family: familyOf(remote) as string };
+    return { response };
   }
   checkTarget(out.target);
   const init: RequestInit & { headers: [string, string][]; duplex?: 'half' } = {

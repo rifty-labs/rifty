@@ -2,12 +2,14 @@
 # One command from a checkout (README.md here): install, build, template artifact (once), the measurement addon,
 # the variant builds, then each hold's blocks under /tmp/rifty-heavy.lock, then the tables.
 #   OUT=<dir> run.sh [h1|h2|h3|h4|all]      (default all; OUT default $TMPDIR/worker-retire-cost)
+# The template in OUT is reused, addon and builds are made anew; a hold's dir (OUT/h1 …) not empty is refused (plan.mjs, layer.sh).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../../../.." && pwd)
 out=${OUT:-${TMPDIR:-/tmp}/worker-retire-cost}
 which=${1:-all}
 mkdir -p "$out"
+out=$(cd "$out" && pwd) # a relative OUT, resolved before the cd below
 cd "$repo"
 node -e 'if (process.version !== "v24.16.0") console.error(`warning: Node ${process.version}, measured on v24.16.0`)'
 pnpm install --frozen-lockfile

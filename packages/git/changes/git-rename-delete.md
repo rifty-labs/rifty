@@ -1,0 +1,1 @@
+- `merge`, `pull` and `cherry-pick` stop before committing a file that one side moved and the other deleted or moved elsewhere. The refusal names the paths. Not recognized: a file renamed and changed, a new file in a moved directory, some moves among equal files. `merge.renames` and `diff.renames` are heeded.

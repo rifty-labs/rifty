@@ -458,7 +458,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         if (request.type === 'terminal-install' && firstMaterializationKey !== null) {
           const words = request.argv.filter((word) => !word.startsWith('-'));
           const line = ['$ npm', request.command ?? 'install', ...words].join(' ');
-          npmLog(context).output(`${context.config.npm.redactLog(line)}\n`);
+          npmLog(context).output(`${line}\n`);
         }
         const consumesFirstMaterialization =
           firstMaterializationKey !== null &&

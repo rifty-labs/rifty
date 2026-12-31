@@ -70,7 +70,24 @@ export async function retrySettings(source, ref) {
 }
 
 /**
- * Re-roll: attempt n > 1 of a gating run whose attempt n − 1 had a red test job. A `ci:rerun`
+ * The run's red test jobs still standing after the jobs `over` keeps: a red is answered only by the
+ * same job green in a later attempt. A re-run cancelled, unfinished or red again answers nothing.
+ * @param {RunX} run
+ * @param {(j: import('./model.mjs').JobX) => boolean} over
+ */
+function standingReds(run, over) {
+  const tests = run.jobs.filter((j) => j.test && !j.duplicate && over(j));
+  return tests.filter(
+    (j) =>
+      j.red &&
+      !tests.some(
+        (x) => x.name === j.name && x.run_attempt > j.run_attempt && x.conclusion === 'success',
+      ),
+  );
+}
+
+/**
+ * Re-roll: attempt n > 1 of a gating run with a red standing before it. A `ci:rerun`
  * (attempt 2 re-running only the test job its journal marker names) is the user's allowed one
  * (2026-12-06): listed apart, never a signal (map M6). A marker voided later (its re-run did not
  * start) covers nothing.
@@ -88,12 +105,13 @@ export function reRolls(model, journal) {
   for (const r of model.runs) {
     if (!r.gating) continue;
     for (const a of r.attempts) {
-      const prev = r.attempts.find((x) => x.n === a.n - 1);
-      if (!prev?.jobs.some((j) => j.red && !j.duplicate)) continue;
+      if (standingReds(r, (j) => j.run_attempt < a.n).length === 0) continue;
       const where = `run ${r.id} attempt ${a.n}`;
       const rerun = a.jobs.filter((j) => j.test && !j.duplicate).map((j) => j.name);
       // a marker names an attempt-1 job id (ci:rerun runs at attempt 1 only): it covers attempt 2
-      const marked = prev.jobs.filter((j) => live.has(`${r.id}:${j.id}`)).map((j) => j.name);
+      const marked = r.jobs
+        .filter((j) => j.run_attempt === a.n - 1 && live.has(`${r.id}:${j.id}`))
+        .map((j) => j.name);
       if (rerun.length === 1 && marked.includes(rerun[0])) journaled.push(where);
       else
         signals.push({
@@ -128,8 +146,9 @@ export function pullOf(pulls, run) {
 
 /**
  * A PR's next gating run after its red run, when the diff since that red changes none of the
- * PR's own files: a re-roll by push. Not read: flake-sentry's issues (map unit 12), so the
- * exception for a run bringing the `main` commits that closed them never applies.
+ * PR's own files: a re-roll by push. A red its own run answered before that next run was created
+ * (`ci:rerun`, or a re-roll `reRolls` lists) is none. Not read: flake-sentry's issues (map unit 12),
+ * so the exception for a run bringing the `main` commits that closed them never applies.
  * @param {Model} model
  * @param {Source} source
  * @param {Pull[]} pulls
@@ -153,37 +172,45 @@ export async function nextRunsWithoutChange(model, source, pulls) {
     /** @type {Set<string> | null | undefined} */
     let own;
     for (const red of runs) {
-      if (red.redTestJobs.length === 0) continue;
-      // "after its red": created once the red was out, not a run raced alongside it
-      const seen =
-        red.redTestJobs
+      /** @type {Set<RunX>} */
+      const nexts = new Set();
+      for (const a of red.attempts) {
+        const reds = red.redTestJobs.filter((j) => j.run_attempt === a.n);
+        if (reds.length === 0) continue;
+        // "after its red": created once the attempt's reds were out, not a run raced alongside it
+        const seen = reds
           .map((j) => String(j.completed_at))
           .sort()
-          .at(-1) ?? red.created_at;
-      const next = runs.find((r) => r.created_at >= seen && r.id !== red.id);
-      if (!next) continue;
+          .at(-1);
+        const next = runs.find((r) => r.created_at >= String(seen) && r.id !== red.id);
+        if (next && standingReds(red, (j) => String(j.completed_at) <= next.created_at).length > 0)
+          nexts.add(next);
+      }
+      if (nexts.size === 0) continue;
       if (own === undefined) {
         const files = await source.pullFiles(/** @type {Pull} */ (pullByNumber.get(n)));
         own = files === null ? null : new Set(files.map((f) => f.filename));
       }
-      const cmp = await source.compare(red.head_sha, next.head_sha);
-      if (own === null || cmp === null || cmp.files === null) {
-        unknown.push(`#${n}: run ${red.id} → ${next.id} (files unavailable)`);
-        continue;
-      }
-      // compare diffs from the merge base: after a rebase or amend the red is not an ancestor, and
-      // the PR's own commits, replayed, read as a change
-      if (cmp.merge_base !== red.head_sha) {
-        unknown.push(`#${n}: run ${red.id} → ${next.id} (history rewritten since the red)`);
-        continue;
-      }
-      const ownFiles = own;
-      if (!cmp.files.some((f) => ownFiles.has(f))) {
-        signals.push({
-          kind: 'next run, no own change',
-          where: `#${n} run ${red.id} → ${next.id}`,
-          text: `${red.head_sha.slice(0, 9)} → ${next.head_sha.slice(0, 9)}: ${cmp.files.length} file(s), none of the PR's`,
-        });
+      for (const next of nexts) {
+        const cmp = await source.compare(red.head_sha, next.head_sha);
+        if (own === null || cmp === null || cmp.files === null) {
+          unknown.push(`#${n}: run ${red.id} → ${next.id} (files unavailable)`);
+          continue;
+        }
+        // compare diffs from the merge base: after a rebase or amend the red is not an ancestor, and
+        // the PR's own commits, replayed, read as a change
+        if (cmp.merge_base !== red.head_sha) {
+          unknown.push(`#${n}: run ${red.id} → ${next.id} (history rewritten since the red)`);
+          continue;
+        }
+        const ownFiles = own;
+        if (!cmp.files.some((f) => ownFiles.has(f))) {
+          signals.push({
+            kind: 'next run, no own change',
+            where: `#${n} run ${red.id} → ${next.id}`,
+            text: `${red.head_sha.slice(0, 9)} → ${next.head_sha.slice(0, 9)}: ${cmp.files.length} file(s), none of the PR's`,
+          });
+        }
       }
     }
   }
