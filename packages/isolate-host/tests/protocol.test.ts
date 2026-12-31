@@ -61,7 +61,12 @@ const HOSTILE: Readonly<Record<string, string>> = {
 const CLOCK = '(Number(process.hrtime.bigint()) / 1e6)';
 const clock = (): number => Number(process.hrtime.bigint()) / 1e6;
 
-function hostilePackage(label: string, body: string): string {
+/**
+ * `warm`: the worker answers its first request honestly (`exit 0`, `gone`, one write: read in one
+ * chunk, so the call has left once it settles) and runs `body` on the next: a call after `PRIME` is
+ * placed on a worker already up, so its deadline holds no spawn or boot.
+ */
+function hostilePackage(label: string, body: string, warm = false): string {
   const dir = join(work, label.replace(/\W+/g, '-'));
   cpSync(join(PACKAGE_DIR, 'dist'), join(dir, 'dist'), { recursive: true });
   cpSync(join(PACKAGE_DIR, 'package.json'), join(dir, 'package.json'));
@@ -72,22 +77,31 @@ function hostilePackage(label: string, body: string): string {
      const act = () => { const up = performance.now(), at = ${CLOCK}; appendFileSync(${JSON.stringify(join(dir, 'acts'))}, JSON.stringify({ pid: process.pid, started: at - up, at }) + '\\n'); };
      const raw = (bytes) => writeSync(3, Uint8Array.from(bytes));
      let C = [];
-     const f = (kind, payload) => {
+     const bytes = (kind, payload) => {
        const b = Uint8Array.from(payload);
        const h = new Uint8Array(5); new DataView(h.buffer).setUint32(0, b.length); h[4] = kind;
-       raw([...h, ...C, ...b]);
+       return [...h, ...C, ...b];
      };
-     process.stdin.on('end', () => process.exit(0));
-     process.stdin.once('data', (d) => {
-       // The call id of the run request, big-endian: what every frame addresses (read from the
-       // line's head: a sandbox run's line may come in pieces).
+     const f = (kind, payload) => raw(bytes(kind, payload));
+     // The call id of the run request, big-endian: what every frame addresses (read from the
+     // line's head: a sandbox run's line may come in pieces).
+     const request = (d) => {
        const call = Number(/"call":(\\d+)/.exec(String(d))[1]);
        C = [call >>> 24, (call >>> 16) & 255, (call >>> 8) & 255, call & 255];
-       act(); ${body}; setInterval(() => {}, 1000);
-     });`,
+     };
+     const run = (d) => { request(d); act(); ${body}; setInterval(() => {}, 1000); };
+     process.stdin.on('end', () => process.exit(0));
+     process.stdin.once('data', ${warm ? "(d) => { request(d); raw([...bytes(2, [0]), ...bytes(8, [])]); process.stdin.once('data', run); }" : 'run'});`,
   );
   return join(dir, 'dist', 'index.js');
 }
+
+/**
+ * The call that boots a `warm` worker and loads the host-value codec (a run given functions loads it
+ * within its deadline, `run-code.ts`; then it is cached): no deadline it can reach, the test's timeout
+ * bounds a hang.
+ */
+const PRIME = "await runCode('prime', { timeoutMs: 2 ** 31 - 1, hostFunctions: { f: () => {} } });";
 
 /**
  * The hostile workers' marks, in order: `at` is the instant just before a body runs, `started` its
@@ -174,9 +188,10 @@ describe('consumer treats the child channel as hostile', () => {
   }
 
   it('a second gone for one call ends the worker as hostile', async () => {
-    const entry = hostilePackage('gone twice', 'f(2, [0]); f(8, []); f(8, [])');
+    const entry = hostilePackage('gone twice', 'f(2, [0]); f(8, []); f(8, [])', true);
     const { value } = await consumer(
-      `const r = await settle(runCode('1', { timeoutMs: 5000 }));
+      `${PRIME}
+       const r = await settle(runCode('1', { timeoutMs: 5000 }));
        await sleep(300);
        out({ exitCode: r.exitCode, workers: children().length });`,
       { entry: pathToFileURL(entry).href },
@@ -247,8 +262,14 @@ describe('consumer treats the child channel as hostile', () => {
     const entry = hostilePackage(
       'byte-by-byte valid',
       'for (const b of [0, 0, 0, 5, 1, ...C, 1, 0, 104, 105, 33]) raw([b]); for (const b of [0, 0, 0, 1, 2, ...C, 7]) raw([b])',
+      true,
     );
-    const report = (await consume(entry, '{ timeoutMs: 5000, maxOutputBytes: 1024 }')) as {
+    const report = (await consume(
+      entry,
+      '{ timeoutMs: 5000, maxOutputBytes: 1024 }',
+      [],
+      PRIME,
+    )) as {
       resolved?: { stdout: string; exitCode: number | null };
     };
     expect(report.resolved).toEqual({ stdout: 'hi!', stderr: '', exitCode: 7 });
@@ -260,8 +281,10 @@ describe('consumer treats the child channel as hostile', () => {
       ['later chunk', 'f(2, [3]); setTimeout(() => raw([0xff, 0xff, 0xff, 0xff, 9]), 20)'],
     ] as const) {
       const report = (await consume(
-        hostilePackage(`trailing garbage ${label}`, body),
+        hostilePackage(`trailing garbage ${label}`, body, true),
         '{ timeoutMs: 5000, maxOutputBytes: 1024 }',
+        [],
+        PRIME,
       )) as { resolved?: { exitCode: number | null } };
       expect(report.resolved?.exitCode, label).toBe(3);
     }
@@ -617,24 +640,29 @@ describe('a hostile worker reaches no host function wrongly (ADR-0591)', () => {
 
   it('an error frame after a call started: the rejection says a function was called', async () => {
     const report = (await consume(
-      hostilePackage('error after a call', `${helpers} hostCall(1, 0, U); f(4, [120])`),
+      hostilePackage('error after a call', `${helpers} hostCall(1, 0, U); f(4, [120])`, true),
       options,
       [],
-      calls,
+      `${calls} ${PRIME}`,
     )) as { rejected?: string; held?: unknown[] };
     expect(report.rejected).toMatch(/^isolate-host child failed: x; a host function was called/);
     expect(report.held).toEqual([null]);
   });
 
   it('a call frame after the run ended starts nothing; the result stands', async () => {
-    const report = (await consume(
-      hostilePackage('call after the end', `${helpers} f(2, [0]); f(8, []); hostCall(1, 0, U)`),
-      options,
-      [],
-      calls,
-    )) as { resolved?: { exitCode: number }; held?: unknown[] };
+    const entry = hostilePackage(
+      'call after the end',
+      `${helpers} f(2, [0]); f(8, []); hostCall(1, 0, U)`,
+      true,
+    );
+    const report = (await consume(entry, options, [], `${calls} ${PRIME}`)) as {
+      resolved?: { exitCode: number };
+      held?: unknown[];
+    };
     expect(report.resolved?.exitCode).toBe(0);
     expect(report.held).toEqual([]);
+    // The body ran, once: a call placed on a fresh worker instead gets the same honest answer.
+    expect(acts(entry)).toHaveLength(1);
   });
 
   it('a call frame of a run the consumer already settled is judged and dropped: nothing starts', async () => {
