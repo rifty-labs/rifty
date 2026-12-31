@@ -80,11 +80,13 @@ class Ear {
     this.ready = this.#start().catch(this.#lost);
   }
 
-  /** From here on the page hears for itself. */
+  /** From here on the page hears for itself; an exchange open by then would hear no more, and ends. */
   readonly #lost = (error: unknown): void => {
     this.#worker?.terminate();
     this.#worker = undefined;
     openFramesBy(openHostBroadcastChannel);
+    for (const { target } of this.#channels.values())
+      target.dispatchEvent(new MessageEvent('message', { data: { type: 'reset' } }));
     console.warn(
       '[rifty/net] The preview has no Worker of its own: a page paused by a debugger loses messages of its servers.',
       error,

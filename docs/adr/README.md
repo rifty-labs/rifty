@@ -623,6 +623,7 @@ superseded.
 | ADR | corrected by | note |
 |---|---|---|
 | 0740 §4 «It waits 5 s for that at most» | note 2026-12-31 (§Corrections) | 5 s are the Worker's silence; a single wait may be longer |
+| 0740 §4 «What was open stays deaf: a request whose server lives waits on» | note 2026-12-31 (§Corrections) | an exchange open when the ear is given up ends with a `reset`; a bridge's sockets still want a new bridge |
 | 0688 §7 «its rule for the first 512 bytes … Until they tell, the body waits» | note 2026-12-28 (§Corrections) | HTML by 512 bytes; text waits for 1024 or the end, a break before gives no byte |
 | 0689 §4 «outside another `Host`» refuses | 0704 / note 2026-12-27 (§Corrections) | the request goes out, stderr names both hosts |
 | 0643 §2 «`syncFile` (both)» and Consequences «fsync … cost one commit» | 0682 / note 2026-12-26 (§Corrections) | a sync request is no barrier on the replica: the ops before it go at the spacing, a hold notwithstanding |
