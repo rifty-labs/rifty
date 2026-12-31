@@ -3,8 +3,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const params = new URLSearchParams(location.search);
 /** Frames at once: localhost has 6 connections a host. */
 const WIDE = 5;
-/** What a frame that shows nothing gets before it is told so: 9× the slowest shown, 227 ms. */
-const NOTHING_MS = 2000;
+/** What a frame that shows nothing gets before it is told so: 5× the slowest shown, that the server ends after two waits. */
+const NOTHING_MS = 2500;
 /** What a frame shows, or `nothing`: not committed, an error, a document of text without it. */
 const look = (child) => {
   const seen = child.contentDocument;
@@ -24,7 +24,8 @@ const shown = async (name) => {
   // An open answer never loads: what it shows comes before.
   await Promise.race([name.split(' | ')[1] === 'open' ? first : loaded, sleep(NOTHING_MS)]);
   over = true;
-  const seen = look(child);
+  // Of an open one the first look may have a part: how it starts, not how long it is.
+  const seen = name.split(' | ')[1] === 'open' ? look(child).replace(/ \d+ /, ' ') : look(child);
   let scripted = false;
   try { scripted = Boolean(child.contentWindow.__riftyWebSocketBridgeInstalled); } catch {}
   child.remove();

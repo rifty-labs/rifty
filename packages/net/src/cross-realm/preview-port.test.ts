@@ -681,6 +681,7 @@ describe('dispatchStruct (ADR-0086)', () => {
       ['navigate', 'From the server: processing'],
       ['navigate', '#!/usr/bin/env node\n'],
       ['navigate', 'ID3'],
+      ['navigate', 'ARMF'],
       ['cors', '<h1>of a fetch</h1>'],
     ])('comes as it is written: %s, %s', async (mode, sent) => {
       const { response, reader } = await open(5303, mode, sent);
@@ -700,6 +701,7 @@ describe('dispatchStruct (ADR-0086)', () => {
       ['XML', ['<?xml version="1.0"?>', '<a>'], '<?xml version="1.0"?><a>'],
       ['a start Chromium knows', ['>From the server'], '>From the server'],
       ['one in parts', ['#', '!/usr/bin/env node\n'], '#!/usr/bin/env node\n'],
+      ['one by any byte, in parts', ['A', 'RMF'], 'ARMF'],
       ['a text near one', ['from the server'], ''],
       ['more, in parts', ['R'.repeat(600), 'R'.repeat(423), 'RR', 'S'], `${'R'.repeat(1025)}S`],
     ])(

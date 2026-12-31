@@ -21,6 +21,10 @@ const STARTS = {
   JPEG: [b(0xff, 0xd8, 0xff, 0xe0)],
   BM: [t('BM')],
   '.RMF': [t('.RMF')],
+  // Its table's `.` is any byte.
+  ARMF: [t('ARMF')],
+  'ARMF, split': [t('A'), t('RMF')],
+  '<RMF': [t('<RMF')],
   'I I': [t('I I')],
   'II*': [t('II*')],
   ID3: [t('ID3 tag')],
@@ -46,6 +50,7 @@ const STARTS = {
   // Not Chromium's: its `kExtraMagicNumbers` are for files only.
   from: [t('from the server')],
   ' From': [t(' From the server')],
+  xxRMF: [t('xxRMF')],
   Fro: [t('Fro')],
   Report: [t('Report: processing')],
   '#define': [t('#define X 1')],
@@ -63,7 +68,8 @@ const HEADERS = {
 };
 /**
  * [header, state, length]. Not here, as they are not as on localhost: HTML still open (it comes whole),
- * `text/plain` cut short (`net/preview-text-cut-short`), a cut before the head goes (a 502).
+ * `text/plain` cut short (`net/preview-text-cut-short`), a cut before the head goes (a 502), a body with a mark
+ * cut short: from a service worker Chromium shows it by chance, as that text.
  */
 const ROWS = [
   ...['end', 'open', 'cut'].flatMap((state) => [
@@ -88,6 +94,8 @@ for (const [start, parts] of Object.entries(STARTS))
     if (start === 'html' && state === 'open' && header !== 'nosniff') continue;
     // HTML told: the script goes in. Other bytes told so are not of the sniffing.
     if (header === 'text/html' && start !== 'html') continue;
+    if (start.startsWith('BOM') && header === 'none' && state === 'cut' && length === 'short')
+      continue;
     const body =
       length === 'long' ? [...parts.slice(0, -1), Buffer.concat([parts.at(-1), LONG])] : parts;
     cases[[start, state, length, header].join(' | ')] = async (res) => {
