@@ -12,9 +12,11 @@ import {
 import {
   clearTimeout,
   dateNow,
+  enterTurn,
   hostWebSocket,
   queueMicrotask,
   setTimeout,
+  turnEvents,
 } from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { REALM, channelHeld, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
@@ -98,9 +100,11 @@ const bindings: UpgradeBindings = {
   ownTarget,
   clearTimeout,
   dateNow,
+  enterTurn,
   hostWebSocket,
   queueMicrotask,
   setTimeout,
+  turnEvents,
   AbortController,
   REALM,
   channelHeld,

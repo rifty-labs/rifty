@@ -25,9 +25,11 @@ export interface UpgradeBindings {
   readonly ownTarget: typeof io.ownTarget;
   readonly clearTimeout: typeof internal.clearTimeout;
   readonly dateNow: typeof internal.dateNow;
+  readonly enterTurn: typeof internal.enterTurn;
   readonly hostWebSocket: typeof internal.hostWebSocket;
   readonly queueMicrotask: typeof internal.queueMicrotask;
   readonly setTimeout: typeof internal.setTimeout;
+  readonly turnEvents: typeof internal.turnEvents;
   readonly AbortController: typeof webClasses.AbortController;
   readonly REALM: typeof realmLife.REALM;
   readonly channelHeld: typeof realmLife.channelHeld;
@@ -64,9 +66,11 @@ export function clientUpgrades({
   ownTarget,
   clearTimeout,
   dateNow,
+  enterTurn,
   hostWebSocket,
   queueMicrotask,
   setTimeout,
+  turnEvents,
   AbortController,
   REALM,
   channelHeld,
@@ -347,11 +351,11 @@ export function clientUpgrades({
       opts.onUpgrade(upgradeResponse(statusMessage, raw, socket), socket, Buffer.alloc(0));
     };
 
-    // Never a Blob (`binaryType`). Its own turn, as Node's read: what a listener throws is
-    // uncaught, ahead of its ticks.
-    const onMessage = (event: MessageEvent<string | ArrayBuffer>): void => {
-      WebSocketClientSocket.receive(socket, event.data);
-    };
+    // Never a Blob (`binaryType`). A turn, as Node's read: what a listener throws is uncaught, ahead of
+    // its ticks. Opened here: `turn-events` throws an error on, and its report loses the place.
+    const onMessage = (event: MessageEvent<string | ArrayBuffer>): void =>
+      enterTurn(() => WebSocketClientSocket.receive(socket, event.data));
+    turnEvents.opensOwnTurn.add(onMessage);
 
     const onClose = (event: CloseEvent): void => {
       if (!opened) {
