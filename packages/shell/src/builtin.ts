@@ -70,6 +70,8 @@ export interface RunnerHost {
   readonly last?: boolean;
   readonly bashProgram?: boolean;
   readonly bashFile?: boolean;
+  /** A login bash's file, opened after its profiles. */
+  readonly opens?: import('./bash-program.ts').BashStart['opens'];
 }
 
 export interface BuiltinHost {
