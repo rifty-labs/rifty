@@ -1,1 +1,0 @@
-- Dev tooling: `tools/worktree-tmp` gives a worktree its temp folder outside every checkout and deletes it when the worktree's last T3 thread settles; edits in rifty copies inside it are kept as refs (`docs/process/rules/temp-files.md`).
