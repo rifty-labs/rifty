@@ -99,7 +99,7 @@ export interface LogPlan extends Pick<LogOptions, 'firstParent' | 'skip'> {
   readonly files: readonly string[];
 }
 
-const integer = (value: string): number => {
+export const integer = (value: string): number => {
   if (!/^\s*[-+]?\d+$/.test(value)) throw new GitUsageError(`'${value}': not an integer`, 128);
   return Number(value);
 };

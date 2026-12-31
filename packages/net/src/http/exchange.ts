@@ -32,6 +32,14 @@ export function askedAddress(host: string, family?: unknown): string {
   return dnsFamily(family) === 6 ? '::1' : '127.0.0.1';
 }
 
+/** `url` at the address its client connects to, for its server (`server-socket.ts`). */
+export function urlAt(url: string, address: string): string {
+  const at = new URL(url);
+  if (askedAddress(at.hostname) === address) return url;
+  at.hostname = address.includes(':') ? `[${address}]` : address;
+  return at.href;
+}
+
 /** `claimWon`, and its server is bound: that takes a tick. */
 async function bindWon(port: number): Promise<boolean> {
   if (!(await claimWon(port))) return false;

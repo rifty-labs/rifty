@@ -62,12 +62,12 @@ export interface NodeEvalScriptRunner {
   /** Its cache is the program's: `--require` preloads go through it. */
   readonly loader: ModuleLoader;
   run(source: string): unknown;
-  /** The source as Node's `--input-type=module` (or ES module syntax) entry, `<cwd>/[eval1]`. */
-  importModule(source: string): Promise<unknown>;
+  /** The source as Node's `--input-type=module` (or ES module syntax) entry, `<cwd>/[eval1]`; `main`: its `import.meta.main`. */
+  importModule(source: string, main: boolean): Promise<unknown>;
 }
 
 export interface ModuleLoaderCore {
   readonly loader: ModuleLoader;
   runNodeEvalScript(source: string, name?: NodeEvalName, imports?: boolean): unknown;
-  importNodeEvalModule(source: string): Promise<NamespaceBox>;
+  importNodeEvalModule(source: string, main: boolean): Promise<NamespaceBox>;
 }

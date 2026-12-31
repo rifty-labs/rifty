@@ -1198,6 +1198,9 @@ test('the global reset stays with its warning and outside the active project men
   await page.getByRole('button', { name: 'Save project', exact: true }).click();
   const settings = launcher.getByText('Manage browser data', { exact: true });
   const reset = launcher.getByRole('button', { name: 'Reset sandbox', exact: true });
+  await expect(page.getByRole('dialog', { name: 'Save as project' })).toBeHidden({
+    timeout: 60000,
+  });
   await expect.soft(reset).toBeHidden({ timeout: 700 });
   await expect(settings).toBeVisible({ timeout: 1200 });
   await settings.press('Tab');
