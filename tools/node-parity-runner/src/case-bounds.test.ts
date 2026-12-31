@@ -411,4 +411,56 @@ describe('in-realm case', () => {
     },
     HANG_GUARD_MS,
   );
+
+  it.each([
+    [
+      'prints on an interval past the cap, whenever it fires',
+      `let n = 0;
+       const t = setInterval(() => {
+         globalThis.__riftyCaseBoundsChild.turns++;
+         console.log('child line');
+         if (++n === 40) clearInterval(t);
+       }, 50);`,
+    ],
+    [
+      'prints once after the cap and exits',
+      `setTimeout(() => {
+         globalThis.__riftyCaseBoundsChild.turns++;
+         console.log('child line');
+       }, 1250);`,
+    ],
+  ])(
+    'after the drain cap its same-realm child neither runs, prints nor exits in the next one: %s',
+    async (_name, childCode) => {
+      // The child's own global writes stay its own; a shared object's do not.
+      const g = globalThis as { __riftyCaseBoundsChild?: { turns: number } };
+      const child = { turns: 0 };
+      g.__riftyCaseBoundsChild = child;
+      try {
+        await expect(
+          runInRifty({
+            cwd: '/project',
+            setup: {
+              files: {
+                'project/child.cjs': `globalThis.__riftyCaseBoundsChild.turns++;\n${childCode}`,
+              },
+            },
+            code: `const { spawn } = require('node:child_process');
+              const child = spawn('node', ['/project/child.cjs'], { stdio: ['ignore', 'pipe', 'pipe'] });
+              child.stdout.on('data', () => console.log('from old child'));
+              child.on('exit', (code, signal) => console.log('from old exit', code, signal));`,
+          }),
+        ).rejects.toThrow(/keepalive drain cap \(1000ms\)/);
+        const { turns } = child;
+        expect(turns).toBeGreaterThan(0);
+        await expect(
+          runInRifty({ code: "setTimeout(() => console.log('next fully ran'), 700);" }),
+        ).resolves.toBe('next fully ran\n');
+        expect(child.turns).toBe(turns);
+      } finally {
+        Reflect.deleteProperty(g, '__riftyCaseBoundsChild');
+      }
+    },
+    HANG_GUARD_MS,
+  );
 });
