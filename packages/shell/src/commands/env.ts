@@ -12,7 +12,7 @@ import {
   DEFAULT_PATH,
   deniedBash,
   envMissMessage,
-  lacksInterpreter,
+  interpreterFault,
   programDirName,
 } from '../executable-file.ts';
 import { reach, spellings } from '../program-dirs.ts';
@@ -76,8 +76,9 @@ export function findProgram(
   for (const spelled of spellings(name, ctx.env.PATH ?? DEFAULT_PATH)) {
     const reached = reach(fs, ctx.cwd, spelled);
     if (reached.kind === 'file') {
-      if (deniedBash(fs, reached)) denied = true;
-      else if (!lacksInterpreter(fs, reached.path)) return file(reached.path, spelled);
+      const fault = deniedBash(fs, reached) ? 'EACCES' : interpreterFault(fs, reached.path);
+      if (fault === undefined) return file(reached.path, spelled);
+      if (fault === 'EACCES') denied = true;
     } else if (reached.kind !== 'missing') {
       // execvp's EACCES: remembered, the search goes on; it shadows the dir's program.
       denied = true;

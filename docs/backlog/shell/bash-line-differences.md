@@ -5,7 +5,7 @@ title: "Typed lines: known differences from bash"
 created: 2026-12-23
 why: "a typed line runs as bash's (ADR-0618 tree); these readings inside what it accepts still differ, declared rather than silent"
 sources: [packages/shell/fixtures/bash/command-lines-bash-5.json, packages/shell/tests/_bash-fixture.ts, docs/public/compat/shell.md]
-code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/src/script-syntax.ts]
+code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/src/script-syntax.ts, packages/shell/src/sh-file.ts]
 ---
 
 ## Differences (probe = fixture row, rifty's reading in `DIFFERS`)
@@ -21,6 +21,9 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   names it. `differs-delimiter-dollar`.
 - **A subscript with blanks** (`a[1 + 2]=x`) is a command name, 127; without blanks: `shell.array`.
   `differs-spaced-subscript`.
+- **A command whose `#!` interpreter does not start**: named as typed (`pick: /bin/bash^M: bad
+  interpreter: …`), bash the file found (`first/pick: …`); an absent interpreter is 127, bash 126.
+  Pinned by `path-and-exec-file.test.ts`; bash files and `bash -c` answer as bash (`bash-path-interpreter.test.ts`).
 - **`cd ""`** stays put, 0, as bash 5.2; 5.3: `null directory`.
 - **A syntax error in `eval`'s or `.`'s text**: none of its lines run; bash runs those before it.
 - **`. file x`** gives the file's `$1`… back after it, also where the file did `set -- …` (bash keeps

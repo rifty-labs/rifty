@@ -56,7 +56,8 @@ export async function runFile(
   args: string[],
   ctx: CommandContext,
   externalNpx: boolean,
-  diagnostic?: { where: string; name?: string },
+  /** `name`: the bash process (`$0`) whose diagnostic this is; `exec`: its `exec` started it. */
+  diagnostic?: { where: string; name?: string; exec?: boolean },
 ): Promise<ShellCommandResult> {
   const { path } = file;
   const noExecutor = () => {
@@ -104,19 +105,24 @@ export async function runFile(
     case 'env-miss':
       ctx.stderr.write(envMissMessage(started.program, started.denied));
       return started.denied ? 126 : 127;
-    case 'no-interpreter':
-      if (started.interpreter.endsWith('\r')) {
-        const prefix = diagnostic?.name ? `${diagnostic.name}: ` : '';
-        ctx.stderr.write(
-          `${prefix}${cmd}: ${started.interpreter.slice(0, -1)}^M: bad interpreter: No such file or directory\n`,
-        );
+    case 'no-interpreter': {
+      const { interpreter, denied } = started;
+      const cr = interpreter.endsWith('\r');
+      const shown = cr ? `${interpreter.slice(0, -1)}^M` : interpreter;
+      const words = `${shown}: bad interpreter: ${denied ? 'Permission denied' : 'No such file or directory'}`;
+      if (diagnostic?.name !== undefined) {
+        // bash names the file it found; its `exec`, by the full pathname.
+        const { spelled } = file;
+        const full = spelled.startsWith('/')
+          ? spelled
+          : `${ctx.cwd === '/' ? '' : ctx.cwd}/${spelled.replace(/^\.\//u, '')}`;
+        ctx.stderr.write(`${diagnostic.name}: ${diagnostic.exec ? full : spelled}: ${words}\n`);
         return 126;
       }
-      // `/bin/sh` (dash) reports the failed execve as a miss: 127.
-      ctx.stderr.write(
-        `${cmd}: ${started.interpreter}: bad interpreter: No such file or directory\n`,
-      );
-      return 127;
+      // Declared (bash-path-interpreter.test.ts): typed, the name as typed; an absent one is 127.
+      ctx.stderr.write(`${cmd}: ${words}\n`);
+      return cr || denied ? 126 : 127;
+    }
     case 'shell-command':
       throw new NotImplementedError(
         'shell.exec.env-command',

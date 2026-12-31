@@ -30,7 +30,7 @@ import { bashCmd, shCmd, shFileHere } from './commands/sh.ts';
 import { timeoutCmd } from './commands/timeout.ts';
 import { xargsCmd } from './commands/xargs.ts';
 import { Replaced } from './exec-commands.ts';
-import { type Admitted, DEFAULT_PATH, lacksInterpreter } from './executable-file.ts';
+import { type Admitted, DEFAULT_PATH } from './executable-file.ts';
 import {
   Display,
   type Fds,
@@ -439,8 +439,10 @@ export class Shell {
     name: string,
     { state, search, standard }: Pick<Call, 'state' | 'search' | 'standard'>,
     exec = false,
+    /** To start it as execvp does: on past a file whose interpreter does not start. */
+    run = false,
   ): CommandResolution {
-    const found = this.commandResolver.resolve(name, state.cwd, searchOn(search), exec);
+    const found = this.commandResolver.resolve(name, state.cwd, searchOn(search), exec, run);
     const own = standard && found.kind === 'file' && found.source === 'bin';
     return own ? { kind: 'miss', reason: 'bare' } : found;
   }
@@ -748,16 +750,15 @@ export class Shell {
   private resolve(call: Call, exec: boolean): ShellCommand | number {
     const { name: cmd, state } = call;
     const dash = !this.bash;
-    const fs = this.activeFileSystem();
-    const found = this.find(cmd, call, exec);
+    // `/bin/sh` starts as dash's execvp; a bash process stops at the file it found.
+    const found = this.find(cmd, call, exec, this.binSh && !this.bashStart);
     // `cd`, `help`, `jobs` are the shell's alone.
     if (found.kind === 'registered' && !(exec && BUILTIN_ONLY.has(cmd))) {
       if (found.command === this.commands.get('bash'))
         return (args, ctx) => found.command(args, { ...ctx, executable: found.spelled ?? cmd });
       return found.command;
     }
-    // To a dash a file whose interpreter is missing is not there.
-    if (found.kind !== 'file' || (dash && (found.denied || lacksInterpreter(fs, found.path)))) {
+    if (found.kind !== 'file' || (dash && found.denied)) {
       if (!exec && isMissingBuiltin(cmd, !dash))
         throw new NotImplementedError('shell.builtin', cmd);
       const denied = found.kind === 'file' && found.denied ? 'directory' : 'bare';
@@ -768,7 +769,7 @@ export class Shell {
     }
     // VFS programs share the normal handler path, inheriting SIGINT and
     // redirect behavior. File resolutions always carry a normalized absolute.
-    const diagnostic = { where: call.where, name: this.bashStart ? this.name : undefined };
+    const diagnostic = { where: call.where, name: this.bashStart ? this.name : undefined, exec };
     return (args, ctx) => this.runFile(cmd, found, args, ctx, diagnostic);
   }
 
@@ -778,7 +779,7 @@ export class Shell {
     file: Admitted,
     args: string[],
     ctx: CommandContext,
-    diagnostic?: { where: string; name?: string },
+    diagnostic?: { where: string; name?: string; exec?: boolean },
   ): Promise<ShellCommandResult> {
     const own = {
       node: this.commands.get('node'),

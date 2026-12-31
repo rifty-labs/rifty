@@ -141,8 +141,8 @@ export type FileStart =
       readonly options: readonly string[];
       readonly argv: readonly string[];
     }
-  /** `execve` fails with ENOENT: the `#!` interpreter is absent. */
-  | { readonly kind: 'no-interpreter'; readonly interpreter: string }
+  /** `execve` fails: the `#!` interpreter is absent (ENOENT) or no program (`denied`: EACCES). */
+  | { readonly kind: 'no-interpreter'; readonly interpreter: string; readonly denied: boolean }
   /** env ran; its `execvp` found no `program` (127), or only a non-file (`denied`: EACCES, 126). */
   | { readonly kind: 'env-miss'; readonly program: string; readonly denied: boolean }
   /**
@@ -213,8 +213,10 @@ export function startFile(
         return { kind: 'sh-words', name, argv: [argument, spelled, ...args] };
       }
       return shScript(file, bytes, args);
-    case 'bad-interpreter':
-      return { kind: 'no-interpreter', interpreter: kind.interpreter };
+    case 'bad-interpreter': {
+      const denied = interpreterError(fs, kind.interpreter) === 'EACCES';
+      return { kind: 'no-interpreter', interpreter: kind.interpreter, denied };
+    }
     case 'interpreter': {
       const { program, words } = kind;
       if (bashScript(kind) && !executable(fs.statSync(path))) return { kind: 'denied' };
@@ -240,7 +242,8 @@ export function startFile(
         if (reached.kind === 'file') {
           const next = { path: reached.path, spelled: candidate };
           const started = startFile(fs, next, argv, at, externalNpx, depth + 1);
-          if (started.kind === 'denied') denied = true;
+          if (started.kind === 'denied' || (started.kind === 'no-interpreter' && started.denied))
+            denied = true;
           else if (started.kind !== 'no-interpreter') return started;
         } else if (reached.kind !== 'missing') denied = true;
         else {
@@ -250,7 +253,9 @@ export function startFile(
         }
       }
       if (kind.direct)
-        return denied ? { kind: 'denied' } : { kind: 'no-interpreter', interpreter: program };
+        return denied
+          ? { kind: 'denied' }
+          : { kind: 'no-interpreter', interpreter: program, denied: false };
       return { kind: 'env-miss', program, denied };
     }
   }
@@ -274,15 +279,34 @@ export function deniedBash(fs: FsSync, found: { path: string; stat?: { mode?: nu
   }
 }
 
-/** A file `execve` cannot start (absent interpreter): `execvp` searches on past it. */
-export function lacksInterpreter(fs: FsSync, path: string): boolean {
+/**
+ * `execve`'s error at a `#!` interpreter this machine has no program for: a directory or a file
+ * without its execute bit is EACCES, nothing there ENOENT. An executable file there would run.
+ */
+function interpreterError(fs: FsSync, interpreter: string): 'ENOENT' | 'EACCES' {
+  const there = pathKind(fs, interpreter);
+  if (there === 'absent') return 'ENOENT';
+  if (there === 'other' || !executable(fs.statSync(interpreter))) return 'EACCES';
+  throw new NotImplementedError(
+    'shell.exec.interpreter-file',
+    `'#!${interpreter}': a file of the project as interpreter`,
+  );
+}
+
+/**
+ * Why `execve` cannot start the file at `path` (its `#!` interpreter), or `undefined`: it starts.
+ * `execvp` (dash, env, xargs) searches on past it; bash stops there.
+ */
+export function interpreterFault(fs: FsSync, path: string): 'ENOENT' | 'EACCES' | undefined {
+  let kind: ExecutableKind;
   try {
-    return classifyExecutable(fs.readFileBytesSync(path)).kind === 'bad-interpreter';
+    kind = classifyExecutable(fs.readFileBytesSync(path));
   } catch (error) {
     // A form rifty refuses still has its interpreter: the search stops there.
-    if (error instanceof NotImplementedError) return false;
+    if (error instanceof NotImplementedError) return undefined;
     throw error;
   }
+  return kind.kind === 'bad-interpreter' ? interpreterError(fs, kind.interpreter) : undefined;
 }
 
 /** GNU env's report of a program it cannot run (a name with whitespace gets a hint). */

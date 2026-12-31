@@ -7,7 +7,7 @@ import {
 } from '@riftydev/git';
 import { NotImplementedError, SIGNALS, shellCommandExitCode } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
-import { executable, lacksInterpreter } from '../executable-file.ts';
+import { executable, interpreterFault } from '../executable-file.ts';
 import { textFd } from '../fds.ts';
 import { runFile } from '../sh-file.ts';
 import type { CommandContext } from '../types.ts';
@@ -121,7 +121,7 @@ async function runHook(
   if (!programs) throw new NotImplementedError(`git.${verb}.hook-executor`);
   const fs = commandFileSystem(ctx);
   const { spelled, path } = file;
-  if (lacksInterpreter(fs, path)) {
+  if (interpreterFault(fs, path) !== undefined) {
     ctx.stderr.write(`fatal: cannot exec '${spelled}': No such file or directory\n`);
     return false;
   }

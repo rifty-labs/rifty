@@ -29,9 +29,10 @@ function commandMiss(
   const direct = cmd.includes('/');
   const loop = 'Too many levels of symbolic links';
   if (dash) {
-    const denied = reason === 'directory';
+    // `directory`: its search found nothing to start (127 by name); `denied`: its start failed.
+    const denied = reason === 'directory' || reason === 'denied';
     const why = denied ? 'Permission denied' : reason === 'loop' ? loop : 'not found';
-    const status = denied && (direct || exec) ? 126 : 127;
+    const status = reason === 'denied' || (denied && (direct || exec)) ? 126 : 127;
     return { status, message: `${exec ? 'exec: ' : ''}${cmd}: ${why}` };
   }
   if (exec) {
@@ -49,6 +50,8 @@ function commandMiss(
       return { status: 126, message: `${cmd}: Not a directory`, bare: true };
     case 'directory':
       return { status: 126, message: `${cmd}: is a directory`, bare: true };
+    case 'denied':
+      return { status: 126, message: `${cmd}: Permission denied`, bare: true };
     case 'bare':
       return { status: 127, message: `${cmd}: command not found`, bare: true };
   }
