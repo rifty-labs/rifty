@@ -314,23 +314,38 @@ it('refuses with the reason on a disk with no room for the cache; the project go
   await two.leave();
 });
 
-/** The disk is given a batch with `file`. */
-const given = (files: ReturnType<typeof disk>, file: string) =>
+/** The disk is given a batch with `file`; without it, any. */
+const given = (files: ReturnType<typeof disk>, file = '') =>
   new Promise<void>((resolve) => {
     files.onBatch((paths) => {
       if (paths.some((path) => path.endsWith(file))) resolve();
     });
   });
 type Store = { readonly fsSync: OpfsFsSync; readonly fs: FsSync; readonly container: string };
-/** Until delivery has written the package's files, the last of them its marker. */
+/** The store's next `flush` at which `when` holds. Bound by no time of its own: one that never comes ends
+ * the row at its limit. */
+const flushed = (fsSync: OpfsFsSync, when = () => true) =>
+  new Promise<void>((resolve) => {
+    const flush = fsSync.flush.bind(fsSync);
+    const spy = vi.spyOn(fsSync, 'flush').mockImplementation((options) => {
+      const report = flush(options);
+      if (when()) {
+        spy.mockRestore();
+        resolve();
+      }
+      return report;
+    });
+  });
+/** Until delivery has written the package's files, the last of them its marker: it asks the disk at once. */
 async function cacheWritten(store: Store) {
-  await vi.waitFor(() => {
+  const written = () => {
     const cache = store.fs
       .readdirSync(store.container)
       .find((entry) => /^\.(twin|rifty-twins)\+/.test(entry.name));
     const marker = `${store.container === '/' ? '' : store.container}/${cache?.name}/.rifty-twin-ready.json`;
-    expect(cache !== undefined && store.fs.existsSync(marker)).toBe(true);
-  });
+    return cache !== undefined && store.fs.existsSync(marker);
+  };
+  if (!written()) await flushed(store.fsSync, written);
 }
 /**
  * One batch of the package and of `writes`: they are made while delivery waits, after the download, for a
@@ -343,19 +358,19 @@ async function inOneBatch(
   writes: () => void,
   held = () => {},
 ) {
-  const flushes = vi.spyOn(store.fsSync, 'flush');
   await served;
-  const before = flushes.mock.calls.length;
-  await vi.waitFor(() => expect(flushes.mock.calls.length).toBeGreaterThan(before));
+  await flushed(store.fsSync);
   // Only a barrier starts a batch now, the package's own: `writes` cannot go before it.
   const release = store.fsSync.holdSaving();
   writes();
+  // The package's batch, or one that a sync request of `writes` has put before it.
+  const next = given(files);
   files.resumeOne();
   await cacheWritten(store);
+  await next;
   release();
   held();
   files.resume();
-  flushes.mockRestore();
 }
 /** Holds the disk with a write of the project once the package's tarball is asked for. */
 function holdAtTarball(files: ReturnType<typeof disk>, one: Awaited<ReturnType<typeof page>>) {
