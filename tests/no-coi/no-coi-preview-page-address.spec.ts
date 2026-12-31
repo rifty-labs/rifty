@@ -169,17 +169,23 @@ test('React Router, Vue Router and TanStack Router match it under Vite, and Vite
 
 // The template's `dev`, as an embedder starts it: the CLI serves from a child started with
 // `--conditions=development`, under startBin's default limit (#1816).
-test('a React Router framework app hydrates at it, in dev', async ({ page }) => {
-  test.setTimeout(240_000);
-  const project = await openProject(page, pageAddressFiles('framework/'));
-  try {
-    const url = await test.step('start', () => project.serve('react-router', ['dev'], 5173));
-    await proveFramework(page, url, REACT_ROUTER);
-    await proveForms(page, `${url}word`, ['submit', 'click']);
-  } finally {
-    await project.dispose();
-  }
-});
+// TEMP (G08 measurement, removed next commit): five starts, each time logged even when red.
+for (const n of [1, 2, 3, 4, 5])
+  test(`a React Router framework app hydrates at it, in dev #${n}`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const project = await openProject(page, pageAddressFiles('framework/'));
+    try {
+      const t0 = Date.now();
+      const url = await test.step('start', () =>
+        project.serve('react-router', ['dev'], 5173).finally(() => {
+          console.log(`G08-START n=${n} ${Date.now() - t0} ms`);
+        }));
+      await proveFramework(page, url, REACT_ROUTER);
+      await proveForms(page, `${url}word`, ['submit', 'click']);
+    } finally {
+      await project.dispose();
+    }
+  });
 
 test('a React Router framework app hydrates at it, built', async ({ page }) => {
   test.setTimeout(240_000);
