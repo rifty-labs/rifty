@@ -57,7 +57,7 @@ export function spans(bytes: Uint8Array) {
   return { counts, size: bytes.length };
 }
 
-const farInSize = (a: number, b: number) => Math.min(a, b) * 2 < Math.max(a, b);
+export const farInSize = (a: number, b: number) => Math.min(a, b) * 2 < Math.max(a, b);
 
 /** Of two files, in percent. */
 export function similarity(a: ReturnType<typeof spans>, b: ReturnType<typeof spans>) {

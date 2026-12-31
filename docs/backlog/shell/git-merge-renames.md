@@ -15,6 +15,11 @@ Now `git.<verb>.rename-conflict` stops them before the merge writes. The check u
 without resolving competing matches. It can also refuse a clean merge. For example, start with identical
 `a` and `b`. Leave only `m` on one branch and `b` and `m` on the other, all identical. Git merges them.
 
+Above 100,000 candidate pairs rifty refuses (`git.<verb>.rename-limit`). Git 2.53.0 compares up to `merge.renameLimit`
+squared, 49,000,000 by default, then merges without the comparison and warns. So 10 files deleted on both sides
+beside 10,001 unrelated new ones merge in git and are refused here. `merge.renameLimit` is not read: with a
+small one git merges, both names in the commit, what rifty refuses.
+
 In a base with `f`, `d/e` and more:
 
 | Ours | Theirs | git 2.53.0 | rifty |

@@ -12,7 +12,10 @@ async function diverge(ours: Change, theirs: Change) {
   const repo = await pair();
   const { both, write } = repo;
   write('a', 'first line\nsecond line\nthird line\n');
-  await both('commit', '-am', 'longer');
+  write('x/y/z', 'deep\n');
+  write('x/y/z2', 'deep, another\n');
+  await both('add', '-A');
+  await both('commit', '-m', 'longer');
   await both('checkout', '-b', 'side');
   await theirs(repo);
   write('side-only', 'from side\n');
@@ -46,6 +49,25 @@ const cases: [string, Change, Change, string][] = [
     'd/new',
   ],
 ];
+
+it('a new file above a directory that went to two places', async () => {
+  const { oracle, rifty, state } = await diverge(
+    async ({ both, write }) => {
+      write('one/n', 'n\n');
+      write('two/n', 'nn\n');
+      await both('mv', 'x/y/z', 'one/z');
+      await both('mv', 'x/y/z2', 'two/z2');
+    },
+    async ({ write }) => write('x/new', 'new\n'),
+  );
+  expect(oracle('merge', 'side').stdout).toContain('CONFLICT (directory rename split)');
+  const before = state();
+  expect(await rifty('merge', 'side')).toMatchObject({
+    status: 128,
+    stderr: expect.stringContaining('git.merge.rename-conflict'),
+  });
+  expect(state()).toEqual(before);
+});
 
 for (const verb of ['merge', 'cherry-pick']) {
   it.each(cases)(
@@ -107,11 +129,59 @@ it.each([
       repo.write('new', 'different content entirely\n');
     },
   ],
+  [
+    'a new directory inside a moved one',
+    async ({ both, write }) => {
+      await both('mv', 'd', 'moved');
+      write('ours', 'more\n');
+    },
+    async ({ write }) => write('d/new/file', 'new\n'),
+  ],
+  [
+    'a new file above a moved directory',
+    async ({ both }) => both('mv', 'x/y', 'moved'),
+    async ({ write }) => write('x/new', 'new\n'),
+  ],
 ] as [string, Change, Change][])('still merges %s', async (_, ours, theirs) => {
   const { oracle, rifty, reread } = await diverge(ours, theirs);
   expect(oracle('merge', 'side').status).toBe(0);
   expect(await rifty('merge', 'side')).toMatchObject({ status: 0 });
   expect(reread('rev-parse', 'HEAD^{tree}')).toEqual(oracle('rev-parse', 'HEAD^{tree}'));
+});
+
+const RENAME = [move, remove] as const;
+const LOCATION = [cases.at(-1)![1], cases.at(-1)![2]] as const;
+it.each([
+  ['merge.renames=false', RENAME, 0],
+  ['merge.renames=no diff.renames=true', RENAME, 0],
+  ['diff.renames=false', RENAME, 0],
+  ['diff.renames=false merge.renames=true', RENAME, 1],
+  ['merge.renames=copies', RENAME, 1],
+  ['merge.renames=maybe', RENAME, 128],
+  ['merge.directoryRenames=false', RENAME, 1],
+  ['merge.directoryRenames=false', LOCATION, 0],
+  ['merge.directoryRenames=conflict', LOCATION, 1],
+  ['merge.renames=false', LOCATION, 0],
+] as const)('as told by %s (case %#)', async (settings, [ours, theirs], status) => {
+  const { oracle, rifty, reread, state } = await diverge(async (repo) => {
+    await ours(repo);
+    for (const setting of settings.split(' ')) {
+      const [key, value] = setting.split('=') as [string, string];
+      expect(repo.oracle('config', key, value).status).toBe(0);
+    }
+  }, theirs);
+  const real = oracle('merge', 'side');
+  expect(real.status).toBe(status);
+  const before = state();
+  const mine = await rifty('merge', 'side');
+  expect(mine.status).toBe(status === 1 ? 128 : status);
+  if (status === 0) {
+    expect(reread('rev-parse', 'HEAD^{tree}')).toEqual(oracle('rev-parse', 'HEAD^{tree}'));
+    return;
+  }
+  expect(state()).toEqual(before);
+  if (status === 128) expect(mine.stderr).toBe(real.stderr);
+  else expect(mine.stderr).toContain('git.merge.rename-conflict');
 });
 
 it.each([true, false])(
