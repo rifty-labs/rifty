@@ -353,6 +353,41 @@ it("a page's GET a server hangs up on is not repeated", async () => {
   expect(ran).toHaveBeenCalledTimes(1);
 });
 
+it("a page's GET whose answer is lost is not asked again of the next server once its bridge is disposed", async () => {
+  createPortTable();
+  // The head of the first server's answer.
+  let lost = 1;
+  const { postMessage } = BroadcastChannel.prototype;
+  const spy = vi.spyOn(BroadcastChannel.prototype, 'postMessage');
+  onTestFinished(() => spy.mockRestore());
+  spy.mockImplementation(function (this: BroadcastChannel, frame) {
+    if (Object(frame).type !== 'head' || lost-- <= 0) postMessage.call(this, frame);
+  });
+  const ran: string[] = [];
+  const at = ++port;
+  const next = createServer((req, res) => {
+    ran.push(`next ${req.headers['x-user']}`);
+    res.end('next');
+  });
+  onTestFinished(() => void next.close());
+  const first = createServer((req, res) => {
+    ran.push(`first ${req.headers['x-user']}`);
+    res.flushHeaders();
+    // Before its body the server restarts, as the page drops its preview of the port.
+    first.close();
+    bridge.dispose();
+    next.listen(at, () => res.end('first'));
+  }).listen(at);
+  onTestFinished(() => void first.close());
+  await once(first as never, 'listening');
+  const bridge = bridgeCrossRealmPreview(at);
+  const url = `http://localhost:${at}/`;
+  const headers = { 'x-user': 'ann' };
+  const answer = await bridge.dispatchStruct({ url, method: 'GET', headers, body: null });
+  expect([answer.status, await answer.text()]).toEqual([502, 'socket hang up']);
+  expect(ran).toEqual(['first ann']);
+});
+
 it('a socket told that its server had heard it is reset, and knocks no more', async () => {
   createPortTable();
   takePort(++port, 'bytes');
