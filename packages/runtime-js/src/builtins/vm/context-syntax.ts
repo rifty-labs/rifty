@@ -1,8 +1,9 @@
 /** The engine's own verdict on a script's syntax, without running it. */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type Token, parse } from 'acorn';
+import type { Token } from 'acorn';
 import { HostFunction } from '../../internal/host-function.ts';
+import { parse } from './acorn-parse.ts';
 import { trivia } from './context-text.ts';
 import type { CompiledScript } from './types.ts';
 

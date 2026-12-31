@@ -40,7 +40,7 @@ Asynchronous only: simple-git, lint-staged (tinyexec), changesets, np, semantic-
 
 | Call | rifty |
 |---|---|
-| `--version`, `version --build-options`, `-c key=value <verb>`, `ls-files …`, `symbolic-ref`, `rev-list`, `show-ref` | `is not a git command`, 1 |
+| `--version`, `version --build-options`, `-c key=value <verb>`, `ls-files …`, `symbolic-ref`, `rev-list`, `show-ref` | `is not a git command`, 1 (2026-12-30: `symbolic-ref`, `rev-list` answered; `show-ref`: `is not implemented in rifty`, 128) |
 | `log -1`, `log --pretty=format:…`, `diff --stat`, `--raw`, `--diff-filter=…`, `tag -l`, `config --null --show-origin --get-all` | named refusal, 128 |
 | `status -z` | **status 0, the text for people** |
 | `status --porcelain -b -u --null` | **status 0, `-b` and `--null` ignored** |
