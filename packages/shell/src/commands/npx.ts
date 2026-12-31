@@ -6,13 +6,14 @@ import type { CommandResolution } from '../command-resolver.ts';
 import type { BinExecutor, ShellOptions } from '../shell.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
 
+/** A string: the setting that chooses the packages, which npm's own npx answers then. */
 export type NpxContext = (
   vfs: Vfs,
   ctx: CommandContext,
   bin: string,
   binDir: string | undefined,
   noInstall: boolean,
-) => Promise<Started | number>;
+) => Promise<Started | number | string>;
 
 type Started = Pick<CommandContext, 'cwd' | 'env'>;
 
@@ -132,6 +133,7 @@ export function npx(
       ? await npxContext(asyncFileSystem(), ctx, bin, binDir, noInstall)
       : { cwd, env: ctx.env };
     if (typeof script === 'number') return script;
+    if (typeof script === 'string') return other(`npm.exec.${script}`, args, ctx);
     return execute(selected.path, argv, { ...ctx, cwd: script.cwd, env: asSh(script).env });
   };
 }

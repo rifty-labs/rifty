@@ -4,10 +4,17 @@ import { npmSettings } from './npm-config.ts';
 import { lifecycleEnv, npmCommandEnv } from './npm-lifecycle.ts';
 import { npmLog, validateLogLevel } from './npm-log.ts';
 import { quoteShellWord } from './npm-script-arguments.ts';
-import { type NpmProject, checkSettings, npmProject, readManifestFile } from './npm-scripts.ts';
+import {
+  type NpmProject,
+  checkSettings,
+  npmProject,
+  otherPackages,
+  readManifestFile,
+} from './npm-scripts.ts';
 
 /** npm exec runs in the caller's directory, or the member's root in a workspace.
- * Package variables and .npmrc come from the local prefix in either case. */
+ * Package variables and .npmrc come from the local prefix in either case. Packages a setting
+ * chooses are npm's own exec's, as those of `-w`: the setting is the answer. */
 export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
   vfs,
   ctx,
@@ -31,6 +38,8 @@ export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
     return 1 as const;
   });
   if (config === 1) return config;
+  const chosenBy = otherPackages({ config, isMember: !!project?.member });
+  if (chosenBy) return chosenBy;
   try {
     validateLogLevel(config);
   } catch {
