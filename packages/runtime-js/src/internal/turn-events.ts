@@ -116,14 +116,21 @@ export async function handled(listener: Partial<EventListenerObject>, event: Eve
   if (listener.handleEvent) await listener.handleEvent(event);
 }
 
-/** `run` for an event the browser is done with: to its listener the event is still at `target`, as in Node. */
+/** `run` for an event the browser is done with: its listener reads it as at the dispatch to `target`. */
 function atTarget(event: Event, target: unknown, run: () => void): void {
-  const seen = { currentTarget: target, eventPhase: 2, composedPath: () => [target] };
-  for (const [key, value] of Object.entries(seen))
-    Reflect.defineProperty(event, key, { value, configurable: true }); // refused: the program sealed it
+  let at = true;
+  const seen = {
+    currentTarget: () => (at ? target : null),
+    eventPhase: () => (at ? 2 : 0),
+    composedPath: () => () => (at ? [target] : []),
+  };
+  // Refused by an event the program sealed. One sealed in `run` keeps them: they read as after it.
+  for (const [key, get] of Object.entries(seen))
+    Reflect.defineProperty(event, key, { get, configurable: true });
   try {
     run();
   } finally {
+    at = false;
     for (const key of Object.keys(seen)) Reflect.deleteProperty(event, key);
   }
 }

@@ -157,14 +157,22 @@ const server = http.createServer().on('upgrade', (req, socket) => {
 if (process.versions.rifty)
   to.addEventListener('message', () => Promise.resolve().then(() => process.nextTick(() => {})));
 to.addEventListener('message', (event) => console.log(Object.isSealed(Object.seal(event))));
-to.addEventListener('message', ({ data }) => { console.log(data); from.close(); to.close(); });
+to.addEventListener('message', (event) => {
+  console.log(event.data);
+  setImmediate(() => {
+    console.log(event.currentTarget, event.eventPhase, event.composedPath());
+    from.close();
+    to.close();
+  });
+});
 from.postMessage(1);
 `,
     },
     argv: ['main.js'],
   },
   {
-    // The program's own listener. Node runs no job between two listeners: there no tick can wait.
+    // The program's own listener. Node runs no job between two listeners: there no tick can wait, and
+    // the one that reads is the first. A second one Node shows the fields cleared (compat `process.md`).
     name: 'late-listener-event',
     files: {
       'main.js': `const read = (event) => [event.currentTarget === to, event.eventPhase,
