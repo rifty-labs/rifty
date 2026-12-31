@@ -47,6 +47,7 @@ const tally = new Uint32Array(HASHES);
 export function spans(bytes: Uint8Array) {
   const text = !isBinary(bytes);
   let [one, two, length] = [0, 0, 0];
+  const found: number[] = [];
   for (let i = 0; i < bytes.length; i++) {
     const byte = bytes[i]!;
     if (!(text && byte === 13 && bytes[i + 1] === 10)) {
@@ -55,15 +56,16 @@ export function spans(bytes: Uint8Array) {
       two = (two << 7) ^ (old >>> 25);
       length++;
       if (length < 64 && byte !== 10 && i < bytes.length - 1) continue;
-      tally[((one + Math.imul(two, 0x61)) >>> 0) % HASHES]! += length;
+      const hash = ((one + Math.imul(two, 0x61)) >>> 0) % HASHES;
+      if (!tally[hash]) found.push(hash);
+      tally[hash]! += length;
       [one, two, length] = [0, 0, 0];
     }
   }
-  const hashes = [];
-  for (let hash = 0; hash < HASHES; hash++) if (tally[hash]) hashes.push(hash);
-  const counts = Uint32Array.from(hashes, (hash) => tally[hash]!);
-  tally.fill(0);
-  return { hashes: Uint32Array.from(hashes), counts, size: bytes.length };
+  const hashes = Uint32Array.from(found).sort();
+  const counts = hashes.map((hash) => tally[hash]!);
+  for (const hash of found) tally[hash] = 0;
+  return { hashes, counts, size: bytes.length };
 }
 
 export const farInSize = (a: number, b: number) => Math.min(a, b) * 2 < Math.max(a, b);

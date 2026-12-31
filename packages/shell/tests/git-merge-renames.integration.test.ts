@@ -13,6 +13,8 @@ async function diverge(ours: Change, theirs: Change) {
   const { both, write } = repo;
   write('a', 'first line\nsecond line\nthird line\n');
   write('empty', '');
+  write('twins/1', 'export {};\n');
+  write('twins/2', 'export {};\n');
   repo.link('some/where/else', 'link');
   write('x/y/z', 'deep\n');
   write('x/y/z2', 'deep, another\n');
@@ -181,6 +183,19 @@ it.each([
     move,
   ],
   [
+    'a new file in a directory only part of which moved',
+    ({ both }) => both('mv', 'x/y/z', 'z'),
+    async ({ write }) => write('x/new', 'new\n'),
+  ],
+  [
+    'a move both made of files alike, beside a new one',
+    async (repo) => {
+      await repo.both('mv', 'twins', 'pair');
+      repo.write('ours', 'more\n');
+    },
+    ({ both }) => both('mv', 'twins', 'pair'),
+  ],
+  [
     'a new file above a directory whose files mostly went to one place',
     async ({ both, write }) => {
       write('one/n', 'n\n');
@@ -295,10 +310,60 @@ it('contents git takes for alike by its hash', async () => {
   expect((await rifty('merge', 'side')).stderr).toContain('git.merge.rename-conflict');
 });
 
+/** Lines of one length: `n` of each group. */
+const lines = (...groups: [string, number][]) =>
+  groups.flatMap(([name, n]) => Array.from({ length: n }, (_, i) => `${name} ${i}\n`)).join('');
+
+it.each([
+  [5, 1],
+  [4, 0],
+])('%s of 10 lines kept: a rename or not', async (kept, status) => {
+  const { both, write, oracle, rifty } = await pair();
+  write('ten', lines(['kept', kept], ['gone', 10 - kept]));
+  await both('add', '-A');
+  await both('commit', '-m', 'ten');
+  await both('checkout', '-b', 'side');
+  await both('rm', 'ten');
+  write('new', lines(['kept', kept], ['came', 10 - kept]));
+  await both('add', '-A');
+  await both('commit', '-m', 'side');
+  await both('checkout', 'main');
+  await both('rm', 'ten');
+  await both('commit', '-m', 'ours');
+  expect(oracle('merge', 'side').status).toBe(status);
+  expect((await rifty('merge', 'side')).status).toBe(status && 128);
+});
+
+it.each(['a new file', 'a deleted file'])(
+  'both split a file alike, %s of that name on one side changes the pair',
+  async (what) => {
+    const { both, write, remove, oracle, rifty, state } = await pair();
+    write('p/f', lines(['same', 20]));
+    write('o/f', lines(['else', 20]));
+    await both('add', '-A');
+    await both('commit', '-m', 'one');
+    const split = async () => {
+      remove('p/f');
+      write('q/f', lines(['same', 16], ['diff', 4]));
+      write('r/main', lines(['same', 19], ['last', 1]));
+      await both('add', '-A');
+      await both('commit', '-m', 'split');
+    };
+    await both('checkout', '-b', 'side');
+    if (what === 'a new file') write('s/f', lines(['none', 20]));
+    else remove('o/f');
+    await split();
+    await both('checkout', 'main');
+    await split();
+    expect(oracle('merge', 'side').stdout).toContain('CONFLICT (rename/rename)');
+    const before = state();
+    expect((await rifty('merge', 'side')).stderr).toContain('git.merge.rename-conflict');
+    expect(state()).toEqual(before);
+  },
+);
+
 it('files of a removed directory still compete for a name without directory renames', async () => {
   const { both, write, oracle, rifty, state } = await pair();
-  const lines = (...groups: [string, number][]) =>
-    groups.flatMap(([name, n]) => Array.from({ length: n }, (_, i) => `${name} ${i}\n`)).join('');
   write('a', lines(['shared', 6], ['own', 4]));
   write('d/b', lines(['shared', 6], ['new', 3], ['old', 1]));
   await both('rm', 'd/e');
@@ -342,12 +407,12 @@ it('files moved alike on both sides are not compared', async () => {
   expect(reread('rev-parse', 'HEAD^{tree}')).toEqual(oracle('rev-parse', 'HEAD^{tree}'));
 });
 
-/** Both sides delete `old/*`; theirs adds `new/*`, ours what `ours` says. Written past the working tree: thousands. */
+/** Both sides delete `old/*` and add `same/*`; theirs adds `new/*`. Written past the working tree: thousands. */
 async function many(
   gone: number,
   added: number,
   first: (old: string) => [name: string, content: string] | undefined,
-  { ours = [], common = 0 }: { ours?: [string, string][]; common?: number } = {},
+  { empty = 0, common = 0 }: { empty?: number; common?: number } = {},
 ) {
   const repo = await pair();
   const run = (...args: string[]) => expect(repo.oracle(...args).status).toBe(0);
@@ -365,14 +430,15 @@ async function many(
     [
       commit('base', 1, start),
       range(gone, (i) => file(`old/${i}`, old(i))),
+      range(empty, (i) => file(`old/empty${i}`, '')),
       commit('ours', 2, ':1'),
       'D old\n',
       alike,
-      ours.map(([path, text]) => file(path, text)).join(''),
       commit('side', 3, ':1'),
       'D old\n',
       alike,
       special ? file(...special) : '',
+      range(empty, (i) => file(`new/empty${i}`, '')),
       range(added - Number(special !== undefined), (i) => file(`new/x${i}`, `new ${i}\n`)),
     ].join(''),
   );
@@ -408,6 +474,7 @@ const LIMITS: [string, Parameters<typeof many>, string | undefined, git: number,
       1,
     ],
     ['a limit of 0: the default', [3, 3, similar], 'merge.renameLimit=0', 1],
+    ['320 empty files gone, 320 new', [1, 1, none, { empty: 320 }], undefined, 0, ''],
     [
       '230 gone and new on both sides, and one more',
       [230, 1, none, { common: 230 }],

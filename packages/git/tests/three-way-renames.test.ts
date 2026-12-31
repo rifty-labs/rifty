@@ -26,7 +26,11 @@ const DIRS = ['', 'a/', 'a/b/', 'a/b/c/', 'd/', 'd/b/', 'e/'];
 const text = (id: number) => Array.from({ length: 9 }, (_, i) => `file ${id} line ${i}\n`).join('');
 
 /** `twins`: few contents, so that many files are alike; else every file has its own. */
-function branches(seed: number, twins: boolean): [base: Files, ours: Files, theirs: Files] {
+function branches(
+  seed: number,
+  twins: boolean,
+  shared: boolean,
+): [base: Files, ours: Files, theirs: Files] {
   const { below, pick } = random(seed);
   let made = 0;
   const content = (): string => {
@@ -51,8 +55,8 @@ function branches(seed: number, twins: boolean): [base: Files, ours: Files, thei
     const path = name();
     if (free(base, path)) base.set(path, content());
   }
-  const side = (): Files => {
-    const files = new Map(base);
+  const change = (from: Files): Files => {
+    const files = new Map(from);
     const move = (from: string, to: string, change = false): void => {
       const was = files.get(from);
       if (was === undefined || !free(files, to)) return;
@@ -79,7 +83,9 @@ function branches(seed: number, twins: boolean): [base: Files, ours: Files, thei
     }
     return files;
   };
-  return [base, side(), side()];
+  // As after a cherry-pick: what both have.
+  const start = shared ? change(base) : base;
+  return [base, change(start), change(start)];
 }
 
 it.each([
@@ -101,7 +107,9 @@ it.each([
   };
   git(['init', '-q', '-b', 'main']);
   if (limit) git(['config', 'merge.renameLimit', limit]);
-  const cases = Array.from({ length: COUNT }, (_, i) => branches(seed * 10_000 + i, twins));
+  const cases = Array.from({ length: COUNT }, (_, i) =>
+    branches(seed * 10_000 + i, twins, i % 2 === 1),
+  );
   const stream = cases.flatMap((files, i) =>
     files.flatMap((all, side) => [
       `commit refs/heads/${'bot'[side]}${i}\ncommitter T <t@e> 1700000000 +0000\ndata 0\n\n`,
