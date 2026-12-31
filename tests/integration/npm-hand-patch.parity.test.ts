@@ -218,13 +218,17 @@ it.each(
   },
 );
 
-it.each(['the record is there', 'another session'] as const)(
-  '%s and names other bits of the same version than the lock: the package is put anew whole',
-  async (record) => {
+it.each([
+  ['the record is there', 'other bits', `sha512-${'A'.repeat(86)}==`],
+  ['another session', 'other bits', `sha512-${'A'.repeat(86)}==`],
+  // As npm writes it of a tree it found with neither lock nor record.
+  ['another session', 'no bits', undefined],
+] as const)(
+  '%s and names %s of the same version than the lock: the package is put anew whole',
+  async (record, _, integrity) => {
     const { theirs, ours } = await secondInstall(project({ plain: '1.0.0' }), record, async (p) => {
       const { record: tree } = await p.run('true');
       const packages = tree!.packages as Record<string, object>;
-      const integrity = `sha512-${'A'.repeat(86)}==`;
       packages['node_modules/plain'] = { ...packages['node_modules/plain'], integrity };
       await p.write({
         'node_modules/plain/index.js': '// of the other bits\n',
@@ -260,14 +264,33 @@ it.each([
   },
 );
 
-it('no record, a script that adds to a neighbour runs again over what it added (npm runs none)', async () => {
-  const { theirs, ours } = await secondInstall(
-    project({ plain: '1.0.0', patcher: '1.0.0' }),
-    'the record is deleted',
-    async () => {},
-  );
-  expect(theirs.installed['node_modules/plain/index.js']).toBe('// 1.0.0\npatched\n');
-  // Declared (compat "`npm install` over an existing `node_modules`").
-  for (const [tier, { installed }] of ours)
-    expect(installed['node_modules/plain/index.js'], tier).toBe('// 1.0.0\npatched\npatched\n');
+it.each(['the record is deleted', 'another session'] as const)(
+  '%s, a script that adds to a neighbour runs again: over the published neighbour, once in all',
+  async (record) => {
+    const first = project({ plain: '1.0.0', patcher: '1.0.0' });
+    const { theirs, ours } = await secondInstall(first, record, async () => {});
+    expect(theirs.installed['node_modules/plain/index.js']).toBe('// 1.0.0\npatched\n');
+    for (const [tier, outcome] of ours)
+      expect(stateOf(outcome), `${tier}: ${outcome.output}`).toEqual(stateOf(theirs));
+  },
+);
+
+it.each([
+  [
+    '',
+    'a script runs again: an edit in any package is lost (npm runs none, keeps it)',
+    '// 1.0.0\n',
+  ],
+  [' --ignore-scripts', 'no script runs again: the edit stays, as in npm', PATCH],
+])('no record, a package with a script in the tree, `npm install%s`: %s', async (flag, _, left) => {
+  const at = 'node_modules/plain/index.js';
+  for (const p of [await beside.npmProject(), await beside.riftyProject('coi')]) {
+    await p.write(project({ plain: '1.0.0', built: '1.0.0' }));
+    await p.run('npm install');
+    await p.write({ [at]: PATCH });
+    await p.run('rm node_modules/.package-lock.json');
+    const { installed } = await p.run(`npm install${flag}`);
+    // Declared (compat "`npm install` over an existing `node_modules`").
+    expect(installed[at]).toBe('keep' in p ? PATCH : left);
+  }
 });
