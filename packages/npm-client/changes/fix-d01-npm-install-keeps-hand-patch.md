@@ -1,0 +1,1 @@
+- `npm install`: a package in the `node_modules` of a `file:` directory whose command, or the file the command runs, is gone is put there anew and its scripts run again, as npm. Before, the second install left its directory empty (or with only the missing file), so the directory found the root's version, while npm's record still named it.
