@@ -135,6 +135,10 @@ it.each([
 const below = 'diff --git a/s/x b/s/x\n--- a/s/x\n+++ b/s/x\n@@ -1 +1 @@\n-a\n+b\n';
 const mode = 'diff --git a/y b/y\nold mode 100644\nnew mode 100755\n--- a/y\n+++ b/y\n';
 
+const end = '\\ No newline at end of file\n';
+const moved = (one: string, two: string, how = 'rename') =>
+  `diff --git a/y b/z\nsimilarity index 100%\n${how} ${one}\nrename ${two}\n`;
+
 it.each([
   ['cut in `+++ ` of a file', `${below}${at(y, '+++ ', 7)}`, 128],
   ['cut after the `index` line of a file', `${below}${at(y, '--- ')}`, 128],
@@ -149,6 +153,15 @@ it.each([
     `${below}${y.replace('-a\n', '-a\n\\ No\n')}`,
     128,
   ],
+  ['with two names it is moved from of a file', `${below}${moved('from y', 'from z')}`, 128],
+  ['with half a copy, half a move of a file', `${below}${moved('from y', 'to z', 'copy')}`, 128],
+  ['with a hunk without names of a file', `${below}${at(mode, '---')}@@ -1 +1 @@\n-q\n`, 128],
+  ['with one mode twice of a file', `${below}${mode.replace('755', '644')}`, 128],
+  ['with a new file of old lines', below + made.replace('-0,0 +1 @@', '-1 +1 @@\n-old'), 128],
+  ['with a deletion that leaves lines', below + del.replace('+0,0 @@', '+1 @@\n+new'), 128],
+  ['with a new file deleted', `${below}${at(made, '---')}deleted file mode 100644\n`, 128],
+  ['with two `\\` lines in the hunk of a file', below + y.replace('+b', `${end}${end}+b`), 128],
+  ['that ends in a signature after a file', `${below}${at(mode, '---')}-- \n2.53.0\n\n`, 0],
   ['with a blank line in the hunk of a file', `${below}${y.replace('-a\n', '-a\n\n')}`, 128],
   ['whole, of a file', `${below}${y}`, 0],
   ['cut after `diff --git` of a file', `${below}${at(y, 'index')}`, 0],

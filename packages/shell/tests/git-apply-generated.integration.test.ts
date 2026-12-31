@@ -147,7 +147,12 @@ it(`${PATCHES} random broken patches apply as git applies them`, async () => {
     )
       count(real.status === 0 ? `applied by git, refused: ${reason}` : 'refused by both');
     // An assertion of git 2.53 (`check_preimage`) stops it on some patches it was to apply.
-    else if (real.status === null && mine.status !== 0) count('git aborted');
+    else if (
+      real.status === null &&
+      mine.status !== 0 &&
+      JSON.stringify(files) === JSON.stringify(was)
+    )
+      count('git aborted');
     else if (same) count(mine.status === 0 ? 'applied as by git' : 'refused by both');
     else {
       const touched = JSON.stringify(files) === JSON.stringify(was) ? '' : ', files changed';
