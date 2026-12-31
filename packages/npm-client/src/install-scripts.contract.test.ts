@@ -371,12 +371,13 @@ describe('install scripts of packages', () => {
     expect(after).toEqual(expected);
   });
 
-  it('leave a record another session believes only of a tree storage has whole', async () => {
+  it('run again in another session unless storage has the tree whole; a package without scripts stays as it is', async () => {
     const p = await project({ dependencies: { patcher: '1.0.0', plain: '1.0.0' } });
     await p.run();
+    // `plain` keeps what patcher's script wrote into it either way, as npm (npm-hand-patch.parity).
     for (const [keptTree, x, ran] of [
       [true, 'patched', 1],
-      [false, '', 2],
+      [false, 'patched', 2],
     ] as const) {
       const vfs = new MemoryVfs();
       for (const [path, text] of Object.entries(await p.files())) {
