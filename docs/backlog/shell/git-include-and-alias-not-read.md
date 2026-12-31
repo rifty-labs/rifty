@@ -30,8 +30,10 @@ git push                                                       # `push -u`: the 
 | rifty | `origin`, no word of the file | 0 |
 | both, `pushRemote` in `.git/config` itself | `fork` | 0 |
 
-The user sees only the address after `To`. A read by `git config` is refused by name (`git.config.include`).
-Other settings passed over in one: `shell/git-ignore-matching`, `shell/git-merge-result`,
+The user sees only the address after `To`. `git config` refuses `--list`, `--get-all`, `--get-regexp`,
+`--show-origin` and a key `.git/config` lacks (`git.config.include`); of a key both files set it prints the
+value of `.git/config`, 0, where git prints the included one if it comes later. `git commit` takes
+`user.name` and `user.email` of `.git/config` over later included ones, without a word. Other settings passed over in one: `shell/git-ignore-matching`, `shell/git-merge-result`,
 `shell/git-log-other-forms`, `shell/git-hooks-do-not-run`, `shell/git-branch-other-forms`.
 
 **Aliases.** After `git config alias.cur 'symbolic-ref --short HEAD'`, `git cur` prints `main` in git. rifty:

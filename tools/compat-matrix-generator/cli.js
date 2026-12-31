@@ -478,7 +478,7 @@ const matrices = [
       [
         'Files named by `[include]` / `[includeIf]`; `alias.*`',
         '❌',
-        "Not read (backlog `shell/git-include-and-alias-not-read`). `git push` with `branch.<name>.pushRemote` or `remote.pushDefault` in an included file goes to `origin` without a word of it, status 0; git 2.53 sends to the remote named there. A read by `git config` is refused by name. An alias: `git: '<alias>' is not a git command`, 1; a hook's `$(…)` check by one can pass.",
+        "Not read (backlog `shell/git-include-and-alias-not-read`). `git push` with `branch.<name>.pushRemote` or `remote.pushDefault` in an included file goes to `origin` without a word of it, status 0; git 2.53 sends to the remote named there. `git config` refuses by name lists and a key `.git/config` lacks; of a key both set it prints the value of `.git/config`, 0. `git commit` takes `user.name` and `user.email` of `.git/config` over later included ones. An alias: `git: '<alias>' is not a git command`, 1; a hook's `$(…)` check by one can pass.",
       ],
       [
         '`lint-staged` 16 and 17',
