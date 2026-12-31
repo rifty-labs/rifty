@@ -7,7 +7,7 @@ why: with Monaco loaded, a file read, diff or definition that answers late reope
 user_story: As a developer clicking faster than the owner answers, I want my last action to hold, so a tab I closed stays closed and the one I picked stays in front.
 blocked_by: []
 sources: [PR-1503]
-code: [apps/playground/src/components/editor-tab-state.ts, apps/playground/src/components/editor-host-core.ts, apps/playground/src/glue/ts-ls-monaco-providers.ts, apps/playground/src/adapters/playground-app.tsx]
+code: [apps/playground/src/components/editor-tab-state.ts, apps/playground/src/components/editor-host-core.ts, apps/playground/src/glue/ts-ls-monaco-providers.ts, apps/playground/src/adapters/playground-app.tsx, apps/playground/src/components/FileExplorer.tsx]
 ---
 
 ## Context
@@ -30,6 +30,16 @@ starter, editor loaded, `workspace.css` tab closed; the owner's `workbench:proje
 held at the page's `postMessage`, `workspace.css` clicked in the tree, then `project.json` — it is in front; the held
 read let go: once its answer reaches the page `workspace.css` is in front. A request asked for before the load is
 cancelled by one after it (H05); both after the load is this item.
+
+Left by H05 (PR #2194):
+
+- Compare with HEAD asked for before the load, its git read still running after it: the diff takes the front from what
+  was asked for or picked since, on main 7b613412fa and with H05 alike. `later` is asked once, before
+  `openWorkingDiff` (`editor-host-core.ts`) starts that read. Vitest probe over the tab state and the editor core, not
+  checked in Chromium: `wanted = later()`; load; `wanted()` → `openWorkingDiff({ path: c, ref: 'HEAD' })`; b asked for and
+  opened (or `select(b)`) → b in front; `readGitOriginalText` resolves → `diff:HEAD:c` in front.
+- What opens nothing also cancels a waiting file: a folder created, a folder or a file that is not active renamed
+  (`FileExplorer.tsx` `submitEdit` asks `onOpenLater` for each). Before the load so on main; after the load since H05.
 
 The simple rule does not fit here as it is: two quick clicks in the tree would open only the second file, and
 closing an unrelated tab would lose the tab of a file being renamed. A pick should send the late tab behind, a
