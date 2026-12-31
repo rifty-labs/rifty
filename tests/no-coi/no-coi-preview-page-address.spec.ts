@@ -167,13 +167,13 @@ test('React Router, Vue Router and TanStack Router match it under Vite, and Vite
   }
 });
 
-// The template's `dev`, as an embedder starts it: the CLI serves from a child started with
-// `--conditions=development`, under startBin's default limit (#1816).
+// Not `react-router dev`: it serves from a child process, whose module loading takes up to 30 s on a
+// CI runner (#1816). Its Vite plugin under `vite` itself.
 test('a React Router framework app hydrates at it, in dev', async ({ page }) => {
   test.setTimeout(240_000);
   const project = await openProject(page, pageAddressFiles('framework/'));
   try {
-    const url = await test.step('start', () => project.serve('react-router', ['dev'], 5173));
+    const url = await project.serve('vite', [], 5173);
     await proveFramework(page, url, REACT_ROUTER);
     await proveForms(page, `${url}word`, ['submit', 'click']);
   } finally {

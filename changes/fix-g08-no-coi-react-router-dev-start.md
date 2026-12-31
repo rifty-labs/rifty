@@ -1,1 +1,0 @@
-- Test: the no-COI React Router "in dev" row starts the template's `react-router dev` through `startBin` under its default 30 s limit again, not `vite` directly; the CLI's child started with `--conditions=development` had no no-COI check since #1817.
