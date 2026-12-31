@@ -27,3 +27,4 @@ The one test that wants it unset: `traps.md` isolate-host-local-reds.
 
 Deletion = `node tools/worktree-tmp/src/cli.mjs close`, run by T3 as the project script with `runOnSettle`.
 A checkout without T3: run it before `git worktree remove`.
+In a shared clone it deletes the folders of all worktrees git no longer knows, not only its own.

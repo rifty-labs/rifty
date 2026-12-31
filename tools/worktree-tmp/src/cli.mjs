@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -21,12 +22,13 @@ import {
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-/** @param {string} cwd @param {string[]} args @param {Record<string, string>} [env] */
-const git = (cwd, args, env) =>
+/** @param {string} cwd @param {string[]} args @param {Record<string, string>} [env] @param {string} [input] */
+const git = (cwd, args, env, input) =>
   execFileSync('git', ['-C', cwd, ...args], {
     encoding: 'utf8',
     maxBuffer: 2 ** 28,
     env: { ...process.env, ...env },
+    input,
   }).replace(/\n$/, '');
 
 const xdg = process.env.XDG_CACHE_HOME ?? '';
@@ -82,35 +84,64 @@ const HOLDS = [
 ];
 
 /**
- * Copies of this repo in `folder`, by what is on the disk: git's list names where a copy was made,
- * not where `mv` or `cp -a` took it.
+ * Every checkout in `folder` — where a `.git` is — and which are copies of this repo, by what is on the disk:
+ * git's list names where a copy was made, not where `mv` or `cp -a` took it.
  */
-function copiesIn(/** @type {string} */ folder) {
-  const found = execFileSync('find', [folder, '-name', '.git', '-type', 'f', '-print0'], {
+function checkoutsIn(/** @type {string} */ folder) {
+  const found = execFileSync('find', [folder, '-name', '.git', '-print0'], {
     encoding: 'utf8',
     maxBuffer: 2 ** 28,
   });
-  return found
+  const checkouts = found
     .split('\0')
     .filter((file) => file !== '')
     .map((file) => {
       const copy = dirname(file);
+      if (!lstatSync(file).isFile()) return { copy, admin: '' };
       const to = readFileSync(file, 'utf8')
         .replace(/^gitdir: /, '')
         .trimEnd();
       const admin = resolve(copy, to);
-      return { copy, admin: existsSync(admin) ? realpathSync(admin) : admin };
-    })
-    .filter(({ admin }) => admin.startsWith(join(repo, 'worktrees') + sep));
+      if (existsSync(admin)) return { copy, admin: realpathSync(admin) };
+      // From where it was made: moved since, it may be a copy of this repo.
+      if (!isAbsolute(to)) throw new Error(`${copy}: no repository where its .git points`);
+      return { copy, admin };
+    });
+  const copies = checkouts.filter(({ admin }) => admin.startsWith(join(repo, 'worktrees') + sep));
+  return { checkouts: checkouts.map(({ copy }) => copy), copies };
+}
+
+/** Refs that outlive the copy: the repo's, not the ones git keeps for the copy alone (`refs/worktree/*`). */
+const shared = (/** @type {string[]} */ args) => git(repo, args);
+
+/** @param {string} copy @param {string[]} paths */
+function ignored(copy, paths) {
+  if (paths.length === 0) return [];
+  try {
+    return lines(git(copy, ['check-ignore', '--stdin'], undefined, paths.join('\n')));
+  } catch (error) {
+    if (/** @type {{ status?: number }} */ (error).status === 1) return []; // none
+    throw error;
+  }
 }
 
 /**
  * What only this copy holds — commits HEAD is or was at, its index, its files — as a ref: a few KB. The copy is not
- * changed. A state a commit cannot carry throws.
+ * changed. A state a commit cannot carry throws; so does a repository inside it (`checkouts`), git sees its files only.
  */
-function save(/** @type {{ copy: string, admin: string }} */ { copy, admin }, folder = '') {
+function save(
+  /** @type {{ copy: string, admin: string }} */ { copy, admin },
+  folder = '',
+  /** @type {string[]} */ checkouts = [],
+) {
   const held = HOLDS.find((name) => existsSync(join(admin, name)));
   if (held !== undefined) throw new Error(`${copy}: ${held}`);
+  const inside = checkouts
+    .filter((at) => at.startsWith(copy + sep))
+    .map((at) => relative(copy, at));
+  const skipped = ignored(copy, inside);
+  if (inside.some((at) => !skipped.includes(at)))
+    throw new Error(`${copy}: a repository inside it`);
   const head = git(copy, ['rev-parse', '--verify', 'HEAD']);
   const date = git(copy, ['show', '-s', '--format=%cI', head]);
   const index = join(admin, `close-${process.pid}.index`);
@@ -129,9 +160,6 @@ function save(/** @type {{ copy: string, admin: string }} */ { copy, admin }, fo
     git(copy, ['read-tree', staged], env);
     git(copy, ['-c', 'core.sparseCheckout=false', 'add', '-A'], env);
     const files = git(copy, ['write-tree'], env);
-    if (/^160000 /m.test(git(copy, ['ls-tree', '-r', files]))) {
-      throw new Error(`${copy}: a repository inside it`);
-    }
     const next = (/** @type {string} */ tree, /** @type {string[]} */ ...parents) =>
       git(
         copy,
@@ -142,7 +170,7 @@ function save(/** @type {{ copy: string, admin: string }} */ { copy, admin }, fo
       if (tree !== git(copy, ['rev-parse', `${commit}^{tree}`])) commit = next(tree, commit);
     }
     const was = lines(git(copy, ['log', '-g', '--format=%H', 'HEAD', '--']));
-    const lost = lines(git(copy, ['rev-list', ...was, '--not', commit, '--glob=refs/*']));
+    const lost = lines(shared(['rev-list', ...was, '--not', commit, '--glob=refs/*']));
     if (lost.length > 0) {
       const tips = lines(git(copy, ['merge-base', '--independent', ...lost]));
       commit = next(files, commit, ...tips);
@@ -150,7 +178,7 @@ function save(/** @type {{ copy: string, admin: string }} */ { copy, admin }, fo
   } finally {
     rmSync(index, { force: true });
   }
-  if (git(copy, ['for-each-ref', '--count=1', '--contains', commit]) !== '') return;
+  if (shared(['for-each-ref', '--count=1', '--contains', commit]) !== '') return;
   const name = `${basename(folder)}/${relative(folder, copy)}`.replace(/[^\w/-]+/g, '-');
   const ref = `refs/closed-tmp/${name}/${commit.slice(0, 12)}`;
   git(copy, ['update-ref', ref, commit]);
@@ -176,11 +204,14 @@ function drop(/** @type {string} */ folder) {
       ';',
     ];
     execFileSync('find', locked);
-    const copies = copiesIn(folder);
-    for (const copy of copies) save(copy, folder);
-    // Where git thinks they are; one copied from a living worktree is that worktree's record.
+    const { checkouts, copies } = checkoutsIn(folder);
+    for (const copy of copies) save(copy, folder, checkouts);
+    // Where git thinks they are, from the record (relative to it if so made); one copied from a living worktree is
+    // that worktree's record.
     const places = copies
-      .map(({ admin }) => dirname(readFileSync(join(admin, 'gitdir'), 'utf8').trimEnd()))
+      .map(({ admin }) =>
+        dirname(resolve(admin, readFileSync(join(admin, 'gitdir'), 'utf8').trimEnd())),
+      )
       .filter((place) => place.startsWith(folder + sep));
     // The marks go last: without them the folder would be handed out while it is being deleted.
     for (const name of readdirSync(folder)) {

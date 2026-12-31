@@ -1,0 +1,1 @@
+- Dev tooling: `tools/worktree-tmp` `close` keeps the folder when a copy holds a repository in a directory it tracks, or when a copy made with `--relative-paths` was moved; saves a commit only the copy's own refs (`refs/worktree/*`) held; and takes a `--relative-paths` copy out of git's list, so its branch is free.

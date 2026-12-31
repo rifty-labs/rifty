@@ -427,6 +427,22 @@ it.each([['at it'], ['gone from it']])(
   },
 );
 
+it('a repository in what a copy ignores, and a copy of a repository gone, go with the folder', () => {
+  const a = worktree('a');
+  const folder = run(a);
+  const copy = worktree('copy', join(folder, 'copy'));
+  const dep = join(copy, 'node_modules/dep');
+  mkdirSync(dep, { recursive: true });
+  git(dep, 'init', '-q');
+  git(dep, 'commit', '-qm', 'dep', '--allow-empty');
+  git(folder, 'init', '-q', 'gone');
+  git(join(folder, 'gone'), 'commit', '-qm', 'g', '--allow-empty');
+  git(join(folder, 'gone'), 'worktree', 'add', '-q', '--detach', '../gone-tree');
+  rmSync(join(folder, 'gone'), { recursive: true });
+  run(a, 'close');
+  expect([existsSync(folder), saved()]).toEqual([false, {}]);
+});
+
 it("a copy made with relative paths leaves git's list too: its branch is free", () => {
   const a = worktree('a');
   const folder = run(a);
