@@ -519,6 +519,8 @@ export class ClientRequest extends EventEmitter {
     endCb?: WriteCallback,
   ): this {
     if (this.#own) {
+      // A head not rendered yet takes the length its message counts, not the cleared one's.
+      if (this.#wire === null) this.#told = undefined;
       this.#own.end(chunkOrCb, encodingOrCb, endCb);
       return this;
     }
