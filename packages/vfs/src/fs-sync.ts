@@ -3,7 +3,8 @@ import type { VfsDirent } from './types.ts';
 
 /** The owner can retry refused replica saves without waiting for a flush. */
 export const retryReplicaFailures = Symbol('retryReplicaFailures');
-export type ReplicaRetry = (matches: (path: string) => boolean) => void;
+/** `alone`: in a batch of nothing else. `false`: other writes wait, nothing is queued; ask after a fence. */
+export type ReplicaRetry = (matches: (path: string) => boolean, alone?: boolean) => boolean;
 export function replicaRetry(store: FsSync): ReplicaRetry | undefined {
   return (store as FsSync & { readonly [retryReplicaFailures]?: ReplicaRetry })[
     retryReplicaFailures

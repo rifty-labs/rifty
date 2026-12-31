@@ -177,11 +177,7 @@ export function createTwinPreparation(
         fs: store,
         host,
         cachePrefix,
-        ...twinSave(
-          { ...durability, flush, lstatSync: (path) => store.lstatSync(path) },
-          cachePrefix,
-          host,
-        ),
+        ...twinSave({ ...durability, flush }, cachePrefix, host),
         registry: twinRegistry(origin, base, host?.fetch),
         registryKey: JSON.stringify([origin, base]),
       });

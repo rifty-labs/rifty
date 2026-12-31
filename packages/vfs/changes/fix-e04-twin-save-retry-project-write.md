@@ -1,1 +1,1 @@
-- `PersistFailureReport.anyFailure` hands its predicate the attempt too: the same number in two reports means no save of the path has been refused, or timed out, between them.
+- `PersistFailureReport.anyFailure` hands its predicate a `PersistLoss` too: `attempt`, another each time a save of the path fails or times out, and `group`, one for the paths of refused replica batches that belong together.

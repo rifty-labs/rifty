@@ -23,8 +23,8 @@ export class PersistLedger {
       failures,
       total: this.failures.size,
       anyFailure: (predicate) => {
-        for (const [path, { failure, attempt }] of this.failures)
-          if (predicate(path, failure, attempt)) return true;
+        for (const [path, { failure, attempt, group }] of this.failures)
+          if (predicate(path, failure, { attempt, group })) return true;
         return false;
       },
     };
@@ -72,7 +72,9 @@ export class PersistLedger {
   recordBatch(operations: readonly PersistOperation[], err: unknown, syncedThrough: number): void {
     let carry = operations.some(({ sequence }) => sequence <= syncedThrough);
     for (const { carried } of this.failures.values()) carry ||= carried === true;
-    for (const operation of operations) this.recordOperation(operation, err);
+    const attempt = ++this.attempts;
+    for (const operation of operations) this.recordOperation(operation, err, false, attempt);
+    this.group(operations, attempt);
     if (!carry) return;
     for (const { paths } of operations)
       for (const path of paths) {
@@ -87,6 +89,7 @@ export class PersistLedger {
     err: unknown,
     operationSequence: number,
     provisional = false,
+    attempt = ++this.attempts,
   ): void {
     const current = this.failures.get(path);
     const subtreeSequence =
@@ -101,7 +104,8 @@ export class PersistLedger {
     this.failures.set(path, {
       failure: { path, op, message },
       operationSequence,
-      attempt: ++this.attempts,
+      attempt,
+      group: current?.group ?? attempt,
       subtreeSequence,
       carried: current?.carried,
     });
@@ -121,10 +125,33 @@ export class PersistLedger {
     }
   }
 
-  recordOperation(operation: PersistOperation, err: unknown, provisional = false): void {
+  recordOperation(
+    operation: PersistOperation,
+    err: unknown,
+    provisional = false,
+    attempt?: number,
+  ): void {
     for (const path of operation.paths) {
-      this.record(path, operation.op, err, operation.sequence, provisional);
+      this.record(path, operation.op, err, operation.sequence, provisional, attempt);
     }
+  }
+
+  /** The refused batch and all it touches of earlier ones become one {@link PersistLoss.group}. */
+  private group(operations: readonly PersistOperation[], group: number): void {
+    const own = new Set<string>();
+    const roots = new Set<string>();
+    for (const { op, paths } of operations)
+      for (const path of paths) (op === 'rm' || op === 'rename' ? roots : own).add(path);
+    const joined = new Set<number>();
+    for (const [key, tracked] of this.failures)
+      if (own.has(key)) joined.add(tracked.group);
+      else
+        for (let path = key; ; path = dirnameNormalized(path)) {
+          if (roots.has(path)) joined.add(tracked.group);
+          if (path === '/' || roots.has(path)) break;
+        }
+    for (const tracked of this.failures.values())
+      if (joined.has(tracked.group)) tracked.group = group;
   }
 
   /** A landed batch's records: a delete clears its subtree, any other heals the
