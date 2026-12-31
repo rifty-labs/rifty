@@ -1372,5 +1372,100 @@
       "bin/foo": null,
       "b/foo": "echo b\n"
     }
+  },
+  "[\"bash\",\"-l\",\"f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"echo in > lock; trap 'echo trap $?; rm lock' EXIT\\n\",\"f\":\"declare -A x\\n\",\"lock\":null}]": {
+    "stdout": "trap 0\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "echo in > lock; trap 'echo trap $?; rm lock' EXIT\n",
+      "f": "declare -A x\n",
+      "lock": null
+    }
+  },
+  "[\"bash\",\"-l\",\"foo\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"CDPATH=$HOME/b; cd bin >/dev/null\\n\",\"bin/foo\":\"echo bin\\n\",\"b/bin/foo\":\"echo nested\\n\"}]": {
+    "stdout": "nested\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "CDPATH=$HOME/b; cd bin >/dev/null\n",
+      "bin/foo": "echo bin\n",
+      "b/bin/foo": "echo nested\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"CDPATH=$HOME/b; cd bin >/dev/null; bash foo\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"CDPATH=$HOME/b; cd bin >/dev/null\\n\",\"bin/foo\":\"echo bin\\n\",\"b/bin/foo\":\"echo nested\\n\"}]": {
+    "stdout": "nested\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "CDPATH=$HOME/b; cd bin >/dev/null\n",
+      "bin/foo": "echo bin\n",
+      "b/bin/foo": "echo nested\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"foo\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"PATH=$HOME/bin/:$PATH\\n\",\"bin/foo\":\"echo \\\"${BASH_SOURCE[0]}\\\"\\n\"}]": {
+    "stdout": "/work/bin/foo\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "PATH=$HOME/bin/:$PATH\n",
+      "bin/foo": "echo \"${BASH_SOURCE[0]}\"\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"PATH=$HOME/bin/:$PATH; bash foo\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"PATH=$HOME/bin/:$PATH\\n\",\"bin/foo\":\"echo \\\"${BASH_SOURCE[0]}\\\"\\n\"}]": {
+    "stdout": "/work/bin/foo\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "PATH=$HOME/bin/:$PATH\n",
+      "bin/foo": "echo \"${BASH_SOURCE[0]}\"\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"cd bin; bash -l foo\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"mv $HOME/bin $HOME/old\\n\",\"bin/foo\":\"echo bin\\n\"}]": {
+    "stdout": "bin\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "mv $HOME/bin $HOME/old\n",
+      "bin/foo": null
+    }
+  },
+  "[\"bash\",\"-c\",\"cd bin; mv $HOME/bin $HOME/old; bash foo\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"mv $HOME/bin $HOME/old\\n\",\"bin/foo\":\"echo bin\\n\"}]": {
+    "stdout": "bin\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "mv $HOME/bin $HOME/old\n",
+      "bin/foo": null
+    }
+  },
+  "[\"bash\",\"-c\",\"cd bin; bash -l foo\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"mv $HOME/bin $HOME/old; mv $HOME/b $HOME/bin\\n\",\"bin/foo\":\"echo bin\\n\",\"b/foo\":\"echo b\\n\"}]": {
+    "stdout": "bin\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "mv $HOME/bin $HOME/old; mv $HOME/b $HOME/bin\n",
+      "bin/foo": "echo b\n",
+      "b/foo": null
+    }
+  },
+  "[\"bash\",\"-c\",\"cd bin; mv $HOME/bin $HOME/old; mv $HOME/b $HOME/bin; bash foo\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"mv $HOME/bin $HOME/old; mv $HOME/b $HOME/bin\\n\",\"bin/foo\":\"echo bin\\n\",\"b/foo\":\"echo b\\n\"}]": {
+    "stdout": "bin\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "mv $HOME/bin $HOME/old; mv $HOME/b $HOME/bin\n",
+      "bin/foo": "echo b\n",
+      "b/foo": null
+    }
   }
 }

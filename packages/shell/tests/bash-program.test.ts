@@ -520,6 +520,39 @@ it.each([
   expect(result.files).toMatchObject({ profile: 'in\n', file: null });
 });
 
+/** What rifty refuses in the file, bash runs: the profile's EXIT cleans up in both. */
+it.runIf(process.platform === 'linux')(
+  "a refusal of a login bash's file runs the profile's EXIT, as bash's end of it",
+  async () => {
+    const files = {
+      '.bash_profile': "echo in > lock; trap 'echo trap $?; rm lock' EXIT\n",
+      f: 'declare -A x\n',
+      lock: null,
+    };
+    const oracle = bashAnswer('bash', ['-l', 'f'], { ...env, ...home }, files);
+    expect(oracle).toMatchObject({ status: 0, stdout: 'trap 0\n', files: { lock: null } });
+    const result = await inWork(['-l', 'f'], home, files);
+    expect(result).toMatchObject({ status: 1, stdout: 'trap 1\n', files: { lock: null } });
+    expect(result.stderr).toMatch(/^bash: Not implemented: shell\.builtin /u);
+  },
+);
+
+it("a refusal of a login bash's file stays told, with 1, whatever its profile did", async () => {
+  const profile = "exec 2>/dev/null; echo in > lock; trap 'rm lock; exit 0' EXIT\n";
+  const latin1 = (fileSystem: MemoryFsSync) =>
+    fileSystem.writeFileSync('/work/f', Uint8Array.of(0x23, 0xe9, 0x0a));
+  for (const [text, watch, told] of [
+    ['declare -A x\n', undefined, 'shell.builtin'],
+    ['', latin1, 'shell.script.encoding'],
+  ] as const) {
+    const files = { '/work/.bash_profile': profile, '/work/f': text };
+    const result = await child(['-l', 'f'], 'bash', files, home, watch);
+    expect(result).toMatchObject({ status: 1, stdout: '' });
+    expect(result.stderr).toContain(`bash: Not implemented: ${told}`);
+    expect(result.fileSystem.existsSync('/work/lock')).toBe(false);
+  }
+});
+
 /** After a command bash computes `$_`; it takes no `GROUPS=…`. The value kept is not bash's. */
 it.each([
   [':', '_', { _: '/usr/bin/bash' }],
@@ -556,21 +589,29 @@ it.runIf(process.platform === 'linux').each([
 
 /**
  * Gaps of every bash that looks for its file, a login one's profile or a line before it:
- * docs/backlog/shell/path-tilde-search.md, docs/backlog/vfs/mode-enforcement.md.
+ * docs/backlog/shell/path-tilde-search.md, docs/backlog/shell/bash-program.md,
+ * docs/backlog/vfs/mode-enforcement.md, docs/backlog/runtime-js/cwd-held-directory.md.
  */
 const bin = { 'bin/foo': 'echo bin\n' };
 const bins = { ...bin, 'b/foo': 'echo b\n' };
+const nested = { ...bin, 'b/bin/foo': 'echo nested\n' };
+const from = { 'bin/foo': 'echo "${BASH_SOURCE[0]}"\n' };
 it.runIf(process.platform === 'linux').each([
   ['PATH="~/bin:$PATH"', bin, [0, 'bin\n'], [127, '']],
   ['PATH="~/bin:$HOME/b:$PATH"', bins, [0, 'bin\n'], [0, 'b\n']],
   ['cd bin; chmod 000 foo', bin, [126, ''], [0, 'bin\n']],
   ['PATH=$HOME/bin:$PATH; chmod 000 bin/foo', bin, [127, ''], [0, 'bin\n']],
   ['PATH=$HOME/bin:$HOME/b:$PATH; chmod 000 bin/foo', bins, [0, 'b\n'], [0, 'bin\n']],
-])('a gap with and without -l: %s', async (before, given, bash, own) => {
+  ['CDPATH=$HOME/b; cd bin >/dev/null', nested, [0, 'nested\n'], [0, 'bin\n']],
+  ['PATH=$HOME/bin/:$PATH', from, [0, '/work/bin/foo\n'], [0, '/work/bin//foo\n']],
+  // Started in the directory the profile renames.
+  ['mv $HOME/bin $HOME/old', bin, [0, 'bin\n'], [127, ''], 'cd bin; '],
+  ['mv $HOME/bin $HOME/old; mv $HOME/b $HOME/bin', bins, [0, 'bin\n'], [0, 'b\n'], 'cd bin; '],
+])('a gap with and without -l: %s', async (before, given, bash, own, start = '') => {
   const files = { '.bash_profile': `${before}\n`, ...given };
   for (const argv of [
-    ['-l', 'foo'],
-    ['-c', `${before}; bash foo`],
+    start ? ['-c', `${start}bash -l foo`] : ['-l', 'foo'],
+    ['-c', `${start}${before}; bash foo`],
   ]) {
     const oracle = bashAnswer('bash', argv, { ...env, ...home }, files);
     expect([oracle.status, oracle.stdout]).toEqual(bash);
