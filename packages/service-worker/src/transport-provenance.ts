@@ -37,31 +37,28 @@ export interface VerifyPreviewUpstreamOptions {
 const DEFAULT_REFRESH_TIMEOUT_MS = 2_000;
 
 /**
- * Classify a preview probe response as real upstream vs rifty transport error,
- * verifying controller identity (before/after fetch) and refreshing the
- * controlling SW's per-SW-instance nonce on demand when the controller is
- * unverified or a 502/503 carries an unrecognized `x-rifty-preview-error`
- * marker (handles SW idle-thread restarts, double-rotation mid-probe,
- * concurrent-probe cache updates, and mid-session `controllerchange`) with
- * zero extra pings on the proven happy path. Any aborted, rotated, or
- * uncertain outcome returns `false` so readiness never invents LIVE.
+ * Who answered a preview probe: the guest `program`, rifty's `transport`, or `unsettled` — the
+ * controller or its per-SW-instance nonce changed around this answer (SW idle-thread restart,
+ * double rotation, concurrent-probe cache update, `controllerchange`, unanswered or aborted
+ * `SW_PING`) and only a fresh probe can tell. Proven happy path: zero extra pings. Never invents
+ * `program` for an uncertain answer. Workbench readiness's own reading; not for embedders.
  */
-export async function verifyPreviewUpstreamResponse(
+export async function classifyPreviewResponse(
   response: Pick<Response, 'status' | 'headers'>,
   options?: VerifyPreviewUpstreamOptions,
-): Promise<boolean> {
-  if (options?.signal?.aborted) return false;
-  if (!(response.status >= 100)) return false;
+): Promise<'program' | 'transport' | 'unsettled'> {
+  if (options?.signal?.aborted) return 'unsettled';
+  if (!(response.status >= 100)) return 'transport';
   if (options === undefined || options.container === undefined) {
-    return isPreviewUpstreamResponse(response);
+    return isPreviewUpstreamResponse(response) ? 'program' : 'transport';
   }
   const container = options.container;
-  if (container === null) return false;
+  if (container === null) return 'transport';
   const controller = container.controller;
-  if (controller === null) return false;
   if (options.controllerBefore !== undefined && controller !== options.controllerBefore) {
-    return false;
+    return 'unsettled';
   }
+  if (controller === null) return 'transport';
 
   const cached = getSwTransportErrorRecord(controller);
   const cachedToken = cached?.token;
@@ -77,35 +74,43 @@ export async function verifyPreviewUpstreamResponse(
 
   if (!proven) {
     const refreshed = await refreshSwTransportErrorToken(container, controller, options);
-    if (refreshed === null) return false;
+    if (refreshed === null) return 'unsettled';
     recordSwTransportErrorToken(controller, refreshed.token, refreshed.previewPrefix);
-    if (!isTransportStatus || !hasMarker) return true;
+    if (!isTransportStatus || !hasMarker) return 'program';
     // Controller was unproven before fetch (missing cache or prefix mismatch): a marked
     // 502/503 may belong to an earlier SW instance before this refresh -> re-probe against
     // the freshly cached token so a genuine guest-spoofed 503 succeeds on the next probe.
-    return false;
+    return 'unsettled';
   }
 
-  if (!isTransportStatus || !hasMarker) return true;
+  if (!isTransportStatus || !hasMarker) return 'program';
 
   // A concurrent probe proved or rotated the cache while this fetch was in flight ->
   // re-probe cleanly instead of comparing a possibly-stale marked 502/503 against the new cache.
   if (hasCachedTokenBefore && (tokenBefore === undefined || cachedToken !== tokenBefore)) {
-    return false;
+    return 'unsettled';
   }
 
-  if (marker === cachedToken) return false;
+  if (marker === cachedToken) return 'transport';
 
   // Non-empty marker !== cached token: either the SW thread restarted under the
   // same controller (possibly rotating more than once) or a guest spoofed the header.
   const refreshed = await refreshSwTransportErrorToken(container, controller, options);
-  if (refreshed === null) return false;
+  if (refreshed === null) return 'unsettled';
   recordSwTransportErrorToken(controller, refreshed.token, refreshed.previewPrefix);
   // If an SW instance rotation actually occurred, never classify this ambiguous
   // 502/503 as upstream (guards against double rotation A -> B(response) -> C(ping));
-  // warmup/readiness re-probes cleanly against the freshly cached token.
-  if (refreshed.token !== cachedToken) return false;
-  return isPreviewUpstreamResponse(response, refreshed.token);
+  // re-probe against the freshly cached token.
+  if (refreshed.token !== cachedToken) return 'unsettled';
+  return isPreviewUpstreamResponse(response, refreshed.token) ? 'program' : 'transport';
+}
+
+/** {@link classifyPreviewResponse} is `program`: any other outcome is `false`, so a caller re-probes or gives up. */
+export async function verifyPreviewUpstreamResponse(
+  response: Pick<Response, 'status' | 'headers'>,
+  options?: VerifyPreviewUpstreamOptions,
+): Promise<boolean> {
+  return (await classifyPreviewResponse(response, options)) === 'program';
 }
 
 interface RefreshedSwToken {
