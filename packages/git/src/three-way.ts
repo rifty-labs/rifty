@@ -213,6 +213,7 @@ async function perhapsRenamed(
     targets: Named[];
     record: (path: string, target: Named) => void;
   }[] = [];
+  const splits: (() => void)[] = [];
   /** Of a new file that is the same on both sides: what it may come from. */
   const commonSources = new Map<string, Set<string>>();
   for (const [side, other, here, there] of [
@@ -222,7 +223,7 @@ async function perhapsRenamed(
     const has = inside(side);
     // git asks where a directory went only for a file new in it, then moves all new ones below too.
     const lost = new Map<string, string[]>();
-    for (const [path] of directories ? there : []) {
+    for (const [path] of there) {
       const parent = parentOf(path);
       if (had.has(parent) && !has.has(parent)) lost.set(parent, []);
     }
@@ -230,7 +231,7 @@ async function perhapsRenamed(
       for (const [path] of there) for (const dir of directoriesOf(path)) lost.get(dir)?.push(path);
     const gone = [...base].filter(([path]) => !side.has(path));
     if (wary) {
-      for (const path of [...lost.values()].flat()) risks.add(path);
+      if (directories) for (const path of [...lost.values()].flat()) risks.add(path);
       for (const [path] of gone) if (!other.has(path)) risks.add(path);
       continue;
     }
@@ -238,28 +239,28 @@ async function perhapsRenamed(
       ([path]) => !other.has(path) || directoriesOf(path).some((dir) => lost.has(dir)),
     );
     if (!here.length || !sources.length) continue;
-    const went = new Map<string, string>();
+    const pairs: [from: string, to: string][] = [];
     const warn = (dir: string) => {
-      for (const path of lost.get(dir) ?? []) risks.add(path);
+      for (const path of (directories && lost.get(dir)) || []) risks.add(path);
       if (lost.has(dir)) lost.set(dir, []);
     };
     const record = (path: string, [name, file]: Named) => {
+      if (lost.size) pairs.push([path, name]);
       if (same(file, other.get(name)))
         commonSources.set(name, (commonSources.get(name) ?? new Set()).add(path));
       else if (!other.has(path)) risks.add(path);
-      let [from, to] = [parentOf(path), parentOf(name)];
-      const above = directoriesOf(path).filter((dir) => lost.has(dir));
-      // Below them git also stops at a directory whose files went to two.
-      const split = above.length > 0 && (went.get(from) ?? to) !== to;
-      went.set(from, to);
-      if (split) for (const dir of above) warn(dir);
       // `a/b/f` as `c/b/f`: `a/b` went to `c/b` and `a` to `c`.
-      while (from) {
+      for (let [from, to] = [parentOf(path), parentOf(name)]; from; ) {
         warn(from);
         if (nameOf(from) !== nameOf(to)) break;
         [from, to] = [parentOf(from), parentOf(to)];
       }
     };
+    // Below a lost directory git also stops at one whose files went to two places alike.
+    splits.push(() => {
+      for (const dir of scattered(pairs))
+        for (const above of [dir, ...directoriesOf(dir)]) warn(above);
+    });
     // Exact moves first, on both sides: they need no reading and no limit.
     const byId = new Map<string, string[]>();
     const key = (file: TreeFile) => `${kindOf(file)}:${file.oid}`;
@@ -279,7 +280,16 @@ async function perhapsRenamed(
       for (const path of exact) record(path, target);
       if (isFile(target[1]) && exact.length < (destinations.get(id) ?? 1)) targets.push(target);
     }
-    comparisons.push({ sources: sources.filter(([, file]) => isFile(file)), targets, record });
+    // git gives each of them one of the exact names, and none is left to compare.
+    const taken = (file: TreeFile) => {
+      const id = key(file);
+      return (destinations.get(id) ?? 0) >= (byId.get(id)?.length ?? Number.POSITIVE_INFINITY);
+    };
+    comparisons.push({
+      sources: sources.filter(([, file]) => isFile(file) && !taken(file)),
+      targets,
+      record,
+    });
   }
 
   function checkCommon() {
@@ -292,9 +302,14 @@ async function perhapsRenamed(
   if (risks.size) return [...risks].sort();
   const count = comparisons.reduce((n, c) => n + c.sources.length * c.targets.length, 0);
   if (count > 100_000) {
-    const total = (what: 'sources' | 'targets') =>
-      comparisons.reduce((n, c) => n + c[what].length, 0);
-    return { deleted: total('sources'), added: total('targets') };
+    // A file gone on both sides is one.
+    const paths = (what: 'sources' | 'targets') =>
+      new Set(
+        comparisons
+          .filter((c) => c.sources.length && c.targets.length)
+          .flatMap((c) => c[what].map(([path]) => path)),
+      ).size;
+    return { deleted: paths('sources'), added: paths('targets') };
   }
   // Choosing a single winner among duplicates can miss the source git uses.
   for (const { sources, targets, record } of comparisons) {
@@ -318,5 +333,32 @@ async function perhapsRenamed(
     }
   }
   checkCommon();
+  for (const check of splits) check();
   return [...risks].sort();
+}
+
+/** Directories of `pairs` with no one place that surely took the most of their files. */
+function scattered(pairs: [from: string, to: string][]): string[] {
+  const names = new Map<string, Set<string>>();
+  const claims = new Map<string, number>();
+  for (const [from, to] of pairs) {
+    names.set(from, (names.get(from) ?? new Set()).add(to));
+    claims.set(to, (claims.get(to) ?? 0) + 1);
+  }
+  const places = new Map<string, Map<string, { sure: number; most: number }>>();
+  for (const [from, all] of names) {
+    const dirs = new Set([...all].map(parentOf));
+    const sure = dirs.size === 1 && [...all].some((name) => claims.get(name) === 1);
+    const counts = places.get(parentOf(from)) ?? new Map();
+    places.set(parentOf(from), counts);
+    for (const dir of dirs) {
+      const { sure: n, most } = counts.get(dir) ?? { sure: 0, most: 0 };
+      counts.set(dir, { sure: n + Number(sure), most: most + 1 });
+    }
+  }
+  const settled = (counts: Map<string, { sure: number; most: number }>) =>
+    [...counts].some(([dir, { sure }]) =>
+      [...counts].every(([rival, { most }]) => rival === dir || most < sure),
+    );
+  return [...places].filter(([, counts]) => !settled(counts)).map(([dir]) => dir);
 }

@@ -14,6 +14,7 @@ async function diverge(ours: Change, theirs: Change) {
   write('a', 'first line\nsecond line\nthird line\n');
   write('x/y/z', 'deep\n');
   write('x/y/z2', 'deep, another\n');
+  write('x/y/z3', 'a third one\n');
   await both('add', '-A');
   await both('commit', '-m', 'longer');
   await both('checkout', '-b', 'side');
@@ -57,6 +58,7 @@ it('a new file above a directory that went to two places', async () => {
       write('two/n', 'nn\n');
       await both('mv', 'x/y/z', 'one/z');
       await both('mv', 'x/y/z2', 'two/z2');
+      await both('rm', 'x/y/z3');
     },
     async ({ write }) => write('x/new', 'new\n'),
   );
@@ -142,6 +144,25 @@ it.each([
     async ({ both }) => both('mv', 'x/y', 'moved'),
     async ({ write }) => write('x/new', 'new\n'),
   ],
+  [
+    'a rename both made beside a file like it',
+    async (repo) => {
+      await move(repo);
+      repo.write('similar', 'first line\nsecond line\nanother\n');
+    },
+    move,
+  ],
+  [
+    'a new file above a directory whose files mostly went to one place',
+    async ({ both, write }) => {
+      write('one/n', 'n\n');
+      write('two/n', 'nn\n');
+      await both('mv', 'x/y/z', 'one/z');
+      await both('mv', 'x/y/z2', 'one/z2');
+      await both('mv', 'x/y/z3', 'two/z3');
+    },
+    async ({ write }) => write('x/new', 'new\n'),
+  ],
 ] as [string, Change, Change][])('still merges %s', async (_, ours, theirs) => {
   const { oracle, rifty, reread } = await diverge(ours, theirs);
   expect(oracle('merge', 'side').status).toBe(0);
@@ -208,6 +229,53 @@ it.each([true, false])(
     expect(state()).toEqual(before);
   },
 );
+
+it('files of a removed directory still compete for a name without directory renames', async () => {
+  const { both, write, oracle, rifty, state } = await pair();
+  const lines = (...groups: [string, number][]) =>
+    groups.flatMap(([name, n]) => Array.from({ length: n }, (_, i) => `${name} ${i}\n`)).join('');
+  write('a', lines(['shared', 6], ['own', 4]));
+  write('d/b', lines(['shared', 6], ['new', 3], ['old', 1]));
+  await both('rm', 'd/e');
+  await both('add', '-A');
+  await both('commit', '-m', 'more');
+  await both('checkout', '-b', 'side');
+  await both('rm', 'a', 'd/b');
+  write('m', lines(['shared', 6], ['new', 3], ['last', 1]));
+  await both('add', '-A');
+  await both('commit', '-m', 'side');
+  await both('checkout', 'main');
+  await both('rm', 'a');
+  write('m', lines(['shared', 6], ['new', 3], ['last', 1]));
+  write('d/new', 'new\n');
+  await both('add', '-A');
+  await both('commit', '-m', 'ours');
+  await both('config', 'merge.directoryRenames', 'false');
+  expect(oracle('merge', 'side').stdout).toContain('CONFLICT (rename/delete)');
+  const before = state();
+  expect((await rifty('merge', 'side')).stderr).toContain('git.merge.rename-conflict');
+  expect(state()).toEqual(before);
+});
+
+it('files moved alike on both sides are not compared', async () => {
+  const { oracle, rifty, write, takeOver, reread } = await pair();
+  const run = (...args: string[]) => expect(oracle(...args).status).toBe(0);
+  for (let i = 0; i < 500; i++) write(`src/${i}`, `original ${i}\n`);
+  run('add', '.');
+  run('commit', '-m', 'files');
+  run('checkout', '-b', 'side');
+  run('mv', 'src', 'dst');
+  run('commit', '-m', 'side');
+  run('checkout', 'main');
+  run('mv', 'src', 'dst');
+  for (let i = 0; i < 201; i++) write(`extra/${i}`, `independent ${i}\n`);
+  run('add', '.');
+  run('commit', '-m', 'ours');
+  takeOver();
+  run('merge', 'side');
+  expect(await rifty('merge', 'side')).toMatchObject({ status: 0 });
+  expect(reread('rev-parse', 'HEAD^{tree}')).toEqual(oracle('rev-parse', 'HEAD^{tree}'));
+});
 
 it.each([false, true])('large shared deletion (exact move %s)', async (exact) => {
   const { oracle, rifty, write, takeOver, state } = await pair();
