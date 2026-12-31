@@ -558,3 +558,339 @@ export default { plugins: [{ name: 'gen', configureServer() { fs.appendFileSync(
     generated: 'export {};export {};',
   });
 });
+
+// Stop is a terminal's Ctrl-C: SIGINT to the command's whole group, each process with its own
+// listeners — a child its parent does not signal too.
+const GROUP_CHILD = `process.on('SIGINT', () => { console.log('child: SIGINT'); require('node:fs').writeFileSync('cleanup.txt', 'by the child'); process.exit(5); });
+setInterval(() => {}, 1000); console.log('child up');`;
+const GROUP_PARENT = `const c = require('node:child_process').spawn('node', ['child.cjs'], { stdio: 'inherit' });
+process.on('SIGINT', () => console.log('parent: SIGINT'));
+c.on('exit', (code) => { console.log('parent: child exit ' + code); process.exitCode = code; });`;
+/** Starts its child again unless it is stopping: it hears Stop before it sees the child end. */
+const GROUP_SUPERVISOR = `const { spawn } = require('node:child_process'); let stopping = false; let starts = 0;
+const start = () => { starts += 1; const c = spawn('node', ['plain.cjs'], { stdio: 'inherit' });
+  c.on('exit', (code, signal) => { if (stopping) return console.log('stopped ' + signal); console.log('crashed ' + signal); if (starts < 3) start(); }); return c; };
+const c = start(); process.on('SIGINT', () => { stopping = true; c.kill('SIGINT'); });`;
+const PLAIN_CHILD = `setInterval(() => {}, 1000); console.log('child up');`;
+/** Its child is in a group of its own: it finishes. */
+const GROUP_DETACHING = `const c = require('node:child_process').spawn('node', ['finishes.cjs'], { stdio: 'inherit', detached: true });
+process.on('SIGINT', () => console.log('parent: SIGINT'));
+c.on('exit', (code) => { process.exitCode = code; });`;
+const FINISHES = `setTimeout(() => { require('node:fs').writeFileSync('cleanup.txt', 'finished'); process.exit(6); }, 300); console.log('child up');`;
+/** Its listener starts a child to clean up, which came after Stop. */
+const GROUP_CLEANING = `const { spawn } = require('node:child_process');
+spawn('node', ['plain.cjs'], { stdio: 'inherit' });
+process.on('SIGINT', () => spawn('node', ['finishes.cjs'], { stdio: 'inherit' }).on('exit', (code) => { process.exitCode = code; }));`;
+/** Its child hears `signal` while its own listener still works, not after it. */
+const BUSY_PARENT = (signal: string, ms: number) =>
+  `const fs = require('node:fs'); let done; const c = require('node:child_process').spawn('node', ['busy-child.cjs'], { stdio: 'inherit' });
+process.on('${signal}', () => { done = Date.now() + ${ms}; while (Date.now() < done); });
+c.on('exit', (code) => { console.log('child ' + code + ', heard before its parent was done: ' + (Number(fs.readFileSync('heard-at', 'utf8')) < done)); });`;
+const BUSY_CHILD = `for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { const at = Date.now(); require('node:fs').writeFileSync('heard-at', String(at)); process.exit(4); });
+setInterval(() => {}, 1000); console.log('child up');`;
+/** Its listener's jobs run in Node's order. */
+const OWN_LISTENER = `process.on('SIGINT', () => {
+  const ran = []; Promise.resolve().then(() => ran.push('promise')); process.nextTick(() => ran.push('tick'));
+  setTimeout(() => { console.log(ran.join()); process.exit(5); }, 0);
+});
+setInterval(() => {}, 1000); console.log('up');`;
+
+/** Node under a terminal's Ctrl-C `after` ms past the first `at` on its stdout; status as a shell's `$?`. */
+async function ctrlCOnNode(
+  files: Readonly<Record<string, string>>,
+  entry: string,
+  at: string,
+  after = 0,
+): Promise<{ stdout: string; stderr: string; exitCode: number | null; cleanup: string | null }> {
+  const cwd = await mkdtemp(join(tmpdir(), 'rifty-stop-group-'));
+  try {
+    for (const [name, source] of Object.entries(files)) await writeFile(join(cwd, name), source);
+    const child = spawn(process.execPath, [entry], {
+      cwd,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true,
+      env: { PATH: process.env.PATH, HOME: cwd },
+    });
+    const ctrlC = () => process.kill(-(child.pid as number), 'SIGINT');
+    let stdout = '';
+    let stderr = '';
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    child.stdout.on('data', (chunk) => {
+      const before = stdout;
+      stdout += chunk;
+      if (before.includes(at) || !stdout.includes(at)) return;
+      if (after === 0) ctrlC();
+      else setTimeout(ctrlC, after);
+    });
+    const exitCode = await new Promise<number | null>((done) =>
+      child.on('close', (code, signal) => done(signal === 'SIGINT' ? 130 : code)),
+    );
+    const cleanup = await readFile(join(cwd, 'cleanup.txt'), 'utf8').catch(() => null);
+    return { stdout, stderr, exitCode, cleanup };
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+
+/** Its sorted lines, status, and the cleanup file. */
+async function groupOnNode(files: Readonly<Record<string, string>>, entry: string, at: string) {
+  const { stdout, exitCode, cleanup } = await ctrlCOnNode(files, entry, at);
+  return { lines: stdout.trim().split('\n').sort(), exitCode, cleanup };
+}
+
+test('no-COI Stop: a child its parent waits for hears it, as in Node', async ({ page }) => {
+  test.setTimeout(60_000);
+  const files = {
+    'child.cjs': GROUP_CHILD,
+    'parent.cjs': GROUP_PARENT,
+    'own.cjs': OWN_LISTENER,
+    'supervisor.cjs': GROUP_SUPERVISOR,
+    'plain.cjs': PLAIN_CHILD,
+    'detaching.cjs': GROUP_DETACHING,
+    'finishes.cjs': FINISHES,
+    'cleaning.cjs': GROUP_CLEANING,
+    'busy.cjs': BUSY_PARENT('SIGINT', 500),
+    'busy-child.cjs': BUSY_CHILD,
+  };
+  const entries: ReadonlyArray<readonly [string, string]> = [
+    ['parent', 'child up'],
+    ['own', 'up'],
+    ['supervisor', 'child up'],
+    ['detaching', 'child up'],
+    ['cleaning', 'child up'],
+    ['busy', 'child up'],
+  ];
+  const node: Record<string, Awaited<ReturnType<typeof groupOnNode>>> = {};
+  for (const [name, at] of entries) node[name] = await groupOnNode(files, `${name}.cjs`, at);
+  expect(node.parent).toEqual({
+    lines: ['child up', 'child: SIGINT', 'parent: SIGINT', 'parent: child exit 5'],
+    exitCode: 5,
+    cleanup: 'by the child',
+  });
+  expect(node.own).toMatchObject({ lines: ['tick,promise', 'up'], exitCode: 5 });
+  expect(node.supervisor?.lines).toEqual(['child up', 'stopped SIGINT']);
+  expect(node.detaching).toMatchObject({ exitCode: 6, cleanup: 'finished' });
+  expect(node.cleaning).toMatchObject({ exitCode: 6, cleanup: 'finished' });
+  expect(node.busy).toEqual({
+    lines: ['child 4, heard before its parent was done: true', 'child up'],
+    exitCode: 0,
+    cleanup: null,
+  });
+  await page.goto('/no-coi-harness.html');
+  const rifty = await page.evaluate(
+    async ({ root, files, entries }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      const project = sandbox.project({ root: '/app' });
+      for (const [name, source] of Object.entries(files)) await project.fs.writeFile(name, source);
+      const ends: Record<string, unknown> = {};
+      for (const [name, at] of entries) {
+        const run = project.run(`node ${name}.cjs`);
+        let text = '';
+        run.onOutput(({ chunk }: { chunk: string }) => {
+          const before = text;
+          text += chunk;
+          if (!before.includes(at) && text.includes(at)) void run.stop();
+        });
+        const { status, exitCode, stdout } = await run.completion;
+        const cleanup = await project.fs.readFile('cleanup.txt', 'utf8').catch(() => null);
+        await project.fs.rm('cleanup.txt', { force: true });
+        ends[name] = { status, lines: stdout.trim().split('\n').sort(), exitCode, cleanup };
+      }
+      sandbox.dispose();
+      return ends;
+    },
+    { root, files, entries },
+  );
+  const { busy, ...rest } = rifty;
+  const { busy: _, ...nodeRest } = node;
+  expect(rest).toEqual(
+    Object.fromEntries(
+      Object.entries(nodeRest).map(([name, end]) => [name, { status: 'cancelled', ...end }]),
+    ),
+  );
+  // Declared (compat process.md, "Handler dispatch and exit status in no-COI project commands and
+  // runBin"): the child of a parent whose SIGINT listener still works hears it once that is done.
+  // Red: rifty has changed; as Node now, its sentence there and this row go.
+  expect.soft(busy, 'declared busy: changed? compat process.md').toEqual({
+    status: 'cancelled',
+    lines: ['child 4, heard before its parent was done: false', 'child up'],
+    exitCode: 0,
+    cleanup: null,
+  });
+});
+
+/** Hears all three, then ends. */
+const TIMED_CHILD = `let heard = 0;
+for (const signal of ['SIGTERM', 'SIGCONT', 'SIGHUP']) process.on(signal, () => {
+  console.log(signal);
+  if (signal === 'SIGCONT') require('node:fs').writeFileSync('continued', '');
+  if (++heard === 3) process.exit(0);
+});
+setInterval(() => {}, 1000); console.log('up');`;
+/** At SIGTERM it gives `timeout`'s SIGCONT up to a second to reach the child, then signals it itself. */
+const TIMED_PARENT = `const c = require('node:child_process').spawn('node', ['timed-child.cjs'], { stdio: 'inherit' });
+process.on('SIGTERM', () => {
+  const end = Date.now() + 1000;
+  while (Date.now() < end && !require('node:fs').existsSync('continued'));
+  c.kill('SIGHUP');
+});`;
+
+test('no-COI timeout: its signals reach a child at once and in order, as in Node', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const files = {
+    'timed-child.cjs': TIMED_CHILD,
+    'timed-parent.cjs': TIMED_PARENT,
+    'busy.cjs': BUSY_PARENT('SIGTERM', 1000),
+    'busy-child.cjs': BUSY_CHILD,
+  };
+  const lines = ['timed-parent.cjs', 'busy.cjs'];
+  const onNode = async (entry: string) => {
+    const cwd = await mkdtemp(join(tmpdir(), 'rifty-timeout-'));
+    try {
+      for (const [name, source] of Object.entries(files)) await writeFile(join(cwd, name), source);
+      const child = spawn('timeout', ['3', process.execPath, entry], {
+        cwd,
+        stdio: ['ignore', 'pipe', 'inherit'],
+      });
+      let stdout = '';
+      child.stdout.on('data', (chunk) => {
+        stdout += chunk;
+      });
+      const exitCode = await new Promise<number | null>((done) => child.on('close', done));
+      return { exitCode, stdout };
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  };
+  const node = await Promise.all(lines.map(onNode));
+  expect(node).toEqual([
+    { exitCode: 124, stdout: 'up\nSIGTERM\nSIGCONT\nSIGHUP\n' },
+    { exitCode: 124, stdout: 'child up\nchild 4, heard before its parent was done: true\n' },
+  ]);
+  await page.goto('/no-coi-harness.html');
+  const rifty = await page.evaluate(
+    async ({ root, files, lines }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      const project = sandbox.project({ root: '/app' });
+      for (const [name, source] of Object.entries(files)) await project.fs.writeFile(name, source);
+      const ends = [];
+      for (const entry of lines) {
+        const { exitCode, stdout } = await project.run(`timeout 3 node ${entry}`).completion;
+        ends.push({ exitCode, stdout });
+      }
+      sandbox.dispose();
+      return ends;
+    },
+    { root, files, lines },
+  );
+  expect(rifty).toEqual(node);
+});
+
+// What Stop's order keeps (B13, review round 7 of #2160): the listener sends first, a throw in it is
+// the program's, and what was due before Stop came runs before the listener.
+const R7_BUSY = (ms: number) => `{ const end = Date.now() + ${ms}; while (Date.now() < end); }`;
+const R7_CP = `const cp = require('node:child_process');`;
+const R7_LATER = 'setTimeout(() => process.exit(3), 300)';
+/** At the child's `go` it says `up`, then works 800 ms. */
+const R7_UP = `let b = false; const busy = (d) => { if (b || !String(d).includes('go')) return; b = true; console.log('up'); ${R7_BUSY(800)} console.log('work done'); };`;
+const R7_FILES: Readonly<Record<string, string>> = {
+  'plain.cjs': PLAIN_CHILD,
+  'by-pid.cjs': `const c = require('node:child_process').spawn('node', ['plain.cjs'], { stdio: 'inherit' });
+process.on('SIGINT', () => process.kill(c.pid, 'SIGINT')); c.on('exit', (code, s) => console.log('exit ' + code + ' ' + s));`,
+  'throws.cjs': `process.on('SIGINT', () => { process.nextTick(() => process.exit(0)); throw new Error('boom'); }); setInterval(() => {}, 1000); console.log('up');`,
+  'timer.cjs': `process.on('SIGINT', () => { console.log('int'); process.exit(3); }); setTimeout(() => console.log('timer'), 10); console.log('up'); ${R7_BUSY(700)}`,
+  'ended.cjs': `${R7_CP} ${R7_UP} const c = cp.spawn('node', ['ends.cjs']); c.stdout.on('data', busy); c.on('exit', (code, s) => console.log('child exit ' + code + ' ' + s)); process.on('SIGINT', () => { console.log('int'); ${R7_LATER}; });`,
+  'ends.cjs': `console.log('go'); setTimeout(() => process.exit(6), 80);`,
+  'data.cjs': `${R7_CP} ${R7_UP} const c = cp.spawn('node', ['says.cjs']); c.stdout.on('data', (d) => { if (String(d).includes('go')) busy(d); else console.log('data ' + String(d).trim()); }); process.on('SIGINT', () => { console.log('int'); ${R7_LATER}; });`,
+  'says.cjs': `process.on('SIGINT', () => {}); console.log('go'); setTimeout(() => console.log('late'), 80); setTimeout(() => process.exit(), 4000);`,
+  'ipc.cjs': `${R7_CP} ${R7_UP} const c = cp.fork('sends.cjs'); c.on('message', (m) => { if (m === 'go') busy(m); else console.log('message ' + m); }); process.on('SIGINT', () => { console.log('int'); ${R7_LATER}; });`,
+  'sends.cjs': `process.on('SIGINT', () => {}); process.send('go'); setTimeout(() => process.send('late'), 80); setTimeout(() => process.exit(), 4000);`,
+};
+/** Each is stopped 300 ms after its `at`. */
+const R7_ENTRIES: ReadonlyArray<readonly [string, string]> = [
+  ['by-pid', 'child up'],
+  ['throws', 'up'],
+  ['timer', 'up'],
+  ['ended', 'up'],
+  ['data', 'up'],
+  ['ipc', 'up'],
+];
+
+test('no-COI Stop: the listener first, then what it left to its children, as in Node', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const node: Record<string, unknown> = {};
+  for (const [name, at] of R7_ENTRIES) {
+    const { stdout, stderr, exitCode } = await ctrlCOnNode(R7_FILES, `${name}.cjs`, at, 300);
+    node[name] = { stdout, exitCode, error: /Error: .*/.exec(stderr)?.[0] ?? null };
+  }
+  expect(node).toEqual({
+    'by-pid': { stdout: 'child up\nexit null SIGINT\n', exitCode: 0, error: null },
+    throws: { stdout: 'up\n', exitCode: 1, error: 'Error: boom' },
+    timer: { stdout: 'up\ntimer\nint\n', exitCode: 3, error: null },
+    ended: { stdout: 'up\nwork done\nchild exit 6 null\nint\n', exitCode: 3, error: null },
+    data: { stdout: 'up\nwork done\ndata late\nint\n', exitCode: 3, error: null },
+    ipc: { stdout: 'up\nwork done\nmessage late\nint\n', exitCode: 3, error: null },
+  });
+  await page.goto('/no-coi-harness.html');
+  const rifty = await page.evaluate(
+    async ({ root, files, entries }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      const project = sandbox.project({ root: '/app' });
+      for (const [name, source] of Object.entries(files)) await project.fs.writeFile(name, source);
+      const ends: Record<string, unknown> = {};
+      for (const [name, at] of entries) {
+        const run = project.run(`node ${name}.cjs`);
+        let text = '';
+        run.onOutput(({ chunk, stream }: { chunk: string; stream: string }) => {
+          if (stream !== 'stdout') return;
+          const before = text;
+          text += chunk;
+          if (!before.includes(at) && text.includes(at)) setTimeout(() => void run.stop(), 300);
+        });
+        const { status, exitCode, stdout, stderr } = await run.completion;
+        ends[name] = { status, stdout, exitCode, error: /Error: .*/.exec(stderr)?.[0] ?? null };
+      }
+      sandbox.dispose();
+      return ends;
+    },
+    { root, files: R7_FILES, entries: R7_ENTRIES },
+  );
+  expect(rifty).toEqual(
+    Object.fromEntries(
+      Object.entries(node).map(([name, end]) => [
+        name,
+        { status: 'cancelled', ...(end as object) },
+      ]),
+    ),
+  );
+});
