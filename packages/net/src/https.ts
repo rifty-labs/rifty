@@ -26,7 +26,7 @@ import {
 } from './http/server.ts';
 import { WebSocketUpgradeSocket } from './http/upgrade-socket.ts';
 import { HttpsAgent as Agent } from './https-agent.ts';
-import { askTls, isPageRequest } from './https-page.ts';
+import { askTls, askTlsForPage, isPageRequest } from './https-page.ts';
 import {
   Server as NetServer,
   type ServerOptions,
@@ -144,7 +144,7 @@ function defineServer(): HttpServerConstructor {
     agent ??= new Agent({ keepAlive: true });
     // The certificate is taken as it is: the user opens their own project.
     const to = { host: 'localhost', port: this._handle?.port ?? 0, rejectUnauthorized: false };
-    return askTls(to, request, agent, (options) => ask(options as HttpsRequestOptions));
+    return askTlsForPage(to, request, agent, (options) => ask(options as HttpsRequestOptions));
   };
   return Server as unknown as HttpServerConstructor;
 }

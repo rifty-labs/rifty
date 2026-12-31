@@ -1,0 +1,1 @@
+- `startBin()` resolves once its preview's files have come too: they no longer load through the service worker afterwards, where one fetched in the stop of an outgoing worker held a service worker update back.

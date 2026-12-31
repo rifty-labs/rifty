@@ -123,6 +123,7 @@ it("a timer's own event: the rest of its phase runs first, once, whenever the ho
   const out: string[] = [];
   const { setTimeout, setImmediate, clearTimeout } = realm.timers;
   const { nextTick } = realm.process.riftyProcess;
+  stopped = performance.now(); // All armed in one ms: their order is of their delays.
   const first = new Promise<void>((done) => {
     setTimeout(() => {
       out.push('T1');
@@ -147,6 +148,7 @@ it("a timer's own event: the rest of its phase runs first, once, whenever the ho
     clearTimeout(cleared);
     moved.refresh();
   }, 6);
+  stopped = undefined;
   ahead += 16; // All are due when T1 runs; the host has the rest for later.
   await first.then(() => {}); // Behind the job.
   while (tasks.length > 0) tasks.shift()?.(); // Still T1's turn of the host: no message came.
@@ -246,6 +248,7 @@ it("a program's own `sort` and `max` change no order", async () => {
   const out: string[] = [];
   const { setTimeout } = realm.timers;
   const { sort } = Array.prototype;
+  stopped = performance.now(); // All armed in one ms: their order is of their delays.
   const first = new Promise<void>((done) => {
     setTimeout(() => {
       out.push('T1');
@@ -255,6 +258,7 @@ it("a program's own `sort` and `max` change no order", async () => {
   });
   setTimeout(() => out.push('T3'), 5);
   setTimeout(() => out.push('T2'), 3);
+  stopped = undefined;
   ahead += 8; // All are due when T1 runs.
   vi.spyOn(Math, 'max').mockReturnValue(0);
   vi.spyOn(Array.prototype, 'sort').mockImplementation(function (this: unknown[], by) {

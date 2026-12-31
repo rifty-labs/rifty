@@ -277,7 +277,7 @@ interface Bound extends Required<Pick<MakeGitOptions, 'fs' | 'dir' | 'http' | 'c
 function gitOver(opts: MakeGitOptions, bound: Bound, disk: OperationFs): Git {
   const { compared: carrier, stored } = readsAsGit(disk, opts.dir);
   // isomorphic-git types fs as a union of callback and promise clients.
-  const shown = (from: GitFs) => withShownConfig(from, opts.dir);
+  const shown = (from: GitFs) => ({ ...withShownConfig(from, opts.dir), unshown: from });
   const shownFs = shown(carrier.fs);
   const fs = shownFs as unknown as FsClient;
   const statusFs = () => shown(carrier.statusFs());
