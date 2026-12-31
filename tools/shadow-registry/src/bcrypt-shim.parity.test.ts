@@ -86,8 +86,8 @@ describe('bcrypt shim vs native bcrypt 6.0.0', () => {
   // Every edge of native's key length: 72 bytes used, 8 bits kept for $2$ and $2a$ (its NUL counted), 16 bits
   // of the key stream. Unlike bytes: one byte repeated hides a wrong length.
   const LENGTHS = [
-    0, 1, 71, 72, 73, 254, 255, 256, 257, 258, 326, 327, 328, 329, 510, 511, 512, 513, 514, 65535,
-    65536, 65537,
+    0, 1, 71, 72, 73, 254, 255, 256, 257, 258, 326, 327, 328, 329, 400, 510, 511, 512, 513, 514,
+    65535, 65536, 65537,
   ];
   it.each(['$2$', '$2a$', '$2b$'].flatMap((version) => LENGTHS.map((n) => [version, n] as const)))(
     'under %s a Buffer of %i unlike bytes hashes and compares as native',

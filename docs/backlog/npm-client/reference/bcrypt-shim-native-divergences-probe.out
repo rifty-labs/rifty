@@ -76,6 +76,14 @@ $1$ hashSync | native | ok $2$04$abcdefghijklmnopqrstuuBzzIgyKkz7xMWYSzkIjUSnxEQ
 $1$ hashSync | shim | throws Invalid salt version: $1
 hash(buffer, 4), the buffer then changed: hash of | native | resolves b
 hash(buffer, 4), the buffer then changed: hash of | shim | resolves a
+genSaltSync(260) | native | ok $2b$04$
+genSaltSync(260) | shim | ok $2b$31$
+hashSync('a', $2b$4a$ salt) | native | ok $2b$04$abcdefghijklmnopqrstuuMFdJu9yVgmagVAIC24fOZkaFqd3s9JC
+hashSync('a', $2b$4a$ salt) | shim | ok $2b$NaN$abcdefghijklmnopqrstuu2is4iMH42p2wuNs7El8dwehXYG5mCO.
+compareSync('a', its $2b$ hash + NUL x) | native | ok true
+compareSync('a', its $2b$ hash + NUL x) | shim | ok false
+$2b$ 130 MiB Buffer hashSync | native | ok $2b$04$abcdefghijklmnopqrstuuOXg89pgYxYFU0P08NmF9aBrMU8l11va
+$2b$ 130 MiB Buffer hashSync | shim | throws Invalid array length
 compareSync('a', $2b$31$ hash) | native | ok false
 compareSync('a', $2b$31$ hash) | shim | ok not run, 2^31 rounds
 hashSync('a', 32) | native | throws Invalid salt. Salt must be in the form of: $Vers$log2(NumRounds)$saltvalue

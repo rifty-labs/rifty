@@ -79,6 +79,10 @@ const rows = {
     data[0] = 98;
     return hash.then((h) => (sides.native.compareSync('a', h) ? 'a' : 'b'));
   },
+  'genSaltSync(260)': (b) => b.genSaltSync(260).slice(0, 7),
+  "hashSync('a', $2b$4a$ salt)": (b) => b.hashSync('a', '$2b$4a$abcdefghijklmnopqrstuu'),
+  "compareSync('a', its $2b$ hash + NUL x)": (b) => b.compareSync('a', `${HASH}\0x`),
+  '$2b$ 130 MiB Buffer hashSync': (b) => b.hashSync(Buffer.alloc(130 * 2 ** 20, 7), salt('b')),
   // The shim runs 2^31 rounds: not run here.
   "compareSync('a', $2b$31$ hash)": (b) =>
     b === sides.native ? b.compareSync('a', HASH.replace('$04$', '$31$')) : 'not run, 2^31 rounds',

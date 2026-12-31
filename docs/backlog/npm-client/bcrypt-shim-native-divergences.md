@@ -3,7 +3,7 @@ area: npm-client
 status: draft
 title: The bcrypt shim answers some inputs unlike native bcrypt 6.0.0
 created: 2026-12-31
-why: a project with `bcrypt` gets `bcrypt.js` over `bcryptjs@3.0.3`. It stores a hash native bcrypt does not reproduce for a string with a lone surrogate, or of 255+ bytes under a `$2a$` or `$2$` salt; a cost of 31 or more, which native refuses at once, runs 2^31 rounds; a malformed 60-character hash makes `compare` fail where native answers `false`; a call without a salt hashes or never calls back; negative, infinite or fractional rounds, `$2$`/`$2y$`, `genSalt`'s minor, `getRounds` of a non-hash and the argument errors differ too.
+why: a project with `bcrypt` gets `bcrypt.js` over `bcryptjs@3.0.3`. It stores a hash native bcrypt does not reproduce for a string with a lone surrogate, or of 255+ bytes under a `$2a$` or `$2$` salt; a cost of 31 or more, which native refuses at once, runs 2^31 rounds; a malformed 60-character hash makes `compare` fail where native answers `false`; a call without a salt hashes or never calls back; negative, infinite, fractional or 256 and more rounds, a cost that is not two digits, a `$2b$` Buffer of 130 MiB, `$2$`/`$2y$`, `genSalt`'s minor, `getRounds` of a non-hash and the argument errors differ too.
 user_story: As a developer whose registration code hashes user input with `bcrypt`, I want the hash rifty stores to verify under native bcrypt, but today a password with a lone surrogate hashes to another string.
 sources: [docs/backlog/npm-client/reference/bcrypt-shim-native-divergences-probe.mjs, docs/backlog/npm-client/reference/bcrypt-shim-native-divergences-probe.out]
 code: [tools/shadow-registry/src/bcrypt-shim.ts, docs/public/compat/incompatible-packages.md]
@@ -27,10 +27,12 @@ from `tools/shadow-registry`), salt `$2<v>$04$abcdefghijklmnopqrstuu`:
 | `hash('a', cb)`, `compare('a', cb)` | `cb(Error)` | `cb` never called, the returned promise rejects |
 | `hash('a', $2b$, 5)`, `genSalt('4')` | rejects | throws at the call |
 | `genSaltSync(4.5)`, `hashSync('a', 4.5)` | `$2b$04$…`, a hash | `$2b$04.5$…`, throws `Missing salt rounds` |
-| `genSaltSync(-1)`, `genSaltSync(Infinity)` | `$2b$31$…`, `$2b$04$…` | `$2b$04$…`, `$2b$31$…` |
+| `genSaltSync(-1)`, `genSaltSync(Infinity)`, `genSaltSync(260)` | `$2b$31$…`, `$2b$04$…`, `$2b$04$…` (rounds kept in 8 bits) | `$2b$04$…`, `$2b$31$…`, `$2b$31$…` |
 | `hashSync('a', -1)` | throws `Invalid salt. …` | `$2b$04$…` |
 | `genSalt(null)` | `$2b$10$…` | throws `illegal arguments: object` |
-| `hashSync('a', '$2b$0a$…')` | throws `Invalid salt. …` | `$2b$NaN$…` |
+| `hashSync('a', '$2b$0a$…')`, `hashSync('a', '$2b$4a$…')` | throws `Invalid salt. …`, a `$2b$04$…` hash (`atoi`) | `$2b$NaN$…` for both |
+| `compareSync('a', <its $2b$ hash> + '\0x')` | `true` (`strcmp`) | `false` |
+| `hashSync(<Buffer of 130 MiB>, $2b$)` | a hash | throws `Invalid array length` (every byte goes into an array, 72 are used) |
 | `hashSync('a', '$2b$04$a*c…')` | a hash | throws `Illegal salt length: 0 != 16` |
 | `getRounds('no')`, `getRounds('$2b$00$')` | throws `invalid hash provided` | `NaN`, `0` |
 | `genSalt('4', cb)` | `cb(Error)` | throws at the call |
