@@ -71,7 +71,7 @@ ${n}`,file:`# npm resolution error report
 ${Qo(s,t,1/0)}
 
 ${n}`}};gm.exports={explain:Qo,report:B$}});var Sm=g((m_,Em)=>{var{resolve:H$,relative:ym}=L(),V$=yi(),{minimatch:vm}=ue(),X$=Ae(),bm=s=>s.split("\\").join("/"),K$=async(s,{path:e,includeWorkspaceRoot:t,relativeFrom:i})=>{let{content:r}=await X$.normalize(e),n=await V$({cwd:e,pkg:r}),o=new Map;t&&o.set(r.name,e),s.length||(o=new Map([...o,...n]));for(let a of s)for(let[l,c]of n.entries()){let h=ym(i,c);a.startsWith("./")&&(h=`./${h}`);let u=ym(e,a);(a===l||H$(i,a)===c||vm(h,`${bm(u)}/*`)||vm(h,`${bm(a)}/*`))&&o.set(l,c)}if(!o.size){let a="!";throw s.length&&(a=`:
- ${s.reduce((l,c)=>`${l} --workspace=${c}`,"")}`),new Error(`No workspaces found${a}`)}return o};Em.exports=K$});exports.Arborist=sm();exports.optionalSet=Do();exports.calcDepFlags=gs();exports.checkPlatform=Zi().checkPlatform;exports.lockKeyOrder=St().keyOrder;exports.stringifyNicely=$o();exports.npa=le();exports.pickManifest=cm();exports.PackageJson=Ae();exports.eresolve=wm();exports.getWorkspaces=Sm();
+ ${s.reduce((l,c)=>`${l} --workspace=${c}`,"")}`),new Error(`No workspaces found${a}`)}return o};Em.exports=K$});exports.Arborist=sm();exports.optionalSet=Do();exports.calcDepFlags=gs();exports.installChecks=Zi();exports.lockKeyOrder=St().keyOrder;exports.stringifyNicely=$o();exports.npa=le();exports.pickManifest=cm();exports.PackageJson=Ae();exports.eresolve=wm();exports.getWorkspaces=Sm();
 
 return exports;
 }

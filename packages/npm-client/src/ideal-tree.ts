@@ -76,8 +76,8 @@ export interface Npm {
   lockText(lock: object): string;
   /** An optional package failed: marks it and all that goes with it `inert`, and names them. */
   dropOptional(node: ArboristNode): ReadonlySet<ArboristNode>;
-  /** Its `os`, `cpu` and `libc` let npm install it here. */
-  fitsPlatform(node: ArboristNode): boolean;
+  /** Its `engines`, `os`, `cpu` and `libc` let npm install it here, were it optional. */
+  fits(node: ArboristNode): boolean;
 }
 
 type NpmManifest = Record<string, unknown> & {
@@ -163,13 +163,14 @@ export function createNpm(host: NpmHost): Npm {
       for (const gone of set) gone.inert = true;
       return set;
     },
-    fitsPlatform(node) {
+    fits({ package: pkg }) {
+      // As Arborist's `#checkEngineAndPlatform`: whatever is thrown, a malformed field's TypeError too.
       try {
-        npm.checkPlatform(node.package, false, PLATFORM);
+        npm.installChecks.checkEngine(pkg, NPM_VERSION, NODE_VERSION, false);
+        npm.installChecks.checkPlatform(pkg, false, PLATFORM);
         return true;
-      } catch (error) {
-        if ((error as { code?: unknown }).code === 'EBADPLATFORM') return false;
-        throw error;
+      } catch {
+        return false;
       }
     },
   };

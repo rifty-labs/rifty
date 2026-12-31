@@ -10,6 +10,27 @@ const one = { '1.0.0': {} };
 const needs = { '1.0.0': { dependencies: { '@acme/s404': '1.0.0' } } };
 const on = (os: string[]) => ({ '1.0.0': { os, dependencies: { '@acme/s404': '1.0.0' } } });
 const win = on(['win32']);
+/** npm with the key does not install them either: `@acme/s404` is not why they are left out. */
+const unfit: Record<string, object> = {
+  engines: { os: ['linux'], engines: { node: '<10' } },
+  'cpu-wasm': { cpu: ['wasm'] },
+  musl: { libc: ['musl'] },
+  'needs-win': { os: ['linux'], dependencies: { 'only-win': '1.0.0' } },
+  'needs-engines': { os: ['linux'], dependencies: { 'only-old': '1.0.0' } },
+  'needs-deep': { os: ['linux'], dependencies: { 'wants-win': '1.0.0' } },
+  // npm's own check throws a TypeError of these.
+  'os-true': { os: true },
+  'cpu-number': { cpu: 123 },
+};
+const unfitNeedingKey = Object.fromEntries(
+  Object.entries(unfit).map(([name, manifest]) => {
+    const { dependencies } = manifest as { dependencies?: object };
+    return [
+      name,
+      { '1.0.0': { ...manifest, dependencies: { '@acme/s404': '1.0.0', ...dependencies } } },
+    ];
+  }),
+);
 const wants = { '1.0.0': { optionalDependencies: { '@acme/s404': '1.0.0' } } };
 const wantsPlain = { '1.0.0': { optionalDependencies: { plain: '2.0.0' } } };
 const needsKey: Record<string, number> = {
@@ -23,6 +44,10 @@ beforeAll(async () => {
     {
       ...{ plain: { '2.0.0': {}, ...one }, win, 'wants-plain': wantsPlain },
       ...{ linux: on(['linux']), 'not-win': on(['!win32']) },
+      ...unfitNeedingKey,
+      'only-win': { '1.0.0': { os: ['win32'] } },
+      'only-old': { '1.0.0': { engines: { node: '<10' } } },
+      'wants-win': { '1.0.0': { dependencies: { 'only-win': '1.0.0' } } },
       ...{ '@acme/s401': one, '@acme/s403': one, '@acme/s404': one },
       ...{
         '@acme/archive': one,
@@ -201,14 +226,15 @@ it('says nothing of what a package of another platform needs', async () => {
     expect(await run(files, line)).toMatchObject({ code: 0, output: '' });
 });
 
-it('one of another platform asked for by its name is left out, as npm', async () => {
-  const files = project({ win: '1.0.0' }, KEY);
-  const line = `npm install win ${ERRORS_ONLY}`;
-  for (const run of [beside.npm, ...rifty.map((tier) => beside.riftyOn(tier))]) {
-    const { code, output, installed } = await run(files, line);
-    expect({ code, output }).toEqual({ code: 0, output: '' });
-    expect(installed).not.toHaveProperty(['node_modules/win/package.json']);
-  }
+it.each(['win', ...Object.keys(unfit)])('left out without a word, as npm: %s', async (name) => {
+  const files = project({ [name]: '1.0.0' }, KEY);
+  for (const line of ['npm install', `npm install ${name}`])
+    for (const run of [beside.npm, ...rifty.map((tier) => beside.riftyOn(tier))]) {
+      const { code, output, installed } = await run(files, `${line} ${ERRORS_ONLY}`);
+      expect({ code, output }).toEqual({ code: 0, output: '' });
+      expect(installed).toHaveProperty(['node_modules/plain/package.json']);
+      expect(installed).not.toHaveProperty([`node_modules/${name}/package.json`]);
+    }
 });
 
 it('a key of the command line', async () => {

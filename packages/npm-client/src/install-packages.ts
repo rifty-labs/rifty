@@ -160,7 +160,7 @@ function leaveOut(
 export interface Omissions {
   readonly dropped: Dropped;
   readonly unread: ReadonlyMap<string, unknown>;
-  readonly npm: Pick<Npm, 'fitsPlatform'>;
+  readonly npm: Pick<Npm, 'fits'>;
 }
 
 /** The name and the range of `npm:<name>@<range>`. */
@@ -173,23 +173,22 @@ const platformOf = ({ package: pkg }: ArboristNode) =>
   pkg as { readonly cpu?: string[]; readonly os?: string[] };
 
 /** Why the tree is without what `edge` asks for: its own error, or that of a package it needs. None
- * when it is there, or not for this platform. */
-export function omissionOf(
-  { name, spec, to }: ArboristEdge,
-  omissions: Omissions,
-  seen = new Set<ArboristNode>(),
-): unknown {
-  if (!to?.version) return omissions.unread.get(aliasOf(spec)?.[0] ?? name);
-  const own = omissions.dropped.get(to);
-  if (own !== undefined || !to.inert || seen.has(to)) return own;
-  if (!omissions.npm.fitsPlatform(to)) return undefined;
-  seen.add(to);
-  for (const edge of to.edgesOut.values()) {
-    if (edge.type !== 'prod' && edge.type !== 'peer') continue;
-    const error = omissionOf(edge, omissions, seen);
-    if (error !== undefined) return error;
+ * when it is there, or npm leaves it out anyway: it, or one it needs, does not fit here. */
+export function omissionOf(edge: ArboristEdge, { dropped, unread, npm }: Omissions): unknown {
+  const errorOf = ({ name, spec, to }: ArboristEdge) =>
+    to?.version ? dropped.get(to) : unread.get(aliasOf(spec)?.[0] ?? name);
+  let error = errorOf(edge);
+  if (error !== undefined || !edge.to?.version || !edge.to.inert) return error;
+  const needed = new Set([edge.to]); // grows as it is walked
+  for (const node of needed) {
+    if (!npm.fits(node)) return undefined;
+    for (const need of node.edgesOut.values()) {
+      if (need.type !== 'prod' && need.type !== 'peer') continue;
+      error ??= errorOf(need);
+      if (need.to?.version && need.to.inert) needed.add(need.to);
+    }
   }
-  return undefined;
+  return error;
 }
 
 /** The install passes: what needs no rolldown runs (`rolldown-wasm-shared-memory-ceiling`). */
