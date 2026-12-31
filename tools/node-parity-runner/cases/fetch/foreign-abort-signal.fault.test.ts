@@ -18,18 +18,25 @@ beforeAll(async () => {
 });
 afterAll(() => outside.close());
 
+// The Request is held: Node too loses an abort through one collected before it (undici holds it weakly).
 const ROWS = `
-  await row(where + ' aborted at the head', () => text(base + '/hang', { signal: later(Native) }));
-  await row(where + ' aborted in the body', () => text(base + '/half', { signal: later(Native) }));
-  await row(where + ' timeout in the body', () => text(base + '/half', { signal: NativeSignal.timeout(80) }));
-  await row(where + ' a Request aborted in the body', () => text(new Request(base + '/half', { signal: later(Native) })));
+  const controller = new Native();
+  const request = new Request(base + '/half', { signal: controller.signal });
+  await row(where + ' aborted at the head', () => atHead(base));
+  await row(where + ' aborted in the body', () => {
+    const own = new Native();
+    return inBody(own, base + '/half', { signal: own.signal });
+  });
+  await row(where + ' timeout in the body', () => text(base + '/half', { signal: NativeSignal.timeout(1000) }));
+  await row(where + ' a Request aborted in the body', () => inBody(controller, request));
+  console.log(where, 'signal of the Request aborted', request.signal.aborted);
 `;
 
 /** Its stdout and what the outside server saw of each request's end. */
 async function run(on: (both: ParityCase) => Promise<string>, both: ParityCase) {
   outside.closed.length = 0;
   const out = await on(both);
-  await vi.waitFor(() => expect(outside.closed).toHaveLength(4));
+  await vi.waitFor(() => expect(outside.closed).toHaveLength(4), { timeout: 10_000 });
   return { out, outside: [...outside.closed].sort() };
 }
 

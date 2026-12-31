@@ -2,9 +2,9 @@
  * The global `AbortController` replaced by another class, as Vitest's jsdom environment does (C15):
  * a Request's own signal is then of that class. Rows go outside the sandbox (real egress, as
  * `outside-redirect.test.ts`) and to a server of the project. `/hang` answers nothing, `/half` one
- * piece of its body.
+ * piece of its body; `/arrived` answers once a `/hang` is in.
  */
-import { type Server, createServer } from 'node:http';
+import { type Server, type ServerResponse, createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { npmTreeFiles } from '../../src/npm-tree-files.ts';
 import type { ParityCase } from '../../src/types.ts';
@@ -16,9 +16,24 @@ export async function outsideServer(): Promise<{
   close: () => Promise<void>;
 }> {
   const closed: string[] = [];
+  let hung = false;
+  let asked: ServerResponse | undefined;
+  const arrived = () => {
+    if (!hung || !asked) return;
+    asked.end();
+    hung = false;
+    asked = undefined;
+  };
   const server: Server = createServer((req, res) => {
+    if (req.url === '/arrived') {
+      asked = res;
+      return arrived();
+    }
     req.on('close', () => closed.push(`${req.url} closed ${res.writableEnded}`));
-    if (req.url === '/hang') return;
+    if (req.url === '/hang') {
+      hung = true;
+      return arrived();
+    }
     if (req.url === '/half') return void res.write('first');
     req.resume().on('end', () => res.end(`ok ${req.url}`));
   });
@@ -70,8 +85,8 @@ const files = npmTreeFiles(new URL('../../fixtures/npm/abort-controller/', impor
 
 /**
  * `classes`: an expression giving `[AbortController, AbortSignal]`, made global before any request.
- * `rows`: `await row(where + name, () => …)` statements, with `base`, `text`, `aborted`, `later`,
- * `Native`, `NativeSignal`, `Foreign` in scope.
+ * `rows`: `await row(where + name, () => …)` statements, with `base`, `text`, `aborted`, `atHead`,
+ * `inBody`, `Native`, `NativeSignal`, `Foreign` in scope.
  */
 export const foreignSignalProgram = (
   classes: string,
@@ -106,15 +121,45 @@ export const foreignSignalProgram = (
       controller.abort(...reason);
       return controller.signal;
     };
-    const later = (Controller) => {
-      const controller = new Controller();
-      setTimeout(() => controller.abort(), 80);
-      return controller.signal;
+    const atHead = async (base) => {
+      const controller = new Native();
+      const answer = text(base + '/hang', { signal: controller.signal });
+      await text(base + '/arrived');
+      controller.abort();
+      return answer;
+    };
+    const inBody = async (controller, input, init) => {
+      const answer = await fetch(input, init);
+      const body = answer.text();
+      controller.abort();
+      return body;
     };
     const closed = [];
+    let open = 0;
+    let idle;
+    let hung = false;
+    let asked;
+    const arrived = () => {
+      if (!hung || !asked) return;
+      asked.end();
+      hung = false;
+      asked = undefined;
+    };
     const local = http.createServer((req, res) => {
-      req.on('close', () => closed.push(req.url + ' closed ' + res.writableEnded));
-      if (req.url === '/hang') return;
+      if (req.url === '/arrived') {
+        asked = res;
+        return arrived();
+      }
+      open += 1;
+      req.on('close', () => {
+        closed.push(req.url + ' closed ' + res.writableEnded);
+        open -= 1;
+        if (open === 0) idle?.();
+      });
+      if (req.url === '/hang') {
+        hung = true;
+        return arrived();
+      }
       if (req.url === '/half') return void res.write('first');
       req.resume().on('end', () => res.end('ok ' + req.url));
     });
@@ -124,7 +169,7 @@ export const foreignSignalProgram = (
       for (const [where, base] of Object.entries(at)) {
         ${rows}
       }
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      if (open > 0) await new Promise((resolve) => { idle = resolve; });
       console.log('local server saw', closed.sort().join(', '));
       local.close();
     });
