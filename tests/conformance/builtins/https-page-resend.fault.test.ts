@@ -16,6 +16,7 @@ async function withPage(
   use: (
     ask: (method: string, path: string, body?: Uint8Array) => Promise<string>,
     server: Server,
+    send: (init: RequestInit) => Promise<Response>,
   ) => Promise<void>,
 ): Promise<void> {
   const [key, cert] = Object.values(pemKeys('agent1-key', 'agent1-cert'));
@@ -23,13 +24,16 @@ async function withPage(
   await new Promise<void>((done) => server.listen(0, done));
   const { port } = server.address() as { port: number };
   const bridge = bridgeCrossRealmPreview(port);
+  const headers = { 'sec-fetch-dest': 'empty' };
+  const ask = async (method: string, path: string, body?: Uint8Array) => {
+    const url = `http://localhost:${port}${path}`;
+    const answer = await bridge.dispatchStruct({ url, method, headers, body: body ?? null });
+    return `${answer.status} ${await answer.text()}`;
+  };
+  const send = async (init: RequestInit) =>
+    bridge(new Request(`http://localhost:${port}/`, { headers, ...init }));
   try {
-    await use(async (method, path, body) => {
-      const headers = { 'sec-fetch-dest': 'empty' };
-      const url = `http://localhost:${port}${path}`;
-      const answer = await bridge.dispatchStruct({ url, method, headers, body: body ?? null });
-      return `${answer.status} ${await answer.text()}`;
-    }, server);
+    await use(ask, server, send);
   } finally {
     bridge.dispose();
     server.close();
@@ -109,6 +113,49 @@ it("a page's many requests at once find the connections of the last ones, no new
     },
   );
 });
+
+// Nothing else can use it: a server without an idle timeout would keep it for ever.
+it.each(['answered', 'cut', 'aborted'] as const)(
+  'the new connection of a page request sent seven times closes: %s',
+  async (end) => {
+    const COUNT = 6;
+    const { holds, there, hold } = heldGets(COUNT);
+    const used = new WeakSet<object>();
+    const page = new AbortController();
+    let closed: Promise<unknown> | undefined;
+    let connection: string | undefined;
+    let sent = 0;
+    await withPage(
+      (req, res) => {
+        const { socket } = req;
+        if (req.method === 'GET') {
+          used.add(socket);
+          return hold(req, res);
+        }
+        sent += 1;
+        if (used.has(socket)) return void socket.destroy();
+        connection = req.headers.connection;
+        closed = new Promise((resolve) => socket.once('close', resolve));
+        if (end === 'answered') return void res.end('taken');
+        if (end === 'aborted') return page.abort();
+        res.write('part', () => socket.destroy());
+      },
+      async (ask, server, send) => {
+        server.keepAliveTimeout = 0;
+        const held = Array.from({ length: COUNT }, (_, i) => ask('GET', `/${i}`));
+        await there;
+        for (const release of holds.values()) release();
+        await Promise.all(held);
+        const answer = await send({ method: 'POST', signal: page.signal });
+        const body = await answer.text().catch(() => 'cut');
+        if (end !== 'aborted') expect(body).toBe(end === 'cut' ? 'cut' : 'taken');
+        await closed;
+        expect([sent, connection]).toEqual([7, 'keep-alive']);
+      },
+    );
+  },
+  5_000,
+);
 
 // The connection breaks under a body still on its way.
 it.each(['destroy', 'end'] as const)(
