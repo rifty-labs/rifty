@@ -21,9 +21,7 @@ import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
 import { createDueReads } from './timers-due.ts';
 import { type Arming, immediatesFirst } from './timers-poll.ts';
-import { timersPromises } from './timers-promises.ts';
-
-export { timersPromises };
+import { createTimersPromises } from './timers-promises.ts';
 
 const { SymbolDispose: dispose } = primordials;
 const asyncId = Symbol('asyncId');
@@ -700,6 +698,15 @@ export function clearQueuedTurns(): void {
   for (const { handle } of immediates.values()) clearImmediate(handle);
   for (const id of ioCompletions.keys()) takeIoCompletion(id);
 }
+
+export const timersPromises = createTimersPromises({
+  setTimeout,
+  clearTimeout,
+  setImmediate,
+  clearImmediate,
+  unrefImmediate,
+  onTimerScopeDispose,
+});
 
 export const timers = {
   setTimeout,
