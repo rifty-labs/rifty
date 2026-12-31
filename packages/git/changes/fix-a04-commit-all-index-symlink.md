@@ -1,0 +1,1 @@
+- `makeCommit` no longer writes the prepared index through a link at `.git/index.rifty`: the name is cleared and the index created as a new file, so the link's target is kept, as git keeps it. `vfsToGitFs`'s `writeFile` takes Node's `{ flag: 'wx' }` (`EEXIST` on any entry there, a link too).

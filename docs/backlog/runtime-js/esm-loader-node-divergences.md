@@ -89,8 +89,7 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `require('./b.cjs')`, `delete require.cache[…]` of it, then `import('./a.cjs')` whose text is `module.exports =
   require('./b.cjs')`: `b.cjs` runs again, its values; Node does not run it, the default is `{}` and each name `undefined`
   (2026-12-27, live Node v24.16.0; `main` too).
-- a package whose `main` names no file and that has no `index.js`: `require` goes on to a copy in a `node_modules` above and
-  loads it; Node stops, `MODULE_NOT_FOUND`. `import` goes on too, also for a missing `pkg/sub.js`: Node
+- `import` of a `pkg/sub.js` the nearest `pkg` lacks goes on to a copy in a `node_modules` above and loads it; Node
   `ERR_MODULE_NOT_FOUND` (this and the next three: random programs against live Node v24.16.0, PR #1818, 2026-12-27; `main` too).
 - `createRequire('/dir')` of a directory, no slash at the end: looks in it; Node takes it for a file's name, looks beside it.
 - a link put where a directory was whose files were loaded: the link is followed; Node keeps the real path it knew (`toRealPath`).

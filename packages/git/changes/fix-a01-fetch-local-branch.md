@@ -1,0 +1,4 @@
+### Fixed
+
+- `fetchFrom`/`pullFrom` move the refs git moves: one reading of a remote's `fetch` lines, over the server's one whole list. The file of a ref is given for a write only where no worktree is on that branch: else `CheckedOutBranchError`, before an object is written (`+refs/*:refs/*`, `heads/main`, a short name, a linked worktree, a branch another terminal went to meanwhile). Where git writes nothing there (a `^` line, the server's `HEAD`, another branch asked by name) it no longer throws. A ref under a line without `+` moves only by fast-forward; the others move and `FetchRejectedError` lists git's `[rejected]` lines. A line for one ref the server has not, and two server refs into one, are refused as in git. `prune` deletes only what the server has not and no `^` line leaves out, and `pull` does not merge what one does.
+- `fetch({ ref, singleBranch: false })` moves the refs of that branch alone. A remote without `fetch` lines can be fetched.

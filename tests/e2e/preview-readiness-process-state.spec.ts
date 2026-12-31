@@ -78,6 +78,9 @@ test.describe('Preview readiness and physical process state', () => {
     expect(faultState?.failures, JSON.stringify(faultState)).toContain(
       'Project start failed: injected preview routed-proof failure',
     );
+    const headerStop = page.getByRole('button', { name: 'Stop project process' });
+    await expect(headerStop).toBeVisible();
+    await expect(headerStop).toBeEnabled();
     await page.locator('[data-action="open-palette"]').click();
     const stopProject = page.getByRole('button', { name: 'Stop project', exact: true });
     await expect(stopProject).toBeEnabled();

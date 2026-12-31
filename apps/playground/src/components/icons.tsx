@@ -17,13 +17,37 @@
 import type { JSX } from 'solid-js';
 
 export type IconName =
+  | 'branch'
+  | 'commit'
+  | 'browser'
+  | 'globe'
+  | 'sidebar'
+  | 'split'
+  | 'help'
+  | 'maximize'
+  | 'restore'
+  | 'share'
+  | 'chat'
+  | 'chat-plus'
+  | 'chevron-left'
+  | 'info'
+  | 'braces'
+  | 'hash'
+  | 'attach'
+  | 'sliders'
+  | 'send'
+  | 'chevron-right'
   | 'play'
+  | 'save'
+  | 'list-checks'
+  | 'stop'
   | 'repeat'
   | 'package'
   | 'filesystem'
   | 'zap'
   | 'rocket'
   | 'terminal'
+  | 'activity'
   | 'layers'
   | 'search'
   | 'history'
@@ -34,6 +58,7 @@ export type IconName =
   | 'file-output'
   | 'external-link'
   | 'x'
+  | 'octagon-x'
   | 'folder'
   | 'folder-open'
   | 'file'
@@ -61,9 +86,35 @@ export type IconName =
   | 'circles-3-plus'
   | 'file-arrow-down';
 
-/** Path data (Lucide, ISC). `play` is a filled glyph; the rest are strokes. */
+/** Path data (Lucide, ISC). */
 const PATHS: Record<IconName, string> = {
+  'octagon-x': 'M8 2.75H16L21.25 8V16L16 21.25H8L2.75 16V8Z M9 9l6 6 M15 9l-6 6',
+  globe: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h20M12 2c5 5 5 15 0 20-5-5-5-15 0-20Z',
+  attach:
+    'm20 11-8.8 8.8a5.7 5.7 0 0 1-8-8l9.4-9.4a4 4 0 0 1 5.6 5.6l-9.4 9.4a2.1 2.1 0 0 1-3-3l8.8-8.8',
+  sliders:
+    'M3 7h4m5 0h9M3 17h9m5 0h4M7 7a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M12 17a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0',
+  send: 'M12 20V4m-7 7 7-7 7 7',
+  branch: 'M6 3v12m0 0a3 3 0 1 1-.01 0M18 9a3 3 0 1 0-.01 0M18 9c0 6-3 9-9 9',
+  commit: 'M2 12h5m10 0h5M7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0',
+  browser: 'M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1ZM3 9h18M6 6.5h.2m3 0h.2',
+  sidebar: 'M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1ZM9 4v16',
+  split: 'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM12 4v16',
+  help: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM9.25 9a2.8 2.8 0 1 1 4.4 2.4C12.4 12.2 12 12.6 12 14m0 3v.1',
+  maximize: 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
+  restore: 'M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5',
+  share: 'M4 14v5q0 1 1 1h14q1 0 1-1v-5M12 15V3m-5 5 5-5 5 5',
+  chat: 'M7 18 3 21V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2ZM8 9h8m-8 4h5',
+  info: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 11v5m0-9v.25',
+  braces: 'M9 3C3 3 9 12 3 12c6 0 0 9 6 9m6-18c6 0 0 9 6 9-6 0 0 9-6 9',
+  hash: 'M9 4 6 20M18 4l-3 16M4 9h17M3 15h17',
+  'chat-plus': 'M7 18 3 21V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2ZM9 11h6m-3-3v6',
+  'chevron-left': 'M15 5l-7 7 7 7',
+  'chevron-right': 'M9 5l7 7-7 7',
   play: 'M6 3.5v17l14-8.5z',
+  save: 'M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM7 21v-8h10v8M7 3v5h8V3',
+  'list-checks': 'M10 6h11M10 12h11M10 18h11M2 6l1.5 1.5L7 4M2 12l1.5 1.5L7 10M2 18l1.5 1.5L7 16',
+  stop: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',
   repeat: 'M17 2l4 4-4 4 M3 11V10a4 4 0 0 1 4-4h14 M7 22l-4-4 4-4 M21 13v1a4 4 0 0 1-4 4H3',
   package:
     'M16.5 9.4 7.5 4.21 M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z M3.27 6.96 12 12.01l8.73-5.05 M12 22.08V12',
@@ -73,6 +124,7 @@ const PATHS: Record<IconName, string> = {
   rocket:
     'M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0 M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5',
   terminal: 'M4 17l6-6-6-6 M12 19h8',
+  activity: 'M2 12h5l3-8 4 16 3-8h5',
   layers: 'M12 2 2 7l10 5 10-5z M2 17l10 5 10-5 M2 12l10 5 10-5',
   search: 'M21 21l-4.34-4.34 M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15z',
   history: 'M3 12a9 9 0 1 0 3-6.7 M3 3v6h6 M12 7v5l3 2',
@@ -103,14 +155,15 @@ const PATHS: Record<IconName, string> = {
     'M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4 M9 15h6 M12 12v6',
   'folder-plus':
     'M12 10v6 M9 13h6 M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z',
-  ellipsis: 'M12 12h.01 M19 12h.01 M5 12h.01',
+  ellipsis:
+    'M11 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0M18 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0M4 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0',
   // GitHub mark (Simple Icons, CC0) — filled like `play`.
   github:
     'M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48l-.01-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.1-1.47-1.1-1.47-.9-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.9.83.1-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.9-1.29 2.74-1.02 2.74-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.69-4.57 4.93.36.31.68.92.68 1.86l-.01 2.76c0 .27.18.58.69.48A10 10 0 0 0 12 2z',
   'circle-check': 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M9 12l2 2 4-4',
   'pencil-to-square':
     'M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7 M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4z',
-  'arrow-rotate-left': 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8 M3 3v5h5',
+  'arrow-rotate-left': 'M9 4 3 10l6 6 M3 10h11a6 6 0 0 1 6 6v4',
   'trash-bin':
     'M3 6h18 M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6 M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2 M10 11v6 M14 11v6',
   'triangle-exclamation-fill':
@@ -129,7 +182,10 @@ const PATHS: Record<IconName, string> = {
 export function Icon(props: { name: IconName; size?: number; class?: string }): JSX.Element {
   const size = (): number => props.size ?? 18;
   const filled = (): boolean =>
-    props.name === 'play' || props.name === 'github' || props.name === 'triangle-exclamation-fill';
+    props.name === 'play' ||
+    props.name === 'stop' ||
+    props.name === 'github' ||
+    props.name === 'triangle-exclamation-fill';
   return (
     <svg
       class={props.class}

@@ -87,7 +87,7 @@ test('zlib yields as in Node and uncounted bodies settle with no host task', asy
   }
 });
 
-// `http` upgrade over the host's WebSocket: rifty takes the message in a promise job of its own.
+// `http` upgrade over the host's WebSocket: its message is a turn of its own, as Node's read.
 // A test environment (vitest's jsdom) puts its own on the global.
 const upgradeOrder = (host: string, port: number): string => `const out = [];
 if (process.argv[2] === 'replaced') globalThis.WebSocket = class {};

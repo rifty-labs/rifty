@@ -32,7 +32,7 @@ import { ambientModule } from '../module.ts';
 import { nodeAssert } from '../node-assert/index.ts';
 import { nodeDomain } from '../node-domain/index.ts';
 import { cluster } from '../node-members/index.ts';
-import { nodeSockets } from '../node-sockets/index.ts';
+import { dgramModule, nodeSockets } from '../node-sockets/index.ts';
 import { dns, createHttp2 } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
 import { parcelWatcher } from '../parcel-watcher/index.ts';
@@ -119,7 +119,7 @@ export const baseBuiltins: BuiltinGroup = {
     dns: () => dns,
     'dns/promises': () => dns.promises,
     tls: createTls,
-    dgram: () => nodeSockets().dgram(),
+    dgram: dgramModule,
     http2: createHttp2,
     readline: undefined,
     'readline/promises': undefined,

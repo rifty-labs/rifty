@@ -32,6 +32,16 @@ describe('loadLayout', () => {
     expect(LAYOUT_DEFAULTS.previewW).toBeGreaterThan(464);
   });
 
+  it('keeps a manually saved width distinct from a fitted page of the same size', () => {
+    const storage = fakeStorage();
+    saveLayout(storage, LAYOUT_DEFAULTS);
+    expect(loadLayout(storage).autoPreview).toBe(true);
+    storage.setItem(LAYOUT_KEY, JSON.stringify({ previewW: LAYOUT_DEFAULTS.previewW }));
+    expect(loadLayout(storage).autoPreview).toBeUndefined();
+    storage.setItem(LAYOUT_KEY, JSON.stringify({ sidebarW: 280 }));
+    expect(loadLayout(storage).autoPreview).toBe(true);
+  });
+
   it('round-trips a saved layout', () => {
     const storage = fakeStorage();
     const state: LayoutState = {

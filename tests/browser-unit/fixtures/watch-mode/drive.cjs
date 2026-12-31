@@ -122,6 +122,25 @@ const scenarios = {
     await until('Failed');
     console.log(`no file\n${said()}`, await stop('SIGTERM'));
   },
+  /** Under a load hook: the file whose load fails is watched, the edit that mends it restarts. */
+  async hooked() {
+    fs.writeFileSync(
+      'pass.mjs',
+      "import { registerHooks } from 'node:module'; registerHooks({ load: (url, context, next) => next(url, context) });",
+    );
+    fs.writeFileSync('app.mjs', "import './routes.ts';");
+    for (const [main, file] of [
+      ['app.mjs', 'routes.ts'],
+      ['typed.ts', 'typed.ts'],
+    ]) {
+      fs.writeFileSync(file, 'const x: = 1;');
+      watch(['--watch', '--import', './pass.mjs', main]);
+      await until('Failed');
+      await edit(file, "const x: number = 1; console.log('> mended');", '> mended');
+      await until('Completed');
+      console.log(`${file}\n${said()}`, await stop('SIGINT'));
+    }
+  },
   /** What the old process is told, and how long it is waited for. */
   async signals() {
     const program = `const fs = require('node:fs');

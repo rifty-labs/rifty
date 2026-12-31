@@ -26,6 +26,10 @@ function addressOf(text: string, setting: string): Address {
     : { url };
 }
 
+/** An archive not at the root of its host: `/<path>/<package>/-/<file>`; the path may have `/-/` too. */
+const isUnderPath = (pathname: string) =>
+  /.\/-\//.test(pathname) && !/^\/(?:@[^/]+\/)?[^/]+\/-\/(?!.*\/-\/)/.test(pathname);
+
 export function projectRegistry(
   config: NpmSettings,
   connected: RegistryClient,
@@ -174,12 +178,24 @@ export function projectRegistry(
       const { url: at, basic } = replaced(resolved);
       const from = registryOf(options.packageName ?? '').url;
       const key = authorizationOf({ url: at, basic }, options.packageName);
-      // An address the connected registry itself names: its client knows the way there.
-      const isItsOwn = !key && isConnected(from) && at.href === url.href;
+      // An address the connected registry names: its client knows the way there, but to the root of
+      // `registryOrigin`, which only this realm's route knows. Of a registry under a path there
+      // (Artifactory, Nexus) the proxy has that path already: the page asks for the archive itself.
+      const isOrigin = at.host === served[1] && served[1] !== served[0];
+      const isBehindProxy = isOrigin && !isUnderPath(at.pathname);
+      const isItsOwn = !key && isConnected(from) && at.href === url.href && !isBehindProxy;
       const viaProxy = isItsOwn ? at.href : proxied(at);
       const client =
         viaProxy === undefined ? direct(at.href, options.packageName ?? at.href, key) : connected;
       return await client.getTarball(viaProxy ?? at.href, options).catch((error) => {
+        const isDirect = isItsOwn && (isOrigin || proxied(at) === undefined);
+        if (isDirect && error.name === 'TypeError') {
+          const need = 'a mirror on another origin must send CORS headers';
+          throw new Error(
+            `${at.origin}${at.pathname} did not reach the page, which asked for it directly: ${need}`,
+            { cause: error },
+          );
+        }
         throw explained(error, options.packageName ?? at.href, new URL('/', at), key, viaProxy);
       });
     },
