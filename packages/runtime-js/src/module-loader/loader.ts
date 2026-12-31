@@ -297,12 +297,10 @@ function createModuleLoaderCore(
     mainByUrl(main, resolver, hooks.active && hooks.loading);
   let pendingResolved: ResolvedModule | undefined;
   const consumePendingResolved = (filename: string): ResolvedModule => {
-    if (pendingResolved?.id === filename) {
-      const hit = pendingResolved;
-      pendingResolved = undefined;
-      return hit;
-    }
-    return resolveModuleUnhooked(filename, filename, false);
+    const hit = pendingResolved;
+    if (hit?.id !== filename) return resolveModuleUnhooked(filename, filename, false);
+    pendingResolved = undefined;
+    return hit;
   };
   // Only `require` has just read the file: an import can be preloaded, a twin can redirect again.
   const stagePendingResolved = (resolved: ResolvedModule) => {

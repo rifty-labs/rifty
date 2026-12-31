@@ -224,7 +224,7 @@ export function createResolver(
     const itself = specifier === opts.fromFile && isAbsolute(specifier);
     const isFile = itself || (opts.byModule && modules.has(opts.fromFile));
     const fromDir = isFile ? dirname(opts.fromFile) : dirOf(opts.fromFile);
-    // Node's walk to the asking package is by the module's filename as spelled.
+    // Node's `require` reads the asking package first, by the module's filename as spelled.
     const own = opts.byModule && fromDir !== opts.fromFile;
     const askingPackage = (): PackageScopeRecord | null => {
       const found = () =>
@@ -242,16 +242,10 @@ export function createResolver(
     if (specifier.startsWith('#')) {
       // `require` first asks the asking package whether it has `imports` at all.
       const asked = opts.esm || askingPackage()?.pkg.imports != null;
+      const order = orderFor(opts.esm);
+      const { esm, fromFile } = opts;
       const filePath = asked
-        ? resolveImportsSpecifier(
-            tree,
-            pkgCache,
-            specifier,
-            fromDir,
-            opts.esm,
-            orderFor(opts.esm),
-            opts.fromFile,
-          )
+        ? resolveImportsSpecifier(tree, pkgCache, specifier, fromDir, esm, order, fromFile)
         : null;
       if (filePath === null) {
         throw new ModuleLoadError(
@@ -298,8 +292,8 @@ export function createResolver(
     // A new URL of a deleted file is not found: a memo would answer for it.
     const memo = !byUrl && !opts.lookup && !conditionsImposed();
     const cached = memo ? resolveCache.get(resolveKey) : undefined;
-    const asks = !opts.esm && !opts.main && (!itself || opts.byModule);
-    const asking = asks ? askingPackage() : undefined; // Node's `require` reads it first.
+    const unasked = opts.esm || opts.main || (itself && !opts.byModule);
+    const asking = unasked ? undefined : askingPackage();
     if (cached !== undefined) return fileTarget(cached, opts.esm);
 
     const answer = { exported: false };
