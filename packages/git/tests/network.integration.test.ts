@@ -279,6 +279,28 @@ describe.skipIf(!AVAILABLE)('git smart-HTTP clone integration', () => {
   const hostGit = (cwd: string, ...args: string[]) =>
     execFileSync('git', args, { cwd, env: { ...process.env, ...FIXED, ...alone } }).toString();
 
+  it('a clone by `ref` takes that ref, by `branch` a branch or else a tag', async () => {
+    const bare = join(reposDir, 'names.git');
+    hostGit(reposDir, 'clone', '-q', '--bare', 'repo.git', bare);
+    hostGit(bare, 'tag', 'v1', 'main');
+    const url = `http://127.0.0.1:${port}/names.git`;
+    const head = async (args: { ref?: string; branch?: string }) => {
+      const vfs = memoryVfs();
+      await makeGit({ fs: gitFsOf(vfs), dir: '/c', http: HTTP, corsProxy: '' }).clone({
+        url,
+        ...args,
+      });
+      return (await vfs.readFileText('/c/.git/HEAD')).trim();
+    };
+    const oid = hostGit(bare, 'rev-parse', 'main').trim();
+    await expect(head({ ref: 'refs/heads/v1' })).rejects.toThrow('refs/heads/v1');
+    expect(await head({ branch: 'v1' })).toBe(oid);
+    expect(await head({ ref: 'refs/tags/v1' })).toBe(oid);
+    expect(await head({ ref: oid })).toBe(oid);
+    expect(await head({ ref: 'HEAD' })).toBe('ref: refs/heads/main');
+    expect(await head({ ref: 'refs/heads/main' })).toBe('ref: refs/heads/main');
+  });
+
   it.each(['a"b', 'fix#1', 'a;b', 'main'])(
     'a clone of branch %s holds the settings of git, and pull follows it',
     async (branch) => {

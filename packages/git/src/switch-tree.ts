@@ -60,6 +60,8 @@ export interface SwitchTreeInput {
   readonly cwd: string | undefined;
   /** git heeds `submodule.recurse`: in a switch, not in a merge. */
   readonly recurses: boolean;
+  /** No index yet: a file of the target is new, whatever the commit left has. */
+  readonly initial?: boolean;
 }
 
 export type Stat = Awaited<ReturnType<GitFs['promises']['lstat']>>;
@@ -202,6 +204,10 @@ export async function switchTree(input: SwitchTreeInput): Promise<void> {
   } else {
     const free: [path: string, why: Why][] = [];
     const changes = await changedPaths(input, cache, input.from, input.to);
+    if (input.initial) {
+      const all = await changedPaths(input, cache, undefined, input.to);
+      for (const [path, change] of all) changes.set(path, change);
+    }
     for (const [path, { from, to }] of changes) {
       const current = staged.get(path);
       if (same(current, to)) continue;

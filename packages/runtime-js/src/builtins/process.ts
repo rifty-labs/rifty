@@ -58,7 +58,7 @@ import {
   readNodeProcessBootstrapIdentity,
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
-import { chdirTarget } from './process-chdir.ts';
+import { chdir as chdirTo, getProcessCwd, setProcessCwd } from './process-chdir.ts';
 import { publicProcessConstructor } from './process-constructor.ts';
 import { coerceExitCode } from './process-exit-code.ts';
 import { processFeatures } from './process-features.ts';
@@ -113,13 +113,6 @@ const NODE_PROCESS_BOOTSTRAP_IDENTITY = Symbol.for(
 );
 let processExitErrorTrapInstalled = false;
 
-/**
- * The cwd cell (ADR-0019): a snapshot of the active `ProcessRecord.cwd`, one per Worker as its
- * process is. Read by `cwd()`/`getProcessCwd()`, written by `chdir`/`setProcessCwd`, seeded from
- * `spec.cwd` at construction. `/workspace` is the runtime VFS bootstrap's.
- */
-let currentCwd = '/workspace';
-
 export interface NodeProcessDescendantAuthority {
   kill(pid: number, signal: string): boolean;
   signal(pid: number, signal: SignalName | null): SignalOutcome;
@@ -153,7 +146,7 @@ function nextTickOf(owner: { _exiting?: boolean }) {
 // `this`-free Node-own members: own fields of every NodeProcess (like nextTick),
 // so `import { cwd } from 'node:process'` links and works unbound (Node shape).
 function cwd(): string {
-  return currentCwd;
+  return getProcessCwd();
 }
 
 function chdir(dir: string): void {
@@ -162,7 +155,7 @@ function chdir(dir: string): void {
       code: 'ERR_INVALID_ARG_TYPE',
     });
   }
-  currentCwd = chdirTarget(dir, currentCwd);
+  chdirTo(dir);
 }
 
 const monotonicNow = performance.now.bind(performance);
@@ -392,7 +385,7 @@ export class NodeProcess extends EventEmitter {
       // Copy so per-process env mutation does not leak into the published
       // Readonly spec (the kernel threads spec.env by reference).
       this.env = { ...spec.env };
-      currentCwd = spec.cwd;
+      setProcessCwd(spec.cwd);
       this.#awaitTermination = spec.awaitTermination ?? null;
       this.#sealOutput = spec.sealOutput ?? null;
       this.#hostWorker = spec.hostWorker;
@@ -888,18 +881,7 @@ export function installProcessGlobals(): void {
   installGlobalAlias();
 }
 
-/**
- * Test/host helper: override the per-Worker cwd cell, bypassing `chdir`'s VFS
- * validation. Used by the parity-runner so `process.cwd()` sees a stable anchor
- * matching the Node child's `--cwd`. Not Node API — production code uses `chdir`.
- */
-export function setProcessCwd(next: string): void {
-  currentCwd = next;
-}
-
-/** Internal cwd accessor for sibling builtins (e.g. `fs.resolvePath`). */
-export function getProcessCwd(): string {
-  return currentCwd;
-}
+// The cwd cell is `process-chdir.ts`'s.
+export { getProcessCwd, setProcessCwd };
 
 export default riftyProcess;

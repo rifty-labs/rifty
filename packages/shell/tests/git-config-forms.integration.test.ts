@@ -418,3 +418,37 @@ it('-c after .git/config.worktree in every command, not in git config alone', as
   );
   expect(rifty).toEqual(git);
 });
+
+it.each<[string, shared: string, own: string]>([
+  ['true in .git/config', 'true', ''],
+  ['true in config.worktree', 'false', 'true'],
+  ['input in config.worktree', 'false', 'input'],
+  ['false in config.worktree', 'true', 'false'],
+])('core.autocrlf, %s: every command by the same layers', async (_, shared, own) => {
+  const setup = (r: Repo) => {
+    r.write('.gitattributes', 'raw -text\n').write('raw', 'a\n').write('t', 'a\n');
+    r.git('add', '.').git('commit', '-qm', 'one');
+    r.git('config', 'extensions.worktreeConfig', 'true').git('config', 'core.autocrlf', shared);
+    if (own) r.write('.git/config.worktree', `[core]\n\tautocrlf = ${own}\n`);
+    r.write('raw', 'a\r\nb\r\n').write('t', 'a\r\nb\r\n');
+  };
+  const rows = [
+    [['add', '.']],
+    [['commit', '-qam', 'two']],
+    [['commit', '-qm', 'two', 'raw', 't']],
+    [['stash'], ['stash', 'pop']],
+    [
+      ['status', '--short'],
+      ['ls-files', '-m'],
+    ],
+  ];
+  for (const lines of rows) {
+    const { git, rifty } = await session(setup, lines, '', clean);
+    // git also warns of the line ends it will replace.
+    const held = ({ said, ...rest }: typeof git) => ({
+      ...rest,
+      codes: said.map((line) => (line as { code: number }).code),
+    });
+    expect(held(rifty), String(lines[0])).toEqual(held(git));
+  }
+});

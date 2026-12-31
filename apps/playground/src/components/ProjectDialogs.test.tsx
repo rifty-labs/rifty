@@ -38,6 +38,8 @@ describe('ProjectDialogs', () => {
     expect(html).toContain('Save as project');
     expect(html).toContain('value="react-starter"');
     expect(html).toContain('autosaves');
+    expect(html).toContain('Projects');
+    expect(html).toContain('another starter');
   });
   it('reset: interpolates target + starter + "can\'t be undone"', () => {
     const html = render({ kind: 'reset', id: 'p1' });

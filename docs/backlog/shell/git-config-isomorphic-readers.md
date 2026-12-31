@@ -34,8 +34,8 @@ Rare, found in review, each beside git:
 - a section added to a file that ends in `\` goes into the value before it.
 
 `.git/config.worktree` (`extensions.worktreeConfig`, `git sparse-checkout` turns it on) is read after `.git/config`
-but for `core.ignorecase` (`ignore-rules.ts`) and what isomorphic-git reads itself (`isomorphic-config.ts`:
-`core.autocrlf` in `add`, `status`, `diff`, `stash`, `reset`, `rm`), which skip it. What is wrong with a value of it is said of `.git/config`.
+but for `core.ignorecase` (`ignore-rules.ts`), which skips it. What is wrong with a value of it is said of
+`.git/config`.
 
 ## Direction
 
