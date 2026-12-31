@@ -42,8 +42,9 @@ With it, still:
   afterwards, they refuse where git goes on (`holds` in `switch-tree.ts`).
 - `.gitattributes` deleted from the disk and still in the index decides in `commit -a` and `stash push`; git takes
   the deletion first. A CRLF file it gave `-text` is stored with CRLF, where git stores LF, unless its blob had CRLF before.
-- `add <file>` of one already staged, and `add -f`, read a file git passes over by its stat: CRLF added, and `-text`
-  given to it afterwards, they stage it anew with CRLF.
+- `add` reads a file that git passes over by its stat. CRLF added (the blob has LF), and `-text` given to the file
+  afterwards: while it is staged and not committed, `add <file>`, `add .`, `add -A`, `add -u` and `add -f` stage it
+  anew with CRLF; once committed only `add -f` does. git leaves the LF blob in each case. No text is lost.
 - A file with the CRLF of its committed blob, under `text` or `eol`, counts as unchanged. git compares the
   content of a file written in the same second as the index (racy git), which is so after each `stash push`:
   ` M`, and `stash pop` refuses ("Your local changes … would be overwritten"). Here it pops. `add` of such a file
