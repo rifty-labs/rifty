@@ -52,7 +52,7 @@ export async function outsideServer(): Promise<{
   };
 }
 
-/** Original `abort-controller` 3.0.0 (`fixtures/npm/abort-controller`): no `reason`, no `throwIfAborted`. */
+/** Original `abort-controller` 3.0.0 (in the `fixtures/npm/readable-stream` v4 tree): no `reason`, no `throwIfAborted`. */
 export const ABORT_CONTROLLER = `(() => { const m = require('abort-controller'); return [m.AbortController, m.AbortSignal]; })()`;
 
 /** jsdom 20's members: an `EventTarget` with `aborted` and `reason`, `abort(reason)`; no `throwIfAborted`. */
@@ -81,7 +81,7 @@ export const FOREIGN_CLASSES = [
   ['a class with jsdom 20 members', JSDOM_20_SHAPED],
 ] as const;
 
-const files = npmTreeFiles(new URL('../../fixtures/npm/abort-controller/', import.meta.url), 'v3');
+const files = npmTreeFiles(new URL('../../fixtures/npm/readable-stream/', import.meta.url), 'v4');
 
 /**
  * `classes`: an expression giving `[AbortController, AbortSignal]`, made global before any request.
