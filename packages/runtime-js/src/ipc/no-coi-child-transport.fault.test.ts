@@ -322,6 +322,13 @@ it.each([
       const { MemoryFsSync, setSyncMirror } = await import('@riftydev/vfs/internal');
       const store = new MemoryFsSync();
       store.writeFileSync('/old', new TextEncoder().encode('OLD'));
+      let opened = 0;
+      const open = store.openFileSync.bind(store);
+      store.openFileSync = (at) => {
+        const file = open(at);
+        opened++;
+        return file;
+      };
       setSyncMirror(store);
       const target = new EventTarget();
       const { port1, port2 } = new MessageChannel();
@@ -336,19 +343,23 @@ it.each([
       const caller = new URL(endpoint).searchParams.get('caller') as string;
       const found = () =>
         store.existsSync(path) ? new TextDecoder().decode(store.readFileBytesSync(path)) : null;
-      const untouched = found();
+      const state = () => ({ file: found(), opened, replies });
       const write = { ...flags, mode: 0o640 };
       const bytes = encodeRequest({
         method: 'fs.openForWrite',
         payload: { path, closed: [], write },
       });
       let replies = 0;
+      const untouched = state();
       const ask = () => void owner.answerNoCoiChild(bytes, caller).then(() => replies++);
       if (asked === 'before') ask();
+      // The stop's own turn, not a later one: all of the open is behind it, or none.
+      const atStop = state();
       owner.stopNoCoiChildRequests();
       if (asked === 'after') ask();
       for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
-      expect([asked, found(), replies]).toEqual([asked, asked === 'before' ? left : untouched, 0]);
+      const expected = asked === 'before' ? { file: left, opened: 1, replies: 0 } : untouched;
+      expect([asked, atStop, state()]).toEqual([asked, expected, expected]);
       port1.close();
       port2.close();
     }
