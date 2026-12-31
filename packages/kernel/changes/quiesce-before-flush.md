@@ -1,1 +1,0 @@
-- `guestDied()` is internal API of the kernel for the no-COI owner's stop (ADR-0697).

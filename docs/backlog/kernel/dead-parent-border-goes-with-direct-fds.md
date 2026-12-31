@@ -23,7 +23,8 @@ and terminal mode frames, and a child's end, which the parent settles.
 
 With these gone a process with no listener is ended at the signal, and `dyingOf` with its waiting and
 the shared word go. `assertGuestAlive`, `atGuestDeath` and `isGuestDead` stay (corrected 2026-12-27):
-ADR-0697 gives the border a second user, the no-COI owner's program at the page's stop before its final
-flush, which this does not remove. They go once that program runs in a realm apart from its store's (the
-page then terminates the program's at the stop). The rows stay: they are Node's readings, not the border's.
-Until then the border is not widened beyond ADR-0651's correction 2026-12-27: a rare case is a compat line.
+the border has users this does not remove: the no-COI owner's program at the page's stop before its final
+flush (ADR-0697), and a no-COI project command that ended with work still pending (`no-coi-project-command.ts`,
+ADR-0594 §7). They go once a program there runs in a realm of its own, apart from the store's and the line's (the
+page then terminates that realm). The rows stay: they are Node's readings, not the border's.
+Until then a new user or guard is a correction in ADR-0651; a rare case is a compat line.

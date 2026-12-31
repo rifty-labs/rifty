@@ -120,9 +120,8 @@ it.each([
       stopGuest: () => steps.push('dies'),
     });
     const store = { closeAll: () => steps.push('sealed') } as unknown as FsSync;
-    stopOwner(store, RESTART_LIVENESS_TIMEOUT_MS).catch((error: Error) =>
-      steps.push(error.message),
-    );
+    const death = stopOwner(store, RESTART_LIVENESS_TIMEOUT_MS);
+    death.catch((error: Error) => steps.push(error.message));
     await vi.advanceTimersByTimeAsync(RESTART_LIVENESS_TIMEOUT_MS - 1);
     expect(steps).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
@@ -131,6 +130,9 @@ it.each([
       'dies',
       ...(quiet ? [] : ['the program was ended with fs calls in flight']),
     ]);
+    // Asked again (a disposal over a restart): the same death, nothing done twice.
+    expect(stopOwner(store, RESTART_LIVENESS_TIMEOUT_MS)).toBe(death);
+    expect(steps.filter((step) => step === 'dies')).toHaveLength(1);
   } finally {
     vi.useRealTimers();
     vi.unstubAllGlobals();

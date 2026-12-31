@@ -49,7 +49,7 @@ Within the wait the old resident answered other realms and held its port (backlo
      `self.close()`): the page's flush may come late, the page terminates it after.
 
    Then, at the first check (a host timer task, its microtasks and ticks done) that finds no fs request of its
-   own in the pool (`untilNoIoRequest`, over the set `completeSubmittedIo` joins at an exit; a transferred
+   own in the pool (`untilNoIoRequest`; async `zlib` steps are in it too, over the set `completeSubmittedIo` joins at an exit; a transferred
    stream's port held until it closes is a wait, not a request): a chain it began (a stream, a pipeline, a
    `FileHandle`, writes in a row) lands whole; its timers run meanwhile; a child's requests are not counted
    (they get no answer). One that never pauses is ended by the page's bound. Then, in one turn:
@@ -64,8 +64,8 @@ Within the wait the old resident answered other realms and held its port (backlo
      apart): the child hears one `disconnect`, as Node's child of a killed parent, and the handle is
      disconnected, so the dead program's `send`/`disconnect` deliver nothing. A program that installs
      after the death dies as it installs.
-3. rifty's own channels refuse one opened after a death (`hostChannel`), in every realm. ADR-0651's
-   premise "one opened later takes a timer to be of use" is false without a table of ports: a loopback
+3. rifty's own channels refuse one opened after a death (`hostChannel`), in every realm. That
+   class's old premise, one opened later "takes a timer to be of use", is false without a table of ports: a loopback
    request sends its frame without one (measured, no-COI owner: a dead program's `fetch` reached another
    sandbox). The terminal's dead parent sends nothing that way without the guard too (`wakes.cjs`).
 4. The owner registers none of the at-death hooks a child realm has (`atGuestDeath(leaveRealm)`,

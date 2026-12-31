@@ -49,7 +49,12 @@ beforeAll(async () => {
     acquireRoot: async () => ({}),
     install: async () => setSyncMirror(store),
   } as unknown as OpfsStorage;
-  const cut = () => Promise.reject(new Error('the program was ended with fs calls in flight'));
+  // The first stop ends the program at its bound; one asked again finds it dead.
+  let stops = 0;
+  const cut = () =>
+    stops++ === 0
+      ? Promise.reject(new Error('the program was ended with fs calls in flight'))
+      : Promise.resolve();
   await bootRuntimeWorker(
     { load: () => Promise.reject(new Error('no program')) },
     opfs,
@@ -115,7 +120,8 @@ it('a stop whose program its bound ended, no request behind it: nothing is left 
   }
 });
 
-it('a program its bound ended (ADR-0697): what it wrote lands, then the answer is that error', async () => {
+// The stop above was its first; this one is a disposal's over a restart: the first death is told all the same.
+it('a program its bound ended (ADR-0697), stopped again: what it wrote lands, then the answer is that error', async () => {
   await hear({ data: { type: 'fs', request: { id: 2, op: 'stop', within: 1000 } } });
   done.length = 0;
   const answered = flush(true);

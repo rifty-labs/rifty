@@ -207,7 +207,7 @@ project.run('npm run dev');
 `ports` holds all that are open now, on each change, and each `previewUrl` is routed by then. It is empty after a
 restart, `stopResident()`, `dispose()` or the program's end; on OPFS storage the flush's wait already holds only a
 child process's (the program's ports go at its stop, ADR-0697; one it binds in the wait is told, and goes at its death;
-beside a project command nothing goes before the end). Subscribe before the program starts: there is no
+beside a project command the stop ends none). Subscribe before the program starts: there is no
 replay. Where `startBin` refuses for want of a preview, the event does not come; where
 `toolchain.dev-hmr` is `degraded` (no Service Worker controls the page) it comes, and its URL does not load.
 Edit its files meanwhile through `project.fs` or `sandbox.fs`: a dev server updates the page.
@@ -743,8 +743,8 @@ Worker holds to reach disk, writes no flush covered yet included (`runtime.write
 running resident bin's, one whose `fsync` returned), and only then replace the Worker.
 Two bounds, both counted from the call: the Worker must answer within 1 s (one stuck in synchronous code, `while (true) {}`, or
 still loading its program for a waiting `eval`, is replaced then), and its files get at
-most 30 s in total. `unflushedWrites` is `true` when either bound runs out, the program still has fs calls
-in flight 1 s after its stop (below; reads too), storage
+most 30 s in total. `unflushedWrites` is `true` when either bound runs out, the program still has fs or async
+`zlib` calls in flight 1 s after its stop (below; reads too), storage
 reports a failed write, a project command runs at the call (also one that ends cleanly meanwhile, everything
 on disk: what runs beside it is not stopped, backlog `restart-loses-writes-after-flush-answer`), a `startBin` launch
 owns the Worker, or the Worker crashed or ended with its bin (`exit` with `reason: 'error'` or
@@ -757,21 +757,22 @@ the bounds, unless refused as busy when it arrived (then it never applied); past
 `unflushedWrites` is `true` (a pending `sandbox.fs` call rejects with `WorkerTerminated`).
 Code still running at the call (an `eval` awaiting a timer, `runBin`,
 `toolchain.install`/`open`/`applySnapshot`, a resident bin, the one `stopResident()`
-ends included) holds the Worker only for the fs calls it has made: once its Worker takes the stop (at
+ends included) holds the Worker only for the fs and async `zlib` calls it has made: once its Worker takes the stop (at
 once if idle; after fs calls sent before it; within the 1 s liveness bound) what it had open then
 closes: it stops serving other realms of the origin on those ports and frees them, ends its open
 connections (a request it accepted, its own upload); it prints nothing more; before the flush it ends in place, as a process killed by a
-signal, once a check (a host timer) finds no fs call of its own unanswered (a write in progress lands, and so
+signal, once a check (a host timer) finds no such call of its own unanswered (a write in progress lands, and so
 does a chain of them it began: a stream, a pipeline, writes in a row; meanwhile it runs on, as on
 main for the whole flush, for up to 1 s: its timers fire, its requests go out, a port it opens itself lives till
 its death and is served and told in `ports` (backlog `flush-wait-serves-sibling-realms`), a child it
 spawns starts (one that asks the fs waits unanswered), its own exit or throw ends it as Node's,
 `'exit'` listeners run; a `runBin` that ends in the wait rejects `WorkerTerminated` all the same,
 its writes saved). The program is given up to 1 s, from when its Worker takes the stop, to finish what
-it began; one with an fs call still in flight then is ended where it stands: what it had written is
-saved, the rest is not, and `unflushedWrites` is `true` (also of a program that only reads: a write may
-follow a read). `toolchain.install`, `open` and `applySnapshot` are not waited for as a chain: they end
-at the first check, what they wrote is saved. No event tells of the wait but `ports`. From then
+it began; one with such a call still in flight then is ended where it stands: what it had written is
+saved, the rest is not, and `unflushedWrites` is `true` (also of a program that only reads or compresses: a
+write may follow). `toolchain.install`, `open` and `applySnapshot` are not waited for as a chain: they end
+at the first check, what they wrote is saved, the call rejects, and `unflushedWrites` stays `false`. No
+event tells of the wait but `ports`. From then
 on it writes nothing (a later call does not return), binds and sends nothing; its child
 processes hear its end as a killed parent's (their input ends, one IPC `disconnect`); a call still pending rejects with `WorkerTerminated`, never with a result its
 end made. Its child processes are not ended until the Worker is: during the wait a child runs on, its

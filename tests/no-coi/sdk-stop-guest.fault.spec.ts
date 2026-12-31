@@ -126,6 +126,9 @@ const client = (namespace: string) => `
     if (!result.ok) throw new Error(result.error.message);
     return JSON.parse(printed.slice(from).join(''));
   };`;
+/** In `inPage`: tells the program on `stopped` once the page hears its ports go, which is the stop. */
+const cueAtTheStop = `const cue = new BroadcastChannel('stopped');
+    sandbox.runtime.on((event) => { if (event.type === 'ports' && event.ports.length === 0) cue.postMessage('stopped'); });`;
 /** Logs `{ fetched, bound }` for `port`, from another realm. */
 const probe = (port: number) => `
   let fetched, bound;
@@ -653,36 +656,53 @@ require('node:http').createServer((q, s) => {
   expect(observed.later).toBe(observed.disk);
 });
 
-test('stopResident(): a program that only reads without a pause is ended at its bound too, and reported', async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
-  await page.goto('/no-coi-harness.html');
-  // A write may follow any read (a copy, a pipeline), so a read in flight at the bound is a chain cut there.
-  const observed = await inPage<{ report: unknown; ms: number }>(
+// A write may follow any read or compression (a copy, a pipeline through gzip): one in flight at the bound
+// is a chain cut there.
+for (const [kind, loop] of [
+  ['reads', "(function next() { fs.stat('/res/node_modules/w/cli.js', next); })();"],
+  ['compresses', "(function next() { require('node:zlib').gzip('text', next); })();"],
+] as const)
+  test(`stopResident(): a program that only ${kind} without a pause is ended at its bound too, and reported`, async ({
     page,
-    'kit-stop-reads',
-    `const fs = require('node:fs');
-(function read() { fs.stat('/res/node_modules/w/cli.js', read); })();
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto('/no-coi-harness.html');
+    const observed = await inPage<{ report: unknown; ms: number; closedFor: number }>(
+      page,
+      `kit-stop-${kind}`,
+      `const fs = require('node:fs');
+${loop}
 require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT});`,
-    `
-    await start();
-    const called = performance.now();
-    const report = await sandbox.stopResident();
-    return { report, ms: performance.now() - called };
-    `,
-  );
-  expect(observed.report).toEqual({ unflushedWrites: true, resident: null });
-  expect(observed.ms).toBeGreaterThanOrEqual(RESTART_LIVENESS_TIMEOUT_MS);
-  expect(observed.ms).toBeLessThan(RESTART_FLUSH_TIMEOUT_MS / 2);
-});
+      `
+      await start();
+      let closedAt = Infinity;
+      sandbox.runtime.on((event) => { if (event.type === 'ports' && event.ports.length === 0) closedAt = Math.min(closedAt, performance.now()); });
+      const called = performance.now();
+      const report = await sandbox.stopResident();
+      const settled = performance.now();
+      return { report, ms: settled - called, closedFor: settled - closedAt };
+      `,
+    );
+    expect(observed.report).toEqual({ unflushedWrites: true, resident: null });
+    expect(observed.ms).toBeGreaterThanOrEqual(RESTART_LIVENESS_TIMEOUT_MS);
+    expect(observed.ms).toBeLessThan(RESTART_FLUSH_TIMEOUT_MS / 2);
+    // Its stop was taken, and it ran on to its bound: no stop left unanswered.
+    expect(observed.closedFor).toBeGreaterThanOrEqual(RESTART_LIVENESS_TIMEOUT_MS / 2);
+  });
 
-// The Worker is stopped once, asked twice: the disposal's own stop and flush tell what the first death was.
+// Its second stop comes with the program still writing. The disposal hears the restart's flush, the Worker's last
+// answer (`ended`); that a second stop changes no first death: units `no-coi-owner-stop`, `runtime-worker-last-flush`.
 for (const [kind, go, files, unflushedWrites] of [
   [
     'its chain of writes lands whole',
-    "(async () => { for (let i = 0; i < 200; i++) await fs.promises.writeFile('/res/out/' + i + '.txt', String(i)); })();",
-    200,
+    // Still at it when it hears of the stop, then 20 files more.
+    `let stopped = false;
+  new BroadcastChannel('stopped').onmessage = () => { stopped = true; };
+  (async () => {
+    while (!stopped) await fs.promises.writeFile('/res/out/n.txt', 'n');
+    for (let i = 0; i < 20; i++) await fs.promises.writeFile('/res/out/' + i + '.txt', String(i));
+  })();`,
+    21,
     false,
   ],
   [
@@ -712,6 +732,7 @@ require('node:http').createServer((q, s) => {
       await hold(2000);
       if ((await client.ask("console.log(JSON.stringify(await (await fetch('http://127.0.0.1:${PORT}/go')).text()))")) !== 'going')
         throw new Error('not going');
+      ${cueAtTheStop}
       const stopped = new Promise((resolve) => sandbox.runtime.on((event) => { if (event.type === 'ports' && event.ports.length === 0) resolve(); }));
       let restarted = 'waits';
       const restarting = sandbox.restart({ preview: { src: '' } }).then(() => 'restarted', (error) => error.message).then((end) => (restarted = end));
@@ -1311,10 +1332,6 @@ const WINDOW_EXPECTED: Record<keyof typeof WINDOW, unknown> = {
   // Node v24.16.0: SIGABRT, no 'exit'.
   'process.abort()': inWait('not run'),
 };
-
-/** In `inPage`: tells the program on `stopped` once the page hears its ports go, which is the stop. */
-const cueAtTheStop = `const cue = new BroadcastChannel('stopped');
-    sandbox.runtime.on((event) => { if (event.type === 'ports' && event.ports.length === 0) cue.postMessage('stopped'); });`;
 
 /** What a program with fs calls in flight at the stop (alive until its first quiet turn) may do then. */
 const WINDOW = {
