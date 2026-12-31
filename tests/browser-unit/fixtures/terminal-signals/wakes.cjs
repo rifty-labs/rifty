@@ -120,6 +120,7 @@ if (role === 'leaf') {
     // The network.
     () => http.createServer((_, res) => res.end()).listen(LATE),
     () => http.get({ port: CHILD, path: '/leak' }),
+    () => fetch(`http://localhost:${CHILD}/leak`),
     () => fetch('https://leak.test/'),
     () => new WebSocket(outside),
     () => new BroadcastChannel('leak').postMessage('leak'),

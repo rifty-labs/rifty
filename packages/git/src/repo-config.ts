@@ -3,11 +3,13 @@ import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import {
   configBoolean,
-  configEntries,
   configValue,
   configValues,
   configWith,
   configWithout,
+  fileEntries,
+  integer,
+  joinedConfig,
   keyName,
   linkEntries,
   sectionOf,
@@ -27,8 +29,8 @@ export async function gitdirOf(fs: GitFs, dir: string): Promise<string> {
 }
 
 /** For {@link writeConfig}, which gives every byte back: one of a line not in UTF-8 is U+DC00 + it. */
-export async function configFile(fs: GitFs, dir: string) {
-  const path = joinPath(await gitdirOf(fs, dir), 'config');
+export async function configFile(fs: GitFs, dir: string, name = 'config') {
+  const path = joinPath(await gitdirOf(fs, dir), name);
   const bytes = await fs.promises.readFile(path).catch(absentOnProbe);
   if (bytes === false) return { path, text: '', exists: false };
   const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -60,24 +62,45 @@ export async function writeConfig(fs: GitFs, path: string, text: string): Promis
   await fs.promises.writeFile(path, configOutput(text));
 }
 
+/**
+ * The files of the repository, in git's order: `config.worktree` after `.git/config` where
+ * `.git/config` alone turns on `extensions.worktreeConfig`, which git goes by only beside a
+ * `core.repositoryformatversion` that is not -1. None without a repository.
+ */
+async function repoFiles(fs: GitFs, dir: string): Promise<{ text: string; file: string }[]> {
+  const local = await configFile(fs, dir).catch(absentOnProbe);
+  if (!local || !local.exists) return [];
+  const files = [{ text: local.text, file: '.git/config' }];
+  const asked = configValues(local.text, 'extensions.worktreeConfig', 'true');
+  const bad = asked.find((value) => configBoolean(value) === undefined);
+  if (bad !== undefined)
+    throw new Error(`bad boolean config value '${bad}' for 'extensions.worktreeconfig'`);
+  const version = configValue(local.text, 'core.repositoryformatversion') ?? '-1';
+  if (!configBoolean(asked.at(-1) ?? 'false') || integer(version) === -1) return files;
+  const more = await configFile(fs, dir, 'config.worktree');
+  return more.exists ? [...files, { text: more.text, file: '.git/config.worktree' }] : files;
+}
+
 /** In file order. An explicit --local excludes even settings inherited from a hook. */
 export async function listConfig(fs: GitFs, dir: string, scope: 'local' | 'command' | 'all') {
-  const entries = (text: string, origin: string) =>
-    configEntries(text).map((entry) => ({
+  const entries = (text: string, file: string, origin = `file:${file}`) =>
+    fileEntries(text, file).map((entry) => ({
       key: entry.section ? `${sectionOf(entry)}.${entry.name}` : entry.name,
       value: entry.value,
       origin,
     }));
-  const file = scope !== 'command' && (await configFile(fs, dir).catch(absentOnProbe));
-  if (scope === 'local' && (!file || !file.exists)) return undefined;
-  const local = file ? entries(file.text, 'file:.git/config') : [];
-  return scope === 'local' ? local : local.concat(entries(fs.commandConfig ?? '', 'command line:'));
+  const files = scope === 'command' ? [] : await repoFiles(fs, dir);
+  if (scope === 'local') return files[0] && entries(files[0].text, files[0].file);
+  const command = entries(fs.commandConfig ?? '', '.git/config', 'command line:');
+  return files.flatMap(({ text, file }) => entries(text, file)).concat(command);
 }
 
-/** Without a repository there is none. */
-export async function configText(fs: GitFs, dir: string): Promise<string> {
-  const file = await configFile(fs, dir).catch(absentOnProbe);
-  return (file ? file.text : '') + (fs.commandConfig ?? '');
+/** Every layer git reads, `-c` last. Without a repository only `-c`. */
+export async function configText(given: GitFs, dir: string): Promise<string> {
+  // The shown config has `-c` in it already: `config.worktree` would come after.
+  const fs = given.unshown ?? given;
+  const files = (await repoFiles(fs, dir)).map(({ text, file }) => [text, file] as const);
+  return joinedConfig([...files, [fs.commandConfig ?? '']]);
 }
 
 export async function getSetting(
@@ -137,12 +160,13 @@ export async function writeSetting(
   await writeConfig(fs, path, configWith(text, key, value, add));
 }
 
-/** Of several urls the last, as isomorphic-git's fetch and push take it. */
+/** Of several urls the first, from which git fetches; an empty one takes back those before it. */
 export async function listRemotes(fs: GitFs, dir: string): Promise<RemoteEntry[]> {
   const urls = new Map<string, string>();
   for (const { section, subsection, name, value } of linkEntries(await configText(fs, dir))) {
     if (section !== 'remote' || subsection === undefined) continue;
-    urls.set(subsection, (name === 'url' ? value : urls.get(subsection)) ?? '');
+    const known = urls.get(subsection) ?? '';
+    urls.set(subsection, name === 'url' && (known === '' || value === '') ? (value ?? '') : known);
   }
   return [...urls.keys()].sort().map((remote) => ({ remote, url: urls.get(remote) ?? '' }));
 }

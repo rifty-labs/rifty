@@ -1,0 +1,1 @@
+- `classifyPreviewResponse` (Workbench readiness's reading, not for embedders): `program`, `transport`, or `unsettled` when the controller or its token changed around the answer. `verifyPreviewUpstreamResponse` is `classifyPreviewResponse(...) === 'program'`, unchanged.
