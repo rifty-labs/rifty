@@ -183,7 +183,7 @@ export function requestStop(answer: Promise<FsResult>): Promise<void> {
 }
 
 export interface OwnerEnding extends Pick<RuntimeFs, 'flush'> {
-  /** `within`: how long its program may run on to finish the fs calls it began. */
+  /** `within`: how long its program may run on to finish the calls it began. */
   stopGuest(within: number): Promise<void>;
   /** Once the Worker ended itself: whether all it held is on disk. */
   readonly ended: Promise<boolean>;

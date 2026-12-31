@@ -18,7 +18,7 @@ interface HostRealm {
 }
 
 // ADR-0697: before the final flush of restart()/stopResident()/dispose() the old Worker's guest dies
-// in place, at its first check with no fs call in flight. From the stop it serves what it had open no
+// in place, at its first check with no counted call of its own in flight. From the stop it serves what it had open no
 // more and prints nothing; past the flush's answer nothing is written, and what the report calls saved
 // is on disk.
 const root = process.cwd().replaceAll('\\', '/');
@@ -243,7 +243,7 @@ for (const caller of callers)
     await page.goto('/no-coi-harness.html');
     // `/arm` writes (the flush then waits for it, held) and starts three continuations: a host timer
     // and a digest, never a guest timer, resume each after the stop (an idle Worker takes it at once;
-    // a loop of digests would hold the stop's message behind it, measured). No fs call is in flight
+    // a loop of digests would hold the stop's message behind it, measured). No counted call of its own is in flight
     // at the stop: the program dies at the first check (ADR-0697 §2), and the continuations come past it.
     const cli = `const fs = require('node:fs');
 const http = require('node:http');
@@ -541,7 +541,7 @@ for (const [kind, rest] of Object.entries(RESTING))
   }) => {
     test.setTimeout(120_000);
     await page.goto('/no-coi-harness.html');
-    // A wait counted as a write in flight would hold the program to its 1 s bound: `true`.
+    // A wait counted as a call in flight would hold the program to its 1 s bound: `true`.
     const cli = `const fs = require('node:fs');
 ${rest}
 require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT}, () => console.log('UP'));`;
@@ -658,6 +658,18 @@ for (const [kind, loop, counts] of [
   ['an fs read', "(function next() { fs.stat('/res/node_modules/w/cli.js', next); })();", true],
   ['an fs write', "(function next() { fs.writeFile('/res/n.txt', 'n', next); })();", true],
   ['an async zlib call', "(function next() { require('node:zlib').gzip('text', next); })();", true],
+  // The binding the package loads (ADR-0730).
+  [
+    'a call to @parcel/watcher',
+    "(function next() { require('@parcel/watcher-rifty-wasm32').writeSnapshot('/res', '/tmp/snapshot', {}).then(next); })();",
+    true,
+  ],
+  // Answered, it would go on to calls that count.
+  [
+    'a read of stdin',
+    "fs.read(0, Buffer.alloc(1), 0, 1, null, function next() { fs.stat('/res', next); });",
+    false,
+  ],
   [
     "a transferred stream's port",
     `const { port1, port2 } = new MessageChannel();
@@ -697,21 +709,24 @@ require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT});`,
     expect(observed.closedFor).toBeGreaterThanOrEqual(RESTART_LIVENESS_TIMEOUT_MS / 2);
   });
 
-// Its second stop comes with the program still writing. The disposal hears the restart's flush, the Worker's last
-// answer (`ended`); that a second stop changes no first death: units `no-coi-owner-stop`, `runtime-worker-last-flush`.
-// Each outcome is an event's: the finite chain's own end, its bound never coming (its real clock: "the writes a
-// program began before the call land whole"); an endless one has no end but its bound, the shipped one.
-for (const [kind, go, files, unflushedWrites, worker] of [
-  [
-    'its chain of writes lands whole',
-    // Still at it when it hears of the stop, then 20 files more.
-    `let stopped = false;
+// Its second stop comes with the program still writing, and cuts nothing. Not held here: that a second stop changes
+// no first death (units `no-coi-owner-stop`, `runtime-worker-last-flush`), that the disposal hears an answer given to
+// the restart (`ended`: unit `sandbox-restart`; here the Worker answers both flushes).
+// The finite chain ends by its own event, also with its bound never coming, and on the real clock well within it;
+// an endless one has no end but its bound.
+// Still at it when it hears of the stop, then 300 files more: at it too when the second stop comes.
+const chainPastTheStop = `let stopped = false;
   new BroadcastChannel('stopped').onmessage = () => { stopped = true; };
   (async () => {
     while (!stopped) await fs.promises.writeFile('/res/out/n.txt', 'n');
-    for (let i = 0; i < 20; i++) await fs.promises.writeFile('/res/out/' + i + '.txt', String(i));
-  })();`,
-    21,
+    for (let i = 0; i < 300; i++) await fs.promises.writeFile('/res/out/' + i + '.txt', String(i));
+  })();`;
+for (const [kind, go, files, unflushedWrites, worker] of [
+  ['its chain of writes lands whole', chainPastTheStop, 301, false, SHIPPED],
+  [
+    'its chain of writes lands whole, its bound never coming',
+    chainPastTheStop,
+    301,
     false,
     HELD_BOUND,
   ],
@@ -726,8 +741,8 @@ for (const [kind, go, files, unflushedWrites, worker] of [
   test(`dispose() over a restart() that waits for its flush: ${kind}`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto('/no-coi-harness.html');
-    const namespace = `kit-stop-twice-${files}`;
-    const observed = await inPage<unknown>(
+    const namespace = `kit-stop-twice-${files}-${worker === SHIPPED ? 'shipped' : 'held'}`;
+    const { ms, ...observed } = await inPage<{ ms: number }>(
       page,
       namespace,
       `const fs = require('node:fs');
@@ -749,13 +764,15 @@ require('node:http').createServer((q, s) => {
       const restarting = sandbox.restart({ preview: { src: '' } }).then(() => 'restarted', (error) => error.message).then((end) => (restarted = end));
       await stopped;
       const before = restarted;
+      const called = performance.now();
       const report = await sandbox.dispose();
+      const ms = performance.now() - called;
       const cut = await restarting;
       void client.dispose();
       const again = await open();
       const files = (await again.fs.readdir('/res/out')).length;
       await again.dispose();
-      return { before, cut, report, files };
+      return { ms, before, cut, report, files };
       `,
       worker,
     );
@@ -765,6 +782,8 @@ require('node:http').createServer((q, s) => {
       report: { unflushedWrites },
       files,
     });
+    // Answered, not let go at the files' total bound.
+    expect(ms).toBeLessThan(RESTART_FLUSH_TIMEOUT_MS / 2);
   });
 
 test('stopResident(): a chain longer than its bound, slow storage, is cut there, and reported', async ({
@@ -1047,7 +1066,7 @@ test('stopResident(): past the death every way out of the dead program goes nowh
 }) => {
   test.setTimeout(120_000);
   await page.goto('/no-coi-harness.html');
-  // The ways of `terminal-signals/wakes.cjs`, tried 800 ms after the stop, past the death: no fs call is
+  // The ways of `terminal-signals/wakes.cjs`, tried 800 ms after the stop, past the death: no counted call of its own is
   // in flight at the stop, so the program dies at the first check. What each did is kept where
   // only this test reads it (the realm's globals, by the browser's own debugger).
   const cli = `const fs = require('node:fs');
@@ -1345,7 +1364,7 @@ const WINDOW_EXPECTED: Record<keyof typeof WINDOW, unknown> = {
   'process.abort()': inWait('not run'),
 };
 
-/** What a program with fs calls in flight at the stop (alive until its first quiet turn) may do then. */
+/** What a program with calls in flight at the stop (alive until its first quiet turn) may do then. */
 const WINDOW = {
   ways: '',
   'process.exit()': 'process.exit(3);',

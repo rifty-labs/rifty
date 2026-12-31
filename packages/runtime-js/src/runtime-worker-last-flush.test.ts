@@ -53,7 +53,7 @@ beforeAll(async () => {
   let stops = 0;
   const cut = () =>
     stops++ === 0
-      ? Promise.reject(new Error('the program was ended with fs calls in flight'))
+      ? Promise.reject(new Error('the program was ended with calls in flight'))
       : Promise.resolve();
   await bootRuntimeWorker(
     { load: () => Promise.reject(new Error('no program')) },
@@ -120,9 +120,10 @@ it('a stop whose program its bound ended, no request behind it: nothing is left 
   }
 });
 
-// The stop above was its first; this one is a disposal's over a restart: the first death is told all the same.
+// A disposal's stop over a restart's: the first death is told all the same.
 it('a program its bound ended (ADR-0697), stopped again: what it wrote lands, then the answer is that error', async () => {
-  await hear({ data: { type: 'fs', request: { id: 2, op: 'stop', within: 1000 } } });
+  for (const id of [2, 4])
+    await hear({ data: { type: 'fs', request: { id, op: 'stop', within: 1000 } } });
   done.length = 0;
   const answered = flush(true);
   await new Promise((resolve) => setImmediate(resolve));
@@ -133,7 +134,7 @@ it('a program its bound ended (ADR-0697), stopped again: what it wrote lands, th
   expect(done).toEqual([
     'freed',
     'last answer',
-    'the program was ended with fs calls in flight',
+    'the program was ended with calls in flight',
     'closed',
   ]);
 });

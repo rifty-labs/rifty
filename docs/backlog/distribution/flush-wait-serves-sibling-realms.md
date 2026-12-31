@@ -20,7 +20,7 @@ unknown`), so only a child that does not write keeps serving; a forked one too, 
 (`during: { fetched: 'child', bound: 'EADDRINUSE' }`). Nor is it only serving: measured in the round-2
 review of PR 1827 (stopResident, ~6 s wait), a child's `fetch` every 100 ms reached another sandbox 56
 times and the outside 56 times past the stop, and its `listen` 3 s in bound a new port. Nor does the
-owner's program wait for its children: it dies at the first check with no fs request of its own in
+owner's program wait for its children: it dies at the first check with no counted call of its own in
 flight (ADR-0697 §2); a child's requests are in the child's pool and get no answer, so a chain a child
 began is cut at the stop. Nor are they only the children of before the stop: one the program spawns in
 the wait starts, and one that asks the fs nothing serves another sandbox and binds until terminate

@@ -4,7 +4,7 @@
  * never comes, so what the program tries in the wait takes the time it takes. That bound to the ms: unit
  * `no-coi-owner-stop.fault.test.ts`; on the real clock, `sdk-stop-guest.fault.spec.ts`: "writes without a
  * pause", "a chain longer than its bound", "exits / throws / aborts in the wait", "a server an eval binds in
- * the wait", "past the death every way out", "the writes a program began before the call land whole".
+ * the wait", "past the death every way out", "its chain of writes lands whole".
  */
 declare const self: DedicatedWorkerGlobalScope;
 const { setTimeout: host } = globalThis;

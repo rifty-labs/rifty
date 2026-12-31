@@ -5,7 +5,7 @@ Date: 2026-12-27
 
 > TL;DR: the page's probe before the final flush of `restart()`, `stopResident()` and `dispose()` is a stop:
 > in its turn nothing but fs answers and `ports` reaches the page and the owner's program's ports end; the program dies,
-> as a dead child realm's does, at the first check (a host timer) that finds no fs request in flight (what it began
+> as a dead child realm's does, at the first check (a host timer) that finds no counted call of its own in flight (what it began
 > lands), and the store takes no new write. Then the barrier, then the answer, then terminate. Since
 > 2026-12-29 its run past the stop is bounded, and the last flush may end the Worker: Corrections.
 
@@ -48,9 +48,9 @@ Within the wait the old resident answered other realms and held its port (backlo
    - the Worker no longer closes itself (its program's end, `exited` once its port went, or its
      `self.close()`): the page's flush may come late, the page terminates it after.
 
-   Then, at the first check (a host timer task, its microtasks and ticks done) that finds no fs request of its
-   own in the pool (`untilNoIoRequest`; async `zlib` steps are in it too, over the set `completeSubmittedIo` joins at an exit; a transferred
-   stream's port held until it closes is a wait, not a request): a chain it began (a stream, a pipeline, a
+   Then, at the first check (a host timer task, its microtasks and ticks done) that finds no counted call of its
+   own in flight (`untilNoIoRequest`, over the set `completeSubmittedIo` joins at an exit, bar what `markIoWait`
+   marks; the calls counted: rifty's README, "What counts"): a chain it began (a stream, a pipeline, a
    `FileHandle`, writes in a row) lands whole; its timers run meanwhile; a child's requests are not counted
    (they get no answer). One that never pauses is ended by the page's bound. Then, in one turn:
    - the store is sealed at its one door: `OpfsFsSync.closeAll()` (existing, unused in prod until now);
@@ -86,8 +86,8 @@ Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the s
   `listen` (served, told in `ports`, ended at the death), spawn (the child starts); its own exit or throw ends it as
   Node's (`'exit'` runs). Unheard: its output never reaches the page, and a child that asks the fs waits
   unanswered (main: both go on). A `runBin` that ends in the wait rejects `WorkerTerminated` (its result is
-  filtered as any; its writes are saved; main, slow storage: `{ exitCode: 0 }`). The wait is its fs
-  chain's length; a resident at rest (stdin, `fs.watch`, a poll, a logger) is not waited for.
+  filtered as any; its writes are saved; main, slow storage: `{ exitCode: 0 }`). The wait is its
+  chain's length; a resident at rest is not waited for.
 - Child-process realms are not ended at the stop: until terminate they serve the origin's other realms,
   send (loopback and outside) and bind (declared row; backlog `flush-wait-serves-sibling-realms`), a forked
   one too (its IPC ended, its server holds it). Their writes land nothing past it.
@@ -116,8 +116,8 @@ Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the s
 
 - 2026-12-29 (the owner's decision) — **the wait of §2 is at most 1 s.** The program is given
   `RESTART_LIVENESS_TIMEOUT_MS`, sent in the `stop` (`within`) and read once, in `stopOwner`; counted on the
-  Worker's host clock from the turn that takes the stop, once for the whole wait, not per fs call. Quiet
-  before it → as §2. Still an fs call in flight then → the same death where it stands: the store sealed, the
+  Worker's host clock from the turn that takes the stop, once for the whole wait, not per call. Quiet
+  before it → as §2. Still a counted call of its own in flight then → the same death where it stands: the store sealed, the
   program dead, the flush after it saves what it had written, and its answer is that error:
   `unflushedWrites: true`. The page's bounds are unchanged (1 s to answer the stop, 30 s in total, both from
   the call). Before: only the 30 s ended a program that never pauses, and `restart()` took them all. The

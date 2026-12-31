@@ -2,7 +2,7 @@
 /**
  * The page's `stop` before its final flush of the no-COI owner (ADR-0697). In its turn nothing the
  * realm runs reaches the page but fs answers, a child's fs request gets no answer and the program's
- * servers end. The program dies at the end of its first turn with no fs request of its own in
+ * servers end. The program dies at the end of its first turn with no counted call of its own in
  * flight (what it began lands), or, still at it `within` ms after the stop, where it stands; then the
  * store takes no more writes and the flush follows, answering an error in the second case. The
  * Worker runs on only for the flush: it ends itself with that answer (`last`, ADR-0377), or the page
@@ -18,7 +18,7 @@ const { setTimeout: hostSetTimeout, Promise: HostPromise } = globalThis;
 interface OwnerGuest {
   /** Its servers, claims and connections end; it runs on. */
   stopServing(): void;
-  /** Settles at its first turn with no fs request of its own in flight (`untilNoIoRequest`): maybe
+  /** Settles at its first turn with no counted call of its own in flight (`untilNoIoRequest`): maybe
    * never, the bound is `stopOwner`'s. */
   untilQuiet(): Promise<void>;
   /** Now, in a host task of its own. */
@@ -58,7 +58,7 @@ let death: Promise<void> | undefined;
 /** `store`: the realm's OPFS store (`closeAll` seals it; its drain, commit and flush go on). One
  * without it (no OPFS: the page sends no stop) throws: the stop answers that, unflushed. Settles
  * once the program is dead and the store sealed; rejects where it ran on past
- * `within` ms, its fs calls in flight, and was ended where it stood. */
+ * `within` ms, its calls in flight, and was ended where it stood. */
 export function stopOwner(store: FsSync, within: number): Promise<void> {
   if (death) return death;
   stopped = true;
@@ -76,7 +76,7 @@ export function stopOwner(store: FsSync, within: number): Promise<void> {
     seal.closeAll();
     died = true;
     guest?.stopGuest();
-    if (!quiet) throw new Error('the program was ended with fs calls in flight');
+    if (!quiet) throw new Error('the program was ended with calls in flight');
   });
   return death;
 }

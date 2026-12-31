@@ -7,7 +7,7 @@ import { expect, it, vi } from 'vitest';
 import { nativeReplica } from './native-replica.test-fixture.ts';
 import { createNoCoiInstallContext } from './no-coi-install-context.ts';
 
-it('in its turn only fs answers reach the page and the servers end; past the turn with no fs request the store is sealed, then the guest dies, also one that installs later', async () => {
+it('in its turn only fs answers reach the page and the servers end; past the turn with no call in flight the store is sealed, then the guest dies, also one that installs later', async () => {
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
     release = resolve;
@@ -128,11 +128,13 @@ it.each([
     expect(steps).toEqual([
       'sealed',
       'dies',
-      ...(quiet ? [] : ['the program was ended with fs calls in flight']),
+      ...(quiet ? [] : ['the program was ended with calls in flight']),
     ]);
     // Asked again (a disposal over a restart): the same death, nothing done twice.
+    const told = [...steps];
     expect(stopOwner(store, RESTART_LIVENESS_TIMEOUT_MS)).toBe(death);
-    expect(steps.filter((step) => step === 'dies')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(RESTART_LIVENESS_TIMEOUT_MS);
+    expect(steps).toEqual(told);
   } finally {
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -236,7 +238,7 @@ it.each([
       {
         ok: false,
         ended: lands || undefined,
-        error: 'the program was ended with fs calls in flight',
+        error: 'the program was ended with calls in flight',
       },
     ]);
     expect(freed).toHaveBeenCalledTimes(lands ? 1 : 0);
