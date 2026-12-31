@@ -222,6 +222,30 @@ function graphHasTopLevelAwait(job: EsmJob, deps: EsmLoaderDeps, seen: Set<EsmJo
   return false;
 }
 
+const promiseThen = Promise.prototype.then;
+
+/**
+ * `ModuleJob.#asyncInstantiate`'s `addJobsToDependencyGraph` (module_job.js, v24.16.0), for its
+ * turns: a call per module, CommonJS and builtin ones too, its imports at once
+ * (`SafePromiseAllReturnVoid`). Two turns more per level of static imports.
+ */
+async function instantiationWalk(key: string, graph: AsyncGraph, seen: Set<string>): Promise<void> {
+  if (seen.has(key)) return;
+  seen.add(key);
+  const dependencies = graph.jobs.get(key)?.prepared?.dependencies ?? [];
+  return new Promise<void>((resolve, reject) => {
+    let pending = dependencies.length;
+    if (pending === 0) resolve();
+    const fulfilled = (): void => {
+      if (--pending === 0) resolve();
+    };
+    for (const dependency of dependencies) {
+      const walk = instantiationWalk(moduleKey(dependency.resolved), graph, seen);
+      safeReflectApply(promiseThen, walk, [fulfilled, reject]);
+    }
+  });
+}
+
 async function evaluatePreparedAsyncGraph(
   root: EsmJob,
   deps: EsmLoaderDeps,
@@ -312,9 +336,12 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
       crossedAsyncBoundary = true;
       await owner;
     }
-    // Node 24.16.0: an import instantiates on its fourth turn and evaluates on its fifth, behind
-    // the jobs queued since it began.
-    if (!crossedAsyncBoundary) for (let turn = 0; turn < 4; turn += 1) await undefined;
+    // Node 24.16.0 `ModuleLoader.import`: a turn for the job, then the instantiation walk; it
+    // evaluates a turn later, behind the jobs queued since it began.
+    if (!crossedAsyncBoundary) {
+      await undefined;
+      await instantiationWalk(moduleKey(root.resolved), graph, new Set());
+    }
     for (const job of graph.jobs.values()) job.instantiated = true;
     if (!crossedAsyncBoundary) await undefined;
     await evaluatePreparedAsyncGraph(root, deps, graph);
