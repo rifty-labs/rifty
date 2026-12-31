@@ -122,5 +122,6 @@ export type {
   TagInput,
   UnsupportedStatusEntry,
 } from './types.ts';
+export { symbolicRef } from './symbolic-ref.ts';
 export { EMPTY_TREE } from './merge.ts';
 export { type ListInput, type ListedFile, directoriesOf } from './ls-files.ts';
