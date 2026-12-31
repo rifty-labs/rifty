@@ -1,7 +1,7 @@
 import { Shell } from '@riftydev/shell';
 import { MemoryVfs } from '@riftydev/vfs';
-import { createMemoryFs } from '@riftydev/vfs/internal';
-import { describe, expect, it } from 'vitest';
+import { LinkResolvingFsSync, createMemoryFs } from '@riftydev/vfs/internal';
+import { describe, expect, it, vi } from 'vitest';
 import { localNpxContext } from './npm-npx.ts';
 
 it('a configured custom script-shell cannot silently run as sh', async () => {
@@ -54,6 +54,11 @@ const MONOREPO = {
   '/app/node_modules/.bin/probe': '#!/usr/bin/env node\n',
   // Of two programs npm picks none; `b` has one of that name.
   '/app/node_modules/multi/package.json': '{"name":"multi","bin":{"x":"x.js","y":"y.js"}}',
+  // `ws/l` is a link to `one/m`.
+  '/app/linked/package.json': '{"name":"linked","workspaces":["ws/*","other/**"]}',
+  '/app/linked/.npmrc': 'workspace[]=a\nworkspace[]=m\n',
+  '/app/linked/ws/a/package.json': '{"name":"a"}',
+  '/app/linked/one/m/package.json': '{"name":"m"}',
   // A project without workspaces.
   '/app/single/package.json': '{"name":"single","version":"1.0.0"}',
   '/app/single/node_modules/.bin/probe': '#!/usr/bin/env node\n',
@@ -61,11 +66,12 @@ const MONOREPO = {
 
 /** The project's shell, npx as the Workbench's; `npm`: the host's npm exec, as with the image. */
 function monorepo(npm?: (args: string[]) => void) {
-  const { fsSync } = createMemoryFs();
+  const fsSync = new LinkResolvingFsSync(createMemoryFs().fsSync);
   for (const [path, text] of Object.entries(MONOREPO)) {
     fsSync.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
     fsSync.writeFileSync(path, new TextEncoder().encode(text));
   }
+  fsSync.symlinkSync('../one/m', '/app/linked/ws/l');
   return new Shell({
     cwd: '/app',
     fileSystem: fsSync,
@@ -114,6 +120,12 @@ const CHOSEN = [
     'echo \'{"name":"root","workspaces":["ws/**"]}\' > package.json && cd ws/a && mkdir a && echo \'{"name":"in"}\' > a/package.json && npm_config_workspace=a npx probe x',
     'workspace',
   ],
+  // Several, one of them the root by `./` or a link beside `**`.
+  [
+    'echo \'{"name":"root","workspaces":["./","ws/*"]}\' > package.json && printf "workspace[]=a\\nworkspace[]=root\\n" > .npmrc && cd ws/a && npx probe x',
+    'workspace',
+  ],
+  ['cd linked/ws/a && npx probe x', 'workspace'],
   // The directory of both.
   ['cd ws/a && npm_config_workspace=.. npx probe x', 'workspace'],
 ] as const;
@@ -159,6 +171,17 @@ describe('the packages a setting chooses go to npm exec, as `-w` does', () => {
     expect(stdout).toContain(` workspaces/${said}\n`);
   });
 
+  it('reads no directories for a root that names no members', async () => {
+    const { vfs } = createMemoryFs();
+    await vfs.mkdir('/app/sub/deep', { recursive: true });
+    await vfs.writeFile('/app/package.json', '{"name":"root","workspaces":[]}');
+    const read = vi.spyOn(vfs, 'readdir');
+    const io = { stdout: { write() {} }, stderr: { write() {} } };
+    const ctx = { ...io, cwd: '/app', env: { npm_config_workspaces: 'true' } };
+    expect(await localNpxContext(vfs, ctx, 'probe', undefined, false)).toBe('workspaces');
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it('asks nothing else of the settings for a package with no program to run', async () => {
     const line = "printf 'script-shell=/usr/bin/zsh\\n' > .npmrc && npx multi";
     expect(await monorepo().run(line)).toMatchObject({
@@ -201,6 +224,10 @@ describe('the packages a setting chooses go to npm exec, as `-w` does', () => {
     [
       'mkdir -p ws@1/m && echo "{}" > ws@1/m/package.json && echo \'{"name":"root","workspaces":["ws@1/*"]}\' > package.json && cd ws@1/m && npm_config_workspace=m npx probe',
       'bin cwd=/app/ws@1/m name=root\n',
+    ],
+    [
+      'echo \'{"name":"root","workspaces":["./","ws/*"]}\' > package.json && npm_config_workspace=root npx probe',
+      'bin cwd=/app name=root\n',
     ],
     // The root, its own member.
     [

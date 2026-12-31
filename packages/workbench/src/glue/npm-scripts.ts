@@ -475,7 +475,7 @@ export async function npmProject(vfs: Vfs, cwd: string): Promise<NpmProject> {
 }
 
 // A broad inclusion does not undo an exclusion. A later pattern named by the exclusion does.
-export function includesWorkspace(relative: string, patterns: readonly string[]): boolean {
+function includesWorkspace(relative: string, patterns: readonly string[]): boolean {
   let member = false;
   let excluded: string[] = [];
   for (const raw of patterns) {
@@ -511,7 +511,7 @@ function refuseMember({ isMember }: NpmContext): void {
     );
 }
 
-export function npmWorkspaceDeclaration(workspaces: unknown): readonly string[] {
+function npmWorkspaceDeclaration(workspaces: unknown): readonly string[] {
   const declaration =
     workspaces !== null &&
     typeof workspaces === 'object' &&
