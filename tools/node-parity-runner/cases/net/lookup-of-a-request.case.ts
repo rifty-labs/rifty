@@ -3,6 +3,8 @@ import type { ParityCase } from '../../src/types.ts';
 // A request over a program's own socket goes out when that socket's own `lookup` has answered, if it does.
 export default {
   kind: 'http',
+  // Its own `setInterval` holds the loop for the whole run: 753–777 ms measured (5 runs, `-replaced` too); twice that.
+  drainCapMs: 2_000,
   code: `
     const net = require('node:net');
     const http = require('node:http');
