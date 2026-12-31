@@ -3,7 +3,7 @@ import { getProcessCwd } from '../builtins/process.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import type { ResolvedModule } from './resolver.ts';
 
-/** The ES module of `node --input-type=module -e`. Not the process's main: `import.meta.main` is false, as Node's. */
+/** The ES module of `node --input-type=module -e`; whether it is the process's main is the caller's (`NodeEvalProgram.main`). */
 export function nodeEvalModule(source: string): ResolvedModule {
   const cwd = getProcessCwd();
   return {

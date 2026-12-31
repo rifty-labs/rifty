@@ -5,10 +5,20 @@
 // box b starts at row b). `--idle-ms`: after the series, the pool is left idle that long, the workers' smaps read
 // at 0.2 / 1 / 3 / 6 / 10 / 15 / 20 / 30 s. Writes <out>/calls.json (consumer side), <out>/plog/*.jsonl (workers),
 // <out>/rss.json (every live worker's VmRSS each 20 ms: pool total and per-worker peak), <out>/smaps.json.
+// `--out` absent or empty (a second run's logs would land beside the first's). Exit 1 if any call was not ok.
 import childProcess from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { loadavg } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { smapsKinds } from './smaps.mjs';
 
 const arg = (name, fallback) => {
@@ -21,6 +31,8 @@ const seq = arg('--seq', 'rotation');
 const conc = Number(arg('--conc', 1));
 const calls = Number(arg('--calls', 300));
 const idleMs = Number(arg('--idle-ms', 0));
+if (existsSync(out) && readdirSync(out).length > 0)
+  throw new Error(`${out} not empty: give a fresh --out`);
 const artifact = readFileSync(arg('--artifact'));
 mkdirSync(out, { recursive: true });
 const plog = join(pkg, 'dist/plog');
@@ -106,7 +118,9 @@ const sampler = setInterval(() => {
   }
 }, 20);
 
-const { createSandbox, registerTemplate, runCode } = await import(join(pkg, 'dist/index.js'));
+const { createSandbox, registerTemplate, runCode } = await import(
+  pathToFileURL(resolve(pkg, 'dist/index.js')).href
+);
 const fixtures = join(pkg, 'tests/fixtures/template');
 const template = await registerTemplate(artifact);
 const RUNCODE =
@@ -193,4 +207,4 @@ console.error(
   `${out}: ${record.length} calls, ${bad.length} not ok, ${workers.size} workers, ${((t11 - t00) / 1000).toFixed(0)} s`,
 );
 if (bad.length) console.error(bad[0].err);
-process.exit(0);
+process.exit(bad.length ? 1 : 0);

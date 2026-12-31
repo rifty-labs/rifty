@@ -45,7 +45,7 @@ import {
 } from './client-socket.ts';
 import { connRefusedError } from './client-upgrade.ts';
 import { ConnectRefusal } from './connect-options.ts';
-import { askPort, portAnswers } from './exchange.ts';
+import { askPort, portAnswers, urlAt } from './exchange.ts';
 import { openUpgrade } from './open-upgrade.ts';
 import { httpParser } from './own-socket.ts';
 import { fetchHttp } from './registry-route.ts';
@@ -194,7 +194,7 @@ export class Socket extends ClientSocket {
     return this.#remote;
   }
 
-  get remoteAddress(): string | undefined {
+  override get remoteAddress(): string | undefined {
     return this.#peerName?.address;
   }
 
@@ -202,7 +202,7 @@ export class Socket extends ClientSocket {
     return this.#peerName?.port;
   }
 
-  get remoteFamily(): string | undefined {
+  override get remoteFamily(): string | undefined {
     return familyOf(this.#peerName);
   }
 
@@ -513,7 +513,7 @@ export class Socket extends ClientSocket {
     const { asked: address, port } = this.#peer as Peer;
     if (!this.#server) return { kind: 'refused' as const, address, port };
     if (registrations.get(port) !== this.#server) return;
-    return { kind: 'local' as const, port };
+    return { kind: 'local' as const, address, port };
   }
 
   // Its request is on the loop from here on, and ends the socket.
@@ -778,7 +778,7 @@ export class Socket extends ClientSocket {
     if (kind === 'loopback') {
       const sent = {
         ...request,
-        url: path.startsWith('/') ? url.origin + path : url.href,
+        url: urlAt(path.startsWith('/') ? url.origin + path : url.href, asked),
         target: path,
       };
       if (this.#server) {

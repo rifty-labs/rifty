@@ -2,6 +2,8 @@ import { primordials, realmRecord } from '@riftydev/io';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 
 const SafeSet = primordials.SafeSet as SetConstructor;
+// Not the guest's, which stop with it.
+const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 
 /** `drop`: cancel a request not begun; without it the request runs, unheard. */
 type EndStep = (drop?: true) => void;
@@ -55,4 +57,33 @@ function endOne(end: EndStep, drop?: true): void {
   try {
     end(drop);
   } catch {}
+}
+
+/** Held, not asked: a transferred stream's port, open until it closes. */
+const waits = new WeakSet<EndStep>();
+export function markIoWait(step: EndStep): void {
+  waits.add(step);
+}
+
+/** A call of this realm's process is in flight in its pool, a held one aside. */
+export function hasIoRequest(): boolean {
+  let any = false;
+  primordials.SetPrototypeForEach(inFlightIo(), (end) => {
+    if (!waits.has(end)) any = true;
+  });
+  return any;
+}
+
+/**
+ * Settles at the end of the first turn of this realm's process (its microtasks and ticks done) with no
+ * call in flight in its pool: a stop's death comes then (ADR-0697), behind the writes the program began.
+ */
+export function untilNoIoRequest(): Promise<void> {
+  return new primordials.Promise<void>((resolve) => {
+    const check = (): void => {
+      if (hasIoRequest()) hostSetTimeout(check, 0);
+      else resolve();
+    };
+    hostSetTimeout(check, 0);
+  });
 }

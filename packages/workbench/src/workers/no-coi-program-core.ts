@@ -7,6 +7,7 @@
  */
 import { type BuiltinGroup, registerBuiltins } from '@riftydev/io';
 import { activateAsyncContext, pageOwner, runOwnedBy } from '@riftydev/io/internal';
+import { assertGuestAlive, guestDied } from '@riftydev/kernel/internal';
 import {
   resetNodeProcessExit,
   riftyProcess,
@@ -20,6 +21,7 @@ import {
   awaitDrain,
   captureNodeProcessIdentity,
   exitNodeProcessAfterJobs,
+  hasIoRequest,
   installEventLoopKeepalive,
   installGuestRealm,
   installHostAsyncKeepalive,
@@ -30,6 +32,7 @@ import {
   openCommandStdio,
   runNodeEntry,
   takeUnhandledRejection,
+  untilNoIoRequest,
 } from '@riftydev/runtime-js/internal';
 import {
   createRuntimeProgram,
@@ -37,7 +40,8 @@ import {
   installSharedMemoryTolerantTextDecoder,
   loadSelectedVmEngine,
 } from '@riftydev/runtime-js/internal/runtime-worker';
-import { syncMirror } from '@riftydev/vfs/internal';
+import type { FsSync } from '@riftydev/vfs';
+import { setSyncMirror, syncMirror, syncStore } from '@riftydev/vfs/internal';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import type { NoCoiNet } from './no-coi-net.ts';
@@ -156,7 +160,30 @@ export function install(list: NoCoiOwnerProgramList) {
     ...program,
     evaluate: (request, post) => runOwnedBy(pageOwner, () => program.evaluate(request, post)),
   };
-  return { runtime, vmEngine, runBin, runScriptChild, net: list.net };
+  const stopServing = () => list.net?.stopServing();
+  const stopGuest = () => killGuest(list.net);
+  return {
+    runtime,
+    vmEngine,
+    runBin,
+    runScriptChild,
+    net: list.net,
+    stopServing,
+    untilQuiet: untilNoIoRequest,
+    isQuiet: () => !hasIoRequest(),
+    stopGuest,
+  };
+}
+
+/** ADR-0697: as a child realm's at its death, its effects unwind (the store's flush stays). */
+function killGuest(net: NoCoiNet | undefined): void {
+  const store = syncStore() as FsSync & { flush?: () => Promise<unknown> };
+  const flush = store.flush?.bind(store);
+  setSyncMirror(
+    new Proxy({} as FsSync, { get: (_, key) => (key === 'flush' ? flush : assertGuestAlive) }),
+  );
+  net?.stopServing();
+  guestDied();
 }
 
 interface ProcessExitSignal {

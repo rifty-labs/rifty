@@ -4,7 +4,7 @@
 // judgement (templates out) — median / p90 / max over all, and by call index on its worker; what the free leaves
 // (the least read of the 150 ms course, or the settled read); glibc's numbers at judgement; peaks; latency.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 const MiB = 1024 * 1024;
 const q = (xs, p) => {
@@ -219,12 +219,25 @@ export function block(dir) {
   };
 }
 
+// The plan's block dirs as plan.mjs recorded them. None, one failed, or fewer than planned (`of`; the archived holds
+// predate it): throws, there is no table.
+export function planned(out) {
+  const plan = readFileSync(join(out, 'blocks.jsonl'), 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l));
+  const failed = plan.filter((b) => b.status !== 0).map((b) => b.block);
+  const of = plan[0]?.of ?? plan.length;
+  if (plan.length === 0 || failed.length > 0 || plan.length < of)
+    throw new Error(
+      `${out}: ${plan.length} of ${of} blocks, failed: ${failed.join(' ') || 'none'}`,
+    );
+  return plan.map((b) => basename(b.dir));
+}
+
 if (process.argv[1]?.endsWith('analyze.mjs')) {
   const out = process.argv[2];
-  const dirs = readdirSync(out)
-    .filter((d) => existsSync(join(out, d, 'calls.json')))
-    .sort();
-  const res = dirs.map((d) => block(join(out, d)));
+  const res = planned(out).map((d) => block(join(out, d)));
   if (process.argv.includes('--json')) console.log(JSON.stringify(res, null, 1));
   else {
     const f = (x) => (Number.isFinite(x) ? (Math.abs(x) < 10 ? x.toFixed(1) : x.toFixed(0)) : '—');
