@@ -59,8 +59,21 @@ require('node:fs').unlinkSync(__dirname + '/package.json');
 require.resolve('a', { paths: [__dirname] });
 ${WRITE}
 console.log('restored', require('me'));`;
+// The same with a `#` name first and a relative request while it is gone.
+Object.assign(files, program('restored-relative', ''));
+files['project/restored-relative/sub/x.cjs'] = `${WRITE}
+try { require('#a'); } catch {}
+require('node:fs').unlinkSync(__dirname + '/package.json');
+require('../a.cjs');
+${WRITE}
+console.log('restored-relative', require('me'));`;
 
-const runs = [...Object.keys(FIRST), 'type', 'spelled', 'spelled-self', 'restored'].map((dir) => [
-  `${dir}/main.cjs`,
-]);
+const runs = [
+  ...Object.keys(FIRST),
+  'type',
+  'spelled',
+  'spelled-self',
+  'restored',
+  'restored-relative',
+].map((dir) => [`${dir}/main.cjs`]);
 export default mainHookCase(runs, files);
