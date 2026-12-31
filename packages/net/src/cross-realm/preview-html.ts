@@ -83,13 +83,15 @@ const HTML_START =
 /** So far in it looks for that. */
 const LOOKED_AT = 512;
 /**
- * Text as far as it goes: no byte that text has not, no start Chromium knows by itself. It waits for more of
- * such a body, up to `TOLD_AT` bytes or the end, and shows nothing of one from the network that broke
- * before. Of one from a service worker it shows what came, by chance (measured on 148: 42 of 200).
+ * Text as far as it goes: no byte that text has not, no start Chromium knows by itself: of its `kMagicNumbers`
+ * (`net/base/mime_sniffer.cc`) those of such bytes, as `latin1` reads them (0x9a: `\u0161`);
+ * `tests/fixtures/preview-sniffed` holds them to the browser of the day. It waits for more of such a body, up
+ * to `TOLD_AT` bytes or the end, and shows nothing of one from the network that broke before. Of one from a
+ * service worker it shows what came, by chance (measured on 148: 42 of 200).
  */
 const TEXT_SO_FAR =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: the bytes of no text.
-  /^(?![\t-\r ]*<\?xml|%PDF-|%!PS-Adobe-|GIF8[79]a|BM|\xef\xbb\xbf|\xfe\xff|\xff\xfe)[^\0-\x08\x0b\x0e-\x1a\x1c-\x1f]*$/;
+  /^(?![\t-\r ]*<\?xml|%PDF-|%!|GIF8[79]a|\xff\xd8\xff|BM|#!|>?From|\.RMF|I I|II\*|ID3|RIFF[\s\S]{4}WEBPVP|MZ|\xd7\xcd\xc6\u0161|\xef\xbb\xbf|\xfe\xff|\xff\xfe)[^\0-\x08\x0b\x0e-\x1a\x1c-\x1f]*$/;
 const TOLD_AT = 1024;
 
 /** Every `content-disposition` but `inline` and one that names no kind. */

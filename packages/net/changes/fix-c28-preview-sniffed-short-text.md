@@ -1,0 +1,1 @@
+- Preview, an answer without a `Content-Type` that Chromium knows by its start (`From`, `>From`, `#!`, `%!`, JPEG, `ID3`, WebP, `MZ`, TIFF, RealMedia, WMF): shown, or saved, at once and kept after a break, as from localhost; it was held until 1024 bytes or the end, and lost if the answer broke before (C28).
