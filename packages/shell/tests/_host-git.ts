@@ -86,6 +86,8 @@ export async function nativeReads(cwd: string, lines: readonly string[][]) {
 const [, major, minor] = /(\d+)\.(\d+)/.exec(native('/', ['--version']).out) ?? [];
 /** The host's git is older than 2.56, whose answers rifty gives where the two differ. */
 export const older = Number(major) === 2 && Number(minor) < 56;
+/** Newer than any git rifty's list of verbs was read from. */
+export const newer = Number(major) > 2 || Number(minor) > 56;
 
 /** Host-side setup in a repository copy. */
 export class Repo {
