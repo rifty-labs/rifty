@@ -106,6 +106,7 @@ import { syncMirror } from './fs-sync-mirror.ts';
 import { setTimes, utimesArgs } from './fs-times.ts';
 import { statfsSync } from './loud-members.ts';
 import { runNodeCallback } from './node-callback.ts';
+import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { masked, parseFileMode } from './process-umask.ts';
 import { bytesOf, copyBytes, isView, jsViewBytes } from './view-bytes.ts';
 registerSocketFiles(fsSocketFiles);
@@ -889,11 +890,13 @@ export function opendir(p: unknown, options?: unknown, cb?: unknown): void {
   const o = getOptions(options, { encoding: 'utf8' });
   // Node builds the Dir in the open's completion: an invalid `bufferSize` throws there, uncaught.
   const callback = done as unknown as (err: unknown, dir?: Dir) => void;
+  const owner = sameRealmCallbacks();
   ioTurn(() => dirEntries(path)).then(
     (entries) => {
       let dir: Dir;
       try {
-        dir = new Dir(path, entries, dirBufferSize(o));
+        const build = () => new Dir(path, entries, dirBufferSize(o));
+        dir = owner ? owner.run(build) : build();
       } catch (error) {
         queueMicrotask(() => {
           throw error;

@@ -1,0 +1,2 @@
+- An `import` path with a query or hash (`./config?t=1`, `./lib#h`) names its file alone, as in Node: a missing one is `ERR_MODULE_NOT_FOUND` / `ERR_UNSUPPORTED_DIR_IMPORT`, no longer a sibling with a suffix or an `index` run in its place (F06).
+- A package whose `main` names no file (and has no `index`) ends `require`'s and `import`'s search, as in Node: Node's `Please verify that the package.json has a valid "main" entry` error (`code`, `path`, `requestPath`), no longer another copy from a `node_modules` above or `NODE_PATH` silently run (F20).

@@ -36,9 +36,38 @@ describe('ProjectsTab', () => {
     expect(html).toContain('rf-rowmenu rf-projects__rowmenu');
   });
 
+  it('offers to return to an already active project without switching to it again', () => {
+    const html = renderToString(() => ProjectsTab({ ...baseProps, activeId: 'p1', menuFor: 'p1' }));
+    expect(html).not.toContain('Switch to project');
+    expect(html).toContain('Return to editor');
+  });
+
   it('hides the scratch banner when there is no scratch', () => {
     const html = renderToString(() => ProjectsTab({ ...baseProps, scratch: null }));
     expect(html).not.toContain('Node API scratch');
+  });
+
+  it('offers a switch to an inactive scratch before it can be saved', () => {
+    const html = renderToString(() => ProjectsTab({ ...baseProps, activeId: 'p1' }));
+    expect(html).toContain('Node API scratch');
+    expect(html).toContain('Switch to');
+    expect(html).not.toContain('Save as project');
+  });
+  it('shows a readable local edit time and keeps the exact catalog timestamp', () => {
+    const editedAt = '2026-12-29T11:00:03.180Z';
+    const html = renderToString(() =>
+      ProjectsTab({
+        ...baseProps,
+        projects: [{ id: 'p2', name: 'Example', starter: 'node', editedAt }],
+      }),
+    );
+    expect(html).toContain(`datetime="${editedAt}"`);
+    expect(html).toContain(
+      new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
+        new Date(editedAt),
+      ),
+    );
+    expect(renderToString(() => ProjectsTab(baseProps))).toContain('4m ago');
   });
 
   it('offers a hard browser sandbox reset from the Projects list', () => {

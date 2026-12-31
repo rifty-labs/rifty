@@ -116,6 +116,47 @@ h2 {
   color: #6b7280;
   font-size: 13px;
 }
+
+@media (max-width: 520px) {
+  .topbar {
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    padding: 10px 14px;
+  }
+
+  .topbar nav {
+    gap: 12px;
+    font-size: 14px;
+    flex-wrap: wrap;
+  }
+
+  .page {
+    padding: 16px 14px;
+    overflow-wrap: anywhere;
+  }
+
+  h1 { font-size: 21px; }
+
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .stat-card { padding: 10px 8px; }
+  .stat-card__value { font-size: 22px; }
+
+  .stat-card--total {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .recent-list li {
+    flex-direction: column;
+    gap: 4px;
+  }
+}
 `;
 
 export const ISSUES_CSS = `.filter-bar {
@@ -153,7 +194,7 @@ export const ISSUES_CSS = `.filter-bar {
 .issue-grid {
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
 }
 
 .issue-card {
@@ -306,5 +347,17 @@ export const ISSUES_CSS = `.filter-bar {
   color: #6b7280;
   font-size: 13px;
   margin-top: 18px;
+}
+
+@media (max-width: 520px) {
+  .filter-bar {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+    gap: 8px;
+  }
+
+  .filter-bar select, .settings input { min-width: 0; }
+  .issue-detail__head { align-items: start; flex-direction: column; }
+  .issue-detail__meta dd { flex-wrap: wrap; }
 }
 `;

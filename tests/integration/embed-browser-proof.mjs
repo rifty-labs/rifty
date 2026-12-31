@@ -411,8 +411,28 @@ async function previewStyles(browser, url) {
   await page.close();
 }
 
+/** Each archive the page asks for, answered or not; the returned check: all of them by the proxy. */
+function trackArchives(context, url) {
+  const asked = [];
+  context.on('request', (request) => {
+    if (request.url().endsWith('.tgz')) asked.push(request.url());
+  });
+  return () => {
+    const proxy = new URL('/npm-registry/', url).href;
+    assert.ok(
+      asked.some((href) => href.startsWith(`${proxy}-/tarballs/vite-`)),
+      asked.join('\n'),
+    );
+    assert.ok(
+      asked.every((href) => href.startsWith(proxy)),
+      asked.join('\n'),
+    );
+  };
+}
+
 async function strictMode(browser, url) {
   const context = await browser.newContext();
+  const assertArchivesByProxy = trackArchives(context, url);
   const page = await context.newPage();
   const expectWorkersClosed = trackProjectWorkers(page);
   const errors = [];
@@ -503,6 +523,7 @@ async function strictMode(browser, url) {
   await expect(page.locator('body')).toHaveJSProperty('className', bodyClass);
   await expect.poll(() => hasWorkbenchClaim(page), { timeout: 30_000 }).toBe(false);
   assert.deepEqual(errors, []);
+  assertArchivesByProxy();
   await context.close();
 }
 
@@ -521,21 +542,9 @@ export async function proveEmbed(url, dev, proof) {
     await proveEditorFaults(browser, url);
     await interruptFromSibling(browser, url);
     const page = await browser.newPage();
-    const tarballs = [];
-    page.context().on('response', (response) => {
-      if (response.status() === 200 && response.url().endsWith('.tgz'))
-        tarballs.push(response.url());
-    });
+    const assertArchivesByProxy = trackArchives(page.context(), url);
     await expectEmbedDevLoop(page, url, proof);
-    const proxy = new URL('/npm-registry/', url).href;
-    assert.ok(
-      tarballs.some((href) => href.startsWith(`${proxy}-/tarballs/vite-`)),
-      tarballs.join('\n'),
-    );
-    assert.ok(
-      tarballs.every((href) => href.startsWith(proxy)),
-      tarballs.join('\n'),
-    );
+    assertArchivesByProxy();
   } finally {
     await browser.close();
   }
