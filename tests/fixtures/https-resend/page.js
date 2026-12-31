@@ -24,8 +24,6 @@ async (scene) => {
   if (scene === 'reused') {
     await run('warm', '/ok');
     await run('idle connection closed, then GET', '/ok?id=a&close');
-    // Its end is told by then, or the request finds the connection gone: once, on a new one, either way.
-    await new Promise((r) => setTimeout(r, 300));
     await run('after it', '/ok?id=a2');
     for (const [name, url, init] of [
       ['GET, dropped unanswered', '/drop?id=g'],
@@ -53,12 +51,12 @@ async (scene) => {
     ])
       await run(name, url, init);
   } else {
-    // Three connections at once, then each of them dropped in turn.
-    said.push(
-      `three at once: ${(await Promise.all([1, 2, 3].map(() => ask('/hold?id=h')))).join(', ')}`,
-    );
-    await run('GET, every reused connection dropped', '/drop?id=f');
-    await run('POST, every reused connection dropped', '/drop?id=fp', post('form'));
+    // More at once than Chromium has connections to a host, then each it kept dropped in turn.
+    const many = () => Promise.all(Array.from({ length: 24 }, () => ask('/hold')));
+    for (const [method, init] of [['GET'], ['POST', post('form')]]) {
+      said.push(`many at once: ${[...new Set(await many())]}`);
+      await run(`${method}, every reused connection dropped`, `/drop?id=${method}`, init);
+    }
   }
   const seen = await fetch('/seen', { cache: 'no-store' }).then((r) => r.json());
   return [...said, ...seen.map((line) => `  server: ${line}`)];

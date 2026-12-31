@@ -1,8 +1,7 @@
-import { type ChildProcess, spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Browser, type Frame, type Page, expect, test } from '@playwright/test';
+import { serveByNode } from '../fixtures/node-server.ts';
 import { certificates } from '../fixtures/tls.ts';
 import {
   bootOwner,
@@ -39,20 +38,21 @@ async function onTheHost(browser: Browser, dir: string): Promise<Record<string, 
   writeFileSync(join(dir, 'server.cjs'), SERVER);
   for (const [name, body] of Object.entries(certificates('agent1-key', 'agent1-cert')))
     writeFileSync(join(dir, name), body);
-  const base = 41_000 + Math.floor(Math.random() * 8_000);
-  const server: ChildProcess = spawn(process.execPath, [join(dir, 'server.cjs'), String(base)]);
+  const { ports, stop } = await serveByNode(join(dir, 'server.cjs'), {
+    ready: 'listening',
+    count: SCENES.length,
+  });
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
   try {
-    await once(server.stdout!, 'data');
     const out: Record<string, string[]> = {};
     for (const [i, scene] of SCENES.entries()) {
       const page = await context.newPage();
-      out[scene] = await said(await frameOf(page, `https://localhost:${base + i}/`), scene);
+      out[scene] = await said(await frameOf(page, `https://localhost:${ports[i]}/`), scene);
     }
     return out;
   } finally {
     await context.close();
-    server.kill();
+    stop();
   }
 }
 
@@ -88,9 +88,9 @@ test('a page request of an https server, its connection ended at each phase: as 
         await new Promise<void>((resolve, reject) => {
           terminal.attach((chunk: string) => {
             told += chunk;
-            if (told.includes('listening')) resolve();
+            if (told.split('listening').length > 3) resolve();
           });
-          terminal.run('node server.cjs 3181').exited.then(() => reject(new Error(told)));
+          terminal.run('node server.cjs 3181 3182 3183').exited.then(() => reject(new Error(told)));
         });
       },
       { url: sealedWorkbenchFixtureUrl },
