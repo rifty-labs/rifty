@@ -295,6 +295,43 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
     },
     [p(), ['config', 'extensions.worktreeConfig', 'false'], ONE, p()],
   ],
+  'extensions.worktreeConfig without core.repositoryformatversion, which git does not go by': [
+    (r, up) => {
+      r.git('remote', 'add', 'fork', up.dir).git('config', 'push.default', 'current');
+      r.git('config', 'remote.origin.push', 'refs/heads/main:refs/heads/live');
+      r.git('config', 'extensions.worktreeConfig', 'true');
+      r.git('config', '--unset', 'core.repositoryformatversion');
+      r.write('.git/config.worktree', '[branch "main"]\n\tpushRemote = fork\n');
+    },
+    [p()],
+  ],
+  'fetch from a remote with another url in .git/config.worktree: the first': [
+    (r, up) => {
+      sent(r);
+      ahead(up);
+      r.git('config', 'extensions.worktreeConfig', 'true');
+      r.write('.git/config.worktree', '[remote "origin"]\n\turl = /nowhere\n');
+    },
+    [
+      ['fetch', '-q'],
+      ['fetch', '-q', 'origin'],
+      ['ls-remote', 'origin'],
+    ],
+  ],
+  'fetch from a remote with several urls: an empty one takes back those before': [
+    (r, up) => {
+      sent(r);
+      ahead(up);
+      r.git('config', 'remote.origin.url', '/nowhere');
+      r.git('config', '--add', 'remote.origin.url', '');
+      r.git('config', '--add', 'remote.origin.url', up.dir);
+    },
+    [
+      ['fetch', '-q'],
+      ['remote', '-v'],
+      ['ls-remote', 'origin'],
+    ],
+  ],
   'the address a remote has for pushes': [
     (r, up) =>
       r.git('config', 'remote.origin.url', '/x').git('config', 'remote.origin.pushurl', up.dir),

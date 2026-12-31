@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { installMemoryFs } from '@riftydev/vfs/internal';
 import { beforeAll, expect, it } from 'vitest';
@@ -344,4 +344,98 @@ it('a .git/config.worktree git cannot read stops every command, without the exte
   const codes = ({ said }: typeof on.git) => said.map((line) => (line as { code: number }).code);
   expect(codes(on.rifty)).toEqual([128, 128]);
   expect(codes(on.git)).toEqual([128, 128]);
+});
+
+const HOOKS = '[core]\n\thooksPath = custom\n';
+const ON = '[extensions]\n\tworktreeConfig = true\n';
+const READS = [
+  ['config', '--show-origin', '--get-all', 'core.hooksPath'],
+  ['status', '--short'],
+];
+/** `config`: the whole text of `.git/config`, from what `git init` wrote. */
+const layers = (config: (text: string) => string, own: string) => (r: Repo) => {
+  const file = join(r.dir, '.git/config');
+  writeFileSync(file, config(readFileSync(file, 'utf8')));
+  r.write('.git/config.worktree', own);
+};
+const versioned = (line: string) => (text: string) =>
+  text.replace(/^\trepositoryformatversion.*\n/m, line) + ON;
+
+it.each<[string, (r: Repo) => void]>([
+  ['a BOM before config.worktree', layers((text) => text + ON, `\uFEFF${HOOKS}`)],
+  ['a BOM alone in config.worktree', layers((text) => text + ON, '\uFEFF')],
+  // Then git goes by no extension, and pushes, runs hooks and commits by `.git/config` alone.
+  ['no core.repositoryformatversion', layers(versioned(''), HOOKS)],
+  [
+    'core.repositoryformatversion = -1',
+    layers(versioned('\trepositoryformatversion = -1\n'), HOOKS),
+  ],
+  [
+    'the version in config.worktree alone',
+    layers(versioned(''), `[core]\n\trepositoryformatversion = 0\n${HOOKS}`),
+  ],
+  ['core.repositoryformatversion = 1', layers(versioned('\trepositoryformatversion = 1\n'), HOOKS)],
+  [
+    'extensions.worktreeConfig = maybe, then true',
+    layers((text) => text + ON.replace('true', 'maybe') + ON, HOOKS),
+  ],
+])('extensions.worktreeConfig beside git: %s', async (_, setup) => {
+  const { git, rifty } = await session(setup, READS, '', clean);
+  expect(rifty).toEqual(git);
+});
+
+it('a bad boolean for extensions.worktreeConfig stops init of the same repository, not of another', async () => {
+  const { git, rifty } = await session(
+    (r) => r.git('config', 'extensions.worktreeConfig', 'maybe'),
+    [['init'], ['init', '-b', 'main'], ['init', '-q', 'sub']],
+    '',
+    clean,
+  );
+  expect(rifty.said).toEqual(git.said);
+});
+
+it('-c after .git/config.worktree in every command, not in git config alone', async () => {
+  const mode = ['-c', 'core.filemode=true'];
+  const { git, rifty } = await session(
+    (r) => {
+      r.write('a', '1\n').write('b', '1\n').git('add', '.').git('commit', '-qm', 'one');
+      r.git('config', 'extensions.worktreeConfig', 'true').git('config', 'core.autocrlf', 'true');
+      r.write(
+        '.git/config.worktree',
+        '[core]\n\tabbrev = 12\n\tfilemode = false\n\tautocrlf = false\n',
+      );
+      r.chmod('a', 0o755).write('crlf', '1\r\n');
+    },
+    [
+      ['log', '--oneline'],
+      ['-c', 'core.abbrev=5', 'log', '--oneline'],
+      ['-c', 'core.abbrev=5', 'rev-parse', '--short', 'HEAD'],
+      ['status', '--short'],
+      [...mode, 'status', '--short'],
+      [...mode, 'reset'],
+      [...mode, 'add', 'a', 'crlf'],
+      [...mode, 'status', '--short'],
+    ],
+    '',
+    clean,
+  );
+  expect(rifty).toEqual(git);
+});
+
+it('core.ignorecase of .git/config.worktree', async () => {
+  const { git, rifty } = await session(
+    (r) => {
+      r.git('config', 'extensions.worktreeConfig', 'true');
+      r.write('.git/config.worktree', '[core]\n\tignorecase = true\n');
+      r.write('.gitignore', 'FOO\n').write('foo', '').write('other', '');
+    },
+    [
+      ['status', '--short'],
+      ['add', '.'],
+      ['status', '--short'],
+    ],
+    '',
+    clean,
+  );
+  expect(rifty).toEqual(git);
 });

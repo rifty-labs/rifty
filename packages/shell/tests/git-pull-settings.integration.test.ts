@@ -296,6 +296,29 @@ describe.skipIf(!gitHttpBackendAvailable())('git pull', () => {
     await repo.expectSame();
   });
 
+  const merge = (ref: string) => `[branch "main"]\n\tmerge = refs/heads/${ref}`;
+  it('branch.<name>.merge twice with one branch: as git', async () => {
+    const repo = await clones();
+    repo.configure(merge('main'));
+    await repo.expectSame();
+  });
+
+  // git merges them all at once.
+  it('branch.<name>.merge with two branches: refused before the fetch, one named is pulled', async () => {
+    const repo = await clones();
+    repo.upstream('branch', 'side');
+    repo.configure(merge('side'));
+    const before = await repo.seen(repo.rifty);
+    const tracked = await repo.rifty('rev-parse', 'origin/main');
+    expect(await repo.rifty('pull')).toMatchObject({
+      status: 128,
+      stderr: expect.stringContaining('Not implemented: git.pull.branches'),
+    });
+    expect(await repo.seen(repo.rifty)).toEqual(before);
+    expect(await repo.rifty('rev-parse', 'origin/main')).toEqual(tracked);
+    await repo.expectSame('origin', 'main');
+  });
+
   it.each(['a', 'b'])('pull beside a mode-only change to %s', async (name) => {
     const repo = await clones();
     await repo.makeExecutable(name, false);
