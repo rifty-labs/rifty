@@ -345,10 +345,15 @@ export class ClientRequest extends EventEmitter {
     // Gone out (Node: in `outputData`): the head stays, a second render refuses.
     else if (this.#sent || this.#wrote) return;
     // `matchHeader`: the length the first render read stays.
-    for (const [name, told] of this.#wire ?? [])
-      if (/^content-length$/i.test(name)) this.#told = Number(told);
+    if (this.#body.length >= 0) this.#told = this.#body.length;
     this.#wire = null;
-    this.#calls = this.#calls?.filter(([method]) => method !== '_implicitHeader') ?? null;
+    // By index: a program may have replaced `Array.prototype` members.
+    const calls = this.#calls;
+    if (!calls) return;
+    const kept: CarriedCall[] = [];
+    for (let i = 0; i < calls.length; i++)
+      if (calls[i]![0] !== '_implicitHeader') kept[kept.length] = calls[i]!;
+    this.#calls = kept;
   }
 
   /** An agent may put its own in place, to add a header last. A proxy's renders a second time, for an `outputData` rifty has not. */
@@ -682,9 +687,9 @@ export class ClientRequest extends EventEmitter {
     }
   }
 
-  /** Node's `if (!this._header)`: a head cleared after it went out refuses here. */
+  /** Node's `if (!this._header)`: a head cleared after it went out refuses here, unless the request is over. */
   #renderHeaders(): void {
-    if (!this.#header) this._implicitHeader();
+    if (this.#wire === null || !(this.#header || this.destroyed)) this._implicitHeader();
   }
 
   /** `_http_outgoing.js:484`: a request says whether its connection stays. */
