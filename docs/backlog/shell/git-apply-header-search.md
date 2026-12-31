@@ -22,6 +22,10 @@ patch admitted / valid patch refused) at the patch parser. Compat: `git.md`
 `apply` :32 ⚠️. Dedup: `git-state-workflows-reflog-conflicts-patches` covers
 apply scope, not header search; no other match.
 
+Blank lines (2026-12-31, A21): a blank line, LF or CRLF, ends a patch; what follows is skipped
+up to the next one, and an `@@` hunk there exits 128, as in git (`_git-patch.ts` `sectionsOf`).
+Garbage not after a blank line is still refused.
+
 ## Next
 
 Owner shell; trigger: `git apply` of mail/garbage-prefixed patches, or the

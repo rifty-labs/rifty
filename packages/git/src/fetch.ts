@@ -6,7 +6,7 @@ import { isMissingThere, planFetch } from './fetch-plan.ts';
 import { dropTagsBut, fetchWhole } from './fetch-store.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { tellsWhatIsHere } from './haves.ts';
-import { assertFetchable, getSetting, listRemotes } from './repo-config.ts';
+import { assertFetchable, listRemotes } from './repo-config.ts';
 import { orAbsent } from './switch-ref.ts';
 import type { FetchArgs } from './types.ts';
 
@@ -45,12 +45,13 @@ export async function fetchFrom(
   args: FetchArgs & { readonly pull?: boolean },
   { http, corsProxy, onAuth, onAuthFailure, serverRefs, addresses }: Transport,
 ): Promise<Fetched> {
-  assertFetchable((await listRemotes(repo.fs, repo.dir)).map(({ remote }) => remote));
+  const remotes = await listRemotes(repo.fs, repo.dir);
+  assertFetchable(remotes.map(({ remote }) => remote));
   const planned = await planFetch(repo, args);
   const { main, also, otherwise, tags, dropTags, ...plan } = planned;
   // What was brought last may be held by no ref.
   const [last] = (await readFetchHead(repo).catch(orAbsent)) ?? [];
-  const from = args.url ?? (await getSetting(repo.fs, repo.dir, `remote.${main.remote}.url`));
+  const from = args.url ?? (remotes.find(({ remote }) => remote === main.remote)?.url || undefined);
   const url = from === undefined ? undefined : escapedLogin(from);
   if (url) assertOneLogin(url, corsProxy);
   const net = {

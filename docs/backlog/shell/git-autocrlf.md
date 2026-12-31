@@ -45,6 +45,10 @@ With it, still:
 - `add` reads a file that git passes over by its stat. CRLF added (the blob has LF), and `-text` given to the file
   afterwards: while it is staged and not committed, `add <file>`, `add .`, `add -A`, `add -u` and `add -f` stage it
   anew with CRLF; once committed only `add -f` does. git leaves the LF blob in each case. No text is lost.
+- `commit <file>` of such a file, staged and not committed: git reads it anew and commits CRLF (its index keeps LF),
+  here the commit has LF. `commit`, `commit -a` and a file committed before `-text` came: LF in both.
+- `stash push` converts twice (`git-stash.ts` over `toCompare`) a file under `text` with `\r\r\n` in the edit and the size
+  the index has: `a\r\r\n` is `a\r\n` in git's stash, `a\n` here. `add` and `commit` convert it once.
 - A file with the CRLF of its committed blob, under `text` or `eol`, counts as unchanged. git compares the
   content of a file written in the same second as the index (racy git), which is so after each `stash push`:
   ` M`, and `stash pop` refuses ("Your local changes … would be overwritten"). Here it pops. `add` of such a file

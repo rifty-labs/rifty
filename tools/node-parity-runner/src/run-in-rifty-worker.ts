@@ -1,4 +1,5 @@
 import { type MessagePort, parentPort, workerData } from 'node:worker_threads';
+import { installHostAsyncKeepalive } from '@riftydev/runtime-js';
 import { runInRiftyInCurrentRealm } from './run-in-rifty.ts';
 import type {
   NodeCliEvalBootstrapFault,
@@ -47,6 +48,8 @@ tapWorkerStdout(request.stdoutPort);
 // The first stack read parses the bundle's source map: ≥ 150 ms, here and not inside the guest, whose
 // timers it would delay (`client-teardown-matrix` missed its windows).
 void new Error('source map').stack;
+// As `kernel-worker-entry.ts`: a host request (an outside `WebSocket`) holds the loop.
+installHostAsyncKeepalive();
 
 try {
   const stdout = await runInRiftyInCurrentRealm(

@@ -12,7 +12,7 @@ import {
 } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { getSwitch, gitdirOf, tracksFileMode } from './repo-config.ts';
+import { gitdirOf, tracksFileMode } from './repo-config.ts';
 import { resetIndex } from './reset-index.ts';
 import { shallowCommits } from './shallow.ts';
 import type { GitIdentity } from './types.ts';
@@ -179,7 +179,6 @@ export async function nextCommit(
   const { fs: apart, held } = holding(fs, file);
   const reader = new FileSystem(fs);
   const track = await tracksFileMode(fs, dir);
-  const autocrlf = await getSwitch(fs, dir, 'core.autocrlf');
   const staged = new Map<string, Leaf>();
   let initial: Uint8Array | undefined;
   const indexed = { fs: new FileSystem(apart), gitdir, cache: {}, allowUnmerged: true };
@@ -203,7 +202,7 @@ export async function nextCommit(
       if (!changed && mode === old?.mode && !conflicts.has(filepath)) continue;
       const blob = stat.isSymbolicLink()
         ? new TextEncoder().encode(await io.readlink(path))
-        : ((await reader.read(path, { autocrlf })) as Uint8Array | null);
+        : ((await reader.read(path)) as Uint8Array | null);
       if (blob === null) throw new Error(`could not read '${filepath}'`);
       if (!old) {
         for (const up of parentsOf(filepath))

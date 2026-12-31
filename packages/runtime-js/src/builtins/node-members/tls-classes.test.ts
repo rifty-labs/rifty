@@ -35,3 +35,34 @@ it('createSecureContext asks the check of a net registered after the file was re
   expect(createSecureContext(options)).toHaveProperty('context');
   expect(asked).toEqual([options]);
 });
+
+// As a Node stream: read() and write() answer, the refusal comes as the stream's error.
+it('read and write refuse by the stream error, the handshake and its members by a throw', async () => {
+  const under = () => new Duplex({ read() {}, write: (_chunk, _encoding, done) => done() });
+  const refusal = (socket: Duplex) => new Promise((ok) => socket.on('error', ok));
+
+  const reading = new TLSSocket(under());
+  const readError = refusal(reading);
+  expect(reading.read()).toBe(null);
+  expect(await readError).toMatchObject({ feature: 'tls.TLSSocket.read' });
+
+  const writing = new TLSSocket(under());
+  const writeError = refusal(writing);
+  let written: unknown;
+  const callback = new Promise((ok) => {
+    written = writing.write('x', ok);
+  });
+  expect(written).toBe(false);
+  expect(await callback).toMatchObject({ feature: 'tls.TLSSocket.write' });
+  expect(await writeError).toMatchObject({ feature: 'tls.TLSSocket.write' });
+
+  const handshake = new TLSSocket(under()) as Duplex & Record<string, () => unknown>;
+  for (const event of ['secureConnect', 'secure', 'session', 'keylog', 'OCSPResponse'])
+    expect(() => handshake.on(event, () => {})).toThrow(
+      expect.objectContaining({ feature: `tls.TLSSocket.${event}` }),
+    );
+  for (const member of ['getPeerCertificate', 'getCipher'])
+    expect(() => handshake[member]?.()).toThrow(
+      expect.objectContaining({ feature: `tls.TLSSocket.${member}` }),
+    );
+});

@@ -1,5 +1,6 @@
 // A program whose ports come and go, asked over HTTP: its own, a process's, one of the net's choice.
 import { fork } from 'node:child_process';
+import { writeFile } from 'node:fs';
 import http from 'node:http';
 
 const [port, child] = process.argv.slice(2);
@@ -25,6 +26,13 @@ const does = {
   },
   async shut() {
     await new Promise((resolve) => free.close(resolve));
+  },
+  /** Writes without a pause: each write's callback asks the next (ADR-0697: its death waits). */
+  write() {
+    (function next() {
+      writeFile('/app/n.txt', 'n', next);
+    })();
+    return 'writing';
   },
   /** As a search for a free port does: nobody is told of it. */
   async probe() {

@@ -25,6 +25,7 @@ describe('[fault: false-fallback] mountToolchainPreview out-of-band transportErr
       value: {
         serviceWorker: {
           controller: { postMessage: vi.fn() },
+          getRegistration: async () => undefined,
           addEventListener(type: string, fn: (event: MessageEvent) => void) {
             if (type === 'message') swListeners.add(fn);
           },

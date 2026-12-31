@@ -1,0 +1,1 @@
+- Parity: `fs/error-brand-stack-forms` runs every row inside a named caller, so "own frame" measures the stack: the callback, `.then` and stream rows give `false` on Node too, and an awaited `fs.promises.stat`/`open`/`readdir`/`readFile` miss, `true` on Node and `false` on rifty, is declared (backlog `runtime-js/fs-promises-error-async-frame`) instead of passing unmeasured (G07).
