@@ -1,7 +1,7 @@
 /**
- * Line ends between a file and its blob, decided once per path from `core.autocrlf`, `core.eol` and
+ * Line ends between a file and its blob where `core.autocrlf` is on, decided once per path from it and
  * the attributes `text`, `eol` and the older `crlf` (`git help gitattributes`), as git 2.53 converts
- * where it reads a file, and in the files `stash` writes (`shell/tests/git-line-ends.test.ts`).
+ * where it reads a file, and in the files `stash` and `apply` write (`shell/tests/git-line-ends.test.ts`).
  * Not here: `filter`, `ident`, `working-tree-encoding`, `core.safecrlf` and its warnings.
  */
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
@@ -13,7 +13,7 @@ import { configBoolean } from './config-text.ts';
 import { isGitNotFound } from './errors.ts';
 import { type OperationFs, absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { getSetting, getSwitch, gitdirOf } from './repo-config.ts';
+import { getSwitch, gitdirOf } from './repo-config.ts';
 
 /** `auto`: only a file that looks like text, as git guesses; `crlf`: CRLF in the file, LF in the blob. */
 type Conversion = { readonly auto: boolean; readonly crlf: boolean } | undefined;
@@ -105,26 +105,16 @@ const isWritten = (conversion: Conversion, blob: Uint8Array, bytes: Uint8Array) 
 
 export class LineEnds {
   readonly gitdir: string;
-  readonly #autocrlf: boolean | 'input';
-  readonly #crlfText: boolean;
+  /** `core.autocrlf` is `true`: a text file has CRLF; with `input` LF. */
+  readonly #crlf: boolean;
   readonly #index: ReturnType<typeof indexOf>;
   /** `.gitattributes` of the file first; of the index for a written file, as git takes them. */
   readonly #reading: Attributes;
   readonly #writing: Attributes;
 
-  private constructor(
-    fs: GitFs,
-    dir: string,
-    gitdir: string,
-    settings: { autocrlf: boolean | 'input'; eol?: string | undefined },
-    pending: Pending,
-  ) {
+  private constructor(fs: GitFs, dir: string, gitdir: string, crlf: boolean, pending: Pending) {
     this.gitdir = gitdir;
-    this.#autocrlf = settings.autocrlf;
-    this.#crlfText =
-      settings.autocrlf === 'input'
-        ? false
-        : settings.autocrlf || /^crlf$/i.test(settings.eol ?? '');
+    this.#crlf = crlf;
     this.#index = indexOf(fs, dir, gitdir);
     const { blob: index } = this.#index;
     const file = async (path: string) => {
@@ -145,16 +135,20 @@ export class LineEnds {
     });
   }
 
-  /** `fs` reads the files and `.git/config` as they are. */
-  static async open(fs: GitFs, dir: string, pending: Pending = () => undefined): Promise<LineEnds> {
-    const value = await getSwitch(fs, dir, 'core.autocrlf');
+  /**
+   * `fs` reads the files and `.git/config` as they are. Undefined without `core.autocrlf`: then no
+   * line end is converted, whatever the attributes and `core.eol` say (backlog `shell/git-autocrlf`).
+   */
+  static async open(
+    fs: GitFs,
+    dir: string,
+    pending: Pending = () => undefined,
+  ): Promise<LineEnds | undefined> {
+    const value = (await getSwitch(fs, dir, 'core.autocrlf')) ?? '';
     // git refuses another word; here it is off (backlog `shell/git-config-isomorphic-readers`).
-    const autocrlf =
-      value === undefined || configBoolean(value) === undefined
-        ? /^input$/i.test(value ?? '') && 'input'
-        : configBoolean(value) === true;
-    const eol = await getSetting(fs, dir, 'core.eol');
-    return new LineEnds(fs, dir, await gitdirOf(fs, dir), { autocrlf, eol }, pending);
+    const input = /^input$/i.test(value);
+    if (!input && configBoolean(value) !== true) return undefined;
+    return new LineEnds(fs, dir, await gitdirOf(fs, dir), !input, pending);
   }
 
   async #conversion(attributes: Attributes, path: string): Promise<Conversion> {
@@ -169,8 +163,7 @@ export class LineEnds {
     const eol = found.get('eol');
     if (eol === 'lf' || eol === 'crlf') return { auto: text === 'auto', crlf: eol === 'crlf' };
     if (text === 'input') return { auto: false, crlf: false };
-    if (text === undefined && this.#autocrlf === false) return undefined;
-    return { auto: text !== true, crlf: this.#crlfText };
+    return { auto: text !== true, crlf: this.#crlf };
   }
 
   /** The blob git makes of the file `path` (from the top) with these bytes. */
@@ -211,7 +204,7 @@ export function readsAsGit(
   how: 'toGit' | 'toCompare',
 ): OperationFs {
   const root = `${normalizePath(dir)}/`.replace(/\/+$/, '/');
-  let ends: Promise<LineEnds> | undefined;
+  let ends: Promise<LineEnds | undefined> | undefined;
   const written = new Set<string>();
   const over = (fs: GitFs): GitFs => ({
     ...fs,
@@ -222,7 +215,7 @@ export function readsAsGit(
         const at = normalizePath(path);
         // It is as it was written: read back for its stat, it is no edit to convert.
         written.add(at);
-        if (at.endsWith('/index')) ends = undefined;
+        if (at.endsWith('/index') && (await ends)) ends = undefined;
       },
       async readFile(path, options) {
         const data = await fs.promises.readFile(path, options);
@@ -232,7 +225,7 @@ export function readsAsGit(
         if (!hasCrlf(bytes)) return bytes;
         ends ??= LineEnds.open(disk.fs, dir);
         const own = await ends;
-        if (at.startsWith(`${normalizePath(own.gitdir)}/`)) return bytes;
+        if (!own || at.startsWith(`${normalizePath(own.gitdir)}/`)) return bytes;
         return own[how](at.slice(root.length), bytes);
       },
     },

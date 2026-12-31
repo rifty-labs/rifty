@@ -134,8 +134,8 @@ export async function stashChanges(
         const source = work ?? (base ? undefined : stage);
         if (!source) return null;
         const bytes = !matchesIndex && work ? await work.content() : undefined;
-        const link = (await work?.mode()) === 0o120000;
-        const blob = bytes && !link ? await ends.toGit(path, bytes) : bytes;
+        const file = ends && bytes && (await work?.mode()) !== 0o120000;
+        const blob = file ? await ends.toGit(path, bytes) : bytes;
         const oid = blob ? await git.writeBlob({ ...repo, blob }) : await source.oid();
         const mode = worktreeMode(await source.mode(), await stage?.mode(), track);
         return { path: basename(path), type: 'blob', mode: mode.toString(8), oid };
@@ -368,12 +368,12 @@ export async function stashChanges(
   soon = new Map(edits.map(({ path, target }) => [path, target?.bytes ?? null]));
   await removeEntries(io, abs, [], { directories: emptyDirs });
   for (const { path, target, index } of edits) {
-    const file = target && (target.mode === 0o100644 || target.mode === 0o100755);
+    const file = ends && target && (target.mode === 0o100644 || target.mode === 0o100755);
     const bytes = file ? await ends.toWorktree(path, target.bytes) : target?.bytes;
     const stat = target && (await placeEntry(io, abs, path, target.mode, bytes));
     if (!target) await removeFile(io, abs, path);
     if ((index && !restoreIndex) || conflicts.size)
-      staged.set(path, target && { ...target, ...(stat && { stat }) });
+      staged.set(path, target && { ...target, ...(ends && stat && { stat }) });
   }
   await writeStaged(repo, staged, conflicts);
   await retire();

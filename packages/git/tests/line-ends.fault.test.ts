@@ -89,7 +89,7 @@ it.each([
   { on: true, text: LF, verb: 'add', index: 2, config: 2, attributes: false },
   { on: true, text: LF, verb: 'status', index: 1, config: 2, attributes: false },
   { on: true, text: LF, verb: 'diff', index: 1, config: 3, attributes: false },
-  { on: true, text: LF, verb: 'stash push', index: 4, config: 10, attributes: true },
+  { on: true, text: LF, verb: 'stash push', index: 4, config: 9, attributes: true },
 ] as const)('reads: autocrlf $on, $text, $verb', async (expected) => {
   const { fs, g, write } = await seeded(expected.on);
   write('a', expected.text);

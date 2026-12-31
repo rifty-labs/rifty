@@ -181,8 +181,8 @@ export interface Git {
   /** As {@link resolveRevision}, a tag's own object left unpeeled. */
   resolveObjectRevision(rev: string): Promise<string>;
   hashBlob(object: Uint8Array | string): Promise<string>;
-  /** A worktree file as git stores it, or a blob as git writes the file: its line ends. */
-  convert(way: 'toGit' | 'toWorktree', path: string, bytes: Uint8Array): Promise<Uint8Array>;
+  /** Between a worktree file and its blob; undefined where nothing is converted. */
+  lineEnds(): Promise<LineEnds | undefined>;
   /** Paths tracked in the index. */
   listFiles(): Promise<string[]>;
   /** The same as a pathspec takes them: a submodule with `/` at its end. */
@@ -586,7 +586,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, disk: OperationFs): Git {
       const { oid } = await git.hashBlob({ object: blob });
       return oid;
     },
-    convert: async (way, path, bytes) => (await LineEnds.open(disk.fs, dir))[way](path, bytes),
+    lineEnds: () => LineEnds.open(disk.fs, dir),
     listFiles: () => git.listFiles({ fs, dir }),
     lsFiles: (input) => lsFiles(shownFs, dir, input),
     listNamed: async () => (await allStageBlobs(ENTRIES)).map(named),
