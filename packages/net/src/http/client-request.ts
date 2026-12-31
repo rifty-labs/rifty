@@ -36,6 +36,7 @@ import {
   type OutgoingHeaderValue,
   OutgoingHeaders,
   checkParserOptions,
+  headersSent,
   rawHeaderPairs,
   requestMethod,
   sends,
@@ -127,6 +128,9 @@ export class ClientRequest extends EventEmitter {
   #tls = false;
   readonly #headers = new OutgoingHeaders();
   #wire: [string, string][] | null = null;
+  #header: string | null = null;
+  /** Written while corked: Node's `_headerSent`, with `#sent`. */
+  #wrote = false;
   /** Node's `_contentLength`: the whole body, given to `end()` before the head was rendered. */
   #length: number | undefined;
   #framing: [string, string][] = [];
@@ -315,8 +319,32 @@ export class ClientRequest extends EventEmitter {
     this.#body.drop();
   }
 
-  /** An agent may put its own in place, to add a header last. A proxy's renders a second time, for a `_header` string rifty has not. */
+  /** Node's: the head as rendered, else falsy (`null` at first). */
+  get _header(): string | null {
+    return this.#header;
+  }
+
+  /** Cleared, the next render takes the headers as they are then (http-cookie-agent after a raw array). */
+  set _header(value: unknown) {
+    if (value || this.#own)
+      throw new NotImplementedError(
+        'http.ClientRequest._header',
+        value
+          ? 'a head of the program’s own: rifty renders the request head into the transport'
+          : 'over a socket of the program’s own, Node’s message holds the head',
+      );
+    this.#header = value as null;
+    this.#headers.sent = false;
+    // Gone out (Node: in `outputData`): the head stays, a second render refuses.
+    if (this.#sent || this.#wrote) return;
+    this.#wire = null;
+    this.#calls = this.#calls?.filter(([method]) => method !== '_implicitHeader') ?? null;
+  }
+
+  /** An agent may put its own in place, to add a header last. A proxy's renders a second time, for an `outputData` rifty has not. */
   _implicitHeader(): void {
+    // `_http_client.js:493`
+    if (this.#header) throw headersSent('render');
     this.#calls?.push(['_implicitHeader']);
     if (this.#wire !== null)
       throw new NotImplementedError(
@@ -338,6 +366,11 @@ export class ClientRequest extends EventEmitter {
       snapshot(given),
       this.shouldKeepAlive,
     ];
+    // Loops, not `join`: a program may have replaced `Array.prototype` members.
+    let text = this.#head[0];
+    for (const pairs of [this.#wire, this.#framing])
+      for (const [name, value] of pairs) text += `${name}: ${value}\r\n`;
+    this.#header = `${text}\r\n`;
     this.#headers.sent = true;
   }
 
@@ -427,6 +460,7 @@ export class ClientRequest extends EventEmitter {
     }
     this.#calls?.push(['write', chunk, encodingOrCb, cb]);
     this.#renderHeaders();
+    this.#wrote = true;
     // A destroy before the socket's write completion drops the callback; a close
     // before its connect fails it.
     const told = done
