@@ -154,7 +154,6 @@ it.each(['answered', 'cut', 'aborted'] as const)(
       },
     );
   },
-  5_000,
 );
 
 // The connection breaks under a body still on its way.
