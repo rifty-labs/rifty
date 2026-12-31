@@ -24,6 +24,7 @@ vi.setConfig({ testTimeout: 60_000 });
 const TELL =
   'echo "$npm_package_optional|$npm_package_dev|$npm_package_peer|$npm_package_dev_optional" > told';
 const SECRET = 'https://demo:example@example.invalid/archive';
+const TOKEN = `npm_${'a1B2'.repeat(9)}`;
 /** The one that fails has one inside nobody asks for, one beside for itself alone, and one its
  * carrier needs too. */
 const CARRIER = {
@@ -54,6 +55,8 @@ const PUBLISHED: Published = {
   },
   scripted: { '1.0.0': { scripts: { postinstall: 'echo made > made.txt' } } },
   broken: { '1.0.0': { scripts: { postinstall: 'exit 3' } } },
+  quiet: { '1.0.0': { scripts: { postinstall: `true ${SECRET}` } } },
+  choosy: { '1.0.0': { engines: { node: '>=99', other: TOKEN } } },
   telling: {
     '1.0.0': { scripts: { postinstall: `echo --from=${SECRET}; echo ${SECRET} >&2; exit 4` } },
   },
@@ -413,6 +416,34 @@ it.each<[of: string, line: string, code: number, files: Files]>([
   expect(told(real)?.join('\n'), real.output).toMatch(/^npm error command sh -c .*demo:\*{3}@/m);
   expect(told(ours), ours.output).toEqual(told(real));
 });
+
+it("a warning is redacted as npm's: scripts nobody has reviewed, an engine that does not fit", async () => {
+  const files = { 'package.json': manifest({ dependencies: { quiet: '1.0.0', choosy: '1.0.0' } }) };
+  const [real, ours] = [await npm(files, 'npm install'), await rifty(files, 'npm install')];
+  const scripts = ({ output }: Outcome) => output.match(/^npm warn .*postinstall.*$/gm);
+  expect(scripts(real)?.join(), real.output).toContain('https://demo:***@');
+  expect(scripts(ours), ours.output).toEqual(scripts(real));
+  // npm lays the engines out in its own way.
+  for (const { output } of [real, ours]) {
+    expect(output).toMatch(/^npm warn EBADENGINE .*npm_\*{3}/m);
+    expect(output).not.toContain(TOKEN);
+  }
+});
+
+it.each<[line: string, dependencies: object]>([
+  ['npm install', { a: 'https://demo:example@127.0.0.1:1/a.tgz' }],
+  ['npm install https://demo:example@127.0.0.1:1/a.tgz', {}],
+])(
+  "rifty's own refusal of an address hides what npm's failure hides: %s %j",
+  async (line, dependencies) => {
+    const files = { 'package.json': manifest({ dependencies }) };
+    for (const { code, output } of [await npm(files, line), await rifty(files, line)]) {
+      expect(code, output).toBe(1);
+      expect(output).toContain('https://demo:***@127.0.0.1:1/a.tgz');
+      expect(output).not.toContain('demo:example');
+    }
+  },
+);
 
 it('a script that fails ends it with that code and leaves no package', async () => {
   const files = await locked({ dependencies: { broken: '1.0.0', plain: '1.0.0' } });
