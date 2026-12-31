@@ -1,6 +1,7 @@
 // Install-script cases and their Node side: `node install-script-cases.mjs [id…]`.
-// Each case: npm install --ignore-scripts in a fresh project, then `npm run <event>` in `dir`;
-// prints the exit code and the files the script added, changed (~) or removed (-).
+// Each case: npm install --ignore-scripts in a fresh project (`git init` first for `git` cases),
+// then `npm run <event>` in `dir`; prints the exit code and the files the script added, changed (~)
+// or removed (-); a `git` case also prints `core.hooksPath` after its scripts.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -16,18 +17,15 @@ const one = (spec, ...events) => ({
 const post = (...specs) => specs.map((spec) => one(spec, 'postinstall'));
 const inst = (...specs) => specs.map((spec) => one(spec, 'install'));
 const pre = (...specs) => specs.map((spec) => one(spec, 'preinstall'));
-const root = (id, specs, scripts, files) => ({
+const root = (id, specs, scripts, files = {}, git = false) => ({
   id,
   specs,
   dir: '.',
   events: Object.keys(scripts),
   scripts,
   files,
+  git,
 });
-const GIT = {
-  '.git/HEAD': 'ref: refs/heads/main\n',
-  '.git/config': '[core]\n\tbare = false\n',
-};
 const MS_PATCH = `diff --git a/node_modules/ms/index.js b/node_modules/ms/index.js
 index ea734fb..1111111 100644
 --- a/node_modules/ms/index.js
@@ -71,9 +69,9 @@ export const CASES = [
     events: ['postinstall'],
     files: { 'prisma/schema.prisma': SCHEMA },
   },
-  root('root prepare: husky@9, no .git', ['husky@9'], { prepare: 'husky' }, {}),
-  root('root prepare: husky@9, .git', ['husky@9'], { prepare: 'husky' }, GIT),
-  root('root prepare: husky install@8, .git', ['husky@8'], { prepare: 'husky install' }, GIT),
+  root('root prepare: husky@9, no .git', ['husky@9'], { prepare: 'husky' }),
+  root('root prepare: husky@9, .git', ['husky@9'], { prepare: 'husky' }, {}, true),
+  root('root prepare: husky install@8, .git', ['husky@8'], { prepare: 'husky install' }, {}, true),
   root(
     'root postinstall: patch-package',
     ['patch-package@8', 'ms@2.1.3'],
@@ -103,8 +101,11 @@ function snapshot(root) {
   return files;
 }
 
-function runCase({ id, specs, dir, events, scripts, files = {} }) {
+function runCase({ id, specs, dir, events, scripts, files = {}, git }) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'install-script-'));
+  // A real repository: husky asks git, and git takes a hand-made `.git` for none.
+  if (git && spawnSync('git', ['init', '-q', '-b', 'main'], { cwd }).status !== 0)
+    throw new Error(`${id}: git init failed`);
   const manifest = { name: 'app', version: '1.0.0', scripts };
   for (const [name, text] of Object.entries({
     'package.json': `${JSON.stringify(manifest, null, 2)}\n`,
@@ -126,6 +127,10 @@ function runCase({ id, specs, dir, events, scripts, files = {} }) {
     for (const [k] of changed) console.log(`    ${before.has(k) ? '~' : '+'} ${k}`);
     for (const k of before.keys()) if (!after.has(k)) console.log(`    - ${k}`);
     before = after;
+  }
+  if (git) {
+    const hooks = spawnSync('git', ['config', 'core.hooksPath'], { cwd, encoding: 'utf8' });
+    console.log(`  core.hooksPath: ${hooks.stdout.trim() || `unset (git ${hooks.status})`}`);
   }
   fs.rmSync(cwd, { recursive: true, force: true });
 }
