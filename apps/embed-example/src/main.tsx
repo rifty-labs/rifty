@@ -29,7 +29,7 @@ if (import.meta.hot) import.meta.hot.accept('./message.ts', module => render(mod
 });
 
 class ProjectBoundary extends Component<
-  { children: ReactNode; output?: string },
+  { children: ReactNode; output?: string; onEditFiles?: () => void },
   { error?: Error }
 > {
   override state: { error?: Error } = {};
@@ -42,6 +42,11 @@ class ProjectBoundary extends Component<
       <div role="alert">
         <p>{this.state.error.message}</p>
         {this.props.output && <pre aria-label="Last terminal output">{this.props.output}</pre>}
+        {this.props.onEditFiles && (
+          <button type="button" onClick={this.props.onEditFiles}>
+            Edit files
+          </button>
+        )}
       </div>
     );
   }
@@ -72,6 +77,8 @@ function App() {
   const [failureOutput, setFailureOutput] = useState('');
   const [wide, setWide] = useState(false);
   const [open, setOpen] = useState(true);
+  // After a failed start, e.g. a saved package.json npm cannot read: files only, to repair it.
+  const [editOnly, setEditOnly] = useState(false);
   const hasDrafts = drafts.length > 0;
   useLayoutEffect(() => {
     if (!hasDrafts) return;
@@ -109,16 +116,25 @@ function App() {
           disabled={busy}
           onClick={() => {
             setFailureOutput('');
+            setEditOnly(false);
             setOpen(!open);
           }}
         >
           {open ? 'Close project' : 'Open project'}
         </button>
         {open && (
-          <ProjectBoundary output={failureOutput}>
+          <ProjectBoundary
+            key={editOnly ? 'files' : 'run'}
+            output={failureOutput}
+            onEditFiles={() => {
+              setFailureOutput('');
+              setEditOnly(true);
+            }}
+          >
             <RiftyProvider
               options={projectOptions}
               project={project}
+              run={!editOnly}
               initialPath="/src/message.ts"
               onEditorBusyChange={setBusy}
               onUnsavedDocument={(draft) => {
@@ -130,7 +146,10 @@ function App() {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => setProjectOptions({ ...options })}
+                onClick={() => {
+                  setEditOnly(false);
+                  setProjectOptions({ ...options });
+                }}
               >
                 Restart project
               </button>

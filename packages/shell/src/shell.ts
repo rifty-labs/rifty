@@ -165,7 +165,8 @@ export class Shell {
       : inherited(given, this.bash, () => this.activeFileSystem());
     const vars = Object.entries(this.vars(env));
     const { params, options: flags = [], deaf = false } = options.sh ?? {};
-    const on = { ...Object.fromEntries([...flags].map((flag) => [flag, true])), deaf };
+    const bash = this.bashStart;
+    const on = { ...Object.fromEntries([...flags].map((flag) => [flag, true])), deaf, bash };
     // Every shell sets its own `IFS`, whatever the environment holds; a program (`env`) has that one.
     const own = options.program
       ? vars

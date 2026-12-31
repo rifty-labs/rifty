@@ -4,9 +4,9 @@ import {
   SW_PING,
   SW_PONG,
   SW_ROUTING_VERSION,
+  classifyPreviewResponse,
   getSwTransportErrorToken,
   recordSwTransportErrorToken,
-  verifyPreviewUpstreamResponse,
 } from '@riftydev/service-worker';
 import type { PreviewProbe } from './preview-readiness.ts';
 
@@ -193,16 +193,18 @@ export async function probeControlledPreview(
   const controllerBefore = deps.serviceWorker.controller;
   const cachedTokenBefore = getSwTransportErrorToken(controllerBefore);
   const res = await deps.fetch(url, { cache: 'no-store', signal });
-  const ok = await verifyPreviewUpstreamResponse(res, {
+  const answered = await classifyPreviewResponse(res, {
     container: deps.serviceWorker,
     controllerBefore,
     cachedTokenBefore,
     previewPrefix: previewPrefix ?? DEFAULT_PREVIEW_PREFIX,
     signal,
   });
-  if (!ok && res.status === 502) return { ok, status: 502, reason: await res.text() };
+  if (answered === 'transport' && res.status === 502)
+    return { ok: false, status: 502, reason: await res.text() };
   await res.body?.cancel().catch(() => {});
-  return { ok, status: res.status };
+  if (answered === 'unsettled') return { ok: false, status: res.status, unsettled: true };
+  return { ok: answered === 'program', status: res.status };
 }
 
 function toError(value: unknown): Error {

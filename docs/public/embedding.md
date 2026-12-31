@@ -146,6 +146,12 @@ the view is closed. Treat it as private, untrusted guest text. The example
 displays it alongside the error and clears it on close. Keep it out of logs
 and exception reports. Errors still reach the host boundary.
 
+A saved file can fail every start, e.g. a `package.json` npm cannot read.
+`run={false}` opens the same project for files only: the tree and editor
+work, no dev server starts, terminals and the preview render nothing. Opening
+may still install packages, so a slow registry can delay or fail it. The
+example offers it from the error as Edit files; Restart project runs again.
+
 Storage above requires persistent project storage in OPFS. Choose
 `{ persistence: 'ephemeral' }` for a disposable project. Use a new project id
 for different initial files in the same persistent namespace.
