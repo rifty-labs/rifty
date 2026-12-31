@@ -12,6 +12,14 @@ const root = process.cwd().replaceAll('\\', '/');
 const SET_SW = '/no-coi-frontend-build-sw.js';
 const NO_PREVIEW_ROUTING = `Not implemented: sandbox.toolchain.startBin (the service worker's preview routing is not in this sandbox: add the 'net' capability)`;
 
+/** SET_SW, except that its install fails once it has told its parts. */
+const FAILING_SW = '/failing-sw.js';
+const FAILS_INSTALL = `let fail;
+const failed = new Promise((_, reject) => { fail = reject; });
+addEventListener('install', (event) => event.waitUntil(failed));
+addEventListener('message', () => setTimeout(() => fail(new Error('install failed')), 0));
+`;
+
 /** The lane's server, except that a request for `held` gets its answer only at `answer()`. */
 async function startSite(upstream: string, held: string) {
   let holding = true;
@@ -21,11 +29,14 @@ async function startSite(upstream: string, held: string) {
       asked.push(() => serve(incoming, outgoing));
       return;
     }
+    const fails = incoming.url === FAILING_SW;
     const forwarded = request(
-      new URL(incoming.url ?? '/', upstream),
+      new URL(fails ? SET_SW : (incoming.url ?? '/'), upstream),
       { method: incoming.method, headers: { ...incoming.headers, host: new URL(upstream).host } },
       (response) => {
-        outgoing.writeHead(response.statusCode ?? 502, response.headers);
+        const { 'content-length': length, ...headers } = response.headers;
+        outgoing.writeHead(response.statusCode ?? 502, fails ? headers : response.headers);
+        if (fails) outgoing.write(FAILS_INSTALL);
         response.pipe(outgoing);
       },
     );
@@ -50,6 +61,8 @@ async function startSite(upstream: string, held: string) {
 type Opened = typeof globalThis & {
   asked: string[];
   opened: Record<string, Sandbox>;
+  /** What each sandbox's `logger` was warned of. */
+  warned: Record<string, string[]>;
 };
 interface Sandbox {
   swError?: string;
@@ -67,7 +80,7 @@ const recordRegistrations = (page: Page) =>
       asked.push(new URL(String(url), document.baseURI).pathname);
       return register.call(this, url, options);
     };
-    Object.assign(globalThis, { asked, opened: {} });
+    Object.assign(globalThis, { asked, opened: {}, warned: {} });
   });
 
 /**
@@ -78,12 +91,14 @@ const open = (page: Page, name: string, serviceWorkerUrl: string, startupTimeout
   page.evaluate(
     async ({ root, name, serviceWorkerUrl, startupTimeoutMs }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const warned: string[] = [];
+      (globalThis as Opened).warned[name] = warned;
       const sandbox: Sandbox & { fs: { writeFile(path: string, text: string): Promise<void> } } =
         await createSandbox({
           requireCrossOriginIsolation: false,
           serviceWorkerUrl,
           storage: { persistence: 'ephemeral' },
-          logger: { warn: () => {}, error: () => {} },
+          logger: { warn: (line: string) => warned.push(line), error: () => {} },
           ...(startupTimeoutMs === undefined ? {} : { startupTimeoutMs }),
           toolchain: {
             workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
@@ -116,6 +131,9 @@ const preview = (page: Page, name: string) =>
     return { hmr, started };
   }, name);
 
+const warned = (page: Page, name: string) =>
+  page.evaluate((name) => (globalThis as Opened).warned[name], name);
+
 /** Its state follows the answer: the row no longer names the silence. */
 const answered = (page: Page, name: string) =>
   page.waitForFunction(
@@ -128,6 +146,10 @@ const answered = (page: Page, name: string) =>
 
 const silent = (script: string) =>
   `${script} did not answer its registration as a service worker within 30000ms: no preview and no child processes until it does; children then need a restart()`;
+/** Its `logger` at the 30 s, and at a late answer that leaves it without preview. */
+const SILENCE = (script: string) => `[rifty] service worker registration failed: ${silent(script)}`;
+const NO_PREVIEW =
+  '[rifty] the service worker that answered late does not route previews: this sandbox has no preview; a restart() reads the service worker again';
 const REFUSED = {
   hmr: {
     feature: 'toolchain.dev-hmr',
@@ -176,7 +198,7 @@ test('[fault: observable-order] a registration answered late, after the page ask
   }
 });
 
-test("[fault: silent-peer] a late answer: the sandbox tells the parts of the service worker it brought, alone or beside an earlier active one with other parts; without preview routing startBin refuses naming the part and 'net', dev-hmr reports it", async ({
+test("[fault: silent-peer] a late answer: the sandbox tells the parts of the service worker it brought, alone or beside an earlier active one with other parts; without preview routing startBin refuses naming the part and 'net', dev-hmr reports it, the logger names restart()", async ({
   context,
   baseURL,
 }) => {
@@ -198,27 +220,85 @@ test("[fault: silent-peer] a late answer: the sandbox tells the parts of the ser
       expect(await open(page, 'sandbox', script)).toBe(silent(script));
       site.answer();
       await answered(page, 'sandbox');
+      if (script === FAILING_SW)
+        await page.waitForFunction(async () => {
+          const registration = await navigator.serviceWorker.getRegistration('/');
+          return registration?.installing === null && registration.waiting === null;
+        });
       const told = await preview(page, 'sandbox');
       const asked = await page.evaluate(() => (globalThis as Opened).asked);
       await page.evaluate(() => (globalThis as Opened).opened.sandbox?.dispose());
-      return { ...told, asked };
+      return { ...told, asked, warned: await warned(page, 'sandbox') };
     } finally {
       await page.close();
       site.close();
     }
   };
-  const [alone, besideRouting, routing] = await Promise.all([
+  const [alone, besideRouting, besideRoutingFailed, routing] = await Promise.all([
     late(SET_SW),
     late(SET_SW, '/sw.js'),
+    late(FAILING_SW, '/sw.js'),
     late('/sw.js', SET_SW),
   ]);
-  expect({ alone, besideRouting, routing }).toEqual({
-    alone: { ...REFUSED, asked: [SET_SW] },
-    besideRouting: { ...REFUSED, asked: [SET_SW] },
+  const refused = (script: string) => ({
+    ...REFUSED,
+    asked: [script],
+    warned: [SILENCE(script), NO_PREVIEW],
+  });
+  expect({ alone, besideRouting, besideRoutingFailed, routing }).toEqual({
+    alone: refused(SET_SW),
+    besideRouting: refused(SET_SW),
+    besideRoutingFailed: refused(FAILING_SW),
     routing: {
       hmr: { feature: 'toolchain.dev-hmr', status: 'working' },
       started: 'started',
       asked: ['/sw.js'],
+      warned: [SILENCE('/sw.js')],
     },
   });
+});
+
+test('[fault: silent-peer] two late answers, the first from a service worker without preview routing: only the sandbox left without preview says so in its logger', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  const site = await startSite(baseURL as string, SET_SW);
+  try {
+    // The row above waits the real 30 s for the same line.
+    await page.clock.install();
+    await page.goto(`${site.url}/no-coi-harness.html`);
+    await recordRegistrations(page);
+    const first = open(page, 'first', SET_SW, 120_000);
+    await page.waitForFunction(() => (globalThis as Opened).asked.length === 1);
+    // Behind the unanswered one in the scope's queue.
+    const second = open(page, 'second', '/sw.js', 120_000);
+    await page.waitForFunction(() => (globalThis as Opened).asked.length === 2);
+    await page.clock.fastForward(30_000);
+    expect([await first, await second]).toEqual([silent(SET_SW), silent('/sw.js')]);
+    site.answer();
+    await answered(page, 'first');
+    await answered(page, 'second');
+    expect(await preview(page, 'first')).toEqual(REFUSED);
+    expect({
+      first: await warned(page, 'first'),
+      second: await warned(page, 'second'),
+    }).toEqual({ first: [SILENCE(SET_SW), NO_PREVIEW], second: [SILENCE('/sw.js')] });
+    await page.evaluate(() => {
+      for (const sandbox of Object.values((globalThis as Opened).opened)) sandbox.dispose();
+    });
+  } finally {
+    site.close();
+  }
+});
+
+test('a service worker without preview routing that answers in time: refused by name, nothing in the logger', async ({
+  page,
+}) => {
+  await page.goto('/no-coi-harness.html');
+  await recordRegistrations(page);
+  expect(await open(page, 'sandbox', SET_SW)).toBeNull();
+  expect(await preview(page, 'sandbox')).toEqual(REFUSED);
+  expect(await warned(page, 'sandbox')).toEqual([]);
+  await page.evaluate(() => (globalThis as Opened).opened.sandbox?.dispose());
 });
