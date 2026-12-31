@@ -193,9 +193,9 @@ export class ClientRequest extends EventEmitter {
       const keeps = raw.some(
         ([name, value]) => /^connection$/i.test(name) && !/(?:^|\W)close(?:$|\W)/i.test(value),
       );
-      this.#render(raw, init.headers);
       // `matchHeader`: before the agent has the request, it may say otherwise.
       if (keeps) this.shouldKeepAlive = true;
+      this.#render(raw, init.headers);
     } else {
       const headers = init.headers as Record<string, unknown> | null | undefined;
       if (headers) for (const key of Object.keys(headers)) this.#headers.set(key, headers[key]);
@@ -318,6 +318,8 @@ export class ClientRequest extends EventEmitter {
         socket,
         this.#calls ?? [],
       );
+      // Cleared after it went out: the calls told it again.
+      if (!this.#header) this.#own._header = this.#header;
     } catch (error) {
       socket.destroy();
       this.onSocket(undefined, error);
