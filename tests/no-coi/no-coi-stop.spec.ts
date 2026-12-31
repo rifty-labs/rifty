@@ -4,6 +4,16 @@ import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
+import {
+  BY_PID,
+  CASES,
+  type Signal,
+  files as execFiles,
+  onNode as execOnNode,
+  limited,
+  linesOf,
+} from '../fixtures/exec-signals.ts';
 import { registryLock } from '../registry-locks/locks.ts';
 import { expect, test } from './fixtures/test.ts';
 
@@ -561,4 +571,175 @@ export default { plugins: [{ name: 'gen', configureServer() { fs.appendFileSync(
     second: stopped,
     generated: 'export {};export {};',
   });
+});
+
+// `timeout`'s signals (B13, #2210): a child hears them at once and in order; one that `exec` put in
+// its `sh`'s place is that process (B43).
+/** Its child's `sh` gives its place to a program: one process, which ends as that does. */
+const GROUP_REPLACED = (child: string) =>
+  `const c = require('node:child_process').spawn('sh', ['-c', 'exec node ${child}'], { stdio: 'inherit' });
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {});
+c.on('exit', (code, signal) => { console.log('sh ' + code + ' ' + signal); process.exitCode = code ?? 8; });`;
+/** Its child hears `signal` while its own listener still works, not after it. */
+const BUSY_PARENT = (signal: string, ms: number) =>
+  `const fs = require('node:fs'); let done; const c = require('node:child_process').spawn('node', ['busy-child.cjs'], { stdio: 'inherit' });
+process.on('${signal}', () => { done = Date.now() + ${ms}; while (Date.now() < done); });
+c.on('exit', (code) => { console.log('child ' + code + ', heard before its parent was done: ' + (Number(fs.readFileSync('heard-at', 'utf8')) < done)); });`;
+const BUSY_CHILD = `for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { const at = Date.now(); require('node:fs').writeFileSync('heard-at', String(at)); process.exit(4); });
+setInterval(() => {}, 1000); console.log('child up');`;
+
+/** Hears all three, then ends. */
+const TIMED_CHILD = `let heard = 0;
+for (const signal of ['SIGTERM', 'SIGCONT', 'SIGHUP']) process.on(signal, () => {
+  console.log(signal);
+  if (signal === 'SIGCONT') require('node:fs').writeFileSync('continued', '');
+  if (++heard === 3) process.exit(0);
+});
+setInterval(() => {}, 1000); console.log('up');`;
+/** At SIGTERM it gives `timeout`'s SIGCONT up to a second to reach the child, then signals it itself. */
+const TIMED_PARENT = `const c = require('node:child_process').spawn('node', ['timed-child.cjs'], { stdio: 'inherit' });
+process.on('SIGTERM', () => {
+  const end = Date.now() + 1000;
+  while (Date.now() < end && !require('node:fs').existsSync('continued'));
+  c.kill('SIGHUP');
+});`;
+
+test('no-COI timeout: its signals reach a child at once and in order, as in Node', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const files = {
+    'timed-child.cjs': TIMED_CHILD,
+    'timed-parent.cjs': TIMED_PARENT,
+    'busy.cjs': BUSY_PARENT('SIGTERM', 1000),
+    'busy-child.cjs': BUSY_CHILD,
+    'replaced.cjs': GROUP_REPLACED('busy-child.cjs'),
+  };
+  const lines = ['timed-parent.cjs', 'busy.cjs', 'replaced.cjs'];
+  const onNode = async (entry: string) => {
+    const cwd = await mkdtemp(join(tmpdir(), 'rifty-timeout-'));
+    try {
+      for (const [name, source] of Object.entries(files)) await writeFile(join(cwd, name), source);
+      const child = spawn('timeout', ['3', process.execPath, entry], {
+        cwd,
+        stdio: ['ignore', 'pipe', 'inherit'],
+      });
+      let stdout = '';
+      child.stdout.on('data', (chunk) => {
+        stdout += chunk;
+      });
+      const exitCode = await new Promise<number | null>((done) => child.on('close', done));
+      return { exitCode, stdout };
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  };
+  const node = await Promise.all(lines.map(onNode));
+  const expected = [
+    { exitCode: 124, stdout: 'up\nSIGTERM\nSIGCONT\nSIGHUP\n' },
+    { exitCode: 124, stdout: 'child up\nchild 4, heard before its parent was done: true\n' },
+    { exitCode: 124, stdout: 'child up\nsh 4 null\n' },
+  ];
+  // `timeout` sends SIGTERM, then SIGCONT, at once: the system hands Node both, in 1 run of 25 the
+  // second first. SIGHUP is always the last.
+  const inOrder = (out: string) => out.replace('SIGCONT\nSIGTERM\n', 'SIGTERM\nSIGCONT\n');
+  expect(node.map((end) => ({ ...end, stdout: inOrder(end.stdout) }))).toEqual(expected);
+  await page.goto('/no-coi-harness.html');
+  const rifty = await page.evaluate(
+    async ({ root, files, lines }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      const project = sandbox.project({ root: '/app' });
+      for (const [name, source] of Object.entries(files)) await project.fs.writeFile(name, source);
+      const ends = [];
+      for (const entry of lines) {
+        const { exitCode, stdout } = await project.run(`timeout 3 node ${entry}`).completion;
+        ends.push({ exitCode, stdout });
+      }
+      sandbox.dispose();
+      return ends;
+    },
+    { root, files, lines },
+  );
+  expect(rifty).toEqual(expected);
+});
+
+/** `timeout`'s signal reaches the group: each kind of `exec`, and without, against live Node (B43). */
+// Not under npm whose script's `sh` or npm itself dies of it: a program below never hears
+// `timeout` here, `exec` or none (main too; B13's delivery to the command's children).
+const TIMED: ReadonlyArray<readonly [Signal, string]> = [
+  ...CASES.filter((name) => name !== 'npm-no-exec').map((name) => ['SIGTERM', name] as const),
+  ...(['SIGINT', 'SIGQUIT', 'SIGHUP'] as const).flatMap((signal) =>
+    ['exec', 'exec-plain', 'exec-exec'].map((name) => [signal, name] as const),
+  ),
+  ['SIGINT', 'npm-exec'],
+  // rifty's `trap` takes INT alone.
+  ...['exec-trap-sh', 'sh-above-trap', 'sh-above-trap-no-exec'].map(
+    (name) => ['SIGINT', name] as const,
+  ),
+];
+const EXEC_ROWS = [
+  ...TIMED.map(([signal, name]) => ({
+    line: `timeout -s ${signal.slice(3)} 3 node p-${name}.cjs`,
+    argv: ['timeout', '-s', signal.slice(3), '3', 'node', `p-${name}.cjs`],
+  })),
+  ...BY_PID.map((name) => ({ line: `node ${name}.cjs`, argv: ['node', `${name}.cjs`] })),
+];
+
+test('no-COI timeout: a program `exec` put in its sh`s place ends as that program, as in Node', async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  const node = await limited(EXEC_ROWS, 8, ({ argv }) => execOnNode(argv));
+  // The reading is the one this is about: the program caught it and ended with 4.
+  expect(node[0]).toEqual({
+    lines: ['child up', 'k: SIGTERM', 'sh 4 null'],
+    exit: { code: 124, signal: null },
+  });
+  await page.goto('/no-coi-harness.html');
+  await page
+    .context()
+    .route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
+  const rifty = await page.evaluate(
+    async ({ root, files, lines }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          npmImageUrl: '/assets/npm.bin',
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        const project = sandbox.project({ root: '/app' });
+        for (const [name, source] of Object.entries(files))
+          await project.fs.writeFile(name, source);
+        await project.run('chmod +x node_modules/.bin/kbin').completion;
+        const ends = [];
+        for (const line of lines) {
+          const { exitCode, stdout } = await project.run(line).completion;
+          ends.push({ exitCode, stdout });
+        }
+        return ends;
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, files: execFiles, lines: EXEC_ROWS.map(({ line }) => line) },
+  );
+  for (const [at, { line }] of EXEC_ROWS.entries()) {
+    const { exitCode, stdout } = rifty[at] as { exitCode: number | null; stdout: string };
+    expect
+      .soft({ lines: linesOf(stdout), exit: { code: exitCode, signal: null } }, line)
+      .toEqual(node[at]);
+  }
 });

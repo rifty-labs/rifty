@@ -265,6 +265,34 @@ describe('ProcessManager.signal', () => {
       expect([child.signalCode, sh.signalCode]).toEqual(['SIGKILL', null]);
     });
 
+    it("the terminal's signal after `exec` is the program's, whose status it ends with", async () => {
+      const manager = new ProcessManager();
+      const heard: SignalName[] = [];
+      const parent = manager.spawn('node', catching(['SIGINT'], heard));
+      let exit = (): void => {};
+      const line = (io: ProcessIO): Promise<void> =>
+        new Promise((resolve) => {
+          exit = () => {
+            io.complete(4);
+            resolve();
+          };
+        });
+      const sh = manager.spawn('sh', line, parent.pid, { childrenOutlive: true });
+      const got: SignalName[] = [];
+      const program = manager.spawn('node', catching(['SIGINT'], got), sh.pid);
+      await Promise.resolve();
+      manager.replaced(sh.pid, program.pid);
+
+      expect(parent.signalTree('SIGINT')).toBe(true);
+      expect([heard, got]).toEqual([['SIGINT'], ['SIGINT']]);
+      expect(manager.signals.isDying(sh.pid)).toBe(false);
+      expect([sh.signalCode, program.signalCode]).toEqual([null, null]);
+      program.kill('SIGKILL');
+      exit();
+      await vi.waitFor(() => expect(sh.exitCode ?? sh.signalCode).not.toBeNull());
+      expect([sh.exitCode, sh.signalCode]).toEqual([4, null]);
+    });
+
     it('dies alone with the program that `exec` put in its place', async () => {
       const manager = new ProcessManager();
       const { sh, child, events } = shell(manager);
@@ -471,6 +499,101 @@ describe('ProcessManager.signal', () => {
     );
     await call('process.settle', { pid: sh, code: null, signal: 'SIGINT' });
     await vi.waitFor(() => expect(npm.signalCode).toBe('SIGINT'));
+  });
+
+  it('the terminal signal in a nested realm after `exec`: its ledger is told, the program alone hears', async () => {
+    const { npm, controls, call, sh, server } = await npmTree();
+    await call('process.caught-signals', { pid: server, mask: signalBit('SIGINT') });
+    expect(await call('process.replaced', { pid: sh })).toMatchObject({ ok: false });
+    expect(await call('process.replaced', { pid: sh, program: server })).toMatchObject({
+      ok: true,
+    });
+    // Its end was faster than the word of it.
+    expect(await call('process.replaced', { pid: 999_999, program: server })).toMatchObject({
+      ok: true,
+    });
+    expect(npm.signalTree('SIGINT')).toBe(true);
+    await vi.waitFor(() =>
+      expect(controls).toEqual([
+        { kind: 'control:signal', signal: 'SIGINT', pid: npm.pid, dying: true },
+        { kind: 'control:signal', signal: 'SIGINT', pid: server },
+      ]),
+    );
+  });
+
+  // The word of `exec` lost is the tree before B43: «asks its ledger, tells who is dying first».
+  it('the word of `exec` twice is one; from a realm that does not run that sh, none', async () => {
+    const { manager, npm, controls, call, sh, server } = await npmTree();
+    const other = spawnWorker(manager);
+    await call('process.caught-signals', { pid: server, mask: signalBit('SIGINT') });
+    expect(await other.call('process.replaced', { pid: sh, program: server })).toMatchObject({
+      ok: true,
+    });
+    expect(npm.signalTree('SIGTERM')).toBe(true);
+    await vi.waitFor(() =>
+      expect(controls).toContainEqual({
+        kind: 'control:signal',
+        signal: 'SIGTERM',
+        pid: sh,
+        dying: true,
+      }),
+    );
+
+    const again = await npmTree();
+    await again.call('process.caught-signals', { pid: again.server, mask: signalBit('SIGINT') });
+    for (let i = 0; i < 2; i++)
+      expect(
+        await again.call('process.replaced', { pid: again.sh, program: again.server }),
+      ).toMatchObject({ ok: true });
+    expect(again.npm.signalTree('SIGINT')).toBe(true);
+    await vi.waitFor(() =>
+      expect(again.controls).toEqual([
+        { kind: 'control:signal', signal: 'SIGINT', pid: again.npm.pid, dying: true },
+        { kind: 'control:signal', signal: 'SIGINT', pid: again.server },
+      ]),
+    );
+  });
+
+  it('the word of `exec` after the signal: sh died of it, as a sh before its `exec`', async () => {
+    const { manager, npm, controls, call, publish, sh, server } = await npmTree();
+    await publish(signalBit('SIGINT'));
+    expect(npm.signalTree('SIGINT')).toBe(true);
+    const heard = { kind: 'control:signal', signal: 'SIGINT' };
+    await vi.waitFor(() =>
+      expect(controls).toContainEqual({ kind: 'control:kill-tree', signal: 'SIGINT', pid: sh }),
+    );
+    expect(controls.slice(0, 3)).toEqual([
+      { kind: 'control:signal', signal: 'SIGINT', pid: sh, dying: true },
+      { kind: 'control:signal', signal: 'SIGINT', pid: server, dying: true },
+      heard,
+    ]);
+    const before = controls.length;
+    expect(await call('process.replaced', { pid: sh, program: server })).toMatchObject({
+      ok: true,
+    });
+    // npm's own next one comes after anything the word gave sh.
+    expect(manager.signal(npm.pid, 'SIGINT')).toBe('ok');
+    await vi.waitFor(() => expect(controls).toHaveLength(before + 1));
+    expect([manager.signals.isDying(sh), controls.at(-1)]).toEqual([true, heard]);
+  });
+
+  it('the word of `exec` after its program or its sh ended: no signal for either', async () => {
+    const { manager, npm, controls, call, publish, sh, server } = await npmTree();
+    await publish(signalBit('SIGINT'));
+    await call('process.settle', { pid: server, code: 4, signal: null });
+    expect(await call('process.replaced', { pid: sh, program: server })).toMatchObject({
+      ok: true,
+    });
+    // sh ends with its program's status; the key finds it between the two.
+    expect(npm.signalTree('SIGINT')).toBe(true);
+    expect(manager.signal(npm.pid, 'SIGINT')).toBe('ok');
+    const heard = { kind: 'control:signal', signal: 'SIGINT' };
+    await vi.waitFor(() => expect(controls).toHaveLength(2));
+    expect(controls).toEqual([heard, heard]);
+    await call('process.settle', { pid: sh, code: 4, signal: null });
+    expect(await call('process.replaced', { pid: sh, program: server })).toMatchObject({
+      ok: true,
+    });
   });
 
   it('a parent dead of the signal stops its program, and waits for no child started since', async () => {

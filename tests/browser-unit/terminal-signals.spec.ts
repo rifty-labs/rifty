@@ -9,6 +9,13 @@ import type { AddressInfo } from 'node:net';
 import { type Page, expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
+import {
+  BY_PID,
+  CASES,
+  files as execFiles,
+  limited,
+  onNode as onExecNode,
+} from '../fixtures/exec-signals.ts';
 import { outsideOrigin } from '../outside-origin.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import {
@@ -372,11 +379,12 @@ test('a program that died of the key starts nothing more: not the rest of its li
     ['node orphan.cjs unref', CTRL_C, ['child RD', 'child runs leaf', 'child stops'], INTERRUPTED],
     ['node starting.cjs', CTRL_C, ['parent RD up', 'parent hears', 'sh ended null SIGINT'], ended],
     ['node farewell.cjs', CTRL_C, ['child RD', 'gone'], INTERRUPTED],
+    ['node replaced.cjs', CTRL_C, ['child RD', 'parent hears', 'sh ended 4 null'], ended],
   ];
   try {
     for (const name of [
       ...['levels.cjs', 'steps.cjs', 'supervisor.cjs', 'keeper.cjs', 'orphan.cjs', 'starting.cjs'],
-      'farewell.cjs',
+      ...['farewell.cjs', 'replaced.cjs'],
     ])
       await writeOwnerFile(page, `/scratch/${name}`, readFileSync(new URL(name, programs), 'utf8'));
     for (const [name, text] of Object.entries({
@@ -814,3 +822,81 @@ for (const npm of ['rifty’s', 'the original'] as const)
       await closeOwner(page);
     }
   });
+
+/** Each kind of `exec` and without, by the key, `timeout` and pid, against live Node (B43). */
+const EXEC_ROWS: readonly {
+  readonly line: string;
+  readonly argv: readonly string[];
+  readonly key?: { readonly key: string; readonly signal: 'SIGINT' | 'SIGQUIT' };
+}[] = [
+  ...CASES.map((name) => ({
+    line: `node p-${name}.cjs`,
+    argv: ['node', `p-${name}.cjs`],
+    key: { key: CTRL_C, signal: 'SIGINT' as const },
+  })),
+  // Not `no-exec` and `npm-exec`: an `sh` or npm with no listener ends at once of it and ends its
+  // children with it (compat process.md, «the end of any other process … ends its descendants too»).
+  ...['exec', 'exec-plain', 'exec-exec'].map((name) => ({
+    line: `node p-${name}.cjs`,
+    argv: ['node', `p-${name}.cjs`],
+    key: { key: CTRL_BACKSLASH, signal: 'SIGQUIT' as const },
+  })),
+  ...(
+    [
+      ['TERM', 'exec'],
+      ['TERM', 'exec-plain'],
+      ['TERM', 'grandchild'],
+      ['HUP', 'exec'],
+    ] as const
+  ).map(([signal, name]) => ({
+    line: `timeout -s ${signal} 3 node p-${name}.cjs`,
+    argv: ['timeout', '-s', signal, '3', 'node', `p-${name}.cjs`],
+  })),
+  ...BY_PID.map((name) => ({ line: `node ${name}.cjs`, argv: ['node', `${name}.cjs`] })),
+];
+
+test('a program `exec` put in its sh`s place ends as that program, whoever signals it', async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  const node = await limited(EXEC_ROWS, 8, ({ argv, key }) =>
+    onExecNode(argv, key && { signal: key.signal, at: 'child up' }),
+  );
+  // The reading is the one this is about: the program caught it and ended with 4.
+  expect(node[0]).toEqual({
+    lines: ['child up', 'k: SIGINT', 'sh 4 null'],
+    exit: { code: 4, signal: null },
+  });
+  await boot(page, 'terminal-signals-exec');
+  try {
+    for (const [name, text] of Object.entries(execFiles))
+      await writeOwnerFile(page, `/scratch/${name}`, text);
+    await execLine(page, 'chmod +x node_modules/.bin/kbin');
+    for (const [at, { line, key }] of EXEC_ROWS.entries()) {
+      const run = await execLineKeys(page, line, key ? [{ after: 'child up', key: key.key }] : []);
+      const end = node[at] as (typeof node)[number];
+      const caret = key && (key.key === CTRL_C ? ['^C'] : ['^\\']);
+      expect
+        .soft({ lines: lines(run.out), exit: run.exit }, line)
+        .toEqual({ lines: [...end.lines, ...(caret ?? [])].sort(), exit: end.exit });
+    }
+    // The key while `sh` is still becoming the program: before the program listens, or after.
+    const either = [
+      { lines: ['P up', 'sh null SIGINT'], exit: { code: 8, signal: null } },
+      { lines: ['P up', 'child up', 'k: SIGINT', 'sh 4 null'], exit: { code: 4, signal: null } },
+    ];
+    const during = { signal: 'SIGINT', at: 'P up', after: 0 } as const;
+    // invariant: one of the two (Node, 19 and 1 of 20 runs); never both, a `sh` dead of it and a
+    // program that heard it. parity: tests/browser-unit/terminal-signals.spec.ts
+    expect(either).toContainEqual(await onExecNode(['node', 'during-group.cjs'], during));
+    const run = await execLineKeys(page, 'node during-group.cjs', [{ after: 'P up', key: CTRL_C }]);
+    expect
+      .soft(
+        either.map((end) => ({ ...end, lines: [...end.lines, '^C'].sort() })),
+        'node during-group.cjs',
+      )
+      .toContainEqual({ lines: lines(run.out), exit: run.exit });
+  } finally {
+    await closeOwner(page);
+  }
+});
