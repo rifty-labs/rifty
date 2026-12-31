@@ -21,7 +21,7 @@ it('a mirror under a path that no page may read: refused by its address, no tree
   const vfs = new MemoryVfs();
   // The page cannot tell a CORS refusal from a lost connection.
   await expect(installFromMirror(mirror.registryUrl, { vfs })).rejects.toThrow(
-    `${mirror.origin}${PATH}/mirrored/-/mirrored-1.0.0.tgz did not reach the page, which asked for it directly: the registry proxy does not serve this address, so it needs CORS headers`,
+    `${mirror.origin}${PATH}/mirrored/-/mirrored-1.0.0.tgz did not reach the page, which asked for it directly: a mirror on another origin must send CORS headers`,
   );
   expect(await vfs.exists('/app/node_modules')).toBe(false);
   expect(await vfs.exists('/app/package-lock.json')).toBe(false);

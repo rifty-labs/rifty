@@ -190,9 +190,9 @@ export function projectRegistry(
       return await client.getTarball(viaProxy ?? at.href, options).catch((error) => {
         const isDirect = isItsOwn && (isOrigin || proxied(at) === undefined);
         if (isDirect && error.name === 'TypeError') {
-          const reason = 'the registry proxy does not serve this address, so it needs CORS headers';
+          const need = 'a mirror on another origin must send CORS headers';
           throw new Error(
-            `${at.origin}${at.pathname} did not reach the page, which asked for it directly: ${reason}`,
+            `${at.origin}${at.pathname} did not reach the page, which asked for it directly: ${need}`,
             { cause: error },
           );
         }

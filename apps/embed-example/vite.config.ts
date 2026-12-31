@@ -22,7 +22,9 @@ export default defineConfig({
   // A mirror names its archives by its own address: the page asks them through the proxy too, unless
   // the registry is under a path, which `registryOrigin` cannot name.
   define: {
-    __RIFTY_REGISTRY_ORIGIN__: JSON.stringify(mirror?.pathname === '/' ? mirror.origin : null),
+    'import.meta.env.RIFTY_REGISTRY_ORIGIN': JSON.stringify(
+      mirror?.pathname === '/' ? mirror.origin : '',
+    ),
   },
   publicDir: 'build/public',
   server: host,
