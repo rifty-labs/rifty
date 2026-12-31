@@ -60,7 +60,7 @@ for (const [k, block] of blocks.entries()) {
   );
   appendFileSync(
     join(out, 'blocks.jsonl'),
-    `${JSON.stringify({ k, block, dir, load0, load1: loadavg()[0], status: r.status, t0: Date.now() })}\n`,
+    `${JSON.stringify({ k, of: blocks.length, block, dir, load0, load1: loadavg()[0], status: r.status, t0: Date.now() })}\n`,
   );
   if (r.status !== 0) {
     process.stderr.write(`block ${block} failed: ${r.status ?? r.signal}\n`);

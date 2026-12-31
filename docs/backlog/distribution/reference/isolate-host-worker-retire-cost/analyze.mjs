@@ -219,17 +219,25 @@ export function block(dir) {
   };
 }
 
-if (process.argv[1]?.endsWith('analyze.mjs')) {
-  const out = process.argv[2];
-  // The plan's blocks as plan.mjs recorded them: none, or one failed, and there is no table.
+// The plan's block dirs as plan.mjs recorded them. None, one failed, or fewer than planned (`of`; the archived holds
+// predate it): throws, there is no table.
+export function planned(out) {
   const plan = readFileSync(join(out, 'blocks.jsonl'), 'utf8')
     .split('\n')
     .filter(Boolean)
     .map((l) => JSON.parse(l));
   const failed = plan.filter((b) => b.status !== 0).map((b) => b.block);
-  if (plan.length === 0 || failed.length > 0)
-    throw new Error(`${out}: ${plan.length} blocks, failed: ${failed.join(' ') || 'none'}`);
-  const res = plan.map((b) => block(join(out, basename(b.dir))));
+  const of = plan[0]?.of ?? plan.length;
+  if (plan.length === 0 || failed.length > 0 || plan.length < of)
+    throw new Error(
+      `${out}: ${plan.length} of ${of} blocks, failed: ${failed.join(' ') || 'none'}`,
+    );
+  return plan.map((b) => basename(b.dir));
+}
+
+if (process.argv[1]?.endsWith('analyze.mjs')) {
+  const out = process.argv[2];
+  const res = planned(out).map((d) => block(join(out, d)));
   if (process.argv.includes('--json')) console.log(JSON.stringify(res, null, 1));
   else {
     const f = (x) => (Number.isFinite(x) ? (Math.abs(x) < 10 ? x.toFixed(1) : x.toFixed(0)) : '—');

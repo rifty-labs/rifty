@@ -2,7 +2,7 @@
 # One command from a checkout (README.md here): install, build, template artifact (once), the measurement addon,
 # the variant builds, then each hold's blocks under /tmp/rifty-heavy.lock, then the tables.
 #   OUT=<dir> run.sh [h1|h2|h3|h4|all]      (default all; OUT default $TMPDIR/worker-retire-cost)
-# Template, addon and builds in OUT are reused; a hold's dir (OUT/h1 …) not empty is refused (plan.mjs, layer.sh).
+# The template in OUT is reused, addon and builds are made anew; a hold's dir (OUT/h1 …) not empty is refused (plan.mjs, layer.sh).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../../../.." && pwd)
