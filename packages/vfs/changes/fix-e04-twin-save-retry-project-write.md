@@ -1,1 +1,1 @@
-- `PersistFailureReport.anyFailure` hands its predicate a `PersistLoss` too: `attempt`, another each time a save of the path fails or times out, and `group`, one for the paths of refused replica batches that belong together.
+- `PersistFailureReport.anyFailure` hands its predicate the attempt too: another number each time an op at the path fails or times out.

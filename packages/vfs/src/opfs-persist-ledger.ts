@@ -23,23 +23,20 @@ export class PersistLedger {
       failures,
       total: this.failures.size,
       anyFailure: (predicate) => {
-        for (const [path, { failure, attempt, group }] of this.failures)
-          if (predicate(path, failure, { attempt, group })) return true;
+        for (const [path, { failure, attempt }] of this.failures)
+          if (predicate(path, failure, attempt)) return true;
         return false;
       },
     };
   }
 
   /** Re-admit paths, never old bytes. A delete heals a subtree: include even children
-   * healed individually since the refusal. Enqueue in one turn before batch capture.
-   * `alone`: `ReplicaRetry` (`fs-sync.ts`). */
+   * healed individually since the refusal. Enqueue in one turn before batch capture. */
   retryReplica(
     matches: (path: string) => boolean,
     index: ReadonlyMap<string, IndexEntry>,
     scheduler: OpfsDrainScheduler,
-    alone = false,
-  ): boolean {
-    if (alone && !scheduler.idle) return false;
+  ): void {
     const replace = new Set<string>();
     const entries = new Set<string>();
     for (const [path, failure] of this.failures) {
@@ -60,7 +57,6 @@ export class PersistLedger {
     }
     for (const path of entries)
       scheduler.enqueue(index.get(path)?.kind === 'dir' ? 'mkdir' : 'write', [path]);
-    return true;
   }
 
   /** Replica: the paths the next batch captures again with its own (ADR-0682 §4) — a program went on
@@ -76,9 +72,7 @@ export class PersistLedger {
   recordBatch(operations: readonly PersistOperation[], err: unknown, syncedThrough: number): void {
     let carry = operations.some(({ sequence }) => sequence <= syncedThrough);
     for (const { carried } of this.failures.values()) carry ||= carried === true;
-    const attempt = ++this.attempts;
-    for (const operation of operations) this.recordOperation(operation, err, false, attempt);
-    this.group(operations, attempt);
+    for (const operation of operations) this.recordOperation(operation, err);
     if (!carry) return;
     for (const { paths } of operations)
       for (const path of paths) {
@@ -93,7 +87,6 @@ export class PersistLedger {
     err: unknown,
     operationSequence: number,
     provisional = false,
-    attempt = ++this.attempts,
   ): void {
     const current = this.failures.get(path);
     const subtreeSequence =
@@ -102,14 +95,14 @@ export class PersistLedger {
         : current?.subtreeSequence;
     if (current && current.operationSequence > operationSequence) {
       current.subtreeSequence = subtreeSequence;
+      current.attempt = ++this.attempts;
       return;
     }
     const message = err instanceof Error ? err.message : String(err);
     this.failures.set(path, {
       failure: { path, op, message },
       operationSequence,
-      attempt,
-      group: current?.group ?? attempt,
+      attempt: ++this.attempts,
       subtreeSequence,
       carried: current?.carried,
     });
@@ -129,33 +122,10 @@ export class PersistLedger {
     }
   }
 
-  recordOperation(
-    operation: PersistOperation,
-    err: unknown,
-    provisional = false,
-    attempt?: number,
-  ): void {
+  recordOperation(operation: PersistOperation, err: unknown, provisional = false): void {
     for (const path of operation.paths) {
-      this.record(path, operation.op, err, operation.sequence, provisional, attempt);
+      this.record(path, operation.op, err, operation.sequence, provisional);
     }
-  }
-
-  /** The refused batch and all it touches of earlier ones become one {@link PersistLoss.group}. */
-  private group(operations: readonly PersistOperation[], group: number): void {
-    const own = new Set<string>();
-    const roots = new Set<string>();
-    for (const { op, paths } of operations)
-      for (const path of paths) (op === 'rm' || op === 'rename' ? roots : own).add(path);
-    const joined = new Set<number>();
-    for (const [key, tracked] of this.failures)
-      if (own.has(key)) joined.add(tracked.group);
-      else
-        for (let path = key; ; path = dirnameNormalized(path)) {
-          if (roots.has(path)) joined.add(tracked.group);
-          if (path === '/' || roots.has(path)) break;
-        }
-    for (const tracked of this.failures.values())
-      if (joined.has(tracked.group)) tracked.group = group;
   }
 
   /** A landed batch's records: a delete clears its subtree, any other heals the

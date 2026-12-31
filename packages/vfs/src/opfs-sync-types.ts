@@ -22,16 +22,6 @@ export interface PersistFailure {
   readonly message: string;
 }
 
-/** Which failed save a path waits from ({@link PersistFailureReport.anyFailure}). */
-export interface PersistLoss {
-  /** Another each time a save of the path fails or times out; the same in two reports: none has. */
-  readonly attempt: number;
-  /** One for the paths of a refused replica batch, and of every refused batch that has a path in
-   * common with it or removes a directory above one. The disk took none of them: written again
-   * apart, a removal can land without the copy it was made with. */
-  readonly group: number;
-}
-
 /** {@link OpfsFsSync.flush} result (ADR-0358, carried from ADR-0187): the still-unhealed
  * persist failures. `failures` is a SAMPLE (first {@link
  * PERSIST_REPORT_SAMPLE} by ledger order); `total` is the full count —
@@ -48,9 +38,11 @@ export interface PersistFailureReport {
    * matching X still unhealed?" MUST ask the whole ledger via this. Present on
    * the OpfsFsSync backend; absent on report literals / the memory backend
    * (there the sample IS the full set), where callers fall back to `failures`.
+   * `attempt`: another each time an op at the path fails or times out; the same in two reports =
+   * none has between them.
    */
   readonly anyFailure?: (
-    predicate: (path: string, failure?: PersistFailure, loss?: PersistLoss) => boolean,
+    predicate: (path: string, failure?: PersistFailure, attempt?: number) => boolean,
   ) => boolean;
 }
 
@@ -71,9 +63,8 @@ export const PERSIST_REPORT_SAMPLE = 20;
 export interface TrackedPersistFailure {
   readonly failure: PersistFailure;
   readonly operationSequence: number;
-  /** {@link PersistLoss}. */
-  readonly attempt: number;
-  group: number;
+  /** See {@link PersistFailureReport.anyFailure}. */
+  attempt: number;
   /** Settled structural failure; timeouts instead retain the scheduler's real-operation fence. */
   subtreeSequence?: number;
   /** Replica: lost by a batch a sync request covered, or one after it (ADR-0682 §4); every next

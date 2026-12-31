@@ -157,9 +157,9 @@ export class OpfsFsSync implements FsSync {
     );
     const replica = this.replica;
     if (replica)
-      this[retryReplicaFailures] = (matches, alone) => {
+      this[retryReplicaFailures] = (matches) => {
         replica.assertWritable();
-        return this.ledger.retryReplica(matches, this.index, this.scheduler, alone);
+        this.ledger.retryReplica(matches, this.index, this.scheduler);
       };
     // Seed root so `readdirSync('/')` works before `refreshIndex` runs.
     this.index.set('/', dirEntry());

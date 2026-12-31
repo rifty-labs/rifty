@@ -11,7 +11,6 @@ export { OpfsVfs } from './opfs.ts';
 export { OpfsFsSync } from './opfs-sync.ts';
 export { OpfsPreloadError } from './opfs-preload.ts';
 export type { FlushOptions, PersistFailure, PersistFailureReport } from './opfs-sync.ts';
-export type { PersistLoss } from './opfs-sync-types.ts';
 export type { FlushProgressSnapshot } from './opfs-drain-scheduler.ts';
 export {
   joinPath,

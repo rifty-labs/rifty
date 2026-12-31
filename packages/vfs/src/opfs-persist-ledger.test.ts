@@ -4,9 +4,7 @@
  * under them in one pass over the ledger.
  */
 import { expect, it } from 'vitest';
-import type { PersistOperation } from './opfs-drain-scheduler.ts';
 import { PersistLedger } from './opfs-persist-ledger.ts';
-import type { PersistLoss } from './opfs-sync-types.ts';
 
 const lost = new Error('QuotaExceededError');
 
@@ -24,64 +22,31 @@ it('a carried entry stays carried until a heal; a later provisional failure of t
   expect(ledger.carried()).toEqual([]);
 });
 
-const losses = (ledger: PersistLedger) => {
-  const told = new Map<string, PersistLoss | undefined>();
-  ledger.report().anyFailure?.((path, _failure, loss) => {
-    told.set(path, loss);
-    return false;
-  });
-  return told;
-};
-
 it('the report tells a new attempt at a path from the one it told before', () => {
   const ledger = new PersistLedger();
-  const attempt = (path: string) => losses(ledger).get(path)?.attempt;
+  const attempts = () => {
+    const told = new Map<string, number | undefined>();
+    ledger.report().anyFailure?.((path, _failure, attempt) => {
+      told.set(path, attempt);
+      return false;
+    });
+    return told;
+  };
   ledger.record('/slow', 'write', lost, 1, true);
   ledger.record('/left', 'write', lost, 2);
-  const [slow, left] = [attempt('/slow'), attempt('/left')];
-  expect(left).toBeTypeOf('number');
+  const first = attempts();
+  expect(first.get('/left')).toBeTypeOf('number');
   // The same op, past its time before, is refused now.
-  ledger.recordBatch([{ paths: ['/slow'], op: 'write', sequence: 1 }], lost, 0);
-  const refused = attempt('/slow');
-  expect(refused).not.toBe(slow);
-  expect(attempt('/left')).toBe(left);
+  ledger.record('/slow', 'write', lost, 1);
+  const second = attempts();
+  expect(second.get('/slow')).not.toBe(first.get('/slow'));
+  expect(second.get('/left')).toBe(first.get('/left'));
+  // An older op of a path whose newer one waits.
+  ledger.record('/left', 'write', lost, 1);
+  expect(attempts().get('/left')).not.toBe(first.get('/left'));
   ledger.heal('/slow', 1);
   ledger.record('/slow', 'write', lost, 3);
-  expect([slow, refused]).not.toContain(attempt('/slow'));
-});
-
-it('the report groups the paths of a refused batch, and of the later ones that touch them', () => {
-  const ledger = new PersistLedger();
-  const groups = () => {
-    const by = new Map<number | undefined, string[]>();
-    for (const [path, loss] of losses(ledger))
-      by.set(loss?.group, [...(by.get(loss?.group) ?? []), path]);
-    return [...by.values()].map((paths) => paths.sort()).sort();
-  };
-  let sequence = 0;
-  const refuse = (...ops: [PersistOperation['op'], ...string[]][]) =>
-    ledger.recordBatch(
-      ops.map(([op, ...paths]) => ({ op, paths, sequence: ++sequence })),
-      lost,
-      0,
-    );
-  refuse(['rename', '/a', '/b'], ['write', '/c']);
-  refuse(['write', '/big']);
-  refuse(['write', '/d/x']);
-  expect(groups()).toEqual([['/a', '/b', '/c'], ['/big'], ['/d/x']]);
-  // The new name again: the removal of the old one goes with it.
-  const before = losses(ledger).get('/a')?.attempt;
-  refuse(['write', '/b']);
-  expect(groups()).toEqual([['/a', '/b', '/c'], ['/big'], ['/d/x']]);
-  expect(losses(ledger).get('/a')?.attempt).toBe(before);
-  // Above a path: a write says nothing of it, a removal does.
-  refuse(['mkdir', '/d']);
-  expect(groups()).toEqual([['/a', '/b', '/c'], ['/big'], ['/d'], ['/d/x']]);
-  refuse(['rm', '/d'], ['write', '/big']);
-  expect(groups()).toEqual([
-    ['/a', '/b', '/c'],
-    ['/big', '/d', '/d/x'],
-  ]);
+  expect([first.get('/slow'), second.get('/slow')]).not.toContain(attempts().get('/slow'));
 });
 
 it('a landing that deletes roots heals every entry at or under each, and no other', () => {

@@ -16,7 +16,7 @@
  */
 
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
-import type { PersistFailure, PersistFailureReport, PersistLoss, Vfs } from '@riftydev/vfs';
+import type { PersistFailure, PersistFailureReport, Vfs } from '@riftydev/vfs';
 import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { installArtifactIdentityForTier } from './install-artifact-identity.ts';
 
@@ -193,7 +193,7 @@ export function isStampedTreeDamage(path: string, root: string): boolean {
  * beyond it would be missed and the stamp would trust a broken tree. */
 export function reportHasFailure(
   report: PersistFailureReport,
-  predicate: (path: string, failure?: PersistFailure, loss?: PersistLoss) => boolean,
+  predicate: (path: string, failure?: PersistFailure, attempt?: number) => boolean,
 ): boolean {
   return report.anyFailure
     ? report.anyFailure(predicate)
