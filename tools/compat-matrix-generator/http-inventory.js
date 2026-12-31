@@ -42,7 +42,7 @@ export const httpMatrix = {
     [
       'WebSocket closing handshake and half-close',
       '⚠️',
-      'The bridge can report 1000 without a peer reply (Node with ws reports 1006 after timeout), and drops what a client sends after the server’s Close came: a `send` in `open`, or its own close code, to a server that closes right behind its 101. A raw client that reads Close and never replies stays open, and keeps its process, until the client ends it or the server’s process is gone. Node closes it when the server’s timeout expires. To a host outside, such a client of a server that sends Close right behind its 101 and ends the connection gets neither `end` nor `close` (Node: both); its process ends (COI, `net/outside-upgrade-close-no-end`). Raw client end sends no FIN. Server socket end closes both directions, so composition can finish early. See `net/ws-bridge-close`.',
+      'The bridge can report 1000 without a peer reply (Node with ws reports 1006 after timeout), and drops what a client sends after the server’s Close came: a `send` in `open`, or its own close code, to a server that closes right behind its 101. A raw client that reads Close and never replies stays open, and keeps its process, until the client ends it or the server’s process is gone. Node closes it when the server’s timeout expires. To a host outside, a raw `http.request` client that neither answers the server’s Close nor ends gets no `end` and no `close` when the server ends the connection (Node: both); its process still ends (measured under COI, `net/outside-upgrade-close-no-end`). Raw client end sends no FIN. Server socket end closes both directions, so composition can finish early. See `net/ws-bridge-close`.',
     ],
     [
       'WebSocket of a page in the preview',

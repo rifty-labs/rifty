@@ -1,4 +1,4 @@
-// node client.cjs http://<host>:<port>/end (or /destroy); <host> is not loopback, so rifty takes it for a host outside.
+// node client.cjs http://<host>:<port>/end (or /destroy, /late); <host> is not loopback, so rifty takes it for a host outside.
 const http = require('node:http');
 const log = (l) => console.log(`R|${l}`);
 const req = http.request(process.argv[2], {

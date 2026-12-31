@@ -1,6 +1,7 @@
-// Node host, Node v24.16.0 against rifty in the parity runner: copy into tools/node-parity-runner/cases/http/,
-// `PROBE_OUT=<file> npx vitest run <that file>` from the repo root. `PROBE_N` runs per program (default 5), outputs
-// tallied; `PROBE_ONLY=<names>` (comma-separated, e.g. `ws end,ws destroy`) runs those alone.
+// Node host, Node v24.16.0 against rifty in the parity runner: copy to
+// tools/node-parity-runner/cases/http/zz-probe.test.ts, then from the repo root `PROBE_OUT=<file> npx vitest run <that file>`.
+// `PROBE_N` runs per program (default 5), outputs tallied; `PROBE_ONLY=<names>` (comma-separated, e.g.
+// `ws end,ws destroy`) runs those alone.
 import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -46,6 +47,7 @@ it('ref', async () => {
       'process.argv[2]',
       JSON.stringify(url.replace(/end$/, 'destroy')),
     ),
+    'client late': client.replace('process.argv[2]', JSON.stringify(url.replace(/end$/, 'late'))),
     'ws end': ws.replace('process.argv[2]', JSON.stringify(url.replace('http:', 'ws:'))),
     'ws destroy': ws.replace(
       'process.argv[2]',

@@ -1,5 +1,5 @@
-// COI Workbench, Chromium: copy into tests/browser-unit/, then from the repo root
-// `PROBE_OUT=<file> npx playwright test --config playwright.browser-unit.config.ts <that file> --repeat-each=10 --workers=1`.
+// COI Workbench, Chromium: copy to tests/browser-unit/zz-probe.spec.ts, then from the repo root
+// `PROBE_OUT=<file> npx playwright test --config playwright.browser-unit.config.ts <that file> --repeat-each=20 --workers=1`.
 // server.cjs on the host at 127.0.0.1; the programs in the Workbench's terminal reach it as `outside.localhost`.
 import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync, readdirSync } from 'node:fs';
@@ -24,7 +24,7 @@ test('probe ref', async ({ page, browser }) => {
   const client = readFileSync(join(REF, 'client.cjs'), 'utf8');
   const wsDir = dirname(createRequire(import.meta.url).resolve('ws/package.json'));
   try {
-    for (const path of ['end', 'destroy']) {
+    for (const path of ['end', 'destroy', 'late']) {
       const to = JSON.stringify(`http://127.0.0.1:${port}/${path}`);
       const o = await runNodeOracle(client.replace('process.argv[2]', to));
       out.push(`node client.cjs /${path}: ${JSON.stringify(o.stdout)} code=${o.code}`);
@@ -54,7 +54,9 @@ test('probe ref', async ({ page, browser }) => {
         ['client.cjs', 'http'],
         ['ws-client.cjs', 'ws'],
       ])
-        for (const path of ['end', 'destroy']) {
+        for (const path of file === 'client.cjs'
+          ? ['end', 'destroy', 'late']
+          : ['end', 'destroy']) {
           const t = Date.now();
           const run = await runOwnerCommand(
             page,

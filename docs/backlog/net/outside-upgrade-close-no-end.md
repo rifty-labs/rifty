@@ -1,45 +1,50 @@
 ---
 area: net
 status: draft
-title: "A socket `http.request` upgraded to a host outside, never answering the server's Close sent right behind the 101, gets no `'end'` or `'close'` when the server ends the connection"
+title: "A socket `http.request` upgraded to a host outside, never answering the server's Close, gets no `'end'` or `'close'` when the server ends the connection"
 created: 2026-12-31
-why: "a program that reads the WebSocket frames itself and waits for `'end'`/`'close'` of a connection the server has ended: Node gives both, rifty neither"
-sources: ["reference/outside-upgrade-close-no-end, 2026-12-31, main 18887f8d88: Node v24.16.0 against rifty on the parity runner's Node host and in Chromium 148.0.7778.96 (COI Workbench)", "seen in the work on PR #2228"]
+why: "a program that reads the WebSocket frames itself and waits for `'end'`/`'close'` of a connection the server has ended with a Close: Node gives both, rifty neither"
+sources: ["reference/outside-upgrade-close-no-end, 2026-12-31: Node v24.16.0 against rifty in Chromium 148.0.7778.96 (COI Workbench, main 18887f8d88) and on the parity runner's Node host (the same with PR #2228, a74de0b764)", "seen in the work on PR #2228"]
 code: [packages/net/src/http/upgrade-socket.ts, packages/net/src/http/client-upgrade-file.ts]
 ---
 
 ## Context
 
 `reference/outside-upgrade-close-no-end/`: `server.cjs` answers an upgrade with 101, at once a Close (1000
-`bye`), then `socket.end()` (`/destroy`: `socket.destroy()`). `client.cjs`: `http.request` with
-`Upgrade: websocket` to it at an address rifty takes for outside (Node host: a non-loopback IPv4; Chromium:
-`outside.localhost`); in `'upgrade'` it logs the socket's `data`/`end`/`error`/`close`, never answers the Close.
+`bye`), then `socket.end()` (`/destroy`: `socket.destroy()`; `/late`: a text frame at once, the Close and
+`end()` 300 ms later). `client.cjs`: `http.request` with `Upgrade: websocket` to it at an address rifty takes for
+outside (Node host: a non-loopback IPv4; Chromium: `outside.localhost`); in `'upgrade'` it logs the socket's
+`data`/`end`/`error`/`close`, never answers the Close, never ends.
 
-`/end` and `/destroy` alike:
+`/end`, `/destroy` and `/late` alike, every run:
 
-| run | output | ends |
+| run | after `upgraded 101` | ends |
 |---|---|---|
-| Node v24.16.0 (35 runs per path) | `upgraded 101`, `data 880503e8627965`, `end`, `close` | exit 0 |
-| rifty, Node host (`node-host.probe.ts`, 15 runs per path) | `upgraded 101`, `data 880503e8627965` | by itself, 0.3–1.4 s (drain cap 5 s) |
-| rifty, Chromium, COI (`chromium.probe.ts`, terminal of the Workbench, 20 runs per path) | `upgraded 101`, `data 880503e8627965` | exit 0 |
+| Node v24.16.0 (100 runs per path) | the Close, `end`, `close` | exit 0 |
+| rifty, Chromium, COI (`chromium.probe.ts`, terminal of the Workbench, 20 runs per path) | the Close | exit 0 |
+| rifty, Node host with #2228 (`node-host.probe.ts`, 50 runs per path) | the Close | by itself, within 1.1 s (drain cap 5 s) |
 
-In Node the Close came in `head` of `'upgrade'`, not as `data`, in 3 of 35 runs (`/end`) and 7 of 35
-(`/destroy`); `end` and `close` in every one.
+The Close is `data 880503e8627965`; in Node what comes right behind the 101 can be in `head` of `'upgrade'`
+instead (the Close in 4 of 100 runs of `/end`, 11 of 100 of `/destroy`).
 
-npm `ws` 8.23.0 (`ws-client.cjs`; it answers the Close itself): Node `open`, `close 1000 bye` (Node host, 35 of 35
-per path); rifty the same in Chromium (20 of 20 per path), on the Node host 34 of 35 (`/end`) and 32 of 35
-(`/destroy`), the rest `open` alone (not analysed).
+Without #2228 the Node host says nothing of the end: it does not wait for an open outside WebSocket (#2220), so
+`/late` stops before the Close.
+
+npm `ws` 8.23.0 (`ws-client.cjs`; it answers the Close itself; `/end`, `/destroy`) is as in Node: `open`,
+`close 1000 bye`, in Chromium 20 of 20 per path, on the Node host with #2228 150 of 150.
 
 By reading: `client-upgrade-file.ts` `onClose` hands the browser `WebSocket`'s `close` to
 `UpgradeSocket.receiveClose` with the server's code; for a code other than 1006 that pushes the Close as data, and
-EOF waits for the program's own Close or `end()` (`upgrade-socket.ts:169-181`), which this client never gives.
+EOF waits for the program's own Close or `end()` (`upgrade-socket.ts:132-141`, `169-204`), which this client never
+gives.
 
-Neighbours: `net/ws-bridge-close` (same lines, a server of the project, whose peer can still reply); open PR
-#2228, `net/outside-upgrade-socket-hold` (the same native path: what holds the process, a server gone without a
-Close; its Next also names peer EOF for the 1006 `close`).
+Neighbours: `net/ws-bridge-close` (same lines, a server of the project, whose peer can still reply);
+`net/outside-upgrade-socket-hold` (PR #2228; the same native path: what holds the process, a server gone without a
+Close).
 
 ## Next
 
-Owner net. RED first: the table as a parity case and a browser-unit row. Unverified direction: the native path's
-`close` as the peer's EOF. Open: the browser answers the Close itself, so a server that waits for the reply before
-it ends the connection has one the program never sent; that case is not measured, in Node or here.
+Owner net. RED first: the table as a parity case (`head` and `data` joined) and a browser-unit row. Unverified
+direction: the native path's `close` as the peer's EOF. Open: the browser answers the Close itself, so a server that
+waits for the reply before it ends the connection has one the program never sent; no program here covers that. Not
+measured: no-COI.
