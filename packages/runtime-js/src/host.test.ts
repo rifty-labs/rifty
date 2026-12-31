@@ -1182,8 +1182,53 @@ describe('spawnToolchainRuntime trust boundary', () => {
   });
 });
 
+describe('toolchain stopGuest() (ADR-0697)', () => {
+  it("asks the Worker's fs lane to stop; its refusal is the call's; after close() it still goes", async () => {
+    installFakeWorker();
+    const runtime = spawnToolchainRuntime({ workerUrl: '/toolchain-worker.js' });
+    const worker = admitToolchain(runtime);
+    await runtime.toolchainReady;
+    const answer = (result: Record<string, unknown>) => {
+      const request = worker.sent.at(-1);
+      if (request?.type !== 'fs' || request.request.op !== 'stop') throw new Error('no stop sent');
+      worker.emit({ type: 'fs-result', result: { id: request.request.id, ...result } } as never);
+    };
+    const refused = runtime.ending.stopGuest(1000);
+    await Promise.resolve();
+    expect(worker.sent.at(-1)).toMatchObject({ request: { op: 'stop', within: 1000 } });
+    answer({ ok: false, error: { name: 'SandboxToolchainBusyError', message: 'busy' } });
+    await expect(refused).rejects.toMatchObject({ name: 'SandboxToolchainBusyError' });
+    runtime.close();
+    const stopped = runtime.ending.stopGuest(1000);
+    await Promise.resolve();
+    answer({ ok: true });
+    await expect(stopped).resolves.toBeUndefined();
+    runtime.dispose();
+  });
+});
+
+it('a project file call reaches the Worker ahead of a stop asked right after it', async () => {
+  installFakeWorker();
+  const runtime = spawnToolchainRuntime({ workerUrl: '/toolchain-worker.js' });
+  const worker = admitToolchain(runtime);
+  await runtime.toolchainReady;
+  const sent = worker.sent.length;
+  void runtime
+    .projectFs({ root: '/app' })
+    .writeFile('a.txt', 'a')
+    .catch(() => {});
+  void runtime.ending.stopGuest(1000).catch(() => {});
+  await Promise.resolve();
+  expect(
+    worker.sent
+      .slice(sent)
+      .map((m) => (m.type === 'fs' || m.type === 'toolchain' ? m.request.op : m.type)),
+  ).toEqual(['project-fs', 'stop']);
+  runtime.dispose();
+});
+
 describe('toolchain close()', () => {
-  it('callers see what dispose() leaves them; only the returned fs reaches the running Worker', async () => {
+  it('callers see what dispose() leaves them; only `ending` reaches the running Worker', async () => {
     installFakeWorker();
     const runtime = spawnToolchainRuntime({ workerUrl: '/toolchain-worker.js' });
     const worker = admitToolchain(runtime);
@@ -1203,7 +1248,7 @@ describe('toolchain close()', () => {
       args: [],
     });
     const sent = worker.sent.length;
-    const fs = runtime.ending;
+    const { ending } = runtime;
     runtime.close();
     const disposed = { name: 'WorkerTerminated', message: 'Worker was disposed' };
     const notRunning = {
@@ -1230,18 +1275,16 @@ describe('toolchain close()', () => {
     worker.emit({ type: 'stdout', chunk: 'late\n' });
     expect(events).toEqual([]);
     expect(worker.sent.slice(sent)).toEqual([]);
-    const stat = fs.stat('/');
+    const flush = ending.flush();
     const request = worker.sent.at(-1);
-    if (request?.type !== 'fs') throw new Error('the returned fs sent nothing');
+    if (request?.type !== 'fs') throw new Error('`ending` sent nothing');
+    expect(request.request).toMatchObject({ op: 'flush', last: true });
+    const receipt = { applied: true, persistence: 'flushed' };
     worker.emit({
       type: 'fs-result',
-      result: {
-        id: request.request.id,
-        ok: true,
-        value: { isFile: false, isDirectory: true, isSymbolicLink: false, size: 0, mode: 0o40755 },
-      },
+      result: { id: request.request.id, ok: true, value: receipt },
     } as never);
-    await expect(stat).resolves.toMatchObject({ isDirectory: true });
+    await expect(flush).resolves.toEqual(receipt);
     expect(worker.terminated).toBe(false);
     runtime.dispose();
     expect(worker.terminated).toBe(true);

@@ -200,8 +200,24 @@ export function heldTicket(number: number): Uint8Array {
   return bytes;
 }
 
+let childRequestsStopped = false;
+const unanswered = new Promise<never>(() => {});
+/**
+ * The page stops the owner before its final flush (ADR-0697): a child's question, by either way, gets no
+ * answer, so nothing lands and no error reaches a live child; it waits until the owner's end ends it.
+ */
+export function stopNoCoiChildRequests(): void {
+  childRequestsStopped = true;
+}
+
 /** One reading of a child's question, whichever way it came. */
 export async function answerNoCoiChild(bytes: unknown, caller: string): Promise<Uint8Array> {
+  if (childRequestsStopped) return unanswered;
+  const answer = await readQuestion(bytes, caller);
+  return childRequestsStopped ? unanswered : answer;
+}
+
+async function readQuestion(bytes: unknown, caller: string): Promise<Uint8Array> {
   try {
     if (!(bytes instanceof Uint8Array)) throw new TypeError('child FS request must be bytes');
     const asking = liveCaller(caller);

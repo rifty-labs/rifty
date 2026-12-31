@@ -348,8 +348,7 @@ export class ChildProcess extends EventEmitter {
           !pipes.some((pipe) => pipe._readableState.endEmitted);
         this.finishIpc(true);
         if (handle.kind === 'worker') handle.disconnect();
-        // Behind the messages `send` accepted.
-        else queueMicrotask(() => this.inboundIpc.emit('childDisconnect'));
+        else this.#endChildIpc();
       };
       const receive = (message: unknown): void => {
         inline(() => inbox.message(decodeNodeIpcMessage(message, ipc)));
@@ -368,9 +367,21 @@ export class ChildProcess extends EventEmitter {
     const cancel = atGuestDeath(() => {
       if (!this.#isOwn(handle)) return;
       if (expose[0]) stdin.end();
-      if (this.connected && handle.kind === 'worker') handle.disconnect();
+      if (!this.connected) return;
+      if (handle.kind === 'worker') {
+        handle.disconnect();
+        return;
+      }
+      // As the Worker route's: the child's end, then this one's.
+      this.#endChildIpc();
+      handle.emit('disconnect');
     });
     handle.on('close', cancel);
+  }
+
+  /** A same-realm handle's channel ends at the child behind the messages `send` accepted. */
+  #endChildIpc(): void {
+    queueMicrotask(() => this.inboundIpc.emit('childDisconnect'));
   }
 
   #isOwn(handle: ProcessHandle): boolean {
