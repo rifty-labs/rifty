@@ -25,6 +25,12 @@ export interface UnsupportedStatusEntry {
 /** One ordered `status()` path: classified, or an explicit path-local gap. */
 export type StatusEntry = SupportedStatusEntry | UnsupportedStatusEntry;
 
+export interface ChangedName {
+  filepath: string;
+  status: string;
+  oldPath?: string;
+}
+
 /** One commit from `log()` (newest-first). */
 export interface LogEntry {
   oid: string;
@@ -33,6 +39,8 @@ export interface LogEntry {
   committer: GitIdentity;
   tree: string;
   parents: string[];
+  /** Matching names when log selected by change. */
+  changes?: ChangedName[];
   /** Those the commit names, where the fetch ended: `parents` is empty there. */
   unfetched?: string[];
   /** Listed for the left of `a...b`. */
@@ -62,6 +70,14 @@ export interface LogOptions {
   firstParent?: boolean;
   /** Merges only, or none. */
   merges?: boolean;
+  /** Select commits by their diff after skip, before depth. */
+  changes?: {
+    follow: boolean;
+    renames: number | false;
+    renameEmpty: boolean;
+    mergeDiff: boolean;
+    select: (files: ChangedName[], skipped: number) => ChangedName[];
+  };
 }
 
 /** A ref, and the commit it leads to if there is one. */
@@ -104,11 +120,15 @@ export interface MakeGitOptions {
 /** Args for `clone()` — smart-HTTP only (transport guarded). */
 export interface CloneArgs {
   url: string;
+  /** A ref of the server; a short one is a tag before a branch. */
   ref?: string;
+  /** `-b`, in place of `ref`: a branch by its name, else the tag of that name. */
+  branch?: string;
   singleBranch?: boolean;
   depth?: number;
   noTags?: boolean;
   noCheckout?: boolean;
+  recurseSubmodules?: boolean;
 }
 
 /** Args for `fetch()` — `url`/`remote` optional (fall back to the remote's config). */
@@ -119,6 +139,8 @@ export interface FetchArgs {
   remoteRef?: string;
   singleBranch?: boolean;
   depth?: number;
+  /** Add depth to the existing shallow boundary. */
+  relative?: boolean;
   tags?: boolean;
   prune?: boolean;
   pruneTags?: boolean;
@@ -206,6 +228,8 @@ export type CheckoutInput =
       force?: boolean;
       /** Leave HEAD on the commit even when `ref` names a branch. */
       detach?: boolean;
+      /** `git switch` without a commit: where there is no index it writes no files. */
+      refsOnly?: boolean;
       /** Absolute directory of the caller: it stays when the switch empties it. */
       cwd?: string;
     }
@@ -266,6 +290,10 @@ export interface DiffHunk {
 export interface DiffEntry {
   filepath: string;
   change: DiffChange;
+  /** The sole blob of an addition or deletion. */
+  file?: { oid: string; noFinalLF: boolean };
+  /** A file that became a link, or a link a file: the deletion and the addition git shows for it. */
+  split?: readonly [DiffEntry, DiffEntry];
   /** Six digits; none on a side the file is not on. */
   oldMode?: string;
   newMode?: string;
@@ -278,13 +306,18 @@ export interface DiffEntry {
   sizes?: [before: number, after: number];
 }
 
+/** `tree`: as git picks from a commit, not from the index. */
+export type PathPicker = (path: string, submodule?: boolean, tree?: boolean) => boolean;
+export type DiffPaths = string[] | PathPicker;
+
 /** Which trees `diff()` compares. */
-export type DiffInput =
-  | { kind: 'unstaged'; pathspecs?: string[] }
-  | { kind: 'staged'; ref?: string; pathspecs?: string[] }
-  | { kind: 'head-workdir'; pathspecs?: string[] }
-  | { kind: 'ref-workdir'; ref: string; pathspecs?: string[] }
-  | { kind: 'refs'; oldRef: string; newRef: string; pathspecs?: string[] };
+export type DiffInput = (
+  | { kind: 'unstaged' }
+  | { kind: 'staged'; ref?: string }
+  | { kind: 'head-workdir' }
+  | { kind: 'ref-workdir'; ref: string }
+  | { kind: 'refs'; oldRef: string; newRef: string }
+) & { pathspecs?: DiffPaths };
 
 /** Reset modes with real git's index/worktree semantics. */
 export type ResetMode = 'soft' | 'mixed' | 'hard';

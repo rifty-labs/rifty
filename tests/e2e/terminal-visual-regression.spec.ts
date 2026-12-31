@@ -1,6 +1,11 @@
 import { inflateSync } from 'node:zlib';
 import { type Page, expect, test } from '@playwright/test';
-import { bootShell, openShellTerminal, runTerminalLineSettled } from './helpers/playground.ts';
+import {
+  bootProjectFiles,
+  bootShell,
+  openShellTerminal,
+  runTerminalLineSettled,
+} from './helpers/playground.ts';
 
 async function runCommand(page: Page, command: string): Promise<void> {
   await runTerminalLineSettled(page, command);
@@ -234,6 +239,35 @@ async function expectNoNewCursorBarBeforePrompt(
 }
 
 test.describe('Terminal visual regressions', () => {
+  test('the running prompt cannot paint through the chat input on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 760 });
+    await bootProjectFiles(page);
+    await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
+    await page.getByTestId('editor').locator('.view-line').first().click();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.insertText('// update\n');
+    const rows = page.getByTestId('terminal').locator('.xterm-rows > div');
+    await expect
+      .poll(async () => (await rows.allTextContents()).join(''), { timeout: 30000 })
+      .toMatch(/hmr update.*main\.js/);
+    await expect(page.locator('.rf-toast')).toHaveCount(0);
+    await page.getByRole('button', { name: '+chat', exact: true }).click();
+    const panel = page.getByTestId('ai-panel');
+    const hint = panel.getByText('Connect a model to send', { exact: true });
+    // The xterm decoration ignores pointer events, so visibility and hit testing miss this.
+    for (const label of [hint, panel.getByRole('button', { name: 'Send', exact: true })]) {
+      await expect(label).toBeVisible();
+      const image = parseRgbaPng(await label.screenshot({ scale: 'css' }));
+      let ink = 0;
+      for (let x = Math.max(0, image.width - 86); x < image.width - 12; x++) {
+        for (let y = 0; y < image.height; y++) {
+          if (colorAt(image, x, y)[1] > 100) ink++;
+        }
+      }
+      expect(ink).toBeGreaterThan(30);
+    }
+  });
+
   test('command status never paints over the first text cell', async ({ page }) => {
     await bootShell(page);
     await openShellTerminal(page);

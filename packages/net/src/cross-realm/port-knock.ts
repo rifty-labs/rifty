@@ -1,5 +1,6 @@
 /** The way to another realm's port: a client's first frames, sent again only where nobody heard them. */
-import { hasPortTable, openHostBroadcastChannel } from '@riftydev/io';
+import { hasPortTable, openHostBroadcastChannel, portProject } from '@riftydev/io';
+import { clearTimeout, setTimeout } from '@riftydev/io/internal/timers';
 import type { PipeFrame } from '../pipe.ts';
 import type { ConnectionEnds } from '../port-registrations.ts';
 import { channelNameFor } from '../ws/channel.ts';
@@ -48,29 +49,51 @@ export interface ProbeFrame {
   readonly sent: number;
 }
 
-// Now: a program may put a clock of its own in their place (a test's fake timers).
-const { setTimeout: hostTimeout, clearTimeout: clearHostTimeout } = globalThis;
+/**
+ * A port's channel. A project with a table of ports has its own: Workbench and an SDK sandbox on one origin
+ * may serve one port, each for its own preview. `table`: whether the server's realm shares this one's.
+ */
+export const portName = (port: number, table = hasPortTable()): string => {
+  const project = table ? portProject() : undefined;
+  return channelNameFor(
+    `ws://loopback-port.local:${port}/__rifty_loopback${project === undefined ? '' : `/${project}`}`,
+  );
+};
 
-export const portName = (port: number): string =>
-  channelNameFor(`ws://loopback-port.local:${port}/__rifty_loopback`);
+export type FrameChannel = Pick<
+  BroadcastChannel,
+  'postMessage' | 'close' | 'addEventListener' | 'removeEventListener'
+> & {
+  /** What had come to the channel by now is heard. A native one has no queue of its own before the page's. */
+  readonly settled?: () => Promise<void>;
+};
+/** Channels of the exchanges, and of a client at a port: a page's by its ear (`page-ear.ts`), there before the first one. */
+export let openFrames: (name: string) => FrameChannel = openHostBroadcastChannel;
+export const openFramesBy = (open: typeof openFrames): void => {
+  openFrames = open;
+};
 
 /** First frames this realm sent, to any port. */
 let sends = 0;
-const clients = new Map<number, { readonly channel: BroadcastChannel; requests: number }>();
+const clients = new Map<string, { readonly channel: FrameChannel; requests: number }>();
 
 /**
  * A port's channel, one for all requests of this realm it has not accepted yet: each hears the
  * others', so one per request costs their square (500 modules of a page: twice the time).
  */
-function portClient(port: number): {
+function portClient(
+  port: number,
+  table: boolean,
+): {
   post(frame: PortFrame): void;
   close(): void;
 } {
-  const shared = clients.get(port) ?? {
-    channel: openHostBroadcastChannel(portName(port)),
+  const name = portName(port, table);
+  const shared = clients.get(name) ?? {
+    channel: openFrames(name),
     requests: 0,
   };
-  clients.set(port, shared);
+  clients.set(name, shared);
   shared.requests++;
   let open = true;
   return {
@@ -79,7 +102,7 @@ function portClient(port: number): {
       if (!open) return;
       open = false;
       if (--shared.requests > 0) return;
-      clients.delete(port);
+      clients.delete(name);
       shared.channel.close();
     },
   };
@@ -97,10 +120,10 @@ export function knockAtPort(
   letGo: () => void,
   table = hasPortTable(),
 ) {
-  const channel = portClient(port);
+  const channel = portClient(port, table);
   let open = true;
   let sent = 0;
-  let waits: ReturnType<typeof hostTimeout> | undefined;
+  let waits: ReturnType<typeof setTimeout> | undefined;
   const early: PassedFrame[] = [];
   const send = (): void => {
     if (!open) return;
@@ -115,9 +138,9 @@ export function knockAtPort(
       early.push(next);
       channel.post(next);
     },
-    /** `false`: the port is another's by now. `known`: who has the request, whatever became of the port. */
-    async ask(known = false): Promise<boolean> {
-      const held = known || (await holds());
+    /** `false`: the port is another's by now. */
+    async ask(): Promise<boolean> {
+      const held = await holds();
       if (waits !== undefined) return true;
       if (!held) letGo();
       else if (open && sent > 0) channel.post({ probe: id, realm: REALM, sent });
@@ -132,16 +155,16 @@ export function knockAtPort(
     },
     /** Who has the port now heard it before it had it: the last one may have let it in. */
     again(wanted = () => true): void {
-      clearHostTimeout(waits);
+      clearTimeout(waits);
       // For the delivery of an `accept` alone: it was sent before the port was let go.
-      waits = hostTimeout(() => {
+      waits = setTimeout(() => {
         waits = undefined;
         if (open && wanted()) send();
       }, LAST_FRAMES_MS);
     },
     stop(): void {
       open = false;
-      clearHostTimeout(waits);
+      clearTimeout(waits);
       channel.close();
     },
   };

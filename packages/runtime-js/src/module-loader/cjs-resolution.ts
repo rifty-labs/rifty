@@ -15,7 +15,7 @@ import { getProcessCwd } from '../builtins/process.ts';
 import { invalidArgValue } from '../internal/node-received.ts';
 import { ERR_INVALID_ARG_TYPE, validators } from '../internal/node-validators.ts';
 import { ModuleLoadError } from './errors.ts';
-import { type Requirer, cannotFind, requireStackOf } from './not-found-errors.ts';
+import { cannotFind, requireStackOf } from './not-found-errors.ts';
 import { withConditions } from './resolver-profile.ts';
 import type { Resolver } from './resolver.ts';
 
@@ -28,6 +28,8 @@ export function createCjsResolution(
   realPath: (path: string) => string,
   /** What the members get for the defaults: Node's `options.conditions` is a `Set`. */
   defaults: ReadonlySet<string>,
+  /** Node's `kFirstModuleParent` (`moduleParentOf`). */
+  parentOf: (module: unknown) => unknown,
 ): Pick<LoadingMembers, '_resolveFilename' | '_findPath' | '_resolveLookupPaths'> {
   const underSet = <T>(given: Iterable<string> | undefined, run: () => T): T =>
     given === undefined || given === defaults ? run() : withConditions([...given], run);
@@ -36,7 +38,7 @@ export function createCjsResolution(
     if (isLoaderBuiltin(request)) return null;
     if (request[0] !== '.' || (request.length > 1 && !'./'.includes(request[1] as string))) {
       const own = parent?.paths as string[] | undefined;
-      return own?.length ? Array.from(own) : null;
+      return [...(own ?? []), ...resolver.globalPaths];
     }
     if (!parent?.id || !parent.filename) return ['.'];
     return [dirname(parent.filename)];
@@ -150,7 +152,7 @@ export function createCjsResolution(
     const named = from !== undefined && request[0] !== '#';
     const binding = named && find(request, from, searched(paths ?? []), true);
     if (binding) return binding;
-    const stack = requireStackOf(parent as Requirer | null | undefined);
+    const stack = requireStackOf(parent, parentOf);
     throw new ModuleLoadError('MODULE_NOT_FOUND', request, cannotFind(request, stack), from, stack);
   };
   const hasImports = (file: string): boolean => {

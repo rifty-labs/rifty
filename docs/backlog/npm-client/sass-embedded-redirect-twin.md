@@ -1,9 +1,9 @@
 ---
 area: npm-client
 status: draft
-title: Deliver sass-embedded as a self-contained redirect twin (eliminates overlay, fixes W4 pnpm & W5 readFile)
+title: Deliver sass-embedded as a self-contained redirect twin for a tree original npm or pnpm installed
 created: 2026-12-11
-why: An overlay hook for sass-embedded breaks under pnpm strict isolation (W4), fails require.resolve + readFileSync (W5), and hardcodes info 1.100.0
+why: An overlay hook for sass-embedded breaks under pnpm strict isolation (W4) and fails require.resolve + readFileSync (W5)
 user_story: As a developer using sass-embedded in Vite under npm or pnpm, I want SCSS compilation and require.resolve + readFileSync to work identically to Node without an overlay hook, but today overlay breaks on pnpm and readFileSync
 blocked_by: [playground/coi-on-demand-twin-delivery]
 sources: [ADR-0344, ADR-0384]
@@ -14,7 +14,7 @@ code: [tools/shadow-registry/src/internal/catalog-source.ts, tools/shadow-regist
 
 Provisional contract for adding `sass-embedded` to `@riftydev/shadow-registry/twins` using the single `redirect` hook kind (`packages/runtime-js/src/module-loader/twin-substitution.ts`).
 
-`SASS_EMBEDDED_FACADE_CJS/ESM` (`tools/shadow-registry/src/internal/catalog-source.ts`) requires only `sass` and `node:url` — zero relative imports into `sass-embedded`'s own files. Materializing a version-parameterized facade (`facade.info = 'sass-embedded\t' + ver`, `require('sass')`) beside `sass@<ver>` (+ its pure-JS deps) inside `/.rifty/twins/sass-embedded-facade@<ver>/` expresses `sass-embedded` as a plain `redirect`, avoiding `overlay`, fixing pnpm strict isolation (W4) and `require.resolve` + `readFileSync` (W5), and removing hardcoded `1.100.0` drift.
+`SASS_EMBEDDED_FACADE_CJS/ESM` (`tools/shadow-registry/src/internal/catalog-source.ts`) requires only `sass` and `node:url` — zero relative imports into `sass-embedded`'s own files. Materializing a version-parameterized facade (`facade.info = 'sass-embedded\t' + ver`, `require('sass')`) beside `sass@<ver>` (+ its pure-JS deps) inside `/.rifty/twins/sass-embedded-facade@<ver>/` expresses `sass-embedded` as a plain `redirect`, avoiding `overlay`, fixing pnpm strict isolation (W4) and `require.resolve` + `readFileSync` (W5). The facade already takes the version (`$version` in the recipe, 2026-12-29).
 
 ## User scenario
 

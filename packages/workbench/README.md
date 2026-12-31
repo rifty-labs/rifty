@@ -15,6 +15,16 @@ terminal, and preview operations.
 - `no-coi-toolchain-worker` — one-Worker SDK exact-manifest/install-bin entry
   for explicit shared-memory-free mode; package identity is not policy.
   Install/activation code loads on first install or restore.
+- `internal/no-coi/*` — internal (no public promise; ADR-0622): the no-COI parts a
+  composition imports. `worker` (`startNoCoiWorker({ child, owner })`, the dispatch
+  stock's entry calls: each stage loads its realm's module and the dispatch starts it: a child
+  module a composition beside its starter, an owner module `start: noCoiOwner(composition)`;
+  `child` is the one statement of the child module, the dispatch hands it to `start` too),
+  `owner` (`noCoiOwner`, the composition's types),
+  `program` (the program core), `shell`, `project-command`, `npm-install`,
+  `npm-install-claims`, `native-twins`, and its absence `native-twins-absent`
+  (the owner's `twins` and the child's twin hook). A tsup graph of their own
+  (`tsup.parts.config.ts`): they share no `dist` file with the entries above.
 
 Controllers, owner transports, worker protocols, and `src/internal/*` are not
 public. Browser hosts supply Worker, Service Worker, and WASM URLs; package code
@@ -40,9 +50,9 @@ and exclude `sql-wasm.wasm` from the deployed copy. Ordinary Node/Vite programs
 start without it; `DatabaseSync` use reports the missing option. Supplied empty
 or malformed URLs still fail validation. The optional SDK toolchain URL is
 `no-coi-toolchain-worker.js`. The kernel resolves its unhashed `quickjs.wasm`
-sibling, and every worker its unhashed `zlib.wasm`, `brotli.wasm`, `node-crypto.wasm`, `http-parser.wasm`, `amaro.wasm`, `node-assert.js`, `node-comparisons.js`, `node-domain.js`, `node-glob.js`, `node-members.js`, `node-sockets.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js`, `fs-cp.js` and `watch-mode.js` (3.7 KB gzipped, for `node --watch`) siblings, read by a
+sibling, and every worker its unhashed `zlib.wasm`, `brotli.wasm`, `node-crypto.wasm`, `http-parser.wasm`, `amaro.wasm`, `node-assert.js`, `node-comparisons.js`, `node-test.js`, `node-domain.js`, `node-glob.js`, `node-members.js`, `node-sockets.js`, `node-websocket.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js`, `fs-cp.js`, `node-options.js` and `watch-mode.js` (3.7 KB gzipped, for `node --watch`) siblings, read by a
 program's or a git commit's first compression (30 KB gzipped; git works without it), first `node:crypto` key, signature,
-cipher or password hash (0.7 MB gzipped), first `.ts` file (1 MB gzipped), first `fs.glob` or `path.matchesGlob` (15 KB gzipped), first `require('assert')` (12 KB gzipped), first `assert.deepEqual` or `util.isDeepStrictEqual` (6 KB gzipped), first `require('domain')` (4 KB gzipped), first `require('cluster')` or call of `util.MIMEType` and other rare functions (11 KB gzipped), first `node:dgram`, `net.BlockList` or `net.SocketAddress` (12 KB gzipped), first `node:vm` context (11 KB gzipped), first `module.registerHooks()` (6 KB gzipped), first `require('@parcel/watcher')` (3 KB gzipped), first stack under `--enable-source-maps` (7.5 KB gzipped) and first `fs.cp` (4 KB gzipped; a call without its file fails naming it, its URL and what
+cipher or password hash (0.7 MB gzipped), first `.ts` file (1 MB gzipped), first `fs.glob` or `path.matchesGlob` (15 KB gzipped), first `require('assert')` (12 KB gzipped), first `node:test` or `node --test` (49 KB gzipped), first `assert.deepEqual` or `util.isDeepStrictEqual` (6 KB gzipped), first `require('domain')` (4 KB gzipped), first `require('cluster')` or call of `util.MIMEType` and other rare functions (11 KB gzipped), first `node:dgram`, `net.BlockList` or `net.SocketAddress` (12 KB gzipped), first `node:vm` context (11 KB gzipped), first `module.registerHooks()` (6 KB gzipped), first `require('@parcel/watcher')` (3 KB gzipped), first stack under `--enable-source-maps` (7.5 KB gzipped) and first `fs.cp` (4 KB gzipped; a call without its file fails naming it, its URL and what
 to do). Copy one complete package build and do not serve these unhashed files with `Cache-Control: immutable` (revalidate or version the asset
 directory path). Serve names with a content hash as `Cache-Control: public, max-age=31536000, immutable`:
 every process start asks for them, and otherwise waits for the server each time.
@@ -84,10 +94,10 @@ For QuickJS-backed Node children in a custom splitting build, wrap
 `QUICKJS_WASM_URL_ENV` (from `@riftydev/runtime-js/install-process`) before
 statically importing `@riftydev/workbench/kernel-worker`; using the sealed
 kernel entry directly leaves browser QuickJS asset resolution unconfigured
-(ADR-0352). The files read on first use (`zlib.wasm`, `brotli.wasm`, `node-crypto.wasm`, `http-parser.wasm`, `amaro.wasm`, `node-assert.js`, `node-comparisons.js`, `node-domain.js`, `node-glob.js`, `node-members.js`, `node-sockets.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js`, `fs-cp.js`, `watch-mode.js`) need a step only where your bundler
+(ADR-0352). The files read on first use (`zlib.wasm`, `brotli.wasm`, `node-crypto.wasm`, `http-parser.wasm`, `amaro.wasm`, `node-assert.js`, `node-comparisons.js`, `node-test.js`, `node-domain.js`, `node-glob.js`, `node-members.js`, `node-sockets.js`, `node-websocket.js`, `vm-engine.js`, `module-hooks.js`, `parcel-watcher.js`, `node-source-map.js`, `fs-cp.js`, `node-options.js`, `watch-mode.js`) need a step only where your bundler
 does not emit `new URL('./file', import.meta.url)` as an asset (Vite's and webpack's builds do; the
 dev servers of Vite 5 and 7 do not for a pre-bundled worker, `@riftydev/sdk` README has their lines):
-copy these seventeen of `@riftydev/runtime-js/dist` beside the emitted worker files, or set
+copy these twenty of `@riftydev/runtime-js/dist` beside the emitted worker files, or set
 `globalThis.__RIFTY_ASSETS_URL` in the worker to the absolute URL of the directory that has them (ADR-0640). In the rifty source repository (not inside the npm tarball),
 `tools/publishing/build-workbench-assets.mjs`,
 `tools/publishing/workbench-kernel-asset.ts`,
@@ -415,7 +425,7 @@ you trust (compat: Registries and keys).
 ## Dependency snapshot production
 
 Node22+; only installed packages are needed. Supply a registry accessible to the
-CI environment and an npm v3 lockfile. No builder credential manager or new
+CI environment and an npm v2 or v3 lockfile. No builder credential manager or new
 package compatibility is implied.
 
 ```js
@@ -547,7 +557,7 @@ outside the project payload. See ADR-0394.
 ### First-install lockfile
 
 `firstMaterialization: { kind: 'install', lockfile }` supplies npm
-`package-lock.json` text (lockfileVersion 3) for the project's FIRST install
+`package-lock.json` text (lockfileVersion 2 or 3) for the project's FIRST install
 only; it is not part of the definition identity. Define throws a `TypeError`
 unless `packages[""]` dependency sections equal the final `package.json`
 exactly (npm would silently re-resolve a stale lock). Open writes it to the

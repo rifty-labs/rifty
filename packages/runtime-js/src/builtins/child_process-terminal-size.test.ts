@@ -27,7 +27,7 @@ afterEach(() => {
   });
 });
 
-function boot(cols: number, rows: number) {
+function boot(cols: number, rows: number, stdinIsTTY = false) {
   const sink = new MessageChannel();
   const ipc = new MessageChannel();
   const spec: KernelProcessSpec = {
@@ -45,7 +45,7 @@ function boot(cols: number, rows: number) {
   };
   const proc = installNodeProcessShim(spec);
   applyNodeProcessTerminalBootstrap(proc, {
-    stdinIsTTY: false,
+    stdinIsTTY,
     stdoutIsTTY: true,
     stderrIsTTY: true,
     cols,
@@ -55,9 +55,7 @@ function boot(cols: number, rows: number) {
 }
 
 const child = (): ChildTerminal | undefined =>
-  childTerminalOf(
-    resolveWorkerStdio(['pipe', 'inherit', 'inherit'], activeProcessStdio(), false, false),
-  );
+  childTerminalOf(resolveWorkerStdio(['pipe', 'inherit', 'inherit'], activeProcessStdio(), false));
 const guestStdout = { write: () => true, on() {}, columns: 7, rows: 2 };
 
 it.each([
@@ -82,6 +80,20 @@ it.each([
   ipc.port2.postMessage({ kind: 'ipc:tty-resize', cols: 132, rows: 44 });
   expect(await heard).toEqual([132, 44]);
   expect(child()?.bootstrap).toMatchObject({ cols: 132, rows: 44 });
+});
+
+it('a child whose fd 0 alone is the terminal follows its resize', async () => {
+  const { ipc } = boot(101, 37, true);
+  const only = childTerminalOf(
+    resolveWorkerStdio(['inherit', 'pipe', 'pipe'], activeProcessStdio(), false),
+  );
+  expect(only?.bootstrap).toMatchObject({ stdinIsTTY: true, stdoutIsTTY: false });
+  const heard = new Promise<number[]>((resolve) =>
+    only?.onResize?.((cols, rows) => resolve([cols, rows])),
+  );
+  expect(only?.onResize).toBeDefined();
+  ipc.port2.postMessage({ kind: 'ipc:tty-resize', cols: 132, rows: 44 });
+  expect(await heard).toEqual([132, 44]);
 });
 
 it("a child takes the terminal's size, not the size its parent's stream reports", () => {

@@ -3,7 +3,7 @@ import { closeTurn, openTurn, runTurn } from '@riftydev/io/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { joinPath, linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
-import { __setCreateRequireImpl } from '../builtins/module.ts';
+import { type ModuleInstance, __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports, publishMainModule, runEsmMain } from '../builtins/node-entry-main.ts';
 import { nameEvalScript } from '../internal/error-stack-hook.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
@@ -15,7 +15,7 @@ import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-real
 import { callNoting } from '../internal/throw-place.ts';
 import { publishRuntimeGlobal } from '../internal/worker-globals.ts';
 import { takeBuiltinNames } from './builtin-names.ts';
-import { CJS_CACHE_MISS, tryLoadCachedCjs, visibleModule } from './cjs-cache.ts';
+import { CJS_CACHE_MISS, importedModule, tryLoadCachedCjs, visibleModule } from './cjs-cache.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import type { CjsAnalysis } from './cjs-source-rewrite.ts';
 import {
@@ -61,6 +61,10 @@ import {
   readMain,
   readsAsEsm,
   requiredMain,
+  runnerStarts,
+  startedByRunner,
+  tellTestProgram,
+  tellingThrow,
 } from './main-routing.ts';
 import { createLoaderModule } from './module-binding.ts';
 import { filenameToUrl, moduleUrl } from './module-url.ts';
@@ -74,6 +78,7 @@ import {
   type ModuleAnalysisLookup,
   formatOf,
   hasUnmappedExtension,
+  isJsonOfUrl,
   isTextFile,
   isTypeScriptFile,
   moduleKey,
@@ -228,9 +233,10 @@ function createModuleLoaderCore(
     },
     loadJson: (resolved) => void deps.loadSyncForImport(resolved),
     staticNames: (resolved) => void cjsInterop.staticImportNames(resolved),
-    requested: (directory, request) => reports?.requested(directory, request),
+    reports: () => reports,
   });
   const nodeModule = createLoaderModule({
+    globalPaths: resolver.globalPaths,
     registry,
     stats,
     // Null prototype: the object every `require.cache` is.
@@ -390,15 +396,13 @@ function createModuleLoaderCore(
   /** Node's CommonJS translator: the `Module._load` of the moment loads a file not loaded yet, its answer is not read. */
   const importedRun = (resolved: ResolvedModule) => (): unknown => {
     const { id, kind, hooked } = resolved;
-    // Node's JSON translator: `require.cache` has no part in a URL with a query or hash.
-    if (kind === 'json' && resolved.suffix !== undefined)
-      return parseJsonModule(resolved.source, id);
+    if (isJsonOfUrl(resolved)) return parseJsonModule(resolved.source, id);
     const own = kind !== 'cjs' || hooked || isTypeScriptFile(id);
     if (own || !nodeModule.asked() || cjsCache()[id]?.loaded)
       return executeCjs(resolved, importedCjsDeps(resolved));
     const options = hooks.active ? hooks.loading.importedOptions(resolved) : undefined;
-    nodeModule.Module._load(id, undefined, pendingMain?.id === id, options);
-    return (cjsCache()[id] ?? registry.get(id) ?? { exports: {} }).exports;
+    const load = () => nodeModule.Module._load(id, undefined, pendingMain?.id === id, options);
+    return importedModule(id, registry, customJsRegistry, cjsCache, load).exports;
   };
 
   const deps = {
@@ -567,7 +571,7 @@ function createModuleLoaderCore(
 
   const loader: ModuleLoader = {
     require(specifier, from = cwd) {
-      if (hooks.active || nodeModule.asked()) {
+      if (hooks.active || nodeModule.asked(deps.modulePrototype as ModuleInstance)) {
         const inside = vfs.statSyncOrNull(from)?.isDirectory;
         return detachedRequire(inside ? joinPath(from, '[module]') : from)(specifier);
       }
@@ -630,8 +634,7 @@ function createModuleLoaderCore(
   const trackEsmEntry = (resolved: ResolvedModule) =>
     trackEntryEvaluation(() => {
       const record = registry.get(moduleKey(resolved));
-      const job = record === undefined ? undefined : currentJob(record, deps);
-      return job === undefined ? '' : unsettledTopLevelAwaitWarnings(job, deps);
+      return unsettledTopLevelAwaitWarnings(record && currentJob(record, deps), deps);
     });
   function importMain(
     resolve: () => ResolvedModule,
@@ -648,7 +651,9 @@ function createModuleLoaderCore(
       reports?.main(found, named);
       const resolved = readMain(found, typeScript);
       // Claimed synchronously by the CJS execution; an ES module entry never is.
-      pendingMain = { id: resolved.id, onMain, imported: importsEveryMain(), onThrow };
+      const imported = importsEveryMain();
+      const forRunner = runnerStarts();
+      pendingMain = { id: resolved.id, onMain, imported, onThrow: imported ? undefined : onThrow };
       if (resolved.kind === 'esm') mainEsm = moduleKey(resolved);
       if (!named && resolved.kind === 'esm') reports?.mainImported(resolved);
       if (!named && (resolved.kind === 'esm' || resolved.kind === 'unknown')) onEsm?.();
@@ -660,8 +665,10 @@ function createModuleLoaderCore(
             done(boxNamespace({ default: importedRun(resolved)() })),
           )
         : deps.loadAsyncResolved(resolved);
+      const run = imported && cjsCache()[resolved.id]; // Not claimed yet: by a preload.
+      if (run) deps.claimMain?.(resolved.id)?.onMain(run);
       pendingMain = undefined;
-      if (resolved.kind === 'esm') {
+      if (resolved.kind === 'esm' && !forRunner) {
         const settled = trackEsmEntry(resolved);
         // As Node's `import()`: its `then` export runs once, nothing waits on it (`namespace-box.ts`).
         void loaded.then((box) => {
@@ -669,6 +676,7 @@ function createModuleLoaderCore(
           return box.namespace;
         }, settled);
       }
+      if (onThrow && (imported || resolved.kind === 'esm')) tellTestProgram(loaded, onThrow);
       return loaded.finally(importSettled);
     } catch (error) {
       pendingMain = undefined;
@@ -681,23 +689,17 @@ function createModuleLoaderCore(
     // A CommonJS main runs in it, an ES module in a promise job behind it and the preloads' ticks.
     const turn = openTurn();
     let returned = false;
-    // Its throw is told at once, one of a replaced `_load` too, and rejects as in `importMain`.
-    const byRequire = async (file: string) => {
-      try {
-        return loadMain(file, { onMain, onThrow });
-      } catch (error) {
-        onThrow?.(error);
-        throw error;
-      }
-    };
+    const byRequire = (file: string) =>
+      tellingThrow((told) => loadMain(file, { onMain, onThrow: told }), onThrow);
     try {
       let loaded: Promise<NamespaceBox>;
-      if (nodeModule.runMain(specifier)) loaded = Promise.resolve(boxNamespace({}));
+      if (!startedByRunner() && nodeModule.runMain(specifier))
+        loaded = Promise.resolve(boxNamespace({}));
       else if (!importsEveryMain() && nodeModule.asked() && !esmMainOf(specifier, resolver)) {
         loaded = byRequire(specifier);
       } else {
         const main = importsEveryMain() ? mainAt(specifier) : resolver.resolve(specifier, at);
-        if (isEsmMain(main)) loaded = importMain(() => urlMain(main), onMain, onEsm);
+        if (isEsmMain(main)) loaded = importMain(() => urlMain(main), onMain, onEsm, onThrow);
         else if (hooks.active || isLoaded(main.id) || hasGuestHook(main.id, deps))
           loaded = byRequire(main.id);
         else loaded = importMain(() => main, onMain, onEsm, onThrow);

@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { isStackProjectionOf } from '../../../packages/runtime-js/src/internal/error-stack-hook.ts';
 import { diff, normalise } from './diff.ts';
 import { runInNode } from './run-in-node.ts';
 import { runInRifty } from './run-in-rifty.ts';
@@ -14,6 +15,14 @@ const globals = [
   'process',
   'Buffer',
 ] as const;
+
+const { prepareStackTrace } = Error;
+
+/** The realm's own hook, or the runtime's stand-in for it: the first module a case loads installs one. */
+function keepsStackHook(): boolean {
+  const slot = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace');
+  return slot?.value === prepareStackTrace || isStackProjectionOf(slot, prepareStackTrace);
+}
 
 // Check the runner between cases, after harness cleanup. A first leaking case can
 // mask every subsequent one (same-realm children install the nextTick patch once).
@@ -31,9 +40,13 @@ function sharedIntrinsics() {
     string: members(String.prototype),
     json: members(JSON),
     defineProperty: descriptor(Object, 'defineProperty'),
+    error: { ...Object.getOwnPropertyDescriptors(Error), prepareStackTrace: keepsStackHook() },
     console: ['log', 'info', 'debug', 'warn', 'error'].map((key) => descriptor(console, key)),
   };
 }
+
+// A case may replace `navigator`.
+const { locks } = navigator;
 
 const fatal = ['uncaughtException', 'unhandledRejection'] as const;
 
@@ -48,6 +61,15 @@ function fatalListeners(): () => void {
   };
 }
 
+/**
+ * Node 24.16 keeps an aborted request in the queue until its lock goes, and each thread with a request
+ * there wakes the others: two spin, a third stops this one for seconds. The case that hangs is a later one.
+ */
+async function waitingLock(): Promise<string | undefined> {
+  const [waiting] = (await locks.query()).pending ?? [];
+  return waiting && `a request that waits for the lock ${waiting.name}`;
+}
+
 export async function runCase(file: string, testCase: ParityCase): Promise<CaseRun> {
   // Node's Buffer and process setters change the value behind an unchanged descriptor.
   const identities = globals.map((key) => globalThis[key]);
@@ -55,7 +77,8 @@ export async function runCase(file: string, testCase: ParityCase): Promise<CaseR
   const dropListeners = fatalListeners();
   const result = await compare(file, testCase);
   dropListeners();
-  const changed = globals.find((key, index) => globalThis[key] !== identities[index]);
+  const changed =
+    globals.find((key, index) => globalThis[key] !== identities[index]) ?? (await waitingLock());
   if (changed || !isDeepStrictEqual(before, sharedIntrinsics())) {
     const detail = result.error ?? result.diff;
     throw new Error(

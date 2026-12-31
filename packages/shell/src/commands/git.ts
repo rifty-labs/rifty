@@ -1,10 +1,4 @@
-/**
- * `git` builtin — a thin CLI over the {@link makeGit} facade (`@riftydev/git`),
- * bound to the shell's injected filesystem or the ambient async VFS fallback.
- * LOCAL porcelain + network verbs (clone/fetch/pull/push) use smart-HTTP;
- * unsupported transports, the browser cross-origin wall, and real network
- * errors all surface as a loud exit-128, never a fake success.
- */
+/** Git CLI over the shell filesystem or the ambient async VFS. */
 import {
   type DiffInput,
   EMPTY_TREE,
@@ -43,15 +37,17 @@ import {
   renderRevisionAndPathAmbiguity,
   revisionExists,
 } from './_git-checkout.ts';
-import { cloneDestination, doClone, parseClone } from './_git-clone.ts';
+import { cloneDestination, deepenBy, doClone, parseClone } from './_git-clone.ts';
 import { doCommit } from './_git-commit.ts';
-import { doConfig } from './_git-config.ts';
+import { configWrites, doConfig } from './_git-config.ts';
 import { throwIfStorageFailure } from './_git-errors.ts';
 import { GitfileError, findRepoRoot, withoutRepository } from './_git-gitfile.ts';
 import { globalOptions, refuseOtherRepository, version } from './_git-global.ts';
 import { bothFrom, committerFrom } from './_git-identity.ts';
 import { type InitPlan, doInit, parseInit } from './_git-init.ts';
-import { doLog, parseLog, prettyFor, writeEntries } from './_git-log.ts';
+import { doLog, parseLog, prettyFor, showNames, writeEntries } from './_git-log.ts';
+import { doLsFiles } from './_git-ls-files.ts';
+import { doMergeBase } from './_git-merge-base.ts';
 import {
   type MergeFlags,
   renderMergeError,
@@ -59,14 +55,29 @@ import {
   takeMergeFlag,
 } from './_git-merge.ts';
 import { doMv, movesOf, parseMv } from './_git-mv.ts';
-import { assertNoPattern, assertOnlyNamed, assertRepoPaths, isPattern } from './_git-pathspec.ts';
+import {
+  assertAddable,
+  assertNoPattern,
+  assertOnlyNamed,
+  assertRepoPaths,
+  isPattern,
+  readPaths,
+} from './_git-pathspec.ts';
 import { splitMessage } from './_git-pretty.ts';
 import { doPush } from './_git-push.ts';
 import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-restore.ts';
 import { rangeOf } from './_git-revision.ts';
 import { parseRm, rmRefusal, submoduleRefusal, unlinkAll, unlinkTracked } from './_git-rm.ts';
 import { doStash } from './_git-stash.ts';
-import { changesText, diffOptions, listedFiles, pageOf, stagedText } from './_git-stat.ts';
+import {
+  assertMergedPaths,
+  changesText,
+  diffNamesText,
+  diffOptions,
+  listedFiles,
+  pageOf,
+  renderDiffEntries,
+} from './_git-stat.ts';
 import { doStatus } from './_git-status.ts';
 import { doSwitch } from './_git-switch.ts';
 import { doTag, tagMayWrite } from './_git-tag.ts';
@@ -76,6 +87,14 @@ import { gitFs, syncVfs } from './_sync-vfs.ts';
 import type { EnvPrograms } from './env.ts';
 
 import { GitUsageError } from './_git-options.ts';
+import {
+  ApplyPatchFailure,
+  ApplyPathFailure,
+  type PatchFile,
+  applyHunks,
+  assertWhitespace,
+  readPatch,
+} from './_git-patch.ts';
 import { doRevParse } from './_git-rev-parse.ts';
 
 /** Async VFS used by the `git` builtin (never undefined past the guard). */
@@ -180,11 +199,15 @@ async function validateImplicitPathspecs(
   mappedPathspecs: string[],
   ctx: CommandContext,
 ): Promise<number | null> {
-  const entries = await strictStatus(g);
+  // git looks on the disk: a deleted file needs `--`.
+  const entries = (await strictStatus(g)).filter(({ status }) => status[1] !== '0');
   for (let i = 0; i < mappedPathspecs.length; i++) {
     const spec = mappedPathspecs[i] as string;
-    if (entries.some((entry) => pathspecMatch(entry.filepath, spec))) continue;
-    return renderAmbiguousArgument(rawPathspecs[i] ?? spec, ctx);
+    const raw = rawPathspecs[i] ?? spec;
+    // An escaped `\\*` is no wildcard here, and `:` alone names nothing.
+    if (raw.startsWith(':(') || /[*?[]/.test(raw.replace(/\\./g, ''))) continue;
+    if (raw !== ':' && entries.some((entry) => pathspecMatch(entry.filepath, spec))) continue;
+    return renderAmbiguousArgument(raw, ctx);
   }
   return null;
 }
@@ -274,6 +297,7 @@ function parseAdd(args: string[]): AddPlan {
       pathspecs.push(t);
     }
   }
+  if (all && update) throw new GitUsageError("options '-A' and '-u' cannot be used together", 128);
   return { all, update, force, pathspecs };
 }
 
@@ -290,6 +314,12 @@ async function doAdd(
   } catch (e) {
     return renderCheckoutError(e, ctx); // unknown flag → loud exit 128
   }
+  if (!plan.all && !plan.update && plan.pathspecs.length === 0) {
+    // Real git: advisory to stderr, exit 0 (NOT an error).
+    ctx.stderr.write('Nothing specified, nothing added.\n');
+    ctx.stderr.write("hint: Maybe you wanted to say 'git add .'?\n");
+    return 0;
+  }
   let pathspecs: string[];
   try {
     for (const path of plan.pathspecs) assertNoPattern(path, 'add');
@@ -297,6 +327,7 @@ async function doAdd(
     await assertOnlyNamed(g, 'add', plan.pathspecs, mapPathspec, {
       disk: plan.force ? 'ignored' : true,
     });
+    await assertAddable(g, plan.pathspecs, mapPathspec);
   } catch (e) {
     return renderCheckoutError(e, ctx);
   }
@@ -314,12 +345,6 @@ async function doAdd(
     await stageTrackedChanges(g);
     return 0;
   }
-  if (pathspecs.length === 0) {
-    // Real git: advisory to stderr, exit 0 (NOT an error).
-    ctx.stderr.write('Nothing specified, nothing added.\n');
-    ctx.stderr.write("hint: Maybe you wanted to say 'git add .'?\n");
-    return 0;
-  }
 
   // As git: a pathspec neither on the disk nor in the index is fatal before anything is staged;
   // an ignored one is left out unless `-f`, and the exit code is 1. Ignored is a path on the disk
@@ -328,25 +353,26 @@ async function doAdd(
   const resolved: { spec: string; exists: boolean }[] = [];
   const covered = new Set(plan.force ? [] : await g.ignored(pathspecs));
   const ignored: string[] = [];
+  const unknown: string[] = [];
   const namespace = commandFileSystem(ctx);
-  for (const spec of pathspecs) {
+  for (const [at, spec] of pathspecs.entries()) {
     // lstat(2), as git's: a dangling link is an entry (added as 120000), not a miss.
     const exists = stands(namespace, root, spec);
     const isTracked = tracked.some((p) => pathspecMatch(p, spec));
-    if (plan.update && !isTracked) {
-      ctx.stderr.write(`error: pathspec '${spec}' did not match any file(s) known to git\n`);
-      return 128;
-    }
     if (!exists && !isTracked) {
-      ctx.stderr.write(`fatal: pathspec '${spec}' did not match any files\n`);
+      ctx.stderr.write(`fatal: pathspec '${plan.pathspecs[at]}' did not match any files\n`);
       return 128;
     }
+    if (plan.update && !isTracked) unknown.push(plan.pathspecs[at] as string);
     if (exists && !isTracked && covered.has(spec)) {
       ignored.push(pathOf(spec));
       continue;
     }
     resolved.push({ spec, exists });
   }
+  for (const typed of unknown)
+    ctx.stderr.write(`error: pathspec '${typed}' did not match any file(s) known to git\n`);
+  if (unknown.length > 0) return 128;
   const toStage = changed.filter((e) => {
     if (!pathspecs.some((spec) => pathspecMatch(e.filepath, spec))) return false;
     return !plan.update || isIndexed(e);
@@ -359,12 +385,8 @@ async function doAdd(
       !plan.update &&
       (plan.force || !changed.some((e) => pathspecMatch(e.filepath, spec))),
   );
-  if (others.length > 0) {
-    await g.add(
-      others.map(({ spec }) => spec),
-      { force: plan.force },
-    );
-  }
+  const named = others.map(({ spec }) => spec);
+  if (named.length > 0) await g.add(named, { force: plan.force });
   if (ignored.length === 0) return 0;
   ctx.stderr.write('The following paths are ignored by one of your .gitignore files:\n');
   ctx.stderr.write(`${[...new Set(ignored)].sort().join('\n')}\n`);
@@ -387,14 +409,15 @@ async function doDiff(
     let refs = positionals;
     let pathspecs = afterDash;
     let implicitPathspecs = false;
-    const range = await rangeOf(g, positionals[0]);
+    const range = await rangeOf(g, dashDash !== -1, positionals[0]);
     if (range) {
       refs = [...range, ...(dashDash === -1 ? [] : positionals.slice(1))];
       if (dashDash === -1) pathspecs = positionals.slice(1);
       implicitPathspecs = dashDash === -1 && pathspecs.length > 0;
     } else if (dashDash === -1 && positionals.length > 0) {
       const first = positionals[0] as string;
-      const firstIsRev = await revisionExists(g, first);
+      // A range that was not one is no revision either.
+      const firstIsRev = !first.includes('..') && (await revisionExists(g, first));
       if (!firstIsRev) {
         refs = [];
         pathspecs = positionals;
@@ -418,9 +441,7 @@ async function doDiff(
       }
     }
     const rawPathspecs = pathspecs;
-    for (const path of rawPathspecs) assertNoPattern(path, 'diff');
-    const revisions = staged && refs.length === 0 ? ['HEAD'] : refs;
-    await assertOnlyNamed(g, 'diff', rawPathspecs, mapPathspec, { revisions });
+
     if (implicitPathspecs) {
       for (const token of rawPathspecs) {
         const ambiguity = await renderIfRevisionAndPath(g, token, ctx, mapPathspec);
@@ -428,57 +449,37 @@ async function doDiff(
       }
     }
     if (implicitPathspecs && rawPathspecs.includes('')) return renderAmbiguousArgument('', ctx);
-    pathspecs = pathspecs.map(mapPathspec);
+    const { matches, paths } = readPaths('diff', rawPathspecs, mapPathspec);
     if (implicitPathspecs && pathspecs.length > 0) {
-      const ambiguity = await validateImplicitPathspecs(g, rawPathspecs, pathspecs, ctx);
+      const ambiguity = await validateImplicitPathspecs(g, rawPathspecs, paths, ctx);
       if (ambiguity !== null) return ambiguity;
     }
     if (refs.length > (staged ? 1 : 2))
       throw new NotImplementedError(staged ? 'git.diff.cached-refs' : 'git.diff.args');
     const [ref, newRef] = refs;
     const input: DiffInput = staged
-      ? { kind: 'staged', ...(ref ? { ref } : {}), pathspecs }
+      ? { kind: 'staged', ...(ref ? { ref } : {}), pathspecs: matches }
       : ref === undefined
-        ? { kind: 'unstaged', pathspecs }
+        ? { kind: 'unstaged', pathspecs: matches }
         : newRef !== undefined
-          ? { kind: 'refs', oldRef: ref, newRef, pathspecs }
+          ? { kind: 'refs', oldRef: ref, newRef, pathspecs: matches }
           : ref === 'HEAD'
-            ? { kind: 'head-workdir', pathspecs }
-            : { kind: 'ref-workdir', ref, pathspecs };
-    if (input.kind === 'staged' && changes.names) {
-      ctx.stdout.write(await stagedText(g, input, changes.names, filter, z, ctx));
+            ? { kind: 'head-workdir', pathspecs: matches }
+            : { kind: 'ref-workdir', ref, pathspecs: matches };
+    if (changes.names && input.kind !== 'refs') {
+      ctx.stdout.write(await diffNamesText(g, input, changes.names, filter, z, ctx));
     } else if (filter || z)
       throw new NotImplementedError(filter ? `git.diff.diff-filter=${filter}` : 'git.diff.z');
     else if (listed) {
       const files = await listedFiles(g, input, changes);
       ctx.stdout.write(changesText(files, changes, await pageOf(g, ctx)));
-    } else renderDiffEntries(await g.diff(input), ctx);
+    } else {
+      if (staged || ref === undefined) await assertMergedPaths(g, matches);
+      await renderDiffEntries(g, await g.diff(input), ctx);
+    }
     return 0;
   } catch (e) {
     return renderCheckoutOrFatal(e, ctx);
-  }
-}
-
-function renderDiffEntries(entries: Awaited<ReturnType<Git['diff']>>, ctx: CommandContext): void {
-  for (const e of entries) {
-    ctx.stdout.write(`diff --git a/${e.filepath} b/${e.filepath}\n`);
-    // A file that becomes a link is not a change of mode.
-    if (e.oldMode !== e.newMode && e.oldMode?.slice(0, 3) === e.newMode?.slice(0, 3)) {
-      ctx.stdout.write(`old mode ${e.oldMode}\nnew mode ${e.newMode}\n`);
-      // The end of the last line can differ without a hunk: an empty patch would lose that silently.
-      if (e.binary ? !e.sizes : !e.lines?.added && !e.lines?.deleted) continue;
-    }
-    if (e.binary) {
-      // git renders binary changes as a single marker line, never a text hunk.
-      ctx.stdout.write(`Binary files a/${e.filepath} and b/${e.filepath} differ\n`);
-      continue;
-    }
-    ctx.stdout.write(`${e.change === 'add' ? '--- /dev/null' : `--- a/${e.filepath}`}\n`);
-    ctx.stdout.write(`${e.change === 'delete' ? '+++ /dev/null' : `+++ b/${e.filepath}`}\n`);
-    for (const h of e.hunks) {
-      ctx.stdout.write(`@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@\n`);
-      for (const line of h.lines) ctx.stdout.write(`${line}\n`);
-    }
   }
 }
 
@@ -601,7 +602,14 @@ async function doReset(
   }
 }
 
-async function doShow(g: Git, args: string[], ctx: CommandContext): Promise<number> {
+async function doShow(
+  g: Git,
+  args: string[],
+  ctx: CommandContext,
+  map: PathspecMapper,
+): Promise<number> {
+  if (args.slice(1, args.includes('--') ? args.indexOf('--') : undefined).includes('--name-only'))
+    return showNames(g, args.slice(1), ctx, map);
   const rev = args[1] ?? 'HEAD';
   if (rev.startsWith('-'))
     return renderCheckoutError(new NotImplementedError(`git.show.${rev.replace(/^-+/, '')}`), ctx);
@@ -613,7 +621,7 @@ async function doShow(g: Git, args: string[], ctx: CommandContext): Promise<numb
     } else if (object.type === 'commit') {
       await writeEntries([object.commit], await prettyFor(g, parseLog([], 'medium'), ctx), ctx);
       if (object.diff.length > 0 && object.commit.parents.length <= 1) ctx.stdout.write('\n');
-      if (object.commit.parents.length <= 1) renderDiffEntries(object.diff, ctx);
+      if (object.commit.parents.length <= 1) await renderDiffEntries(g, object.diff, ctx);
     } else if (object.type === 'tree') {
       for (const e of object.entries) ctx.stdout.write(`${e.mode} ${e.type} ${e.oid}\t${e.path}\n`);
     } else {
@@ -961,222 +969,27 @@ function parseApply(args: string[]): ApplySource {
   return patchFile === '-' ? { kind: 'stdin' } : { kind: 'file', path: patchFile };
 }
 
-interface PatchLine {
-  op: ' ' | '-' | '+';
-  text: string;
-}
-
-interface PatchHunk {
-  oldStart: number;
-  oldLines: number;
-  newStart: number;
-  newLines: number;
-  lines: PatchLine[];
-}
-
-interface PatchFile {
-  oldPath: string | null;
-  newPath: string | null;
-  hunks: PatchHunk[];
-}
-
-class ApplyPatchFailure extends Error {
-  constructor(
-    readonly filepath: string,
-    readonly line: number,
-  ) {
-    super(`patch failed: ${filepath}:${line}`);
-    this.name = 'ApplyPatchFailure';
+/** Kept to the byte, or refused: what is not UTF-8 would be written back as another text. */
+function patchableText(bytes: Uint8Array): string {
+  if (bytes.subarray(0, 8000).includes(0)) throw new NotImplementedError('git.apply.binary');
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new NotImplementedError('git.apply.encoding');
   }
-}
-
-class ApplyPathFailure extends Error {
-  constructor(readonly detail: string) {
-    super(detail);
-    this.name = 'ApplyPathFailure';
-  }
-}
-
-function patchPath(raw: string): string | null {
-  const token = raw.replace(/\r$/, '').split('\t', 1)[0] ?? '';
-  if (token === '/dev/null') return null;
-  if (token === '' || token.startsWith('"')) throw new NotImplementedError('git.apply.path');
-  const stripped = token.startsWith('a/') || token.startsWith('b/') ? token.slice(2) : token;
-  if (stripped === '' || isAbsolute(stripped)) throw new NotImplementedError('git.apply.path');
-  const parts = stripped.split('/').filter((p) => p.length > 0);
-  if (parts.length === 0 || parts.some((p) => p === '..')) {
-    throw new NotImplementedError('git.apply.path');
-  }
-  return parts.join('/');
-}
-
-function parseHunkHeader(line: string): Omit<PatchHunk, 'lines'> {
-  const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
-  if (!match) throw new NotImplementedError('git.apply.format');
-  return {
-    oldStart: Number(match[1]),
-    oldLines: match[2] === undefined ? 1 : Number(match[2]),
-    newStart: Number(match[3]),
-    newLines: match[4] === undefined ? 1 : Number(match[4]),
-  };
-}
-
-function parseUnifiedPatch(text: string): PatchFile[] {
-  // CR is data inside a hunk. Strip it only when reading a header.
-  const lines = text.split('\n');
-  const files: PatchFile[] = [];
-  let current: PatchFile | null = null;
-  let i = 0;
-
-  const ensureFile = (): PatchFile => {
-    if (current === null) {
-      current = { oldPath: null, newPath: null, hunks: [] };
-      files.push(current);
-    }
-    return current;
-  };
-
-  while (i < lines.length) {
-    const line = lines[i] as string;
-    if (line === '') {
-      i += 1;
-      continue;
-    }
-    if (line.startsWith('diff --git ')) {
-      current = { oldPath: null, newPath: null, hunks: [] };
-      files.push(current);
-      i += 1;
-      continue;
-    }
-    if (line.startsWith('Binary files ') || line.startsWith('GIT binary patch')) {
-      throw new NotImplementedError('git.apply.binary');
-    }
-    if (line.startsWith('\\')) throw new NotImplementedError('git.apply.no-newline');
-    if (line.startsWith('rename from ') || line.startsWith('rename to ')) {
-      throw new NotImplementedError('git.apply.rename');
-    }
-    if (line.startsWith('copy from ') || line.startsWith('copy to ')) {
-      throw new NotImplementedError('git.apply.copy');
-    }
-    if (line.startsWith('old mode ') || line.startsWith('new mode ')) {
-      throw new NotImplementedError('git.apply.mode');
-    }
-    if (line.startsWith('--- ')) {
-      const f = ensureFile();
-      f.oldPath = patchPath(line.slice(4));
-      i += 1;
-      const next = lines[i];
-      if (next === undefined || !next.startsWith('+++ ')) {
-        throw new NotImplementedError('git.apply.format');
-      }
-      f.newPath = patchPath(next.slice(4));
-      i += 1;
-      continue;
-    }
-    if (line.startsWith('@@ ')) {
-      const f = ensureFile();
-      const header = parseHunkHeader(line);
-      const hunk: PatchHunk = { ...header, lines: [] };
-      let oldSeen = 0;
-      let newSeen = 0;
-      i += 1;
-      while (oldSeen < header.oldLines || newSeen < header.newLines) {
-        if (i >= lines.length) throw new NotImplementedError('git.apply.format');
-        const hline = lines[i] as string;
-        if (hline === '') {
-          throw new NotImplementedError('git.apply.format');
-        }
-        if (hline.startsWith('\\')) throw new NotImplementedError('git.apply.no-newline');
-        const op = hline[0];
-        if (op !== ' ' && op !== '-' && op !== '+') {
-          throw new NotImplementedError('git.apply.format');
-        }
-        if (op === ' ' || op === '-') oldSeen += 1;
-        if (op === ' ' || op === '+') newSeen += 1;
-        if (oldSeen > header.oldLines || newSeen > header.newLines) {
-          throw new NotImplementedError('git.apply.format');
-        }
-        hunk.lines.push({ op, text: hline.slice(1) });
-        i += 1;
-      }
-      f.hunks.push(hunk);
-      continue;
-    }
-    if (
-      line.startsWith('index ') ||
-      line.startsWith('similarity index ') ||
-      line.startsWith('dissimilarity index ') ||
-      line.startsWith('new file mode ') ||
-      line.startsWith('deleted file mode ')
-    ) {
-      i += 1;
-      continue;
-    }
-    throw new NotImplementedError('git.apply.format');
-  }
-
-  return files.filter((f) => f.oldPath !== null || f.newPath !== null || f.hunks.length > 0);
-}
-
-function assertTextFile(bytes: Uint8Array): void {
-  for (let i = 0; i < Math.min(bytes.byteLength, 8000); i++) {
-    if (bytes[i] === 0) throw new NotImplementedError('git.apply.binary');
-  }
-}
-
-function splitPatchableText(text: string): string[] {
-  if (text === '') return [];
-  if (!text.endsWith('\n')) throw new NotImplementedError('git.apply.no-newline');
-  return text.slice(0, -1).split('\n');
-}
-
-function applyHunks(text: string, hunks: PatchHunk[], filepath: string): string {
-  const input = splitPatchableText(text);
-  const output: string[] = [];
-  let cursor = 0;
-
-  for (const hunk of hunks) {
-    const start = hunk.oldStart === 0 ? 0 : hunk.oldStart - 1;
-    if (start < cursor || start > input.length)
-      throw new ApplyPatchFailure(filepath, hunk.oldStart);
-    while (cursor < start) output.push(input[cursor++] as string);
-
-    let oldCount = 0;
-    let newCount = 0;
-    for (const line of hunk.lines) {
-      if (line.op === ' ') {
-        if (input[cursor] !== line.text) throw new ApplyPatchFailure(filepath, hunk.oldStart);
-        output.push(line.text);
-        cursor += 1;
-        oldCount += 1;
-        newCount += 1;
-      } else if (line.op === '-') {
-        if (input[cursor] !== line.text) throw new ApplyPatchFailure(filepath, hunk.oldStart);
-        cursor += 1;
-        oldCount += 1;
-      } else {
-        output.push(line.text);
-        newCount += 1;
-      }
-    }
-    if (oldCount !== hunk.oldLines || newCount !== hunk.newLines) {
-      throw new NotImplementedError('git.apply.format');
-    }
-  }
-
-  while (cursor < input.length) output.push(input[cursor++] as string);
-  return output.length === 0 ? '' : `${output.join('\n')}\n`;
 }
 
 type ApplyAction =
   | { kind: 'delete'; filepath: string }
-  | { kind: 'write'; filepath: string; content: string };
+  | { kind: 'write'; filepath: string; content: Uint8Array; exec: boolean };
 
-async function planApply(vfs: Vfs, root: string, files: PatchFile[]): Promise<ApplyAction[]> {
+async function planApply(g: Git, vfs: Vfs, root: string, files: PatchFile[]) {
   const seen = new Set<string>();
   const actions: ApplyAction[] = [];
+  const ends = await g.lineEnds();
   for (const file of files) {
-    if (file.hunks.length === 0) throw new NotImplementedError('git.apply.mode');
+    if (file.hunks.length === 0 && file.oldPath !== null && file.newPath !== null)
+      throw new NotImplementedError('git.apply.mode');
     const target = file.newPath ?? file.oldPath;
     if (target === null) throw new NotImplementedError('git.apply.format');
     if (file.oldPath !== null && file.newPath !== null && file.oldPath !== file.newPath) {
@@ -1191,15 +1004,18 @@ async function planApply(vfs: Vfs, root: string, files: PatchFile[]): Promise<Ap
       throw new ApplyPathFailure(`${target}: already exists in working directory`);
     if (file.oldPath !== null && !exists)
       throw new ApplyPathFailure(`${target}: No such file or directory`);
-    const currentBytes = exists ? await vfs.readFile(abs) : new Uint8Array();
-    assertTextFile(currentBytes);
-    const current = new TextDecoder().decode(currentBytes);
-    const next = applyHunks(current, file.hunks, target);
+    const raw = exists ? await vfs.readFile(abs) : new Uint8Array();
+    // A patch that says CRLF itself is meant for the file as it is.
+    const says = file.hunks.some((h) => h.lines.some((l) => l.op !== '+' && l.text.endsWith('\r')));
+    const bytes = says || !ends ? raw : await ends.toGit(target, raw);
+    const next = applyHunks(patchableText(bytes), file.hunks, target);
     if (file.newPath === null) {
       if (next !== '') throw new ApplyPatchFailure(target, file.hunks[0]?.oldStart ?? 0);
       actions.push({ kind: 'delete', filepath: target });
     } else {
-      actions.push({ kind: 'write', filepath: target, content: next });
+      const blob = new TextEncoder().encode(next);
+      const content = ends ? await ends.toWorktree(target, blob) : blob;
+      actions.push({ kind: 'write', filepath: target, content, exec: file.exec === true });
     }
   }
   return actions;
@@ -1215,55 +1031,6 @@ function repoRelativeCwd(root: string, cwd: string): string {
     : '';
 }
 
-function filterPatchFilesForCwd(files: PatchFile[], root: string, cwd: string): PatchFile[] {
-  const prefix = repoRelativeCwd(root, cwd);
-  if (prefix === '') return files;
-  return files.filter((file) => {
-    const path = file.newPath ?? file.oldPath;
-    return path !== null && pathspecMatch(path, prefix);
-  });
-}
-
-function diffGitPaths(line: string): string[] | null {
-  const match = /^diff --git\s+(\S+)\s+(\S+)\r?$/.exec(line);
-  if (!match) return null;
-  try {
-    return [patchPath(match[1] as string), patchPath(match[2] as string)].filter(
-      (path): path is string => path !== null,
-    );
-  } catch {
-    return null;
-  }
-}
-
-function filterPatchTextForCwd(text: string, root: string, cwd: string): string {
-  const prefix = repoRelativeCwd(root, cwd);
-  if (prefix === '') return text;
-
-  const lines = text.split('\n');
-  const kept: string[] = [];
-  let current: string[] | null = null;
-  let keepCurrent = true;
-
-  const flush = (): void => {
-    if (current !== null && keepCurrent) kept.push(...current);
-  };
-
-  for (const line of lines) {
-    if (line.startsWith('diff --git ')) {
-      flush();
-      current = [line];
-      const paths = diffGitPaths(line);
-      keepCurrent = paths === null || paths.some((path) => pathspecMatch(path, prefix));
-      continue;
-    }
-    if (current === null) kept.push(line);
-    else current.push(line);
-  }
-  flush();
-  return kept.join('\n');
-}
-
 async function readApplySource(
   vfs: Vfs,
   ctx: CommandContext,
@@ -1271,22 +1038,19 @@ async function readApplySource(
 ): Promise<string> {
   if (source.kind === 'file') {
     if (source.path === '') {
-      throw new ApplyPathFailure("can't open patch '': No such file or directory");
+      throw new ApplyPathFailure("can't open patch '': No such file or directory", 128);
     }
     const path = isAbsolute(source.path)
       ? normalizePath(source.path)
       : normalizePath(joinPath(ctx.cwd, source.path));
-    const bytes = await vfs.readFile(path);
-    assertTextFile(bytes);
-    return new TextDecoder().decode(bytes);
+    return patchableText(await vfs.readFile(path));
   }
   if (ctx.stdin === undefined) throw new NotImplementedError('git.apply.stdin');
-  const merged = await readAllStdin(ctx);
-  assertTextFile(merged);
-  return new TextDecoder().decode(merged);
+  return patchableText(await readAllStdin(ctx));
 }
 
 async function doApply(
+  g: Git,
   args: string[],
   ctx: CommandContext,
   vfs: Vfs,
@@ -1295,10 +1059,10 @@ async function doApply(
   let source: ApplySource;
   try {
     source = parseApply(args);
+    assertWhitespace(await g.getConfig('apply.whitespace'));
     const patch = await readApplySource(vfs, ctx, source);
-    const scopedPatch = filterPatchTextForCwd(patch, root, ctx.cwd);
-    const files = filterPatchFilesForCwd(parseUnifiedPatch(scopedPatch), root, ctx.cwd);
-    const actions = await planApply(vfs, root, files);
+    const files = readPatch(patch, repoRelativeCwd(root, ctx.cwd));
+    const actions = await planApply(g, vfs, root, files);
     if (ctx.assertPortablePaths) {
       const fs = commandFileSystem(ctx);
       await ctx.assertPortablePaths(
@@ -1315,7 +1079,8 @@ async function doApply(
         const error = await unlinkTracked(files, action.filepath, false);
         if (error) throw new ApplyPathFailure(`${action.filepath}: ${error}`);
       } else {
-        await writeRepoFile(vfs, root, action.filepath, new TextEncoder().encode(action.content));
+        await writeRepoFile(vfs, root, action.filepath, action.content);
+        if (action.exec) await vfs.chmod(joinPath(root, action.filepath), 0o755);
       }
     }
     return 0;
@@ -1328,7 +1093,7 @@ async function doApply(
     if (ctx.signal?.aborted) throw e; // its input ended with the line
     if (e instanceof ApplyPathFailure) {
       ctx.stderr.write(`error: ${e.detail}\n`);
-      return e.detail.startsWith("can't open patch ") ? 128 : 1;
+      return e.code;
     }
     if (e instanceof NotImplementedError) return renderCheckoutError(e, ctx);
     ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
@@ -1384,14 +1149,6 @@ async function doLsRemote(client: Git, args: string[], ctx: CommandContext): Pro
   }
 }
 
-/**
- * Run a NETWORK verb (`fetch`/`pull`/`push`) over smart-HTTP on an existing repo.
- * Any failure — an unsupported-transport / cross-origin NotImplementedError, or a
- * real network/protocol error from isomorphic-git — surfaces as a loud exit-128
- * with its message on stderr (never a fake success). The `<url>` positional is
- * optional (else the remote config is used). `pull` commits the merge under the
- * shell-env identity. (`clone` is separate — see {@link doClone}.)
- */
 /** True if a token is a clone/remote URL (has a scheme, is scp-like, or a path) vs a remote NAME. */
 function isUrlLike(s: string): boolean {
   return (
@@ -1431,6 +1188,7 @@ async function doNetwork(
   const positionals: string[] = [];
   let force = false;
   let depth: number | undefined;
+  let deepen = 0;
   let singleBranch = false;
   let tags = false;
   let prune = false;
@@ -1451,6 +1209,12 @@ async function doNetwork(
       if (verb === 'pull')
         return renderCheckoutError(new GitUsageError(`unknown option \`prune-tags'\n${PULL}`), ctx);
       pruneTags = true;
+    } else if (verb === 'fetch' && (t === '--deepen' || t.startsWith('--deepen='))) {
+      try {
+        deepen = deepenBy(t === '--deepen' ? rest[++i] : t.slice(9));
+      } catch (error) {
+        return renderCheckoutError(error, ctx);
+      }
     } else if (t === '--depth') {
       const raw = rest[++i];
       if (raw === undefined)
@@ -1469,6 +1233,11 @@ async function doNetwork(
     }
   }
   if (force) return renderCheckoutError(new NotImplementedError(`git.${verb}.force`), ctx);
+  if (deepen && depth !== undefined)
+    return renderCheckoutError(
+      new GitUsageError("options '--deepen' and '--depth' cannot be used together", 128),
+      ctx,
+    );
   if (depth !== undefined && (!Number.isFinite(depth) || depth < 1)) {
     return renderCheckoutError(new NotImplementedError(`git.${verb}.depth`), ctx);
   }
@@ -1499,6 +1268,7 @@ async function doNetwork(
     ...(refspec.ref !== undefined ? { ref: refspec.ref } : {}),
     ...(refspec.remoteRef !== undefined ? { remoteRef: refspec.remoteRef } : {}),
     ...(depth !== undefined ? { depth } : {}),
+    ...(deepen ? { depth: deepen, relative: true } : {}),
     ...(singleBranch || refspec.singleBranch ? { singleBranch: true } : {}),
     ...(prune ? { prune: true } : {}),
     ...(pruneTags ? { pruneTags: true } : {}),
@@ -1548,6 +1318,7 @@ const UNIMPLEMENTED_SUBCOMMANDS = new Set([
 
 /** Verbs that operate on an EXISTING repo (everything but `init`/`clone`). */
 const REPO_VERBS = new Set([
+  'ls-files',
   'status',
   'add',
   'commit',
@@ -1566,6 +1337,7 @@ const REPO_VERBS = new Set([
   'rm',
   'mv',
   'merge',
+  'merge-base',
   'cherry-pick',
   'revert',
   'apply',
@@ -1643,12 +1415,7 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
     }
   }
   if (sub === 'fetch' || sub === 'push') return { kind: 'metadata', path: 'git' };
-  if (sub === 'config') {
-    const get = args.includes('--get');
-    if (args.some((arg) => arg.startsWith('-') && arg !== '--get')) return null;
-    const positionals = args.slice(1).filter((arg) => !arg.startsWith('-'));
-    return !get && positionals.length === 2 ? { kind: 'metadata', path: 'config' } : null;
-  }
+  if (sub === 'config') return configWrites(args) ? { kind: 'metadata', path: 'config' } : null;
   if (sub === 'branch') return branchMayWrite(args) ? { kind: 'metadata', path: 'refs' } : null;
   if (sub === 'tag') return tagMayWrite(args) ? { kind: 'metadata', path: 'refs' } : null;
   if (sub === 'remote') {
@@ -1903,8 +1670,7 @@ async function runGit(
   if (sub !== undefined && REPO_VERBS.has(sub)) {
     const root = await findRepoRoot(vfs, ctx.cwd);
     if (root === null) {
-      if (sub === 'config' && (args.length === 2 || (args[1] === '--get' && args.length === 3)))
-        return doConfig(makeShellGit(ctx.cwd, ctx).client, args, ctx);
+      if (sub === 'config') return doConfig(makeShellGit(ctx.cwd, ctx).client, args, ctx, false);
       ctx.stderr.write('fatal: not a git repository (or any of the parent directories): .git\n');
       return 128;
     }
@@ -1938,6 +1704,8 @@ async function runGit(
         ? ctx
         : { ...ctx, assertPortablePaths: shellGit.assertPortablePaths };
     switch (sub) {
+      case 'ls-files':
+        return doLsFiles(g, args, ctx, mapPathspec);
       case 'status':
         return doStatus(g, args, ctx, mapPathspec);
       case 'add':
@@ -1979,7 +1747,7 @@ async function runGit(
       case 'reset':
         return doReset(g, args, ctx, root, mapPathspec);
       case 'show':
-        return doShow(g, args, ctx);
+        return doShow(g, args, ctx, mapPathspec);
       case 'tag':
         return doTag(g, args, ctx, async () => committerFrom(g, ctx.env));
       case 'remote':
@@ -1992,12 +1760,14 @@ async function runGit(
         return doMv(g, args, portableCtx, root, mapPathspec);
       case 'merge':
         return doMerge(g, args, ctx);
+      case 'merge-base':
+        return doMergeBase(g, args, ctx);
       case 'cherry-pick':
         return doCherryPick(g, args, ctx);
       case 'revert':
         return doRevert(g, args, portableCtx);
       case 'apply':
-        return doApply(args, portableCtx, vfs, root);
+        return doApply(g, args, portableCtx, vfs, root);
       case 'stash':
         return doStash(g, args, portableCtx, root);
       case 'rev-parse':

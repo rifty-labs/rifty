@@ -87,7 +87,7 @@ test('zlib yields as in Node and uncounted bodies settle with no host task', asy
   }
 });
 
-// `http` upgrade over the host's WebSocket: rifty takes the message in a promise job of its own.
+// `http` upgrade over the host's WebSocket: its message is a turn of its own, as Node's read.
 // A test environment (vitest's jsdom) puts its own on the global.
 const upgradeOrder = (host: string, port: number): string => `const out = [];
 if (process.argv[2] === 'replaced') globalThis.WebSocket = class {};
@@ -140,12 +140,12 @@ test('an outside WebSocket holds the loop until it closes, its events are turns,
     try {
       const install = await execLine(page, 'npm install');
       expect(install.exit, install.out).toBe(0);
-      await writeOwnerFile(page, '/scratch/websocket.cjs', source);
+      // Not a loopback address: that is a server of the project.
+      await writeOwnerFile(page, '/scratch/websocket.cjs', webSocketCase(outsideOrigin(url)));
       const run = await runOwnerCommand(page, 'node websocket.cjs', 20_000);
       expect(run.timedOut, run.out).toBe(false);
       expect(rows(run.out), run.out).toEqual(rows(oracle.stdout));
       expect(run.exit, run.out).toBe(oracle.code);
-      // Not a loopback name: that is a server of the project.
       await writeOwnerFile(page, '/scratch/order.cjs', upgradeOrder('outside.localhost', port));
       const order = await runOwnerCommand(page, 'node order.cjs', 20_000);
       const nodeOrder = await runNodeOracle(upgradeOrder('127.0.0.1', port));

@@ -1,0 +1,37 @@
+---
+area: npm-client
+status: draft
+title: Where a `file:` directory still differs from npm
+created: 2026-12-29
+why: Rare shapes of a linked directory are refused, or left as they are where npm changes them
+sources: [docs/public/compat/package-tooling.md, "PR #2020 reviews"]
+code: [packages/npm-client/src/installer.ts, packages/npm-client/src/install-scripts.ts, packages/npm-client/src/installed-tree-cleanup.ts]
+---
+
+## Context
+
+Found in the reviews of PR #2020, against npm 11.21.3 on Node v24.16.0. None loses a file of the user's.
+
+| Case | npm | rifty |
+|---|---|---|
+| The directory is not there, or has no `package.json` | exit 0, a link to nothing | `ENOENT`, exit 1 |
+| Its `node_modules` has a package the lock does not have | the next `npm install` removes it, plain files too | it stays, and the directory may find another version than the lock's |
+| It has a command a package has too | the package's; the next `npm install` gives it to the directory, `npm ci` back | the package's |
+| `npm ci` whose script fails | `node_modules` stays with the links and commands made so far | gone |
+| A lock names a package in another installer's store (`node_modules/.pnpm/…`), `npm ci` | the link is there, the package may not be | the same |
+| The directory is called as a package rifty substitutes (`"esbuild": "file:libs/a"`) | installs | refused, `shadow recipe requires a resolved version` |
+| `overrides` name a directory (`"leaf": "file:libs/l"`) | installs | refused, `npm-alias-target` |
+| The user has the directory behind a link of their own, and it is no longer asked for | the packages below it go, unless edited | they stay |
+| Its `node_modules`, or a package in it, is a link where a package has to go | a directory in its place | `npm-client.linked-directory`, nothing written |
+| A dangling link in `node_modules` nobody asks for | goes | stays |
+| `node_modules/.bin` is a link | installs | refused by the path |
+| A package with a command nested below it becomes a member of `workspaces`, only `package.json` edited (measured 2026-12-31; with the lock changed too, or deleted, it installs) | installs | refused by the path of that command, exit 1, and again the next time: the link is made by then |
+| A file of the user's at a directory's command | stays where the command has no file, else a link takes its place | goes where the command has no file and a script ran, else stays |
+| A linked directory inside another one | its packages are in the lock, not on disk | on disk too |
+| Its scripts are not reviewed (`allowScripts`) | `npm warn` names them | no word |
+
+Beside it, not of links: npm unpacks a tarball's `.gitignore` as `.npmignore` where the package has none.
+
+## Next
+
+The third row first: it can load another version without a word. The project's own `node_modules` has the same rule for what nobody asks for.

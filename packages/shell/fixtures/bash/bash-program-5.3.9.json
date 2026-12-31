@@ -1,0 +1,823 @@
+{
+  "[\"bash\",\"-c\",\"printf \\\"<%s>\\\" \\\"$0\\\" \\\"$BASH\\\" \\\"${BASH_SOURCE[0]-absent}\\\" \\\"$@\\\"\",\"agent\",\"\",\"a b\"]": {
+    "stdout": "<agent></usr/bin/bash><absent><><a b>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"printf \\\"<%s>\\\" \\\"$0\\\" \\\"$BASH\\\" \\\"${BASH_SOURCE[0]-absent}\\\" \\\"$@\\\"\",\"agent\",\"\",\"a b\"]": {
+    "stdout": "<agent></bin/bash><absent><><a b>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"printf \\\"<%s>\\\" \\\"$0\\\" \\\"$BASH\\\" \\\"${BASH_SOURCE[0]-absent}\\\" \\\"$@\\\"\",\"agent\",\"\",\"a b\"]": {
+    "stdout": "<agent></usr/bin/bash><absent><><a b>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"echo \\\"$0:$BASH\\\"; f() { echo \\\"${BASH_SOURCE[0]}\\\"; }; f\"]": {
+    "stdout": "bash:/usr/bin/bash\nbash\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"echo \\\"$0:$BASH\\\"; f() { echo \\\"${BASH_SOURCE[0]}\\\"; }; f\"]": {
+    "stdout": "/bin/bash:/bin/bash\n/bin/bash\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"echo \\\"$0:$BASH\\\"; f() { echo \\\"${BASH_SOURCE[0]}\\\"; }; f\"]": {
+    "stdout": "/usr/bin/bash:/usr/bin/bash\n/usr/bin/bash\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"set -euo pipefail; false | true; echo late\"]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"set -euo pipefail; false | true; echo late\"]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"set -euo pipefail; false | true; echo late\"]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1,
+    "signal": null
+  },
+  "[\"bash\",\"-eux\",\"-o\",\"pipefail\",\"-c\",\"echo \\\"$1\\\"; false; echo late\",\"cmd\",\"a b\"]": {
+    "stdout": "a b\n",
+    "stderr": "+ echo 'a b'\n+ false\n",
+    "status": 1,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-eux\",\"-o\",\"pipefail\",\"-c\",\"echo \\\"$1\\\"; false; echo late\",\"cmd\",\"a b\"]": {
+    "stdout": "a b\n",
+    "stderr": "+ echo 'a b'\n+ false\n",
+    "status": 1,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-eux\",\"-o\",\"pipefail\",\"-c\",\"echo \\\"$1\\\"; false; echo late\",\"cmd\",\"a b\"]": {
+    "stdout": "a b\n",
+    "stderr": "+ echo 'a b'\n+ false\n",
+    "status": 1,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"x=Ab; echo ${x,,} {1..3}; cat <<< \\\"$x\\\"\"]": {
+    "stdout": "ab 1 2 3\nAb\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"x=Ab; echo ${x,,} {1..3}; cat <<< \\\"$x\\\"\"]": {
+    "stdout": "ab 1 2 3\nAb\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"x=Ab; echo ${x,,} {1..3}; cat <<< \\\"$x\\\"\"]": {
+    "stdout": "ab 1 2 3\nAb\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"printf '<%s>' $'' $' \\\\n\\\\t' $'foo\\\\'s\\\\\\\\' $'\\\\x41\\\\101\\\\u03bb' $'a\\\\0b'x\"]": {
+    "stdout": "<>< \n\t><foo's\\><AA\\u03BB><ax>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"printf '<%s>' $'' $' \\\\n\\\\t' $'foo\\\\'s\\\\\\\\' $'\\\\x41\\\\101\\\\u03bb' $'a\\\\0b'x\"]": {
+    "stdout": "<>< \n\t><foo's\\><AA\\u03BB><ax>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"printf '<%s>' $'' $' \\\\n\\\\t' $'foo\\\\'s\\\\\\\\' $'\\\\x41\\\\101\\\\u03bb' $'a\\\\0b'x\"]": {
+    "stdout": "<>< \n\t><foo's\\><AA\\u03BB><ax>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"printf '<%s>' $'\\\\a\\\\b\\\\e\\\\E\\\\f\\\\r\\\\v\\\\?\\\\q\\\\cA' \\\"$'x'\\\" \\\"$(echo $'a b')\\\"\"]": {
+    "stdout": "<\u0007\b\u001b\u001b\f\r\u000b?\\q\u0001><$'x'><a b>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"printf '<%s>' $'\\\\a\\\\b\\\\e\\\\E\\\\f\\\\r\\\\v\\\\?\\\\q\\\\cA' \\\"$'x'\\\" \\\"$(echo $'a b')\\\"\"]": {
+    "stdout": "<\u0007\b\u001b\u001b\f\r\u000b?\\q\u0001><$'x'><a b>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"printf '<%s>' $'\\\\a\\\\b\\\\e\\\\E\\\\f\\\\r\\\\v\\\\?\\\\q\\\\cA' \\\"$'x'\\\" \\\"$(echo $'a b')\\\"\"]": {
+    "stdout": "<\u0007\b\u001b\u001b\f\r\u000b?\\q\u0001><$'x'><a b>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"printf \\\"<%s>\\\" \\\"${missing:-$'hello\\\\tworld'}\\\"\"]": {
+    "stdout": "<hello\tworld>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"printf \\\"<%s>\\\" \\\"${missing:-$'hello\\\\tworld'}\\\"\"]": {
+    "stdout": "<hello\tworld>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"printf \\\"<%s>\\\" \\\"${missing:-$'hello\\\\tworld'}\\\"\"]": {
+    "stdout": "<hello\tworld>",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"echo \\\"$0\\\"; exit 27\",\"\"]": {
+    "stdout": "\n",
+    "stderr": "",
+    "status": 27,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"echo \\\"$0\\\"; exit 27\",\"\"]": {
+    "stdout": "\n",
+    "stderr": "",
+    "status": 27,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"echo \\\"$0\\\"; exit 27\",\"\"]": {
+    "stdout": "\n",
+    "stderr": "",
+    "status": 27,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"echo early; fi\"]": {
+    "stdout": "",
+    "stderr": "bash: -c: line 1: syntax error near unexpected token `fi'\nbash: -c: line 1: `echo early; fi'\n",
+    "status": 2,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"echo early; fi\"]": {
+    "stdout": "",
+    "stderr": "/bin/bash: -c: line 1: syntax error near unexpected token `fi'\n/bin/bash: -c: line 1: `echo early; fi'\n",
+    "status": 2,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"echo early; fi\"]": {
+    "stdout": "",
+    "stderr": "/usr/bin/bash: -c: line 1: syntax error near unexpected token `fi'\n/usr/bin/bash: -c: line 1: `echo early; fi'\n",
+    "status": 2,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"echo \\\"$UID:$EUID:$SHLVL:$OPTIND\\\"\"]": {
+    "stdout": "1000:1000:1:1\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"echo \\\"$UID:$EUID:$SHLVL:$OPTIND\\\"\"]": {
+    "stdout": "1000:1000:1:1\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"echo \\\"$UID:$EUID:$SHLVL:$OPTIND\\\"\"]": {
+    "stdout": "1000:1000:1:1\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"HOSTNAME=a; OSTYPE=b; echo \\\"$HOSTNAME:$OSTYPE\\\"\"]": {
+    "stdout": "a:b\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"HOSTNAME=a; OSTYPE=b; echo \\\"$HOSTNAME:$OSTYPE\\\"\"]": {
+    "stdout": "a:b\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"HOSTNAME=a; OSTYPE=b; echo \\\"$HOSTNAME:$OSTYPE\\\"\"]": {
+    "stdout": "a:b\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"cd /nosuch\"]": {
+    "stdout": "",
+    "stderr": "bash: line 1: cd: /nosuch: No such file or directory\n",
+    "status": 1,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"cd /nosuch\"]": {
+    "stdout": "",
+    "stderr": "/bin/bash: line 1: cd: /nosuch: No such file or directory\n",
+    "status": 1,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"cd /nosuch\"]": {
+    "stdout": "",
+    "stderr": "/usr/bin/bash: line 1: cd: /nosuch: No such file or directory\n",
+    "status": 1,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"touchh\"]": {
+    "stdout": "",
+    "stderr": "bash: line 1: touchh: command not found\n",
+    "status": 127,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"touchh\"]": {
+    "stdout": "",
+    "stderr": "/bin/bash: line 1: touchh: command not found\n",
+    "status": 127,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"touchh\"]": {
+    "stdout": "",
+    "stderr": "/usr/bin/bash: line 1: touchh: command not found\n",
+    "status": 127,
+    "signal": null
+  },
+  "[\"bash\",\"--norc\",\"--noprofile\",\"--login\",\"-c\",\"echo \\\"$0\\\"\"]": {
+    "stdout": "bash\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"--norc\",\"--noprofile\",\"--login\",\"-c\",\"echo \\\"$0\\\"\"]": {
+    "stdout": "/bin/bash\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"--norc\",\"--noprofile\",\"--login\",\"-c\",\"echo \\\"$0\\\"\"]": {
+    "stdout": "/usr/bin/bash\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"echo \\\"$unset\\\"\",\"cmd\"]": {
+    "stdout": "\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"echo \\\"$unset\\\"\",\"cmd\"]": {
+    "stdout": "\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"echo \\\"$unset\\\"\",\"cmd\"]": {
+    "stdout": "\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"echo \\\"before\\\"; trap \\\"echo done\\\" EXIT\"]": {
+    "stdout": "before\ndone\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"echo \\\"before\\\"; trap \\\"echo done\\\" EXIT\"]": {
+    "stdout": "before\ndone\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"echo \\\"before\\\"; trap \\\"echo done\\\" EXIT\"]": {
+    "stdout": "before\ndone\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"echo $((COLUMNS - 2)):$((LINES))\"]": {
+    "stdout": "-2:0\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"echo $((COLUMNS - 2)):$((LINES))\"]": {
+    "stdout": "-2:0\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"echo $((COLUMNS - 2)):$((LINES))\"]": {
+    "stdout": "-2:0\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"trap '[ -n \\\"$x\\\" ] && echo \\\"$x\\\"; fi' EXIT; x=1\"]": {
+    "stdout": "",
+    "stderr": "bash: exit trap: line 1: syntax error near unexpected token `fi'\nbash: exit trap: line 1: `[ -n \"$x\" ] && echo \"$x\"; fi'\n",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"trap '[ -n \\\"$x\\\" ] && echo \\\"$x\\\"; fi' EXIT; x=1\"]": {
+    "stdout": "",
+    "stderr": "/bin/bash: exit trap: line 1: syntax error near unexpected token `fi'\n/bin/bash: exit trap: line 1: `[ -n \"$x\" ] && echo \"$x\"; fi'\n",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"trap '[ -n \\\"$x\\\" ] && echo \\\"$x\\\"; fi' EXIT; x=1\"]": {
+    "stdout": "",
+    "stderr": "/usr/bin/bash: exit trap: line 1: syntax error near unexpected token `fi'\n/usr/bin/bash: exit trap: line 1: `[ -n \"$x\" ] && echo \"$x\"; fi'\n",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"eval \\\"fi\\\"; [ -v UID ] && echo on\"]": {
+    "stdout": "on\n",
+    "stderr": "bash: eval: line 1: syntax error near unexpected token `fi'\nbash: eval: line 1: `fi'\n",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"eval \\\"fi\\\"; [ -v UID ] && echo on\"]": {
+    "stdout": "on\n",
+    "stderr": "/bin/bash: eval: line 1: syntax error near unexpected token `fi'\n/bin/bash: eval: line 1: `fi'\n",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"eval \\\"fi\\\"; [ -v UID ] && echo on\"]": {
+    "stdout": "on\n",
+    "stderr": "/usr/bin/bash: eval: line 1: syntax error near unexpected token `fi'\n/usr/bin/bash: eval: line 1: `fi'\n",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"eval 'HOSTNAME=a; echo $HOSTNAME'; printf '%%(%s)\\\\n' a\"]": {
+    "stdout": "a\n%(a)\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"eval 'HOSTNAME=a; echo $HOSTNAME'; printf '%%(%s)\\\\n' a\"]": {
+    "stdout": "a\n%(a)\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"eval 'HOSTNAME=a; echo $HOSTNAME'; printf '%%(%s)\\\\n' a\"]": {
+    "stdout": "a\n%(a)\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"f() { return 0; }; HOSTNAME=a; f; echo \\\"$HOSTNAME\\\"\"]": {
+    "stdout": "a\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\",\"f() { return 0; }; HOSTNAME=a; f; echo \\\"$HOSTNAME\\\"\"]": {
+    "stdout": "a\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\",\"f() { return 0; }; HOSTNAME=a; f; echo \\\"$HOSTNAME\\\"\"]": {
+    "stdout": "a\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\"]": {
+    "stdout": "",
+    "stderr": "bash: -c: option requires an argument\n",
+    "status": 2,
+    "signal": null
+  },
+  "[\"/bin/bash\",\"-c\"]": {
+    "stdout": "",
+    "stderr": "/bin/bash: -c: option requires an argument\n",
+    "status": 2,
+    "signal": null
+  },
+  "[\"/usr/bin/bash\",\"-c\"]": {
+    "stdout": "",
+    "stderr": "/usr/bin/bash: -c: option requires an argument\n",
+    "status": 2,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"echo \\\"$HOSTNAME:$OSTYPE:$UID:$EUID:$SHLVL:$OPTIND\\\"; env | grep ^SHLVL=\"]": {
+    "stdout": "project:test-os:seed:second:7:1\nSHLVL=7\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"node -e \\\"process.kill(process.pid,15)\\\"\"]": {
+    "stdout": "",
+    "stderr": "",
+    "status": null,
+    "signal": "SIGTERM"
+  },
+  "[\"bash\",\"-c\",\"true; node -e \\\"process.kill(process.pid,15)\\\"\"]": {
+    "stdout": "",
+    "stderr": "",
+    "status": null,
+    "signal": "SIGTERM"
+  },
+  "[\"bash\",\"-c\",\"true && node -e \\\"process.kill(process.pid,15)\\\"\"]": {
+    "stdout": "",
+    "stderr": "",
+    "status": null,
+    "signal": "SIGTERM"
+  },
+  "[\"bash\",\"-c\",\"node -e \\\"process.kill(process.pid,15)\\\" && true\"]": {
+    "stdout": "",
+    "stderr": "Terminated                 node -e \"process.kill(process.pid,15)\"\n",
+    "status": 143,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"if true; then node -e \\\"process.kill(process.pid,15)\\\"; fi\"]": {
+    "stdout": "",
+    "stderr": "Terminated                 node -e \"process.kill(process.pid,15)\"\n",
+    "status": 143,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"{ node -e \\\"process.kill(process.pid,15)\\\"; }\"]": {
+    "stdout": "",
+    "stderr": "Terminated                 node -e \"process.kill(process.pid,15)\"\n",
+    "status": 143,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"( node -e \\\"process.kill(process.pid,15)\\\" )\"]": {
+    "stdout": "",
+    "stderr": "Terminated                 ( node -e \"process.kill(process.pid,15)\" )\n",
+    "status": 143,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"echo x | node -e \\\"process.kill(process.pid,15)\\\"\"]": {
+    "stdout": "",
+    "stderr": "Terminated                 echo x | node -e \"process.kill(process.pid,15)\"\n",
+    "status": 143,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"f(){ node -e \\\"process.kill(process.pid,15)\\\"; }; f\"]": {
+    "stdout": "",
+    "stderr": "Terminated                 node -e \"process.kill(process.pid,15)\"\n",
+    "status": 143,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"trap \\\"echo bye\\\" EXIT; node -e \\\"process.kill(process.pid,15)\\\"\"]": {
+    "stdout": "bye\n",
+    "stderr": "Terminated                 node -e \"process.kill(process.pid,15)\"\n",
+    "status": 143,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"node -e \\\"process.kill(process.pid,15)\\\" >/dev/null\"]": {
+    "stdout": "",
+    "stderr": "Terminated                 node -e \"process.kill(process.pid,15)\" > /dev/null\n",
+    "status": 143,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"set -e; node -e \\\"process.kill(process.pid,15)\\\"\"]": {
+    "stdout": "",
+    "stderr": "",
+    "status": null,
+    "signal": "SIGTERM"
+  },
+  "[\"bash\",\"-c\",\"trap \\\"\\\" EXIT; node -e \\\"process.kill(process.pid,15)\\\"\"]": {
+    "stdout": "",
+    "stderr": "Terminated                 node -e \"process.kill(process.pid,15)\"\n",
+    "status": 143,
+    "signal": null
+  },
+  "[\"bash\",\"-c\",\"trap \\\"\\\" INT; node -e \\\"process.kill(process.pid,15)\\\"\"]": {
+    "stdout": "",
+    "stderr": "",
+    "status": null,
+    "signal": "SIGTERM"
+  },
+  "[\"bash\",\"-c\",\"false | true; echo $?\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"pipefail\"},{}]": {
+    "stdout": "1\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"echo a > f; false; echo published > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"errexit\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1,
+    "signal": null,
+    "files": {
+      "f": "a\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo \\\"<$u>\\\"; echo late\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"nounset\"},{}]": {
+    "stdout": "",
+    "stderr": "bash: line 1: u: unbound variable\n",
+    "status": 127,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"echo *.txt\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"noglob\"},{\"a.txt\":\"a\"}]": {
+    "stdout": "*.txt\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "a.txt": "a"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo a\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"xtrace\"},{}]": {
+    "stdout": "a\n",
+    "stderr": "+ echo a\n",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"x=1; env | grep ^x=\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"allexport\"},{}]": {
+    "stdout": "x=1\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"false | true; echo published\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"errexit:pipefail\"},{}]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"+o\",\"pipefail\",\"-c\",\"false | true; echo $?\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"pipefail\"},{}]": {
+    "stdout": "1\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"false | true; echo $?\",\"name\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"bogus:pipefail\"},{}]": {
+    "stdout": "1\n",
+    "stderr": "bash: line 0: bogus: invalid option name\n",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"echo hi\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\":\"},{}]": {
+    "stdout": "hi\n",
+    "stderr": "bash: line 0: : invalid option name\n",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"echo hi\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"\"},{}]": {
+    "stdout": "hi\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"echo \\\"<$u>\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"braceexpand:hashall:interactive-comments:nounset\"},{}]": {
+    "stdout": "",
+    "stderr": "bash: line 1: u: unbound variable\n",
+    "status": 127,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"echo *.no\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"BASHOPTS\":\"bogus:checkwinsize:login_shell\"},{}]": {
+    "stdout": "*.no\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"set -u; env | grep ^SHELLOPTS=; env | grep ^BASHOPTS=\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"pipefail\",\"BASHOPTS\":\"cmdhist\"},{}]": {
+    "stdout": "SHELLOPTS=braceexpand:hashall:interactive-comments:nounset:pipefail\nBASHOPTS=checkwinsize:cmdhist:complete_fullquote:extquote:force_fignore:globasciiranges:globskipdots:hostcomplete:interactive_comments:patsub_replacement:progcomp:promptvars:sourcepath\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"set +o pipefail; bash -c \\\"false | true; echo \\\\$?\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"pipefail\"},{}]": {
+    "stdout": "0\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"set -o pipefail; export SHELLOPTS; bash -c \\\"false | true; echo \\\\$?\\\"; export -n SHELLOPTS; bash -c \\\"false | true; echo \\\\$?\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{}]": {
+    "stdout": "1\n0\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"(set +u; bash -c \\\"echo \\\\\\\"<\\\\$u>\\\\\\\"\\\"); bash -c \\\"echo \\\\$u\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"nounset\"},{}]": {
+    "stdout": "<>\n",
+    "stderr": "bash: line 1: u: unbound variable\n",
+    "status": 127,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"--noprofile\",\"-lc\",\"export BASHOPTS; env | grep ^BASHOPTS=\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{}]": {
+    "stdout": "BASHOPTS=checkwinsize:cmdhist:complete_fullquote:extquote:force_fignore:globasciiranges:globskipdots:hostcomplete:interactive_comments:login_shell:patsub_replacement:progcomp:promptvars:sourcepath\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"./s\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"errexit\"},{\"s\":\"false; echo late\"}]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1,
+    "signal": null,
+    "files": {
+      "s": "false; echo late"
+    }
+  },
+  "[\"bash\",\"./s\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"bogus\"},{\"s\":\"echo in\"}]": {
+    "stdout": "in\n",
+    "stderr": "bash: line 0: bogus: invalid option name\n",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "s": "echo in"
+    }
+  },
+  "[\"bash\",\"-c\",\"--\",\"-\",\"echo unintended > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "echo unintended > f: line 1: -: command not found\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"-\",\"echo intended > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "f": "intended\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"--\",\"echo \\\"<$0>\\\" > f\",\"zero\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "f": "<zero>\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"-\",\"--\",\"echo unintended > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "echo unintended > f: line 1: --: command not found\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"--\",\"--\",\"echo unintended > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "echo unintended > f: line 1: --: command not found\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo \\\"<$0>\\\" \\\"$@\\\" > f\",\"--\",\"a\",\"b\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "f": "<--> a b\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"-e\",\"--\",\"-\",\"echo unintended > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "echo unintended > f: line 1: -: command not found\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"--\",\"-c\",\"echo unintended > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: -c: No such file or directory\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-\",\"-c\",\"echo unintended > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: -c: No such file or directory\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo \\\"<$0>\\\" > f\",\"-\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "f": "<->\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo new > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"noclobber\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: line 1: f: cannot overwrite existing file\n",
+    "status": 1,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo new > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"pipefail:noclobber\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: line 1: f: cannot overwrite existing file\n",
+    "status": 1,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"bash -c \\\"echo new > f\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"noclobber\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: line 1: f: cannot overwrite existing file\n",
+    "status": 1,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"env SHELLOPTS=noclobber bash -c \\\"echo new > f\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: line 1: f: cannot overwrite existing file\n",
+    "status": 1,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo new > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"noclobber\",\"BASHOPTS\":\"nullglob\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: line 1: f: cannot overwrite existing file\n",
+    "status": 1,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo new > f; bash -c \\\"false | true; echo \\\\$?; env | grep OPTS= | sort\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"braceexpand:emacs:hashall:histexpand:history:interactive-comments:monitor\",\"BASHOPTS\":\"checkwinsize:cmdhist:expand_aliases:histappend:interactive_comments:progcomp:promptvars\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "0\nBASHOPTS=checkwinsize:cmdhist:complete_fullquote:expand_aliases:extquote:force_fignore:globasciiranges:globskipdots:histappend:hostcomplete:interactive_comments:patsub_replacement:progcomp:promptvars:sourcepath\nSHELLOPTS=braceexpand:emacs:hashall:histexpand:history:interactive-comments:monitor\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "f": "new\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo new > f; bash -c \\\"false | true; echo \\\\$?; env | grep OPTS= | sort\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"errtrace:functrace:ignoreeof:nolog:notify:pipefail:privileged:vi\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "1\nSHELLOPTS=braceexpand:errtrace:functrace:hashall:ignoreeof:interactive-comments:nolog:notify:pipefail:privileged:vi\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "f": "new\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo new > f; bash -c \\\"false | true; echo \\\\$?; env | grep OPTS= | sort\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"BASHOPTS\":\"autocd:cdspell:checkhash:checkjobs:direxpand:dirspell:histreedit:histverify:huponexit:lithist:mailwarn:no_empty_cmd_completion:noexpand_translation:progcomp_alias:varredir_close\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "0\nBASHOPTS=autocd:cdspell:checkhash:checkjobs:checkwinsize:cmdhist:complete_fullquote:direxpand:dirspell:extquote:force_fignore:globasciiranges:globskipdots:histreedit:histverify:hostcomplete:huponexit:interactive_comments:lithist:mailwarn:no_empty_cmd_completion:noexpand_translation:patsub_replacement:progcomp:progcomp_alias:promptvars:sourcepath:varredir_close\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "f": "new\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo *.no; env | grep ^BASHOPTS=\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"privileged\",\"BASHOPTS\":\"nullglob:histappend\"},{}]": {
+    "stdout": "*.no\nBASHOPTS=checkwinsize:cmdhist:complete_fullquote:extquote:force_fignore:globasciiranges:globskipdots:hostcomplete:interactive_comments:patsub_replacement:progcomp:promptvars:sourcepath\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  }
+}

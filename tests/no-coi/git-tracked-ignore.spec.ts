@@ -43,6 +43,7 @@ test('no-COI Git stages tracked edits under an ignored directory', async ({ page
         modeStaged,
         committed: await run('git diff HEAD~1 HEAD'),
         name: await run('git -c user.name=Example config user.name'),
+        listed: await run("git ls-files -t --cached --others --exclude-standard -- ':(glob)**/a'"),
       };
     } finally {
       sandbox.dispose();
@@ -55,6 +56,7 @@ test('no-COI Git stages tracked edits under an ignored directory', async ({ page
     committed: 'diff --git a/src/a b/src/a\nold mode 100644\nnew mode 100755\n',
     staged: '.gitignore\0src/a\0',
     name: 'Example\n',
+    listed: 'H src/a\n',
     status: 'A  .gitignore\nA  src/a\n',
   });
 });

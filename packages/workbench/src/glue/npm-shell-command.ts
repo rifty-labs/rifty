@@ -1,4 +1,4 @@
-import { type NpmContext, npmTreeOptions } from './npm-config.ts';
+import { type NpmContext, npmTreeOptions, savesExact } from './npm-config.ts';
 import { installNotKeptReason, reportInstallError } from './npm-install-report.ts';
 import {
   type PackageScriptStarter,
@@ -9,10 +9,12 @@ import { npmLog } from './npm-log.ts';
 import {
   type ProjectPackageJson,
   installedSaveRange,
+  parseDirectory,
   parseSpec,
   readPackageJson,
   serializeProjectPackageJson,
   sortedDependencies,
+  typedDirectory,
   withAdditions,
   withoutOurChanges,
   writePackageJson,
@@ -44,6 +46,7 @@ import {
 } from '@riftydev/npm-client';
 import {
   type ShadowSubstitutionPlan,
+  isDirectorySpec,
   planAppliedShadowSubstitutions,
   writeLockfileIfChanged,
 } from '@riftydev/npm-client/internal';
@@ -231,14 +234,12 @@ export function formatInstallDuration(ms: number): string {
 /** What an install does with an option, as `NpmWords` has it. */
 function installFlagKind(
   flag: string,
-): 'dev' | 'prod' | 'exact' | 'global' | 'prefer-online' | 'no-op' | 'unknown' {
+): 'dev' | 'prod' | 'global' | 'prefer-online' | 'no-op' | 'unknown' {
   switch (flag) {
     case '--save-dev':
       return 'dev';
     case '--save':
       return 'prod';
-    case '--save-exact':
-      return 'exact';
     case '--global':
       return 'global';
     // The stale-window escape hatch (ADR-0216): forces a fresh server-side
@@ -265,7 +266,6 @@ export interface ParsedNpmInstallRequest {
   /** `npm ci`: exactly the lock. npm ignores its operands and save flags. */
   readonly ci?: true;
   readonly target: 'dependencies' | 'devDependencies';
-  readonly saveExact?: boolean;
   readonly prefer?: 'online';
   readonly packageSpecs: readonly string[];
 }
@@ -281,7 +281,6 @@ export function parseNpmInstallRequest(
 ): ParsedNpmInstallResult {
   let target: 'dependencies' | 'devDependencies' = 'dependencies';
   let prefer: 'online' | undefined;
-  let saveExact = false;
   const operands = args.filter((arg) => !arg.startsWith('-'));
   for (const flag of args) {
     if (!flag.startsWith('-')) continue;
@@ -296,7 +295,6 @@ export function parseNpmInstallRequest(
     }
     if (kind === 'dev') target = 'devDependencies';
     else if (kind === 'prefer-online') prefer = 'online';
-    else if (kind === 'exact') saveExact = true;
     else if (kind === 'unknown') {
       return {
         status: 'rejected',
@@ -310,7 +308,6 @@ export function parseNpmInstallRequest(
     status: 'ready',
     request: {
       target,
-      ...(saveExact ? { saveExact } : {}),
       ...(prefer ? { prefer } : {}),
       ...(command === 'uninstall' ? { uninstall: true as const } : {}),
       ...(command === 'ci' ? { ci: true as const } : {}),
@@ -399,7 +396,11 @@ export async function executeNpmInstallOperation(
       readonly packageJsonText: string | null;
     }
 > {
-  const { target, prefer, packageSpecs: pkgSpecs } = request;
+  const { target, prefer } = request;
+  // npm: `npm install .` is `npm install`.
+  const pkgSpecs = request.packageSpecs.filter(
+    (spec) => !isDirectorySpec(spec) || typedDirectory(spec, ctx.calledFrom) !== ctx.cwd,
+  );
   const log = npmLog(ctx);
   if (ctx.signal?.aborted) throw ctx.signal.reason;
   const { config } = ctx;
@@ -445,7 +446,7 @@ export async function executeNpmInstallOperation(
     for (const name of Object.keys(optionalDependencies)) delete dependencies[name];
   }
   for (const spec of request.uninstall ? [] : pkgSpecs) {
-    const parsed = parseSpec(spec);
+    const parsed = (await parseDirectory(deps.vfs, spec, ctx)) ?? parseSpec(spec);
     const { name } = parsed;
     if (!name) throw new Error(`malformed package spec '${spec}'`);
     const section =
@@ -594,11 +595,17 @@ export async function executeNpmInstallOperation(
     if (additions.length > 0 && packageJsonTextNow !== null && edited !== null) {
       for (const { name, range, section } of additions) {
         const skipped = result.skippedOptionalDependencies?.[name];
+        const isDirectory = isDirectorySpec(range);
+        const { packages } = result.lockfile;
+        const placed = packages[`node_modules/${name}`];
+        // A member is a link; its version, if it has one, is where the link leads.
         const version =
-          result.lockfile.packages[`node_modules/${name}`]?.version ?? skipped?.version;
-        if (!version && skipped !== null)
+          (placed?.link ? packages[placed.resolved!] : placed)?.version ?? skipped?.version;
+        if (!version && skipped !== null && !isDirectory && !placed?.link)
           throw new Error(`Installed package ${name} has no top-level lock version`);
-        const savedRange = installedSaveRange(range, version, request.saveExact);
+        const savedRange = isDirectory
+          ? range
+          : installedSaveRange(range, version, savesExact(config));
         const saved = skipped === null ? `npm:null@${savedRange}` : savedRange;
         maps[section][name] = saved;
         if (

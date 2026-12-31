@@ -55,12 +55,15 @@ export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'node-domain.js': requireRuntime.resolve('@riftydev/runtime-js/node-domain.js'),
   'node-members.js': requireRuntime.resolve('@riftydev/runtime-js/node-members.js'),
   'node-sockets.js': requireRuntime.resolve('@riftydev/runtime-js/node-sockets.js'),
+  'node-websocket.js': requireRuntime.resolve('@riftydev/runtime-js/node-websocket.js'),
   'node-glob.js': requireRuntime.resolve('@riftydev/runtime-js/node-glob.js'),
+  'node-test.js': requireRuntime.resolve('@riftydev/runtime-js/node-test.js'),
   'vm-engine.js': requireRuntime.resolve('@riftydev/runtime-js/vm-engine.js'),
   'module-hooks.js': requireRuntime.resolve('@riftydev/runtime-js/module-hooks.js'),
   'parcel-watcher.js': requireRuntime.resolve('@riftydev/runtime-js/parcel-watcher.js'),
   'fs-cp.js': requireRuntime.resolve('@riftydev/runtime-js/fs-cp.js'),
   'watch-mode.js': requireRuntime.resolve('@riftydev/runtime-js/watch-mode.js'),
+  'node-options.js': requireRuntime.resolve('@riftydev/runtime-js/node-options.js'),
 });
 
 /** Outputs the entries' outputs load without an `import()`; each entry must be in the graph. */

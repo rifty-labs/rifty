@@ -54,7 +54,10 @@ import { provePackedNodeEventsNames } from './node-events-names-browser-proof.mj
 import { provePackedReferenceHost } from './reference-host-browser-proof.mjs';
 import { provePackedSabKernel } from './sab-kernel-proof.mjs';
 import { proveSdkPackaging } from './sdk-packaging-proof.mjs';
-import { assertExactFirstPartyImports } from './workbench-packed-consumer-package-contract.mjs';
+import {
+  assertExactFirstPartyImports,
+  declaredValuesMissing,
+} from './workbench-packed-consumer-package-contract.mjs';
 import { createResourceCleanup } from './workbench-packed-consumer-resource-cleanup.mjs';
 import {
   provePackedScopedPreview,
@@ -321,10 +324,20 @@ async function assertExtractedWorkbench() {
     './dev-server-worker',
     './typescript-worker',
     './no-coi-toolchain-worker',
+    // A no-COI composition's parts, one entry each (ADR-0622 2026-12-28).
+    './internal/no-coi/worker',
+    './internal/no-coi/owner',
+    './internal/no-coi/program',
+    './internal/no-coi/shell',
+    './internal/no-coi/project-command',
+    './internal/no-coi/npm-install',
+    './internal/no-coi/npm-install-claims',
+    './internal/no-coi/native-twins',
+    './internal/no-coi/native-twins-absent',
   ];
   const actualExports = Object.keys(manifest.exports ?? {}).sort();
   if (JSON.stringify(actualExports) !== JSON.stringify([...expectedExports].sort())) {
-    throw new Error(`Packed Workbench requires eight sealed exports: ${actualExports.join(', ')}`);
+    throw new Error(`Packed Workbench requires its sealed exports: ${actualExports.join(', ')}`);
   }
   const missingPaths = [];
   for (const target of Object.values(manifest.exports)) {
@@ -335,6 +348,30 @@ async function assertExtractedWorkbench() {
   }
   if (missingPaths.length > 0) {
     throw new Error(`Packed Workbench source exports are missing: ${missingPaths.join(', ')}`);
+  }
+}
+
+// Reads `dist`: after the build. Of shell and service-worker their parts' entries: shell's
+// `child-commands.d.ts` declares a value (`Replaced`) its JS lacks, and stock's `dist` stays.
+async function assertDeclaredValues() {
+  const entries = [];
+  for (const [name, prefix] of [
+    ['workbench', '.'],
+    ['shell', './internal/'],
+    ['service-worker', './internal/'],
+  ]) {
+    const root = resolve(repoRoot, 'packages', name);
+    const { publishConfig } = await readJson(resolve(root, 'package.json'));
+    const own = Object.entries(publishConfig.exports).filter(
+      ([subpath, { types }]) => subpath.startsWith(prefix) && types !== undefined,
+    );
+    if (own.length === 0) throw new Error(`Packed ${name} publishes no entry under ${prefix}`);
+    for (const [, { types, import: js }] of own)
+      entries.push({ types: resolve(root, types), js: resolve(root, js) });
+  }
+  const missingValues = declaredValuesMissing(entries);
+  if (missingValues.length > 0) {
+    throw new Error(`Packed types declare values their JS lacks: ${missingValues.join(', ')}`);
   }
 }
 
@@ -381,9 +418,10 @@ async function runCleanups(label, cleanups) {
   if (errors.length > 1) throw new AggregateError(errors, label);
 }
 
-function startBrowserRegistry(packages, tarballOrigin) {
+function startBrowserRegistry(packages, tarballOrigin, cors) {
   return startInstalledRegistry(packages, {
     tarballOrigin,
+    cors,
     registerClose: (close) =>
       resources.register(() =>
         withDeadline(close(), 5_000, 'Packed consumer registry did not close during cleanup'),
@@ -1283,14 +1321,13 @@ async function proveEmbeddedApp(consumerRoot) {
     await cp(resolve(repoRoot, 'tests/integration/fixtures', name), resolve(consumerRoot, name));
   }
   const packages = await browserRegistryPackages(repoRoot);
-  // Exercise Workbench's registry rewrite with the real upstream origin.
-  const registry = await startBrowserRegistry(
-    packages,
-    new URL(packages.get('vite').manifest.dist.tarball).origin,
-  );
-  try {
-    // React replays effects only in development. Exercise both from the same install.
-    for (const dev of [false, true]) {
+  const upstream = new URL(packages.get('vite').manifest.dist.tarball).origin;
+  // React replays effects only in development. Exercise both from the same install.
+  for (const dev of [false, true]) {
+    // Preview, built without the target: archives under npm's own address. Dev: a mirror's under
+    // its own, which no page may read; the example names it as registryOrigin (D17).
+    const registry = await startBrowserRegistry(packages, dev ? undefined : upstream, !dev);
+    try {
       const port = await reserveLoopbackPort();
       const url = `http://127.0.0.1:${port}/`;
       const server = startProcess(
@@ -1315,9 +1352,9 @@ async function proveEmbeddedApp(consumerRoot) {
       } finally {
         await server.stop();
       }
+    } finally {
+      await registry.close();
     }
-  } finally {
-    await registry.close();
   }
   console.log('Packed React Vite host passed');
 }
@@ -1397,6 +1434,7 @@ async function main() {
       ['-r', ...buildRoots.flatMap((name) => ['--filter', `${name}...`]), 'run', 'build'],
       { timeoutMs: 600_000 },
     );
+    await assertDeclaredValues();
     const workspaceTarballs = await packPackages(union('workspaceClosure'), tarballRoot);
     const externalTarballs = await packInstalledPackages(
       union('externalClosure'),

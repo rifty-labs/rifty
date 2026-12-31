@@ -91,24 +91,18 @@ describe('builtin shadow substitution catalog contract', () => {
     expect(esbuild).toMatchObject({
       schema: 2,
       id: 'rifty.shadow-substitution.esbuild.v2',
-      trigger: { name: 'esbuild', version: '0.28.0' },
-      admission: { kind: 'semver-admits', unsupportedFeature: 'esbuild.version' },
+      runtimeTier: 'no-coi',
+      trigger: { name: 'esbuild', version: '$version' },
+      admission: { kind: 'requested-range', unsupportedFeature: 'esbuild.version' },
       acquisition: {
         kind: 'registry',
         name: 'esbuild-wasm',
-        version: '0.28.0',
-        dependencyProjection: {
-          dependencies: {},
-          optionalDependencies: {},
-          omittedOptionalDependencies: {},
-          peerDependencies: {},
-          bundledDependencies: [],
-          unsupportedFeature: 'esbuild.acquisition',
-        },
+        version: '$version',
+        dependencyProjection: null,
       },
       materialization: {
         name: 'esbuild',
-        version: '0.28.0',
+        version: '$version',
         bin: { esbuild: 'bin/esbuild' },
       },
       binding: { adapterId: 'rifty.runtime-adapter.esbuild.v1' },
@@ -128,23 +122,28 @@ describe('builtin shadow substitution catalog contract', () => {
     ).toContain("new NotImplementedError('esbuild.cli')");
     expect(lightningcss).toMatchObject({
       schema: 2,
-      id: 'rifty.shadow-substitution.lightningcss.v2',
-      trigger: { name: 'lightningcss', version: '1.32.0' },
-      admission: { kind: 'semver-admits', unsupportedFeature: 'lightningcss.version' },
+      id: 'rifty.shadow-substitution.lightningcss.wasm.v1',
+      trigger: { name: 'lightningcss', version: '$version' },
+      admission: {
+        kind: 'requested-range',
+        provenRange: '^1.23.0',
+        unsupportedFeature: 'lightningcss.version',
+      },
       acquisition: {
         kind: 'registry',
         name: 'lightningcss-wasm',
-        version: '1.32.0',
+        version: '$version',
         dependencyProjection: {
           dependencies: { 'napi-wasm': '^1.0.1' },
           optionalDependencies: {},
           omittedOptionalDependencies: {},
           peerDependencies: {},
           bundledDependencies: ['napi-wasm'],
+          nodeEntry: ['import', 'require'],
           unsupportedFeature: 'lightningcss.acquisition',
         },
       },
-      materialization: { name: 'lightningcss', version: '1.32.0', bin: {} },
+      materialization: { name: 'lightningcss', version: '$version', bin: {} },
     });
     expect(lightningcss?.binding).toBeUndefined();
     expect(Object.hasOwn(builtinShadowSubstitutionCatalog, 'assets')).toBe(false);
@@ -162,28 +161,18 @@ describe('builtin shadow substitution catalog contract', () => {
     expect(sass).toMatchObject({
       schema: 2,
       id: 'rifty.shadow-substitution.sass-embedded.v2',
-      trigger: { name: 'sass-embedded', version: '1.100.0' },
-      admission: { kind: 'exact-only', unsupportedFeature: 'sass-embedded.version' },
+      trigger: { name: 'sass-embedded', version: '$version' },
+      admission: { kind: 'requested-range', unsupportedFeature: 'sass-embedded.version' },
       acquisition: {
         kind: 'registry',
         name: 'sass',
-        version: '1.100.0',
-        dependencyProjection: {
-          dependencies: {
-            chokidar: '^5.0.0',
-            immutable: '^5.1.5',
-            'source-map-js': '>=0.6.2 <2.0.0',
-          },
-          optionalDependencies: {},
-          omittedOptionalDependencies: { '@parcel/watcher': '^2.4.1' },
-          peerDependencies: {},
-          bundledDependencies: [],
-          unsupportedFeature: 'sass-embedded.acquisition',
-        },
+        version: '$version',
+        dependencyProjection: null,
+        leftOut: ['@parcel/watcher'],
       },
       materialization: {
         name: 'sass-embedded',
-        version: '1.100.0',
+        version: '$version',
         bin: { sass: 'dist/bin/sass.js' },
       },
     });
@@ -200,7 +189,7 @@ describe('builtin shadow substitution catalog contract', () => {
     const manifest = JSON.parse(manifestFile.content) as Readonly<Record<string, unknown>>;
     expect(manifest).toEqual({
       name: 'sass-embedded',
-      version: '1.100.0',
+      version: '$version',
       main: 'dist/lib/index.js',
       exports: {
         import: { default: './dist/lib/index.mjs' },
@@ -263,79 +252,11 @@ describe('builtin shadow substitution catalog contract', () => {
         },
       },
       {
-        label: 'required dependencies',
+        label: 'left out packages',
         mutate(catalog, recipeIndex) {
-          Reflect.set(
-            recordAt(catalog, [
-              'recipes',
-              recipeIndex,
-              'acquisition',
-              'dependencyProjection',
-              'dependencies',
-            ]),
-            'immutable',
-            '^6.0.0',
-          );
-        },
-      },
-      {
-        label: 'retained optional dependencies',
-        mutate(catalog, recipeIndex) {
-          const projection = recordAt(catalog, [
-            'recipes',
-            recipeIndex,
-            'acquisition',
-            'dependencyProjection',
+          Reflect.set(recordAt(catalog, ['recipes', recipeIndex, 'acquisition']), 'leftOut', [
+            'chokidar',
           ]);
-          Reflect.set(recordAt(projection, ['optionalDependencies']), '@parcel/watcher', '^2.4.1');
-          Reflect.deleteProperty(
-            recordAt(projection, ['omittedOptionalDependencies']),
-            '@parcel/watcher',
-          );
-        },
-      },
-      {
-        label: 'omitted optional dependencies',
-        mutate(catalog, recipeIndex) {
-          Reflect.set(
-            recordAt(catalog, [
-              'recipes',
-              recipeIndex,
-              'acquisition',
-              'dependencyProjection',
-              'omittedOptionalDependencies',
-            ]),
-            '@parcel/watcher',
-            '^3.0.0',
-          );
-        },
-      },
-      {
-        label: 'peer dependencies',
-        mutate(catalog, recipeIndex) {
-          Reflect.set(
-            recordAt(catalog, [
-              'recipes',
-              recipeIndex,
-              'acquisition',
-              'dependencyProjection',
-              'peerDependencies',
-            ]),
-            'unexpected-peer',
-            '^1.0.0',
-          );
-        },
-      },
-      {
-        label: 'bundled dependencies',
-        mutate(catalog, recipeIndex) {
-          const projection = recordAt(catalog, [
-            'recipes',
-            recipeIndex,
-            'acquisition',
-            'dependencyProjection',
-          ]);
-          Reflect.set(projection, 'bundledDependencies', ['chokidar']);
         },
       },
       ...(

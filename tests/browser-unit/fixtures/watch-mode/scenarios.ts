@@ -7,6 +7,7 @@ import { join } from 'node:path';
 export const scenarios = (threads: boolean) => [
   'edits',
   'failures',
+  'hooked',
   'signals',
   'options',
   threads ? 'graph threads' : 'graph',

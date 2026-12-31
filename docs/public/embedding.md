@@ -55,7 +55,17 @@ runs on the host origin. Keep sensitive app data off that origin.
 4. Provide a [registry proxy](hosting-netlify.md) at `/npm-registry/` for
    metadata and tarballs. The example forwards that path to the registry
    origin in `RIFTY_REGISTRY_TARGET` during dev and preview. Set the variable
-   in the server environment. Use your own proxy in production. Optional
+   in the server environment. Use your own proxy in production. A mirror
+   names its tarballs by its own address. When its registry is at the root of
+   its origin (Verdaccio), set `packageAcquisition.registryOrigin` to that
+   origin: the tarballs go through the proxy too. The example sets it from the
+   variable when the dev server starts or `vite build` runs; for `vite preview`
+   set the variable at the build as well. When the registry is under a path
+   (Artifactory `/artifactory/api/npm/<repo>/`, Nexus `/repository/<repo>/`),
+   the page asks for the tarballs directly and the mirror must send CORS
+   headers. Without them, forward the proxy to the origin's root, set
+   `registryOrigin` and name the registry's whole address as `registry=` in the
+   project's `.npmrc` ([compat](compat/http.md)). Optional
    [Eddy](hosting-eddy.md) goes directly under `packageAcquisition.eddy`
    with `resolverUrl`, optional `bundleBaseUrl` and `presetPins`.
 
@@ -135,6 +145,12 @@ receives the last 2,048 characters of available terminal output, even if
 the view is closed. Treat it as private, untrusted guest text. The example
 displays it alongside the error and clears it on close. Keep it out of logs
 and exception reports. Errors still reach the host boundary.
+
+A saved file can fail every start, e.g. a `package.json` npm cannot read.
+`run={false}` opens the same project for files only: the tree and editor
+work, no dev server starts, terminals and the preview render nothing. Opening
+may still install packages, so a slow registry can delay or fail it. The
+example offers it from the error as Edit files; Restart project runs again.
 
 Storage above requires persistent project storage in OPFS. Choose
 `{ persistence: 'ephemeral' }` for a disposable project. Use a new project id

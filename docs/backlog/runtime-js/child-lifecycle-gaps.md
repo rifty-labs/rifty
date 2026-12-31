@@ -53,6 +53,12 @@ runs. The same-realm child kept exit 0 on main and PR #803.
 
 PR #803 `cdccde0d3`, in-process `spawn('/bin/sh', ['-c', 'echo hello'], {signal})` with unread stdout: unlike Node 24.16.0 and main `650a7269c`, the child retained the signal and its 1 MiB abort reason until drain and close (12/12 with `--expose-gc`, none retained after each close).
 
+COI Workbench, a parent hears late that its child has ended (main `a72ba60ad5` and PR #2016 alike, 2026-12-29; no program of Node's side
+measured). jest 30.5.1 with `-w 3`, all on one core beside a busy loop, from jest-worker's `END` to the parent's `'exit'`: the children of the
+first scan of the files 2.5–3.1 s (4 of 4 runs), those that ran tests 41–264 ms (40 rounds). The child itself is out in 43 ms at most. On an
+idle machine that first scan took 1.05 s. jest force-exits a child after 500 ms and prints so when it ran tests: seen once in CI
+(`jest-30.spec.ts`, PR #2016), not reproduced. Not looked into: whether the parent's thread or the news of the end is late.
+
 COI Workbench, a fork child that sends 125 messages, calls `process.disconnect()` and exits 5 (PR #1441
 review, 2026-12-24, the base alike). A parent blocked meanwhile gets `125 messages, disconnect, exit`; Node
 24.16.0: `125 messages, exit, close, disconnect` (12 of 12). A parent that is not blocked gets `disconnect`
@@ -67,6 +73,8 @@ A launch that fails, in-process against Node 24.16.0 (2026-12-28, PR #1871): aft
 of its own when the program destroys a pipe itself; `connected` is already false in a pending `send`'s callback
 (Node: true); after `stdin.end()` without data stdin closes at once (Node: last); of two failed launches in a row
 the second's `close` comes later than Node's. The last two are main's too.
+`send` does not check its message (PR #1954 review): `undefined`, a function and `{ a: 1n }` give `true` and then
+`EPIPE`; Node throws `ERR_MISSING_ARGS`, `ERR_INVALID_ARG_TYPE` and a `TypeError`.
 
 2026-12-28, Chromium COI Workbench, after the exit status change. Run
 `fork('./ok.cjs', [], {silent: true})` with `process.exitCode = 0` and no input.
@@ -75,7 +83,9 @@ the child's `'exit'`. Worker `_signalEof()` calls `end()` before IPC delivers ex
 All three stdin observations see null/null, then exit sees 0/null (20/20).
 `spawn('node', ['ok.cjs'])` sees null/null only at `end()` (20/20).
 Node v24.16.0 calls no `end()` and shows 0/null at destruction, exit and stdin close
-for both (20/20 each). Recheck execaNode when [spawn accepts IPC on fd 3](spawn-ipc-stdio-slot.md).
+for both (20/20 each). With IPC enabled for spawn, execaNode 9.6.1 and 10.2.1 report
+exit 0 for an idle child and 7 after two messages, as Node does (Chromium Workbench
+and no-COI SDK, `execa.spec.ts`). Early stdin cleanup did not change those results.
 Separate case on both hosts (20/20): child closes fd 0, writes a ready byte and
 waits for IPC. Parent writes one byte on ready and signals the child in the write
 callback. EPIPE and stdin close see null/null before the child exits.
@@ -258,6 +268,10 @@ Node 24.16.0 printed `headers` and `131077`. Main `f254b874a` printed
 nothing. `88acf6b21` printed only `headers`. All exited 0. While the
 sink waits on the unref’ed timer, a full queue can stop host pulls
 even though the pipeline still needs the tail.
+
+A program from stdin or `-p` gets a message before it listens, then calls `process.disconnect()` in its
+`'message'` listener. Node 24.16.0 throws `TypeError: Cannot set properties of null (setting
+'Symbol(kPendingMessages)')`, exit 1; rifty exits 0 (20/20 each, PR #1954 review). A `fork` child that listens after 75 ms does the same.
 
 ## Next
 

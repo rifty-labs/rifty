@@ -4,7 +4,7 @@ status: draft
 title: Should the JS layer of node:fs be Node's own lib/fs.js over rifty bindings, as a goal of its own
 created: 2026-11-29
 why: "`fs` is hand-written and keeps yielding parity drafts one corner at a time (missing exports reading `undefined`, argument and option corners); the Node-sources conveyor is the project's chosen route for `events` and the stream core"
-sources: [docs/backlog/runtime-js/reference/fs-js-layer-from-node-sources/pr728-review-probe.cjs, docs/backlog/epics/node-streams-as-in-node/goal.md, docs/backlog/runtime-js/fs-async-option-corners.md, docs/backlog/runtime-js/fs-write-data-argument-types.md, docs/backlog/runtime-js/fs-path-invalid-arg-type.md, docs/backlog/runtime-js/fs-read-argument-errors-not-node.md, docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md]
+sources: [docs/backlog/runtime-js/reference/fs-js-layer-from-node-sources/pr728-review-probe.cjs, docs/backlog/epics/node-streams-as-in-node/goal.md, docs/backlog/runtime-js/fs-async-option-corners.md, docs/backlog/runtime-js/fs-path-invalid-arg-type.md, docs/backlog/runtime-js/fs-read-argument-errors-not-node.md, docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md]
 code: [packages/runtime-js/src/builtins/fs.ts]
 ---
 

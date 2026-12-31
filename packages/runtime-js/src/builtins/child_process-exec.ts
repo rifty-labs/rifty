@@ -1,4 +1,4 @@
-import { enqueueMicrotask, runReport } from '@riftydev/io/internal';
+import { enqueueMicrotask, queueMicrotask, runReport } from '@riftydev/io/internal';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 /**
  * Inner script-execution helper for `child_process.spawn`. Split out of
@@ -39,7 +39,7 @@ import { rewriteScript } from '../module-loader/script-rewrite.ts';
 import { javaScriptOf } from '../module-loader/typescript-source.ts';
 import { sameRealmChild } from './child_process-child.ts';
 import { definePromisified } from './child_process-output.ts';
-import { type SameRealmParent, inProcess } from './child_process-owner.ts';
+import { type SameRealmParent, enterProcess, inProcess } from './child_process-owner.ts';
 import { Console, childConsole as consoleOfChild } from './console.ts';
 import { cpuUsage } from './cpu-usage.ts';
 import { closeFdsOf } from './fs-fd.ts';
@@ -47,7 +47,8 @@ import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { memoryUsage } from './memory-usage.ts';
 import { enqueueTick, patchPromiseForNextTick } from './next-tick.ts';
-import { Http2ServerRequest, createHttp2 } from './null-net-stubs.ts';
+import { childDgram } from './node-sockets/index.ts';
+import { dns, Http2ServerRequest, childDnsModule, createHttp2 } from './null-net-stubs.ts';
 import osModule, { childOsModule } from './os.ts';
 import { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 import {
@@ -55,6 +56,7 @@ import {
   sameRealmCallbacks,
 } from './process-bootstrap-identity.ts';
 import { coerceExitCode } from './process-exit-code.ts';
+import { ownHrtime } from './process-hrtime.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { catches, createKill, emitSignal } from './process-kill.ts';
 import {
@@ -82,8 +84,7 @@ export interface ExecScriptArgs {
   opts: {
     cwd: string;
     env?: Record<string, string>;
-    __fork?: boolean;
-    serialization?: NodeIpcSerialization;
+    ipc: NodeIpcSerialization | null;
   };
   io: ProcessIO;
   ownHandle: ProcessHandle;
@@ -415,6 +416,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       ppid: a.ownHandle.ppid,
       memoryUsage,
       cpuUsage,
+      hrtime: ownHrtime(),
       nextTick: deferStdio,
       argv0: NODE_PROCESS_IDENTITY.argv0,
       title: NODE_PROCESS_IDENTITY.title,
@@ -469,7 +471,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     attachNodeProcessExit(childProcess, life);
     defineReallyExit(childProcess, (code) => life.reallyExit(code));
     let ipcHeld = false;
-    if (a.opts.__fork) {
+    const serialization = a.opts.ipc;
+    if (serialization !== null) {
       const holdIpc = (held: boolean) => () => {
         ipcHeld = held;
         lifecycleWake();
@@ -479,7 +482,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         ref: holdIpc(true),
         unref: holdIpc(false),
       });
-      const serialization = a.opts.serialization ?? 'json';
       const reads = new NodeIpcInbox(childProcess, deferStdio, (message) =>
         childProcess.emit('message', message, undefined),
       );
@@ -515,7 +517,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     defineNodeProcessRelease(childProcess);
     installProcessWarnings(childProcess as unknown as Parameters<typeof installProcessWarnings>[0]);
     const { stream, fs, zlibCore, childWebStreams } = withChildProcess(() =>
-      processStreams(childProcess, invokeGuest),
+      processStreams(childProcess, invokeGuest, () =>
+        enterProcess(childProcess, { process: childProcess, federated: a.federated }),
+      ),
     );
     childProcess.stdin = a.stdinPipe.attach(deferStdio, stream.Duplex);
     captureProcessStdio(childProcess);
@@ -605,6 +609,11 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         ['node:child_process', bindChildProcessBuiltin(a.childProcessBuiltin)],
       ]);
       // Only specialize the shipped builtins. Never read properties of the parent's live exports.
+      if (loadBuiltin('dns') === dns) {
+        const childDns = childDnsModule(withChildProcess);
+        overrides.set('node:dns', childDns);
+        overrides.set('node:dns/promises', childDns.promises);
+      }
       if (loadBuiltin('os') === osModule) overrides.set('node:os', childOsModule(childProcess));
       if (loadBuiltin('util') === utilModule)
         overrides.set('node:util', childUtilModule(childProcess));
@@ -636,8 +645,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         overrides.set('node:worker_threads', childThreads);
       }
       if (childWeb) overrides.set('node:stream/web', childWeb);
+      const dgram = childDgram(childProcess, (id) => builtins.get(id));
       const builtins = {
-        get(id: string) {
+        get(id: string): Record<string, unknown> | undefined {
           if (
             id === 'node:http2' &&
             loadBuiltin('http2')?.Http2ServerRequest === Http2ServerRequest
@@ -645,6 +655,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
             http2 ??= createHttp2();
             return http2;
           }
+          if (id === 'node:dgram') return dgram();
           return id === 'node:zlib' && zlibGroup ? getZlib() : overrides.get(id);
         },
       };

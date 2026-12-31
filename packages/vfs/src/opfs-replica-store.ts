@@ -47,6 +47,7 @@ async function acquireGuard(
 ): Promise<FileSystemSyncAccessHandle> {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0)
     throw new RangeError('OPFS replica admission timeout must be positive and finite');
+  // The global's: storage opens before a program runs.
   const deadline = performance.now() + timeoutMs;
   let expired = false;
   let lastContention: unknown;
@@ -57,9 +58,9 @@ async function acquireGuard(
       }),
       lastContention === undefined ? {} : { code: 'ERR_STORAGE_OCCUPIED' },
     );
-  let timer!: ReturnType<typeof setTimeout>;
+  let timer!: ReturnType<typeof globalThis.setTimeout>;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
+    timer = globalThis.setTimeout(() => {
       expired = true;
       reject(timeoutError());
     }, timeoutMs);
@@ -81,7 +82,7 @@ async function acquireGuard(
           });
         }
         lastContention = cause;
-        await new Promise<void>((resolve) => setTimeout(resolve, 25));
+        await new Promise<void>((resolve) => globalThis.setTimeout(resolve, 25));
         continue;
       }
       if (expired || performance.now() >= deadline) {
@@ -95,7 +96,7 @@ async function acquireGuard(
   try {
     return await Promise.race([acquiring, timeout]);
   } finally {
-    clearTimeout(timer);
+    globalThis.clearTimeout(timer);
   }
 }
 
@@ -223,7 +224,8 @@ export class OpfsReplicaStore implements ReplicaPersistence {
       }
       if (!issue && loaded.segments.length === 0) {
         for await (const [name] of root as unknown as AsyncIterable<[string, FileSystemHandle]>) {
-          if (name === DIRECTORY) continue;
+          // The other: rifty's own too, the files a no-COI child gets its answers by (ADR-0737).
+          if (name === DIRECTORY || name === '.rifty-child-replies') continue;
           issue = {
             kind: 'legacy',
             summary:
@@ -254,6 +256,14 @@ export class OpfsReplicaStore implements ReplicaPersistence {
       this.#guard?.close();
       this.#guard = null;
     });
+  }
+
+  release(): boolean {
+    if (this.#readers.size > 0) return false;
+    this.#closing = true;
+    this.#guard?.close();
+    this.#guard = null;
+    return true;
   }
 
   async commit(

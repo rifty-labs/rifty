@@ -1,5 +1,14 @@
 export { abbrevOf } from './short-ids.ts';
-export { configBoolean, configNumber, headerText, keyName, settingText } from './config-text.ts';
+export {
+  configBoolean,
+  configNumber,
+  integer as configInteger,
+  headerText,
+  keyName,
+  settingText,
+} from './config-text.ts';
+export { AddRefusal } from './add.ts';
+export { configOutput } from './repo-config.ts';
 export { getGitCorsProxyUrl } from './cors-proxy.ts';
 export {
   assertCorsReachable,
@@ -26,6 +35,7 @@ export {
   PushStopped,
   RemoteBranchAmbiguityError,
   CheckedOutBranchError,
+  FetchRejectedError,
   RemoteError,
   SeveralValuesError,
   StartPointError,
@@ -52,7 +62,7 @@ export { EMPTY_COMMIT_MESSAGE_ERROR, commitRefusal } from './commit-refusal.ts';
 export { type GitFs, type GitStat, vfsToGitFs } from './fs-adapter.ts';
 export { makeGit } from './git.ts';
 export type { ShortId } from './short-ids.ts';
-export { pathspecMatch } from './pathspec.ts';
+export { pathspecMatch, readPathPattern } from './pathspec.ts';
 export {
   isGitStatusMatrixCode,
   isGitPorcelainXY,
@@ -74,12 +84,15 @@ export type {
   BranchResult,
   BranchUpstream,
   CheckoutResult,
+  ChangedName,
   CherryPickInput,
   CloneArgs,
   DiffChange,
   DiffEntry,
   DiffHunk,
   DiffInput,
+  DiffPaths,
+  PathPicker,
   FetchArgs,
   GitAuthProvider,
   GitIdentity,
@@ -109,3 +122,4 @@ export type {
   UnsupportedStatusEntry,
 } from './types.ts';
 export { EMPTY_TREE } from './merge.ts';
+export { type ListInput, type ListedFile, directoriesOf } from './ls-files.ts';

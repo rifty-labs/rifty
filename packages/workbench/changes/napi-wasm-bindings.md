@@ -1,0 +1,1 @@
+- `npm install` and `npm ci` add the WebAssembly build that a napi-rs package declares in its `napi` field and no longer lists (`oxc-parser`, `@node-rs/argon2`, `@node-rs/bcrypt`, `unrs-resolver`, `rolldown` 1.2.2–1.2.18): Storybook 11, UnoCSS and knip start. `package-lock.json` stays npm's; the output names each build, and a warning one that npm does not have (ADR-0745).

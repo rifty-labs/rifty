@@ -50,6 +50,8 @@ test('real Workbench files and terminal, custom tools/transport, declared capabi
 test('provider failure retains completed write and continuation receives its result', async ({
   page,
 }) => {
+  // Keep the dated prompt unchanged across retry backoff. UTC midnight adds a system update (ADR-0569 §3).
+  await page.clock.setSystemTime('2026-12-30T12:00:00Z');
   const result = await page.evaluate(
     async (url) => ((await import(/* @vite-ignore */ url)) as typeof Proof).proveRecovery(),
     proofUrl,

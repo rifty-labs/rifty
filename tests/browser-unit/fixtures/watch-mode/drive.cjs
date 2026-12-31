@@ -122,32 +122,60 @@ const scenarios = {
     await until('Failed');
     console.log(`no file\n${said()}`, await stop('SIGTERM'));
   },
+  /** Under a load hook: the file whose load fails is watched, the edit that mends it restarts. */
+  async hooked() {
+    fs.writeFileSync(
+      'pass.mjs',
+      "import { registerHooks } from 'node:module'; registerHooks({ load: (url, context, next) => next(url, context) });",
+    );
+    fs.writeFileSync('app.mjs', "import './routes.ts';");
+    for (const [main, file] of [
+      ['app.mjs', 'routes.ts'],
+      ['typed.ts', 'typed.ts'],
+    ]) {
+      fs.writeFileSync(file, 'const x: = 1;');
+      watch(['--watch', '--import', './pass.mjs', main]);
+      await until('Failed');
+      await edit(file, "const x: number = 1; console.log('> mended');", '> mended');
+      await until('Completed');
+      console.log(`${file}\n${said()}`, await stop('SIGINT'));
+    }
+  },
   /** What the old process is told, and how long it is waited for. */
   async signals() {
-    const program = (delay) =>
-      `for (const name of ['SIGTERM', 'SIGUSR2'])
-  process.on(name, () => { console.log('> ' + name); setTimeout(process.exit, ${delay}, 3); });
+    const program = `const fs = require('node:fs');
+process.on('SIGUSR2', () => { console.log('> SIGUSR2'); process.exit(3); });
+process.on('SIGTERM', () => {
+  console.log('> SIGTERM');
+  setInterval(() => { if (fs.existsSync('go')) process.exit(3); }, 25);
+});
 setInterval(() => {}, 1e3); console.log('> up');`;
-    for (const [delay, args] of [
-      [0, ['--watch-kill-signal=SIGUSR2']],
-      [900, []],
-    ]) {
-      fs.writeFileSync('slow.cjs', program(delay));
+    for (const args of [['--watch-kill-signal=SIGUSR2'], []]) {
+      fs.writeFileSync('slow.cjs', program);
       watch(['--watch', ...args, 'slow.cjs']);
       await until('> up');
-      await edit('slow.cjs', "console.log('> new');", '> new');
+      const report = args.length ? '> new' : 'Waiting for graceful termination';
+      await edit('slow.cjs', "console.log('> new');", report);
+      if (!args.length) fs.writeFileSync('go', '');
       await until('Completed');
       console.log(`${args}\n${said()}`, await stop('SIGTERM'));
     }
     // Saves while the old process ends are one restart.
+    fs.unlinkSync('go');
     fs.mkdirSync('many');
-    fs.writeFileSync('slow.cjs', program(2000));
+    fs.writeFileSync('slow.cjs', program);
     watch(['--watch-path=many', 'slow.cjs']);
     await until('> up');
+    fs.writeFileSync('many/x', 'start');
+    await until('> SIGTERM');
     for (let i = 0; i < 5; i++) {
+      // Separate saves beyond the debounce so each can trigger a restart.
       await wait(300);
       fs.writeFileSync('many/x', `${i}`);
     }
+    // No acknowledgement of a discarded change. Allow 5× Node's 200 ms debounce after the last save.
+    await wait(1000);
+    fs.writeFileSync('go', '');
     await until('> up', 2);
     await wait(700);
     console.log(`many\n${said()}`);

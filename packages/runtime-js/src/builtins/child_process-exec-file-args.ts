@@ -20,10 +20,8 @@ export interface SpawnOptions {
   signal?: AbortSignal;
   gid?: number;
   uid?: number;
-  /** Internal flag set by `fork()` to enable IPC. */
+  /** Internal: fork's child has a channel and a program file. */
   __fork?: boolean;
-  /** Internal: fork's compiled startup tokens (ADR-0449). */
-  __execArgv?: readonly string[];
 }
 
 /** Options past `normalizeSpawnCall`. */

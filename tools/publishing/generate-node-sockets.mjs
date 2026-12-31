@@ -86,10 +86,10 @@ async function wrapped(id) {
 // One by one: the digest is of the files in the order they were read.
 const wrappers = [];
 for (const id of Object.keys(IMPORTS)) wrappers.push(await wrapped(id));
-const lib = `export default function createNodeSockets(primordials, bind, internalBinding, process) {
+const lib = `export default function createNodeSockets(primordials, bind, internalBinding, process, given) {
 const modules = { __proto__: null };
 ${wrappers.join('\n')}
-const loaded = { __proto__: null };
+const loaded = { __proto__: null, ...given };
 const load = (id) => {
   if (!(id in modules)) return bind(id);
   if (!(id in loaded)) {
@@ -112,7 +112,6 @@ const HOST = {
   '@riftydev/io': [
     'Buffer',
     'NotImplementedError',
-    'admitPool',
     'loadBuiltin',
     'markTransferMode',
     'nodeEventsShared',
@@ -125,8 +124,9 @@ const HOST = {
   '../../internal/node-validators.ts': ['nodeError'],
   '../../internal/posix-file-url.ts': ['URLConstructor'],
   '../host-async-hold.ts': ['holdHostIo'],
-  '../timers.ts': ['queueRequestTurn', 'setImmediate'],
-  '../process-bootstrap-identity.ts': ['forItsProcess', 'sameRealmCallbacks'],
+  '../pool-request.ts': ['askPool'],
+  '../timers.ts': ['setImmediate'],
+  '../process-bootstrap-identity.ts': ['sameRealmCallbacks'],
   '../process-public.ts': ['publicNodeProcess'],
   '../timers-poll.ts': ['pollCallbackQueue'],
   '../util.ts': ['deprecate', 'inspect', 'promisify'],
@@ -185,6 +185,8 @@ export default function createNodeSockets(
   require: (id: string) => unknown,
   internalBinding: (id: string) => unknown,
   process: object,
+  /** Modules of an earlier call to share: another \`BlockList\` would not know its instances. */
+  given?: Readonly<Record<string, unknown>>,
 ): {
   readonly BlockList: { isBlockList(value: unknown): boolean };
   readonly SocketAddress: object;

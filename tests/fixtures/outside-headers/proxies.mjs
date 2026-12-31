@@ -2,6 +2,7 @@
 import { once } from 'node:events';
 import http from 'node:http';
 import express from 'express';
+import { createApp, eventHandler, proxyRequest, toNodeListener } from 'h3';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 import { createServer } from 'vite';
 
@@ -56,6 +57,9 @@ const vite = async (proxy) => {
 };
 const middleware = (options) =>
   listen(express().use('/api', createProxyMiddleware({ target, ...options })));
+/** What Nitro's and Nuxt's `routeRules: { '/api/**': { proxy } }` run: over `fetch`, not `http.request`. */
+const h3 = () =>
+  listen(toNodeListener(createApp().use(eventHandler((event) => proxyRequest(event, target)))));
 
 for (const [name, start] of Object.entries({
   'vite, a string': () => vite(target),
@@ -63,6 +67,7 @@ for (const [name, start] of Object.entries({
   'vite, changeOrigin': () => vite({ target, changeOrigin: true }),
   'http-proxy-middleware': () => middleware(),
   'http-proxy-middleware, changeOrigin': () => middleware({ changeOrigin: true }),
+  h3,
 })) {
   const port = await start();
   for (const method of ['GET', 'POST']) console.log(`${name}: ${await ask(port, method)}`);

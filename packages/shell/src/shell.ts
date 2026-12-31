@@ -7,8 +7,9 @@ import { NotImplementedError, type SignalName, shellCommandExitCode } from '@rif
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { linkView, normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import { ABORTED, type AbortRace, abortRace } from './abort-race.ts';
+import { loginProfiles, shellLevel } from './bash-program.ts';
 import { missingOption } from './builtin-options.ts';
-import type { BuiltinHost, Call } from './builtin.ts';
+import type { BuiltinHost, Call, RunnerHost } from './builtin.ts';
 import { builtinCommands } from './builtins.ts';
 import { reportMiss } from './command-miss.ts';
 import {
@@ -24,9 +25,8 @@ import { syncVfs } from './commands/_sync-vfs.ts';
 import { envCmd } from './commands/env.ts';
 import { findCmd } from './commands/find.ts';
 import { git } from './commands/git.ts';
-import type { NpxContext } from './commands/npx.ts';
 import { killCmd, pgrepCmd } from './commands/procps.ts';
-import { shCmd, shFileHere } from './commands/sh.ts';
+import { bashCmd, shCmd, shFileHere } from './commands/sh.ts';
 import { timeoutCmd } from './commands/timeout.ts';
 import { xargsCmd } from './commands/xargs.ts';
 import { Replaced } from './exec-commands.ts';
@@ -54,7 +54,7 @@ import { isShellCommandLifecycleFailure } from './lifecycle-error.ts';
 import { lineBuiltin } from './line-builtins.ts';
 import { type JobProcess, type ShellProcesses, ownProcesses } from './processes.ts';
 import { programDirName } from './program-dirs.ts';
-import { Runner, type RunnerHost } from './runner.ts';
+import { Runner } from './runner.ts';
 import {
   DASH_KEYWORDS,
   type LineOptions,
@@ -63,8 +63,9 @@ import {
   parsePrompt,
 } from './script-syntax.ts';
 import type { Command, Source } from './script-tree.ts';
-import { type FileExecutor, runFile } from './sh-file.ts';
+import { runFile } from './sh-file.ts';
 import type { ShLine } from './sh-invocation.ts';
+import type { BinExecutor, ShellOptions } from './shell-options.ts';
 import { Exit, Interrupted, State, endOf, inherited } from './shell-state.ts';
 import { intOf, interruptibleCommand } from './traps.ts';
 import type {
@@ -77,66 +78,8 @@ import type {
 import { ScriptSyntaxError } from './word-syntax.ts';
 import { refusedPrompts } from './xtrace.ts';
 
-/**
- * Runs a resolved VFS Node entry and resolves its exit (ADR-0137/0362).
- * Receives the normalized absolute entry path, post-glob argv, and command
- * context (stdout/stderr/cwd/env/signal). The public name is retained for
- * compatibility with existing hosts.
- */
-export type BinExecutor = FileExecutor;
 export { ownProcesses };
-
-export interface ShellOptions {
-  cwd?: string;
-  env?: Record<string, string>;
-  /** Instance-local file namespace; omitted calls resolve the ambient sync mirror. */
-  fileSystem?: FsSync;
-  /** Host Node executor (ADR-0137/0362). Without it a resolved file exits 126. */
-  execBin?: BinExecutor;
-  /** Starts this machine's `sh` on a file (`$0`, args) as a process (ADR-0618); unset: it runs in a fresh Shell. */
-  execSh?: BinExecutor;
-  /** Host policy boundary for every authoritative VFS mutation. */
-  mutationGuard?: VfsMutationGuard;
-  /** Synchronous namespace policy; never acquires the mutation FIFO. */
-  assertPortablePaths?: (absolutePaths: readonly string[]) => void;
-  /** Host policy at actual dispatch, after expansion and short-circuit selection. */
-  assertCommand?: (name: string, args: readonly string[]) => void;
-  /** False rejects every background operator before any command starts. */
-  allowBackground?: boolean;
-  /** The machine's processes: `&` adds to them, `kill` signals them. Absent: this shell's own jobs only. */
-  processes?: ShellProcesses;
-  /** The host runs one process at a time, in one realm: `xargs -P` starts no second one. */
-  oneProcess?: boolean;
-  /**
-   * True: this Shell is `/bin/sh` (child_process `sh -c`) and finds a bare name
-   * as dash's `execvp`: `PATH` only, past a file whose interpreter is absent.
-   * The terminal (default) adds the upward `node_modules/.bin` and, as bash,
-   * reports the first `PATH` hit's bad interpreter.
-   */
-  binSh?: boolean;
-  /**
-   * True: this Shell is one command started as a program (child_process `spawn('which', …)`): the
-   * command itself is given, not searched; `which` reports what `execvp` finds on `PATH`.
-   */
-  program?: boolean;
-  /**
-   * Set: this Shell runs one `sh -c` line as dash, named so (`$0`) in its diagnostics. Unset:
-   * a terminal's bash, which starts anew after `exit`.
-   */
-  shName?: string;
-  /** That line's `$1`… and options. */
-  sh?: Pick<ShLine, 'params' | 'options'> & { readonly deaf?: boolean };
-  /** This Shell is a process of its own: `exec` hands it to the program (`CommandContext.replaces`). */
-  process?: boolean;
-  /** The account's id: a typed line's `$UID` and `$EUID`. Unset: they have no value, and an expression refuses them. */
-  uid?: number;
-  /** The host provides npx as a file on PATH. */
-  externalNpx?: boolean;
-  /** npm's own npx, for what the project has no program for; without it those forms are refused. */
-  npxPackages?: ShellCommand;
-  /** npm's script environment and working directory for a locally resolved program. */
-  npxContext?: NpxContext;
-}
+export type { BinExecutor, ShellOptions } from './shell-options.ts';
 
 export interface RunResult {
   exitCode: number;
@@ -186,7 +129,10 @@ export class Shell {
   private readonly oneProcess: boolean;
   private readonly binSh: boolean;
   private readonly program: boolean;
-  private readonly shName?: string;
+  private readonly bash: boolean;
+  private readonly bashStart: ShLine['bash'];
+  private readonly typed: boolean;
+  private readonly uid?: number;
   private readonly process: boolean;
   /** `$0`, and the name in the shell's own diagnostics. */
   private readonly name: string;
@@ -207,27 +153,39 @@ export class Shell {
     this.oneProcess = options.oneProcess ?? false;
     this.binSh = options.binSh ?? false;
     this.program = options.program ?? false;
-    this.shName = options.shName;
+    this.typed = options.shName === undefined;
+    this.bashStart = options.sh?.bash;
+    this.uid = options.uid;
+    this.bash = this.typed || !!this.bashStart;
     this.process = options.process ?? false;
     this.name = options.shName ?? 'bash';
     const given = { env: options.env ?? {}, cwd: normalizePath(options.cwd ?? '/') };
     const { env, cwd, exported } = this.program
       ? { ...given, exported: Object.keys(given.env) }
-      : inherited(given, this.shName === undefined, () => this.activeFileSystem());
+      : inherited(given, this.bash, () => this.activeFileSystem());
     const vars = Object.entries(this.vars(env));
     const { params, options: flags = [], deaf = false } = options.sh ?? {};
-    const on = { ...Object.fromEntries([...flags].map((flag) => [flag, true])), deaf };
+    const bash = this.bashStart;
+    const on = { ...Object.fromEntries([...flags].map((flag) => [flag, true])), deaf, bash };
     // Every shell sets its own `IFS`, whatever the environment holds; a program (`env`) has that one.
     const own = options.program
       ? vars
       : ([['PS4', '+ '], ...vars, ['IFS', ' \t\n']] as [string, string][]);
-    const typed = !options.program && this.shName === undefined;
+    if (this.bashStart) {
+      own.push(
+        ['BASH', this.bashStart.path],
+        ['BASH_VERSION', '5.3.9(1)-release'],
+        ['OPTIND', '1'],
+        ['SHLVL', shellLevel(env.SHLVL)],
+      );
+      exported.push('SHLVL');
+    }
     // A terminal's `exit` leaves its jobs running.
     const jobs = new Jobs();
     this.start = () => {
       const state = new State(new Map(own), new Set(exported), cwd, params, jobs);
       Object.assign(state, on);
-      return typed ? state.keep(options.uid) : state;
+      return this.bash && !this.program ? state.keep(options.uid) : state;
     };
     this.state = this.start();
     this.commandResolver = new CommandResolver(
@@ -239,12 +197,12 @@ export class Shell {
       {
         move: (path, ctx) => {
           const state = this.states.get(ctx) ?? this.state;
-          state.move(path, this.shName === undefined);
+          state.move(path, this.bash);
         },
         home: (ctx) => ctx.env.HOME ?? this.states.get(ctx)?.vars.get('HOME'),
         previous: (ctx) => ctx.env.OLDPWD ?? this.states.get(ctx)?.vars.get('OLDPWD'),
       },
-      this.shName === undefined,
+      this.bash,
       // `which` projects the same live result used by execution and discovery.
       (n, ctx) =>
         options.program
@@ -263,6 +221,7 @@ export class Shell {
       assertCommand: this.assertCommand,
     };
     this.commands
+      .set('bash', bashCmd(runLine))
       .set('git', (args, ctx) => git(args, ctx, programs))
       .set('env', envCmd(programs))
       .set('timeout', timeoutCmd(programs))
@@ -300,7 +259,7 @@ export class Shell {
 
   /** `/bin/sh` (a `sh -c` line too) gives an unset `PATH` its default, not exported. */
   private vars(env: Readonly<Record<string, string>>): Readonly<Record<string, string>> {
-    if ((!this.binSh && this.shName === undefined) || env.PATH !== undefined) return env;
+    if ((!this.binSh && this.typed) || env.PATH !== undefined) return env;
     return { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', ...env };
   }
 
@@ -323,7 +282,7 @@ export class Shell {
   hasCommand(name: string): boolean {
     return (
       this.state.functions.has(name) ||
-      isLineBuiltin(name, this.shName === undefined) ||
+      isLineBuiltin(name, this.bash) ||
       this.commandResolver.resolve(name, this.cwd, searchOn(this.state.vars.get('PATH'))).kind !==
         'miss'
     );
@@ -354,10 +313,9 @@ export class Shell {
   }
 
   /**
-   * Execute one shell input: a line, or several with their heredocs. What the shell lacks and what
-   * is no syntax throws before anything runs.
+   * Execute one shell input: a line, or several with their heredocs, after a login bash's profiles.
+   * What the shell lacks and what is no syntax, in any of them, is told before anything runs.
    *
-   * @param line   the raw input as typed at the terminal
    * @param options per-call hooks (`onChunk` for live streaming — see {@link RunOptions})
    * @returns exit code of the last executed command plus captured stdout/stderr
    */
@@ -370,15 +328,35 @@ export class Shell {
       return { exitCode, exit, stdout: display.stdout, stderr: display.stderr };
     };
     let parsed: ReturnType<typeof parseLine>;
+    const profiles = [];
+    const syntax = this.syntax;
+    const input = { text: line, file: this.bashStart?.file };
+    let source: Source = this.bashStart ? input : { text: line, file: options.file };
     try {
-      parsed = this.parse({ text: line, file: options.file });
+      if (this.bashStart?.login) {
+        for (const profile of loginProfiles(this.activeFileSystem(), state.get('HOME'))) {
+          source = profile;
+          profiles.push({
+            source,
+            parsed: parseLine(source.text, { ...syntax, file: source.file }),
+          });
+        }
+        source = input;
+      }
+      parsed = parseLine(source.text, { ...syntax, file: source.file });
     } catch (error) {
       state.status = error instanceof NotImplementedError ? 1 : 2;
-      if (this.shName === undefined || !(error instanceof ScriptSyntaxError)) throw error;
-      display.write(`${this.name}: ${error.line}: ${error.message}\n`, 'stderr');
+      if (this.typed || !(error instanceof ScriptSyntaxError)) throw error;
+      if (this.bashStart) {
+        const label = source.file ?? `${this.name}: -c`;
+        const where = `${label}: line ${error.line}: `;
+        display.write(`${where}${error.message.replace(/^shell: /u, '')}\n`, 'stderr');
+        if (error.message.includes(' near '))
+          display.write(`${where}\`${source.text.split('\n')[error.line - 1]}'\n`, 'stderr');
+      } else display.write(`${this.name}: ${error.line}: ${error.message}\n`, 'stderr');
       return ended(state.exit);
     }
-    if (parsed.program.length === 0) return ended({ code: 0, signal: null });
+    if (parsed.program.length === 0 && !profiles.length) return ended({ code: 0, signal: null });
     // A run cancelled before dispatch starts NOTHING, a background job included.
     if (options.signal?.aborted) return ended({ code: null, signal: 'SIGINT' });
 
@@ -397,23 +375,24 @@ export class Shell {
     for (const warning of parsed.warnings) display.write(`${this.name}: ${warning}\n`, 'stderr');
     try {
       state.pid = () => options.process ?? this.processes.rootPid?.() ?? 1;
-      state.waits = options.last === true && this.shName === undefined;
-      state.hear(intOf(options, this.shName === undefined));
+      state.waits = !!this.bashStart || (options.last === true && this.bash);
+      state.hear(intOf(options, this.bash));
       const root = rootFds(display, options);
       const fds = redirected(root, this.moved);
       try {
-        await new Runner(this.host(scope), fds, { text: line }).run(
+        await new Runner(this.host(scope), fds, input).run(
           parsed.program,
           state,
           fds,
           true,
+          profiles,
         );
       } finally {
         this.moved = movedFds(root, fds);
       }
       // The program a signal ended was sh's child: sh itself ends with a status.
       const code = shellCommandExitCode(state.ended);
-      return ended(this.shName === undefined ? state.ended : { code, signal: null });
+      return ended(this.typed ? state.ended : { code, signal: null });
     } catch (error) {
       const end = endOf(error, state);
       if (end) {
@@ -444,8 +423,15 @@ export class Shell {
     return parseLine(text, { ...this.syntax, file });
   }
   private get syntax(): LineOptions {
-    const dialect = this.shName === undefined ? 'bash' : 'sh';
-    return { dialect, background: this.allowBackground };
+    const dialect = this.bash ? 'bash' : 'sh';
+    return {
+      dialect,
+      background: this.allowBackground,
+      bashProgram: this.bashStart && {
+        locale: this.bashStart.locale,
+        known: new Set(this.state.vars.keys()),
+      },
+    };
   }
 
   /** What `name` is to this command. */
@@ -462,7 +448,7 @@ export class Shell {
   private host(scope: Scope): RunnerHost {
     const { signal, race } = scope;
     return {
-      dialect: this.shName === undefined ? 'bash' : 'sh',
+      dialect: this.bash ? 'bash' : 'sh',
       name: this.name,
       parse: (source) => this.parse(source),
       parsePrompt: (text) => parsePrompt(text, this.syntax),
@@ -471,9 +457,7 @@ export class Shell {
       special: (name) => SPECIAL.has(name),
       check: (name, args) => this.assertCommand?.(name, args),
       run: (call) =>
-        interruptibleCommand(call, this.shName === undefined, scope, (inner) =>
-          this.execute(call, inner),
-        ),
+        interruptibleCommand(call, this.bash, scope, (inner) => this.execute(call, inner)),
       runsOwn: (call) => {
         const { name } = call;
         const found = this.find(name, call);
@@ -487,7 +471,9 @@ export class Shell {
         if ((await race(Promise.all(jobs))) === ABORTED) throw new Interrupted();
       },
       signal,
-      last: scope.options.last === true,
+      last: !!this.bashStart || scope.options.last === true,
+      bashProgram: !!this.bashStart,
+      bashFile: !!this.bashStart?.file,
       checkpoint: () => {
         if (signal.aborted) throw new Interrupted();
       },
@@ -508,7 +494,7 @@ export class Shell {
     const lone = body.length === 1 && body[0]!.stages.length === 1 ? body[0]!.stages[0] : undefined;
     own.shed('job', lone);
     // As a pipeline's stage: `break` knows no loop outside it.
-    if (this.shName === undefined && lone?.kind !== 'simple') own.loops = 0;
+    if (this.bash && lone?.kind !== 'simple') own.loops = 0;
     if (body.length === 1) own.inner = state.inner;
     own.alone = lone !== undefined;
     const process = this.processes.start(
@@ -559,7 +545,7 @@ export class Shell {
       });
     const entry: Job = { pid: process.pid, command: text, done };
     this.running.set(controller, done);
-    const id = state.jobs.add(entry, this.shName === undefined);
+    const id = state.jobs.add(entry, this.bash);
     if (main && this.interactive(options)) display.write(`[${id}] ${process.pid}\n`, 'stderr');
   }
 
@@ -593,6 +579,7 @@ export class Shell {
       mutationGuard: this.mutationGuard,
       assertPortablePaths: this.assertPortablePaths,
       assertCommand: this.assertCommand,
+      uid: this.uid,
       allowBackground: this.allowBackground,
       processes: this.processes,
       oneProcess: this.oneProcess,
@@ -606,14 +593,14 @@ export class Shell {
 
   /** As bash's: its input is the terminal. */
   private interactive({ terminalInput }: RunOptions): boolean {
-    return terminalInput !== undefined && this.shName === undefined;
+    return terminalInput !== undefined && this.typed;
   }
 
   /** Find and run one command; its status, or its process's exact exit. */
   private async execute(call: Call, scope: Scope, exec = false): Promise<ShellCommandResult> {
     const { name: cmd, state, fds } = call;
     const args = [...call.args];
-    const bash = this.shName === undefined;
+    const bash = this.bash;
     // The `exec` child-commands.ts puts before `env` and `timeout` is the one builtin of a program.
     const program = exec ? !TEST.has(cmd) : this.program && cmd !== 'exec';
     const builtin = program ? undefined : lineBuiltin(cmd, bash);
@@ -649,6 +636,7 @@ export class Shell {
     const ctx: CommandContext = {
       cwd: state.cwd,
       argv0: cmd,
+      ...(this.bashStart && cmd === 'cd' && { diagnosticPrefix: call.where }),
       env: call.env,
       stdout: output(writerOf(fds, 1)),
       stderr: output(stderr),
@@ -745,6 +733,9 @@ export class Shell {
         if (bash ? RESERVED_WORDS.has(name) : DASH_KEYWORDS.has(name)) return name;
         const resolution = this.find(name, call);
         if (resolution.kind === 'miss') return undefined;
+        // One it may not start: bash still names what `PATH` holds, dash what a path does.
+        if (resolution.kind === 'file' && resolution.denied && bash === name.includes('/'))
+          return undefined;
         return resolution.spelled ?? name;
       },
       program: (path) =>
@@ -755,24 +746,27 @@ export class Shell {
 
   /** What runs `cmd`, or the status of there being nothing, its diagnostic written. */
   private resolve(call: Call, exec: boolean): ShellCommand | number {
-    const { name: cmd, state, fds } = call;
-    const dash = this.shName !== undefined;
+    const { name: cmd, state } = call;
+    const dash = !this.bash;
     const fs = this.activeFileSystem();
     const found = this.find(cmd, call, exec);
     // `cd`, `help`, `jobs` are the shell's alone.
-    if (found.kind === 'registered' && !(exec && BUILTIN_ONLY.has(cmd))) return found.command;
+    if (found.kind === 'registered' && !(exec && BUILTIN_ONLY.has(cmd))) {
+      if (found.command === this.commands.get('bash'))
+        return (args, ctx) => found.command(args, { ...ctx, executable: found.spelled ?? cmd });
+      return found.command;
+    }
     // To a dash a file whose interpreter is missing is not there.
-    if (found.kind !== 'file' || (dash && lacksInterpreter(fs, found.path))) {
+    if (found.kind !== 'file' || (dash && (found.denied || lacksInterpreter(fs, found.path)))) {
       if (!exec && isMissingBuiltin(cmd, !dash))
         throw new NotImplementedError('shell.builtin', cmd);
-      const reason = found.kind === 'miss' ? found.reason : 'bare';
-      return reportMiss(call, reason, dash, exec, () => this.commandResolver.names(state.cwd));
+      const denied = found.kind === 'file' && found.denied ? 'directory' : 'bare';
+      const reason = found.kind === 'miss' ? found.reason : denied;
+      return reportMiss(call, reason, dash, exec, () =>
+        this.bashStart ? [] : this.commandResolver.names(state.cwd),
+      );
     }
     const { execBin } = this;
-    if (!execBin) {
-      writerOf(fds, 2).write(`${cmd}: cannot execute ${found.path}: no Node executor configured\n`);
-      return 126;
-    }
     // VFS programs share the normal handler path, inheriting SIGINT and
     // redirect behavior. File resolutions always carry a normalized absolute.
     return (args, ctx) =>
@@ -780,12 +774,20 @@ export class Shell {
         fs,
         execBin,
         this.execSh,
-        { node: this.commands.get('node'), sh: this.commands.get('sh')! },
+        {
+          node: this.commands.get('node'),
+          sh: this.commands.get('sh')!,
+          bash: this.commands.get('bash')!,
+        },
         cmd,
         found,
         args,
         ctx,
         !this.commands.has('npx'),
+        {
+          where: call.where,
+          name: this.bashStart ? this.name : undefined,
+        },
       );
   }
 }

@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { runCase } from './run-case.ts';
+import type { ParityCase } from './types.ts';
 
 const oracleFailure = `
   if (!require('node:process').versions.rifty) throw new Error('oracle-only');
@@ -43,4 +44,37 @@ it("takes a case's listeners for fatal errors off the runner's process", async (
   });
   expect(result).toMatchObject({ match: true, nodeStdout: 'true' });
   expect(counts()).toEqual(before);
+});
+
+it('leaves the next case a default stack after vm/script-assigns-hook', async () => {
+  const file = new URL('../cases/vm/script-assigns-hook.case.ts', import.meta.url).pathname;
+  const { default: assignsHook } = (await import(file)) as { default: ParityCase };
+  expect(await runCase(file, assignsHook)).toMatchObject({ match: true });
+  expect(await runCase('next', { code: 'console.log(typeof new Error().stack)' })).toMatchObject({
+    match: true,
+    riftyStdout: 'string',
+  });
+});
+
+it.each([
+  ['the hook', `Error.prepareStackTrace = () => 'mine';`],
+  ['no hook', 'Error.prepareStackTrace = undefined;'],
+  ['the limit', 'Error.stackTraceLimit = 3;'],
+])('names a case that leaves Error changed: %s', async (_, code) => {
+  const { prepareStackTrace, stackTraceLimit } = Error;
+  try {
+    await expect(runCase('leaky', { code })).rejects.toThrow('leaky leaked a shared intrinsic');
+  } finally {
+    Object.assign(Error, { prepareStackTrace, stackTraceLimit });
+  }
+});
+
+it('takes a case that gives the hook back', async () => {
+  const code = `
+    const { prepareStackTrace } = Error;
+    Error.prepareStackTrace = () => 'mine';
+    console.log(new Error().stack);
+    Error.prepareStackTrace = prepareStackTrace;
+  `;
+  expect(await runCase('tidy', { code })).toMatchObject({ match: true, riftyStdout: 'mine' });
 });

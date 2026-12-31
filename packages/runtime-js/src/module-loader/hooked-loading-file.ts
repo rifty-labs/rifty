@@ -6,7 +6,12 @@
  */
 import { Buffer, NotImplementedError, primordials } from '@riftydev/io';
 import { isAbsolute, joinPath } from '@riftydev/vfs/internal';
-import { type ModuleInstance, WRAPPER, isLoaderBuiltin } from '../builtins/module.ts';
+import {
+  type ModuleInstance,
+  WRAPPER,
+  isLoaderBuiltin,
+  moduleParentOf,
+} from '../builtins/module.ts';
 import { dirname, resolve } from '../builtins/path.ts';
 import { getProcessCwd } from '../builtins/process.ts';
 import { setModuleFrames } from '../internal/error-stack-hook.ts';
@@ -17,12 +22,19 @@ import { ERR_INVALID_ARG_TYPE, nodeError, validators } from '../internal/node-va
 import { URLConstructor, fileURLFromResolvedPath, isNodeUrl } from '../internal/posix-file-url.ts';
 import { CJS_CACHE_MISS, visibleModule } from './cjs-cache.ts';
 import { compileCjsSource, registeredExtension } from './cjs.ts';
+import { readDataUrl } from './data-url.ts';
 import { ModuleLoadError } from './errors.ts';
 import { hookedLoadingOver } from './hooked-loading-from-file.ts';
 import type { HookedLoading, HookedLoadingSeams, createHookedLoading } from './hooked-loading.ts';
 import { refuseImportFormat } from './import-format-gap.ts';
 import { fileUrlToVfsPath } from './import-url.ts';
 import { parseJsonModule } from './json-module.ts';
+import {
+  ERR_INVALID_URL,
+  ERR_UNKNOWN_MODULE_FORMAT,
+  ERR_UNSUPPORTED_ESM_URL_SCHEME,
+  ERR_UNSUPPORTED_RESOLVE_REQUEST,
+} from './module-url-errors.ts';
 import { filenameToUrl, mainImporter } from './module-url.ts';
 import type { CjsModule } from './registry.ts';
 import {
@@ -39,7 +51,7 @@ const { SafeMap } = primordials;
 /** The file's `sourceURL`. */
 const NODE_FILE = 'node:internal/modules/customization_hooks';
 // Before a program can replace them.
-const globals = { Error, Map, RangeError, Set, TypeError, WeakMap };
+const globals = { Error, Map, Set, TypeError, WeakMap };
 /** What the file takes from the bundle: `HOST` of the generator names each one's module. */
 const host = () => ({
   ...globals,
@@ -66,9 +78,14 @@ const host = () => ({
   compileCjsSource,
   registeredExtension,
   ModuleLoadError,
+  readDataUrl,
   refuseImportFormat,
   fileUrlToVfsPath,
   parseJsonModule,
+  ERR_INVALID_URL,
+  ERR_UNKNOWN_MODULE_FORMAT,
+  ERR_UNSUPPORTED_ESM_URL_SCHEME,
+  ERR_UNSUPPORTED_RESOLVE_REQUEST,
   filenameToUrl,
   mainImporter,
   isTextFile,
@@ -110,7 +127,7 @@ export function createLoaderHooks(seams: HookedLoadingSeams): LoaderHooks {
     },
     get loading() {
       create ??= open();
-      loading ??= create(seams, loadedBy);
+      loading ??= create(seams, loadedBy, moduleParentOf);
       return loading;
     },
     read(parent, request, path) {

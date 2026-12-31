@@ -54,6 +54,7 @@ function packageInstall(result: InstallResult, packageJsonText: string | null) {
 function esbuildShadowPlan(): ShadowSubstitutionPlan {
   return planAppliedShadowSubstitutions([
     attestBuiltinShadowSubstitution({
+      substitutionId: 'rifty.shadow-substitution.esbuild.v2',
       trigger: { name: 'esbuild', requestedRange: '^0.28.0', version: '0.28.0' },
       acquisition: {
         kind: 'registry',

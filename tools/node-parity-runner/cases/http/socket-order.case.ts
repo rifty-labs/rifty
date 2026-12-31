@@ -3,7 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 // What a connection does next is decided by the order of events on it: every short one, against Node.
 // F, S, U: a request answered at once, in two parts, before its upload is whole. s, u: its rest.
 // H: half a head. E: end(). C: server.close(). K: closeIdleConnections(). A: closeAllConnections(). P, R: pause, resume.
-// D: destroy(). N: end() in the first 'data' to come. W: most of the server's keepAliveTimeout goes by. `,`: all that is due has come. `half`: allowHalfOpen.
+// D: destroy(). N: end() in the first 'data' to come. W: most of the server's keep-alive limit (timeout and buffer) goes by, WW all of it. `,`: all that is due has come. `half`: allowHalfOpen.
 // Left out, each in compat: two requests at once, end() inside a request, destroy() or the server's
 // close in the tick of a write.
 const c: ParityCase = {
@@ -15,27 +15,41 @@ const c: ParityCase = {
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const head = (path, more = '') => path + ' HTTP/1.1\r\nHost: own.test\r\n' + more + '\r\n';
 
+    // Both ends live in this process: what is due is on its way, and has come once the loop turned ten
+    // times with nothing new. A busy machine makes turns longer, not fewer.
+    const turn = () => new Promise((resolve) => setTimeout(() => setImmediate(resolve), 1));
+
     async function scene(name, allowHalfOpen) {
       const log = [], served = [];
-      let finish, text = '', writes = 0;
+      let bytes = 0;
+      const settled = async () => {
+        for (let still = 0, seen = -1; still < 10; still++) {
+          const now = log.length + served.length + bytes;
+          if (now !== seen) { still = 0; seen = now; }
+          await turn();
+        }
+      };
+      let finish, busy = false, text = '', writes = 0;
       const server = http.createServer((req, res) => {
         const path = req.url.slice(1);
         served.push(path);
         req.on('error', () => {});
         res.on('close', () => { if (!res.writableFinished) served.push(path + ' cut'); });
-        if (path === 'slow') { req.resume(); res.write('sl'); finish = () => res.end('ow'); }
+        if (path === 'slow') { req.resume(); res.write('sl'); busy = true; finish = () => { busy = false; res.end('ow'); }; }
         else if (path === 'early') res.writeHead(401).end('no');
         else res.end('fast');
       });
       server.keepAliveTimeout = 200;
       server.on('clientError', (err, socket) => socket.destroy());
       await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-      const socket = net.connect({ port: server.address().port, host: '127.0.0.1', allowHalfOpen });
+      const socket = net.connect({ port: server.address().port, host: '127.0.0.1', allowHalfOpen, noDelay: true }); // Nagle's wait is a clock too
       let onData = () => {};
       const wanted = [];
-      const come = async (part) => { while (!text.includes(part) && !socket.destroyed && !socket.isPaused()) await wait(5); text = ''; };
+      // A read side that ended takes nothing more: an answer cut on its way is told, not waited for.
+      const come = async (part) => { while (!text.includes(part) && !socket.destroyed && !socket.readableEnded && !socket.isPaused()) await wait(5); text = ''; };
       socket.on('data', (data) => {
         text += data.toString('latin1');
+        bytes += data.length;
         onData();
         for (const part of data.toString('latin1').match(/HTTP\/1\.1 \d+|fast|sl|ow|no\b/g) ?? []) log.push(part.slice(-4).trim());
       });
@@ -69,12 +83,14 @@ const c: ParityCase = {
         if (step === 'W') { await wait(700); continue; }
         if (step !== ',') { events[step](); continue; }
         for (const part of wanted.splice(0)) await come(part);
-        await wait(60);
+        await settled();
       }
-      if (name.includes('P')) { await wait(60); log.push('resumed'); socket.resume(); }
-      // The server's own limit ends it.
-      for (let left = 40; left && !socket.destroyed && !(allowHalfOpen && socket.readableEnded); left--) await wait(50);
-      await wait(60);
+      if (name.includes('P')) { await settled(); log.push('resumed'); socket.resume(); }
+      await settled();
+      // The server's own limit ends it, unless an answer is still due.
+      const ended = () => socket.destroyed || (allowHalfOpen && socket.readableEnded);
+      while (!ended() && !busy) await wait(5);
+      await settled();
       const state = socket.destroyed ? 'closed' : 'open';
       socket.destroy();
       server.close();
@@ -101,7 +117,7 @@ const c: ParityCase = {
         }
       }
     }
-    for (const name of ['NU,', 'NF,', 'U,WuW,F,', 'U,WuWW', 'F,WHWh,', 'F,WHWW', 'S,Cs,', 'S,C,s,A', 'S,K,s,K', 'U,u,H,A', 'U,A', 'F,H,A']) names.add(name);
+    for (const name of ['NU,', 'NF,', 'U,WuW,F,', 'U,WuWW', 'F,WHWh,', 'F,WHWW', 'S,Cs,', 'S,C,s,A', 'S,K,s,K', 'U,u,H,A', 'U,A', 'F,H,A', 'S,WWs,', 'F,S,WWs,']) names.add(name);
     // Nothing asked, nothing due: only a close of either side is to be told.
     const all = [...names].filter((name) => /[EDFSUH]/.test(name)).flatMap((name) => [[name, false], [name, true]]);
     const lines = [];

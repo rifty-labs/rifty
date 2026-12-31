@@ -6,6 +6,7 @@ export type ShInvocation =
   | ({ kind: 'line'; line: string | undefined } & ShLine);
 /** What `sh -c line` takes besides its line. */
 export interface ShLine {
+  readonly bash?: import('./bash-program.ts').BashStart;
   /** `$0`: the operand after the line; none: the name sh was started by. */
   readonly zero: string | undefined;
   readonly params: readonly string[];

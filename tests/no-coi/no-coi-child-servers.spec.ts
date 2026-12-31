@@ -81,9 +81,15 @@ async function onRifty(
     },
     { root, files, line, install },
   );
-  // Only the SDK's own Worker is left: no child outlives the command.
-  await expect.poll(() => page.workers().length).toBe(1);
+  // Beside the page's ear (ADR-0740), there while the sandbox keeps a port's preview, only the SDK's own Worker is left: no
+  // child outlives the command.
+  const others = async () => {
+    const names = page.workers().map((worker) => worker.evaluate(() => self.name).catch(() => ''));
+    return (await Promise.all(names)).filter((name) => name !== 'rifty preview').length;
+  };
+  await expect.poll(others).toBe(1);
   await page.evaluate(() => Reflect.get(globalThis, 'childServersSandbox').dispose());
+  await expect.poll(() => page.workers().length).toBe(0);
   return result;
 }
 
@@ -94,6 +100,7 @@ for (const entry of [
   'close-late',
   'net',
   'fork',
+  'clock',
   'exit',
   'parent-server',
   'html',

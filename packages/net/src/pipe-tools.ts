@@ -5,11 +5,17 @@ import {
   deferTask,
   hasPortTable,
   openHostBroadcastChannel,
-  portBind,
+  ownTarget,
   registerSocketEnd,
   unpooledCopy,
 } from '@riftydev/io';
-import { bindFrame, runInFrame } from '@riftydev/io/internal';
+import {
+  bindFrame,
+  clearInterval,
+  runInFrame,
+  setInterval,
+  setTimeout,
+} from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { exchangeName } from './cross-realm/loopback.ts';
 import { knockAtPort } from './cross-realm/port-knock.ts';
@@ -45,7 +51,7 @@ function order(): number {
 export const PIPE_TOOLS: PipeTools = {
   realm: REALM,
   AbortController,
-  open: (connection) => openHostBroadcastChannel(exchangeName(connection)),
+  open: (connection) => ownTarget(openHostBroadcastChannel(exchangeName(connection))),
   onRealmDeath,
   onProgramEnd: registerSocketEnd,
   holdLoop,
@@ -80,7 +86,8 @@ export function knockForBytes(
   const knock = knockAtPort(
     port,
     connection,
-    { connection, realm: REALM, from, early, bind: portBind(port) },
+    // Who had it as the client connected: another `listen` since does not hear it.
+    { connection, realm: REALM, from, early, bind: hasPortTable() ? holder : 0 },
     async () =>
       server ? localServer(port) === server : (await portHolder(port, hasPortTable())) === holder,
     () => void setTimeout(lost, LAST_FRAMES_MS),

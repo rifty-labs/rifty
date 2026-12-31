@@ -1,0 +1,2 @@
+- `crypto.X509Certificate`: Node's class, over OpenSSL in `node-crypto.wasm`. It was `undefined`.
+- `node-crypto.wasm` is 951 KB gzipped, was 724: OpenSSL's TLS and Node's C++ over it are in, for the `node:tls` to come (ADR-0739). A program that only signs or encrypts reads the larger file, once.

@@ -8,6 +8,7 @@ import {
   NotImplementedError,
   deferTask,
   openHostBroadcastChannel,
+  ownTarget,
   registerSocketEnd,
   socketFiles,
 } from '@riftydev/io';
@@ -149,7 +150,7 @@ function answerKnocks(): void {
       postOnce(connection, { refuse: true });
   };
   // Held first: the peer waits for this realm's lock from its answer on.
-  knocks.onmessage = ({ data }: MessageEvent<Knock>) =>
+  ownTarget(knocks).onmessage = ({ data }: MessageEvent<Knock>) =>
     void holdRealm().then(() => deferTask(() => void answer(data)));
 }
 

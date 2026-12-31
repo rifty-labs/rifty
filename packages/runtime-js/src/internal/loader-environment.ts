@@ -1,5 +1,6 @@
 import { publicNodeProcess } from '../builtins/process-public.ts';
 import { riftyProcess } from '../builtins/process.ts';
+import { groupHooks } from './group-hooks.ts';
 
 type Env = typeof riftyProcess.env;
 
@@ -40,6 +41,7 @@ export function captureInvocationEnvironment(): () => void {
   const own = binding();
   invocation = own;
   return () => {
+    groupHooks.nodeTest?.end();
     own.suspend();
     invocation = outer;
     previous?.resume();

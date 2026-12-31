@@ -462,8 +462,9 @@ it('a handler that failed, and nobody heard it', async () => {
   await expect(send(port)).rejects.toThrow('socket hang up');
 });
 
-it('a request asked for while the port was free is asked about like any other', async () => {
+it('a request asked for before its server opened the port is asked about like any other', async () => {
   const to = ++port;
+  onTestFinished(holdPort(to)); // Its owner has the lock: a free port refuses at once (ADR-0180).
   const { settled } = openBacklog(to, () => {});
   // The next owner says `again`, and is waited for 100 ms.
   const answer = send(to, 'POST', undefined, false, 300);

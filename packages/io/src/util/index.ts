@@ -18,6 +18,17 @@ export * from './node-received.ts';
 export * from './primordial-error.ts';
 export * from './proxy-identity.ts';
 export {
+  clearInterval,
+  clearTimeout,
+  dateNow,
+  keepTimers,
+  keptSetImmediate,
+  now,
+  queueMicrotask,
+  setInterval,
+  setTimeout,
+} from './realm-timers.ts';
+export {
   closeTurn,
   cpuResumes,
   cpuTime,

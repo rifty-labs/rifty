@@ -10,7 +10,7 @@
 
 import { assertGuestAlive, atGuestDeath } from '@riftydev/kernel/internal';
 import type { FsSync, OpenFile, VfsDirent, VfsErrorCode } from '@riftydev/vfs';
-import { VfsError, setWriteCount } from '@riftydev/vfs/internal';
+import { type StoreSpace, VfsError, setStoreSpace, setWriteCount } from '@riftydev/vfs/internal';
 import { assertReadRange, assertWriteRange } from '@riftydev/vfs/internal';
 import { setSyncMirror } from '../builtins/fs-sync-mirror.ts';
 import {
@@ -338,6 +338,7 @@ export function installRemoteSyncFs(call: SyncCall, callBinary: SyncBinaryCall):
   const vfs = new SyncRpcFsSync(call, callBinary);
   setSyncMirror(vfs);
   setWriteCount(() => call(FS_METHODS.writes, null) as number | null);
+  setStoreSpace(() => call(FS_METHODS.space, null) as StoreSpace | null);
   // The program's view alone: `vfs` still takes its children's output into an open file.
   atGuestDeath(() => setSyncMirror(new Proxy({} as FsSync, { get: () => assertGuestAlive })));
   return vfs;

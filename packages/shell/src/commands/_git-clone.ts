@@ -1,4 +1,4 @@
-import { assertSupportedTransport, type makeGit } from '@riftydev/git';
+import { assertSupportedTransport, configInteger, type makeGit } from '@riftydev/git';
 import type { Vfs } from '@riftydev/vfs';
 import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
@@ -7,6 +7,22 @@ import { renderNetworkError } from './_git-merge.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
 
 type Git = ReturnType<typeof makeGit>;
+
+export function deepenBy(value: string | undefined): number {
+  if (value === undefined) throw new GitUsageError("option `deepen' requires a value");
+  if (value === '') throw new GitUsageError("option `deepen' expects a numerical value");
+  const n = configInteger(value);
+  if (n === undefined)
+    throw new GitUsageError(
+      "option `deepen' expects an integer value with an optional k/m/g suffix",
+    );
+  if (Number.isNaN(n))
+    throw new GitUsageError(
+      `value ${value} for option \`deepen' not in range [-2147483648,2147483647]`,
+    );
+  if (n < 0) throw new GitUsageError('negative depth in --deepen is not supported', 128);
+  return n;
+}
 
 const CLONE: VerbOptions = {
   verb: 'clone',
@@ -62,16 +78,27 @@ interface ClonePlan {
   readonly depth?: number;
   readonly singleBranch: boolean;
   readonly noTags: boolean;
+  readonly noCheckout: boolean;
+  readonly recurseSubmodules: boolean;
+  readonly branch?: string;
 }
 
 export function parseClone(args: readonly string[]): ClonePlan {
   const { options, operands } = parseOptions(CLONE, args.slice(1));
-  const on: Record<string, boolean> = { quiet: false, tags: true };
+  const on: Record<string, boolean> = { quiet: false, tags: true, checkout: true };
   let depth: number | undefined;
-  for (const { name, value = '' } of options) {
+  let branch: string | undefined;
+  let recurseSubmodules = false;
+  for (const { name, value } of options) {
     const bare = name.replace(/^no-/, '');
     if (bare === 'single-branch' || Object.hasOwn(on, bare)) on[bare] = bare === name;
-    else if (name === 'depth') {
+    else if (bare === 'recursive' || bare === 'recurse-submodules') {
+      if (value !== undefined) throw lacking(CLONE, 'recurse-submodules');
+      recurseSubmodules = name === bare;
+    } else if (name === 'branch') {
+      if (!value) throw lacking(CLONE, 'branch');
+      branch = value;
+    } else if (name === 'depth' && value !== undefined) {
       if (!/^-?\d+$/.test(value))
         throw new GitUsageError(`transport: invalid depth option '${value}'`, 128);
       depth = Number(value);
@@ -87,6 +114,9 @@ export function parseClone(args: readonly string[]): ClonePlan {
     quiet: on.quiet === true,
     singleBranch: on['single-branch'] ?? depth !== undefined,
     noTags: !on.tags,
+    noCheckout: !on.checkout,
+    recurseSubmodules,
+    ...(branch === undefined ? {} : { branch }),
     ...(dir === undefined ? {} : { dir }),
     ...(depth === undefined ? {} : { depth }),
   };
@@ -178,6 +208,9 @@ export async function doClone(
     if (!quiet) ctx.stderr.write(`Cloning into '${display}'...\n`);
     const { empty } = await gitAt(target).clone({
       url,
+      ...(plan.branch && { branch: plan.branch }),
+      ...(plan.recurseSubmodules && { recurseSubmodules: true }),
+      ...(plan.noCheckout && { noCheckout: true }),
       ...(depth !== undefined ? { depth } : {}),
       ...(singleBranch ? { singleBranch } : {}),
       ...(noTags ? { noTags } : {}),

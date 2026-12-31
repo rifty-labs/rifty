@@ -9,7 +9,7 @@ import {
   type ToolchainHostMessage,
   type ToolchainWorkerMessage,
 } from '@riftydev/runtime-js/internal';
-import { SW_PING } from '@riftydev/service-worker';
+import { SW_PING, SW_PREVIEW_GOODBYE } from '@riftydev/service-worker';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type SandboxDisposeReport, type ToolchainSandbox, createSandbox } from './index.ts';
 import { getHandler } from './net.ts';
@@ -56,6 +56,17 @@ class BoundaryWorker {
     if (message?.type !== 'fs') throw new Error(`no ${op} request`);
     this.emit({ type: 'fs-result', result: { id: message.request.id, ...result } as never });
   }
+  /** The answer of a Worker that ends with it. */
+  answerLast(result: typeof FLUSHED | { ok: false; error: unknown }): void {
+    const message = this.sent.findLast((m) => m.type === 'fs' && m.request.op === 'flush');
+    if (message?.type !== 'fs') throw new Error('no flush request');
+    expect(message.request).toMatchObject({ last: true });
+    this.emit({
+      type: 'fs-result',
+      result: { id: message.request.id, ...result } as never,
+      ended: true,
+    });
+  }
 }
 
 const DIR = { isFile: false, isDirectory: true, isSymbolicLink: false, size: 0, mode: 0o40755 };
@@ -64,6 +75,12 @@ const BUSY = {
   ok: false,
   error: { name: 'SandboxToolchainBusyError', message: 'runtime fs cannot enter' },
 } as const;
+
+const NOT_RUNNING = {
+  name: 'WorkerTerminated',
+  code: 'RUNTIME_NOT_RUNNING',
+  message: 'Runtime is not running',
+};
 
 beforeEach(() => {
   BoundaryWorker.instances = [];
@@ -937,6 +954,207 @@ describe('dispose() storage wait (OPFS)', () => {
   });
 });
 
+/** What the page does between the old Worker's last answer and its end, failing once armed by `now`. */
+const FAILING: Record<
+  string,
+  () => Promise<{ sandbox: ToolchainSandbox; name: string; now: () => () => void }>
+> = {
+  'a preview whose service worker refuses the goodbye': async () => {
+    let refuses = false;
+    const controller = {
+      postMessage(message: { type: string }, transfer?: MessagePort[]) {
+        if (message.type === SW_PING) transfer?.[0]?.postMessage('read');
+        if (message.type === SW_PREVIEW_GOODBYE && refuses)
+          throw new DOMException('redundant', 'InvalidStateError');
+      },
+    };
+    const serviceWorker = Object.assign(new EventTarget(), { controller });
+    vi.stubGlobal('navigator', { serviceWorker });
+    const sandbox = await withResident(5198);
+    const now = () => {
+      refuses = true;
+      return () => {
+        refuses = false;
+        expect(getHandler(5198)).toBeNull();
+      };
+    };
+    return { sandbox, name: 'InvalidStateError', now };
+  },
+  "no memory for the copy of the project's files": async () => {
+    const sandbox = await open();
+    const opening = sandbox.toolchain.open({ cwd: '/app' });
+    await idle();
+    answerToolchain(0, {
+      activationState: {
+        cwd: '/app',
+        bindings: [],
+        vfsBackend: 'opfs',
+        files: [{ path: '/app/a.txt', data: new Uint8Array(3) }],
+      },
+    });
+    await opening;
+    const now = () => {
+      const { Uint8Array } = globalThis;
+      vi.stubGlobal(
+        'Uint8Array',
+        class {
+          constructor() {
+            throw new RangeError('Array buffer allocation failed');
+          }
+        },
+      );
+      return () => vi.stubGlobal('Uint8Array', Uint8Array);
+    };
+    return { sandbox, name: 'RangeError', now };
+  },
+};
+
+describe.each(replacements)(
+  '%s ended the old Worker, the new one is not made (OPFS)',
+  (_name, replace) => {
+    it('calls are refused at once, and the next restart opens the sandbox again', async () => {
+      const sandbox = await open();
+      const replacing = replace(sandbox);
+      await idle();
+      worker(0).answer('stat', { ok: true, value: DIR });
+      await idle();
+      vi.stubGlobal(
+        'Worker',
+        class {
+          constructor() {
+            throw new DOMException('refused by the policy', 'SecurityError');
+          }
+        },
+      );
+      worker(0).answer('flush', FLUSHED);
+      await expect(replacing).rejects.toMatchObject({ name: 'SecurityError' });
+      expect(worker(0).terminated).toBe(true);
+      expect(sandbox.runtime.isReady()).toBe(false);
+      await expect(sandbox.fs.stat('/')).rejects.toMatchObject(NOT_RUNNING);
+      vi.stubGlobal('Worker', BoundaryWorker);
+      await replaced(1, sandbox.restart({ preview: { src: '' } }));
+      await serves(sandbox, 1);
+      sandbox.dispose();
+    });
+  },
+);
+
+describe.each(replacements)(
+  'dispose() and %s, the old Worker ended with its flush (OPFS)',
+  (_name, replace) => {
+    const asked = async () => {
+      const sandbox = await open();
+      const replacing = replace(sandbox);
+      await idle();
+      worker(0).answer('stat', { ok: true, value: DIR });
+      await idle();
+      return { sandbox, replacing };
+    };
+
+    it.each([
+      ['landed', FLUSHED, false],
+      ['failed', { ok: false, error: { name: 'Error', message: 'EIO' } } as const, true],
+    ])(
+      'its last answer, %s, speaks for the disposal it cut the wait of',
+      async (_, answer, unflushedWrites) => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const { sandbox, replacing } = await asked();
+        const disposing = dispose(sandbox);
+        await expect(replacing).rejects.toThrow('Sandbox was disposed during restart');
+        expect(worker(0).fsOps()).toEqual(['stat', 'flush', 'stat']);
+        worker(0).answerLast(answer);
+        // Its own probe has no answer to come, and waits for none.
+        await expect(disposing).resolves.toEqual({ unflushedWrites });
+        expect(worker(0).terminated).toBe(true);
+        expect(BoundaryWorker.instances).toHaveLength(1);
+      },
+    );
+
+    it('both flushes on their way: the first answer is the last, and the disposal has it', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { sandbox, replacing } = await asked();
+      const disposing = dispose(sandbox);
+      await expect(replacing).rejects.toThrow('Sandbox was disposed during restart');
+      const first = worker(0).sent.findLast((m) => m.type === 'fs' && m.request.op === 'flush');
+      if (first?.type !== 'fs') throw new Error('no flush request');
+      worker(0).answer('stat', { ok: true, value: DIR });
+      await idle();
+      expect(worker(0).fsOps()).toEqual(['stat', 'flush', 'stat', 'flush']);
+      worker(0).emit({
+        type: 'fs-result',
+        result: { id: first.request.id, ...FLUSHED } as never,
+        ended: true,
+      });
+      await expect(disposing).resolves.toEqual({ unflushedWrites: false });
+      expect(worker(0).terminated).toBe(true);
+    });
+
+    it('dispose() from the exit listener has its answer already', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { sandbox, replacing } = await asked();
+      let disposing: Promise<DisposeReport> | undefined;
+      sandbox.runtime.on((event) => {
+        if (event.type === 'exit') disposing ??= dispose(sandbox);
+      });
+      worker(0).answerLast(FLUSHED);
+      await expect(replacing).rejects.toThrow('Sandbox was disposed during restart');
+      await expect(disposing).resolves.toEqual({ unflushedWrites: false });
+      expect(worker(0).terminated).toBe(true);
+    });
+
+    it('a Worker that runs on is asked again: what it wrote since is not in the first answer', async () => {
+      const { sandbox, replacing } = await asked();
+      const disposing = dispose(sandbox);
+      await expect(replacing).rejects.toThrow('Sandbox was disposed during restart');
+      worker(0).answer('flush', FLUSHED);
+      await idle();
+      expect(await Promise.race([disposing, 'waits'])).toBe('waits');
+      worker(0).answer('stat', { ok: true, value: DIR });
+      await idle();
+      expect(worker(0).fsOps()).toEqual(['stat', 'flush', 'stat', 'flush']);
+      worker(0).answer('flush', { ok: false, error: { name: 'Error', message: 'EIO' } });
+      await expect(disposing).resolves.toEqual({ unflushedWrites: true });
+    });
+
+    describe.each(Object.entries(FAILING))('%s', (_case, arrange) => {
+      const fails = async (answer: Parameters<BoundaryWorker['answerLast']>[0]) => {
+        const { sandbox, name, now } = await arrange();
+        const replacing = replace(sandbox);
+        await idle();
+        worker(0).answer('stat', { ok: true, value: DIR });
+        await idle();
+        const over = now();
+        worker(0).answerLast(answer);
+        await expect(replacing).rejects.toMatchObject({ name });
+        over();
+        return sandbox;
+      };
+
+      it.each([
+        ['landed', FLUSHED, false],
+        ['failed', { ok: false, error: { name: 'Error', message: 'EIO' } } as const, true],
+      ])('the flush %s: dispose() reports just that', async (_, answer, unflushedWrites) => {
+        const sandbox = await fails(answer);
+        await expect(dispose(sandbox)).resolves.toEqual({ unflushedWrites });
+      });
+
+      it('the ended Worker answers nobody, the next restart opens', async () => {
+        const sandbox = await fails(FLUSHED);
+        expect(sandbox.runtime.isReady()).toBe(false);
+        await expect(sandbox.fs.stat('/')).rejects.toMatchObject(NOT_RUNNING);
+        const again = sandbox.stopResident();
+        await idle();
+        worker(1).ready();
+        await idle();
+        if (worker(1).sent.some((m) => m.type === 'toolchain')) answerToolchain(1); // its restore
+        await expect(again).resolves.toEqual({ unflushedWrites: false, resident: null });
+        await serves(sandbox, 1);
+        sandbox.dispose();
+      });
+    });
+  },
+);
+
 describe.each(replacements)('dispose() and %s (OPFS)', (_name, replace) => {
   it('dispose() during its wait: no replacement; dispose flushes the Worker itself', async () => {
     const sandbox = await open();
@@ -1075,12 +1293,6 @@ describe('dispose() without a storage wait', () => {
     expect(worker(0).fsOps()).toEqual([]);
   });
 });
-
-const NOT_RUNNING = {
-  name: 'WorkerTerminated',
-  code: 'RUNTIME_NOT_RUNNING',
-  message: 'Runtime is not running',
-};
 
 describe('dispose(): the Worker, alive for its flush, takes nothing new (OPFS)', () => {
   it('calls made in the same tick, still awaiting readiness: refused as on main, never sent', async () => {

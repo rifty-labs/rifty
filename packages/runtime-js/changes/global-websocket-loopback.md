@@ -1,0 +1,2 @@
+- `new WebSocket('ws://localhost:3000')` in a program is Node's own class (undici 7.25.0) over the project's ports, in this process and another; it dialled the machine the browser runs on. Addresses outside stay the browser's.
+- `@riftydev/runtime-js/node-websocket.js`: a file the first such socket reads (ADR-0640).

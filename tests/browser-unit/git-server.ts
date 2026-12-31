@@ -22,6 +22,8 @@ export function gitServer(home: string) {
     { key: readFileSync(key), cert: readFileSync(cert) },
     async (req, res) => {
       const url = new URL(req.url, 'https://git.test');
+      // Also serve as the trusted git proxy for host.test.
+      url.pathname = url.pathname.replace(/^\/host\.test\//, '/');
       res.setHeader('access-control-allow-origin', '*');
       res.setHeader('access-control-allow-headers', '*');
       res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');

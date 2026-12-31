@@ -102,7 +102,7 @@ export class SyncRpcDispatcher extends SyncRpcHandlers {
     SabRing,
     { caller: SyncRpcCallerContext; lifetime: AbortController }
   >();
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private timer: ReturnType<typeof globalThis.setInterval> | null = null;
   /** ADR-0084 #17: event-driven when `Atomics.waitAsync` exists; else busy-poll. */
   private readonly eventDriven: boolean;
   /** Backstop window (ms) in event-driven mode; legacy poll interval otherwise. */

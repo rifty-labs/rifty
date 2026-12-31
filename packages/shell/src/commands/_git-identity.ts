@@ -1,4 +1,5 @@
 import { type GitDate, type GitIdentity, cleanIdent, type makeGit, parseDate } from '@riftydev/git';
+import { dateNow } from '@riftydev/io/internal';
 
 type Git = ReturnType<typeof makeGit>;
 
@@ -20,7 +21,7 @@ async function identity(
     email: env[`${variable}_EMAIL`] ?? (await config('email')) ?? DEFAULT_EMAIL,
   };
   const date = env[`${variable}_DATE`];
-  const now = { timestamp: Math.floor(Date.now() / 1000), timezoneOffset: 0 };
+  const now = { timestamp: Math.floor(dateNow() / 1000), timezoneOffset: 0 };
   return { ...cleanIdent(told), ...(date ? parseDate(date) : now) };
 }
 

@@ -2,11 +2,13 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import {
+  builtinRecipeById,
   builtinShadowSubstitutionCatalog,
   canonicalShadowJson,
 } from '@riftydev/shadow-registry/internal';
 import { MemoryVfs } from '@riftydev/vfs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { nodeEntryOf } from './_test-fixtures/lightningcss-node-entry.ts';
 import { npmLockText } from './_test-fixtures/npm-lock-text.ts';
 import {
   BUNDLED,
@@ -44,11 +46,10 @@ const exactEsbuildWasm = new Uint8Array(
   await readFile(requireFromRegistry.resolve('esbuild-wasm/esbuild.wasm')),
 );
 
-const builtinEsbuildRecipe = builtinShadowSubstitutionCatalog.recipes.find(
-  (recipe) => recipe.id === 'rifty.shadow-substitution.esbuild.v2',
-);
-const builtinLightningRecipe = builtinShadowSubstitutionCatalog.recipes.find(
-  (recipe) => recipe.id === 'rifty.shadow-substitution.lightningcss.v2',
+const builtinEsbuildRecipe = builtinRecipeById('rifty.shadow-substitution.esbuild.v2', '0.28.0');
+const builtinLightningRecipe = builtinRecipeById(
+  'rifty.shadow-substitution.lightningcss.wasm.v1',
+  '1.32.0',
 );
 const builtinInPlace = builtinEsbuildRecipe?.materialization.files.find(
   (file) => file.path === 'lib/in-place.cjs',
@@ -84,8 +85,8 @@ throw new NotImplementedError('esbuild.cli');
     {
       path: 'lib/in-place.cjs',
       content: builtinInPlace.content,
-      sha256: 'bf1353429b6343ca388eb35189593507dbc356ac78cc2a188962c7133b58e920',
-      bytes: 5269,
+      sha256: 'a4fb661946f126ab7051a4a83f083ba6de23f68992b75130da6dd7c25f810b2d',
+      bytes: 5370,
     },
     {
       path: 'lib/main.cjs',
@@ -134,7 +135,7 @@ module.exports = esbuild;
 } as const;
 
 const LIGHTNING_RECIPE = {
-  id: 'rifty.shadow-substitution.lightningcss.v2',
+  id: 'rifty.shadow-substitution.lightningcss.wasm.v1',
   digest: builtinLightningRecipe.digest,
   bin: {},
   files: [
@@ -323,8 +324,10 @@ async function tarballFixture(
   manifestFields: Readonly<Record<string, unknown>>,
   extraFiles: Readonly<Record<string, string | Uint8Array>> = {},
 ): Promise<CachedTarball> {
+  const node = nodeEntryOf(name);
   const files = {
-    'package.json': JSON.stringify({ name, version, ...manifestFields }),
+    'package.json': JSON.stringify({ name, version, ...node.fields, ...manifestFields }),
+    ...node.files,
     ...extraFiles,
   };
   const chunks: Uint8Array[] = [];
@@ -467,7 +470,7 @@ async function makeReplayFixture(scope: Scope): Promise<ReplayFixture> {
   const nested = scope === 'nested';
   const hostEntry = entries.find(({ manifest }) => manifest.name === 'nested-host');
   const occupiedEntry = entries.find(
-    ({ manifest }) => manifest.name === SOURCE && manifest.version === '1.32.1',
+    ({ manifest }) => manifest.name === SOURCE && manifest.version === '1.31.1',
   );
   const host = hostEntry ? cachedTarball(hostEntry) : undefined;
   const occupied = occupiedEntry ? cachedTarball(occupiedEntry) : undefined;

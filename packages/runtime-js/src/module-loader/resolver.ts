@@ -1,9 +1,10 @@
 import { isBuiltinSpecifier, isNodeBuiltinSpecifier, primordials } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
-import { basename, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
+import { dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
 import { fileURLToPathPosix } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
+import { dataUrlImport } from './data-url.ts';
 import { ModuleLoadError, pathNotExported } from './errors.ts';
 import { importUrl, isMarkedPath } from './import-url.ts';
 import {
@@ -11,9 +12,10 @@ import {
   ERR_PACKAGE_NOT_FOUND,
   ERR_UNSUPPORTED_DIR_IMPORT,
   type Requirer,
-  requireNotFound,
+  mainNotFound,
 } from './not-found-errors.ts';
 import { type ExportsField, type PackageJson, readWhole } from './package-config.ts';
+import { atCwd, nodeModulesPaths, readGlobalPaths } from './package-dirs.ts';
 import {
   type PkgCache,
   createPkgCache,
@@ -21,6 +23,7 @@ import {
   readPackageJson,
 } from './package-scope.ts';
 import { withWatcherBinding } from './parcel-watcher-binding.ts';
+import { requireNotFound } from './require-not-found.ts';
 import {
   type ModuleAnalysisLookup,
   type ModuleKind,
@@ -120,6 +123,8 @@ export interface Resolver {
   readResolved(filePath: string, route?: ModuleRoute): ResolvedModule;
   scopeOf(filePath: string): PackageScopeRecord | null;
   readonly hasTwins: boolean;
+  /** `NODE_PATH` and Node's own, as the process started. */
+  readonly globalPaths: readonly string[];
   /**
    * Drop the resolver-internal caches (package.json parses + resolution memo).
    * Called by `loader.invalidate()` on BOTH the full-clear and targeted arms —
@@ -172,6 +177,7 @@ export function createResolver(
   const nearestTsconfigCache = new SafeMap<string, string | null>();
   const tsconfigResolutionCache = new SafeMap<string, TsconfigPathResolution | null>();
   const twinHook = resolverOpts.twinSubstitution?.(vfs);
+  const globalPaths = readGlobalPaths();
   const orderFor = (esm: boolean) =>
     esm ? IMPORT_RESOLUTION : requireResolutionOrder(requireExtensions());
   // Read once, before guest code: a guest's later `Object.prototype.precomputedAnalysis` is none.
@@ -190,7 +196,7 @@ export function createResolver(
     return { kind: 'file', path: id ?? p, canonical: id !== undefined };
   };
   const dirOf = (file: string): string =>
-    vfs.statSyncOrNull(file)?.isDirectory ? file : dirname(file);
+    isAbsolute(file) && vfs.statSyncOrNull(file)?.isDirectory ? file : dirname(file);
   const resolveFile = (specifier: string, opts: ResolveOptions, byUrl = false): ResolvedPath => {
     if (specifier.startsWith('node:') || isBuiltinSpecifier(specifier)) {
       const prefixed = specifier.startsWith('node:');
@@ -211,18 +217,8 @@ export function createResolver(
     const itself = specifier === opts.fromFile && isAbsolute(specifier);
     const isFile = itself || (opts.byModule && modules.has(opts.fromFile));
     const fromDir = isFile ? dirname(opts.fromFile) : dirOf(opts.fromFile);
-    // URL dispatch is ESM-only. CJS sends every string through its ordinary
-    // alias/path/package pipeline; URL-looking names may resolve as filenames.
-    if (opts.esm && hasURLScheme(specifier, 'data')) {
-      throw new ModuleLoadError(
-        'UNSUPPORTED_PROTOCOL',
-        specifier,
-        `Protocol in '${specifier}' is not supported in M2.`,
-        opts.fromFile,
-      );
-    }
     if (opts.exact && isAbsolute(specifier)) {
-      if (vfs.statSyncOrNull(specifier)?.isFile) return fileTarget(specifier, opts.esm);
+      if (resolveExactPackageTarget(vfs, specifier)) return fileTarget(specifier, opts.esm);
       throw importNotFound(vfs, pkgCache, specifier, opts.fromFile, fromDir);
     }
 
@@ -303,6 +299,7 @@ export function createResolver(
       orderFor(opts.esm),
       opts.lookup,
       answer,
+      opts.esm ? undefined : globalPaths,
     );
     if (filePath === null) {
       const entry =
@@ -324,7 +321,9 @@ export function createResolver(
     const url = importUrl(specifier, opts.fromFile, marked ? dirOf(opts.fromFile) : undefined);
     const suffix = url.search + url.hash;
     try {
-      const found = resolveFile(fileURLToPathPosix(url), opts, true);
+      // A path's URL names its file alone: no suffix or index tried (Node `finalizeResolution`).
+      const at = marked ? { ...opts, exact: true } : opts;
+      const found = resolveFile(fileURLToPathPosix(url), at, true);
       return suffix === '' ? found : { ...found, suffix };
     } catch (error) {
       const missing = error as { url?: string };
@@ -357,7 +356,11 @@ export function createResolver(
     readResolved: finish,
     scopeOf: findScope,
     hasTwins: twinHook !== undefined,
+    globalPaths,
     resolve(specifier, opts) {
+      // A URL for `import` alone: `require` takes every string for a name or a path.
+      const data = opts.esm ? dataUrlImport(specifier, opts.fromFile) : undefined;
+      if (data) return data;
       const target = resolvePath(specifier, opts);
       if (target.kind === 'builtin') {
         return { id: target.id, kind: 'builtin', source: '', packageRoot: null };
@@ -446,6 +449,7 @@ function resolveSpecifierToFile(
   order: FileDirResolutionOrder,
   lookup?: Iterable<string>,
   answer?: { exported: boolean },
+  behind: readonly string[] = [],
 ): string | null {
   // Node `_findPath`: `./x/`, `.` and `..` name a directory only.
   const find = (base: string) =>
@@ -472,6 +476,7 @@ function resolveSpecifierToFile(
     order,
     lookup,
     answer,
+    behind,
   );
 }
 
@@ -638,13 +643,14 @@ function resolveBareSpecifier(
   order: FileDirResolutionOrder,
   lookup?: Iterable<string>,
   answer?: { exported: boolean },
+  behind: readonly string[] = [],
 ): string | null {
   // The asking package's own name, whatever directories `lookup` gives (Node `trySelf`).
   const self = resolveOwnName(vfs, pkgCache, specifier, fromDir, fromFile, esm);
   if (self !== null) return self;
   const trailingDirectorySegment = hasTrailingDirectorySegment(specifier);
   const climbs = StringPrototypeIncludes(specifier, '/..');
-  for (const nodeModulesDir of lookup ?? nodeModulesPaths(fromDir)) {
+  for (const nodeModulesDir of lookup ?? [...nodeModulesPaths(fromDir), ...atCwd(behind)]) {
     if (!climbs && !vfs.statSyncOrNull(nodeModulesDir)?.isDirectory) continue;
     const exported = resolvePackageExports(vfs, pkgCache, nodeModulesDir, specifier, fromFile, esm);
     if (exported !== null) {
@@ -661,21 +667,15 @@ function resolveBareSpecifier(
     if (candidateStat?.isDirectory) {
       const directory = resolveAsDirectory(vfs, pkgCache, candidate, order);
       if (directory !== null) return directory;
+      // A `main` that names no file ends the search (Node `tryPackage`, `legacyMainResolve`).
+      const pkgPath = joinPath(candidate, 'package.json');
+      const pkg = vfs.existsSync(pkgPath) ? readPackageJson(vfs, pkgCache, pkgPath) : {};
+      const main = pickMainEntry(pkg, order.useModuleField);
+      if (main && esm) return null;
+      if (main) throw mainNotFound(joinPath(candidate, main), candidate, specifier);
     }
   }
   return null;
-}
-
-function nodeModulesPaths(fromDir: string): readonly string[] {
-  const paths: string[] = [];
-  let dir = normalizePath(fromDir);
-  while (true) {
-    if (basename(dir) !== 'node_modules') paths.push(joinPath(dir, 'node_modules'));
-    if (dir === '/') return paths;
-    const parent = dirname(dir);
-    if (parent === dir) return paths;
-    dir = parent;
-  }
 }
 
 function hasTrailingDirectorySegment(specifier: string): boolean {
@@ -774,7 +774,7 @@ function noTarget(vfs: ModuleTree, path: string, specifier: string, from: string
     : importFindsNone(path, from, path.endsWith('/') || vfs.statSyncOrNull(path)?.isDirectory);
 }
 
-/** Package-map targets are URLs, not legacy file-or-directory specifiers. */
+/** A URL (a package-map target, an `import` URL): its file, never a legacy file-or-directory guess. */
 function resolveExactPackageTarget(vfs: ModuleTree, targetPath: string): string | null {
   const isFile = !targetPath.endsWith('/') && vfs.statSyncOrNull(targetPath)?.isFile;
   return isFile ? targetPath : null;
@@ -946,7 +946,7 @@ function substituteStar(node: ExportsField, star: string): ExportsField {
 }
 
 function pickMainEntry(pkg: PackageJson, useModuleField: boolean): string | null {
-  if (pkg.main) return pkg.main;
+  if (pkg.main) return typeof pkg.main === 'string' ? pkg.main : null;
   if (useModuleField && pkg.module) return pkg.module;
   return null;
 }

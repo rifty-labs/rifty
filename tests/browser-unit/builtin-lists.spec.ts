@@ -61,6 +61,7 @@ const TOOLCHAIN_GLOBALS = ['Symbol(rifty.runtime-js.sandbox-toolchain.v1)'];
 const workspacePath = process.cwd().replaceAll('\\', '/');
 /** Live Node's, of a file: `-e` and stdin put `require`, `module`, … on the global. */
 let nodeGlobals: readonly string[];
+let nodeBuiltins: readonly string[];
 let nodeBase64: readonly unknown[];
 let nodeCalls: string;
 test.beforeAll(() => {
@@ -69,8 +70,11 @@ test.beforeAll(() => {
   const out = execFileSync(process.execPath, ['list.cjs'], { cwd: root }).toString();
   nodeCalls = execFileSync(process.execPath, ['-p', base64Calls]).toString().trim();
   rmSync(root, { recursive: true });
-  ({ globals: nodeGlobals, base64: nodeBase64 } = JSON.parse(out) as Lists);
+  ({ globals: nodeGlobals, builtins: nodeBuiltins, base64: nodeBase64 } = JSON.parse(out) as Lists);
 });
+/** Those listed with `node:`, the only name they have: a bare `sqlite` or `test` is a package's. */
+const schemeOnly = (builtins: readonly string[]): readonly string[] =>
+  builtins.filter((name) => name.startsWith('node:')).sort();
 const expectGlobals = (
   { globals, inherited, plainConstructor, base64 }: Lists,
   extra: readonly string[],
@@ -156,7 +160,10 @@ next(() => spawn('node', ['list.cjs'], { stdio: 'inherit' }))
     for (const list of lists) expect(list).toEqual(lists[0]);
     for (const name of ['child_process', 'worker_threads', 'vm', 'wasi', 'net', 'http', 'https'])
       expect(lists[0]?.builtins).toContain(name);
-    expect(lists[0]?.builtins.at(-1)).toBe('sqlite');
+    // Declared absent (compat modules.md): `node:sea`.
+    expect([...schemeOnly(lists[0]?.builtins ?? []), 'node:sea'].sort()).toEqual(
+      schemeOnly(nodeBuiltins),
+    );
     for (const list of lists) expectGlobals(list, [], ['Navigator']);
   } finally {
     await closeOwner(page);
@@ -327,7 +334,7 @@ async function noCoiLists(page: Page): Promise<{ coi: boolean; lists: Lists[] }>
 
 /**
  * Its lists name the same groups in the same order, so a no-COI program sees the COI order
- * without `sqlite`, which no-COI does not carry. A program can read the order:
+ * without `node:sqlite`, which no-COI does not carry. A program can read the order:
  * `module.builtinModules`.
  */
 test('the no-COI toolchain carries the builtins of a COI project in the same order; its program and its children have the global names of Node', async ({
@@ -349,8 +356,8 @@ test('the no-COI toolchain carries the builtins of a COI project in the same ord
   } finally {
     await closeOwner(page);
   }
-  expect(coiList.at(-1)).toBe('sqlite');
-  const expected = coiList.slice(0, -1);
+  expect(coiList).toContain('node:sqlite');
+  const expected = coiList.filter((name) => name !== 'node:sqlite');
 
   const onCoiHost = await noCoiLists(page);
   expect(onCoiHost.coi).toBe(true);

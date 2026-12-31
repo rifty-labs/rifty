@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { RegistryClient, computeIntegrity } from '@riftydev/npm-client';
 import { type ProcessExit, Shell } from '@riftydev/shell';
-import { createMemoryFs } from '@riftydev/vfs/internal';
+import { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } from '@riftydev/vfs/internal';
 import { registerBuiltins } from '../../../packages/io/src/index.ts';
 import {
   TAR_TRAILER,
@@ -174,9 +174,12 @@ export async function npmBesideRifty(
         if (entry.isDirectory()) continue;
         const path = join(entry.parentPath, entry.name);
         // A command may be a link to nothing.
-        after[path.slice(cwd.length + 1)] = await readFile(path, 'utf8').catch(() => '');
-        if (entry.isSymbolicLink())
-          commands[path.slice(cwd.length + 1)] = LAUNCHED.exec(await readlink(path))?.[1] ?? '?';
+        const at = path.slice(cwd.length + 1);
+        after[at] = await readFile(path, 'utf8').catch(() => '');
+        if (!entry.isSymbolicLink()) continue;
+        const target = await readlink(path);
+        if (at.includes('/.bin/')) commands[at] = LAUNCHED.exec(target)?.[1] ?? '?';
+        after[at] = `-> ${target}`;
       }
       for (const log of await readdir(`${cwd}-logs`)) {
         const text = await readFile(join(`${cwd}-logs`, log), 'utf8');
@@ -215,7 +218,10 @@ export async function npmBesideRifty(
     urls: string[] = [],
   ): Promise<RiftyProject> => {
     const open = async (stored: { files: Files; links: Files } = { files: {}, links: {} }) => {
-      const { vfs, fsSync: fileSystem } = createMemoryFs();
+      const memory = createMemoryFs();
+      // As the product's: a path goes through links.
+      const fileSystem = new LinkResolvingFsSync(memory.fsSync);
+      const vfs = new LinkResolvingVfs(memory.vfs, fileSystem);
       await vfs.mkdir('/project', { recursive: true });
       const write = async (files: Files) => {
         for (const [path, text] of Object.entries(files)) {
@@ -243,7 +249,12 @@ export async function npmBesideRifty(
           _name: string,
           command: string,
           ctx: Parameters<typeof runNestedShellCommand>[2],
-        ) => runNestedShellCommand(new Shell({ cwd: ctx.cwd, env: ctx.env }), command, ctx),
+        ) =>
+          runNestedShellCommand(
+            new Shell({ cwd: ctx.cwd, env: ctx.env, fileSystem }),
+            command,
+            ctx,
+          ),
         packageScripts: {
           run: async (
             command: string,
@@ -289,10 +300,11 @@ export async function npmBesideRifty(
         const commands = Object.entries(links)
           .filter(([path]) => path.includes('/.bin/'))
           .map(([path, target]) => [path, LAUNCHED.exec(target)?.[1] ?? '?']);
+        const shown = Object.entries(links).map(([path, target]) => [path, `-> ${target}`]);
         return outcome(
           exitCode,
           `${stdout}${stderr}`,
-          { ...files, ...links },
+          { ...files, ...Object.fromEntries(shown) },
           Object.fromEntries(commands),
         );
       };
@@ -332,21 +344,26 @@ export async function npmBesideRifty(
   };
 }
 
+type Bundled = Readonly<Record<string, object & { readonly bundled?: Bundled }>>;
 type Manifest = Readonly<Record<string, unknown>> & {
   readonly bundleDependencies?: readonly string[];
 };
 
-/** What is bundled is `<name>@1.0.0` with the fields `bundled` has for it. */
+/** What is bundled is `<name>@1.0.0` with the fields `bundled` has for it; theirs is inside it. */
 export function tarballOf({ bundled, ...manifest }: Manifest): Promise<Uint8Array> {
   const files: Record<string, string> = {
     'package.json': JSON.stringify(manifest),
     'index.js': `// ${manifest.version}\n`,
   };
-  for (const name of manifest.bundleDependencies ?? []) {
-    const fields = (bundled as Readonly<Record<string, object>> | undefined)?.[name];
-    const inside = { name, version: '1.0.0', ...fields };
-    files[`node_modules/${name}/package.json`] = JSON.stringify(inside);
-  }
+  const add = (dir: string, names: readonly string[], all: Bundled = {}) => {
+    for (const name of names) {
+      const { bundled: within, ...fields } = all[name] ?? {};
+      const inside = { name, version: '1.0.0', ...fields };
+      files[`${dir}node_modules/${name}/package.json`] = JSON.stringify(inside);
+      add(`${dir}node_modules/${name}/`, Object.keys(within ?? {}), within);
+    }
+  };
+  add('', manifest.bundleDependencies ?? [], bundled as Bundled);
   const members = Object.entries(files).flatMap(([file, text]) => {
     const body = new TextEncoder().encode(text);
     return [buildHeader(`package/${file}`, body.length), padToBlock(body)];

@@ -1,0 +1,1 @@
+- no-COI: the refusal of a `node` behind one that exited with an open `await` names a `finally` block that awaits.

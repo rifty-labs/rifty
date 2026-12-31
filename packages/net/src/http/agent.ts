@@ -20,15 +20,16 @@ import { type TransportExchange, transportExchange } from './client-connection.t
 import { invalidArgType, outOfRange } from './client-headers.ts';
 import { connected, kFamily, loopTask } from './client-socket.ts';
 import { ConnectRefusal, connectRefusal } from './connect-options.ts';
-import { carriesBytes, httpParser } from './own-socket.ts';
+import { httpParser } from './own-socket.ts';
 import {
   type ProxyConfig,
   checkShouldUseProxy,
   kProxyConfig,
   parseProxyConfigFromEnv,
 } from './proxy-config.ts';
-import { connectOptions } from './socket-peer.ts';
+import { connectOptions, ownTls } from './socket-peer.ts';
 import { Socket } from './socket.ts';
+import { carriesBytes, theirSocket } from './their-socket.ts';
 
 type Options = Record<string, unknown>;
 const kRequestOptions = Symbol('requestOptions');
@@ -255,36 +256,49 @@ let connecting: { exchange: TransportExchange; oncreate: Callback; created(): bo
  */
 export function connectExchange(agent: AgentInstance, args: unknown[], tls: boolean): object {
   const current = connecting;
+  const viaProxy = (options: Options) =>
+    (!tls || (options.protocol || agent.protocol) === 'https:') &&
+    checkShouldUseProxy(agent[kProxyConfig], options);
+  if (tls) {
+    // Inside the project TLS is the program's own, over bytes (ADR-0739).
+    const options: Options & { [kRequest]?: unknown } = { ...connectOptions(args, tls) };
+    delete options[kRequest];
+    if (ownTls(options) && !viaProxy(options))
+      return (loadBuiltin('tls') as { connect(options: Options): object }).connect(options);
+  }
   if (current === undefined) {
     // No request waits for it here: a socket like any other.
     const options: Options & { [kRequest]?: unknown } = { ...connectOptions(args, tls) };
     delete options[kRequest];
-    if (checkShouldUseProxy(agent[kProxyConfig], options)) throw proxied();
+    if (viaProxy(options)) throw proxied();
     return Socket.open(options, tls, tls ? undefined : args.at(-1));
   }
   const { exchange, oncreate } = current;
   let options = connectionOptions(args, tls);
+  // At a path the connection is bytes.
+  if (!tls && options.path && !viaProxy(options))
+    return Socket.open(options, false, args.at(-1) === oncreate ? undefined : args.at(-1));
   // internal/tls/wrap.js:1725: defaults precede even an own undefined.
   if (tls && exchange.readEnv?.().NODE_TLS_REJECT_UNAUTHORIZED === '0')
     options = { rejectUnauthorized: false, ...options };
+  const listener = args.at(-1);
+  const theirs = theirSocket(options, tls, tls || listener === oncreate ? undefined : listener);
+  if (theirs) return theirs;
   // `_http_agent.js:237`: a request the agent's `proxyEnv` proxies connects to the proxy.
-  const unsupported =
-    (!tls || (options.protocol || agent.protocol) === 'https:') &&
-    checkShouldUseProxy(agent[kProxyConfig], options)
-      ? proxied()
-      : connectRefusal(
-          options,
-          exchange,
-          tls,
-          typeof args[0] === 'string' && options.path ? options : agent.options,
-        );
+  const unsupported = viaProxy(options)
+    ? proxied()
+    : connectRefusal(
+        options,
+        exchange,
+        tls,
+        typeof args[0] === 'string' && options.path ? options : agent.options,
+      );
   const { socket, refusal } = exchange.mint(
     options.timeout as number | undefined,
     unsupported,
     tls,
   );
   socket[kFamily] = options.family;
-  const listener = args.at(-1);
   // net.connect's listener and socket observers hear the same event. Non-proxied
   // https.js:367 calls tls.connect(options) without the agent's callback.
   const callback = !tls && typeof listener === 'function' && listener !== oncreate;

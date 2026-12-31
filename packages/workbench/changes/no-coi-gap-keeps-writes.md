@@ -1,0 +1,1 @@
+- No-COI project commands keep their file changes in memory and on OPFS when an uncaught `NotImplementedError` ends the program. The command still reports the gap and replaces its Worker, including on Stop during the save. A failed save appears in `effects.persistence` alongside the original error.

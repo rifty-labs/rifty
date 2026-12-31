@@ -89,8 +89,7 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `require('./b.cjs')`, `delete require.cache[…]` of it, then `import('./a.cjs')` whose text is `module.exports =
   require('./b.cjs')`: `b.cjs` runs again, its values; Node does not run it, the default is `{}` and each name `undefined`
   (2026-12-27, live Node v24.16.0; `main` too).
-- a package whose `main` names no file and that has no `index.js`: `require` goes on to a copy in a `node_modules` above and
-  loads it; Node stops, `MODULE_NOT_FOUND`. `import` goes on too, also for a missing `pkg/sub.js`: Node
+- `import` of a `pkg/sub.js` the nearest `pkg` lacks goes on to a copy in a `node_modules` above and loads it; Node
   `ERR_MODULE_NOT_FOUND` (this and the next three: random programs against live Node v24.16.0, PR #1818, 2026-12-27; `main` too).
 - `createRequire('/dir')` of a directory, no slash at the end: looks in it; Node takes it for a file's name, looks beside it.
 - a link put where a directory was whose files were loaded: the link is followed; Node keeps the real path it knew (`toRealPath`).
@@ -149,8 +148,12 @@ Loud (throws where Node loads, or Node's error under another text):
   `ERR_REQUIRE_ESM_RACE_CONDITION`; Node `ERR_REQUIRE_ASYNC_MODULE` again (PR #1720 review, 2026-12-27; `main` too).
 - `node f.mjs` whose preload caught `require('./f.mjs')`'s refusal, then rewrote the file: the new text runs, without
   hooks; Node runs the text it has read (same review; `main` too).
+- `format: 'commonjs'` a load hook gives a `data:` URL: the text runs; Node `MODULE_NOT_FOUND` (PR #2027 review).
+- Under load hooks a module whose link failed keeps its text: the next `import()` of the URL fails again; Node asks the
+  hooks once more and takes a mended source (same review; a file too).
+- `require.resolve(x, { paths })` and `require(x)` keep their answers apart: with a relative `NODE_PATH` and a `chdir`
+  between them the second looks anew; Node gives the first answer (same review).
 - `%00` in a specifier: `ERR_MODULE_NOT_FOUND`; Node `ERR_INVALID_ARG_VALUE`.
-- `import('data:…')`: `UNSUPPORTED_PROTOCOL` (Node runs it).
 - `import` of a `.js` whose hook compiles it to ES module text: `ERR_REQUIRE_CYCLE_MODULE` as in Node, but
   the text's body has run by then (Node: not run) (PR #1059 review).
 - `exports` targets, silent where a file loads (PR #1387 review, 2026-12-24, parity runner, installed package and own name

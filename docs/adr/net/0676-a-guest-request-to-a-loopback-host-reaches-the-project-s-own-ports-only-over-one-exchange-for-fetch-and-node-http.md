@@ -16,8 +16,10 @@ flattened to an object, a server process's death unseen.
 ## Decision
 
 1. **One exchange.** `exchangeWithPort` (net) serves `http.request` and `fetch`: the registry, a
-   sibling realm, `ECONNREFUSED`. Every spelling of loopback (`localhost`, `127.0.0.0/8`,
-   `0.0.0.0`, `::1`, mapped IPv4) names the project; `*.localhost` does not. `fetch` gets it through io's seam
+   sibling realm, `ECONNREFUSED`. Every spelling of loopback (`localhost`, `localhost.`, `127.0.0.0/8`,
+   `0.0.0.0`, `::1`, `::`, mapped IPv4) names the project: one expression in io, `loopbackHost`, which the
+   script of a preview page takes too. `*.localhost` does not: it is the one name by which a program
+   reaches the user's machine, and Node's own answer to it depends on the machine's resolver. `fetch` gets it through io's seam
    (`registerHttpExchange`): runtime-js imports no net, and an entry without net names the
    capability (ADR-0622).
 2. **undici's algorithm, not ours.** Generated beside the class graph (ADR-0541), over its
@@ -25,8 +27,8 @@ flattened to an object, a server process's death unseen.
    is the only rifty part: it plays undici's `Dispatcher`. Redirects, decoding, CORS mode, errors
    (`fetch failed`, `terminated` and their causes) and body rules are upstream's.
    npm `undici` is not on this route: its own `Agent` dials `net.connect` (ADR-0689).
-3. **Sibling realms.** Replaces ADR-0180 D1–D3 (the preview frames; the probe window and
-   first-acceptor rule stay). The request goes out on the port's own channel, everything after on
+3. **Sibling realms.** Replaces ADR-0180 D1–D3 (the preview frames; the
+   first-acceptor rule stays). The request goes out on the port's own channel, everything after on
    the exchange's: no correlation ids in body frames. A sender is at most 2.5 MiB ahead of its
    reader's `pull`s, both directions: Node's kernel takes about that, and a process that gave a
    smaller answer ends without waiting for its reader (ADR-0644). Every bound port
@@ -46,9 +48,11 @@ flattened to an object, a server process's death unseen.
    `accept-encoding`, `connection`, `content-length`, `dnt`, `host`, `user-agent`: the browser sends its own
    or none and the server's answer is the same, so they are dropped and a process warning
    (`RIFTY_FETCH_HEADER`) says so once per name. `cookie`, `origin`, `referer`, `expect` and the
-   rest carry meaning the caller would lose: they still reject. On a loopback request nothing is
+   rest carry meaning the caller would lose: they still reject (`cookie`, `origin`, `referer` no longer, since
+   2026-12-29: ADR-0541). On a loopback request nothing is
    forbidden.
-6. `https:` loopback goes outside, as `https.request` does: rifty serves no TLS (ADR-0181).
+6. `https:` loopback goes outside, as `https.request` does: rifty serves no TLS (ADR-0181). Corrected by ADR-0739: it goes to
+   the project's port too, by a TLS client that checks the certificate.
 
 ## Consequences
 
@@ -60,7 +64,7 @@ flattened to an object, a server process's death unseen.
   client asks for the holder every 500 ms until it has the answer's head, and the holder by a `probe` frame. One
   that let go is `read ECONNRESET`; the run that has the port but never heard the request (it opened
   its channel after) gets it again, as in ADR-0671; without the table that is a reset too. Nobody
-  there: `ECONNREFUSED`, at once with the table, after 500 ms without. Rejected: one waiting request for the lock instead of the
+  there: `ECONNREFUSED`, at once (ADR-0180 D2). Rejected: one waiting request for the lock instead of the
   questions. Node 24.16 never grants it when the thread that holds the lock is terminated.
 - **No request runs twice for a lost frame.** A page loses the `BroadcastChannel` messages that come while a debugger
   pauses it; a Worker loses none. A realm numbers its first frames; the server keeps, for a client's realm, the number
@@ -69,10 +73,10 @@ flattened to an object, a server process's death unseen.
   hang up`. A `head` names its realm as an `accept` does, which may be the one lost. The preview's bridge then asks a `GET` or `HEAD` of a page once more, as a browser does where a connection
   it had ends without an answer; Node's client repeats nothing. Rejected: the ids of the requests that ran, for a
   time (a pause has no end), or until the client confirms (a frame more for each request).
-  Not cured (`backlog/net/preview-messages-in-a-debugger-pause.md`): a `chunk` or `end` lost behind the head, a server
-  that closed as its answer without a body was lost, and a port that changes hands without a table.
+  It does not cure a `chunk` or `end` lost behind the head, a server that closed as its answer without a body was
+  lost, and a port that changes hands without a table: a page's bridge loses none of them where it may have a Worker (ADR-0740).
 - no-COI: a request in the turn of `listen(port)` waits for this realm's open claim (ADR-0186); one
-  from another realm inside that 100 ms window is refused, where Node has bound already.
+  from another realm finds the lock asked for in that turn (ADR-0180 D2).
 - npm `undici` goes over a socket of its own (ADR-0689). undici's connection pool is not carried. A streamed upload
   connects once it has its first bytes: undici connects first, so its refusal does not wait.
 

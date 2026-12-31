@@ -1,0 +1,8 @@
+undici6 /chat hello 200000 1000 bye true
+undici7 /chat hello 200000 1000 bye true
+undici8 /chat hello 200000 1000 bye true
+upgrade websocket s3pPLMBiTxaQ9kYGzzhZRbK+xOo=
+a burst: end close HTTP/1.1 101 Switching Protocols 810141
+a burst, paused: resumed end close HTTP/1.1 101 Switching Protocols 810141
+a refusal, the end later: end close HTTP/1.1 401 No 6e6f
+a refusal, paused: resumed end close HTTP/1.1 401 No 6e6f

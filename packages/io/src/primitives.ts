@@ -36,6 +36,7 @@ export {
   type PreviewOpenerQuestion,
   type PreviewTransportErrorSource,
 } from './preview-protocol.ts';
+export { loopbackHost } from './loopback-host.ts';
 export { cpuWaits } from './util/cpu-time.ts';
 export { bufferConstants, kMaxLength, kStringMaxLength } from './buffer-limits.ts';
 export {
@@ -49,7 +50,9 @@ export { SIGNALS, type SignalName, isSignalName, signalName, signalNames } from 
 export {
   HOST_BROADCAST_CHANNEL,
   channelNameFor,
+  isOwnTarget,
   openHostBroadcastChannel,
+  ownTarget,
 } from './host-broadcast-channel.ts';
 export {
   DEFAULT_GUEST_MAX_CPUS,
@@ -76,6 +79,7 @@ export {
   ownsPort,
   portBind,
   portOwner,
+  portProject,
   portTableForWorker,
   takePort,
 } from './port-table.ts';

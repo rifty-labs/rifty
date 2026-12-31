@@ -44,19 +44,41 @@ export type FileExecutor = (
  */
 export async function runFile(
   fs: FsSync,
-  execBin: FileExecutor,
+  execBin: FileExecutor | undefined,
   execSh: FileExecutor,
-  own: { readonly node: ShellCommand | undefined; readonly sh: ShellCommand },
+  own: {
+    readonly node: ShellCommand | undefined;
+    readonly sh: ShellCommand;
+    readonly bash: ShellCommand;
+  },
   cmd: string,
   file: Admitted,
   args: string[],
   ctx: CommandContext,
   externalNpx: boolean,
+  diagnostic?: { where: string; name?: string },
 ): Promise<ShellCommandResult> {
   const { path } = file;
-  const started = startFile(fs, file, args, ctx, externalNpx);
+  const noExecutor = () => {
+    ctx.stderr.write(`${cmd}: cannot execute ${path}: no Node executor configured\n`);
+    return 126;
+  };
+  let started: ReturnType<typeof startFile>;
+  try {
+    started = startFile(fs, file, args, ctx, externalNpx);
+  } catch (error) {
+    if (!execBin && error instanceof NotImplementedError) return noExecutor();
+    throw error;
+  }
+  if (!execBin && (started.kind === 'sh' || started.kind === 'sh-words')) return noExecutor();
   switch (started.kind) {
+    case 'denied':
+      ctx.stderr.write(`${diagnostic?.where ?? ''}${file.spelled}: Permission denied\n`);
+      return 126;
+    case 'bash':
+      return own.bash([...started.argv], { ...ctx, argv0: cmd, executable: started.path });
     case 'node':
+      if (!execBin) return noExecutor();
       if (started.options.length === 0) {
         const [spelled, ...rest] = started.argv;
         return execBin(nodeEntry(fs, ctx.cwd, spelled!), rest, ctx, spelled);
@@ -83,6 +105,13 @@ export async function runFile(
       ctx.stderr.write(envMissMessage(started.program, started.denied));
       return started.denied ? 126 : 127;
     case 'no-interpreter':
+      if (started.interpreter.endsWith('\r')) {
+        const prefix = diagnostic?.name ? `${diagnostic.name}: ` : '';
+        ctx.stderr.write(
+          `${prefix}${cmd}: ${started.interpreter.slice(0, -1)}^M: bad interpreter: No such file or directory\n`,
+        );
+        return 126;
+      }
       // `/bin/sh` (dash) reports the failed execve as a miss: 127.
       ctx.stderr.write(
         `${cmd}: ${started.interpreter}: bad interpreter: No such file or directory\n`,

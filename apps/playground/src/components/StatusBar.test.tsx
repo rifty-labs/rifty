@@ -116,6 +116,18 @@ describe('StatusBar project surface', () => {
     expect(html).toContain('main');
     expect(html).toContain('rifty-git branch');
   });
+  it('explains an unavailable workspace without telling the user to stop an idle project', () => {
+    const html = renderToString(() =>
+      StatusBar({
+        ...base,
+        onExport: () => {},
+        exportDisabled: true,
+        exportTitle: 'Export is unavailable until the workspace is ready.',
+      }),
+    );
+    expect(html).toContain('until the workspace is ready');
+    expect(html).not.toMatch(/stop/i);
+  });
 });
 
 describe('StatusBar degraded memory mode', () => {

@@ -11,7 +11,7 @@ import type {
 } from '../glue/pty-protocol.ts';
 import { type ForegroundChildHandle, runForegroundChild } from '../glue/run-foreground-child.ts';
 import { inspectOwnerPtyFrame, inspectPagePtyFrame } from '../workbench/owner-protocol-pty.ts';
-import { createProjectTerminal } from '../workbench/project-terminal.ts';
+import { ClosedHandleError, createProjectTerminal } from '../workbench/project-terminal.ts';
 import type { ReserveOwnerChildAdmission } from './owner-child-admission.ts';
 import { type DevServerChildHandle, createOwnerChildDevServer } from './owner-child-dev-server.ts';
 import { createPtyServer } from './pty-server.ts';
@@ -1294,6 +1294,37 @@ describe('pty-server', () => {
     });
     return { server, terminal };
   }
+
+  it('a resize overtaken by exit reports a closed run and leaves the terminal usable', async () => {
+    let resize: Promise<unknown> | undefined;
+    const client = createPtyClient({
+      send: (frame) => queueMicrotask(() => void server.handleFrame(frame)),
+    });
+    const server = createPtyServer({
+      makeShell: () => new Shell({ cwd: '/', env: {} }),
+      send: (frame) =>
+        queueMicrotask(() => {
+          // The page loses the preview while the owner's exit frame is in transit.
+          if (frame.type === 'pty:exit')
+            resize = terminal.resize(100, 30).catch((error: unknown) => error);
+          client.onFrame(frame);
+        }),
+    });
+    const terminal = createProjectTerminal({
+      id: 's1',
+      port: { ...client, closed: new Promise(() => {}), isAlive: () => true },
+    });
+    try {
+      const run = terminal.run('echo done');
+      await run.exited;
+      expect(await resize).toBeInstanceOf(ClosedHandleError);
+      await run.close();
+      await expect(terminal.resize(100, 30)).resolves.toBeUndefined();
+    } finally {
+      await terminal.close();
+      await server.close();
+    }
+  });
 
   // A user hang-up is a close that succeeds, whenever it lands.
   it.each([

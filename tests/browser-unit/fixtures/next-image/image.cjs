@@ -36,13 +36,17 @@ async function ask(origin) {
   const urls = [...page.matchAll(/\/_next\/image\?[^" ]+/g)].map(([url]) =>
     url.replaceAll('&amp;', '&'),
   );
-  for (const url of new Set(urls))
+  // Twice: the second time from the copy Next keeps on the disk.
+  for (const url of [...new Set(urls), ...new Set(urls)])
     for (const accept of ['*/*', 'image/avif,image/webp,*/*']) {
       const answer = await fetch(new URL(url, origin), { headers: { accept } });
       const bytes = Buffer.from(await answer.arrayBuffer());
       const { format, width, height } = await sharp(bytes).metadata();
       const type = answer.headers.get('content-type');
-      console.log(`${url} ${answer.status} ${type} ${format} ${width}x${height} ${bytes.length}`);
+      const cache = answer.headers.get('x-nextjs-cache');
+      console.log(
+        `${url} ${answer.status} ${type} ${format} ${width}x${height} ${bytes.length} ${cache}`,
+      );
     }
   const original = await fetch(new URL('/p.png', origin));
   console.log(`/p.png ${original.status} ${(await original.arrayBuffer()).byteLength}`);
@@ -67,7 +71,10 @@ if (process.argv[2] === 'make') {
     asked = true;
     ask(`http://localhost:${port}/`)
       .catch((error) => console.log(error, log))
-      .finally(() => next.kill());
+      .finally(() => {
+        if (log.includes('⨯')) console.log(log);
+        next.kill();
+      });
   };
   next.stdout.on('data', read);
   next.stderr.on('data', read);

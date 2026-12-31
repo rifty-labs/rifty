@@ -27,15 +27,15 @@ import { expect, test } from './fixtures/test.ts';
  * Owner realm's requests: each realm has its own Resource Timing buffer; the owner Worker's is
  * read through the native `WorkerGlobalScope` getter (its `globalThis.performance` is Node's). The
  * page's are in the page's buffer, a child's in the child's. The owner's also holds the child
- * Worker's script and the child module the owner caches for its children (its composition's
- * `childEntry`: the set's `no-coi-frontend-build-child.ts` and its zlib group) with all it imports: a
+ * Worker's script and the child module the owner caches for its children (the child stage's: the
+ * set's `no-coi-frontend-build-child.ts` and its zlib group) with all it imports: a
  * capability that module imports stays in its owner row.
  *
  * Rows: a pinned list (`STILL_FETCHED`), not `test.fail`: each row is a plain assertion over one
  * run whose build, `dist` and buffer were asserted first; `test.fail` would count a broken build as
  * the expected failure.
- * Node ran the lock's native esbuild 0.28.2 and Rollup 4.70.1; rifty its no-COI substitutes,
- * esbuild-wasm 0.28.0 and `@rollup/wasm-node` 4.70.1.
+ * Node ran the lock's native esbuild 0.28.2 and Rollup 4.70.1; rifty its substitutes of the
+ * same versions, esbuild-wasm and `@rollup/wasm-node`.
  * The same set without zlib (`no-coi-frontend-build-no-zlib-worker.ts`: `zlibAbsent` in owner and child; user,
  * 2026-12-19: zlib is the host's choice): a project with `build.reportCompressedSize: false` builds
  * as Node's; under Vite's default config the build ends as Node's does when `zlib.gzip` throws there.

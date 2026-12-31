@@ -397,6 +397,10 @@ function inspectSnapshot(value: unknown): VfsSnapshotFrame {
   return snapshot as unknown as VfsSnapshotFrame;
 }
 
+function excludedDir({ kind, path }: VfsSnapshotEntry): boolean {
+  return kind === 'dir' && SNAPSHOT_EXCLUDE_DIRS.includes(path.slice(path.lastIndexOf('/') + 1));
+}
+
 function inspectFileUpdate(body: Record<string, unknown>, from: number): void {
   exact(
     body,
@@ -404,7 +408,11 @@ function inspectFileUpdate(body: Record<string, unknown>, from: number): void {
     'owner project VFS file update',
   );
   inspectRevision(body);
-  if (body.treeRevision !== from + 1 || !Array.isArray(body.entries) || body.entries.length === 0) {
+  if (
+    (body.treeRevision as number) <= from ||
+    !Array.isArray(body.entries) ||
+    body.entries.length === 0
+  ) {
     throw invalid('owner project VFS file update');
   }
   let parent = absolutePath(body.root, 'owner project VFS update root');
@@ -415,13 +423,10 @@ function inspectFileUpdate(body: Record<string, unknown>, from: number): void {
     }
     if (index === body.entries.length - 1) {
       const inline = entry.size <= SNAPSHOT_MAX_CONTENT_BYTES;
-      if (entry.kind !== 'file' || inline !== (entry.content !== undefined)) {
+      if (entry.kind === 'file' ? inline !== (entry.content !== undefined) : excludedDir(entry)) {
         throw invalid('owner project VFS file update leaf');
       }
-    } else if (
-      entry.kind !== 'dir' ||
-      SNAPSHOT_EXCLUDE_DIRS.includes(entry.path.slice(parent.length + 1))
-    ) {
+    } else if (entry.kind !== 'dir' || excludedDir(entry)) {
       throw invalid('owner project VFS file update ancestor');
     }
     parent = entry.path;
@@ -436,7 +441,7 @@ function inspectDirVersionsUpdate(body: Record<string, unknown>, from: number) {
   );
   inspectRevision(body);
   const treeRevision = body.treeRevision as number;
-  if (treeRevision <= from || !Array.isArray(body.entries) || body.entries.length === 0) {
+  if (treeRevision <= from || !Array.isArray(body.entries)) {
     throw invalid('owner project VFS dir versions');
   }
   const root = absolutePath(body.root, 'owner project VFS dir versions root');
@@ -458,6 +463,7 @@ function inspectDirVersionsUpdate(body: Record<string, unknown>, from: number) {
   }
   return {
     treeRevision,
+    entries: seen.size,
     checkEndpoint(path: string) {
       const ancestors = excludedPathAncestors(root, path);
       if (ancestors === null || ancestors.some((dir) => !seen.has(dir))) {
@@ -486,6 +492,10 @@ function inspectState(frame: Record<string, unknown>): ProjectVfsStateMessage {
   const targetRevision = dirs?.treeRevision ?? inspectSnapshot(body).treeRevision;
   if (targetRevision < fromTreeRevision) throw invalid('owner project VFS state revision');
   if (!Array.isArray(frame.mutations)) throw invalid('owner project VFS state mutations');
+  // Below an excluded directory of the root no version changes that the page has: a fact alone.
+  if (dirs?.entries === 0 && frame.mutations.length === 0) {
+    throw invalid('owner project VFS dir versions');
+  }
 
   let priorRevision = fromTreeRevision;
   for (const value of frame.mutations) {

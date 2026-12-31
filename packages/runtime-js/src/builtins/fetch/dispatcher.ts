@@ -6,14 +6,17 @@
 import {
   type HttpExchange,
   type HttpExchangeAnswer,
+  type HttpExchangeOver,
   type HttpExchangeRequest,
   NotImplementedError,
   deferTask,
+  exchangeOver,
   httpExchange,
   isLoopbackUrl,
   primordials,
 } from '@riftydev/io';
 import { AbortController } from '@riftydev/io/internal/web-classes';
+import { invalidArgType } from '../../internal/node-received.ts';
 import { Buffer } from '../buffer.ts';
 import { holdHostIo } from '../host-async-hold.ts';
 import type { SameRealmCallbacks } from '../process-bootstrap-identity.ts';
@@ -24,23 +27,30 @@ import type { FetchClasses } from './generated/classes.js';
 export interface FetchCaller {
   readonly owner: SameRealmCallbacks | undefined;
   readonly end: AbortSignal | undefined;
+  /** The program's own `connect` is in place. */
+  readonly over?: HttpExchangeOver | undefined;
 }
 
 export type FetchTransport = (caller: FetchCaller, request: Request) => Promise<Response>;
 
 type Landed = (url: string | undefined) => void;
 
-/** `outsideHeaders`: what a browser request can carry of undici's. */
+/** `outside`: a redirect's request, through the browser. */
 export function createTransport(
   algorithm: FetchAlgorithm,
   classes: Pick<FetchClasses, 'getResponseState'>,
-  outsideHeaders: (request: HttpExchangeRequest) => [string, string][],
+  outside: (
+    exchange: HttpExchange,
+    request: HttpExchangeRequest,
+    caller: FetchCaller,
+  ) => Promise<HttpExchangeAnswer>,
 ): FetchTransport {
-  const send: HttpExchange = (request) => {
+  const send = (request: HttpExchangeRequest, caller: FetchCaller) => {
     // No net and no absence group in this realm.
     if (httpExchange === undefined) throw new NotImplementedError('fetch.loopback');
-    if (isLoopbackUrl(new URL(request.url))) return httpExchange(request);
-    return httpExchange({ ...request, headers: outsideHeaders(request) });
+    return isLoopbackUrl(new URL(request.url))
+      ? httpExchange(request)
+      : outside(httpExchange, request, caller);
   };
   return async (caller, asked) => {
     let last: string | undefined;
@@ -56,7 +66,11 @@ export function createTransport(
           handler.onError(error);
           return false;
         }
-        void new Exchange(algorithm.errors, request, caller).run(send, landed);
+        const untaken: HttpExchange = (it) => send(it, caller);
+        void new Exchange(algorithm.errors, request, caller).run((sent) => {
+          const over = caller.over ?? exchangeOver?.(new URL(sent.url));
+          return over ? over(sent, untaken) : untaken(sent);
+        }, landed);
         return true;
       },
     });
@@ -68,6 +82,24 @@ export function createTransport(
 
 /** Undici's `client-h1.js`: a zero length is sent only where a payload is expected. */
 const PAYLOAD_METHODS = new Set(['PUT', 'POST', 'PATCH', 'QUERY', 'PROPFIND', 'PROPPATCH']);
+
+/**
+ * Undici's `AsyncWriter.write`: a piece of a streamed body is as long as `Buffer.byteLength` counts
+ * (which refuses what is not a string or bytes) and goes out as `socket.write` takes it.
+ */
+function bytesOf(piece: unknown): Uint8Array {
+  if (Buffer.byteLength(piece as string) === 0) return new Uint8Array(0);
+  if (typeof piece === 'string') return Buffer.from(piece);
+  if (primordials.ArrayBufferIsView(piece)) {
+    const { buffer, byteOffset, byteLength } = piece as ArrayBufferView;
+    return new Uint8Array(buffer, byteOffset, byteLength);
+  }
+  throw invalidArgType(
+    '"chunk" argument',
+    'of type string or an instance of Buffer, TypedArray, or DataView',
+    piece,
+  );
+}
 
 /** Undici's, for the head and between two pieces of the body. */
 const TIMEOUT_MS = 300_000;
@@ -84,7 +116,7 @@ class Exchange {
   readonly #owner: FetchCaller['owner'];
   readonly #processEnd: FetchCaller['end'];
   readonly #connection = new AbortController();
-  #timer: ReturnType<typeof setTimeout> | undefined;
+  #timer: ReturnType<typeof globalThis.setTimeout> | undefined;
   #answered = false;
 
   constructor(errors: FetchAlgorithm['errors'], request: DispatchRequest, caller: FetchCaller) {
@@ -128,17 +160,17 @@ class Exchange {
       const closed = code === 'ECONNRESET' && syscall === undefined;
       this.#fail(closed ? new this.#errors.SocketError('other side closed') : error);
     } finally {
-      clearTimeout(this.#timer);
+      globalThis.clearTimeout(this.#timer);
       release();
       inFlight.delete(this);
       this.#processEnd?.removeEventListener('abort', close);
     }
   }
 
-  /** In place of the one before; the request holds the process, not its clock. */
+  /** In place of the one before; the request holds the process, not its clock. The program's timers, as undici's. */
   #limit(Expired: new () => Error): void {
-    clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.#fail(new Expired()), TIMEOUT_MS);
+    globalThis.clearTimeout(this.#timer);
+    this.#timer = globalThis.setTimeout(() => this.#fail(new Expired()), TIMEOUT_MS);
     (this.#timer as { unref?(): void }).unref?.();
   }
 
@@ -167,7 +199,15 @@ class Exchange {
       let chunk: Uint8Array | undefined;
       do {
         const { done, value } = await chunks.next();
-        chunk = done ? undefined : value;
+        if (done) chunk = undefined;
+        else
+          try {
+            chunk = bytesOf(value);
+          } catch (error) {
+            // As undici's `for await`: the source is closed before the refusal goes on.
+            await Promise.resolve(chunks.return?.()).catch(() => {});
+            throw error;
+          }
       } while (chunk?.byteLength === 0);
       written += chunk?.byteLength ?? 0;
       if (length !== null && (chunk === undefined ? written !== length : written > length))
@@ -186,7 +226,7 @@ class Exchange {
         pull: async (controller) => {
           try {
             // No answer is late while the upload waits for its own program.
-            if (!this.#answered) clearTimeout(this.#timer);
+            if (!this.#answered) globalThis.clearTimeout(this.#timer);
             const chunk = first ?? (await next());
             first = undefined;
             if (chunk !== undefined) controller.enqueue(chunk);
@@ -235,7 +275,7 @@ class Exchange {
       });
       if (run(() => resume()) === false && !signal.aborted) await resumed;
     };
-    clearTimeout(this.#timer);
+    globalThis.clearTimeout(this.#timer);
     if (signal.aborted) return void reader?.cancel().catch(() => {});
     request.onResponseStarted();
     const headers = [...answer.headers].flat().map((text) => Buffer.from(text, 'latin1'));
@@ -258,7 +298,7 @@ class Exchange {
           throw error;
         })
         .finally(release);
-      clearTimeout(this.#timer);
+      globalThis.clearTimeout(this.#timer);
       if (done || signal.aborted) break;
       await deliver(() =>
         request.onData(Buffer.from(value.buffer, value.byteOffset, value.byteLength)),

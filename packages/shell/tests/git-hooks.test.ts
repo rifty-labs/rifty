@@ -42,6 +42,12 @@ describe.each(['', '-a', '/repo/a.txt', '-o /repo/a.txt', '-i /repo/a.txt'])(
         exitCode: 0,
         stderr: expect.stringContaining('not set as executable'),
       });
+      // `chmod u-x`: the others' bits do not start it.
+      hook('/repo/.git/hooks/pre-commit', 0o655, 'exit 2');
+      expect(await commit()).toEqual({
+        exitCode: 0,
+        stderr: expect.stringContaining('not set as executable'),
+      });
       await shell.run('git config advice.ignoredHook false');
       expect(await commit()).toEqual({ exitCode: 0, stderr: '' });
       hook('/repo/.git/hooks/pre-commit', 0o755, 'echo pre');

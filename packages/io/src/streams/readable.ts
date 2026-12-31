@@ -32,6 +32,7 @@ import { readBuiltinUncached } from '../builtin-registry.ts';
 import { deferDestroyTick, deferTick, loopStopped, tickRefused } from '../deferral.ts';
 import { EventEmitter } from '../event-emitter.ts';
 import { resistingOnceOptions } from '../node-event-target-symbols.ts';
+import { queueMicrotask } from '../util/realm-timers.ts';
 import {
   type CallableStreamConstructor,
   initializeReadable,

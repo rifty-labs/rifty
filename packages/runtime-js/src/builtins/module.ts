@@ -15,6 +15,7 @@ import {
   isBuiltinSpecifier,
   isNodeBuiltinSpecifier,
   listBuiltins,
+  primordials,
 } from '@riftydev/io';
 import { createRequirePath } from '../internal/create-require-path.ts';
 import { invalidArgValue } from '../internal/node-received.ts';
@@ -58,6 +59,8 @@ export interface ModuleBinding {
   loading(): LoadingMembers;
   /** Holds Node's `requireDepth`. */
   readonly stats?: { depth: number };
+  /** Where `require` looks behind every `node_modules`. */
+  readonly globalPaths?: readonly string[];
   /** Imports a main Node's `run_main` gives the ES module loader (`.mjs`, `"type": "module"`), else false. */
   importMain?(filename: string): boolean;
   /** `prototype._compile` itself (no wrapper frame: V8 keeps 10 frames). */
@@ -195,6 +198,17 @@ export const WRAPPER = [
 const reflectApply = Reflect.apply;
 const arrayPush = Array.prototype.push;
 
+/** Node's `kFirstModuleParent`: written by `new Module` and `parent`'s setter, never a program's own key. */
+const parents = new primordials.SafeWeakMap<object, unknown>();
+/** The parent a module was made with or last given (`Require stack` walks it); undefined for any other value. */
+export const moduleParentOf = (module: unknown): unknown => parents.get(module as object);
+export function setModuleParent(module: object, parent: unknown): void {
+  // A `WeakMap` takes a symbol for a key; no property, Node's slot included, can be set on one.
+  if (typeof module === 'symbol')
+    throw new primordials.TypeError("Cannot create property 'parent' on symbol");
+  parents.set(module, parent);
+}
+
 const NO_LOADER = 'no loader registered — runtime-js worker bootstrap missing';
 
 /** A builtin request as rifty's resolver takes it: Node's, or an embedder's own (`rifty:host`). */
@@ -223,13 +237,15 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     Module: function (this: ModuleInstance, id = '', parent?: ModuleInstance | null) {
       this.id = id;
       (this as { path?: string }).path = pathModule.dirname(id);
-      this.exports = {};
-      Object.defineProperty(this, 'parent', {
+      // Node's `setOwnProperty`: defined over what the receiver has or inherits, not assigned.
+      primordials.ObjectDefineProperty(this, 'exports', {
         __proto__: null,
-        value: parent,
+        value: {},
         writable: true,
+        enumerable: true,
         configurable: true,
       } as PropertyDescriptor);
+      setModuleParent(this, parent);
       // Node `updateChildren`: any truthy `children`, through the primordial push.
       const siblings = parent?.children;
       if (siblings) reflectApply(arrayPush, siblings, [this]);
@@ -303,14 +319,11 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     constructor: { __proto__: null, get: () => M, configurable: false } as PropertyDescriptor,
     parent: {
       __proto__: null,
-      get: () => undefined,
+      get(this: unknown) {
+        return moduleParentOf(this);
+      },
       set(this: object, value: unknown) {
-        Object.defineProperty(this, 'parent', {
-          __proto__: null,
-          value,
-          writable: true,
-          configurable: true,
-        } as PropertyDescriptor);
+        setModuleParent(this, value);
       },
     } as PropertyDescriptor,
   });
@@ -330,8 +343,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
       _pathCache: Object.create(null),
       _extensions: binding.extensions,
     }),
-    // rifty searches none (backlog cjs-node-path).
-    globalPaths: [],
+    globalPaths: [...(binding.globalPaths ?? [])],
     isBuiltin,
     _findPath,
     _nodeModulePaths: nodeModulePaths,

@@ -7,7 +7,7 @@
 import { NotImplementedError, unpooledFromString } from '@riftydev/io';
 import { VfsError } from '@riftydev/vfs/internal';
 import type { Encoding } from './buffer.ts';
-import { validatedInteger } from './fs-arguments.ts';
+import { notBytes, validatedInteger } from './fs-arguments.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { type FdRecord, closeFd, fdTable, getFd, onFdFile, validatedFd } from './fs-fd.ts';
 import { type PathLike, asked, linked, pathToString, resolvePath } from './fs-path.ts';
@@ -435,7 +435,7 @@ export function writeSync(
     const bytes = unpooledFromString(data, enc);
     return record === null ? writeStdio(fd, bytes, pos) : writeBytesAt(record, bytes, pos);
   }
-  if (!isView(data)) throw new TypeError('data must be a string or Uint8Array');
+  if (!isView(data)) throw notBytes('buffer', data);
   let [offset, length, at] = [offsetOrPosition, lengthOrEncoding as unknown, position as unknown];
   // Node: an object — `null` too — is the options form; what follows it is not read.
   if (typeof offset === 'object')

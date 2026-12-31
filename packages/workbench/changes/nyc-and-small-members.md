@@ -1,0 +1,1 @@
+- `npm` that a program of an isolated page starts writes to a file its line redirects to (`nyc npm test > out.txt`); it ended with `Not implemented: process.stdout.file`.
