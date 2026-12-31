@@ -770,12 +770,7 @@ export interface TsLanguageServiceProviderOptions {
   beforeRequest?(): Promise<void>;
 }
 
-/**
- * Register all rifty-LS Monaco providers (hover / def / type-def / completions)
- * for `javascript` + `typescript`. Returns a disposer that unregisters every
- * provider (so the App effect can tear them down with the LS client — no leak,
- * no stale provider pointing at a disposed client).
- */
+/** Register rifty-LS providers for this editor binding. */
 export function registerTsLanguageServiceProviders(
   client: TsLanguageServiceProviderClient,
   bridge: EditorPathBridge,
@@ -784,6 +779,8 @@ export function registerTsLanguageServiceProviders(
   const disposables: monaco.IDisposable[] = [];
   const readyRequest = async <T>(request: () => Promise<T>): Promise<T> => {
     await options.beforeRequest?.();
+    // A switch can retire the binding while a request waits for project boot.
+    if (!disposables.length) throw new Error(DISPOSED_CLIENT_ERROR);
     return request();
   };
   const tsRequestOrReady = <T>(request: () => Promise<T>, fallback: T): Promise<T> =>

@@ -1,5 +1,5 @@
 /**
- * The editor's Preview button opens what the panel shows: here an API that listens first and the
+ * The editor view's preview link opens what the panel shows: here an API that listens first and the
  * page of the server it starts (`node api.js` spawning a dev server), then the port the user picked.
  */
 import { type Locator, type Page, expect, test } from '@playwright/test';
@@ -68,14 +68,21 @@ test('the editor’s Preview button opens the port the panel shows', async ({
     { timeout: 15_000 },
   );
   await expect(switcher).toHaveValue(String(PAGE), { timeout: 15_000 });
-  const editor = page
-    .locator('.rf-tabs__actions')
-    .getByRole('button', { name: 'Open preview in new tab' });
+  const openFromEditor = async () => {
+    await page.getByRole('button', { name: 'Maximize editor' }).click();
+    await expect(panel).toBeHidden();
+    const button = page
+      .locator('.rf-process')
+      .getByRole('button', { name: 'Open preview in new tab' });
+    const text = await opens(page, button);
+    await page.getByRole('button', { name: 'Restore editor layout' }).click();
+    return text;
+  };
   const own = panel.getByRole('button', { name: 'Open preview in new tab' });
   expect(await opens(page, own)).toBe('page');
-  expect(await opens(page, editor)).toBe('page');
+  expect(await openFromEditor()).toBe('page');
 
   await switcher.selectOption(String(API));
   expect(await opens(page, own)).toBe('{"api":true}');
-  expect(await opens(page, editor)).toBe('{"api":true}');
+  expect(await openFromEditor()).toBe('{"api":true}');
 });

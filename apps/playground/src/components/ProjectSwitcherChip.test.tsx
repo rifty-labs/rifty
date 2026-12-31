@@ -18,6 +18,17 @@ describe('ProjectSwitcherChip', () => {
     expect(html).toContain('data-dirty="true"');
   });
 
+  it('distinguishes a scratch from a saved project with the same display name', () => {
+    const props = { dirty: false, onOpen: () => {} };
+    const scratch = renderToString(() =>
+      ProjectSwitcherChip({ ...props, name: 'Node scratch', scratch: true }),
+    );
+    expect(scratch).toContain('rf-chip__scratch');
+    const saved = renderToString(() => ProjectSwitcherChip({ ...props, name: 'Node scratch' }));
+    expect(saved).not.toContain('rf-chip__scratch');
+    expect(saved).toContain('Node scratch');
+  });
+
   it('shows the project name and no dot when clean', () => {
     const html = renderToString(() =>
       ProjectSwitcherChip({
