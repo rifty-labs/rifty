@@ -31,6 +31,7 @@ import {
   assertNoLinkBelow,
   lacking,
   removeReplacedPackages,
+  treeReader,
   withoutUnlinked,
 } from './installed-tree-cleanup.ts';
 import {
@@ -555,12 +556,21 @@ export async function install(
   );
   const finished = new Set(proven);
   const toFill = new Map<string, Readonly<Record<string, Uint8Array>>>();
+  const scriptOwners = new Set(scriptedPackages(preparedPackages, lockfile).map((s) => s.owner));
+  const { locate } = treeReader(opts.vfs, opts.cwd);
+  // No record to go by: the disk, as npm; not where a script may not have finished, nor a link.
+  const unproven = async (path: string) =>
+    proof === null &&
+    !twinPaths.has(path) &&
+    !scriptOwners.has(path) &&
+    (await locate(path).catch(() => undefined))?.link === false; // no project yet: undefined
   for (const prepared of preparedPackages) {
     const { relativePath, package: pkg } = prepared;
-    if (replacesTree || relativePath.startsWith('node_modules/') || pkg.isInstalled) continue;
+    if (replacesTree || pkg.isInstalled) continue;
     // The record decided: it stays, or is cleared below, written whole and its scripts run again.
     if (proven.has(relativePath) || anew.has(relativePath)) continue;
-    const files = await lacking(opts.vfs, opts.cwd, prepared);
+    if (relativePath.startsWith('node_modules/') && !(await unproven(relativePath))) continue;
+    const files = await lacking(opts.vfs, opts.cwd, prepared, { locate });
     if (Object.keys(files).length === 0) finished.add(relativePath);
     else toFill.set(relativePath, files);
   }

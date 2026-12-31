@@ -204,20 +204,26 @@ export async function assertNoLinkBelow(
 }
 
 /**
- * What to write of a package below a linked directory. The same one that is there is the user's to
- * edit, as npm leaves it: only what it lacks, for an install that was cut off.
+ * What to write of a package below a linked directory, or of one without npm's record of the tree.
+ * The same one that is there is the user's to edit, as npm leaves it: only what it lacks, for an
+ * install that was cut off.
  */
 export async function lacking<T extends PlacedPackage>(
   vfs: Vfs,
   cwd: string,
   { relativePath, package: pkg }: PreparedInstallPackage<T>,
+  { locate }: Pick<ReturnType<typeof treeReader>, 'locate'> = treeReader(vfs, cwd),
 ): Promise<Record<string, Uint8Array>> {
   const manifest = pkg.files['package.json'];
   const wanted = manifest && identity(new TextDecoder().decode(manifest));
   const dir = joinPath(cwd, relativePath);
   if (!(await holds(vfs, dir, wanted))) return pkg.files;
+  // Not through a link: the link goes, what it led to is not the package's.
   const isThere = await Promise.all(
-    Object.keys(pkg.files).map((file) => vfs.exists(joinPath(dir, file))),
+    Object.keys(pkg.files).map(async (file) => {
+      const found = await locate(`${relativePath}/${file}`);
+      return found?.at === `${relativePath}/${file}` && !found.link;
+    }),
   );
   return Object.fromEntries(Object.entries(pkg.files).filter((_, index) => !isThere[index]));
 }
