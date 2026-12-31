@@ -43,6 +43,11 @@ Also open, same case (#1611 review, 2026-12-26):
   Reading B: progress follows what is on the disk, and a landing that carries earlier failures
   completes them. The user picks.
 
+Old bytes lost for good (#2207 review, 2026-12-31): `/log` (512 KB) is on the disk, room for 256 KB.
+`rename /log /log.1` is refused, its copy does not fit; then `/log` is written small, by itself, and lands
+over the only copy. After a reload `/log` has the 3 new bytes and `/log.1` is not there; the report names
+`/log.1` alone. `reference/refused-twin-batch-probes.md`, round 3, "the same with no twin at all".
+
 ## Question
 
 After a failed replica commit, what should a user and a guest program see (quota exhausted mid
