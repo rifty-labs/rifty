@@ -424,6 +424,7 @@ async function bootToolchainSandbox(
   const previews = createSandboxPreviews(`sdk-${crypto.randomUUID()}`, events.emit);
   let detachCurrent: () => void = () => {};
   let pendingWrites = 0;
+  let commands = 0;
   let unflushedMarker = false;
   let restarting = false;
   let disposed = false;
@@ -467,6 +468,15 @@ async function bootToolchainSandbox(
       throw error;
     } finally {
       pendingWrites -= 1;
+    }
+  }
+
+  async function trackedCommand<T>(operation: () => Promise<T>): Promise<T> {
+    commands += 1;
+    try {
+      return await trackedMutation(operation);
+    } finally {
+      commands -= 1;
     }
   }
 
@@ -612,7 +622,11 @@ async function bootToolchainSandbox(
         relaunch = { preview, beforeStart };
       }
       // restart() and every stop (ADR-0377 corrections 2026-12-24/26); not the project replacement.
-      const flushed = 'stop' in operation || operation.flush ? flushBeforeRestart(current) : true;
+      // Beside a command nothing dies (ADR-0697): what else runs may write past the flush, the command
+      // over by then or not. Read now: none starts past the call (`assertOperable`).
+      const flushes = 'stop' in operation || operation.flush;
+      if (flushes && commands > 0) unflushedMarker = true;
+      const flushed = flushes ? flushBeforeRestart(current) : true;
       const landed = flushed === true || (await flushed);
       live();
       if (!landed) unflushedMarker = true;
@@ -695,6 +709,7 @@ async function bootToolchainSandbox(
           return current;
         },
         mutate: trackedMutation,
+        command: trackedCommand,
         recordEffects(effects) {
           if (
             effects.applied !== 'no' &&

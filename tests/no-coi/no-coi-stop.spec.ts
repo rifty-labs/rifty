@@ -158,9 +158,11 @@ const lines = [
   'echo x | xargs node main.cjs',
   'npm run dev',
   'npx tool',
+  'npx options',
 ];
 const LISTENS = `process.on('SIGINT', () => setTimeout(() => process.exit(5), 20));
 setInterval(() => {}, 1000); console.error('up');`;
+const OPTIONS = "#!/usr/bin/env -S node --no-warnings\nimport('../../main.cjs');\n";
 const PACKAGE = JSON.stringify({
   name: 'app',
   version: '1.0.0',
@@ -175,6 +177,7 @@ async function lineInBash(line: string): Promise<number | null> {
     await writeFile(join(cwd, 'package.json'), PACKAGE);
     await mkdir(join(cwd, 'node_modules/.bin'), { recursive: true });
     await symlink('../../main.cjs', join(cwd, 'node_modules/.bin/tool'));
+    await writeFile(join(cwd, 'node_modules/.bin/options'), OPTIONS, { mode: 0o755 });
     const child = spawn('bash', ['-c', line], {
       cwd,
       stdio: ['ignore', 'ignore', 'pipe'],
@@ -197,7 +200,7 @@ test('no-COI Stop: a line ends with the status of what ended it, as in bash', as
   const bash = await Promise.all(lines.map(async (line) => [line, await lineInBash(line)]));
   await page.goto('/no-coi-harness.html');
   const rifty = await page.evaluate(
-    async ({ root, lines, source, manifest }) => {
+    async ({ root, lines, source, manifest, options }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
@@ -214,6 +217,7 @@ test('no-COI Stop: a line ends with the status of what ended it, as in bash', as
         'node_modules/.bin/tool',
         "#!/usr/bin/env node\nimport('../../main.cjs');\n",
       );
+      await project.fs.writeFile('node_modules/.bin/options', options);
       const ends: [string, number | null][] = [];
       for (const line of lines) {
         const run = project.run(line);
@@ -226,7 +230,7 @@ test('no-COI Stop: a line ends with the status of what ended it, as in bash', as
       sandbox.dispose();
       return ends;
     },
-    { root, lines, source: LISTENS, manifest: PACKAGE },
+    { root, lines, source: LISTENS, manifest: PACKAGE, options: OPTIONS },
   );
   expect(rifty).toEqual(bash);
 });

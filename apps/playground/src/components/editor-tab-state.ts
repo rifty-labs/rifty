@@ -67,10 +67,13 @@ export function createEditorTabState(
    * For what cannot open at once: a file being read, a diff that needs Monaco. Asked when it is ready.
    * Before the editor is loaded a later pick, close or request cancels it. The app's own closing of
    * tabs does not: it belongs to an older action as often as to a newer one.
-   * Asked for in the loaded editor, it is always carried out.
+   * Asked for in the loaded editor, it is always carried out, and cancels what waits from before.
    */
   function later(): () => boolean {
-    if (editor) return () => !released;
+    if (editor) {
+      waiting = undefined;
+      return () => !released;
+    }
     const mine = {};
     waiting = mine;
     return () => !released && waiting === mine;

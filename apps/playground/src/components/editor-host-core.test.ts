@@ -499,6 +499,139 @@ describe('editor-host-core tabs opened before the editor loaded', () => {
     expect(waiting()).toBe(false);
   });
 
+  // The tree, the palette, a terminal link, Problems and the diffs all ask through `later`.
+  it.each(later)(
+    'a file asked for before the load, the editor loads, then %s',
+    (_name, act, wanted) => {
+      const { tabState, load } = beforeEditor();
+      const waiting = tabState.later();
+      load();
+      act(tabState);
+      expect(waiting()).toBe(wanted);
+    },
+  );
+
+  it.each(later)(
+    'a file that a rename or a create makes, the editor loads, then %s',
+    (_name, act, opens) => {
+      const { tabState, load } = beforeEditor();
+      const opened: string[] = [];
+      const open = tabState.afterMutation((path) => void opened.push(path));
+      load();
+      act(tabState);
+      open('/p/new.ts');
+      expect(opened).toEqual(opens ? ['/p/new.ts'] : []);
+    },
+  );
+
+  describe('fault matrix: owner reads answer late, in any order, or fail', () => {
+    /** What the app does for a file asked for: ask, wait for the owner's read, open it if still wanted. */
+    function asker(tabState: EditorTabState) {
+      return (path: string) => {
+        const read = deferred<void>();
+        const wanted = tabState.later();
+        const done = read.promise.then(
+          () => void (wanted() && tabState.openFile(path)),
+          () => {},
+        );
+        return { read, done };
+      };
+    }
+    const orders = <T>(items: readonly T[]): T[][] =>
+      items.length <= 1
+        ? [[...items]]
+        : items.flatMap((item, i) =>
+            orders([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [item, ...rest]),
+          );
+    /** Every order of the reads ending, with every subset of them failing. */
+    function* faults(
+      count: number,
+    ): Generator<{ order: number[]; failed: boolean[]; label: string }> {
+      for (const order of orders([...Array(count).keys()])) {
+        for (let mask = 0; mask < 1 << count; mask += 1) {
+          const failed = [...Array(count).keys()].map((i) => (mask & (1 << i)) !== 0);
+          yield { order, failed, label: `order ${order} failed ${failed}` };
+        }
+      }
+    }
+    async function end(
+      reads: readonly ReturnType<ReturnType<typeof asker>>[],
+      order: readonly number[],
+      failed: readonly boolean[],
+    ): Promise<void> {
+      for (const i of order) {
+        const read = reads[i];
+        if (read === undefined) throw new Error(`no read ${i}`);
+        if (failed[i]) read.read.reject(new Error('owner read failed'));
+        else read.read.resolve();
+        await read.done;
+      }
+    }
+
+    it('files asked for before the load, one after it: the one after holds, or nothing opens', async () => {
+      for (const { order, failed, label } of faults(3)) {
+        const { ids, tabState, vfs, load } = beforeEditor();
+        vfs.seed('/p/d.ts', 'ddd');
+        const ask = asker(tabState);
+        const early = [ask('/p/c.ts'), ask('/p/d.ts')];
+        const { core, surface } = load();
+        await end([...early, ask('/p/b.ts')], order, failed);
+        core.syncActiveEditor();
+        const front = failed[2] ? '/p/a.ts' : '/p/b.ts';
+        expect(tabState.activeId(), label).toBe(front);
+        expect(surface.editorModel()?.getValue(), label).toBe(failed[2] ? 'aaa' : 'bbb');
+        expect(ids(), label).toEqual(['/p/a.ts', '/p/b.ts', '/p/c.ts']);
+      }
+    });
+
+    it('files asked for before the load, nothing after it: the last one asked for opens, unless its read fails', async () => {
+      for (const { order, failed, label } of faults(2)) {
+        const { ids, tabState, vfs, load } = beforeEditor();
+        vfs.seed('/p/d.ts', 'ddd');
+        const ask = asker(tabState);
+        const early = [ask('/p/c.ts'), ask('/p/d.ts')];
+        const { core, surface } = load();
+        await end(early, order, failed);
+        core.syncActiveEditor();
+        expect(tabState.activeId(), label).toBe(failed[1] ? '/p/a.ts' : '/p/d.ts');
+        expect(surface.editorModel()?.getValue(), label).toBe(failed[1] ? 'aaa' : 'ddd');
+        expect(ids(), label).toEqual(
+          failed[1]
+            ? ['/p/a.ts', '/p/b.ts', '/p/c.ts']
+            : ['/p/a.ts', '/p/b.ts', '/p/c.ts', '/p/d.ts'],
+        );
+      }
+    });
+
+    it('a file asked for before the load and again after it: it opens if the later read does', async () => {
+      for (const { order, failed, label } of faults(2)) {
+        const { tabState, vfs, load } = beforeEditor();
+        vfs.seed('/p/d.ts', 'ddd');
+        const ask = asker(tabState);
+        const early = ask('/p/d.ts');
+        const { core, surface } = load();
+        await end([early, ask('/p/d.ts')], order, failed);
+        core.syncActiveEditor();
+        expect(tabState.activeId(), label).toBe(failed[1] ? '/p/a.ts' : '/p/d.ts');
+        expect(surface.editorModel()?.getValue(), label).toBe(failed[1] ? 'aaa' : 'ddd');
+      }
+    });
+
+    it('a file asked for before the load, its tab closed after it: the close holds, the file stays closed', async () => {
+      for (const { order, failed, label } of faults(1)) {
+        const { ids, tabState, load } = beforeEditor();
+        const ask = asker(tabState);
+        const early = ask('/p/c.ts');
+        const { core } = load();
+        tabState.close('/p/c.ts');
+        await end([early], order, failed);
+        core.syncActiveEditor();
+        expect(ids(), label).toEqual(['/p/a.ts', '/p/b.ts']);
+        expect(tabState.activeId(), label).toBe('/p/a.ts');
+      }
+    });
+  });
+
   it('an initial file that came late, opened and closed before the load, stays closed', () => {
     const { ids, tabState, vfs, load } = beforeEditor();
     vfs.seed('/p/late.ts', 'late');

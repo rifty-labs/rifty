@@ -25,7 +25,7 @@ export interface MappedFile {
 }
 
 /** The files compiled as one module, by URL and alias, until they are read; Node puts the map on it. */
-export type MappedModule = SafeMapLike<string, MappedFile>;
+export type MappedModule = SafeMapLike<string, MappedFile> & Iterable<[string, MappedFile]>;
 
 /** By URL and alias, a later load in place of the one before; weak, as Node's cache. */
 export type PendingMaps = SafeMapLike<string, SafeWeakRefLike<MappedModule>> &
@@ -55,7 +55,10 @@ interface NodeSourceMaps {
   ): void;
   /** Every module's map, by its URL. */
   sourceMapCacheToObject():
-    | Record<string, { readonly data: { readonly sources: readonly string[] } | null }>
+    | Record<
+        string,
+        { readonly data: { readonly sources: readonly string[] } | null; readonly url: unknown }
+      >
     | undefined;
 }
 
@@ -100,6 +103,8 @@ export interface SourceMaps {
   readonly getErrorSource: ErrorSource;
   /** Takes `modules` out and reads their maps, each as Node did at its load; then `now` holds. */
   keep(modules: PendingMaps, now: SourceMapsSupport): void;
+  /** `module` was compiled again and named no map: none of its names finds one. */
+  forget(module: MappedModule): void;
   /** For the file of `NODE_V8_COVERAGE`. */
   cache(): object | undefined;
   /** Whether a kept map has a source a stack writes as `place`. */
@@ -146,6 +151,9 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
     path: { isAbsolute },
   };
   let getErrorSource!: ErrorSource;
+  const mapData = Symbol('source_map_data');
+  /** No data and no URL: Node writes no such entry, so `cache()` knows `forget`'s. */
+  const FORGOTTEN = { __proto__: null, data: null, sourceMapURL: null };
   const internalBindings: Readonly<Record<string, unknown>> = {
     errors: {
       setSourceMapsEnabled() {},
@@ -153,7 +161,7 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
         getErrorSource = read;
       },
     },
-    util: { privateSymbols: { source_map_data_private_symbol: Symbol('source_map_data') } },
+    util: { privateSymbols: { source_map_data_private_symbol: mapData } },
   };
   const require = create(
     host.primordials,
@@ -201,7 +209,22 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
         setSupport(now);
       }
     },
-    cache: () => node.sourceMapCacheToObject(),
+    forget(module) {
+      const own = module as unknown as Record<symbol, unknown>;
+      if (own[mapData] !== undefined) own[mapData] = FORGOTTEN;
+    },
+    cache() {
+      const all = node.sourceMapCacheToObject();
+      let forgotten = false;
+      let kept = false;
+      for (const name in all) {
+        const { data, url } = all[name] as { data: unknown; url: unknown };
+        if (data !== null || url !== null) kept = true;
+        else forgotten = delete all[name];
+      }
+      // Node's cache without them may be empty: it says so with no object.
+      return forgotten && !kept ? undefined : all;
+    },
     isSource: (place) =>
       Object.values(node.sourceMapCacheToObject() ?? {}).some(({ data }) =>
         data?.sources.some((source) => placeOf(source) === place),

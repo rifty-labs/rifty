@@ -1,0 +1,35 @@
+<!doctype html><html><head></head><body><script type="module">
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const params = new URLSearchParams(location.search);
+/** Frames at once: localhost has 6 connections a host. */
+const WIDE = 5;
+/** When a frame is looked at, once: 1.5 s after the last that a server or the preview does, a cut of HTML. */
+const LOOK_MS = 3000;
+/** What a frame shows, or `nothing`: not committed, an error, a document of text without it. */
+const look = (child) => {
+  const seen = child.contentDocument;
+  if (!seen || seen.URL === 'about:blank') return 'nothing';
+  for (const script of seen.querySelectorAll('script[data-rifty-ws-bridge]')) script.remove();
+  const text = (seen.body ?? seen.documentElement)?.textContent ?? '';
+  if (seen.contentType.startsWith('text/') && !text) return 'nothing';
+  return `${seen.contentType} ${text.length} ${JSON.stringify(text.slice(0, 24))}`;
+};
+const shown = async (name) => {
+  const child = document.createElement('iframe');
+  child.src = `case?name=${encodeURIComponent(name)}`;
+  document.body.append(child);
+  await sleep(LOOK_MS);
+  const seen = look(child);
+  let scripted = false;
+  try { scripted = Boolean(child.contentWindow.__riftyWebSocketBridgeInstalled); } catch {}
+  child.remove();
+  return { seen, scripted };
+};
+const [part, parts] = params.get('slice').split('/').map(Number);
+const names = (await (await fetch('names')).json()).filter((_, i) => i % parts === part);
+const seen = {};
+await Promise.all(Array.from({ length: WIDE }, async () => {
+  for (let name = names.shift(); name !== undefined; name = names.shift()) seen[name] = await shown(name);
+}));
+globalThis.result = seen;
+</script></body></html>

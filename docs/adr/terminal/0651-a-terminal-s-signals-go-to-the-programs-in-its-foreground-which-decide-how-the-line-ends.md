@@ -68,3 +68,18 @@ Rejected:
 - A program that exits in its SIGINT listener while a child still runs its own cuts that child, as any exit here ends the children. In Node the child finishes as an orphan.
 - `node server.js | cat`: only `node` gets the signal. bash also ends `cat`, which loses the last lines.
 - The hard end of a background job at a closed tab is still SIGTERM, with the same 2 s.
+
+## Corrections (active)
+
+- 2026-12-27 — ADR-0697: the border has a user besides the dead parent, the no-COI owner's program at the page's
+  stop before its final flush; that realm then lives only for the flush and is always terminated after it.
+  (Another since 2026-12-28, ADR-0594 §7: a no-COI project command that ended with work still pending; its realm
+  runs the rest of the line, then is replaced.) This correction widens it by its user; by one guard: a channel of rifty's own opened after a death is refused
+  (`hostChannel`), so "channels to other realms" holds for one opened later too; and by the dead parent's
+  letting go of its child's IPC reaching the owner's child, whose handle is the kernel's same-realm kind (the
+  hook ended only a `worker` handle's; the decision's sentence covers both). The premise in `hostChannel`'s code, one opened later "takes a timer to
+  be of use", is false in a realm without a table of ports (no-COI; measured in the owner): a loopback
+  request sends its frame without one. In the terminal it held: `wakes.cjs`'s loopback `fetch` to its child's
+  port sends nothing without this guard too. Not widened: no other way out asks
+  anew (the guards are the existing `assertGuestAlive` callers, `hostChannel` and, at that stop, the owner's fs mirror), no at-death hook is
+  added, the realm's own work still never asks.
