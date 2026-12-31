@@ -1,5 +1,6 @@
 /** Which of Node's two loaders takes the process's main module (`internal/modules/run_main`), and how. */
 import type { FsSync } from '@riftydev/vfs';
+import { setModuleParent } from '../builtins/module.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import type { HookedLoading } from './hooked-loading.ts';
@@ -138,7 +139,7 @@ export function tellTestProgram(loaded: Promise<unknown>, onThrow: (error: unkno
 
 /** Node `Module._load(isMain)` gives its main the id '.'; `import` leaves it its path and no parent. */
 export function markMain(module: CjsModule, { imported }: MainClaim): void {
-  if (imported) (module as { parent: unknown }).parent = undefined;
+  if (imported) setModuleParent(module, undefined);
   else (module as { id: string }).id = '.';
 }
 
