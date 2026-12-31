@@ -13,6 +13,7 @@
  * The OPFS native side is the absent browser API (a map of files); the per-file surface a map of paths. The
  * drain's clock is supplied (the OS boundary), an inert one: no row waits on time.
  */
+import { createHook } from 'node:async_hooks';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { replicaRetry } from './fs-sync.ts';
 import { OpfsDrainScheduler } from './opfs-drain-scheduler.ts';
@@ -709,13 +710,13 @@ const BARRIERS: Record<string, (fs: OpfsFsSync) => Promise<unknown>> = {
 };
 for (const [name, barrier] of Object.entries(BARRIERS))
   it(
-    `replica ${name} at every distance from the end of the stack: a batch refused there is a failure of the next flush`,
+    `replica ${name} at every distance from the end of the stack: it refuses no batch, and the next flush has saved all`,
     {
       timeout: 120_000,
     },
     async () => {
       const wrong: string[] = [];
-      let refused = 0;
+      let cutShort = 0;
       let files = new Map<string, Uint8Array<ArrayBuffer>>();
       await sweep(
         async () => {
@@ -729,20 +730,21 @@ for (const [name, barrier] of Object.entries(BARRIERS))
         (subject) => {
           subject.asked = barrier(subject.fs);
         },
-        async ({ fs, asked }) => {
-          // A rejection, or a failure of the batch: the sweep goes on past it as past a throw.
-          await asked.catch(() => seen.push(''));
+        async ({ fs, asked }, trial) => {
+          const before = seen.length;
+          // An async barrier's throw is its rejection: the sweep goes on past it.
+          const answer = asked.catch(() => seen.push(''));
+          if ((await within(answer, 5_000)) === 'hang')
+            throw new Error('the barrier never settles');
+          if (seen.length > before || trial.error !== undefined) cutShort += 1;
           const next = await within(fs.flush(), 5_000);
           if (next === 'hang') throw new Error('the next flush never settles');
-          if (next.value.total > 0) {
-            refused += 1;
-            seen.push('');
-          } else if (!same(fs, await mount(new Map(files))))
-            wrong.push('flush answers 0 failures, the disk is not memory');
+          if (next.value.total > 0) wrong.push('a batch was refused');
+          if (!same(fs, await mount(new Map(files)))) wrong.push('the disk is not memory');
         },
         20,
       );
-      expect(refused).toBeGreaterThan(0);
+      expect(cutShort).toBeGreaterThan(0);
       expect([...new Set(wrong)]).toEqual([]);
     },
   );
@@ -795,62 +797,108 @@ it(
           wrong.push(`the drain stopped; threw ${site(trial)}`);
       },
     );
-    expect(met('OpfsDrainScheduler.admitBatch')).toBe(true);
+    expect(met('OpfsDrainScheduler')).toBe(true);
     expect([...new Set(wrong)]).toEqual([]);
   },
 );
 
-/**
- * The executor's own frame, not the constructor's, is what does not fit: the engine rejects the promise and
- * returns it. A wide band of heights once `enqueue` is compiled and its executor is not (the compiler needs
- * far more stack), so each height takes a fresh module. Node's rejection hook runs at the bottom first: one
- * that does not fit either is a rejection nobody is told of.
- */
-it('a promise executor of the drain that runs out of stack: the enqueue throws, no rejection is left unhandled, the drain goes on', async () => {
-  const unhandled: unknown[] = [];
-  const onUnhandled = (reason: unknown) => void unhandled.push(reason);
-  const turn = () => new Promise((resolve) => setImmediate(resolve));
-  process.on('unhandledRejection', onUnhandled);
-  let thrown = 0;
-  try {
-    for (let index = 0; index < 50; index += 1)
-      new Promise(() => {
-        throw new Error('seen');
-      }).catch(() => {});
-    await turn();
-    for (let height = 20; ; height += 20) {
-      if (height > MAX_HEIGHT)
-        throw new Error(`the executor never fits below ${MAX_HEIGHT} frames`);
-      vi.resetModules();
-      const { OpfsDrainScheduler } = await import('./opfs-drain-scheduler.ts');
-      const called: string[] = [];
-      const drain = new OpfsDrainScheduler(
-        { onTimeout: () => {} },
-        undefined,
-        async (operations) => void called.push(...operations.flatMap(({ paths }) => paths)),
-        INERT,
-      );
-      // Compiles `enqueue` and stops before its first promise.
-      expect(() => drain.enqueue('write', ['/x'], async () => {})).toThrow('one execution mode');
-      let error: unknown;
-      atHeight(height, () => {
-        try {
-          drain.enqueue('write', ['/x']);
-        } catch (caught) {
-          error = caught;
-        }
-      });
-      if (error === undefined) break;
-      expect(error).toBeInstanceOf(RangeError);
-      await turn();
-      thrown += 1;
-      drain.enqueue('write', ['/later']);
-      expect(await inTurn(drain.settledBarrier()), `height ${height}`).not.toBe('hang');
-      expect(called).toEqual(['/later']);
+/** Runs `call` once, with less than 64 KB of stack left and more than half of that. */
+function near(call: () => void): void {
+  const left = new Array<number>(8_192).fill(0);
+  const fits = () => {
+    try {
+      Reflect.apply(() => {}, undefined, left);
+      return true;
+    } catch {
+      return false;
     }
+  };
+  const down = (): void => (fits() ? down() : call());
+  fits();
+  down();
+}
+
+/** The promises and timers made while `call` runs. */
+function madeBy(call: () => void): string[] {
+  const made: string[] = [];
+  const hook = createHook({ init: (_id, type) => void made.push(type) });
+  hook.enable();
+  try {
+    call();
   } finally {
-    process.off('unhandledRejection', onUnhandled);
+    hook.disable();
   }
-  expect(thrown).toBeGreaterThan(0);
-  expect(unhandled).toEqual([]);
+  return made.filter((type) => type === 'PROMISE' || type === 'Timeout');
+}
+
+/**
+ * Why no rejection of the drain's is left unhandled at the end of the stack, whatever the frames measure
+ * there: a handler attached where a promise was just rejected may not fit, nor may Node's note that it
+ * was attached, and the sweeps meet that in some runs only. So there the drain makes no promise at all.
+ */
+it('near the end of the stack no mutation makes a promise or a timer: what it asks for runs from a microtask, and is saved', async () => {
+  for (const [name, call] of Object.entries(REPLICA_CALLS)) {
+    const files = new Map<string, Uint8Array<ArrayBuffer>>();
+    const fs = await mount(files);
+    fs.mkdirSync('/d');
+    fs.writeFileSync('/d/f', bytes);
+    await fs.flush();
+    let made: string[] = ['not called'];
+    near(() => {
+      made = madeBy(() => call(fs));
+    });
+    expect(made, `replica ${name}`).toEqual([]);
+    expect((await fs.flush()).total).toBe(0);
+    expect(same(fs, await mount(new Map(files))), `replica ${name}`).toBe(true);
+  }
+  for (const [name, call] of Object.entries(PER_FILE_CALLS)) {
+    const make = async () => {
+      const subject = perFile();
+      subject.fs.mkdirSync('/d');
+      subject.fs.writeFileSync('/d/f', bytes);
+      await subject.fs.flush();
+      return subject;
+    };
+    const roomy = await make();
+    expect(
+      madeBy(() => call(roomy.fs)),
+      `per-file ${name}, with room`,
+    ).toContain('Timeout');
+    const subject = await make();
+    let made: string[] = ['not called'];
+    near(() => {
+      made = madeBy(() => call(subject.fs));
+    });
+    expect(made, `per-file ${name}`).toEqual([]);
+    expect((await subject.fs.flush()).total).toBe(0);
+    expect(saved(subject), `per-file ${name}`).toBe(true);
+  }
+});
+
+it('near the end of the stack a barrier starts nothing there: its batch is a microtask later, a fence makes one promise, an fsync one more, no timer', async () => {
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  const fs = await mount(files);
+  fs.writeFileSync('/x', bytes);
+  let made: string[] = [];
+  let fence = Promise.reject<void>(new Error('not called'));
+  fence.catch(() => {});
+  near(() => {
+    made = madeBy(() => {
+      fence = fs.fence();
+    });
+  });
+  expect(made).toEqual(['PROMISE']);
+  await fence;
+  expect(same(fs, await mount(new Map(files)))).toBe(true);
+  // An fsync that waits for the drain: nothing in it can be rejected there.
+  const { fs: other } = perFile(INERT);
+  other.writeFileSync('/x', bytes);
+  let synced: Promise<void> | undefined;
+  near(() => {
+    made = madeBy(() => {
+      synced = other.syncFile('/x');
+    });
+  });
+  expect(made).toEqual(['PROMISE', 'PROMISE']);
+  await synced;
 });

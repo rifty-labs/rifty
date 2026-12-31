@@ -487,8 +487,8 @@ export class OpfsFsSync implements FsSync {
       return undefined;
     }
     // Both barriers at the call: the ops before it, not the writes after.
-    return Promise.all([this.fence(), this.flush()]).then(([, report]) => {
-      if (report.anyFailure?.(at)) throw eio();
+    return this.fence().then(() => {
+      if (this.ledger.report().anyFailure?.(at)) throw eio();
     });
   }
 

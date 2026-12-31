@@ -35,8 +35,7 @@ export class PersistLedger {
     const sequence = this.offerSequence;
     if (this.offered - this.queued === 1)
       for (const path of paths) {
-        // A rename names all it moved: below a target nothing else is lost, and its own landing heals it.
-        this.#record(path, op, LOST, sequence, op === 'rename' && path !== paths[0]);
+        this.#record(path, op, LOST, sequence, false);
         const tracked = this.#failures.get(path);
         if (tracked) tracked.carried = sequence;
       }
