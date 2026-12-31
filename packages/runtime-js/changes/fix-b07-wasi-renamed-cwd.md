@@ -1,0 +1,1 @@
+- `node:wasi`: a relative preopen made after `process.chdir` opens from the cwd's directory, as Node: once that directory is renamed it is the new name (no longer a directory made again at the old one, whose files a guest overwrote), once removed `UVWASI_ENOENT`. `process.chdir` holds the directory it lands on; a store that cannot open it fails the `chdir` with its error.

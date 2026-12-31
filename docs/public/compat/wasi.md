@@ -76,6 +76,10 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
   guests and vice versa.
 - Symbolic links are VFS nodes (ADR-0596); hard links are not (`path_link`
   answers `EPERM`, `E_XDEV` across mounts).
+- `node:wasi` `preopens`: opened as the WASI is made (`uvwasi_init`), then kept as that path. A
+  relative one from the cwd's directory after `process.chdir`: moved, its new name; removed,
+  `UVWASI_ENOENT`, also when the old name holds a new directory (parity `wasi/preopen-held-cwd`). The
+  process's startup cwd is a name, not held (`backlog/runtime-js/cwd-held-directory`).
 - `node:wasi` `new WASI({ version })` supports `'preview1'` only.
   `'unstable'` (snapshot0 / `wasi_unstable`) is a Node-valid value rifty does
   NOT implement — it loud-throws `NotImplementedError` rather than flatten to
