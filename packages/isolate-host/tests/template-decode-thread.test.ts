@@ -266,7 +266,8 @@ describe('faults', () => {
       file,
       `const { createSandbox, registerTemplate } = await import(${JSON.stringify(DIST)});
 const bytes = new Uint8Array(${JSON.stringify([...ONE])});
-const settle = (p) => p.then(() => ({ resolved: true }), (e) => ({ message: e.message, stack: e.stack, name: e.name }));
+const ports = () => process.getActiveResourcesInfo().filter((k) => k === 'MessagePort');
+const settle = (p) => p.then(() => ({ resolved: true }), (e) => ({ message: e.message, stack: e.stack, name: e.name, left: ports() }));
 console.log(JSON.stringify([await settle(registerTemplate(bytes)), await settle(createSandbox({ template: bytes }))]));`,
     );
     const r = await nodeRun([file], {
@@ -279,8 +280,32 @@ console.log(JSON.stringify([await settle(registerTemplate(bytes)), await settle(
     });
     expect(r).toMatchObject({ status: 0 });
     const message = 'process.chdir() is not supported in workers';
-    const expected = { message, stack: `TypeError: ${message}`, name: 'TypeError' };
+    // `left`: the thread has ended by then, as after an answer (the row "nothing of it is left active").
+    const expected = { message, stack: `TypeError: ${message}`, name: 'TypeError', left: [] };
     expect(JSON.parse(r.stdout)).toEqual([expected, expected]);
+  });
+
+  it('a decode thread that failed and is kept from ending is ended: the call rejects with its error', async () => {
+    // A `NODE_OPTIONS` preload runs in the decode thread too: there its failure does not end the thread.
+    const file = join(work, 'thread-failed-kept.mjs');
+    writeFileSync(
+      file,
+      `const { registerTemplate } = await import(${JSON.stringify(DIST)});
+console.log(await registerTemplate(new Uint8Array(${JSON.stringify([...ONE])})).then(() => 'resolved', (e) => e.message));`,
+    );
+    const r = await nodeRun([file], {
+      env: {
+        PATH: process.env.PATH ?? '',
+        NODE_OPTIONS:
+          "--import=data:text/javascript,import{isMainThread}from'node:worker_threads';if(!isMainThread){process.exit=()=>{};setInterval(()=>{},1e3);null.x}",
+      },
+      stdin: 'ignore',
+      timeout: 30_000,
+    });
+    expect(r).toMatchObject({
+      status: 0,
+      stdout: "Cannot read properties of null (reading 'x')\n",
+    });
   });
 
   it('a decode thread something else keeps alive is ended once it posted: the process ends', async () => {
@@ -302,6 +327,53 @@ console.log(JSON.stringify(await registerTemplate(new Uint8Array(${JSON.stringif
     });
     expect(r).toMatchObject({ status: 0, signal: null });
     expect(JSON.parse(r.stdout)).toMatchObject({ id: 'one' });
+  });
+
+  it('a decode thread failing after its answer does not undo it: a registration, a refusal', async () => {
+    // A `NODE_OPTIONS` preload runs in the decode thread too: there it throws 50 ms after the answer.
+    // This thread is blocked until both are queued; read earlier, the answer ends the thread unthrown.
+    const file = join(work, 'thread-throws-late.mjs');
+    const preload = join(work, 'throw-late.mjs');
+    writeFileSync(
+      preload,
+      `import { writeFileSync } from 'node:fs';
+import { isMainThread, parentPort } from 'node:worker_threads';
+if (!isMainThread) {
+  const post = parentPort.postMessage;
+  parentPort.postMessage = function (...args) {
+    post.apply(this, args);
+    setTimeout(() => { writeFileSync(process.env.THROWN, ''); throw new Error('late'); }, 50);
+  };
+}`,
+    );
+    writeFileSync(
+      file,
+      `import { existsSync, rmSync } from 'node:fs';
+const { registerTemplate } = await import(${JSON.stringify(DIST)});
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const outcome = async (bytes) => {
+  const settled = registerTemplate(bytes).then(({ id }) => ({ id }), (e) => ({ code: e.code, message: e.message }));
+  while (!existsSync(process.env.THROWN)) pause(20);
+  pause(300);
+  rmSync(process.env.THROWN);
+  return settled;
+};
+console.log(JSON.stringify([await outcome(new Uint8Array(${JSON.stringify([...ONE])})), await outcome(new Uint8Array([1, 2, 3]))]));`,
+    );
+    const r = await nodeRun([file], {
+      env: {
+        PATH: process.env.PATH ?? '',
+        NODE_OPTIONS: `--import=${preload}`,
+        THROWN: join(work, 'thrown'),
+      },
+      stdin: 'ignore',
+      timeout: 60_000,
+    });
+    expect(r).toMatchObject({ status: 0 });
+    expect(JSON.parse(r.stdout)).toEqual([
+      { id: 'one' },
+      { code: 'ERR_ISOLATE_HOST_TEMPLATE_ARTIFACT', message: expect.any(String) },
+    ]);
   });
 
   it('a registration settles once its decode thread has ended: nothing of it is left active', async () => {
@@ -331,14 +403,15 @@ console.log(JSON.stringify(await registerTemplate(new Uint8Array(${JSON.stringif
     for (let run = 0; run < 16; run++) {
       const r = await consumer(
         `const { registerTemplate } = await import(${JSON.stringify(DIST)});
-         out(await Promise.all([${JSON.stringify(a)}, ${JSON.stringify(b)}].map((f) => registerTemplate(readFileSync(f)))));`,
+         const both = await Promise.all([${JSON.stringify(a)}, ${JSON.stringify(b)}].map((f) => registerTemplate(readFileSync(f))));
+         out(both.length);`,
         // A run takes ~3 s; a hung one never ends.
         { timeoutMs: 60_000 },
       );
-      ends.push(r.exitCode);
+      ends.push({ registered: r.value, exitCode: r.exitCode });
       if (r.exitCode !== 0) break;
     }
-    expect(ends).toEqual(Array.from({ length: 16 }, () => 0));
+    expect(ends).toEqual(Array.from({ length: 16 }, () => ({ registered: 2, exitCode: 0 })));
   });
 
   it('the process ending with a decode in flight ends at once', LONG, async () => {
