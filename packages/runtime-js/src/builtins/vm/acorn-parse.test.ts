@@ -1,6 +1,6 @@
 import * as acorn from 'acorn';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { parse } from './acorn-parse.ts';
+import { MANY_NAMES, parse } from './acorn-parse.ts';
 
 type Parse = (input: string, options: acorn.Options) => acorn.Program;
 
@@ -80,21 +80,58 @@ function programs(): string[] {
   return out;
 }
 
+/** One name in a scope of `size` others, on both sides of the size that puts a scope's names in a `Set`. */
+function crowded(size: number): string[] {
+  const out: string[] = [];
+  const kinds = [
+    (n: string) => `let ${n};`,
+    (n: string) => `var ${n};`,
+    (n: string) => `function ${n}(){}`,
+  ];
+  for (const kind of kinds) {
+    const crowd = Array.from({ length: size }, (_, i) => kind(`v${i}`)).join(' ');
+    for (const name of NAMES.slice(0, 3))
+      for (const b of DECLARATIONS.map((declare) => declare(name))) {
+        for (const a of kinds.map((declare) => declare(name)))
+          out.push(
+            `${a} ${crowd} ${b}`,
+            `{ ${a} ${crowd} ${b} }`,
+            `{ ${crowd} ${a} ${b} }`,
+            `{ ${a} ${crowd} { ${b} } }`,
+            `function f() { { ${a} ${crowd} } ${b} }`,
+          );
+        out.push(`{ ${crowd} ${b} } ${b}`, `try {} catch (${name}) { ${crowd} ${b} }`);
+        out.push(`try {} catch ([${name}]) { ${crowd} ${b} }`);
+      }
+  }
+  return out;
+}
+
 describe("acorn's parse with its scopes' names in a Set", () => {
   const all = programs();
+  const differing = (codes: string[], sourceType: 'script' | 'module') =>
+    codes.filter(
+      (code) =>
+        JSON.stringify(outcome(parse, code, sourceType)) !==
+        JSON.stringify(outcome(acorn.parse, code, sourceType)),
+    );
   it.each([
     ['script', ''],
     ['script', '"use strict";'],
     ['module', ''],
   ] as const)('is acorn on declarations of one name, a %s %s', (sourceType, head) => {
-    const differ = all
-      .map((code) => head + code)
-      .filter(
-        (code) =>
-          JSON.stringify(outcome(parse, code, sourceType)) !==
-          JSON.stringify(outcome(acorn.parse, code, sourceType)),
-      );
-    expect(differ).toEqual([]);
+    expect(
+      differing(
+        all.map((code) => head + code),
+        sourceType,
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([-1, 0, 1])('is acorn on a scope of MANY_NAMES + %i names', (more) => {
+    const codes = crowded(MANY_NAMES + more);
+    expect(differing(codes, 'script')).toEqual([]);
+    expect(differing(codes, 'module')).toEqual([]);
   });
 
   it('reads the corpus as both kinds of outcome', () => {
@@ -105,19 +142,28 @@ describe("acorn's parse with its scopes' names in a Set", () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it("finds a scope's names without a search of acorn's arrays", () => {
-    const code = `{ ${Array.from({ length: 1000 }, (_, i) => `const v${i} = 1; var w${i}; function f${i}(){}`).join('\n')} }`;
-    const searches = (read: Parse) => {
-      const spies = (
-        ['indexOf', 'lastIndexOf', 'includes', 'some', 'find', 'findIndex'] as const
-      ).map((method) => vi.spyOn(Array.prototype, method));
+  it("searches acorn's arrays only while a scope has few names", () => {
+    /** Names read by the searches of one parse. */
+    const searched = (read: Parse, names: number) => {
+      const code = `{ ${Array.from({ length: names }, (_, i) => `const v${i} = 1; var w${i}; function f${i}(){}`).join('\n')} }`;
+      let count = 0;
+      for (const method of ['indexOf', 'lastIndexOf', 'includes', 'some', 'find', 'findIndex']) {
+        const own = Reflect.get(Array.prototype, method);
+        vi.spyOn(Array.prototype, method as 'indexOf').mockImplementation(function (
+          this: unknown[],
+          ...args
+        ) {
+          count += this.length;
+          return Reflect.apply(own, this, args);
+        });
+      }
       read(code, { ecmaVersion: 'latest' });
-      const count = spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
       vi.restoreAllMocks();
       return count;
     };
-    // acorn's own arrays: a search per name and scope.
-    expect(searches(acorn.parse)).toBeGreaterThan(3000);
-    expect(searches(parse)).toBeLessThan(10);
+    expect(searched(acorn.parse, 2000)).toBeGreaterThan(3 * searched(acorn.parse, 1000));
+    expect(searched(parse, 2000)).toBe(searched(parse, 1000));
+    // Ordinary code pays nothing: its scopes are acorn's own.
+    expect(searched(parse, 10)).toBe(searched(acorn.parse, 10));
   });
 });

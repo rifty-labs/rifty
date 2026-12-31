@@ -1,5 +1,8 @@
 import { type Options, Parser, type Program } from 'acorn';
 
+/** A scope of more names is searched through a `Set`; for fewer acorn's own arrays are faster. */
+export const MANY_NAMES = 64;
+
 /** acorn's names of a scope, which it reads by `indexOf`: a `Set` finds them, else N names cost N². */
 class Names extends Array<string> {
   readonly #names = new Set<string>();
@@ -14,41 +17,32 @@ class Names extends Array<string> {
   }
 }
 
-interface Scope {
-  var: string[];
-  lexical: string[];
-  functions: string[];
+function searchable(names: string[]): string[] {
+  if (!(names.length > MANY_NAMES) || names instanceof Names) return names;
+  const many = new Names();
+  for (const name of names) many.push(name);
+  return many;
 }
+
 interface Scopes {
-  scopeStack: Scope[];
-  enterScope(flags: number): void;
+  scopeStack: { var: string[]; lexical: string[]; functions: string[] }[];
+  declareName(name: string, binding: number, pos: number): void;
 }
 
-/** acorn's scope as 8.16 has it; another shape is a loud error, never acorn's N² again. */
-function changed(): never {
-  throw new Error('acorn scopes changed: builtins/vm/acorn-parse.ts no longer applies');
-}
+const LinearParser = Parser.extend(
+  (Base) =>
+    class extends (Base as unknown as new (...args: unknown[]) => Scopes) {
+      /** The current scope is enough: only there do the names acorn searches in an outer one get declared. */
+      override declareName(name: string, binding: number, pos: number): void {
+        const scope = this.scopeStack[this.scopeStack.length - 1]!;
+        scope.var = searchable(scope.var);
+        scope.lexical = searchable(scope.lexical);
+        scope.functions = searchable(scope.functions);
+        super.declareName(name, binding, pos);
+      }
+    } as unknown as typeof Parser,
+);
 
-const LinearParser = Parser.extend((Base) => {
-  const enterScope = (Base.prototype as unknown as Partial<Scopes>).enterScope ?? changed();
-  return class extends Base {
-    enterScope(this: Scopes, flags: number): void {
-      enterScope.call(this, flags);
-      const scope = this.scopeStack[this.scopeStack.length - 1] as Scope | undefined;
-      if (
-        !scope ||
-        !(['var', 'lexical', 'functions'] as const).every(
-          (key) => Array.isArray(scope[key]) && scope[key].length === 0,
-        )
-      )
-        changed();
-      scope.var = new Names();
-      scope.lexical = new Names();
-      scope.functions = new Names();
-    }
-  };
-});
-
-/** acorn's `parse`, in linear time in the names of a scope. */
+/** acorn's `parse`, in linear time in the declarations of a scope; a module's `export { … }` list still searches. */
 export const parse = (input: string, options: Options): Program =>
   LinearParser.parse(input, options);

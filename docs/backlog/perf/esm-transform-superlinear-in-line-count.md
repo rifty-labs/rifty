@@ -38,8 +38,8 @@ acorn 8.16 `pp$3.declareName`, which for each `let`/`const`/`class` runs `indexO
 (`scope-engine.test.ts › sizes`, flake #2199): N = 5k…80k `const` in one block 41/103/320/1728/7319 ms,
 1507 of 1838 ms at 40k in `declareName`. acorn 8.19.2 (npm, 2026-12-11) has the same code.
 
-Fixed for the engine's own parse of `node:vm` only: `builtins/vm/acorn-parse.ts` (`Parser.extend`, a
-scope's names found through a `Set`, acorn's arrays and checks kept; differential suite
+Fixed for the engine's own parse of `node:vm` only: `builtins/vm/acorn-parse.ts` (`Parser.extend`, the
+names of a scope past 64 found through a `Set`, acorn's arrays and checks kept; differential suite
 `acorn-parse.test.ts`); 80k there 7.3 s → 0.34 s. Still acorn's own search, read in code, not run:
 
 - module code through `AsyncParser` (`module-loader/async-context-rewrite.ts:92`): ESM `esm-ast.ts:167`,
