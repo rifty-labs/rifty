@@ -23,31 +23,17 @@ const run = async (label, ended, act) => {
   });
   const seen = [];
   const socket = new TLSSocket(under);
-  const listen = () => {
-    for (const event of ['finish', 'end', 'close']) socket.on(event, () => seen.push(event));
-    socket.on('error', (error) => seen.push(`error: ${error.message.slice(0, 45)}`));
-  };
-  listen();
-  try {
-    act(socket, listen);
-  } catch (error) {
-    seen.push(`throws: ${error.message.slice(0, 45)}`);
-  }
+  for (const event of ['finish', 'end', 'close']) socket.on(event, () => seen.push(event));
+  socket.on('error', (error) => seen.push(`error: ${error.message.slice(0, 45)}`));
+  act(socket);
   await new Promise((ok) => setTimeout(ok, 1500));
   return `${label} ${JSON.stringify(seen)} destroyed ${socket.destroyed}`;
 };
-const wait = (socket) => socket.on('secureConnect', () => {});
 const lines = await Promise.all([
   run('ended stream, nothing called', true, () => {}),
   run('ended stream, end()', true, (socket) => socket.end()),
   run('ended stream, resume(), end()', true, (socket) => socket.resume().end()),
   run('open stream, end()', false, (socket) => socket.end()),
-  run("open stream, on('secureConnect')", false, wait),
-  run("open stream, removeAllListeners(), on('secureConnect')", false, (socket, listen) => {
-    socket.removeAllListeners();
-    listen();
-    wait(socket);
-  }),
 ]);
 console.log(lines.join('\n'));
 process.exit(0);
