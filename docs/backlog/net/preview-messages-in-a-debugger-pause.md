@@ -34,7 +34,7 @@ So a visitor loses none; a developer who stops the page in DevTools does. A comp
 The page that bridges a port hears by a Worker of its own and loses none (ADR-0740): the requests of a preview and
 the `open` of its sockets come through a pause. Left is the page of the program: its `WebSocket` hears the server over a
 `BroadcastChannel` of its own (`browser-client-script.ts`). An `accept` or `open-ack` lost there leaves it CONNECTING, a
-`msg` is gone and nobody is told. Its script has 40 characters left of its 13 900 (C09), and its page may have a policy
+`msg` is gone and nobody is told. Its script has 34 characters left of its 13 900 (C09), and its page may have a policy
 that forbids Workers.
 
 A page that may start no Worker loses the frames of its bridges as before: a `GET` or `HEAD` without the head of its answer is

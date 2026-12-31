@@ -42,8 +42,9 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   return `(function install() {
   // All it takes of the global, as properties of the global object, before a program's own scripts: a
   // top-level 'const URL' or 'class EventTarget' of a program is no property, nor is a fake clock put
-  // there later. A Worker's program is in the script that loads this one: its names are there already, and
-  // a 'var navigator' or 'var structuredClone' of it is empty until its line runs: those two are asked again.
+  // there later. A Worker's program is in the script that loads this one: its names are there already. A
+  // 'var' of one the Worker has from its prototype is empty until its line runs: 'navigator' and
+  // 'structuredClone' are asked again, 'origin' is the address's.
   var {
     AbortController, Array, ArrayBuffer, Blob, BroadcastChannel, CloseEvent, CustomEvent, DOMException, Error,
     Event, EventTarget, JSON, Map, Math, MessageChannel, MessageEvent, MutationObserver, Number, Object, Promise,
@@ -59,14 +60,14 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     Proxy, Reflect, RegExp, String, TextEncoder, URL, WeakSet, clearTimeout, navigator, setTimeout,
     structuredClone
   ].filter((one) => typeof one == 'function' && !/\\[native code\\]\\s*\\}$/.test(install.toString.call(one)));
-  if (this.importScripts && theirs[0]) console.error?.('[rifty] WebSocket: sockets may miss the project: the program has its own ' + theirs.map((one) => one.name));
+  if (!this.window && theirs[0]) console.error?.('[rifty] WebSocket: sockets may miss the project: the program has its own ' + theirs.map((one) => one.name));
   var scope = this.window || this;
   // What a relative address is resolved against. Read at each use: pushState changes it.
   function baseUrl() {
     return (scope.document && scope.document.baseURI) || (scope.location && scope.location.href) || 'http://localhost/';
   }
   // No site: a sandboxed page. It has neither locks nor a channel to the project.
-  var origin = scope.origin;
+  var origin = scope.origin || scope.location?.origin;
   var opaque = origin === 'null';
   // By origin: a 'srcdoc' or 'blob:' frame and a Worker have the site's, and no address of it.
   function page() {
@@ -606,7 +607,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       // that way).
       var tag = kind === 'module' && makeUrl.call(URL, new Blob(['globalThis.__riftyWebSocketBridgeInstalled.blob=' + blob + ';'], { type: 'text/javascript' }));
       ours = makeUrl.call(URL, new Blob([
-        tag ? 'import ' + bridge + ';import ' + JSON.stringify(tag) + ';' : (isStrict(text) ? '"use strict";' : '') + 'try{((i)=>(i+"").endsWith("[native code] }")?i:this.__proto__.__proto__.importScripts)(this.importScripts).call(this,' + bridge + ');this.__riftyWebSocketBridgeInstalled.blob=' + blob + '}catch(_){}',
+        tag ? 'import ' + bridge + ';import ' + JSON.stringify(tag) + ';' : (isStrict(text) ? '"use strict";' : '') + 'try{((i)=>(i+"").includes("[native code]")?i:this.__proto__.__proto__.importScripts)(this.importScripts).call(this,' + bridge + ');this.__riftyWebSocketBridgeInstalled.blob=' + blob + '}catch(_){}',
         text
       ], { type: (program.getResponseHeader('content-type') || '').split(';')[0] }));
       made.set(kind + at[0], ours);
@@ -703,5 +704,5 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       return win;
     }
   }));
-}).call(this || globalThis);`;
+}).call(globalThis);`;
 }

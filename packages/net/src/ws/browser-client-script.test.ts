@@ -1318,7 +1318,7 @@ describe('webSocketBridgeClientScript: what it takes of the global', () => {
       const script = webSocketBridgeClientScript({ previewPort: 9051 });
       new Function(`"use strict";${script}`)();
       expect(win.__riftyWebSocketBridgeInstalled).toBeDefined();
-      win.__riftyWebSocketBridgeInstalled = undefined;
+      Reflect.deleteProperty(win, '__riftyWebSocketBridgeInstalled');
       // Nor is a host's `this` the global always.
       new Function(script).call({});
       expect(win.__riftyWebSocketBridgeInstalled).toBeDefined();

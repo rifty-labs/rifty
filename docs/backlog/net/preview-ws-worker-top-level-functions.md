@@ -33,14 +33,15 @@ without rifty each gives `hi` (the echo):
 | `function` of the 18 other names | `hi` | the line below |
 | any of these beside a `function console` | as without it | nothing |
 | `var navigator` (empty, or not the browser's) | 1006 | nothing |
-| `var origin` / `function origin` | 1006 / `TypeError … Invalid URL` from the constructor | nothing |
+| `function origin` | `TypeError … Invalid URL` from the constructor | nothing |
 | `var clearTimeout` | `TypeError` when the socket opens | nothing |
 | `function window` | nothing | nothing |
 | `var` or `function importScripts` with `var` or `function __proto__` (each alone: `hi`) | nothing | nothing |
 
 The line, once a Worker, before the program runs: `[rifty] WebSocket: sockets may miss the project: the
-program has its own URL`. By review probes only: `var setTimeout` and a port nobody listens on (no end is
-told); `function XMLHttpRequest` in a Worker that makes another (the inner one has the browser's
+program has its own URL`. By review probes only: `var setTimeout` (an unhandled `TypeError`, and
+a port nobody listens on tells no end); a `var structuredClone` that is no function, at a `send` behind a `Blob`
+(`TypeError`); `function XMLHttpRequest` in a Worker that makes another (the inner one has the browser's
 `WebSocket`). A module Worker is not affected (its declarations are the module's), nor a page (its bridge
 runs before its scripts).
 
