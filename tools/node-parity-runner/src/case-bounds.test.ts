@@ -385,16 +385,25 @@ describe('in-realm case', () => {
     HANG_GUARD_MS,
   );
 
-  /** `ms` of synchronous work at entry, then `then`. */
-  const computeFirst = (ms: number, then: string) =>
-    `const t = Date.now(); while (Date.now() - t < ${ms}); ${then}`;
+  /** Past the drain cap, in one synchronous piece of the entry. */
+  const COMPUTE = 'const t = performance.now(); while (performance.now() - t < 1100);';
 
-  it.each([300, 1100])(
-    'matches Node on %i ms computed at entry before a short timer: the drain cap counts from its end',
-    async (ms) => {
-      const run = await runCase('compute-first', {
-        code: computeFirst(ms, "setTimeout(() => console.log('done'), 10);"),
-      });
+  it.each<[string, ParityCase]>([
+    ['a synchronous entry', { code: `${COMPUTE} setTimeout(() => console.log('done'), 10);` }],
+    [
+      'an entry after its await, a handle held throughout',
+      {
+        kind: 'esm',
+        code: `const held = setInterval(() => {}, 5000);
+          await new Promise((done) => setTimeout(done, 20));
+          ${COMPUTE}
+          setTimeout(() => { clearInterval(held); console.log('done'); }, 10);`,
+      },
+    ],
+  ])(
+    'matches Node on 1100 ms computed before a short timer by %s: the drain cap counts from its end',
+    async (_name, c) => {
+      const run = await runCase('compute-first', c);
       const { error, nodeStdout, riftyStdout } = run;
       expect({ error, nodeStdout, riftyStdout }).toEqual({
         error: undefined,
@@ -408,9 +417,9 @@ describe('in-realm case', () => {
   it(
     'reds at the 1 s drain cap on a handle leaked after 1100 ms computed at entry',
     async () => {
-      await expect(
-        runInRifty({ code: computeFirst(1100, 'setInterval(() => {}, 1000);') }),
-      ).rejects.toThrow(/keepalive drain cap \(1000ms\).*\(1 active ref\(s\)\)/);
+      await expect(runInRifty({ code: `${COMPUTE} setInterval(() => {}, 1000);` })).rejects.toThrow(
+        /keepalive drain cap \(1000ms\).*\(1 active ref\(s\)\)/,
+      );
     },
     HANG_GUARD_MS,
   );

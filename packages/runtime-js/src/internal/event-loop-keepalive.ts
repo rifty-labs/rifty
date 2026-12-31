@@ -615,7 +615,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
       if (state.emptied !== emptied || entryOpen) {
         emptied = state.emptied;
         start = now();
-        // A synchronous entry ends before the first tick: the tick after its end counts from there.
+        // An entry ends between two ticks, a synchronous one before the first: the next counts from there.
         entryOpen = opts.entryPending?.() === true;
       }
       if (capMs !== undefined && now() - start > capMs) {
