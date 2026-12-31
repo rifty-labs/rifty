@@ -44,6 +44,22 @@ files['project/spelled/sub/x.cjs'] = `const M = require('node:module');
 M._resolveFilename('a', { id: 'p', filename: __dirname + '/../sub/x.cjs', paths: module.paths });
 ${WRITE}
 console.log('spelled', M.createRequire(__dirname + '/z.cjs')('me'));`;
+Object.assign(files, program('spelled-self', ''));
+files['project/spelled-self/sub/x.cjs'] = `const { createRequire } = require('node:module');
+const spelled = __dirname + '/../sub/z.cjs';
+try { createRequire(spelled)(spelled); } catch {}
+${WRITE}
+console.log('spelled-self', createRequire(__dirname + '/z.cjs')('me'));`;
+// Read by the first request, gone for the second, back again: Node keeps what it read first.
+Object.assign(files, program('restored', ''));
+files['project/restored/sub/x.cjs'] = `${WRITE}
+require.resolve('a', { paths: [__dirname] });
+require('node:fs').unlinkSync(__dirname + '/package.json');
+require.resolve('a', { paths: [__dirname] });
+${WRITE}
+console.log('restored', require('me'));`;
 
-const runs = [...Object.keys(FIRST), 'type', 'spelled'].map((dir) => [`${dir}/main.cjs`]);
+const runs = [...Object.keys(FIRST), 'type', 'spelled', 'spelled-self', 'restored'].map((dir) => [
+  `${dir}/main.cjs`,
+]);
 export default mainHookCase(runs, files);
