@@ -23,12 +23,14 @@ Reproduction: `node_modules/.bin/node -> ../node/bin/node`, an ELF file; `tool` 
 | Line | npm | main | PR 2147 |
 |---|---|---|---|
 | `npx tool`, `npm run` of `npx tool` | 0 | 0 | 0 |
+| `npx` of a sh program that runs `node file`, or of `#!/usr/bin/env inter` where `inter` is an `env node` program | 0 | refused (`runtime-js.bin-launcher`) | refused |
 | `npx opts` | 0, with the option | 0, the option dropped | refused |
 | `npm run` of `tool` or `opts`, `PATH=./node_modules/.bin:$PATH tool` | 0 | refused | refused |
 | `tool` typed in the terminal (`.bin` not on `PATH`) | not found | 0 | 0 |
 
 `npx tool` runs by a check of its own in `commands/npx.ts` (`startsNativeNode`), kept narrow: no node
-options. The lookup in `startFile` is where every row belongs (another manager's task B39); the check
+options. It takes the first file `node` on `PATH`, where `execvp` goes past one whose interpreter is
+absent, and folds `link/..` as text: `npx tool` is refused there, on main it ran. The lookup in `startFile` is where every row belongs (another manager's task B39); the check
 in `npx.ts` goes with it. A prototype there, a binary named `node` taken for this machine's node, gave
 npm's answer in every refused row.
 

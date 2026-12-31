@@ -88,7 +88,7 @@ function startsNativeNode(fs: FsSync, path: string, { cwd, env }: Started): bool
     ? splitEnvArguments(line.argument.slice(2))
     : [line.argument];
   if (words.length !== 1 || words[0] !== 'node') return false;
-  for (const entry of (env.PATH ?? '').split(':')) {
+  for (const entry of env.PATH?.split(':') ?? []) {
     const node = joinPath(isAbsolute(entry) ? entry : joinPath(cwd, entry), 'node');
     if (!fs.existsSync(node) || !fs.statSync(node).isFile) continue;
     const head = fs.readFileRangeSync(node, 0, 256);
