@@ -4,7 +4,7 @@ import { mainHookCase } from '../../../../../tools/node-parity-runner/cases/modu
 /**
  * A module's directory had no package.json when it first asked; the module writes one, then asks again.
  * Node keeps the miss after every first request here but `none`; rifty only after a plain `require` or
- * `require.resolve` of a file or a package (`relative`, `resolve-plain`, `*-then-relative`).
+ * `require.resolve` of a file or a package (`relative`, `resolve-plain`, `{imports,self,import}-then-relative`).
  */
 const WRITE = `require('node:fs').writeFileSync(__dirname + '/package.json', JSON.stringify({ name: 'me', exports: './b.cjs' }));`;
 const program = (dir: string, first: string): Record<string, string> => ({
@@ -36,6 +36,11 @@ const FIRST: Record<string, string> = {
   'import-imports': `await import('#a');`,
   'imports-then-relative': `require('#a'); require('../a.cjs');`,
   'self-then-relative': `require(__filename); require('../a.cjs');`,
+  'import-then-relative': `await import('a'); require('../a.cjs');`,
+  'options-then-relative': `require.resolve('a', {}); require('../a.cjs');`,
+  'module-require-then-relative': `module.require('../a.cjs'); require('../a.cjs');`,
+  'module-load-then-relative': `require('node:module')._load('../a.cjs', module); require('../a.cjs');`,
+  'module-resolve-then-relative': `require('node:module')._resolveFilename('a', module); require('../a.cjs');`,
   none: '',
 };
 const files: Record<string, string> = Object.assign(

@@ -10,7 +10,7 @@ code: [packages/runtime-js/src/module-loader/resolver.ts]
 
 ## Context
 
-Node v24.16.0 (`internal/modules/package_json_reader`) asks for each `package.json` once and keeps the answer to the end of the program, "none there" too; a broken one is asked for again. rifty keeps the text of one it found while the file is there (a `stat` each time). That there was none it keeps in one place (#1791): on the way from a module that calls its own `require` for a file or a package, not a builtin, to its package (parity `modules/package-json-kept`). Checked against live Node, 2026-12-27.
+Node v24.16.0 (`internal/modules/package_json_reader`) asks for each `package.json` once and keeps the answer to the end of the program, "none there" too; a broken one is asked for again. rifty keeps the text of one it found while the file is there (a `stat` each time). That there was none it keeps in one place (#1791): on the way from a module that calls its own `require` (or `require.resolve` with no options) for a file or a package, not a builtin, to its package (parity `modules/package-json-kept`). Checked against live Node, 2026-12-27.
 
 After a first load that looked there, Node keeps its answer and rifty has the new one:
 
@@ -36,7 +36,8 @@ asks first, then writes `sub/package.json` (`name` `me`, `exports` `./b.cjs`), t
 | `require(__filename)` | installed `me` | `sub/b.cjs`, silently |
 | `require.resolve('#a')`, `require.resolve(__filename)`, `require.resolve('a', {})`, `module.require('../a.cjs')`, `Module._load`, `Module._resolveFilename`, `import('a')`, `import('#a')` | installed `me` | `sub/b.cjs`, silently |
 | `require('#a')`, then `{"type":"module"}` written, `require('./y.js')` | CommonJS | `ReferenceError` |
-| `require('../a.cjs')`, plain `require.resolve('a')`; `require('#a')` or `require(__filename)`, then `require('../a.cjs')` (after `paths` it does not help) | installed `me` | installed `me` |
+| `require.resolve` with options, `module.require`, `Module._load` or `Module._resolveFilename`, then `require('../a.cjs')` | installed `me` | `sub/b.cjs`, silently |
+| `require('../a.cjs')`, `require.resolve('a')`, also after `#a`, `__filename` or `import('a')` | installed `me` | installed `me` |
 | none | `sub/b.cjs` | `sub/b.cjs` |
 
 A neighbour by another cause (`esm-edit.case.ts` beside it, same day; by code reading, text that parses as neither counts

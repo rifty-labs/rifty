@@ -127,8 +127,9 @@ Loud (throws where Node loads, or Node's error under another text):
   `ERR_REQUIRE_ESM_RACE_CONDITION`. An `import()` of a loaded
   module settles a turn early, of a CommonJS or builtin one not loaded yet four; from an ES module each three more
   (2026-12-27, live Node v24.16.0).
-  Silent through it: `node -r ./hook.cjs main.js`, the hook's `.js` handler starts `import('./plugin.mjs')` without waiting,
-  `main.js` an ES module with more levels of static imports than the plugin: the main's body runs before the plugin
+  Silent through it: `node -r ./hook.cjs main.js`, the hook's `.js` handler calls the default one, then starts
+  `import('./plugin.mjs')` without waiting, `main.js` an ES module with more levels of static imports than the plugin: the
+  main's body runs before the plugin. Started before the default one (`first*.cjs`): a plugin with more levels than the main runs before it
   (`pnpm -s test:parity repro docs/backlog/runtime-js/reference/esm-import-turns-preload-plugin`, main `7b613412fa`,
   Node v24.16.0, 2026-12-31):
 
@@ -136,6 +137,8 @@ Loud (throws where Node loads, or Node's error under another text):
       -r ./hook.cjs with-deep.js   Node  hook plugin dep deep consumer true    rifty  hook dep deep consumer false plugin
       -r ./hook1.cjs with-deep.js  Node  hook plugin-dep plugin dep deep consumer true    rifty  hook dep deep consumer false plugin-dep plugin
       -r ./hook1.cjs with-dep.js   both  hook dep consumer false plugin-dep plugin   (hook1's plugin has a static import too)
+      -r ./first1.cjs leaf.js      Node  hook consumer false plugin-dep plugin    rifty  hook plugin-dep plugin consumer true
+      -r ./first.cjs with-dep.js   both  hook plugin dep consumer true
       -r ./hook.cjs leaf.js        both  hook consumer false plugin   (no static import)
       -r ./hook.cjs cjs-main.js    both  hook hook dep consumer false plugin
       -r ./flag.cjs main.mjs       both  dep consumer false fs ns     (preload's import('node:fs') sets the flag)

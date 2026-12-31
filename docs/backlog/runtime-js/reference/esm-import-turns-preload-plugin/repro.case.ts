@@ -9,6 +9,9 @@ const files: Record<string, string> = {
   'project/hook.cjs': `${JS} require.extensions[".js"] = (m, f) => { console.log("hook"); js(m, f); import("./plugin.mjs"); };`,
   // the same with a plugin that has a static import itself
   'project/hook1.cjs': `${JS} require.extensions[".js"] = (m, f) => { console.log("hook"); js(m, f); import("./plugin1.mjs"); };`,
+  // the import() started before the default handler
+  'project/first.cjs': `${JS} require.extensions[".js"] = (m, f) => { console.log("hook"); import("./plugin.mjs"); js(m, f); };`,
+  'project/first1.cjs': `${JS} require.extensions[".js"] = (m, f) => { console.log("hook"); import("./plugin1.mjs"); js(m, f); };`,
   'project/plugin1.mjs':
     'import "./plugin-dep.mjs"; console.log("plugin"); globalThis.flag = true;',
   'project/plugin-dep.mjs': 'console.log("plugin-dep");',
@@ -31,6 +34,8 @@ export default mainHookCase(
     ['-r', './hook.cjs', 'with-deep.js'],
     ['-r', './hook1.cjs', 'with-deep.js'],
     ['-r', './hook1.cjs', 'with-dep.js'],
+    ['-r', './first1.cjs', 'leaf.js'],
+    ['-r', './first.cjs', 'with-dep.js'],
     ['-r', './hook.cjs', 'leaf.js'],
     ['-r', './hook.cjs', 'cjs-main.js'],
     ['-r', './flag.cjs', 'main.mjs'],

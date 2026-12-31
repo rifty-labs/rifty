@@ -1,9 +1,9 @@
 ---
 area: net
 status: draft
-title: A response that waits for 'drain' after its client left on the head gets other events and write callbacks than in Node
+title: A response that waits for 'drain' after its `http.get` client left on the head gets other events and write callbacks than in Node
 created: 2026-12-31
-why: "a server that writes past highWaterMark to a client that left and waits for 'drain' (`pipe` too) gets no 'drain' or 'finish' where Node gives them, and write callbacks without error where Node cancels them, or the reverse; a handler that ends only in 'drain' and does not listen for 'close' never ends here"
+why: "a server that writes past highWaterMark to an `http.get` client that left and waits for 'drain' (`pipe` too) gets no 'drain' or 'finish' where Node gives them, and write callbacks without error where Node cancels them, or the reverse; a handler that ends only in 'drain' and does not listen for 'close' never ends here"
 sources: ["PR #1782 review (Astra, 2026-12-27)", "closed PR #2163", "audit 2026-12-29, unit C12 (S4, not fixed)", docs/public/compat/http.md]
 code: [packages/net/src/http/reply.ts, packages/net/src/http/server-socket.ts]
 ---
@@ -25,6 +25,8 @@ parity runner (`pnpm -s test:parity repro <that dir>`) and in Chromium 148.0.777
     one 20000000    Node  cb:ECANCELED close                                               rifty  cb:ok close
     pipe 50000      Node  drain finish close                                               rifty  close
     endNow 100000   both  cb:ok finish close
+
+For this client only (`req.destroy()` the same): after a `fetch` that cancels or a destroyed `net` socket rifty's lines are others.
 
 Node v24.16.0 (Linux, three runs alike): `'drain'` and `'finish'` come while the body fits the OS send buffer, past
 it `ECANCELED` and no `'finish'`; so an `end()` only in `'drain'` never runs in Node either, for a large body.
