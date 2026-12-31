@@ -314,3 +314,34 @@ it('extensions.worktreeConfig: .git/config.worktree after .git/config, -c after 
   );
   expect(rifty).toEqual(git);
 });
+
+// The one error of the first reading of the config that is no longer `git: …`, status 1.
+it('a bad boolean for extensions.worktreeConfig stops every command, --local too', async () => {
+  const { git, rifty } = await session(
+    (r) => r.git('config', 'extensions.worktreeConfig', 'maybe'),
+    [['status', '--short'], ['branch'], ['config', '--local', 'core.bare'], ['log']],
+    '',
+    clean,
+  );
+  expect(rifty).toEqual(git);
+});
+
+it('a .git/config.worktree git cannot read stops every command, without the extension none', async () => {
+  const lines = [
+    ['status', '--short'],
+    ['config', 'core.bare'],
+  ];
+  const bad = (r: Repo) => r.write('.git/config.worktree', '[core\n');
+  const off = await session(bad, lines, '', clean);
+  expect(off.rifty).toEqual(off.git);
+  const on = await session(
+    (r) => bad(r.git('config', 'extensions.worktreeConfig', 'true')),
+    lines,
+    '',
+    clean,
+  );
+  // rifty names the line as its gap: `git.config (bad config line 1 …)`.
+  const codes = ({ said }: typeof on.git) => said.map((line) => (line as { code: number }).code);
+  expect(codes(on.rifty)).toEqual([128, 128]);
+  expect(codes(on.git)).toEqual([128, 128]);
+});
