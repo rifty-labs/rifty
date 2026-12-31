@@ -15,6 +15,7 @@ import {
   isBuiltinSpecifier,
   isNodeBuiltinSpecifier,
   listBuiltins,
+  primordials,
 } from '@riftydev/io';
 import { createRequirePath } from '../internal/create-require-path.ts';
 import { invalidArgValue } from '../internal/node-received.ts';
@@ -197,6 +198,13 @@ export const WRAPPER = [
 const reflectApply = Reflect.apply;
 const arrayPush = Array.prototype.push;
 
+/** Node's `kFirstModuleParent`: written by `new Module` and `parent`'s setter, never a program's own key. */
+const parents = new primordials.SafeWeakMap<object, unknown>();
+/** The parent a module was made with or last given (`Require stack` walks it); undefined for any other value. */
+export const moduleParentOf = (module: unknown): unknown => parents.get(module as object);
+export const setModuleParent = (module: object, parent: unknown): void =>
+  void parents.set(module, parent);
+
 const NO_LOADER = 'no loader registered — runtime-js worker bootstrap missing';
 
 /** A builtin request as rifty's resolver takes it: Node's, or an embedder's own (`rifty:host`). */
@@ -226,12 +234,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
       this.id = id;
       (this as { path?: string }).path = pathModule.dirname(id);
       this.exports = {};
-      Object.defineProperty(this, 'parent', {
-        __proto__: null,
-        value: parent,
-        writable: true,
-        configurable: true,
-      } as PropertyDescriptor);
+      parents.set(this, parent);
       // Node `updateChildren`: any truthy `children`, through the primordial push.
       const siblings = parent?.children;
       if (siblings) reflectApply(arrayPush, siblings, [this]);
@@ -305,14 +308,11 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     constructor: { __proto__: null, get: () => M, configurable: false } as PropertyDescriptor,
     parent: {
       __proto__: null,
-      get: () => undefined,
+      get(this: unknown) {
+        return moduleParentOf(this);
+      },
       set(this: object, value: unknown) {
-        Object.defineProperty(this, 'parent', {
-          __proto__: null,
-          value,
-          writable: true,
-          configurable: true,
-        } as PropertyDescriptor);
+        parents.set(this, value);
       },
     } as PropertyDescriptor,
   });

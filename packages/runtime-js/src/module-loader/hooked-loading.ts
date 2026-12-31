@@ -254,6 +254,8 @@ const withoutBom = (text: string): string => (text.charCodeAt(0) === 0xfeff ? te
 export function createHookedLoading(
   seams: HookedLoadingSeams,
   loadedBy: Pick<Map<string, string>, 'get' | 'delete'>,
+  /** `moduleParentOf`: the bundle's, not a copy (ADR-0640). */
+  parentOf: (module: unknown) => unknown,
 ): HookedLoading {
   const { vfs, resolver, typeScript } = seams;
   const hooks = new ModuleHookChains();
@@ -291,6 +293,7 @@ export function createHookedLoading(
     // As `require`: a file found keeps its real path.
     (path) => (resolver.hasTwins ? realPath(path) : resolver.realFile(path)),
     defaults,
+    parentOf,
   );
 
   interface Resolved {
