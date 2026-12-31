@@ -4,7 +4,7 @@ import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
 import { createShellChildCommands } from '../src/child-commands.ts';
 import { Shell } from '../src/index.ts';
-import { bashAnswer } from './_bash-program-oracle.ts';
+import { type Files, bashAnswer } from './_bash-program-oracle.ts';
 
 const env = { PATH: '/usr/bin:/bin', HOME: '/home/u' };
 
@@ -258,4 +258,100 @@ it
     signal: oracle.signal,
     stdout: oracle.stdout,
   });
+});
+
+/** What the files of `/work` hold after a child run: `null`, none. */
+async function inWork(argv: string[], extraEnv: Record<string, string>, files: Files) {
+  const given = Object.entries(files).filter(
+    (entry): entry is [string, string] => entry[1] !== null,
+  );
+  const at = Object.fromEntries(given.map(([name, text]) => [`/work/${name}`, text]));
+  const { fileSystem, ...result } = await child(argv, 'bash', at, extraEnv);
+  const read = (name: string) =>
+    fileSystem.existsSync(`/work/${name}`)
+      ? Buffer.from(fileSystem.readFileBytesSync(`/work/${name}`)).toString()
+      : null;
+  return { ...result, files: Object.fromEntries(Object.keys(files).map((n) => [n, read(n)])) };
+}
+
+const report = { f: 'old\n' };
+/** bash applies `SHELLOPTS` and `BASHOPTS` of its environment, and exports them as it keeps them. */
+const inherited: [Record<string, string>, string[], Files?][] = [
+  [{ SHELLOPTS: 'pipefail' }, ['-c', 'false | true; echo $?']],
+  [{ SHELLOPTS: 'errexit' }, ['-c', 'echo a > f; false; echo published > f'], report],
+  [{ SHELLOPTS: 'nounset' }, ['-c', 'echo "<$u>"; echo late']],
+  [{ SHELLOPTS: 'noglob' }, ['-c', 'echo *.txt'], { 'a.txt': 'a' }],
+  [{ SHELLOPTS: 'xtrace' }, ['-c', 'echo a']],
+  [{ SHELLOPTS: 'allexport' }, ['-c', 'x=1; env | grep ^x=']],
+  [{ SHELLOPTS: 'errexit:pipefail' }, ['-c', 'false | true; echo published']],
+  [{ SHELLOPTS: 'pipefail' }, ['+o', 'pipefail', '-c', 'false | true; echo $?']],
+  [{ SHELLOPTS: 'bogus:pipefail' }, ['-c', 'false | true; echo $?', 'name']],
+  [{ SHELLOPTS: ':' }, ['-c', 'echo hi']],
+  [{ SHELLOPTS: '' }, ['-c', 'echo hi']],
+  [{ SHELLOPTS: 'braceexpand:hashall:interactive-comments:nounset' }, ['-c', 'echo "<$u>"']],
+  [{ BASHOPTS: 'bogus:checkwinsize:login_shell' }, ['-c', 'echo *.no']],
+  [
+    { SHELLOPTS: 'pipefail', BASHOPTS: 'cmdhist' },
+    ['-c', 'set -u; env | grep ^SHELLOPTS=; env | grep ^BASHOPTS='],
+  ],
+  [{ SHELLOPTS: 'pipefail' }, ['-c', 'set +o pipefail; bash -c "false | true; echo \\$?"']],
+  [
+    {},
+    [
+      '-c',
+      'set -o pipefail; export SHELLOPTS; bash -c "false | true; echo \\$?"; export -n SHELLOPTS; bash -c "false | true; echo \\$?"',
+    ],
+  ],
+  [{ SHELLOPTS: 'nounset' }, ['-c', '(set +u; bash -c "echo \\"<\\$u>\\""); bash -c "echo \\$u"']],
+  [{}, ['--noprofile', '-lc', 'export BASHOPTS; env | grep ^BASHOPTS=']],
+  [{ SHELLOPTS: 'errexit' }, ['./s'], { s: 'false; echo late' }],
+  [{ SHELLOPTS: 'bogus' }, ['./s'], { s: 'echo in' }],
+];
+/** `-` and `--` end bash's options, once: after one, the other is the command. */
+const terminators: string[][] = [
+  ['-c', '--', '-', 'echo unintended > f'],
+  ['-c', '-', 'echo intended > f'],
+  ['-c', '--', 'echo "<$0>" > f', 'zero'],
+  ['-c', '-', '--', 'echo unintended > f'],
+  ['-c', '--', '--', 'echo unintended > f'],
+  ['-c', 'echo "<$0>" "$@" > f', '--', 'a', 'b'],
+  ['-c', '-e', '--', '-', 'echo unintended > f'],
+  ['--', '-c', 'echo unintended > f'],
+  ['-', '-c', 'echo unintended > f'],
+  ['-c', 'echo "<$0>" > f', '-'],
+];
+it
+  .runIf(process.platform === 'linux')
+  .each([
+    ...inherited.map(([extra, argv, files = {}]) => ({ extra, argv, files })),
+    ...terminators.map((argv) => ({ extra: {}, argv, files: report })),
+  ])('bash $argv under $extra, as bash', async ({ extra, argv, files }) => {
+  const oracle = bashAnswer('bash', argv, { ...env, ...extra }, files);
+  expect(await inWork(argv, extra, files)).toEqual(oracle);
+});
+
+/** bash's options rifty lacks, `set -o noclobber` among them, refuse before anything runs. */
+it.runIf(process.platform === 'linux').each([
+  [{ SHELLOPTS: 'noclobber' }, ['-c', 'echo new > f'], 'shell.SHELLOPTS (noclobber)'],
+  [{ SHELLOPTS: 'pipefail:noclobber' }, ['-c', 'echo new > f'], 'shell.SHELLOPTS (noclobber)'],
+  [{ SHELLOPTS: 'noclobber' }, ['-c', 'bash -c "echo new > f"'], 'shell.SHELLOPTS (noclobber)'],
+  [{}, ['-c', 'env SHELLOPTS=noclobber bash -c "echo new > f"'], 'shell.SHELLOPTS (noclobber)'],
+  [{ SHELLOPTS: 'noclobber', BASHOPTS: 'nullglob' }, ['-c', 'echo new > f'], 'shell.'],
+])('under %j bash %j keeps the file it may not overwrite', async (extra, argv, refusal) => {
+  const oracle = bashAnswer('bash', argv, { ...env, ...extra }, report);
+  const result = await inWork(argv, extra, report);
+  expect(result.files).toEqual(oracle.files);
+  expect(result).toMatchObject({ status: 1, stdout: '' });
+  expect(result.stderr).toContain(`Not implemented: ${refusal}`);
+});
+
+it.each([
+  [{ SHELLOPTS: 'posix' }, 'shell.SHELLOPTS (posix)'],
+  [{ SHELLOPTS: 'pipefail:verbose' }, 'shell.SHELLOPTS (verbose)'],
+  [{ BASHOPTS: 'nullglob' }, 'shell.BASHOPTS (nullglob)'],
+  [{ BASHOPTS: 'cmdhist:extglob' }, 'shell.BASHOPTS (extglob)'],
+])('refuses inherited %j it lacks before the first effect', async (extra, refusal) => {
+  const result = await inWork(['-c', 'echo new > f; echo *.no'], extra, report);
+  expect(result).toMatchObject({ status: 1, stdout: '', files: report });
+  expect(result.stderr).toContain(`Not implemented: ${refusal}`);
 });
