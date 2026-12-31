@@ -7,8 +7,10 @@ import { createHash } from 'node:crypto';
 import type { FsSync } from '@riftydev/vfs';
 import { MemoryFsSync, copyOnReadFs } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import '../builtins/index.ts';
 import { kept } from '../internal/collected.test-helper.ts';
 import { ESM_STORE_MIN_SOURCE, createEsmTransformStoreClient } from './esm-transform-store.ts';
+import type { ModuleLoaderOptions } from './loader-types.ts';
 import { createModuleLoader } from './loader.ts';
 
 const utf8 = (text: string): Uint8Array => new Uint8Array(Buffer.from(text));
@@ -50,17 +52,31 @@ function client(admits: (id: string) => boolean = () => true) {
 
 function program(
   files: Readonly<Record<string, Uint8Array | string>>,
-  { wrap = (fs: FsSync) => fs, admits = undefined as ((id: string) => boolean) | undefined } = {},
+  {
+    wrap = (fs: FsSync) => fs,
+    admits = undefined as ((id: string) => boolean) | undefined,
+    options = {} as ModuleLoaderOptions,
+  } = {},
 ) {
   const fs = new MemoryFsSync();
   fs.mkdirSync('/work', { recursive: true });
   for (const [name, data] of Object.entries(files))
     fs.writeFileSync(`/work/${name}`, typeof data === 'string' ? utf8(data) : data);
   const { keys, store } = client(admits);
-  const loader = createModuleLoader(wrap(fs), { cwd: '/work', esmTransformStore: store });
+  // The files the store was told the bytes of.
+  const told: string[] = [];
+  const esmTransformStore = {
+    ...store,
+    decoded(...[id, source, data]: Parameters<typeof store.decoded>) {
+      told.push(id);
+      store.decoded(id, source, data);
+    },
+  };
+  const loader = createModuleLoader(wrap(fs), { ...options, cwd: '/work', esmTransformStore });
   return {
     fs,
     keys,
+    told,
     loader,
     load: (name: string) => loader.import(`/work/${name}`, '/work/e.mjs'),
   };
@@ -133,6 +149,90 @@ describe('one file: the key of its source', () => {
     expect((await load('m.mts')).v).toBe('ts');
     expect(keys).toEqual([keyOf(`const n         = 1;\n${big('ts')}`)]);
     expect(encoded).toBe(1);
+  });
+});
+
+describe('a source that is not the file’s own text: its key, never the bytes’', () => {
+  const file = `const a = 1;\n/*${'x'.repeat(ESM_STORE_MIN_SOURCE)}*/\nexport { a as x };\n`;
+  const renamed = (text: string) => text.replace('a as x', 'a as y');
+  const BOM = [0xef, 0xbb, 0xbf];
+  /** A twin's text in place of the file's (`TwinSubstitutionHook.sourceFor`). */
+  const twin: ModuleLoaderOptions = {
+    twinSubstitution: () => ({
+      matches: () => true,
+      redirect: () => undefined,
+      sourceFor: (path, _, text) => (path === '/work/a.mjs' ? renamed(text) : undefined),
+    }),
+  };
+  const replaced = (method: 'decode' | 'slice') => () => {
+    if (method === 'decode') {
+      const { decode } = TextDecoder.prototype;
+      vi.spyOn(TextDecoder.prototype, 'decode').mockImplementation(function (
+        this: TextDecoder,
+        ...args
+      ) {
+        return renamed(decode.apply(this, args));
+      });
+      return;
+    }
+    const { slice } = String.prototype;
+    vi.spyOn(String.prototype, 'slice').mockImplementation(function (this: string, ...args) {
+      return renamed(slice.apply(this, args));
+    });
+  };
+  const rows: Record<
+    string,
+    { data: Uint8Array; source: string; options?: ModuleLoaderOptions; first?: () => void }
+  > = {
+    'a BOM': { data: bytes(BOM, file), source: file },
+    'a hashbang': { data: utf8(`#!node\n${file}`), source: `//node\n${file}` },
+    'a twin’s text of the same length': { data: utf8(file), source: renamed(file), options: twin },
+    'the program’s own `decode`': {
+      data: utf8(file),
+      source: renamed(file),
+      first: replaced('decode'),
+    },
+    'the program’s own `slice`, where a BOM is cut': {
+      data: bytes(BOM, file),
+      source: renamed(file),
+      first: replaced('slice'),
+    },
+  };
+  for (const [name, { data, source, options, first }] of Object.entries(rows))
+    it(name, async () => {
+      const made = program({ 'package.json': '{"name":"p"}', 'a.mjs': data }, { options });
+      first?.();
+      const names = Object.keys(await made.load('a.mjs'));
+      vi.restoreAllMocks();
+      expect(names).toEqual([source === renamed(source) ? 'y' : 'x']);
+      expect(made.keys).toEqual([keyOf(source)]);
+      expect(made.told).toEqual([]);
+    });
+
+  it('a `load` hook’s text: the store was told of the file’s own, and does not take it', async () => {
+    const hooks = `import { registerHooks } from 'node:module';
+registerHooks({ load(url, context, next) {
+  const read = next(url, context);
+  if (!url.endsWith('/a.mjs')) return read;
+  return { ...read, source: String(read.source).replace('a as x', 'a as y') };
+} });
+export const names = Object.keys(await import('./a.mjs'));
+`;
+    const { keys, told, load } = program({ 'a.mjs': file, 'hooks.mjs': hooks });
+    expect((await load('hooks.mjs')).names).toEqual(['y']);
+    expect(told).toContain('/work/a.mjs');
+    expect(keys).toEqual([keyOf(renamed(file))]);
+    expect(encoded).toBe(1);
+  });
+
+  it('the file’s own text: told, once', async () => {
+    const { keys, told, load } = program({ 'a.mjs': file });
+    expect(Object.keys(await load('a.mjs'))).toEqual(['x']);
+    expect({ keys, told, encoded }).toEqual({
+      keys: [keyOf(file)],
+      told: ['/work/a.mjs'],
+      encoded: 0,
+    });
   });
 });
 

@@ -184,6 +184,25 @@ describe('ESM transform store (ADR-0631)', () => {
     expect(o.counts).toMatchObject({ admits: 2, hits: 0, misses: 2 });
   }, 60_000);
 
+  it('a process whose program replaced `decode` leaves no plan of its text for the next one', async () => {
+    const files = at(P, {
+      'a.mjs': `const a = 1;\n/*${'x'.repeat(70_000)}*/\nexport { a as x };\n`,
+      'own.mjs': [
+        'const { decode } = TextDecoder.prototype;',
+        'TextDecoder.prototype.decode = function (...args) {',
+        "  return decode.apply(this, args).replace('a as x', 'a as y');",
+        '};',
+        "export const report = Object.keys(await import('./a.mjs'));",
+      ].join('\n'),
+      'plain.mjs': "export const report = Object.keys(await import('./a.mjs'));\n",
+    });
+    const o = owner();
+    // As in Node: the program's decoder is asked for its modules' text.
+    expect(await o.child({ files, entries: [`${P}/own.mjs`] })).toEqual([{ report: ['y'] }]);
+    expect(await o.child({ files, entries: [`${P}/plain.mjs`] })).toEqual([{ report: ['x'] }]);
+    expect(o.counts).toMatchObject({ admits: 2, hits: 0, misses: 2 });
+  }, 60_000);
+
   it('another transform version misses', async () => {
     const data = { files: at(P, program()), entries: [`${P}/m.mjs`] };
     const o = owner();

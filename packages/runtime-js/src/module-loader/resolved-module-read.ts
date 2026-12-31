@@ -15,6 +15,7 @@ const stringEndsWithPrimordial = String.prototype.endsWith;
 const stringCharCodeAt = String.prototype.charCodeAt;
 const stringSlice = String.prototype.slice;
 const utf8KeepingBom = new TextDecoder('utf-8', { ignoreBOM: true });
+const ownDecode = utf8KeepingBom.decode;
 
 export function safeEndsWith(value: string, suffix: string): boolean {
   return safeReflectApply(stringEndsWithPrimordial, value, [suffix]) as boolean;
@@ -125,11 +126,26 @@ export interface ModuleReadOptions {
 const withoutShebang = (text: string): string =>
   text.charCodeAt(0) === 0x23 && text.charCodeAt(1) === 0x21 ? `//${text.slice(2)}` : text;
 
-/** A file's texts: `raw` without a BOM, `compiled` that without a shebang (ESM, detection), `cjs` the BOM kept (so `\uFEFF#!` is a SyntaxError). */
-export function moduleTexts(bytes: Uint8Array): { raw: string; compiled: string; cjs: string } {
-  const kept = utf8KeepingBom.decode(bytes);
+/**
+ * A file's texts: `raw` without a BOM, `compiled` that without a shebang (ESM, detection), `cjs` the BOM kept (so `\uFEFF#!` is a SyntaxError).
+ * `decoded`: what the engine's decoder gave for all of `bytes`; none where a program replaced
+ * `decode`, whose text its modules have, as in Node.
+ */
+export function moduleTexts(bytes: Uint8Array): {
+  raw: string;
+  compiled: string;
+  cjs: string;
+  decoded: string | undefined;
+} {
+  const { decode } = utf8KeepingBom;
+  const kept = safeReflectApply(decode, utf8KeepingBom, [bytes]) as string;
   const raw = kept.charCodeAt(0) === 0xfeff ? kept.slice(1) : kept;
-  return { raw, compiled: withoutShebang(raw), cjs: withoutShebang(kept) };
+  return {
+    raw,
+    compiled: withoutShebang(raw),
+    cjs: withoutShebang(kept),
+    decoded: decode === ownDecode ? kept : undefined,
+  };
 }
 
 /** One instance per URL (Node): what the registry and a graph know an ES module by. */
@@ -225,7 +241,7 @@ export function readResolvedModule(
     return readResolvedModule(vfs, target, findScope, twinHook, route, true, precomputed);
   }
   // CJS keeps a BOM. JSON, ESM and TypeScript strip it.
-  const { raw, compiled, cjs } = moduleTexts(bytes);
+  const { raw, compiled, cjs, decoded } = moduleTexts(bytes);
   const kind = detectKind(filePath, type, compiled, bytes, route, known?.syntax);
   // An ES module main is loaded as `import` loads one.
   if (route === 'main' && kind === 'esm') packageTypeOf(scope, filePath, 'import');
@@ -236,8 +252,8 @@ export function readResolvedModule(
       tscTwinSource(scope, filePath, twinHook) ??
       twinEntrySource(scope, filePath, text, twinHook))
     : text;
-  // `raw` has lost a BOM, `cjs` has `//` for a `#!`: the source equal to both is all of the file.
-  if (kind === 'esm' && !typescript && source === raw && source === cjs)
+  // By content: whatever made the source of the file's text, the store is told of the bytes' own.
+  if (kind === 'esm' && !typescript && source === decoded)
     store?.decoded?.(filePath, source, bytes);
   return {
     id: filePath,

@@ -13,10 +13,11 @@ import { createModuleLoader } from './loader.ts';
 // Before the imports: the loader keeps the functions it finds when it loads.
 const seen = vi.hoisted(() => {
   // `length`: the source's, no other text here has it.
-  const calls = { length: -1, encoded: 0, regExp: 0, indexOf: 0 };
+  const calls = { length: -1, encoded: 0, decoded: 0, regExp: 0, indexOf: 0 };
   const { exec } = RegExp.prototype;
   const { indexOf } = String.prototype;
   const { encode } = TextEncoder.prototype;
+  const { decode } = TextDecoder.prototype;
   const { apply } = Reflect;
   RegExp.prototype.exec = function (text) {
     // A pattern of line ends: others look the source over once or twice.
@@ -32,12 +33,18 @@ const seen = vi.hoisted(() => {
     if (text?.length === calls.length) calls.encoded++;
     return apply(encode, this, [text]);
   };
+  TextDecoder.prototype.decode = function (...args) {
+    const text = apply(decode, this, args);
+    if (text.length === calls.length) calls.decoded++;
+    return text;
+  };
   return {
     calls,
     restore() {
       RegExp.prototype.exec = exec;
       String.prototype.indexOf = indexOf;
       TextEncoder.prototype.encode = encode;
+      TextDecoder.prototype.decode = decode;
     },
   };
 });
@@ -87,16 +94,23 @@ describe('the work of loading pnpm’s modules', () => {
       const manifest = readFileSync(new URL('package.json', PNPM), 'utf8');
       const run = session({ '/work/node_modules/pnpm/package.json': manifest, [file]: source });
       expect(source.split('\n').length - 1).toBe(lines);
-      Object.assign(seen.calls, { length: source.length, encoded: 0 });
+      Object.assign(seen.calls, { length: source.length, encoded: 0, decoded: 0 });
       expect(await run(file)).toEqual(['miss']);
-      const first = seen.calls.encoded;
+      const first = { ...seen.calls };
       // The second process renders the first one's plan: no parser reads the source.
-      Object.assign(seen.calls, { encoded: 0, regExp: 0, indexOf: 0 });
+      Object.assign(seen.calls, { encoded: 0, decoded: 0, regExp: 0, indexOf: 0 });
       expect(await run(file)).toEqual(['hit']);
-      const { encoded, regExp, indexOf } = seen.calls;
+      const { encoded, decoded, regExp, indexOf } = seen.calls;
       // Each line end once, and once more to find no further one of each of the four.
-      expect({ encoded: [first, encoded], regExp, indexOf }).toEqual({
+      expect({
+        encoded: [first.encoded, encoded],
+        decoded: [first.decoded, decoded],
+        regExp,
+        indexOf,
+      }).toEqual({
         encoded: [0, 0],
+        // The one read of the file: telling the store decodes nothing again.
+        decoded: [1, 1],
         regExp: 0,
         indexOf: lines + 4,
       });
