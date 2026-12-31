@@ -10,8 +10,8 @@ code: [apps/playground/src/components/preview-warmup.ts, apps/playground/src/com
 
 ## Context
 
-Finding, declared in PR #2250 (H07). The panel probes `GET /`, then points the frame at the page: two GETs
-one after the other. Since H07 a probe slower than 4 s is left to answer. A server that answers one GET in
+Finding, declared in PR #2250 (H07). The panel probes `GET /`; the first answer points the frame at the page,
+which is a GET of its own. Since H07 a probe slower than 4 s is left to answer. A server that answers one GET in
 full, yet makes the next one wait the whole time again though it is about to be fast, gets the page's GET
 too early. Before H07 the panel had dropped that answer and happened to ask in the fast time.
 
@@ -23,11 +23,11 @@ Lost time, seconds from `listen` to the page (a GET's time depends only on when 
 | 50 s for GETs of the first 60 s, then at once | 61.6 | 100 |
 | 30 s for GETs of the first 40 s, then at once: a render with a 30 s timeout to an API that is up at 40 s | 44 | 60 |
 | 120 s for GETs of the first 125 s, then at once: the worst with the slow spell in 5 s steps (85 of 440 later than before) | 154 | 240 |
-| 150 s for GETs of the first 151 s, then at once: the worst in 1 s steps, GETs up to 150 s (1654 of 9000 later) | 154 | 300 |
+| 150 s for GETs of the first 151 s, then at once: the worst with the slow spell in 1 s steps up to 300 s and GETs in 5 s steps up to 150 s (1654 of 9000 later) | 154 | 300 |
 
 The loss is always less than the time of one GET: the page never takes over twice that, which is what a server
-that stays slow takes. Meanwhile the panel says
-"The page has not loaded yet" and offers Reload. No real project that does this is known.
+that stays slow takes. Meanwhile the panel says "The dev server has not answered yet" (from ~92 s, till the first
+answer) or "The page has not loaded yet", and offers Reload. No real project that does this is known.
 
 Not this: a long first build. GETs that came during a warm-up and are answered at its end, long after it or
 never, with GETs after it answered at once: 360 such servers, none later than before.
