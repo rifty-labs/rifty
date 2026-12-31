@@ -164,9 +164,8 @@ Only the trigger changes. Format, order of writes and reclamation stay.
 ## Correction — 2026-12-31: a failed append can have replaced HEAD
 
 Decision 6 «Failed append/compaction retains the prior HEAD» does not hold for one failure: a read
-finds a listed segment damaged, or cannot read it, while the HEAD of an append is being replaced.
-That HEAD lands, the commit fails, its paths are reported unsaved, and the next commit writes the
-whole tree.
+finds a listed segment damaged, or cannot read it, during an append. HEAD may be replaced all the
+same; the commit fails, its paths are reported unsaved, and the next commit writes the whole tree.
 
 Left open: with a damaged segment, a reopen before that next commit finds the whole project
 unavailable, as with the prior HEAD:
