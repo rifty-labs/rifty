@@ -1,0 +1,1 @@
+- An outside `WebSocket` on a Node host (undici, whose events are not trusted) lets the process end once it is closed: its hold is released at `readyState` `CLOSED`, not at a trusted `close` (a program's own `close` of an open one still ends nothing).

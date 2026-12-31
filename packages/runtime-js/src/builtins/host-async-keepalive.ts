@@ -194,6 +194,9 @@ function serveNodeSockets(prototype: object): void {
   }
 }
 
+/** `WebSocket.CLOSED`. */
+const CLOSED = 3;
+
 function installWebSocketKeepalive(target: HostAsyncTarget): void {
   // No WebSocket, no hold: a realm may install its EventTarget later (the isolate guest).
   if (typeof target.WebSocket !== 'function') return;
@@ -220,8 +223,9 @@ function installWebSocketKeepalive(target: HostAsyncTarget): void {
     const socket = reflectConstruct(original, args, newTarget) as WebSocket;
     const closed = closeAtDeath(socket);
     // Native listener API: a subclass override must not run before its constructor.
-    const release = (event: Event): void => {
-      if (!event.isTrusted) return; // a synthetic `close` does not end the socket
+    const release = (): void => {
+      // CLOSED, not `isTrusted`: Node's own (undici) are not. A program's `close` of an open one ends nothing.
+      if (socket.readyState !== CLOSED) return;
       reflectApply(removeEventListener, socket, ['close', release]);
       closed();
       keepaliveUnref('TCPSocketWrap');
