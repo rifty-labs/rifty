@@ -14,11 +14,16 @@ const unlike = (n) =>
 const called = (start) =>
   new Promise((resolve) => {
     const late = setTimeout(resolve, 500, 'callback never called');
-    const result = start((e) => {
+    try {
+      const result = start((e) => {
+        clearTimeout(late);
+        resolve(`callback(${e?.message})`);
+      });
+      result?.catch(() => {});
+    } catch (e) {
       clearTimeout(late);
-      resolve(`callback(${e?.message})`);
-    });
-    result?.catch(() => {});
+      resolve(`throw at the call: ${e.message}`);
+    }
   });
 const rows = {
   'lone surrogate hashSync': (b) => b.hashSync('a\uD800b', salt('b')),
@@ -62,6 +67,22 @@ const rows = {
   "hashSync('a', salt not base64)": (b) =>
     b.hashSync('a', '$2b$04$a*cdefghijklmnopqrstuu').slice(0, 7),
   "getRounds('no')": (b) => b.getRounds('no'),
+  "getRounds('$2b$00$')": (b) => b.getRounds('$2b$00$'),
+  "genSalt('4', cb)": (b) => called((cb) => b.genSalt('4', cb)),
+  '$2$ 256 unlike chars hashSync': (b) => b.hashSync(unlike(256), '$2$04$abcdefghijklmnopqrstuu'),
+  '$2$ 256 unlike bytes hashSync': (b) =>
+    b.hashSync(Buffer.from(unlike(256)), '$2$04$abcdefghijklmnopqrstuu'),
+  '$1$ hashSync': (b) => b.hashSync('a', '$1$04$abcdefghijklmnopqrstuu'),
+  'hash(buffer, 4), the buffer then changed: hash of': (b) => {
+    const data = Buffer.from('a');
+    const hash = b.hash(data, 4);
+    data[0] = 98;
+    return hash.then((h) => (sides.native.compareSync('a', h) ? 'a' : 'b'));
+  },
+  // The shim runs 2^31 rounds: not run here.
+  "compareSync('a', $2b$31$ hash)": (b) =>
+    b === sides.native ? b.compareSync('a', HASH.replace('$04$', '$31$')) : 'not run, 2^31 rounds',
+  "hashSync('a', 32)": (b) => (b === sides.native ? b.hashSync('a', 32) : 'not run, 2^31 rounds'),
 };
 // A refusal is told from a rejection: only the first throws at the call.
 for (const [name, run] of Object.entries(rows))

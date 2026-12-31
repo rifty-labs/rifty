@@ -64,3 +64,19 @@ hashSync('a', salt not base64) | native | ok $2b$04$
 hashSync('a', salt not base64) | shim | throws Illegal salt length: 0 != 16
 getRounds('no') | native | throws invalid hash provided
 getRounds('no') | shim | ok NaN
+getRounds('$2b$00$') | native | throws invalid hash provided
+getRounds('$2b$00$') | shim | ok 0
+genSalt('4', cb) | native | resolves callback(rounds must be a number)
+genSalt('4', cb) | shim | resolves throw at the call: illegal arguments: string
+$2$ 256 unlike chars hashSync | native | ok $2$04$abcdefghijklmnopqrstuuM3Xr2YrU5dn20m.aE9N8Q674gj70zmK
+$2$ 256 unlike chars hashSync | shim | ok $2$04$abcdefghijklmnopqrstuuRp1NUc1x3qElKIZdAOlSOxWQ3U78pQG
+$2$ 256 unlike bytes hashSync | native | ok $2$04$abcdefghijklmnopqrstuuM3Xr2YrU5dn20m.aE9N8Q674gj70zmK
+$2$ 256 unlike bytes hashSync | shim | ok $2$04$abcdefghijklmnopqrstuuM3Xr2YrU5dn20m.aE9N8Q674gj70zmK
+$1$ hashSync | native | ok $2$04$abcdefghijklmnopqrstuuBzzIgyKkz7xMWYSzkIjUSnxEQFQ0WNe
+$1$ hashSync | shim | throws Invalid salt version: $1
+hash(buffer, 4), the buffer then changed: hash of | native | resolves b
+hash(buffer, 4), the buffer then changed: hash of | shim | resolves a
+compareSync('a', $2b$31$ hash) | native | ok false
+compareSync('a', $2b$31$ hash) | shim | ok not run, 2^31 rounds
+hashSync('a', 32) | native | throws Invalid salt. Salt must be in the form of: $Vers$log2(NumRounds)$saltvalue
+hashSync('a', 32) | shim | ok not run, 2^31 rounds

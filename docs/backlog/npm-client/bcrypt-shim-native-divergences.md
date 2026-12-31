@@ -3,7 +3,7 @@ area: npm-client
 status: draft
 title: The bcrypt shim answers some inputs unlike native bcrypt 6.0.0
 created: 2026-12-31
-why: a project with `bcrypt` gets `bcrypt.js` over `bcryptjs@3.0.3`. It stores a hash native bcrypt does not reproduce for a string with a lone surrogate, or of 255+ bytes under a `$2a$` salt; a malformed 60-character hash makes `compare` fail where native answers `false`; a call without a salt hashes or never calls back; rounds outside 4-31 or fractional, `$2$`/`$2y$`, `genSalt`'s minor, `getRounds` of a non-hash and the argument errors differ too.
+why: a project with `bcrypt` gets `bcrypt.js` over `bcryptjs@3.0.3`. It stores a hash native bcrypt does not reproduce for a string with a lone surrogate, or of 255+ bytes under a `$2a$` or `$2$` salt; a cost of 31 or more, which native refuses at once, runs 2^31 rounds; a malformed 60-character hash makes `compare` fail where native answers `false`; a call without a salt hashes or never calls back; negative, infinite or fractional rounds, `$2$`/`$2y$`, `genSalt`'s minor, `getRounds` of a non-hash and the argument errors differ too.
 user_story: As a developer whose registration code hashes user input with `bcrypt`, I want the hash rifty stores to verify under native bcrypt, but today a password with a lone surrogate hashes to another string.
 sources: [docs/backlog/npm-client/reference/bcrypt-shim-native-divergences-probe.mjs, docs/backlog/npm-client/reference/bcrypt-shim-native-divergences-probe.out]
 code: [tools/shadow-registry/src/bcrypt-shim.ts, docs/public/compat/incompatible-packages.md]
@@ -18,7 +18,9 @@ from `tools/shadow-registry`), salt `$2<v>$04$abcdefghijklmnopqrstuu`:
 | Call | native | shim |
 |---|---|---|
 | `hashSync('a\uD800b', $2b$)` | `…uuubq4By60y05tjUY9lQYIgocJ/GauB3W`, = hash of `Buffer [61 EF BF BD 62]` (U+FFFD) | `…uuC3Ae3zgho0eZWLdNV5df1fa/AGqaPmG`, = hash of `Buffer [61 ED A0 80 62]` (bcryptjs `utf8Array`) |
-| `hashSync(<255 unlike ASCII chars>, $2a$)` | `…uuM3Xr2YrU5dn20m.aE9N8Q674gj70zmK` (`key_len` is 8 bits, the NUL counted: from 255 bytes it wraps) | the hash of the first 72 bytes. A `Buffer` hashes as native |
+| `hashSync(<255 unlike ASCII chars>, $2a$)` | `…uuM3Xr2YrU5dn20m.aE9N8Q674gj70zmK` (`key_len` is 8 bits, the NUL counted: from 255 bytes it wraps; differs where the kept length is under 72) | the hash of the first 72 bytes. A `Buffer` hashes as native |
+| `hashSync(<256 unlike ASCII chars>, $2$)` | the same wrap, no NUL counted: from 256 bytes | the hash of the first 72 bytes. A `Buffer` hashes as native |
+| `compareSync('a', <a $2b$31$ hash>)`, `hashSync('a', 32)` (31 rounds) | `false`, throws `Invalid salt. …`, at once (`ValidateSalt`: `1 << 31` is negative) | 2^31 rounds: the sync form holds the thread |
 | `compareSync('a', 'x'.repeat(60))`, a `$2x$` hash; `compare` alike | `false` | throws `Invalid salt version: xx`, `Invalid salt revision: x$`; `compare` rejects |
 | `compareSync('a', <its $2$ hash, 59 characters>)` | `true` | `false` |
 | `hashSync('a')` | throws `data and salt arguments required` | `$2b$10$…` |
@@ -30,7 +32,10 @@ from `tools/shadow-registry`), salt `$2<v>$04$abcdefghijklmnopqrstuu`:
 | `genSalt(null)` | `$2b$10$…` | throws `illegal arguments: object` |
 | `hashSync('a', '$2b$0a$…')` | throws `Invalid salt. …` | `$2b$NaN$…` |
 | `hashSync('a', '$2b$04$a*c…')` | a hash | throws `Illegal salt length: 0 != 16` |
-| `getRounds('no')` | throws `invalid hash provided` | `NaN` |
+| `getRounds('no')`, `getRounds('$2b$00$')` | throws `invalid hash provided` | `NaN`, `0` |
+| `genSalt('4', cb)` | `cb(Error)` | throws at the call |
+| `hashSync('a', '$1$04$…')` | a `$2$04$…` hash | throws `Invalid salt version: $1` |
+| `hash(buffer, 4)`, the buffer changed right after | the hash of the changed bytes (read after `genSalt`) | the hash of the bytes at the call |
 | `hashSync('a', $2y$)` | throws `Invalid salt. Salt must be in the form of: $Vers$log2(NumRounds)$saltvalue` | `$2y$04$…MFdJu9yVgmagVAIC24fOZkaFqd3s9JC` |
 | `compareSync('a', <that $2y$ hash>)` | `false` | `true` |
 | `genSaltSync(4, 'a')`, `genSalt(4, 'a')` | `$2a$04$…` | `$2b$04$…` (bcryptjs: 2nd argument is `seed_length`) |
