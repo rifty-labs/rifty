@@ -4,6 +4,7 @@ import { fsError } from './fs-errors.ts';
 import { ioTurn } from './fs-io-turn.ts';
 import type { Dirent } from './fs-stats.ts';
 import { runNodeCallback } from './node-callback.ts';
+import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { riftyProcess } from './process.ts';
 
 type DirCb = (err: NodeJS.ErrnoException | null, dirent?: Dirent | null) => void;
@@ -21,11 +22,17 @@ export class Dir implements AsyncIterable<Dirent> {
   #buffered: Dirent[] = [];
   #closed = false;
   #queue: (() => void)[] | null = null;
+  /** The same-realm child that opened it: its loop waits for the requests, after an await too (B04). */
+  readonly #owner = sameRealmCallbacks();
 
   constructor(path: string, entries: Dirent[], bufferSize = 32) {
     this.path = path;
     this.#entries = entries;
     this.#bufferSize = bufferSize;
+  }
+
+  #turn<T>(operation: () => T): Promise<T> {
+    return this.#owner ? this.#owner.run(() => ioTurn(operation)) : ioTurn(operation);
   }
 
   /** The next batch (the directory handle's read); false at the end. */
@@ -81,7 +88,7 @@ export class Dir implements AsyncIterable<Dirent> {
         this.#queue = null;
         for (const op of queue) op();
       });
-    ioTurn(() => this.#fill()).then(
+    this.#turn(() => this.#fill()).then(
       (more) =>
         runNodeCallback(() => {
           settled();
@@ -122,7 +129,7 @@ export class Dir implements AsyncIterable<Dirent> {
     this.#closed = true;
     deliver(
       done,
-      ioTurn(() => {}),
+      this.#turn(() => {}),
       true,
     );
   }

@@ -309,7 +309,7 @@ Worker fetches from its start, beside opening; ready does not wait for it. The f
 `runBin`, `startBin`, `project.run` or `runtime.eval` does, and so does an `install`,
 `open` or `applySnapshot` that starts before it lands; `fs` (the sandbox's or a project's)
 does not. `startupTimeoutMs` still binds
-it, counted from the Worker's start as on readiness. If it fails (offline, a 503) or
+it: what readiness left of it, counted from the opened sandbox. If it fails (offline, a 503) or
 has not landed by then (nor the QuickJS engine, where selected), each program call fails with
 `SandboxProgramLoadError` (`sandboxErrorKind`: `program-load`) naming the reason: `runBin` and
 `startBin` reject, `project.run` settles as `failed` with it, `runtime.eval` resolves
@@ -854,7 +854,11 @@ command's `navigator.hardwareConcurrency` stays the browser's. See ADR-0629.
 
 `createSandbox` degrades gracefully: OPFS init failure falls back to in-memory
 storage (`sandbox.vfs.reason`), and service-worker registration failure only
-disables the preview path (`sandbox.swError`) — the REPL keeps working. Pass
+disables the preview path and child processes (`sandbox.swError`) — the REPL keeps working. A server or
+proxy that takes the request for `/sw.js` and never answers ends the wait too: after 5 s an active service
+worker of the same script serves on, if it speaks this version's protocol; without one the sandbox opens
+after 30 s, with the reason in `swError`, in a warning and in `capabilityReport`. If the answer comes after
+all, that service worker takes the page: previews load then, child processes start after a `restart()`. Pass
 `skipServiceWorker: true` for headless eval-only use, or
 `requireCrossOriginIsolation: false` to inspect capabilities without throwing.
 

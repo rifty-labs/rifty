@@ -29,6 +29,8 @@ function render(
   return renderToString(() =>
     BottomPanel({
       collapsed: false,
+      problemsSelected: false,
+      onShowProblems: () => {},
       sessions,
       activeSessionId,
       onToggleCollapse: () => {},

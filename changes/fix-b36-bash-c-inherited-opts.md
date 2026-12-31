@@ -1,0 +1,1 @@
+- Parity: `child_process/bash-inherited-options` — a program starts `bash` with `SHELLOPTS`/`BASHOPTS` in its `env` and `-c -- - …`.

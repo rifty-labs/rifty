@@ -1,5 +1,5 @@
 import { type LinkedImportBinding, WHOLE_NAMESPACE } from './esm-declaration-plan.ts';
-import { currentJob, rebuildExports } from './esm-job-state.ts';
+import { currentJob, foreignReads, rebuildExports } from './esm-job-state.ts';
 import {
   AMBIGUOUS_EXPORT,
   type EsmJob,
@@ -134,6 +134,7 @@ export function linkPreparedGraph(root: EsmJob, deps: EsmLoaderDeps): void {
         continue;
       const get = bindingReader(resolution, graph, deps);
       if (!get) continue;
+      if (resolution.specifier !== undefined) foreignReads.add(get);
       Reflect.deleteProperty(job.record.slots, name);
       Object.defineProperty(job.record.slots, name, { configurable: true, enumerable: true, get });
     }

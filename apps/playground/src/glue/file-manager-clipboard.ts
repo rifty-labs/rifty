@@ -50,10 +50,14 @@ function destinationPath(
   const direct = joinPath(targetDir, name);
   if (mode === 'cut' && direct === source) return null;
   // A cut is an atomic rename; moving a folder into itself or a descendant is
-  // EINVAL on the owner. Refuse proactively with the same message as drag-move,
-  // not a raw owner error. (Copy into a subtree is fine — it duplicates.)
-  if (mode === 'cut' && isSelfOrSubtreePath(source, targetDir)) {
-    throw new Error(`cannot move "${source}" into itself at "${targetDir}"`);
+  // EINVAL on the owner: refused with drag-move's message, not a raw owner error.
+  // A copy walks its source while writing: into itself it never ends (H04).
+  // Copy into a descendant: same walk, still allowed — backlog
+  // playground/explorer-copy-into-descendant.md.
+  const intoItself = mode === 'cut' ? isSelfOrSubtreePath(source, targetDir) : source === targetDir;
+  if (intoItself) {
+    const verb = mode === 'cut' ? 'move' : 'copy';
+    throw new Error(`cannot ${verb} "${source}" into itself at "${targetDir}"`);
   }
   if (!fs.existsSync(direct) && !reserved.has(direct)) return direct;
   return nextAvailableCopyPath(fs, targetDir, name, reserved);

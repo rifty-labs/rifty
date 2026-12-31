@@ -1,4 +1,5 @@
 export { registerServiceWorker } from './register.ts';
+export { ServiceWorkerRegistrationTimeoutError, registerInTime } from './register-in-time.ts';
 export { awaitServiceWorkerReplacement } from './replacement.ts';
 export {
   connectSyncFsBridge,
@@ -53,6 +54,7 @@ export {
   recordSwTransportErrorToken,
 } from './protocol.ts';
 export {
+  classifyPreviewResponse,
   verifyPreviewUpstreamResponse,
   type SwTokenContainer,
   type SwTokenController,

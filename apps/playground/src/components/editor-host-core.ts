@@ -1055,6 +1055,10 @@ export function createEditorHostCore(props: EditorHostProps, host: EditorHostSur
 
   const api: EditorApi = {
     monaco,
+    focus() {
+      const active = diffModels.has(activeId()) ? host.getDiffEditor('existing') : host.getEditor();
+      active?.focus();
+    },
     openFile,
     openInitialFiles,
     openWorkingDiff,

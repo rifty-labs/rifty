@@ -6,7 +6,12 @@
  */
 import { Buffer, NotImplementedError, primordials } from '@riftydev/io';
 import { isAbsolute, joinPath } from '@riftydev/vfs/internal';
-import { type ModuleInstance, WRAPPER, isLoaderBuiltin } from '../builtins/module.ts';
+import {
+  type ModuleInstance,
+  WRAPPER,
+  isLoaderBuiltin,
+  moduleParentOf,
+} from '../builtins/module.ts';
 import { dirname, resolve } from '../builtins/path.ts';
 import { getProcessCwd } from '../builtins/process.ts';
 import { setModuleFrames } from '../internal/error-stack-hook.ts';
@@ -122,7 +127,7 @@ export function createLoaderHooks(seams: HookedLoadingSeams): LoaderHooks {
     },
     get loading() {
       create ??= open();
-      loading ??= create(seams, loadedBy);
+      loading ??= create(seams, loadedBy, moduleParentOf);
       return loading;
     },
     read(parent, request, path) {

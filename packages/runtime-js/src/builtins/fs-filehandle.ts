@@ -55,6 +55,7 @@ import type {
   FileHandles,
   StreamClasses,
 } from './node-members/file-handle.ts';
+import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { parseFileMode } from './process-umask.ts';
 import { bytesOf, isView, jsViewBytes } from './view-bytes.ts';
 
@@ -130,8 +131,9 @@ export function openForStreams(streams?: StreamClasses) {
   return async function open(path: unknown, flags?: unknown, mode?: unknown): Promise<FileHandle> {
     const p = validatedPath(path);
     const { FileHandle } = fileHandles(); // before the file: a refusal leaves none open
+    const opener = sameRealmCallbacks(); // read at the call: past the await it is lost
     const fd = await ioTurn(() => openSync(p, (flags ?? 'r') as string, mode as number));
-    return new FileHandle(fd, streams);
+    return new FileHandle(fd, streams, opener?.run);
   };
 }
 

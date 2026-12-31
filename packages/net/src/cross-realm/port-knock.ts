@@ -1,5 +1,5 @@
 /** The way to another realm's port: a client's first frames, sent again only where nobody heard them. */
-import { hasPortTable, openHostBroadcastChannel } from '@riftydev/io';
+import { hasPortTable, openHostBroadcastChannel, portProject } from '@riftydev/io';
 import { clearTimeout, setTimeout } from '@riftydev/io/internal/timers';
 import type { PipeFrame } from '../pipe.ts';
 import type { ConnectionEnds } from '../port-registrations.ts';
@@ -49,8 +49,16 @@ export interface ProbeFrame {
   readonly sent: number;
 }
 
-export const portName = (port: number): string =>
-  channelNameFor(`ws://loopback-port.local:${port}/__rifty_loopback`);
+/**
+ * A port's channel. A project with a table of ports has its own: Workbench and an SDK sandbox on one origin
+ * may serve one port, each for its own preview. `table`: whether the server's realm shares this one's.
+ */
+export const portName = (port: number, table = hasPortTable()): string => {
+  const project = table ? portProject() : undefined;
+  return channelNameFor(
+    `ws://loopback-port.local:${port}/__rifty_loopback${project === undefined ? '' : `/${project}`}`,
+  );
+};
 
 export type FrameChannel = Pick<
   BroadcastChannel,
@@ -67,21 +75,25 @@ export const openFramesBy = (open: typeof openFrames): void => {
 
 /** First frames this realm sent, to any port. */
 let sends = 0;
-const clients = new Map<number, { readonly channel: FrameChannel; requests: number }>();
+const clients = new Map<string, { readonly channel: FrameChannel; requests: number }>();
 
 /**
  * A port's channel, one for all requests of this realm it has not accepted yet: each hears the
  * others', so one per request costs their square (500 modules of a page: twice the time).
  */
-function portClient(port: number): {
+function portClient(
+  port: number,
+  table: boolean,
+): {
   post(frame: PortFrame): void;
   close(): void;
 } {
-  const shared = clients.get(port) ?? {
-    channel: openFrames(portName(port)),
+  const name = portName(port, table);
+  const shared = clients.get(name) ?? {
+    channel: openFrames(name),
     requests: 0,
   };
-  clients.set(port, shared);
+  clients.set(name, shared);
   shared.requests++;
   let open = true;
   return {
@@ -90,7 +102,7 @@ function portClient(port: number): {
       if (!open) return;
       open = false;
       if (--shared.requests > 0) return;
-      clients.delete(port);
+      clients.delete(name);
       shared.channel.close();
     },
   };
@@ -108,7 +120,7 @@ export function knockAtPort(
   letGo: () => void,
   table = hasPortTable(),
 ) {
-  const channel = portClient(port);
+  const channel = portClient(port, table);
   let open = true;
   let sent = 0;
   let waits: ReturnType<typeof setTimeout> | undefined;

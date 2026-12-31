@@ -2,6 +2,7 @@ import {
   AuthenticationFailedError,
   CheckedOutBranchError,
   type FastForward,
+  FetchRejectedError,
   MergeRefusedError,
   MergeStoppedError,
   PullTargetError,
@@ -92,6 +93,10 @@ export function renderMergeError(e: unknown, ctx: CommandContext, lead = 'fatal:
 
 /** What a command that asked a server says of its failure, and its exit code: a refused login as git. */
 export function renderNetworkError(e: unknown, ctx: CommandContext, verb?: string): number {
+  if (e instanceof FetchRejectedError) {
+    ctx.stderr.write(`${e.message}\n`);
+    return 1;
+  }
   const isFatal = e instanceof AuthenticationFailedError || e instanceof CheckedOutBranchError;
   if (!isFatal) return renderMergeError(e, ctx, '');
   ctx.stderr.write(`fatal: ${e.message}\n`);

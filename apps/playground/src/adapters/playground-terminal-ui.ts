@@ -4,11 +4,13 @@ import type {
   TerminalRawInput,
   TerminalTypeahead,
 } from '@riftydev/terminal';
-import type {
-  ProjectRun,
-  ProjectSession,
-  ProjectTerminal,
-  ProjectTerminalRun,
+import {
+  ClosedHandleError,
+  type ProjectRun,
+  ProjectRunExitedBeforeReadyError,
+  type ProjectSession,
+  type ProjectTerminal,
+  type ProjectTerminalRun,
 } from '@riftydev/workbench';
 
 export interface TerminalSessionSnapshot {
@@ -18,6 +20,7 @@ export interface TerminalSessionSnapshot {
   readonly env: Record<string, string>;
   readonly status: 'idle' | 'running';
   readonly exitCode?: number;
+  readonly lastCommand?: string;
 }
 
 const MAX_PENDING_CHARS = 1_000_000;
@@ -43,13 +46,16 @@ interface UiTerminal {
   pendingChars: number;
   status: 'idle' | 'running';
   exitCode?: number;
+  lastCommand?: string;
   activeRun: ActiveRun | null;
+  resizeAfterRun?: { cols: number; rows: number };
   closed: boolean;
   presenter?: TerminalCommandPresenter;
 }
 
 export interface PlaygroundProjectRunUi {
   readonly id: string;
+  stoppedDuringStartup(error: unknown): boolean;
   readonly ready: Promise<unknown>;
   readonly exited: Promise<ProcessExit>;
 }
@@ -117,7 +123,7 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
   let activeId = '';
   let disposed = false;
   let disposePromise: Promise<void> | null = null;
-  let primaryRun: ProjectRun<unknown> | null = null;
+  let primaryRun: { run: ProjectRun<unknown>; stopRequested: boolean } | null = null;
   let primaryId = '';
 
   const snapshot = (terminal: UiTerminal): TerminalSessionSnapshot => {
@@ -129,6 +135,7 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
       env: { ...ownerState.env },
       status: terminal.status,
       ...(terminal.exitCode === undefined ? {} : { exitCode: terminal.exitCode }),
+      ...(terminal.lastCommand ? { lastCommand: terminal.lastCommand } : {}),
     };
   };
 
@@ -225,8 +232,11 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
     } finally {
       try {
         await run.close();
+        const size = state.resizeAfterRun;
+        if (size && !state.closed) await state.terminal.resize(size.cols, size.rows);
       } finally {
         if (state.activeRun === run) {
+          state.resizeAfterRun = undefined;
           state.activeRun = null;
           state.status = 'idle';
           publish();
@@ -262,24 +272,48 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
 
     startProject(title, lifecycle) {
       assertOpen();
-      const run: ProjectRun<unknown> = session.run();
-      primaryRun = run;
+      const previous = terminals.get(primaryId);
+      if (previous?.activeRun) throw new Error(`Terminal ${primaryId} is busy`);
+      const run = session.run();
+      const primary = { run, stopRequested: false };
+      primaryRun = primary;
       const initialOutput =
         lifecycle?.kind === 'node-cli' ? `cli: running ${lifecycle.displayName}\n` : '';
-      const state = add(run.terminal, title ?? 'Project', initialOutput);
+      // A session reuses its primary terminal across runs. Keep its writer and scrollback.
+      const state =
+        previous?.terminal === run.terminal
+          ? previous
+          : add(run.terminal, title ?? 'Project', initialOutput);
+      if (state === previous && initialOutput) buffer(state, initialOutput, 'stdout');
       primaryId = state.id;
+      state.lastCommand = undefined;
+      state.exitCode = undefined;
       state.status = 'running';
       state.activeRun = run;
       activeId = state.id;
       publish();
       const exited = settle(state, run, run.exited, lifecycle);
       void exited.catch(() => {});
-      return Object.freeze({ id: state.id, ready: run.ready, exited });
+      return Object.freeze({
+        id: state.id,
+        ready: run.ready,
+        exited,
+        stoppedDuringStartup(error: unknown) {
+          // Before admission Stop closes the handle. After admission it ends the process.
+          return (
+            primary.stopRequested &&
+            (error instanceof ClosedHandleError ||
+              error instanceof ProjectRunExitedBeforeReadyError)
+          );
+        },
+      });
     },
 
     stopProject() {
       assertOpen();
-      return primaryRun === null ? Promise.resolve(undefined) : primaryRun.stop();
+      if (!primaryRun) return Promise.resolve(undefined);
+      primaryRun.stopRequested = true;
+      return primaryRun.run.stop();
     },
 
     createSession(title, terminal) {
@@ -333,6 +367,8 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
       void run.unread.then((unread) => typeahead?.hand(unread));
       state.activeRun = run;
       state.status = 'running';
+      // A tab can name a simple command without exposing arguments or assignments.
+      state.lastCommand = /^\s*([A-Za-z][\w.+-]{0,31})(?=\s|$)/u.exec(line)?.[1];
       state.exitCode = undefined;
       publish();
       await settle(
@@ -349,8 +385,23 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
 
     write: (id, data) => get(id).terminal.write(data),
 
-    resize: (id, cols, rows) =>
-      get(id).terminal.resize(positiveDimension(cols, 'cols'), positiveDimension(rows, 'rows')),
+    async resize(id, cols, rows) {
+      const state = get(id);
+      const run = state.activeRun;
+      state.resizeAfterRun = undefined;
+      try {
+        await state.terminal.resize(
+          positiveDimension(cols, 'cols'),
+          positiveDimension(rows, 'rows'),
+        );
+      } catch (error) {
+        if (!(error instanceof ClosedHandleError)) throw error;
+        if (state.closed) return;
+        if (!run || run !== state.activeRun) throw error;
+        // Losing the preview can resize xterm during SIGTERM. The terminal outlives the run.
+        state.resizeAfterRun = { cols, rows };
+      }
+    },
 
     signal(id, signal) {
       get(id).activeRun?.signal(signal);

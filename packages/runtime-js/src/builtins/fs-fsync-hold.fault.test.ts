@@ -144,6 +144,30 @@ it('a child in the same realm lives until its own wait is answered', async () =>
   expect(out()).toBe('synced null true');
 });
 
+for (const [name, open, sync] of [
+  ['FileHandle.sync', "fs.promises.open('/f', 'r+')", 'file.sync()'],
+  ['fs.fsync', "fs.openSync('/f', 'r+')", 'new Promise((done) => fs.fsync(file, done))'],
+])
+  it(`a child's ${name} asked after an await holds that child until the store answers`, async () => {
+    const { closed, out } = child(`
+      const fs = require('node:fs');
+      (async () => {
+        const file = await ${open};
+        await ${sync};
+        process.stdout.write('synced');
+      })();
+    `);
+    let ended = false;
+    void closed.then(() => {
+      ended = true;
+    });
+    await waiting();
+    expect(ended).toBe(false);
+    store.waits[0]?.resolve();
+    expect(await closed).toEqual([0, null]);
+    expect(out()).toBe('synced');
+  });
+
 it('a killed child hears nothing of its wait', async () => {
   const { started, closed, out } = child(CHILD);
   await waiting();
