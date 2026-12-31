@@ -1753,5 +1753,30 @@
     "stdout": "",
     "stderr": "bash: ./first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
     "status": 126
+  },
+  "absolute, file|bash -c PATH=/work/first:/work/second:/bin; exec pick a": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "absolute, file|./names.sh": {
+    "stdout": "first/pick\nfirst/pick\nfirst/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "binSh|sh -c pick a": {
+    "stdout": "SECOND a\n",
+    "stderr": "",
+    "status": 0
+  },
+  "declared|which of a builtin by env|env which echo": {
+    "stdout": "first/echo\n",
+    "stderr": "",
+    "status": 0
+  },
+  "declared|which of builtins|which echo printf pwd true false cd kill": {
+    "stdout": "first/echo\nfirst/printf\nfirst/pwd\nfirst/true\nfirst/false\nfirst/cd\nfirst/kill\n",
+    "stderr": "",
+    "status": 0
   }
 }

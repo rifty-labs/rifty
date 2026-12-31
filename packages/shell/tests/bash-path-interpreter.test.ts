@@ -13,6 +13,7 @@ import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { type ChildCommandFound, createShellChildCommands } from '../src/child-commands.ts';
 import type { ChildCommandIo, ChildCommandStdio } from '../src/exec-commands.ts';
+import { Shell } from '../src/index.ts';
 import { recordedAnswers } from './_bash-program-oracle.ts';
 
 /** Paths under `/work`: rifty's directory; the host's is a fresh one, `/work` in its answers. */
@@ -66,14 +67,20 @@ function host(tree: Files) {
   };
 }
 
-/** `tree` in rifty: `child_process`'s start of `file`. */
-function machine(tree: Files) {
+/** `tree` as rifty's files. */
+function fileSystem(tree: Files) {
   const fs = new MemoryFsSync();
   for (const [file, entry] of Object.entries(tree)) {
     fs.mkdirSync(dirname(join('/work', file)), { recursive: true });
     if ('link' in entry) fs.symlinkSync(entry.link, join('/work', file));
     else fs.writeFileSync(join('/work', file), new TextEncoder().encode(entry[0]), entry[1]);
   }
+  return fs;
+}
+
+/** `tree` in rifty: `child_process`'s start of `file`. */
+function machine(tree: Files) {
+  const fs = fileSystem(tree);
   const at = { cwd: '/work', env: ENV, programs: [] };
   const commands = createShellChildCommands({ fileSystem: () => fs });
   // A child process (a sh file, `#!` with no interpreter) starts as found, here.
@@ -127,6 +134,7 @@ const AROUND: Files = {
   interp: ['#!/bin/sh\necho "interp: $*"\n', 0o755],
   lib: ['pick a\n', 0o644],
 };
+const BUILTINS = ['echo', 'printf', 'pwd', 'true', 'false', 'cd', 'kill'];
 const GOOD = ['#!/bin/bash\necho GOOD\n', 0o755] as const;
 const SUB: Files = {
   'second/pick': SECOND,
@@ -204,6 +212,39 @@ describe.runIf(process.platform === 'linux')('a PATH hit whose interpreter does 
     );
   });
 
+  it('`exec` on an absolute PATH, names asked in a bash file', async () => {
+    const tree: Files = {
+      ...AROUND,
+      'first/pick': [CRLF, 0o755],
+      'second/pick': SECOND,
+      'names.sh': ['#!/bin/bash\ncommand -v pick\nwhich pick\nenv which pick\n', 0o755],
+    };
+    const line = 'PATH=/work/first:/work/second:/bin; exec pick a';
+    await same('absolute, file', tree, [['bash', '-c', line], ['./names.sh']]);
+  });
+
+  it('a Shell of `binSh` without a name goes on, as dash', async () => {
+    const tree: Files = { 'first/pick': [CRLF, 0o755], 'second/pick': SECOND };
+    const live = host(tree);
+    try {
+      const answer = recorded('binSh|sh -c pick a', () => live.run('sh', ['-c', 'pick a']));
+      const execBin = async () => {
+        throw new Error('unexpected node');
+      };
+      const shell = new Shell({
+        cwd: '/work',
+        env: ENV,
+        fileSystem: fileSystem(tree),
+        execBin,
+        binSh: true,
+      });
+      const { stdout, stderr, exitCode } = await shell.run('pick a');
+      expect({ stdout, stderr, status: exitCode }).toEqual(answer);
+    } finally {
+      live.dispose();
+    }
+  });
+
   // env and the like run this bash's `which`: its search is bash's.
   it.each([true, false])('`which` by a wrapper; a second pick on PATH: %s', async (second) => {
     const tree: Files = { ...AROUND, 'first/pick': [CRLF, 0o755] };
@@ -241,6 +282,19 @@ describe.runIf(process.platform === 'linux')('a PATH hit whose interpreter does 
       'pick',
       'pick\n',
       stop('first/pick: /usr/bin/basename'),
+    ],
+    // `which` is a program and knows no builtin; rifty's prints these names, as on main.
+    'which of builtins': [
+      Object.fromEntries(BUILTINS.map((name) => [`first/${name}`, [CRLF, 0o755]])),
+      `which ${BUILTINS.join(' ')}`,
+      BUILTINS.map((name) => `first/${name}\n`).join(''),
+      { stdout: BUILTINS.map((name) => `${name}\n`).join(''), stderr: '', status: 0 },
+    ],
+    'which of a builtin by env': [
+      { 'first/echo': [CRLF, 0o755] },
+      'env which echo',
+      'first/echo\n',
+      { stdout: 'echo\n', stderr: '', status: 0 },
     ],
     // No hash of the commands found: bash keeps `second/pick`, broken or not the new first one.
     'the hash, cd': [
