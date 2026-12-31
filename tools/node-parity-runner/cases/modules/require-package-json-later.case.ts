@@ -2,8 +2,7 @@ import { mainHookCase } from './main-hook-programs.ts';
 
 /**
  * A module's directory had no package.json when it first asked; the module writes one, then asks again.
- * Node keeps the miss where its first request read the asking package by the module's file (`#` name,
- * `require.resolve` with `paths`, the module's own filename); a relative or plain first request does not.
+ * Node keeps the miss whatever that first request was; with none before the write it reads the new file.
  */
 const WRITE = `require('node:fs').writeFileSync(__dirname + '/package.json', JSON.stringify({ name: 'me', exports: './b.cjs' }));`;
 const program = (dir: string, first: string): Record<string, string> => ({
@@ -39,6 +38,12 @@ files['project/type/sub/x.cjs'] = `require('#a');
 require('node:fs').writeFileSync(__dirname + '/package.json', '{"type":"module"}');
 let r; try { r = require('./y.js'); } catch (e) { r = e.code || e.name; } console.log('type', r);`;
 files['project/type/main.cjs'] = `require('./sub/x.cjs');`;
+// Asked for a parent whose filename is spelled another way: Node keeps the miss under that spelling only.
+Object.assign(files, program('spelled', ''));
+files['project/spelled/sub/x.cjs'] = `const M = require('node:module');
+M._resolveFilename('a', { id: 'p', filename: __dirname + '/../sub/x.cjs', paths: module.paths });
+${WRITE}
+console.log('spelled', M.createRequire(__dirname + '/z.cjs')('me'));`;
 
-const runs = [...Object.keys(FIRST), 'type'].map((dir) => [`${dir}/main.cjs`]);
+const runs = [...Object.keys(FIRST), 'type', 'spelled'].map((dir) => [`${dir}/main.cjs`]);
 export default mainHookCase(runs, files);
