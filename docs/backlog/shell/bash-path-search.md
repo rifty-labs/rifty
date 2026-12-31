@@ -24,7 +24,7 @@ bash 5.3.9 beside rifty: rows `declared: …` and `a name with a slash` of
 
 - **A literal `~` of `PATH`** (`PATH='~/bin':second:/bin`), `pick` in a directory named `~`: bash reads
   `HOME` there and runs `second/pick`; rifty stops at the broken `~/bin/pick`, 126, or runs the good
-  one. The other half, a file in `$HOME/bin` not found: `path-tilde-search` of #2238.
+  one. The other half, a file in `$HOME/bin` not found: `path-tilde-search.md`.
 - **`#!/work/interp` (a script of the project), `#!/bin/cat`, `#!/usr/bin/basename`**: Linux runs the
   interpreter; rifty says `bad interpreter: No such file or directory`, 126. Others are not measured.
 - **`which` of `echo`, `printf`, `pwd`, `true`, `false`, `cd`, `kill`** with a broken file of that name in

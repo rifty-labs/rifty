@@ -10,6 +10,8 @@ import { shText } from './sh-open.ts';
 export interface BashStart {
   readonly path: string;
   readonly file?: string;
+  /** A login bash's operand, opened after its profiles; `name`: bash's in the diagnostic. */
+  readonly opens?: { readonly operand: string; readonly name: string };
   readonly login: boolean;
   readonly locale: 'utf8' | 'C';
   /** `SHELLOPTS` names on besides `set`'s flags, and `BASHOPTS`: as bash keeps them. */
@@ -143,11 +145,33 @@ export function bashInvocation(
       bash,
       told,
     };
-  // bash opens the operand first, then searches PATH for a bare name. Only BASH_SOURCE follows it.
-  let file = input;
+  // bash runs the profiles first: they may change the directory, `PATH` or the file itself.
+  if (bash.login)
+    return {
+      text: '',
+      zero: input,
+      params: args,
+      options: flags,
+      bash: { ...bash, opens: { operand: input, name } },
+      told,
+    };
+  const opened = openBashFile(fs, { operand: input, name }, cwd, env.PATH);
+  if ('code' in opened) return { ...opened, message: `${told}${opened.message}` };
+  const { file, text } = opened;
+  return { text, zero: input, params: args, options: flags, bash: { ...bash, file }, told };
+}
+
+/** bash opens the operand first, then searches PATH for a bare name. Only BASH_SOURCE follows it. */
+export function openBashFile(
+  fs: FsSync,
+  { operand, name }: NonNullable<BashStart['opens']>,
+  cwd: string,
+  path = '',
+): { file: string; text: string } | { code: number; message: string } {
+  let file = operand;
   let found = reach(fs, cwd, file);
   if (found.kind === 'missing' && found.code === 'ENOENT' && !file.includes('/')) {
-    for (const candidate of spellings(file, env.PATH ?? '')) {
+    for (const candidate of spellings(file, path)) {
       const entry = reach(fs, cwd, candidate);
       if (entry.kind !== 'file') continue;
       file = candidate;
@@ -161,13 +185,13 @@ export function bashInvocation(
       ENOTDIR: 'Not a directory',
       ELOOP: 'Too many levels of symbolic links',
     }[found.code];
-    const message = `${told}${name}: ${input}: ${reason}\n`;
-    return { code: found.code === 'ENOENT' ? 127 : 126, message };
+    return {
+      code: found.code === 'ENOENT' ? 127 : 126,
+      message: `${name}: ${operand}: ${reason}\n`,
+    };
   }
-  if (found.kind !== 'file')
-    return { code: 126, message: `${told}${file}: ${file}: Is a directory\n` };
-  const text = shText(file, fs.readFileBytesSync(found.path));
-  return { text, zero: input, params: args, options: flags, bash: { ...bash, file }, told };
+  if (found.kind !== 'file') return { code: 126, message: `${file}: ${file}: Is a directory\n` };
+  return { file, text: shText(file, fs.readFileBytesSync(found.path)) };
 }
 
 export function loginProfiles(fs: FsSync, home: string | undefined): Source[] {

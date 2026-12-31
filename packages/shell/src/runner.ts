@@ -5,6 +5,7 @@
 import { now, setTimeout } from '@riftydev/io/internal';
 import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import { ArithmeticError } from './arithmetic.ts';
+import { loginFile } from './bash-login.ts';
 import { expandBraces } from './brace-expand.ts';
 import type { Call, RunnerHost } from './builtin.ts';
 import { runsProgram } from './command-names.ts';
@@ -108,15 +109,14 @@ export class Runner {
   ): Promise<void> {
     const last = this.host.bashProgram && !this.host.bashFile && program.at(-1);
     if (last && last.stages.length === 1 && !last.negate) this.lastProgram = last.stages[0];
-    if (!profiles?.length)
-      return this.finish(() => this.list(program, state, fds, main), state, fds, main);
     const all = async (): Promise<void> => {
       const { errexit } = state;
       state.errexit = false; // bash's `-e` waits for the profiles
-      for (const { source, parsed } of profiles)
+      for (const { source, parsed } of profiles ?? [])
         await state.returning(() => this.evaluate(source, state, fds, 0, main, parsed));
       state.errexit ||= errexit;
-      await this.list(program, state, fds, main);
+      const [source, list] = (main && loginFile(this.host, state, fds)) || [this.source, program];
+      await this.on(source).list(list, state, fds, main);
     };
     return this.finish(all, state, fds, main);
   }
