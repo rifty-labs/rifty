@@ -16,7 +16,7 @@ Make a release through GitHub Releases. Invoking this skill authorizes publicati
    one user-visible capability or fix. Omit empty groups; use the user's language.
 3. Create and push the tag at the selected SHA. Verify it as
    `docs/public/publishing.md` §After the tag says: `release.yml` green for that
-   exact tag and SHA, all 17 packages on the registry, a clean install. On
+   exact tag and SHA, every name it publishes on the registry, a clean install. On
    failure, report the failed step and error link, and stop.
 4. Publish the GitHub Release with
    `gh release create <tag> --verify-tag --title <tag> --notes-file <file>` and
