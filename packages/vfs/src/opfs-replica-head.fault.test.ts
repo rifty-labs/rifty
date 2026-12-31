@@ -1,9 +1,11 @@
 /**
  * Fault classes: torn-state × corrupt-input × quota-perm-fail (docs/process/rules/fault-classes.md).
- * Real `OpfsFsSync` + `OpfsReplicaStore`; a listed segment is damaged on the disk (emptied, or the bytes of
- * a file in it cannot be read) and a read finds it while the HEAD of an append is being closed, after a refused tree or not. That HEAD lands listing the damaged
- * segment: the batch is not reported saved, and the next commit writes the whole tree. The native OPFS is
- * the absent browser API (a map of files, each replaced on `close`; a write over `room` is refused).
+ * Real `OpfsFsSync` + `OpfsReplicaStore`; a listed segment is damaged on the disk (zeroed, or the bytes of
+ * a file in it cannot be read) and a read finds it while the HEAD of an append is being closed, after a
+ * refused tree or not. That HEAD lands listing the damaged segment: the batch is not reported saved, and
+ * the next commit writes the whole tree. A read that fails on a segment HEAD no longer lists asks for none.
+ * The native OPFS is the absent browser API (a map of files, each replaced on `close`; a write over `room`
+ * is refused).
  */
 import { afterEach, expect, it, vi } from 'vitest';
 import { OpfsReplicaStore } from './opfs-replica-store.ts';
@@ -11,12 +13,15 @@ import { OpfsFsSync, type PairedAsyncSurface } from './opfs-sync.ts';
 
 /** The disk's answer to a read of a Blob; wrapped before `host-bytes.ts` takes it at load. */
 const unreadable = vi.hoisted(() => {
-  const blobs = new WeakSet<Blob>();
+  /** A Blob → when its read fails. */
+  const blobs = new WeakMap<Blob, Promise<void>>();
   const native = Blob.prototype.arrayBuffer;
   Blob.prototype.arrayBuffer = function () {
-    return blobs.has(this)
-      ? Promise.reject(new DOMException('native-read-denied', 'NotReadableError'))
-      : native.call(this);
+    const failing = blobs.get(this);
+    if (!failing) return native.call(this);
+    return failing.then(() => {
+      throw new DOMException('native-read-denied', 'NotReadableError');
+    });
   };
   return blobs;
 });
@@ -29,6 +34,8 @@ interface Disk {
   refused: number;
   /** The file with bad sectors under its content: any read of 1 KiB or more fails, its metadata reads. */
   bad?: string;
+  /** Its reads fail only then. */
+  slow?: Promise<void>;
   /** Awaited before HEAD is replaced. */
   atHead?: () => Promise<void>;
 }
@@ -42,10 +49,10 @@ function nativeOpfs(files: Map<string, Uint8Array<ArrayBuffer>>, disk: Disk) {
       const slice = file.slice.bind(file);
       file.slice = (...range) => {
         const part = slice(...range);
-        if (part.size >= KB) unreadable.add(part);
+        if (part.size >= KB) unreadable.set(part, disk.slow ?? Promise.resolve());
         return part;
       };
-      unreadable.add(file);
+      unreadable.set(file, disk.slow ?? Promise.resolve());
       return file;
     }
     async createSyncAccessHandle() {
@@ -110,8 +117,8 @@ const listed = (files: Map<string, Uint8Array<ArrayBuffer>>) =>
   (JSON.parse(new TextDecoder().decode(files.get('HEAD'))) as { segments: string[] }).segments;
 
 for (const { damage, refusedTree } of [
-  { damage: 'emptied', refusedTree: true },
-  { damage: 'emptied', refusedTree: false },
+  { damage: 'zeroed', refusedTree: true },
+  { damage: 'zeroed', refusedTree: false },
   { damage: 'unreadable', refusedTree: false },
 ])
   it(`a HEAD that lands while a read finds a listed segment ${damage} does not certify its batch${refusedTree ? ', after a refused tree' : ''}`, async () => {
@@ -130,7 +137,7 @@ for (const { damage, refusedTree } of [
       disk.room = 64 * KB;
     }
     const seed = `segment-${listed(files)[0]}.bin`;
-    if (damage === 'emptied') files.set(seed, new Uint8Array(files.get(seed)?.length ?? 0));
+    if (damage === 'zeroed') files.set(seed, new Uint8Array(files.get(seed)?.length ?? 0));
     else disk.bad = seed;
     let read: unknown = null;
     disk.atHead = async () => {
@@ -163,3 +170,38 @@ for (const { damage, refusedTree } of [
       dep: reopened.fs.readFileBytesSync('/dep')[0],
     }).toEqual(live);
   });
+
+it('a read that fails on a segment the landed tree has replaced does not ask for another tree', async () => {
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  const disk: Disk = { room: Number.POSITIVE_INFINITY, refused: 0 };
+  const { fs, store } = await mount(files, disk);
+  fs.writeFileSync('/dep', new Uint8Array(512 * KB).fill(1));
+  expect((await fs.flush()).total).toBe(0);
+  const old = listed(files)[0];
+  disk.bad = `segment-${old}.bin`;
+  await expect(store.readFile('/dep')).rejects.toThrow('native-read-denied');
+  let fail = () => {};
+  disk.slow = new Promise((resolve) => {
+    fail = resolve;
+  });
+  const late = store.readFile('/dep').then(
+    () => 'read',
+    (error: Error) => error.name,
+  );
+  fs.writeFileSync('/a', Uint8Array.of(2));
+  const tree = fs.flush();
+  await vi.waitFor(() => expect(listed(files)).not.toContain(old));
+  fail();
+  expect(await late).toBe('NotReadableError');
+  expect((await tree).total).toBe(0);
+  // Room for a batch, not for the tree.
+  disk.room = 64 * KB;
+  fs.writeFileSync('/b', Uint8Array.of(3));
+  expect((await fs.flush()).total, 'the batch fits beside a whole tree').toBe(0);
+  expect(listed(files)).toHaveLength(2);
+  fs.closeAll();
+  const reopened = await mount(files, disk);
+  expect(reopened.issue).toBeUndefined();
+  expect(reopened.fs.readFileBytesSync('/dep')[0]).toBe(1);
+  expect([...reopened.fs.readFileBytesSync('/b')]).toEqual([3]);
+});
