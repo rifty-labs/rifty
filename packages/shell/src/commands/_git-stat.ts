@@ -12,7 +12,7 @@ import {
   type makeGit,
   pathspecMatch,
 } from '@riftydev/git';
-import { NotImplementedError } from '@riftydev/io';
+import { Buffer, NotImplementedError } from '@riftydev/io';
 import type { CommandContext } from '../types.ts';
 import { GitUsageError } from './_git-options.ts';
 import { quotePath, quotesHigh } from './_git-quote.ts';
@@ -257,6 +257,8 @@ export function changesText(
   ].join('');
 }
 
+const LF = Uint8Array.of(10);
+
 export async function renderDiffEntries(
   g: Git,
   entries: Awaited<ReturnType<Git['diff']>>,
@@ -299,10 +301,7 @@ export async function renderDiffEntries(
           `@@ -${range(h.oldStart, h.oldLines)} +${range(h.newStart, h.newLines)} @@\n`,
         );
       else ctx.stdout.write(`@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@\n`);
-      for (const line of h.lines) {
-        ctx.stdout.write(line);
-        ctx.stdout.write('\n');
-      }
+      for (const line of h.lines) ctx.stdout.write(Buffer.concat([line, LF]));
     }
     if (e.file?.noFinalLF) ctx.stdout.write('\\ No newline at end of file\n');
   }

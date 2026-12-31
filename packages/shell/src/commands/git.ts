@@ -1004,7 +1004,8 @@ async function planApply(g: Git, vfs: Vfs, root: string, files: PatchFile[]) {
       if (next !== '') throw new ApplyPatchFailure(target, file.hunks[0]?.oldStart ?? 0);
       actions.push({ kind: 'delete', filepath: target });
     } else {
-      const blob = Buffer.from(next, 'latin1');
+      // A copy: the file keeps the array, and that of a Buffer is shared.
+      const blob = new Uint8Array(Buffer.from(next, 'latin1'));
       const content = ends ? await ends.toWorktree(target, blob) : blob;
       actions.push({ kind: 'write', filepath: target, content, exec: file.exec === true });
     }

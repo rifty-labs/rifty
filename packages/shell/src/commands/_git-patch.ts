@@ -75,6 +75,8 @@ function isNoTime(raw: string): boolean {
 /** git takes one directory off, whatever its name: `a/`, `old/`, those of `diff.mnemonicPrefix`. */
 function nameOf(raw: string, plain: boolean, bare = plain): string | null {
   const token = raw.replace(/\r$/, '').split('\t', 1)[0] ?? '';
+  // git ends a name there.
+  if (token.includes('\0')) throw refusal('path');
   // A date or a time after a space is none of the name.
   if (!raw.includes('\t') && / (\d{4}-\d\d-\d\d|\d\d:\d\d:\d\d)/.test(token)) throw refusal('path');
   if (token === '/dev/null' || (plain && isNoTime(raw))) return null;
@@ -91,6 +93,7 @@ function nameOf(raw: string, plain: boolean, bare = plain): string | null {
 /** The path a `diff --git a/x b/x` names twice: it may have spaces. */
 function namedTwice(line: string): string | null {
   const names = line.slice('diff --git '.length);
+  if (names.includes('\0')) throw refusal('path');
   const below = (name: string) => name.slice(name.indexOf('/') + 1);
   for (let at = names.indexOf(' '); at > 0; at = names.indexOf(' ', at + 1)) {
     const [one, two] = [names.slice(0, at), names.slice(at + 1)];
@@ -256,10 +259,9 @@ export function readPatch(patch: Uint8Array, cwd: string): PatchFile[] {
   return files;
 }
 
-/** A name of the patch as the files have it. One that is not UTF-8 has no file here; git cuts one at a NUL. */
+/** A name of the patch as the files have it. One that is not UTF-8 has no file here. */
 function utf8(name: string | null): string | null {
   if (name === null) return null;
-  if (name.includes('\0')) throw refusal('path');
   try {
     const bytes = Uint8Array.from(name, (c) => c.charCodeAt(0));
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);

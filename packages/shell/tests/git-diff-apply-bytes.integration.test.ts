@@ -102,7 +102,11 @@ function twin(files: Record<string, Buffer>) {
     loaded,
     host: (...args: string[]) => native(dir, args),
     /** What git prints, not decoded. */
-    shown: (object: string) => execFileSync('git', ['show', object], { cwd: dir }),
+    shown: (object: string) =>
+      execFileSync('git', ['show', object], {
+        cwd: dir,
+        env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: '1' },
+      }),
     /** The patch of `git <args>`, by each; `-c` settings rifty does not take go to git alone. */
     async patches(args: string[], settings: string[] = []) {
       const [verb = '', ...rest] = args;
