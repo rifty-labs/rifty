@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-// A page script's top-level declaration of a name jsdom 22–26's window has as a fixed accessor.
+// A page script's top-level declaration of a name jsdom 21–26's window has as a fixed accessor.
 const NAMES = ['top', 'document', 'window', 'location', 'self', 'name'];
 const KINDS = {
   function: (name) => `function ${name}() {}`,

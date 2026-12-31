@@ -2,7 +2,7 @@ import type { ParityCase } from '../../src/types.ts';
 
 // A top-level declaration over every kind of property of a given sandbox (data and accessor, fixed or
 // not, enumerable or not, a getter alone, inherited, on a Proxy) and of a `DONT_CONTEXTIFY` global: what
-// the name is afterwards, which setter ran, what a refusal says. jsdom 22–26's window has fixed
+// the name is afterwards, which setter ran, what a refusal says. jsdom 21–26's window has fixed
 // enumerable accessors (`top`, `document`, `window`, `location`) a page script may declare a function of.
 export default {
   code: `

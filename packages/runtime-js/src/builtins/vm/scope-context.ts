@@ -118,7 +118,8 @@ export class ScopeContext {
   /**
    * A function may not take `name`. Its own global: the spec's rule. A given object, as V8 sees it
    * through Node's interceptor: a fixed property read-only or not enumerable (an accessor is never
-   * read-only). A Proxy never refuses: the trap is asked, its answer and its throw dropped here.
+   * read-only), the object's or else the context's own. V8 does not see a Proxy's: the trap is
+   * asked, its answer and its throw dropped here.
    */
   #refusesFunction(name: string, plain: boolean): boolean {
     const proxy = !plain && installedProxyIdentity()?.isProxy(this.sandbox) === true;
@@ -128,7 +129,8 @@ export class ScopeContext {
     } catch (error) {
       if (!proxy) throw error;
     }
-    if (proxy || !own || own.configurable) return false;
+    if (proxy || !own) own = getOwnPropertyDescriptor(this.inner, name);
+    if (!own || own.configurable) return false;
     return plain ? !(own.writable && own.enumerable) : !own.enumerable || own.writable === false;
   }
 
