@@ -25,6 +25,10 @@ export const files: Record<string, string> = {
   ...monorepo('plain'),
   ...monorepo('rc', 'workspace=b\n'),
   ...monorepo('all', 'workspaces=true\n'),
+  // A project without workspaces.
+  'single/package.json': '{"name":"single","version":"1.0.0"}',
+  'single/node_modules/.bin/probe': "#!/usr/bin/env node\nimport('../../probe.cjs');\n",
+  'single/probe.cjs': PROBE,
 };
 /** Source × value × place. */
 export const cases = [
@@ -44,6 +48,17 @@ export const cases = [
   'cd plain && npx probe',
   'cd plain/ws/a/sub && npx probe',
   'cd plain/ws/without/sub && npx probe',
+  // The setting chooses what npm would start without it.
+  'cd plain/ws/a && npm_config_workspaces=true npx probe',
+  'cd plain/ws/a && npm_config_workspace=a npx probe',
+  'cd plain/ws/a && npm_config_include_workspace_root=false npx probe',
+  'cd plain/ws/without/sub && npm_config_workspaces=false npx probe',
+  'cd single && npm_config_workspaces=false npx probe',
+  'cd single && npm_config_include_workspace_root=true npx probe',
+  // None to choose.
+  'cd single && npm_config_workspaces=true npx probe',
+  'cd single && npm_config_workspace=x npx probe',
+  'cd plain/ws/without/sub && npm_config_workspaces=true npx probe',
 ];
 
 /** Each start of the program, and what npm said of an error. A terminal's colors and spinner aside. */

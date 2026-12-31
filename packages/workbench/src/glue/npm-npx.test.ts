@@ -51,9 +51,12 @@ const MONOREPO = {
   '/app/ws/without/node_modules/keep': '',
   '/app/ws/without/sub/keep': '',
   '/app/node_modules/.bin/probe': '#!/usr/bin/env node\n',
+  // A project without workspaces.
+  '/app/single/package.json': '{"name":"single","version":"1.0.0"}',
+  '/app/single/node_modules/.bin/probe': '#!/usr/bin/env node\n',
 };
 
-/** The project's shell, npx as the Workbench's: `npm`, the host's npm exec. */
+/** The project's shell, npx as the Workbench's; `npm`: the host's npm exec, as with the image. */
 function monorepo(npm?: (args: string[]) => void) {
   const { fsSync } = createMemoryFs();
   for (const [path, text] of Object.entries(MONOREPO)) {
@@ -77,14 +80,29 @@ function monorepo(npm?: (args: string[]) => void) {
   });
 }
 
+// npm 11.21.3 starts the program elsewhere, more than once, or not at all.
+const CHOSEN = [
+  ['npm_config_workspace=b npx probe x', 'workspace'],
+  ['npm_config_workspaces=true npx probe x', 'workspaces'],
+  ["printf 'workspace=b\\n' > .npmrc && npx probe x", 'workspace'],
+  ["printf 'workspaces=true\\n' > .npmrc && npx probe x", 'workspaces'],
+  ['cd ws/a && npm_config_workspace=b npx probe x', 'workspace'],
+  ['cd ws/a && npm_config_workspaces=false npx probe x', 'workspaces'],
+  ['cd ws/a && npm_config_include_workspace_root=true npx probe x', 'include-workspace-root'],
+  [
+    'cd ws/a && npm_config_workspaces=true npm_config_include_workspace_root=true npx probe x',
+    'workspaces',
+  ],
+  // No workspaces found.
+  ['cd single && npm_config_workspaces=true npx probe x', 'workspaces'],
+  ['cd single && npm_config_workspace=x npx probe x', 'workspace'],
+  ['cd ws/without/sub && npm_config_workspaces=true npx probe x', 'workspaces'],
+  // npm starts it in `a` too: only its own exec matches the filter to the member.
+  ['cd ws/a && npm_config_workspace=a npx probe x', 'workspace'],
+] as const;
+
 describe('the packages a setting chooses go to npm exec, as `-w` does', () => {
-  it.each([
-    'npm_config_workspace=b npx probe x',
-    'npm_config_workspaces=true npx probe x',
-    'cd ws/a && npm_config_workspaces=false npx probe x',
-    'cd ws/a && npm_config_include_workspace_root=true npx probe x',
-    "printf 'workspace=b\\n' > .npmrc && npx probe x",
-  ])('%s', async (line) => {
+  it.each(CHOSEN)('%s', async (line) => {
     const asked: string[][] = [];
     const { stdout, exitCode } = await monorepo((args) => asked.push(args)).run(line);
     expect({ stdout, exitCode, asked }).toEqual({
@@ -94,22 +112,53 @@ describe('the packages a setting chooses go to npm exec, as `-w` does', () => {
     });
   });
 
-  it('without npm exec it is refused by the setting', async () => {
-    const { stderr, exitCode } = await monorepo().run('npm_config_workspace=b npx probe');
-    expect({ exitCode, stderr }).toEqual({
+  it.each(CHOSEN)('without npm exec, %s is refused by the setting', async (line, setting) => {
+    const { stdout, stderr, exitCode } = await monorepo().run(line);
+    expect({ stdout, exitCode, stderr }).toEqual({
+      stdout: '',
       exitCode: 1,
-      stderr: expect.stringContaining('npm.exec.workspace'),
+      stderr: expect.stringContaining(`Not implemented: npm.exec.${setting}`),
     });
   });
 
+  // npm 11.21.3 starts it once, where it would without the setting: rifty does, image or not.
   it.each([
     ['npm_config_workspaces=false npx probe', 'bin cwd=/app name=root\n'],
+    ['npm_config_include_workspace_root=true npx probe', 'bin cwd=/app name=root\n'],
+    [
+      'npm_config_workspaces=false npm_config_include_workspace_root=true npx probe',
+      'bin cwd=/app name=root\n',
+    ],
+    [
+      "cd single && printf 'workspaces=false\\n' > .npmrc && npx probe",
+      'bin cwd=/app/single name=single\n',
+    ],
+    [
+      "cd single && printf 'include-workspace-root=true\\n' > .npmrc && npx probe",
+      'bin cwd=/app/single name=single\n',
+    ],
     ['cd ws/a && npx probe', 'bin cwd=/app/ws/a name=root\n'],
+    ['cd ws/a && npm_config_workspaces=true npx probe', 'bin cwd=/app/ws/a name=root\n'],
+    [
+      'cd ws/a && npm_config_include_workspace_root=false npx probe',
+      'bin cwd=/app/ws/a name=root\n',
+    ],
     // npm 11.21.3: a directory without package.json is no member; its prefix is itself.
     ['cd ws/without/sub && npx probe', 'bin cwd=/app/ws/without/sub name=undefined\n'],
+    [
+      'cd ws/without/sub && npm_config_workspaces=false npx probe',
+      'bin cwd=/app/ws/without/sub name=undefined\n',
+    ],
   ])('%s runs in rifty', async (line, stdout) => {
-    const asked: string[][] = [];
-    const result = await monorepo((args) => asked.push(args)).run(line);
-    expect({ stdout: result.stdout, asked }).toEqual({ stdout, asked: [] });
+    for (const image of [true, false]) {
+      const asked: string[][] = [];
+      const shell = monorepo(image ? (args) => asked.push(args) : undefined);
+      const result = await shell.run(line);
+      expect({ stdout: result.stdout, exitCode: result.exitCode, asked }, String(image)).toEqual({
+        stdout,
+        exitCode: 0,
+        asked: [],
+      });
+    }
   });
 });

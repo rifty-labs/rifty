@@ -38,7 +38,14 @@ export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
     return 1 as const;
   });
   if (config === 1) return config;
-  const chosenBy = otherPackages({ config, isMember: !!project?.member });
+  const isMember = !!project?.member;
+  // In a member `workspaces` alone is filtered by that member: npm starts it there, as without.
+  const alone =
+    isMember &&
+    config.get('workspaces') === true &&
+    (config.get('workspace') as readonly string[]).length === 0 &&
+    !config.get('include-workspace-root');
+  const chosenBy = alone ? undefined : otherPackages({ config, isMember });
   if (chosenBy) return chosenBy;
   try {
     validateLogLevel(config);
