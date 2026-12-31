@@ -476,14 +476,30 @@ export function setupPreviewBridge(
     );
   };
   readRegistration();
+  /** Beats a newer worker has been waiting for. */
+  let waited = 0;
+  /**
+   * A newer worker installs, or has just: Chromium stops the controller to swap them. A post in that stop
+   * starts it again with no hurry to stop, and the next beat keeps it: the update waits up to 5 min (#2065).
+   * One that still waits a beat later is not being swapped in: the controller serves on, and where it was
+   * started again only the beat tells it the ports.
+   */
+  const makesWay = (): boolean =>
+    registration?.installing != null || (registration?.waiting != null && waited < 2);
   const announceReady = (): void => {
-    postHandshake(SW_PREVIEW_READY, opts, registration);
+    if (!makesWay()) postHandshake(SW_PREVIEW_READY, opts);
+  };
+  const beat = (): void => {
+    waited = registration?.waiting ? waited + 1 : 0;
+    announceReady();
   };
   const controllerChanged = (): void => {
+    // Of the one before. The new one hears at once.
+    registration = undefined;
     readRegistration();
     announceReady();
   };
-  const readyHeartbeat = setInterval(announceReady, PREVIEW_READY_HEARTBEAT_MS);
+  const readyHeartbeat = setInterval(beat, PREVIEW_READY_HEARTBEAT_MS);
   const listener = async (event: MessageEvent): Promise<void> => {
     const data = event.data as {
       type?: string;
@@ -541,7 +557,7 @@ export function setupPreviewBridge(
   announceReady();
   return (): void => {
     try {
-      postHandshake(SW_PREVIEW_GOODBYE, opts, registration);
+      if (!makesWay()) postHandshake(SW_PREVIEW_GOODBYE, opts);
     } finally {
       clearInterval(readyHeartbeat);
       navigator.serviceWorker.removeEventListener('controllerchange', controllerChanged);
@@ -550,23 +566,12 @@ export function setupPreviewBridge(
   };
 }
 
-/**
- * A newer worker is on the controller's registration: the controller makes way, and Chromium stops it for
- * that. A post in that stop starts it again with no hurry to stop, and the next beat keeps it: the update
- * waits up to 5 min (#2065). Nothing is posted to it; `controllerchange` tells the next one at once.
- */
-function makesWay(controller: ServiceWorker, registration: ServiceWorkerRegistration | undefined) {
-  const next = registration?.installing ?? registration?.waiting;
-  return next != null && next !== controller;
-}
-
 function postHandshake(
   type: typeof SW_PREVIEW_READY | typeof SW_PREVIEW_GOODBYE,
   opts: PreviewBridgeOptions,
-  registration: ServiceWorkerRegistration | undefined,
 ): void {
   const controller = navigator.serviceWorker.controller;
-  if (!controller || makesWay(controller, registration)) return;
+  if (!controller) return;
   const message: {
     type: typeof SW_PREVIEW_READY | typeof SW_PREVIEW_GOODBYE;
     frameVersion: string;

@@ -119,6 +119,72 @@ test('[fault: observable-order] a deploy of the service worker beside a running 
   }
 });
 
+test('[fault: peer-death] a deploy that goes on waiting: the outgoing service worker, stopped and started again, serves the preview', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  let deploy: number | 'waits' = 2;
+  const site = await startSite(baseURL as string, () => deploy);
+  try {
+    const devtools = await page.context().newCDPSession(page);
+    let running = '';
+    devtools.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
+      for (const v of versions) if (v.status === 'activated') running = v.versionId;
+    });
+    await devtools.send('ServiceWorker.enable');
+    await page.goto(`${site.url}/no-coi-harness.html`);
+    await page.evaluate(
+      async ({ root, server }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { persistence: 'ephemeral' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        (globalThis as Seen).sandbox = sandbox;
+        await sandbox.fs.writeFile('/app/server.cjs', server);
+        await sandbox.fs.writeFile('/app/node_modules/.bin/serve', "import('../../server.cjs');\n");
+        await sandbox.toolchain.startBin({
+          cwd: '/app',
+          binPath: '/app/node_modules/.bin/serve',
+          args: [],
+          port: 5198,
+        });
+      },
+      { root, server },
+    );
+    deploy = 'waits';
+    await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (!registration) throw new Error('no registration');
+      const waits = new Promise<void>((resolve) =>
+        registration.addEventListener('updatefound', () => {
+          const next = registration.installing;
+          next?.addEventListener('statechange', () => next.state === 'installed' && resolve());
+        }),
+      );
+      await registration.update();
+      await waits;
+    });
+    // As its idle stop.
+    await devtools.send('ServiceWorker.stopWorker', { versionId: running });
+    const result = await page.evaluate(async () => {
+      const response = await fetch('/preview/5198/');
+      const preview = `${response.status} ${await response.text()}`;
+      const registration = await navigator.serviceWorker.getRegistration();
+      (globalThis as Seen).sandbox.dispose();
+      return { preview, waiting: registration?.waiting?.state };
+    });
+    expect(result).toEqual({ preview: '200 up', waiting: 'installed' });
+  } finally {
+    site.close();
+  }
+});
+
 test("[fault: false-fallback] a file the preview's bridge loads late does not come: startBin rejects with the browser's error, and so do the port's requests", async ({
   page,
   baseURL,
@@ -185,7 +251,8 @@ test("[fault: unbounded-read] a file the preview's bridge loads late hangs: star
   const site = await startSite(
     baseURL as string,
     () => 2,
-    (path) => (lateFile(path) ? 60_000 : 0),
+    // Past the test's own time.
+    (path) => (lateFile(path) ? 600_000 : 0),
   );
   try {
     await page.goto(`${site.url}/no-coi-harness.html`);

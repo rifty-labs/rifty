@@ -293,7 +293,7 @@ describe('main-thread setupPreviewBridge handshake', () => {
       await vi.advanceTimersByTimeAsync(2_000);
       env.registration.installing = null;
       env.registration.waiting = next;
-      await vi.advanceTimersByTimeAsync(2_000);
+      await vi.advanceTimersByTimeAsync(1_000);
       expect(env.controller.postMessage).toHaveBeenCalledTimes(2);
       // Attributes the browser may set after the change: the waiting one is the controller now.
       env.setController(next);
@@ -302,6 +302,57 @@ describe('main-thread setupPreviewBridge handshake', () => {
       env.registration.waiting = null;
       await vi.advanceTimersByTimeAsync(1_000);
       expect(next.postMessage).toHaveBeenCalledTimes(2);
+      teardown();
+    } finally {
+      env.restore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('[fault: peer-death] a newer worker that goes on waiting: the beat is back, a controller started again learns the ports', async () => {
+    vi.useFakeTimers();
+    const env = installNavigator();
+    try {
+      const teardown = setupPreviewBridge(async () => ({
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        body: null,
+      }));
+      await vi.advanceTimersByTimeAsync(0);
+      env.registration.waiting = {};
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(env.controller.postMessage).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(env.controller.postMessage).toHaveBeenCalledTimes(3);
+      teardown();
+      expect(env.controller.postMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ type: SW_PREVIEW_GOODBYE }),
+      );
+    } finally {
+      env.restore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('a controller that comes while the next worker installs already hears at once', async () => {
+    vi.useFakeTimers();
+    const env = installNavigator();
+    try {
+      const teardown = setupPreviewBridge(async () => ({
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        body: null,
+      }));
+      await vi.advanceTimersByTimeAsync(0);
+      const next = {
+        postMessage: vi.fn<(message: unknown, transfer?: Transferable[]) => void>(),
+      };
+      env.registration.installing = {};
+      env.setController(next);
+      env.listeners.controllerchange![0]!({});
+      expect(next.postMessage).toHaveBeenCalledTimes(1);
       teardown();
     } finally {
       env.restore();

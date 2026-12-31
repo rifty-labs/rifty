@@ -3,11 +3,11 @@ import type { AddressInfo } from 'node:net';
 
 /** The lane's server, except that its service worker script is deploy `current()`. A route cannot:
  * the browser fetches that script itself. The later deploy takes a moment to install. `silent`: the request
- * is taken and gets no answer until `answer()`. `paths`: the ms a path waits before it is asked upstream, or
+ * is taken and gets no answer until `answer()`. `waits`: a deploy that does not skip waiting. `paths`: the ms a path waits before it is asked upstream, or
  * `missing`: a 404. */
 export async function startSite(
   upstream: string,
-  current: () => number | 'silent',
+  current: () => number | 'silent' | 'waits',
   paths: (pathname: string) => number | 'missing' = () => 0,
 ) {
   const asked: (() => void)[] = [];
@@ -34,14 +34,16 @@ export async function startSite(
         );
         if (isServiceWorker)
           outgoing.write(
-            current() === 0
-              ? // As one of another protocol version: it answers no ping.
-                "addEventListener('message', (e) => { if (e.data?.type === '__rifty_sw_ping__') e.stopImmediatePropagation(); });\n"
-              : current() === 1
-                ? // As one from before SW_CLAIM: it knows no claim.
-                  "addEventListener('message', (e) => { if (e.data?.type === 'rifty:sw:claim') e.stopImmediatePropagation(); });\n"
-                : // From deploy 3 on, an install outlasts a beat of the page's (1 s): each deploy its own bytes.
-                  `addEventListener('install', (e) => e.waitUntil(new Promise((r) => setTimeout(r, ${current() === 2 ? 500 : 1_500}))));\n${current() === 2 ? '' : `// deploy ${current()}\n`}`,
+            current() === 'waits'
+              ? "addEventListener('install', (e) => e.stopImmediatePropagation());\n"
+              : current() === 0
+                ? // As one of another protocol version: it answers no ping.
+                  "addEventListener('message', (e) => { if (e.data?.type === '__rifty_sw_ping__') e.stopImmediatePropagation(); });\n"
+                : current() === 1
+                  ? // As one from before SW_CLAIM: it knows no claim.
+                    "addEventListener('message', (e) => { if (e.data?.type === 'rifty:sw:claim') e.stopImmediatePropagation(); });\n"
+                  : // From deploy 3 on, an install outlasts a beat of the page's (1 s): each deploy its own bytes.
+                    `addEventListener('install', (e) => e.waitUntil(new Promise((r) => setTimeout(r, ${current() === 2 ? 500 : 1_500}))));\n${current() === 2 ? '' : `// deploy ${current()}\n`}`,
           );
         response.pipe(outgoing);
       },

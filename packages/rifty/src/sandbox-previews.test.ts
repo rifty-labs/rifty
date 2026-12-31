@@ -66,6 +66,27 @@ describe('createSandboxPreviews', () => {
     await vi.waitFor(() => expect(told).toEqual(['3000', '', '3000']));
   });
 
+  it('[fault: false-fallback] tells a port whose files did not come too: its URL says why', async () => {
+    vi.resetModules();
+    vi.doMock('../../net/src/cross-realm/preview-html.ts', () => {
+      throw new Error('404');
+    });
+    try {
+      const fresh = await import('./sandbox-previews.ts');
+      previews = fresh.createSandboxPreviews('token', (event: RuntimeEvent) => {
+        if (event.type === 'ports') told.push(event.ports.map(({ port }) => port).join(' '));
+      });
+      previews.show([3000]);
+      const started = previews.mount(3000).catch((error: Error) => error.message);
+      await read();
+      expect(await started).toMatch(/module/);
+      await vi.waitFor(() => expect(told).toEqual(['3000']));
+    } finally {
+      vi.doUnmock('../../net/src/cross-realm/preview-html.ts');
+      vi.resetModules();
+    }
+  });
+
   it('tells no port of a Worker that is gone', async () => {
     previews.show([3000]);
     previews.clear();

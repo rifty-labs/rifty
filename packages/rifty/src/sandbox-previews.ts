@@ -42,15 +42,13 @@ export function createSandboxPreviews(ownerToken: string, emit: (event: RuntimeE
     // `mounts` is the sandbox's own, whatever Worker it runs.
     const preview = mountToolchainPreview(port, ownerToken, mounts);
     mounts.set(port, preview);
-    // One whose files did not come is never told: its URL does not work. `startBin` says why.
-    preview.routed.then(
-      () => {
-        if (mounts.get(port) !== preview) return;
-        routed.add(port);
-        tell();
-      },
-      () => {},
-    );
+    const settled = (): void => {
+      if (mounts.get(port) !== preview) return;
+      routed.add(port);
+      tell();
+    };
+    // One whose files did not come is told too: its URL answers 502 with the reason.
+    preview.routed.then(settled, settled);
     return preview;
   };
   return {
