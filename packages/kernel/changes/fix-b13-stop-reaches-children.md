@@ -1,0 +1,1 @@
+- A program that `exec` put in the place of its `sh` ends a tree signal (Ctrl-C, `timeout`, no-COI Stop) with its own status: `spawn('sh', ['-c', 'exec node server.js'])`, the server catching SIGINT and exiting 0, is `0 null`, not `null SIGINT`.
