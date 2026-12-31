@@ -193,7 +193,7 @@ export function isStampedTreeDamage(path: string, root: string): boolean {
  * beyond it would be missed and the stamp would trust a broken tree. */
 export function reportHasFailure(
   report: PersistFailureReport,
-  predicate: (path: string, failure?: PersistFailure) => boolean,
+  predicate: (path: string, failure?: PersistFailure, attempt?: number) => boolean,
 ): boolean {
   return report.anyFailure
     ? report.anyFailure(predicate)
