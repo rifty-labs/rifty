@@ -26,11 +26,22 @@ code: [packages/workbench/src/workers/npm-install-route.ts, packages/workbench/s
   the registry. Found by a review of #1712.
 - The title of a running npm in `ps`: `npm run dev -- --watch` is `npm run dev --watch` in npm, `npm run dev` here;
   `npm run dev --prefix .` is `npm run dev` in npm, `npm run dev .` here (`npmTitle`). The same review.
-- A directory with files at `node_modules/.bin/<command>` of a package of the registry: npm 11.21.3 replaces it on the
-  first install and leaves it when up to date; rifty's install fails (`EISDIR`, `ENOTEMPTY`) and keeps the files.
-- A file of the user's at `node_modules/.bin/<command>` of a package of the registry that is up to date (npm 11.21.3,
-  2026-12-31): npm leaves it. rifty puts its link there; where the package lacks the file of the command and has an
-  install script, the second `npm install` puts the package there anew and the user's file goes, nothing in its place.
+- What stands at a command of a package of the registry, `node_modules/.bin/<command>` (npm 11.21.3, 2026-12-31).
+  `installed-tree-undo.ts:89` (`discard`), `installer.ts:677-679` and `682-684`, and `linkBinsWith` for such a package take
+  it away without a look at whose it is.
+  - First install, eleven places of `tests/integration/npm-command-place.parity.test.ts`. The package lacks the
+    command's file: npm leaves a file, a directory and a link that stand there; rifty takes them away, exit 0, nothing
+    in their place; a directory with files, no script in the install: `ENOTEMPTY`, it stays. The file is there, a
+    directory with files at the command, no script: npm puts its link there, rifty fails with `ENOTEMPTY`.
+  - A script of any package of the install is enough for that directory to go: `ghost` (`bin: { a: 'none.js' }`, no
+    script) beside `file:libs/d` with a `prepare`, `mine` in `.bin/a/x`, `npm install`: npm leaves it, in rifty it is gone.
+  - The next install, the package lacks the file: as the first. The package up to date, its link replaced by the user,
+    `npm install; rm node_modules/.bin/a; echo mine > node_modules/.bin/a; npm install`: npm leaves `mine`, rifty puts
+    its link there. A directory with files instead of `mine`: npm leaves it; rifty fails and keeps it, or, beside
+    `file:libs/d` with a `prepare`, puts its link there.
+  - Of a `file:` directory without the command's file. A link of the user's to nothing at the command: npm's first
+    install leaves it, the second takes it away; rifty leaves it. The command was of another package or directory, which
+    leaves or whose next version has no such command, no script: npm takes its link away, rifty leaves it.
 
 ## Next
 

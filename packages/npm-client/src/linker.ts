@@ -284,16 +284,10 @@ export async function linkInstallPackageBins(
   await linkBinsWith(await treeRemover(vfs, root, [], undefined), vfs, root, claims, checkpoint);
 }
 
-/** Whether a command without its file has the launcher of an earlier install: npm takes a package's own
- * away with its old version, a directory's once it leads to nothing. */
-async function isOutdated(vfs: Vfs, binPath: string, claim: PackageBinClaim): Promise<boolean> {
-  const text = await vfs
-    .readlink(binPath)
-    .catch(() => vfs.readFileText(binPath))
-    .catch(() => '');
-  const into = `../${claim.owner}/`;
-  const isOwn = text.startsWith(into) || text.startsWith(`#!/usr/bin/env node\nimport('${into}`);
-  return isOwn && !(claim.isLink && (await vfs.exists(binPath)));
+/** Whether a directory's command has its own link of an earlier install, to a file that has gone. */
+async function isOutdated(vfs: Vfs, binPath: string, { owner }: PackageBinClaim): Promise<boolean> {
+  const text = await vfs.readlink(binPath).catch(() => '');
+  return text.startsWith(`../${owner}/`) && !(await vfs.exists(binPath));
 }
 
 export async function linkBinsWith(
@@ -325,7 +319,8 @@ export async function linkBinsWith(
     } finally {
       await checkpoint();
     }
-    if (!hasFile && !(await isOutdated(vfs, binPath, claim))) continue;
+    // As npm: a directory's command whose file is not there leaves what stands there.
+    if (!hasFile && claim.isLink && !(await isOutdated(vfs, binPath, claim))) continue;
     // Real npm leaves a link here: a write would go through it, into a package's own file.
     await vacate?.(packageBinPath(claim));
     // Also after `vacate`, which does not look at the path where nothing stands: refuses a `.bin` that is a link.
