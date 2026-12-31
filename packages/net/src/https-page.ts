@@ -17,7 +17,10 @@ export const isPageRequest = ({ target, headers }: PortRequest): boolean =>
 /** A connection that ended, as a socket here tells it: Chromium's `ERR_CONNECTION_RESET` and `_CLOSED`. */
 const ENDED = new Set(['ECONNRESET', 'EPIPE']);
 
-/** Chromium's connections to a host (`client_socket_pool_manager.cc`), the used ones a request can meet. */
+/**
+ * The used connections one request can lose, then a new one: rifty's limit, by Chromium's connections to a host.
+ * Chromium sends again up to 50 times, where other requests give theirs back meanwhile.
+ */
 const CONNECTIONS = 6;
 
 type To = { readonly host: string; readonly port: number; readonly rejectUnauthorized?: boolean };
@@ -45,8 +48,8 @@ export async function askTls(
 
 /**
  * A page's, asked as Chromium does: on a connection used before that ends without a byte of the answer it
- * goes again, a `POST` too. A server lets an idle connection go as a request comes. Chromium's rarer cases
- * (`ShouldResendRequest`): `docs/backlog/net/preview-resend-rare-ends.md`.
+ * goes again, a `POST` too. A server lets an idle connection go as a request comes. Where Chromium does
+ * otherwise: `docs/backlog/net/preview-resend-rare-ends.md`.
  */
 export async function askTlsForPage(
   to: To,

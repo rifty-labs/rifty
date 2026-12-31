@@ -51,9 +51,10 @@ function heldGets(count: number) {
   return { holds, there, hold };
 }
 
-// Chromium has six connections to a host: at most six used ones, then a new one, as measured in
-// `tests/browser-unit/https-resend.fault.spec.ts`. Fault: every connection lost, the page's other requests
-// giving back a used one each time.
+// rifty's limit, not Chromium's: six used connections, then a new one. Chromium sends again up to 50 times
+// where the page's other requests give theirs back (`docs/backlog/net/preview-resend-rare-ends.md`); left alone
+// it sends seven too (`tests/browser-unit/https-resend.fault.spec.ts`). Fault: every connection lost, another
+// given back each time.
 it('a page request whose every connection is lost is sent seven times, as many as others give back', async () => {
   const COUNT = 20;
   const { holds, there, hold } = heldGets(COUNT);

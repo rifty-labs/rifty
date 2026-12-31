@@ -18,6 +18,9 @@ The connection had served a request before. `https.createServer`, `GET` and `POS
 | answers `408` | sends it again, on another connection | the page gets the `408` |
 | sends part of the head, then resets (RST) | sends it again | fails, as at a FIN there (Chromium fails at the FIN too) |
 | sends `100`, `102` or `103`, then closes | `200`, empty | fails |
+| drops every used connection, the page's other requests giving theirs back meanwhile | sends it until a new connection: a `POST` up to 20 times in 120 tries, 51 at most (`kMaxRetryAttemptsOnConnectionErrors` = 50) | seven times at most, the last on a new connection |
+
+The last is rifty's choice: seven is what Chromium sends with its six connections and nothing beside.
 
 `http.createServer`, the connection dropped unanswered: Chromium sends the request again, `GET` and `POST`. The
 preview asks every request on a connection of its own (the server sees `new` each time), so it fails with a 502.
