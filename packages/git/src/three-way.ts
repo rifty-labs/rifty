@@ -221,14 +221,24 @@ async function perhapsRenamed(
     [theirs, ours, right, left],
   ] as const) {
     const has = inside(side);
-    // git asks where a directory went only for a file new in it, then moves all new ones below too.
-    const lost = new Map<string, string[]>();
+    // git asks where a directory went for a file new right in it. Then it also knows it of the lost
+    // directories below, from the files right in them.
+    const asked = new Set<string>();
     for (const [path] of there) {
       const parent = parentOf(path);
-      if (had.has(parent) && !has.has(parent)) lost.set(parent, []);
+      if (had.has(parent) && !has.has(parent)) asked.add(parent);
     }
-    if (lost.size)
-      for (const [path] of there) for (const dir of directoriesOf(path)) lost.get(dir)?.push(path);
+    const lost = new Map<string, string[]>();
+    for (const [path] of asked.size ? there : []) {
+      let below = false;
+      for (const dir of directoriesOf(path)) {
+        below ||= asked.has(dir);
+        if (!below || !had.has(dir)) continue;
+        const paths = lost.get(dir) ?? [];
+        paths.push(path);
+        lost.set(dir, paths);
+      }
+    }
     const gone = [...base].filter(([path]) => !side.has(path));
     if (wary) {
       if (directories) for (const path of [...lost.values()].flat()) risks.add(path);
@@ -250,8 +260,9 @@ async function perhapsRenamed(
         commonSources.set(name, (commonSources.get(name) ?? new Set()).add(path));
       else if (!other.has(path)) risks.add(path);
       // `a/b/f` as `c/b/f`: `a/b` went to `c/b` and `a` to `c`.
+      warn(parentOf(path));
       for (let [from, to] = [parentOf(path), parentOf(name)]; from; ) {
-        warn(from);
+        if (asked.has(from)) warn(from);
         if (nameOf(from) !== nameOf(to)) break;
         [from, to] = [parentOf(from), parentOf(to)];
       }

@@ -39,22 +39,31 @@ export async function diffPairs(
   return entries;
 }
 
-// gitdiffcore(7), measured with repeated lines, CRLF, and edits on each side of byte 64.
-// Count each common span at most as often as it occurs on the less frequent side.
+/** `HASHBASE` of git's `diffcore-delta.c`: a table has no more rows, however long the file. */
+const HASHES = 107_927;
+const tally = new Uint32Array(HASHES);
+
+/** The lines of a file, in pieces of 64 bytes at most, by git's hash of them: how many bytes have each. */
 export function spans(bytes: Uint8Array) {
   const text = !isBinary(bytes);
-  const counts = new Map<string, number>();
-  let span = '';
+  let [one, two, length] = [0, 0, 0];
   for (let i = 0; i < bytes.length; i++) {
     const byte = bytes[i]!;
-    if (text && byte === 13 && bytes[i + 1] === 10) continue;
-    span += String.fromCharCode(byte);
-    if (byte === 10 || span.length === 64 || i === bytes.length - 1) {
-      counts.set(span, (counts.get(span) ?? 0) + span.length);
-      span = '';
+    if (!(text && byte === 13 && bytes[i + 1] === 10)) {
+      const old = one;
+      one = (((one << 7) ^ (two >>> 25)) + byte) | 0;
+      two = (two << 7) ^ (old >>> 25);
+      length++;
+      if (length < 64 && byte !== 10 && i < bytes.length - 1) continue;
+      tally[((one + Math.imul(two, 0x61)) >>> 0) % HASHES]! += length;
+      [one, two, length] = [0, 0, 0];
     }
   }
-  return { counts, size: bytes.length };
+  const hashes = [];
+  for (let hash = 0; hash < HASHES; hash++) if (tally[hash]) hashes.push(hash);
+  const counts = Uint32Array.from(hashes, (hash) => tally[hash]!);
+  tally.fill(0);
+  return { hashes: Uint32Array.from(hashes), counts, size: bytes.length };
 }
 
 export const farInSize = (a: number, b: number) => Math.min(a, b) * 2 < Math.max(a, b);
@@ -63,7 +72,12 @@ export const farInSize = (a: number, b: number) => Math.min(a, b) * 2 < Math.max
 export function similarity(a: ReturnType<typeof spans>, b: ReturnType<typeof spans>) {
   if (farInSize(a.size, b.size)) return 0;
   let bytes = 0;
-  for (const [span, count] of a.counts) bytes += Math.min(count, b.counts.get(span) ?? 0);
+  for (let i = 0, j = 0; i < a.hashes.length && j < b.hashes.length; ) {
+    const step = a.hashes[i]! - b.hashes[j]!;
+    if (step === 0) bytes += Math.min(a.counts[i]!, b.counts[j]!);
+    if (step <= 0) i++;
+    if (step >= 0) j++;
+  }
   return (100 * bytes) / Math.max(a.size, b.size);
 }
 

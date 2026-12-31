@@ -12,6 +12,8 @@ async function diverge(ours: Change, theirs: Change) {
   const repo = await pair();
   const { both, write } = repo;
   write('a', 'first line\nsecond line\nthird line\n');
+  write('empty', '');
+  repo.link('some/where/else', 'link');
   write('x/y/z', 'deep\n');
   write('x/y/z2', 'deep, another\n');
   write('x/y/z3', 'a third one\n');
@@ -50,6 +52,32 @@ const cases: [string, Change, Change, string][] = [
     'd/new',
   ],
 ];
+
+const LOCATIONS: [string, Change, Change][] = [
+  [
+    'a new directory in the part that moved',
+    ({ both }) => both('mv', 'x/y', 'moved'),
+    async ({ write }) => {
+      write('x/new', 'new\n');
+      write('x/y/deep/new', 'deep\n');
+    },
+  ],
+  [
+    'a directory moved with the one below',
+    async ({ both, write }) => {
+      write('q/n', 'n\n');
+      await both('mv', 'x', 'q/x');
+    },
+    async ({ write }) => write('x/new', 'new\n'),
+  ],
+];
+it.each(LOCATIONS)('a new file has another place: %s', async (_, ours, theirs) => {
+  const { oracle, rifty, state } = await diverge(ours, theirs);
+  expect(oracle('merge', 'side').stdout).toContain('CONFLICT (file location)');
+  const before = state();
+  expect((await rifty('merge', 'side')).stderr).toContain('git.merge.rename-conflict');
+  expect(state()).toEqual(before);
+});
 
 it('a new file above a directory that went to two places', async () => {
   const { oracle, rifty, state } = await diverge(
@@ -163,6 +191,26 @@ it.each([
     },
     async ({ write }) => write('x/new', 'new\n'),
   ],
+  [
+    'an empty file beside a deleted one',
+    async (repo) => {
+      repo.remove('empty');
+    },
+    async (repo) => {
+      repo.remove('empty');
+      repo.write('hollow', '');
+    },
+  ],
+  [
+    'a file with the text of a deleted link',
+    async (repo) => {
+      repo.remove('link');
+    },
+    async (repo) => {
+      repo.remove('link');
+      repo.write('text', 'some/where/else');
+    },
+  ],
 ] as [string, Change, Change][])('still merges %s', async (_, ours, theirs) => {
   const { oracle, rifty, reread } = await diverge(ours, theirs);
   expect(oracle('merge', 'side').status).toBe(0);
@@ -229,6 +277,23 @@ it.each([true, false])(
     expect(state()).toEqual(before);
   },
 );
+
+it('contents git takes for alike by its hash', async () => {
+  const { both, write, oracle, rifty } = await pair();
+  write('a', `${'B'.repeat(640)}\n`);
+  await both('add', '-A');
+  await both('commit', '-m', 'run of one byte');
+  await both('checkout', '-b', 'side');
+  await both('rm', 'a');
+  await both('commit', '-m', 'side');
+  await both('checkout', 'main');
+  await both('rm', 'a');
+  write('m', `${'C'.repeat(640)}\n`);
+  await both('add', '-A');
+  await both('commit', '-m', 'ours');
+  expect(oracle('merge', 'side').stdout).toContain('CONFLICT (rename/delete)');
+  expect((await rifty('merge', 'side')).stderr).toContain('git.merge.rename-conflict');
+});
 
 it('files of a removed directory still compete for a name without directory renames', async () => {
   const { both, write, oracle, rifty, state } = await pair();
