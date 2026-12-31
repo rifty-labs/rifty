@@ -11,7 +11,7 @@ import {
 } from '@riftydev/vfs/internal';
 import type { CommandResolution } from '../command-resolver.ts';
 import type { Admitted } from '../executable-file.ts';
-import type { BinExecutor, ShellOptions } from '../shell.ts';
+import type { ShellOptions } from '../shell.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from '../types.ts';
 
 export type NpxContext = (
@@ -21,6 +21,8 @@ export type NpxContext = (
   binDir: string | undefined,
   noInstall: boolean,
 ) => Promise<Started | number>;
+
+type NpxOptions = Pick<ShellOptions, 'npxPackages' | 'npxContext' | 'oneProcess' | 'execBin'>;
 
 type Started = Pick<CommandContext, 'cwd' | 'env'>;
 
@@ -110,9 +112,7 @@ export function npx(
   asSh: (given: Started) => Started,
   run: RunFile,
   assertCommand: ShellOptions['assertCommand'],
-  { npxPackages: packages, npxContext }: Pick<ShellOptions, 'npxPackages' | 'npxContext'>,
-  oneProcess: boolean,
-  execBin: BinExecutor | undefined,
+  { npxPackages: packages, npxContext, oneProcess, execBin }: NpxOptions,
 ): ShellCommand {
   /** What this project has no program for: npm's own npx where the host has it. */
   const other = (feature: string, args: string[], ctx: CommandContext) => {

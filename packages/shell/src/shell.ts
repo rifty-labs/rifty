@@ -244,9 +244,7 @@ export class Shell {
           (given) => inherited(given, false, () => this.activeFileSystem()),
           (...run) => this.runFile(...run),
           this.assertCommand,
-          this.npxOptions,
-          this.oneProcess,
-          this.execBin,
+          { ...this.npxOptions, oneProcess: this.oneProcess, execBin: this.execBin },
         )(args, ctx);
       });
   }
