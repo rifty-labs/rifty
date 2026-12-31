@@ -1,0 +1,9 @@
+{
+  "name": "cookie-agent-v6-tree",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "http-cookie-agent": "6.0.8",
+    "tough-cookie": "4.1.4"
+  }
+}
