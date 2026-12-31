@@ -64,16 +64,18 @@ run at 18887f8d88, with the branch's tests or a probe.
 
 - **Cuts at random** against a clean install, the project's own `node_modules`, with failing scripts. Bytes of a
   version fixed, no script that edits a neighbour: 831 rounds on 8d712d8028 and 857 on `main`, no difference. With
-  such a script, 755 rounds: 82 wrong files on 8d712d8028, 74 the last row above and 8 an edit added twice; none on
-  `main`. Bytes of a version changing: 11 kinds of wrong file on 8d712d8028, none on `main`. `main` leaves only extra
-  files.
+  such a script, 755 rounds: 82 wrong files on 8d712d8028, 73 the last row above, 8 an edit added twice, 1 both; none
+  on `main`. Bytes of a version changing: 11 kinds of wrong file on 8d712d8028, none on `main`. `main` leaves only
+  extra files.
 - **A marker of unfinished packages** (a file in `node_modules` from the first change to the end; what it names is put
-  anew) closes no open row: the same 11 and 2 kinds. It names what the cut install was changing; of the others only
-  the record knew, and that is gone. Its price as tried: +42/-8 lines, `installer.ts` 811 of 800 lines, one write and
-  one removal an install, 8 tests of `installer-shadow-*` red. One that keeps the whole former record was not tried.
-- **In real Chromium**, replica storage: 188 cuts of a first install, 1,317,889 files read back, none partly written; the package
-  was partly there in 5 and not yet there in 77. 26 cuts of an update of 2,000 files: never two versions together, but only one came in the middle
-  (581 files of the old version left); the rest found a whole tree or none. The per-file OPFS layout was not measured.
+  anew) closes no open row. In the same two runs: the same 11 kinds; 69 wrong files, 65 the last row above and 4 an
+  edit added twice. It names what the cut install was changing; of the others only the record knew, and that is gone.
+  Its price as tried: +42/-8 lines, `installer.ts` 811 of 800 lines, one write and one removal an install, 8 tests of
+  `installer-shadow-*` red. One that keeps the whole former record was not tried.
+- **In real Chromium**, replica storage: 188 cuts of a first install, 1,317,889 files read back, none partly written;
+  the package was partly there in 5 and not yet there in 77. 26 cuts of an update of 2,000 files: never two versions
+  together, but only one came in the middle (581 files of the old version left); the rest found a whole tree or none.
+  The per-file OPFS layout was not measured.
 
 ## Faults of `main` found on the way
 
