@@ -50,6 +50,7 @@ export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'node-source-map.js': requireRuntime.resolve('@riftydev/runtime-js/node-source-map.js'),
   'zlib.wasm': requireRuntime.resolve('@riftydev/runtime-js/zlib.wasm'),
   'brotli.wasm': requireRuntime.resolve('@riftydev/runtime-js/brotli.wasm'),
+  'better-sqlite3.wasm': requireRuntime.resolve('@riftydev/runtime-js/better-sqlite3.wasm'),
   'node-assert.js': requireRuntime.resolve('@riftydev/runtime-js/node-assert.js'),
   'node-comparisons.js': requireRuntime.resolve('@riftydev/runtime-js/node-comparisons.js'),
   'node-domain.js': requireRuntime.resolve('@riftydev/runtime-js/node-domain.js'),

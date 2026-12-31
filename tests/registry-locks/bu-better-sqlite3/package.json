@@ -1,0 +1,14 @@
+{
+  "name": "bu-better-sqlite3",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@strapi/database": "5.68.0",
+    "better-sqlite3": "13.2.0",
+    "better-sqlite3-12": "npm:better-sqlite3@12.11.1",
+    "drizzle-orm": "0.45.2"
+  },
+  "devDependencies": {
+    "drizzle-kit": "0.31.10"
+  }
+}

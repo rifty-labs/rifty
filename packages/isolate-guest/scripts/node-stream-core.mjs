@@ -41,6 +41,7 @@ const VM_ENGINE = `${ROOT}packages/runtime-js/src/builtins/vm/engine-from-file.t
 const VM_ENGINE_TEXT = `${ROOT}packages/runtime-js/src/builtins/vm/generated/vm-engine.js`;
 const MODULE_HOOKS = `${ROOT}packages/runtime-js/src/module-loader/hooked-loading-from-file.ts`;
 const MODULE_HOOKS_TEXT = `${ROOT}packages/runtime-js/src/module-loader/generated/module-hooks.js`;
+const BETTER_SQLITE3 = `${ROOT}packages/runtime-js/src/builtins/better-sqlite3/index.ts`;
 const PARCEL_WATCHER = `${ROOT}packages/runtime-js/src/builtins/parcel-watcher/from-file.ts`;
 const PARCEL_WATCHER_TEXT = `${ROOT}packages/runtime-js/src/builtins/parcel-watcher/generated/parcel-watcher.js`;
 const FILE_HANDLE = `${ROOT}packages/runtime-js/src/builtins/fs-filehandle-from-file.ts`;
@@ -108,6 +109,14 @@ const LOADS = {
     contents: `import { NotImplementedError } from '@riftydev/io';
       export const loadHttpParser = () => {
         throw new NotImplementedError('http.HTTPParser', 'this host has no http-parser.wasm');
+      };\n`,
+    loader: 'ts',
+  }),
+  // Nor `better-sqlite3.wasm` (ADR-0743).
+  [BETTER_SQLITE3]: () => ({
+    contents: `import { NotImplementedError } from '@riftydev/io';
+      export const betterSqlite3Binding = () => {
+        throw new NotImplementedError('better-sqlite3', 'this host has no better-sqlite3.wasm');
       };\n`,
     loader: 'ts',
   }),

@@ -173,6 +173,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0733 | Rifty's modules keep timers of their own under a program's fake clock |
 | 0734 | node --watch is two processes, as in Node; its code is a file |
 | 0738 | V8's coverage is counters in the module's text and V8's own rules for ranges |
+| 0743 | better-sqlite3's own C++ as wasm, over rifty's files |
 
 ### runtime-wasi
 

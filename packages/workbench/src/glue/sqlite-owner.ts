@@ -10,29 +10,31 @@ import { guardVfsMutations, normalizePath } from '@riftydev/vfs/internal';
 import { type GuestLayout, resolveGuestPath } from '../workers/guest-layout.ts';
 
 const METHOD = 'sqlite.file';
+/** `caller`: without isolation, the process that asks (`noCoiCaller`). */
+type Called = Request & { caller?: string | undefined };
 // Reuse the range frame. Its UTF-8 key carries the owner handle and path.
 // Read replies already travel as binary on the ordinary sync call.
 export function sqliteCall(api: KernelSyncApi): KernelSyncApi['call'] {
   return (method, raw) => {
-    const r = raw as Request;
+    const r = raw as Called;
     if (r.op !== 'write') return api.call(method, r);
     return api.callBinary(
       method,
-      encodeFsWriteRangeRequest(JSON.stringify([r.path, r.id]), r.data, r.offset),
+      encodeFsWriteRangeRequest(JSON.stringify([r.path, r.id, r.caller]), r.data, r.offset),
     );
   };
 }
-function decodeBinaryRequest(bytes: Uint8Array): Request {
+function decodeBinaryRequest(bytes: Uint8Array): Called {
   const { path: key, position, data } = decodeFsWriteRangeRequest(bytes);
   if (position === null) throw Error('Missing SQLite page offset');
-  const [path, id] = JSON.parse(key) as [string, number];
-  return { op: 'write', id, path, offset: position, data };
+  const [path, id, caller] = JSON.parse(key) as [string, number, string | undefined];
+  return { op: 'write', id, path, offset: position, data, caller };
 }
 
 /** A program's file calls, its paths as the owner names them. */
-export function sqliteControl(call: KernelSyncApi['call'], layout?: GuestLayout) {
+export function sqliteControl(call: KernelSyncApi['call'], layout?: GuestLayout, caller?: string) {
   return <R extends Request>(request: R): SqliteReply<R> => {
-    if (!layout) return call(METHOD, request) as SqliteReply<R>;
+    if (!layout) return call(METHOD, caller ? { ...request, caller } : request) as SqliteReply<R>;
     const resolved = resolveGuestPath(layout, request.path);
     if (resolved.kind !== 'mount') throw Error('Unmapped SQLite path');
     return call(METHOD, { ...request, path: resolved.owner }) as SqliteReply<R>;
@@ -84,11 +86,15 @@ function lock(handles: Map<number, Handle>, file: Handle, level: number) {
   return 0;
 }
 
-/** One table beside the owner store. The open and its final existence check share a turn. */
+/**
+ * One table beside the owner store. The open and its final existence check share a turn.
+ * `endOf`: the end of the process that asks, where a call's `detached` is that of the child above it.
+ */
 export function installSqliteOwner(
-  dispatcher: SyncRpcDispatcher,
+  dispatcher: Pick<SyncRpcDispatcher, 'register'>,
   getFs: () => FsSync,
   guard?: VfsMutationGuard,
+  endOf?: (caller: string) => AbortSignal,
 ) {
   // Paths can be renamed or reused. Only the inode identifies competing locks.
   const handles = new Map<number, Handle>();
@@ -96,7 +102,13 @@ export function installSqliteOwner(
   const handle = (raw: unknown, caller?: SyncRpcCallerContext) => {
     // An upstream detach has already closed the entire subtree.
     if (caller?.detached?.aborted && (raw as Request)?.op === 'close') return 0;
-    const { req, signal } = requestOf(raw, caller);
+    const process = (raw as Called | undefined)?.caller;
+    const { req, signal } = requestOf(
+      raw,
+      endOf && process !== undefined
+        ? ({ ...caller, detached: endOf(process) } as SyncRpcCallerContext)
+        : caller,
+    );
     const { path } = req;
     const fs = getFs();
     const mutate = (apply: () => number) =>
@@ -195,4 +207,5 @@ export function installSqliteOwner(
     }
   };
   dispatcher.register(METHOD, handle, { decodeBinaryRequest });
+  return handle;
 }

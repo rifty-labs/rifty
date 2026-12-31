@@ -20,6 +20,17 @@ This is a recorded-decision reconsideration — per the process rules it is NOT 
 plain backlog edit; it requires a decision subagent that reads ADR-0026 + the new evidence and
 produces a superseding ADR (if any). Blocked on that.
 
+## Programs the name stops
+
+What does not start, or loses the part it is installed for, by the name of the platform alone; add as met. Not here: a
+package with no binary for `rifty`, which no name would give it. The user keeps `rifty` (2026-12-29).
+
+| Program | Where | Its text |
+|---|---|---|
+| `playwright-core` 1.64.1; with it uptime-kuma 3.0.0-beta.4, whose server loads it | at load | `Error: Unsupported platform: rifty`; not with `PLAYWRIGHT_BROWSERS_PATH` set |
+| `puppeteer` up to 25.7.0 | its `postinstall`, which ends `npm install` with 1; from 25.8.0 it says so and ends with 0 | `The current platform is not supported` |
+| `puppeteer` 25.7.0, 25.8.0 | loads; `executablePath()` | `Cannot download a binary for the provided platform: rifty (wasm32)` |
+
 ## Options or Next
 
 - Gate: evidence of real breakage attributable to the honest values (not hypothetical).

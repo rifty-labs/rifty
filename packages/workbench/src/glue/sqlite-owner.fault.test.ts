@@ -238,3 +238,35 @@ it('keeps each owner inode check and page transfer in a single request', () => {
   owner.detach(ring);
   owner.detachAll();
 });
+
+it('without isolation: calls come as the child above; the process that asks takes its locks with it', () => {
+  const fs = new MemoryFsSync();
+  const owner = new SyncRpcDispatcher();
+  const ends = { parent: new AbortController(), child: new AbortController() };
+  type Process = keyof typeof ends;
+  installSqliteOwner(
+    owner,
+    () => fs,
+    undefined,
+    (caller) => ends[caller as Process].signal,
+  );
+  const above = owner.attach(createSabRing().ring);
+  const api = {
+    call: (method: string, payload: unknown) => owner.dispatch({ method, payload }, above),
+    callBinary: (method: string, payload: Uint8Array) =>
+      owner.dispatch({ binary: true, method, payload }, above),
+  };
+  const of = (caller: Process) => sqliteControl(sqliteCall(api), undefined, caller);
+  const [parent, child] = [of('parent'), of('child')];
+  const [mine, its] = [parent(open), child(open)];
+  const lock = (id: number, level: number) => ({ op: 'lock', id, path, level }) as const;
+  for (const level of [1, 2]) expect(child(lock(its, level))).toBe(0);
+  child({ op: 'write', id: its, path, offset: 0, data: Uint8Array.of(7) });
+  expect(parent(lock(mine, 1))).toBe(0);
+  expect(parent(lock(mine, 2))).toBe(5);
+  expect(() => parent(lock(its, 4))).toThrow('Unknown SQLite file');
+  ends.child.abort();
+  expect(parent(lock(mine, 2))).toBe(0);
+  expect([...parent({ op: 'read', id: mine, path, offset: 0, length: 1 })]).toEqual([7]);
+  expect(() => child({ op: 'size', id: its, path })).toThrow('SQLite caller has exited');
+});

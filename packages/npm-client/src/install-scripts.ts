@@ -160,10 +160,14 @@ function manifestIn(
   }
 }
 
+/** What their `install` would download or build is rifty's own (ADR-0743). */
+const BUILT = new Set<unknown>(['better-sqlite3']);
+
 function installScriptsOf(
-  { scripts, gypfile }: Readonly<Record<string, unknown>>,
+  { name, scripts, gypfile }: Readonly<Record<string, unknown>>,
   gyp: boolean,
 ): InstallScriptPackage['scripts'] {
+  if (BUILT.has(name)) return {};
   const declared = (scripts && typeof scripts === 'object' ? scripts : {}) as Record<
     string,
     unknown

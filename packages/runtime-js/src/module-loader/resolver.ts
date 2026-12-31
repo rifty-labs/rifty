@@ -4,6 +4,7 @@ import { dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/inte
 import { linkView } from '@riftydev/vfs/internal';
 import { fileURLToPathPosix } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
+import { withSqliteBinding } from './better-sqlite3-binding.ts';
 import { dataUrlImport } from './data-url.ts';
 import { ModuleLoadError, pathNotExported } from './errors.ts';
 import { importUrl, isMarkedPath } from './import-url.ts';
@@ -314,7 +315,7 @@ export function createResolver(
     return fileTarget(filePath, opts.esm);
   };
   /** The path an `import` names is a URL's; the entry's, and a file's own given back, is as written. */
-  const resolvePath = withWatcherBinding(findScope, (specifier, opts): ResolvedPath => {
+  const resolvePlain = (specifier: string, opts: ResolveOptions): ResolvedPath => {
     if (!opts.esm || opts.main || specifier === opts.fromFile) return resolveFile(specifier, opts);
     const marked = isMarkedPath(specifier);
     if (!marked && !hasURLScheme(specifier, 'file')) return resolveFile(specifier, opts);
@@ -330,7 +331,8 @@ export function createResolver(
       if (missing.url) missing.url += suffix;
       throw error;
     }
-  });
+  };
+  const resolvePath = withWatcherBinding(findScope, withSqliteBinding(findScope, resolvePlain));
   return {
     forgetProgram,
     stats,

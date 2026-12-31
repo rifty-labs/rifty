@@ -11,6 +11,7 @@ import { setInspectFileHref } from '@riftydev/io/internal';
 import { groupHooks } from '../../internal/group-hooks.ts';
 import { fileURLFromResolvedPath } from '../../internal/posix-file-url.ts';
 import { loadHttpParser } from '../../node-http-parser/load.ts';
+import { betterSqlite3Binding } from '../better-sqlite3/index.ts';
 import bufferModule from '../buffer.ts';
 import consoleModule from '../console.ts';
 import nodeConstants from '../constants.ts';
@@ -137,6 +138,8 @@ export const baseBuiltins: BuiltinGroup = {
     zlib: undefined,
     // Not Node's: what the resolver gives `@parcel/watcher` for its binding (ADR-0730).
     'rifty:parcel-watcher': parcelWatcher,
+    // What the resolver gives `better-sqlite3` for its addon (ADR-0743).
+    'rifty:better-sqlite3': betterSqlite3Binding,
   },
   install() {
     // Node's internal inspect, captured before guest code: a guest's `util.inspect = …` reaches no

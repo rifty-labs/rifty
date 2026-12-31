@@ -1,6 +1,6 @@
 /**
  * Fault classes: torn-state × crash-between-steps, storage (docs/process/rules/fault-classes.md).
- * A guest's `node:sqlite` transactions over the real OPFS replica (`installOpfsFs` replica layout: real
+ * A guest's transactions, of `node:sqlite` and of `better-sqlite3`, over the real OPFS replica (`installOpfsFs` replica layout: real
  * `OpfsReplicaStore`, codec and HEAD; the native OPFS handles are the absent browser API, a map of
  * files here). SQLite's syncs answer at once (ADR-0682), so a batch can start between any two of its
  * file operations: the tab is cut after each one in turn, its batch landed, nothing later. Reopened from
@@ -18,6 +18,7 @@ import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { installSqliteFiles } from './sqlite-files.ts';
 import { installSqliteOwner, sqliteCall } from './sqlite-owner.ts';
+import { BetterDatabase } from './test-fixtures/better-sqlite3-database.ts';
 
 /** A row as `DatabaseSync` returns it without `returnArrays`. */
 type Named = Record<string, unknown>;
@@ -63,6 +64,7 @@ function nativeOpfs(files = new Map<string, Uint8Array<ArrayBuffer>>()) {
   return { root: directory as unknown as FileSystemDirectoryHandle, heads };
 }
 
+type Engine = typeof DatabaseSync | typeof BetterDatabase;
 const DB = '/home/project/app.db';
 const TRANSACTIONS = 6;
 const ROWS = 4;
@@ -123,7 +125,7 @@ afterAll(() => {
 });
 
 /** A fresh replica with the project directory saved; the transactions run with a cut at `cut`. */
-async function run(cut: number) {
+async function run(Database: Engine, cut: number) {
   const native = nativeOpfs();
   heads = native.heads;
   const fs = (await installOpfsFs(native.root, { layout: 'replica' })).fsSync;
@@ -140,7 +142,7 @@ async function run(cut: number) {
   };
   /** `committed[t]`: the operations made when transaction `t`'s COMMIT returned. */
   const committed: number[] = [];
-  const db = new DatabaseSync(DB);
+  const db = new Database(DB);
   await statement(() => db.exec('CREATE TABLE t(tx INTEGER, r INTEGER, v TEXT)'));
   const insert = db.prepare('INSERT INTO t VALUES(?, ?, ?)');
   for (let t = 0; t < TRANSACTIONS; t++) {
@@ -158,12 +160,12 @@ async function run(cut: number) {
 }
 
 /** What a new tab opens from `disk`: whole transactions, in order. */
-async function reopen(disk: Map<string, Uint8Array<ArrayBuffer>>) {
+async function reopen(Database: Engine, disk: Map<string, Uint8Array<ArrayBuffer>>) {
   const fs = (await installOpfsFs(nativeOpfs(new Map(disk)).root, { layout: 'replica' })).fsSync;
   current = fs;
   cutAt = 0;
   if (!fs.existsSync(DB)) return { integrity: 'absent', rows: [] as string[] };
-  const db = new DatabaseSync(DB);
+  const db = new Database(DB);
   try {
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
     const integrity = String(
@@ -186,24 +188,33 @@ async function reopen(disk: Map<string, Uint8Array<ArrayBuffer>>) {
   }
 }
 
-it('a tab cut between any two of SQLite’s file operations reopens a consistent database holding every transaction committed before the cut', async () => {
-  const { total } = await run(Number.POSITIVE_INFINITY);
-  expect(total).toBeGreaterThan(TRANSACTIONS * 4); // journal write, syncs, pages, delete per COMMIT
-  const seen = new Set<string>();
-  for (let cut = 1; cut <= total; cut++) {
-    const { committed, disk } = await run(cut);
-    expect(disk, `cut ${cut}: its batch landed`).toBeDefined();
-    const { integrity, rows } = await reopen(disk as Map<string, Uint8Array<ArrayBuffer>>);
-    const before = committed.filter((at) => at <= cut).length;
-    const whole = (n: number) =>
-      Array.from({ length: n * ROWS }, (_, i) => `${Math.floor(i / ROWS)}:${i % ROWS}`);
-    if (integrity !== 'absent') expect(integrity, `cut ${cut}`).toBe('ok');
-    // A prefix of whole transactions: those committed before the cut, and at most the one under way.
-    expect([whole(before), whole(before + 1)], `cut ${cut}: ${rows.join(' ')}`).toContainEqual(
-      rows,
-    );
-    seen.add(`${rows.length / ROWS}${integrity === 'absent' ? ' absent' : ''}`);
-  }
-  // Every transaction count was a cut's outcome, and the files' lifecycle with it.
-  for (let n = 1; n <= TRANSACTIONS; n++) expect(seen).toContain(String(n));
-});
+it.each([
+  ['node:sqlite', DatabaseSync],
+  ['better-sqlite3', BetterDatabase],
+] as const)(
+  '%s: a tab cut between any two of SQLite’s file operations reopens a consistent database holding every transaction committed before the cut',
+  async (_, Database) => {
+    const { total } = await run(Database, Number.POSITIVE_INFINITY);
+    expect(total).toBeGreaterThan(TRANSACTIONS * 4); // journal write, syncs, pages, delete per COMMIT
+    const seen = new Set<string>();
+    for (let cut = 1; cut <= total; cut++) {
+      const { committed, disk } = await run(Database, cut);
+      expect(disk, `cut ${cut}: its batch landed`).toBeDefined();
+      const { integrity, rows } = await reopen(
+        Database,
+        disk as Map<string, Uint8Array<ArrayBuffer>>,
+      );
+      const before = committed.filter((at) => at <= cut).length;
+      const whole = (n: number) =>
+        Array.from({ length: n * ROWS }, (_, i) => `${Math.floor(i / ROWS)}:${i % ROWS}`);
+      if (integrity !== 'absent') expect(integrity, `cut ${cut}`).toBe('ok');
+      // A prefix of whole transactions: those committed before the cut, and at most the one under way.
+      expect([whole(before), whole(before + 1)], `cut ${cut}: ${rows.join(' ')}`).toContainEqual(
+        rows,
+      );
+      seen.add(`${rows.length / ROWS}${integrity === 'absent' ? ' absent' : ''}`);
+    }
+    // Every transaction count was a cut's outcome, and the files' lifecycle with it.
+    for (let n = 1; n <= TRANSACTIONS; n++) expect(seen).toContain(String(n));
+  },
+);

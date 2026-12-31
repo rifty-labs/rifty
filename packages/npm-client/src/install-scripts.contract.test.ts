@@ -96,6 +96,10 @@ const packages: Readonly<Record<string, Published>> = {
     },
   },
   addon: { manifest: {}, files: { 'binding.gyp': '{}' } },
+  'better-sqlite3': {
+    manifest: { scripts: { install: 'fail' } },
+    files: { 'binding.gyp': '{}' },
+  },
   prebuilt: { manifest: { gypfile: false }, files: { 'binding.gyp': '{}' } },
   carrier: {
     manifest: { bundleDependencies: ['carried'] },
@@ -392,6 +396,12 @@ describe('install scripts of packages', () => {
 
   it('are those of the packages npm knows: not of one a tarball merely has inside', async () => {
     const p = await project({ dependencies: { fixture: '1.0.0' } });
+    await p.run();
+    expect(p.ran).toEqual([]);
+  });
+
+  it('that would download or build what rifty has itself do not run', async () => {
+    const p = await project({ dependencies: { 'better-sqlite3': '1.0.0' } });
     await p.run();
     expect(p.ran).toEqual([]);
   });

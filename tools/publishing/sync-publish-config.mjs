@@ -160,6 +160,7 @@ const SPEC = {
       './http-parser.wasm',
       './zlib.wasm',
       './brotli.wasm',
+      './better-sqlite3.wasm',
       './node-assert.js',
       './node-comparisons.js',
       './node-domain.js',
@@ -225,6 +226,10 @@ const SPEC = {
       './brotli.wasm': {
         dev: './src/zlib-engine/generated/brotli.wasm',
         published: './dist/brotli.wasm',
+      },
+      './better-sqlite3.wasm': {
+        dev: './src/builtins/better-sqlite3/generated/better-sqlite3.wasm',
+        published: './dist/better-sqlite3.wasm',
       },
       './node-assert.js': {
         dev: './src/builtins/node-assert/generated/node-assert.js',

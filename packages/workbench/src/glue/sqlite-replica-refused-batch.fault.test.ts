@@ -1,6 +1,6 @@
 /**
- * Fault classes: torn-state × quota-perm-fail (docs/process/rules/fault-classes.md). A guest's `node:sqlite`
- * transaction in its own thread (production sync-RPC client over a SAB ring), the owner here (production
+ * Fault classes: torn-state × quota-perm-fail (docs/process/rules/fault-classes.md). A guest's
+ * transaction, of `node:sqlite` and of `better-sqlite3`, in its own thread (production sync-RPC client over a SAB ring), the owner here (production
  * dispatcher, SQLite and fs handlers, `installOpfsFs` replica layout: real `OpfsReplicaStore`, codec and HEAD;
  * the native OPFS handles are the absent browser API, a map of files). SQLite's syncs answer at once
  * (ADR-0682), so the disk can refuse a batch after the program went past its syncs. Every other operation
@@ -101,11 +101,12 @@ afterAll(async () => {
   vi.unstubAllGlobals();
 });
 
+let engine = '';
 const step = <T>(name: string) =>
   new Promise<{ ok: boolean; result?: T; error?: string }>((resolve, reject) => {
     failed = reject;
     worker.once('message', resolve);
-    worker.postMessage(name);
+    worker.postMessage({ engine, name });
   });
 
 /** A replica over `disk`, the owner's for `run`; flushed and closed after it. */
@@ -124,59 +125,64 @@ async function over<T>(disk: Map<string, Uint8Array<ArrayBuffer>>, run: () => Pr
   }
 }
 
-it('a batch the disk refuses after SQLite went past its syncs: the last HEAD reopens the old or the new transaction, never a mix', async () => {
-  const { files: seed } = await over(new Map(), async () => {
-    expect(await step('create')).toMatchObject({ ok: true });
-  });
-  // The operations of the transaction, each landing on its own.
-  let total = 0;
-  await over(seed, async () => {
-    guard = async (_, apply) => {
-      total++;
-      const answer = await apply();
-      await fs?.flush();
-      return answer;
-    };
-    expect(await step('update')).toMatchObject({ ok: true });
-  });
-  expect(total).toBeGreaterThan(4); // journal, pages, its delete
-  const outcomes = new Set<string>();
-  for (let k = 1; k <= total; k++)
-    for (const [j, twice] of [
-      [1, false],
-      [2, false],
-      [1, true],
-    ] as const) {
-      let n = 0;
-      let release = () => {};
-      const { files: disk, result: answered } = await over(seed, async () => {
-        guard = async (_, apply) => {
-          n++;
-          const answer = await apply();
-          if (n === k) {
-            again = twice;
-            refusal = new Promise((resolve) => {
-              release = resolve;
-            });
-            void fs?.flush();
-          } else if (n >= k + j) {
-            release();
-            await fs?.flush();
-          } else if (n < k) await fs?.flush();
-          return answer;
-        };
-        const update = await step('update');
-        release();
-        return update;
-      });
-      const { result } = await over(disk, () =>
-        step<{ integrity: string; values: number[] }>('read'),
-      );
-      const at = `k=${k} j=${j}${twice ? ' twice' : ''}, the program: ${answered.ok ? 'COMMIT' : answered.error}`;
-      expect(result.result?.integrity, `${at}: ${result.error}`).toBe('ok');
-      expect([OLD, NEW], `${at}: ${result.result?.values}`).toContainEqual(result.result?.values);
-      outcomes.add(String(result.result?.values));
-    }
-  // Both outcomes were reached: the refusals fell before and after the transaction's commit point.
-  expect(outcomes).toEqual(new Set([String(OLD), String(NEW)]));
-}, 60_000);
+it.each(['node:sqlite', 'better-sqlite3'])(
+  '%s: a batch the disk refuses after SQLite went past its syncs: the last HEAD reopens the old or the new transaction, never a mix',
+  async (name) => {
+    engine = name;
+    const { files: seed } = await over(new Map(), async () => {
+      expect(await step('create')).toMatchObject({ ok: true });
+    });
+    // The operations of the transaction, each landing on its own.
+    let total = 0;
+    await over(seed, async () => {
+      guard = async (_, apply) => {
+        total++;
+        const answer = await apply();
+        await fs?.flush();
+        return answer;
+      };
+      expect(await step('update')).toMatchObject({ ok: true });
+    });
+    expect(total).toBeGreaterThan(4); // journal, pages, its delete
+    const outcomes = new Set<string>();
+    for (let k = 1; k <= total; k++)
+      for (const [j, twice] of [
+        [1, false],
+        [2, false],
+        [1, true],
+      ] as const) {
+        let n = 0;
+        let release = () => {};
+        const { files: disk, result: answered } = await over(seed, async () => {
+          guard = async (_, apply) => {
+            n++;
+            const answer = await apply();
+            if (n === k) {
+              again = twice;
+              refusal = new Promise((resolve) => {
+                release = resolve;
+              });
+              void fs?.flush();
+            } else if (n >= k + j) {
+              release();
+              await fs?.flush();
+            } else if (n < k) await fs?.flush();
+            return answer;
+          };
+          const update = await step('update');
+          release();
+          return update;
+        });
+        const { result } = await over(disk, () =>
+          step<{ integrity: string; values: number[] }>('read'),
+        );
+        const at = `k=${k} j=${j}${twice ? ' twice' : ''}, the program: ${answered.ok ? 'COMMIT' : answered.error}`;
+        expect(result.result?.integrity, `${at}: ${result.error}`).toBe('ok');
+        expect([OLD, NEW], `${at}: ${result.result?.values}`).toContainEqual(result.result?.values);
+        outcomes.add(String(result.result?.values));
+      }
+    // Both outcomes were reached: the refusals fell before and after the transaction's commit point.
+    expect(outcomes).toEqual(new Set([String(OLD), String(NEW)]));
+  },
+  60_000,
+);

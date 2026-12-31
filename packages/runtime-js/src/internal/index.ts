@@ -9,6 +9,7 @@ export {
   assertProjectCommand,
   installNoCoiChildFsOwner,
   noCoiCaller,
+  noCoiCallerEnded,
   noCoiNpmFallback,
   noCoiNpmImageUrl,
   noCoiSandboxId,
@@ -187,3 +188,4 @@ export {
 export { RIFTY_ACCOUNT, RIFTY_LOGIN_ENV, RIFTY_TERMINAL_ENV } from '../builtins/account.ts';
 export type { SerializedRuntimeError } from '../protocol.ts';
 export type { SyncBinaryCall, SyncCall } from '../ipc/sync-rpc-fs.ts';
+export { type SqliteFileHost, setBetterSqliteFiles } from '../builtins/better-sqlite3/file-host.ts';
