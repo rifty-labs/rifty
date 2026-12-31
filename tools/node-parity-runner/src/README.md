@@ -12,9 +12,7 @@ Not: cases (`../cases/`), fixture bytes (`../fixtures/`), rifty behaviour itself
 
 ## What the verdict trusts
 
-Status 0 = as many `pass` lines on fd 3 as `total` counted, no `fail`. It says every case was compared and matched, not how the loop's process ended.
-
-Not trusted: that process's exit status, exit listeners, `exitCode`.
+Status 0 = as many `pass` lines on fd 3 as `total` counted, no `fail`, and the loop's process ended with 0. A 0 of that process alone is not trusted: a case's exit listener or `process.exit` can set it. Another ending is: a listener that sets a code or throws found a failure no stdout shows.
 
 Trusted, so a case can break it on purpose: a default case and every case file share the loop's process, its real `fs` (`process.getBuiltinModule`) and fd 3.
 - a cut run whose case wrote exactly the missing `pass` lines is green;

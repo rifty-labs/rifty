@@ -77,6 +77,7 @@ for (const file of files) {
 }
 
 console.log(failures > 0 ? `${failures} case(s) failed` : 'all cases match');
+process.exitCode = undefined; // a case's own
 // Running the cases leaves open handles the runner doesn't own — native esbuild services used by
 // the two TS transform boundaries — so without this the process never exits and CI hangs
 // (observed: ~53 min orphaned `esbuild` pid before the job was killed).
