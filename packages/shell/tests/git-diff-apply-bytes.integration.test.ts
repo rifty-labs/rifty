@@ -112,6 +112,17 @@ function twin(files: Record<string, Buffer>) {
         rifty: Buffer.from(disk.readFileBytesSync('/r/p')),
       };
     },
+    /** What rifty's shell prints for `line`. */
+    async run(line: string) {
+      const ran = await shell.run(`${line} > p`);
+      expect(ran).toMatchObject({ exitCode: 0, stderr: '' });
+      return Buffer.from(disk.readFileBytesSync('/r/p'));
+    },
+    listed: () =>
+      disk
+        .readdirSync('/r')
+        .map(({ name }) => name)
+        .sort(),
     /** Each applies `patch`, written to `q`. */
     async apply(patch: Buffer) {
       writeFileSync(join(dir, 'q'), patch);
@@ -284,4 +295,83 @@ it.each([
     git: Buffer.from(is),
     rifty: Buffer.from(is),
   });
+});
+
+it('git show <rev>:<path> prints the bytes of the file', async () => {
+  const { rand, lines, text } = draw(SEED + 3);
+  const files: Record<string, Buffer> = { tBinary: Buffer.from([0x00, 0xff, 0xfe]) };
+  for (const name of names('t', 30)) files[name] = text(lines(), rand() < 0.8);
+  const repo = twin(files);
+  repo.host('add', '.');
+  repo.host('commit', '-qm', 'files');
+  repo.loaded();
+  for (const [name, bytes] of Object.entries(files)) {
+    expect(repo.host('show', `HEAD:${name}`).out).toBe(bytes.toString());
+    expect([name, (await repo.run(`git show HEAD:${name}`)).toString('hex')]).toEqual([
+      name,
+      bytes.toString('hex'),
+    ]);
+  }
+});
+
+it.each([
+  ['changed', '@@ -1,2 +1,2 @@\n-a\n+b\n x\0y\n', ''],
+  ['deleted', '@@ -1,2 +0,0 @@\n-a\n-x\0y\n', 'deleted file mode 100644\n'],
+])('a file with NUL is %s by a patch of text, as by git', async (_, hunk, mode) => {
+  const repo = twin({ f: Buffer.from('a\nx\0y\n') });
+  repo.host('add', '.');
+  repo.loaded();
+  const patch = `diff --git a/f b/f\n${mode}--- a/f\n+++ ${mode ? '/dev/null' : 'b/f'}\n${hunk}`;
+  const said = await repo.apply(Buffer.from(patch));
+  expect(said.git).toEqual({ code: 0, err: '' });
+  expect(said.rifty).toEqual(said.git);
+  const { git, rifty } = repo.bytes('f');
+  expect(rifty).toEqual(git);
+});
+
+// git ends the name at the NUL: `.git` is refused, `n` is written.
+it.each(['.git\0x/n', '..\0/n', 'n\0x'])('a patch that names %j writes nothing', async (name) => {
+  const repo = twin({});
+  repo.loaded();
+  const made = `--- /dev/null\n+++ b/${name}\n@@ -0,0 +1 @@\n+x\n`;
+  for (const head of ['', `diff --git a/${name} b/${name}\nnew file mode 100644\n`]) {
+    const { rifty } = await repo.apply(Buffer.from(head + made));
+    expect(rifty).toEqual({ code: 128, err: 'Not implemented: git.apply.path\n' });
+    expect(repo.listed()).toEqual(['.git', 'keep', 'q']);
+  }
+});
+
+it.each(['true', 'input'])("core.autocrlf=%s: bytes and line ends are git's", async (value) => {
+  const { rand, lines, edited, text } = draw(SEED + 4);
+  // A lone CR or a NUL makes a file binary to the conversion: none here.
+  const crlf = (some: number[][]) =>
+    text(
+      some.map((l) => [...l.filter((b) => b !== 0x0d && b !== 0), 0x0d]),
+      true,
+    );
+  const [before, after]: [Record<string, Buffer>, Record<string, Buffer>] = [{}, {}];
+  for (const name of names('t', 60)) {
+    const was = lines();
+    before[name] = crlf(was);
+    after[name] = rand() < 0.8 ? crlf(edited(was)) : crlf(was);
+  }
+  const repo = twin(before);
+  repo.host('config', 'core.autocrlf', value);
+  // Its warnings are not rifty's.
+  repo.host('config', 'core.safecrlf', 'false');
+  repo.host('add', '.');
+  repo.host('commit', '-qm', 'files');
+  repo.loaded();
+  for (const [name, bytes] of Object.entries(after)) repo.write(name, bytes);
+  const { git, rifty } = await repo.patches(['diff'], ['-c', 'diff.indentHeuristic=false']);
+  expect(differing(rifty, unsaid(git))).toEqual([]);
+  for (const [name, bytes] of Object.entries(before)) repo.write(name, bytes);
+  expect(await repo.apply(rifty)).toEqual({
+    git: { code: 0, err: '' },
+    rifty: { code: 0, err: '' },
+  });
+  for (const name of Object.keys(after)) {
+    const { git: wrote, rifty: mine } = repo.bytes(name);
+    expect([name, mine?.toString('hex')]).toEqual([name, wrote?.toString('hex')]);
+  }
 });
