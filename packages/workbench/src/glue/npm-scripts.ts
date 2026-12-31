@@ -279,7 +279,7 @@ async function installProject(
     const manifest = await readManifest(deps.vfs, ctx.cwd);
     const line = await projectScript(deps.vfs, ctx.cwd, manifest, event);
     if (line === undefined) continue;
-    log.output(scriptBanner(manifest, event, line));
+    printBanner(ctx, log, scriptBanner(manifest, event, line));
     const { result, path } = await startScript(event, line, line, manifest, ctx, deps);
     const exit = typeof result === 'number' ? { code: result, signal: null } : result;
     // npm ends by the script's signal before it reports.
@@ -307,6 +307,11 @@ async function projectScript(
     manifest.gypfile !== false &&
     (await vfs.exists(`${cwd}/binding.gyp`));
   return builds ? 'node-gyp rebuild' : undefined;
+}
+
+/** npm's display: with `json` on stderr. `flat` has it as npm's display reads it, before `validate`. */
+function printBanner(ctx: NpmContext, log: NpmLog, banner: string): void {
+  (ctx.config.flat.json ? log.error : log.output)(banner);
 }
 
 /** What npm prints before a script: `@npmcli/run-script` `run-script-pkg.js`, the words as given. */
@@ -410,8 +415,6 @@ async function runPackageScript(
   }
   // npm: `ignore-scripts` still runs the named script, without its pre and post.
   const hooks = ctx.config.get('ignore-scripts') ? {} : packageScripts;
-  // With `--json` stdout is the script's alone.
-  const print = flags.includes('--json') ? log.error : log.output;
   const steps: readonly (readonly [event: string, command?: string, words?: string[]])[] = [
     [`pre${scriptName}`, hooks[`pre${scriptName}`]],
     [scriptName, command, operands],
@@ -420,7 +423,7 @@ async function runPackageScript(
   let result: ShellCommandResult = 0;
   for (const [event, script, words = []] of steps) {
     if (script === undefined) continue;
-    print(scriptBanner(manifest, event, script, words));
+    printBanner(ctx, log, scriptBanner(manifest, event, script, words));
     const line = appendScriptArguments(script, words);
     let path: string;
     ({ result, path } = await startScript(event, script, line, manifest, ctx, deps));
