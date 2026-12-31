@@ -1,0 +1,1 @@
+- A `detached` child is known as one: a terminal's key to the parent's group passes it by (no-COI Stop).

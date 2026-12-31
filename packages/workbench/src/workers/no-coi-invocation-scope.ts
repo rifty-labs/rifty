@@ -9,6 +9,7 @@ import {
   captureTimerBoundary,
   captureTrapListeners,
   clearTimersSince,
+  isDetachedChild,
 } from '@riftydev/runtime-js/internal';
 
 /**
@@ -25,6 +26,8 @@ export interface NoCoiInvocationScope {
   killChildren(): void;
   /** To each process it started, and theirs. */
   signalChildren(signal: SignalName): void;
+  /** The processes it has started by now in its group: the returned call signals them and theirs. */
+  childrenInGroup(): (signal: SignalName) => void;
   end(): void;
 }
 
@@ -60,6 +63,12 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
     killChildren,
     signalChildren(signal) {
       for (const { pid } of children()) globalProcessManager.signal(pid, signal, true);
+    },
+    childrenInGroup() {
+      const group = children().filter(({ pid }) => !isDetachedChild(globalProcessManager.get(pid)));
+      return (signal) => {
+        for (const { pid } of group) globalProcessManager.signal(pid, signal, true);
+      };
     },
     end() {
       endEnvironment();

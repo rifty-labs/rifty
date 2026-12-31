@@ -9,6 +9,7 @@ import { assertGuestAlive, atGuestDeath, createChildOutput } from '@riftydev/ker
 
 import { NotImplementedError } from '@riftydev/io';
 import { type ProcessHandle, type ProcessIO, globalProcessManager } from '@riftydev/kernel';
+import { markDetachedChild } from '../internal/detached-children.ts';
 import { kernelWorkers } from '../internal/group-hooks.ts';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import {
@@ -585,6 +586,7 @@ giveSpawnMethod(ChildProcess.prototype, {
       env: environmentOf(envPairs),
       ...(fork ? { __fork: true } : {}),
     });
+    if (options.detached && this.pid) markDetachedChild(globalProcessManager.get(this.pid));
     Object.assign(this, { spawnfile: file, spawnargs: argv });
     return error;
   },

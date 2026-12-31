@@ -1,0 +1,1 @@
+- No-COI project command: Stop is Ctrl-C to the whole group, as in Node: SIGINT reaches the command's children right after its own listener, so a child whose parent catches SIGINT and waits for it runs its own cleanup and ends; a `detached` child, or one the listener starts, is not signalled. `timeout`'s signals keep their order.

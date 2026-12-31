@@ -145,6 +145,23 @@ export interface ProcessSignalsHost {
   end(status: number): void;
 }
 
+const groupRaise = new WeakMap<object, (signal: SignalName, toChildren: () => void) => void>();
+
+/**
+ * A terminal's key to `process` and its group: `toChildren` runs right after its listener (thrown
+ * or not) or its default action, as `SignalDelivery.tree`: a supervisor hears it before it sees a
+ * child end.
+ */
+export function raiseGroupSignal(
+  process: object,
+  signal: SignalName,
+  toChildren: () => void,
+): void {
+  const raise = groupRaise.get(process);
+  if (raise === undefined) throw new TypeError('raiseGroupSignal: not a NodeProcess');
+  raise(signal, toChildren);
+}
+
 /** A NodeProcess's signals: what it sends, what its listeners take, the default action. */
 export class ProcessSignals {
   readonly #host: ProcessSignalsHost;
@@ -165,6 +182,7 @@ export class ProcessSignals {
 
   constructor(host: ProcessSignalsHost) {
     this.#host = host;
+    groupRaise.set(host.process, (signal, toChildren) => this.#raise(signal, toChildren));
     this.kill = createKill({
       ownPid: () => (host.isThread() ? null : host.process.pid),
       raise: (signal) => this.#raise(signal),
@@ -207,15 +225,25 @@ export class ProcessSignals {
     });
   }
 
-  #raise(signal: SignalName): void {
+  #raise(signal: SignalName, then = (): void => {}): void {
     if (!catches(this.#host.process, signal)) {
       // Node writes at its own `kill` of itself, and not at `abort`.
       if (!isIgnoredByDefault(signal)) endCoverage(this.#host.process);
-      this.#defaultAction(signal);
+      try {
+        this.#defaultAction(signal);
+      } finally {
+        then();
+      }
       return;
     }
     // As Node's, it waits for the event loop, and the loop does not wait for it.
-    setTimeout(() => this.#emit(signal), 0).unref();
+    setTimeout(() => {
+      try {
+        this.#emit(signal);
+      } finally {
+        then();
+      }
+    }, 0).unref();
   }
 
   #defaultAction(signal: SignalName): void {

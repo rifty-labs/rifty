@@ -25,6 +25,7 @@ import {
   onNodeProcessEnd,
   openCommandHttp,
   openCommandStdio,
+  raiseGroupSignal,
   runNodeEntry,
   setDefaultProcessOutputSink,
   takeUnhandledRejection,
@@ -198,7 +199,20 @@ export async function runNoCoiProjectCommand(
         cutShort = evaluating;
       }
     };
-    const abort = (): void => take('SIGINT');
+    // Stop is Ctrl-C to the whole group: this process, then, in that turn, its children of now.
+    const abort = (): void => {
+      // One its listener starts, to clean up, did not get the key.
+      const group = invocation.childrenInGroup();
+      const toChildren = (): void => group('SIGINT');
+      try {
+        // Node: an exiting process runs no signal listener (its 'exit' jobs may still run).
+        if (isNodeProcessExiting(riftyProcess)) toChildren();
+        else raiseGroupSignal(riftyProcess, 'SIGINT', toChildren);
+      } catch {
+        // No listener: ended there, as in `take`.
+        cutShort = evaluating;
+      }
+    };
     ctx.signal?.addEventListener('abort', abort, { once: true });
     const leaveForeground = ctx.foreground?.join((sent) => {
       invocation.signalChildren(sent);
