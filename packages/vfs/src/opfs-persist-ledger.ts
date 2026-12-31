@@ -1,4 +1,4 @@
-import type { PersistOperation, PersistOperationKind } from './opfs-drain-scheduler.ts';
+import type { OpfsDrainScheduler, PersistOperation } from './opfs-drain-scheduler.ts';
 import type { IndexEntry } from './opfs-preload.ts';
 import {
   PERSIST_REPORT_SAMPLE,
@@ -8,47 +8,9 @@ import {
 } from './opfs-sync-types.ts';
 import { dirnameNormalized } from './path.ts';
 
-/** The drain's count of the ops it queued: every op offered to it has a sequence, or was lost. */
-interface QueuedCount {
-  sequence: number;
-}
-const LOST = 'Maximum call stack size exceeded before the change was queued to be saved';
-
 /** `OpfsFsSync`'s exact, uncapped logical-path failures; later successful state heals them. */
 export class PersistLedger {
-  readonly #failures = new Map<string, TrackedPersistFailure>();
-  /** Ops offered to the drain, counted before it is asked. More than it queued: the difference threw on
-   * the way (the end of the stack, E07), and memory is ahead of the disk. */
-  offered = 0;
-  /** The first op offered since the counts last agreed, and its sequence. */
-  offer: Pick<PersistOperation, 'paths' | 'op'> = { paths: [], op: 'write' };
-  offerSequence = 0;
-
-  constructor(private readonly drain: QueuedCount = { sequence: 0 }) {}
-
-  /** With the ops lost since the last read, carried: the next replica batch writes them from memory. */
-  get failures(): Map<string, TrackedPersistFailure> {
-    const lost = this.offered - this.drain.sequence;
-    if (lost > 0) {
-      const { paths, op } = this.offer;
-      if (lost === 1)
-        for (const path of paths) {
-          this.#record(path, op, LOST, this.offerSequence, false);
-          const tracked = this.#failures.get(path);
-          if (tracked) tracked.carried = this.offerSequence;
-        }
-      // Which ones is not known: the whole tree.
-      else
-        this.#failures.set('/', {
-          failure: { path: '/', op: 'write', message: LOST },
-          operationSequence: this.offered,
-          subtreeSequence: this.offered,
-          carried: this.offered,
-        });
-      this.drain.sequence = this.offered; // last: a throw before it leaves the difference for the next read
-    }
-    return this.#failures;
-  }
+  readonly failures = new Map<string, TrackedPersistFailure>();
 
   report(): PersistFailureReport {
     const failures: PersistFailure[] = [];
@@ -60,9 +22,7 @@ export class PersistLedger {
       failures,
       total: this.failures.size,
       anyFailure: (predicate) => {
-        for (const [path, { failure, subtreeSequence }] of this.failures)
-          if ((path === '/' && subtreeSequence !== undefined) || predicate(path, failure))
-            return true;
+        for (const [path, { failure }] of this.failures) if (predicate(path, failure)) return true;
         return false;
       },
     };
@@ -73,10 +33,7 @@ export class PersistLedger {
   retryReplica(
     matches: (path: string) => boolean,
     index: ReadonlyMap<string, IndexEntry>,
-    enqueue: (operation: {
-      readonly paths: readonly string[];
-      readonly op: PersistOperationKind;
-    }) => void,
+    scheduler: OpfsDrainScheduler,
   ): void {
     const replace = new Set<string>();
     const entries = new Set<string>();
@@ -85,7 +42,7 @@ export class PersistLedger {
       if (failure.subtreeSequence !== undefined || !index.has(path)) replace.add(path);
       else entries.add(path);
     }
-    if (replace.size) enqueue({ paths: [...replace], op: 'rm' });
+    if (replace.size) scheduler.enqueue('rm', [...replace]);
     const subtrees = new Set(replace);
     for (const path of subtrees) {
       const children = index.get(path)?.children;
@@ -97,7 +54,7 @@ export class PersistLedger {
       }
     }
     for (const path of entries)
-      enqueue({ paths: [path], op: index.get(path)?.kind === 'dir' ? 'mkdir' : 'write' });
+      scheduler.enqueue(index.get(path)?.kind === 'dir' ? 'mkdir' : 'write', [path]);
   }
 
   /** Replica: the paths the next batch captures again with its own (ADR-0682 §4) — a program went on
@@ -105,42 +62,20 @@ export class PersistLedger {
   carried(): PersistOperation[] {
     const lost: PersistOperation[] = [];
     for (const [path, { carried, failure, operationSequence: sequence }] of this.failures)
-      if (carried !== undefined) lost.push({ paths: [path], op: failure.op, sequence });
+      if (carried) lost.push({ paths: [path], op: failure.op, sequence });
     return lost;
-  }
-
-  /** A failure-settle. A replica batch's record; per-file, what its task left unrecorded (no room at the
-   * end of the stack, E07); a structural op's timeout report is no record of it. */
-  recordSettled(
-    operations: readonly PersistOperation[],
-    err: unknown,
-    replica: { readonly syncedThrough: number } | undefined,
-  ): void {
-    if (replica) {
-      this.recordBatch(operations, err, replica.syncedThrough);
-      return;
-    }
-    for (const { op, paths, sequence } of operations) {
-      const structural = op === 'rm' || op === 'rename';
-      // `mkdir -p` waits for its whole chain; its task's record is the leaf.
-      for (const path of op === 'mkdir' ? paths.slice(-1) : paths) {
-        const failure = this.failures.get(path);
-        const at = structural ? failure?.subtreeSequence : failure?.operationSequence;
-        if (at === undefined || at < sequence) this.record(path, op, err, sequence);
-      }
-    }
   }
 
   /** A failed replica batch: carried if a sync request covered one of its ops or one is carried. */
   recordBatch(operations: readonly PersistOperation[], err: unknown, syncedThrough: number): void {
     let carry = operations.some(({ sequence }) => sequence <= syncedThrough);
-    for (const { carried } of this.failures.values()) carry ||= carried !== undefined;
+    for (const { carried } of this.failures.values()) carry ||= carried === true;
     for (const operation of operations) this.recordOperation(operation, err);
     if (!carry) return;
-    for (const { paths, sequence } of operations)
+    for (const { paths } of operations)
       for (const path of paths) {
         const tracked = this.failures.get(path);
-        if (tracked) tracked.carried = sequence;
+        if (tracked) tracked.carried = true;
       }
   }
 
@@ -151,19 +86,7 @@ export class PersistLedger {
     operationSequence: number,
     provisional = false,
   ): void {
-    // What was lost first. Not for a report from inside a hand-off: its op is offered, not queued yet.
-    if (!provisional) this.failures;
-    this.#record(path, op, err, operationSequence, provisional);
-  }
-
-  #record(
-    path: string,
-    op: PersistFailure['op'],
-    err: unknown,
-    operationSequence: number,
-    provisional: boolean,
-  ): void {
-    const current = this.#failures.get(path);
+    const current = this.failures.get(path);
     const subtreeSequence =
       !provisional && (op === 'rm' || op === 'rename')
         ? Math.max(operationSequence, current?.subtreeSequence ?? 0)
@@ -173,7 +96,7 @@ export class PersistLedger {
       return;
     }
     const message = err instanceof Error ? err.message : String(err);
-    this.#failures.set(path, {
+    this.failures.set(path, {
       failure: { path, op, message },
       operationSequence,
       subtreeSequence,
@@ -184,8 +107,7 @@ export class PersistLedger {
   heal(path: string, operationSequence: number, entryOnly = false): void {
     const current = this.failures.get(path);
     if (!current || (entryOnly && current.subtreeSequence !== undefined)) return;
-    if (current.carried !== undefined && current.carried <= operationSequence)
-      current.carried = undefined; // healed: what it lost is saved again
+    current.carried = undefined; // healed: what it lost is saved again
     if (current.operationSequence <= operationSequence) {
       this.failures.delete(path);
     } else if (

@@ -84,8 +84,6 @@ export interface DrainSchedulerHooks {
    * one is transitively fenced behind a timed-out op, or capacity-starved while a
    * timed-out holder wedges a full lane window (then released). */
   onTimeout(operation: PersistOperation, error: Error): void;
-  /** A failure-settle, at the bottom of the stack: at the end of it a task has no room to record its own (E07). */
-  onFailure?(operations: readonly PersistOperation[], error: unknown): void;
 }
 
 /** Reporting bound for one ACTIVE OPFS side effect. Starts at lane admission
@@ -173,11 +171,13 @@ function resetReporting(op: ScheduledOp): void {
 
 /** Stack the calls after a commit's first store need (E07: built-ins check the stack too, and a handler
  * put on a rejected promise wakes the host's hook): a commit starts past {@link room}, so a throw at the
- * end of the stack comes before it. Argument slots (2 KB, observed enough in Node 24 and Chromium 148), pushed by the
- * call itself: no tier folds them away, as it does a pure recursion. */
-const COMMIT_ROOM = new Array<number>(256).fill(0);
+ * end of the stack comes before it. Argument slots (2 KB, observed enough in Node 24 and Chromium 148),
+ * pushed by the call itself: no tier folds them away, as it does a pure recursion. Exported for its test. */
+export const COMMIT_ROOM = new Array<number>(256).fill(0);
 const nothing = () => {};
 const room = (slots: readonly number[]) => Reflect.apply(nothing, undefined, slots);
+
+const NO_DEPS: ReadonlySet<ScheduledOp> = new Set();
 
 /** Yields '/a', '/a/b', … up to and including `path` itself ('/' yields '/'). */
 function* pathPrefixes(path: string): Generator<string> {
@@ -198,8 +198,7 @@ function* pathPrefixes(path: string): Generator<string> {
 }
 
 export class OpfsDrainScheduler {
-  /** The latest queued op's; the ledger raises it past the ops it found lost (E07). */
-  sequence = 0;
+  private sequence = 0;
   private activeCount = 0;
   /** Unsettled ops keyed by sequence — the flush/fence watermark universe. */
   private readonly pending = new Map<number, ScheduledOp>();
@@ -299,7 +298,7 @@ export class OpfsDrainScheduler {
       const wedge = this.activeCount > 0 ? this.timedOutHolders.values().next().value : undefined;
       if (wedge) this.reportBlocked(op, wedge.operation);
       room(COMMIT_ROOM);
-      this.register(op, parents, new Set());
+      this.register(op, parents, NO_DEPS);
       if (this.activeCount > 0) return;
       // Never admitted inside the caller's mutation: due ops wait for main's microtask.
       if (this.gatherWait() > 0) this.armGather();
@@ -326,6 +325,7 @@ export class OpfsDrainScheduler {
         break;
       }
     }
+    op.pendingDeps = deps.size; // a getter: a call, before the commit
     room(COMMIT_ROOM);
     this.register(op, parents, deps);
     this.admit(); // fenced or not: an op before it that a throw left ready starts (E07)
@@ -334,10 +334,9 @@ export class OpfsDrainScheduler {
   /** Queues `op`: stores and built-ins alone, past {@link room} (E07). */
   private register(op: ScheduledOp, parents: readonly string[], deps: ReadonlySet<ScheduledOp>) {
     const { paths, sequence } = op.operation;
-    this.sequence = sequence;
     this.pending.set(sequence, op);
+    this.sequence = sequence;
     for (const dep of deps) dep.dependents.add(op);
-    op.pendingDeps = deps.size;
     for (let index = 0; index < paths.length; index += 1) {
       const path = paths[index] as string;
       const parent = parents[index] as string;
@@ -515,7 +514,7 @@ export class OpfsDrainScheduler {
     if (wait === Number.POSITIVE_INFINITY) return;
     const at = this.timers.now() + wait;
     if (this.gatherTimer && this.gatherTimer.at <= at) return;
-    this.gatherTimer?.clear();
+    const earlier = this.gatherTimer;
     const timer = this.armRealmTimer(() => {
       this.gatherTimer = null;
       // A timer may fire early (a truncated fractional delay): it waits out the rest.
@@ -523,6 +522,7 @@ export class OpfsDrainScheduler {
       else this.admitBatch();
     }, wait);
     this.gatherTimer = { clear: timer.clear, at };
+    earlier?.clear(); // last: a throw before it (the end of the stack, E07) leaves that one armed
   }
 
   private armRealmTimer(run: () => void, ms: number): { clear(): void } {
@@ -655,11 +655,6 @@ export class OpfsDrainScheduler {
       }
       op.dependents.clear();
     }
-    if (!succeeded)
-      this.hooks.onFailure?.(
-        ops.map(({ operation }) => operation),
-        error,
-      );
     // Drain idle — the dir-handle cache dies with its drain (ADR-0358).
     if (this.pending.size === 0 && !this.batch) this.dirHandles.clear();
     this.notifyProgress(ops, succeeded);

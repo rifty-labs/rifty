@@ -27,7 +27,6 @@ import {
 } from './opfs-drain-scheduler.ts';
 import { assertNotCrswapReserved } from './opfs-errors.ts';
 import {
-  addBelow,
   assertMissWalk,
   dirEntry,
   entryImage,
@@ -36,7 +35,6 @@ import {
   imageEntry,
   linkChild,
   linkEntry,
-  topmost,
   uncountChild,
   unlinkChild,
 } from './opfs-index-entry.ts';
@@ -74,7 +72,7 @@ declare const navigator: { storage?: { getDirectory(): Promise<FileSystemDirecto
 export class OpfsFsSync implements FsSync {
   readonly [retryReplicaFailures]?: ReplicaRetry;
   private readonly handles = new Map<string, FileSystemSyncAccessHandle>();
-  private readonly ledger: PersistLedger;
+  private readonly ledger = new PersistLedger();
   private readonly index = new Map<string, IndexEntry>();
   /** atime/mtime side-table — see file header (ADR-0029). */
   private readonly times = new Map<string, { atime: number; mtime: number }>();
@@ -152,18 +150,16 @@ export class OpfsFsSync implements FsSync {
       {
         bytesOf: (path) => this.content.get(path)?.byteLength ?? 0,
         onTimeout: (operation, error) => this.ledger.recordOperation(operation, error, true),
-        onFailure: (ops, e) => this.ledger.recordSettled(ops, e, this.replica && this.scheduler),
       },
       options.ioReportTimeoutMs,
       this.replica ? (operations) => this.persistReplicaBatch(operations) : undefined,
       options.timers,
     );
-    this.ledger = new PersistLedger(this.scheduler);
     const replica = this.replica;
     if (replica)
       this[retryReplicaFailures] = (matches) => {
         replica.assertWritable();
-        this.ledger.retryReplica(matches, this.index, this.enqueuePending.bind(this));
+        this.ledger.retryReplica(matches, this.index, this.scheduler);
       };
     // Seed root so `readdirSync('/')` works before `refreshIndex` runs.
     this.index.set('/', dirEntry());
@@ -599,16 +595,15 @@ export class OpfsFsSync implements FsSync {
 
   private enqueuePending(
     operation: { readonly paths: readonly string[]; readonly op: PersistFailure['op'] },
-    task?: (operation: PersistOperation) => Promise<void>,
+    task: (operation: PersistOperation) => Promise<void>,
   ): void {
-    // Offered before the drain is asked, queued when it registers the op: a throw anywhere between (the end
-    // of the stack, E07) leaves the two apart, and nothing has to run after it. Stores alone.
-    const { ledger } = this;
-    ledger.offered += 1;
-    if (ledger.offered === this.scheduler.sequence + 1) {
-      ledger.offer = operation;
-      ledger.offerSequence = ledger.offered;
-    }
+    // ADR-0358: bounded per-path parallel lanes replace the ADR-0187 global
+    // FIFO. Same-path order, ancestor-chain gating and rm/rename subtree
+    // fences live in the scheduler; "durable stamp implies durable tree" is
+    // delivered by the install stamp's explicit full {@link fence} plus the
+    // persist-failure ledger gate. A ready op still starts SYNCHRONOUSLY so
+    // it captures its already-defensively-copied bytes before the caller can
+    // reuse a buffer.
     this.scheduler.enqueue(operation.op, operation.paths, this.replica ? undefined : task);
   }
 
@@ -632,8 +627,15 @@ export class OpfsFsSync implements FsSync {
     // A carried path moved into keeps its subtree failure past a later write's.
     for (const [path = ''] of carried.map(({ paths }) => paths))
       if (this.ledger.failures.get(path)?.subtreeSequence !== undefined) removed.add(path);
-    const { roots, covered } = topmost(removed);
-    for (const root of roots) addBelow(this.index, root, touched);
+    const roots = new Set<string>();
+    const covered = (path: string, self: boolean) => {
+      for (let parent = path; ; parent = dirnameNormalized(parent)) {
+        if ((self || parent !== path) && roots.has(parent)) return true;
+        if (parent === '/') return false;
+      }
+    };
+    for (const path of [...removed].sort((a, b) => a.length - b.length))
+      if (!covered(path, true)) roots.add(path);
     const current = new Set<string>();
     for (const path of touched) {
       // A removal changes its parent's time: the nearest directory left is written too.
@@ -660,19 +662,24 @@ export class OpfsFsSync implements FsSync {
 
   private async persistReplicaBatch(operations: readonly PersistOperation[]): Promise<void> {
     const replica = this.replica;
-    if (!replica || operations.length === 0) throw new Error('Invalid replica batch');
-    const { records, mutations } = this.captureReplicaRecords(operations, this.ledger.carried());
-    const through = this.scheduler.sequence; // the capture is memory now, what the ledger found lost too (E07)
-    const unsaved = this.ledger.failures.size > 0;
-    const result = await replica.commit(mutations, records, unsaved, (held) =>
-      [...this.index.keys()]
-        .sort((a, b) => a.length - b.length || a.localeCompare(b))
-        .map((path) => held.get(path) ?? this.replicaImage(path)),
-    );
-    if (result.base) {
-      // A complete image also proves absent paths and earlier failed state.
-      for (const path of this.ledger.failures.keys()) this.ledger.heal(path, through);
-    } else this.ledger.healLanded(records, through);
+    const last = operations.at(-1);
+    if (!replica || !last) throw new Error('Invalid replica batch');
+    try {
+      const { records, mutations } = this.captureReplicaRecords(operations, this.ledger.carried());
+      const unsaved = this.ledger.failures.size > 0;
+      const result = await replica.commit(mutations, records, unsaved, (held) =>
+        [...this.index.keys()]
+          .sort((a, b) => a.length - b.length || a.localeCompare(b))
+          .map((path) => held.get(path) ?? this.replicaImage(path)),
+      );
+      if (result.base) {
+        // A complete image also proves absent paths and earlier failed state.
+        for (const path of this.ledger.failures.keys()) this.ledger.heal(path, last.sequence);
+      } else this.ledger.healLanded(records, last.sequence);
+    } catch (error) {
+      this.ledger.recordBatch(operations, error, this.scheduler.syncedThrough);
+      throw error;
+    }
   }
 
   /** Private pairing bridge; errors belong to these admitted operations only. */
@@ -804,7 +811,7 @@ export class OpfsFsSync implements FsSync {
     const now = VFS_P.DateNow();
     this.times.set(normalized, { atime: now, mtime: now });
     this.attachChild(normalized);
-    this.enqueuePending({ paths: [normalized], op: 'write' });
+    this.scheduler.enqueue('write', [normalized]);
   }
 
   /** Permission bits; on the per-file layout memory-only, as its times (ADR-0029). */
@@ -820,7 +827,7 @@ export class OpfsFsSync implements FsSync {
     entry.metadata.ctime = VFS_P.DateNow();
     // The replica keeps bits, not ctime: the same bits again persist nothing new.
     if (this.replica && changed)
-      this.enqueuePending({ paths: [normalized], op: entry.kind === 'dir' ? 'mkdir' : 'write' });
+      this.scheduler.enqueue(entry.kind === 'dir' ? 'mkdir' : 'write', [normalized]);
   }
 
   lutimesSync(path: string, atimeMs: number, mtimeMs: number): void {
@@ -841,7 +848,7 @@ export class OpfsFsSync implements FsSync {
     const isDirectory = entry?.kind === 'dir';
     // An op of its own would make all below unsaved.
     if (this.replica && !(isDirectory && this.scheduler.willSaveDirectory(normalized)))
-      this.enqueuePending({ paths: [normalized], op: isDirectory ? 'mkdir' : 'write' });
+      this.scheduler.enqueue(isDirectory ? 'mkdir' : 'write', [normalized]);
   }
 
   /** Cached immediate dirents, sorted and frozen. */

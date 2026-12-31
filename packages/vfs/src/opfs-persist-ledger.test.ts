@@ -22,34 +22,6 @@ it('a carried entry stays carried until a heal; a later provisional failure of t
   expect(ledger.carried()).toEqual([]);
 });
 
-it('a per-file failure-settle records what its task did not, path by path; a timeout report of a structural op is no record', () => {
-  const settled = (
-    paths: string[],
-    op: 'rename' | 'mkdir' | 'write',
-    before: (ledger: PersistLedger) => void,
-  ) => {
-    const ledger = new PersistLedger();
-    before(ledger);
-    ledger.recordSettled([{ paths, op, sequence: 3 }], lost, undefined);
-    return [...ledger.failures].map(([path, f]) => [path, f.operationSequence, f.subtreeSequence]);
-  };
-  expect(settled(['/f'], 'write', () => {})).toEqual([['/f', 3, undefined]]);
-  const timedOut = { paths: ['/a', '/b'], op: 'rename', sequence: 3 } as const;
-  expect(settled(['/a', '/b'], 'rename', (l) => l.recordOperation(timedOut, lost, true))).toEqual([
-    ['/a', 3, 3],
-    ['/b', 3, 3],
-  ]);
-  // A newer removal of the target says nothing of the source.
-  expect(settled(['/a', '/b'], 'rename', (l) => l.record('/b', 'rm', lost, 4))).toEqual([
-    ['/b', 4, 4],
-    ['/a', 3, 3],
-  ]);
-  // `mkdir -p`: its task's record is the leaf; the chain above it is no failure.
-  expect(settled(['/a', '/a/b'], 'mkdir', (l) => l.record('/a/b', 'mkdir', lost, 3))).toEqual([
-    ['/a/b', 3, undefined],
-  ]);
-});
-
 it('a landing that deletes roots heals every entry at or under each, and no other', () => {
   const ledger = new PersistLedger();
   for (const path of ['/a', '/a/x', '/a/x/y', '/ab', '/b/c', '/d'])
