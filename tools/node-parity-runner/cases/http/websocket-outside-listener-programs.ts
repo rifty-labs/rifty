@@ -21,7 +21,7 @@ export interface UpgradeServer {
 }
 interface Peer {
   on(event: 'message', listener: () => void): unknown;
-  send(text: string): void;
+  send(data: string | Uint8Array): void;
   close(code: number, reason: string): void;
 }
 interface Wss extends UpgradeServer {
@@ -31,7 +31,10 @@ const { WebSocketServer } = createRequire(import.meta.url)('ws') as {
   WebSocketServer: new (options: { host: string; port: 0 } | { server: Server }) => Wss;
 };
 
-/** The npm `ws` server: each message of a client is answered with its next frame, on `/close` with a Close. */
+/**
+ * The npm `ws` server: each message of a client is answered with its next frame (on `/binary` its number,
+ * 0 and 255), on `/close` with a Close.
+ */
 export function upgradeServer(
   options: { host: string; port: 0 } | { server: Server },
 ): UpgradeServer {
@@ -40,6 +43,7 @@ export function upgradeServer(
     let sent = 0;
     ws.on('message', () => {
       if (req.url === '/close') ws.close(1000, 'bye');
+      else if (req.url === '/binary') ws.send(Uint8Array.of(++sent, 0, 255));
       else ws.send(`frame ${++sent}`);
     });
   });
@@ -128,5 +132,27 @@ export function upgradePrograms(to: UpgradeTo, { order }: { order: boolean }) {
     'close.cjs': p('/close', 'both', ends('close')),
     'upgrade.cjs': p('/', 'both', `${frames(0, 1)}\n  threw('upgrade');`),
     'write.cjs': p('/', 'both', written),
+  };
+}
+
+/** Its browser class's member replaced, as a page's instrumentation may: `node:http` has none of it. */
+const replaced = `Object.defineProperty(WebSocket.prototype, 'binaryType', {
+  configurable: true, get: () => 'blob', set() {},
+});`;
+
+/** Binary frames, byte for byte, of a program that replaces `WebSocket.prototype.binaryType`. */
+export function binaryPrograms(to: UpgradeTo) {
+  const body = `let n = 0;
+  socket.on('data', (data) => {
+    log('data ' + data.toString('hex'));
+    if (++n === 2) return socket.destroy();
+    ask();
+  });
+  socket.on('close', () => log('close'));
+  ask();`;
+  const p = (upgraded: string) => program(to, '/binary', 'both', false, upgraded);
+  return {
+    'binary-replaced-before.cjs': `${replaced}\n${p(body)}`,
+    'binary-replaced-after.cjs': p(`${replaced}\n  ${body}`),
   };
 }

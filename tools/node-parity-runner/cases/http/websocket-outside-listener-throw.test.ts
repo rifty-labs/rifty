@@ -13,6 +13,7 @@ import type { ParityCase } from '../../src/types.ts';
 import {
   type UpgradeServer,
   type UpgradeTo,
+  binaryPrograms,
   upgradePrograms,
   upgradeServer,
 } from './websocket-outside-listener-programs.ts';
@@ -57,6 +58,23 @@ describe('a throw of a listener of the upgraded socket is uncaught, and the sock
         return;
       }
       expect(await runInRifty(program)).toBe(await runInNode(program));
+    }, 30_000);
+  }
+});
+
+describe("a binary frame comes whole past the program's own `WebSocket.prototype.binaryType`, as in Node", () => {
+  for (const file of Object.keys(binaryPrograms({ host: '', port: 0 }))) {
+    it(file, async () => {
+      const program: ParityCase = {
+        kind: 'http',
+        // It replaces a member of the realm's class.
+        patchesSharedRealm: true,
+        drainCapMs: 10_000,
+        code: binaryPrograms(to)[file as keyof ReturnType<typeof binaryPrograms>],
+      };
+      const node = await runInNode(program);
+      expect(node).toContain('U|data 82030100ff\nU|data 82030200ff\nU|close');
+      expect(await runInRifty(program)).toBe(node);
     }, 30_000);
   }
 });

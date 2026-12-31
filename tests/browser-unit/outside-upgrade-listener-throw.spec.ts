@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
 import {
+  binaryPrograms,
   upgradePrograms,
   upgradeServer,
 } from '../../tools/node-parity-runner/cases/http/websocket-outside-listener-programs.ts';
@@ -21,7 +22,7 @@ const place = (output: string): readonly string[] | undefined =>
 // C32: what a listener of a WebSocket to the outside, opened by `http.request` with `Upgrade`, throws is
 // uncaught, told before the ticks and jobs it queued; its exit and the place its report names as Node's.
 // Each program verbatim in live Node and as `node <file>` in the COI Workbench terminal, against the npm
-// `ws` server.
+// `ws` server. And a binary frame past the program's own `WebSocket.prototype.binaryType`.
 test('a throw of a listener of an outside upgraded socket is uncaught, in Node order', async ({
   page,
 }) => {
@@ -31,9 +32,13 @@ test('a throw of a listener of an outside upgraded socket is uncaught, in Node o
   await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
   const { port } = http.address() as AddressInfo;
   try {
-    const node = upgradePrograms({ host: '127.0.0.1', port }, { order: true });
+    const programs = (host: string) => ({
+      ...upgradePrograms({ host, port }, { order: true }),
+      ...binaryPrograms({ host, port }),
+    });
+    const node = programs('127.0.0.1');
     // Not a loopback address for the guest: that is a server of the project.
-    const guest = upgradePrograms({ host: 'outside.localhost', port }, { order: true });
+    const guest = programs('outside.localhost');
     const oracles = new Map<string, Awaited<ReturnType<typeof runNodeOracle>>>();
     for (const [file, source] of Object.entries(node))
       oracles.set(file, await runNodeOracle(source));
@@ -44,6 +49,12 @@ test('a throw of a listener of an outside upgraded socket is uncaught, in Node o
       'U|data 1 tick',
       'U|data 1 job',
       'U|data frame 2',
+      'U|close',
+    ]);
+    expect(rows(oracles.get('binary-replaced-before.cjs')?.stdout ?? '')).toEqual([
+      'U|upgraded 101',
+      'U|data 82030100ff',
+      'U|data 82030200ff',
       'U|close',
     ]);
     expect(oracles.get('data-rejection.cjs')?.code).toBe(1);
