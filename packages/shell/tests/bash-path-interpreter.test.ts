@@ -1,7 +1,9 @@
 /**
- * A PATH hit whose `#!` interpreter does not start (B39), live against this host's bash and dash:
- * bash stops at it (126 `bad interpreter`), dash's execvp goes on to the next `pick`; naming it
- * (`command -v`, `which`) is the first hit to both.
+ * A PATH hit whose `#!` interpreter does not start (B39), against GNU bash 5.3.9 and dash, recorded
+ * (`fixtures/bash/bash-path-interpreter-5.3.9.json`, `_bash-program-oracle.ts`; capture:
+ * `fixtures/bash/capture-bash-path-interpreter.sh`): bash stops at it (126 `bad interpreter`), dash's
+ * execvp goes on to the next `pick`; naming it (`command -v`, `which`) is the first hit to both.
+ * Bash 5.2 words and numbers that stop otherwise (`cannot execute: required file not found`, 127).
  */
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,8 +15,10 @@ import { describe, expect, it } from 'vitest';
 import { type ChildCommandFound, createShellChildCommands } from '../src/child-commands.ts';
 import type { ChildCommandIo, ChildCommandStdio } from '../src/exec-commands.ts';
 import { Shell } from '../src/index.ts';
+import { recordedAnswers } from './_bash-program-oracle.ts';
 import { shProcess } from './_sh-handoff.ts';
 
+/** Paths under `/work`: rifty's directory; the host's is a fresh one, `/work` in its answers. */
 type Files = Record<string, readonly [text: string, mode: number]>;
 interface Result {
   readonly stdout?: string;
@@ -25,14 +29,22 @@ interface Result {
   readonly refusal?: string;
 }
 
-/** The first `pick` on PATH, by what keeps its interpreter from starting; `dir`: the cwd. */
-const FIRST: Record<string, (dir: string) => string> = {
-  crlf: () => '#!/bin/bash\r\necho FIRST\n',
-  absent: () => '#!/usr/bin/no-such-interp\necho FIRST\n',
-  empty: () => '#!\necho FIRST\n',
-  directory: (dir) => `#!${dir}/idir\necho FIRST\n`,
-  'not-executable': (dir) => `#!${dir}/noexec-interp\necho FIRST\n`,
-  'env-missing': () => '#!/usr/bin/env no-such-prog\necho FIRST\n',
+const recorded = recordedAnswers<Result>(
+  new URL('../fixtures/bash/bash-path-interpreter-5.3.9.json', import.meta.url),
+);
+// The recording's env is GNU's (CI's); another (uutils) words its miss otherwise.
+const GNU_ENV = spawnSync('/usr/bin/env', ['--version'], { encoding: 'utf8' }).stdout.includes(
+  'GNU coreutils',
+);
+
+/** The first `pick` on PATH, by what keeps its interpreter from starting. */
+const FIRST: Record<string, string> = {
+  crlf: '#!/bin/bash\r\necho FIRST\n',
+  absent: '#!/usr/bin/no-such-interp\necho FIRST\n',
+  empty: '#!\necho FIRST\n',
+  directory: '#!/work/idir\necho FIRST\n',
+  'not-executable': '#!/work/noexec-interp\necho FIRST\n',
+  'env-missing': '#!/usr/bin/env no-such-prog\necho FIRST\n',
 };
 const LINES = [
   'pick',
@@ -48,15 +60,11 @@ const LINES = [
 ];
 /** Builtins rifty lacks: a named refusal, whatever PATH holds. */
 const REFUSED = /^(type|hash) /u;
-// GNU env's words (CI's); another env (uutils) words its miss otherwise.
-const GNU_ENV = spawnSync('/usr/bin/env', ['--version'], { encoding: 'utf8' }).stdout.includes(
-  'GNU coreutils',
-);
 const ENV_WORDS = (kind: string, line: string) => kind === 'env-missing' || /env|xargs/u.test(line);
 
-function files(dir: string, kind: string, second: boolean): Files {
+function files(kind: string, second: boolean): Files {
   const out: Files = {
-    'first/pick': [FIRST[kind]!(dir), 0o755],
+    'first/pick': [FIRST[kind]!, 0o755],
     'idir/.keep': ['', 0o644],
     'noexec-interp': ['echo noexec\n', 0o644],
   };
@@ -68,19 +76,42 @@ function files(dir: string, kind: string, second: boolean): Files {
   return out;
 }
 
-function hostTree(dir: string, tree: Files): void {
-  for (const [file, [text, mode]] of Object.entries(tree)) {
-    mkdirSync(dirname(join(dir, file)), { recursive: true });
-    writeFileSync(join(dir, file), text);
-    chmodSync(join(dir, file), mode);
-  }
+/** `tree` on this host: `run` answers in a directory of its own, `/work` there. */
+function host(tree: Files) {
+  let dir: string | undefined;
+  const here = (text: string) => text.replaceAll('/work', dir!);
+  return {
+    run(cwd: string, file: string, args: string[], env: Record<string, string>): Result {
+      if (dir === undefined) {
+        dir = mkdtempSync(join(tmpdir(), 'rifty-b39-'));
+        for (const [each, [text, mode]] of Object.entries(tree)) {
+          mkdirSync(dirname(join(dir, each)), { recursive: true });
+          writeFileSync(join(dir, each), here(text));
+          chmodSync(join(dir, each), mode);
+        }
+      }
+      const r = spawnSync(here(file), args.map(here), {
+        cwd: here(cwd),
+        env: Object.fromEntries(Object.entries(env).map(([key, value]) => [key, here(value)])),
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      const back = (text: string) => text.replaceAll(dir!, '/work');
+      return r.error
+        ? { error: (r.error as NodeJS.ErrnoException).code }
+        : { stdout: back(r.stdout), stderr: back(r.stderr), status: r.status };
+    },
+    dispose() {
+      if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
+    },
+  };
 }
 
-function machine(dir: string, tree: Files, env: Record<string, string>, cwd = dir) {
+function machine(tree: Files, env: Record<string, string>, cwd = '/work') {
   const fs = new MemoryFsSync();
   for (const [file, [text, mode]] of Object.entries(tree)) {
-    fs.mkdirSync(dirname(join(dir, file)), { recursive: true });
-    fs.writeFileSync(join(dir, file), new TextEncoder().encode(text), mode);
+    fs.mkdirSync(dirname(join('/work', file)), { recursive: true });
+    fs.writeFileSync(join('/work', file), new TextEncoder().encode(text), mode);
   }
   const at = { cwd, env, programs: [] };
   const commands = createShellChildCommands({ fileSystem: () => fs });
@@ -142,18 +173,6 @@ function machine(dir: string, tree: Files, env: Record<string, string>, cwd = di
   return { child, terminal };
 }
 
-function host(dir: string, file: string, args: string[], env: Record<string, string>): Result {
-  const r = spawnSync(file, args, {
-    cwd: dir,
-    env,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  return r.error
-    ? { error: (r.error as NodeJS.ErrnoException).code }
-    : { stdout: r.stdout, stderr: r.stderr, status: r.status };
-}
-
 /** The refusal, or its report: a sh's line runs up to it. */
 function refused(got: Result, label: string, feature = 'shell.builtin'): void {
   if (got.refusal !== undefined) return void expect.soft(got.refusal, label).toBe(feature);
@@ -181,14 +200,18 @@ describe.runIf(process.platform === 'linux')('a PATH hit whose interpreter does 
   for (const kind of Object.keys(FIRST))
     for (const second of [true, false])
       it(`first pick: ${kind}; a second pick on PATH: ${second}`, async () => {
-        const dir = mkdtempSync(join(tmpdir(), 'rifty-b39-'));
+        const tree = files(kind, second);
+        const live = host(tree);
         try {
-          const tree = files(dir, kind, second);
-          hostTree(dir, tree);
           const env = { PATH: 'first:second:/usr/bin:/bin', HOME: '/home/u' };
-          const rifty = machine(dir, tree, env);
+          const rifty = machine(tree, env);
+          const bash = (file: string, args: string[], line: string) =>
+            recorded(
+              `${kind}|${second}|${[file, ...args].join(' ')}`,
+              () => live.run('/work', file, args, env),
+              GNU_ENV || !ENV_WORDS(kind, line),
+            );
           for (const [i, line] of LINES.entries()) {
-            if (!GNU_ENV && ENV_WORDS(kind, line)) continue;
             const callers: [string, string[]][] = [
               ['bash', ['-c', line]],
               ['sh', ['-c', line]],
@@ -200,7 +223,7 @@ describe.runIf(process.platform === 'linux')('a PATH hit whose interpreter does 
               const label = [file, ...args].join(' ');
               const got = await rifty.child(file, args);
               if (REFUSED.test(line)) refused(got, label);
-              else expect.soft(got, label).toEqual(host(dir, file, args, env));
+              else expect.soft(got, label).toEqual(bash(file, args, line));
             }
             if (line.startsWith('exec ')) continue; // a typed `exec` ends the terminal
             const got = await rifty.terminal(line);
@@ -208,10 +231,10 @@ describe.runIf(process.platform === 'linux')('a PATH hit whose interpreter does 
             else
               expect
                 .soft(got, `terminal: ${line}`)
-                .toEqual(typedDeclared(kind, typed(host(dir, 'bash', ['-c', line], env))));
+                .toEqual(typedDeclared(kind, typed(bash('bash', ['-c', line], line))));
           }
         } finally {
-          rmSync(dir, { recursive: true, force: true });
+          live.dispose();
         }
       });
 });
@@ -219,19 +242,20 @@ describe.runIf(process.platform === 'linux')('a PATH hit whose interpreter does 
 // Linux runs a `#!` interpreter that is itself a script; rifty does not: refused by name, still named.
 describe.runIf(process.platform === 'linux')('a project file as the interpreter', () => {
   it('starting it is a named refusal; naming it is the first hit', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'rifty-b39-'));
+    const tree: Files = {
+      'first/pick': ['#!/work/interp\necho FIRST\n', 0o755],
+      'second/pick': ['#!/bin/bash\necho SECOND\n', 0o755],
+      interp: ['#!/bin/sh\necho "interp: $*"\n', 0o755],
+    };
+    const live = host(tree);
     try {
-      const tree: Files = {
-        'first/pick': [`#!${dir}/interp\necho FIRST\n`, 0o755],
-        'second/pick': ['#!/bin/bash\necho SECOND\n', 0o755],
-        interp: ['#!/bin/sh\necho "interp: $*"\n', 0o755],
-      };
-      hostTree(dir, tree);
       const env = { PATH: 'first:second:/usr/bin:/bin', HOME: '/home/u' };
-      const rifty = machine(dir, tree, env);
-      expect(host(dir, 'bash', ['-c', 'pick a'], env)).toMatchObject({
-        stdout: 'interp: first/pick a\n',
-      });
+      const rifty = machine(tree, env);
+      const bash = (file: string, args: string[]) =>
+        recorded(`interpreter-file|${[file, ...args].join(' ')}`, () =>
+          live.run('/work', file, args, env),
+        );
+      expect(bash('bash', ['-c', 'pick a'])).toMatchObject({ stdout: 'interp: first/pick a\n' });
       for (const [file, ...args] of [
         ['bash', '-c', 'pick'],
         ['sh', '-c', 'pick'],
@@ -247,9 +271,9 @@ describe.runIf(process.platform === 'linux')('a project file as the interpreter'
         ['bash', '-c', 'command -v pick; which pick'],
         ['sh', '-c', 'command -v pick; which pick'],
       ])
-        expect.soft(await rifty.child(file!, args), args[1]).toEqual(host(dir, file!, args, env));
+        expect.soft(await rifty.child(file!, args), args[1]).toEqual(bash(file!, args));
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      live.dispose();
     }
   });
 });
@@ -259,35 +283,31 @@ describe.runIf(process.platform === 'linux')('a project file as the interpreter'
 describe.runIf(process.platform === 'linux')(
   'a broken file named as a command of this shell',
   () => {
-    it.each(Object.keys(FIRST).filter((kind) => GNU_ENV || kind !== 'env-missing'))(
-      '%s',
-      async (kind) => {
-        const dir = mkdtempSync(join(tmpdir(), 'rifty-b39-'));
-        try {
-          const tree: Files = {
-            'first/echo': [FIRST[kind]!(dir), 0o755],
-            'first/basename': [FIRST[kind]!(dir), 0o755],
-            'idir/.keep': ['', 0o644],
-            'noexec-interp': ['echo noexec\n', 0o644],
-          };
-          hostTree(dir, tree);
-          const env = { PATH: 'first:/usr/bin:/bin', HOME: '/home/u' };
-          const rifty = machine(dir, tree, env);
-          for (const line of ['echo hi', 'basename /a/b', 'command -v basename', 'command -v echo'])
-            for (const [file, args] of [
-              ['bash', ['-c', line]],
-              ['sh', ['-c', line]],
-            ] as const) {
-              const label = [file, ...args].join(' ');
-              expect
-                .soft(await rifty.child(file, [...args]), label)
-                .toEqual(host(dir, file, [...args], env));
-            }
-        } finally {
-          rmSync(dir, { recursive: true, force: true });
-        }
-      },
-    );
+    it.each(Object.keys(FIRST))('%s', async (kind) => {
+      const tree: Files = {
+        'first/echo': [FIRST[kind]!, 0o755],
+        'first/basename': [FIRST[kind]!, 0o755],
+        'idir/.keep': ['', 0o644],
+        'noexec-interp': ['echo noexec\n', 0o644],
+      };
+      const live = host(tree);
+      try {
+        const env = { PATH: 'first:/usr/bin:/bin', HOME: '/home/u' };
+        const rifty = machine(tree, env);
+        for (const line of ['echo hi', 'basename /a/b', 'command -v basename', 'command -v echo'])
+          for (const file of ['bash', 'sh']) {
+            const label = `${file} -c ${line}`;
+            const answer = recorded(
+              `command-name|${kind}|${label}`,
+              () => live.run('/work', file, ['-c', line], env),
+              GNU_ENV || kind !== 'env-missing',
+            );
+            expect.soft(await rifty.child(file, ['-c', line]), label).toEqual(answer);
+          }
+      } finally {
+        live.dispose();
+      }
+    });
   },
 );
 
@@ -304,51 +324,52 @@ describe.runIf(process.platform === 'linux')('a bash launcher without its execut
       'node_modules/.bin:../node_modules/.bin:/usr/bin:/bin',
     ],
     ['in the upward .bin, a parent .bin runs it', true, '/usr/bin:/bin'],
-  ])('%s', async (_label, parent, path) => {
-    const dir = mkdtempSync(join(tmpdir(), 'rifty-b39-'));
+  ])('%s', async (label, parent, path) => {
+    const tree: Files = { 'w/node_modules/.bin/disabled': ['#!/bin/bash\necho ran\n', 0o644] };
+    if (parent) tree['node_modules/.bin/disabled'] = ['#!/bin/bash\necho parent\n', 0o755];
+    const live = host(tree);
     try {
-      const tree: Files = { 'w/node_modules/.bin/disabled': ['#!/bin/bash\necho ran\n', 0o644] };
-      if (parent) tree['node_modules/.bin/disabled'] = ['#!/bin/bash\necho parent\n', 0o755];
-      hostTree(dir, tree);
-      const cwd = join(dir, 'w');
       const env = { PATH: path, HOME: '/home/u' };
-      const upward = [cwd, ...(parent ? [dir] : [])].map((d) => join(d, 'node_modules/.bin'));
+      const upward = ['/work/w', ...(parent ? ['/work'] : [])].map((d) => `${d}/node_modules/.bin`);
       const hostEnv = { ...env, PATH: path.includes('.bin') ? path : [path, ...upward].join(':') };
-      const rifty = machine(dir, tree, env, cwd);
+      const rifty = machine(tree, env, '/work/w');
       for (const line of LAUNCHER_LINES) {
         const got = await rifty.terminal(line);
         if (REFUSED.test(line)) refused(got, line);
-        else expect.soft(got, line).toEqual(typed(host(cwd, 'bash', ['-c', line], hostEnv)));
+        else {
+          const answer = recorded(`launcher|${label}|bash -c ${line}`, () =>
+            live.run('/work/w', 'bash', ['-c', line], hostEnv),
+          );
+          expect.soft(got, line).toEqual(typed(answer));
+        }
       }
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      live.dispose();
     }
   });
 });
 
 // npm's sh starts it on a PATH of each ancestor's `.bin` (npm 11), past the one without its bit.
 it.runIf(process.platform === 'linux')('npx runs the launcher npm runs', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'rifty-b39-'));
+  const tree: Files = {
+    'w/package.json': ['{"name":"w","version":"1.0.0"}', 0o644],
+    'w/node_modules/.bin/disabled': ['#!/bin/bash\necho ran\n', 0o644],
+    'node_modules/.bin/disabled': ['#!/bin/bash\necho parent\n', 0o755],
+  };
+  const live = host(tree);
   try {
-    const tree: Files = {
-      'w/package.json': ['{"name":"w","version":"1.0.0"}', 0o644],
-      'w/node_modules/.bin/disabled': ['#!/bin/bash\necho ran\n', 0o644],
-      'node_modules/.bin/disabled': ['#!/bin/bash\necho parent\n', 0o755],
-    };
-    hostTree(dir, tree);
-    const cwd = join(dir, 'w');
-    const env = { PATH: '/usr/bin:/bin', HOME: '/home/u' };
     const npm = {
       PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
-      HOME: dir,
+      HOME: '/work',
       npm_config_offline: 'true',
       npm_config_update_notifier: 'false',
     };
     const line = 'npx --no-install disabled';
     const [file, ...args] = line.split(' ');
-    const got = await machine(dir, tree, env, cwd).terminal(line);
-    expect(got).toEqual(host(cwd, file!, args, npm));
+    const answer = recorded(`npx|${line}`, () => live.run('/work/w', file!, args, npm));
+    const env = { PATH: '/usr/bin:/bin', HOME: '/home/u' };
+    expect(await machine(tree, env, '/work/w').terminal(line)).toEqual(answer);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    live.dispose();
   }
 });

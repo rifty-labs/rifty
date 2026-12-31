@@ -1,0 +1,2722 @@
+{
+  "crlf|true|bash -c pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "crlf|true|sh -c pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|./b0.sh": {
+    "stdout": "",
+    "stderr": "./b0.sh: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "crlf|true|bash b0.sh": {
+    "stdout": "",
+    "stderr": "b0.sh: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "crlf|true|./s0.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|bash -c command pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "crlf|true|sh -c command pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|./b1.sh": {
+    "stdout": "",
+    "stderr": "./b1.sh: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "crlf|true|bash b1.sh": {
+    "stdout": "",
+    "stderr": "b1.sh: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "crlf|true|./s1.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|./b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|bash b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|./s2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|./b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|bash b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|./s3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|bash -c exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "crlf|true|sh -c exec pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|./b6.sh": {
+    "stdout": "",
+    "stderr": "./b6.sh: /work/first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "crlf|true|bash b6.sh": {
+    "stdout": "",
+    "stderr": "b6.sh: /work/first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "crlf|true|./s6.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|bash -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|sh -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|./b7.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|bash b7.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|./s7.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|bash -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|sh -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|./b8.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|bash b8.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|./s8.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|bash -c pick; echo \"after $?\"": {
+    "stdout": "after 126\n",
+    "stderr": "bash: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 0
+  },
+  "crlf|true|sh -c pick; echo \"after $?\"": {
+    "stdout": "SECOND\nafter 0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|true|./b9.sh": {
+    "stdout": "after 126\n",
+    "stderr": "./b9.sh: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 0
+  },
+  "crlf|true|bash b9.sh": {
+    "stdout": "after 126\n",
+    "stderr": "b9.sh: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 0
+  },
+  "crlf|true|./s9.sh": {
+    "stdout": "SECOND\nafter 0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|false|bash -c pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "crlf|false|sh -c pick": {
+    "stdout": "",
+    "stderr": "sh: 1: pick: not found\n",
+    "status": 127
+  },
+  "crlf|false|./b0.sh": {
+    "stdout": "",
+    "stderr": "./b0.sh: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "crlf|false|bash b0.sh": {
+    "stdout": "",
+    "stderr": "b0.sh: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "crlf|false|./s0.sh": {
+    "stdout": "",
+    "stderr": "./s0.sh: 2: pick: not found\n",
+    "status": 127
+  },
+  "crlf|false|bash -c command pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "crlf|false|sh -c command pick": {
+    "stdout": "",
+    "stderr": "sh: 1: pick: not found\n",
+    "status": 127
+  },
+  "crlf|false|./b1.sh": {
+    "stdout": "",
+    "stderr": "./b1.sh: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "crlf|false|bash b1.sh": {
+    "stdout": "",
+    "stderr": "b1.sh: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "crlf|false|./s1.sh": {
+    "stdout": "",
+    "stderr": "./s1.sh: 2: pick: not found\n",
+    "status": 127
+  },
+  "crlf|false|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|false|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|false|./b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|false|bash b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|false|./s2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|false|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|false|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|false|./b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|false|bash b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|false|./s3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "crlf|false|bash -c exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "crlf|false|sh -c exec pick": {
+    "stdout": "",
+    "stderr": "sh: 1: exec: pick: not found\n",
+    "status": 127
+  },
+  "crlf|false|./b6.sh": {
+    "stdout": "",
+    "stderr": "./b6.sh: /work/first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "crlf|false|bash b6.sh": {
+    "stdout": "",
+    "stderr": "b6.sh: /work/first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "crlf|false|./s6.sh": {
+    "stdout": "",
+    "stderr": "./s6.sh: 2: exec: pick: not found\n",
+    "status": 127
+  },
+  "crlf|false|bash -c env pick": {
+    "stdout": "",
+    "stderr": "env: 'pick': No such file or directory\n",
+    "status": 127
+  },
+  "crlf|false|sh -c env pick": {
+    "stdout": "",
+    "stderr": "env: 'pick': No such file or directory\n",
+    "status": 127
+  },
+  "crlf|false|./b7.sh": {
+    "stdout": "",
+    "stderr": "env: 'pick': No such file or directory\n",
+    "status": 127
+  },
+  "crlf|false|bash b7.sh": {
+    "stdout": "",
+    "stderr": "env: 'pick': No such file or directory\n",
+    "status": 127
+  },
+  "crlf|false|./s7.sh": {
+    "stdout": "",
+    "stderr": "env: 'pick': No such file or directory\n",
+    "status": 127
+  },
+  "crlf|false|bash -c echo | xargs pick": {
+    "stdout": "",
+    "stderr": "xargs: pick: No such file or directory\n",
+    "status": 127
+  },
+  "crlf|false|sh -c echo | xargs pick": {
+    "stdout": "",
+    "stderr": "xargs: pick: No such file or directory\n",
+    "status": 127
+  },
+  "crlf|false|./b8.sh": {
+    "stdout": "",
+    "stderr": "xargs: pick: No such file or directory\n",
+    "status": 127
+  },
+  "crlf|false|bash b8.sh": {
+    "stdout": "",
+    "stderr": "xargs: pick: No such file or directory\n",
+    "status": 127
+  },
+  "crlf|false|./s8.sh": {
+    "stdout": "",
+    "stderr": "xargs: pick: No such file or directory\n",
+    "status": 127
+  },
+  "crlf|false|bash -c pick; echo \"after $?\"": {
+    "stdout": "after 126\n",
+    "stderr": "bash: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 0
+  },
+  "crlf|false|sh -c pick; echo \"after $?\"": {
+    "stdout": "after 127\n",
+    "stderr": "sh: 1: pick: not found\n",
+    "status": 0
+  },
+  "crlf|false|./b9.sh": {
+    "stdout": "after 126\n",
+    "stderr": "./b9.sh: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 0
+  },
+  "crlf|false|bash b9.sh": {
+    "stdout": "after 126\n",
+    "stderr": "b9.sh: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 0
+  },
+  "crlf|false|./s9.sh": {
+    "stdout": "after 127\n",
+    "stderr": "./s9.sh: 2: pick: not found\n",
+    "status": 0
+  },
+  "absent|true|bash -c pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "absent|true|sh -c pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|./b0.sh": {
+    "stdout": "",
+    "stderr": "./b0.sh: first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "absent|true|bash b0.sh": {
+    "stdout": "",
+    "stderr": "b0.sh: first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "absent|true|./s0.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|bash -c command pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "absent|true|sh -c command pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|./b1.sh": {
+    "stdout": "",
+    "stderr": "./b1.sh: first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "absent|true|bash b1.sh": {
+    "stdout": "",
+    "stderr": "b1.sh: first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "absent|true|./s1.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|./b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|bash b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|./s2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|./b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|bash b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|./s3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|bash -c exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "absent|true|sh -c exec pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|./b6.sh": {
+    "stdout": "",
+    "stderr": "./b6.sh: /work/first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "absent|true|bash b6.sh": {
+    "stdout": "",
+    "stderr": "b6.sh: /work/first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "absent|true|./s6.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|bash -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|sh -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|./b7.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|bash b7.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|./s7.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|bash -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|sh -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|./b8.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|bash b8.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|./s8.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|bash -c pick; echo \"after $?\"": {
+    "stdout": "after 126\n",
+    "stderr": "bash: first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 0
+  },
+  "absent|true|sh -c pick; echo \"after $?\"": {
+    "stdout": "SECOND\nafter 0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|true|./b9.sh": {
+    "stdout": "after 126\n",
+    "stderr": "./b9.sh: first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 0
+  },
+  "absent|true|bash b9.sh": {
+    "stdout": "after 126\n",
+    "stderr": "b9.sh: first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 0
+  },
+  "absent|true|./s9.sh": {
+    "stdout": "SECOND\nafter 0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|false|bash -c pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "absent|false|sh -c pick": {
+    "stdout": "",
+    "stderr": "sh: 1: pick: not found\n",
+    "status": 127
+  },
+  "absent|false|./b0.sh": {
+    "stdout": "",
+    "stderr": "./b0.sh: first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "absent|false|bash b0.sh": {
+    "stdout": "",
+    "stderr": "b0.sh: first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "absent|false|./s0.sh": {
+    "stdout": "",
+    "stderr": "./s0.sh: 2: pick: not found\n",
+    "status": 127
+  },
+  "absent|false|bash -c command pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "absent|false|sh -c command pick": {
+    "stdout": "",
+    "stderr": "sh: 1: pick: not found\n",
+    "status": 127
+  },
+  "absent|false|./b1.sh": {
+    "stdout": "",
+    "stderr": "./b1.sh: first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "absent|false|bash b1.sh": {
+    "stdout": "",
+    "stderr": "b1.sh: first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "absent|false|./s1.sh": {
+    "stdout": "",
+    "stderr": "./s1.sh: 2: pick: not found\n",
+    "status": 127
+  },
+  "absent|false|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|false|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|false|./b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|false|bash b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|false|./s2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|false|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|false|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|false|./b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|false|bash b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|false|./s3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "absent|false|bash -c exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "absent|false|sh -c exec pick": {
+    "stdout": "",
+    "stderr": "sh: 1: exec: pick: not found\n",
+    "status": 127
+  },
+  "absent|false|./b6.sh": {
+    "stdout": "",
+    "stderr": "./b6.sh: /work/first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "absent|false|bash b6.sh": {
+    "stdout": "",
+    "stderr": "b6.sh: /work/first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "absent|false|./s6.sh": {
+    "stdout": "",
+    "stderr": "./s6.sh: 2: exec: pick: not found\n",
+    "status": 127
+  },
+  "absent|false|bash -c env pick": {
+    "stdout": "",
+    "stderr": "env: 'pick': No such file or directory\n",
+    "status": 127
+  },
+  "absent|false|sh -c env pick": {
+    "stdout": "",
+    "stderr": "env: 'pick': No such file or directory\n",
+    "status": 127
+  },
+  "absent|false|./b7.sh": {
+    "stdout": "",
+    "stderr": "env: 'pick': No such file or directory\n",
+    "status": 127
+  },
+  "absent|false|bash b7.sh": {
+    "stdout": "",
+    "stderr": "env: 'pick': No such file or directory\n",
+    "status": 127
+  },
+  "absent|false|./s7.sh": {
+    "stdout": "",
+    "stderr": "env: 'pick': No such file or directory\n",
+    "status": 127
+  },
+  "absent|false|bash -c echo | xargs pick": {
+    "stdout": "",
+    "stderr": "xargs: pick: No such file or directory\n",
+    "status": 127
+  },
+  "absent|false|sh -c echo | xargs pick": {
+    "stdout": "",
+    "stderr": "xargs: pick: No such file or directory\n",
+    "status": 127
+  },
+  "absent|false|./b8.sh": {
+    "stdout": "",
+    "stderr": "xargs: pick: No such file or directory\n",
+    "status": 127
+  },
+  "absent|false|bash b8.sh": {
+    "stdout": "",
+    "stderr": "xargs: pick: No such file or directory\n",
+    "status": 127
+  },
+  "absent|false|./s8.sh": {
+    "stdout": "",
+    "stderr": "xargs: pick: No such file or directory\n",
+    "status": 127
+  },
+  "absent|false|bash -c pick; echo \"after $?\"": {
+    "stdout": "after 126\n",
+    "stderr": "bash: first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 0
+  },
+  "absent|false|sh -c pick; echo \"after $?\"": {
+    "stdout": "after 127\n",
+    "stderr": "sh: 1: pick: not found\n",
+    "status": 0
+  },
+  "absent|false|./b9.sh": {
+    "stdout": "after 126\n",
+    "stderr": "./b9.sh: first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 0
+  },
+  "absent|false|bash b9.sh": {
+    "stdout": "after 126\n",
+    "stderr": "b9.sh: first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 0
+  },
+  "absent|false|./s9.sh": {
+    "stdout": "after 127\n",
+    "stderr": "./s9.sh: 2: pick: not found\n",
+    "status": 0
+  },
+  "empty|true|bash -c pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|sh -c pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|./b0.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|bash b0.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|./s0.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|bash -c command pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|sh -c command pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|./b1.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|bash b1.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|./s1.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|./b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|bash b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|./s2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|./b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|bash b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|./s3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|bash -c exec pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|sh -c exec pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|./b6.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|bash b6.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|./s6.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|bash -c env pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|sh -c env pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|./b7.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|bash b7.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|./s7.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|bash -c echo | xargs pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|sh -c echo | xargs pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|./b8.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|bash b8.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|./s8.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|bash -c pick; echo \"after $?\"": {
+    "stdout": "FIRST\nafter 0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|sh -c pick; echo \"after $?\"": {
+    "stdout": "FIRST\nafter 0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|./b9.sh": {
+    "stdout": "FIRST\nafter 0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|bash b9.sh": {
+    "stdout": "FIRST\nafter 0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|true|./s9.sh": {
+    "stdout": "FIRST\nafter 0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|bash -c pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|sh -c pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|./b0.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|bash b0.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|./s0.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|bash -c command pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|sh -c command pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|./b1.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|bash b1.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|./s1.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|./b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|bash b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|./s2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|./b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|bash b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|./s3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|bash -c exec pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|sh -c exec pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|./b6.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|bash b6.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|./s6.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|bash -c env pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|sh -c env pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|./b7.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|bash b7.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|./s7.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|bash -c echo | xargs pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|sh -c echo | xargs pick": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|./b8.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|bash b8.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|./s8.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|bash -c pick; echo \"after $?\"": {
+    "stdout": "FIRST\nafter 0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|sh -c pick; echo \"after $?\"": {
+    "stdout": "FIRST\nafter 0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|./b9.sh": {
+    "stdout": "FIRST\nafter 0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|bash b9.sh": {
+    "stdout": "FIRST\nafter 0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "empty|false|./s9.sh": {
+    "stdout": "FIRST\nafter 0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|bash -c pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "directory|true|sh -c pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|./b0.sh": {
+    "stdout": "",
+    "stderr": "./b0.sh: first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "directory|true|bash b0.sh": {
+    "stdout": "",
+    "stderr": "b0.sh: first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "directory|true|./s0.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|bash -c command pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "directory|true|sh -c command pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|./b1.sh": {
+    "stdout": "",
+    "stderr": "./b1.sh: first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "directory|true|bash b1.sh": {
+    "stdout": "",
+    "stderr": "b1.sh: first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "directory|true|./s1.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|./b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|bash b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|./s2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|./b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|bash b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|./s3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|bash -c exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "directory|true|sh -c exec pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|./b6.sh": {
+    "stdout": "",
+    "stderr": "./b6.sh: /work/first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "directory|true|bash b6.sh": {
+    "stdout": "",
+    "stderr": "b6.sh: /work/first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "directory|true|./s6.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|bash -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|sh -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|./b7.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|bash b7.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|./s7.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|bash -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|sh -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|./b8.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|bash b8.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|./s8.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|bash -c pick; echo \"after $?\"": {
+    "stdout": "after 126\n",
+    "stderr": "bash: first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 0
+  },
+  "directory|true|sh -c pick; echo \"after $?\"": {
+    "stdout": "SECOND\nafter 0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|true|./b9.sh": {
+    "stdout": "after 126\n",
+    "stderr": "./b9.sh: first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 0
+  },
+  "directory|true|bash b9.sh": {
+    "stdout": "after 126\n",
+    "stderr": "b9.sh: first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 0
+  },
+  "directory|true|./s9.sh": {
+    "stdout": "SECOND\nafter 0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|false|bash -c pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|sh -c pick": {
+    "stdout": "",
+    "stderr": "sh: 1: pick: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|./b0.sh": {
+    "stdout": "",
+    "stderr": "./b0.sh: first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|bash b0.sh": {
+    "stdout": "",
+    "stderr": "b0.sh: first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|./s0.sh": {
+    "stdout": "",
+    "stderr": "./s0.sh: 2: pick: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|bash -c command pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|sh -c command pick": {
+    "stdout": "",
+    "stderr": "sh: 1: pick: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|./b1.sh": {
+    "stdout": "",
+    "stderr": "./b1.sh: first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|bash b1.sh": {
+    "stdout": "",
+    "stderr": "b1.sh: first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|./s1.sh": {
+    "stdout": "",
+    "stderr": "./s1.sh: 2: pick: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|false|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|false|./b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|false|bash b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|false|./s2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|false|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|false|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|false|./b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|false|bash b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|false|./s3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "directory|false|bash -c exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|sh -c exec pick": {
+    "stdout": "",
+    "stderr": "sh: 1: exec: pick: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|./b6.sh": {
+    "stdout": "",
+    "stderr": "./b6.sh: /work/first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|bash b6.sh": {
+    "stdout": "",
+    "stderr": "b6.sh: /work/first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|./s6.sh": {
+    "stdout": "",
+    "stderr": "./s6.sh: 2: exec: pick: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|bash -c env pick": {
+    "stdout": "",
+    "stderr": "env: 'pick': Permission denied\n",
+    "status": 126
+  },
+  "directory|false|sh -c env pick": {
+    "stdout": "",
+    "stderr": "env: 'pick': Permission denied\n",
+    "status": 126
+  },
+  "directory|false|./b7.sh": {
+    "stdout": "",
+    "stderr": "env: 'pick': Permission denied\n",
+    "status": 126
+  },
+  "directory|false|bash b7.sh": {
+    "stdout": "",
+    "stderr": "env: 'pick': Permission denied\n",
+    "status": 126
+  },
+  "directory|false|./s7.sh": {
+    "stdout": "",
+    "stderr": "env: 'pick': Permission denied\n",
+    "status": 126
+  },
+  "directory|false|bash -c echo | xargs pick": {
+    "stdout": "",
+    "stderr": "xargs: pick: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|sh -c echo | xargs pick": {
+    "stdout": "",
+    "stderr": "xargs: pick: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|./b8.sh": {
+    "stdout": "",
+    "stderr": "xargs: pick: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|bash b8.sh": {
+    "stdout": "",
+    "stderr": "xargs: pick: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|./s8.sh": {
+    "stdout": "",
+    "stderr": "xargs: pick: Permission denied\n",
+    "status": 126
+  },
+  "directory|false|bash -c pick; echo \"after $?\"": {
+    "stdout": "after 126\n",
+    "stderr": "bash: first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 0
+  },
+  "directory|false|sh -c pick; echo \"after $?\"": {
+    "stdout": "after 126\n",
+    "stderr": "sh: 1: pick: Permission denied\n",
+    "status": 0
+  },
+  "directory|false|./b9.sh": {
+    "stdout": "after 126\n",
+    "stderr": "./b9.sh: first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 0
+  },
+  "directory|false|bash b9.sh": {
+    "stdout": "after 126\n",
+    "stderr": "b9.sh: first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 0
+  },
+  "directory|false|./s9.sh": {
+    "stdout": "after 126\n",
+    "stderr": "./s9.sh: 2: pick: Permission denied\n",
+    "status": 0
+  },
+  "not-executable|true|bash -c pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|true|sh -c pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|./b0.sh": {
+    "stdout": "",
+    "stderr": "./b0.sh: first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|true|bash b0.sh": {
+    "stdout": "",
+    "stderr": "b0.sh: first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|true|./s0.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|bash -c command pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|true|sh -c command pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|./b1.sh": {
+    "stdout": "",
+    "stderr": "./b1.sh: first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|true|bash b1.sh": {
+    "stdout": "",
+    "stderr": "b1.sh: first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|true|./s1.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|./b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|bash b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|./s2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|./b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|bash b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|./s3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|bash -c exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|true|sh -c exec pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|./b6.sh": {
+    "stdout": "",
+    "stderr": "./b6.sh: /work/first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|true|bash b6.sh": {
+    "stdout": "",
+    "stderr": "b6.sh: /work/first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|true|./s6.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|bash -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|sh -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|./b7.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|bash b7.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|./s7.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|bash -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|sh -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|./b8.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|bash b8.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|./s8.sh": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|bash -c pick; echo \"after $?\"": {
+    "stdout": "after 126\n",
+    "stderr": "bash: first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 0
+  },
+  "not-executable|true|sh -c pick; echo \"after $?\"": {
+    "stdout": "SECOND\nafter 0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|true|./b9.sh": {
+    "stdout": "after 126\n",
+    "stderr": "./b9.sh: first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 0
+  },
+  "not-executable|true|bash b9.sh": {
+    "stdout": "after 126\n",
+    "stderr": "b9.sh: first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 0
+  },
+  "not-executable|true|./s9.sh": {
+    "stdout": "SECOND\nafter 0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|false|bash -c pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|sh -c pick": {
+    "stdout": "",
+    "stderr": "sh: 1: pick: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|./b0.sh": {
+    "stdout": "",
+    "stderr": "./b0.sh: first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|bash b0.sh": {
+    "stdout": "",
+    "stderr": "b0.sh: first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|./s0.sh": {
+    "stdout": "",
+    "stderr": "./s0.sh: 2: pick: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|bash -c command pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|sh -c command pick": {
+    "stdout": "",
+    "stderr": "sh: 1: pick: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|./b1.sh": {
+    "stdout": "",
+    "stderr": "./b1.sh: first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|bash b1.sh": {
+    "stdout": "",
+    "stderr": "b1.sh: first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|./s1.sh": {
+    "stdout": "",
+    "stderr": "./s1.sh: 2: pick: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|false|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|false|./b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|false|bash b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|false|./s2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|false|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|false|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|false|./b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|false|bash b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|false|./s3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "not-executable|false|bash -c exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|sh -c exec pick": {
+    "stdout": "",
+    "stderr": "sh: 1: exec: pick: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|./b6.sh": {
+    "stdout": "",
+    "stderr": "./b6.sh: /work/first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|bash b6.sh": {
+    "stdout": "",
+    "stderr": "b6.sh: /work/first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|./s6.sh": {
+    "stdout": "",
+    "stderr": "./s6.sh: 2: exec: pick: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|bash -c env pick": {
+    "stdout": "",
+    "stderr": "env: 'pick': Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|sh -c env pick": {
+    "stdout": "",
+    "stderr": "env: 'pick': Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|./b7.sh": {
+    "stdout": "",
+    "stderr": "env: 'pick': Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|bash b7.sh": {
+    "stdout": "",
+    "stderr": "env: 'pick': Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|./s7.sh": {
+    "stdout": "",
+    "stderr": "env: 'pick': Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|bash -c echo | xargs pick": {
+    "stdout": "",
+    "stderr": "xargs: pick: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|sh -c echo | xargs pick": {
+    "stdout": "",
+    "stderr": "xargs: pick: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|./b8.sh": {
+    "stdout": "",
+    "stderr": "xargs: pick: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|bash b8.sh": {
+    "stdout": "",
+    "stderr": "xargs: pick: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|./s8.sh": {
+    "stdout": "",
+    "stderr": "xargs: pick: Permission denied\n",
+    "status": 126
+  },
+  "not-executable|false|bash -c pick; echo \"after $?\"": {
+    "stdout": "after 126\n",
+    "stderr": "bash: first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 0
+  },
+  "not-executable|false|sh -c pick; echo \"after $?\"": {
+    "stdout": "after 126\n",
+    "stderr": "sh: 1: pick: Permission denied\n",
+    "status": 0
+  },
+  "not-executable|false|./b9.sh": {
+    "stdout": "after 126\n",
+    "stderr": "./b9.sh: first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 0
+  },
+  "not-executable|false|bash b9.sh": {
+    "stdout": "after 126\n",
+    "stderr": "b9.sh: first/pick: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 0
+  },
+  "not-executable|false|./s9.sh": {
+    "stdout": "after 126\n",
+    "stderr": "./s9.sh: 2: pick: Permission denied\n",
+    "status": 0
+  },
+  "env-missing|true|bash -c pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|sh -c pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|./b0.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|bash b0.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|./s0.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|bash -c command pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|sh -c command pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|./b1.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|bash b1.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|./s1.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|true|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|true|./b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|true|bash b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|true|./s2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|true|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|true|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|true|./b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|true|bash b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|true|./s3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|true|bash -c exec pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|sh -c exec pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|./b6.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|bash b6.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|./s6.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|bash -c env pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|sh -c env pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|./b7.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|bash b7.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|./s7.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|true|bash -c echo | xargs pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 123
+  },
+  "env-missing|true|sh -c echo | xargs pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 123
+  },
+  "env-missing|true|./b8.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 123
+  },
+  "env-missing|true|bash b8.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 123
+  },
+  "env-missing|true|./s8.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 123
+  },
+  "env-missing|true|bash -c pick; echo \"after $?\"": {
+    "stdout": "after 127\n",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 0
+  },
+  "env-missing|true|sh -c pick; echo \"after $?\"": {
+    "stdout": "after 127\n",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 0
+  },
+  "env-missing|true|./b9.sh": {
+    "stdout": "after 127\n",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 0
+  },
+  "env-missing|true|bash b9.sh": {
+    "stdout": "after 127\n",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 0
+  },
+  "env-missing|true|./s9.sh": {
+    "stdout": "after 127\n",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 0
+  },
+  "env-missing|false|bash -c pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|sh -c pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|./b0.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|bash b0.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|./s0.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|bash -c command pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|sh -c command pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|./b1.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|bash b1.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|./s1.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|false|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|false|./b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|false|bash b2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|false|./s2.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|false|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|false|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|false|./b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|false|bash b3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|false|./s3.sh": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "env-missing|false|bash -c exec pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|sh -c exec pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|./b6.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|bash b6.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|./s6.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|bash -c env pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|sh -c env pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|./b7.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|bash b7.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|./s7.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "env-missing|false|bash -c echo | xargs pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 123
+  },
+  "env-missing|false|sh -c echo | xargs pick": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 123
+  },
+  "env-missing|false|./b8.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 123
+  },
+  "env-missing|false|bash b8.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 123
+  },
+  "env-missing|false|./s8.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 123
+  },
+  "env-missing|false|bash -c pick; echo \"after $?\"": {
+    "stdout": "after 127\n",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 0
+  },
+  "env-missing|false|sh -c pick; echo \"after $?\"": {
+    "stdout": "after 127\n",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 0
+  },
+  "env-missing|false|./b9.sh": {
+    "stdout": "after 127\n",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 0
+  },
+  "env-missing|false|bash b9.sh": {
+    "stdout": "after 127\n",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 0
+  },
+  "env-missing|false|./s9.sh": {
+    "stdout": "after 127\n",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 0
+  },
+  "interpreter-file|bash -c pick a": {
+    "stdout": "interp: first/pick a\n",
+    "stderr": "",
+    "status": 0
+  },
+  "interpreter-file|bash -c command -v pick; which pick": {
+    "stdout": "first/pick\nfirst/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "interpreter-file|sh -c command -v pick; which pick": {
+    "stdout": "first/pick\nfirst/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|crlf|bash -c echo hi": {
+    "stdout": "hi\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|crlf|sh -c echo hi": {
+    "stdout": "hi\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|crlf|bash -c basename /a/b": {
+    "stdout": "",
+    "stderr": "bash: first/basename: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "command-name|crlf|sh -c basename /a/b": {
+    "stdout": "b\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|crlf|bash -c command -v basename": {
+    "stdout": "first/basename\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|crlf|sh -c command -v basename": {
+    "stdout": "first/basename\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|crlf|bash -c command -v echo": {
+    "stdout": "echo\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|crlf|sh -c command -v echo": {
+    "stdout": "echo\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|absent|bash -c echo hi": {
+    "stdout": "hi\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|absent|sh -c echo hi": {
+    "stdout": "hi\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|absent|bash -c basename /a/b": {
+    "stdout": "",
+    "stderr": "bash: first/basename: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "command-name|absent|sh -c basename /a/b": {
+    "stdout": "b\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|absent|bash -c command -v basename": {
+    "stdout": "first/basename\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|absent|sh -c command -v basename": {
+    "stdout": "first/basename\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|absent|bash -c command -v echo": {
+    "stdout": "echo\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|absent|sh -c command -v echo": {
+    "stdout": "echo\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|empty|bash -c echo hi": {
+    "stdout": "hi\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|empty|sh -c echo hi": {
+    "stdout": "hi\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|empty|bash -c basename /a/b": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|empty|sh -c basename /a/b": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|empty|bash -c command -v basename": {
+    "stdout": "first/basename\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|empty|sh -c command -v basename": {
+    "stdout": "first/basename\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|empty|bash -c command -v echo": {
+    "stdout": "echo\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|empty|sh -c command -v echo": {
+    "stdout": "echo\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|directory|bash -c echo hi": {
+    "stdout": "hi\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|directory|sh -c echo hi": {
+    "stdout": "hi\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|directory|bash -c basename /a/b": {
+    "stdout": "",
+    "stderr": "bash: first/basename: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "command-name|directory|sh -c basename /a/b": {
+    "stdout": "b\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|directory|bash -c command -v basename": {
+    "stdout": "first/basename\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|directory|sh -c command -v basename": {
+    "stdout": "first/basename\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|directory|bash -c command -v echo": {
+    "stdout": "echo\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|directory|sh -c command -v echo": {
+    "stdout": "echo\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|not-executable|bash -c echo hi": {
+    "stdout": "hi\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|not-executable|sh -c echo hi": {
+    "stdout": "hi\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|not-executable|bash -c basename /a/b": {
+    "stdout": "",
+    "stderr": "bash: first/basename: /work/noexec-interp: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "command-name|not-executable|sh -c basename /a/b": {
+    "stdout": "b\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|not-executable|bash -c command -v basename": {
+    "stdout": "first/basename\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|not-executable|sh -c command -v basename": {
+    "stdout": "first/basename\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|not-executable|bash -c command -v echo": {
+    "stdout": "echo\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|not-executable|sh -c command -v echo": {
+    "stdout": "echo\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|env-missing|bash -c echo hi": {
+    "stdout": "hi\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|env-missing|sh -c echo hi": {
+    "stdout": "hi\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|env-missing|bash -c basename /a/b": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "command-name|env-missing|sh -c basename /a/b": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "command-name|env-missing|bash -c command -v basename": {
+    "stdout": "first/basename\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|env-missing|sh -c command -v basename": {
+    "stdout": "first/basename\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|env-missing|bash -c command -v echo": {
+    "stdout": "echo\n",
+    "stderr": "",
+    "status": 0
+  },
+  "command-name|env-missing|sh -c command -v echo": {
+    "stdout": "echo\n",
+    "stderr": "",
+    "status": 0
+  },
+  "launcher|on PATH|bash -c which disabled": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "launcher|on PATH|bash -c command -v disabled": {
+    "stdout": "node_modules/.bin/disabled\n",
+    "stderr": "",
+    "status": 0
+  },
+  "launcher|on PATH|bash -c disabled": {
+    "stdout": "",
+    "stderr": "bash: line 1: node_modules/.bin/disabled: Permission denied\n",
+    "status": 126
+  },
+  "launcher|in the upward .bin|bash -c which disabled": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "launcher|in the upward .bin|bash -c command -v disabled": {
+    "stdout": "/work/w/node_modules/.bin/disabled\n",
+    "stderr": "",
+    "status": 0
+  },
+  "launcher|in the upward .bin|bash -c disabled": {
+    "stdout": "",
+    "stderr": "bash: line 1: /work/w/node_modules/.bin/disabled: Permission denied\n",
+    "status": 126
+  },
+  "launcher|on PATH, a parent .bin runs it|bash -c which disabled": {
+    "stdout": "../node_modules/.bin/disabled\n",
+    "stderr": "",
+    "status": 0
+  },
+  "launcher|on PATH, a parent .bin runs it|bash -c command -v disabled": {
+    "stdout": "../node_modules/.bin/disabled\n",
+    "stderr": "",
+    "status": 0
+  },
+  "launcher|on PATH, a parent .bin runs it|bash -c disabled": {
+    "stdout": "parent\n",
+    "stderr": "",
+    "status": 0
+  },
+  "launcher|in the upward .bin, a parent .bin runs it|bash -c which disabled": {
+    "stdout": "/work/node_modules/.bin/disabled\n",
+    "stderr": "",
+    "status": 0
+  },
+  "launcher|in the upward .bin, a parent .bin runs it|bash -c command -v disabled": {
+    "stdout": "/work/node_modules/.bin/disabled\n",
+    "stderr": "",
+    "status": 0
+  },
+  "launcher|in the upward .bin, a parent .bin runs it|bash -c disabled": {
+    "stdout": "parent\n",
+    "stderr": "",
+    "status": 0
+  },
+  "npx|npx --no-install disabled": {
+    "stdout": "parent\n",
+    "stderr": "",
+    "status": 0
+  }
+}
