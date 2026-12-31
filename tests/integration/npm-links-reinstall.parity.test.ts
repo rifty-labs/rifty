@@ -39,7 +39,19 @@ it.each([
   ['its command was removed', 'valid', 'rm libs/a/node_modules/.bin/leaf'],
   ['what its command runs was removed', 'valid', 'rm libs/a/node_modules/valid/index.js'],
   ['nothing changed', 'valid', ''],
+  ['a file in it was edited', 'valid', 'echo edited >> libs/a/node_modules/valid/index.js'],
   ['it has a postinstall script and a command to a file it lacks', 'built', ''],
+  // What the user did in it goes, and the script builds the file again.
+  [
+    'its command points at a file it lacks, a file was edited and one added',
+    'built',
+    'echo edited >> libs/a/node_modules/built/index.js; echo mine > libs/a/node_modules/built/mine.js',
+  ],
+  [
+    'its command was removed, a file was edited and one added',
+    'valid',
+    'echo edited >> libs/a/node_modules/valid/index.js; echo mine > libs/a/node_modules/valid/mine.js; rm libs/a/node_modules/.bin/leaf',
+  ],
 ])('a package below the directory, %s: the second install', async (_name, leaf, between) => {
   const npm = await beside.npmProject();
   await npm.write(project(leaf));

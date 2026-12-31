@@ -9,6 +9,7 @@ import { Shell } from '@riftydev/shell';
 import { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } from '@riftydev/vfs/internal';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { type NpmBesideRifty, npmBesideRifty } from './fixtures/npm-beside-rifty.ts';
+import { packagesOf } from './fixtures/npm-tree-state.ts';
 
 let beside: NpmBesideRifty;
 beforeAll(async () => {
@@ -103,4 +104,6 @@ it.each(
   // Of a launcher in the top `node_modules/.bin` the outcome keeps only that it is there.
   for (const path of Object.keys(ours)) if (path.startsWith('node_modules/.bin/')) ours[path] = '';
   expect(ours).toEqual(want);
+  const record = JSON.parse(await vfs.readFileText('/w/node_modules/.package-lock.json'));
+  expect(packagesOf(record)).toEqual(packagesOf(theirs.record));
 });
