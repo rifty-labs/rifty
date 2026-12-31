@@ -220,9 +220,10 @@ async function mount(
   files: Map<string, Uint8Array<ArrayBuffer>>,
   landing?: () => Promise<void>,
   timers: DrainTimers = INERT,
+  { Fs, Store } = { Fs: OpfsFsSync, Store: OpfsReplicaStore },
 ): Promise<OpfsFsSync> {
-  const { store, images } = await OpfsReplicaStore.open(nativeOpfs(files, landing));
-  const fs = new OpfsFsSync(nativeOpfs(files), replicaSurface, {
+  const { store, images } = await Store.open(nativeOpfs(files, landing));
+  const fs = new Fs(nativeOpfs(files), replicaSurface, {
     replica: store,
     initialImage: images,
     timers,
@@ -509,7 +510,11 @@ it('replica: a refused rename, then a refused synced chmod of its target: the la
 });
 
 /** Per-file: a disk of paths (a directory's value is `dir`), and a mount over it. `landing`: what a write waits for. */
-function perFile(timers?: DrainTimers, landing: () => Promise<void> = async () => {}) {
+function perFile(
+  timers?: DrainTimers,
+  landing: () => Promise<void> = async () => {},
+  { Fs } = { Fs: OpfsFsSync },
+) {
   const disk = new Map<string, string>();
   const remove = async (path: string) => {
     for (const key of [...disk.keys()])
@@ -534,7 +539,7 @@ function perFile(timers?: DrainTimers, landing: () => Promise<void> = async () =
     removeEntry: async (name: string) => remove(`${at}/${name}`),
   });
   const root = directory('') as FileSystemDirectoryHandle;
-  const fs = new OpfsFsSync(root, surface, timers ? { timers } : {});
+  const fs = new Fs(root, surface, timers ? { timers } : {});
   mounted.push(fs);
   return { fs, disk };
 }
@@ -972,6 +977,94 @@ it('near the end of the stack a barrier starts nothing there: its batch is a mic
   expect(made).toEqual(['PROMISE', 'PROMISE']);
   await answer;
 });
+
+/**
+ * A branch of the drain's that only a call near the end takes would be compiled there, and does not fit
+ * (40 KB). Every call, in a module of its own, runs with room first; then near the end it must neither throw
+ * nor lose anything, whatever branch it takes there.
+ */
+const EVERY_CALL: Record<
+  string,
+  { layout: 'replica' | 'per-file'; call: (fs: OpfsFsSync) => unknown }
+> = {
+  ...Object.fromEntries(
+    Object.entries(REPLICA_CALLS).map(([name, call]) => [
+      `replica ${name}`,
+      { layout: 'replica' as const, call },
+    ]),
+  ),
+  ...Object.fromEntries(
+    Object.entries(PER_FILE_CALLS).map(([name, call]) => [
+      `per-file ${name}`,
+      { layout: 'per-file' as const, call },
+    ]),
+  ),
+  ...Object.fromEntries(
+    (['replica', 'per-file'] as const).flatMap((layout) =>
+      [
+        ...Object.entries(BARRIERS),
+        ['syncFile', (fs: OpfsFsSync) => fs.syncFile('/d/f')] as const,
+        ['readBarrier', (fs: OpfsFsSync) => fs.readBarrier('/d/f', false)] as const,
+      ].map(([name, barrier]) => [
+        `${layout} ${name} after a write`,
+        {
+          layout,
+          call: (fs: OpfsFsSync) => {
+            fs.writeFileSync('/d/f', bytes);
+            return barrier(fs);
+          },
+        },
+      ]),
+    ),
+  ),
+};
+for (const [name, { layout, call }] of Object.entries(EVERY_CALL))
+  it(`${name}: after calls with room, one 12 KB from the end of the stack runs no code for the first time there`, async () => {
+    vi.resetModules();
+    const { OpfsFsSync: Fresh } = await import('./opfs-sync.ts');
+    const { OpfsReplicaStore: Store } = await import('./opfs-replica-store.ts');
+    vi.spyOn(Fresh, 'isSupported').mockReturnValue(true);
+    const modules = { Fs: Fresh as typeof OpfsFsSync, Store: Store as typeof OpfsReplicaStore };
+    const make = async () => {
+      const files = new Map<string, Uint8Array<ArrayBuffer>>();
+      const subject =
+        layout === 'replica'
+          ? { fs: await mount(files, undefined, INERT, modules), disk: undefined }
+          : perFile(INERT, undefined, modules);
+      // One op at a time: an op that waits for another would take the deferred branch, and compile it.
+      subject.fs.mkdirSync('/d');
+      await subject.fs.flush();
+      subject.fs.writeFileSync('/d/f', bytes);
+      await subject.fs.flush();
+      return { ...subject, files };
+    };
+    let thrown: unknown;
+    let answer: unknown;
+    let subject = await make();
+    // One function for all: what is new near the end is the drain's own, or nothing.
+    const attempt = () => {
+      try {
+        answer = call(subject.fs);
+      } catch (error) {
+        thrown = error;
+      }
+    };
+    for (let index = 0; index < 60; index += 1) {
+      subject = await make();
+      attempt();
+      await answer;
+      await subject.fs.flush();
+    }
+    expect(thrown).toBeUndefined();
+    subject = await make();
+    near(12, attempt);
+    expect(String(thrown)).toBe('undefined');
+    const { fs, files, disk } = subject;
+    await answer;
+    expect((await fs.flush()).total).toBe(0);
+    if (disk) expect(saved({ fs, disk })).toBe(true);
+    else expect(same(fs, await mount(new Map(files)))).toBe(true);
+  });
 
 /** The compiler alone takes some 40 KB: a drain that started them here would end them as failures. */
 it('32 KB from the end of the stack a task and a batch that never ran before are not started there, and succeed', async () => {
