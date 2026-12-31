@@ -23,6 +23,7 @@ vi.setConfig({ testTimeout: 60_000 });
 
 const TELL =
   'echo "$npm_package_optional|$npm_package_dev|$npm_package_peer|$npm_package_dev_optional" > told';
+const SECRET = 'https://demo:example@example.invalid/archive';
 /** The one that fails has one inside nobody asks for, one beside for itself alone, and one its
  * carrier needs too. */
 const CARRIER = {
@@ -53,6 +54,9 @@ const PUBLISHED: Published = {
   },
   scripted: { '1.0.0': { scripts: { postinstall: 'echo made > made.txt' } } },
   broken: { '1.0.0': { scripts: { postinstall: 'exit 3' } } },
+  telling: {
+    '1.0.0': { scripts: { postinstall: `echo --from=${SECRET}; echo ${SECRET} >&2; exit 4` } },
+  },
   fragile: {
     '1.0.0': { dependencies: { esbuild: '0.28.0' }, scripts: { postinstall: 'exit 4' } },
   },
@@ -359,7 +363,7 @@ it('runs the scripts of packages, then of the project, all of them every time', 
 it.each(['npm install', 'npm ci'])(
   "a project script's banner is redacted as npm's, and with json on stderr alone: %s",
   async (line) => {
-    const scripts = { postinstall: 'true https://demo:example@example.invalid/archive' };
+    const scripts = { postinstall: `true ${SECRET}` };
     const files =
       line === 'npm ci' ? await locked({ scripts }) : { 'package.json': manifest({ scripts }) };
     const banner = ({ output }: Outcome) => output.match(/^> .*$/gm);
@@ -376,6 +380,39 @@ it.each(['npm install', 'npm ci'])(
     }
   },
 );
+
+it.each<[of: string, line: string, code: number, files: Files]>([
+  [
+    'the project',
+    'npm install',
+    3,
+    { 'package.json': manifest({ scripts: { postinstall: `exit 3 # ${SECRET}` } }) },
+  ],
+  [
+    'a package, with what it said',
+    'npm install',
+    4,
+    { 'package.json': manifest({ dependencies: { telling: '1.0.0' } }) },
+  ],
+  [
+    'a member',
+    'cd sub && npm run t',
+    5,
+    {
+      'package.json': manifest({ workspaces: ['sub'] }),
+      'sub/package.json': JSON.stringify({
+        ...{ name: 'sub', version: '1.0.0' },
+        scripts: { t: `exit 5 # ${SECRET}` },
+      }),
+    },
+  ],
+])("the report of a failed script is redacted as npm's: of %s", async (_of, line, code, files) => {
+  const [real, ours] = [await npm(files, line), await rifty(files, line)];
+  const told = ({ output }: Outcome) => output.match(/^.*example\.invalid.*$/gm);
+  expect([real.code, ours.code], ours.output).toEqual([code, code]);
+  expect(told(real)?.join('\n'), real.output).toMatch(/^npm error command sh -c .*demo:\*{3}@/m);
+  expect(told(ours), ours.output).toEqual(told(real));
+});
 
 it('a script that fails ends it with that code and leaves no package', async () => {
   const files = await locked({ dependencies: { broken: '1.0.0', plain: '1.0.0' } });
