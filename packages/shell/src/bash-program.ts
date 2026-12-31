@@ -12,31 +12,40 @@ export interface BashStart {
   readonly file?: string;
   readonly login: boolean;
   readonly locale: 'utf8' | 'C';
-  /** `BASHOPTS` as bash keeps it: its shell options are those it starts with. */
+  /** `SHELLOPTS` names on besides `set`'s flags, and `BASHOPTS`: as bash keeps them. */
+  readonly shellopts: readonly string[];
   readonly bashopts: string;
 }
 
-/** bash 5.3's `set -o` names; those on from the start. */
-const SET_ALL = new Set(
-  'allexport braceexpand emacs errexit errtrace functrace hashall histexpand history ignoreeof interactive-comments keyword monitor noclobber noexec noglob nolog notify nounset onecmd physical pipefail posix privileged verbose vi xtrace'.split(
-    ' ',
-  ),
-);
-const SET_START = ['braceexpand', 'hashall', 'interactive-comments'];
-/** bash 5.3's `shopt` names; those on in a non-interactive bash, `login_shell` aside. */
-const SHOPT_ALL = new Set(
-  'array_expand_once assoc_expand_once autocd bash_source_fullpath cdable_vars cdspell checkhash checkjobs checkwinsize cmdhist compat31 compat32 compat40 compat41 compat42 compat43 compat44 complete_fullquote direxpand dirspell dotglob execfail expand_aliases extdebug extglob extquote failglob force_fignore globasciiranges globskipdots globstar gnu_errfmt histappend histreedit histverify hostcomplete huponexit inherit_errexit interactive_comments lastpipe lithist localvar_inherit localvar_unset mailwarn no_empty_cmd_completion nocaseglob nocasematch noexpand_translation nullglob patsub_replacement progcomp progcomp_alias promptvars shift_verbose sourcepath varredir_close xpg_echo'.split(
-    ' ',
-  ),
-);
+const names = (list: string): ReadonlySet<string> => new Set(list.split(' '));
+/** `set -o` and `shopt` names on in every non-interactive bash. */
+const SET_START = 'braceexpand hashall interactive-comments'.split(' ');
 const SHOPT_START =
   'checkwinsize cmdhist complete_fullquote extquote force_fignore globasciiranges globskipdots hostcomplete interactive_comments patsub_replacement progcomp promptvars sourcepath'.split(
     ' ',
   );
+/**
+ * Those that change nothing rifty's bash runs: a terminal's, the history's, a translation's, or of
+ * what it refuses by name itself (`trap … ERR`, `alias`, `&`, arrays, `{fd}>`). An interactive
+ * bash that exports its own names them.
+ */
+const SET_IDLE = names(
+  'emacs errtrace functrace histexpand history ignoreeof monitor nolog notify privileged vi',
+);
+const SHOPT_IDLE = names(
+  'array_expand_once assoc_expand_once autocd cdspell checkhash checkjobs direxpand dirspell expand_aliases histappend histreedit histverify huponexit lithist mailwarn no_empty_cmd_completion noexpand_translation progcomp_alias varredir_close',
+);
+/** Those that change what a program does: refused. */
+const SET_REFUSED = names('keyword noclobber noexec onecmd physical posix verbose');
+const SHOPT_REFUSED = names(
+  'bash_source_fullpath cdable_vars compat31 compat32 compat40 compat41 compat42 compat43 compat44 dotglob execfail extdebug extglob failglob globstar gnu_errfmt inherit_errexit lastpipe localvar_inherit localvar_unset nocaseglob nocasematch nullglob shift_verbose xpg_echo',
+);
 
 /** `SHELLOPTS` as bash keeps it. */
-export const shellopts = (on: Readonly<Record<Flag, boolean>>): string =>
-  [...SET_ALL].filter((name) => SET_START.includes(name) || on[name as Flag]).join(':');
+export const shellopts = (
+  on: Readonly<Record<Flag, boolean>>,
+  { shellopts: kept }: BashStart,
+): string => [...kept, ...[...SET_NAMES].filter((name) => on[name as Flag])].sort().join(':');
 
 /** bash's `extract_colon_unit`: a leading `:` is an empty name and the separator after it. */
 function colonUnits(value: string): string[] {
@@ -53,20 +62,24 @@ function colonUnits(value: string): string[] {
 
 /**
  * bash turns on what `SHELLOPTS` and `BASHOPTS` of its environment name, after its own options; a
- * name it lacks is told (`SHELLOPTS`) or skipped. What rifty lacks is refused before anything runs.
- * Returns what bash tells.
+ * name it lacks is told (`SHELLOPTS`) or skipped. One rifty would run otherwise is refused first.
+ * `told`: what bash tells.
  */
 function inheritedOptions(env: Readonly<Record<string, string>>, flags: Set<Flag>, name: string) {
   let told = '';
+  const set = new Set(SET_START);
   for (const option of colonUnits(env.SHELLOPTS ?? '')) {
-    if (!SET_ALL.has(option)) told += `${name}: line 0: ${option}: invalid option name\n`;
-    else if (SET_NAMES.has(option)) flags.add(option as Flag);
-    else if (!SET_START.includes(option)) throw new NotImplementedError('shell.SHELLOPTS', option);
+    if (SET_REFUSED.has(option)) throw new NotImplementedError('shell.SHELLOPTS', option);
+    if (SET_NAMES.has(option)) flags.add(option as Flag);
+    else if (SET_IDLE.has(option)) set.add(option);
+    else if (!set.has(option)) told += `${name}: line 0: ${option}: invalid option name\n`;
   }
-  for (const option of env.BASHOPTS?.split(':') ?? [])
-    if (SHOPT_ALL.has(option) && !SHOPT_START.includes(option))
-      throw new NotImplementedError('shell.BASHOPTS', option);
-  return told;
+  const shopt = new Set(SHOPT_START);
+  for (const option of env.BASHOPTS?.split(':') ?? []) {
+    if (SHOPT_REFUSED.has(option)) throw new NotImplementedError('shell.BASHOPTS', option);
+    if (SHOPT_IDLE.has(option)) shopt.add(option);
+  }
+  return { told, set: [...set], shopt: [...shopt] };
 }
 
 export function bashInvocation(
@@ -106,19 +119,19 @@ export function bashInvocation(
   const offset = start + rest;
 
   if (env.BASH_ENV !== undefined) throw new NotImplementedError('shell.BASH_ENV');
-  const shopts = login ? [...SHOPT_START, 'login_shell'].sort() : SHOPT_START;
-  const bash: BashStart = {
-    path,
-    login: login && profiles,
-    locale: /utf-?8/iu.test(env.LC_ALL || env.LC_CTYPE || env.LANG || '') ? 'utf8' : 'C',
-    bashopts: shopts.join(':'),
-  };
   // `-` ends the options as `--` does, once: after `--` it is the operand.
   const ended = rest > 0 && argv[offset - 1] === '--';
   const [input, ...args] = argv.slice(offset + Number(!ended && argv[offset] === '-'));
   if (command && input === undefined)
     return { code: 2, message: `${name}: -c: option requires an argument\n` };
-  const told = inheritedOptions(env, flags, name);
+  const { told, set, shopt } = inheritedOptions(env, flags, name);
+  const bash: BashStart = {
+    path,
+    login: login && profiles,
+    locale: /utf-?8/iu.test(env.LC_ALL || env.LC_CTYPE || env.LANG || '') ? 'utf8' : 'C',
+    shellopts: set,
+    bashopts: (login ? [...shopt, 'login_shell'] : shopt).sort().join(':'),
+  };
   if (input === undefined) throw new NotImplementedError('child_process.bash.invocation', 'stdin');
   if (command)
     return {

@@ -301,7 +301,7 @@ export function createShellChildCommands(
                 try {
                   const invocation = bashInvocation(args, path, name, fs, at);
                   if ('code' in invocation) return failed(io, invocation);
-                  io.stderr.write(invocation.told);
+                  if (invocation.told) io.stderr.write(invocation.told);
                   return await runSh(invocation, options, io);
                 } catch (error) {
                   if (!(error instanceof NotImplementedError)) throw error;
