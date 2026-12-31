@@ -67,7 +67,10 @@ const INPUTS: Readonly<Record<string, string>> = {
   nul: 'a\0b\nx\0\nz\n',
   'over 64 KiB': LONG,
 };
-/** Each reader of stdin: through the shared drain, then those with a loop of their own. */
+/**
+ * Each reader of stdin: through the shared drain, then those with a loop of their own. `cat -v`, not
+ * `-A`: `backlog/shell/cat-show-ends-last-line`; `wc` of one count: `backlog/shell/wc-stdin-column-width`.
+ */
 const LINES = [
   'wc -l',
   'wc -w',
@@ -95,7 +98,7 @@ const LINES = [
 ];
 /**
  * Rows rifty answers otherwise from any source, not of B42: bash warns of the NUL a `$(<f)` drops
- * (`backlog/shell/command-substitution-nul-warning`).
+ * (`backlog/shell/bash-line-differences`).
  */
 const ELSEWHERE: Readonly<Record<string, readonly string[]>> = {
   nul: ['x=$(</dev/stdin); printf \'[%s]\' "$x"'],
