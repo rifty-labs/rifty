@@ -7,6 +7,8 @@ import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './
 import {
   fetchFormDataCase,
   hostAsyncCases,
+  ownClosedStateCase,
+  ownReadyStateCase,
   uncountedHostTaskCase,
   webSocketCase,
 } from './fixtures/host-async-keepalive-cases.ts';
@@ -155,6 +157,18 @@ test('an outside WebSocket holds the loop until it closes, its events are turns,
       expect(rows(order.out), order.out).toEqual(rows(nodeOrder.stdout));
       const replaced = await runOwnerCommand(page, 'node order.cjs replaced', 20_000);
       expect(rows(replaced.out), replaced.out).toEqual(rows(nodeOrder.stdout));
+      for (const [file, program, printed] of [
+        ['own-state.cjs', ownReadyStateCase, 'HA|all closed'],
+        ['own-closed.cjs', ownClosedStateCase, 'HA|message=hello'],
+      ] as const) {
+        const node = await runNodeOracle(program(url));
+        expect([rows(node.stdout), node.code], node.stderr).toEqual([[printed], 0]);
+        await writeOwnerFile(page, `/scratch/${file}`, program(outsideOrigin(url)));
+        const own = await runOwnerCommand(page, `node ${file}`, 20_000);
+        expect.soft(own.timedOut, `${file}: ${own.out}`).toBe(false);
+        expect.soft(rows(own.out), `${file}: ${own.out}`).toEqual([printed]);
+        expect.soft(own.exit, `${file}: ${own.out}`).toBe(0);
+      }
     } finally {
       await closeOwner(page);
     }

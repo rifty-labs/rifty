@@ -8,7 +8,7 @@
 
 import { asyncContext } from '@riftydev/io/internal';
 import { restoreMessage } from '../../internal/error-stack-hook.ts';
-import { runtimeProxy } from '../../internal/proxy-identity.ts';
+import { installedProxyIdentity, runtimeProxy } from '../../internal/proxy-identity.ts';
 import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { type ContextSource, type HelperKind, rewriteDirectEval } from './context-source.ts';
 import { unknownSyntax } from './context-syntax.ts';
@@ -104,8 +104,7 @@ export class ScopeContext {
     const plain = this.inner === this.sandbox;
     const declared = new Set(functions);
     for (const name of vars) {
-      const own = getOwnPropertyDescriptor(this.sandbox, name);
-      if (declared.has(name) && own && !own.configurable && !(own.writable && own.enumerable))
+      if (declared.has(name) && this.#refusesFunction(name, plain))
         throw deletable ? new TypeError(redeclared(name).message) : redeclared(name);
       if (deletable && !plain ? name in this.global : Object.hasOwn(this.inner, name)) continue;
       if (!isExtensible(this.inner))
@@ -114,6 +113,25 @@ export class ScopeContext {
       defineProperty(this.inner, name, { ...enumerable(undefined), configurable });
       if (!deletable) this.#declared.add(name);
     }
+  }
+
+  /**
+   * A function may not take `name`. Its own global: the spec's rule. A given object, as V8 sees it
+   * through Node's interceptor: a fixed property read-only or not enumerable (an accessor is never
+   * read-only), the object's or else the context's own. V8 does not see a Proxy's: the trap is
+   * asked, its answer and its throw dropped here.
+   */
+  #refusesFunction(name: string, plain: boolean): boolean {
+    const proxy = !plain && installedProxyIdentity()?.isProxy(this.sandbox) === true;
+    let own: PropertyDescriptor | undefined;
+    try {
+      own = getOwnPropertyDescriptor(this.sandbox, name);
+    } catch (error) {
+      if (!proxy) throw error;
+    }
+    if (proxy || !own) own = getOwnPropertyDescriptor(this.inner, name);
+    if (!own || own.configurable) return false;
+    return plain ? !(own.writable && own.enumerable) : !own.enumerable || own.writable === false;
   }
 
   start<T>(run: () => T): T {

@@ -206,7 +206,7 @@ function messagesRead(): { readonly read: Promise<void>; stop(): void } {
 }
 
 export interface ToolchainPreview {
-  /** Its URL works, or it is torn. */
+  /** Its URL works, or it is torn, or 5 s went. Rejects where its bridge's files did not come. */
   readonly routed: Promise<void>;
   tear(): void;
 }
@@ -244,8 +244,14 @@ export function mountToolchainPreview(
     { ownerToken, ports: [port] },
   );
   const { read, stop } = messagesRead();
+  // Its files too: a fetch of the page's in its controller's stop for an update wakes it (#2065). One
+  // that hangs is waited for as the Service Worker is; its first request waits on.
+  const files = Promise.race([
+    bridge.files,
+    new Promise<void>((r) => setTimeout(r, ROUTED_WAIT_MS)),
+  ]);
   return {
-    routed: read,
+    routed: Promise.all([read, files]).then(() => {}),
     tear() {
       stop();
       try {

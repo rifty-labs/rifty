@@ -22,8 +22,6 @@ Stand (PR #420, macOS arm64, 12 CPUs): `pnpm vitest run --project isolate-host`,
 Each row needs boot plus setup to finish within its `timeoutMs`. An output frame that is sent in time but read late by a starved consumer is also lost (declared: `isolate-host-starved-deadline-outcome`).
 
 **Elapsed-time bounds:**
-- `protocol` hostile rows `ms < 1000` — up to 16 rows in one run at load 268.
-- `protocol` "a channel closed without a result…" — 4/10 (1019–4427 ms; reviewers 1382).
 - `pool.test` idle worker `< 5000` — 1/10 (7131).
 - `embedder` "performance.now() restarts with every call…" — 3/10.
 - `limits` "1e6 one-byte writes…" and "a 256 MiB flood…" (`held` null) — 1/10 each; their consumer-RSS reading left in PR #598 (exact output now; the flood is 1 GiB).
@@ -57,14 +55,6 @@ wall-clock 4.5 s into the call (a `setTimeout`, not an event). A flood not yet r
 then gives a green row on a consumer that keeps a holder per frame. Margin today: the
 flood ends by ~0.2 s idle, ≤ 0.85 s under CPU saturation (reviewer's stand). Inherited,
 not red yet; fix shape: take the count on an event (the last frame read), not a time.
-
-2026-11-29 — PR #488 (linux-x64 WSL2, 20 CPUs): `protocol` hostile stub-child rows — `consumer
-treats the child channel as hostile > output truncation reverted` red once in a sequential pass
-(load ~10–30 from other sessions), green 20/20 alone; the PR #488 reviewer saw stub-child rows red
-3/16 under 16 burners, `expected 1108…1777 to be less than 1000` (the `ms < 1000` bound above),
-the same with the pre-PR pool. Not a product change of #488 (its worker changes do not run in a
-stub child).
-
 
 2026-11-25 — CI (ubuntu-24.04), PR #452 run 45604985387 attempt 1 at `073f7c9ff` (a diff that no
 isolate-host module imports): `pool-faults.test.ts` «a guest that never ends and churns host timers

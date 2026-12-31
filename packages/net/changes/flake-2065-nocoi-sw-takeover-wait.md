@@ -1,0 +1,1 @@
+- `bridgeCrossRealmPreview()`'s handler has `files`: settles once its lazily loaded files came or failed, or it is disposed.

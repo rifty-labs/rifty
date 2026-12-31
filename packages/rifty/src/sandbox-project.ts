@@ -61,6 +61,8 @@ interface ProjectOwner {
   readonly registryOrigin?: string;
   current(): ToolchainRuntimeController;
   mutate<T>(operation: () => Promise<T>): Promise<T>;
+  /** As `mutate`, and a command until its outcome: one running at a restart's call makes its report `true`. */
+  command<T>(operation: () => Promise<T>): Promise<T>;
   replace(target: ToolchainRuntimeController): Promise<'replaced' | 'terminated'>;
   /** A settled command's applied-but-unpersisted effects join the restart report. */
   recordEffects(effects: RuntimeEffects): void;
@@ -237,7 +239,7 @@ export function createSandboxProject(
         )
         .finally(() => listeners.clear());
       // Until then its effects are unknown to a report, as a write's in flight.
-      const completion = refused ? outcome : owner.mutate(() => outcome);
+      const completion = refused ? outcome : owner.command(() => outcome);
       return Object.freeze({
         completion,
         stop() {
