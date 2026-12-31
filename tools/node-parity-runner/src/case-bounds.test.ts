@@ -2,6 +2,7 @@ import { BroadcastChannel } from 'node:worker_threads';
 import { describe, expect, it, vi } from 'vitest';
 import { inFlightIo } from '../../../packages/runtime-js/src/builtins/fs-io-submitted.ts';
 import { CaseDeadline, PhysicalWorkerClock, type PhysicalWorkerProgress } from './case-bounds.ts';
+import { runCase } from './run-case.ts';
 import { runInRifty } from './run-in-rifty.ts';
 import type { ParityCase } from './types.ts';
 
@@ -380,6 +381,36 @@ describe('in-realm case', () => {
       const code = `const t = performance.now(); while (performance.now() - t < 300);
         setTimeout(() => console.log('done'), 1);`;
       await expect(runInRifty({ code }, { caseTimeoutMs: 100 })).resolves.toBe('done\n');
+    },
+    HANG_GUARD_MS,
+  );
+
+  /** `ms` of synchronous work at entry, then `then`. */
+  const computeFirst = (ms: number, then: string) =>
+    `const t = Date.now(); while (Date.now() - t < ${ms}); ${then}`;
+
+  it.each([300, 1100])(
+    'matches Node on %i ms computed at entry before a short timer: the drain cap counts from its end',
+    async (ms) => {
+      const run = await runCase('compute-first', {
+        code: computeFirst(ms, "setTimeout(() => console.log('done'), 10);"),
+      });
+      const { error, nodeStdout, riftyStdout } = run;
+      expect({ error, nodeStdout, riftyStdout }).toEqual({
+        error: undefined,
+        nodeStdout: 'done',
+        riftyStdout: 'done',
+      });
+    },
+    HANG_GUARD_MS,
+  );
+
+  it(
+    'reds at the 1 s drain cap on a handle leaked after 1100 ms computed at entry',
+    async () => {
+      await expect(
+        runInRifty({ code: computeFirst(1100, 'setInterval(() => {}, 1000);') }),
+      ).rejects.toThrow(/keepalive drain cap \(1000ms\).*\(1 active ref\(s\)\)/);
     },
     HANG_GUARD_MS,
   );
