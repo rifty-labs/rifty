@@ -25,10 +25,12 @@ export interface UpgradeBindings {
   readonly ownTarget: typeof io.ownTarget;
   readonly clearTimeout: typeof internal.clearTimeout;
   readonly dateNow: typeof internal.dateNow;
+  readonly enterTurn: typeof internal.enterTurn;
   readonly hostWebSocket: typeof internal.hostWebSocket;
   readonly queueMicrotask: typeof internal.queueMicrotask;
   readonly runTurn: typeof internal.runTurn;
   readonly setTimeout: typeof internal.setTimeout;
+  readonly turnEvents: typeof internal.turnEvents;
   readonly AbortController: typeof webClasses.AbortController;
   readonly REALM: typeof realmLife.REALM;
   readonly channelHeld: typeof realmLife.channelHeld;
@@ -65,10 +67,12 @@ export function clientUpgrades({
   ownTarget,
   clearTimeout,
   dateNow,
+  enterTurn,
   hostWebSocket,
   queueMicrotask,
   runTurn,
   setTimeout,
+  turnEvents,
   AbortController,
   REALM,
   channelHeld,
@@ -349,12 +353,20 @@ export function clientUpgrades({
       opts.onUpgrade(upgradeResponse(statusMessage, raw, socket), socket, Buffer.alloc(0));
     };
 
-    const onMessage = (event: MessageEvent): void => {
-      void normaliseNativeWebSocketMessage(event.data).then(
-        (data) => runTurn(() => WebSocketClientSocket.receive(socket, data)),
+    // A turn, as Node's read: what a listener throws is uncaught, ahead of its ticks. Opened here:
+    // `turn-events` throws an error on, and its report loses the place.
+    const onMessage = ({ data }: MessageEvent<unknown>): void => {
+      if (typeof data === 'string' || data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
+        enterTurn(() => WebSocketClientSocket.receive(socket, data as WsMessage));
+        return;
+      }
+      // The program replaced `binaryType` of the browser's prototype.
+      void normaliseNativeWebSocketMessage(data).then(
+        (whole) => runTurn(() => WebSocketClientSocket.receive(socket, whole)),
         (err) => socket.destroy(err as Error),
       );
     };
+    turnEvents.opensOwnTurn.add(onMessage);
 
     const onClose = (event: CloseEvent): void => {
       if (!opened) {
@@ -400,9 +412,6 @@ export function clientUpgrades({
   }
 
   async function normaliseNativeWebSocketMessage(data: unknown): Promise<WsMessage> {
-    if (typeof data === 'string' || data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
-      return data as WsMessage;
-    }
     if (typeof Blob !== 'undefined' && data instanceof Blob) {
       return await data.arrayBuffer();
     }

@@ -189,6 +189,43 @@
     cut.ws.close(1000.9);
     return [...seen, (await cut.closed).at(-1)];
   }
+  // Sent, then closed in that turn: Close goes behind a Blob still being read, in the page and in a Worker.
+  // What is behind the Blob goes as it was when sent. A File that is gone fails the socket.
+  async function tail(url) {
+    const send = `(async () => {
+      const root = await navigator.storage.getDirectory();
+      const entry = await root.getFileHandle('preview-sockets-gone', { create: true });
+      const writer = await entry.createWritable();
+      await writer.write('gone');
+      await writer.close();
+      const gone = await entry.getFile();
+      await root.removeEntry('preview-sockets-gone');
+      const seen = [];
+      for (const blob of [new Blob(['piece']), gone]) seen.push(await new Promise((resolve) => {
+        const ws = new WebSocket(${JSON.stringify(url)});
+        const bytes = new Uint8Array([65]);
+        const told = [];
+        ws.onopen = () => {
+          ws.send(blob);
+          ws.send(bytes);
+          bytes[0] = 66;
+          ws.send(bytes);
+          structuredClone(bytes, { transfer: [bytes.buffer] });
+          ws.send('finish');
+          ws.close();
+        };
+        ws.onerror = () => told.push('error ' + ws.readyState);
+        ws.onclose = ({ code, reason, wasClean }) => resolve([...told, code, reason, wasClean]);
+      }));
+      return seen;
+    })()`;
+    const seen = { page: await (0, eval)(send) };
+    const worker = new Worker(URL.createObjectURL(new Blob([`${send}.then((m) => postMessage(m));`])));
+    seen.worker = await new Promise((resolve) => { worker.onmessage = ({ data }) => resolve(data); });
+    do seen.server = await (await fetch('/tails')).json();
+    while (seen.server.some((one) => one.at(-1) !== 'end'));
+    return seen;
+  }
   // Which server a socket reaches and the Host and Origin it is told: the page's port, another, nobody's.
   async function whom() {
     const [other, nobody] = await (await fetch('/other')).json();
@@ -250,6 +287,7 @@
     const slow = socket(`${url}slow-close`);
     slow.said.then(() => slow.ws.close(4003, 'slow'));
     result['slow close'] = await slow.closed;
+    result.tail = await tail(`${url}tail`);
     result.whom = await whom();
     result.programs = [await programs(url, ''), await programs(url, 'WebSocket')];
     result.policies = await policies();

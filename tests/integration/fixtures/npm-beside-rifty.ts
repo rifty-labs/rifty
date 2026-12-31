@@ -344,21 +344,26 @@ export async function npmBesideRifty(
   };
 }
 
+type Bundled = Readonly<Record<string, object & { readonly bundled?: Bundled }>>;
 type Manifest = Readonly<Record<string, unknown>> & {
   readonly bundleDependencies?: readonly string[];
 };
 
-/** What is bundled is `<name>@1.0.0` with the fields `bundled` has for it. */
+/** What is bundled is `<name>@1.0.0` with the fields `bundled` has for it; theirs is inside it. */
 export function tarballOf({ bundled, ...manifest }: Manifest): Promise<Uint8Array> {
   const files: Record<string, string> = {
     'package.json': JSON.stringify(manifest),
     'index.js': `// ${manifest.version}\n`,
   };
-  for (const name of manifest.bundleDependencies ?? []) {
-    const fields = (bundled as Readonly<Record<string, object>> | undefined)?.[name];
-    const inside = { name, version: '1.0.0', ...fields };
-    files[`node_modules/${name}/package.json`] = JSON.stringify(inside);
-  }
+  const add = (dir: string, names: readonly string[], all: Bundled = {}) => {
+    for (const name of names) {
+      const { bundled: within, ...fields } = all[name] ?? {};
+      const inside = { name, version: '1.0.0', ...fields };
+      files[`${dir}node_modules/${name}/package.json`] = JSON.stringify(inside);
+      add(`${dir}node_modules/${name}/`, Object.keys(within ?? {}), within);
+    }
+  };
+  add('', manifest.bundleDependencies ?? [], bundled as Bundled);
   const members = Object.entries(files).flatMap(([file, text]) => {
     const body = new TextEncoder().encode(text);
     return [buildHeader(`package/${file}`, body.length), padToBlock(body)];

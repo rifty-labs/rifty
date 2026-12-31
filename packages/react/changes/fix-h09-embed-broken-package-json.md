@@ -1,0 +1,1 @@
+- Add `RiftyProvider` `run={false}` to open a project for files only, so a saved `package.json` that fails every start can be repaired in the editor.

@@ -1,5 +1,6 @@
 /** Page-side client for the owner-resident PTY shell (ADR-0146). */
 import type { ShellCompletionResult } from '@riftydev/shell';
+import { ClosedHandleError } from '../workbench/errors.ts';
 import {
   type AckDeadline,
   type PendingPromise,
@@ -846,11 +847,10 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
             runs.delete(frame.rid);
             disarmDeadline(run);
             if (s.activeRid === frame.rid) s.activeRid = null;
-            const message = `ClosedHandleError: pty run ${frame.sid}/${frame.rid} exited`;
-            const error = new Error(message);
+            const scope = `pty run ${frame.sid}/${frame.rid}`;
             run.stdinEnded = true;
-            rejectStdin(run, new StdinNotTakenError(message));
-            rejectResizes(frame.sid, frame.rid, error);
+            rejectStdin(run, new StdinNotTakenError(`ClosedHandleError: ${scope} exited`));
+            rejectResizes(frame.sid, frame.rid, new ClosedHandleError(scope, frame.exit));
             try {
               const result = ptyRunResult(frame);
               s.cwd = frame.cwd;
