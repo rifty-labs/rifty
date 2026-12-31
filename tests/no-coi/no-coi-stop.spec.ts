@@ -938,3 +938,75 @@ test('no-COI Stop: the listener first, then what it left to its children, as in 
     ),
   );
 });
+
+/** Its async listener throws while a child, with no listener, dies of Stop; `waits` is due by then. */
+const REJECTS = (waits: string, busy: number) =>
+  `const cp = require('node:child_process'); const c = cp.spawn('node', ['plain.cjs'], { stdio: ['ignore', 'pipe', 'inherit'] });
+c.on('exit', () => console.log('child exit')); c.stdout.once('data', () => { const up = () => { console.log('up'); ${R7_BUSY(busy)} }; ${waits} });
+process.on('SIGINT', async () => { console.log('int'); await 0; await 0; throw new Error('boom'); });
+process.on('exit', (code) => console.log('exit ' + code));`;
+const REJECTS_OTHER = (then: string) =>
+  `const o = cp.spawn('node', ['${then}.cjs'], { stdio: ['ignore', 'pipe', 'inherit'] }); o.stdout.on('data', (d) => { if (String(d).includes('go')) up(); else console.log('other ' + String(d).trim()); }); o.on('exit', () => console.log('other exit'));`;
+const REJECTS_FILES: Readonly<Record<string, string>> = {
+  'plain.cjs': PLAIN_CHILD,
+  'ends.cjs': R7_FILES['ends.cjs'] as string,
+  'says.cjs': R7_FILES['says.cjs'] as string,
+  'idle.cjs': REJECTS('up();', 0),
+  'timer.cjs': REJECTS("setTimeout(() => console.log('timer'), 10); up();", 300),
+  'output.cjs': REJECTS(REJECTS_OTHER('says'), 300),
+  'end.cjs': REJECTS(REJECTS_OTHER('ends'), 300),
+};
+
+test('no-COI Stop: a listener that rejects ends the program before it sees its child end, as in Node', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const names = ['idle', 'timer', 'output', 'end'];
+  // What the program still did once its listener had begun: a busy one can hear of its child before.
+  const since = (stdout: string) => stdout.slice(stdout.indexOf('int\n'));
+  const node: Record<string, unknown> = {};
+  for (const name of names) {
+    const end = await ctrlCOnNode(REJECTS_FILES, `${name}.cjs`, 'up', 150);
+    const error = /Error: .*/.exec(end.stderr)?.[0] ?? null;
+    node[name] = { since: since(end.stdout), exitCode: end.exitCode, error };
+  }
+  const died = { since: 'int\nexit 1\n', exitCode: 1, error: 'Error: boom' };
+  expect(node).toEqual(Object.fromEntries(names.map((name) => [name, died])));
+  await page.goto('/no-coi-harness.html');
+  const ends = await page.evaluate(
+    async ({ root, files, names }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      const project = sandbox.project({ root: '/app' });
+      for (const [name, source] of Object.entries(files)) await project.fs.writeFile(name, source);
+      const ends = [];
+      for (const name of names) {
+        const run = project.run(`node ${name}.cjs`);
+        let text = '';
+        run.onOutput(({ chunk, stream }: { chunk: string; stream: string }) => {
+          if (stream !== 'stdout') return;
+          const before = text;
+          text += chunk;
+          if (!before.includes('up') && text.includes('up')) setTimeout(() => void run.stop(), 150);
+        });
+        const { exitCode, stdout, stderr } = await run.completion;
+        ends.push({ name, stdout, exitCode, error: /Error: .*/.exec(stderr)?.[0] ?? null });
+      }
+      sandbox.dispose();
+      return ends;
+    },
+    { root, files: REJECTS_FILES, names },
+  );
+  expect(
+    Object.fromEntries(
+      ends.map(({ name, stdout, ...end }) => [name, { since: since(stdout), ...end }]),
+    ),
+  ).toEqual(node);
+});
