@@ -118,3 +118,30 @@ export function followed(
 }
 
 export { DEFAULT_FILE_MODE };
+
+/** Adds every entry below `path` to `into`: a root deleted and there again is written whole. */
+export function addBelow(
+  index: ReadonlyMap<string, IndexEntry>,
+  path: string,
+  into: Set<string>,
+): void {
+  for (const name of index.get(path)?.children ?? []) {
+    const child = `${path === '/' ? '' : path}/${name}`;
+    into.add(child);
+    addBelow(index, child, into);
+  }
+}
+
+/** The paths of `paths` under no other of them, and whether one is under (`self`: or at) such a root. */
+export function topmost(paths: ReadonlySet<string>) {
+  const roots = new Set<string>();
+  const covered = (path: string, self: boolean) => {
+    for (let parent = path; ; parent = dirnameNormalized(parent)) {
+      if ((self || parent !== path) && roots.has(parent)) return true;
+      if (parent === '/') return false;
+    }
+  };
+  for (const path of [...paths].sort((a, b) => a.length - b.length))
+    if (!covered(path, true)) roots.add(path);
+  return { roots, covered };
+}

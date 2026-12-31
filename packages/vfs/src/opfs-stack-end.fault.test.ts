@@ -9,13 +9,13 @@
  * Oracle, wherever the call threw: no op is left half-queued (every barrier settles, the drain goes idle),
  * an op the drain took has its task or batch called or its failure reported, and a change the program's memory holds is on disk or in the next
  * `flush()` as a failure; after the next write, a reopen is the live tree. Rows over `OpfsFsSync` judge the
- * throws inside the drain (a `OpfsDrainScheduler` frame on the stack): a throw between a mutation's memory
+ * throws from the drain's `enqueue` on: a throw between a mutation's memory
  * change and its hand-off to the drain is backlog `vfs/opfs-stack-end-memory-ahead`. The OPFS native side is
  * the absent browser API (a map of files); the per-file surface a map of paths. The drain's clock is
  * supplied (the OS boundary), an inert one — no row waits on time; the drain rows run on the realm's too.
  */
-import { setFlagsFromString } from 'node:v8';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { replicaRetry } from './fs-sync.ts';
 import { OpfsDrainScheduler, type PersistOperation } from './opfs-drain-scheduler.ts';
 import { OpfsReplicaStore } from './opfs-replica-store.ts';
 import { OpfsFsSync, type PairedAsyncSurface } from './opfs-sync.ts';
@@ -52,7 +52,7 @@ const seen: string[] = [];
 const met = (fragment: string) => seen.some((stack) => stack.includes(fragment));
 
 /**
- * Every distance, twice — on code no optimizer touches, then after `warm` calls at the bottom (a frame's size, and so where a throw lands, depends on the tier): `call` once
+ * Every distance, twice — on code as compiled so far, then after `warm` calls at the bottom (a frame's size, and so where a throw lands, depends on the tier): `call` once
  * at each height and stack slot, from a fresh `make()`, until {@link CLEAR} heights in a row never
  * throw; `judge` after each, at the bottom. No rejection is left unhandled at any of them.
  */
@@ -67,9 +67,7 @@ async function sweep<T>(
   const onUnhandled = (reason: unknown) => void unhandled.push(reason);
   process.on('unhandledRejection', onUnhandled);
   try {
-    for (const pass of ['cold', 'warm']) {
-      for (const tier of ['opt', 'maglev'])
-        setFlagsFromString(pass === 'cold' ? `--no-${tier}` : `--${tier}`);
+    for (const pass of ['cold', 'warm'])
       for (let index = 0; index < (pass === 'cold' ? 1 : warm); index += 1) {
         call(await make());
         if (pass === 'cold' || index === warm - 1) {
@@ -78,7 +76,6 @@ async function sweep<T>(
           await sweepOnce(make, call, judge);
         }
       }
-    }
     await new Promise((resolve) => hostSetTimeout(resolve, 0));
   } finally {
     process.off('unhandledRejection', onUnhandled);
@@ -96,6 +93,7 @@ async function sweepOnce<T>(
     if (height > MAX_HEIGHT) throw new Error(`no end of the throws below ${MAX_HEIGHT} frames`);
     for (const slots of SLOTS) {
       const subject = await make();
+      const before = seen.length;
       let error: unknown;
       atHeight(height, () =>
         through(
@@ -109,18 +107,27 @@ async function sweepOnce<T>(
           ...slots,
         ),
       );
-      if (error !== undefined) {
-        lastThrow = height;
-        seen.push(String((error as Error).stack));
-      }
+      if (error !== undefined) seen.push(String((error as Error).stack));
       await judge(subject, { error });
+      if (seen.length > before) lastThrow = height; // an async call's throw is its rejection
     }
   }
 }
 
-/** A throw from inside the drain (the rows' scope; see the header). */
-const inDrain = ({ error }: Trial) =>
-  error instanceof RangeError && String(error.stack).includes('OpfsDrainScheduler.');
+const sequenceOf = (fs: OpfsFsSync) =>
+  (fs as unknown as { readonly scheduler: OpfsDrainScheduler }).scheduler.sequence;
+const readyAt = new WeakMap<OpfsFsSync, number>();
+/** The mount as its call finds it. */
+const ready = (fs: OpfsFsSync) => {
+  readyAt.set(fs, sequenceOf(fs));
+  return fs;
+};
+/** A throw from the drain's `enqueue` on (the rows' scope; see the header): a frame of the drain, or a
+ * sequence spent, for the hand-off's own `catch` may be what threw. */
+const inDrain = (fs: OpfsFsSync, { error }: Trial) =>
+  error instanceof RangeError &&
+  (String(error.stack).includes('OpfsDrainScheduler.') ||
+    sequenceOf(fs) > (readyAt.get(fs) ?? Number.POSITIVE_INFINITY));
 
 const hostSetTimeout = globalThis.setTimeout;
 /** The drain's clock (see the header): it stands, and arms nothing. */
@@ -275,11 +282,11 @@ for (const [name, call] of Object.entries(REPLICA_CALLS))
           fs.mkdirSync('/d');
           fs.writeFileSync('/d/f', bytes);
           await fs.flush();
-          return fs;
+          return ready(fs);
         },
         call,
         async (fs, trial) => {
-          if (!inDrain(trial)) return;
+          if (!inDrain(fs, trial)) return;
           const at = String((trial.error as Error).stack)
             .split('\n')[1]
             ?.trim();
@@ -334,12 +341,12 @@ for (const before of ['queued', 'in flight'])
             });
           fs.writeFileSync(before === 'in flight' ? '/x' : '/other', new Uint8Array([1]));
           if (before === 'in flight') void fs.flush();
-          return fs;
+          return ready(fs);
         },
         (fs) => fs.writeFileSync('/x', new Uint8Array([2])),
         async (fs, trial) => {
           land();
-          if (!inDrain(trial)) return void (await fs.flush());
+          if (!inDrain(fs, trial)) return void (await fs.flush());
           const first = (await fs.flush()).total;
           // The batch still queued captures the change, and so ends its failure itself.
           if (first > 0 && before === 'queued')
@@ -389,7 +396,7 @@ for (const [name, read] of Object.entries(READS))
                 error = thrown;
               }
             });
-            if (inDrain({ error })) return fs;
+            if (inDrain(fs, { error })) return ready(fs);
             if (error === undefined) height = 0; // past the window (a tier change): from its start
           }
         },
@@ -407,6 +414,74 @@ for (const [name, read] of Object.entries(READS))
       expect([...new Set(wrong)]).toEqual([]);
     },
   );
+
+/** `/p/old` is on the disk, its move to `/g` refused by a full one. */
+async function refusedRename(files: Map<string, Uint8Array<ArrayBuffer>>) {
+  let full = false;
+  const fs = await mount(files, async () => {
+    if (full) throw new DOMException('full', 'QuotaExceededError');
+  });
+  fs.mkdirSync('/p');
+  fs.writeFileSync('/p/old', bytes);
+  await fs.flush();
+  full = true;
+  fs.renameSync('/p', '/g');
+  await fs.flush();
+  return {
+    fs,
+    freed: () => {
+      full = false;
+    },
+  };
+}
+
+it(
+  'replica retry of a refused rename at every distance from the end of the stack: what was saved under its target stays',
+  {
+    timeout: 300_000,
+  },
+  async () => {
+    const wrong: string[] = [];
+    let files = new Map<string, Uint8Array<ArrayBuffer>>();
+    await sweep(
+      async () => {
+        files = new Map();
+        const { fs, freed } = await refusedRename(files);
+        freed();
+        fs.writeFileSync('/g/a', bytes);
+        fs.writeFileSync('/g/b', bytes);
+        await fs.flush();
+        return ready(fs);
+      },
+      (fs) => {
+        const retry = replicaRetry(fs);
+        if (!retry) throw new Error('no retry');
+        retry(() => true);
+      },
+      async (fs, trial) => {
+        if (!inDrain(fs, trial)) return;
+        fs.writeFileSync('/later', bytes);
+        if ((await fs.flush()).total === 0 && !same(fs, await mount(new Map(files))))
+          wrong.push(`flush answers 0 failures, the disk is not memory; threw ${site(trial)}`);
+      },
+      20,
+    );
+    expect(met('OpfsDrainScheduler.enqueue')).toBe(true);
+    expect([...new Set(wrong)]).toEqual([]);
+  },
+);
+
+it('replica: a refused rename, then a refused synced chmod of its target: the landing keeps every entry under it', async () => {
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  const { fs, freed } = await refusedRename(files);
+  fs.chmodSync('/g', 0o700);
+  fs.syncFile('/later', true);
+  await fs.flush();
+  freed();
+  fs.writeFileSync('/later', bytes);
+  await fs.flush();
+  expect((await mount(new Map(files))).existsSync('/g/old')).toBe(true);
+});
 
 const FS_BARRIERS: Record<string, (fs: OpfsFsSync) => Promise<unknown>> = {
   flush: (fs) => fs.flush(),
@@ -439,7 +514,7 @@ for (const [name, barrier] of Object.entries(FS_BARRIERS))
             wrong.push(`flush answers 0 failures, the disk is not memory; threw ${site(trial)}`);
         },
       );
-      expect(met('OpfsDrainScheduler.')).toBe(true);
+      expect(met('OpfsDrainScheduler.admitBatch')).toBe(true);
       expect([...new Set(wrong)]).toEqual([]);
     },
   );
@@ -474,11 +549,12 @@ it(
         const subject = perFile();
         subject.fs.mkdirSync('/d');
         await subject.fs.flush();
+        ready(subject.fs);
         return subject;
       },
       ({ fs }) => fs.writeFileSync('/d/x', bytes),
       async ({ fs, disk }, trial) => {
-        if (!inDrain(trial)) return;
+        if (!inDrain(fs, trial)) return;
         fs.writeFileSync('/d/later', bytes);
         await new Promise((resolve) => setImmediate(resolve));
         if (!disk.has('/d/later'))
@@ -503,11 +579,12 @@ it(
         subject.fs.mkdirSync('/d');
         subject.fs.writeFileSync('/d/f', bytes);
         await subject.fs.flush();
+        ready(subject.fs);
         return subject;
       },
       ({ fs }) => fs.renameSync('/d', '/e'),
       async ({ fs, disk }, trial) => {
-        if (!inDrain(trial)) return;
+        if (!inDrain(fs, trial)) return;
         const { total } = await fs.flush();
         const moved = disk.has('/e/f') && !disk.has('/d/f');
         if (moved === total > 0)
@@ -541,11 +618,11 @@ it(
         disk = new Map();
         const fs = new OpfsFsSync(nativeOpfs(new Map()), surface, { timers: INERT });
         mounted.push(fs);
-        return fs;
+        return ready(fs);
       },
       (fs) => fs.writeFileSync('/x', bytes),
       async (fs, trial) => {
-        if (!inDrain(trial)) return;
+        if (!inDrain(fs, trial)) return;
         const at = String((trial.error as Error).stack)
           .split('\n')[1]
           ?.trim();

@@ -1,1 +1,2 @@
 - OPFS: a sync fs call that runs out of stack inside the drain (`RangeError`) no longer leaves an op half-queued — `flush()` and `fence()` settle and later writes are saved — and a change the call made in memory without reaching the drain is a `flush()` failure, written again by the next replica batch.
+- OPFS replica: a batch that deletes a root which is there again writes everything under it — a refused rename followed by a refused, synced change of its target no longer drops the target's other entries from the disk at the next save.

@@ -27,6 +27,7 @@ import {
 } from './opfs-drain-scheduler.ts';
 import { assertNotCrswapReserved } from './opfs-errors.ts';
 import {
+  addBelow,
   assertMissWalk,
   dirEntry,
   entryImage,
@@ -35,10 +36,11 @@ import {
   imageEntry,
   linkChild,
   linkEntry,
+  topmost,
   uncountChild,
   unlinkChild,
 } from './opfs-index-entry.ts';
-import { PersistLedger } from './opfs-persist-ledger.ts';
+import { PersistLedger, type Unqueued } from './opfs-persist-ledger.ts';
 import { type IndexEntry, OpfsPreloadError, walkOpfsTree } from './opfs-preload.ts';
 import type { ReplicaImage, ReplicaPersistence, ReplicaRecord } from './opfs-replica-types.ts';
 import { opfsStat } from './opfs-stat.ts';
@@ -604,9 +606,14 @@ export class OpfsFsSync implements FsSync {
       scheduler.enqueue(operation.op, operation.paths, this.replica ? undefined : task);
     } catch (error) {
       if (scheduler.sequence < sequence) {
-        const { paths, op } = operation; // not queued, memory is ahead (E07): stores alone, no call fits
+        // Not queued: memory is ahead (E07). Stores alone: V8 checks the stack for a call and a filled literal.
         scheduler.sequence = sequence;
-        ledger.unqueued = { paths, op, sequence, error, next: ledger.unqueued };
+        const mark = {} as Unqueued;
+        mark.operation = operation;
+        mark.sequence = sequence;
+        mark.error = error;
+        mark.next = ledger.unqueued;
+        ledger.unqueued = mark;
       }
       throw error;
     }
@@ -632,15 +639,8 @@ export class OpfsFsSync implements FsSync {
     // A carried path moved into keeps its subtree failure past a later write's.
     for (const [path = ''] of carried.map(({ paths }) => paths))
       if (this.ledger.failures.get(path)?.subtreeSequence !== undefined) removed.add(path);
-    const roots = new Set<string>();
-    const covered = (path: string, self: boolean) => {
-      for (let parent = path; ; parent = dirnameNormalized(parent)) {
-        if ((self || parent !== path) && roots.has(parent)) return true;
-        if (parent === '/') return false;
-      }
-    };
-    for (const path of [...removed].sort((a, b) => a.length - b.length))
-      if (!covered(path, true)) roots.add(path);
+    const { roots, covered } = topmost(removed);
+    for (const root of roots) addBelow(this.index, root, touched);
     const current = new Set<string>();
     for (const path of touched) {
       // A removal changes its parent's time: the nearest directory left is written too.

@@ -9,9 +9,11 @@ import {
 import { dirnameNormalized } from './path.ts';
 
 /** An op a mutation made in memory and could not hand to the drain (E07), with the ones before it. */
-interface Unqueued extends PersistOperation {
-  readonly error: unknown;
-  readonly next: Unqueued | null;
+export interface Unqueued {
+  operation: Pick<PersistOperation, 'paths' | 'op'>;
+  sequence: number;
+  error: unknown;
+  next: Unqueued | null;
 }
 
 /** `OpfsFsSync`'s exact, uncapped logical-path failures; later successful state heals them. */
@@ -26,13 +28,12 @@ export class PersistLedger {
     if (unqueued) {
       const newestFirst: Unqueued[] = [];
       for (let next: Unqueued | null = unqueued; next; next = next.next) newestFirst.push(next);
-      for (const operation of newestFirst.reverse()) {
+      for (const { operation, sequence, error } of newestFirst.reverse())
         for (const path of operation.paths) {
-          this.#record(path, operation.op, operation.error, operation.sequence, false);
+          this.#record(path, operation.op, error, sequence, false);
           const tracked = this.#failures.get(path);
-          if (tracked) tracked.carried = operation.sequence;
+          if (tracked) tracked.carried = sequence;
         }
-      }
       this.unqueued = null; // last: a throw before it leaves the marks for the next read
     }
     return this.#failures;
@@ -91,7 +92,7 @@ export class PersistLedger {
   carried(): PersistOperation[] {
     const lost: PersistOperation[] = [];
     for (const [path, { carried, failure, operationSequence: sequence }] of this.failures)
-      if (carried) lost.push({ paths: [path], op: failure.op, sequence });
+      if (carried !== undefined) lost.push({ paths: [path], op: failure.op, sequence });
     return lost;
   }
 
@@ -106,15 +107,15 @@ export class PersistLedger {
       this.recordBatch(operations, err, replica.syncedThrough);
       return;
     }
-    const recorded = ({ op, paths, sequence }: PersistOperation) =>
-      paths.some((path) => {
+    for (const { op, paths, sequence } of operations) {
+      const structural = op === 'rm' || op === 'rename';
+      // `mkdir -p` waits for its whole chain; its task's record is the leaf.
+      for (const path of op === 'mkdir' ? paths.slice(-1) : paths) {
         const failure = this.failures.get(path);
-        const structural = op === 'rm' || op === 'rename';
         const at = structural ? failure?.subtreeSequence : failure?.operationSequence;
-        return at !== undefined && at >= sequence;
-      });
-    for (const operation of operations)
-      if (!recorded(operation)) this.recordOperation(operation, err);
+        if (at === undefined || at < sequence) this.record(path, op, err, sequence);
+      }
+    }
   }
 
   /** A failed replica batch: carried if a sync request covered one of its ops or one is carried. */

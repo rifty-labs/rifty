@@ -20,9 +20,15 @@ function atHeight(height: number, target: () => void): void {
 }
 const SLOTS = Array.from({ length: 17 }, (_, n) => new Array<number>(n).fill(0));
 const through = (call: () => void, ..._slots: number[]) => call();
-const HEIGHTS = 120;
+/** Heights past the last throw the sweep goes on. */
+const CLEAR = 4;
 
-async function run(namespace: string) {
+interface Input {
+  readonly namespace: string;
+  readonly layout: 'replica' | 'files';
+}
+
+async function run({ namespace, layout }: Input) {
   const unhandled: string[] = [];
   self.addEventListener('unhandledrejection', (event) => {
     event.preventDefault();
@@ -32,7 +38,8 @@ async function run(namespace: string) {
   const root = await (await navigator.storage.getDirectory()).getDirectoryHandle(namespace, {
     create: true,
   });
-  const { fsSync: fs } = await installOpfsFs(root, { layout: 'replica' });
+  const { fsSync: fs } = await installOpfsFs(root, { layout });
+  const { scheduler } = fs as unknown as { readonly scheduler: { readonly sequence: number } };
   const write = (path: string) => fs.writeFileSync(path, new Uint8Array([7]));
   // Every function runs at the bottom first: a lazy compile at the end of the stack always throws and
   // would hide the calls after it. The later writes gather: their timer is armed.
@@ -47,10 +54,12 @@ async function run(namespace: string) {
   for (const slots of SLOTS) through(() => {}, ...slots);
 
   const thrown: string[] = [];
-  let silent = 0;
-  for (let height = 1; height <= HEIGHTS; height += 1)
+  let reported = 0;
+  let lastThrow = 0;
+  for (let height = 1; height <= lastThrow + CLEAR || lastThrow === 0; height += 1)
     for (const slots of SLOTS) {
       const path = `/h${height}-${slots.length}`;
+      const before = scheduler.sequence;
       let error: unknown;
       atHeight(height, () =>
         through(
@@ -64,24 +73,29 @@ async function run(namespace: string) {
           ...slots,
         ),
       );
-      if (!(error instanceof RangeError) || !String(error.stack).includes('OpfsDrainScheduler.'))
-        continue; // a throw before the drain: backlog vfs/opfs-stack-end-memory-ahead
+      if (!(error instanceof RangeError)) continue;
+      lastThrow = height;
+      // A throw before the drain's `enqueue`: backlog vfs/opfs-stack-end-memory-ahead.
+      if (scheduler.sequence === before && !String(error.stack).includes('OpfsDrainScheduler.'))
+        continue;
       thrown.push(path);
-      await fs.flush(); // settles, whatever it reports: a stuck drain ends the test here
+      // Settles: a stuck drain ends the test here.
+      if ((await fs.flush()).anyFailure?.((failed) => failed === path)) reported += 1;
     }
   write('/last');
-  const { total } = await fs.flush();
-  const live = thrown.filter((path) => fs.existsSync(path));
+  const report = await fs.flush();
   await fs.fence();
+  const live = thrown.filter((path) => fs.existsSync(path));
   fs.closeAll();
-  const { fsSync: reopened } = await installOpfsFs(root, { layout: 'replica' });
-  for (const path of live) if (!reopened.existsSync(path)) silent += 1;
+  const { fsSync: reopened } = await installOpfsFs(root, { layout });
+  const lost = live.filter((path) => !reopened.existsSync(path));
+  const silent = lost.filter((path) => !report.anyFailure?.((failed) => failed === path)).length;
   const last = reopened.existsSync('/last');
   reopened.closeAll();
-  return { thrown: thrown.length, live: live.length, total, silent, last, unhandled };
+  return { thrown: thrown.length, reported, lost: lost.length, silent, last, unhandled };
 }
 
-self.onmessage = ({ data }: MessageEvent<string>) => {
+self.onmessage = ({ data }: MessageEvent<Input>) => {
   run(data).then(
     (result) => self.postMessage({ result }),
     (error) => self.postMessage({ error: String((error as Error)?.stack ?? error) }),
