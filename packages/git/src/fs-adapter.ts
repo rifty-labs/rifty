@@ -39,6 +39,8 @@ export interface GitStat {
 /** The `fs` object isomorphic-git binds to (`.promises` API only). */
 export interface GitFs {
   readonly commandConfig?: string;
+  /** Where `promises` shows isomorphic-git another `.git/config`: the fs with the file itself. */
+  readonly unshown?: GitFs;
   promises: {
     // Node's fs.readFile accepts the encoding as EITHER a string (`'utf8'`) or an
     // options object (`{ encoding: 'utf8' }`); isomorphic-git's gitignore manager

@@ -39,13 +39,17 @@ catch (e) { console.log(e.feature) }
   'coverage.cjs': `
 const cp = require('node:child_process')
 const env = { ...process.env, NODE_V8_COVERAGE: 'private-dir' }
+// Node orders no output of children running at once: exec's line waits for the other two.
+const closed = []
 for (const start of [
   () => cp.spawn(process.execPath, ['a.js'], { env, stdio: 'inherit' }),
   () => cp.fork('a.js', { env })
 ]) {
-  try { start() } catch (e) { console.log(e.name, e.feature) }
+  try { const child = start(); closed.push(new Promise((r) => child.on('close', r))) }
+  catch (e) { console.log(e.name, e.feature) }
 }
-cp.exec('node a.js', { env }, (error, stdout, stderr) => {
+cp.exec('node a.js', { env }, async (error, stdout, stderr) => {
+  await Promise.all(closed)
   console.log('exec', !!error, stdout.length, stderr.includes('NODE_V8_COVERAGE'))
 })
 `,

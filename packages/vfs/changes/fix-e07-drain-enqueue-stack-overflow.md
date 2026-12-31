@@ -1,3 +1,4 @@
 - OPFS: a change that a sync fs call made in memory before it ran out of stack (`RangeError`) on its way to the drain is a `flush()` failure, no longer silent; the next replica batch writes it. Several in a row are one failure at `/`, which answers for every path (per-file layout: until a reopen). What is left: backlog `vfs/opfs-stack-end-memory-ahead`.
 - OPFS replica: a batch that deletes a root which is there again writes everything under it — after a refused rename and then a refused, synced change of its target, the target's other entries no longer stay off the disk with their failures cleared.
-- OPFS: a promise of the drain whose executor ran out of stack no longer leaves an op without an end and a rejection unhandled; the call throws the `RangeError`.
+- OPFS: running out of stack inside the drain no longer leaves an op without an end (per-file: `flush()` never settled) nor a rejection unhandled; the call throws the `RangeError`.
+- OPFS: a save that failed for want of stack, in a call that itself returned or in a barrier, is a `flush()` failure; some were recorded nowhere.

@@ -1,9 +1,9 @@
 ---
 area: vfs
 status: draft
-title: A sync fs call at the end of the stack still loses its change unreported before the OPFS hand-off, and still stops the per-file drain
+title: A sync fs call at the end of the stack still loses its change unreported before the OPFS hand-off; a barrier called there may stop the replica drain
 created: 2026-12-31
-why: a program that catches a `RangeError` from a deep sync fs call can go on with a change that `flush()` does not report and a reopen does not have, or with a `flush()` that never settles
+why: a program that catches a `RangeError` from a deep sync fs call can go on with a change that `flush()` does not report and a reopen does not have, or, after a deep barrier, with a `flush()` that never settles
 sources: [ADR-0358, ADR-0643, ADR-0682]
 code: [packages/vfs/src/opfs-sync.ts, packages/vfs/src/opfs-persist-ledger.ts, packages/vfs/src/opfs-drain-scheduler.ts]
 ---
@@ -14,24 +14,22 @@ What audit E07 leaves after PR #2218, which counts an op as offered before it as
 is a failure of the next `flush()`. No match in `docs/backlog`, `docs/process/traps.md`, ADR §Declined concepts
 (`grep -rliE "end of the stack|out of stack|RangeError|memory ahead"`); related, other mechanisms:
 `opfs-sync-rm-throw-mid-recursion-leaves-unlisted-subtree.md` (index vs listing), open #2123's
-`opfs-drain-enqueue-out-of-stack-never-settles.md` (item 1 here).
+`opfs-drain-enqueue-out-of-stack-never-settles.md` (its defect is closed by #2218).
 
 Counts: Node v24.16.0, one call at each of 61 heights × 17 one-slot steps (1 037 trials) above the end of the stack,
 a fresh mount each, `main` `2140baaddc` → #2218.
 
-1. **The drain stops: per-file `flush()` never settles.** `enqueue` stores into `pending` before the calls that can
-   throw. Five runs each: `writeFileSync` 31 → 26–32 trials, `mkdirSync` 32 → 29, `rmSync` 32 → 32, `renameSync`
-   33 → 32; two
-   `writeFileSync`, each caught, on warm code 33 → 32, all thrown in `collectDependencies`. To see it: in
-   `opfs-stack-end.fault.test.ts`, make the per-file rows fail where they return on `'hang'`. The scheduler's own
-   PR takes it: branch `t3/fix-e07-scheduler`.
-2. **A throw before the offer is not counted.** Every mutation of `OpfsFsSync` changes memory first (`content`,
+1. **A throw before the offer is not counted.** Every mutation of `OpfsFsSync` changes memory first (`content`,
    `index`, `times`, `attachChild`/`detachChild`), then offers the op. Unreported, first calls of a process:
-   replica `rmSync` 112 → 59, `chmodSync` 36 → 21; per-file `rmSync` 80 → 50, `writeFileSync` 76 → 1. After 300
-   calls: replica `mkdirSync` 87 → 4, the other calls 0. Where, by call: the table below.
-3. **A barrier called at the end of the stack.** A replica batch it admits there can be refused with no room to
-   record that: unreported after `flush()` 198 → 68 of 1 173 trials, after `fence()` 222–233 → 68.
-4. **Per-file: several lost ops in a row are one failure at `/`** (which ones is not known). It answers for every
+   replica `rmSync` 112 → 51, `chmodSync` 36 → 21; per-file `rmSync` 80 → 29, `renameSync` 27 → 2, `writeFileSync`
+   75 → 1. After 300 calls: `mkdirSync` 87 → 4 on both layouts, the other calls 0. The counts move with what ran
+   before: other warm-up orders leave up to 34 (`main` 96). Where, by call: the table below.
+2. **A replica barrier called at the end of the stack may stop the drain.** `admitBatch` takes the ops out of `ready`
+   before `setTimeout`, `batch` and `then`: a throw between leaves them active for good, `flush()` never settles. Over
+   ops a timed-out batch let go: 39 trials on `main`'s scheduler, 0 here in two runs alone; a run of the whole fault
+   file met three such throws. To see it: in `opfs-stack-end.fault.test.ts`, judge every throw of the row "a replica
+   barrier …, over ops a timed-out batch let go". Owner: the scheduler's own PR, branch `t3/fix-e07-scheduler`.
+3. **Per-file: several lost ops in a row are one failure at `/`** (which ones is not known). It answers for every
    path and nothing ends it before a reopen. The replica's next batch writes the whole tree and ends it.
 
 Probe 2026-12-31, Node v24.16.0, vitest `--project unit`, main `14f2e6d2cf`, interpreted code (each function
@@ -50,7 +48,6 @@ not split here.
 
 ## Question
 
-How does a mutation make its memory change and its offer one step (2), and who records a batch refused before it
-could start (3)? For 2, none decided: count the op as offered before the first memory store of every mutation; one
-wrapper frame around each mutation's whole body. Both touch every mutation in `opfs-sync.ts` (open #2123 edits the
-same file). For 3: the drain's failure-settle, at the bottom of the stack, could tell the ledger.
+How does a mutation make its memory change and its offer one step (1)? None decided: count the op as offered before
+the first memory store of every mutation; one wrapper frame around each mutation's whole body. Both touch every
+mutation in `opfs-sync.ts` (open #2123 edits the same file).

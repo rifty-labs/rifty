@@ -42,20 +42,32 @@ export function twinSave(
   };
   return {
     async flush(dir: string, wait: AbortSignal): Promise<string | null> {
-      const first = await ask(dir);
-      if (first === null || wait.aborted || !store.fence) return first;
-      // `flush()` answers for a write after 30 s though it goes on (ADR-0358); the fence is its real end.
+      // `fence()` covers the writes before its call: the twin's, not what is written on beside them later.
+      const landed = store.fence?.();
+      // `flush()` answers for a write after 30 s though it goes on (ADR-0358): within the five minutes.
       let timer: ReturnType<typeof setTimeout> | undefined;
       let stop = () => {};
-      const enough = new Promise<void>((resolve) => {
-        stop = resolve;
-        timer = setTimeout(resolve, TWIN_SAVE_TIMEOUT_MS);
+      let over = false;
+      const enough = new Promise<string | null | undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), TWIN_SAVE_TIMEOUT_MS);
+        // A close asks once more: what has landed is kept.
+        stop = () => resolve(ask(dir));
         wait.addEventListener('abort', stop);
       });
-      await (host?.settle ?? Promise).race([store.fence(), enough]);
-      clearTimeout(timer);
-      wait.removeEventListener('abort', stop);
-      return ask(dir);
+      try {
+        const first = await ask(dir);
+        if (first === null || wait.aborted || !landed) return first;
+        const asked = await (host?.settle ?? Promise).race([
+          // Answered already, the store is not asked again: it may be another project's by then.
+          landed.then(() => (over ? undefined : ask(dir))),
+          enough,
+        ]);
+        return asked === undefined ? first : asked;
+      } finally {
+        over = true;
+        clearTimeout(timer);
+        wait.removeEventListener('abort', stop);
+      }
     },
     async refused(dir: string): Promise<void> {
       const known = before.get(dir);

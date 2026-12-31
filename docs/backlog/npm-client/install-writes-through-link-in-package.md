@@ -17,6 +17,9 @@ code: [packages/npm-client/src/linker.ts]
 - Node 24.16.0, npm 11.21.3, the same steps with `node_modules/.package-lock.json` removed: "up to date", the link and
   `mine` stay. With `npm install ms@2.1.0`: `mine` stays, `index.js` is a plain file.
 - Found in the review of #1535; `main` 51ad5fc96 has the same line.
+- Measured again 2026-12-31 on `main` 18887f8d88 beside npm 11.21.3, coi and no-coi, `node_modules/.package-lock.json`
+  deleted: the user's file holds the package's text; a link to nothing gets a file where it leads, in the `node_modules` of a
+  `file:` directory too (there a link to a file that exists is left alone). With the record trusted nothing is written.
 
 ## Question
 

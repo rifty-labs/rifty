@@ -54,9 +54,11 @@ export async function doInit(
   vfs: Vfs,
   ctx: CommandContext,
 ): Promise<number> {
-  const { fresh, gitdir } = await initAt(vfs, dir, async () =>
-    g.init(branch ?? (await g.getConfig('init.defaultBranch'))),
-  ).catch((error: unknown) => {
+  const { fresh, gitdir } = await initAt(vfs, dir, async () => {
+    // Read beside `-b` too: a config git cannot read stops it.
+    const fallback = await g.getConfig('init.defaultBranch');
+    return g.init(branch ?? fallback);
+  }).catch((error: unknown) => {
     if (!(error instanceof BranchNameError)) throw error;
     const what =
       branch === undefined

@@ -1,3 +1,4 @@
+import { bridgeCrossRealmPreview } from '@riftydev/net/page';
 import type { RuntimeEvent } from '@riftydev/runtime-js';
 import { SW_PING } from '@riftydev/service-worker';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -5,7 +6,13 @@ import { createSandboxPreviews } from './sandbox-previews.ts';
 
 // The page's side alone; the Service Worker that answers it: tests/no-coi/no-coi-ports-event.spec.ts.
 
-const turn = () => new Promise((resolve) => setImmediate(resolve));
+/** The files every bridge loads late came (#2065), then a turn. */
+const turn = async () => {
+  const bridge = bridgeCrossRealmPreview(1);
+  await bridge.files;
+  bridge.dispose();
+  await new Promise((resolve) => setImmediate(resolve));
+};
 
 describe('createSandboxPreviews', () => {
   /** What the Service Worker has not read yet: each its answer to one question. */
@@ -21,7 +28,10 @@ describe('createSandboxPreviews', () => {
         if (message.type === SW_PING) unread.push(() => transfer?.[0].postMessage('read'));
       },
     };
-    const serviceWorker = Object.assign(new EventTarget(), { controller });
+    const serviceWorker = Object.assign(new EventTarget(), {
+      controller,
+      getRegistration: async () => undefined,
+    });
     vi.stubGlobal('navigator', { serviceWorker });
     previews = createSandboxPreviews('token', (event: RuntimeEvent) => {
       if (event.type === 'ports') told.push(event.ports.map(({ port }) => port).join(' '));
