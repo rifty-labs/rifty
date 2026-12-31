@@ -1,6 +1,6 @@
 /** `git symbolic-ref <name>`: where a symbolic ref leads, through the others on the way. */
 import { absentOnProbe } from './exact-read-failures.ts';
-import type { GitFs } from './fs-adapter.ts';
+import { type GitFs, worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { isRef } from './ref-name.ts';
 import { MOST_READ, RULES, refsMeant, withoutEnd } from './refs.ts';
 import { gitdirOf } from './repo-config.ts';
@@ -27,11 +27,13 @@ async function shortened(repo: Repo, ref: string): Promise<string> {
  * too long).
  */
 export async function symbolicRef(
-  repo: Repo,
+  { fs, dir }: Repo,
   name: string,
   short: boolean,
 ): Promise<string | undefined | null> {
-  const gitdir = await gitdirOf(repo.fs, repo.dir);
+  // It reads what a `.git` file names.
+  const repo = { fs: worktreeLinksAsLeaves(fs, dir), dir };
+  const gitdir = await gitdirOf(repo.fs, dir);
   let ref = name;
   for (let read = 0; read < MOST_READ; read++) {
     if (ref !== 'HEAD' && !isRef(ref)) return null;
