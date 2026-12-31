@@ -67,6 +67,59 @@ require('node:fs').unlinkSync(__dirname + '/package.json');
 require('../a.cjs');
 ${WRITE}
 console.log('restored-relative', require('me'));`;
+// Read first by another way, gone for a request, back again: found holds, whoever read it.
+const BACK = `require('node:fs').unlinkSync(__dirname + '/package.json');
+require.resolve('a', { paths: [__dirname] });
+${WRITE}`;
+const READS: Record<string, string> = {
+  'loads-js': `require('./sub/y.js');`,
+  directory: `require('./sub');`,
+  'find-package-json': `require('node:module').findPackageJSON('./sub/x.cjs', __filename);`,
+};
+for (const [dir, read] of Object.entries(READS)) {
+  Object.assign(files, program(dir, BACK.replace(WRITE, '')));
+  files[`project/${dir}/sub/package.json`] = '{"name":"me","main":"./b.cjs","exports":"./b.cjs"}';
+  files[`project/${dir}/sub/y.js`] = 'module.exports = "y";';
+  files[`project/${dir}/main.cjs`] = `${read} require('./sub/x.cjs');`;
+}
+// Gone after it was read: the walk ends there still, and keeps no miss above it.
+Object.assign(files, program('above', ''));
+files['project/above/sub/deep/package.json'] = '{"name":"deep"}';
+files['project/above/sub/deep/z.cjs'] = `require.resolve('a', { paths: [__dirname] });
+${BACK.replace(WRITE, '')}`;
+files['project/above/sub/x.cjs'] = `require('./deep/z.cjs');`;
+files['project/above/main.cjs'] = `require('./sub/deep/z.cjs');
+require('node:fs').writeFileSync(__dirname + '/sub/package.json', '{"name":"me","exports":"./b.cjs"}');
+console.log('above', require('node:module').createRequire(__dirname + '/sub/z.cjs')('me'));`;
+// By a filename with `/../`: a `#` name where the package it leads to has no `imports`, a plain
+// request, and one after the miss was kept for the usual spelling.
+const spelledBy = (dir: string, first: string, ask: string): void => {
+  Object.assign(files, program(dir, ''));
+  files[`project/${dir}/sub/x.cjs`] = `const { createRequire } = require('node:module');
+const by = { spelled: createRequire(__dirname + '/../sub/q.cjs'), usual: createRequire(__dirname + '/z.cjs') };
+try { ${first} } catch {}
+${WRITE}
+console.log(${JSON.stringify(dir)}, by.${ask}('me'));`;
+};
+spelledBy('spelled-imports', `by.spelled('#a');`, 'usual');
+files['project/spelled-imports/package.json'] = '{"name":"root"}';
+spelledBy('spelled-plain', `by.spelled('../a.cjs');`, 'usual');
+spelledBy('spelled-after', `by.usual('#a');`, 'spelled');
+// What reads it before the module asks: the load of a `.js`, for its `type`; to resolve one does not.
+Object.assign(files, program('js', ''), program('resolved-js', ''));
+files['project/js/sub/x.js'] = files['project/js/sub/x.cjs'] as string;
+files['project/js/main.cjs'] = `require('./sub/x.js');`;
+files['project/resolved-js/sub/y.js'] = '';
+files['project/resolved-js/main.cjs'] = `require.resolve('./sub/y.js'); require('./sub/x.cjs');`;
+// A package installed after a `require` of it failed.
+Object.assign(files, program('installed', ''));
+files['project/installed/main.cjs'] = `const fs = require('node:fs');
+const late = () => { try { return require('late'); } catch (e) { return e.code; } };
+const before = late();
+fs.mkdirSync(__dirname + '/node_modules/late');
+fs.writeFileSync(__dirname + '/node_modules/late/package.json', '{"name":"late"}');
+fs.writeFileSync(__dirname + '/node_modules/late/index.js', 'module.exports = "late";');
+console.log('installed', before, late());`;
 
 const runs = [
   ...Object.keys(FIRST),
@@ -75,5 +128,13 @@ const runs = [
   'spelled-self',
   'restored',
   'restored-relative',
+  ...Object.keys(READS),
+  'above',
+  'spelled-imports',
+  'spelled-plain',
+  'spelled-after',
+  'js',
+  'resolved-js',
+  'installed',
 ].map((dir) => [`${dir}/main.cjs`]);
 export default mainHookCase(runs, files);
