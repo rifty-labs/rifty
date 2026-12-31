@@ -428,7 +428,7 @@ describe('in-realm case', () => {
       `setTimeout(() => {
          globalThis.__riftyCaseBoundsChild.turns++;
          console.log('child line');
-       }, 1250);`,
+       }, 1400);`,
     ],
   ])(
     'after the drain cap its same-realm child neither runs, prints nor exits in the next one: %s',

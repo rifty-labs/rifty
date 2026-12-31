@@ -123,18 +123,23 @@ export const IN_REALM_CASE_MS = 20_000;
 /**
  * Opened before a case of the shared realm (a Worker ends with its case). The returned step ends its
  * program, its children (SIGKILL), requests, timers and immediates: left there, they went on in the
- * next case's store, a child's late release ended its drain. What the host itself delivers still
- * comes: a promise (`crypto.subtle`), an `AbortSignal.timeout`, a message of a live port, the killed
- * child's `'exit'` to its parent's listener (host timers then).
+ * next case's store, a child's late release ended its drain. A child's end is told to no one: its
+ * parent's program is over, and a fork's end comes turns later, in the next case. What the host itself
+ * delivers still comes: a promise (`crypto.subtle`), an `AbortSignal.timeout`, a message of a live
+ * port, the `'end'` of a killed child's pipe (host timers then).
  */
 export function captureCaseWork(): () => void {
   const timers = captureTimerBoundary();
   const dropIo = captureSubmittedIo();
   const before = new Set(globalProcessManager.list());
   return () => {
-    for (const child of globalProcessManager.list())
-      if (!before.has(child) && child.exitCode === null && child.signalCode === null)
-        globalProcessManager.kill(child.pid, 'SIGKILL');
+    const left = globalProcessManager
+      .list()
+      .filter(
+        (child) => !before.has(child) && child.exitCode === null && child.signalCode === null,
+      );
+    for (const child of left) child.removeAllListeners();
+    for (const child of left) child.kill('SIGKILL');
     dropIo();
     clearTimersSince(timers);
     clearQueuedTurns();
