@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { SyncRpcDispatcher } from '@riftydev/kernel';
 import { computeIntegrity } from '@riftydev/npm-client';
 import type { FsSync, OpfsFsSync } from '@riftydev/vfs';
-import { dirname, resetSyncMirror } from '@riftydev/vfs/internal';
+import { dirname, replicaRetry, resetSyncMirror } from '@riftydev/vfs/internal';
 import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createPlaygroundProjectCatalog } from '../workbench/internal/playground-project-catalog.ts';
@@ -59,13 +59,22 @@ function disk() {
   let why = '';
   let gate: Promise<void> | null = null;
   let open = () => {};
+  let onBatch: (paths: readonly string[]) => void = () => {};
+  const batches: string[][] = [];
   const directory = nativeReplica(async (step, size) => {
     if (step !== 'segment.write') return;
+    onBatch(batches.at(-1) ?? []);
     await gate;
     if (size > room) throw new DOMException(why, 'QuotaExceededError');
-  });
+  }, batches);
   return {
     directory,
+    /** The paths of each batch written, refused ones too. */
+    batches,
+    /** Runs as the disk is given a batch, before it answers. */
+    onBatch: (run: typeof onBatch) => {
+      onBatch = run;
+    },
     limit: (bytes: number, message = 'no room on the disk') => {
       room = bytes;
       why = message;
@@ -583,6 +592,7 @@ it('gives a disk that never answers up at five minutes', async () => {
   }
 });
 
+const ofCache = (path: string) => path.includes('/.twin+') || path.includes('/.rifty-twins+');
 const turns = async (count = 20) => {
   for (let turn = 0; turn < count; turn++) await new Promise((next) => setImmediate(next));
 };
@@ -625,10 +635,20 @@ it('saves a small rewrite of a file the disk refused before, that shared the ref
   expect(await failed(one.fsSync)).toBe(1);
   const served = holdAtTarball(files, one);
   const refused = expect(one.load()).rejects.toThrow(/no room on the disk/);
-  await inOneBatch(files, storeOf(one), served, () => {
-    one.authority.writeFileSync(again, encoder.encode('rewritten'));
-  });
+  let release = () => {};
+  await inOneBatch(
+    files,
+    storeOf(one),
+    served,
+    () => {
+      // Only a barrier starts a batch now: the package's own.
+      release = one.fsSync.holdSaving();
+      one.authority.writeFileSync(again, encoder.encode('rewritten'));
+    },
+    () => release(),
+  );
   await refused;
+  expect(files.batches.some((paths) => paths.includes(again) && paths.some(ofCache))).toBe(true);
   expect(await failed(one.fsSync)).toBe(0);
   await one.leave();
 
@@ -680,7 +700,14 @@ it('gives the package once it has landed, though a write queued before its repor
   });
   await cacheWritten(storeOf(one));
   await turns();
+  let reported = false;
+  const report1 = one.fsSync.flush().then(() => {
+    reported = true;
+  });
+  await turns();
   one.authority.writeFileSync(`${dirname(one.main)}/beside`, encoder.encode('beside'));
+  expect(reported).toBe(false);
+  await report1;
   await pastReport(one.fsSync, loading);
   files.resumeOne();
   // Its own report waits for the write beside, at most its report time.
@@ -723,6 +750,370 @@ it('gives a disk that never answers up at five minutes from the ask, its report 
     expect(answer).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
     expect(answer).toMatch(/did not settle/);
+  } finally {
+    vi.useRealTimers();
+  }
+  files.drop();
+  fsSync.closeAll();
+});
+
+// What the writing again may not do: lose what the disk had, or what is written meanwhile, or go on for ever.
+const MB = 1024 * 1024;
+/** The refused batch of a package and of `writes`; `again` runs as each batch after it is given to the disk. */
+async function refusedWith(
+  files: ReturnType<typeof disk>,
+  one: Awaited<ReturnType<typeof page>>,
+  writes: () => void,
+  again: (paths: readonly string[], batch: number) => void = () => {},
+) {
+  const served = holdAtTarball(files, one);
+  const refused = expect(one.load()).rejects.toThrow(/no room on the disk/);
+  let batch = 0;
+  await inOneBatch(files, storeOf(one), served, writes, () =>
+    files.onBatch((paths) => again(paths, ++batch)),
+  );
+  return { refused, batches: () => batch };
+}
+const unsaved = async (fs: OpfsFsSync) =>
+  (await fs.flush()).failures.map((failure) => failure.path).sort();
+async function reopened(files: ReturnType<typeof disk>, one: Awaited<ReturnType<typeof page>>) {
+  files.onBatch(() => {});
+  one.fsSync.closeAll();
+  resetSyncMirror();
+  return (await installOpfsFs(files.directory, { layout: 'replica' })).fsSync;
+}
+
+it.each(['renamed', 'copied and removed'] as const)(
+  'keeps on the disk a big file %s in the refused batch, that does not fit again',
+  async (how) => {
+    const files = disk();
+    const one = await page(files);
+    const root = dirname(dirname(one.main));
+    const bytes = new Uint8Array(MB / 2).fill(7);
+    one.authority.writeFileSync(`${root}/dump`, bytes);
+    expect(await failed(one.fsSync)).toBe(0);
+    const { refused } = await refusedWith(files, one, () => {
+      files.limit(MB / 4);
+      if (how === 'renamed') one.authority.renameSync(`${root}/dump`, `${root}/moved`);
+      else {
+        one.authority.writeFileSync(`${root}/moved`, bytes);
+        one.authority.rmSync(`${root}/dump`, {});
+      }
+      one.authority.writeFileSync(`${root}/small`, encoder.encode('small'));
+    });
+    await refused;
+    expect(await unsaved(one.fsSync)).toEqual([`${root}/dump`, `${root}/moved`]);
+    const later = await reopened(files, one);
+    expect(Buffer.compare(later.readFileBytesSync(`${root}/dump`), bytes)).toBe(0);
+    expect(text(later, `${root}/small`)).toBe('small');
+    later.closeAll();
+  },
+);
+
+it('saves a move of the refused batch, small beside a file too big for the disk', async () => {
+  const files = disk();
+  const one = await page(files);
+  const root = dirname(dirname(one.main));
+  one.authority.writeFileSync(`${root}/data`, encoder.encode('old'));
+  expect(await failed(one.fsSync)).toBe(0);
+  const { refused } = await refusedWith(files, one, () => {
+    files.limit(MB);
+    one.authority.writeFileSync(`${root}/data.tmp`, encoder.encode('new'));
+    one.authority.renameSync(`${root}/data.tmp`, `${root}/data`);
+    one.authority.writeFileSync(`${root}/big`, new Uint8Array(2 * MB));
+  });
+  await refused;
+  one.authority.rmSync(`${root}/big`, {});
+  const later = await reopened(files, one);
+  expect(text(later, `${root}/data`)).toBe('new');
+  later.closeAll();
+});
+
+it.each([
+  ['before the package', 'written'],
+  ['before the package', 'synced'],
+  ['with the package', 'written'],
+] as const)(
+  'saves what is written while the batch is written again, a big file refused %s; %s',
+  async (when, how) => {
+    const files = disk();
+    const one = await page(files);
+    const root = dirname(dirname(one.main));
+    const big = () => one.authority.writeFileSync(`${root}/big`, new Uint8Array(2 * MB));
+    files.limit(MB);
+    if (when === 'before the package') {
+      big();
+      expect(await failed(one.fsSync)).toBe(1);
+    }
+    let edits = 0;
+    const { refused } = await refusedWith(
+      files,
+      one,
+      () => {
+        if (when === 'with the package') big();
+        one.authority.writeFileSync(`${root}/data.db`, encoder.encode('new'));
+      },
+      (paths) => {
+        // Each time the project's files go to the disk, whichever batch it is.
+        if (edits > 9 || !paths.some((path) => /\/(data\.db|big)$/.test(path))) return;
+        one.authority.writeFileSync(`${root}/edit-${edits++}`, encoder.encode('edit'));
+        if (how === 'written') return;
+        try {
+          one.fsSync.syncFile(`${root}/data.db`, true);
+        } catch {
+          // EIO while the file is unsaved: the program's to hear.
+        }
+      },
+    );
+    await refused;
+    expect(edits).toBeGreaterThan(0);
+    one.authority.writeFileSync(`${root}/after`, encoder.encode('after'));
+    expect(await unsaved(one.fsSync)).toEqual([`${root}/big`]);
+    const later = await reopened(files, one);
+    expect(text(later, `${root}/data.db`)).toBe('new');
+    for (let i = 0; i < edits; i++) expect(text(later, `${root}/edit-${i}`)).toBe('edit');
+    expect(text(later, `${root}/after`)).toBe('after');
+    later.closeAll();
+  },
+);
+
+it('saves a small file written again alone, though a big one of the program shares that batch too', async () => {
+  const files = disk();
+  const one = await page(files);
+  const root = dirname(dirname(one.main));
+  const big = (name: string) =>
+    one.authority.writeFileSync(`${root}/${name}`, new Uint8Array(2 * MB));
+  let shared = false;
+  const { refused } = await refusedWith(
+    files,
+    one,
+    () => {
+      files.limit(MB);
+      one.authority.writeFileSync(`${root}/data.db`, encoder.encode('new'));
+      big('big');
+    },
+    (paths) => {
+      if (paths.some(ofCache)) return;
+      const has = (name: string) => paths.includes(`${root}/${name}`);
+      // `more` goes by itself after the first batch written again; behind it `most`, with `data.db`.
+      if (has('data.db') && has('big')) big('more');
+      else if (has('more') && !has('data.db')) big('most');
+      shared ||= has('data.db') && has('most') && !has('big');
+    },
+  );
+  await refused;
+  expect(shared).toBe(true);
+  expect(await unsaved(one.fsSync)).toEqual(['big', 'more', 'most'].map((at) => `${root}/${at}`));
+  one.fsSync.closeAll();
+});
+
+it('asks a full disk a few times, not once a file', async () => {
+  const files = disk();
+  const one = await page(files);
+  const root = dirname(dirname(one.main));
+  const { refused, batches } = await refusedWith(files, one, () => {
+    files.limit(0);
+    for (let i = 0; i < 200; i++) one.authority.writeFileSync(`${root}/f${i}`, encoder.encode('x'));
+  });
+  await refused;
+  // Halves: about log2 of the files, the cache's removed ones among them. A batch a file: 200 and more.
+  expect(batches()).toBeLessThan(40);
+  one.fsSync.closeAll();
+});
+
+it('saves a small file though the batch written again is refused past the report time', async () => {
+  const files = disk();
+  const one = await page(files, REPORT_MS);
+  const root = dirname(dirname(one.main));
+  let held = false;
+  const { refused } = await refusedWith(
+    files,
+    one,
+    () => {
+      files.limit(MB);
+      one.authority.writeFileSync(`${root}/data.db`, encoder.encode('new'));
+      one.authority.writeFileSync(`${root}/big`, new Uint8Array(2 * MB));
+    },
+    (paths) => {
+      if (held || !paths.includes(`${root}/data.db`) || paths.some(ofCache)) return;
+      held = true;
+      files.pause();
+      setTimeout(files.resume, 2 * REPORT_MS);
+    },
+  );
+  await refused;
+  await one.fsSync.fence();
+  expect(held).toBe(true);
+  expect(await unsaved(one.fsSync)).toEqual([`${root}/big`]);
+  one.fsSync.closeAll();
+});
+
+it('does not hold the closing of a project while the batch is written again on a silent disk', async () => {
+  const files = disk();
+  const one = await page(files, REPORT_MS);
+  const root = dirname(dirname(one.main));
+  let silent = () => {};
+  const paused = new Promise<void>((resolve) => {
+    silent = resolve;
+  });
+  const { refused } = await refusedWith(
+    files,
+    one,
+    () => {
+      files.limit(MB);
+      one.authority.writeFileSync(`${root}/data.db`, encoder.encode('new'));
+    },
+    (paths) => {
+      if (!paths.includes(`${root}/data.db`) || paths.some(ofCache)) return;
+      files.pause();
+      silent();
+    },
+  );
+  await paused;
+  await one.closeTwins();
+  await refused;
+  files.onBatch(() => {});
+  files.resume();
+  await one.fsSync.fence();
+  await one.leave();
+});
+
+/** The disk's side alone, the order of its calls the test's. */
+async function side(files: ReturnType<typeof disk>) {
+  const { fsSync } = await installOpfsFs(files.directory, {
+    layout: 'replica',
+    ioReportTimeoutMs: REPORT_MS,
+  });
+  const save = () =>
+    twinSave(
+      {
+        flush: () => fsSync.flush(),
+        fence: () => fsSync.fence(),
+        retryReplica: replicaRetry(fsSync),
+        lstatSync: (path) => fsSync.lstatSync(path),
+      },
+      '/.rifty-twins+',
+    );
+  return { fsSync, save, signal: new AbortController().signal };
+}
+
+it('empties the refused cache though a big file shares the batch of its removal', async () => {
+  const files = disk();
+  const { fsSync, save: make, signal } = await side(files);
+  const save = make();
+  const dir = '/.rifty-twins+x';
+  fsSync.mkdirSync(dir);
+  expect(await save.flush(dir, signal)).toBeNull();
+  files.limit(MB);
+  fsSync.writeFileSync(`${dir}/package`, new Uint8Array(2 * MB));
+  expect(await save.flush(dir, signal)).toMatch(/no room/);
+  fsSync.writeFileSync('/big', new Uint8Array(2 * MB));
+  fsSync.rmSync(dir, { recursive: true });
+  fsSync.mkdirSync(dir);
+  await save.refused(dir);
+  expect(await unsaved(fsSync)).toEqual(['/big']);
+  fsSync.closeAll();
+});
+
+it('saves the small file of one refused cache beside the big one of another', async () => {
+  const files = disk();
+  const { fsSync, save: make, signal } = await side(files);
+  const save = make();
+  const [a, b] = ['/.rifty-twins+a', '/.rifty-twins+b'] as const;
+  for (const dir of [a, b]) {
+    fsSync.mkdirSync(dir);
+    expect(await save.flush(dir, signal)).toBeNull();
+  }
+  files.limit(MB);
+  fsSync.writeFileSync('/small', encoder.encode('small'));
+  fsSync.writeFileSync(`${a}/package`, new Uint8Array(2 * MB));
+  expect(await save.flush(a, signal)).toMatch(/no room/);
+  // `b` begins once `small` is refused: to it `small` was unsaved before.
+  expect(await save.flush(b, signal)).toBeNull();
+  fsSync.writeFileSync('/big', new Uint8Array(2 * MB));
+  fsSync.writeFileSync(`${b}/package`, new Uint8Array(2 * MB));
+  expect(await save.flush(b, signal)).toMatch(/no room/);
+  for (const dir of [a, b]) {
+    fsSync.rmSync(dir, { recursive: true });
+    fsSync.mkdirSync(dir);
+  }
+  await Promise.all([save.refused(b), save.refused(a)]);
+  expect(await unsaved(fsSync)).toEqual(['/big']);
+  fsSync.closeAll();
+});
+
+// The rows below: the bound on the supplied clock alone. No gate waits five real minutes, and the bound is no knob.
+it('answers at five minutes though the package has landed and a write beside it is held', async () => {
+  const files = disk();
+  const { fsSync, save, signal } = await side(files);
+  const dir = '/.rifty-twins+x';
+  fsSync.mkdirSync(dir);
+  expect(await failed(fsSync)).toBe(0);
+  files.pause();
+  fsSync.writeFileSync(`${dir}/package`, encoder.encode('package'));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    let answer: string | null | undefined;
+    void save()
+      .flush(dir, signal)
+      .then((value) => {
+        answer = value;
+      });
+    expect(await failed(fsSync)).toBe(1);
+    await vi.advanceTimersByTimeAsync(299_999);
+    fsSync.writeFileSync('/beside', encoder.encode('beside'));
+    const landed = fsSync.fence();
+    files.resumeOne();
+    files.pause();
+    await Promise.race([landed, turns(5)]);
+    expect(answer).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(answer).toBeDefined();
+  } finally {
+    vi.useRealTimers();
+  }
+  files.drop();
+  fsSync.closeAll();
+});
+
+it.each([
+  ['a disk that refused, then fell silent', 300_000],
+  ['a disk given up already', 0],
+] as const)('gives the writing again up: %s', async (_which, ms) => {
+  const files = disk();
+  const { fsSync, save: make, signal } = await side(files);
+  const dir = '/.rifty-twins+x';
+  fsSync.mkdirSync(dir);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const save = make();
+    expect(await save.flush(dir, signal)).toBeNull();
+    files.limit(MB);
+    if (ms === 0) files.pause();
+    fsSync.writeFileSync(`${dir}/package`, new Uint8Array(2 * MB));
+    fsSync.writeFileSync('/data.db', encoder.encode('new'));
+    const said = save.flush(dir, signal);
+    if (ms === 0) {
+      expect(await failed(fsSync)).toBeGreaterThan(0);
+      await turns();
+      await vi.advanceTimersByTimeAsync(300_000);
+    }
+    expect(await said).toMatch(ms === 0 ? /did not settle/ : /no room/);
+    if (ms > 0) files.pause();
+    fsSync.rmSync(dir, { recursive: true });
+    let ended = false;
+    void save.refused(dir).then(() => {
+      ended = true;
+    });
+    expect(await failed(fsSync)).toBeGreaterThan(0);
+    if (ms > 0) {
+      await vi.advanceTimersByTimeAsync(ms - 1);
+      await turns();
+      expect(ended).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    await turns();
+    expect(ended).toBe(true);
   } finally {
     vi.useRealTimers();
   }
