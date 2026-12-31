@@ -1,0 +1,1 @@
+- The embedding guide and example name a mirror behind `/npm-registry/` as `packageAcquisition.registryOrigin` (from `RIFTY_REGISTRY_TARGET`, when it is an origin without a path), so its tarballs go through the proxy too; the packed consumer proves it on a mirror without CORS.

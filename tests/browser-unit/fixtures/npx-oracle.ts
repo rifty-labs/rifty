@@ -40,9 +40,13 @@ export const cases = [
   'PATH=/custom:$PATH:/custom npx probe',
   'npx --no-install -- probe --flag',
   'npx @local/cli',
+  'npx options "a b"',
+  'npx @local/options',
+  'npx script "a b"',
   "sh -c 'npx probe'",
   'npm run inner',
   'node shell.cjs',
+  'node shell.cjs options',
   'node direct.cjs',
   'node link-own.cjs && cd own-link && npx probe',
   'cd sub && npx probe',
@@ -97,16 +101,26 @@ export const files: Record<string, string> = {
   'mono/ws/a/sub/keep': '',
   'node_modules/@local/cli/package.json':
     '{"name":"@local/cli","version":"1.0.0","bin":{"probe":"probe.js"}}',
+  // Node options on the `#!` line, and a program of sh.
+  'node_modules/@local/options/package.json':
+    '{"name":"@local/options","version":"1.0.0","bin":{"options":"cli.js"}}',
+  'node_modules/.bin/options':
+    "#!/usr/bin/env -S node --no-warnings --require ./setup.cjs --import ./setup.mjs\nimport('../../probe.cjs');\n",
+  'node_modules/.bin/script': '#!/bin/sh\nnode probe.cjs "$0" "$@"\n',
+  'setup.cjs': "globalThis.setup = ['require'];",
+  'setup.mjs': "globalThis.setup.push('import');",
   'node_modules/.bin/probe': "#!/usr/bin/env node\nimport('../../probe.cjs');\n",
-  'shell.cjs': `require('node:child_process').exec('npx probe', (err, out) => { if(err) throw err; process.stdout.write(out) })`,
+  'shell.cjs': `require('node:child_process').exec('npx ' + (process.argv[2] ?? 'probe'), (err, out) => { if(err) throw err; process.stdout.write(out) })`,
   'direct.cjs': `require('node:child_process').execFile('npx', ['probe'], { cwd: 'own' }, (err, out) => { if(err) throw err; process.stdout.write(out) })`,
   'link-own.cjs': "require('node:fs').symlinkSync('own','own-link')",
   'probe.cjs': `const env = process.env;
-const row = {cwd:process.cwd()};
+const row = {cwd:process.cwd(),args:process.argv.slice(2).join('|'),execArgv:process.execArgv.join(' '),setup:String(globalThis.setup)};
 for(const key of Object.keys(env)){
   if(/^(PATH$|PWD$|npm_|INIT_CWD$|NODE$)/.test(key)) row[key]=env[key];
 }
 console.log(JSON.stringify(row));
+// Without COI the next command has the same globals.
+delete globalThis.setup;
 if(process.argv[2]==='fail')process.exitCode=23;`,
 };
 export function measured(exit: number | null, out: string) {

@@ -24,7 +24,7 @@ import type {
   Program,
   VariableDeclaration,
 } from 'acorn';
-import { parse } from 'acorn';
+import { parse } from './acorn-parse.ts';
 import { isOneFunction } from './compile-function.ts';
 import {
   boundNames,

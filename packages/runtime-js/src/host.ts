@@ -1,4 +1,5 @@
 import { type RuntimeFs, abortedBy, createRuntimeFs, deserializeRuntimeError } from './host-fs.ts';
+import { type OwnerEnding, requestStop } from './host-fs.ts';
 export type { RuntimeFs } from './host-fs.ts';
 import type { RuntimeEvent } from './runtime-event.ts';
 export type { RuntimeEvent } from './runtime-event.ts';
@@ -137,10 +138,7 @@ export interface ToolchainRuntimeController extends RuntimeController {
   /** As after `dispose()`, calls reject and refuse; the Worker runs on for `ending` only. */
   close(): void;
   /** What lets the Worker go. Its `flush` may be the last thing it does: then `ended` has the answer. */
-  readonly ending: Pick<RuntimeFs, 'stat' | 'flush'> & {
-    /** Once the Worker ended itself: whether all it held is on disk. */
-    readonly ended: Promise<boolean>;
-  };
+  readonly ending: OwnerEnding;
 }
 
 interface PendingEval {
@@ -777,6 +775,11 @@ function createRuntimeController(
           true,
         ),
       ),
+      // Behind the calls made before it: a project's file call waits the same readiness before it is sent.
+      stopGuest: async (within) => {
+        await toolchainReady;
+        return requestStop(requestFs({ op: 'stop', within, id: nextId++ }, true));
+      },
       ended,
     },
     async restoreToolchainState(state) {

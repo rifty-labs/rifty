@@ -1,6 +1,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { dirname } from '@riftydev/vfs/internal';
 import type { Program } from 'acorn';
+import { setModuleParent } from '../builtins/module.ts';
 import { HostFunction } from '../internal/host-function.ts';
 import { callNoting, rethrow } from '../internal/throw-place.ts';
 import { keepSourceMap } from '../source-maps/index.ts';
@@ -39,7 +40,6 @@ const setPrototypeOf = Object.setPrototypeOf;
 const arrayIndexOfPrimordial = Array.prototype.indexOf;
 const arraySplicePrimordial = Array.prototype.splice;
 const jsonStringifyPrimordial = JSON.stringify;
-const objectDefinePropertyPrimordial = Object.defineProperty;
 const reflectApplyPrimordial = Reflect.apply;
 const stringIndexOfPrimordial = String.prototype.indexOf;
 const stringLastIndexOfPrimordial = String.prototype.lastIndexOf;
@@ -263,15 +263,8 @@ function initialiseCjsRecord(
   record.filename = identity.filename;
   record.path = identity.path;
   record.paths = deps.nodeModulePaths(dirname(identity.filename)) as string[];
-  // Node reaches `module.parent` through a deprecated accessor on
-  // `Module.prototype`, so it is readable (nodemon walks it) but never an own
-  // enumerable key.
-  objectDefinePropertyPrimordial(record, 'parent', {
-    value: parent,
-    writable: true,
-    enumerable: false,
-    configurable: true,
-  });
+  // Node's `module.parent` is `Module.prototype`'s accessor over this slot, never an own key.
+  setModuleParent(record, parent);
   record.children = [];
   record.loaded = false;
   record.exports = {};
@@ -396,7 +389,7 @@ export function executeCjs(
   const moduleObject = initialiseCjsRecord(record, deps, asMain === undefined ? parent : null);
   cache[resolved.id] = moduleObject;
   // Node: a module `import` made has no parent, whoever runs it.
-  if (deps.published(resolved, moduleObject)) record.parent = undefined;
+  if (deps.published(resolved, moduleObject)) setModuleParent(record, undefined);
   asMain?.onMain(moduleObject);
   record.state = 'loading';
   if (asMain === undefined) attachCjsChild(parent, moduleObject);

@@ -35,6 +35,7 @@ export const ON_PURPOSE = {
   'packages/workbench/src/workers/no-coi-owner-close.ts close': BOOT,
   'packages/workbench/src/workers/no-coi-owner-core.ts addEventListener': BOOT,
   'packages/workbench/src/workers/no-coi-owner-core.ts postMessage': BOOT,
+  'packages/workbench/src/workers/no-coi-owner-stop.ts postMessage': BOOT,
   'packages/workbench/src/workers/no-coi-worker.ts name': BOOT,
   'packages/workbench/src/workers/no-coi-worker.ts reportError': BOOT,
 };
