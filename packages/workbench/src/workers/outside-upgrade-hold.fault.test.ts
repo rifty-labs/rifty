@@ -1,6 +1,7 @@
 /**
- * The client's end of an upgrade to a server outside, over the host's `WebSocket` (Node 24's here): what
- * holds its process and what is left of it once it is gone (C34). The npm `ws` server on this host's
+ * The client's end of an upgrade to a server outside, over the host's `WebSocket` (Node 24's here, the
+ * realm's keepalive installed as a Worker's): it holds the loop with one ref, `unref()`/`ref()` turn that
+ * one, and every way it ends takes it back once, never another's (C34). The npm `ws` server on this host's
  * non-loopback address; the order of events is its hold, not a clock.
  */
 import { type EventEmitter, once } from 'node:events';
@@ -9,9 +10,10 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import type { Duplex } from 'node:stream';
-import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
-import { openHandles, portsHoldLoop } from '../registry.ts';
-import http from './index.ts';
+import { http } from '@riftydev/net';
+import { installHostAsyncKeepalive } from '@riftydev/runtime-js';
+import { activeRefs, ref, unref } from '@riftydev/runtime-js/internal';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 
 interface Peer {
   readonly _socket: Duplex;
@@ -34,6 +36,8 @@ interface Upgraded extends EventEmitter {
   resume(): this;
 }
 
+const { WebSocket } = globalThis;
+const own = [WebSocket.prototype, Object.getOwnPropertyDescriptors(WebSocket.prototype)] as const;
 const server = createServer();
 const wss = new WebSocketServer({ noServer: true });
 /** The server's side of each connection, in order: the peer, or the socket of an unanswered upgrade. */
@@ -43,6 +47,8 @@ let answer = true;
 let host = '';
 let port = 0;
 beforeAll(async () => {
+  // rifty's own sockets take their class from a realm's keepalive on its global (`hostWebSocket`).
+  installHostAsyncKeepalive(globalThis as never);
   host =
     Object.values(networkInterfaces())
       .flat()
@@ -60,7 +66,10 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, host, resolve));
   port = (server.address() as AddressInfo).port;
 });
+// Another's ref, as a timer's: an end taken twice would take it.
+beforeEach(() => ref());
 afterEach(() => {
+  unref();
   answer = true;
   for (const peer of wss.clients) peer.terminate();
 });
@@ -68,6 +77,8 @@ afterAll(async () => {
   await new Promise<void>((resolve) => wss.close(() => resolve()));
   server.closeAllConnections();
   await new Promise<void>((resolve) => server.close(() => resolve()));
+  globalThis.WebSocket = WebSocket;
+  Object.defineProperties(own[0], own[1]);
 });
 
 const arrival = (): Promise<{ peer?: Peer; socket: Duplex }> => {
@@ -89,9 +100,9 @@ function dial(): ReturnType<typeof http.request> {
   });
 }
 
-/** An upgraded socket, the server's side of it, and the handles open before it. */
-async function open(): Promise<{ socket: Upgraded; peer: Peer; before: Set<unknown> }> {
-  const before = new Set(openHandles());
+/** An upgraded socket, the server's side of it, and the refs held before it. */
+async function open(): Promise<{ socket: Upgraded; peer: Peer; before: number }> {
+  const before = await refs();
   const req = dial();
   const upgraded = once(req, 'upgrade') as Promise<[unknown, Upgraded]>;
   req.end();
@@ -101,25 +112,33 @@ async function open(): Promise<{ socket: Upgraded; peer: Peer; before: Set<unkno
   return { socket, peer: side.peer as Peer, before };
 }
 
-/** Not `once()`: that rejects at an `'error'`, which Node 24's `WebSocket` tells of one gone without a Close. */
-const closing = (socket: Upgraded) => new Promise<void>((resolve) => socket.once('close', resolve));
+/** The refs held once the turns queued so far are done: ticks and deferred tasks hold theirs meanwhile. */
+async function refs(): Promise<number> {
+  for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setImmediate(resolve));
+  return activeRefs();
+}
 
-const added = (before: Set<unknown>) => openHandles().filter((handle) => !before.has(handle));
+/** Not `once()`: that rejects at an `'error'`. */
+const closing = (socket: EventEmitter) =>
+  new Promise<void>((resolve) => socket.once('close', resolve));
 
-it('an open one holds the process; unref() and ref() toggle that', async () => {
+it('an open one holds with one ref; unref() and ref() turn that one', async () => {
   const { socket, peer, before } = await open();
-  expect(portsHoldLoop(before)).toBe(true);
+  expect(await refs()).toBe(before + 1);
   socket.unref();
-  expect(portsHoldLoop(before)).toBe(false);
+  socket.unref();
+  expect(await refs()).toBe(before);
   socket.ref();
-  expect(portsHoldLoop(before)).toBe(true);
+  socket.ref();
+  expect(await refs()).toBe(before + 1);
   const closed = closing(socket);
+  const gone = closing(peer._socket);
   peer.terminate();
-  await closed;
-  expect(added(before)).toEqual([]);
+  await Promise.all([closed, gone]);
+  expect(await refs()).toBe(before);
 });
 
-it('unref()ed, closed by the server meanwhile: nothing of it is left', async () => {
+it('unref()ed, closed by the server meanwhile: its end takes nothing', async () => {
   const { socket, peer, before } = await open();
   socket.unref();
   // A Close of the server, answered as the npm `ws` client does (masked, its key 0).
@@ -128,53 +147,67 @@ it('unref()ed, closed by the server meanwhile: nothing of it is left', async () 
       socket.end(Buffer.from([0x88, 0x82, 0, 0, 0, 0, 0x03, 0xe8]));
   });
   const closed = closing(socket);
+  const gone = closing(peer._socket);
   peer.close(1000, 'bye');
-  await closed;
-  expect(added(before)).toEqual([]);
+  await Promise.all([closed, gone]);
+  expect(await refs()).toBe(before);
 });
 
 // Node 24's `WebSocket` closed while connecting leaves its TCP connection open (undici 7): the server's side is not read.
-it('destroy() while the server holds the handshake: nothing holds, nothing is left', async () => {
+it('destroy() while the server holds the handshake: no ref left', async () => {
   answer = false;
-  const before = new Set(openHandles());
+  const before = await refs();
   const req = dial();
-  req.on('upgrade', () => {
-    throw new Error('upgraded');
-  });
   const failed = once(req, 'error') as Promise<[Error]>;
   req.end();
   const { socket: side } = await arrival();
-  const closed = new Promise((resolve) => req.once('close', resolve));
+  const closed = closing(req);
   req.destroy();
-  expect(portsHoldLoop(before)).toBe(false);
   expect((await failed)[0].message).toBe('socket hang up');
   await closed;
+  expect(await refs()).toBe(before);
   side.destroy();
-  expect(added(before)).toEqual([]);
 });
 
-it('end() twice: one close, the native socket closed, nothing left', async () => {
+it('end() twice: held until the server answers, then no ref left', async () => {
   const { socket, peer, before } = await open();
-  const gone = once(peer._socket, 'close');
+  const gone = closing(peer._socket);
   let closes = 0;
   socket.on('close', () => closes++);
+  // Its Close read once the hold is seen.
+  peer._socket.pause();
   socket.resume().end();
   socket.end();
+  expect(await refs()).toBe(before + 1);
+  peer._socket.resume();
   await closing(socket);
   await gone;
   expect(closes).toBe(1);
-  expect(added(before)).toEqual([]);
+  expect(await refs()).toBe(before);
 });
 
-it('destroy() of one whose server reads nothing: released at once, the native closes once it reads', async () => {
+it('destroy() of one whose server reads nothing: its ref back at once, once', async () => {
   const { socket, peer, before } = await open();
   peer._socket.pause();
-  const gone = once(peer._socket, 'close');
+  const gone = closing(peer._socket);
   const closed = closing(socket);
   socket.destroy();
-  expect(portsHoldLoop(before)).toBe(false);
+  socket.destroy();
+  // Node's `ref()` of a destroyed socket holds nothing.
+  socket.ref();
+  expect(await refs()).toBe(before);
   await closed;
-  expect(added(before)).toEqual([]);
   peer._socket.resume();
   await gone;
+  expect(await refs()).toBe(before);
+});
+
+it('the server gone without a Close: no ref left', async () => {
+  const { socket, peer, before } = await open();
+  const closed = closing(socket);
+  const gone = closing(peer._socket);
+  peer.terminate();
+  await Promise.all([closed, gone]);
+  socket.ref();
+  expect(await refs()).toBe(before);
 });

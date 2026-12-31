@@ -1,1 +1,1 @@
-- Parity: an `http` case's drain counts what its servers and sockets hold of the loop (`portsHoldLoop`), as a product Worker's does. New fixture: the npm `ws` 7.5.16 and 8.23.4 original tarballs (C34).
+- Parity: the npm `ws` 7.5.16 and 8.23.4 original tarballs as a fixture (`fixtures/npm/ws`) (C34).

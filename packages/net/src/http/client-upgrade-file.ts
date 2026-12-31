@@ -331,8 +331,8 @@ export function clientUpgrades({
         }
       }
     };
-    // Its hold, not the browser's socket: that one may wait for a server that reads nothing.
-    const handle = new LoopHandle();
+    // The socket's hold, not the browser's socket's life: that one may wait for a server that reads nothing.
+    const handle = native.hold;
     const socket = new WebSocketClientSocket({
       cid,
       handle,
@@ -346,7 +346,7 @@ export function clientUpgrades({
     const cleanup = (): void => {
       if (closed) return;
       closed = true;
-      handle.end();
+      handle?.end();
       native.removeEventListener('open', onOpen);
       native.removeEventListener('message', onMessage);
       native.removeEventListener('close', onClose);

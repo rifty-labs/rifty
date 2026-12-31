@@ -1,7 +1,7 @@
 import { Buffer, Duplex, NotImplementedError, deferTask, unpooledConcat } from '@riftydev/io';
 import { unpooledCopy } from '@riftydev/io';
 import { bindFrame, clearTimeout, setTimeout } from '@riftydev/io/internal';
-import type { LoopHandle } from '../registry.ts';
+import type { SocketHold } from '@riftydev/io/internal';
 import type { WsMessage } from '../ws/in-process.ts';
 import { parseError } from './client-headers.ts';
 import { handleCompletion, peerEOF, responseTick } from './client-socket.ts';
@@ -46,7 +46,8 @@ export interface WebSocketUpgradeSocketOptions extends WebSocketClientSocketOpti
 
 export interface WebSocketClientSocketOptions {
   readonly cid: string;
-  readonly handle?: LoopHandle;
+  /** What holds its process (`LoopHandle`; outside, the host socket's own). */
+  readonly handle?: SocketHold;
   readonly maxPayload?: number;
   readonly sendBridgeFrame: (frame: WebSocketBridgeFrame) => void;
   /** The client's FIN before any Close: what its connection has of one (the host's `WebSocket` closes). */
@@ -75,7 +76,7 @@ interface Bridge {
   readonly cid: string;
   readonly send: (frame: WebSocketBridgeFrame) => void;
   readonly maxPayload: number;
-  readonly handle: LoopHandle | undefined;
+  readonly handle: SocketHold | undefined;
   readonly shutdown: (() => void) | undefined;
   closeSent: boolean;
   fragments: FragmentedMessage | null;

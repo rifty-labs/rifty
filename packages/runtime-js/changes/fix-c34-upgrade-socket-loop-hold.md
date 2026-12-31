@@ -1,1 +1,1 @@
-- rifty's own outside WebSocket (an `http.request` upgrade) no longer counts in the hold of the program's global `WebSocket`; it is closed at the program's death as that one is (C34).
+- rifty's own outside WebSocket (an `http.request` upgrade) takes the unwrapped platform class: it holds the loop with its own ref, which its socket turns (`ref()`/`unref()`, its end), not the program's global `WebSocket` hold; it is closed at the program's death as that one is (C34).

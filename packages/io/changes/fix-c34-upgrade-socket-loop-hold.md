@@ -1,1 +1,1 @@
-- `captureHostWebSocket(Host)` takes the class rifty's own sockets use; the realm's keepalive gives it one that holds no loop (C34).
+- `captureHostWebSocket(Host)` takes the class rifty's own sockets use (`HostWebSocket`); each of its sockets carries its `SocketHold` (C34).

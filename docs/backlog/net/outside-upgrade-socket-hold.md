@@ -12,7 +12,7 @@ code: [packages/net/src/http/client-upgrade-file.ts, packages/net/src/http/upgra
 ## Context
 
 `http.request` with `Upgrade` to a host outside the project goes over the browser's `WebSocket`
-(`openNativeWebSocketClientUpgrade`); its socket holds the process with its own `LoopHandle` (C34). The
+(`openNativeWebSocketClientUpgrade`); its socket holds the process with its own hold of the realm's keepalive (C34). The
 npm `ws` server, a 1 s `unref()`ed timer that tells whether something holds the process:
 
 | program | Node 24.16 | rifty, Chromium | rifty, the parity runner's Node host |

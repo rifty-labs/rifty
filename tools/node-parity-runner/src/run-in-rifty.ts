@@ -615,17 +615,18 @@ function installSeededProcessMode(
 }
 
 /**
- * The opt-in `kind: 'http'` mode: `@riftydev/net/register-builtins`, a side-effecting import, plugs
- * `node:http`/`node:net`/`node:https` into the shared `@riftydev/io` builtin registry. `dispose` removes the
- * injected global and unregisters the ports the case bound (the registry is process-wide); `holdsLoop`:
- * what the case's servers and sockets hold of its loop, as a product Worker's drain reads it.
+ * Install (and uninstall) the opt-in `kind: 'http'` net-registration mode.
+ *
+ * Returns a teardown that removes the injected global and unregisters any ports
+ * the case bound, so the process-wide port registry does not leak state across
+ * cases. Importing `@riftydev/net/register-builtins` is a side-effecting forward
+ * import that plugs the `node:http` / `node:net` / `node:https` factories into
+ * the shared `@riftydev/io` builtin registry — this is what makes
+ * `require('node:http')` resolve on the rifty side.
  */
-async function installHttpMode(): Promise<{ dispose: () => void; holdsLoop: () => boolean }> {
+async function installHttpMode(): Promise<() => void> {
   await import('@riftydev/net/register-builtins');
-  const { dispatchToPort, listPorts, openHandles, portsHoldLoop, unregisterPort } = await import(
-    '@riftydev/net/registry'
-  );
-  const before = new Set(openHandles());
+  const { dispatchToPort, listPorts, unregisterPort } = await import('@riftydev/net/registry');
   const { releasePort } = await import('@riftydev/net');
   const { realmRecord } = await import('../../../packages/io/src/realm-record.ts');
   // As in COI: `listen` has its port at once (ADR-0671).
@@ -665,7 +666,7 @@ async function installHttpMode(): Promise<{ dispose: () => void; holdsLoop: () =
   } finally {
     if (failure !== NO_FAILURE) disposePreservingFailure(cleanups, failure);
   }
-  return { dispose: () => cleanups.dispose(), holdsLoop: () => portsHoldLoop(before) };
+  return () => cleanups.dispose();
 }
 
 /**
@@ -1411,8 +1412,7 @@ export async function runInRiftyInCurrentRealm(
     refreshRuntimeJsProcessBuiltin();
 
     // The HTTP factory binds each guest's agents at loader construction.
-    const http = testCase.kind === 'http' ? await installHttpMode() : undefined;
-    if (http) cleanups.defer(http.dispose);
+    if (testCase.kind === 'http') cleanups.defer(await installHttpMode());
     if (testCase.composedWithoutNet) registerBuiltins([netAbsent]);
     if (testCase.nodeFetch) await installCaseFetch();
 
@@ -1616,7 +1616,7 @@ export async function runInRiftyInCurrentRealm(
     const capMs = isPhysicalWorkerCase(testCase)
       ? 10_000
       : (testCase.drainCapMs ?? DEFAULT_DRAIN_CAP_MS);
-    const drain = { capMs, now: physicalWorkerMode?.parentClock, hasRef: http?.holdsLoop };
+    const now = physicalWorkerMode?.parentClock;
     // Awaits that follow each other without end never meet the cap. A Worker's deadline is its parent's.
     const caseMs = options.caseTimeoutMs ?? Number.POSITIVE_INFINITY;
     let loopStart: number | undefined; // Its first turn: what the program computes before it ends by itself.
@@ -1626,7 +1626,7 @@ export async function runInRiftyInCurrentRealm(
       expired = HOST_NOW() - loopStart > caseMs;
       return expired;
     };
-    await Promise.all([drainProgramEntry(entryEvaluation, { ...drain, released }), stdinFeed]);
+    await Promise.all([drainProgramEntry(entryEvaluation, { capMs, now, released }), stdinFeed]);
     if (expired) throw new Error(`rifty parity case timed out after ${caseMs}ms`);
     await seededProcess?.drainStdio();
     if (testCase.kind === 'http') {
