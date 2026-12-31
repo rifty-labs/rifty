@@ -1,10 +1,17 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { normalizePackageBin } from '@riftydev/npm-client/installed';
 import type { FsSync, Vfs } from '@riftydev/vfs';
-import { dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
+import {
+  dirname,
+  isAbsolute,
+  joinPath,
+  normalizePath,
+  parseInterpreterLine,
+  splitEnvArguments,
+} from '@riftydev/vfs/internal';
 import type { CommandResolution } from '../command-resolver.ts';
 import type { Admitted } from '../executable-file.ts';
-import type { ShellOptions } from '../shell.ts';
+import type { BinExecutor, ShellOptions } from '../shell.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from '../types.ts';
 
 export type NpxContext = (
@@ -70,6 +77,27 @@ function packageBin(name: string, bins: Readonly<Record<string, string>>): strin
 }
 
 /**
+ * `#!/usr/bin/env node` whose first `node` on `PATH` is a native binary (npm's `node` package in
+ * `.bin`): this machine's node stands for it, as it cannot run one.
+ * TODO(backlog: shell/native-node-on-path): belongs to every start by a `#!` line.
+ */
+function startsNativeNode(fs: FsSync, path: string, { cwd, env }: Started): boolean {
+  const line = parseInterpreterLine(fs.readFileRangeSync(path, 0, 256));
+  if (line?.interpreter !== '/usr/bin/env' && line?.interpreter !== '/bin/env') return false;
+  const words = line.argument?.startsWith('-S')
+    ? splitEnvArguments(line.argument.slice(2))
+    : [line.argument];
+  if (words.length !== 1 || words[0] !== 'node') return false;
+  for (const entry of (env.PATH ?? '').split(':')) {
+    const node = joinPath(isAbsolute(entry) ? entry : joinPath(cwd, entry), 'node');
+    if (!fs.existsSync(node) || !fs.statSync(node).isFile) continue;
+    const head = fs.readFileRangeSync(node, 0, 256);
+    return parseInterpreterLine(head) === null && head.includes(0);
+  }
+  return false;
+}
+
+/**
  * Local npm exec subset; resolution and execution keep their existing owners. `asSh`: the cwd and
  * environment a sh started with these has, npm's sh being what starts the program. `oneProcess`: the
  * host's Ctrl-C comes as `ctx.signal`; elsewhere that is the whole command's cancellation.
@@ -84,6 +112,7 @@ export function npx(
   assertCommand: ShellOptions['assertCommand'],
   { npxPackages: packages, npxContext }: Pick<ShellOptions, 'npxPackages' | 'npxContext'>,
   oneProcess: boolean,
+  execBin: BinExecutor | undefined,
 ): ShellCommand {
   /** What this project has no program for: npm's own npx where the host has it. */
   const other = (feature: string, args: string[], ctx: CommandContext) => {
@@ -141,7 +170,9 @@ export function npx(
     if (typeof script === 'number') return script;
     // npm's sh starts it: by its `#!` line, node options included.
     const own = { ...ctx, cwd: script.cwd, env: asSh(script).env };
-    const exit = await run(bin, selected, argv, own);
+    const exit = await (execBin && startsNativeNode(fileSystem(), selected.path, own)
+      ? execBin(selected.path, argv, own)
+      : run(bin, selected, argv, own));
     // Ctrl-C ends npx itself, whatever the program it runs made of it.
     return oneProcess && ctx.signal?.aborted ? { code: null, signal: 'SIGINT' } : exit;
   };

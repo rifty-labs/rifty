@@ -245,6 +245,7 @@ export class Shell {
           this.assertCommand,
           this.npxOptions,
           this.oneProcess,
+          this.execBin,
         )(args, ctx);
       });
   }
