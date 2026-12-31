@@ -64,3 +64,7 @@ then.
 ## Consequences
 
 - The page of the program itself loses what comes to its own `WebSocket` in a pause: `backlog/net/preview-messages-in-a-debugger-pause.md`.
+
+## Corrections
+
+- 2026-12-31: §4 «It waits 5 s for that at most»: the 5 s are the Worker's silence, in which it says nothing at all; a single wait may be longer.
