@@ -1,0 +1,2 @@
+- `net.connect` to a server of another process: a server that took the port as the client connected no longer gets that connection and its bytes; the client is reset, as by Node (C02).
+- A preview page that lost the head of a `GET`'s answer no longer asks it again of the next server of the port once its bridge is disposed: it gets `502 socket hang up` (C03).

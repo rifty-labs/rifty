@@ -136,7 +136,8 @@ export function bridgeCrossRealmPreview(
         );
       response = await ask().catch((error) => {
         // A page's once, as its browser does where a connection it had ends without an answer; never a form.
-        if (!(error instanceof LostAnswer) || !reads || !toWorker) throw error;
+        // Disposed: the port can be another server's.
+        if (!(error instanceof LostAnswer) || !reads || !toWorker || torn) throw error;
         return ask();
       });
       const type = mediaType(response.headers);
