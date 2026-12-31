@@ -1,46 +1,42 @@
-import { execFile } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { promisify } from 'node:util';
 import { SYNC_FS_TIMEOUT_MS } from '../../packages/service-worker/src/sync-fs-bridge.ts';
 import { expect, test } from './fixtures/test.ts';
 
 /**
- * The owner (the root's realm) blocked while a child calls `fs.watchFile`: its first stat gets
- * no answer in `SYNC_FS_TIMEOUT_MS` (the SW's 504, or the child's own wait at the file); the block
- * ends before a second wait does, so the repeat is answered. An edit before the first poll is told, from what it replaced, as in Node. Without the
- * repeat the first answered poll compared with itself: nothing told.
+ * The owner (the root's realm) blocked while a child calls `fs.watchFile`: its first stat gets no
+ * answer in `SYNC_FS_TIMEOUT_MS` (the SW's 504, or the child's own wait at the file), the repeat gets
+ * one. An edit before the first poll is told, from what it replaced: Node's `1->2`, parity
+ * `fs/watchfile-edit-before-first-poll`. Without the repeat the first answered poll compared with
+ * itself: nothing told, and the child ends at its ceiling.
  */
 const WORKERS = [
   'packages/workbench/src/workers/no-coi-toolchain-worker.ts',
   // The child's answers come through the Service Worker, not by a file (ADR-0737 §6).
   'tests/no-coi/fixtures/no-coi-toolchain-worker-without-unsafe-handles.ts',
 ];
-// `go` may take 5 s to be heard (the child says), the wait 10 s more to start.
-const HEARD_MS = 5_000;
-const BLOCK_MS = SYNC_FS_TIMEOUT_MS + HEARD_MS + 10_000;
-// The root blocks in the turn it sends `go` in, so no read after `go` is answered before the block
-// ends. A first stat that got an answer would pass without the repeat too: the child says it asked
-// early enough in the block for its wait to run out, and how long watchFile took.
+// Halfway between the end of the first wait and the end of the repeat's.
+const BLOCK_MS = 1.5 * SYNC_FS_TIMEOUT_MS;
+// Ceilings, waited out only by a red run.
+const TOLD_WITHIN_MS = 60_000;
+const RUN_WITHIN_MS = BLOCK_MS + 2 * TOLD_WITHIN_MS;
+// The root blocks in the turn it sends `go` in: no read after `go` is answered before the block ends.
+// The edit is in watchFile's own turn, so no poll comes between them.
 const program = `
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const file = path.join(__dirname, 'watched');
 if (process.argv[2] === 'child') {
-  process.stdin.once('data', (go) => {
-    const asked = Date.now() - Number(go);
-    const told = [];
-    fs.watchFile(file, { interval: 500 }, (curr, prev) => told.push(prev.size + '->' + curr.size));
-    const took = Date.now() - Number(go) - asked;
-    setTimeout(() => fs.writeFileSync(file, '22'), 40);
-    setTimeout(() => {
-      console.log('told', JSON.stringify(told));
-      console.log('asked early in the block', asked < ${HEARD_MS});
-      console.log('took', took);
+  process.stdin.once('data', () => {
+    const asked = Date.now();
+    let took;
+    const end = (told) => {
+      console.log(JSON.stringify({ told, took }));
       process.exit();
-    }, 3000);
+    };
+    fs.watchFile(file, { interval: 100 }, (curr, prev) => end(prev.size + '->' + curr.size));
+    took = Date.now() - asked;
+    fs.writeFileSync(file, '22');
+    setTimeout(end, ${TOLD_WITHIN_MS}, 'nothing');
   });
   console.log('ready');
 } else {
@@ -48,29 +44,21 @@ if (process.argv[2] === 'child') {
   const child = spawn(process.execPath, [__filename, 'child']);
   child.stdout.once('data', () => {
     const blocked = Date.now();
-    child.stdin.write(String(blocked));
+    child.stdin.write('go');
     for (; Date.now() - blocked < ${BLOCK_MS};);
     child.stdout.pipe(process.stdout);
   });
 }
 `;
 
-test('the owner is blocked at a child’s watchFile: an edit before the first poll is told, as in Node', async ({
+test('the owner is blocked at a child’s watchFile: an edit before the first poll is told', async ({
   page,
 }) => {
-  test.setTimeout(BLOCK_MS + 90_000);
+  test.setTimeout(RUN_WITHIN_MS + 60_000);
   const root = process.cwd().replaceAll('\\', '/');
-  const directory = await mkdtemp(join(tmpdir(), 'rifty-no-coi-watchfile-first-stat-'));
   try {
-    await writeFile(join(directory, 'first-stat.cjs'), program);
-    // Node's side runs beside rifty's: the block is paid once.
-    const oracle = promisify(execFile)(process.execPath, ['first-stat.cjs'], {
-      cwd: directory,
-      timeout: BLOCK_MS + 30_000,
-      env: { NO_COLOR: '1', PATH: dirname(process.execPath) },
-    });
     await page.goto('/no-coi-harness.html');
-    const rifty = page.evaluate(
+    const observed = await page.evaluate(
       async ({ root, program, withinMs, workers }) => {
         const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
         const sandboxes: { dispose(): void }[] = [];
@@ -95,39 +83,24 @@ test('the owner is blocked at a child’s watchFile: an edit before the first po
           workers.map(async (worker) => ({ worker, result: await run(worker) })),
         );
       },
-      { root, program, withinMs: BLOCK_MS + 30_000, workers: WORKERS },
+      { root, program, withinMs: RUN_WITHIN_MS, workers: WORKERS },
     );
-    const [node, observed] = await Promise.all([oracle, rifty]);
-    await test.info().attach('node-oracle', {
-      body: JSON.stringify({ version: process.version, ...node }),
+    await test.info().attach('observed', {
+      body: JSON.stringify(observed),
       contentType: 'application/json',
     });
-    // How long watchFile took is not Node's: a floor of its own, below.
-    const tookLine = /took (\d+)\n$/;
-    const stdout = node.stdout.replace(tookLine, '');
-    expect(stdout).toBe('told ["1->2"]\nasked early in the block true\n');
-    expect(observed, JSON.stringify(observed)).toMatchObject(
-      WORKERS.map((worker) => ({
-        worker,
-        result: {
-          status: 'exited',
-          exitCode: 0,
-          stdout: expect.stringMatching(tookLine),
-          stderr: node.stderr,
-        },
-      })),
-    );
     for (const { worker, result } of observed) {
-      expect(result.stdout.replace(tookLine, ''), worker).toBe(stdout);
-      expect(Number(tookLine.exec(result.stdout)?.[1]), worker).toBeGreaterThanOrEqual(
-        SYNC_FS_TIMEOUT_MS,
-      );
+      const seen = `${worker} ${JSON.stringify(result)}`;
+      expect(result, seen).toMatchObject({ status: 'exited', exitCode: 0, stderr: '' });
+      const { told, took } = JSON.parse(result.stdout);
+      expect(told, seen).toBe('1->2');
+      // The first stat's wait ran out: an answered one passes without the repeat too.
+      expect(took, seen).toBeGreaterThanOrEqual(SYNC_FS_TIMEOUT_MS);
     }
   } finally {
     await page.evaluate(() => {
       for (const sandbox of Reflect.get(globalThis, 'noCoiFirstStatSandboxes') ?? [])
         sandbox.dispose();
     });
-    await rm(directory, { recursive: true, force: true });
   }
 });
