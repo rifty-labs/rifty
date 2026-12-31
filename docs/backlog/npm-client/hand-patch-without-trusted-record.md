@@ -13,7 +13,8 @@ code: [packages/npm-client/src/installer.ts, packages/npm-client/src/installed-t
 
 Declared limit (compat "`npm install` over an existing `node_modules`"). rifty trusts `node_modules/.package-lock.json` when
 this session wrote it or an install stamp vouches for it (`isProof`); without that `installer.ts` writes every package
-anew, since an install may have been cut off or a script may not have finished.
+anew in the project's own `node_modules`, since an install may have been cut off or a script may not have finished. In the
+`node_modules` of a `file:` directory only missing files are written, and the edit stays.
 
 `plain@1.0.0` installed, `node_modules/plain/index.js` edited, another dependency added, `npm install`. npm 11.21.3
 (Node v24.16.0) beside rifty, coi and no-coi alike, 2026-12-31, `main` 057bce7d49 and 18887f8d88. The same when the new
@@ -28,6 +29,10 @@ dependency's install script fails (exit 6 in both).
 | the record is deleted | kept | **lost** |
 | the tree is copied in, record too | kept | **lost** |
 | the lock and the record are deleted | kept | **lost** |
+
+An install cut off or cancelled leaves the same: it takes the record away before its first change. An edit in `holder`, an update
+of `tool` stopped at each of 25 changes, then `npm install` in the same session: kept at the first 3, lost at the other 22
+(`main` 18887f8d88; npm not measured).
 
 ## Variant 2, tried and not merged
 
@@ -50,20 +55,32 @@ run at 18887f8d88, with the branch's tests or a probe.
 | The record names another integrity than the lock, same version | put anew whole | the published files are right; a file only the old one had stays | old bytes stay, the new record names the new integrity | closed |
 | The record names no integrity, the lock does | put anew whole | as above | old bytes stay | closed |
 | An update cut off between a file and its mode (0755) | not measured | `node_modules`: right at each of 39 cuts. A `file:` directory: **the mode is lost** at 2 of 75, and at 2 of 51 of a first install | lost in `node_modules` at 2 of 39 | closed in both |
-| The undo after a failed install script cut off | not measured | the published files are right; a file of the newer version may stay | files of two versions, `package.json` names one | closed but for a file of the newer version at the top of the package (3 cuts; `main` 9) |
+| An update cut off, then taken back: a file of a bundled package | not measured | `node_modules`: right at each of 39 cuts. A `file:` directory: **the file is gone** at 1 of 75 | gone in `node_modules` at 1 of 39 | closed in both |
+| The undo after a failed install script cut off | not measured | the published files are right; a file of the newer version may stay | files of two versions, `package.json` names one | closed but for a file of the newer version at the top of the package (1 of 65 cuts; `main` 8 of 79) |
 | A script adds to a neighbour and runs again | runs none | once: the neighbour is put anew first | added twice | closed by the narrowing |
-| Same version, other bytes in the new lock, and the install failed or was cut off before | keeps the old bytes; in one probe, the record newer than the package, put anew | the published files are right | old bytes stay, the record names the new integrity | **open** |
-| The package whose script edited a neighbour left the project, the record deleted | the edit stays | the neighbour is put anew | the edit stays | **open**, as npm |
+| Same version, other bytes in the new lock, and the install failed or was cut off before | after a failed install keeps the old bytes; puts the package anew if the record was made newer than it (`touch`) | the published files are right | old bytes stay, the record names the new integrity | **open** |
+| The package whose script edited a neighbour left the project, the record deleted or the install cut off | the edit stays | the neighbour is put anew | the edit stays | **open**, as npm |
 
-- **Cuts at random** against a clean install, with failing scripts, about 28 s a run: the bytes of a version fixed and no
-  script that edits a neighbour, 831 rounds on 8d712d8028 and 857 on `main`, no difference. Bytes of a version changing: 11
-  kinds of wrong file on 8d712d8028, none on `main`, which leaves only extra files.
+- **Cuts at random** against a clean install, the project's own `node_modules`, with failing scripts. Bytes of a version fixed, no
+  script that edits a neighbour: 831 rounds on 8d712d8028 and 857 on `main`, no difference. With such a script: 2 kinds of
+  wrong file on 8d712d8028 (43 and 39 times in 755 rounds, the last row above), none on `main`. Bytes of a version changing:
+  11 kinds on 8d712d8028, none on `main`. `main` leaves only extra files.
 - **A marker of unfinished packages** (a file in `node_modules` from the first change to the end; what it names is put anew)
-  does not close the open row: the same 11 kinds. It names what the cut install was changing; of the others only the
+  closes neither open row: the same 11 and 2 kinds. It names what the cut install was changing; of the others only the
   record knew, and that is gone. Its price as tried: +42/-8 lines, `installer.ts` 811 of 800 lines, one write and one
   removal an install, 8 tests of `installer-shadow-*` red. One that keeps the whole former record was not tried.
-- **In real Chromium**, replica storage: 155 cuts of a first install, 1,317,889 files read back, none partly written; 26 cuts of
-  an update of 2,000 files, never two versions together. The per-file OPFS layout was not measured.
+- **In real Chromium**, replica storage: 188 cuts of a first install, 1,317,889 files read back, none partly written; the package
+  was partly there in 5 and not yet there in 77. 26 cuts of an update of 2,000 files: never two versions together, but only one came in the middle
+  (581 files of the old version left); the rest found a whole tree or none. The per-file OPFS layout was not measured.
+
+## Faults of `main` found on the way
+
+Apart from this limit, they stay whatever becomes of it. Run on `main` 18887f8d88, coi and no-coi for the first two:
+
+- A bundled package whose `package.json` names another version or is torn, the record trusted: `npm install` removes it and does not put
+  it back, exit 0; npm leaves it.
+- A link of the user in the place of a package's file is written through: `install-writes-through-link-in-package`.
+- In the `node_modules` of a `file:` directory an install cut off loses a mode, or a file of a bundled package, for good (the table).
 
 Probes, outputs and the marker patch are with the audit's evidence, `d01/` and `d01-a-review/`, not in the repository.
 
