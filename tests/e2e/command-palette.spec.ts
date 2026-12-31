@@ -51,7 +51,7 @@ test('Ctrl+K scrolls the active command, restores focus and reopens unfiltered',
   await opener.focus();
   await page.keyboard.press('ControlOrMeta+KeyK');
   await expect(input).toBeFocused();
-  const rows = palette.getByRole('button');
+  const rows = palette.getByRole('button').and(palette.locator('.rf-palette__item'));
   await expect(rows.last()).not.toBeInViewport();
   const count = await rows.count();
   for (let i = 0; i < count; i++) await input.press('ArrowDown');
@@ -74,6 +74,10 @@ test('Ctrl+K scrolls the active command, restores focus and reopens unfiltered',
   await page.keyboard.press('ControlOrMeta+KeyK');
   await expect(input).toHaveValue('');
   await expect(rows.first()).toHaveAttribute('data-active', 'true');
+  await input.press('Shift+Tab');
+  await expect(rows.and(palette.locator(':enabled')).last()).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(input).toBeFocused();
   await input.fill('files panel');
   await active.click();
   await expect(palette).toHaveCount(0);

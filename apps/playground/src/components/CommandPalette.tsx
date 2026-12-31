@@ -218,6 +218,15 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                 Clear
               </button>
             </Show>
+            <button
+              type="button"
+              class="rf-palette__close rf-iconbtn"
+              aria-label="Close"
+              title="Close"
+              onClick={props.onClose}
+            >
+              <Icon name="x" size={18} />
+            </button>
           </div>
           <div
             ref={(el) => {
@@ -227,8 +236,35 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
             class="rf-palette__list"
           >
             <div>
+              {/* Keep the last result one Shift+Tab away from search. */}
+              <div class="rf-palette__paging">
+                <Show when={archive()}>
+                  {(first) => (
+                    <button
+                      type="button"
+                      class="rf-palette__archives"
+                      onClick={() => {
+                        const item = first();
+                        search(ARCHIVE_SECTION);
+                        highlight(item);
+                        inputEl?.select();
+                      }}
+                    >
+                      <Icon name="package" size={14} /> {ARCHIVE_SECTION}
+                    </button>
+                  )}
+                </Show>
+                <button
+                  type="button"
+                  class="rf-palette__more"
+                  onClick={moreResults}
+                  title="Next page of results (Page Down)"
+                >
+                  More results <Icon name="chevron-down" size={15} />
+                </button>
+              </div>
               <For each={matches().sections}>
-                {(section, index) => (
+                {(section) => (
                   <>
                     <div class="rf-palette__section">
                       {section}
@@ -237,88 +273,67 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                       </Show>
                     </div>
                     <For each={matches().groups.get(section)}>
-                      {(item) => (
-                        <button
-                          type="button"
-                          class={
-                            item.starter ? 'rf-palette__item rf-starters__card' : 'rf-palette__item'
-                          }
-                          data-file={item.icon === 'file'}
-                          data-description={!!item.glyph}
-                          aria-label={item.description ? item.label : undefined}
-                          title={item.description ?? item.hint}
-                          data-active={isActive(item)}
-                          disabled={item.disabled?.()}
-                          onPointerMove={() => {
-                            if (document.activeElement === inputEl) highlight(item);
-                          }}
-                          onFocus={() => highlight(item)}
-                          onClick={() => activatePaletteItem(item, props.onClose)}
-                        >
-                          {item.starter ? (
-                            <StarterContent
-                              preset={item.starter}
-                              query={query()}
-                              action={query().trim() ? item.enter : undefined}
-                            />
-                          ) : (
-                            <>
-                              <span class="rf-palette__item-ico" aria-hidden="true">
-                                {item.glyph ? (
-                                  <span class="rf-starter-mark" style={{ color: item.glyph.color }}>
-                                    {item.glyph.text}
-                                  </span>
-                                ) : item.icon === 'file' ? (
-                                  <FileGlyph name={item.label} />
-                                ) : (
-                                  <Icon name={item.icon ?? 'terminal'} size={16} />
-                                )}
-                              </span>
-                              <span class="rf-palette__item-label">
-                                <span>{searchMatch(item.label, query())}</span>
-                              </span>
-                              {(item.hint || item.currentProject) && (
-                                <span class="rf-palette__item-hint">
-                                  {item.hint && <span>{searchMatch(item.hint, query())}</span>}
-                                  <Show when={item.currentProject}>
-                                    <span class="rf-badge rf-badge--active">ACTIVE</span>
-                                  </Show>
+                      {(item) => {
+                        const disabled = item.disabled && createMemo(item.disabled);
+                        return (
+                          <button
+                            type="button"
+                            class={
+                              item.starter
+                                ? 'rf-palette__item rf-starters__card'
+                                : 'rf-palette__item'
+                            }
+                            data-file={item.icon === 'file'}
+                            data-description={!!item.glyph}
+                            aria-label={item.description ? item.label : undefined}
+                            title={item.description ?? item.hint}
+                            data-active={isActive(item)}
+                            disabled={disabled?.()}
+                            onPointerMove={() => {
+                              if (document.activeElement === inputEl) highlight(item);
+                            }}
+                            onFocus={() => highlight(item)}
+                            onClick={() => activatePaletteItem(item, props.onClose)}
+                          >
+                            {item.starter ? (
+                              <StarterContent
+                                preset={item.starter}
+                                query={query()}
+                                action={query().trim() ? item.enter : undefined}
+                              />
+                            ) : (
+                              <>
+                                <span class="rf-palette__item-ico" aria-hidden="true">
+                                  {item.glyph ? (
+                                    <span
+                                      class="rf-starter-mark"
+                                      style={{ color: item.glyph.color }}
+                                    >
+                                      {item.glyph.text}
+                                    </span>
+                                  ) : item.icon === 'file' ? (
+                                    <FileGlyph name={item.label} />
+                                  ) : (
+                                    <Icon name={item.icon ?? 'terminal'} size={16} />
+                                  )}
                                 </span>
-                              )}
-                            </>
-                          )}
-                        </button>
-                      )}
+                                <span class="rf-palette__item-label">
+                                  <span>{searchMatch(item.label, query())}</span>
+                                </span>
+                                {(item.hint || item.currentProject) && (
+                                  <span class="rf-palette__item-hint">
+                                    {item.hint && <span>{searchMatch(item.hint, query())}</span>}
+                                    <Show when={item.currentProject}>
+                                      <span class="rf-badge rf-badge--active">ACTIVE</span>
+                                    </Show>
+                                  </span>
+                                )}
+                              </>
+                            )}
+                          </button>
+                        );
+                      }}
                     </For>
-                    {/* Make paging reachable by Tab before the long file and starter lists. */}
-                    <Show when={index() === 0}>
-                      <div class="rf-palette__paging">
-                        <Show when={archive()}>
-                          {(first) => (
-                            <button
-                              type="button"
-                              class="rf-palette__archives"
-                              onClick={() => {
-                                const item = first();
-                                search(ARCHIVE_SECTION);
-                                highlight(item);
-                                inputEl?.select();
-                              }}
-                            >
-                              <Icon name="package" size={14} /> {ARCHIVE_SECTION}
-                            </button>
-                          )}
-                        </Show>
-                        <button
-                          type="button"
-                          class="rf-palette__more"
-                          onClick={moreResults}
-                          title="Next page of results (Page Down)"
-                        >
-                          More results <Icon name="chevron-down" size={15} />
-                        </button>
-                      </div>
-                    </Show>
                   </>
                 )}
               </For>
@@ -343,15 +358,6 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
             </span>
           </footer>
         </search>
-        <button
-          type="button"
-          class="rf-palette__close rf-iconbtn"
-          aria-label="Close"
-          title="Close"
-          onClick={props.onClose}
-        >
-          <Icon name="x" size={18} />
-        </button>
       </dialog>
     </div>
   );
