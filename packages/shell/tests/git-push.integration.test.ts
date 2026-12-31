@@ -286,6 +286,45 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
         .git('config', 'remote.pushDefault', 'two'),
     [p(), ['config', 'branch.main.pushRemote', 'three'], ONE, p()],
   ],
+  'branch.<name>.pushRemote in .git/config.worktree, beside the push lines of origin': [
+    (r, up) => {
+      r.git('remote', 'add', 'fork', up.dir).git('config', 'push.default', 'current');
+      r.git('config', 'remote.origin.push', 'refs/heads/main:refs/heads/live');
+      r.git('config', 'extensions.worktreeConfig', 'true');
+      r.write('.git/config.worktree', '[branch "main"]\n\tpushRemote = fork\n');
+    },
+    [p(), ['config', 'extensions.worktreeConfig', 'false'], ONE, p()],
+  ],
+  'extensions.worktreeConfig without core.repositoryformatversion, which git does not go by': [
+    (r, up) => {
+      r.git('remote', 'add', 'fork', up.dir).git('config', 'push.default', 'current');
+      r.git('config', 'remote.origin.push', 'refs/heads/main:refs/heads/live');
+      r.git('config', 'extensions.worktreeConfig', 'true');
+      r.git('config', '--unset', 'core.repositoryformatversion');
+      r.write('.git/config.worktree', '[branch "main"]\n\tpushRemote = fork\n');
+    },
+    [p()],
+  ],
+  'an empty url takes back those before it': [
+    (r, up) => {
+      r.git('config', 'extensions.worktreeConfig', 'true');
+      r.git('config', '--add', 'remote.origin.url', '');
+      r.git('config', '--add', 'remote.origin.url', up.dir);
+      r.write('.git/config.worktree', '[remote "gone"]\n\turl = /x\n\turl =\n');
+    },
+    [p('origin', 'main'), p('gone', 'main')],
+  ],
+  'an empty pushurl takes back those before it': [
+    (r, up) => {
+      r.git('config', 'remote.origin.pushurl', '/nowhere');
+      r.git('config', '--add', 'remote.origin.pushurl', '');
+      r.git('config', 'remote.other.fetch', '+refs/heads/*:refs/remotes/other/*');
+      r.git('config', 'remote.other.pushurl', '/nowhere');
+      r.git('config', '--add', 'remote.other.pushurl', '');
+      r.git('config', '--add', 'remote.other.pushurl', up.dir);
+    },
+    [p('origin', 'main'), p('other', 'main:other')],
+  ],
   'the address a remote has for pushes': [
     (r, up) =>
       r.git('config', 'remote.origin.url', '/x').git('config', 'remote.origin.pushurl', up.dir),
@@ -479,6 +518,56 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
       expect(rifty).toEqual(git);
     });
   }
+
+  // What git tells of the refs it brings, rifty does not.
+  it.each<[string, (r: Repo, up: Repo) => unknown]>([
+    [
+      'the first, before one of .git/config.worktree',
+      (r) => {
+        r.git('config', 'extensions.worktreeConfig', 'true');
+        r.write('.git/config.worktree', '[remote "origin"]\n\turl = /nowhere\n');
+      },
+    ],
+    [
+      'an empty one takes back those before it',
+      (r, up) => {
+        r.git('config', 'remote.origin.url', '/nowhere');
+        r.git('config', '--add', 'remote.origin.url', '');
+        r.git('config', '--add', 'remote.origin.url', up.dir);
+      },
+    ],
+  ])('fetch from a remote with several urls: %s', async (_, urls) => {
+    const setup = (r: Repo, up: Repo) => {
+      sent(r);
+      ahead(up);
+      urls(r, up);
+    };
+    const { git, rifty } = await both(setup, [
+      ['ls-remote', 'origin'],
+      ['fetch'],
+      ['fetch', 'origin'],
+    ]);
+    const brought = ({ said, refs }: typeof git) => ({
+      said: said.map((line) => ({ ...(line as object), err: undefined })),
+      refs,
+    });
+    expect(brought(rifty)).toEqual(brought(git));
+  });
+
+  // git also says `error: key does not contain a section` for it, which rifty does not.
+  it('a pushRemote before any header of .git/config.worktree is in no section', async () => {
+    const setup = (r: Repo, up: Repo) => {
+      r.git('remote', 'add', 'fork', up.dir).git('config', 'push.default', 'current');
+      r.git('config', 'remote.origin.push', 'refs/heads/main:refs/heads/live');
+      r.git('config', 'extensions.worktreeConfig', 'true');
+      const config = join(r.dir, '.git/config');
+      writeFileSync(config, `${readFileSync(config, 'utf8')}[branch "main"]\n`);
+      r.write('.git/config.worktree', 'pushRemote = fork\n');
+    };
+    const { git, rifty } = await both(setup, [p()]);
+    const sent = ({ refs, there }: typeof git) => ({ refs, there });
+    expect(sent(rifty)).toEqual(sent(git));
+  });
 
   it.each([
     ['main', 'main -> main'],

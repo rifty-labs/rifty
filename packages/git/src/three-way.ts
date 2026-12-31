@@ -2,12 +2,15 @@
  * The three-way merge of two commits' files, git's `merge-ort`: it reads and decides, writes nothing.
  * isomorphic-git's own reads every file as UTF-8 and keeps no conflict stages.
  *
- * Renames are not seen (backlog `shell/git-merge-renames`). Where a file stands against a directory,
+ * Renames are not followed (backlog `shell/git-merge-renames`). Where a file stands against a directory,
  * the path is `unsupported`; with `wary`, also where a rename could change the result.
  */
 import git, { type WalkerEntry } from 'isomorphic-git';
+import { configBoolean } from './config-text.ts';
+import { MergeStoppedError } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { type MergeLabels, isBinary, mergeLines } from './line-merge.ts';
+import { getSwitch } from './repo-config.ts';
 
 export interface TreeFile {
   readonly oid: string;
@@ -37,6 +40,8 @@ export interface ThreeWayResult {
   readonly conflicts: readonly MergeConflict[];
   /** Paths git decides by means this merge has not. */
   readonly unsupported: readonly string[];
+  /** A clean path-by-path result that a rename could invalidate. */
+  readonly renameConflicts: readonly string[];
 }
 
 /** `base`, `ours`, `theirs`: commits or trees. */
@@ -134,8 +139,13 @@ export async function threeWay(
   for (const path of after) {
     if (directoriesOf(path).some((above) => after.has(above))) unsupported.add(path);
   }
-  if (wary) for (const path of perhapsRenamed(sides, alike)) unsupported.add(path);
-  return { entries, blobs, conflicts, unsupported: [...unsupported] };
+  const search = await renameSearch(fs, dir);
+  let risks: string[] = [];
+  if (search !== 'none' && wary) risks = perhapsRenamed(sides, alike, search === 'all');
+  else if (search !== 'none' && !conflicts.length && !unsupported.size) risks = movedApart(sides);
+  if (wary) for (const path of risks) unsupported.add(path);
+  const renameConflicts = wary ? [] : risks;
+  return { entries, blobs, conflicts, unsupported: [...unsupported], renameConflicts };
 }
 
 const same = (a: TreeFile | undefined, b: TreeFile | undefined): boolean =>
@@ -145,27 +155,93 @@ const kindOf = ({ mode }: TreeFile): number => mode & 0o170000;
 const directoriesOf = (path: string): string[] =>
   [...path.matchAll(/\//g)].map(({ index }) => path.slice(0, index));
 
+/** What `merge.renames`, or `diff.renames` without it, and `merge.directoryRenames` have git look for. */
+async function renameSearch(fs: GitFs, dir: string): Promise<'none' | 'files' | 'all'> {
+  let renames = true;
+  for (const key of ['diff.renames', 'merge.renames']) {
+    const value = await getSwitch(fs, dir, key);
+    if (value === undefined) continue;
+    const said = /^cop(y|ies)$/i.test(value) || configBoolean(value);
+    if (said === undefined)
+      throw new MergeStoppedError('refused', `bad boolean config value '${value}' for '${key}'`);
+    renames = said;
+  }
+  if (!renames) return 'none';
+  const directories = (await getSwitch(fs, dir, 'merge.directoryrenames')) ?? 'true';
+  return configBoolean(directories) === false ? 'files' : 'all';
+}
+
+/** Files of one content that a side has no more and those it has new. Of an empty file git sees no move. */
+interface Move {
+  readonly from: string[];
+  readonly to: string[];
+}
+const EMPTY = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391';
+
+function movesOf(base: TreeFiles, side: TreeFiles): Map<string, Move> {
+  const moves = new Map<string, Move>();
+  const add = (what: keyof Move, files: TreeFiles, without: TreeFiles) => {
+    for (const [path, file] of files) {
+      if (without.has(path) || file.oid === EMPTY) continue;
+      const id = `${kindOf(file)}:${file.oid}`;
+      const move = moves.get(id) ?? { from: [], to: [] };
+      move[what].push(path);
+      moves.set(id, move);
+    }
+  };
+  add('from', base, side);
+  add('to', side, base);
+  return moves;
+}
+
 /**
- * Files gone on both sides, if there is a new one; new files in a directory gone on the other side.
- * Without them renames make no conflict that the paths do not show.
+ * Files gone on both sides that one of them moved where the other has not: git stops there, unless it moves
+ * one after its directory. By whole files only; of equal ones any may have become any.
  */
-function perhapsRenamed([base, ours, theirs]: Sides, alike: string[]): string[] {
-  // The same files gone and the same ones new: whatever git takes for a rename, it does so on both.
-  const twins = [...new Set([...base.keys(), ...ours.keys(), ...theirs.keys()])].every((path) =>
-    base.has(path) ? ours.has(path) === theirs.has(path) : same(ours.get(path), theirs.get(path)),
-  );
-  if (twins) return [];
-  const inside = (files: TreeFiles) => new Set([...alike, ...files.keys()].flatMap(directoriesOf));
+function movedApart([base, ours, theirs]: Sides): string[] {
+  const risks: string[] = [];
+  const other = movesOf(base, theirs);
+  for (const [id, here] of movesOf(base, ours)) {
+    const there = other.get(id);
+    const gone = here.from.filter((path) => !theirs.has(path));
+    const both = here.to.filter((path) => same(ours.get(path), theirs.get(path))).length;
+    // What one side alone has new can all come from what it alone has not.
+    const apart = ({ from, to }: Move) => to.length - both <= from.length - gone.length;
+    if (there && gone.length > both && !(apart(here) && apart(there))) risks.push(...gone);
+  }
+  return risks.sort();
+}
+
+/**
+ * Whatever a rename could change: files gone on both sides, if there is a new one; new files in or below a
+ * directory gone on the other side that has a new one right in it.
+ */
+function perhapsRenamed(
+  [base, ours, theirs]: Sides,
+  alike: string[],
+  directories: boolean,
+): string[] {
   const added = (files: TreeFiles) => [...files.keys()].filter((path) => !base.has(path));
+  const [left, right] = [added(ours), added(theirs)];
+  if (!left.length && !right.length) return [];
+  const risks = [...base.keys()].filter((path) => !ours.has(path) && !theirs.has(path));
+  // With the same paths gone and new on both sides, git pairs them alike.
+  if (
+    left.length === right.length &&
+    left.every((path) => same(ours.get(path), theirs.get(path))) &&
+    [...base.keys()].every((path) => ours.has(path) === theirs.has(path))
+  )
+    return [];
+  const inside = (files: TreeFiles) => new Set([...alike, ...files.keys()].flatMap(directoriesOf));
   const had = inside(base);
-  const astray = [
-    [ours, theirs],
-    [theirs, ours],
-  ].flatMap(([side, other]) => {
-    const has = inside(other as TreeFiles);
-    const lost = (path: string) => directoriesOf(path).some((at) => had.has(at) && !has.has(at));
-    return added(side as TreeFiles).filter(lost);
-  });
-  if (added(ours).length + added(theirs).length === 0) return [];
-  return [...astray, ...[...base.keys()].filter((path) => !ours.has(path) && !theirs.has(path))];
+  const astray = (files: string[], side: TreeFiles) => {
+    const has = inside(side);
+    const asked = new Set(
+      files
+        .map((path) => directoriesOf(path).at(-1) ?? '')
+        .filter((at) => had.has(at) && !has.has(at)),
+    );
+    return files.filter((path) => directoriesOf(path).some((at) => asked.has(at)));
+  };
+  return directories ? [...risks, ...astray(right, ours), ...astray(left, theirs)] : risks;
 }
