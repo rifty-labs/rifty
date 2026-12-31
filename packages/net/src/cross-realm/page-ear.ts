@@ -35,29 +35,32 @@ onmessage = ({ data: word }) => {
 postMessage(0);`;
 
 const SILENT_SECONDS = 5;
-/** Rejects where the Worker does not answer. Second by second: a pause of the page takes one of them. */
+/**
+ * Rejects where the Worker does not answer: it has `said` no more either, for a page may be behind it.
+ * Second by second: a pause of the page takes one of them.
+ */
 const answered = (
-  listen: (heard: () => void, failed: (error: Error) => void, talks: () => void) => void,
+  listen: (heard: () => void, failed: (error: Error) => void) => void,
+  said = () => 0,
 ) =>
   new Promise<void>((resolve, reject) => {
     let left = SILENT_SECONDS;
+    let last = said();
     const clock = setInterval(() => {
-      if (--left === 0) failed(new Error(`silent for ${SILENT_SECONDS} s`));
+      const now = said();
+      left = now === last ? left - 1 : SILENT_SECONDS;
+      last = now;
+      if (left === 0) failed(new Error(`silent for ${SILENT_SECONDS} s`));
     }, 1000);
     const failed = (error: Error): void => {
       clearInterval(clock);
       reject(error);
     };
-    listen(resolve, failed, () => {
-      left = SILENT_SECONDS;
-    });
+    listen(() => {
+      clearInterval(clock);
+      resolve();
+    }, failed);
   });
-
-/** A wait for an echo: its own came, or one ahead of it. */
-interface Wait {
-  readonly heard: () => void;
-  readonly talks: () => void;
-}
 
 let ids = 0;
 let current: Ear | undefined;
@@ -66,8 +69,10 @@ class Ear {
   /** Bridges and open channels. */
   #needs = 0;
   /** Bridges' channels, each with its waits for an echo: the Worker answers them in turn. */
-  readonly #channels = new Map<number, { target: EventTarget; waits: Wait[] }>();
+  readonly #channels = new Map<number, { target: EventTarget; echoes: (() => void)[] }>();
   #worker: Worker | undefined;
+  /** Messages of the Worker. */
+  #said = 0;
   /** Settles once it is known who hears. */
   readonly ready: Promise<void>;
 
@@ -97,14 +102,10 @@ class Ear {
         worker.onerror = ({ message }) => failed(new Error(message || 'refused by the browser'));
       });
       worker.onmessage = ({ data: [id, ...said] }: MessageEvent<[number, unknown?]>) => {
+        this.#said++;
         const channel = this.#channels.get(id);
-        if (said.length)
-          channel?.target.dispatchEvent(new MessageEvent('message', { data: said[0] }));
-        else {
-          channel?.waits.shift()?.heard();
-          // The page is behind, its Worker is not silent.
-          for (const { talks } of channel?.waits ?? []) talks();
-        }
+        if (!said.length) channel?.echoes.shift()?.();
+        else channel?.target.dispatchEvent(new MessageEvent('message', { data: said[0] }));
       };
       openFramesBy(this.#open);
     } finally {
@@ -135,25 +136,28 @@ class Ear {
     const id = ++ids;
     const done = this.need();
     const target = new EventTarget();
-    const waits: Wait[] = [];
-    this.#channels.set(id, { target, waits });
+    const echoes: (() => void)[] = [];
+    this.#channels.set(id, { target, echoes });
     this.#say({ id, name });
     return Object.assign(target, {
       postMessage: (frame: unknown) => this.#say({ id, frame }),
       settled: async () => {
         if (!this.#channels.has(id)) return;
         // Its own echo: an earlier one is of what the Worker had heard before.
-        const echo = answered((heard, _, talks) => {
-          waits.push({ heard, talks });
-          this.#say({ id, echo: true });
-        });
+        const echo = answered(
+          (heard) => {
+            echoes.push(heard);
+            this.#say({ id, echo: true });
+          },
+          () => this.#said,
+        );
         await echo.catch((error) => {
           if (this.#worker) this.#lost(error);
         });
       },
       close: () => {
         if (!this.#channels.delete(id)) return;
-        for (const { heard } of waits.splice(0)) heard();
+        for (const heard of echoes.splice(0)) heard();
         this.#say({ id });
         done();
       },
