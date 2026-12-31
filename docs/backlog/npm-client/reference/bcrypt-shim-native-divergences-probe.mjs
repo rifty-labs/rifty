@@ -8,6 +8,18 @@ const shim = { exports: {} };
 new Function('require', 'module', 'exports', BCRYPT_SHIM)(require, shim, shim.exports);
 const sides = { native: require('bcrypt'), shim: shim.exports };
 const salt = (v) => `$2${v}$04$abcdefghijklmnopqrstuu`;
+const HASH = '$2b$04$abcdefghijklmnopqrstuuMFdJu9yVgmagVAIC24fOZkaFqd3s9JC';
+const unlike = (n) =>
+  Array.from({ length: n }, (_, i) => String.fromCharCode(33 + (i % 90))).join('');
+const called = (start) =>
+  new Promise((resolve) => {
+    const late = setTimeout(resolve, 500, 'callback never called');
+    const result = start((e) => {
+      clearTimeout(late);
+      resolve(`callback(${e?.message})`);
+    });
+    result?.catch(() => {});
+  });
 const rows = {
   'lone surrogate hashSync': (b) => b.hashSync('a\uD800b', salt('b')),
   'Uint8Array hashSync': (b) => b.hashSync(new Uint8Array([97]), salt('b')),
@@ -26,15 +38,44 @@ const rows = {
   "compareSync('a', shim's $2y$ hash)": (b) =>
     b.compareSync('a', '$2y$04$abcdefghijklmnopqrstuuMFdJu9yVgmagVAIC24fOZkaFqd3s9JC'),
   '$2y$ hashSync': (b) => b.hashSync('a', salt('y')),
-  '$2a$ 255 bytes hashSync': (b) => b.hashSync('a'.repeat(255), salt('a')),
-  '$2a$ 255 vs 254 bytes same hash': (b) =>
-    b.hashSync('a'.repeat(255), salt('a')) === b.hashSync('a'.repeat(254), salt('a')),
+  '$2a$ 254 unlike chars hashSync': (b) => b.hashSync(unlike(254), salt('a')),
+  '$2a$ 255 unlike chars hashSync': (b) => b.hashSync(unlike(255), salt('a')),
+  '$2a$ 255 unlike bytes hashSync': (b) => b.hashSync(Buffer.from(unlike(255)), salt('a')),
+  "compareSync('a', 60 x)": (b) => b.compareSync('a', 'x'.repeat(60)),
+  "compare('a', 60 x)": (b) => b.compare('a', 'x'.repeat(60)),
+  "compareSync('a', $2x$ hash)": (b) => b.compareSync('a', HASH.replace('$2b', '$2x')),
+  "compareSync('a', its $2$ hash)": (b) =>
+    b.compareSync('a', sides.native.hashSync('a', '$2$04$abcdefghijklmnopqrstuu')),
+  "hashSync('a')": (b) => b.hashSync('a').slice(0, 7),
+  "hash('a', cb)": (b) => called((cb) => b.hash('a', cb)),
+  "compare('a', cb)": (b) => called((cb) => b.compare('a', cb)),
+  "hash('a', salt, 5)": (b) => b.hash('a', salt('b'), 5),
+  'genSaltSync(4.5)': (b) => b.genSaltSync(4.5).slice(0, -22),
+  "hashSync('a', 4.5)": (b) => b.hashSync('a', 4.5).slice(0, 7),
+  'genSaltSync(-1)': (b) => b.genSaltSync(-1).slice(0, 7),
+  "hashSync('a', -1)": (b) => b.hashSync('a', -1).slice(0, 7),
+  'genSaltSync(Infinity)': (b) => b.genSaltSync(Number.POSITIVE_INFINITY).slice(0, 7),
+  "genSalt(4, 'a')": (b) => b.genSalt(4, 'a').then((s) => s.slice(0, 7)),
+  "genSalt('4')": (b) => b.genSalt('4'),
+  'genSalt(null)': (b) => b.genSalt(null).then((s) => s.slice(0, 7)),
+  "hashSync('a', $2b$0a$ salt)": (b) => b.hashSync('a', '$2b$0a$abcdefghijklmnopqrstuu'),
+  "hashSync('a', salt not base64)": (b) =>
+    b.hashSync('a', '$2b$04$a*cdefghijklmnopqrstuu').slice(0, 7),
+  "getRounds('no')": (b) => b.getRounds('no'),
 };
+// A refusal is told from a rejection: only the first throws at the call.
 for (const [name, run] of Object.entries(rows))
   for (const [side, b] of Object.entries(sides)) {
     let out;
     try {
-      out = `ok ${run(b)}`;
+      const answer = run(b);
+      out =
+        answer instanceof Promise
+          ? await answer.then(
+              (v) => `resolves ${v}`,
+              (e) => `rejects ${e.message}`,
+            )
+          : `ok ${answer}`;
     } catch (e) {
       out = `throws ${e.message}`;
     }

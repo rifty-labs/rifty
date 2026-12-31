@@ -21,19 +21,25 @@ function forBytes() {
   return (bytewise = copy.exports);
 }
 const over = (data) => (data instanceof Buffer ? forBytes() : bcryptjs);
-const text = (data) => (data instanceof Buffer ? data.toString('latin1') : data);
+// Native keeps the length of a $2a$ key, its NUL included, in 8 bits, and a key repeats to 72 bytes.
+function text(data, salt) {
+  if (!(data instanceof Buffer)) return data;
+  const length = (data.length + 1) & 255;
+  if (data.length < 255 || length >= 72 || !String(salt).startsWith('$2a$')) return data.toString('latin1');
+  return Buffer.alloc(72, data.subarray(0, length || 1)).toString('latin1');
+}
 
 function hashSync(data, salt) {
-  return over(data).hashSync(text(data), salt);
+  return over(data).hashSync(text(data, salt), salt);
 }
 function hash(data, salt, cb) {
-  return over(data).hash(text(data), salt, cb);
+  return over(data).hash(text(data, salt), salt, cb);
 }
 function compareSync(data, hash) {
-  return over(data).compareSync(text(data), hash);
+  return over(data).compareSync(text(data, hash), hash);
 }
 function compare(data, hash, cb) {
-  return over(data).compare(text(data), hash, cb);
+  return over(data).compare(text(data, hash), hash, cb);
 }
 
 module.exports = {
