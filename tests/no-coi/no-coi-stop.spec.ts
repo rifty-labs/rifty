@@ -706,3 +706,122 @@ test("no-COI Stop: a child its parent waits for hears it, the page's listener do
     pageAfter: [1, 0],
   });
 });
+
+// Declared differences (compat process.md, "Handler dispatch and exit status in no-COI project
+// commands and runBin"): Node's row, then rifty's own. A red `declared` row means that rifty has
+// changed: as Node now, its sentence there and the row go.
+const POLL = (file: string, then: string) =>
+  `const poll = setInterval(() => { if (fs.existsSync('${file}')) { clearInterval(poll); ${then} } }, 10);`;
+/** The page, whose `require` is away while a program runs: it signals itself once the program is up. */
+const SELF_SIGNAL = (dir: string) => `const fs = require('node:fs');
+process.on('SIGINT', () => fs.writeFileSync('${dir}heard', ''));
+${POLL(`${dir}up`, "process.kill(process.pid, 'SIGINT');")}`;
+/** Ends with 7 once the page has heard its signal. */
+const UNTIL_HEARD = `const fs = require('node:fs'); fs.writeFileSync('up', ''); ${POLL('heard', 'process.exit(7);')}`;
+const SELF_PROGRAMS = {
+  'unheard.cjs': UNTIL_HEARD,
+  'hears.cjs': `process.on('SIGINT', () => process.exit(5)); ${UNTIL_HEARD}`,
+};
+/** Hears all three, then ends. */
+const TIMED_CHILD = `let heard = 0;
+for (const signal of ['SIGTERM', 'SIGCONT', 'SIGHUP']) process.on(signal, () => {
+  console.log(signal);
+  if (signal === 'SIGCONT') require('node:fs').writeFileSync('continued', '');
+  if (++heard === 3) process.exit(0);
+});
+setInterval(() => {}, 1000); console.log('up');`;
+/** At SIGTERM it gives `timeout`'s SIGCONT up to a second to reach the child, then signals it itself. */
+const TIMED_PARENT = `const c = require('node:child_process').spawn('node', ['timed-child.cjs'], { stdio: 'inherit' });
+process.on('SIGTERM', () => {
+  const end = Date.now() + 1000;
+  while (Date.now() < end && !require('node:fs').existsSync('continued'));
+  c.kill('SIGHUP');
+});`;
+
+test('no-COI declared: whose signal it is, and the order of signals under timeout', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const files = {
+    ...SELF_PROGRAMS,
+    'timed-child.cjs': TIMED_CHILD,
+    'timed-parent.cjs': TIMED_PARENT,
+  };
+  const cwd = await mkdtemp(join(tmpdir(), 'rifty-declared-signals-'));
+  const node: Record<string, unknown> = {};
+  try {
+    for (const [name, source] of Object.entries(files)) await writeFile(join(cwd, name), source);
+    const start = (file: string, args: string[]) => {
+      const child = spawn(file, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'] });
+      let stdout = '';
+      child.stdout.on('data', (chunk) => {
+        stdout += chunk;
+      });
+      return new Promise<{ exitCode: number | null; stdout: string }>((done) =>
+        child.on('close', (exitCode) => done({ exitCode, stdout })),
+      );
+    };
+    for (const name of Object.keys(SELF_PROGRAMS)) {
+      // A pending signal holds no process: it lives until it hears.
+      const alive = `const alive = setInterval(() => {}, 1000); process.on('SIGINT', () => clearInterval(alive));`;
+      const other = start(process.execPath, ['-e', `${alive} ${SELF_SIGNAL('')}`]);
+      const { exitCode } = await start(process.execPath, [name]);
+      await other;
+      node[name] = {
+        exitCode,
+        pageHeard: await readFile(join(cwd, 'heard'), 'utf8').then(() => true),
+      };
+      for (const file of ['up', 'heard']) await rm(join(cwd, file));
+    }
+    node.timeout = await start('timeout', ['4', process.execPath, 'timed-parent.cjs']);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+  expect(node).toEqual({
+    'unheard.cjs': { exitCode: 7, pageHeard: true },
+    'hears.cjs': { exitCode: 7, pageHeard: true },
+    timeout: { exitCode: 124, stdout: 'up\nSIGTERM\nSIGCONT\nSIGHUP\n' },
+  });
+  await page.goto('/no-coi-harness.html');
+  const rifty = await page.evaluate(
+    async ({ root, files, selfSignal, programs }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      const project = sandbox.project({ root: '/app' });
+      for (const [name, source] of Object.entries(files)) await project.fs.writeFile(name, source);
+      const ends: Record<string, unknown> = {};
+      for (const name of programs) {
+        await sandbox.runtime.eval(`process.removeAllListeners('SIGINT'); { ${selfSignal} }`);
+        const { exitCode } = await project.run(`node ${name}`).completion;
+        const pageHeard = await project.fs.readFile('heard', 'utf8').then(
+          () => true,
+          () => false,
+        );
+        ends[name] = { exitCode, pageHeard };
+        for (const file of ['up', 'heard']) await project.fs.rm(file, { force: true });
+      }
+      const { exitCode, stdout } = await project.run('timeout 4 node timed-parent.cjs').completion;
+      sandbox.dispose();
+      return { ...ends, timeout: { exitCode, stdout } };
+    },
+    { root, files, selfSignal: SELF_SIGNAL('/app/'), programs: Object.keys(SELF_PROGRAMS) },
+  );
+  const declared = {
+    // The page's signal to itself is the running program's.
+    'unheard.cjs': { exitCode: 130, pageHeard: false },
+    'hears.cjs': { exitCode: 5, pageHeard: false },
+    // SIGCONT comes after the parent's SIGTERM listener, so after what that sends.
+    timeout: { exitCode: 124, stdout: 'up\nSIGTERM\nSIGHUP\nSIGCONT\n' },
+  };
+  for (const [name, row] of Object.entries(declared))
+    expect
+      .soft(rifty[name as keyof typeof rifty], `declared ${name}: changed? compat process.md`)
+      .toEqual(row);
+});
