@@ -22,44 +22,67 @@ export function twinSave(
   >,
 ) {
   const { setTimeout, clearTimeout, Promise } = host ?? globalThis;
-  /** What the project had unsaved when a twin's files were not written yet: no batch of theirs lost it. */
-  const before = new Map<string, ReadonlySet<string>>();
   const ask = async (dir: string): Promise<string | null> => {
     const report = await store.flush();
     let reason: string | null = null;
-    const others = new Set<string>();
     if (report)
       reportHasFailure(report, (path, failure) => {
         if (path === dir || path.startsWith(`${dir}/`)) reason ??= failure?.message ?? 'not saved';
-        else if (!path.startsWith(prefix)) others.add(path);
         return false;
       });
-    if (reason === null) before.set(dir, others);
     return reason;
+  };
+  /** What of the project's own the disk does not hold; `among`: of these alone. */
+  const unsaved = async (among?: ReadonlySet<string>) => {
+    const paths = new Set<string>();
+    const report = await store.flush();
+    if (report)
+      reportHasFailure(report, (path) => {
+        if (!path.startsWith(prefix) && (!among || among.has(path))) paths.add(path);
+        return false;
+      });
+    return paths;
+  };
+  /** One batch of `paths`; what it has refused again, by halves: a file too big for the disk refuses
+   * only the half it is in, alone in the end. */
+  const retry = async (
+    retryReplica: NonNullable<TwinStore['retryReplica']>,
+    paths: readonly string[],
+  ): Promise<void> => {
+    const among = new Set(paths);
+    retryReplica((path) => among.has(path));
+    const left = [...(await unsaved(among))];
+    if (paths.length === 1) return;
+    const half = Math.ceil(left.length / 2);
+    for (const part of [left.slice(0, half), left.slice(half)])
+      if (part.length) await retry(retryReplica, part);
   };
   return {
     async flush(dir: string, wait: AbortSignal): Promise<string | null> {
-      const first = await ask(dir);
-      if (first === null || wait.aborted || !store.fence) return first;
-      // `flush()` answers for a write after 30 s though it goes on (ADR-0358); the fence is its real end.
+      // `fence()` covers the writes before its call: the twin's, not what is written on beside them later.
+      const landed = store.fence?.();
+      // `flush()` answers for a write after 30 s though it goes on (ADR-0358): within the five minutes.
       let timer: ReturnType<typeof setTimeout> | undefined;
       let stop = () => {};
-      const enough = new Promise<void>((resolve) => {
-        stop = resolve;
-        timer = setTimeout(resolve, TWIN_SAVE_TIMEOUT_MS);
+      const enough = new Promise<undefined>((resolve) => {
+        stop = () => resolve(undefined);
+        timer = setTimeout(stop, TWIN_SAVE_TIMEOUT_MS);
         wait.addEventListener('abort', stop);
       });
-      await (host?.settle ?? Promise).race([store.fence(), enough]);
-      clearTimeout(timer);
-      wait.removeEventListener('abort', stop);
-      return ask(dir);
+      try {
+        const first = await ask(dir);
+        if (first === null || wait.aborted || !landed) return first;
+        const asked = await (host?.settle ?? Promise).race([landed.then(() => ask(dir)), enough]);
+        return asked === undefined ? first : asked;
+      } finally {
+        clearTimeout(timer);
+        wait.removeEventListener('abort', stop);
+      }
     },
-    async refused(dir: string): Promise<void> {
-      const known = before.get(dir);
+    async refused(): Promise<void> {
       // The emptied cache first: in one batch a file too big for the disk would have it refused again.
-      await store.flush();
-      store.retryReplica?.((path) => !path.startsWith(prefix) && !known?.has(path));
-      await store.flush();
+      const left = await unsaved();
+      if (store.retryReplica && left.size) await retry(store.retryReplica, [...left]);
     },
   };
 }
