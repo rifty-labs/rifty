@@ -42,33 +42,35 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   return `(function install() {
   // All it takes of the global, as properties of the global object, before a program's own scripts: a
   // top-level 'const URL' or 'class EventTarget' of a program is no property, nor is a fake clock put
-  // there later. A Worker's program is in the script that loads this one: its names are there already.
+  // there later. A Worker's program is in the script that loads this one: its names are there already, and
+  // a 'var navigator' or 'var structuredClone' of it is empty until its line runs: those two are asked again.
   var {
     AbortController, Array, ArrayBuffer, Blob, BroadcastChannel, CloseEvent, CustomEvent, DOMException, Error,
     Event, EventTarget, JSON, Map, Math, MessageChannel, MessageEvent, MutationObserver, Number, Object, Promise,
     Proxy, Reflect, RegExp, String, TextEncoder, URL, WeakSet, clearTimeout, console, navigator, setTimeout,
     structuredClone
   } = this;
-  if (typeof BroadcastChannel === 'undefined') return;
+  if (!BroadcastChannel) return;
   // A Worker's top-level 'function URL() {}' took the browser's one before (C09): said, not mended. Not
-  // 'console': it says it.
+  // 'console': it says it, unless it is the program's. A page has this first: what is there is not its program's.
   var theirs = [
     AbortController, Array, ArrayBuffer, Blob, BroadcastChannel, CloseEvent, CustomEvent, DOMException, Error,
     Event, EventTarget, JSON, Map, Math, MessageChannel, MessageEvent, MutationObserver, Number, Object, Promise,
     Proxy, Reflect, RegExp, String, TextEncoder, URL, WeakSet, clearTimeout, navigator, setTimeout,
     structuredClone
-  ].filter((one) => typeof one == 'function' && !/\\[native code\\] \\}$/.test(install.toString.call(one)));
-  if (theirs[0]) console.error('[rifty] WebSocket: sockets may miss the project: the program has its own ' + theirs.map((one) => one.name));
+  ].filter((one) => typeof one == 'function' && !/\\[native code\\]\\s*\\}$/.test(install.toString.call(one)));
+  if (this.importScripts && theirs[0]) console.error?.('[rifty] WebSocket: sockets may miss the project: the program has its own ' + theirs.map((one) => one.name));
   var scope = this.window || this;
   // What a relative address is resolved against. Read at each use: pushState changes it.
   function baseUrl() {
     return (scope.document && scope.document.baseURI) || (scope.location && scope.location.href) || 'http://localhost/';
   }
   // No site: a sandboxed page. It has neither locks nor a channel to the project.
-  var opaque = scope.origin === 'null';
+  var origin = scope.origin;
+  var opaque = origin === 'null';
   // By origin: a 'srcdoc' or 'blob:' frame and a Worker have the site's, and no address of it.
   function page() {
-    return new URL(scope.origin && !opaque ? scope.origin : baseUrl());
+    return new URL(origin && !opaque ? origin : baseUrl());
   }
   var previewPort = ${previewPort};
   // Chromium keeps the window of an empty document for the next one: that one is only watched. A page of
@@ -105,7 +107,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   // a page opens. No timer runs in the pause: the next one is after it. Any other refusal is final:
   // the promise gives nothing.
   function lock(...request) {
-    return navigator.locks.request(...request).catch((error) => {
+    return (navigator || scope.navigator).locks.request(...request).catch((error) => {
       // Its text alone tells it: 'The provided callback is no longer runnable.'
       if (/runnable/.test(error))
         return new Promise((over) => setTimeout(over)).then(() => lock(...request));
@@ -244,12 +246,11 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     var ab = arrayBufferFromBinary(data);
     if (!ab) return data;
     if (binaryType === 'arraybuffer') return ab;
-    if (typeof Blob !== 'undefined') return new Blob([ab]);
-    return ab;
+    return Blob ? new Blob([ab]) : ab;
   }
   function byteLengthOf(data) {
     if (typeof data === 'string') return new TextEncoder().encode(data).byteLength;
-    if (typeof Blob !== 'undefined' && data instanceof Blob) return data.size;
+    if (Blob && data instanceof Blob) return data.size;
     if (data instanceof ArrayBuffer) return data.byteLength;
     if (ArrayBuffer.isView(data)) return data.byteLength;
     return 0;
@@ -262,7 +263,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     // Behind a Blob being read: as it is now, the program may change the buffer or transfer it.
     // Of a view its own bytes: a clone holds the whole buffer under it.
     if (socket.__sendPumping && !(data instanceof Blob))
-      data = ArrayBuffer.isView(data) ? arrayBufferFromBinary(data) : structuredClone(data);
+      data = ArrayBuffer.isView(data) ? arrayBufferFromBinary(data) : (structuredClone || scope.structuredClone)(data);
     socket.bufferedAmount += byteLengthOf(data);
     socket.__sendQueue.push(data);
     drainSendQueue(socket);
@@ -273,7 +274,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     while (socket.__sendQueue.length) {
       if (!socket.__activeChannel) return;
       var item = socket.__sendQueue[0];
-      if (typeof Blob !== 'undefined' && item instanceof Blob) {
+      if (Blob && item instanceof Blob) {
         socket.__sendPumping = true;
         item.arrayBuffer().then(function (buffer) {
           socket.__sendQueue.shift();
@@ -702,5 +703,5 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       return win;
     }
   }));
-}).call(this);`;
+}).call(this || globalThis);`;
 }
