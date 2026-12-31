@@ -96,7 +96,14 @@ export async function bootServiceWorker(
       .then((registration) => awaitServiceWorkerActivation(registration))
       .then(async ({ registration }) => taken(registration, await partsOf(registration)))
       .then(
-        (next) => Object.assign(state, next, { silent: undefined }),
+        (next) => {
+          Object.assign(state, next, { silent: undefined });
+          // Else silent for who waits for `ports`: the event does not come.
+          if (state.routesPreview === false)
+            logger.warn(
+              '[rifty] the service worker that answered late does not route previews: this sandbox has no preview; a restart() reads the service worker again',
+            );
+        },
         () => {},
       );
     return state;

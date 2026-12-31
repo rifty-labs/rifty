@@ -11,8 +11,8 @@ code: [packages/rifty/src/sandbox-service-worker.ts]
 
 ## Context
 
-Playwright's Chromium, no-COI SDK, 2026-12-31; a server holds the script past the 30 s (the page's clock), its `install` rejects after
-1.5 s; `/sw.js` is active before and after:
+Playwright's Chromium, no-COI SDK, 2026-12-31; a server holds the script past the 30 s (the page's clock), its
+`install` rejects after 1.5 s; `/sw.js` is active before and after:
 
 | | `toolchain.dev-hmr` | `startBin` |
 |---|---|---|
@@ -28,6 +28,9 @@ service workers only call `skipWaiting()` there.
 to the outgoing one makes Chromium hold the takeover up to 30 s (#2191). Its answer stays when it turns `redundant`.
 Before #2191 no parts were read after a late answer, so the preview worked here, and a worker without preview
 routing that did install was reported `working`.
+
+The sandbox's `logger` is warned once, at the late answer, that it has no preview and that `restart()` reads the
+service worker again; `ports` does not come for a server a command started. The same holds for the takeover below.
 
 The other way round (the earlier worker without preview routing, the failed one with it) the sandbox says `working`
 beside a preview that does not load; so it did before #2191.
