@@ -1,0 +1,1 @@
+- An ES module export read before it is set in an import cycle (directly, through `import * as`, a renamed re-export or `export *`) throws a `ReferenceError` whose stack starts at the reader, as Node's: no loader getter above it in `error.stack` or a guest's `Error.prepareStackTrace` CallSites, and `Error.stackTraceLimit = 1` keeps the reader's frame.

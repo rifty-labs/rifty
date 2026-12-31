@@ -1,3 +1,4 @@
+import { primordials } from '@riftydev/io';
 import { markModuleNamespace } from '@riftydev/io/internal';
 import { ModuleLoadError } from './errors.ts';
 import {
@@ -15,6 +16,13 @@ const esmJobs = new WeakMap<ModuleRecord, EsmJob>();
 const safeReflectApply = Reflect.apply.bind(Reflect);
 const weakMapHas = WeakMap.prototype.has;
 const activeEsmEvaluations: EsmJob[] = [];
+// A guest's `Error`, `instanceof` must not reach an export's read.
+const captureStackTrace = primordials.ErrorCaptureStackTrace as (
+  error: object,
+  below: () => unknown,
+) => void;
+const isPrototypeOf = primordials.ObjectPrototypeIsPrototypeOf;
+const ReferenceErrorPrototype = primordials.ReferenceErrorPrototype as object;
 
 export function currentJob(record: ModuleRecord, deps: EsmLoaderDeps): EsmJob | undefined {
   if (deps.registry.get(record.id) !== record) return undefined;
@@ -257,20 +265,31 @@ export function rebuildExports(record: ModuleRecord): void {
   const namespace = markModuleNamespace(record.exports ?? Object.create(null));
   for (const key of Object.keys(namespace)) delete namespace[key];
   for (const key of Object.keys(record.slots).sort()) {
-    Object.defineProperty(namespace, key, {
-      configurable: true,
-      enumerable: true,
-      get: () => {
-        const value = record.slots[key];
-        if (value === UNINITIALIZED_EXPORT) {
-          throw new ReferenceError(`Cannot access '${key}' before initialization`);
-        }
-        return value;
-      },
-    });
+    const get = (): unknown => {
+      let value: unknown;
+      try {
+        value = record.slots[key];
+      } catch (error) {
+        throw fromReader(error, get);
+      }
+      if (value === UNINITIALIZED_EXPORT) {
+        throw fromReader(new ReferenceError(`Cannot access '${key}' before initialization`), get);
+      }
+      return value;
+    };
+    Object.defineProperty(namespace, key, { configurable: true, enumerable: true, get });
   }
   if (!Object.getOwnPropertyDescriptor(namespace, Symbol.toStringTag)) {
     Object.defineProperty(namespace, Symbol.toStringTag, { value: 'Module' });
   }
   record.exports = namespace;
+}
+
+/**
+ * Node reads an export as a binding, no function: an early read's error starts at the reader, below
+ * `get` (a re-export's chain of getters: each cuts again, the guest's last).
+ */
+function fromReader(error: unknown, get: () => unknown): unknown {
+  if (isPrototypeOf(ReferenceErrorPrototype, error)) captureStackTrace(error as object, get);
+  return error;
 }
