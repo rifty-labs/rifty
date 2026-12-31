@@ -131,16 +131,14 @@ Remove when `typescript` picks the wasm build itself on a platform without a bin
     whoever had kept its path.
 - 2026-12-31 (E04): «what the disk had refused before is left alone» went by the path and lost small project writes: a write
   still pending when the report listed it, or a small rewrite of a path refused before, shared the refused cache's batch and
-  was never written again. It goes by the attempt now (`PersistFailureReport.anyFailure`): left alone is only what no batch
-  has taken since that report.
-  - All the rest goes in one batch first. Refused again, it is cut to its smaller files, halving; what the program writes
-    meanwhile is taken in. The smallest left refused twice by itself ends it: no file left is smaller. So a full disk is
-    asked about log2 of the files, not once a file.
-  - Removals and directories go once every such file is saved: a big file moved in the refused batch does not fit again, and
-    its old name, removed by itself, was the only copy. Until then they stay unsaved, in the store's report, and a removed
-    file is back after a reload.
-  - Not helped: a big file in a batch that a sync request covered. Every later batch carries it (ADR-0682 §4).
+  was never written again. It goes by the attempt now (`PersistLoss`, the failure report): left alone is what no save has
+  failed for since.
+  - Written again are whole groups, each once and in a batch of its own: the paths one refused batch had, joined with those
+    of later refused batches that touch them. A file too big for the disk, refused by another batch, keeps nothing back.
+  - Rejected: a refused batch in parts, by halves or smallest first. What of it hangs together is not known: the removal of
+    a moved file landed and its copy did not, a rotated log's small successor wiped the only copy.
+  - So a small write refused in one batch with the cache and a big file of the program stays unsaved until its next write, in
+    the store's report, as without a twin (`backlog/playground/twin-refusal-small-write-beside-big-file.md`).
   - Five minutes count from the ask, the first 30 s report within them; the fence is taken before that report, so writes
-    queued after the package's no longer hold it. The answer still waits for a write beside it, at most one report time and
-    never past the five minutes. The writing again has five minutes of its own, none after a disk given up; closing the
-    project ends it.
+    queued after the package's no longer hold it. The writing again has five minutes too, none after a disk given up; then,
+    or when the project closes, what is left goes at once and is not waited for.
