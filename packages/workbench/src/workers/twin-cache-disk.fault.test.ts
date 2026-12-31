@@ -532,6 +532,32 @@ it('saves the files of the refused batch without COI too', async () => {
   later.fsSync.closeAll();
 });
 
+it('keeps a cache that has landed when the project closes, a write beside it still held', async () => {
+  const files = disk();
+  // Long enough for the close to come within the report of the write beside.
+  const one = await page(files, 1_000);
+  one.onTarball(files.pause);
+  const loading = one.load();
+  const ended = Promise.allSettled([loading]);
+  await cacheWritten(storeOf(one));
+  await pastReport(one.fsSync, loading);
+  const landed = one.fsSync.fence();
+  one.authority.writeFileSync(`${dirname(one.main)}/beside`, encoder.encode('beside'));
+  files.resumeOne();
+  await landed;
+  await turns();
+  await one.closeTwins();
+  await ended;
+  files.resume();
+  await one.fsSync.fence();
+  await one.leave();
+
+  const two = await page(files);
+  expect(await two.load()).toContain(version);
+  expect(two.hits).toEqual([]);
+  await two.leave();
+});
+
 it('downloads again after the page ended in the middle of the write', async () => {
   const files = disk();
   const one = await page(files, REPORT_MS);
@@ -836,10 +862,10 @@ it('does not hold the closing of a project while the batch is written again on a
 });
 
 /** The disk's side alone, the order of its calls the test's. */
-async function side(files: ReturnType<typeof disk>) {
+async function side(files: ReturnType<typeof disk>, reportMs = REPORT_MS) {
   const { fsSync } = await installOpfsFs(files.directory, {
     layout: 'replica',
-    ioReportTimeoutMs: REPORT_MS,
+    ioReportTimeoutMs: reportMs,
   });
   const save = () =>
     twinSave(
@@ -856,7 +882,7 @@ async function side(files: ReturnType<typeof disk>) {
 // The rows below: the bound on the supplied clock alone. No gate waits five real minutes, and the bound is no knob.
 it('answers at five minutes though the package has landed and a write beside it is held', async () => {
   const files = disk();
-  const { fsSync, save, signal } = await side(files);
+  const { fsSync, save, signal } = await side(files, 1_000);
   const dir = '/.rifty-twins+x';
   fsSync.mkdirSync(dir);
   expect(await failed(fsSync)).toBe(0);
@@ -872,14 +898,15 @@ it('answers at five minutes though the package has landed and a write beside it 
       });
     expect(await failed(fsSync)).toBe(1);
     await vi.advanceTimersByTimeAsync(299_999);
-    fsSync.writeFileSync('/beside', encoder.encode('beside'));
+    // The package's own end: not the write beside it, that stays held.
     const landed = fsSync.fence();
+    fsSync.writeFileSync('/beside', encoder.encode('beside'));
     files.resumeOne();
-    files.pause();
-    await Promise.race([landed, turns(5)]);
+    await landed;
+    await turns();
     expect(answer).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
-    expect(answer).toBeDefined();
+    expect(answer).toMatch(/did not settle/);
   } finally {
     vi.useRealTimers();
   }
@@ -933,9 +960,13 @@ it('does not wait on a cache given up, though its write has ended after all', as
     await turns();
     await vi.advanceTimersByTimeAsync(300_000);
     expect(await said).toMatch(/did not settle/);
+    // Nor does the answer that comes too late ask the store: a closed project's may be another's by then.
+    const asks = vi.spyOn(fsSync, 'flush');
     files.resume();
     await fsSync.fence();
     await turns();
+    expect(asks).not.toHaveBeenCalled();
+    asks.mockRestore();
     files.pause();
     fsSync.rmSync(dir, { recursive: true });
     let ended = false;
