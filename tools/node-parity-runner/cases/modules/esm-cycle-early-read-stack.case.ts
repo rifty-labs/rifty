@@ -32,7 +32,7 @@ const forms: Record<string, (at: string) => Record<string, string>> = {
   }),
 };
 /** How each row reads the error. */
-const reads = ['text', 'sites', 'limit 1', 'recaptured'];
+const reads = ['text', 'sites', 'limit 1', 'recaptured', 'own class'];
 const apart: Record<string, 'column' | 'message'> = {
   'default, an expression': 'message',
   'in a function': 'column',
@@ -61,8 +61,12 @@ for (const [index, [name, read, apart]] of ${JSON.stringify(rows)}.entries()) {
   const { stackTraceLimit, prepareStackTrace } = Error;
   if (read === 'limit 1') Error.stackTraceLimit = 1;
   if (read === 'sites') Error.prepareStackTrace = (_, sites) => sites;
+  const { ReferenceError } = globalThis;
+  if (read === 'own class')
+    globalThis.ReferenceError = class extends ReferenceError { constructor(text) { super(text); Object.freeze(this); } };
   let error;
   try { await import('./' + index + '-a.mjs'); } catch (thrown) { error = thrown; }
+  globalThis.ReferenceError = ReferenceError;
   const noColumn = (text) => apart === 'column' ? String(text).replace(/(:\d+):\d+/g, '$1') : text;
   let seen;
   if (read === 'sites') {
@@ -78,7 +82,7 @@ for (const [index, [name, read, apart]] of ${JSON.stringify(rows)}.entries()) {
     seen = shape + ' | ' + cut(error.stack.split('\n')[1]);
   } else {
     const lines = error.stack.split('\n');
-    seen = cut(noColumn(read === 'limit 1' ? lines.slice(1).join(' | ') : lines[1]).trim());
+    seen = (read === 'own class' ? (error.constructor === ReferenceError) + ' ' : '') + cut(noColumn(read === 'limit 1' ? lines.slice(1).join(' | ') : lines[1]).trim());
   }
   Error.stackTraceLimit = stackTraceLimit;
   console.log(name + ', ' + read + ':', error.name, apart === 'message' ? '' : error.message, '=>', seen);
