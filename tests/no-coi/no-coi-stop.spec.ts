@@ -1030,3 +1030,83 @@ test('no-COI Stop: a listener that rejects ends the program before it sees its c
     ),
   ).toEqual(node);
 });
+
+/** `act` at the end of `depth` immediates, each in the one before. */
+const IMMEDIATES = (depth: number, act: string): string =>
+  depth === 0 ? act : `setImmediate(() => { ${IMMEDIATES(depth - 1, act)} });`;
+const CHAIN_SUPERVISOR = (listener: string) => `const { spawn } = require('node:child_process');
+const log = require('node:fs').createWriteStream('log.txt'); let stopping = false; let starts = 0;
+const start = () => { starts += 1; spawn('node', [starts === 1 ? 'plain.cjs' : 'quick.cjs'], { stdio: 'inherit' }).on('exit', () => {
+  if (stopping) return console.log('stopped'); console.log('started again'); start(); }); };
+const stop = () => { stopping = true; }; start(); process.on('SIGINT', ${listener});`;
+const CHAIN_CHILD = `const c = require('node:child_process').spawn('node', ['plain.cjs'], { stdio: 'inherit' });
+c.on('exit', () => console.log('child exit'));`;
+const CHAIN_KILL = (depth: number) => `${CHAIN_CHILD}
+process.on('SIGINT', async () => { await 0; ${IMMEDIATES(depth, "try { console.log('kill ' + process.kill(c.pid, 'SIGINT')); } catch (e) { console.log(e.code); }")} });`;
+const CHAIN_REJECT = (depth: number) => `${CHAIN_CHILD}
+process.on('SIGINT', () => { ${IMMEDIATES(depth, "Promise.reject(new Error('boom'));")} });`;
+
+/**
+ * Declared (compat process.md, "Handler dispatch and exit status in no-COI project commands and
+ * runBin"; backlog kernel/no-coi-child-death-is-an-event): Stop's children wait a count of loop turns.
+ * `last`: the longest chain that is Node's. `over`: one more, where the program sees its child end
+ * first. Node v24.16.0 gives `last`'s lines for both, but for a race of its own: `over` in 0 to 2 runs
+ * of 20. Red in `over`: rifty has changed; as Node now, its sentence there and this test go.
+ */
+test('no-COI Stop: declared chain: work longer than the count sees the child end first', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const rows = [
+    ['flag last', CHAIN_SUPERVISOR(`() => { ${IMMEDIATES(3, 'stop();')} }`), 'stopped'],
+    [
+      'flag over',
+      CHAIN_SUPERVISOR(`() => { ${IMMEDIATES(4, 'stop();')} }`),
+      'started again\nstopped',
+    ],
+    ['kill last', CHAIN_KILL(2), 'kill true\nchild exit'],
+    ['kill over', CHAIN_KILL(3), 'child exit\nESRCH'],
+    ['reject last', CHAIN_REJECT(2), ''],
+    ['reject over', CHAIN_REJECT(3), 'child exit'],
+    [
+      'log over',
+      CHAIN_SUPERVISOR(
+        "async () => { for (let i = 0; i < 3; i++) await new Promise((r) => log.write('closing', r)); log.end(stop); }",
+      ),
+      'started again\nstopped',
+    ],
+  ] as const;
+  await page.goto('/no-coi-harness.html');
+  const ends = await page.evaluate(
+    async ({ root, child, rows }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      const project = sandbox.project({ root: '/app' });
+      await project.fs.writeFile('plain.cjs', child);
+      await project.fs.writeFile('quick.cjs', '');
+      const ends: Record<string, string> = {};
+      for (const [name, source] of rows) {
+        await project.fs.writeFile('program.cjs', source);
+        const run = project.run('node program.cjs');
+        let text = '';
+        run.onOutput(({ chunk }: { chunk: string }) => {
+          const before = text;
+          text += chunk;
+          if (!before.includes('child up') && text.includes('child up')) void run.stop();
+        });
+        ends[name] = (await run.completion).stdout.replace('child up', '').trim();
+      }
+      sandbox.dispose();
+      return ends;
+    },
+    { root, child: PLAIN_CHILD, rows },
+  );
+  expect(ends).toEqual(Object.fromEntries(rows.map(([name, , out]) => [name, out])));
+});
