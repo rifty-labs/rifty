@@ -20,6 +20,35 @@ import { createPlaygroundProjectAuthority } from './playground-project-authority
 import { TWIN_SAVE_TIMEOUT_MS, twinSave } from './twin-save.ts';
 import { installProjectTwins } from './workbench-owner-child-vfs.ts';
 
+/**
+ * The store's report time (ADR-0358) as an event: a page opened with `reports.ms` reports when the test
+ * says `due()`, however long its process stalls. The store takes its timers as its module loads.
+ */
+const reports = vi.hoisted(() => {
+  const { setTimeout, clearTimeout } = globalThis;
+  const ms = 2 ** 30;
+  const held = new Map<unknown, () => void>();
+  globalThis.setTimeout = ((run: () => void, after?: number, ...args: []) => {
+    if (after !== ms) return setTimeout(run, after, ...args);
+    const id = {};
+    held.set(id, run);
+    return id;
+  }) as typeof setTimeout;
+  globalThis.clearTimeout = (id) => {
+    if (!held.delete(id)) clearTimeout(id);
+  };
+  return {
+    ms,
+    due: () => {
+      const runs = [...held.values()];
+      held.clear();
+      for (const run of runs) run();
+    },
+    loaded: () => Object.assign(globalThis, { setTimeout, clearTimeout }),
+  };
+});
+reports.loaded();
+
 const name = '@rollup/wasm-node';
 const version = '4.70.1';
 const origin = 'https://registry.test';
@@ -271,6 +300,13 @@ it('refuses with the reason on a disk with no room for the cache; the project go
   await two.leave();
 });
 
+/** The disk is given a batch with `file`. */
+const given = (files: ReturnType<typeof disk>, file: string) =>
+  new Promise<void>((resolve) => {
+    files.onBatch((paths) => {
+      if (paths.some((path) => path.endsWith(file))) resolve();
+    });
+  });
 type Store = { readonly fsSync: OpfsFsSync; readonly fs: FsSync; readonly container: string };
 /** Until delivery has written the package's files, the last of them its marker. */
 async function cacheWritten(store: Store) {
@@ -534,20 +570,28 @@ it('saves the files of the refused batch without COI too', async () => {
 
 it('keeps a cache that has landed when the project closes, a write beside it still held', async () => {
   const files = disk();
-  // Long enough for the close to come within the report of the write beside.
-  const one = await page(files, 1_000);
+  const one = await page(files, reports.ms);
+  const packaged = given(files, '/.rifty-twin-ready.json');
   one.onTarball(files.pause);
   const loading = one.load();
-  const ended = Promise.allSettled([loading]);
-  await cacheWritten(storeOf(one));
-  await pastReport(one.fsSync, loading);
+  const aborted = expect(loading).rejects.toThrow(/abort/i);
+  await packaged;
+  reports.due();
+  expect(await failed(one.fsSync)).toBeGreaterThan(0);
+  await turns();
   const landed = one.fsSync.fence();
+  const waits = given(files, '/beside');
   one.authority.writeFileSync(`${dirname(one.main)}/beside`, encoder.encode('beside'));
   files.resumeOne();
   await landed;
+  // The delivery asks again, and hears nothing until the write beside is reported.
+  await waits;
   await turns();
-  await one.closeTwins();
-  await ended;
+  const closing = one.closeTwins();
+  await turns();
+  reports.due();
+  await closing;
+  await aborted;
   files.resume();
   await one.fsSync.fence();
   await one.leave();
@@ -882,11 +926,12 @@ async function side(files: ReturnType<typeof disk>, reportMs = REPORT_MS) {
 // The rows below: the bound on the supplied clock alone. No gate waits five real minutes, and the bound is no knob.
 it('answers at five minutes though the package has landed and a write beside it is held', async () => {
   const files = disk();
-  const { fsSync, save, signal } = await side(files, 1_000);
+  const { fsSync, save, signal } = await side(files, reports.ms);
   const dir = '/.rifty-twins+x';
   fsSync.mkdirSync(dir);
   expect(await failed(fsSync)).toBe(0);
   files.pause();
+  const packaged = given(files, '/package');
   fsSync.writeFileSync(`${dir}/package`, encoder.encode('package'));
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
@@ -896,9 +941,11 @@ it('answers at five minutes though the package has landed and a write beside it 
       .then((value) => {
         answer = value;
       });
+    await packaged;
+    reports.due();
     expect(await failed(fsSync)).toBe(1);
     await vi.advanceTimersByTimeAsync(299_999);
-    // The package's own end: not the write beside it, that stays held.
+    // The package's own end: not the write beside it, that stays held and is not reported.
     const landed = fsSync.fence();
     fsSync.writeFileSync('/beside', encoder.encode('beside'));
     files.resumeOne();
