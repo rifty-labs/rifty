@@ -3,8 +3,8 @@ import { mainHookCase } from '../../../../../tools/node-parity-runner/cases/modu
 
 /**
  * A module's directory had no package.json when it first asked; the module writes one, then asks again.
- * Node keeps the miss where its first request read the asking package by the module's file (`#` name,
- * `require.resolve` with `paths`, the module's own filename); a relative or plain first request does not.
+ * Node keeps the miss after every first request here but `none`; rifty only after a plain `require` or
+ * `require.resolve` of a file or a package (`relative`, `resolve-plain`, `*-then-relative`).
  */
 const WRITE = `require('node:fs').writeFileSync(__dirname + '/package.json', JSON.stringify({ name: 'me', exports: './b.cjs' }));`;
 const program = (dir: string, first: string): Record<string, string> => ({
@@ -15,9 +15,9 @@ const program = (dir: string, first: string): Record<string, string> => ({
   [`project/${dir}/node_modules/a/package.json`]: '{"name":"a","main":"index.js"}',
   [`project/${dir}/node_modules/a/index.js`]: 'module.exports = "installed a";',
   [`project/${dir}/sub/b.cjs`]: 'module.exports = "local sub/b.cjs";',
-  [`project/${dir}/sub/x.cjs`]: `${first}
+  [`project/${dir}/sub/x.cjs`]: `(async () => { ${first}
 ${WRITE}
-let r; try { r = require('me'); } catch (e) { r = e.code; } console.log(${JSON.stringify(dir)}, r);`,
+let r; try { r = require('me'); } catch (e) { r = e.code; } console.log(${JSON.stringify(dir)}, r); })();`,
   [`project/${dir}/main.cjs`]: `require('./sub/x.cjs');`,
 });
 const FIRST: Record<string, string> = {
@@ -26,6 +26,16 @@ const FIRST: Record<string, string> = {
   'resolve-paths': `require.resolve('a', { paths: [__dirname] }); require('../a.cjs');`,
   'resolve-plain': `require.resolve('a'); require('../a.cjs');`,
   self: 'require(__filename);',
+  'resolve-imports': `require.resolve('#a');`,
+  'resolve-self': 'require.resolve(__filename);',
+  'resolve-options': `require.resolve('a', {});`,
+  'module-require': `module.require('../a.cjs');`,
+  'module-load': `require('node:module')._load('../a.cjs', module);`,
+  'module-resolve': `require('node:module')._resolveFilename('a', module);`,
+  'import-package': `await import('a');`,
+  'import-imports': `await import('#a');`,
+  'imports-then-relative': `require('#a'); require('../a.cjs');`,
+  'self-then-relative': `require(__filename); require('../a.cjs');`,
   none: '',
 };
 const files: Record<string, string> = Object.assign(

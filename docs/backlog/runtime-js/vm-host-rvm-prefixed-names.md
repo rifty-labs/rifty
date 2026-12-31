@@ -10,31 +10,40 @@ code: [packages/runtime-js/src/builtins/vm/scope-context.ts, packages/runtime-js
 
 ## Context
 
-What a program sees: some names and strings spelled `$rvm…` in a `vm` script compute or print otherwise than in Node;
-`$count` as Node.
+What a program sees: some names and strings spelled `$rvm…` in a `vm` script compute or print otherwise than in Node, and
+once a context has run, such text in the program's own functions (`toString`) and errors (`stack`) too; `$count` as Node.
 
 `pnpm -s test:parity repro docs/backlog/runtime-js/reference/vm-host-rvm-prefixed-names`, main `7b613412fa`,
 Node v24.16.0, 2026-12-31 (`control` line equal on both):
 
     destructuring: 2 | caller global: undefined                          Node
     destructuring: 1 | caller global: 2                                  rifty
-    compound: 3                                                          Node
-    compound: ReferenceError: $rvmB is not defined                       rifty
+    compound: 3 | caller global: undefined                               Node
+    compound: ReferenceError: $rvmB is not defined | caller global: undefined    rifty
     parameter $rvm: true                                                 Node
     parameter $rvm: TypeError: $rvm.T is not a function                  rifty
     toString: function () { return "$rvmg_a() and $rvm.T(this)" }       Node
     toString: function () { return "a and this" }                        rifty
+    catch $rvm: 2                                                        Node
+    catch $rvm: TypeError: $rvm.m is not a function                      rifty
+    message: Error: $rvmf_x                                              Node
+    message: Error: x                                                    rifty
+    own toString: function () { return "$rvmg_a()" }                     Node
+    own toString: function () { return "a" }                             rifty
+    own stack: Error: $rvmf_x                                            Node
+    own stack: Error: x                                                  rifty
 
 `matrix.case.ts` beside it (`test:parity matrix <dir>`), 6 names × 58 binding, assignment and read forms,
 `runInNewContext` into `{}`: 166 of 348 rows differ, same day, same main.
-`$rvmCount`-like names: destructuring of any kind, `for…of`/`for…in` targets, `var [x] =` — the value goes to the
-caller's `globalThis`; `+=`, `++`, a read in `eval`, destructuring in class bodies — `ReferenceError`. Names the rewrite itself uses
-(`$rvm`, `$rvmo`, `$rvmv`, `$rvmg_x`, `$rvmf_g`) bound by the script break its generated calls: `$rvm` as a `catch`
-parameter, or a parameter or local of a function that reads `this` (`$rvm.T`, `$rvm.m is not a function`).
+A `$rvmCount`-like name of the script's top level (a function's own as Node): in sloppy code destructuring,
+`for…of`/`for…in` targets, `var [x] =` — the value goes to the caller's `globalThis`; in strict code and class bodies
+these are a `ReferenceError`, as `+=`, `++` and a read in a direct `eval` are in any code. Names the rewrite itself uses
+break its generated calls: `$rvm` as a `catch` parameter (`$rvm.m is not a function`), or a parameter or local of a
+sloppy function that reads `this` (`$rvm.T …`); `$rvmo` as a top-level `var` assigned to (`Cannot use 'in' operator …`).
 
 Causes, by code reading: the `with` scope's `has` answers `false` for every name starting with `PREFIX` (`$rvm`), so a
 name the rewrite leaves as written resolves past the context; a program binding of a generated name shadows what the
-rewritten code calls; the `toString` undo strips generated spellings from any text.
+rewritten code calls; the `toString` undo strips generated spellings from any text, an error's `message` and `stack` as well.
 
 Not fixed: audit grade S4 (no real code spells `$rvm…`). Why a per-compilation prefix does not close the class,
 by code reading: direct `eval` text is rewritten at run time and must call the outer script's helpers

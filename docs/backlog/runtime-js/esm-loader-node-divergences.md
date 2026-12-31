@@ -128,27 +128,31 @@ Loud (throws where Node loads, or Node's error under another text):
   module settles a turn early, of a CommonJS or builtin one not loaded yet four; from an ES module each three more
   (2026-12-27, live Node v24.16.0).
   Silent through it: `node -r ./hook.cjs main.js`, the hook's `.js` handler starts `import('./plugin.mjs')` without waiting,
-  `main.js` an ES module with a static `import`: the main's body runs before the plugin
+  `main.js` an ES module with more levels of static imports than the plugin: the main's body runs before the plugin
   (`pnpm -s test:parity repro docs/backlog/runtime-js/reference/esm-import-turns-preload-plugin`, main `7b613412fa`,
   Node v24.16.0, 2026-12-31):
 
       -r ./hook.cjs with-dep.js    Node  hook plugin dep consumer true         rifty  hook dep consumer false plugin
       -r ./hook.cjs with-deep.js   Node  hook plugin dep deep consumer true    rifty  hook dep deep consumer false plugin
+      -r ./hook1.cjs with-deep.js  Node  hook plugin-dep plugin dep deep consumer true    rifty  hook dep deep consumer false plugin-dep plugin
+      -r ./hook1.cjs with-dep.js   both  hook dep consumer false plugin-dep plugin   (hook1's plugin has a static import too)
       -r ./hook.cjs leaf.js        both  hook consumer false plugin   (no static import)
       -r ./hook.cjs cjs-main.js    both  hook hook dep consumer false plugin
       -r ./flag.cjs main.mjs       both  dep consumer false fs ns     (preload's import('node:fs') sets the flag)
 
   Node's turn (PR #2195 review, from Node's `ModuleJob`): an `import()` instantiates after one async step per module
   of its graph (CommonJS and builtin ones too), imports in parallel, so on turn 4 + 2·h (h: depth of its static
-  imports), evaluates a turn later; here 4 and 5 for any h. Not fixed: graded S4 (the program races an `import()` it
-  did not wait for). Closed PR #2195 replaced the fixed turns by that walk for an `import()`'s graph alone: the hook
-  case above and the `require` race as Node, but 96 of 1 655 small programs that ordered as Node on main no longer
-  did (Chromium; the parity runner the same), five classes: the last
+  imports), evaluates a turn later; here an ES module's 4 and 5 for any h. Not fixed: graded S4 (the program
+  races an `import()` it did not wait for). Closed PR #2195 replaced the fixed turns
+  by that walk for an `import()`'s graph alone: the hook case above and the `require` race as Node, but of the small programs compared 96 of 1 655 and, in a second set, 25 of 59
+  ordered as Node on main and no longer did (Chromium; the parity runner the same), five classes: the last
   program above (the PR: `consumer true`); a fallback `import()` after `require` refused a top-level `await`; a second
   `import()` over a dependency still in flight; `import()`s after a sibling's failed one; a missing export name
   beside another `import()` — each settles in another order. A prototype that counts turns the same way for CommonJS,
-  builtin and loaded modules, with an "instantiated" state on the module, left 4 of the 96 (class 5 stays) and one
-  existing parity case red, at +18 % for 300 `import()`s over a loaded graph of 1 000 modules (the PR itself +41 %);
+  builtin and loaded modules, with an "instantiated" state on the module, mended the 96 and 24 of the 25 (the missing
+  name stays), but put 4 others of the 1 655 out of Node's order (two `import()`s of one CommonJS or builtin module; an
+  `import()` of a module over one still in its top-level `await`) and turned one existing parity case red, at +18 % for
+  300 `import()`s over a loaded graph of 1 000 modules (the PR itself +41 %);
   measured in the parity runner only, not in Chromium (PR #2195 review).
 - `import(x)`, then `import()` of a module over `x`, `x` failing after its top-level `await`: the second is told first; Node
   in the order of the calls (same measurement).

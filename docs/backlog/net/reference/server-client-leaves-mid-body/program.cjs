@@ -1,6 +1,7 @@
-// The client leaves on the response head; the server writes past highWaterMark and ends in 'drain'.
+// The client leaves on the response head; the server writes past highWaterMark and ends in 'drain' (endNow: at once).
 // node program.cjs (Node, or the Playground terminal); parity: pnpm -s test:parity repro docs/backlog/net/reference/server-client-leaves-mid-body
 const http = require('node:http');
+const { Readable } = require('node:stream');
 const buf = (n) => Buffer.alloc(n, 97);
 const writers = {
   one: (res, cb, n) => {
@@ -19,6 +20,13 @@ const writers = {
       res.end();
     };
     go();
+  },
+  pipe: (res, _cb, n) => {
+    Readable.from([buf(n), buf(n), buf(n)]).pipe(res);
+  },
+  endNow: (res, cb, n) => {
+    res.write(buf(n), cb);
+    res.end();
   },
 };
 async function run(w, n) {
@@ -51,6 +59,8 @@ async function run(w, n) {
     ['two', 100000],
     ['loop4', 100000],
     ['one', 20000000],
+    ['pipe', 50000],
+    ['endNow', 100000],
   ])
     await run(w, n);
   console.log('DONE');

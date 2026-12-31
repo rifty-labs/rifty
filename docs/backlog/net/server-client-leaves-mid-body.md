@@ -1,9 +1,9 @@
 ---
 area: net
 status: draft
-title: A response whose client left on the head gets other events and write callbacks than in Node
+title: A response that waits for 'drain' after its client left on the head gets other events and write callbacks than in Node
 created: 2026-12-31
-why: "a server writing past highWaterMark to a client that left gets no 'drain' or 'finish' where Node gives them, and write callbacks without error where Node cancels them, or the reverse; a handler that ends only in 'drain' and does not listen for 'close' never ends here"
+why: "a server that writes past highWaterMark to a client that left and waits for 'drain' (`pipe` too) gets no 'drain' or 'finish' where Node gives them, and write callbacks without error where Node cancels them, or the reverse; a handler that ends only in 'drain' and does not listen for 'close' never ends here"
 sources: ["PR #1782 review (Astra, 2026-12-27)", "closed PR #2163", "audit 2026-12-29, unit C12 (S4, not fixed)", docs/public/compat/http.md]
 code: [packages/net/src/http/reply.ts, packages/net/src/http/server-socket.ts]
 ---
@@ -15,14 +15,16 @@ Node's; nothing is lost (the client refused the body).
 
 `docs/backlog/net/reference/server-client-leaves-mid-body/program.cjs`: `http.get({ agent: false })` to its own
 server, `res.destroy()` in `'response'`; the server writes (`one`: one write, `end()` in `'drain'`; `two`: 10 bytes and
-the chunk in one turn, `end()` in `'drain'`; `loop4`: four writes, the usual loop on `'drain'`). Main `7b613412fa`,
-2026-12-31; rifty the same in the parity runner (`pnpm -s test:parity repro <that dir>`) and in Chromium 148.0.7778.96
-(COI, `node program.cjs` in the Playground terminal, two runs):
+the chunk in one turn, `end()` in `'drain'`; `loop4`: four writes, the usual loop on `'drain'`; `pipe`: three
+chunks; `endNow`: `end()` right after the write). Main `7b613412fa`, 2026-12-31; rifty the same in the
+parity runner (`pnpm -s test:parity repro <that dir>`) and in Chromium 148.0.7778.96 (COI, `node program.cjs` in the Playground terminal, two runs):
 
     one 100000      Node  drain cb:ok finish close                                         rifty  cb:ok close
     two 100000      Node  drain cb:ok cb:ok finish close                                   rifty  cb:ECANCELED cb:ECANCELED close
     loop4 100000    Node  drain cb:ok drain cb:ok drain cb:ok drain cb:ok finish close     rifty  cb:ok close
     one 20000000    Node  cb:ECANCELED close                                               rifty  cb:ok close
+    pipe 50000      Node  drain finish close                                               rifty  close
+    endNow 100000   both  cb:ok finish close
 
 Node v24.16.0 (Linux, three runs alike): `'drain'` and `'finish'` come while the body fits the OS send buffer, past
 it `ECANCELED` and no `'finish'`; so an `end()` only in `'drain'` never runs in Node either, for a large body.
@@ -38,4 +40,4 @@ that leaves after the first `'data'`): kernel acceptance Node reports and rifty 
 
 ## Next
 
-Owner net. Trigger: a package that ends a response in `'drain'` without `'close'`. Parity first: the four lines above.
+Owner net. Trigger: a package that waits for `'drain'` or `pipe`s and does not listen for `'close'`. Parity first: the lines above.

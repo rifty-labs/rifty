@@ -34,20 +34,22 @@ asks first, then writes `sub/package.json` (`name` `me`, `exports` `./b.cjs`), t
 | `require('#a')` (`#a` in the parent's `imports`) | installed `me` | `sub/b.cjs`, silently |
 | `require.resolve('a', { paths: [__dirname] })` | installed `me` | `sub/b.cjs`, silently |
 | `require(__filename)` | installed `me` | `sub/b.cjs`, silently |
+| `require.resolve('#a')`, `require.resolve(__filename)`, `require.resolve('a', {})`, `module.require('../a.cjs')`, `Module._load`, `Module._resolveFilename`, `import('a')`, `import('#a')` | installed `me` | `sub/b.cjs`, silently |
 | `require('#a')`, then `{"type":"module"}` written, `require('./y.js')` | CommonJS | `ReferenceError` |
-| `require('../a.cjs')`, plain `require.resolve('a')` | installed `me` | installed `me` |
+| `require('../a.cjs')`, plain `require.resolve('a')`; `require('#a')` or `require(__filename)`, then `require('../a.cjs')` (after `paths` it does not help) | installed `me` | installed `me` |
 | none | `sub/b.cjs` | `sub/b.cjs` |
 
-Same cause, kept parse of a file's format (`esm-edit.case.ts` beside it, same day): a typeless `x.js` loaded as
-CommonJS by `import('./x.js?1')`, rewritten to `export default {`, by `?2`, mended, by `?2` and `?3`: Node
+A neighbour by another cause (`esm-edit.case.ts` beside it, same day; by code reading, text that parses as neither counts
+as CommonJS, and the CommonJS module loaded before answers): a typeless `x.js` loaded as CommonJS by
+`import('./x.js?1')`, rewritten to `export default {`, by `?2`, mended, by `?2` and `?3`: Node
 `ran 1 | SyntaxError | ran 2 | ran 2`, rifty `ran 1 | ran 1 | ran 1 | ran 2`, silently (an ES module first: the failure
 comes, as `ModuleLoadError`); bullet "`x.js` that ran as CommonJS…" of `esm-loader-node-divergences`.
 
 Not fixed: graded S3 (the program writes a `package.json` into a running module's directory). Closed #2166 and a
-second, narrower branch kept the miss after these first requests: the rows above as Node, but in random request
-sequences against Node (186 258 steps, with and without hooks, parity runner) each lost answers `main` gave as Node:
-#2166 9 steps, the second 108 (it mended 1 155). A whole fix needs Node's resolver memory: misses by
-the path as spelled, a parse found before the file was removed.
+second, narrower branch kept the miss after `#a`, `paths` and `__filename` (rows `imports`, `resolve-paths`, `self`, `type`
+of the repro as Node), but in random request sequences against Node (186 258 steps, with and without hooks, parity
+runner) each lost answers `main` gave as Node: #2166 9 steps, the second 108 (it mended 1 155). A whole
+fix needs Node's resolver memory: misses by the path as spelled, a parse found before the file was removed.
 
 The other way, a reading kept where Node has made none: a `package.json` changed or broken after a `.cjs`, `.mjs` or `.json` beside it was loaded, after `require.resolve`, a replaced `.js` handler or a filled `require.cache`: rifty has the first text, Node the new one.
 
@@ -67,7 +69,7 @@ Only these leave an answer behind:
 
 - `require` of a `.js` or `.ts`: the default handler, for the nearest one to the file, up to `node_modules`. Not of `.cjs`, `.mjs`, `.json`, `.node`, another or no extension; not when a guest's handler took the file or `require.cache` had it; not `require.resolve`, `Module._resolveFilename`.
 - `import` of a `.js`, `.ts` or extensionless file: the nearest one. Not of `.mjs`, `.cjs`, `.json`; not of a file read only for the names of a re-export.
-- `require` or `require.resolve` of a bare name or `#name`: the nearest one to the asking file (`trySelf`, `imports`); then that of the package in each `node_modules` that is a directory, until a file is found, a package has `exports`, or its `main` names no file and it has no `index.js`. `import` of a bare name: the same, but the package's directory is asked for first, and the first one there ends the walk, its file there or not. An `import` that found no package asks as `require` does too, for its message. The directory rule holds for a target of `#name`, for `require` too.
+- `require` or `require.resolve` of anything but a builtin, a path too: the nearest one to the asking file (`trySelf`, `imports`); of a bare name then that of the package in each `node_modules` that is a directory, until a file is found, a package has `exports`, or its `main` names no file and it has no `index.js`. `import` of a bare name: the same, but the package's directory is asked for first, and the first one there ends the walk, its file there or not. An `import` that found no package asks as `require` does too, for its message. The directory rule holds for a target of `#name`, for `require` too.
 - `require` of a directory: its own one. `import` of a directory asks for none.
 - With `--import`, nothing for the main before those modules have run.
 
