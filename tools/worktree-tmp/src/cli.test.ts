@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -298,6 +298,34 @@ it.each<[string, (copy: string) => void, RegExp]>([
     /a repository inside it/,
   ],
   [
+    // Git keeps pkg/file as a file of the copy: no gitlink tells of the history in pkg/.git.
+    'a repository in a directory the copy tracks',
+    (copy) => {
+      mkdirSync(join(copy, 'pkg'));
+      writeFileSync(join(copy, 'pkg/file'), 'one');
+      git(copy, 'add', '-A');
+      git(copy, 'commit', '-qm', 'pkg');
+      git(join(copy, 'pkg'), 'init', '-q');
+      writeFileSync(join(copy, 'pkg/file'), 'nested');
+      git(join(copy, 'pkg'), 'add', '-A');
+      git(join(copy, 'pkg'), 'commit', '-qm', 'nested');
+      writeFileSync(join(copy, 'pkg/file'), 'one');
+    },
+    /a repository inside it/,
+  ],
+  [
+    // Its .git names the repository from where it was made.
+    'a copy made with relative paths, moved deeper',
+    (copy) => {
+      const made = join(dirname(copy), 'relative');
+      git(main, 'worktree', 'add', '-q', '--relative-paths', '--detach', made);
+      writeFileSync(join(made, 'new.txt'), 'mine');
+      mkdirSync(join(dirname(copy), 'deeper'));
+      renameSync(made, join(dirname(copy), 'deeper/relative'));
+    },
+    /deeper\/relative: no repository where its \.git points/,
+  ],
+  [
     'a rebase --apply stopped halfway',
     (copy) => {
       for (const text of ['one', 'two']) {
@@ -378,6 +406,39 @@ it.each<[string, (copy: string) => void, RegExp]>([
     for (const sibling of siblings) expect(existsSync(join(sibling, 'new'))).toBe(true);
   },
 );
+
+it.each([['at it'], ['gone from it']])(
+  "a commit only the copy's own refs hold is saved: they go with the copy (HEAD %s)",
+  (head) => {
+    const a = worktree('a');
+    const folder = run(a);
+    const copy = worktree('copy', join(folder, 'copy'));
+    writeFileSync(join(copy, 'work.txt'), 'work');
+    git(copy, 'add', '-A');
+    git(copy, 'commit', '-qm', 'work');
+    const work = git(copy, 'rev-parse', 'HEAD');
+    git(copy, 'update-ref', 'refs/worktree/checkpoint', 'HEAD');
+    if (head !== 'at it') git(copy, 'checkout', '-q', '--detach', 'main');
+    run(a, 'close');
+    expect(existsSync(folder)).toBe(false);
+    expect(git(main, 'for-each-ref', '--format=%(refname)', '--contains', work)).toMatch(
+      /^refs\/closed-tmp\/[^/]+\/copy\//m,
+    );
+  },
+);
+
+it("a copy made with relative paths leaves git's list too: its branch is free", () => {
+  const a = worktree('a');
+  const folder = run(a);
+  const copy = join(folder, 'copy');
+  git(main, 'worktree', 'add', '-q', '--relative-paths', '-b', 'experiment', copy);
+  writeFileSync(join(copy, 'package.json'), '"edited"');
+  run(a, 'close');
+  expect(existsSync(folder)).toBe(false);
+  expect(git(main, 'worktree', 'list', '--porcelain')).not.toContain(folder);
+  git(main, 'switch', '-q', 'experiment');
+  expect(saved().copy!.files).toEqual({ '.gitignore': 'node_modules', 'package.json': '"edited"' });
+});
 
 it('a folder is marked before anything in it is read, and until nothing in it is left', async () => {
   const a = worktree('a');
