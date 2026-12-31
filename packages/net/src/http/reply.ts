@@ -69,6 +69,8 @@ export class Reply {
   #ready: ((err?: Error) => void) | undefined;
   /** The waiting write whose bytes the reader took. */
   #taken: ((err?: Error) => void) | undefined;
+  /** Bytes written since the reader cancelled: it makes no room for them. */
+  #lost: number | undefined;
 
   constructor(method: string, highWaterMark: number, hooks: ReplyHooks) {
     this.#method = method;
@@ -96,6 +98,7 @@ export class Reply {
         },
         cancel: () => {
           this.#framing = 'done';
+          this.#lost = 0;
           hooks.gone();
         },
       },
@@ -132,6 +135,7 @@ export class Reply {
   }
 
   write(bytes: Uint8Array): void {
+    if (this.#lost !== undefined) this.#lost += bytes.byteLength;
     let rest = bytes;
     if (this.#framing === 'head') {
       rest = this.#head ? unpooledConcat([this.#head, rest]) : rest;
@@ -157,7 +161,11 @@ export class Reply {
 
   /** `done` at once while there is room, else when the reader has taken everything. */
   whenReady(done: (err?: Error) => void): void {
-    if (this.#framing === 'done' || (this.#controller.desiredSize ?? 1) > 0) done();
+    const room =
+      this.#lost === undefined
+        ? this.#framing === 'done' || (this.#controller.desiredSize ?? 1) > 0
+        : this.#lost < this.#limit;
+    if (room) done();
     else this.#ready = done;
   }
 

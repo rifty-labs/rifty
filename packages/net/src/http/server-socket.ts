@@ -72,6 +72,8 @@ export class ServerSocket extends Duplex implements MessageSocket {
   #unread: ReturnType<typeof setTimeout> | undefined;
   /** Callbacks of pieces that wait behind a blocked write, until they leave (`uncork`). */
   readonly #held: { run: Done }[] = [];
+  /** The client left, its write is still told: the leave may be heard twice (signal, body). */
+  #leaving = false;
   /** Stops hearing the client. */
   #unwatch: (() => void) | undefined;
 
@@ -125,7 +127,9 @@ export class ServerSocket extends Duplex implements MessageSocket {
 
   /** The client left. A write its reader took is done first, as one Node's kernel took: `'drain'`, an `end()` in it. */
   static #leave(socket: ServerSocket): void {
-    if (socket.#reply.settling) afterLeaving(() => socket.destroy());
+    if (socket.#leaving) return;
+    socket.#leaving = socket.#reply.settling;
+    if (socket.#leaving) afterLeaving(() => socket.destroy());
     else socket.destroy();
   }
 
