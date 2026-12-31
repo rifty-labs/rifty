@@ -1,0 +1,1 @@
+- Tests: e2e waits for `document.fonts.ready` through `fontsReady(page)` (the promise held by a handle), not `page.evaluate`: Chromium 148's inspector answered «Promise was collected» for a settled promise, which Playwright 1.60 reports as «Execution context was destroyed» with no navigation (#2241). A real navigation during the wait stays an error.
