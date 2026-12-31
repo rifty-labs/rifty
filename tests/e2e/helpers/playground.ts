@@ -25,6 +25,16 @@ export async function waitForProjectIndex(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Awaits `document.fonts.ready`. Not `page.evaluate`: Chromium 148's inspector reports a settled
+ * awaited promise as collected when GC lands before its reaction (v8 ddc9a959
+ * injected-script.cc:224), Playwright 1.60 rewrites that to "context destroyed" (#2241).
+ * Here the awaited promise is held by a handle. Drop once the lock carries the V8 fix.
+ */
+export async function fontsReady(page: Page): Promise<void> {
+  await page.waitForFunction(() => document.fonts.ready.then(() => true));
+}
+
 export async function holdPanelImport(page: Page, panel: 'chat' | 'editor'): Promise<() => void> {
   let release!: () => void;
   const held = new Promise<void>((done) => {

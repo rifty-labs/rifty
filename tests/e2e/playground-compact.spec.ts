@@ -1,5 +1,10 @@
 import { type Locator, expect, test } from '@playwright/test';
-import { bootProjectFiles, openPresetForLane, terminalBuffer } from './helpers/playground.ts';
+import {
+  bootProjectFiles,
+  fontsReady,
+  openPresetForLane,
+  terminalBuffer,
+} from './helpers/playground.ts';
 
 test.beforeEach(({ browserName }) => {
   test.skip(browserName !== 'chromium', 'The workbench requires cross-origin isolation');
@@ -31,7 +36,7 @@ test('the last editor stays visible when the tab font arrives after layout', asy
   } finally {
     release();
   }
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   await expect(page.getByRole('tab', { name: /^workspace\.css/ })).toBeInViewport({ ratio: 0.99 });
 });
 
