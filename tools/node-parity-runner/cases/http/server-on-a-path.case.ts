@@ -88,9 +88,12 @@ const c: ParityCase = {
         }).on('clientError', (e, s) => { said.push(e.code, e.bytesParsed, e.rawPacket.length); s.destroy(); });
         await new Promise((ok) => one.listen('one.sock', ok));
         const c = net.connect('one.sock').on('error', () => {}).resume();
+        // Read to its end: both answered, or the connection gone.
+        let back = '';
+        const read = new Promise((ok) => c.on('data', (d) => (back += d).split('HTTP/1.1 ').length > 2 && ok()).on('close', ok));
         const body = does === 'limits' ? 'Transfer-Encoding: chunked\\r\\n\\r\\n1\\r\\nf\\r\\n1\\r\\no\\r\\n1\\r\\no\\r\\n0\\r\\n\\r\\n' : 'Content-Length: 3\\r\\n\\r\\nfoo';
         c.write(post('/1', body) + (does === 'bad' ? 'BAD\\r\\n' : 'GET /2 HTTP/1.1\\r\\nHost: a\\r\\n\\r\\n'));
-        await soon(60);
+        await read;
         console.log(does, said.join());
         c.destroy();
         one.closeAllConnections();
@@ -99,27 +102,33 @@ const c: ParityCase = {
       // A listener throws behind the first body of a chunk, and the program goes on: so does the connection.
       for (const [name, second] of Object.entries({ request: 'GET /2 HTTP/1.1\\r\\nHost: a\\r\\n\\r\\n', clientError: 'BAD\\r\\n' })) {
         const said = [];
-        const mine = (e) => said.push(e.message);
+        let threw, shut;
+        const thrown = new Promise((ok) => (threw = ok));
+        const closed = new Promise((ok) => (shut = ok));
+        const mine = (e) => { said.push(e.message); threw(); };
         process.on('uncaughtException', mine);
         const one = http.createServer((req, res) => {
           said.push(req.url);
           if (req.url === '/2') throw new Error('mine');
-          req.resume().socket.on('close', () => said.push('closed'));
+          req.resume().socket.on('close', () => { said.push('closed'); shut(); });
           res.end();
         }).on('clientError', () => { throw new Error('mine'); });
         await new Promise((ok) => one.listen('one.sock', ok));
         const c = net.connect('one.sock').on('error', () => {}).resume();
         c.write(post('/1', 'Content-Length: 3\\r\\n\\r\\nfoo') + second);
-        await soon(30);
+        // Closed before any throw: a wrong line, not a hang.
+        await Promise.race([thrown, closed]);
         c.end();
-        await soon(60);
+        await closed;
         console.log(name, [...new Set(said)].join());
         c.destroy();
         one.closeAllConnections();
         await new Promise((ok) => one.close(ok));
         process.off('uncaughtException', mine);
       }
-      const slow = http.createServer().on('upgrade', (req, s) => { s.on('error', () => {}).pause(); s.write('hi'); setTimeout(() => { console.log('held back', s.readableLength < 1 << 20); s.destroy(); }, 100); });
+      // The server looks once the client has had its time to push.
+      let look;
+      const slow = http.createServer().on('upgrade', (req, s) => { s.on('error', () => {}).pause(); s.write('hi'); look = () => { console.log('held back', s.readableLength < 1 << 20); s.destroy(); }; });
       await new Promise((ok) => slow.listen('slow.sock', ok));
       const fast = net.connect('slow.sock').on('error', () => {});
       fast.write('GET / HTTP/1.1\\r\\nHost: a\\r\\nConnection: Upgrade\\r\\nUpgrade: x\\r\\n\\r\\n');
@@ -128,6 +137,7 @@ const c: ParityCase = {
       fast.write(Buffer.alloc(2 << 20), (e) => { whole = !e; });
       await soon(60);
       console.log('all went', whole);
+      look();
       fast.destroy();
       slow.close();
 
@@ -145,10 +155,12 @@ const c: ParityCase = {
       const second = http.createServer().on('error', (e) => console.log(show(e))).listen('app.sock');
       await once(second, 'error');
       console.log(await new Promise((ok) => server.getConnections((e, n) => ok(n))));
+      // The agent's socket the closed server leaves.
+      const gone = once(agent.freeSockets['localhost:80::app.sock'][0], 'close');
       server.close();
       await once(server, 'close');
       console.log(fs.existsSync('app.sock'), server.address(), Object.keys(agent.freeSockets), log.at(-1));
-      await soon(5);
+      await gone;
       console.log(Object.keys(agent.freeSockets));
 
       // A port that serves two protocols: the net.Server looks and hands the socket on.

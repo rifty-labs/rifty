@@ -1,0 +1,1 @@
+- Parity: `http/server-on-a-path` waits for events, not its own timers: the `slow` server looks at its held-back bytes once the client printed `all went` (so `held back` comes right after it), each chunk line once both answers came or the connection went, the throw lines once the throw (or a close) and the socket's `'close'`, the agent's last line once its socket closed (#2122).
