@@ -554,11 +554,12 @@ export class OpfsDrainScheduler {
     return deps;
   }
 
-  /** Replica barrier: every op enqueued so far is due — admitted now, or when the commit in flight settles. */
+  /** Barrier: every op enqueued so far is due — admitted now (per-file: one its enqueue had no stack for),
+   * or when the commit in flight settles. */
   private hurry(): void {
-    if (!this.batch) return;
     this.dueThrough = this.sequence;
-    if (this.activeCount === 0) this.admitBatch();
+    if (!this.batch) this.admit();
+    else if (this.activeCount === 0) this.admitBatch();
   }
 
   /** Replica: ms until the gathered ops are due; ≤ 0 = due now, Infinity = nothing is or it is held. */
@@ -614,9 +615,9 @@ export class OpfsDrainScheduler {
       return;
     }
     while (this.activeCount < MAX_ACTIVE_PERSIST_LANES) {
-      const op = this.ready.shift();
+      const op = this.ready[0];
       if (!op) return;
-      this.activate(op);
+      this.start([op]);
     }
     // Lanes full with ready ops left over: if a holder already timed out,
     // the leftovers are starved behind an uncancellable wedge — bound them.
@@ -626,80 +627,64 @@ export class OpfsDrainScheduler {
   /** One immutable capture/commit; logical operation identities retain the old barriers. */
   private admitBatch(): void {
     if (this.activeCount > 0 || this.ready.length === 0) return;
-    const batch = this.batch;
-    if (!batch) throw new Error('Missing OPFS batch executor');
-    // First: it throws at the end of the stack (E07), and the ops stay ready for the next barrier.
-    for (const op of this.ready) if (op.reportingSettled) resetReporting(op);
-    this.gatherTimer?.clear();
-    this.gatherTimer = null;
+    const now = this.timers.now();
+    this.start([...this.ready]);
+    this.lastAdmission = now;
     this.gatherBytes.clear();
     this.gatherTotal = 0;
-    this.lastAdmission = this.timers.now();
-    const ops = this.ready.splice(0);
-    this.activeCount = ops.length;
-    for (const op of ops) {
-      op.phase = 'active';
-      op.blockedBehind = null;
-    }
+    this.gatherTimer?.clear();
+    this.gatherTimer = null;
+  }
+
+  /** Starts the first ready ops: one, or a whole batch. At the end of the stack (E07) any call here may throw:
+   * before the ops are taken they stay ready, for the next barrier or op; after it, nothing is left to do
+   * here — their end is seen to from a microtask. */
+  private start(ops: readonly ScheduledOp[]): void {
+    // A blocker timeout may have released an op's reporting while queued.
+    // Active now: later flushes get a fresh active-I/O barrier; earlier
+    // flushes keep their bounded dirty result.
+    for (const op of ops) if (op.reportingSettled) resetReporting(op);
+    const operations = ops.map((op) => op.operation);
+    let taken = false;
+    let outcome: Promise<void> | undefined;
+    let refusal: unknown;
+    const finish = (succeeded: boolean, error?: unknown): void => {
+      timer.clear();
+      this.refused = succeeded ? 0 : this.refused + 1;
+      this.lastRefusal = this.timers.now();
+      this.settle(ops, succeeded, error);
+    };
+    queueMicrotask(() => {
+      if (!taken) return;
+      if (!outcome) return finish(false, refusal);
+      // Task rejection = failure-settle signal (ADR-0359); it never escapes the scheduler.
+      outcome.then(
+        () => finish(true),
+        (error) => finish(false, error),
+      );
+    });
     const timer = this.armRealmTimer(() => {
       for (const op of ops) {
         op.timedOut = true;
         this.timedOutHolders.add(op);
         this.reportTimedOut(op.operation);
         op.settleReporting();
+        this.reportBlockedDependents(op);
       }
       this.reportCapacityStarved();
     }, this.reportTimeoutMs);
-    const finish = (ok: boolean, error?: unknown) => {
-      timer.clear();
-      this.refused = ok ? 0 : this.refused + 1;
-      this.lastRefusal = this.timers.now();
-      this.settle(ops, ok, error);
-    };
-    let outcome: Promise<void>;
-    try {
-      outcome = batch(ops.map((op) => op.operation));
-    } catch (error) {
-      outcome = HostPromise.reject(error);
+    this.ready.splice(0, ops.length);
+    this.activeCount += ops.length;
+    for (const op of ops) {
+      op.phase = 'active';
+      op.blockedBehind = null;
     }
-    outcome.then(
-      () => finish(true),
-      (error) => finish(false, error),
-    );
-  }
-
-  private activate(op: ScheduledOp): void {
-    this.activeCount += 1;
-    op.phase = 'active';
-    op.blockedBehind = null;
-    // A blocker timeout may have released this op's reporting while queued.
-    // Active now: later flushes get a fresh active-I/O barrier; earlier
-    // flushes keep their bounded dirty result.
-    if (op.reportingSettled) resetReporting(op);
-    const timer = this.armRealmTimer(() => {
-      op.timedOut = true;
-      this.timedOutHolders.add(op);
-      this.reportTimedOut(op.operation);
-      op.settleReporting();
-      this.reportBlockedDependents(op);
-      this.reportCapacityStarved();
-    }, this.reportTimeoutMs);
-    const finish = (succeeded: boolean, error?: unknown): void => {
-      timer.clear();
-      this.settle([op], succeeded, error);
-    };
-    let outcome: Promise<void>;
+    taken = true;
     try {
-      if (!op.run) throw new Error('Missing per-file OPFS executor');
-      outcome = op.run(op.operation);
+      outcome = this.batch ? this.batch(operations) : ops[0]?.run?.(ops[0].operation);
     } catch (error) {
-      outcome = HostPromise.reject(error);
+      refusal = error; // still settles, as a failure
     }
-    // Task rejection = failure-settle signal (ADR-0359); it never escapes the scheduler.
-    outcome.then(
-      () => finish(true),
-      (error) => finish(false, error),
-    );
   }
 
   /** Settles ops that ended together: one op, or a whole atomic batch (one commit). */

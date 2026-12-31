@@ -9,7 +9,7 @@
  * Oracle, once an op was offered to the drain and wherever the call threw: a change the program's memory
  * holds is on disk or in the next `flush()` as a failure; replica: after the next write a reopen is the live
  * tree and no failure is left. Not judged, backlog `vfs/opfs-stack-end-memory-ahead`: a throw before the
- * offer, a drain stopped by a barrier called at the end of the stack.
+ * offer.
  * The OPFS native side is the absent browser API (a map of files); the per-file surface a map of paths. The
  * drain's clock is supplied (the OS boundary), an inert one: no row waits on time.
  */
@@ -311,7 +311,7 @@ for (const [name, call] of Object.entries(REPLICA_CALLS))
             .split('\n')[1]
             ?.trim();
           const first = await within(fs.flush(), 5_000);
-          if (first === 'hang') return void wrong.push(`flush never settles; threw ${at}`);
+          if (first === 'hang') throw new Error(`flush never settles; threw ${at}`);
           reported += first.value.total;
           const live = walk(fs);
           const disk = walk(await mount(new Map(files)));
@@ -319,7 +319,7 @@ for (const [name, call] of Object.entries(REPLICA_CALLS))
             wrong.push(`flush answers 0 failures, the disk is not memory; threw ${at}`);
           fs.writeFileSync('/later', bytes);
           const next = await within(fs.flush(), 5_000);
-          if (next === 'hang') return void wrong.push(`the next flush never settles; threw ${at}`);
+          if (next === 'hang') throw new Error(`the next flush never settles; threw ${at}`);
           if (next.value.total > 0) wrong.push(`a failure outlives the next write; threw ${at}`);
           const reopened = walk(await mount(new Map(files)));
           if (JSON.stringify([...reopened]) !== JSON.stringify([...walk(fs)]))
@@ -506,28 +506,47 @@ it('replica: a refused rename, then a refused synced chmod of its target: the la
   expect((await mount(new Map(files))).existsSync('/g/old')).toBe(true);
 });
 
-/** Per-file: a disk of paths, and a mount over it. */
-function perFile() {
+/** Per-file: a disk of paths (a directory's value is `dir`), and a mount over it. `landing`: what a write waits for. */
+function perFile(timers?: typeof INERT, landing: () => Promise<void> = async () => {}) {
   const disk = new Map<string, string>();
+  const remove = async (path: string) => {
+    for (const key of [...disk.keys()])
+      if (key === path || key.startsWith(`${path}/`)) disk.delete(key);
+  };
   const surface: PairedAsyncSurface = {
     readFile: () => Promise.reject(new Error('not read here')),
     writeFile: async (path, data) => {
-      disk.set(path, Array.from(data).join(','));
+      const written = Array.from(data).join(',');
+      await landing();
+      disk.set(path, written);
     },
-    rm: async (path) => {
-      for (const key of [...disk.keys()])
-        if (key === path || key.startsWith(`${path}/`)) disk.delete(key);
-    },
+    rm: remove,
   };
   const directory = (at: string): unknown => ({
-    getDirectoryHandle: async (name: string) => directory(`${at}/${name}`),
-    removeEntry: async (name: string) => surface.rm(`${at}/${name}`),
+    getDirectoryHandle: async (name: string, options?: { create?: boolean }) => {
+      const path = `${at}/${name}`;
+      if (!disk.has(path) && !options?.create) throw new DOMException('missing', 'NotFoundError');
+      if (!disk.has(path)) disk.set(path, 'dir');
+      return directory(path);
+    },
+    removeEntry: async (name: string) => remove(`${at}/${name}`),
   });
   const root = directory('') as FileSystemDirectoryHandle;
-  const fs = new OpfsFsSync(root, surface, { timers: INERT });
+  const fs = new OpfsFsSync(root, surface, timers ? { timers } : {});
   mounted.push(fs);
   return { fs, disk };
 }
+
+/** The disk holds what a program sees. */
+const saved = ({ fs, disk }: ReturnType<typeof perFile>) => {
+  const seenPaths = [...walk(fs)].filter(([path]) => path !== '/');
+  return (
+    seenPaths.length === disk.size &&
+    seenPaths.every(([path, entry]) =>
+      entry.startsWith('dir') ? disk.get(path) === 'dir' : entry.endsWith(` ${disk.get(path)}`),
+    )
+  );
+};
 
 it('per-file renameSync of a directory queued behind a timed-out write is no lost op: it lands and leaves no failure', async () => {
   let expire = () => {};
@@ -564,42 +583,76 @@ it('per-file renameSync of a directory queued behind a timed-out write is no los
   expect((await fs.flush()).failures).toEqual([]);
 });
 
-it(
-  'per-file renameSync of a directory at every distance from the end of the stack: moved on disk or reported, never both',
-  {
-    timeout: 120_000,
-  },
-  async () => {
-    const wrong: string[] = [];
-    let reported = 0;
-    await sweep(
-      async () => {
-        const subject = perFile();
-        subject.fs.mkdirSync('/d');
-        subject.fs.writeFileSync('/d/f', bytes);
-        await subject.fs.flush();
-        ready(subject.fs);
-        return subject;
+const PER_FILE_CALLS: Record<string, (fs: OpfsFsSync) => void> = {
+  mkdirSync: (fs) => fs.mkdirSync('/d/m'),
+  writeFileSync: (fs) => fs.writeFileSync('/d/x', bytes),
+  rmSync: (fs) => fs.rmSync('/d/f'),
+  'rmSync of a directory': (fs) => fs.rmSync('/d', { recursive: true }),
+  renameSync: (fs) => fs.renameSync('/d/f', '/d/g'),
+  'renameSync of a directory': (fs) => fs.renameSync('/d', '/e'),
+};
+/** The realm's own clock arms a timer in more stack than a supplied one: another place to throw. */
+const PER_FILE_DRAINS = {
+  'an idle drain': { timers: INERT, ahead: 0 },
+  'an idle drain on its own clock': { timers: undefined, ahead: 0 },
+  'every lane taken': { timers: INERT, ahead: 16 },
+};
+for (const [state, { timers, ahead }] of Object.entries(PER_FILE_DRAINS))
+  for (const [name, call] of Object.entries(PER_FILE_CALLS))
+    it(
+      `per-file ${name}, ${state}, at every distance from the end of the stack, thrown or not: saved or reported, never both, and flush settles`,
+      {
+        timeout: 120_000,
       },
-      ({ fs }) => fs.renameSync('/d', '/e'),
-      async ({ fs, disk }, trial) => {
-        if (!inDrain(fs, trial)) return;
-        const flushed = await inTurn(fs.flush());
-        if (flushed === 'hang') return void wrong.push(`flush never settles; threw ${site(trial)}`);
-        const { total } = flushed.value;
-        reported += total;
-        const moved = disk.has('/e/f') && !disk.has('/d/f');
-        if (moved === total > 0)
-          wrong.push(`moved on disk: ${moved}, failures: ${total}; threw ${site(trial)}`);
+      async () => {
+        const wrong: string[] = [];
+        let judged = 0;
+        let reported = 0;
+        await sweep(
+          async () => {
+            let land = () => {};
+            let landing = Promise.resolve();
+            const subject = perFile(timers, () => landing);
+            subject.fs.mkdirSync('/d');
+            subject.fs.writeFileSync('/d/f', bytes);
+            await subject.fs.flush();
+            if (ahead > 0)
+              landing = new Promise((resolve) => {
+                land = resolve;
+              });
+            for (let index = 0; index < ahead; index += 1)
+              subject.fs.writeFileSync(`/ahead${index}`, bytes);
+            ready(subject.fs);
+            return { ...subject, land };
+          },
+          ({ fs }) => call(fs),
+          async (subject, trial) => {
+            subject.land();
+            // Its bound is time, not a turn: `flush()` settles or the drain has stopped for good.
+            const flushed = await within(subject.fs.flush(), 1_000);
+            if (flushed === 'hang') throw new Error(`flush never settles; threw ${site(trial)}`);
+            // A throw before the offer: backlog vfs/opfs-stack-end-memory-ahead.
+            if (trial.error !== undefined && !inDrain(subject.fs, trial)) return;
+            judged += 1;
+            const { total } = flushed.value;
+            if (total > 0) reported += 1;
+            // Its failure is not the call's: the sweep goes on past it as past a throw.
+            if (total > 0 && trial.error === undefined) seen.push('');
+            if (saved(subject) === total > 0)
+              wrong.push(
+                `saved: ${total === 0 ? 'no' : 'yes'}, failures: ${total}; threw ${site(trial)}`,
+              );
+          },
+        );
+        expect(met('OpfsDrainScheduler.enqueue')).toBe(true);
+        expect(judged).toBeGreaterThan(reported);
+        expect(reported).toBeGreaterThan(0);
+        expect([...new Set(wrong)]).toEqual([]);
       },
     );
-    expect(reported).toBeGreaterThan(0);
-    expect([...new Set(wrong)]).toEqual([]);
-  },
-);
 
 it(
-  'per-file writeFileSync at every distance from the end of the stack: written or reported, and the next write of the path ends the failure',
+  'per-file writeFileSync at every distance from the end of the stack: the next write of the path ends its failure',
   {
     timeout: 120_000,
   },
@@ -608,71 +661,22 @@ it(
     let reported = 0;
     await sweep(
       () => {
-        const subject = perFile();
+        const subject = perFile(INERT);
         ready(subject.fs);
         return subject;
       },
       ({ fs }) => fs.writeFileSync('/x', bytes),
-      async ({ fs, disk }, trial) => {
+      async ({ fs }, trial) => {
         if (!inDrain(fs, trial)) return;
         const flushed = await inTurn(fs.flush());
-        if (flushed === 'hang') return void wrong.push(`flush never settles; threw ${site(trial)}`);
+        if (flushed === 'hang') throw new Error(`flush never settles; threw ${site(trial)}`);
         reported += flushed.value.total;
-        if (flushed.value.total === 0 && !disk.has('/x'))
-          wrong.push(`flush answers 0 failures, the disk is not memory; threw ${site(trial)}`);
         fs.writeFileSync('/x', bytes);
         if ((await fs.flush()).total > 0)
           wrong.push(`a failure outlives the next write of its path; threw ${site(trial)}`);
       },
     );
     expect(reported).toBeGreaterThan(0);
-    expect([...new Set(wrong)]).toEqual([]);
-  },
-);
-
-/** Per-file, warm code: the drain runs the op inside its hand-off, so the native walk may be what runs out of
- * stack. The call then returns, and only the drain knows. */
-it(
-  'per-file rmSync at every distance from the end of the stack, thrown or not: removed on disk or reported, and the next write and rmSync end the failure',
-  {
-    timeout: 120_000,
-  },
-  async () => {
-    const wrong: string[] = [];
-    let quiet = 0;
-    const make = async () => {
-      const subject = perFile();
-      subject.fs.mkdirSync('/d');
-      subject.fs.writeFileSync('/d/f', bytes);
-      await subject.fs.flush();
-      ready(subject.fs);
-      return subject;
-    };
-    for (let index = 0; index < 400; index += 1) {
-      const { fs } = await make();
-      fs.mkdirSync('/d/m');
-      await fs.flush();
-    }
-    await sweep(
-      make,
-      ({ fs }) => fs.rmSync('/d/f'),
-      async ({ fs, disk }, trial) => {
-        if (trial.error !== undefined && !inDrain(fs, trial)) return;
-        const flushed = await inTurn(fs.flush());
-        if (flushed === 'hang') return void wrong.push(`flush never settles; threw ${site(trial)}`);
-        const { total } = flushed.value;
-        if (trial.error === undefined && total > 0) quiet += 1;
-        if (total === 0 && disk.has('/d/f'))
-          wrong.push(`flush answers 0 failures, the disk is not memory; threw ${site(trial)}`);
-        if (trial.error !== undefined) return;
-        fs.writeFileSync('/d/f', bytes);
-        await fs.flush();
-        fs.rmSync('/d/f');
-        const { failures } = await fs.flush();
-        if (failures.length > 0) wrong.push(`${failures[0]?.path} outlives them`);
-      },
-    );
-    expect(quiet).toBeGreaterThan(0);
     expect([...new Set(wrong)]).toEqual([]);
   },
 );
@@ -726,11 +730,14 @@ for (const [name, barrier] of Object.entries(BARRIERS))
           subject.asked = barrier(subject.fs);
         },
         async ({ fs, asked }) => {
-          asked.catch(() => {}); // a barrier may answer the end of the stack itself
+          // A rejection, or a failure of the batch: the sweep goes on past it as past a throw.
+          await asked.catch(() => seen.push(''));
           const next = await within(fs.flush(), 5_000);
-          if (next === 'hang') return; // the drain stopped (see the header)
-          if (next.value.total > 0) refused += 1;
-          else if (!same(fs, await mount(new Map(files))))
+          if (next === 'hang') throw new Error('the next flush never settles');
+          if (next.value.total > 0) {
+            refused += 1;
+            seen.push('');
+          } else if (!same(fs, await mount(new Map(files))))
             wrong.push('flush answers 0 failures, the disk is not memory');
         },
         20,
@@ -783,13 +790,12 @@ it(
       },
       async ({ drain, saved, asked }, trial) => {
         void asked.catch(() => {}); // a barrier may answer the end of the stack itself
-        // The other throws of a barrier called there: backlog vfs/opfs-stack-end-memory-ahead.
-        if (!String((trial.error as Error | undefined)?.stack).includes('resetReporting')) return;
+        if (trial.error === undefined) return;
         if ((await inTurn(drain.settledBarrier())) === 'hang' || !saved.has('/x'))
           wrong.push(`the drain stopped; threw ${site(trial)}`);
       },
     );
-    expect(met('resetReporting')).toBe(true);
+    expect(met('OpfsDrainScheduler.admitBatch')).toBe(true);
     expect([...new Set(wrong)]).toEqual([]);
   },
 );

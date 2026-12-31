@@ -1,9 +1,9 @@
 ---
 area: vfs
 status: draft
-title: A sync fs call at the end of the stack still loses its change unreported before the OPFS hand-off; a barrier called there may stop the replica drain
+title: A sync fs call at the end of the stack still loses its change unreported before the OPFS hand-off
 created: 2026-12-31
-why: a program that catches a `RangeError` from a deep sync fs call can go on with a change that `flush()` does not report and a reopen does not have, or, after a deep barrier, with a `flush()` that never settles
+why: a program that catches a `RangeError` from a deep sync fs call can go on with a change that `flush()` does not report and a reopen does not have
 sources: [ADR-0358, ADR-0643, ADR-0682]
 code: [packages/vfs/src/opfs-sync.ts, packages/vfs/src/opfs-persist-ledger.ts, packages/vfs/src/opfs-drain-scheduler.ts]
 ---
@@ -24,12 +24,7 @@ a fresh mount each, `main` `2140baaddc` → #2218.
    replica `rmSync` 112 → 51, `chmodSync` 36 → 21; per-file `rmSync` 80 → 29, `renameSync` 27 → 2, `writeFileSync`
    75 → 1. After 300 calls: `mkdirSync` 87 → 4 on both layouts, the other calls 0. The counts move with what ran
    before: other warm-up orders leave up to 34 (`main` 96). Where, by call: the table below.
-2. **A replica barrier called at the end of the stack may stop the drain.** `admitBatch` takes the ops out of `ready`
-   before `setTimeout`, `batch` and `then`: a throw between leaves them active for good, `flush()` never settles. Over
-   ops a timed-out batch let go: 39 trials on `main`'s scheduler, 0 here in two runs alone; a run of the whole fault
-   file met three such throws. To see it: in `opfs-stack-end.fault.test.ts`, judge every throw of the row "a replica
-   barrier …, over ops a timed-out batch let go". Owner: the scheduler's own PR, branch `t3/fix-e07-scheduler`.
-3. **Per-file: several lost ops in a row are one failure at `/`** (which ones is not known). It answers for every
+2. **Per-file: several lost ops in a row are one failure at `/`** (which ones is not known). It answers for every
    path and nothing ends it before a reopen. The replica's next batch writes the whole tree and ends it.
 
 Probe 2026-12-31, Node v24.16.0, vitest `--project unit`, main `14f2e6d2cf`, interpreted code (each function
@@ -47,6 +42,9 @@ Inside `detachChild`/`removeSubtree` a throw may also come before their first st
 not split here.
 
 ## Question
+
+Not held by a row of its own: `start` sees to the end of an op from a microtask, not where the task was called. The
+positions that need it are 0–2 of 1 173 per barrier; put back, it reds a row only in some runs.
 
 How does a mutation make its memory change and its offer one step (1)? None decided: count the op as offered before
 the first memory store of every mutation; one wrapper frame around each mutation's whole body. Both touch every

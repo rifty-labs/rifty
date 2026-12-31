@@ -24,6 +24,14 @@ it('a carried entry stays carried until a heal; a later provisional failure of t
   expect(ledger.carried()).toEqual([]);
 });
 
+it('a refused batch takes nothing from the mark of a newer loss of its path', () => {
+  const ledger = new PersistLedger();
+  ledger.recordBatch([{ paths: ['/f'], op: 'write', sequence: 5 }], lost, 5);
+  ledger.recordBatch([{ paths: ['/f'], op: 'write', sequence: 2 }], lost, 5);
+  ledger.heal('/f', 3);
+  expect(ledger.carried()).toEqual([{ paths: ['/f'], op: 'write', sequence: 5 }]);
+});
+
 /** Two ops in a row that never came back from the drain: which ones is not known. */
 function lostTwo(): PersistLedger {
   const ledger = new PersistLedger();
