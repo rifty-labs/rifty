@@ -3,6 +3,7 @@
  * SAB sync-RPC ring between a kernel child (worker_threads + the production client) and
  * a responder on this thread (the production dispatcher and fs handlers, or none).
  */
+import { once } from 'node:events';
 import { Worker } from 'node:worker_threads';
 import { SyncRpcDispatcher, createSabRing } from '@riftydev/kernel';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
@@ -45,10 +46,7 @@ async function expectWedged(sab: SharedArrayBuffer): Promise<void> {
   const { worker, messages } = child('probe', sab);
   // Its end, never a clock: the probe's start (isolate + tsx) is no product time. Not its first
   // word: a second one, or a throw after the refusal, reds the row too.
-  await new Promise<void>((done, fail) => {
-    worker.once('exit', () => done());
-    worker.once('error', fail);
-  });
+  await once(worker, 'exit');
   expect(messages).toEqual([expect.stringMatching(/previous request is being handled/)]);
 }
 
@@ -62,9 +60,8 @@ describe('fs callbacks over a SAB sync-RPC ring (Workbench transport)', () => {
     installRuntimeJsFsHandlers(dispatcher, () => owner);
     dispatcher.attach(ring);
     try {
-      const { messages, seen } = child('oversize', sab);
-      await seen('immediate queued before the call');
-      await quiet(300);
+      const { worker, messages } = child('oversize', sab);
+      await once(worker, 'exit'); // every message is in by then; a throw rejects
       const callbacks = messages.filter((m) => String(m).startsWith('callback'));
       expect(callbacks).toEqual([expect.stringMatching(/^callback error: .*exceeds capacity/)]);
       // The call returned first; the immediate queued before it ran before the callback.
