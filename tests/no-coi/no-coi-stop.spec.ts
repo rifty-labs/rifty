@@ -1,6 +1,7 @@
 // Stop is Ctrl-C: a program that does not listen for SIGINT ends at once, as in Node, and the
 // project's files stay in memory storage, whatever the program was doing.
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -365,6 +366,446 @@ port1.close(() => { console.log('closed'); process.exit(3); });`,
     [1, 'replaced', '', 'no-coi.nodeAfterLiveExit'],
   ]);
 });
+
+/** The page's server: `/slow` sends its head and a part and waits for `/end`. */
+const PAGE = `(q, s) => {
+  if (q.url === '/slow') {
+    s.writeHead(200, { 'content-type': 'text/plain' });
+    s.write('head ');
+    return void (globalThis.held ??= []).push(s);
+  }
+  if (q.url === '/end') for (const r of (globalThis.held ?? []).splice(0)) r.end('tail');
+  s.end('page');
+}`;
+/** Done once the page has written `go`. */
+const WAIT = `const fs = require('node:fs'); console.log('up');
+const wait = setInterval(() => { if (!fs.existsSync('go')) return; clearInterval(wait); console.log('done'); }, 5);`;
+/** The command's own request to that server: nothing else holds it. */
+const ASK = `require('node:http').get({ port: process.argv[2], path: '/slow', agent: false }, (r) => {
+  let text = ''; console.log('up'); r.on('data', (d) => { text += d; }); r.on('end', () => console.log(text));
+});`;
+type Which = 'ends' | 'stops' | 'asks';
+interface Side {
+  /** Of the page's server, with a `/`. */
+  readonly base: string;
+  /** Its port, for the command. */
+  readonly port: number;
+  run(line: string): {
+    readonly up: Promise<void>;
+    readonly completion: Promise<unknown>;
+    stop(): Promise<unknown>;
+  };
+  go(): Promise<unknown>;
+}
+
+/** A request to the page's server opened during a command, then the command's end, of itself or by Stop. */
+const beside = async ({ base, port, run, go }: Side, which: Which) => {
+  const open = async (path: string) => {
+    const reader = ((await fetch(base + path)).body as ReadableStream<Uint8Array>).getReader();
+    const decoder = new TextDecoder();
+    let text = decoder.decode((await reader.read()).value);
+    const rest = (async () => {
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) return text;
+          text += decoder.decode(value);
+        }
+      } catch {
+        return `${text}failed`;
+      }
+    })();
+    return { rest };
+  };
+  const command = run(
+    {
+      ends: 'node wait.cjs',
+      stops: `node -e "setInterval(() => {}, 1000); console.log('up')"`,
+      asks: `node ask.cjs ${port}`,
+    }[which],
+  );
+  await command.up;
+  const asked = await open('slow');
+  const ask = (path: string) =>
+    fetch(base + path).then(
+      (r) => r.text(),
+      () => 'failed',
+    );
+  // The page's answer ends after the command, one held by it never ends; its own ends before.
+  const own = which === 'asks' ? await ask('end') : undefined;
+  const ended = await (which === 'stops' ? command.stop() : go().then(() => command.completion));
+  const end = own ?? (await ask('end'));
+  return { ended, end, body: await asked.rest, after: await ask('') };
+};
+
+/** In Node the page's server is another process: a terminal's Ctrl-C reaches the command's group only. */
+async function besideOnNode(which: Which): Promise<unknown> {
+  const cwd = await mkdtemp(join(tmpdir(), 'rifty-beside-'));
+  await writeFile(join(cwd, 'wait.cjs'), WAIT);
+  await writeFile(join(cwd, 'ask.cjs'), ASK);
+  const server = `require('node:http').createServer(${PAGE}).listen(0, function () { process.stdout.write(String(this.address().port)); })`;
+  const page = spawn(process.execPath, ['-e', server], { stdio: ['ignore', 'pipe', 'inherit'] });
+  try {
+    const port = Number(await once(page.stdout, 'data'));
+    const run: Side['run'] = (line) => {
+      const child = spawn(line, {
+        cwd,
+        shell: true,
+        detached: true,
+        stdio: ['ignore', 'pipe', 'inherit'],
+      });
+      let out = '';
+      const up = new Promise<void>((done) =>
+        child.stdout.on('data', (chunk) => {
+          out += chunk;
+          if (out.includes('up')) done();
+        }),
+      );
+      const completion = new Promise<[number | null, string]>((done) =>
+        child.on('close', (code, signal) => done([signal === 'SIGINT' ? 130 : code, out])),
+      );
+      const stop = () => {
+        process.kill(-(child.pid as number), 'SIGINT');
+        return completion.then(([code]) => code);
+      };
+      return { up, completion, stop };
+    };
+    const base = `http://127.0.0.1:${port}/`;
+    return await beside({ base, port, run, go: () => writeFile(join(cwd, 'go'), '') }, which);
+  } finally {
+    page.kill('SIGKILL');
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+
+for (const which of ['ends', 'stops', 'asks'] as const)
+  test(`no-COI Stop: a request open to the page's server, the command ${which}; its Worker stays`, async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    const node = await besideOnNode(which);
+    await page.goto('/no-coi-harness.html');
+    const step = `rifty: the command ${which} while the page's answer is open`;
+    const rifty = await test.step(step, () =>
+      page.evaluate(
+        async ({ root, which, beside, PAGE, WAIT, ASK }) => {
+          const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+          const sandbox = await createSandbox({
+            requireCrossOriginIsolation: false,
+            serviceWorkerUrl: '/sw.js',
+            storage: { persistence: 'ephemeral' },
+            toolchain: {
+              workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+            },
+          });
+          try {
+            const project = sandbox.project({ root: '/app' });
+            await project.fs.writeFile('wait.cjs', WAIT);
+            await project.fs.writeFile('ask.cjs', ASK);
+            const port = 4586;
+            const told = new Promise<string>((resolve) =>
+              sandbox.runtime.on(
+                (event: { type: string; ports?: { port: number; previewUrl: string }[] }) => {
+                  for (const open of event.ports ?? [])
+                    if (open.port === port) resolve(open.previewUrl);
+                },
+              ),
+            );
+            // The page's server, from before any command.
+            await sandbox.runtime.eval(
+              `require('node:http').createServer(${PAGE}).listen(${port}); void 0`,
+            );
+            const base = await told;
+            let worker = '';
+            const run = (line: string) => {
+              const call = project.run(line);
+              let out = '';
+              const up = new Promise<void>((done) =>
+                call.onOutput(({ chunk }: { chunk: string }) => {
+                  out += chunk;
+                  if (out.includes('up')) done();
+                }),
+              );
+              type End = { exitCode: number | null; stdout: string; worker: string };
+              const completion = call.completion.then((end: End) => {
+                worker = end.worker;
+                return [end.exitCode, end.stdout];
+              });
+              const stop = () =>
+                call.stop().then((end: End) => {
+                  worker = end.worker;
+                  return end.exitCode;
+                });
+              return { up, completion, stop };
+            };
+            const go = () => project.fs.writeFile('go', '');
+            const seen = await new Function(`return ${beside}`)()({ base, port, run, go }, which);
+            return { seen, worker };
+          } finally {
+            sandbox.dispose();
+          }
+        },
+        { root, which, beside: String(beside), PAGE, WAIT, ASK },
+      ));
+    expect(node).toEqual({
+      ended: { ends: [0, 'up\ndone\n'], stops: 130, asks: [0, 'up\nhead tail\n'] }[which],
+      end: 'page',
+      body: 'head tail',
+      after: 'page',
+    });
+    expect(rifty).toEqual({ seen: node, worker: 'retained' });
+  });
+
+/**
+ * The page's server: `/s/<where>/<kind>` writes its head, then a timer armed at `where` (`now`, after an
+ * `await`, at the request's `'end'`) ends the answer. `/beside/<where>`: the page starts work of its own.
+ */
+const TIMED = `(q, s) => {
+  const [, route, where, kind] = q.url.split('/');
+  if (route === 'beside') return void s.end(String(globalThis.beside(where)));
+  if (route === 'done') return void s.end(String(globalThis.besideState.done));
+  if (route !== 's') return void s.end('page');
+  s.writeHead(200, { 'content-type': 'text/plain' });
+  s.write('head ');
+  const arm = () => {
+    if (kind === 'timeout') return void s.setTimeout(600, () => s.end('tail'));
+    let n = 0;
+    const t = setInterval(() => { if (++n < 6) return void s.write('x'); clearInterval(t); s.end(' tail'); }, 100);
+  };
+  if (where === 'now') arm();
+  else if (where === 'await') (async () => { await null; arm(); })();
+  else { q.on('end', arm); q.resume(); }
+}`;
+/** The page's own work for 8 s: an interval armed `now`, or a timer armed after each `await`. */
+const BESIDE = `(where) => {
+  const state = globalThis.besideState;
+  state.done = false;
+  const end = Date.now() + 8000;
+  if (where === 'now') {
+    const t = setInterval(() => { if (Date.now() < end) return; clearInterval(t); state.done = true; }, 100);
+  } else (async () => { while (Date.now() < end) await new Promise((r) => setTimeout(r, 100)); state.done = true; })();
+}`;
+/** Ends once the page has written `go`, with what holds it then. */
+const CLI = `const fs = require('node:fs'); console.log('up');
+const wait = setInterval(() => {
+  if (!fs.existsSync('go')) return;
+  clearInterval(wait);
+  setImmediate(() => console.log(JSON.stringify(process.getActiveResourcesInfo().filter((n) => n !== 'PipeWrap' && n !== 'TTYWrap'))));
+}, 5);`;
+const LINES = {
+  cli: 'node cli.cjs',
+  stopped: `node -e "setInterval(() => {}, 1000); console.log('up')"`,
+};
+interface TimedSide {
+  /** Of the page's server, with a `/`. */
+  readonly base: string;
+  run(line: string): {
+    readonly up: Promise<void>;
+    readonly completion: Promise<unknown>;
+    stop(): Promise<unknown>;
+  };
+  go(): Promise<unknown>;
+  /** The page starts work of its own, before the command. */
+  beside(where: string): Promise<unknown>;
+}
+type Timed = { readonly stop: boolean } & ({ readonly path: string } | { readonly beside: string });
+
+/** A command beside the page's server: an answer whose timer is the page's, or the page's own work. */
+const timed = async (side: TimedSide, row: Timed, lines: typeof LINES) => {
+  const order: string[] = [];
+  const { stop } = row;
+  if ('beside' in row) await side.beside(row.beside);
+  const command = side.run(stop ? lines.stopped : lines.cli);
+  await command.up;
+  let body = '';
+  let rest: Promise<string> = Promise.resolve('');
+  if ('path' in row) {
+    const reader = (
+      (await fetch(side.base + row.path)).body as ReadableStream<Uint8Array>
+    ).getReader();
+    const decoder = new TextDecoder();
+    body = decoder.decode((await reader.read()).value);
+    const read = (async () => {
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          body += decoder.decode(value);
+        }
+      } catch {
+        body += 'failed';
+      }
+      order.push('answer');
+      return body;
+    })();
+    rest = Promise.race([
+      read,
+      new Promise<string>((r) => setTimeout(() => r(`${body}open`), 5000)),
+    ]);
+  }
+  const ask = (path: string) =>
+    fetch(side.base + path).then(
+      (r) => r.text(),
+      () => 'failed',
+    );
+  const ended = await (stop ? command.stop() : side.go().then(() => command.completion));
+  order.push('command');
+  let done: string | undefined;
+  let finished: string | undefined;
+  if ('beside' in row) {
+    done = await ask('done');
+    // The page's work goes on to its end.
+    for (const until = Date.now() + 15_000; finished !== 'true' && Date.now() < until; )
+      finished = await new Promise((r) => setTimeout(r, 200)).then(() => ask('done'));
+  }
+  return { ended, order, body: await rest, done, finished, after: await ask('') };
+};
+
+/** In Node the page's server is another process: a terminal's Ctrl-C reaches the command's group only. */
+async function timedOnNode(row: Timed): Promise<unknown> {
+  const cwd = await mkdtemp(join(tmpdir(), 'rifty-timed-'));
+  await writeFile(join(cwd, 'cli.cjs'), CLI);
+  const server = `globalThis.besideState = {}; globalThis.beside = ${BESIDE}; require('node:http').createServer(${TIMED}).listen(0, function () { process.stdout.write(String(this.address().port)); })`;
+  const page = spawn(process.execPath, ['-e', server], { stdio: ['ignore', 'pipe', 'inherit'] });
+  try {
+    const port = Number(await once(page.stdout, 'data'));
+    const run: TimedSide['run'] = (line) => {
+      const child = spawn(line, {
+        cwd,
+        shell: true,
+        detached: true,
+        stdio: ['ignore', 'pipe', 'inherit'],
+      });
+      let out = '';
+      const up = new Promise<void>((done) =>
+        child.stdout.on('data', (chunk) => {
+          out += chunk;
+          if (out.includes('up')) done();
+        }),
+      );
+      const completion = new Promise<[number | null, string]>((done) =>
+        child.on('close', (code, signal) => done([signal === 'SIGINT' ? 130 : code, out])),
+      );
+      const stop = () => {
+        process.kill(-(child.pid as number), 'SIGINT');
+        return completion.then(([code]) => code);
+      };
+      return { up, completion, stop };
+    };
+    const base = `http://127.0.0.1:${port}/`;
+    const go = () => writeFile(join(cwd, 'go'), '');
+    const beside = (where: string) => fetch(`${base}beside/${where}`).then((r) => r.text());
+    return await timed({ base, run, go, beside }, row, LINES);
+  } finally {
+    page.kill('SIGKILL');
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+
+const timedRows: [string, Timed][] = [];
+for (const where of ['now', 'await', 'end'] as const)
+  for (const kind of ['interval', 'timeout'] as const)
+    for (const stop of [false, true])
+      timedRows.push([
+        `${kind === 'interval' ? 'setInterval' : 'res.setTimeout'} ${{ now: 'at once', await: 'after an await', end: "at the request's end" }[where]}, the command ${stop ? 'is stopped' : 'ends'}${kind === 'timeout' && where === 'now' && !stop ? ' (#2157: the answer still ends)' : ''}`,
+        { path: `s/${where}/${kind}`, stop },
+      ]);
+for (const where of ['now', 'await'] as const)
+  for (const stop of [false, true])
+    timedRows.push([
+      `own work, ${where === 'now' ? 'an interval' : 'a timer after each await'}, the command ${stop ? 'is stopped' : 'ends'}`,
+      { beside: where, stop },
+    ]);
+
+// B12: what the page's server and the page do on beside a command is none of the command's.
+for (const [name, row] of timedRows)
+  test(`no-COI: beside a command, the page's ${name}; the command waits for none of it, its Worker stays`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const node = await timedOnNode(row);
+    await page.goto('/no-coi-harness.html');
+    const rifty = await page.evaluate(
+      async ({ root, row, timed, TIMED, BESIDE, CLI, LINES }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { persistence: 'ephemeral' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        try {
+          const project = sandbox.project({ root: '/app' });
+          await project.fs.writeFile('cli.cjs', CLI);
+          const port = 4587;
+          const told = new Promise<string>((resolve) =>
+            sandbox.runtime.on(
+              (event: { type: string; ports?: { port: number; previewUrl: string }[] }) => {
+                for (const open of event.ports ?? [])
+                  if (open.port === port) resolve(open.previewUrl);
+              },
+            ),
+          );
+          // The page's server, from before any command.
+          await sandbox.runtime.eval(
+            `globalThis.besideState = {}; globalThis.beside = ${BESIDE}; require('node:http').createServer(${TIMED}).listen(${port}); void 0`,
+          );
+          const base = await told;
+          let worker = '';
+          const run = (line: string) => {
+            const call = project.run(line);
+            let out = '';
+            const up = new Promise<void>((done) =>
+              call.onOutput(({ chunk }: { chunk: string }) => {
+                out += chunk;
+                if (out.includes('up')) done();
+              }),
+            );
+            type End = { exitCode: number | null; stdout: string; worker: string };
+            const completion = call.completion.then((end: End) => {
+              worker = end.worker;
+              return [end.exitCode, end.stdout];
+            });
+            const stop = () =>
+              call.stop().then((end: End) => {
+                worker = end.worker;
+                return end.exitCode;
+              });
+            return { up, completion, stop };
+          };
+          const go = () => project.fs.writeFile('go', '');
+          // The embedder's code, before the command: an eval waits for it.
+          const beside = (where: string) =>
+            sandbox.runtime
+              .eval(`globalThis.beside('${where}'); void 0`)
+              .then((result: { ok: boolean; error?: { message: string } }) => {
+                if (!result.ok) throw new Error(result.error?.message);
+              });
+          const seen = await new Function(`return ${timed}`)()(
+            { base, run, go, beside },
+            row,
+            LINES,
+          );
+          return { seen, worker };
+        } finally {
+          sandbox.dispose();
+        }
+      },
+      { root, row, timed: String(timed), TIMED, BESIDE, CLI, LINES },
+    );
+    const path = 'path' in row ? row.path : '';
+    expect(node).toEqual({
+      ended: row.stop ? 130 : [0, 'up\n[]\n'],
+      order: 'path' in row ? ['command', 'answer'] : ['command'],
+      body: path === '' ? '' : path.endsWith('interval') ? 'head xxxxx tail' : 'head tail',
+      done: 'beside' in row ? 'false' : undefined,
+      finished: 'beside' in row ? 'true' : undefined,
+      after: 'page',
+    });
+    expect(rifty).toEqual({ seen: node, worker: 'retained' });
+  });
 
 test('no-COI Stop: a program that is still loading never starts in the next one', async ({
   page,

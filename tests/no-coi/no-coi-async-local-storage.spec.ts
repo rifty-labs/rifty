@@ -1,5 +1,5 @@
 // ADR-0636: packages that keep an `AsyncLocalStorage` store across await run as in native Node.
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -219,3 +219,68 @@ turns.first.promise.then(() => {
     });
   });
 }
+
+/** A store around the page's server and around the eval's own `await`: read after an `await`, in a timer. */
+const PAGE_SERVER = (port: number) => `const { AsyncLocalStorage } = require('node:async_hooks');
+const als = new AsyncLocalStorage();
+als.run('eval', async () => { await null; globalThis.read = String(als.getStore()); });
+als.run('page', () => require('node:http').createServer(async (q, s) => {
+  await null;
+  setTimeout(() => s.end(String(als.getStore()) + ' ' + globalThis.read), 1);
+}).listen(${port}, function () { console.log(String(this.address().port)); }));`;
+
+test("the page's AsyncLocalStorage keeps its store after an await in runtime.eval's text and in its server's handler", async ({
+  page,
+}) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'rifty-page-store-'));
+  let native: string;
+  try {
+    await writeFile(join(cwd, 'page.cjs'), PAGE_SERVER(0));
+    const server = spawn(process.execPath, ['page.cjs'], {
+      cwd,
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    try {
+      const port = await new Promise<number>((done) =>
+        server.stdout.once('data', (d) => done(Number(d))),
+      );
+      native = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+    } finally {
+      server.kill('SIGKILL');
+    }
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+  expect(native).toBe('page eval');
+  await page.goto('/no-coi-harness.html');
+  const observed = await page.evaluate(
+    async ({ root, source }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        const told = new Promise<string>((resolve) =>
+          sandbox.runtime.on(
+            (event: { type: string; ports?: { port: number; previewUrl: string }[] }) => {
+              for (const open of event.ports ?? [])
+                if (open.port === 4589) resolve(open.previewUrl);
+            },
+          ),
+        );
+        const evaluated = await sandbox.runtime.eval(`${source}; void 0`);
+        if (!evaluated.ok) return evaluated.error.message;
+        return await (await fetch(await told)).text();
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, source: PAGE_SERVER(4589) },
+  );
+  expect(observed).toBe(native);
+});
