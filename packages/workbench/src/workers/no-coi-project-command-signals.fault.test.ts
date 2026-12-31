@@ -79,6 +79,8 @@ function fixture() {
     '/project/detaching.cjs': DETACHING,
     '/project/cleaning.cjs': CLEANING,
     '/project/ends.cjs': '',
+    '/project/term-child.cjs': `for (const s of ['SIGTERM', 'SIGCONT']) process.on(s, () => console.log(s)); setTimeout(() => process.exit(0), 600);`,
+    '/project/term-parent.cjs': `require('node:child_process').spawn('node', ['term-child.cjs'], { stdio: 'inherit' }); process.on('SIGTERM', () => {});`,
   });
   setSyncMirror(fs);
   // Writable: a child's callbacks run as its parent (`child_process-owner.ts`).
@@ -237,4 +239,9 @@ it("the page's listener keeps the store it was added in, whatever the command li
   } finally {
     riftyProcess.off('SIGINT', page);
   }
+});
+
+it('signals sent in a row reach a child in that order (`timeout`: SIGTERM, then SIGCONT)', async () => {
+  const { run } = fixture();
+  expect((await run('timeout 0.2 node term-parent.cjs')).stdout).toBe('SIGTERM\nSIGCONT\n');
 });
