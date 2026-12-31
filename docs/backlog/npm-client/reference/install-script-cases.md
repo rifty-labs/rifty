@@ -4,12 +4,12 @@ Measured 2026-12-23 (Node side: npm 11.21.3); acceptance list for
 `npm-client/postinstall-scripts`, whichever program ends up running the scripts.
 
 How: `npm install --ignore-scripts <case>` in a fresh project, then `npm run <script>`
-in the package (or the project for `root …`; `git init` first for the husky `.git` rows), comparing the exit
-code and every file the script wrote. Node 24.16.0 on Linux x64 vs the Workbench terminal (COI) with the
+in the package (or the project for `root …`), comparing the exit code and every file
+the script wrote. Node 24.16.0 on Linux x64 vs the Workbench terminal (COI) with the
 live registry. Cases and the Node side: `install-script-cases.mjs`.
 
 37 of 55 answer as Node. Of the 18 others: 10 need a native binary, 2 fail in
-`npm install` before scripts, 6 are rifty gaps. A cell is the exit code and
+`npm install` before scripts, 4 are rifty gaps, 2 (husky, `.git`) are not compared. A cell is the exit code and
 the number of files written.
 
 | Case | Script | Node | rifty | Same | Why |
@@ -66,15 +66,15 @@ the number of files written.
 | `prisma@7` | preinstall | 0 | install 1 | ❌ | `npm install` fails before scripts, #1045 |
 | `prisma generate` | postinstall | 0, 11 files | 0, 9 files | ❌ | `prisma -v` failed then (`process.binding`), so the script skipped `generate`. Run by hand without `INIT_CWD`, so Node found no schema either |
 | `root prepare: husky@9, no .git` | prepare | 0 | 1 | ❌ | cause not recorded: without `.git` husky 9 returns before `spawnSync` (`index.js:11`) |
-| `root prepare: husky@9, .git` | prepare | 0, 17 files | 1 | ❌ | `spawnSync('git')`: a shell command, not a program file. rifty side: `.git` = hand-made HEAD + config |
-| `root prepare: husky install@8, .git` | prepare | 0, 2 files | 1 | ❌ | same |
+| `root prepare: husky@9, .git` | prepare | 0, 17 files | not re-measured | — | on the old hand-made `.git`: 1, `spawnSync('git')`: a shell command, not a program file |
+| `root prepare: husky install@8, .git` | prepare | 0, 2 files | not re-measured | — | same |
 | `root postinstall: patch-package` | postinstall | 0, 1 file | 0, 1 file | ✅ |  |
 
-The husky rows' rifty side is from before the synchronous launch (ADR-0595 §6). It had a hand-made `.git`
-(HEAD + config), which git 2.53 takes for no repository: Node then exited 0 with no hook installed. The Node
-side of both `.git` rows is from 2026-12-31 after `git init` (`core.hooksPath` = `.husky/_`, `.husky`); not
-re-measured on rifty. husky 9.1.7 in a real repository with COI: `core.hooksPath` set and its hook refusing a
-commit, `tests/browser-unit/child-sync-commands.spec.ts` (`git, npm, husky and shelljs …`).
+The `root prepare: husky` rows' rifty side is from before the synchronous launch (ADR-0595 §6). The two `.git`
+rows then had a hand-made `.git` (HEAD + config), which git 2.53 takes for no repository: Node exited 0 with no
+hook installed. Their Node side is from 2026-12-31 after `git init` (`core.hooksPath` = `.husky/_`, `.husky`).
+husky 9.1.7 in a real repository with COI: `core.hooksPath` set and its hook refusing a commit,
+`tests/browser-unit/child-sync-commands.spec.ts` (`git, npm, husky and shelljs …`).
 
 Not covered: order across packages, `INIT_CWD`, `npm_*`, removal of a failed
 optional package. `npm run` by hand sets less than `npm install` does.

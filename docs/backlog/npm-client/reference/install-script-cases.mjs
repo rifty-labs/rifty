@@ -129,7 +129,10 @@ function runCase({ id, specs, dir, events, scripts, files = {}, git }) {
     before = after;
   }
   if (git) {
-    const hooks = spawnSync('git', ['config', 'core.hooksPath'], { cwd, encoding: 'utf8' });
+    const hooks = spawnSync('git', ['config', '--local', 'core.hooksPath'], {
+      cwd,
+      encoding: 'utf8',
+    });
     console.log(`  core.hooksPath: ${hooks.stdout.trim() || `unset (git ${hooks.status})`}`);
   }
   fs.rmSync(cwd, { recursive: true, force: true });
