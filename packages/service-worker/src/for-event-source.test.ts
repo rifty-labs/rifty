@@ -50,3 +50,13 @@ it('any other request has the answer as it is, broken too', async () => {
   ).rejects.toThrow('socket hang up');
   expect(forEventSource(fetched, failed('mine'), 'mine').status).toBe(502);
 });
+
+it('a request no EventSource sends, by its method, has a broken stream broken (C04)', async () => {
+  for (const method of ['POST', 'PUT']) {
+    const chat = new Request(events, { method, body: '{}' });
+    await expect(
+      forEventSource(chat, new Response(broken(), { headers }), 'mine').text(),
+    ).rejects.toThrow('socket hang up');
+    expect(forEventSource(chat, failed('mine'), 'mine').type).toBe('error');
+  }
+});
