@@ -1268,5 +1268,109 @@
       "e": "echo env\n",
       "f": "echo file\n"
     }
+  },
+  "[\"bash\",\"-l\",\"foo\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"PATH=\\\"~/bin:$PATH\\\"\\n\",\"bin/foo\":\"echo bin\\n\"}]": {
+    "stdout": "bin\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "PATH=\"~/bin:$PATH\"\n",
+      "bin/foo": "echo bin\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"PATH=\\\"~/bin:$PATH\\\"; bash foo\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"PATH=\\\"~/bin:$PATH\\\"\\n\",\"bin/foo\":\"echo bin\\n\"}]": {
+    "stdout": "bin\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "PATH=\"~/bin:$PATH\"\n",
+      "bin/foo": "echo bin\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"foo\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"PATH=\\\"~/bin:$HOME/b:$PATH\\\"\\n\",\"bin/foo\":\"echo bin\\n\",\"b/foo\":\"echo b\\n\"}]": {
+    "stdout": "bin\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "PATH=\"~/bin:$HOME/b:$PATH\"\n",
+      "bin/foo": "echo bin\n",
+      "b/foo": "echo b\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"PATH=\\\"~/bin:$HOME/b:$PATH\\\"; bash foo\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"PATH=\\\"~/bin:$HOME/b:$PATH\\\"\\n\",\"bin/foo\":\"echo bin\\n\",\"b/foo\":\"echo b\\n\"}]": {
+    "stdout": "bin\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "PATH=\"~/bin:$HOME/b:$PATH\"\n",
+      "bin/foo": "echo bin\n",
+      "b/foo": "echo b\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"foo\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"cd bin; chmod 000 foo\\n\",\"bin/foo\":\"echo bin\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: foo: Permission denied\n",
+    "status": 126,
+    "signal": null,
+    "files": {
+      ".bash_profile": "cd bin; chmod 000 foo\n",
+      "bin/foo": null
+    }
+  },
+  "[\"bash\",\"-c\",\"cd bin; chmod 000 foo; bash foo\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"cd bin; chmod 000 foo\\n\",\"bin/foo\":\"echo bin\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: foo: Permission denied\n",
+    "status": 126,
+    "signal": null,
+    "files": {
+      ".bash_profile": "cd bin; chmod 000 foo\n",
+      "bin/foo": null
+    }
+  },
+  "[\"bash\",\"-l\",\"foo\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"PATH=$HOME/bin:$PATH; chmod 000 bin/foo\\n\",\"bin/foo\":\"echo bin\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: foo: No such file or directory\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      ".bash_profile": "PATH=$HOME/bin:$PATH; chmod 000 bin/foo\n",
+      "bin/foo": null
+    }
+  },
+  "[\"bash\",\"-c\",\"PATH=$HOME/bin:$PATH; chmod 000 bin/foo; bash foo\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"PATH=$HOME/bin:$PATH; chmod 000 bin/foo\\n\",\"bin/foo\":\"echo bin\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: foo: No such file or directory\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      ".bash_profile": "PATH=$HOME/bin:$PATH; chmod 000 bin/foo\n",
+      "bin/foo": null
+    }
+  },
+  "[\"bash\",\"-l\",\"foo\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"PATH=$HOME/bin:$HOME/b:$PATH; chmod 000 bin/foo\\n\",\"bin/foo\":\"echo bin\\n\",\"b/foo\":\"echo b\\n\"}]": {
+    "stdout": "b\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "PATH=$HOME/bin:$HOME/b:$PATH; chmod 000 bin/foo\n",
+      "bin/foo": null,
+      "b/foo": "echo b\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"PATH=$HOME/bin:$HOME/b:$PATH; chmod 000 bin/foo; bash foo\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"PATH=$HOME/bin:$HOME/b:$PATH; chmod 000 bin/foo\\n\",\"bin/foo\":\"echo bin\\n\",\"b/foo\":\"echo b\\n\"}]": {
+    "stdout": "b\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "PATH=$HOME/bin:$HOME/b:$PATH; chmod 000 bin/foo\n",
+      "bin/foo": null,
+      "b/foo": "echo b\n"
+    }
   }
 }

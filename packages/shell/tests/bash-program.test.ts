@@ -553,3 +553,28 @@ it.runIf(process.platform === 'linux').each([
     expect(await inWork(argv, home, files)).toMatchObject(own);
   }
 });
+
+/**
+ * Gaps of every bash that looks for its file, a login one's profile or a line before it:
+ * docs/backlog/shell/path-tilde-search.md, docs/backlog/vfs/mode-enforcement.md.
+ */
+const bin = { 'bin/foo': 'echo bin\n' };
+const bins = { ...bin, 'b/foo': 'echo b\n' };
+it.runIf(process.platform === 'linux').each([
+  ['PATH="~/bin:$PATH"', bin, [0, 'bin\n'], [127, '']],
+  ['PATH="~/bin:$HOME/b:$PATH"', bins, [0, 'bin\n'], [0, 'b\n']],
+  ['cd bin; chmod 000 foo', bin, [126, ''], [0, 'bin\n']],
+  ['PATH=$HOME/bin:$PATH; chmod 000 bin/foo', bin, [127, ''], [0, 'bin\n']],
+  ['PATH=$HOME/bin:$HOME/b:$PATH; chmod 000 bin/foo', bins, [0, 'b\n'], [0, 'bin\n']],
+])('a gap with and without -l: %s', async (before, given, bash, own) => {
+  const files = { '.bash_profile': `${before}\n`, ...given };
+  for (const argv of [
+    ['-l', 'foo'],
+    ['-c', `${before}; bash foo`],
+  ]) {
+    const oracle = bashAnswer('bash', argv, { ...env, ...home }, files);
+    expect([oracle.status, oracle.stdout]).toEqual(bash);
+    const { status, stdout } = await inWork(argv, home, files);
+    expect([status, stdout]).toEqual(own);
+  }
+});
