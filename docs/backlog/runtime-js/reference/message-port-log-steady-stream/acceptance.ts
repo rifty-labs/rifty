@@ -1,6 +1,6 @@
-// The acceptance of `docs/backlog/runtime-js/message-port-log-steady-stream.md`: red on main (67 108 892 B
+// The acceptance of `docs/backlog/runtime-js/message-port-log-steady-stream.md`: row 1 red on main (67 108 892 B
 // committed). Goes beside `message-port-log.ts` as a row of `message-port-log.fault.test.ts` once fixed.
-// Run: copy to packages/runtime-js/src/internal/, import from './message-port-log.ts', `npx vitest run <file>`.
+// Run: copy to packages/runtime-js/src/internal/acceptance.test.ts, import from './message-port-log.ts', `npx vitest run <file>`.
 import { describe, expect, it } from 'vitest';
 import {
   PortLogReader,
@@ -36,7 +36,7 @@ describe('port log under a steady stream', () => {
   });
 
   // What the WRAP fix (wrap-fix.patch) breaks: main reads all 401.
-  it('a backlog after the stream is read synchronously up to 64 MiB', () => {
+  it('a backlog after the stream is read synchronously', () => {
     const log = createPortLog() as SharedArrayBuffer;
     const [writer, reader] = [new PortLogWriter(log), new PortLogReader(log)];
     const body = new Uint8Array(50_000);
