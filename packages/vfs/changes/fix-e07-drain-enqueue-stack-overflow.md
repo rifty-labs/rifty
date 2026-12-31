@@ -1,0 +1,1 @@
+- OPFS: a sync fs call that runs out of stack inside the drain (`RangeError`) no longer leaves an op half-queued — `flush()` and `fence()` settle and later writes are saved — and a change the call made in memory without reaching the drain is a `flush()` failure, written again by the next replica batch.

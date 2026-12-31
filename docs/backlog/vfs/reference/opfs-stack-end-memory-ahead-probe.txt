@@ -1,0 +1,201 @@
+== replica write
+   1061 ok
+   116 seq=1 | at OpfsFsSync.writeFileSync (opfs-sync.ts:520:3) < at write (T)
+   39 seq=1 | at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:309:3) < at OpfsFsSync.enqueuePending (opfs-sync.ts:607:20)
+   27 seq=1 | at OpfsFsSync.stampContent (opfs-sync.ts:552:11) < at OpfsFsSync.writeFileSync (opfs-sync.ts:548:10)
+   26 seq=1 | at write (T) < at T
+   18 seq=1 | at T < at T
+   14 seq=2 | at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:323:41) < at OpfsFsSync.enqueuePending (opfs-sync.ts:607:20)
+   10 seq=2 | at <anonymous> < at new Promise (<anonymous>)
+   7 seq=2 | at Performance.now (performance:138:5) < at OpfsDrainScheduler.gatherWait (opfs-drain-scheduler.ts:552:94)
+   4 seq=1 | at Module.get [as normalizeAbsolute] (path.ts:223:109) < at OpfsFsSync.writeFileSync (opfs-sync.ts:522:24)
+   4 seq=1 | at String.startsWith (<anonymous>) < at normalizePath (path.ts:116:7)
+   4 seq=1 | at String.indexOf (<anonymous>) < at hasDotSegment (path.ts:102:16)
+   4 seq=2 | at get byteLength (<anonymous>) < at Object.bytesOf (opfs-sync.ts:151:49)
+   3 seq=1 | at Object.assertWritable (T) < at OpfsFsSync.writeFileSync (opfs-sync.ts:521:19)
+   3 seq=1 | at Module.createStatMetadata (stat-metadata.ts:46:10) < at Module.fileEntry (opfs-index-entry.ts:32:13)
+   3 seq=1 | at new StatMeta (stat-metadata.ts:25:3) < at Module.createStatMetadata (stat-metadata.ts:46:10)
+   3 seq=1 | at StatMeta.<instance_members_initializer> (stat-metadata.ts:24:3) < at new StatMeta (stat-metadata.ts:25:3)
+   3 seq=1 | at Module.createStatMetadata (stat-metadata.ts:45:17) < at Module.fileEntry (opfs-index-entry.ts:32:13)
+   2 seq=1 | at assertString (path.ts:65:10) < at assertAbsolute (path.ts:70:3)
+   2 seq=1 | at assertAbsolute (path.ts:69:10) < at Module.normalizeAbsolute (path.ts:317:3)
+   2 seq=1 | at String.startsWith (<anonymous>) < at assertAbsolute (path.ts:71:8)
+   2 seq=1 | at Module.normalizeAbsolute (path.ts:316:17) < at OpfsFsSync.writeFileSync (opfs-sync.ts:522:24)
+   1 seq=1 | at OpfsFsSync.writeFileSync (opfs-sync.ts:521:10) < at write (T)
+   1 seq=2 | at new Promise (<anonymous>) < at resetReporting (opfs-drain-scheduler.ts:149:18)
+   1 seq=1 | at Module.get [as DEFAULT_FILE_MODE] (stat-metadata.ts:38:109) < at Module.fileEntry (opfs-index-entry.ts:26:48)
+== replica mkdir
+   1059 ok
+   63 seq=1 | at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:309:3) < at OpfsFsSync.enqueuePending (opfs-sync.ts:607:20)
+   46 seq=1 | at OpfsFsSync.mkdirSync (opfs-sync.ts:884:3) < at mkdir (T)
+   38 seq=1 | at Module.normalizeAbsolute (path.ts:316:17) < at OpfsFsSync.mkdirSync (opfs-sync.ts:887:24)
+   36 seq=1 | at mkdir (T) < at T
+   26 seq=1 | at new NullArray (path.ts:31:1) < at splitSlash (path.ts:37:15)
+   23 seq=1 | at T < at T
+   21 seq=1 | at Module.dirEntry (opfs-index-entry.ts:15:25) < at OpfsFsSync.mkdirSync (opfs-sync.ts:915:34)
+   20 seq=1 | at Module.get [as normalizeAbsolute] (path.ts:223:109) < at OpfsFsSync.mkdirSync (opfs-sync.ts:887:24)
+   17 seq=1 | at Object.assertWritable (T) < at OpfsFsSync.mkdirSync (opfs-sync.ts:885:19)
+   4 seq=1 | at splitSlash (path.ts:37:15) < at Module.segments (path.ts:299:15)
+   3 seq=1 | at String.indexOf (<anonymous>) < at hasDotSegment (path.ts:102:16)
+   1 seq=1 | at OpfsFsSync.persistMkdirAsync (opfs-sync.ts:376:7) < at OpfsFsSync.mkdirSync (opfs-sync.ts:920:10)
+   1 seq=1 | at OpfsFsSync.mkdirSync (opfs-sync.ts:887:24) < at mkdir (T)
+   1 seq=1 | at OpfsFsSync.mkdirSync (opfs-sync.ts:888:5) < at mkdir (T)
+   1 seq=1 | at Module.get [as segments] (path.ts:218:100) < at OpfsFsSync.mkdirSync (opfs-sync.ts:889:19)
+== replica chmod
+   1108 ok
+   71 seq=1 | at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:309:3) < at OpfsFsSync.chmodSync (opfs-sync.ts:830:22)
+   36 seq=1 | at Module.normalizeAbsolute (path.ts:316:17) < at OpfsFsSync.chmodSync (opfs-sync.ts:820:24)
+   31 seq=1 | at chmod (T) < at T
+   25 seq=1 | at Module.get [as normalizeAbsolute] (path.ts:223:109) < at OpfsFsSync.chmodSync (opfs-sync.ts:820:24)
+   22 seq=1 | at T < at T
+   21 seq=1 | at OpfsFsSync.chmodSync (opfs-sync.ts:819:10) < at chmod (T)
+   21 seq=1 | at OpfsFsSync.chmodSync (opfs-sync.ts:818:3) < at chmod (T)
+   17 seq=1 | at Object.assertWritable (T) < at OpfsFsSync.chmodSync (opfs-sync.ts:819:19)
+   3 seq=2 | at Performance.now (performance:137:6) < at OpfsDrainScheduler.gatherWait (opfs-drain-scheduler.ts:552:94)
+   2 seq=1 | at OpfsFsSync.chmodSync (opfs-sync.ts:830:36) < at chmod (T)
+   1 seq=1 | at OpfsFsSync.chmodSync (opfs-sync.ts:820:24) < at chmod (T)
+   1 seq=1 | at OpfsFsSync.chmodSync (opfs-sync.ts:821:19) < at chmod (T)
+   1 seq=1 | at OpfsFsSync.chmodSync (opfs-sync.ts:824:25) < at chmod (T)
+== replica utimes
+   1101 ok
+   80 seq=1 | at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:309:3) < at OpfsFsSync.utimes (opfs-sync.ts:851:22)
+   42 seq=1 | at utimes (T) < at T
+   39 seq=1 | at OpfsFsSync.utimes (opfs-sync.ts:837:3) < at utimes (T)
+   23 seq=1 | at Module.get [as normalizeAbsolute] (path.ts:223:109) < at OpfsFsSync.utimes (opfs-sync.ts:839:24)
+   22 seq=1 | at T < at T
+   17 seq=1 | at Module.normalizeAbsolute (path.ts:316:17) < at OpfsFsSync.utimes (opfs-sync.ts:839:24)
+   15 seq=1 | at Object.assertWritable (T) < at OpfsFsSync.utimes (opfs-sync.ts:838:19)
+   6 seq=2 | at Performance.now (performance:137:6) < at OpfsDrainScheduler.gatherWait (opfs-drain-scheduler.ts:552:94)
+   6 seq=1 | at String.startsWith (<anonymous>) < at assertAbsolute (path.ts:71:8)
+   4 seq=1 | at String.indexOf (<anonymous>) < at hasDotSegment (path.ts:102:16)
+   2 seq=1 | at OpfsFsSync.utimes (opfs-sync.ts:845:20) < at utimes (T)
+   1 seq=1 | at OpfsFsSync.utimes (opfs-sync.ts:839:24) < at utimes (T)
+   1 seq=1 | at Module.get [as followed] (opfs-index-entry.ts:89:100) < at OpfsFsSync.utimes (opfs-sync.ts:840:17)
+   1 seq=1 | at String.startsWith (<anonymous>) < at normalizePath (path.ts:116:7)
+== replica symlink
+   1091 ok
+   40 seq=1 | at OpfsFsSync.symlinkSync (opfs-sync.ts:797:3) < at symlink (T)
+   38 seq=1 | at Module.normalizeAbsolute (path.ts:316:17) < at OpfsFsSync.symlinkSync (opfs-sync.ts:800:24)
+   34 seq=1 | at symlink (T) < at T
+   33 seq=1 | at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:309:3) < at OpfsFsSync.symlinkSync (opfs-sync.ts:814:20)
+   26 seq=1 | at Module.get [as normalizeAbsolute] (path.ts:223:109) < at OpfsFsSync.symlinkSync (opfs-sync.ts:800:24)
+   22 seq=1 | at T < at T
+   19 seq=1 | at Module.linkEntry (opfs-index-entry.ts:35:26) < at OpfsFsSync.symlinkSync (opfs-sync.ts:809:32)
+   15 seq=1 | at Module.createStatMetadata (stat-metadata.ts:45:17) < at Module.linkEntry (opfs-index-entry.ts:42:13)
+   12 seq=1 | at Module.linkEntry (opfs-index-entry.ts:39:30) < at OpfsFsSync.symlinkSync (opfs-sync.ts:809:32)
+   11 seq=2 | at OpfsDrainScheduler.gatherWait (opfs-drain-scheduler.ts:544:11) < at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:367:16)
+   10 seq=1 | at Object.assertWritable (T) < at OpfsFsSync.symlinkSync (opfs-sync.ts:799:18)
+   4 seq=1 | at Module.linkEntry (opfs-index-entry.ts:35:59) < at OpfsFsSync.symlinkSync (opfs-sync.ts:809:32)
+   3 seq=1 | at OpfsFsSync.symlinkSync (opfs-sync.ts:798:15) < at symlink (T)
+   2 seq=2 | at Performance.now (performance:137:6) < at OpfsDrainScheduler.gatherWait (opfs-drain-scheduler.ts:552:94)
+== replica rename
+   1016 ok
+   72 seq=1 | at OpfsFsSync.renameSync (opfs-sync.ts:1031:3) < at rename (T)
+   48 seq=1 | at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:309:3) < at OpfsFsSync.enqueuePending (opfs-sync.ts:607:20)
+   35 seq=1 | at Module.normalizeAbsolute (path.ts:316:17) < at OpfsFsSync.renameSync (opfs-sync.ts:1033:15)
+   34 seq=1 | at rename (T) < at T
+   28 seq=2 | at OpfsDrainScheduler.gatherWait (opfs-drain-scheduler.ts:544:11) < at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:367:16)
+   24 seq=1 | at Module.get [as normalizeAbsolute] (path.ts:223:109) < at OpfsFsSync.renameSync (opfs-sync.ts:1033:15)
+   24 seq=1 | at String.startsWith (<anonymous>) < at opfs-sync.ts:1071:35
+   22 seq=1 | at T < at T
+   11 seq=1 | at uncountChild (opfs-index-entry.ts:64:17) < at Module.unlinkChild (opfs-index-entry.ts:58:3)
+   10 seq=2 | at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:323:41) < at OpfsFsSync.enqueuePending (opfs-sync.ts:607:20)
+   9 seq=1 | at Object.assertWritable (T) < at OpfsFsSync.renameSync (opfs-sync.ts:1032:19)
+   7 seq=1 | at Module.get [as dirnameNormalized] (path.ts:191:109) < at uncountChild (opfs-index-entry.ts:65:28)
+   6 seq=2 | at <anonymous> < at new Promise (<anonymous>)
+   4 seq=1 | at Set.add (<anonymous>) < at new Set (<anonymous>)
+   2 seq=1 | at Module.unlinkChild (opfs-index-entry.ts:55:17) < at OpfsFsSync.detachChild (opfs-sync.ts:324:5)
+   1 seq=1 | at opfs-sync.ts:1071:28 < at Array.filter (<anonymous>)
+   1 seq=1 | at Module.get [as dirnameNormalized] (path.ts:191:109) < at Module.unlinkChild (opfs-index-entry.ts:56:28)
+   1 seq=1 | at OpfsFsSync.detachChild (opfs-sync.ts:324:5) < at OpfsFsSync.renameSync (opfs-sync.ts:1073:10)
+   1 seq=1 | at Module.unlinkChild (opfs-index-entry.ts:56:28) < at OpfsFsSync.detachChild (opfs-sync.ts:324:5)
+   1 seq=1 | at uncountChild (opfs-index-entry.ts:65:28) < at Module.unlinkChild (opfs-index-entry.ts:58:3)
+   1 seq=1 | at Module.unlinkChild (opfs-index-entry.ts:59:27) < at OpfsFsSync.detachChild (opfs-sync.ts:324:5)
+   1 seq=1 | at opfs-sync.ts:1071:15 < at Array.filter (<anonymous>)
+   1 seq=1 | at String.startsWith (<anonymous>) < at normalizePath (path.ts:116:7)
+== replica rm
+   1053 ok
+   50 seq=1 | at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:309:3) < at OpfsFsSync.enqueuePending (opfs-sync.ts:607:20)
+   49 seq=1 | at OpfsFsSync.rmSync (opfs-sync.ts:924:3) < at rm (T)
+   40 seq=1 | at rm (T) < at T
+   34 seq=1 | at Module.normalizeAbsolute (path.ts:316:17) < at OpfsFsSync.rmSync (opfs-sync.ts:928:24)
+   30 seq=1 | at Module.get [as normalizeAbsolute] (path.ts:223:109) < at OpfsFsSync.rmSync (opfs-sync.ts:928:24)
+   22 seq=1 | at T < at T
+   22 seq=1 | at Module.unlinkChild (opfs-index-entry.ts:55:17) < at OpfsFsSync.detachChild (opfs-sync.ts:324:5)
+   21 seq=1 | at uncountChild (opfs-index-entry.ts:64:17) < at Module.unlinkChild (opfs-index-entry.ts:58:3)
+   16 seq=2 | at OpfsDrainScheduler.gatherWait (opfs-drain-scheduler.ts:544:11) < at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:367:16)
+   10 seq=1 | at Object.assertWritable (T) < at OpfsFsSync.rmSync (opfs-sync.ts:925:19)
+   8 seq=1 | at OpfsFsSync.detachChild (opfs-sync.ts:323:11) < at OpfsFsSync.rmSync (opfs-sync.ts:962:10)
+   2 seq=1 | at Module.uncountChild (opfs-index-entry.ts:64:17) < at OpfsFsSync.removeSubtree (opfs-sync.ts:339:5)
+   1 seq=1 | at OpfsFsSync.persistRmAsync (opfs-sync.ts:399:10) < at OpfsFsSync.rmSync (opfs-sync.ts:964:10)
+   1 seq=1 | at OpfsFsSync.removeSubtree (opfs-sync.ts:339:5) < at OpfsFsSync.rmSync (opfs-sync.ts:963:10)
+   1 seq=1 | at OpfsFsSync.removeSubtree (opfs-sync.ts:350:5) < at OpfsFsSync.rmSync (opfs-sync.ts:963:10)
+== files write
+   1041 ok
+   108 seq=1 | at OpfsFsSync.writeFileSync (opfs-sync.ts:520:3) < at write (T)
+   48 seq=2 | at OpfsDrainScheduler.collectDependencies (opfs-drain-scheduler.ts:508:11) < at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:377:23)
+   34 seq=1 | at OpfsFsSync.stampContent (opfs-sync.ts:552:11) < at OpfsFsSync.writeFileSync (opfs-sync.ts:548:10)
+   30 seq=1 | at write (T) < at T
+   29 seq=1 | at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:309:3) < at OpfsFsSync.enqueuePending (opfs-sync.ts:607:20)
+   18 seq=2 | at new Timeout (timers:179:14) < at setTimeout (node:timers:117:19)
+   14 seq=1 | at T < at T
+   8 seq=2 | at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:323:41) < at OpfsFsSync.enqueuePending (opfs-sync.ts:607:20)
+   8 seq=2 | at <anonymous> < at new Promise (<anonymous>)
+   4 seq=2 | at incRefCount (timers:331:21) < at new Timeout (timers:216:7)
+   4 seq=2 | at initAsyncResource (timers:164:27) < at new Timeout (timers:220:5)
+   3 seq=2 | at newAsyncId (async_hooks:425:20) < at initAsyncResource (timers:165:47)
+   2 seq=2 | at OpfsDrainScheduler.collectDependencies (opfs-drain-scheduler.ts:509:18) < at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:377:23)
+   2 seq=2 | at new Set (<anonymous>) < at OpfsDrainScheduler.collectDependencies (opfs-drain-scheduler.ts:509:18)
+   2 seq=2 | at pathPrefixes (opfs-drain-scheduler.ts:159:11) < at pathPrefixes.next (<anonymous>)
+   2 seq=2 | at String.indexOf (<anonymous>) < at pathPrefixes (opfs-drain-scheduler.ts:166:23)
+   2 seq=2 | at hasHooks (async_hooks:478:18) < at initHooksExist (async_hooks:487:10)
+   1 seq=2 | at getDefaultTriggerAsyncId (async_hooks:441:34) < at initAsyncResource (timers:167:41)
+== files mkdir
+   1071 ok
+   45 seq=1 | at Module.get [as normalizeAbsolute] (path.ts:223:109) < at OpfsFsSync.mkdirSync (opfs-sync.ts:887:24)
+   45 seq=1 | at Module.dirEntry (opfs-index-entry.ts:15:25) < at OpfsFsSync.mkdirSync (opfs-sync.ts:915:34)
+   45 seq=2 | at OpfsDrainScheduler.collectDependencies (opfs-drain-scheduler.ts:508:11) < at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:377:23)
+   34 seq=1 | at Module.normalizeAbsolute (path.ts:316:17) < at OpfsFsSync.mkdirSync (opfs-sync.ts:887:24)
+   34 seq=1 | at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:309:3) < at OpfsFsSync.enqueuePending (opfs-sync.ts:607:20)
+   32 seq=1 | at mkdir (T) < at T
+   31 seq=1 | at OpfsFsSync.mkdirSync (opfs-sync.ts:884:3) < at mkdir (T)
+   15 seq=2 | at new Timeout (timers:179:14) < at setTimeout (node:timers:117:19)
+   4 seq=2 | at new Set (<anonymous>) < at OpfsDrainScheduler.collectDependencies (opfs-drain-scheduler.ts:509:18)
+   4 seq=2 | at String.indexOf (<anonymous>) < at pathPrefixes (opfs-drain-scheduler.ts:166:23)
+== files chmod
+   1224 ok
+   51 seq=1 | at Module.get [as normalizeAbsolute] (path.ts:223:109) < at OpfsFsSync.chmodSync (opfs-sync.ts:820:24)
+   34 seq=1 | at chmod (T) < at T
+   34 seq=1 | at Module.normalizeAbsolute (path.ts:316:17) < at OpfsFsSync.chmodSync (opfs-sync.ts:820:24)
+   17 seq=1 | at OpfsFsSync.chmodSync (opfs-sync.ts:818:3) < at chmod (T)
+== files utimes
+   1241 ok
+   51 seq=1 | at Module.get [as normalizeAbsolute] (path.ts:223:109) < at OpfsFsSync.utimes (opfs-sync.ts:839:24)
+   34 seq=1 | at utimes (T) < at T
+   17 seq=1 | at OpfsFsSync.utimes (opfs-sync.ts:837:3) < at utimes (T)
+   17 seq=1 | at String.startsWith (<anonymous>) < at assertAbsolute (path.ts:71:8)
+== files rename
+   1041 ok
+   71 seq=1 | at OpfsFsSync.renameSync (opfs-sync.ts:1031:3) < at rename (T)
+   50 seq=1 | at Module.normalizeAbsolute (path.ts:316:17) < at OpfsFsSync.renameSync (opfs-sync.ts:1033:15)
+   50 seq=2 | at OpfsDrainScheduler.collectDependencies (opfs-drain-scheduler.ts:508:11) < at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:377:23)
+   34 seq=1 | at rename (T) < at T
+   29 seq=1 | at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:309:3) < at OpfsFsSync.enqueuePending (opfs-sync.ts:607:20)
+   28 seq=1 | at Module.get [as normalizeAbsolute] (path.ts:223:109) < at OpfsFsSync.renameSync (opfs-sync.ts:1033:15)
+   18 seq=1 | at String.startsWith (<anonymous>) < at opfs-sync.ts:1071:35
+   17 seq=1 | at uncountChild (opfs-index-entry.ts:64:17) < at Module.unlinkChild (opfs-index-entry.ts:58:3)
+   8 seq=2 | at <anonymous> < at new Promise (<anonymous>)
+   4 seq=1 | at DrainDirHandleCache.clear (opfs-drain-scheduler.ts:189:5) < at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:321:52)
+   4 seq=2 | at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:323:41) < at OpfsFsSync.enqueuePending (opfs-sync.ts:607:20)
+   4 seq=2 | at new Set (<anonymous>) < at OpfsDrainScheduler.collectDependencies (opfs-drain-scheduler.ts:509:18)
+   2 seq=2 | at String.indexOf (<anonymous>) < at pathPrefixes (opfs-drain-scheduler.ts:166:23)
+== files rm
+   1105 ok
+   51 seq=1 | at Module.get [as normalizeAbsolute] (path.ts:223:109) < at OpfsFsSync.rmSync (opfs-sync.ts:928:24)
+   51 seq=1 | at Module.normalizeAbsolute (path.ts:316:17) < at OpfsFsSync.rmSync (opfs-sync.ts:928:24)
+   34 seq=1 | at rm (T) < at T
+   34 seq=1 | at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:309:3) < at OpfsFsSync.enqueuePending (opfs-sync.ts:607:20)
+   34 seq=2 | at OpfsDrainScheduler.collectDependencies (opfs-drain-scheduler.ts:508:11) < at OpfsDrainScheduler.enqueue (opfs-drain-scheduler.ts:377:23)
+   17 seq=1 | at OpfsFsSync.rmSync (opfs-sync.ts:924:3) < at rm (T)
+   17 seq=1 | at Module.unlinkChild (opfs-index-entry.ts:55:17) < at OpfsFsSync.detachChild (opfs-sync.ts:324:5)
+   17 seq=1 | at uncountChild (opfs-index-entry.ts:64:17) < at Module.unlinkChild (opfs-index-entry.ts:58:3)

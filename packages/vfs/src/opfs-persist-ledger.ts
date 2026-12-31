@@ -1,4 +1,4 @@
-import type { OpfsDrainScheduler, PersistOperation } from './opfs-drain-scheduler.ts';
+import type { PersistOperation, PersistOperationKind } from './opfs-drain-scheduler.ts';
 import type { IndexEntry } from './opfs-preload.ts';
 import {
   PERSIST_REPORT_SAMPLE,
@@ -8,9 +8,35 @@ import {
 } from './opfs-sync-types.ts';
 import { dirnameNormalized } from './path.ts';
 
+/** An op a mutation made in memory and could not hand to the drain (E07), with the ones before it. */
+interface Unqueued extends PersistOperation {
+  readonly error: unknown;
+  readonly next: Unqueued | null;
+}
+
 /** `OpfsFsSync`'s exact, uncapped logical-path failures; later successful state heals them. */
 export class PersistLedger {
-  readonly failures = new Map<string, TrackedPersistFailure>();
+  readonly #failures = new Map<string, TrackedPersistFailure>();
+  /** Set by a hand-off's throw at the end of the stack, where only a store fits; {@link failures}
+   * takes them at its next read, carried: the next replica batch writes them from memory. */
+  unqueued: Unqueued | null = null;
+
+  get failures(): Map<string, TrackedPersistFailure> {
+    const unqueued = this.unqueued;
+    if (unqueued) {
+      this.unqueued = null;
+      const newestFirst: Unqueued[] = [];
+      for (let next: Unqueued | null = unqueued; next; next = next.next) newestFirst.push(next);
+      for (const operation of newestFirst.reverse()) {
+        this.recordOperation(operation, operation.error);
+        for (const path of operation.paths) {
+          const tracked = this.#failures.get(path);
+          if (tracked) tracked.carried = true;
+        }
+      }
+    }
+    return this.#failures;
+  }
 
   report(): PersistFailureReport {
     const failures: PersistFailure[] = [];
@@ -33,7 +59,10 @@ export class PersistLedger {
   retryReplica(
     matches: (path: string) => boolean,
     index: ReadonlyMap<string, IndexEntry>,
-    scheduler: OpfsDrainScheduler,
+    enqueue: (operation: {
+      readonly paths: readonly string[];
+      readonly op: PersistOperationKind;
+    }) => void,
   ): void {
     const replace = new Set<string>();
     const entries = new Set<string>();
@@ -42,7 +71,7 @@ export class PersistLedger {
       if (failure.subtreeSequence !== undefined || !index.has(path)) replace.add(path);
       else entries.add(path);
     }
-    if (replace.size) scheduler.enqueue('rm', [...replace]);
+    if (replace.size) enqueue({ paths: [...replace], op: 'rm' });
     const subtrees = new Set(replace);
     for (const path of subtrees) {
       const children = index.get(path)?.children;
@@ -54,7 +83,7 @@ export class PersistLedger {
       }
     }
     for (const path of entries)
-      scheduler.enqueue(index.get(path)?.kind === 'dir' ? 'mkdir' : 'write', [path]);
+      enqueue({ paths: [path], op: index.get(path)?.kind === 'dir' ? 'mkdir' : 'write' });
   }
 
   /** Replica: the paths the next batch captures again with its own (ADR-0682 §4) — a program went on
@@ -64,6 +93,14 @@ export class PersistLedger {
     for (const [path, { carried, failure, operationSequence: sequence }] of this.failures)
       if (carried) lost.push({ paths: [path], op: failure.op, sequence });
     return lost;
+  }
+
+  /** A failure-settle its task or batch left unrecorded (no room at the end of the stack, E07). */
+  recordMissed(operations: readonly PersistOperation[], err: unknown, syncedThrough: number): void {
+    const recorded = ({ paths, sequence }: PersistOperation) =>
+      paths.some((path) => (this.failures.get(path)?.operationSequence ?? -1) >= sequence);
+    const missed = operations.filter((operation) => !recorded(operation));
+    if (missed.length > 0) this.recordBatch(missed, err, syncedThrough);
   }
 
   /** A failed replica batch: carried if a sync request covered one of its ops or one is carried. */
