@@ -476,6 +476,11 @@ const matrices = [
         'Command settings follow repository values, including in hooks and their children. Reads `GIT_CONFIG_COUNT` and `GIT_CONFIG_PARAMETERS`. Accepted: `user.name`, `user.email`, `core.abbrev`, `core.fileMode`, `core.hooksPath`, `core.quotePath`, `init.defaultBranch`, `advice.detachedHead`, `advice.ignoredHook`, `advice.nestedTag`, `log.date`, `log.decorate`, `log.abbrevCommit`, `diff.renames`, `diff.renameLimit`, `checkout.guess`, `push.default`, `push.autoSetupRemote`, `merge.ff`, `pull.ff`, `pull.rebase`, `http.corsProxy`, and values that ask for what rifty does anyway (`apply.whitespace=nowarn`, `color.ui=never`, `core.pager=cat`, `commit.gpgSign=false`, `gc.auto=0`, `safe.directory`, `core.fsmonitor=false`, `core.longpaths`, an empty `credential.helper` and the like). Any other fails by key, also one rifty reads from `.git/config` in some verbs only. `simple-git` 4.3.0 `commit()` tested in Workbench.',
       ],
       [
+        'Files named by `[include]` / `[includeIf]`; `alias.*`',
+        '❌',
+        "Not read (backlog `shell/git-include-and-alias-not-read`). `git push` with `branch.<name>.pushRemote` or `remote.pushDefault` in an included file goes to `origin` without a word of it, status 0; git 2.53 sends to the remote named there. A read by `git config` is refused by name. An alias: `git: '<alias>' is not a git command`, 1; a hook's `$(…)` check by one can pass.",
+      ],
+      [
         '`lint-staged` 16 and 17',
         '❌',
         '`-c submodule.recurse` is refused by name until the backup can restore both index and files after `reset --hard`.',
