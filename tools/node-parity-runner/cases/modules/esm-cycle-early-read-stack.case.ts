@@ -12,6 +12,11 @@ const forms: Record<string, (at: string) => Record<string, string>> = {
     a: `import '${at}b.mjs'; export default class Base {}`,
     b: `import Base from '${at}a.mjs';\nexport class Heir extends Base {}`,
   }),
+  // The loader's own throw: no binding of `a.mjs` stands there yet. Message not compared, as in the renamed row.
+  'default, an expression': (at) => ({
+    a: `import '${at}b.mjs'; export default 5;`,
+    b: `import value from '${at}a.mjs';\nexport const x = value;`,
+  }),
   // Column not compared, a divergence of its own: rifty places the read, Node the statement.
   'in a function': (at) => ({
     b: `import { value } from '${at}a.mjs';\nfunction read() { return value; }\nread();`,
@@ -29,6 +34,7 @@ const forms: Record<string, (at: string) => Record<string, string>> = {
 /** How each row reads the error. */
 const reads = ['text', 'sites', 'limit 1', 'recaptured'];
 const apart: Record<string, 'column' | 'message'> = {
+  'default, an expression': 'message',
   'in a function': 'column',
   're-export, renamed': 'message',
 };
