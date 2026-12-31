@@ -564,8 +564,7 @@ describe('re-roll by push (I5)', () => {
     expect(details[1]).toMatch(/^next run, no own change: #6 /);
   });
 
-  it("a red its run's later attempt answered first is that attempt's (re-roll or ci:rerun), not the next run's; a red the next run answered first stays one", async () => {
-    const w = world();
+  const drafts = (w: ReturnType<typeof world>) => {
     const red = 'unit-and-conformance (run)';
     // a push's run (draft): static + node, `CI draft gate`
     const draftJobs = (start: number, unit = 'success') => [
@@ -574,14 +573,19 @@ describe('re-roll by push (I5)', () => {
       job(red, start + 1, 30, unit),
       job('CI draft gate', start + 31, 1, unit),
     ];
-    // the journaled `ci:rerun` of the node job: it and the gate anew, the rest copied
-    const rerun = (a1: Job[], start: number, c = 'success') => [
-      ...a1
-        .filter((j) => j.name !== red && j.name !== 'CI draft gate')
-        .map((j) => ({ ...j, id: nextJob++, run_attempt: 2 })),
-      job(red, start, 30, c, 2),
-      job('CI draft gate', start + 30, 1, c, 2),
-    ];
+    // the next attempt re-running one job: it and the gate anew, the rest copied. Cancelled: the
+    // job after 5 min on its runner, the gate without one (its `if: !cancelled()`)
+    const rerun = (prev: Job[], start: number, c = 'success', name = red) => {
+      const n = prev[0].run_attempt + 1;
+      const mins = c === 'cancelled' ? 5 : 30;
+      return [
+        ...prev
+          .filter((j) => j.name !== name && j.name !== 'CI draft gate')
+          .map((j) => ({ ...j, id: nextJob++, run_attempt: n })),
+        job(name, start, mins, c, n),
+        job('CI draft gate', start + mins, 1, c, n, c !== 'cancelled'),
+      ];
+    };
     const pr = (n: number, sha: string) => {
       w.pulls.push({
         number: n,
@@ -603,17 +607,26 @@ describe('re-roll by push (I5)', () => {
         },
         jobs,
       );
-    const draftRerun = (n: number, start: number, c = 'success') => {
-      const a1 = draftJobs(start, 'failure');
-      const r = run(n, [...a1, ...rerun(a1, start + 50, c)]);
+    // the `ci:rerun` journal entry of the run's red node job
+    const mark = (r: Run, a1: Job[]) =>
       w.journal.push({
-        pr: n,
+        pr: Number(r.head_branch.slice(1)),
         run: r.id,
         job: (a1.find((j) => j.name === red) as Job).id,
         void: false,
       });
+    const draftRerun = (n: number, start: number, c = 'success') => {
+      const a1 = draftJobs(start, 'failure');
+      const r = run(n, [...a1, ...rerun(a1, start + 50, c)]);
+      mark(r, a1);
       return r;
     };
+    return { red, draftJobs, rerun, pr, run, mark, draftRerun };
+  };
+
+  it("a red its run's later attempt answered first is that attempt's (re-roll or ci:rerun), not the next run's; a red the next run answered first stays one", async () => {
+    const w = world();
+    const { red, draftJobs, rerun, pr, run, mark, draftRerun } = drafts(w);
     // #11: draft red → ci:rerun green → ready mark at that head: the ready mark is the route
     pr(11, 'p1');
     draftRerun(11, 10);
@@ -631,12 +644,7 @@ describe('re-roll by push (I5)', () => {
     pr(14, 'p1');
     const a14 = draftJobs(10, 'failure');
     const r14 = run(14, [...a14, ...rerun(a14, 80)]);
-    w.journal.push({
-      pr: 14,
-      run: r14.id,
-      job: (a14.find((j) => j.name === red) as Job).id,
-      void: false,
-    });
+    mark(r14, a14);
     const n14 = run(14, draftJobs(50));
     // #15: ci:rerun red again → ready mark at that head
     pr(15, 'p1');
@@ -655,12 +663,7 @@ describe('re-roll by push (I5)', () => {
         j.name === 'CI draft gate' ? { ...j, conclusion: 'failure' } : j,
       ),
     ]);
-    w.journal.push({
-      pr: 17,
-      run: r17.id,
-      job: (a17.find((j) => j.name === red) as Job).id,
-      void: false,
-    });
+    mark(r17, a17);
     const n17 = run(17, ciJobs(120));
     const i5 = inv(await report(w), 'I5') as { details: string[]; caveats: string[] };
     expect(i5.details.filter((d) => d.startsWith('next run'))).toEqual(
@@ -681,6 +684,53 @@ describe('re-roll by push (I5)', () => {
     );
     expect(i5.details.filter((d) => d.startsWith('re-roll'))).toEqual([]);
     expect(i5.caveats[0]).toMatch(/: 5 — /);
+  });
+
+  it('a red stands until the same job is green in its run: a ci:rerun cancelled or still running answers nothing, and a hand re-run of what still stands is a re-roll', async () => {
+    const w = world();
+    const { red, draftJobs, rerun, pr, run, mark } = drafts(w);
+    const b = 'unit-and-conformance (b)';
+    // #21: the ready mark cancels the running ci:rerun (ci.yml `cancel-in-progress`)
+    pr(21, 'p1');
+    const a21 = draftJobs(10, 'failure');
+    const r21 = run(21, [...a21, ...rerun(a21, 60, 'cancelled')]);
+    mark(r21, a21);
+    const n21 = run(21, ciJobs(65));
+    // #22: a run at that head while the ci:rerun ran, green only after it
+    pr(22, 'p1');
+    const a22 = draftJobs(10, 'failure');
+    const r22 = run(22, [...a22, ...rerun(a22, 60)]);
+    mark(r22, a22);
+    const n22 = run(22, ciJobs(80));
+    // #23: ci:rerun cancelled → attempt 3 by hand green → ready mark
+    pr(23, 'p1');
+    const a23 = draftJobs(10, 'failure');
+    const b23 = rerun(a23, 60, 'cancelled');
+    const r23 = run(23, [...a23, ...b23, ...rerun(b23, 70)]);
+    mark(r23, a23);
+    run(23, ciJobs(120));
+    // #24: two node shards red, one re-run green, then the other by hand → ready mark
+    pr(24, 'p1');
+    const a24 = [...draftJobs(10, 'failure'), job(b, 11, 30, 'failure')];
+    const b24 = rerun(a24, 60);
+    const r24 = run(24, [...a24, ...b24, ...rerun(b24, 100, 'success', b)]);
+    mark(r24, a24);
+    run(24, ciJobs(150));
+    // #25: re-run by hand, green the moment the ready mark comes
+    pr(25, 'p1');
+    const a25 = draftJobs(10, 'failure');
+    const r25 = run(25, [...a25, ...rerun(a25, 60)]);
+    run(25, ciJobs(90));
+    const { details } = inv(await report(w), 'I5');
+    expect(
+      details.map((d) => d.split(' — ')[0]).filter((d) => /^(re-roll|next run)/.test(d)),
+    ).toEqual([
+      `re-roll: run ${r23.id} attempt 3`,
+      `re-roll: run ${r24.id} attempt 3`,
+      `re-roll: run ${r25.id} attempt 2`,
+      `next run, no own change: #21 run ${r21.id} → ${n21.id}`,
+      `next run, no own change: #22 run ${r22.id} → ${n22.id}`,
+    ]);
   });
 });
 
