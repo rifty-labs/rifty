@@ -1,14 +1,25 @@
 /**
- * Fault classes: torn-state × corruption-detection × quota-perm-fail (docs/process/rules/fault-classes.md).
- * Real `OpfsFsSync` + `OpfsReplicaStore`; a listed segment is damaged on the disk and a read finds it while
- * the HEAD of an append is being closed, after a refused tree or not. That HEAD lands listing the damaged
+ * Fault classes: torn-state × corrupt-input × quota-perm-fail (docs/process/rules/fault-classes.md).
+ * Real `OpfsFsSync` + `OpfsReplicaStore`; a listed segment is damaged on the disk (emptied, or the bytes of
+ * a file in it cannot be read) and a read finds it while the HEAD of an append is being closed, after a refused tree or not. That HEAD lands listing the damaged
  * segment: the batch is not reported saved, and the next commit writes the whole tree. The native OPFS is
  * the absent browser API (a map of files, each replaced on `close`; a write over `room` is refused).
  */
 import { afterEach, expect, it, vi } from 'vitest';
-import { replicaRetry } from './fs-sync.ts';
 import { OpfsReplicaStore } from './opfs-replica-store.ts';
 import { OpfsFsSync, type PairedAsyncSurface } from './opfs-sync.ts';
+
+/** The disk's answer to a read of a Blob; wrapped before `host-bytes.ts` takes it at load. */
+const unreadable = vi.hoisted(() => {
+  const blobs = new WeakSet<Blob>();
+  const native = Blob.prototype.arrayBuffer;
+  Blob.prototype.arrayBuffer = function () {
+    return blobs.has(this)
+      ? Promise.reject(new DOMException('native-read-denied', 'NotReadableError'))
+      : native.call(this);
+  };
+  return blobs;
+});
 
 const KB = 1024;
 const MB = 1024 * KB;
@@ -16,6 +27,8 @@ const MB = 1024 * KB;
 interface Disk {
   room: number;
   refused: number;
+  /** The file with bad sectors under its content: any read of 1 KiB or more fails, its metadata reads. */
+  bad?: string;
   /** Awaited before HEAD is replaced. */
   atHead?: () => Promise<void>;
 }
@@ -24,7 +37,16 @@ function nativeOpfs(files: Map<string, Uint8Array<ArrayBuffer>>, disk: Disk) {
   class NativeFile {
     constructor(readonly name: string) {}
     async getFile() {
-      return new File([files.get(this.name) ?? new Uint8Array()], this.name);
+      const file = new File([files.get(this.name) ?? new Uint8Array()], this.name);
+      if (this.name !== disk.bad) return file;
+      const slice = file.slice.bind(file);
+      file.slice = (...range) => {
+        const part = slice(...range);
+        if (part.size >= KB) unreadable.add(part);
+        return part;
+      };
+      unreadable.add(file);
+      return file;
     }
     async createSyncAccessHandle() {
       return { close() {} };
@@ -87,8 +109,12 @@ async function mount(files: Map<string, Uint8Array<ArrayBuffer>>, disk: Disk) {
 const listed = (files: Map<string, Uint8Array<ArrayBuffer>>) =>
   (JSON.parse(new TextDecoder().decode(files.get('HEAD'))) as { segments: string[] }).segments;
 
-for (const refusedTree of [true, false])
-  it(`a HEAD that lands while a read finds a listed segment damaged does not certify its batch${refusedTree ? ', after a refused tree' : ''}`, async () => {
+for (const { damage, refusedTree } of [
+  { damage: 'emptied', refusedTree: true },
+  { damage: 'emptied', refusedTree: false },
+  { damage: 'unreadable', refusedTree: false },
+])
+  it(`a HEAD that lands while a read finds a listed segment ${damage} does not certify its batch${refusedTree ? ', after a refused tree' : ''}`, async () => {
     const files = new Map<string, Uint8Array<ArrayBuffer>>();
     const disk: Disk = { room: Number.POSITIVE_INFINITY, refused: 0 };
     const { fs, store } = await mount(files, disk);
@@ -104,7 +130,8 @@ for (const refusedTree of [true, false])
       disk.room = 64 * KB;
     }
     const seed = `segment-${listed(files)[0]}.bin`;
-    files.set(seed, new Uint8Array(files.get(seed)?.length ?? 0));
+    if (damage === 'emptied') files.set(seed, new Uint8Array(files.get(seed)?.length ?? 0));
+    else disk.bad = seed;
     let read: unknown = null;
     disk.atHead = async () => {
       disk.atHead = undefined;
@@ -122,7 +149,6 @@ for (const refusedTree of [true, false])
     // The disk has room again; the retry writes the whole tree.
     disk.room = Number.POSITIVE_INFINITY;
     fs.writeFileSync('/dep', new Uint8Array(512 * KB).fill(5));
-    replicaRetry(fs)?.(() => true);
     expect((await fs.flush()).total).toBe(0);
     expect(listed(files)).toHaveLength(1);
     const live = {
