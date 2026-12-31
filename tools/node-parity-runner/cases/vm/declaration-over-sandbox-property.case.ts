@@ -49,6 +49,21 @@ export default {
         for (const [kind, code] of Object.entries(functions)) for (const way of Object.keys(ways)) run(make, name, kind, way, code);
         for (const [kind, code] of Object.entries(others)) run(make, name, kind, 'script', code);
       }
+    // What the context itself has put on its global: V8 finds it behind a Proxy too, as its own NaN.
+    const inside = { nothing: '', 'read-only': '{ value: 1, enumerable: true }', hidden: '{ value: 1, writable: true }', data: '{ value: 1, writable: true, enumerable: true }', 'loose data': '{ value: 1, configurable: true }', 'hidden accessor': '{ get() { return 1; }, set() {} }', accessor: '{ get() { return 1; }, set() {}, enumerable: true }', getter: '{ get() { return 1; }, enumerable: true }' };
+    for (const make of ['given', 'proxy', 'proxy with traps'])
+      for (const way of Object.keys(ways)) {
+        const say = (label, name, before) => {
+          const [g] = makes[make]();
+          vm.createContext(g);
+          vm.runInContext(before, g);
+          let result = 'ok';
+          try { vm.runInContext(ways[way]('function ' + name + '() {}'), g); } catch (e) { result = e.name + ': ' + e.message; }
+          console.log('inside |', make, '|', label, '|', way, '=>', result, '|', vm.runInContext('typeof ' + name, g));
+        };
+        for (const [label, own] of Object.entries(inside)) say(label, 'f', own && 'Object.defineProperty(globalThis, "f", ' + own + ')');
+        for (const name of ['NaN', 'Infinity', 'undefined']) say(name, name, '');
+      }
     // A Proxy's traps a declaration calls: V8 asks for the descriptor of a function's name first and
     // drops what that throws.
     const TRAPS = ['getOwnPropertyDescriptor', 'has', 'defineProperty', 'get', 'set', 'deleteProperty'];
