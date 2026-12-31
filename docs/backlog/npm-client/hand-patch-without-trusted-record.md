@@ -30,9 +30,10 @@ dependency's install script fails (exit 6 in both).
 | the tree is copied in, record too | kept | **lost** |
 | the lock and the record are deleted | kept | **lost** |
 
-An install cut off or cancelled leaves the same: it takes the record away before its first change. An edit in `holder`, an update
-of `tool` stopped at each of 25 changes, then `npm install` in the same session: kept at the first 3, lost at the other 22
-(`main` 18887f8d88; npm not measured).
+An install cut off leaves the same: it takes the record away before its first change. So does one cancelled while it
+writes, unless an install script was to run: then the tree and the record are put back, and the edit stays, as after a
+failed script. An edit in `holder`, an update of `tool` stopped at each of 25 changes, then `npm install` in the same
+session: kept at the first 3, lost at the other 22 (`main` 18887f8d88; npm not measured).
 
 ## Variant 2, tried and not merged
 
@@ -56,19 +57,20 @@ run at 18887f8d88, with the branch's tests or a probe.
 | The record names no integrity, the lock does | put anew whole | as above | old bytes stay | closed |
 | An update cut off between a file and its mode (0755) | not measured | `node_modules`: right at each of 39 cuts. A `file:` directory: **the mode is lost** at 2 of 75, and at 2 of 51 of a first install | lost in `node_modules` at 2 of 39 | closed in both |
 | An update cut off, then taken back: a file of a bundled package | not measured | `node_modules`: right at each of 39 cuts. A `file:` directory: **the file is gone** at 1 of 75 | gone in `node_modules` at 1 of 39 | closed in both |
-| The undo after a failed install script cut off | not measured | the published files are right; a file of the newer version may stay | files of two versions, `package.json` names one | closed but for a file of the newer version at the top of the package (1 of 65 cuts; `main` 8 of 79) |
-| A script adds to a neighbour and runs again | runs none | once: the neighbour is put anew first | added twice | closed by the narrowing |
-| Same version, other bytes in the new lock, and the install failed or was cut off before | after a failed install keeps the old bytes; puts the package anew if the record was made newer than it (`touch`) | the published files are right | old bytes stay, the record names the new integrity | **open** |
-| The package whose script edited a neighbour left the project, the record deleted or the install cut off | the edit stays | the neighbour is put anew | the edit stays | **open**, as npm |
+| The undo after a failed install script cut off | not measured | the published files are right; a file of the newer version may stay | files of two versions, `package.json` names one | closed but for a file of the newer version at the top of the package (1 of 65 cuts; `main` 8 of 79), and for a script that then runs again over its neighbour (next row) |
+| A script adds to a neighbour and runs again | runs none; twice where the directory of the package with the script is gone | once: the neighbour is put anew first | added twice | closed while the package with the script is on disk; **open** where its directory is gone (removed, or an undo cut off), as npm |
+| Same version, other bytes in the new lock, and the install failed or was cut off before | after a failed install keeps the old bytes; puts the package anew if the record was made newer than it (`touch`); after a cut not measured | the published files are right | old bytes stay, the record names the new integrity | **open** |
+| The package whose script edited a neighbour left the project, the record deleted or the install cut off | the edit stays (after a cut not measured) | the neighbour is put anew | the edit stays | **open**, as npm |
 
-- **Cuts at random** against a clean install, the project's own `node_modules`, with failing scripts. Bytes of a version fixed, no
-  script that edits a neighbour: 831 rounds on 8d712d8028 and 857 on `main`, no difference. With such a script: 2 kinds of
-  wrong file on 8d712d8028 (43 and 39 times in 755 rounds, the last row above), none on `main`. Bytes of a version changing:
-  11 kinds on 8d712d8028, none on `main`. `main` leaves only extra files.
-- **A marker of unfinished packages** (a file in `node_modules` from the first change to the end; what it names is put anew)
-  closes neither open row: the same 11 and 2 kinds. It names what the cut install was changing; of the others only the
-  record knew, and that is gone. Its price as tried: +42/-8 lines, `installer.ts` 811 of 800 lines, one write and one
-  removal an install, 8 tests of `installer-shadow-*` red. One that keeps the whole former record was not tried.
+- **Cuts at random** against a clean install, the project's own `node_modules`, with failing scripts. Bytes of a
+  version fixed, no script that edits a neighbour: 831 rounds on 8d712d8028 and 857 on `main`, no difference. With
+  such a script, 755 rounds: 82 wrong files on 8d712d8028, 74 the last row above and 8 an edit added twice; none on
+  `main`. Bytes of a version changing: 11 kinds of wrong file on 8d712d8028, none on `main`. `main` leaves only extra
+  files.
+- **A marker of unfinished packages** (a file in `node_modules` from the first change to the end; what it names is put
+  anew) closes no open row: the same 11 and 2 kinds. It names what the cut install was changing; of the others only
+  the record knew, and that is gone. Its price as tried: +42/-8 lines, `installer.ts` 811 of 800 lines, one write and
+  one removal an install, 8 tests of `installer-shadow-*` red. One that keeps the whole former record was not tried.
 - **In real Chromium**, replica storage: 188 cuts of a first install, 1,317,889 files read back, none partly written; the package
   was partly there in 5 and not yet there in 77. 26 cuts of an update of 2,000 files: never two versions together, but only one came in the middle
   (581 files of the old version left); the rest found a whole tree or none. The per-file OPFS layout was not measured.
