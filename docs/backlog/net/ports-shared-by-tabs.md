@@ -12,7 +12,9 @@ code: [packages/net/src/cross-realm/preview-port.ts, packages/net/src/cross-real
 ## Context
 
 no-COI only: a second COI Workbench on one origin does not open (`WorkbenchOriginOccupiedError`, ADR-0293), and
-its processes find each other's ports in a table of their own (ADR-0671).
+its processes find each other's ports in a table of their own (ADR-0671), over port channels named by it
+(ADR-0688 Corrections, C01): an SDK sandbox's Worker beside it hears none of its HTTP requests. A preview's
+`WebSocket` it does hear, and Workbench's server the SDK's: that channel is named by the port alone.
 
 The per-port `BroadcastChannel`, and the port's Web Lock, which `listen` takes (ADR-0731), are
 named by the port alone, and both span the origin. No request says which project it is of, the

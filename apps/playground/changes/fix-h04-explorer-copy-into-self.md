@@ -1,0 +1,1 @@
+- File explorer: a folder copied and pasted onto itself is refused with the reason, as Cut already was; before, the paste never ended, nesting `src/src/src/…` into the project until a reload. Copy into a subfolder of itself still does not end (`docs/backlog/playground/explorer-copy-into-descendant.md`).

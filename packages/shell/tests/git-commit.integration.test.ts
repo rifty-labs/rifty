@@ -31,8 +31,17 @@ const c = (...args: string[]): string[] => ['commit', ...args];
 const x = (...args: string[]): string[] => ['commit', '-m', 'x', ...args];
 const edits = (r: Repo): Repo => r.write('a', '3\n').write('b', '3\n').git('add', 'b');
 
+/** A link at rifty's own name for the index it writes beside: git knows no such file. */
+const besideLink = (r: Repo): Repo => r.link('../memo', '.git/index.rifty').write('a', '3\n');
+
 const ROWS: Record<string, [setup: (r: Repo) => unknown, lines: string[][], cwd?: string]> = {
   'what is staged': [(r) => edits(r).write('new', '1\n').git('add', 'new'), [x()]],
+  'a link at .git/index.rifty, -a': [(r) => besideLink(r.write('memo', 'draft\n')), [x('-a')]],
+  'a link at .git/index.rifty, staged': [
+    (r) => besideLink(r.write('memo', 'draft\n')).git('add', 'a'),
+    [x()],
+  ],
+  'a dangling link at .git/index.rifty': [besideLink, [x('-a')]],
   'the counts of a changed file': [
     (r) => r.write('t', '0\n1\n3\n3\n5\n6'),
     [x('-a'), x('--allow-empty')],

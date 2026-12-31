@@ -73,6 +73,8 @@ export function PreviewPanel(props: {
   /** Live previews published by the owner registry (ADR-0278). */
   ports?: Accessor<readonly PreviewPanelEntry[]>;
   onPreviewChange?: (target: PreviewPanelTarget | undefined) => void;
+  /** The URL shown, live or not: what an outside "open in new tab" opens. */
+  onShownChange?: (url: string | undefined) => void;
 }) {
   const [port, setPort] = createSignal(props.initialPort ?? 3000);
   const [phase, setPhase] = createSignal<Phase>('starting');
@@ -112,7 +114,11 @@ export function PreviewPanel(props: {
     const url = previewUrl();
     props.onPreviewChange?.(url && phase() === 'live' && frame ? { url, frame } : undefined);
   });
-  onCleanup(() => props.onPreviewChange?.(undefined));
+  createEffect(() => props.onShownChange?.(previewUrl()));
+  onCleanup(() => {
+    props.onPreviewChange?.(undefined);
+    props.onShownChange?.(undefined);
+  });
 
   // The port picked in the switcher stays until it closes; else the choice is the newest one's.
   let manualPort: number | null = null;

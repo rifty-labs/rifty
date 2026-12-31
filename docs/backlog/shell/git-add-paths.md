@@ -1,9 +1,9 @@
 ---
 area: shell
 status: draft
-title: Git add differs on replacement writes, parent links and ignored operands
+title: Git add differs on replacement writes, submodules and ignored operands
 created: 2026-12-17
-why: A failed add can expose a partial replacement. Adding through a parent link can stage an unintended deletion.
+why: A failed add can expose a partial replacement. A submodule that changed is not staged.
 sources: [Git 2.43.0 on Linux, Node 24.16.0, main 9bb064a60, "#867", docs/public/compat/git.md]
 code: [packages/shell/src/commands/git.ts, packages/git/src/add.ts, packages/git/src/git.ts, packages/shell/tests/git-cli.test.ts]
 ---
@@ -17,11 +17,6 @@ Start each case with committed `src/a` and an empty tracked `.gitignore`.
   only the replacement with `git add src/a`. Count `writeFileSync` calls
   to `.git/index` versus Linux `IN_MOVED_TO` events for that file. Rifty
   writes twice (three times with `-f`), Git publishes once either way.
-- Rename `src` to `target`, make `src` a symlink to `target` and edit `target/a`.
-  Git rejects `git add src/a` with exit 128, beyond a symbolic link.
-  The builtin exits 0 and drops the indexed leaf on both revisions.
-  Direct facade add stages the target bytes on main and rejects the path in #867.
-  With `src` in `.gitignore` the builtin exits 1, calls `src/a` ignored and adds the other operands.
 - With `src/` in `.gitignore`, edit `src/a`. Git stages it for both
   `git add src` and `git add src/a`, warns about `src` and exits 1.
   The builtin exits 0 silently on both revisions. Only #867 stages the edit.
@@ -29,17 +24,12 @@ Start each case with committed `src/a` and an empty tracked `.gitignore`.
   present but untracked, `git add -uf ignored.log` is a silent no-op in Git.
   The builtin exits 128 with a pathspec error. [Git 2.56.1 in CI](https://github.com/rifty-labs/rifty/actions/runs/50038204588/job/154254614568)
   also exited 128 for both `-u` and `-uf` and gave different advice for ignored operands.
-- Commit a submodule at `d` and run `git add -f d/g`. Git exits 128 (`Pathspec 'd/g' is in submodule 'd'`).
-  The builtin exits 0 and puts `d/g` in the index in place of the submodule.
-- Stage an edit of `a`, replace `a` by a directory with `f`, make `d` a symlink to `a` and run
-  `git add -f a/f d/f`. Git exits 128 and the index keeps the staged `a`. The builtin fails too, after `a/f`
-  has replaced it. So does a facade `add('a/f')` whose read of `a/f` fails.
+- `a` is a file in the index and a directory with `f` on the disk: a facade `add('a/f')` whose read of `a/f` fails has taken `a` out of the index.
 - With `core.ignorecase = maybe` git exits 128 on everything. The builtin refuses only where it asks the
   rules: `git add -Af`, and `add` and `status` without an untracked path, go on.
 - With `core.quotePath = wat` git exits 128 on everything. The builtin's `status` and `commit` refuse, `add` stages.
 - `git add build/x build/y` with `build/` ignored: git names `build` once and adds how to turn the hint
-  off. The builtin names both files. From a subdirectory git names an unknown pathspec as typed, the
-  builtin from the root (`src/missing`).
+  off. The builtin names both files.
 - An index with an add/add conflict (a repository from outside), our version on the disk: `git add a` leaves
   stages 2 and 3, so `commit` says there is nothing and `checkout` that `a` needs a merge.
 - A submodule in the index, its directory gone or a file: `git add .` leaves the entry, git stages the change.
@@ -52,6 +42,10 @@ Start each case with committed `src/a` and an empty tracked `.gitignore`.
 - `a` is a file in HEAD and a submodule in the index: `git restore --staged a/`, `git reset -- a/` and `git restore -S -W a/` take the entry out of the index, the builtin puts HEAD's file there. The files on the disk stay in both.
 - `s/t` is in conflict and HEAD has a submodule `s`: after `git restore -S -W s` git's index has `s` and the stages of `s/t`, the builtin's `s` alone. The files stay in both. `git checkout <commit> -- s` does the same.
 - `git log -- a/` where `a` is a file: git shows nothing, the builtin the commits of `a`.
-- `git add l/` where `l` is a link: git says `pathspec 'l/' is beyond a symbolic link`, the builtin `did not match any files`. Both exit 128. `git reset l/`: git exits 0, the builtin 128.
+- `git reset l/` where `l` is a link: git exits 0, the builtin 128.
 - `e/f` is committed, then `e` is a link to itself. `git commit -a`: git keeps `e/f`, the builtin takes it out of the index.
-  `git add e/g`: git exits 128 (`beyond a symbolic link`), the builtin 1 (`ELOOP`).
+- `s` is in conflict, a file on our side and a submodule on theirs: `git add s/f` exits 128 (`is in submodule 's'`), the builtin replaces both stages by `s/f`. So do `git add f` and `git add .` run in `s`, which git refuses (`in unpopulated submodule 's'`).
+- `git add l/f ../o`, `l` a link: git names `l/f`, the first in the order typed, the builtin `../o`, outside the repository. Both exit 128.
+- `checkout`, `restore` and `rm` name an unknown pathspec from the root (`nope`), git as typed (`./nope`). `add` does as git.
+- In a repository at `/r`: `git add ../r/n` exits 128 (outside the repository), the builtin stages `n`. With `/to-r` a link to `/r`, `git add /to-r/n` stages `n`, the builtin exits 128 (outside).
+- `a` is a file in the index and a directory with only an ignored file on the disk: `git add a/` leaves `a`, the builtin takes it out of the index.

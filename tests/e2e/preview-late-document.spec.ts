@@ -76,6 +76,12 @@ test('a page that comes after the panel’s limits is shown, one of another port
   // The server drops the connection: the frame gets the bridge's own page, which says why.
   await show(4300);
   await held(4300);
+  // A selected port has an address even while its document is still pending.
+  await page.getByRole('button', { name: 'Maximize editor' }).click();
+  const detached = page.getByRole('button', { name: 'Open preview in new tab' });
+  await expect(detached).toBeEnabled();
+  await expect(detached).toContainText(':4300');
+  await page.getByRole('button', { name: 'Restore editor layout' }).click();
   await ask(page, 4300, '/drop');
   await expect(overlay).toHaveCount(0);
   await expect(frame(4300).locator('body')).toHaveText(/\S/u);

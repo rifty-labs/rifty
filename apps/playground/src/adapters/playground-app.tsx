@@ -192,6 +192,7 @@ export function App(props: AppProps) {
     changes: [],
   });
   const [previewPorts, setPreviewPorts] = createSignal<readonly PlaygroundPreview[]>([]);
+  const [shownPreview, setShownPreview] = createSignal<string>();
   const [runState, setRunState] = createSignal<'stopped' | 'starting' | 'running'>('stopped');
   const [lastProjectExit, setLastProjectExit] = createSignal<number>();
   const isCli = () => bound()?.context.plan.kind === 'node-cli';
@@ -1252,17 +1253,14 @@ export function App(props: AppProps) {
     if (path !== null) void openEditorFile(path);
   }
 
-  function activePreview(): PlaygroundPreview | undefined {
-    const ports = previewPorts();
-    return ports.length === 1 ? ports[0] : ports.find((entry) => entry.url === agentPreview()?.url);
-  }
+  const activePreview = () => previewPorts().find(({ url }) => url === shownPreview());
 
   function hasPreview(): boolean {
     const plan = bound()?.context.plan;
     return previewPorts().length > 0 || (plan?.kind !== 'node-cli' && runState() === 'starting');
   }
 
-  function openPreviewTab(url: string | undefined): void {
+  function openPreviewTab(url = activePreview()?.url): void {
     if (url === undefined) {
       flashError('Preview is still starting');
       return;
@@ -1358,7 +1356,6 @@ export function App(props: AppProps) {
 
   const offerDetached = () =>
     hasPreview() && (layout.mode() === 'editor' || layout.mode() === 'work');
-  const openDetached = () => openPreviewTab(activePreview()?.url);
 
   const livePillLabel = (): string => {
     if (projectBusy()) return 'SWITCHING';
@@ -1554,7 +1551,7 @@ export function App(props: AppProps) {
         onStop={() => void stopPrimaryProject()}
         onOpen={openLauncher}
         onSearch={openPalette}
-        onOpenPreviewTab={offerDetached() ? openDetached : undefined}
+        onOpenPreviewTab={offerDetached() ? openPreviewTab : undefined}
         onToggleChat={toggleChat}
         onShare={() => void share()}
       />
@@ -1659,6 +1656,7 @@ export function App(props: AppProps) {
               onNotify={flashToast}
               ports={previewPorts}
               onPreviewChange={setAgentPreview}
+              onShownChange={setShownPreview}
             />
           }
           terminal={

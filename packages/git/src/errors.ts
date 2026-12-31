@@ -263,6 +263,14 @@ export class CheckedOutBranchError extends Error {
   }
 }
 
+/** Refs a fetch would not move, in git's lines; the others moved. */
+export class FetchRejectedError extends Error {
+  override readonly name = 'FetchRejectedError';
+  constructor(readonly lines: readonly string[]) {
+    super(lines.join('\n'));
+  }
+}
+
 /** `git config <key> <value>` where the key has several values. */
 export class SeveralValuesError extends Error {
   override readonly name = 'SeveralValuesError';
