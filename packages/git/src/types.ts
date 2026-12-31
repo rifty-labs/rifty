@@ -306,7 +306,10 @@ export interface DiffEntry {
   oldMode?: string;
   newMode?: string;
   hunks: DiffHunk[];
-  /** The hunks of the bytes, as git prints them, whatever the encoding. */
+  /**
+   * The hunks of the bytes, as git prints them, whatever the encoding. Where `hunks` loses bytes,
+   * their number and ranges differ from those here.
+   */
   byteHunks: DiffByteHunk[];
   /** Binary content — rendered as git's `Binary files … differ` (no text hunks). */
   binary?: boolean;

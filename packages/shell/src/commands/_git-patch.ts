@@ -256,9 +256,10 @@ export function readPatch(patch: Uint8Array, cwd: string): PatchFile[] {
   return files;
 }
 
-/** A name of the patch as the files have it. One that is not UTF-8 has no file here. */
+/** A name of the patch as the files have it. One that is not UTF-8 has no file here; git cuts one at a NUL. */
 function utf8(name: string | null): string | null {
   if (name === null) return null;
+  if (name.includes('\0')) throw refusal('path');
   try {
     const bytes = Uint8Array.from(name, (c) => c.charCodeAt(0));
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -268,10 +269,7 @@ function utf8(name: string | null): string | null {
 }
 
 /** A file's text, one character a byte. */
-export function fileText(bytes: Uint8Array): string {
-  if (bytes.subarray(0, 8000).includes(0)) throw refusal('binary');
-  return bytesToString(bytes, 'latin1');
-}
+export const fileText = (bytes: Uint8Array): string => bytesToString(bytes, 'latin1');
 
 /** `apply.whitespace`: rifty writes what the patch says, without a word of white space. */
 export function assertWhitespace(value: string | undefined): void {

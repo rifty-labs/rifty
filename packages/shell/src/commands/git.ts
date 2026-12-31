@@ -618,7 +618,7 @@ async function doShow(
   try {
     const object = await g.show(rev);
     if (object.type === 'blob') {
-      ctx.stdout.write(new TextDecoder().decode(object.content));
+      ctx.stdout.write(object.content);
     } else if (object.type === 'commit') {
       await writeEntries([object.commit], await prettyFor(g, parseLog([], 'medium'), ctx), ctx);
       if (object.diff.length > 0 && object.commit.parents.length <= 1) ctx.stdout.write('\n');
