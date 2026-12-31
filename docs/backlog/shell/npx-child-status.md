@@ -24,11 +24,8 @@ script by sh without a word, as before.
 
 Measured against the same npm at 6785da32db, local `npx` in both modes:
 
-- `workspaces=true` in the root's .npmrc: npm runs the program in every member,
-  rifty once in the root. In a member `workspaces=false`, and `global=true`
-  anywhere: npm exits 1, rifty runs the program.
-- Two members of one name: npm exits 1, rifty runs the program. A directory of
-  the pattern with `node_modules` and no package.json counts as a member.
+- `global=true` anywhere: npm exits 1, rifty runs the program.
+- Two members of one name: npm exits 1, rifty runs the program.
 - A member whose package.json is not JSON: npm exits 1 in every member, rifty
   runs the program. With `packages/**` a package inside a member's
   `node_modules` counts as a member.
