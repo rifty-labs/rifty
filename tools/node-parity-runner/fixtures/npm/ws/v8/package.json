@@ -1,0 +1,1 @@
+{ "name": "ws-v8-tree", "version": "1.0.0", "dependencies": { "ws": "8.23.4" } }

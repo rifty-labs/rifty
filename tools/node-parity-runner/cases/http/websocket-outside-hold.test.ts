@@ -145,20 +145,10 @@ const rows = (to: To): Record<string, { code: string; declared?: (node: string) 
   },
   'upgrade, open': { code: upgrade(to, '/', '') },
   'upgrade, unref() then ref()': { code: upgrade(to, '/', 'socket.unref();\n  socket.ref();') },
-  'upgrade, unref()': {
-    code: upgrade(to, '/', 'socket.unref();'),
-    // backlog net/outside-upgrade-socket-hold: the browser's WebSocket holds it, not the socket.
-    declared: (node) => `${node}H|held\nH|close\n`,
-  },
-  'upgrade, end()': {
-    code: upgrade(to, '/', "socket.removeAllListeners('data').resume().end();"),
-    // backlog net/outside-upgrade-socket-hold: the browser's WebSocket stays open.
-    declared: (node) => node.replace('H|close\n', 'H|held\nH|close\n'),
-  },
+  'upgrade, unref()': { code: upgrade(to, '/', 'socket.unref();') },
+  'upgrade, end()': { code: upgrade(to, '/', "socket.removeAllListeners('data').resume().end();") },
   'upgrade, destroy(), the server does not answer': {
     code: upgrade(to, '/mute', 'socket.destroy();'),
-    // backlog net/outside-upgrade-socket-hold: the browser's WebSocket waits for the server's Close.
-    declared: (node) => `${node}H|held\n`,
   },
   'upgrade, the server gone without a Close': {
     code: upgrade(to, '/drop', ''),

@@ -1,0 +1,70 @@
+/**
+ * An outside upgraded socket `unref()`ed, ended or destroyed lets the process end as Node's does (C34);
+ * the faults around it: the server closes it meanwhile, a destroy in the handshake, an `end()` twice,
+ * several sockets; the npm `ws` client 7 and 8 from original tarballs (`terminate()` of a connection whose
+ * server reads nothing, as of a dead one). Programs: `websocket-outside-hold-programs.ts`.
+ */
+import { type Server, createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { networkInterfaces } from 'node:os';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { npmTreeFiles } from '../../src/npm-tree-files.ts';
+import { runInNode } from '../../src/run-in-node.ts';
+import { runInRifty } from '../../src/run-in-rifty.ts';
+import type { ParityCase } from '../../src/types.ts';
+import {
+  type HoldServer,
+  type HoldTo,
+  holdNames,
+  holdPrograms,
+  holdServer,
+} from './websocket-outside-hold-programs.ts';
+
+let http: Server;
+let server: HoldServer;
+let to: HoldTo;
+beforeAll(async () => {
+  const host = Object.values(networkInterfaces())
+    .flat()
+    .find((info) => info?.family === 'IPv4' && !info.internal)?.address;
+  if (host === undefined) throw new Error('no non-loopback IPv4 interface');
+  http = createServer();
+  server = holdServer(http);
+  await new Promise<void>((resolve) => http.listen(0, host, resolve));
+  to = { host, port: (http.address() as AddressInfo).port };
+});
+afterAll(async () => {
+  await server.close();
+  await new Promise<void>((resolve) => http.close(() => resolve()));
+});
+
+async function heldRun(run: () => Promise<string>): Promise<string> {
+  const release = server.hold();
+  try {
+    return await run();
+  } finally {
+    release();
+  }
+}
+
+const trees = (tree: 'v7' | 'v8') =>
+  npmTreeFiles(new URL('../../fixtures/npm/ws/', import.meta.url), tree);
+
+describe('an outside upgraded socket holds the process as Node’s, faults around it', () => {
+  // Those three are `websocket-outside-hold.test.ts`'s on this host.
+  for (const name of holdNames.slice(3)) {
+    it(name, async () => {
+      const { code, ws } = holdPrograms(to)[name] as { code: string; ws?: 'v7' | 'v8' };
+      const program: ParityCase = {
+        kind: 'http',
+        patchesSharedRealm: true,
+        drainCapMs: 10_000,
+        code,
+        ...(ws === undefined ? {} : { setup: { files: trees(ws) } }),
+      };
+      const node = await heldRun(() => runInNode(program));
+      expect(node).toMatch(/^H\|/);
+      expect(await heldRun(() => runInRifty(program))).toBe(node);
+    }, 30_000);
+  }
+});
