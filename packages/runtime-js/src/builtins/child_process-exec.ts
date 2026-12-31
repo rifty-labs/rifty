@@ -1,4 +1,4 @@
-import { enqueueMicrotask, queueMicrotask, runReport } from '@riftydev/io/internal';
+import { enqueueMicrotask, queueMicrotask, runReport, runTurn } from '@riftydev/io/internal';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 /**
  * Inner script-execution helper for `child_process.spawn`. Split out of
@@ -18,6 +18,7 @@ import {
   type SignalName,
   type Writable,
   bytesToString,
+  deferPending,
   isBuiltinSpecifier,
   loadBuiltin,
   primordials,
@@ -63,6 +64,7 @@ import {
   NodeProcessExit,
   attachNodeProcessExit,
   dispatchUncaughtException,
+  emitProcessBeforeExit,
   terminateFatal,
 } from './process-lifecycle-events.ts';
 import { defineNodeProcessIdentity, defineNodeProcessRelease } from './process-own-identity.ts';
@@ -764,15 +766,27 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       });
     }
     if (retired()) return;
-    const drainGuestMicrotasks = (): Promise<void> =>
-      new Promise((resolve) => hostSetTimeout(resolve, 0));
-    await drainGuestMicrotasks();
-    while (holdsLoop()) {
-      await new Promise<void>((resolve) => {
-        wakeLifecycle = resolve;
-      });
-      wakeLifecycle = () => {};
-      if (!retired()) await drainGuestMicrotasks();
+    // Node's run loop: drain, `'beforeExit'`, again while a listener left work or threw a handled error.
+    for (let again = true; again && !retired(); ) {
+      await new Promise<void>((resolve) => hostSetTimeout(resolve, 0));
+      if (holdsLoop()) {
+        await new Promise<void>((resolve) => {
+          wakeLifecycle = resolve;
+        });
+        wakeLifecycle = () => {};
+        continue;
+      }
+      let heard = true;
+      runTurn(() =>
+        invokeGuest(() => {
+          heard = emitProcessBeforeExit();
+          again = false;
+        }),
+      );
+      if (!heard) break;
+      // Behind every job a listener leaves, ahead of all it starts: where Node reads `uv_loop_alive`.
+      await new Promise<void>((resolve) => deferPending(resolve));
+      again ||= holdsLoop();
     }
     // A handled throw interrupts the natural 'exit' emission, not the final status read.
     invokeGuest(() => life.beginNatural());
