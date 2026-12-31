@@ -18,12 +18,11 @@ Default (`host`) engine, Node v24.16.0 vs rifty, 2026-12-25:
 
 Same cause, same probe:
 
-- `{ function undefined(){} }` runs in both; rifty also puts the key on the context object.
 - After `function Array(){}`, `let Array = 1` in a later script of the context: Node `SyntaxError`, rifty runs it.
 
 By code reading: `ScopeContext#declare` skips a name the context's built-ins already own (`Object.hasOwn(this.inner, name)`),
 so it is not recorded as declared (`#declared`). `var Array; delete Array`
-equals Node and must stay so. QuickJS: `delete` is Node's, `function undefined(){}` is a `TypeError`.
+equals Node and must stay so. QuickJS: `delete` is Node's.
 Compat modules.md, `host` engine table, row "A function with the name of a built-in" ❌.
 
 ## Next
