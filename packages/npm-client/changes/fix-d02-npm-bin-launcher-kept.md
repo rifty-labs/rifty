@@ -1,0 +1,1 @@
+- `npm install`: a file of yours at a command of a `file:` directory stays where the command's file is not there, as npm, and a link takes its place where it is, scripts or none. Before, with a script to run, the file was deleted and nothing put in its place; without one, it stayed over a command npm links.

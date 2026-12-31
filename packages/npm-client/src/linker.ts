@@ -290,6 +290,8 @@ export async function linkBinsWith(
   root: string,
   claims: readonly PackageBinClaim[],
   checkpoint: () => void | Promise<void>,
+  /** Moves what stands at a command aside, once it is replaced (`TreeUndo.vacate`). */
+  vacate?: (path: string) => Promise<void>,
 ): Promise<void> {
   for (const claim of claims) {
     await checkpoint();
@@ -297,15 +299,14 @@ export async function linkBinsWith(
     await vfs.mkdir(binDir, { recursive: true });
     await checkpoint();
     const binPath = joinPath(binDir, claim.command);
-    if (claim.isLink) {
-      const from = joinPath(root, claim.nodeModulesDir, claim.owner, claim.target);
-      const isFile = await vfs.readlink(binPath).then(
-        () => false,
-        (error: { code?: unknown }) => error.code === 'EINVAL',
-      );
-      if (isFile || !(await vfs.exists(from))) continue;
-    }
+    // As npm: a directory's command whose file is not there leaves what stands there.
+    if (
+      claim.isLink &&
+      !(await vfs.exists(joinPath(root, claim.nodeModulesDir, claim.owner, claim.target)))
+    )
+      continue;
     // Real npm leaves a link here: a write would go through it, into a package's own file.
+    await vacate?.(packageBinPath(claim));
     await remover.removeFile(packageBinPath(claim));
     await checkpoint();
     const targetPath = joinPath(root, claim.nodeModulesDir, claim.owner, claim.target);
