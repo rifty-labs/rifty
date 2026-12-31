@@ -46,8 +46,9 @@ export async function registerServiceWorker(
 }
 
 /**
- * The wait `registerServiceWorker` takes after its answer: at once with a worker already active, else
- * until the one it installs is `activated`. For an answer that came late (`ServiceWorkerRegistrationTimeoutError.late`).
+ * Not for embedders: the SDK's (`@riftydev/rifty`). The wait `registerServiceWorker` takes after its
+ * answer: at once with a worker already active, else until the one it installs is `activated`. For an
+ * answer that came late (`ServiceWorkerRegistrationTimeoutError.late`).
  */
 export async function awaitServiceWorkerActivation(
   registration: ServiceWorkerRegistration,

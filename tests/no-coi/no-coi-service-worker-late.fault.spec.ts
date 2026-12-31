@@ -70,10 +70,13 @@ const recordRegistrations = (page: Page) =>
     Object.assign(globalThis, { asked, opened: {} });
   });
 
-/** `globalThis.opened[name]` opens beside `serviceWorkerUrl`; its server written, not started. */
-const open = (page: Page, name: string, serviceWorkerUrl: string) =>
+/**
+ * `globalThis.opened[name]` opens beside `serviceWorkerUrl`; its server written, not started.
+ * `startupTimeoutMs`: past a jump of the page's clock.
+ */
+const open = (page: Page, name: string, serviceWorkerUrl: string, startupTimeoutMs?: number) =>
   page.evaluate(
-    async ({ root, name, serviceWorkerUrl }) => {
+    async ({ root, name, serviceWorkerUrl, startupTimeoutMs }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox: Sandbox & { fs: { writeFile(path: string, text: string): Promise<void> } } =
         await createSandbox({
@@ -81,6 +84,7 @@ const open = (page: Page, name: string, serviceWorkerUrl: string) =>
           serviceWorkerUrl,
           storage: { persistence: 'ephemeral' },
           logger: { warn: () => {}, error: () => {} },
+          ...(startupTimeoutMs === undefined ? {} : { startupTimeoutMs }),
           toolchain: {
             workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
           },
@@ -93,7 +97,7 @@ const open = (page: Page, name: string, serviceWorkerUrl: string) =>
       (globalThis as Opened).opened[name] = sandbox;
       return sandbox.swError ?? null;
     },
-    { root, name, serviceWorkerUrl },
+    { root, name, serviceWorkerUrl, startupTimeoutMs },
   );
 
 /** What a sandbox tells of preview: its row and its startBin. */
@@ -133,46 +137,36 @@ const REFUSED = {
   started: { name: 'NotImplementedError', message: NO_PREVIEW_ROUTING },
 };
 
-test('[fault: observable-order] a registration answered late, after the page asked for another script of its scope: that one keeps the page, the late answer asks for nothing', async ({
+test('[fault: observable-order] a registration answered late, after the page asked for another script of its scope: that one stays the scope’s next worker, the late answer asks for nothing', async ({
   page,
   baseURL,
 }) => {
   test.setTimeout(120_000);
   const site = await startSite(baseURL as string, '/sw.js');
   try {
+    // The page's clock jumps the 30 s; the next test waits them on the real one.
+    await page.clock.install();
     await page.goto(`${site.url}/no-coi-harness.html`);
     await recordRegistrations(page);
-    expect(await open(page, 'first', '/sw.js')).toBe(silent('/sw.js'));
+    const first = open(page, 'first', '/sw.js', 120_000);
+    await page.waitForFunction(() => (globalThis as Opened).asked.length === 1);
+    await page.clock.fastForward(30_000);
+    expect(await first).toBe(silent('/sw.js'));
     // Its registration waits in the scope's queue behind the one still unanswered.
     const second = open(page, 'second', SET_SW);
     await page.waitForFunction(() => (globalThis as Opened).asked.length === 2);
     site.answer();
     expect(await second).toBeNull();
     await answered(page, 'first');
-    // Until nothing more installs: the page's controller is the scope's active worker.
-    const settled = await page.evaluate(async () => {
-      const container = navigator.serviceWorker;
-      for (;;) {
-        const registration = await container.getRegistration('/');
-        const pending = registration?.installing ?? registration?.waiting;
-        if (!pending && container.controller === registration?.active)
-          return {
-            active: registration?.active?.scriptURL,
-            controller: container.controller?.scriptURL,
-          };
-        await new Promise<void>((resolve) => {
-          if (pending) pending.addEventListener('statechange', () => resolve(), { once: true });
-          else container.addEventListener('controllerchange', () => resolve(), { once: true });
-        });
-      }
+    // The scope's next worker, as its last registration left it: no activation waited for (a
+    // `skipWaiting` beside a controlled page waits on the browser's idle check of the outgoing one).
+    const newest = await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration('/');
+      return (registration?.installing ?? registration?.waiting ?? registration?.active)?.scriptURL;
     });
-    expect({
-      asked: await page.evaluate(() => (globalThis as Opened).asked),
-      ...settled,
-    }).toEqual({
+    expect({ asked: await page.evaluate(() => (globalThis as Opened).asked), newest }).toEqual({
       asked: ['/sw.js', SET_SW],
-      active: `${site.url}${SET_SW}`,
-      controller: `${site.url}${SET_SW}`,
+      newest: `${site.url}${SET_SW}`,
     });
     await page.evaluate(() => {
       for (const sandbox of Object.values((globalThis as Opened).opened)) sandbox.dispose();
