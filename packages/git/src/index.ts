@@ -7,6 +7,7 @@ export {
   keyName,
   settingText,
 } from './config-text.ts';
+export { AddRefusal } from './add.ts';
 export { configOutput } from './repo-config.ts';
 export { getGitCorsProxyUrl } from './cors-proxy.ts';
 export {
@@ -34,6 +35,7 @@ export {
   PushStopped,
   RemoteBranchAmbiguityError,
   CheckedOutBranchError,
+  FetchRejectedError,
   RemoteError,
   SeveralValuesError,
   StartPointError,

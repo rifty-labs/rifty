@@ -17,6 +17,7 @@ import {
   isLoaderBuiltin,
 } from '../builtins/module.ts';
 import { dirname, resolve } from '../builtins/path.ts';
+import type { ModuleReports } from '../builtins/watch-mode/module-reports.ts';
 import { invalidArgValue } from '../internal/node-received.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { nodeError } from '../internal/node-validators.ts';
@@ -104,8 +105,8 @@ export interface HookedLoadingSeams {
   loadJson(resolved: ResolvedModule): void;
   /** Reads a CommonJS module's export names, its re-exports' included. */
   staticNames(resolved: ResolvedModule): void;
-  /** `_load` with a parent, before it resolves. */
-  requested(directory: string, request: unknown): void;
+  /** What the process tells its watcher of its modules, if it was asked (`watch-reports.ts`). */
+  reports(): ModuleReports | undefined;
 }
 
 export interface HookedLoading extends LoadingMembers {
@@ -392,7 +393,7 @@ export function createHookedLoading(
   const load: LoadingMembers['_load'] = (request, parent, isMain = false, options = undefined) => {
     const owner = parent as CjsModule | undefined;
     if (parent) {
-      seams.requested(`${(parent as { path?: unknown }).path}`, request);
+      seams.reports()?.requested(`${(parent as { path?: unknown }).path}`, request);
       const again = memo(parent, request);
       const before = required.get(again) ?? loadedBy.get(again);
       if (before !== undefined) {
@@ -546,11 +547,12 @@ export function createHookedLoading(
     attributes: ImportAttributes = NO_ATTRIBUTES,
   ): ResolvedModule {
     const { url, format, importAttributes } = resolveImport(specifier, parentURL, attributes);
-    const known = loaded.get(url);
-    if (known !== undefined) return known;
     const parsed = parseUrl(url);
     if (parsed === undefined) throw new ERR_INVALID_URL(url);
     const place = placeOf(url, parsed);
+    seams.reports()?.importing(place);
+    const known = loaded.get(url);
+    if (known !== undefined) return known;
     const earlier = seams.readImported(place);
     if (earlier !== undefined) return earlier;
     // Without a parent: the process's main.

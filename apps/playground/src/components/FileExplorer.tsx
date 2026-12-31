@@ -1,11 +1,4 @@
-/**
- * VFS file explorer (ADR-0075) — a lazy-expand tree of the workspace over the
- * main-thread `syncMirror()`. The read view is the owner-published SnapshotFs
- * (still read-only); optional create/rename/delete affordances call an
- * owner-routed async target and wait for reflect-back. A signature-gated poll
- * (no VFS change events exist) only re-reads when the visible tree actually
- * changed, so hover/scroll aren't clobbered.
- */
+/** ADR-0075. Read the mirror, send mutations to the owner. Poll only the visible tree. */
 import { dirname, joinPath } from '@riftydev/vfs';
 import {
   For,
@@ -17,7 +10,6 @@ import {
   onCleanup,
   onMount,
 } from 'solid-js';
-import { Portal } from 'solid-js/web';
 import { copyToClipboard } from '../glue/clipboard.ts';
 import {
   type FileManagerClipboard,
@@ -30,7 +22,6 @@ import {
   type NmRow,
   type TreeChild,
   composeNodeModulesRows,
-  fileCategory,
   readChildren,
 } from '../glue/file-tree.ts';
 import type { FsOpsTarget } from '../glue/fs-ops.ts';
@@ -40,6 +31,8 @@ import {
   gitStatusDecorationMaps,
 } from '../glue/git-decorations.ts';
 import type { NodeModulesCache } from '../glue/node-modules-cache.ts';
+import { FileGlyph, RevealFile } from './FileGlyph.tsx';
+import { FileMenu } from './FileMenu.tsx';
 import {
   type ContextMenuItem,
   type ContextMenuItemId,
@@ -51,7 +44,6 @@ import {
   type FileExplorerMutations,
   UPLOAD_BATCH,
   canOpenContextMenu,
-  clampMenuPosition,
   contextMenuItems,
   dropTargetForRow,
   ensureMovablePaths,
@@ -73,20 +65,6 @@ import { keepTyping } from './keep-typing.ts';
 
 export type { FileExplorerMutations } from './file-explorer-core.ts';
 
-/** Monochrome row icon per file category (Soft Panels: outline icons, no colour badges). */
-const CATEGORY_ICONS: Record<string, IconName> = {
-  js: 'code',
-  jsx: 'code',
-  ts: 'code',
-  json: 'file-text',
-  md: 'file-text',
-  css: 'file-text',
-  html: 'file',
-};
-function iconForCategory(category: string): IconName {
-  return CATEGORY_ICONS[category] ?? 'file';
-}
-
 /** A rendered explorer row. Sync tree and async node_modules subtree (ADR-0080)
  *  share this shape; `loading`/`error` kinds are node_modules-only. */
 type Row = NmRow;
@@ -101,6 +79,7 @@ type ContextMenuState = ExplorerRowCaps & {
   readonly depth: number;
   readonly x: number;
   readonly y: number;
+  readonly trigger?: HTMLButtonElement;
 };
 
 export function FileExplorer(props: {
@@ -116,6 +95,7 @@ export function FileExplorer(props: {
     readonly present: boolean;
     readonly root: string;
   };
+  registerNewFile?(create: (() => void) | undefined): void;
   onOpenFile(path: string): void;
   onOpenLater(): (path: string) => void;
   onDownloadFile?(path: string): void;
@@ -133,40 +113,16 @@ export function FileExplorer(props: {
 
   const [rootValue, setRootValue] = createSignal(props.root);
   let rootNow = props.root;
-  const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set([props.root]));
+  // Seed the tree once. Later tab changes must respect a manual fold.
+  const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(expandedTo(props.activePath));
   const [nonce, setNonce] = createSignal(0);
   const [edit, setEdit] = createSignal<ExplorerEditState | null>(null);
   const [editName, setEditName] = createSignal('');
   const [busy, setBusy] = createSignal(false);
-  const [, setSelectedPath] = createSignal<string | null>(null);
   const [selectedPaths, setSelectedPaths] = createSignal<ReadonlySet<string>>(new Set());
   const [clipboard, setClipboard] = createSignal<FileManagerClipboard | null>(null);
   const [dragging, setDragging] = createSignal<readonly string[] | null>(null);
   const [contextMenu, setContextMenu] = createSignal<ContextMenuState | null>(null);
-  const [contextMenuPosition, setContextMenuPosition] = createSignal<{
-    readonly x: number;
-    readonly y: number;
-  } | null>(null);
-  let contextMenuEl: HTMLDivElement | undefined;
-  createEffect(() => {
-    const menu = contextMenu();
-    if (!menu) {
-      contextMenuEl = undefined;
-      setContextMenuPosition(null);
-      return;
-    }
-    if (!contextMenuEl) return;
-    setContextMenuPosition(
-      clampMenuPosition({
-        x: menu.x,
-        y: menu.y,
-        menuWidth: contextMenuEl.offsetWidth,
-        menuHeight: contextMenuEl.offsetHeight,
-        viewportWidth: window.innerWidth,
-        viewportHeight: window.innerHeight,
-      }),
-    );
-  });
   let editInputEl: HTMLInputElement | undefined;
   const gitDecorations = createMemo(() => gitStatusDecorationMaps(props.gitStatus ?? new Map()));
   // Per-directory async state of the node_modules subtree (ADR-0080). Written
@@ -180,6 +136,14 @@ export function FileExplorer(props: {
   function isUnderNodeModules(path: string): boolean {
     const nmPath = nodeModulesPath();
     return nmPath !== null && (path === nmPath || path.startsWith(`${nmPath}/`));
+  }
+  function expandedTo(path?: string, current?: ReadonlySet<string>) {
+    const next = new Set(current).add(rootNow);
+    const prefix = rootNow === '/' ? '/' : `${rootNow}/`;
+    if (!path?.startsWith(prefix) || isUnderNodeModules(path)) return next;
+    for (let dir = dirname(path); dir !== rootNow && dir.startsWith(prefix); dir = dirname(dir))
+      next.add(dir);
+    return next;
   }
   /** Fetch (or replay from cache) one node_modules directory level on expand. */
   function loadNodeModules(path: string): void {
@@ -210,10 +174,9 @@ export function FileExplorer(props: {
     if (nextRoot === rootNow) return;
     rootNow = nextRoot;
     setRootValue(nextRoot);
-    setExpanded(new Set([nextRoot]));
+    setExpanded(expandedTo(props.activePath));
     setEdit(null);
     setEditName('');
-    setSelectedPath(null);
     setSelectedPaths(new Set<string>());
     setClipboard(null);
     setDragging(null);
@@ -252,6 +215,27 @@ export function FileExplorer(props: {
     return out;
   });
   const typing = keepTyping(() => editInputEl, rows);
+  let tree!: HTMLDivElement;
+  const folded = createMemo(() => {
+    const path = props.activePath;
+    if (!path || isUnderNodeModules(path)) return;
+    return rows().find(
+      (r) => r.kind === 'dir' && !expanded().has(r.path) && path.startsWith(`${r.path}/`),
+    );
+  });
+  // Rebuilding the visible tree replaces the row that had keyboard focus.
+  function focusEntry(path: string) {
+    queueMicrotask(() => {
+      if (document.activeElement !== document.body) return;
+      if (path === root()) return tree.focus();
+      tree.querySelector<HTMLElement>(`[data-entry="${CSS.escape(path)}"]`)?.focus();
+    });
+  }
+  function reveal(path: string) {
+    selectSingle(path);
+    setExpanded(expandedTo(path, expanded()));
+    focusEntry(path);
+  }
   createEffect(() => typing.rows() && entryGone(edit(), vfs) && cancelEdit());
 
   function currentSignature(): string {
@@ -261,11 +245,6 @@ export function FileExplorer(props: {
   }
 
   onMount(() => {
-    const closeContextMenu = (): void => {
-      setContextMenu(null);
-    };
-    document.addEventListener('click', closeContextMenu);
-    window.addEventListener('resize', closeContextMenu);
     const timer = setInterval(() => {
       if (!visibleNow) return;
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
@@ -274,8 +253,6 @@ export function FileExplorer(props: {
     }, POLL_MS);
     onCleanup(() => {
       clearInterval(timer);
-      document.removeEventListener('click', closeContextMenu);
-      window.removeEventListener('resize', closeContextMenu);
     });
   });
 
@@ -289,14 +266,11 @@ export function FileExplorer(props: {
     });
     // Lazily fetch node_modules children on expand (ADR-0080).
     if (willExpand && isUnderNodeModules(path)) loadNodeModules(path);
+    focusEntry(path);
   }
 
   function expand(path: string): void {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      next.add(path);
-      return next;
-    });
+    setExpanded((prev) => new Set(prev).add(path));
   }
 
   function canMutateRow(row: Row): row is MutableRow {
@@ -317,12 +291,10 @@ export function FileExplorer(props: {
   }
 
   function selectSingle(path: string): void {
-    setSelectedPath(path);
     setSelectedPaths(new Set([path]));
   }
 
   function toggleSelection(path: string): void {
-    setSelectedPath(path);
     setSelectedPaths((prev) => {
       const next = new Set(prev);
       if (next.has(path)) next.delete(path);
@@ -356,6 +328,13 @@ export function FileExplorer(props: {
     setEdit({ kind, parent, depth });
     setEditName(kind === 'create-file' ? 'untitled.txt' : 'new-folder');
   }
+
+  const newFile = () => beginCreate('create-file', root(), 0);
+  createEffect(() => {
+    if (!canMutate() || busy()) return;
+    props.registerNewFile?.(newFile);
+    onCleanup(() => props.registerNewFile?.(undefined));
+  });
 
   function beginRename(row: Row): void {
     if (!canMutateRow(row) || busy()) return;
@@ -435,7 +414,7 @@ export function FileExplorer(props: {
     props.onDownloadFile?.(row.path);
   }
 
-  function openContextMenu(e: MouseEvent, row: Row): void {
+  function openContextMenu(e: MouseEvent, row: Row, trigger?: HTMLButtonElement): void {
     const caps: ExplorerRowCaps = {
       kind: row.kind === 'dir' ? 'dir' : 'file',
       mutable: canMutateRow(row),
@@ -446,14 +425,15 @@ export function FileExplorer(props: {
     if (!canOpenContextMenu(caps)) return;
     e.preventDefault();
     if (!selectedPaths().has(row.path)) selectSingle(row.path);
-    setContextMenuPosition(null);
+    const anchor = trigger?.getBoundingClientRect();
     setContextMenu({
       ...caps,
+      trigger,
       path: row.path,
       name: row.name,
       depth: row.depth,
-      x: e.clientX,
-      y: e.clientY,
+      x: anchor?.left ?? e.clientX,
+      y: anchor?.bottom ?? e.clientY,
     });
   }
 
@@ -652,12 +632,15 @@ export function FileExplorer(props: {
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           e.stopPropagation();
+          if (e.isComposing) return;
           if (e.key === 'Enter') {
             e.preventDefault();
             void submitEdit();
           } else if (e.key === 'Escape') {
             e.preventDefault();
+            const current = edit();
             cancelEdit();
+            if (current) focusEntry(current.kind === 'rename' ? current.path : current.parent);
           }
         }}
       />
@@ -677,6 +660,25 @@ export function FileExplorer(props: {
 
   function stopButtonKeyPropagation(e: KeyboardEvent): void {
     e.stopPropagation();
+  }
+
+  function rowAction(label: string, icon: IconName, run: () => void) {
+    return (
+      <button
+        type="button"
+        class="rf-iconbtn rf-iconbtn--xs"
+        aria-label={label}
+        title={label}
+        disabled={busy()}
+        onKeyDown={stopButtonKeyPropagation}
+        onClick={(e) => {
+          e.stopPropagation();
+          run();
+        }}
+      >
+        <Icon name={icon} size={12} />
+      </button>
+    );
   }
 
   function activateRow(row: Row): void {
@@ -790,7 +792,6 @@ export function FileExplorer(props: {
   return (
     <div class="rf-explorer" data-mode={canMutate() ? 'owner' : 'read-only'}>
       <div class="rf-explorer__head">
-        <span class="rf-explorer__title">Files</span>
         <Show when={!canMutate()}>
           <span class="rf-explorer__path">
             <span class="rf-explorer__ro" title="Mirror of the workspace owner">
@@ -806,9 +807,9 @@ export function FileExplorer(props: {
               title="New file"
               aria-label="New file"
               disabled={busy()}
-              onClick={() => beginCreate('create-file', root(), 0)}
+              onClick={newFile}
             >
-              <Icon name="file-plus" size={13} />
+              <Icon name="file-plus" size={15} />
             </button>
             <button
               type="button"
@@ -818,7 +819,7 @@ export function FileExplorer(props: {
               disabled={busy()}
               onClick={() => beginCreate('create-dir', root(), 0)}
             >
-              <Icon name="folder-plus" size={13} />
+              <Icon name="folder-plus" size={15} />
             </button>
           </Show>
           <button
@@ -828,196 +829,163 @@ export function FileExplorer(props: {
             aria-label="Refresh"
             onClick={refresh}
           >
-            <Icon name="rotate-ccw" size={13} />
+            <Icon name="rotate-ccw" size={15} />
           </button>
         </span>
       </div>
 
-      <div
-        class="rf-explorer__scroll"
-        role="tree"
-        aria-label="Workspace files"
-        onDragOver={(e) => dragOverMutableTarget(e)}
-        onDrop={(e) => void dropOnTarget(e, root())}
-      >
-        <Show when={createEditForParent(root())}>{(state) => createEditRow(state().depth)}</Show>
-        <For each={typing.rows()}>
-          {(row) => (
-            <>
-              <div
-                class="rf-row"
-                role="treeitem"
-                tabIndex={0}
-                data-kind={row.kind}
-                data-dim={row.kind === 'dir' && row.name === 'node_modules'}
-                data-active={row.kind === 'file' && props.activePath === row.path}
-                data-selected={selectedPaths().has(row.path)}
-                data-cut={isCutSource(clipboard(), row.path)}
-                data-git={gitDecoration(row)?.kind}
-                draggable={canMutateRow(row)}
-                title={gitDecoration(row)?.title}
-                aria-expanded={row.kind === 'dir' ? expanded().has(row.path) : undefined}
-                style={{ '--rf-row-depth': row.depth }}
-                onContextMenu={(e) => openContextMenu(e, row)}
-                onFocus={() => setSelectedPath(row.path)}
-                onDragStart={(e) => startRowDrag(e, row)}
-                onDragEnd={() => setDragging(null)}
-                onDragOver={(e) => dragOverMutableTarget(e, row)}
-                onDrop={(e) => {
-                  void dropOnTarget(e, dropTargetForRow(row, root()), row);
-                }}
-                onClick={(e) => {
-                  if (e.metaKey || e.ctrlKey) {
-                    toggleSelection(row.path);
-                    return;
+      <div class="rf-explorer__body">
+        <div
+          ref={tree}
+          class="rf-explorer__scroll"
+          role="tree"
+          tabIndex={-1}
+          aria-label="Workspace files"
+          onDragOver={(e) => dragOverMutableTarget(e)}
+          onDrop={(e) => void dropOnTarget(e, root())}
+        >
+          <Show when={createEditForParent(root())}>{(state) => createEditRow(state().depth)}</Show>
+          <For each={typing.rows()}>
+            {(row) => (
+              <>
+                <div
+                  class="rf-row"
+                  role="treeitem"
+                  data-entry={row.path}
+                  tabIndex={0}
+                  data-kind={row.kind}
+                  data-dim={row.kind === 'dir' && row.name === 'node_modules'}
+                  data-active={row.kind === 'file' && props.activePath === row.path}
+                  aria-label={folded() === row ? row.name : undefined}
+                  aria-describedby={
+                    folded() === row && !renameEditFor(row.path) ? 'rf-active-path' : undefined
                   }
-                  selectSingle(row.path);
-                  activateRow(row);
-                }}
-                onKeyDown={(e) => handleRowKey(e, row)}
-              >
-                <Show when={renameEditFor(row.path)}>
-                  <span class="rf-row__ico" aria-hidden="true">
-                    <Icon name="pencil-to-square" size={14} />
-                  </span>
-                  {editNameInput()}
-                </Show>
-                <Show when={!renameEditFor(row.path)}>
-                  {row.kind === 'dir' ? (
-                    <span class="rf-row__ico" data-cat="dir" aria-hidden="true">
-                      <Icon name={expanded().has(row.path) ? 'folder-open' : 'folder'} size={14} />
+                  data-selected={selectedPaths().has(row.path)}
+                  data-cut={isCutSource(clipboard(), row.path)}
+                  data-git={gitDecoration(row)?.kind}
+                  draggable={canMutateRow(row)}
+                  title={gitDecoration(row)?.title ?? row.name}
+                  aria-expanded={row.kind === 'dir' ? expanded().has(row.path) : undefined}
+                  style={{ '--rf-row-depth': row.depth }}
+                  onContextMenu={(e) => openContextMenu(e, row)}
+                  onDragStart={(e) => startRowDrag(e, row)}
+                  onDragEnd={() => setDragging(null)}
+                  onDragOver={(e) => dragOverMutableTarget(e, row)}
+                  onDrop={(e) => {
+                    void dropOnTarget(e, dropTargetForRow(row, root()), row);
+                  }}
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey) {
+                      toggleSelection(row.path);
+                      return;
+                    }
+                    selectSingle(row.path);
+                    activateRow(row);
+                  }}
+                  onKeyDown={(e) => handleRowKey(e, row)}
+                >
+                  <Show when={renameEditFor(row.path)}>
+                    <span class="rf-row__ico" aria-hidden="true">
+                      <Icon name="pencil-to-square" size={14} />
                     </span>
-                  ) : row.kind === 'loading' ? (
-                    <span class="rf-row__ico" data-cat="loading" aria-hidden="true">
-                      ◌
-                    </span>
-                  ) : row.kind === 'error' ? (
-                    <span class="rf-row__ico" data-cat="error" aria-hidden="true">
-                      ⚠
-                    </span>
-                  ) : (
-                    <span class="rf-row__ico" data-cat={fileCategory(row.name)} aria-hidden="true">
-                      <Icon name={iconForCategory(fileCategory(row.name))} size={14} />
-                    </span>
-                  )}
-                  <span class="rf-row__name" data-target={row.target}>
-                    {row.name}
-                  </span>
-                  <Show when={gitDecoration(row)?.badge}>
-                    {(badge) => (
-                      <span class="rf-row__gitbadge" aria-label={gitDecoration(row)?.title}>
-                        {badge()}
-                      </span>
-                    )}
+                    {editNameInput()}
                   </Show>
-                  <Show when={canMutateRow(row) || canDownloadRow(row)}>
-                    <span class="rf-row__actions">
-                      <Show when={canDownloadRow(row)}>
-                        <button
-                          type="button"
-                          class="rf-iconbtn rf-iconbtn--xs"
-                          title={`Download ${row.name}`}
-                          aria-label={`Download ${row.name}`}
-                          disabled={busy()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            downloadRow(row);
-                          }}
-                          onKeyDown={stopButtonKeyPropagation}
-                        >
-                          <Icon name="file-arrow-down" size={12} />
-                        </button>
-                      </Show>
-                      <Show when={canMutateRow(row)}>
-                        <Show when={row.kind === 'dir'}>
-                          <button
-                            type="button"
-                            class="rf-iconbtn rf-iconbtn--xs"
-                            title={`New file in ${row.name}`}
-                            aria-label={`New file in ${row.name}`}
-                            disabled={busy()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              beginCreate('create-file', row.path, row.depth + 1);
-                            }}
-                            onKeyDown={stopButtonKeyPropagation}
-                          >
-                            <Icon name="file-plus" size={12} />
-                          </button>
-                          <button
-                            type="button"
-                            class="rf-iconbtn rf-iconbtn--xs"
-                            title={`New folder in ${row.name}`}
-                            aria-label={`New folder in ${row.name}`}
-                            disabled={busy()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              beginCreate('create-dir', row.path, row.depth + 1);
-                            }}
-                            onKeyDown={stopButtonKeyPropagation}
-                          >
-                            <Icon name="folder-plus" size={12} />
-                          </button>
+                  <Show when={!renameEditFor(row.path)}>
+                    {row.kind === 'dir' ? (
+                      <span class="rf-row__ico" data-cat="dir" aria-hidden="true">
+                        <Icon
+                          name={expanded().has(row.path) ? 'chevron-down' : 'chevron-right'}
+                          size={13}
+                        />
+                        <Icon
+                          name={expanded().has(row.path) ? 'folder-open' : 'folder'}
+                          size={16}
+                        />
+                      </span>
+                    ) : row.kind === 'loading' ? (
+                      <span class="rf-row__ico" data-cat="loading" aria-hidden="true">
+                        ◌
+                      </span>
+                    ) : row.kind === 'error' ? (
+                      <span class="rf-row__ico" data-cat="error" aria-hidden="true">
+                        ⚠
+                      </span>
+                    ) : (
+                      <FileGlyph name={row.name} />
+                    )}
+                    <span class="rf-row__name" data-target={row.target}>
+                      {row.name}
+                    </span>
+                    {folded() === row && props.activePath && (
+                      <RevealFile
+                        path={props.activePath.slice(root() === '/' ? 1 : root().length + 1)}
+                        onReveal={() => props.activePath && reveal(props.activePath)}
+                      />
+                    )}
+                    <Show when={gitDecoration(row)?.badge}>
+                      {(badge) => (
+                        <span class="rf-row__gitbadge" aria-label={gitDecoration(row)?.title}>
+                          {badge()}
+                        </span>
+                      )}
+                    </Show>
+                    <Show when={canMutateRow(row) || canDownloadRow(row)}>
+                      <span class="rf-row__actions">
+                        <Show when={canDownloadRow(row)}>
+                          {rowAction(`Download ${row.name}`, 'file-arrow-down', () =>
+                            downloadRow(row),
+                          )}
+                        </Show>
+                        <Show when={canMutateRow(row)}>
+                          <Show when={row.kind === 'dir'}>
+                            {rowAction(`New file in ${row.name}`, 'file-plus', () =>
+                              beginCreate('create-file', row.path, row.depth + 1),
+                            )}
+                            {rowAction(`New folder in ${row.name}`, 'folder-plus', () =>
+                              beginCreate('create-dir', row.path, row.depth + 1),
+                            )}
+                          </Show>
+                          {rowAction(`Rename ${row.name}`, 'pencil-to-square', () =>
+                            beginRename(row),
+                          )}
+                          {rowAction(`Delete ${row.name}`, 'trash-bin', () => void deleteRow(row))}
                         </Show>
                         <button
                           type="button"
-                          class="rf-iconbtn rf-iconbtn--xs"
-                          title={`Rename ${row.name}`}
-                          aria-label={`Rename ${row.name}`}
-                          disabled={busy()}
-                          onClick={(e) => {
+                          class="rf-iconbtn rf-iconbtn--xs rf-row__more"
+                          aria-label={`More actions for ${row.name}`}
+                          title={`More actions for ${row.name}`}
+                          aria-haspopup="menu"
+                          aria-expanded={contextMenu()?.path === row.path}
+                          on:click={(e) => {
                             e.stopPropagation();
-                            beginRename(row);
+                            if (contextMenu()?.trigger === e.currentTarget) setContextMenu(null);
+                            else openContextMenu(e, row, e.currentTarget);
                           }}
                           onKeyDown={stopButtonKeyPropagation}
                         >
-                          <Icon name="pencil-to-square" size={12} />
+                          <Icon name="ellipsis" size={15} />
                         </button>
-                        <button
-                          type="button"
-                          class="rf-iconbtn rf-iconbtn--xs"
-                          title={`Delete ${row.name}`}
-                          aria-label={`Delete ${row.name}`}
-                          disabled={busy()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void deleteRow(row);
-                          }}
-                          onKeyDown={stopButtonKeyPropagation}
-                        >
-                          <Icon name="trash-bin" size={12} />
-                        </button>
-                      </Show>
-                    </span>
+                      </span>
+                    </Show>
                   </Show>
+                </div>
+                <Show when={createEditForParent(row.path)}>
+                  {(state) => createEditRow(state().depth)}
                 </Show>
-              </div>
-              <Show when={createEditForParent(row.path)}>
-                {(state) => createEditRow(state().depth)}
-              </Show>
-            </>
-          )}
-        </For>
+              </>
+            )}
+          </For>
 
-        <Show when={contextMenu()}>
-          {(menu) => (
-            <Portal>
-              <div
-                ref={(element) => {
-                  contextMenuEl = element;
-                }}
-                class="rf-rowmenu rf-explorer__context"
-                role="menu"
-                style={{
-                  left: `${(contextMenuPosition() ?? menu()).x}px`,
-                  top: `${(contextMenuPosition() ?? menu()).y}px`,
-                }}
-              >
+          <Show when={contextMenu()}>
+            {(menu) => (
+              <FileMenu anchor={menu()} onClose={() => setContextMenu(null)}>
                 <For each={contextMenuItems(menu())}>
                   {(item) => (
                     <button
                       type="button"
                       class="rf-rowmenu__item"
+                      classList={{ 'rf-rowmenu__item--danger': item.id === 'delete' }}
                       role="menuitem"
                       disabled={menuItemDisabled(item.disabled)}
                       onClick={() => runMenuItem(item.id, menu())}
@@ -1027,14 +995,14 @@ export function FileExplorer(props: {
                     </button>
                   )}
                 </For>
-              </div>
-            </Portal>
-          )}
-        </Show>
+              </FileMenu>
+            )}
+          </Show>
 
-        <Show when={rows().length === 0}>
-          <p class="rf-explorer__empty">No files yet</p>
-        </Show>
+          <Show when={rows().length === 0}>
+            <p class="rf-explorer__empty">No files yet</p>
+          </Show>
+        </div>
       </div>
     </div>
   );

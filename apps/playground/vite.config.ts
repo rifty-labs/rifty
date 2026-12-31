@@ -157,6 +157,8 @@ export default defineConfig({
   },
   build: {
     target: 'es2022',
+    // Lower CSS nesting for the browser tiers in ADR-0469.
+    cssTarget: ['chrome108', 'firefox114', 'safari16.4'],
     sourcemap: true,
   },
   worker: {

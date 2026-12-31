@@ -88,7 +88,10 @@ export type ShiftedScripts = Map<string, SourceColumn>;
 export type ModuleFiles = Map<string, string>;
 const MapPrototypeGet = Map.prototype.get;
 
-/** Where rifty's own scripts are: an address of its host's, which no program sees. */
+/**
+ * Where rifty's own scripts are: an address of its host's, which no program sees. Loaded as files, never
+ * compiled from a string: code a program gives to `eval` or `Function` may name itself so too (F10).
+ */
 const OWN_SCRIPT = /^(?:https?:|blob:|<isolated-vm>$)|rifty-isolate-guest\.js$/;
 /** What a stack names them, as Node's own source: its frame filters know it. */
 export const OWN_FILE = 'node:internal/rifty';
@@ -163,12 +166,14 @@ const OWN: ScriptFile = { file: OWN_FILE, name: OWN_FILE };
  * Of a module, of a `vm` script without offsets, or of rifty's own; none: another's code, or a script to
  * project by identity.
  */
-function fileOf(modules: ModuleFiles, url: string): ScriptFile | undefined {
+function fileOf(site: CallSiteLike, modules: ModuleFiles, url: string): ScriptFile | undefined {
   const file = apply(MapPrototypeGet, modules, [url]) as string | undefined;
   if (file !== undefined) return { file, name: file };
   const identity = parseIdentity(url);
   if (identity === undefined)
-    return apply(RegExpPrototypeExec, OWN_SCRIPT, [url]) === null ? undefined : OWN;
+    return site.isEval() || apply(RegExpPrototypeExec, OWN_SCRIPT, [url]) === null
+      ? undefined
+      : OWN;
   if (identity.context) return undefined;
   if (identity.enclosingLineOffset !== 0 || identity.enclosingColumnOffset !== 0) return undefined;
   return { file: identity.filename, name: identity.name };
@@ -271,7 +276,7 @@ export function traceText(
   for (let index = 0; index < length; index++) {
     const site = trace[index];
     const url = nativeURL(site);
-    const script = typeof url === 'string' ? fileOf(modules, url) : undefined;
+    const script = typeof url === 'string' ? fileOf(site as CallSiteLike, modules, url) : undefined;
     let line: string;
     // As `join` writes a trace a program made up.
     if (site === undefined || site === null) line = '';
@@ -331,7 +336,7 @@ function projectCallSite(site: unknown, shifted: ShiftedScripts, modules: Module
   const columnOf = apply(MapPrototypeGet, shifted, [url]) as SourceColumn | undefined;
   const origin = url === undefined ? callSite.getEvalOrigin() : undefined;
   const evaluated = typeof origin === 'string' && apply(StringPrototypeIncludes, origin, [SCHEME]);
-  const script = url === undefined ? undefined : fileOf(modules, url);
+  const script = url === undefined ? undefined : fileOf(callSite, modules, url);
   if (!identity && !columnOf && !evaluated && script === undefined) return site;
   if (isExportRead(callSite, script)) return undefined;
   apply(WeakSetPrototypeAdd, projectedSites, [callSite]);

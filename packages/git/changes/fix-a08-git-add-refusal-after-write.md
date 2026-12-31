@@ -1,0 +1,1 @@
+- `Git.add` throws the new `AddRefusal` for a path beyond a symbolic link (`link/` too) or inside a submodule (an index `160000` entry) before it writes the index; `Git.assertAddable(paths, from)` asks the same without staging, and whether `from`, the directory the command runs in, is inside a submodule. Before, a file inside a submodule replaced its gitlink.

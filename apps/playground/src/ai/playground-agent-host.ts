@@ -16,7 +16,10 @@ export interface PlaygroundAgentOptions {
   readonly showTerminal: (signal?: AbortSignal) => Promise<void>;
 }
 
-export function createPlaygroundAgentHost(options: PlaygroundAgentOptions): AgentHost {
+export function createPlaygroundAgentHost(
+  options: PlaygroundAgentOptions,
+  onFileChanged: (kind: 'create' | 'edit') => void,
+): AgentHost {
   let owned: { id: string; terminal: ProjectTerminal } | undefined;
   const ensureTerminal = () => {
     if (!owned || !options.terminalUi.sessions().some((entry) => entry.id === owned?.id)) {
@@ -69,7 +72,33 @@ export function createPlaygroundAgentHost(options: PlaygroundAgentOptions): Agen
   };
   return {
     root: base.root,
-    capabilities: () => ({ ...base.capabilities(), shell }),
+    capabilities(): AgentCapabilities {
+      const capabilities = base.capabilities();
+      const { files } = capabilities;
+      if (!files) return { ...capabilities, shell };
+      return {
+        ...capabilities,
+        shell,
+        files: {
+          ...files,
+          async change(path, transform) {
+            // A new file belongs in Files. Only a committed edit can borrow its space.
+            let kind: 'create' | 'edit' | undefined;
+            await files.change(path, (before) => {
+              const after = transform(before);
+              kind =
+                after === null || after === before
+                  ? undefined
+                  : before === null
+                    ? 'create'
+                    : 'edit';
+              return after;
+            });
+            if (kind) onFileChanged(kind);
+          },
+        },
+      };
+    },
     async close() {
       await base.close();
       if (owned && options.terminalUi.sessions().some((entry) => entry.id === owned?.id))

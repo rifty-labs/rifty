@@ -137,8 +137,15 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     id: 'runtime-js/process',
     source: 'packages/runtime-js/src/builtins/process.ts',
     kind: 'class+singleton',
-    why: 'NodeProcess class, currentCwd (chdir/cwd), nextTickQueue, promisePatched, riftyProcess',
+    why: 'NodeProcess class, nextTickQueue, promisePatched, riftyProcess',
     markers: ['chdir: path must be a string'],
+  },
+  {
+    id: 'runtime-js/process-chdir',
+    source: 'packages/runtime-js/src/builtins/process-chdir.ts',
+    kind: 'singleton',
+    why: 'cwd cell and the directory chdir holds (process.cwd/chdir, node:fs, node:wasi preopens)',
+    markers: [],
   },
   {
     id: 'runtime-js/process-bootstrap',

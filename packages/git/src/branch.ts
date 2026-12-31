@@ -81,7 +81,7 @@ export async function changeBranch(repo: BranchRepo, input: BranchInput): Promis
 }
 
 /** The HEAD of each worktree that is on a branch, this one's last. */
-async function headsOf({ fs, dir }: Repo) {
+export async function headsOf({ fs, dir }: Repo) {
   const io = fs.promises;
   const own = await gitdirOf(fs, dir);
   const linked = joinPath(own, 'worktrees');

@@ -296,7 +296,7 @@ it('what git has and rifty lacks is refused by name', async () => {
     'tag v\u00a0': 'git.tag.name',
     'mv sub x': 'git.mv.submodule',
     'mv --sparse a x': 'git.mv.sparse',
-    'clone -b main http://localhost:1/r x': 'git.clone.branch',
+    'clone --branch= http://localhost:1/r x': 'git.clone.branch',
     'clone --bare http://localhost:1/r x': 'git.clone.bare',
     'clone --config=remote.o.url=http://u:secret@h/r http://localhost:1/r x': 'git.clone.config',
     'clone -cremote.o.url=http://u:secret@h/r http://localhost:1/r x': 'git.clone.config',
