@@ -11,6 +11,9 @@ export default {
   cwd: '/project',
   stdin: [],
   code: cpChildOutput,
-  // Pinned: runtime-js/fs-cp-replaced-file-identity. Node other than recorded stays a difference.
-  nodeDeclared: (stdout) => (stdout === cpChildOutputNode ? cpChildOutputRifty : stdout),
+  // Pinned: runtime-js/fs-cp-replaced-file-identity.
+  nodeDeclared(stdout) {
+    if (stdout !== cpChildOutputNode) throw new Error(`Node is not as recorded: ${stdout}`);
+    return cpChildOutputRifty;
+  },
 } satisfies ParityCase;
