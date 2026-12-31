@@ -11,18 +11,15 @@ import { runtimeProxy } from '../internal/proxy-identity.ts';
  */
 
 import {
-  type Duplex,
   EventEmitter,
   NotImplementedError,
   SIGNALS,
   type SignalName,
-  type Writable,
   bytesToString,
   deferPending,
   isBuiltinSpecifier,
   loadBuiltin,
   primordials,
-  unpooledCopy,
 } from '@riftydev/io';
 import { type ProcessHandle, type ProcessIO, globalProcessManager } from '@riftydev/kernel';
 import { groupHooks } from '../internal/group-hooks.ts';
@@ -41,6 +38,7 @@ import { javaScriptOf } from '../module-loader/typescript-source.ts';
 import { sameRealmChild } from './child_process-child.ts';
 import { definePromisified } from './child_process-output.ts';
 import { type SameRealmParent, enterProcess, inProcess } from './child_process-owner.ts';
+import type { SameRealmStdinPipe } from './child_process-same-realm-stdin.ts';
 import { Console, childConsole as consoleOfChild } from './console.ts';
 import { cpuUsage } from './cpu-usage.ts';
 import { closeFdsOf } from './fs-fd.ts';
@@ -69,7 +67,6 @@ import {
 } from './process-lifecycle-events.ts';
 import { defineNodeProcessIdentity, defineNodeProcessRelease } from './process-own-identity.ts';
 import { defineReallyExit } from './process-really-exit.ts';
-import { stopStdinOnPause } from './process-stdin-reader.ts';
 import { makeStdioWriter } from './process-stdio-writer.ts';
 import { processStreams } from './process-streams.ts';
 import { installProcessWarnings } from './process-warnings.ts';
@@ -101,151 +98,6 @@ export interface ExecScriptArgs {
 }
 
 type Listener = (...args: unknown[]) => void;
-
-/** Fresh child_process socket pair on Linux Node 24.16.0. Measured by
- * same-realm-stdin-cancel.case.ts on either side of the first short write.
- * Admission is independent of the JS streams' high water marks. */
-const PIPE_CAPACITY = 146_176;
-type WriteDone = (error?: Error | null) => void;
-const pipeError = (code: 'EPIPE' | 'ECANCELED') =>
-  Object.assign(new Error(`write ${code}`), {
-    code,
-    errno: code === 'EPIPE' ? -32 : -125,
-    syscall: 'write',
-  });
-
-/** Writable serializes requests. Only the current suffix still belongs to its writer. */
-export class SameRealmStdinPipe {
-  readonly writable: Writable;
-  readonly #pending: Uint8Array[] = [];
-  #remaining = PIPE_CAPACITY;
-  #blocked?: { bytes: Uint8Array; done: WriteDone };
-  #child?: Duplex;
-  #schedule?: () => void;
-  readonly #mode: 'pipe' | 'inherit' | 'ignore';
-  #referenced = true;
-  #reading = false;
-  #ended = false;
-  #detached = false;
-  readonly #parent: SameRealmParent;
-
-  constructor(
-    Writable: typeof import('@riftydev/io').Writable,
-    parent: SameRealmParent,
-    mode: 'pipe' | 'inherit' | 'ignore',
-  ) {
-    this.#mode = mode;
-    this.#ended = mode === 'ignore';
-    this.#parent = parent;
-    const tick = (parent.process as { nextTick(fn: () => void): void }).nextTick;
-    this.writable = new Writable({
-      emitClose: false,
-      write: (chunk: Uint8Array, _encoding: string, done: WriteDone) => {
-        if (this.#detached) return done(pipeError('EPIPE'));
-        this.#admit(chunk, done);
-        this.#schedule?.();
-      },
-      final: (done: WriteDone) => {
-        this.#ended = true;
-        this.#schedule?.();
-        done();
-      },
-      destroy: (err: Error | null, done: WriteDone) => {
-        this.#ended = true;
-        const request = this.#blocked;
-        this.#blocked = undefined;
-        this.#schedule?.();
-        done(err);
-        tick(() => {
-          request?.done(pipeError('ECANCELED'));
-          tick(() => this.writable.emit('close'));
-        });
-      },
-    } as unknown as ConstructorParameters<typeof Writable>[0]);
-  }
-
-  #admit(bytes: Uint8Array, done: WriteDone): void {
-    const accepted = Math.min(bytes.byteLength, this.#remaining);
-    if (accepted > 0) {
-      this.#pending.push(unpooledCopy(bytes.subarray(0, accepted)));
-      this.#remaining -= accepted;
-    }
-    if (accepted === bytes.byteLength) done();
-    else this.#blocked = { bytes: bytes.subarray(accepted), done };
-  }
-
-  attach(tick: (run: () => void) => void, Duplex: typeof import('@riftydev/io').Duplex): Duplex {
-    this.#schedule = () => {
-      if (this.#reading) tick(() => this.#pump());
-    };
-    this.#child = new Duplex({
-      writable: false,
-      read: () => {
-        if (this.#mode === 'inherit')
-          throw new NotImplementedError('child_process.same-realm.stdin.inherit');
-        this.#reading = true;
-        this.#pump();
-      },
-    } as ConstructorParameters<typeof Duplex>[0]);
-    const input = Object.assign(this.#child, { fd: 0 });
-    if (this.#mode === 'ignore') return input;
-    stopStdinOnPause(
-      input,
-      tick,
-      () => this.#reading,
-      () => {
-        this.#reading = false;
-      },
-    );
-    return Object.assign(input, {
-      ref: () => {
-        this.#referenced = true;
-        return input;
-      },
-      unref: () => {
-        this.#referenced = false;
-        return input;
-      },
-    });
-  }
-
-  #pump(): void {
-    const child = this.#child;
-    if (!child || child.destroyed) return;
-    while (this.#reading && this.#pending.length) {
-      const head = this.#pending[0]!;
-      const bytes = head.subarray(0, 65536);
-      if (bytes.length === head.length) this.#pending.shift();
-      else this.#pending[0] = head.subarray(bytes.length);
-      this.#remaining += bytes.length;
-      if (!child.push(bytes)) this.#reading = false;
-      if (this.#detached || child.destroyed) return;
-      const request = this.#blocked;
-      if (request) {
-        this.#blocked = undefined;
-        this.#parent.deliverInline(() => this.#admit(request.bytes, request.done));
-      }
-    }
-    if (this.#ended && this.#pending.length === 0) {
-      this.#reading = false;
-      child.push(null);
-    }
-  }
-
-  detach(): void {
-    this.#detached = true;
-    this.#child = undefined;
-    this.#pending.length = 0;
-    this.#schedule = undefined;
-    const request = this.#blocked;
-    this.#blocked = undefined;
-    if (request) this.#parent.deliverInline(() => request.done(pipeError('EPIPE')));
-  }
-
-  isActive(): boolean {
-    return this.#referenced && this.#reading && !this.#ended && !this.#child?.destroyed;
-  }
-}
 
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 

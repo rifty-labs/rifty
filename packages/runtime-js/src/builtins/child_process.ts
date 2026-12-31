@@ -48,7 +48,7 @@ import {
   normalizeExecFileArguments,
   validateExecFilePlatformOptions,
 } from './child_process-exec-file-args.ts';
-import { SameRealmStdinPipe, execScript } from './child_process-exec.ts';
+import { execScript } from './child_process-exec.ts';
 import { machineProgram, nodeAnswer } from './child_process-machine.ts';
 import {
   accountStartFailure,
@@ -62,6 +62,7 @@ import {
   normalizeBufferedExecutionOptions,
 } from './child_process-output.ts';
 import { captureParent } from './child_process-owner.ts';
+import { SameRealmStdinPipe } from './child_process-same-realm-stdin.ts';
 import { forkArguments, normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import { spawnLifetime } from './child_process-spawn-lifetime.ts';
 import {
