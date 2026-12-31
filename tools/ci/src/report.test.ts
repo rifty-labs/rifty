@@ -726,6 +726,24 @@ describe('re-roll by push (I5)', () => {
     const a26 = draftJobs(10, 'failure');
     const r26 = run(26, [...a26, ...rerun(a26, 60, 'failure')]);
     const n26 = [run(26, draftJobs(50)), run(26, ciJobs(120))];
+    // #27: every job re-run by hand, the red one green and a green one red → ready mark: an
+    // earlier green answers no later red
+    pr(27, 'p1');
+    const r27 = run(27, [
+      ...draftJobs(10, 'failure'),
+      job(b, 11, 30, 'success'),
+      ...[...draftJobs(60), job(b, 61, 30, 'failure')].map((j) => ({
+        ...j,
+        run_attempt: 2,
+        conclusion: j.name === 'CI draft gate' ? 'failure' : j.conclusion,
+      })),
+    ]);
+    const n27 = run(27, ciJobs(120));
+    // #28: ci:rerun green, then one more attempt: no red stood before it
+    pr(28, 'p1');
+    const a28 = draftJobs(10, 'failure');
+    const b28 = rerun(a28, 60);
+    mark(run(28, [...a28, ...b28, ...rerun(b28, 100)]), a28);
     const { details } = inv(await report(w), 'I5');
     expect(
       details.map((d) => d.split(' — ')[0]).filter((d) => /^(re-roll|next run)/.test(d)),
@@ -734,9 +752,11 @@ describe('re-roll by push (I5)', () => {
       `re-roll: run ${r24.id} attempt 3`,
       `re-roll: run ${r25.id} attempt 2`,
       `re-roll: run ${r26.id} attempt 2`,
+      `re-roll: run ${r27.id} attempt 2`,
       `next run, no own change: #21 run ${r21.id} → ${n21.id}`,
       `next run, no own change: #22 run ${r22.id} → ${n22.id}`,
       ...n26.map((n) => `next run, no own change: #26 run ${r26.id} → ${n.id}`),
+      `next run, no own change: #27 run ${r27.id} → ${n27.id}`,
     ]);
   });
 });
