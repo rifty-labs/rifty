@@ -108,7 +108,8 @@ Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the s
 - Join only the submitted calls, as an exit does: a stream's next write is not submitted yet, its file stays
   empty.
 - Report `true` whenever code may run: every resident restart dirty.
-- End child realms at the stop too: the next PR, with ADR-0548's retention measured.
+- End child realms at the stop too: not here, ADR-0548's retention is to be measured first (backlog
+  `flush-wait-serves-sibling-realms`).
 
 ## Corrections (active)
 

@@ -30,7 +30,9 @@ the save itself that grow with the square of the tree, removal and rename.
 
 The behaviour is main's since PR #1399, unchanged by ADR-0697, and honest: past the bound the report is `true`.
 
-Not measured: a `dispose()` or `restart()` that hit the bound. What stands is a save that long, in the other
+Reproduction of the bound: `tests/no-coi/sdk-restart-flush.fault.spec.ts` "a wedged OPFS write is let go at the
+storage bound, unflushed and not kept" (a disk that stands still: `true`, the file lost). Not measured: a
+`dispose()` or `restart()` that hit it over a disk that is saving. What stands is a save that long, in the other
 host over the same store: COI Workbench, persisted, Chromium, real registry, 2026-12-29, one run each, under a
 CPU profile, on a loaded machine (load 21–55); the evidence is on the homeserver,
 `~/rifty-manager/evidence/install-profile-2026-12-29/` (`REPORT.md`, `owner-parts.txt`, `pe.txt`):

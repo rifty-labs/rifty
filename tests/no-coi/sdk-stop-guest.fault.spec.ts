@@ -1210,7 +1210,7 @@ const inWait = (exit: 'ran' | 'not run') => ({
   },
   printed: '',
   // Its ports go at the stop; one it binds in the wait is served and told till its death: declared,
-  // closed in PR 2 (backlog `flush-wait-serves-sibling-realms`).
+  // backlog `flush-wait-serves-sibling-realms`.
   ports: [[], [SIDE], []],
 });
 const WINDOW_EXPECTED: Record<keyof typeof WINDOW, unknown> = {
@@ -1831,7 +1831,7 @@ test('stopResident(): a child process is not ended at the stop; its fs requests 
 }) => {
   test.setTimeout(120_000);
   await page.goto('/no-coi-harness.html');
-  // Declared (PR 2 ends children at the stop; backlog flush-wait-serves-sibling-realms): a child's
+  // Declared (backlog flush-wait-serves-sibling-realms): a child's
   // server still answers until the page's end; a forked one's too, its IPC ended at its parent's death (its
   // child hears the dead parent's end…). Its writes reach the owner's store: the first past
   // the stop gets no answer (the writer, held in it, answers nothing either), so it sees no error;

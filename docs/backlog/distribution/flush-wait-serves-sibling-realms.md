@@ -12,7 +12,7 @@ code: [packages/workbench/src/workers/no-coi-owner-stop.ts, packages/workbench/s
 
 Found in the cross-review of PR #1754; the owner realm's part as open at the stop is closed by ADR-0697 (its rows in
 `tests/no-coi/sdk-dispose-flush.fault.spec.ts` "… wait:" flipped). Left, declared by the manager
-(2026-12-27, PR 1 of quiesce-before-flush): a child process realm serves its own ports to siblings
+(2026-12-27, PR #1827): a child process realm serves its own ports to siblings
 (`no-coi-child-entry.ts` net builtins), holding each port's Web Lock (ADR-0731), and nothing ends it at the stop. Its fs requests past the stop get
 no answer (it waits in the first, lands nothing, sees no error; a page busy past the 30 s total bound:
 the Service Worker's relay, or by the reply file its own clock, fails it 30 s in, `child filesystem transport failed (504); mutation outcome
@@ -26,8 +26,8 @@ began is cut at the stop. Nor are they only the children of before the stop: one
 the wait starts, and one that asks the fs nothing serves another sandbox and binds until terminate
 (round-3 review of PR 1827: `ports [5198]` told 0.9 s in, `[]` only at terminate).
 Nor only the children: a port the owner's program itself opens in the wait lives until its death and is
-served and told, as on main for the whole flush (declared, manager 2026-12-28, PR 1 of
-quiesce-before-flush). Measured (round 3, a resident's `listen` in the wait): `ports [] → [5198]` and a
+served and told, as on main for the whole flush (declared, manager 2026-12-28,
+PR #1827). Measured (round 3, a resident's `listen` in the wait): `ports [] → [5198]` and a
 `previewUrl` 310 ms in, a client in another sandbox answered, its write on disk, `[]` at the death
 (1829 ms). Row: `sdk-stop-guest.fault.spec.ts` "stopResident(): in the wait before its death (ways) …"
 (`ports: [[], [SIDE], []]`).
@@ -46,7 +46,7 @@ the next start later, not refused; the second delta review's 6 restarts of 6, on
 375–482 ms. Ended ahead of the owner's own end they would
 meet ADR-0548's retention: the same measurement as below.
 
-First step of PR 2 (manager, 2026-12-29), an idea not tried: at the last flush's answer, before the owner ends
+A first step (manager, 2026-12-29), an idea not tried: at the last flush's answer, before the owner ends
 itself, #2018's "ended" mark goes into the waiting children's reply files, with no `terminate()`: a waiting child wakes
 and its Worker can go at once. To measure (ADR-0548): `page.workers()` back at its count from before the start after
 repeated stop and start, children waiting at each stop.
