@@ -6,7 +6,7 @@
  * Bash 5.2 words and numbers that stop otherwise (`cannot execute: required file not found`, 127).
  */
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { NotImplementedError } from '@riftydev/io';
@@ -14,12 +14,12 @@ import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { type ChildCommandFound, createShellChildCommands } from '../src/child-commands.ts';
 import type { ChildCommandIo, ChildCommandStdio } from '../src/exec-commands.ts';
-import { Shell } from '../src/index.ts';
+import { Shell, type ShellOptions } from '../src/index.ts';
 import { recordedAnswers } from './_bash-program-oracle.ts';
 import { shProcess } from './_sh-handoff.ts';
 
 /** Paths under `/work`: rifty's directory; the host's is a fresh one, `/work` in its answers. */
-type Files = Record<string, readonly [text: string, mode: number]>;
+type Files = Record<string, readonly [text: string, mode: number] | { readonly link: string }>;
 interface Result {
   readonly stdout?: string;
   readonly stderr?: string;
@@ -58,6 +58,7 @@ const LINES = [
   'echo | xargs pick',
   'pick; echo "after $?"',
 ];
+const SECOND = ['#!/bin/bash\necho SECOND\n', 0o755] as const;
 /** Builtins rifty lacks: a named refusal, whatever PATH holds. */
 const REFUSED = /^(type|hash) /u;
 const ENV_WORDS = (kind: string, line: string) => kind === 'env-missing' || /env|xargs/u.test(line);
@@ -68,7 +69,7 @@ function files(kind: string, second: boolean): Files {
     'idir/.keep': ['', 0o644],
     'noexec-interp': ['echo noexec\n', 0o644],
   };
-  if (second) out['second/pick'] = ['#!/bin/bash\necho SECOND\n', 0o755];
+  if (second) out['second/pick'] = SECOND;
   LINES.forEach((line, i) => {
     out[`b${i}.sh`] = [`#!/bin/bash\n${line}\n`, 0o755];
     out[`s${i}.sh`] = [`#!/bin/sh\n${line}\n`, 0o755];
@@ -84,10 +85,14 @@ function host(tree: Files) {
     run(cwd: string, file: string, args: string[], env: Record<string, string>): Result {
       if (dir === undefined) {
         dir = mkdtempSync(join(tmpdir(), 'rifty-b39-'));
-        for (const [each, [text, mode]] of Object.entries(tree)) {
+        for (const [each, entry] of Object.entries(tree)) {
           mkdirSync(dirname(join(dir, each)), { recursive: true });
-          writeFileSync(join(dir, each), here(text));
-          chmodSync(join(dir, each), mode);
+          if ('link' in entry) {
+            symlinkSync(here(entry.link), join(dir, each));
+            continue;
+          }
+          writeFileSync(join(dir, each), here(entry[0]));
+          chmodSync(join(dir, each), entry[1]);
         }
       }
       const r = spawnSync(here(file), args.map(here), {
@@ -109,9 +114,10 @@ function host(tree: Files) {
 
 function machine(tree: Files, env: Record<string, string>, cwd = '/work') {
   const fs = new MemoryFsSync();
-  for (const [file, [text, mode]] of Object.entries(tree)) {
+  for (const [file, entry] of Object.entries(tree)) {
     fs.mkdirSync(dirname(join('/work', file)), { recursive: true });
-    fs.writeFileSync(join('/work', file), new TextEncoder().encode(text), mode);
+    if ('link' in entry) fs.symlinkSync(entry.link, join('/work', file));
+    else fs.writeFileSync(join('/work', file), new TextEncoder().encode(entry[0]), entry[1]);
   }
   const at = { cwd, env, programs: [] };
   const commands = createShellChildCommands({ fileSystem: () => fs });
@@ -146,9 +152,14 @@ function machine(tree: Files, env: Record<string, string>, cwd = '/work') {
     });
     return { stdout, stderr, status: result.code };
   }
-  async function terminal(line: string): Promise<Result> {
+  /** `options`: the shell of an npm script (`shName`), the host's part of npx. */
+  async function terminal(
+    line: string,
+    options: Pick<ShellOptions, 'shName' | 'npxContext'> = {},
+  ): Promise<Result> {
     try {
       const shell = new Shell({
+        ...options,
         cwd,
         env,
         fileSystem: fs,
@@ -239,12 +250,95 @@ describe.runIf(process.platform === 'linux')('a PATH hit whose interpreter does 
       });
 });
 
+const NO_BIT = ['#!/bin/bash\necho no bit\n', 0o644] as const;
+const SH_NO_BIT = ['#!/bin/sh\necho no bit\n', 0o644] as const;
+const CRLF = ['#!/bin/bash\r\necho CRLF\n', 0o755] as const;
+/** What a bash or sh process and `spawn` make of two files named `pick` (`#!` line, mode). */
+const CANDIDATES: Record<string, Files> = {
+  'a relative interpreter, absent': { 'first/pick': ['#!none/interp\n', 0o755] },
+  'a relative interpreter, a directory': { 'first/pick': ['#!./idir\n', 0o755] },
+  'an interpreter linked to nothing': { 'first/pick': ['#!/work/dangling\n', 0o755] },
+  'an interpreter whose own is absent': { 'first/pick': ['#!/work/broken\n', 0o755] },
+  'CRLF, no execute bit': { 'first/pick': [CRLF[0], 0o644] },
+  'absent, no execute bit': { 'first/pick': ['#!/usr/bin/no-such-interp\n', 0o644] },
+  'a project file as interpreter, no execute bit': { 'first/pick': ['#!/work/interp\n', 0o644] },
+  'CRLF, no execute bit, alone': { 'first/pick': [CRLF[0], 0o644], 'second/pick': { link: 'no' } },
+  'CRLF, then no execute bit': { 'first/pick': CRLF, 'second/pick': NO_BIT },
+  'no execute bit, then CRLF': { 'first/pick': NO_BIT, 'second/pick': CRLF },
+  'a directory, then no execute bit': { 'first/pick/.keep': ['', 0o644], 'second/pick': NO_BIT },
+};
+
+describe.runIf(process.platform === 'linux')('which candidate is fit to start', () => {
+  const lines = [
+    'pick',
+    'pick; echo $?',
+    'exec pick',
+    'command -v pick',
+    'which pick',
+    'env pick',
+    'echo | xargs pick',
+  ];
+  it.each(Object.entries(CANDIDATES))('%s', async (kind, candidates) => {
+    const tree: Files = {
+      'second/pick': SECOND,
+      'idir/.keep': ['', 0o644],
+      dangling: { link: '/work/gone' },
+      broken: ['#!/usr/bin/no-such-interp\n', 0o755],
+      interp: ['#!/bin/sh\n', 0o755],
+      ...candidates,
+    };
+    const live = host(tree);
+    try {
+      const env = { PATH: 'first:second:/usr/bin:/bin', HOME: '/home/u' };
+      const rifty = machine(tree, env);
+      // Alone it is ENOENT to `spawn`, `env` and `xargs` here, EACCES there: pinned by
+      // exec-commands.test.ts and xargs-gnu.test.ts.
+      const alone = kind.endsWith('alone');
+      const rows = (alone ? lines.slice(0, -2) : lines).flatMap((line) => [
+        ['bash', '-c', line],
+        ['sh', '-c', line],
+      ]);
+      if (!alone) rows.push(['pick']);
+      for (const [file, ...args] of rows) {
+        const label = [file, ...args].join(' ');
+        const answer = recorded(
+          `fit|${kind}|${label}`,
+          () => live.run('/work', file!, args, env),
+          GNU_ENV || !label.includes('env'),
+        );
+        expect.soft(await rifty.child(file!, args), label).toEqual(answer);
+      }
+    } finally {
+      live.dispose();
+    }
+  });
+
+  // The kernel's ELOOP: dash goes on past it.
+  it('an interpreter that is its own', async () => {
+    const self = ['#!/work/first/pick\n', 0o755] as const;
+    const tree: Files = { 'first/pick': self, 'second/pick': SECOND };
+    const live = host(tree);
+    try {
+      const env = { PATH: 'first:second:/usr/bin:/bin', HOME: '/home/u' };
+      const answer = recorded('fit|own|sh -c pick', () =>
+        live.run('/work', 'sh', ['-c', 'pick'], env),
+      );
+      expect(await machine(tree, env).child('sh', ['-c', 'pick'])).toEqual(answer);
+    } finally {
+      live.dispose();
+    }
+  });
+});
+
 // Linux runs a `#!` interpreter that is itself a script; rifty does not: refused by name, still named.
 describe.runIf(process.platform === 'linux')('a project file as the interpreter', () => {
-  it('starting it is a named refusal; naming it is the first hit', async () => {
+  it.each([
+    ['/work/interp', 'interpreter-file'],
+    ['./interp', 'relative-interpreter-file'],
+  ])('%s: starting it is a named refusal; naming it is the first hit', async (interp, row) => {
     const tree: Files = {
-      'first/pick': ['#!/work/interp\necho FIRST\n', 0o755],
-      'second/pick': ['#!/bin/bash\necho SECOND\n', 0o755],
+      'first/pick': [`#!${interp}\necho FIRST\n`, 0o755],
+      'second/pick': SECOND,
       interp: ['#!/bin/sh\necho "interp: $*"\n', 0o755],
     };
     const live = host(tree);
@@ -252,9 +346,7 @@ describe.runIf(process.platform === 'linux')('a project file as the interpreter'
       const env = { PATH: 'first:second:/usr/bin:/bin', HOME: '/home/u' };
       const rifty = machine(tree, env);
       const bash = (file: string, args: string[]) =>
-        recorded(`interpreter-file|${[file, ...args].join(' ')}`, () =>
-          live.run('/work', file, args, env),
-        );
+        recorded(`${row}|${[file, ...args].join(' ')}`, () => live.run('/work', file, args, env));
       expect(bash('bash', ['-c', 'pick a'])).toMatchObject({ stdout: 'interp: first/pick a\n' });
       for (const [file, ...args] of [
         ['bash', '-c', 'pick'],
@@ -349,26 +441,152 @@ describe.runIf(process.platform === 'linux')('a bash launcher without its execut
   });
 });
 
-// npm's sh starts it on a PATH of each ancestor's `.bin` (npm 11), past the one without its bit.
+/** npm 11 in `/work/w`, on this machine. */
+const NPM = {
+  PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+  HOME: '/work',
+  npm_config_offline: 'true',
+  npm_config_update_notifier: 'false',
+};
+const W = 'w/node_modules/.bin/';
+const PARENT = 'node_modules/.bin/';
+
+// npm's sh starts it on a PATH of each ancestor's `.bin` (npm 11), past the one without its bit; the
+// first `.bin` that holds the name, bit or not, stays first there.
 it.runIf(process.platform === 'linux')('npx runs the launcher npm runs', async () => {
   const tree: Files = {
     'w/package.json': ['{"name":"w","version":"1.0.0"}', 0o644],
-    'w/node_modules/.bin/disabled': ['#!/bin/bash\necho ran\n', 0o644],
-    'node_modules/.bin/disabled': ['#!/bin/bash\necho parent\n', 0o755],
+    [`${W}disabled`]: ['#!/bin/bash\necho ran\n', 0o644],
+    [`${PARENT}disabled`]: ['#!/bin/bash\necho parent\n', 0o755],
+    [`${W}outer`]: ['#!/bin/bash\necho ran\n', 0o644],
+    [`${PARENT}outer`]: ['#!/bin/bash\nhelper\n', 0o755],
+    [`${W}helper`]: ['#!/bin/bash\necho helper of w\n', 0o755],
+    [`${PARENT}helper`]: ['#!/bin/bash\necho helper of the parent\n', 0o755],
   };
   const live = host(tree);
   try {
-    const npm = {
-      PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
-      HOME: '/work',
-      npm_config_offline: 'true',
-      npm_config_update_notifier: 'false',
-    };
-    const line = 'npx --no-install disabled';
-    const [file, ...args] = line.split(' ');
-    const answer = recorded(`npx|${line}`, () => live.run('/work/w', file!, args, npm));
     const env = { PATH: '/usr/bin:/bin', HOME: '/home/u' };
-    expect(await machine(tree, env, '/work/w').terminal(line)).toEqual(answer);
+    for (const line of ['npx --no-install disabled', 'npx --no-install outer']) {
+      const [file, ...args] = line.split(' ');
+      const answer = recorded(`npx|${line}`, () => live.run('/work/w', file!, args, NPM));
+      const got = await machine(tree, env, '/work/w').terminal(line, {
+        npxContext: async (_vfs, ctx, _bin, binDir) => ({
+          cwd: ctx.cwd,
+          env: { ...ctx.env, PATH: `${binDir}:${ctx.env.PATH}` },
+        }),
+      });
+      expect.soft(got, line).toEqual(answer);
+    }
+  } finally {
+    live.dispose();
+  }
+});
+
+// An npm script's line is dash's: past a launcher that does not start. `npx` stops at one whose
+// interpreter does not (declared, backlog/shell/sh-executor-dash-differences), as on main.
+describe.runIf(process.platform === 'linux')('a launcher that does not start, by npm', () => {
+  const BINS: Record<string, readonly [first: Files[string], parent?: Files[string]]> = {
+    ...Object.fromEntries(
+      ['crlf', 'absent', 'not-executable'].flatMap((kind) => [
+        [kind, [[FIRST[kind]!, 0o755]]],
+        [`${kind}, a parent's`, [[FIRST[kind]!, 0o755], SECOND]],
+      ]),
+    ),
+    "no execute bit, a parent's CRLF": [NO_BIT, CRLF],
+    "a project file as interpreter, no execute bit, a parent's CRLF": [
+      ['#!/work/interp\n', 0o644],
+      CRLF,
+    ],
+  };
+  it.each(Object.entries(BINS))('npm run: %s', async (kind, [first, parent]) => {
+    const tree: Files = {
+      'w/package.json': ['{"name":"w","version":"1.0.0","scripts":{"go":"pick"}}', 0o644],
+      [`${W}pick`]: first,
+      ...(parent && { [`${PARENT}pick`]: parent }),
+      'noexec-interp': ['echo noexec\n', 0o644],
+      interp: ['#!/bin/sh\n', 0o755],
+    };
+    const live = host(tree);
+    try {
+      const answer = recorded(`npm run|${kind}`, () =>
+        live.run('/work/w', 'npm', ['--silent', 'run', 'go'], NPM),
+      );
+      const env = { PATH: `/work/${W}:/work/${PARENT}:/usr/bin:/bin`, HOME: '/home/u' };
+      const got = await machine(tree, env, '/work/w').terminal('pick', { shName: 'sh' });
+      expect(got).toEqual(answer);
+    } finally {
+      live.dispose();
+    }
+  });
+
+  // Declared there too: a sh launcher starts here without its bit, past another as alone.
+  it.each<[string, Files]>([
+    ['alone', {}],
+    ['past CRLF', { [`${W}pick`]: CRLF }],
+  ])('npm run: a sh launcher without its bit, %s', async (where, first) => {
+    const tree: Files = {
+      'w/package.json': ['{"name":"w","version":"1.0.0","scripts":{"go":"pick"}}', 0o644],
+      [`${PARENT}pick`]: SH_NO_BIT,
+      ...first,
+    };
+    const live = host(tree);
+    try {
+      const npm = recorded(`npm run|a sh launcher without its bit, ${where}`, () =>
+        live.run('/work/w', 'npm', ['--silent', 'run', 'go'], NPM),
+      );
+      expect(npm).toMatchObject({ stdout: '', stderr: 'sh: 1: pick: Permission denied\n' });
+      const env = { PATH: `/work/${W}:/work/${PARENT}:/usr/bin:/bin`, HOME: '/home/u' };
+      const got = await machine(tree, env, '/work/w').terminal('pick', { shName: 'sh' });
+      expect(got).toEqual({ stdout: 'no bit\n', stderr: '', status: 0 });
+    } finally {
+      live.dispose();
+    }
+  });
+
+  it('npx: CRLF, a parent has one', async () => {
+    const tree: Files = {
+      'w/package.json': ['{"name":"w","version":"1.0.0"}', 0o644],
+      [`${W}pick`]: CRLF,
+      [`${PARENT}pick`]: SECOND,
+    };
+    const live = host(tree);
+    try {
+      const line = 'npx --no-install pick';
+      const args = ['--no-install', 'pick'];
+      const npm = recorded(`npx|crlf|${line}`, () => live.run('/work/w', 'npx', args, NPM));
+      expect(npm).toMatchObject({ stdout: 'SECOND\n', status: 0 });
+      const env = { PATH: '/usr/bin:/bin', HOME: '/home/u' };
+      expect(await machine(tree, env, '/work/w').terminal(line)).toEqual({
+        stdout: '',
+        stderr: 'pick: /bin/bash^M: bad interpreter: No such file or directory\n',
+        status: 126,
+      });
+    } finally {
+      live.dispose();
+    }
+  });
+});
+
+// Here a sh or node launcher starts without its bit (backlog/shell/sh-executor-dash-differences), yet
+// not in place of a nearer one without its own.
+it.runIf(process.platform === 'linux')('two launchers without their bit', async () => {
+  const tree: Files = {
+    [`${W}pick`]: NO_BIT,
+    [`${PARENT}pick`]: SH_NO_BIT,
+  };
+  const live = host(tree);
+  try {
+    const env = { PATH: '/usr/bin:/bin', HOME: '/home/u' };
+    const onPath = {
+      ...env,
+      PATH: `${env.PATH}:/work/${W.slice(0, -1)}:/work/${PARENT.slice(0, -1)}`,
+    };
+    for (const line of ['pick', 'which pick', 'command -v pick']) {
+      const answer = recorded(`two launchers|bash -c ${line}`, () =>
+        live.run('/work/w', 'bash', ['-c', line], onPath),
+      );
+      expect.soft(await machine(tree, env, '/work/w').terminal(line), line).toEqual(typed(answer));
+    }
   } finally {
     live.dispose();
   }

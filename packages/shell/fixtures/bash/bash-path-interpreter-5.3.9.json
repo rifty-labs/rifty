@@ -2718,5 +2718,894 @@
     "stdout": "parent\n",
     "stderr": "",
     "status": 0
+  },
+  "relative-interpreter-file|bash -c pick a": {
+    "stdout": "interp: first/pick a\n",
+    "stderr": "",
+    "status": 0
+  },
+  "relative-interpreter-file|bash -c command -v pick; which pick": {
+    "stdout": "first/pick\nfirst/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "relative-interpreter-file|sh -c command -v pick; which pick": {
+    "stdout": "first/pick\nfirst/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "npx|npx --no-install outer": {
+    "stdout": "helper of w\n",
+    "stderr": "",
+    "status": 0
+  },
+  "npx|crlf|npx --no-install pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "two launchers|bash -c pick": {
+    "stdout": "",
+    "stderr": "bash: line 1: /work/w/node_modules/.bin/pick: Permission denied\n",
+    "status": 126
+  },
+  "two launchers|bash -c which pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "two launchers|bash -c command -v pick": {
+    "stdout": "/work/w/node_modules/.bin/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "npm run|crlf": {
+    "stdout": "",
+    "stderr": "sh: 1: pick: not found\n",
+    "status": 127
+  },
+  "npm run|crlf, a parent's": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "npm run|absent": {
+    "stdout": "",
+    "stderr": "sh: 1: pick: not found\n",
+    "status": 127
+  },
+  "npm run|absent, a parent's": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "npm run|not-executable": {
+    "stdout": "",
+    "stderr": "sh: 1: pick: Permission denied\n",
+    "status": 126
+  },
+  "npm run|not-executable, a parent's": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "npm run|no execute bit, a parent's CRLF": {
+    "stdout": "",
+    "stderr": "sh: 1: pick: not found\n",
+    "status": 127
+  },
+  "npm run|a project file as interpreter, no execute bit, a parent's CRLF": {
+    "stdout": "",
+    "stderr": "sh: 1: pick: not found\n",
+    "status": 127
+  },
+  "npm run|a sh launcher without its bit, alone": {
+    "stdout": "",
+    "stderr": "sh: 1: pick: Permission denied\n",
+    "status": 127
+  },
+  "npm run|a sh launcher without its bit, past CRLF": {
+    "stdout": "",
+    "stderr": "sh: 1: pick: Permission denied\n",
+    "status": 126
+  },
+  "fit|a relative interpreter, absent|bash -c pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: none/interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "fit|a relative interpreter, absent|sh -c pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, absent|bash -c pick; echo $?": {
+    "stdout": "126\n",
+    "stderr": "bash: first/pick: none/interp: bad interpreter: No such file or directory\n",
+    "status": 0
+  },
+  "fit|a relative interpreter, absent|sh -c pick; echo $?": {
+    "stdout": "SECOND\n0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, absent|bash -c exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: none/interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "fit|a relative interpreter, absent|sh -c exec pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, absent|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, absent|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, absent|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, absent|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, absent|bash -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, absent|sh -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, absent|bash -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, absent|sh -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, absent|pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, a directory|bash -c pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: ./idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "fit|a relative interpreter, a directory|sh -c pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, a directory|bash -c pick; echo $?": {
+    "stdout": "126\n",
+    "stderr": "bash: first/pick: ./idir: bad interpreter: Permission denied\n",
+    "status": 0
+  },
+  "fit|a relative interpreter, a directory|sh -c pick; echo $?": {
+    "stdout": "SECOND\n0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, a directory|bash -c exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: ./idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "fit|a relative interpreter, a directory|sh -c exec pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, a directory|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, a directory|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, a directory|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, a directory|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, a directory|bash -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, a directory|sh -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, a directory|bash -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, a directory|sh -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a relative interpreter, a directory|pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter linked to nothing|bash -c pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /work/dangling: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "fit|an interpreter linked to nothing|sh -c pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter linked to nothing|bash -c pick; echo $?": {
+    "stdout": "126\n",
+    "stderr": "bash: first/pick: /work/dangling: bad interpreter: No such file or directory\n",
+    "status": 0
+  },
+  "fit|an interpreter linked to nothing|sh -c pick; echo $?": {
+    "stdout": "SECOND\n0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter linked to nothing|bash -c exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /work/dangling: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "fit|an interpreter linked to nothing|sh -c exec pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter linked to nothing|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter linked to nothing|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter linked to nothing|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter linked to nothing|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter linked to nothing|bash -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter linked to nothing|sh -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter linked to nothing|bash -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter linked to nothing|sh -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter linked to nothing|pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter whose own is absent|bash -c pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /work/broken: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "fit|an interpreter whose own is absent|sh -c pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter whose own is absent|bash -c pick; echo $?": {
+    "stdout": "126\n",
+    "stderr": "bash: first/pick: /work/broken: bad interpreter: No such file or directory\n",
+    "status": 0
+  },
+  "fit|an interpreter whose own is absent|sh -c pick; echo $?": {
+    "stdout": "SECOND\n0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter whose own is absent|bash -c exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /work/broken: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "fit|an interpreter whose own is absent|sh -c exec pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter whose own is absent|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter whose own is absent|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter whose own is absent|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter whose own is absent|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter whose own is absent|bash -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter whose own is absent|sh -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter whose own is absent|bash -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter whose own is absent|sh -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|an interpreter whose own is absent|pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, no execute bit|bash -c pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, no execute bit|sh -c pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, no execute bit|bash -c pick; echo $?": {
+    "stdout": "SECOND\n0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, no execute bit|sh -c pick; echo $?": {
+    "stdout": "SECOND\n0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, no execute bit|bash -c exec pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, no execute bit|sh -c exec pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, no execute bit|bash -c command -v pick": {
+    "stdout": "second/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, no execute bit|sh -c command -v pick": {
+    "stdout": "second/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, no execute bit|bash -c which pick": {
+    "stdout": "second/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, no execute bit|sh -c which pick": {
+    "stdout": "second/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, no execute bit|bash -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, no execute bit|sh -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, no execute bit|bash -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, no execute bit|sh -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, no execute bit|pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|absent, no execute bit|bash -c pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|absent, no execute bit|sh -c pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|absent, no execute bit|bash -c pick; echo $?": {
+    "stdout": "SECOND\n0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|absent, no execute bit|sh -c pick; echo $?": {
+    "stdout": "SECOND\n0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|absent, no execute bit|bash -c exec pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|absent, no execute bit|sh -c exec pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|absent, no execute bit|bash -c command -v pick": {
+    "stdout": "second/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|absent, no execute bit|sh -c command -v pick": {
+    "stdout": "second/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|absent, no execute bit|bash -c which pick": {
+    "stdout": "second/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|absent, no execute bit|sh -c which pick": {
+    "stdout": "second/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|absent, no execute bit|bash -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|absent, no execute bit|sh -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|absent, no execute bit|bash -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|absent, no execute bit|sh -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|absent, no execute bit|pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a project file as interpreter, no execute bit|bash -c pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a project file as interpreter, no execute bit|sh -c pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a project file as interpreter, no execute bit|bash -c pick; echo $?": {
+    "stdout": "SECOND\n0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a project file as interpreter, no execute bit|sh -c pick; echo $?": {
+    "stdout": "SECOND\n0\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a project file as interpreter, no execute bit|bash -c exec pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a project file as interpreter, no execute bit|sh -c exec pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a project file as interpreter, no execute bit|bash -c command -v pick": {
+    "stdout": "second/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a project file as interpreter, no execute bit|sh -c command -v pick": {
+    "stdout": "second/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a project file as interpreter, no execute bit|bash -c which pick": {
+    "stdout": "second/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a project file as interpreter, no execute bit|sh -c which pick": {
+    "stdout": "second/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a project file as interpreter, no execute bit|bash -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a project file as interpreter, no execute bit|sh -c env pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a project file as interpreter, no execute bit|bash -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a project file as interpreter, no execute bit|sh -c echo | xargs pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|a project file as interpreter, no execute bit|pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, no execute bit, alone|bash -c pick": {
+    "stdout": "",
+    "stderr": "bash: line 1: first/pick: Permission denied\n",
+    "status": 126
+  },
+  "fit|CRLF, no execute bit, alone|sh -c pick": {
+    "stdout": "",
+    "stderr": "sh: 1: pick: Permission denied\n",
+    "status": 127
+  },
+  "fit|CRLF, no execute bit, alone|bash -c pick; echo $?": {
+    "stdout": "126\n",
+    "stderr": "bash: line 1: first/pick: Permission denied\n",
+    "status": 0
+  },
+  "fit|CRLF, no execute bit, alone|sh -c pick; echo $?": {
+    "stdout": "127\n",
+    "stderr": "sh: 1: pick: Permission denied\n",
+    "status": 0
+  },
+  "fit|CRLF, no execute bit, alone|bash -c exec pick": {
+    "stdout": "",
+    "stderr": "bash: line 1: /work/first/pick: Permission denied\n",
+    "status": 126
+  },
+  "fit|CRLF, no execute bit, alone|sh -c exec pick": {
+    "stdout": "",
+    "stderr": "sh: 1: exec: pick: Permission denied\n",
+    "status": 126
+  },
+  "fit|CRLF, no execute bit, alone|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, no execute bit, alone|sh -c command -v pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 127
+  },
+  "fit|CRLF, no execute bit, alone|bash -c which pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "fit|CRLF, no execute bit, alone|sh -c which pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "fit|CRLF, then no execute bit|bash -c pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "fit|CRLF, then no execute bit|sh -c pick": {
+    "stdout": "",
+    "stderr": "sh: 1: pick: Permission denied\n",
+    "status": 126
+  },
+  "fit|CRLF, then no execute bit|bash -c pick; echo $?": {
+    "stdout": "126\n",
+    "stderr": "bash: first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 0
+  },
+  "fit|CRLF, then no execute bit|sh -c pick; echo $?": {
+    "stdout": "126\n",
+    "stderr": "sh: 1: pick: Permission denied\n",
+    "status": 0
+  },
+  "fit|CRLF, then no execute bit|bash -c exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "fit|CRLF, then no execute bit|sh -c exec pick": {
+    "stdout": "",
+    "stderr": "sh: 1: exec: pick: Permission denied\n",
+    "status": 126
+  },
+  "fit|CRLF, then no execute bit|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, then no execute bit|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, then no execute bit|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, then no execute bit|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|CRLF, then no execute bit|bash -c env pick": {
+    "stdout": "",
+    "stderr": "env: 'pick': Permission denied\n",
+    "status": 126
+  },
+  "fit|CRLF, then no execute bit|sh -c env pick": {
+    "stdout": "",
+    "stderr": "env: 'pick': Permission denied\n",
+    "status": 126
+  },
+  "fit|CRLF, then no execute bit|bash -c echo | xargs pick": {
+    "stdout": "",
+    "stderr": "xargs: pick: Permission denied\n",
+    "status": 126
+  },
+  "fit|CRLF, then no execute bit|sh -c echo | xargs pick": {
+    "stdout": "",
+    "stderr": "xargs: pick: Permission denied\n",
+    "status": 126
+  },
+  "fit|CRLF, then no execute bit|pick": {
+    "error": "EACCES"
+  },
+  "fit|no execute bit, then CRLF|bash -c pick": {
+    "stdout": "",
+    "stderr": "bash: second/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "fit|no execute bit, then CRLF|sh -c pick": {
+    "stdout": "",
+    "stderr": "sh: 1: pick: not found\n",
+    "status": 127
+  },
+  "fit|no execute bit, then CRLF|bash -c pick; echo $?": {
+    "stdout": "126\n",
+    "stderr": "bash: second/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 0
+  },
+  "fit|no execute bit, then CRLF|sh -c pick; echo $?": {
+    "stdout": "127\n",
+    "stderr": "sh: 1: pick: not found\n",
+    "status": 0
+  },
+  "fit|no execute bit, then CRLF|bash -c exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/second/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "fit|no execute bit, then CRLF|sh -c exec pick": {
+    "stdout": "",
+    "stderr": "sh: 1: exec: pick: Permission denied\n",
+    "status": 126
+  },
+  "fit|no execute bit, then CRLF|bash -c command -v pick": {
+    "stdout": "second/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|no execute bit, then CRLF|sh -c command -v pick": {
+    "stdout": "second/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|no execute bit, then CRLF|bash -c which pick": {
+    "stdout": "second/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|no execute bit, then CRLF|sh -c which pick": {
+    "stdout": "second/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "fit|no execute bit, then CRLF|bash -c env pick": {
+    "stdout": "",
+    "stderr": "env: 'pick': Permission denied\n",
+    "status": 126
+  },
+  "fit|no execute bit, then CRLF|sh -c env pick": {
+    "stdout": "",
+    "stderr": "env: 'pick': Permission denied\n",
+    "status": 126
+  },
+  "fit|no execute bit, then CRLF|bash -c echo | xargs pick": {
+    "stdout": "",
+    "stderr": "xargs: pick: Permission denied\n",
+    "status": 126
+  },
+  "fit|no execute bit, then CRLF|sh -c echo | xargs pick": {
+    "stdout": "",
+    "stderr": "xargs: pick: Permission denied\n",
+    "status": 126
+  },
+  "fit|no execute bit, then CRLF|pick": {
+    "error": "EACCES"
+  },
+  "fit|a directory, then no execute bit|bash -c pick": {
+    "stdout": "",
+    "stderr": "bash: line 1: pick: command not found\n",
+    "status": 127
+  },
+  "fit|a directory, then no execute bit|sh -c pick": {
+    "stdout": "",
+    "stderr": "sh: 1: pick: Permission denied\n",
+    "status": 127
+  },
+  "fit|a directory, then no execute bit|bash -c pick; echo $?": {
+    "stdout": "127\n",
+    "stderr": "bash: line 1: pick: command not found\n",
+    "status": 0
+  },
+  "fit|a directory, then no execute bit|sh -c pick; echo $?": {
+    "stdout": "127\n",
+    "stderr": "sh: 1: pick: Permission denied\n",
+    "status": 0
+  },
+  "fit|a directory, then no execute bit|bash -c exec pick": {
+    "stdout": "",
+    "stderr": "bash: line 1: exec: pick: not found\n",
+    "status": 127
+  },
+  "fit|a directory, then no execute bit|sh -c exec pick": {
+    "stdout": "",
+    "stderr": "sh: 1: exec: pick: Permission denied\n",
+    "status": 126
+  },
+  "fit|a directory, then no execute bit|bash -c command -v pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "fit|a directory, then no execute bit|sh -c command -v pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 127
+  },
+  "fit|a directory, then no execute bit|bash -c which pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "fit|a directory, then no execute bit|sh -c which pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "fit|a directory, then no execute bit|bash -c env pick": {
+    "stdout": "",
+    "stderr": "env: 'pick': Permission denied\n",
+    "status": 126
+  },
+  "fit|a directory, then no execute bit|sh -c env pick": {
+    "stdout": "",
+    "stderr": "env: 'pick': Permission denied\n",
+    "status": 126
+  },
+  "fit|a directory, then no execute bit|bash -c echo | xargs pick": {
+    "stdout": "",
+    "stderr": "xargs: pick: Permission denied\n",
+    "status": 126
+  },
+  "fit|a directory, then no execute bit|sh -c echo | xargs pick": {
+    "stdout": "",
+    "stderr": "xargs: pick: Permission denied\n",
+    "status": 126
+  },
+  "fit|a directory, then no execute bit|pick": {
+    "error": "EACCES"
+  },
+  "fit|own|sh -c pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
   }
 }
