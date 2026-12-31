@@ -3,23 +3,36 @@
  * against the real native `bcrypt@6.0.0` on the host: same inputs, same hashes, same compare.
  */
 import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BCRYPT_SHIM } from './bcrypt-shim.ts';
 
 type Data = string | Buffer;
+type Callback<T> = (error: Error | null | undefined, value: T) => void;
 interface Bcrypt {
   hashSync(data: Data, salt: string | number): string;
   hash(data: Data, salt: string | number): Promise<string>;
+  hash(data: Data, salt: string | number, cb: Callback<string>): void;
   compareSync(data: Data, hash: string): boolean;
   compare(data: Data, hash: string): Promise<boolean>;
+  compare(data: Data, hash: string, cb: Callback<boolean>): void;
 }
 
 const require = createRequire(import.meta.url);
 const native = require('bcrypt') as Bcrypt;
-const shimModule = { exports: {} };
-new Function('require', 'module', 'exports', BCRYPT_SHIM)(require, shimModule, shimModule.exports);
-const shim = shimModule.exports as Bcrypt;
+function loadShim(from: NodeJS.Require): Bcrypt {
+  const module = { exports: {} };
+  new Function('require', 'module', 'exports', BCRYPT_SHIM)(from, module, module.exports);
+  return module.exports as Bcrypt;
+}
+const shim = loadShim(require);
+const viaCallback = <T>(start: (cb: Callback<T>) => void) =>
+  new Promise<T>((resolve, reject) =>
+    start((error, value) => (error ? reject(error) : resolve(value))),
+  );
 
 const SALTS = ['$2b$04$abcdefghijklmnopqrstuu', '$2a$04$abcdefghijklmnopqrstuu'];
 const a = (n: number) => 'a'.repeat(n);
@@ -68,5 +81,61 @@ describe('bcrypt shim vs native bcrypt 6.0.0', () => {
     expect(native.compareSync(data, shim.hashSync(data, 4))).toBe(true);
     expect(await native.compare(data, await shim.hash(data, 4))).toBe(true);
     expect(shim.compareSync(data, native.hashSync(data, 4))).toBe(true);
+  });
+
+  // Native keeps a $2a$ key's length in 8 bits. Unlike bytes: a key of one byte repeated hides it.
+  it.each([254, 255, 256, 257, 300, 325, 326, 327, 511, 600])(
+    'a Buffer of %i unlike bytes hashes and compares as native',
+    async (length) => {
+      const data = Buffer.from(Array.from({ length }, (_, i) => (i * 7 + 1) & 255));
+      for (const salt of SALTS) {
+        const hash = native.hashSync(data, salt);
+        expect(shim.hashSync(data, salt)).toBe(hash);
+        expect(await shim.hash(data, salt)).toBe(hash);
+        expect(shim.compareSync(data, hash)).toBe(true);
+        expect(await shim.compare(data, hash)).toBe(true);
+      }
+    },
+  );
+
+  it.each<[string, Data]>([
+    ['a string', 'example'],
+    ['a Buffer', Buffer.from([0xff, 0, 0x80])],
+  ])('%s hashes and compares through a callback', async (_, data) => {
+    const salt = '$2b$04$abcdefghijklmnopqrstuu';
+    const hash = await viaCallback<string>((cb) => native.hash(data, salt, cb));
+    expect(await viaCallback<string>((cb) => shim.hash(data, salt, cb))).toBe(hash);
+    expect(await viaCallback<boolean>((cb) => shim.compare(data, hash, cb))).toBe(true);
+    expect(await viaCallback<boolean>((cb) => shim.compare('other', hash, cb))).toBe(false);
+  });
+
+  const ENCODER = 'function utf8Array(string) {';
+  it.each([
+    ['no', 'function toUtf8(string) {'],
+    ['two', `${ENCODER} } ${ENCODER}`],
+  ])('over a bcryptjs with %s such encoder a Buffer is refused by name', (_, encoder) => {
+    const root = mkdtempSync(join(tmpdir(), 'bcrypt-shim-'));
+    try {
+      const dir = join(root, 'node_modules/bcryptjs');
+      mkdirSync(dir, { recursive: true });
+      const text = readFileSync(require.resolve('bcryptjs'), 'utf8');
+      // The calls keep a function to call: only the declaration's text differs.
+      const drifted = `${text.replace(ENCODER, encoder)}\n`.replaceAll(
+        'passwordb = utf8Array(',
+        encoder.startsWith(ENCODER) ? 'passwordb = utf8Array(' : 'passwordb = toUtf8(',
+      );
+      writeFileSync(join(dir, 'index.js'), drifted);
+      const over = loadShim(createRequire(join(root, 'x.js')));
+      const salt = '$2b$04$abcdefghijklmnopqrstuu';
+      expect(() => over.hashSync(Buffer.from('a'), salt)).toThrow(
+        expect.objectContaining({
+          name: 'NotImplementedError',
+          message: expect.stringContaining('shadow-registry.bcrypt.buffer'),
+        }),
+      );
+      expect(over.hashSync('a', salt)).toBe(native.hashSync('a', salt));
+    } finally {
+      rmSync(root, { recursive: true });
+    }
   });
 });
