@@ -26,7 +26,11 @@ export interface ModuleLoaderOptions {
 }
 
 export interface ModuleLoader {
-  /** Synchronous Node require, including fully synchronous plain-JS ESM graphs. */
+  /**
+   * Synchronous Node require, including fully synchronous plain-JS ESM graphs. Requires as a new
+   * module at `from` does (Node's `node -e` globals): through a replaced `Module` member, its
+   * `prototype.require` included.
+   */
   require(specifier: string, from?: string): unknown;
   /** Asynchronous import — works for both CJS and ESM. */
   import(specifier: string, from?: string): Promise<Record<string, unknown>>;
@@ -58,12 +62,12 @@ export interface NodeEvalScriptRunner {
   /** Its cache is the program's: `--require` preloads go through it. */
   readonly loader: ModuleLoader;
   run(source: string): unknown;
-  /** The source as Node's `--input-type=module` (or ES module syntax) entry, `<cwd>/[eval1]`. */
-  importModule(source: string): Promise<unknown>;
+  /** The source as Node's `--input-type=module` (or ES module syntax) entry, `<cwd>/[eval1]`; `main`: its `import.meta.main`. */
+  importModule(source: string, main: boolean): Promise<unknown>;
 }
 
 export interface ModuleLoaderCore {
   readonly loader: ModuleLoader;
   runNodeEvalScript(source: string, name?: NodeEvalName, imports?: boolean): unknown;
-  importNodeEvalModule(source: string): Promise<NamespaceBox>;
+  importNodeEvalModule(source: string, main: boolean): Promise<NamespaceBox>;
 }

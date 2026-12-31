@@ -584,6 +584,41 @@ test.describe('GIT file manager', () => {
     await expectShellContains(page, shell, `clipboard-ok-${seq}`);
   });
 
+  test('a folder copy-pasted into itself is refused with the reason (H04)', async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated - chromium only');
+    test.setTimeout(180_000);
+
+    await bootScmFileManager(page);
+    await openSrcFolder(page, OWNER_DURABLE_TIMEOUT);
+
+    const seq = Date.now().toString(36);
+    const dir = `self-${seq}`;
+    const file = `keep-${seq}.txt`;
+    await createExplorerEntry(page, 'src', 'folder', dir);
+    await createExplorerEntry(page, dir, 'file', file);
+
+    await openExplorerContextMenu(page, dir, 'dir');
+    await page.getByRole('menuitem', { name: 'Copy', exact: true }).click();
+    await openExplorerContextMenu(page, dir, 'dir');
+    await page.getByRole('menuitem', { name: 'Paste' }).click();
+    await expect(page.locator('.rf-toast[data-tone="error"]')).toContainText(
+      `cannot copy "/src/${dir}" into itself`,
+      { timeout: 30_000 },
+    );
+
+    const shell = await openShellTerminal(page);
+    // Marker joined at run time: the echoed command line never spells it.
+    await runShellLine(
+      page,
+      shell,
+      `test -f src/${dir}/${file} && test "$(find src/${dir} | wc -l)" -eq 2 && echo self-copy-"refused"-${seq}`,
+    );
+    await expectShellContains(page, shell, `self-copy-refused-${seq}`);
+  });
+
   test('OS upload, single-file download, and drag-move use owner bytes', async ({
     page,
     browserName,
@@ -921,7 +956,11 @@ test.describe('GIT file manager', () => {
       .locator('.rf-row[role="treeitem"][data-kind="dir"]', { hasText: 'src' })
       .first();
     await expect(srcRow).toBeVisible({ timeout: 30_000 });
+    await expect(srcRow).toHaveAttribute('aria-expanded', 'true', { timeout: 3_000 });
     await expect(srcRow).toHaveAttribute('data-git', 'modified', { timeout: 30_000 });
+    await srcRow.click();
+    await expect(srcRow).toHaveAttribute('aria-expanded', 'false');
+    await expect(srcRow).toHaveAttribute('data-git', 'modified');
     await srcRow.click();
     const mainRow = page
       .locator('.rf-row[role="treeitem"][data-kind="file"]', { hasText: 'main.js' })
@@ -1033,7 +1072,11 @@ test.describe('GIT file manager', () => {
     const srcRow = page
       .locator('.rf-row[role="treeitem"][data-kind="dir"]', { hasText: 'src' })
       .first();
+    await expect(srcRow).toHaveAttribute('aria-expanded', 'true', { timeout: 3_000 });
     await expect(srcRow).toHaveAttribute('data-git', 'modified', { timeout: 30_000 });
+    await srcRow.click();
+    await expect(srcRow).toHaveAttribute('aria-expanded', 'false');
+    await expect(srcRow).toHaveAttribute('data-git', 'modified');
     await srcRow.click();
     const mainRow = page
       .locator('.rf-row[role="treeitem"][data-kind="file"]', { hasText: 'main.js' })
@@ -1116,7 +1159,11 @@ test.describe('GIT file manager', () => {
     const srcRow = page
       .locator('.rf-row[role="treeitem"][data-kind="dir"]', { hasText: 'src' })
       .first();
+    await expect(srcRow).toHaveAttribute('aria-expanded', 'true', { timeout: 3_000 });
     await expect(srcRow).toHaveAttribute('data-git', 'modified', { timeout: 30_000 });
+    await srcRow.click();
+    await expect(srcRow).toHaveAttribute('aria-expanded', 'false');
+    await expect(srcRow).toHaveAttribute('data-git', 'modified');
     await srcRow.click();
     const mainRow = page
       .locator('.rf-row[role="treeitem"][data-kind="file"]', { hasText: 'main.js' })

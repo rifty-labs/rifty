@@ -46,10 +46,10 @@ const now = performance.now.bind(performance);
 const afterLeaving = (run: () => void): void => handleCompletion(() => handleCompletion(run));
 
 export class ServerSocket extends Duplex implements MessageSocket {
-  readonly remoteAddress = '127.0.0.1';
-  readonly remoteFamily = 'IPv4';
+  readonly remoteAddress: string;
+  readonly remoteFamily: string;
   readonly remotePort = 0;
-  readonly localAddress = '127.0.0.1';
+  readonly localAddress: string;
   readonly localPort: number;
   /** Set by the server right after, as in Node. */
   server!: EventEmitter;
@@ -85,6 +85,12 @@ export class ServerSocket extends Duplex implements MessageSocket {
     const options = { allowHalfOpen: true, emitClose: false, decodeStrings: false, highWaterMark };
     super(options);
     this.localPort = localPort;
+    // A client by IPv6 has its address in the URL's host (`urlAt`). Any other is `127.0.0.1`: at which
+    // address the server listens is not known (compat `http.md`).
+    const { hostname } = new URL(request.url, 'http://localhost/');
+    const six = hostname === '[::1]' || hostname === '[::]';
+    this.remoteAddress = this.localAddress = six ? '::1' : '127.0.0.1';
+    this.remoteFamily = six ? 'IPv6' : 'IPv4';
     Object.defineProperty(this, refusesTrailers, { value: true });
     this.#request = request;
     this.#answered = answered;

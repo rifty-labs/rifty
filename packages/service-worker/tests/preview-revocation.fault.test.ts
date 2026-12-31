@@ -82,6 +82,7 @@ async function harness({ again = false } = {}) {
     value: {
       serviceWorker: {
         controller: { postMessage: toWorker.postMessage },
+        getRegistration: async () => undefined,
         addEventListener: page.add,
         removeEventListener: page.remove,
       },

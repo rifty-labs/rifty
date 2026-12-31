@@ -150,6 +150,16 @@ for (const coi of [true, false]) {
         expect(await ok(command)).toContain('cloned');
         expect(seen).toEqual(['first GET', 'first POST']);
       }
+      // create-gatsby and @npmcli/git pass their flags after the destination.
+      for (const [dest, argv] of [
+        ['gatsby', ['clone', url, 'gatsby', '--recursive', '--depth=1', '--quiet']],
+        ['npmgit', ['clone', '-b', 'main', url, 'npmgit', '--recurse-submodules', '--depth=1']],
+      ] as const) {
+        const child = `require("node:child_process").execFile("git",${JSON.stringify(argv)},(e,out,err)=>{if(e)throw e;console.log("cloned")})`;
+        expect(await ok(`${set} node -e '${child}'`)).toContain('cloned');
+        expect((await ok(`git -C ${dest} config submodule.active`)).trim()).toBe('.');
+        expect((await ok(`cat ${dest}/a`)).trim()).toBe('cloned');
+      }
       if (sdk) {
         await ok(`git clone ${url} sdk`, { RIFTY_GIT_CORS_PROXY: `${proxy}/sdk` });
         expect(seen).toEqual(['sdk GET', 'sdk POST']);

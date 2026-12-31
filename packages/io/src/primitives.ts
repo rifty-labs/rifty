@@ -79,6 +79,7 @@ export {
   ownsPort,
   portBind,
   portOwner,
+  portProject,
   portTableForWorker,
   takePort,
 } from './port-table.ts';

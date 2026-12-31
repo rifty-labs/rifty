@@ -1,4 +1,4 @@
-import { enqueueMicrotask, queueMicrotask, runReport } from '@riftydev/io/internal';
+import { enqueueMicrotask, queueMicrotask, runReport, runTurn } from '@riftydev/io/internal';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 /**
  * Inner script-execution helper for `child_process.spawn`. Split out of
@@ -18,6 +18,7 @@ import {
   type SignalName,
   type Writable,
   bytesToString,
+  deferPending,
   isBuiltinSpecifier,
   loadBuiltin,
   primordials,
@@ -47,6 +48,7 @@ import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { memoryUsage } from './memory-usage.ts';
 import { enqueueTick, patchPromiseForNextTick } from './next-tick.ts';
+import { childDgram } from './node-sockets/index.ts';
 import { dns, Http2ServerRequest, childDnsModule, createHttp2 } from './null-net-stubs.ts';
 import osModule, { childOsModule } from './os.ts';
 import { createPerfHooks, publishPerformance } from './perf_hooks.ts';
@@ -62,6 +64,7 @@ import {
   NodeProcessExit,
   attachNodeProcessExit,
   dispatchUncaughtException,
+  emitProcessBeforeExit,
   terminateFatal,
 } from './process-lifecycle-events.ts';
 import { defineNodeProcessIdentity, defineNodeProcessRelease } from './process-own-identity.ts';
@@ -644,8 +647,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         overrides.set('node:worker_threads', childThreads);
       }
       if (childWeb) overrides.set('node:stream/web', childWeb);
+      const dgram = childDgram(childProcess, (id) => builtins.get(id));
       const builtins = {
-        get(id: string) {
+        get(id: string): Record<string, unknown> | undefined {
           if (
             id === 'node:http2' &&
             loadBuiltin('http2')?.Http2ServerRequest === Http2ServerRequest
@@ -653,6 +657,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
             http2 ??= createHttp2();
             return http2;
           }
+          if (id === 'node:dgram') return dgram();
           return id === 'node:zlib' && zlibGroup ? getZlib() : overrides.get(id);
         },
       };
@@ -761,15 +766,27 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       });
     }
     if (retired()) return;
-    const drainGuestMicrotasks = (): Promise<void> =>
-      new Promise((resolve) => hostSetTimeout(resolve, 0));
-    await drainGuestMicrotasks();
-    while (holdsLoop()) {
-      await new Promise<void>((resolve) => {
-        wakeLifecycle = resolve;
-      });
-      wakeLifecycle = () => {};
-      if (!retired()) await drainGuestMicrotasks();
+    // Node's run loop: drain, `'beforeExit'`, again while a listener left work or threw a handled error.
+    for (let again = true; again && !retired(); ) {
+      await new Promise<void>((resolve) => hostSetTimeout(resolve, 0));
+      if (holdsLoop()) {
+        await new Promise<void>((resolve) => {
+          wakeLifecycle = resolve;
+        });
+        wakeLifecycle = () => {};
+        continue;
+      }
+      let heard = true;
+      runTurn(() =>
+        invokeGuest(() => {
+          heard = emitProcessBeforeExit();
+          again = false;
+        }),
+      );
+      if (!heard) break;
+      // Behind every job a listener leaves, ahead of all it starts: where Node reads `uv_loop_alive`.
+      await new Promise<void>((resolve) => deferPending(resolve));
+      again ||= holdsLoop();
     }
     // A handled throw interrupts the natural 'exit' emission, not the final status read.
     invokeGuest(() => life.beginNatural());

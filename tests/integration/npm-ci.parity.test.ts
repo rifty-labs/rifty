@@ -15,11 +15,30 @@ import {
   type Published,
   type Run,
   npmBesideRifty,
+  tarballOf,
 } from './fixtures/npm-beside-rifty.ts';
 
 // Hang guard: a row is up to five npm processes.
 vi.setConfig({ testTimeout: 60_000 });
 
+const TELL =
+  'echo "$npm_package_optional|$npm_package_dev|$npm_package_peer|$npm_package_dev_optional" > told';
+const SECRET = 'https://demo:example@example.invalid/archive';
+const TOKEN = `npm_${'a1B2'.repeat(9)}`;
+/** The one that fails has one inside nobody asks for, one beside for itself alone, and one its
+ * carrier needs too. */
+const CARRIER = {
+  dependencies: { shared: '1.0.0' },
+  optionalDependencies: { inside: '1.0.0' },
+  bundleDependencies: ['inside', 'helper', 'shared'],
+  bundled: {
+    inside: {
+      dependencies: { helper: '1.0.0', shared: '1.0.0' },
+      scripts: { install: 'exit 6' },
+      bundled: { within: {} },
+    },
+  },
+};
 const PUBLISHED: Published = {
   plain: { '1.0.0': {}, '1.1.0': {}, '2.0.0': {} },
   host: { '1.0.0': { dependencies: { plain: '^1.0.0' } } },
@@ -36,6 +55,11 @@ const PUBLISHED: Published = {
   },
   scripted: { '1.0.0': { scripts: { postinstall: 'echo made > made.txt' } } },
   broken: { '1.0.0': { scripts: { postinstall: 'exit 3' } } },
+  quiet: { '1.0.0': { scripts: { postinstall: `true ${SECRET}` } } },
+  choosy: { '1.0.0': { engines: { node: '>=99', other: TOKEN } } },
+  telling: {
+    '1.0.0': { scripts: { postinstall: `echo --from=${SECRET}; echo ${SECRET} >&2; exit 4` } },
+  },
   fragile: {
     '1.0.0': { dependencies: { esbuild: '0.28.0' }, scripts: { postinstall: 'exit 4' } },
   },
@@ -47,6 +71,19 @@ const PUBLISHED: Published = {
     },
   },
   inner: { '1.0.0': {} },
+  carrier: { '1.0.0': CARRIER, '1.1.0': CARRIER },
+  // What a bundled package's scripts are told: of one asked for, and of one nobody asks for.
+  told: {
+    '1.0.0': {
+      optionalDependencies: { asked: '1.0.0' },
+      bundleDependencies: ['asked', 'unasked'],
+      bundled: Object.fromEntries(
+        ['asked', 'unasked'].map((name) => [name, { scripts: { postinstall: TELL } }]),
+      ),
+    },
+  },
+  // Its tarball bundles a package the registry does not tell of.
+  silent: { '1.0.0': {} },
   // Its tarball is gone from the registry.
   withdrawn: { '1.0.0': {} },
   // What stands in: bcryptjs, esbuild-wasm from its own tarball; for lightningcss from ^1.23.0.
@@ -73,6 +110,10 @@ beforeAll(async () => {
   beside = await npmBesideRifty(PUBLISHED, {
     'esbuild-wasm@0.28.0': wasm,
     'withdrawn@1.0.0': null,
+    'silent@1.0.0': await tarballOf({
+      ...{ name: 'silent', version: '1.0.0', bundleDependencies: ['unsaid'] },
+      bundled: { unsaid: { scripts: { postinstall: TELL } } },
+    }),
   });
   ({ origin, npm } = beside);
   rifty = beside.riftyOn('coi');
@@ -322,6 +363,76 @@ it('runs the scripts of packages, then of the project, all of them every time', 
   }
 });
 
+it.each(['npm install', 'npm ci'])(
+  "a project script's banner is redacted as npm's, and with json on stderr alone: %s",
+  async (line) => {
+    const scripts = { postinstall: `echo ${SECRET}` };
+    const files =
+      line === 'npm ci' ? await locked({ scripts }) : { 'package.json': manifest({ scripts }) };
+    const banner = ({ output }: Outcome) => output.match(/^> .*$/gm);
+    for (const [npmrc, words] of [
+      ['', line],
+      ['json=true\n', `${line} 2>/dev/null`],
+      ['json=true\n', `${line} >/dev/null`],
+    ]) {
+      const given = { ...files, '.npmrc': npmrc! };
+      const [real, ours] = [await npm(given, words!), await rifty(given, words!)];
+      expect([real.code, ours.code], ours.output).toEqual([0, 0]);
+      expect(banner(ours), ours.output).toEqual(banner(real));
+      expect(banner(real) === null, real.output).toBe(words!.includes('2>'));
+      // The script gets it whole.
+      for (const { output } of [real, ours])
+        expect(output.split('\n').includes(SECRET), output).toBe(!words!.includes(' >'));
+    }
+  },
+);
+
+it.each<[of: string, line: string, code: number, files: Files]>([
+  [
+    'the project',
+    'npm install',
+    3,
+    { 'package.json': manifest({ scripts: { postinstall: `exit 3 # ${SECRET}` } }) },
+  ],
+  [
+    'a package, with what it said',
+    'npm install',
+    4,
+    { 'package.json': manifest({ dependencies: { telling: '1.0.0' } }) },
+  ],
+  [
+    'a member',
+    'cd sub && npm run t',
+    5,
+    {
+      'package.json': manifest({ workspaces: ['sub'] }),
+      'sub/package.json': JSON.stringify({
+        ...{ name: 'sub', version: '1.0.0' },
+        scripts: { t: `exit 5 # ${SECRET}` },
+      }),
+    },
+  ],
+])("the report of a failed script is redacted as npm's: of %s", async (_of, line, code, files) => {
+  const [real, ours] = [await npm(files, line), await rifty(files, line)];
+  const told = ({ output }: Outcome) => output.match(/^.*example\.invalid.*$/gm);
+  expect([real.code, ours.code], ours.output).toEqual([code, code]);
+  expect(told(real)?.join('\n'), real.output).toMatch(/^npm error command sh -c .*demo:\*{3}@/m);
+  expect(told(ours), ours.output).toEqual(told(real));
+});
+
+it("a warning is redacted as npm's: scripts nobody has reviewed, an engine that does not fit", async () => {
+  const files = { 'package.json': manifest({ dependencies: { quiet: '1.0.0', choosy: '1.0.0' } }) };
+  const [real, ours] = [await npm(files, 'npm install'), await rifty(files, 'npm install')];
+  const scripts = ({ output }: Outcome) => output.match(/^npm warn .*postinstall.*$/gm);
+  expect(scripts(real)?.join(), real.output).toContain('https://demo:***@');
+  expect(scripts(ours), ours.output).toEqual(scripts(real));
+  // npm lays the engines out in its own way.
+  for (const { output } of [real, ours]) {
+    expect(output).toMatch(/^npm warn EBADENGINE .*npm_\*{3}/m);
+    expect(output).not.toContain(TOKEN);
+  }
+});
+
 it('a script that fails ends it with that code and leaves no package', async () => {
   const files = await locked({ dependencies: { broken: '1.0.0', plain: '1.0.0' } });
   const [real, ours] = [await npm(files, 'npm ci'), await rifty(files, 'npm ci')];
@@ -329,6 +440,75 @@ it('a script that fails ends it with that code and leaves no package', async () 
   expect([ours.code, ours.installed, ours.record], ours.output).toEqual([3, {}, null]);
   expect(ours.own).toEqual(real.own);
 });
+
+it.each(['npm install', 'npm ci'])(
+  'an optional package bundled in a required one whose script fails leaves alone: %s',
+  async (line) => {
+    const fields = { dependencies: { carrier: '1.0.0', plain: '1.0.0' } };
+    const files = line === 'npm ci' ? await locked(fields) : { 'package.json': manifest(fields) };
+    const [real, ours] = [await npm(files, line), await rifty(files, line)];
+    expect([real.code, ours.code], ours.output).toEqual([0, 0]);
+    expect(Object.keys(real.installed)).toEqual([
+      'node_modules/carrier/index.js',
+      'node_modules/carrier/node_modules/shared/package.json',
+      'node_modules/carrier/package.json',
+      'node_modules/plain/index.js',
+      'node_modules/plain/package.json',
+    ]);
+    expect(ours.installed).toEqual(real.installed);
+    expect(ours.own).toEqual(real.own);
+    expect(ours.record).toEqual(real.record);
+  },
+);
+
+it('[fault: torn-state] it is back when a required package fails after it', async () => {
+  const fields = { dependencies: { carrier: '1.0.0' } };
+  const states = [];
+  for (const project of [await beside.npmProject(), await beside.riftyProject('coi')]) {
+    await project.write({ 'package.json': manifest(fields) });
+    const before = await project.run('npm install --ignore-scripts');
+    const inside = 'node_modules/carrier/node_modules/inside/package.json';
+    expect(before.installed, before.output).toHaveProperty([inside]);
+    const { code, own, installed, record } = await project.run('npm install carrier@1.1.0 broken');
+    expect({ own, installed, record }).toEqual({
+      ...{ own: before.own, installed: before.installed, record: before.record },
+    });
+    states.push({ code, own, installed, record });
+  }
+  expect(states[0]!.code).toBe(3);
+  expect(states[1]).toEqual(states[0]);
+});
+
+it.each(['npm install', 'npm ci'])(
+  "a bundled package's script is told its own marks; of one nobody asks for, every one: %s",
+  async (line) => {
+    const fields = { dependencies: { told: '1.0.0' } };
+    const files = line === 'npm ci' ? await locked(fields) : { 'package.json': manifest(fields) };
+    const [real, ours] = [await npm(files, line), await rifty(files, line)];
+    expect([real.code, ours.code], ours.output).toEqual([0, 0]);
+    const told = ({ installed }: Outcome) =>
+      ['asked', 'unasked'].map((name) => installed[`node_modules/told/node_modules/${name}/told`]);
+    expect(told(real)).toEqual(['1|||\n', '1|1|1|\n']);
+    expect(told(ours)).toEqual(told(real));
+    expect(ours.own).toEqual(real.own);
+  },
+);
+
+it.each(['npm install', 'npm ci'])(
+  'no script runs of a bundled package neither the registry nor the lock tells of: %s',
+  async (line) => {
+    const fields = { dependencies: { silent: '1.0.0' } };
+    const files = line === 'npm ci' ? await locked(fields) : { 'package.json': manifest(fields) };
+    const [real, ours] = [await npm(files, line), await rifty(files, line)];
+    expect([real.code, ours.code], ours.output).toEqual([0, 0]);
+    const unsaid = 'node_modules/silent/node_modules/unsaid';
+    expect(real.installed).toHaveProperty([`${unsaid}/package.json`]);
+    expect(real.installed).not.toHaveProperty([`${unsaid}/told`]);
+    expect(ours.installed).toEqual(real.installed);
+    expect(ours.own).toEqual(real.own);
+    expect(ours.record).toEqual(real.record);
+  },
+);
 
 it("the project's own script that fails ends it with that code and leaves the packages", async () => {
   const scripts = { prepare: 'exit 5' };

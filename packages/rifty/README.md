@@ -192,6 +192,11 @@ them within 10 s. Fix the files in
 bin that never yields (`while (true) {}`) blocks that limit too: set your own timeout and
 `restart`.
 
+`startBin` resolves once the page has the files its preview loads late, or after 5 s of a request that
+hangs. One that does not come rejects it, and a `restart()` that starts the bin again, with the browser's
+error, and every preview answers 502 with it: load the page again, it keeps a failed `import()` until then.
+The bin runs on; `stopResident()` ends it.
+
 Every port a program of the sandbox opens is told, one of a process it started too, so a project
 command has a preview as well:
 
@@ -205,7 +210,9 @@ project.run('npm run dev');
 ```
 
 `ports` holds all that are open now, on each change, and each `previewUrl` is routed by then. It is empty after a
-restart, `stopResident()`, `dispose()` or the program's end. Subscribe before the program starts: there is no
+restart, `stopResident()`, `dispose()` or the program's end; on OPFS storage the flush's wait already holds only a
+child process's (the program's ports go at its stop, ADR-0697; one it binds in the wait is told, and goes at its death;
+beside a project command the stop ends none). Subscribe before the program starts: there is no
 replay. Where `startBin` refuses for want of a preview, the event does not come; where
 `toolchain.dev-hmr` is `degraded` (no Service Worker controls the page) it comes, and its URL does not load.
 Edit its files meanwhile through `project.fs` or `sandbox.fs`: a dev server updates the page.
@@ -739,26 +746,45 @@ relaunches the resident. Both reject overlapping replacement.
 On OPFS storage, `restart()` and `stopResident()` first wait for the files the old
 Worker holds to reach disk, writes no flush covered yet included (`runtime.writeFile`, a
 running resident bin's, one whose `fsync` returned), and only then replace the Worker.
-Two bounds, both counted from the call: the Worker must answer within 1 s (one stuck in synchronous code, `while (true) {}`, or
-still loading its program for a waiting `eval`, is replaced then), and its files get at
-most 30 s in total. `unflushedWrites` is `true` when either bound runs out, storage
-reports a failed write, a project command still runs, a `startBin` launch
-owns the Worker, or the Worker crashed or ended with its bin (`exit` with `reason: 'error'` or
-`'exited'`, also when called from that listener): neither waits for the last two, both replace it at once (a
-project command whose program holds the Worker's thread, a synchronous loop, answers nothing: the
-1 s bound). Memory storage (`ephemeral`, or the
-`preferred` fallback) has nothing to wait for: both replace the Worker at once, as
-before. A `sandbox.fs` write or `runtime.writeFile` sent before the call lands within
-the bounds, unless refused as busy when it arrived (then it never applied); past them
-`unflushedWrites` is `true` (a pending `sandbox.fs` call rejects with `WorkerTerminated`).
-Code still running during the flush (an `eval` awaiting a timer, `runBin`,
-`toolchain.install`/`open`/`applySnapshot`, a resident bin, the one `stopResident()`
-ends included, and its servers answering another realm of the origin) does not hold the Worker: the flush covers what it had written when the flush was asked. With the
-answer the Worker ends itself and frees the storage for the next one, or, with a later write
-or a read under way, is terminated. A call still pending rejects with `WorkerTerminated`, and a write made
-from the flush request to that end (up to the 30 s bound when storage is
-slow) may be lost without counting in `unflushedWrites` (backlog
-`restart-loses-writes-after-flush-answer`).
+Two bounds, both counted from the call: the Worker must answer within 1 s (one stuck in synchronous
+code, `while (true) {}`, or still loading its program for a waiting `eval`, is replaced then), and its
+files get at most 30 s in total. `unflushedWrites` is `true` when either bound runs out, the program is
+still at its calls 1 s after its stop (below), storage reports a failed write, a project command runs at
+the call (also one that ends cleanly meanwhile, everything on disk: what runs beside it is not stopped,
+backlog `restart-loses-writes-after-flush-answer`), a `startBin` launch owns the Worker, or the Worker
+crashed or ended with its bin (`exit` with `reason: 'error'` or `'exited'`, also when called from that
+listener): neither waits for the last two, both replace it at once (a project command whose program
+holds the Worker's thread, a synchronous loop, answers nothing: the 1 s bound). Memory storage
+(`ephemeral`, or the `preferred` fallback) has nothing to wait for: both replace the Worker at once, as
+before. A `sandbox.fs` write or `runtime.writeFile` sent before the call lands within the bounds, unless
+refused as busy when it arrived (then it never applied); past them `unflushedWrites` is `true` (a
+pending `sandbox.fs` call rejects with `WorkerTerminated`). Code still running at the call (an `eval`
+awaiting a timer, `runBin`, `toolchain.install`/`open`/`applySnapshot`, a resident bin, the one
+`stopResident()` ends included) holds the Worker only for the calls it has made that count. What counts:
+an fs call, a read or a write, an async `zlib` call and a call to `@parcel/watcher`, not answered yet; a
+read of stdin that waits and a transferred stream's open port do not. Once its Worker takes the stop (at
+once if idle; after fs calls sent before it; within the 1 s liveness bound) what it had open then
+closes: it stops serving other realms of the origin on those ports and frees them, ends its open
+connections (a request it accepted, its own upload); it prints nothing more; before the flush it ends in
+place, as a process killed by a signal, once a check (a host timer) finds no such call of its own
+unanswered (a write in progress lands, and so does a chain of them it began: a stream, a pipeline,
+writes in a row; meanwhile it runs on, as on main for the whole flush, for up to 1 s: its timers fire,
+its requests go out, a port it opens itself lives till its death and is served and told in `ports`
+(backlog `flush-wait-serves-sibling-realms`), a child it spawns starts (one that asks the fs waits
+unanswered), its own exit or throw ends it as Node's, `'exit'` listeners run; a `runBin` that ends in
+the wait rejects `WorkerTerminated` all the same, its writes saved). The program is given up to 1 s,
+from when its Worker takes the stop, to finish what it began; one with such a call still in flight then
+is ended where it stands: what it had written is saved, the rest is not, and `unflushedWrites` is `true`
+(also where it wrote nothing: a write may follow). `toolchain.install`, `open` and `applySnapshot` are
+not waited for as a chain: they end at the first check, what they wrote is saved, the call rejects, and
+`unflushedWrites` stays `false`. No event tells of the wait but `ports`. From then on it writes nothing
+(a later call does not return), binds and sends nothing; its child processes hear its end as a killed
+parent's (their input ends, one IPC `disconnect`); a call still pending rejects with `WorkerTerminated`,
+never with a result its end made. Its child processes are not ended until the Worker is: during the wait
+a child runs on, its server answers other realms and holds its port (backlog
+`flush-wait-serves-sibling-realms`); a child's write past the stop gets no answer and lands nothing.
+With the flush's answer the Worker ends itself and frees the storage for the next one, or, with a write
+or a read under way, is terminated.
 
 `await sandbox.dispose()` resolves `{unflushedWrites}` (before: `void`). Within the call, as
 before: every method refuses, a call in flight rejects `WorkerTerminated` ("Worker was disposed",
@@ -771,11 +797,9 @@ relaunch), or with a rejecting `beforeStart` callback's own error),
 preview and events stop, and the page sends the Worker nothing new. Then, on OPFS storage, the
 Worker is let go only once its files are on disk, with the bounds, exceptions and window of
 `restart()` above; `unflushedWrites` follows its rules (a `sandbox.fs` or `project.fs` write in flight at the
-call, or a `beforeStart` fs kept and called past it, counts, though nothing may be lost). Until the promise settles the guest's servers still
-answer the origin's other realms (another sandbox, another tab) and keep their ports, as during
-the `restart()`/`stopResident()` wait (usually ms, up to the 30 s bound; backlog
-`flush-wait-serves-sibling-realms`); such a request's write is code running during the flush
-(above): it may be lost without counting. Await `dispose()` before reusing the port or the
+call, or a `beforeStart` fs kept and called past it, counts, though nothing may be lost). The
+program ends before the flush, as in `restart()`: its ports are free within the wait, a child
+process's server still answers until the promise settles. Await `dispose()` before reusing the
 namespace. Memory
 storage and generic mode let the Worker go within the call; generic mode counts no writes and
 resolves `{unflushedWrites: false}` (a `sandbox.fs` call in flight still rejects `WorkerTerminated`

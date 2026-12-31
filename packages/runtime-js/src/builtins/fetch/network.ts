@@ -371,8 +371,9 @@ export function createGuestFetch(
     if (request.body?.source === null) throw new NotImplementedError('fetch.streamingUpload');
     const headers = browserHeaders(url, request.headersList.entriesList);
     const referrer = transportReferrer(request);
+    // `signal` is of the global `AbortController`, a DOM library's too: jsdom < 22.1 has no `throwIfAborted`.
     return holdNetwork(async (release, holdRead, end, owner) => {
-      signal.throwIfAborted();
+      if (signal.aborted) throw signal.reason;
       // HTTP/1 upload streams are not supported by native Chromium fetch.
       // Consume the real JS multipart/body bytes; native never re-encodes them.
       const body =
@@ -380,11 +381,12 @@ export function createGuestFetch(
       if (request.keepalive && body !== undefined && body.byteLength > 65536) {
         throw new NotImplementedError('fetch.keepalive');
       }
+      const sent = browserSignal(signal);
       const response = await nativeFetch(url.href, {
         method: request.method,
         headers,
         body,
-        signal: browserSignal(signal),
+        signal: sent,
         redirect: request.redirect,
         // Node 24 has no HTTP cache, including force-cache/only-if-cached.
         cache: 'no-store',
@@ -395,7 +397,8 @@ export function createGuestFetch(
         referrer,
         referrerPolicy: request.referrerPolicy,
       }).catch((error: unknown) => {
-        // An abort rejects with the caller's reason, whatever it is.
+        // An abort rejects with the caller's reason, whatever it is: none, of a bridged signal too.
+        if (sent.aborted && error === sent.reason) throw signal.reason;
         const refused = browser && !signal.aborted && error instanceof HostTypeError;
         throw refused
           ? new HostTypeError('fetch failed', { cause: noAnswer(url, request, owner) })

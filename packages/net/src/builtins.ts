@@ -11,7 +11,7 @@ import {
   registerNetHandles,
 } from '@riftydev/io';
 import { claimedHandlers, dropClaims, releasePort } from './cross-realm/port-claim.ts';
-import { holdRealm } from './cross-realm/realm-life.ts';
+import { holdRealm, leaveRealm } from './cross-realm/realm-life.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { clientRequestClass } from './http/client-request-class.ts';
 import { request, requestWithAgent } from './http/client.ts';
@@ -193,16 +193,27 @@ export function openProgramNet(): { holdLoop(): boolean; end(): boolean; die(): 
   return {
     holdLoop: () => portsHoldLoop(before),
     /** Closes its ports, those being bound too, and paths. `true`: a request is still open, only the realm's end stops it. */
-    end() {
-      endSockets();
-      const asked = dropClaims(before);
-      for (const [port, { handler }] of registrations) {
-        if (before.has(handler)) continue;
-        releasePort(port);
-        unregisterPort(port);
-      }
-      return asked || openHandles().some((handle) => !before.has(handle));
-    },
+    end: () => endNet(before) || openHandles().some((handle) => !before.has(handle)),
     die: refusePorts,
   };
+}
+
+function endNet(before: ReadonlySet<unknown>): boolean {
+  endSockets();
+  const asked = dropClaims(before);
+  for (const [port, { handler }] of registrations) {
+    if (before.has(handler)) continue;
+    releasePort(port);
+    unregisterPort(port);
+  }
+  return asked;
+}
+
+/**
+ * The realm's program is dead for good (no-COI owner before its final flush): every port, claim, path
+ * and connection goes now; its peers' connections end with the realm's lock, as a killed process's.
+ */
+export function stopServing(): void {
+  endNet(new Set());
+  leaveRealm();
 }

@@ -120,8 +120,10 @@ export async function pushTarget(
     if (/[:/]/.test(place) || place.startsWith('.')) return { url: place, ...sent };
     throw new PushRefusal(notRepository(shown));
   }
-  const urls = all(`remote.${remote}.pushurl`);
-  const [url, second] = urls.length > 0 ? urls : all(`remote.${remote}.url`);
+  // An empty one takes back those before it.
+  const left = (urls: string[]) => urls.slice(urls.lastIndexOf('') + 1);
+  const urls = left(all(`remote.${remote}.pushurl`));
+  const [url, second] = urls.length > 0 ? urls : left(all(`remote.${remote}.url`));
   if (url === undefined) throw new PushRefusal(notRepository(shown));
   if (second !== undefined) throw new NotImplementedError('git.push.remote.urls');
   return { url, remote, ...sent };
