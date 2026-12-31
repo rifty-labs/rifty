@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const passes = "export default { code: 'console.log(1)' };";
+const guest = (code: string) => `export default { code: ${JSON.stringify(code)} };`;
+const passes = guest('console.log(1)');
 let dir: string | undefined;
 
 afterEach(() => {
@@ -45,12 +46,32 @@ it.each([
     "process.on('uncaughtException', () => {}); throw new Error('does not load');",
   ],
   ['a case file exits with 0', passes, 'process.exit(0);'],
+  ['a case exits with 0', passes, guest('process.exit(0)')],
+  [
+    'a case exits with 0 and its exit listener keeps the code',
+    passes,
+    guest('process.on("exit", (code) => { process.exitCode = code }); process.exit(0)'),
+  ],
+  [
+    'a case takes off the exit listeners and exits with 0',
+    passes,
+    guest('process.removeAllListeners("exit"); process.exit(0)'),
+  ],
 ])('fails a run cut short: %s', (_, first, second) => {
   const { status, output } = run({ 'a.case.ts': first, 'b.case.ts': second, 'c.case.ts': passes });
   expect(output).toContain('✓ a.case.ts');
   expect(output).not.toContain('c.case.ts');
   expect(status).toBe(1);
   expect(output).toContain('run cut short: 1 of 3 case(s)');
+});
+
+it('fails a run whose passing case left an exit listener that sets the code to 0', () => {
+  const { status, output } = run({
+    'a.case.ts': guest('process.on("exit", () => { process.exitCode = 0 }); console.log(1)'),
+    'b.case.ts': "export default { code: 'console.log(1)', expected: '2' };",
+  });
+  expect(output).toContain('1 case(s) failed');
+  expect(status).toBe(1);
 });
 
 it('fails the case that leaves a request waiting for a lock, not the one that then hangs', () => {
