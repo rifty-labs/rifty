@@ -55,3 +55,18 @@ describe.each(Object.entries(FIRST))('first request %s, package.json written aft
     expect(ask('me')).toBe('local b');
   });
 });
+
+// A known gap, as before F08: Node holds that `node_modules/late` had no package.json and finds neither
+// (docs/backlog/runtime-js/package-json-kept-as-node.md); one with an `index.js`: the parity case.
+it.each([
+  ['main', '{"main":"lib/i.js"}'],
+  ['exports', '{"exports":"./lib/i.js"}'],
+])('a package with %s installed after a failed require of it is found', (_, manifest) => {
+  const { fs, ask } = program('undefined');
+  expect(() => ask('late')).toThrow("Cannot find module 'late'");
+  fs.loadFixture({
+    '/app/node_modules/late/package.json': manifest,
+    '/app/node_modules/late/lib/i.js': 'module.exports = "late"',
+  });
+  expect(ask('late')).toBe('late');
+});

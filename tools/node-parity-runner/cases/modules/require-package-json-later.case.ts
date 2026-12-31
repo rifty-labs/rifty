@@ -111,6 +111,17 @@ files['project/js/sub/x.js'] = files['project/js/sub/x.cjs'] as string;
 files['project/js/main.cjs'] = `require('./sub/x.js');`;
 files['project/resolved-js/sub/y.js'] = '';
 files['project/resolved-js/main.cjs'] = `require.resolve('./sub/y.js'); require('./sub/x.cjs');`;
+// A package's package.json and the file it names gone while a CommonJS module that `import` took runs.
+Object.assign(files, program('gone', ''), {
+  'project/gone/main.cjs': `import('./body.cjs').then((m) => console.log('gone', m.default.had, m.default.has));`,
+  'project/gone/body.cjs': `exports.had = require('p');
+for (const file of ['package.json', 'a.js']) require('node:fs').rmSync(__dirname + '/node_modules/p/' + file);
+exports.has = require('./in/ask.js').ask('p');`,
+  'project/gone/in/ask.js': 'exports.ask = (request) => require(request);',
+  'project/gone/node_modules/p/package.json': '{"exports":"./a.js"}',
+  'project/gone/node_modules/p/a.js': 'module.exports = "main";',
+  'project/gone/node_modules/p/index.js': 'module.exports = "index";',
+});
 // A package installed after a `require` of it failed.
 Object.assign(files, program('installed', ''));
 files['project/installed/main.cjs'] = `const fs = require('node:fs');
@@ -135,6 +146,7 @@ const runs = [
   'spelled-after',
   'js',
   'resolved-js',
+  'gone',
   'installed',
 ].map((dir) => [`${dir}/main.cjs`]);
 export default mainHookCase(runs, files);

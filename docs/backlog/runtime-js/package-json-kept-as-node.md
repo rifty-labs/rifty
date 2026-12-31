@@ -10,22 +10,22 @@ code: [packages/runtime-js/src/module-loader/resolver.ts]
 
 ## Context
 
-Node v24.16.0 (`internal/modules/package_json_reader`) asks for each `package.json` once and keeps the answer to the end of the program, "none there" too; a broken one is asked for again. rifty keeps the text of one it found while the file is there (a `stat` each time). That there was none it keeps in one place (#1791): on the way from a module that calls its own `require` for a file or a package, not a builtin, to its package (parity `modules/package-json-kept`). Checked against live Node, 2026-12-27.
+Node v24.16.0 (`internal/modules/package_json_reader`) asks for each `package.json` once, by its path as spelled, and keeps the answer to the end of the program, "none there" too; a broken one is asked for again. rifty does the same since #2166 where Node reads one (`package-scope.ts` `readPackageJson`); its own looks are apart and leave nothing. That there was none only `require` keeps: on the way to the asking package and for the `type` of a `.js` (parity `modules/package-json-kept`, `modules/require-package-json-later`). Checked against live Node, 2026-12-31.
 
-After a first load that looked there, Node keeps its answer and rifty has the new one:
+Left: a directory a request names, a package in a `node_modules` and `import` keep no miss. After a first load that looked there, Node keeps its answer and rifty has the new one:
 
 | Written or removed after the first load | Node | rifty |
 |---|---|---|
-| `none/package.json` with `main`, `none/index.js` required before | `index.js` | the `main` |
-| the same file where a directory named `package.json` stood | `index.js` | the `main` |
-| `package.json` removed, its `main` required before | the `main` | `index.js` |
-| `{"type":"module"}` beside a `.js` loaded before that required nothing but builtins; another `.js` there, or in a directory below | CommonJS | ES module |
 | a package put into a `node_modules` that was there, after a failed `require` or `import` of it | not found | loads |
 | a package put into a nearer `node_modules` that was there, after a `require` of the outer one | the outer one | the nearer one |
-| a package's `package.json`, a `.js` of the package loaded before | not found | loads |
-| `package.json` with `main` beside a `.js` that `require` or `import` loaded, or an extensionless file that `import` did; the directory required next, hooks or not | not found | the `main` |
+| `package.json` with `main` beside an extensionless file that `import` loaded; the directory required next, hooks or not | not found | the `main` |
 
 The other way, a reading kept where Node has made none: a `package.json` changed or broken after a `.cjs`, `.mjs` or `.json` beside it was loaded, after `require.resolve`, a replaced `.js` handler or a filled `require.cache`: rifty has the first text, Node the new one.
+
+Two answers of Node that are no package.json: rifty does not take them, and before #2166 was right by chance.
+
+- `Module._pathCache`. `usual`, `spelled`: `createRequire` by `sub/a.cjs` and by `sub/../sub/b.cjs`. `usual.resolve('me', { paths: [sub] })`, `sub/package.json` with `name` `me` and `exports` written, `spelled.resolve('me', { paths: [sub] })`, a relative `resolve` from a third file of `sub`, `sub/package.json` broken, `require('me')` from a fourth. Node: the module's own file, kept by the second `resolve`; rifty: the installed `me`; before #2166: the own file, from a parse of `package.json` gone stale. With hooks as Node.
+- `relativeResolveCache`, with hooks: a relative `require` from `sub`, `sub/package.json` broken, `require('.')` from `sub`, then from `sub/deep/../q.cjs`. Node: `index.js`, then `ERR_INVALID_PACKAGE_CONFIG`; rifty: `index.js` twice, its cache is by the directory normalized; before #2166 both threw, so nothing was kept.
 
 `runtime.eval` runs each program in one realm: one that follows a change of a package's `main` or `type` has the first text, and `require('p')` the first file.
 
