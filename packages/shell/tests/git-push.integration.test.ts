@@ -318,6 +318,7 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
     (r, up) => {
       r.git('config', 'remote.origin.pushurl', '/nowhere');
       r.git('config', '--add', 'remote.origin.pushurl', '');
+      r.git('config', 'remote.other.fetch', '+refs/heads/*:refs/remotes/other/*');
       r.git('config', 'remote.other.pushurl', '/nowhere');
       r.git('config', '--add', 'remote.other.pushurl', '');
       r.git('config', '--add', 'remote.other.pushurl', up.dir);

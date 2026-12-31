@@ -15,7 +15,7 @@ Rare, found in review, each beside git:
 - an invalid boolean (`core.autocrlf = x`) makes git refuse every command and passes here;
 - of several urls of a remote git pushes to all and lists each; here a push is refused (`git.push.remote.urls`) and
   `remote -v` lists the first, from which both fetch;
-- of several `branch.<name>.merge` git pulls all at once; here such a pull is refused (`git.pull.branches`);
+- of several `branch.<name>.merge` git pulls all the server has at once; here the last is pulled, without a word;
 - `core.repositoryformatversion` above 1 or no number stops git; here it passes;
 - `remote remove` leaves `branch.<x>.remote`, `remote.pushDefault` and `refs/remotes/<name>`, which git removes;
 - an escape git does not know (`\d`) makes git refuse the file; here it is taken as written, since rifty wrote
@@ -35,7 +35,7 @@ Rare, found in review, each beside git:
 
 `.git/config.worktree` (`extensions.worktreeConfig`, `git sparse-checkout` turns it on) is read after `.git/config`
 but for `core.ignorecase` (`ignore-rules.ts`) and what isomorphic-git reads itself (`isomorphic-config.ts`:
-`core.autocrlf` in `add`, `status`, `diff`), which skip it. What is wrong with a value of it is said of `.git/config`.
+`core.autocrlf` in `add`, `status`, `diff`, `stash`, `reset`, `rm`), which skip it. What is wrong with a value of it is said of `.git/config`.
 
 ## Direction
 
