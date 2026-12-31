@@ -318,6 +318,7 @@ function createModuleLoaderCore(
       return;
     }
     const resolved = consumePendingResolved(filename);
+    resolver.typeScope(filename, 'require'); // Held from here on.
     if (resolved.refused) throw resolved.refused;
     // An `import` that read the file as CommonJS holds this record (extensionless, `"type": "commonjs"`).
     if (resolved.kind === 'esm' && registry.get(filename) === module && module !== markedMain) {

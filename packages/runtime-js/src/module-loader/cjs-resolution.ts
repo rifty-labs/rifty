@@ -16,6 +16,7 @@ import { invalidArgValue } from '../internal/node-received.ts';
 import { ERR_INVALID_ARG_TYPE, validators } from '../internal/node-validators.ts';
 import { ModuleLoadError } from './errors.ts';
 import { type Requirer, cannotFind, requireStackOf } from './not-found-errors.ts';
+import type { PackageScopeRecord } from './resolved-module-read.ts';
 import { withConditions } from './resolver-profile.ts';
 import type { Resolver } from './resolver.ts';
 
@@ -53,17 +54,19 @@ export function createCjsResolution(
 
   /**
    * `request` from `fromFile`'s package and names, then in `lookup`; undefined where none has it.
-   * `own`: only the module rifty has in place of a package's native binding.
+   * `asking`: `fromFile`'s package. `own`: only the module rifty has in place of a package's native binding.
    */
   function find(
     request: string,
     fromFile: string,
+    asking: PackageScopeRecord | null,
     lookup?: Iterable<string>,
     own = false,
   ): string | undefined {
     try {
       const target = resolver.resolvePath(request, {
         fromFile,
+        asking,
         esm: false,
         lookup,
         ownSearch: own,
@@ -89,7 +92,7 @@ export function createCjsResolution(
     if (known && kept) return known;
     // The resolver would answer the builtin or an `imports` name; Node's looks for a package of it.
     const spelled = isLoaderBuiltin(request) || request[0] === '#' ? `./${request}` : request;
-    const filename = underSet(conditions, () => find(spelled, IN_NO_PACKAGE, searched(dirs)));
+    const filename = underSet(conditions, () => find(spelled, IN_NO_PACKAGE, null, searched(dirs)));
     if (filename === undefined) return false;
     if (kept) Module._pathCache[key] = filename;
     return filename;
@@ -97,7 +100,7 @@ export function createCjsResolution(
 
   /** Node `trySelfParentPath`. */
   const packagePathOf = (parent: ModuleInstance | null | undefined): string | undefined => {
-    if (parent?.filename) return resolve(parent.filename);
+    if (parent?.filename) return parent.filename;
     return parent?.id === '<repl>' || parent?.id === 'internal/preload'
       ? joinPath(getProcessCwd(), '[module]')
       : undefined;
@@ -131,15 +134,16 @@ export function createCjsResolution(
       }
       paths = [...all];
     }
-    const from = packagePathOf(parent);
-    // Node reads the asking package for every request, keeping a package.json found missing as spelled.
-    const keep = !parent?.filename || parent.filename === from;
-    const asking = from === undefined ? null : resolver.scopeOf(from, keep);
+    const askedBy = packagePathOf(parent);
+    const from = askedBy && resolve(askedBy);
+    // Node reads the asking package for every request, by the parent's filename as spelled.
+    const asking = askedBy === undefined ? null : resolver.scopeOf(askedBy, 'require');
     if (asking?.broken) throw asking.broken;
     if (from !== undefined && !/^(?:\/|\.\.?(?:\/|$))/.test(request)) {
       const imports = request[0] === '#';
-      const name = !imports || (parent?.id !== 'internal/preload' && hasImports(from));
-      const own = name && underSet(conditions, () => find(request, from, imports ? undefined : []));
+      const name = !imports || (parent?.id !== 'internal/preload' && asking?.pkg.imports != null);
+      const own =
+        name && underSet(conditions, () => find(request, from, asking, imports ? undefined : []));
       if (own) {
         if (!imports && conditions === defaults)
           Module._pathCache[`${request}\0${paths?.join('\0')}`] = own;
@@ -149,14 +153,10 @@ export function createCjsResolution(
     const filename = Module._findPath(request, paths, isMain, conditions);
     if (filename) return filename;
     const named = from !== undefined && request[0] !== '#';
-    const binding = named && find(request, from, searched(paths ?? []), true);
+    const binding = named && find(request, from, asking, searched(paths ?? []), true);
     if (binding) return binding;
     const stack = requireStackOf(parent as Requirer | null | undefined);
     throw new ModuleLoadError('MODULE_NOT_FOUND', request, cannotFind(request, stack), from, stack);
-  };
-  const hasImports = (file: string): boolean => {
-    const scope = resolver.scopeOf(file);
-    return (scope?.pkg as { imports?: unknown } | undefined)?.imports != null;
   };
 
   return { _resolveFilename, _findPath, _resolveLookupPaths };

@@ -29,9 +29,7 @@ export function moduleReports(
   const isDirectory = (path: string) => vfs.statSyncOrNull(path)?.isDirectory === true;
   const manifest = (directory: string) => {
     const file = `${directory}/package.json`;
-    return vfs.statSyncOrNull(file)?.isFile
-      ? readPackageJson(vfs, createPkgCache(), file)
-      : undefined;
+    return readPackageJson(vfs, createPkgCache(), file);
   };
   const own: ReportedLoader = {
     ...loader,

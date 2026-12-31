@@ -35,7 +35,7 @@ export function createFindPackageJSON(
   const fileOf = (path: string): string => (path.endsWith('/') ? `${path}_` : path);
   /** With none above it Node gives the path itself. */
   const nearest = (path: string): string => {
-    const scope = resolver.scopeOf(fileOf(path));
+    const scope = resolver.scopeOf(fileOf(path), 'import');
     if (scope?.broken) throw scope.broken;
     return scope ? joinPath(scope.dir, 'package.json') : path;
   };
@@ -49,7 +49,7 @@ export function createFindPackageJSON(
         refuseUrl(`./node_modules/${name}/package.json`);
     }
     const from = pathOf(parent.href);
-    const scope = resolver.scopeOf(fileOf(from));
+    const scope = resolver.scopeOf(fileOf(from), 'import');
     if (scope?.broken) throw scope.broken;
     if (scope?.pkg.exports != null && scope.pkg.name === name)
       return joinPath(scope.dir, 'package.json');

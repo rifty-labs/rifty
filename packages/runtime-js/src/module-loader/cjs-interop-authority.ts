@@ -130,7 +130,7 @@ export function createCjsInteropAuthority(options: {
     if (hooked !== undefined) return knownNames(hooked.id) ?? namesInFile(hooked.read());
     let target: ResolvedPath;
     try {
-      target = resolver.resolvePath(specifier, { fromFile: from.id, esm: false });
+      target = resolver.resolvePath(specifier, { fromFile: from.id, esm: false, byModule: true });
     } catch {
       return []; // Node skips one it cannot resolve; a failed read is the import's error.
     }

@@ -266,7 +266,7 @@ export function createHookedLoading(
   const readAhead = new Map<string, CjsLoadState>();
 
   const typeOf = (path: string, route?: 'import' | 'require'): string | undefined => {
-    const scope = isAbsolute(path) ? resolver.scopeOf(path) : null;
+    const scope = isAbsolute(path) ? resolver.typeScope(path, route) : null;
     return route ? packageTypeOf(scope, path, route) : scope?.pkg.type;
   };
   /** A module is its real path; a twin's (`twin-substitution.ts`) is where the twin redirects. */

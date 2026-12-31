@@ -146,3 +146,15 @@ export function pickMainEntry(pkg: PackageJson, useModuleField: boolean): string
   if (useModuleField && pkg.module) return pkg.module;
   return null;
 }
+
+export function substituteStar(node: ExportsField, star: string): ExportsField {
+  if (typeof node === 'string') return node.replace(/\*/g, star);
+  if (Array.isArray(node))
+    return node.map((n) => substituteStar(n, star)) as readonly ExportsField[];
+  if (node === null || typeof node !== 'object') return node;
+  const out: { [key: string]: ExportsField | null } = {};
+  for (const [k, v] of Object.entries(node as { [key: string]: ExportsField | null })) {
+    out[k] = v === null ? null : substituteStar(v, star);
+  }
+  return out;
+}

@@ -183,7 +183,7 @@ export function packageTypeOf(
 export function readResolvedModule(
   vfs: LinkResolvingFsSync,
   resolvedPath: string,
-  findScope: (filePath: string) => PackageScopeRecord | null,
+  findScope: (filePath: string, route?: ModuleRoute) => PackageScopeRecord | null,
   twinHook?: TwinSubstitutionHook,
   route: ModuleRoute = 'require',
   redirected = false,
@@ -193,7 +193,8 @@ export function readResolvedModule(
   const { bytes, path: filePath } = vfs.readFileReal(resolvedPath);
   // Before any other read: no code runs between the read and its lookup.
   const known = precomputed?.(bytes, filePath);
-  const scope = findScope(filePath);
+  // `require` reads it in its `.js` handler, not here.
+  const scope = findScope(filePath, route === 'require' ? undefined : route);
   const type = route === 'require' ? scope?.pkg.type : packageTypeOf(scope, filePath, route);
   // Module format follows the nearest scope. Type markers inherit package ownership.
   let owner = scope;
