@@ -237,7 +237,14 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     Module: function (this: ModuleInstance, id = '', parent?: ModuleInstance | null) {
       this.id = id;
       (this as { path?: string }).path = pathModule.dirname(id);
-      this.exports = {};
+      // Node's `setOwnProperty`: defined over what the receiver has or inherits, not assigned.
+      primordials.ObjectDefineProperty(this, 'exports', {
+        __proto__: null,
+        value: {},
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      } as PropertyDescriptor);
       setModuleParent(this, parent);
       // Node `updateChildren`: any truthy `children`, through the primordial push.
       const siblings = parent?.children;
