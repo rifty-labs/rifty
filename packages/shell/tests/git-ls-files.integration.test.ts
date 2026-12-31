@@ -989,17 +989,11 @@ it('git apply keeps the bytes far from the change', async () => {
       ],
     );
     expect(git.said).toMatchObject([{ code: 0 }, { code: 0 }]);
-    if (name === 'cp1251') {
-      expect(rifty.said[0]).toMatchObject({
-        code: 128,
-        err: expect.stringContaining('git.apply.'),
-      });
-      expect(rifty.index).toBe((await session(start, [['add', name]])).git.index);
-    } else expect(rifty).toEqual(git);
+    expect(rifty).toEqual(git);
   }
 });
 
-it('git apply refuses a patch that is not UTF-8', async () => {
+it('git apply takes a patch that is not UTF-8, as git', async () => {
   const patch = Buffer.concat([
     Buffer.from(made('b/n').replace('+n\n', '+')),
     Buffer.from([0xcf, 0xf0, 10]),
@@ -1009,8 +1003,7 @@ it('git apply refuses a patch that is not UTF-8', async () => {
     [['apply', 'p']],
   );
   expect(git.said).toMatchObject([{ code: 0 }]);
-  expect(rifty.said).toMatchObject([{ code: 128, err: expect.stringContaining('git.apply.') }]);
-  expect(rifty.files.filter((file) => file.startsWith('n '))).toEqual([]);
+  expect(rifty).toEqual(git);
 });
 
 const HEAD = '--- a/x\n+++ b/x\n';
