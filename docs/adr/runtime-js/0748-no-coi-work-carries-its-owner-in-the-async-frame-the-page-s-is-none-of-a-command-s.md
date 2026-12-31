@@ -31,8 +31,10 @@ too once `runtime.eval`'s text is rewritten.
    `captureAsyncContext` puts back what it put over the wrappers (a slot locked: the Worker goes), after an
    eval too; its path that takes the wrappers off (frames on at a program's first read) no no-COI program
    reaches now.
-3. **No owner in the frame = unknown = as before**: the running command's. A command is no key yet: by this
-   rule the outcome is the same; its key comes with its end (an ended owner's work, B18).
+3. **No owner in the frame = unknown = as before**: the running command's. **A command is no key in the frame
+   until B18**: by this rule the outcome is the same. What that leaves the command's: all work without the
+   page's frame, the command's own and the page's (Consequences); an ended command's work, attributed to the
+   command running then (B18 decides it).
 4. **The page's** — a timer, interval or immediate armed in its frame: its own scope (`timers.ts`, `page`),
    holding no process, untouched by a process's end or exit. A server hold (`LoopHandle`, `holdLoop`) made in
    its frame, or for a request from another realm to a server it listens on (`markPageServer` at `listen()`,
@@ -44,12 +46,13 @@ too once `runtime.eval`'s text is rewritten.
 
 Axis "whose work is this", no-COI. Mechanisms in the repo and what this does to them:
 
-| Mechanism | Now |
+| Mechanism | Now (reason; the PR that ends it) |
 |---|---|
 | `captureTimerBoundary` / `clearTimersSince` / `timerOwner`, `scope.boundary` (`timers.ts`) | stays: the rule for unknown and command work; the page's timers left its scope. Goes with the command's key and end (B18) |
-| `openProgramNet`'s `before` snapshot (`builtins.ts`) | stays: unknown servers and holds of before a program (a server the page opens without its frame). Page holds no longer reach it |
+| `openProgramNet`'s `before` snapshot (`builtins.ts`) | stays: unknown servers and holds of before a program (a server the page opens without its frame). Page holds no longer reach it. Goes with creation frames and holds by owner (`no-coi-page-owner-rest`) |
 | `isActiveProcessExiting` in timers, immediates (`timers.ts`, `timers-poll.ts`) | stays for non-page scopes; a page scope is exempt. Goes with the command's end (B18) |
-| `captureAsyncContext` (wrappers' undo per program) | changed: puts a program's slots back where frames were on before it; its off path (and `evals`) is unreached on no-COI, kept with its unit rows (`node-process-globals.test.ts`) |
+| `captureAsyncContext`, frames on at the start (wrappers' undo per program) | changed: puts back what a program put over the wrappers. Reached: no-COI project commands and `runBin` (`captureNodeProcessGlobals`/`-Identity`, its only callers); COI kernel children, in-process `node -e`, the isolate host never call it |
+| `captureAsyncContext`, frames off at the start (takes the wrappers off) and `evals` | **dead**: no shipped path starts a program with frames off and calls it (no-COI turns them on at install); held by `node-process-globals.test.ts` "AsyncLocalStorage of …". Left to review |
 | `portRegistrationOwner` / `bindPortRegistrationOwner` (resident bin's port, by loader-local module) | not merged: an owner around `runNodeEntry` reaches no ES module entry's top level (the loader awaits first; probed: CommonJS yes, ES module none), so Vite's `listen()` would lose it. Merge when the frame is entered around the guest's evaluation (B18) |
 | `assertGuestAlive` / `isGuestDead`, `guestDied` (ADR-0651) | untouched: realm-wide death (B18 rebases on the owner's end) |
 | `captureEventEmitterListenerScope`, `process` listeners | untouched (B13: by owner at `on`) |
@@ -65,8 +68,9 @@ No second cell, no table of ended owners beside `guestDied`, no registry of serv
 - `AsyncLocalStorage` keeps its store after an `await` in `runtime.eval`'s text, and in what it schedules.
 - (-) Frames in `runtime.eval` text with a suspension: columns of the rewritten text (as `eval`/`Function`).
 - (-) On no-COI with a toolchain `Promise.prototype.then`, `queueMicrotask` and the rest are wrapped from the
-  start, before only after a first `AsyncLocalStorage`: a program that compares them with the engine's sees
-  wrappers.
+  start, before only after a first `AsyncLocalStorage`. The engine's slots (`then`, `resolve`, `reject`, `all`,
+  `race`, `any`, `try`, async generator methods) are a `Proxy` of the engine's function: its name, length and
+  `[native code]` (`no-coi-shared-realm.spec.ts` `als-none`); everywhere, COI too, once frames are on.
 - (-) Unknown stays B12: page work the frame does not reach, and holds kept by other counters
   (`backlog/runtime-js/no-coi-page-owner-rest`; compat process.md "The page's work beside a no-COI command").
 - Follow-ups: B18 (an ended owner's work; replaces the boundary, `isActiveProcessExiting`, the resident owner),
