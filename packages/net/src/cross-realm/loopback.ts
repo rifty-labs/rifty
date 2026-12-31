@@ -94,7 +94,7 @@ const MAX_CHUNK_BYTES = 64 * 1024;
  * Sent ahead of the reader, as Node's kernel takes about 2.6 MB for it: a program that gave a smaller
  * answer is done, and its process may end.
  */
-const WINDOW_BYTES = 2.5 * 1024 * 1024;
+export const WINDOW_BYTES = 2.5 * 1024 * 1024;
 
 /** Also of a connection's bytes, at a port or a path. */
 export const exchangeName = (requestId: string): string => `rifty:loopback:${requestId}`;

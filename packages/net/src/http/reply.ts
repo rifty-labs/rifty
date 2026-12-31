@@ -9,6 +9,7 @@ import {
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
+import { WINDOW_BYTES } from '../cross-realm/loopback.ts';
 import { type PortAnswer, type PortHead, headerIn, isInterim } from '../port-exchange.ts';
 import { isHttpToken, parseError } from './client-headers.ts';
 
@@ -67,6 +68,8 @@ export class Reply {
   #given = 0;
   #broken: Error | undefined;
   #ready: ((err?: Error) => void) | undefined;
+  /** Bytes the waiting write left unread. */
+  #unread = 0;
   /** The waiting write whose bytes the reader took. */
   #taken: ((err?: Error) => void) | undefined;
   /** Bytes written since the reader cancelled: it makes no room for them. */
@@ -129,9 +132,9 @@ export class Reply {
     return this.#ready !== undefined;
   }
 
-  /** The reader took all a waiting write gave: it is done in a turn of its own. */
+  /** The reader took all a waiting write gave, and a kernel would have: it is done in a turn of its own. */
   get settling(): boolean {
-    return this.#ready !== undefined && this.#ready === this.#taken;
+    return this.#ready !== undefined && this.#ready === this.#taken && this.#unread <= WINDOW_BYTES;
   }
 
   write(bytes: Uint8Array): void {
@@ -166,7 +169,10 @@ export class Reply {
         ? this.#framing === 'done' || (this.#controller.desiredSize ?? 1) > 0
         : this.#lost < this.#limit;
     if (room) done();
-    else this.#ready = done;
+    else {
+      this.#ready = done;
+      this.#unread = this.#limit - (this.#controller.desiredSize ?? 0);
+    }
   }
 
   /** The connection closed: only an unsized body ends with it. */
