@@ -1,5 +1,5 @@
 import git, { type GitAuth, type FsClient, type ServerRef, type TreeEntry } from 'isomorphic-git';
-import { addPaths } from './add.ts';
+import { addPaths, assertAddable } from './add.ts';
 import { branchUpstream, changeBranch, listBranchEntries } from './branch.ts';
 import { type FileStat, changedFiles, changedPairs } from './changed-files.ts';
 import { assertNothingIn, cloneInto } from './clone.ts';
@@ -130,6 +130,8 @@ export interface Git {
   init(branch?: string): Promise<{ fresh: boolean; gitdir: string }>;
   /** Name many files in one call: each call reads and writes the whole index. */
   add(filepath: string | readonly string[], opts?: { force?: boolean }): Promise<void>;
+  /** Throws `AddRefusal` where git, run in `from`, refuses before staging any; `add` asks it too. */
+  assertAddable(paths: readonly string[], from?: string): Promise<void>;
   remove(filepath: string): Promise<void>;
   status(scope?: { readonly ignored?: boolean }): Promise<StatusEntry[]>;
   commit(args: CommitArgs): Promise<string>;
@@ -512,6 +514,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, disk: OperationFs): Git {
       const paths = typeof filepath === 'string' ? [filepath] : filepath;
       await addPaths(stored.statusFs(), dir, paths, addOpts.force);
     },
+    assertAddable: (paths, from) => assertAddable(statusFs(), dir, paths, from),
     async remove(filepath) {
       await git.remove({ fs, dir, filepath });
     },

@@ -66,3 +66,14 @@ export const ERR_UNSUPPORTED_DIR_IMPORT = importError(
   (path, importer) =>
     `Directory import '${path}' is not supported resolving ES modules imported from ${importer}`,
 );
+
+/** Node `tryPackage`: a package whose `main` names no file, nor has `index`, ends `require`'s search. */
+export function mainNotFound(main: string, packageDir: string, request: string): Error {
+  const error = new Error(
+    `Cannot find module '${main}'. Please verify that the package.json has a valid "main" entry`,
+  ) as Error & { code: string; path: string; requestPath: string };
+  error.code = 'MODULE_NOT_FOUND';
+  error.path = `${packageDir}/package.json`;
+  error.requestPath = request;
+  return error;
+}

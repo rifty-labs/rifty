@@ -233,7 +233,7 @@ function createModuleLoaderCore(
     },
     loadJson: (resolved) => void deps.loadSyncForImport(resolved),
     staticNames: (resolved) => void cjsInterop.staticImportNames(resolved),
-    requested: (directory, request) => reports?.requested(directory, request),
+    reports: () => reports,
   });
   const nodeModule = createLoaderModule({
     globalPaths: resolver.globalPaths,
