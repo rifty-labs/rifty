@@ -172,6 +172,39 @@ describe('runNodeEntry', () => {
     expect(g.__cliEsm).toBe(1);
   });
 
+  // Node 24.16, `node -r ./pre.cjs node_modules/.bin/cli` over npm's links: the same.
+  it.each([
+    ['wrote Module.wrapper', "require('module').wrapper[0] += 'var marker = 1;';", 'number'],
+    [
+      'replaced Module._load',
+      "const M = require('module'); const l = M._load; M._load = function () { return l.apply(this, arguments); };",
+      'undefined',
+    ],
+    [
+      'replaced Module.runMain',
+      "const M = require('module'); const r = M.runMain; M.runMain = function () { return r.apply(this, arguments); };",
+      'undefined',
+    ],
+  ])('runs a .bin launcher after a preload %s', async (_, preload, marker) => {
+    for (const [target, text, printed] of [
+      ['cli.js', 'globalThis.__launched = [__filename, typeof marker];', marker],
+      ['bin.mjs', 'globalThis.__launched = [import.meta.filename, typeof marker];', 'undefined'],
+    ] as const) {
+      const vfs = new MemoryFsSync();
+      setSyncMirror(vfs);
+      vfs.loadFixture({
+        '/proj/pre.cjs': preload,
+        '/proj/node_modules/.bin/cli': `#!/usr/bin/env node\nimport('../widget/${target}');\n`,
+        [`/proj/node_modules/widget/${target}`]: text,
+      });
+      startWith(['-r', '/proj/pre.cjs']);
+      const entryPath = '/proj/node_modules/.bin/cli';
+      await runNodeEntry({ vfs, entryPath, cwd: '/proj', bin: true });
+      expect(g.__launched).toEqual([`/proj/node_modules/widget/${target}`, printed]);
+      Reflect.deleteProperty(g, '__launched');
+    }
+  });
+
   it('runs a Prettier-style CJS bin that builds its ESM importer with Function', async () => {
     const vfs = new MemoryFsSync();
     setSyncMirror(vfs);
