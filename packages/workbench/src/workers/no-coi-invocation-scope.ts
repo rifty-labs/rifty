@@ -24,8 +24,8 @@ export interface NoCoiInvocationScope {
   clearWork(): void;
   /** Ends the processes it started: each releases its hold of the loop before this returns. */
   killChildren(): void;
-  /** To each process it started in its group, and theirs. */
-  signalChildren(signal: SignalName): void;
+  /** The processes it has started by now in its group: the returned call sends the signal to them and theirs. */
+  childrenInGroup(): (signal: SignalName) => void;
   end(): void;
 }
 
@@ -59,10 +59,11 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
   return {
     clearWork,
     killChildren,
-    signalChildren(signal) {
-      for (const { pid } of children())
-        if (!isDetachedChild(globalProcessManager.get(pid)))
-          globalProcessManager.signal(pid, signal, true);
+    childrenInGroup() {
+      const group = children().filter(({ pid }) => !isDetachedChild(globalProcessManager.get(pid)));
+      return (signal) => {
+        for (const { pid } of group) globalProcessManager.signal(pid, signal, true);
+      };
     },
     end() {
       endEnvironment();

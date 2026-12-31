@@ -14,6 +14,7 @@ import '@riftydev/runtime-js';
 // - Stop before the child listens: the child dies of SIGINT (`exit` null 'SIGINT'), status 4;
 // - Stop after the child ended: the parent's listener alone, status 3;
 // - a supervisor that starts its child again unless it is stopping: its listener first, status 0;
+// - a child the parent's listener starts did not get it: it finishes, status 6;
 // - a `detached` child is in a group of its own: it finishes, status 6 (the child's);
 // - a process sees no other process's SIGINT listener: count 0, status 130.
 // Concurrency faults at the Stop boundary: Stop races the child's listener, the child's end, and
@@ -56,6 +57,9 @@ const c = start(); process.on('SIGINT', () => { console.log('parent: SIGINT'); s
 const DETACHING = `const c = require('node:child_process').spawn('node', ['finishes.cjs'], { stdio: 'inherit', detached: true });
 process.on('SIGINT', () => console.log('parent: SIGINT'));
 c.on('exit', (code) => { process.exitCode = code; });`;
+const CLEANING = `const { spawn } = require('node:child_process');
+const c = spawn('node', ['plain.cjs'], { stdio: 'inherit' });
+process.on('SIGINT', () => spawn('node', ['finishes.cjs'], { stdio: 'inherit' }).on('exit', (code, signal) => { console.log('helper ' + code + ' ' + signal); process.exitCode = code; }));`;
 
 function fixture() {
   const fs = new MemoryFsSync();
@@ -73,6 +77,7 @@ function fixture() {
     '/project/supervisor.cjs': SUPERVISOR,
     '/project/finishes.cjs': "console.log('child up'); setTimeout(() => process.exit(6), 200);",
     '/project/detaching.cjs': DETACHING,
+    '/project/cleaning.cjs': CLEANING,
     '/project/ends.cjs': '',
   });
   setSyncMirror(fs);
@@ -179,6 +184,15 @@ describe('no-COI Stop: SIGINT to the command group (fault: Stop races its proces
       status: 'cancelled',
       exitCode: 0,
       stdout: 'child up\nparent: SIGINT\nstopped SIGINT\n',
+    });
+  });
+
+  it('a child its listener starts came after it', { timeout: 10_000 }, async () => {
+    const { run } = fixture();
+    expect(await run('node cleaning.cjs', 'child up')).toEqual({
+      status: 'cancelled',
+      exitCode: 6,
+      stdout: 'child up\nchild up\nhelper 6 null\n',
     });
   });
 

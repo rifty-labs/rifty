@@ -187,7 +187,9 @@ export async function runNoCoiProjectCommand(
     let cutShort = false;
     // A terminal's key reaches the whole group: this process, then its children and theirs.
     const toGroup = (sent: SignalName): void => {
-      const toChildren = (): void => invocation.signalChildren(sent);
+      // Those of now: one its listener starts, to clean up, did not get the key.
+      const signalChildren = invocation.childrenInGroup();
+      const toChildren = (): void => signalChildren(sent);
       try {
         // Node: an exiting process runs no signal listener (its 'exit' jobs may still run).
         if (isNodeProcessExiting(riftyProcess)) toChildren();

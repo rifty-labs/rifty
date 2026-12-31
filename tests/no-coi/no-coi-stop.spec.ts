@@ -577,6 +577,10 @@ const GROUP_DETACHING = `const c = require('node:child_process').spawn('node', [
 process.on('SIGINT', () => console.log('parent: SIGINT'));
 c.on('exit', (code) => { process.exitCode = code; });`;
 const FINISHES = `setTimeout(() => { require('node:fs').writeFileSync('cleanup.txt', 'finished'); process.exit(6); }, 300); console.log('child up');`;
+/** Its listener starts a child to clean up, which came after Stop. */
+const GROUP_CLEANING = `const { spawn } = require('node:child_process');
+spawn('node', ['plain.cjs'], { stdio: 'inherit' });
+process.on('SIGINT', () => spawn('node', ['finishes.cjs'], { stdio: 'inherit' }).on('exit', (code) => { process.exitCode = code; }));`;
 /** No SIGINT listener of its own. */
 const COUNTS = `console.log(process.listenerCount('SIGINT')); setInterval(() => {}, 1000); console.log('up');`;
 const OWN_LISTENER = `process.on('SIGINT', () => process.exit(5)); setInterval(() => {}, 1000); console.log('up');`;
@@ -625,6 +629,7 @@ test("no-COI Stop: a child its parent waits for hears it, the page's listener do
     'plain.cjs': PLAIN_CHILD,
     'detaching.cjs': GROUP_DETACHING,
     'finishes.cjs': FINISHES,
+    'cleaning.cjs': GROUP_CLEANING,
     'ends.cjs': '',
   };
   const node = [
@@ -633,6 +638,7 @@ test("no-COI Stop: a child its parent waits for hears it, the page's listener do
     await groupOnNode(files, 'own.cjs', 'up'),
     await groupOnNode(files, 'supervisor.cjs', 'child up'),
     await groupOnNode(files, 'detaching.cjs', 'child up'),
+    await groupOnNode(files, 'cleaning.cjs', 'child up'),
   ];
   expect(node[0]).toEqual({
     lines: ['child up', 'child: SIGINT', 'parent: SIGINT', 'parent: child exit 5'],
@@ -641,6 +647,7 @@ test("no-COI Stop: a child its parent waits for hears it, the page's listener do
   });
   expect(node[3]?.lines).toEqual(['child up', 'stopped SIGINT']);
   expect(node[4]).toMatchObject({ exitCode: 6, cleanup: 'finished' });
+  expect(node[5]).toMatchObject({ exitCode: 6, cleanup: 'finished' });
   await page.goto('/no-coi-harness.html');
   const rifty = await page.evaluate(
     async ({ root, files }) => {
@@ -670,7 +677,7 @@ test("no-COI Stop: a child its parent waits for hears it, the page's listener do
       };
       const parent = await stopAt('node parent.cjs', 'child up');
       const group = [];
-      for (const name of ['supervisor', 'detaching'])
+      for (const name of ['supervisor', 'detaching', 'cleaning'])
         group.push(await stopAt(`node ${name}.cjs`, 'child up'));
       // The page's, before the commands: it would end neither with 9.
       await sandbox.runtime.eval(
