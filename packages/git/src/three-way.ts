@@ -140,10 +140,9 @@ export async function threeWay(
     if (directoriesOf(path).some((above) => after.has(above))) unsupported.add(path);
   }
   const search = await renameSearch(fs, dir);
-  const risks =
-    search !== 'none' && (wary || (!conflicts.length && !unsupported.size))
-      ? perhapsRenamed(sides, alike, wary, search === 'all')
-      : [];
+  let risks: string[] = [];
+  if (search !== 'none' && wary) risks = perhapsRenamed(sides, alike, search === 'all');
+  else if (search !== 'none' && !conflicts.length && !unsupported.size) risks = movedApart(sides);
   if (wary) for (const path of risks) unsupported.add(path);
   const renameConflicts = wary ? [] : risks;
   return { entries, blobs, conflicts, unsupported: [...unsupported], renameConflicts };
@@ -155,9 +154,6 @@ const isFile = ({ mode }: TreeFile): boolean => mode === 0o100644 || mode === 0o
 const kindOf = ({ mode }: TreeFile): number => mode & 0o170000;
 const directoriesOf = (path: string): string[] =>
   [...path.matchAll(/\//g)].map(({ index }) => path.slice(0, index));
-
-const parentOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
-const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
 /** What `merge.renames`, or `diff.renames` without it, and `merge.directoryRenames` have git look for. */
 async function renameSearch(fs: GitFs, dir: string): Promise<'none' | 'files' | 'all'> {
@@ -199,19 +195,36 @@ function movesOf(base: TreeFiles, side: TreeFiles): Map<string, Move> {
 }
 
 /**
- * Where a rename is sure to stop git though every path merges: a file gone on both sides that one of
- * them moved elsewhere, a new file in a directory the other side moved. By whole files only; of equal
- * ones any may have become any. With `wary` whatever a rename could change.
+ * Files gone on both sides that one of them moved where the other has not: git stops there. By whole files
+ * only; of equal ones any may have become any. What git says of directories is not foreseen.
+ */
+function movedApart([base, ours, theirs]: Sides): string[] {
+  const risks: string[] = [];
+  const other = movesOf(base, theirs);
+  for (const [id, here] of movesOf(base, ours)) {
+    const there = other.get(id);
+    const gone = here.from.filter((path) => !theirs.has(path));
+    const both = here.to.filter((path) => same(ours.get(path), theirs.get(path))).length;
+    // What one side alone has new can all come from what it alone has not.
+    const apart = ({ from, to }: Move) => to.length - both <= from.length - gone.length;
+    if (there && gone.length > both && !(apart(here) && apart(there))) risks.push(...gone);
+  }
+  return risks.sort();
+}
+
+/**
+ * Whatever a rename could change: files gone on both sides, if there is a new one; new files in or below a
+ * directory gone on the other side that has a new one right in it.
  */
 function perhapsRenamed(
   [base, ours, theirs]: Sides,
   alike: string[],
-  wary: boolean,
   directories: boolean,
 ): string[] {
   const added = (files: TreeFiles) => [...files.keys()].filter((path) => !base.has(path));
   const [left, right] = [added(ours), added(theirs)];
   if (!left.length && !right.length) return [];
+  const risks = [...base.keys()].filter((path) => !ours.has(path) && !theirs.has(path));
   // With the same paths gone and new on both sides, git pairs them alike.
   if (
     left.length === right.length &&
@@ -219,96 +232,16 @@ function perhapsRenamed(
     [...base.keys()].every((path) => ours.has(path) === theirs.has(path))
   )
     return [];
-
-  const risks = new Set<string>();
-  const [mine, other] = [movesOf(base, ours), movesOf(base, theirs)];
-  if (wary) {
-    for (const path of base.keys()) if (!ours.has(path) && !theirs.has(path)) risks.add(path);
-  } else {
-    for (const [id, here] of mine) {
-      const there = other.get(id);
-      const gone = here.from.filter((path) => !theirs.has(path));
-      const both = here.to.filter((path) => same(ours.get(path), theirs.get(path))).length;
-      // What one side alone has new can all come from what it alone has not.
-      const apart = ({ from, to }: Move) => to.length - both <= from.length - gone.length;
-      if (there && gone.length > both && !(apart(here) && apart(there)))
-        for (const path of gone) risks.add(path);
-    }
-  }
-
   const inside = (files: TreeFiles) => new Set([...alike, ...files.keys()].flatMap(directoriesOf));
   const had = inside(base);
-  const [hasOurs, hasTheirs] = [inside(ours), inside(theirs)];
-  for (const [side, moves, has, here, there, hasThere] of [
-    [ours, mine, hasOurs, left, right, hasTheirs],
-    [theirs, other, hasTheirs, right, left, hasOurs],
-  ] as const) {
-    if (!directories) break;
-    // git asks where a directory went for a file new right in it. Then it also knows it of the lost
-    // directories below, from the files right in them.
-    const asked = new Set(there.map(parentOf).filter((dir) => had.has(dir) && !has.has(dir)));
-    if (!asked.size) continue;
-    const lost = new Map<string, string[]>();
-    for (const path of there) {
-      let below = false;
-      for (const dir of directoriesOf(path)) {
-        below ||= asked.has(dir);
-        if (!below || !had.has(dir)) continue;
-        const paths = lost.get(dir) ?? [];
-        paths.push(path);
-        lost.set(dir, paths);
-      }
-    }
-    const warn = (dir: string) => {
-      for (const path of lost.get(dir) ?? []) risks.add(path);
-    };
-    if (wary) {
-      for (const dir of lost.keys()) warn(dir);
-      continue;
-    }
-    // Into a directory that itself moved there git moves nothing, and it can have moved unseen.
-    if (here.some((path) => directoriesOf(path).some((dir) => had.has(dir) && !hasThere.has(dir))))
-      continue;
-    const leaving = new Map<string, number>();
-    for (const [path, { oid }] of base)
-      if (!side.has(path) && oid !== EMPTY)
-        leaving.set(parentOf(path), (leaving.get(parentOf(path)) ?? 0) + 1);
-    for (const [dir, places] of placesOf(moves)) {
-      warn(dir);
-      // `a/b/f` as `c/b/f`: `a/b` went to `c/b` and `a` to `c`.
-      for (const place of places.keys())
-        for (let [from, to] = [dir, place]; from && nameOf(from) === nameOf(to); ) {
-          [from, to] = [parentOf(from), parentOf(to)];
-          if (asked.has(from)) warn(from);
-        }
-      // Below a lost directory it also stops at one whose files, all known, went to two places alike.
-      const [most, next] = [...places.values()].sort((a, b) => b - a);
-      const known = [...places.values()].reduce((sum, count) => sum + count, 0);
-      if (most === next && known === leaving.get(dir))
-        for (const name of directoriesOf(dir)) if (asked.has(name)) warn(name);
-    }
-  }
-  return [...risks].sort();
-}
-
-/**
- * Where the files right in a directory are sure to have gone, and how many. Of equal files that went to
- * several places it is sure only that they left.
- */
-function placesOf(moves: ReadonlyMap<string, Move>): Map<string, Map<string, number>> {
-  const all = new Map<string, Map<string, number>>();
-  for (const { from, to } of moves.values()) {
-    if (!from.length || !to.length) continue;
-    const dirs = new Map<string, number>();
-    for (const dir of from.map(parentOf)) dirs.set(dir, (dirs.get(dir) ?? 0) + 1);
-    // Which of them kept its file is open.
-    if (dirs.size > 1 && from.length > to.length) continue;
-    const [place = '', ...more] = new Set(to.map(parentOf));
-    for (const [dir, count] of dirs) {
-      const places = all.get(dir) ?? new Map<string, number>();
-      if (!more.length) places.set(place, (places.get(place) ?? 0) + Math.min(count, to.length));
-      all.set(dir, places);
-    }
-  }
-  return all;
+  const astray = (files: string[], side: TreeFiles) => {
+    const has = inside(side);
+    const asked = new Set(
+      files
+        .map((path) => directoriesOf(path).at(-1) ?? '')
+        .filter((at) => had.has(at) && !has.has(at)),
+    );
+    return files.filter((path) => directoriesOf(path).some((at) => asked.has(at)));
+  };
+  return directories ? [...risks, ...astray(right, ours), ...astray(left, theirs)] : risks;
 }

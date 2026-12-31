@@ -61,90 +61,7 @@ const cases: [string, Change, Change, string][] = [
   ['rename/delete', remove, move, 'a'],
   ['rename/delete', move, remove, 'a'],
   ['rename/rename', move, ({ both }) => both('mv', 'a', 'other'), 'a'],
-  [
-    'file location',
-    ({ both }) => both('mv', 'd/e', 'elsewhere'),
-    async ({ write }) => write('d/new', 'new\n'),
-    'd/new',
-  ],
 ];
-
-const LOCATIONS: [string, Change, Change][] = [
-  [
-    'a new directory in the part that moved',
-    ({ both }) => both('mv', 'x/y', 'moved'),
-    async ({ write }) => {
-      write('x/new', 'new\n');
-      write('x/y/deep/new', 'deep\n');
-    },
-  ],
-  [
-    'a directory whose part below mostly moved with it',
-    async ({ both, write }) => {
-      write('q/y/n', 'n\n');
-      write('q/n', 'nn\n');
-      await both('mv', 'x/y/z', 'q/y/z');
-      await both('mv', 'x/y/z2', 'q/y/z2');
-      await both('mv', 'x/y/z3', 'q/z3');
-      await both('rm', 'x/y/empty');
-    },
-    async ({ write }) => write('x/new', 'new\n'),
-  ],
-  [
-    'a directory whose file has two copies now',
-    async ({ both, write }) => {
-      write('copy/1', 'one\n');
-      await both('mv', 'one/1', 'moved');
-    },
-    async ({ write }) => write('one/new', 'new\n'),
-  ],
-  [
-    'one of two directories of equal files, both moved',
-    async ({ both, write }) => {
-      write('p/n', 'n\n');
-      await both('mv', 'twin/a/f', 'p/1');
-      await both('mv', 'twin/b/f', 'p/2');
-    },
-    async ({ write }) => write('twin/b/new', 'new\n'),
-  ],
-  [
-    'a directory moved with the one below',
-    async ({ both, write }) => {
-      write('q/n', 'n\n');
-      await both('mv', 'x', 'q/x');
-    },
-    async ({ write }) => write('x/new', 'new\n'),
-  ],
-];
-it.each(LOCATIONS)('a new file has another place: %s', async (_, ours, theirs) => {
-  const { oracle, rifty, state } = await diverge(ours, theirs);
-  expect(oracle('merge', 'side').stdout).toContain('CONFLICT (file location)');
-  const before = state();
-  expect((await rifty('merge', 'side')).stderr).toContain('git.merge.rename-conflict');
-  expect(state()).toEqual(before);
-});
-
-it('a new file above a directory that went to two places', async () => {
-  const { oracle, rifty, state } = await diverge(
-    async ({ both, write }) => {
-      write('here/n', 'n\n');
-      write('there/n', 'nn\n');
-      await both('mv', 'x/y/z', 'here/z');
-      await both('mv', 'x/y/z2', 'there/z2');
-      write('third/n', 'nnn\n');
-      await both('mv', 'x/y/z3', 'third/z3');
-      await both('rm', 'x/y/empty');
-    },
-    async ({ write }) => write('x/new', 'new\n'),
-  );
-  expect(oracle('merge', 'side').stdout).toContain('CONFLICT (directory rename split)');
-  const before = state();
-  expect(await rifty('merge', 'side')).toMatchObject({
-    status: 128,
-    stderr: expect.stringContaining('git.merge.rename-conflict'),
-  });
-  expect(state()).toEqual(before);
-});
 
 for (const verb of ['merge', 'cherry-pick']) {
   it.each(cases)(
@@ -361,7 +278,10 @@ it.each([
 });
 
 const RENAME = [move, remove] as const;
-const LOCATION = [cases.at(-1)![1], cases.at(-1)![2]] as const;
+const LOCATION: [Change, Change] = [
+  ({ both }) => both('mv', 'd/e', 'elsewhere'),
+  async ({ write }) => write('d/new', 'new\n'),
+];
 it.each([
   ['merge.renames=false', RENAME, 0],
   ['merge.renames=no diff.renames=true', RENAME, 0],
@@ -371,7 +291,7 @@ it.each([
   ['merge.renames=maybe', RENAME, 128],
   ['merge.directoryRenames=false', RENAME, 1],
   ['merge.directoryRenames=false', LOCATION, 0],
-  ['merge.directoryRenames=conflict', LOCATION, 1],
+  ['merge.directoryRenames=true', RENAME, 1],
   ['merge.renames=false', LOCATION, 0],
 ] as const)('as told by %s (case %#)', async (settings, [ours, theirs], status) => {
   const { oracle, rifty, reread, state } = await diverge(async (repo) => {
@@ -397,6 +317,19 @@ it.each([
 
 /** Conflicts only a comparison by content, or git's order among equal files, can see (`shell/git-merge-renames`). */
 it.each([
+  ['a new file in a directory the other side moved', ...LOCATION, 'file location'],
+  [
+    'a new file above a directory whose files went to two places',
+    async ({ both, write }) => {
+      write('here/n', 'n\n');
+      write('there/n', 'nn\n');
+      await both('mv', 'w/top', 'here/top');
+      await both('mv', 'w/top2', 'there/top2');
+      await both('rm', '-r', 'w/y');
+    },
+    async ({ write }) => write('w/new', 'new\n'),
+    'directory rename split',
+  ],
   ['a file renamed and changed, deleted there', edited, remove, 'rename/delete'],
   [
     'a file renamed and changed, both otherwise there',

@@ -201,7 +201,8 @@ it.each([
     const refused = mine.conflicts.length + mine.unsupported.length > 0;
     const warned = mine.renameConflicts.length > 0;
     seen[real.status ? 'stopped' : 'merged']++;
-    if (real.status && !refused && !warned) missed.push(i);
+    const ofFiles = /CONFLICT \(rename\/(delete|rename)\)/.test(real.stdout);
+    if (ofFiles && !refused && !warned) missed.push(i);
     if (real.status || refused) continue;
     const files = listed(ours);
     for (const [path, entry] of mine.entries) {

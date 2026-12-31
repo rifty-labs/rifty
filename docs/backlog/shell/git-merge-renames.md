@@ -10,37 +10,43 @@ code: [packages/git/src/three-way.ts, packages/git/src/merge.ts]
 
 ## Context
 
-Single merge base, Git 2.53.0. A file renamed on one side and deleted or renamed otherwise on the other, and a new file
-in a directory the other side moved, used to commit without a warning. Now `git.<verb>.rename-conflict` stops them before
-the merge writes. The check knows moves of whole files and what they say of directories. In 23,000 random pairs of branches it refused none of the 10,080 merges that git makes and a merge path
-by path gets right.
+Single merge base, Git 2.53.0. A file moved on one side and deleted or moved elsewhere on the other used to commit without
+a warning. Now `git.<verb>.rename-conflict` stops it before the merge writes. The check knows moves of whole files only.
+In 20,000 random pairs of branches it refused none of the 8,674 merges that git makes and a merge path by path gets right.
 
 What it cannot see merges path by path with 0, where git stops:
 
 | Base | Ours | Theirs | git 2.53.0 | In the commit |
 |---|---|---|---|---|
+| `x/1` | `x` becomes `y` | new `x/new` | file location | `x/new` `y/1` |
+| `x/1` `x/2` | `x/1` becomes `y/1`, `x/2` `z/2` | new `x/new` | directory rename split | `x/new` `y/1` `z/2` |
 | `a` | `a` becomes `m`, a line changed | `a` deleted | rename/delete | `m` |
 | `a` | `a` becomes `m`, a line changed | `a` becomes `n`, a line changed | rename/rename | `m` and `n` |
-| `x/1` `x/2` | `x` becomes `y`, both files changed | new `x/new` | file location | `y/1` `y/2` `x/new` |
-| `x/1` `y/3` | `x/1` becomes `y/1` | new `x/new`, `y/3` deleted | file location | `x/new` `y/1` |
 | `p/LICENSE` `q/LICENSE`, equal | `p` becomes `r`, `q` deleted | `p/LICENSE` deleted | rename/delete | `r/LICENSE` |
 
-The first three need contents compared. In the fourth `y` is gone on the other side: had it moved, git would leave
-`x/new`, and rifty cannot always tell. In the last git pairs equal files in the order it finds them, partly that of a hash
-table (`handle_deferred_entries` in `merge-ort.c`); rifty stops only if no pairing of them suits both sides. A first
-version compared contents and took any pair for possible: in branches that share changes it refused 212 of 1,570 merges
-git makes, over one licence in several packages, and still missed conflicts.
+Directories: a version of the check foretold these two from the files that moved whole. Each review found another rule of
+`merge-ort.c` by which git leaves the directories alone (a swap of two, one inside another, a name already taken), and there
+it refused merges git makes. Renamed and changed files need contents compared. Equal files git pairs in the order it finds
+them, partly that of a hash table (`handle_deferred_entries`); rifty stops only if no pairing of them suits both sides. A
+version that compared contents and took any pair for possible refused 212 of 1,570 merges git makes, over one licence in
+several packages whose branches share changes.
 
-Missed, of the conflicts of renames that merge path by path (3,000 to 5,000 pairs each):
+Missed, of the conflicts of renames that merge path by path (3,000 to 4,000 pairs each):
 
-| Random branches | Missed |
-|---|---|
-| packages with one licence and one-line `index.js` | 68 of 688 |
-| the same, both branches with some changes in common | 202 of 1,138 |
-| other files, changes in common | 41 of 224 |
-| all files much alike, changes in common | 216 of 741 |
-| whole files and directories moved | 28 of 1,679 |
-| directories that often change places | 49 of 2,080 |
+| Random branches | Missed | Of them directories alone |
+|---|---|---|
+| packages with one licence and one-line `index.js` | 237 of 570 | 175 |
+| the same, both branches with some changes in common | 293 of 943 | 107 |
+| other files, changes in common | 128 of 252 | 70 |
+| all files much alike, changes in common | 270 of 696 | 78 |
+| whole files and directories moved | 234 of 1,691 | 225 |
+| directories that often change places | 236 of 1,587 | 222 |
+
+The other way round, git moves a file after its directory and so settles what rifty refuses. Base `a/b/x` `a/k` `a/m`; both
+move `a/b/x` to `a/x`; ours moves `a/m` to `a/b/m`, theirs to `d/m`. Git takes ours back to `a/m`, prints `CONFLICT (file
+location)`, exits 0 and commits `d/m`. With `merge.directoryRenames=true` also: base `a/f` `c/k`, ours `b/f` `b/k`, theirs
+`c/f` `c/k`; git commits `b/f` alone. Before the check rifty committed both names in either. 5 of 27,500 pairs, with `true`
+109 of 13,500.
 
 In a base with `f`, `d/e` and more:
 
