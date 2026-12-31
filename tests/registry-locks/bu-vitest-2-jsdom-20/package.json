@@ -1,0 +1,10 @@
+{
+  "name": "foreign-abort-signal",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "vitest run" },
+  "devDependencies": {
+    "jsdom": "20.0.3",
+    "vitest": "2.1.9"
+  }
+}

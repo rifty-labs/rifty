@@ -1,0 +1,1 @@
+{ "name": "abort-controller-tree", "private": true, "dependencies": { "abort-controller": "3.0.0" } }

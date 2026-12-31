@@ -1,0 +1,48 @@
+/**
+ * Stall at the network boundary under another class as the global `AbortController`
+ * (`foreign-abort-signal.ts`): a server that answers nothing, or one piece of its body, and the
+ * caller's abort. The request's own signal is the foreign one; the abort ends the request, the body,
+ * and the connection, as in Node.
+ */
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { runInNode } from '../../src/run-in-node.ts';
+import { runInRifty } from '../../src/run-in-rifty.ts';
+import { FOREIGN_CLASSES, foreignSignalProgram, outsideServer } from './foreign-abort-signal.ts';
+
+vi.setConfig({ testTimeout: 30_000 });
+
+let outside: Awaited<ReturnType<typeof outsideServer>>;
+beforeAll(async () => {
+  outside = await outsideServer();
+});
+afterAll(() => outside.close());
+
+const ROWS = `
+  await row(where + ' aborted at the head', () => text(base + '/hang', { signal: later(Native) }));
+  await row(where + ' aborted in the body', () => text(base + '/half', { signal: later(Native) }));
+  await row(where + ' timeout in the body', () => text(base + '/half', { signal: NativeSignal.timeout(80) }));
+  await row(where + ' a Request aborted in the body', () => text(new Request(base + '/half', { signal: later(Native) })));
+`;
+
+/** Its stdout and what the outside server saw of each request's end. */
+async function run(on: typeof runInNode, both: Parameters<typeof runInNode>[0]) {
+  outside.closed.length = 0;
+  const out = await on(both);
+  await vi.waitFor(() => expect(outside.closed).toHaveLength(4));
+  return { out, outside: [...outside.closed].sort() };
+}
+
+it.each(FOREIGN_CLASSES)(
+  'an abort with %s as the global AbortController ends a stalled fetch as in Node',
+  async (_name, classes) => {
+    const both = foreignSignalProgram(classes, outside.base, ROWS);
+    const node = await run(runInNode, both);
+    expect(node.outside).toEqual([
+      '/half closed false',
+      '/half closed false',
+      '/half closed false',
+      '/hang closed false',
+    ]);
+    expect(await run(runInRifty, both)).toEqual(node);
+  },
+);
