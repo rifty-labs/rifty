@@ -170,7 +170,7 @@ const WORKSPACE_CSS_SOURCE = `body {
 }
 
 h1 {
-  font-size: clamp(21px, 7.4vw, 36px);
+  font-size: clamp(18px, 7.4vw, 36px);
   line-height: 1.18;
   letter-spacing: -0.04em;
   margin: 0 0 12px;
