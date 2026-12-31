@@ -19,7 +19,7 @@ Found in #2207's review (E04). All in `twin-cache-disk.fault.test.ts`, all on `v
 
 - on `main` before #2207 (`03edf5bf6d`): "gives a disk that never answers up at five minutes", the only row;
 - since #2207 also: "… at five minutes from the ask, its report included", "answers at five minutes though the
-  package has landed…".
+  package has landed…", and the give-up in "neither waits on a disk given up…", "does not wait on a cache given up…".
 
 The rows on the real clock hold the neighbours, not the bound: a write past its report time is waited for,
 and closing the project ends the wait. So a real timer that fires late, early or never leaves every row green.

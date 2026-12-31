@@ -32,7 +32,7 @@ A `big` refused before the package is no such case: it is left out of the first 
 
 #2207 tried three (halves; smallest first, removals last; whole groups of batches that share a path) and took
 them back: each lost, on the real store, what one batch keeps. Rows "keeps the only copy of a big file" and
-"keeps on the disk a big file" hold the first three points, "ends on a moved directory" the sixth. Each has the big file on the disk and no room for its copy:
+"keeps on the disk a big file" hold the first three points and the fifth, "ends on a moved directory" the sixth. Each has the big file on the disk and no room for its copy:
 
 - moved; copied, then removed; rotated (moved, a small new file at the old name); copied, then emptied;
 - moved with its directory, a link or a directory made at the old name;
