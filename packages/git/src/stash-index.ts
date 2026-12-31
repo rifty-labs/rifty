@@ -3,14 +3,16 @@ import git, { type WalkerEntry } from 'isomorphic-git';
 import { GitIndexManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
 import { StashRefusal } from './errors.ts';
-import type { GitFs } from './fs-adapter.ts';
+import type { GitFs, GitStat } from './fs-adapter.ts';
 import { lineDiff } from './line-diff.ts';
 import { isBinary, mergeLines } from './line-merge.ts';
 import { type Entry, changedPaths, same } from './switch-tree.ts';
 import { NO_FILE, parentsOf } from './worktree-entry.ts';
 
 type Repo = { fs: GitFs; gitdir: string; dir: string };
-export type IndexEdits = Map<string, Entry | undefined>;
+/** `stat`: of the file just written for the entry. */
+type Staged = Entry & { readonly stat?: GitStat | false };
+export type IndexEdits = Map<string, Staged | undefined>;
 const access = (repo: Repo) => ({ fs: new FileSystem(repo.fs), gitdir: repo.gitdir, cache: {} });
 const read = async (repo: Repo, { oid }: Entry) => (await git.readBlob({ ...repo, oid })).blob;
 
@@ -103,8 +105,8 @@ export async function writeStaged(repo: Repo, edits: IndexEdits, conflicts: Conf
     for (const [filepath, file] of edits) {
       index.delete({ filepath });
       const stages = conflicts.get(filepath);
-      const insert = ({ oid, mode }: Entry, stage: number) =>
-        index.insert({ filepath, oid, stats: { ...NO_FILE, mode }, stage });
+      const insert = ({ oid, mode, stat }: Staged, stage: number) =>
+        index.insert({ filepath, oid, stats: { ...(stat || NO_FILE), mode }, stage });
       if (stages) stages.forEach((f, i) => insert(f, i + 1));
       else if (file) insert(file, 0);
     }
