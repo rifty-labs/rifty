@@ -193,7 +193,7 @@ export async function runNoCoiProjectCommand(
       try {
         // Node: an exiting process runs no signal listener (its 'exit' jobs may still run).
         if (isNodeProcessExiting(riftyProcess)) toChildren();
-        else raiseGroupSignal(riftyProcess, sent, invocation.signalListenersBefore, toChildren);
+        else raiseGroupSignal(riftyProcess, sent, toChildren);
       } catch {
         // No listener: the process ended there, as Node's, without `'exit'`. What is left of an
         // entry suspended there may run before `onNodeProcessEnd` looks.

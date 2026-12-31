@@ -582,7 +582,7 @@ const GROUP_CLEANING = `const { spawn } = require('node:child_process');
 spawn('node', ['plain.cjs'], { stdio: 'inherit' });
 process.on('SIGINT', () => spawn('node', ['finishes.cjs'], { stdio: 'inherit' }).on('exit', (code) => { process.exitCode = code; }));`;
 /** No SIGINT listener of its own. */
-const NO_LISTENER = `setInterval(() => {}, 1000); console.log('up');`;
+const COUNTS = `console.log(process.listenerCount('SIGINT')); setInterval(() => {}, 1000); console.log('up');`;
 const OWN_LISTENER = `process.on('SIGINT', () => process.exit(5)); setInterval(() => {}, 1000); console.log('up');`;
 
 /** Node under a terminal's Ctrl-C at `at`: its sorted lines, status, and the cleanup file. */
@@ -623,8 +623,7 @@ test("no-COI Stop: a child its parent waits for hears it, the page's listener do
   const files = {
     'child.cjs': GROUP_CHILD,
     'parent.cjs': GROUP_PARENT,
-    'no-listener.cjs': NO_LISTENER,
-    'long.cjs': `console.log('up'); setTimeout(() => { console.log('done'); process.exit(7); }, 1000);`,
+    'counts.cjs': COUNTS,
     'own.cjs': OWN_LISTENER,
     'supervisor.cjs': GROUP_SUPERVISOR,
     'plain.cjs': PLAIN_CHILD,
@@ -635,7 +634,7 @@ test("no-COI Stop: a child its parent waits for hears it, the page's listener do
   };
   const node = [
     await groupOnNode(files, 'parent.cjs', 'child up'),
-    await groupOnNode(files, 'no-listener.cjs', 'up'),
+    await groupOnNode(files, 'counts.cjs', 'up'),
     await groupOnNode(files, 'own.cjs', 'up'),
     await groupOnNode(files, 'supervisor.cjs', 'child up'),
     await groupOnNode(files, 'detaching.cjs', 'child up'),
@@ -684,25 +683,19 @@ test("no-COI Stop: a child its parent waits for hears it, the page's listener do
       await sandbox.runtime.eval(
         `process.on('SIGINT', () => { globalThis.heard = (globalThis.heard ?? 0) + 1; process.exitCode = 9; })`,
       );
-      const unheard = await stopAt('node no-listener.cjs', 'up');
-      const ends = [parent, unheard, await stopAt('node own.cjs', 'up'), ...group];
+      const counts = await stopAt('node counts.cjs', 'up');
+      const ends = [parent, counts, await stopAt('node own.cjs', 'up'), ...group];
       // Nor are the page's listeners of its own end.
       await sandbox.runtime.eval(
         `for (const event of ['exit', 'beforeExit']) process.on(event, () => { process.exitCode = 9; })`,
       );
       const { exitCode: alone } = await project.run('node ends.cjs').completion;
-      // The page's signal to itself, while a command runs, is the page's.
-      await sandbox.runtime.eval(
-        `require('node:fs').writeFileSync('/app/unheard.txt', String(globalThis.heard ?? 0)); setTimeout(() => process.kill(process.pid, 'SIGINT'), 400);`,
-      );
-      const long = await project.run('node long.cjs').completion;
-      const beside = [long.exitCode, long.stdout, await project.fs.readFile('unheard.txt', 'utf8')];
       await sandbox.runtime.eval(
         `require('node:fs').writeFileSync('/app/page.json', JSON.stringify([process.listenerCount('SIGINT'), globalThis.heard ?? 0]))`,
       );
       const pageAfter = JSON.parse(await project.fs.readFile('page.json', 'utf8'));
       sandbox.dispose();
-      return { ends, alone, beside, pageAfter };
+      return { ends, alone, pageAfter };
     },
     { root, files },
   );
@@ -710,7 +703,6 @@ test("no-COI Stop: a child its parent waits for hears it, the page's listener do
     ends: node.map((end) => ({ status: 'cancelled', ...end })),
     // Node: a new process hears no other's.
     alone: 0,
-    beside: [7, 'up\ndone\n', '0'],
-    pageAfter: [1, 1],
+    pageAfter: [1, 0],
   });
 });

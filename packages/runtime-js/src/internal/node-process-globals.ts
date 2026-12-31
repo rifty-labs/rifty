@@ -1,3 +1,4 @@
+import { isSignalName } from '@riftydev/io';
 import { captureAsyncContext } from '@riftydev/io/internal';
 import { captureStackHook, isStackProjectionOf } from './error-stack-hook.ts';
 import { returnSpawnMethods } from './spawn-methods.ts';
@@ -128,6 +129,10 @@ export function captureNodeProcessGlobals(
   };
 }
 
+/** What Node emits as a process ends: the one that ends hears it, never another. */
+const endsProcess = (event: PropertyKey): boolean =>
+  event === 'exit' || event === 'beforeExit' || isSignalName(event);
+
 /** runBin shares these slots but keeps its console require and Error lifetime. */
 export function captureNodeProcessIdentity(process: object) {
   const restore = captureSlots(process, 'process');
@@ -136,11 +141,11 @@ export function captureNodeProcessIdentity(process: object) {
   const events: unknown = table?.value;
   if (table && events && typeof events === 'object') {
     const copy: Record<PropertyKey, unknown> = Object.assign(Object.create(null), events);
-    // The page's listeners of its own end are not this process's. Those of an error or a signal stay:
-    // whose it is, the page's or the command's, is not told apart yet
+    // The page's listeners of its own end are not this process's. Those of an error stay: whose the
+    // error is, the page's or the command's, is not told apart yet
     // (`backlog/distribution/no-coi-command-unhandled-rejection-exit`).
     for (const key of ownKeys(copy)) {
-      if (key === 'exit' || key === 'beforeExit') reflectDeletePropertyPrimordial(copy, key);
+      if (endsProcess(key)) reflectDeletePropertyPrimordial(copy, key);
       else if (Array.isArray(copy[key])) copy[key] = copy[key].slice();
     }
     table.value = copy;

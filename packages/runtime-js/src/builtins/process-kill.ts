@@ -91,8 +91,6 @@ export function createKill(host: KillHost): (pid: number, signal?: string | numb
   };
 }
 
-type Listener = (...args: unknown[]) => void;
-
 interface SignalEmitter {
   emit(event: string, ...args: unknown[]): boolean;
   listenerCount(event: string): number;
@@ -126,7 +124,6 @@ export function admittedFrame(frame: IpcFrame, exiting: boolean): IpcFrame | nul
 
 export interface ProcessSignalsHost {
   readonly process: SignalEmitter & {
-    rawListeners(event: string): Listener[];
     readonly pid: number;
     on(event: string, listener: (event: unknown) => void): unknown;
   };
@@ -150,19 +147,24 @@ export interface ProcessSignalsHost {
 
 const signalsOf = new WeakMap<object, ProcessSignals>();
 
-/** {@link ProcessSignals.raiseGroup} of `process`. */
+/**
+ * The terminal's signal to a `process` whose children this realm signals itself: `toChildren` runs
+ * right after its listener (thrown or not), as `SignalDelivery.tree` has it: a supervisor hears the
+ * signal before it sees a child end.
+ */
 export function raiseGroupSignal(
   process: object,
-  ...group: Parameters<ProcessSignals['raiseGroup']>
-) {
-  signalsOf.get(process)?.raiseGroup(...group);
+  signal: SignalName,
+  toChildren: () => void,
+): void {
+  signalsOf.get(process)?.raise(signal, toChildren);
 }
 
 /** A NodeProcess's signals: what it sends, what its listeners take, the default action. */
 export class ProcessSignals {
   readonly #host: ProcessSignalsHost;
-  /** Node's signal handle calls back in the store its first listener was added in. */
-  readonly #frames = new Map<SignalName, object | null>();
+  /** Node's signal handle calls back in the store its first listener was added in; by listener table. */
+  readonly #frames = new WeakMap<object, Map<SignalName, object | null>>();
   readonly kill: ReturnType<typeof createKill>;
   /** Node's `process.abort`: no listener hears it, `SIGIOT`'s neither. */
   readonly abort = (): void => {
@@ -181,7 +183,7 @@ export class ProcessSignals {
     signalsOf.set(host.process, this);
     this.kill = createKill({
       ownPid: () => (host.isThread() ? null : host.process.pid),
-      raise: (signal) => this.#raise(signal),
+      raise: (signal) => this.raise(signal),
       send: (pid, signal) => host.table().signal(pid, signal),
     });
   }
@@ -198,7 +200,18 @@ export class ProcessSignals {
 
   /** Caught when sent, as in Node: nothing happens if its last listener has gone since. */
   #emit(signal: SignalName): void {
-    emitSignal(this.#host.process, signal, this.#frames);
+    emitSignal(this.#host.process, signal, this.#framesNow());
+  }
+
+  /** A command run in place has a table of its own (`captureNodeProcessIdentity`), and its frames. */
+  #framesNow(): Map<SignalName, object | null> {
+    const table: object = Reflect.get(this.#host.process, '_events');
+    let frames = this.#frames.get(table);
+    if (frames === undefined) {
+      frames = new Map();
+      this.#frames.set(table, frames);
+    }
+    return frames;
   }
 
   /** Node's `startListeningIfSignal` / `stopListeningIfSignal`: tells the kernel what is caught. */
@@ -213,7 +226,7 @@ export class ProcessSignals {
     process.on('newListener', (event) => {
       if (!isSignalName(event)) return;
       if (event === 'SIGKILL' || event === 'SIGSTOP') throw errno('EINVAL', 'uv_signal_start');
-      if (process.listenerCount(event) === 0) this.#frames.set(event, asyncContext.c);
+      if (process.listenerCount(event) === 0) this.#framesNow().set(event, asyncContext.c);
       publish(caught | signalBit(event));
     });
     process.on('removeListener', (event) => {
@@ -221,63 +234,25 @@ export class ProcessSignals {
     });
   }
 
-  /**
-   * The terminal's signal to a command run in place, whose children this realm signals itself.
-   * `others`: the listeners there before it, the page's: neither run nor counted. `toChildren` runs
-   * right after its own listeners (thrown or not), as `SignalDelivery.tree` has it: a supervisor hears
-   * the signal before it sees a child end; one signal after another, the children too.
-   */
-  raiseGroup(
-    signal: SignalName,
-    others: ReadonlyMap<string, readonly Listener[]>,
-    toChildren: () => void,
-  ): void {
-    const { process } = this.#host;
-    const own = (name: SignalName): Listener[] => {
-      const theirs = [...(others.get(name) ?? [])];
-      return process.rawListeners(name).filter((listener) => {
-        const at = theirs.indexOf(listener);
-        if (at !== -1) theirs.splice(at, 1);
-        return at === -1;
-      });
-    };
-    const caught = signalNames(signal).some((name) => own(name).length > 0);
-    if (!caught && !isIgnoredByDefault(signal)) {
-      try {
-        this.#unheard(signal);
-      } finally {
-        toChildren();
-      }
-      return;
-    }
-    const hear = (name: SignalName): void => {
-      if (!others.has(name)) process.emit(name, name, SIGNALS[name]);
-      else for (const run of own(name)) Reflect.apply(run, process, [name, SIGNALS[name]]);
-    };
-    setTimeout(() => {
-      try {
-        if (caught)
-          for (const name of signalNames(signal))
-            runInFrame(this.#frames.get(name) ?? null, hear, null, [name]);
-      } finally {
-        toChildren();
-      }
-    }, 0).unref();
-  }
-
-  #raise(signal: SignalName): void {
+  raise(signal: SignalName, then = (): void => {}): void {
     if (!catches(this.#host.process, signal)) {
-      this.#unheard(signal);
+      // Node writes at its own `kill` of itself, and not at `abort`.
+      if (!isIgnoredByDefault(signal)) endCoverage(this.#host.process);
+      try {
+        this.#defaultAction(signal);
+      } finally {
+        then();
+      }
       return;
     }
     // As Node's, it waits for the event loop, and the loop does not wait for it.
-    setTimeout(() => this.#emit(signal), 0).unref();
-  }
-
-  #unheard(signal: SignalName): void {
-    // Node writes at its own `kill` of itself, and not at `abort`.
-    if (!isIgnoredByDefault(signal)) endCoverage(this.#host.process);
-    this.#defaultAction(signal);
+    setTimeout(() => {
+      try {
+        this.#emit(signal);
+      } finally {
+        then();
+      }
+    }, 0).unref();
   }
 
   #defaultAction(signal: SignalName): void {
