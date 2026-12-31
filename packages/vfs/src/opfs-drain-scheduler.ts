@@ -52,7 +52,6 @@
  *   {@link REPLICA_REFUSED_MAX_MS}) ms from the last; a landing resets it.
  */
 
-import { DrainDirHandleCache } from './opfs-drain-dir-handles.ts';
 import { dirnameNormalized } from './path.ts';
 
 export type PersistOperationKind = 'write' | 'mkdir' | 'rm' | 'rename';
@@ -147,37 +146,16 @@ interface ScheduledOp {
   ) => void;
 }
 
-/** A promise and its resolve; an executor's throw (end of the stack, E07) would reject it unseen. */
-function deferred<T>() {
-  let resolve: ((value: T | PromiseLike<T>) => void) | undefined;
-  const promise = new HostPromise<T>((settle) => {
-    resolve = settle;
-  });
-  if (resolve) return { promise, resolve };
-  promise.catch(() => {}); // its rejection is this throw
-  throw new RangeError('Maximum call stack size exceeded');
-}
-
 function resetReporting(op: ScheduledOp): void {
-  const { promise, resolve } = deferred<void>();
   op.reportingSettled = false;
-  op.reporting = promise;
-  op.settleReporting = () => {
-    if (op.reportingSettled) return;
-    op.reportingSettled = true;
-    resolve();
-  };
+  op.reporting = new HostPromise<void>((resolve) => {
+    op.settleReporting = () => {
+      if (op.reportingSettled) return;
+      op.reportingSettled = true;
+      resolve();
+    };
+  });
 }
-
-/** Stack the calls after a commit's first store need (E07: built-ins check the stack too, and a handler
- * put on a rejected promise wakes the host's hook): a commit starts past {@link room}, so a throw at the
- * end of the stack comes before it. Argument slots (2 KB, observed enough in Node 24 and Chromium 148),
- * pushed by the call itself: no tier folds them away, as it does a pure recursion. Exported for its test. */
-export const COMMIT_ROOM = new Array<number>(256).fill(0);
-const nothing = () => {};
-const room = (slots: readonly number[]) => Reflect.apply(nothing, undefined, slots);
-
-const NO_DEPS: ReadonlySet<ScheduledOp> = new Set();
 
 /** Yields '/a', '/a/b', … up to and including `path` itself ('/' yields '/'). */
 function* pathPrefixes(path: string): Generator<string> {
@@ -197,8 +175,88 @@ function* pathPrefixes(path: string): Generator<string> {
   }
 }
 
+/**
+ * Drain-scoped OPFS dir-handle cache (ADR-0358). Keys are normalized dir
+ * paths; values are in-flight/settled `getDirectoryHandle` promises so
+ * concurrent lanes share one resolution per dir. Rejected resolutions evict
+ * themselves. `clear()` bumps the generation: a walk started before the clear
+ * neither reads nor re-inserts afterwards — a cached handle never survives a
+ * structural op or the drain that warmed it.
+ */
+export class DrainDirHandleCache {
+  private generation = 0;
+  private readonly handles = new Map<string, Promise<FileSystemDirectoryHandle>>();
+
+  clear(): void {
+    this.generation += 1;
+    this.handles.clear();
+  }
+
+  /** Walks `parts` from `root`, caching every chain node. `create(index)`
+   * mirrors the caller's per-segment `{ create }` option. `reuse: false`
+   * still POPULATES the cache but never consumes it: a create-chain walk
+   * (mkdir / rename dir-create) must hit the LIVE tree exactly like main's
+   * fresh resolution — a cached handle a foreign realm detached would
+   * silently re-create the subtree in the dead node (row-f differential). */
+  async resolveDir(
+    root: FileSystemDirectoryHandle,
+    parts: readonly string[],
+    create: (index: number) => boolean,
+    reuse = true,
+  ): Promise<FileSystemDirectoryHandle> {
+    const generation = this.generation;
+    let dir = root;
+    let prefix = '';
+    for (let index = 0; index < parts.length; index += 1) {
+      const part = parts[index] as string;
+      prefix = `${prefix}/${part}`;
+      dir = await this.step(dir, part, prefix, create(index), generation, reuse);
+    }
+    return dir;
+  }
+
+  /** Returns the raw handle promise synchronously — no async-adoption hop —
+   * so a fresh resolution keeps the pre-cache microtask timing. */
+  private step(
+    parent: FileSystemDirectoryHandle,
+    name: string,
+    path: string,
+    create: boolean,
+    generation: number,
+    reuse: boolean,
+  ): Promise<FileSystemDirectoryHandle> {
+    if (reuse && generation === this.generation) {
+      const cached = this.handles.get(path);
+      if (cached) {
+        if (!create) return cached;
+        // Cached non-creating resolution may have failed; retry creating.
+        return cached.catch(() => this.freshStep(parent, name, path, true, generation));
+      }
+    }
+    return this.freshStep(parent, name, path, create, generation);
+  }
+
+  private freshStep(
+    parent: FileSystemDirectoryHandle,
+    name: string,
+    path: string,
+    create: boolean,
+    generation: number,
+  ): Promise<FileSystemDirectoryHandle> {
+    const fresh = parent.getDirectoryHandle(name, { create });
+    if (generation === this.generation) {
+      this.handles.set(path, fresh);
+      void fresh.catch(() => {
+        if (this.handles.get(path) === fresh) this.handles.delete(path);
+      });
+    }
+    return fresh;
+  }
+}
+
 export class OpfsDrainScheduler {
-  private sequence = 0;
+  /** The latest op's; `PersistLedger` reads it, and raises it past the ops it found lost (E07). */
+  sequence = 0;
   private activeCount = 0;
   /** Unsettled ops keyed by sequence — the flush/fence watermark universe. */
   private readonly pending = new Map<number, ScheduledOp>();
@@ -250,9 +308,7 @@ export class OpfsDrainScheduler {
 
   /** Enqueues one persist op. A ready op with a free lane starts
    * SYNCHRONOUSLY (its task must capture already-copied bytes before the
-   * caller can reuse a buffer). A call may throw at the end of the stack (E07):
-   * all come before {@link register} (the op whole or not at all) or after it
-   * (ready for the next settle, enqueue or barrier). */
+   * caller can reuse a buffer). */
   enqueue(
     kind: PersistOperationKind,
     paths: readonly string[],
@@ -266,8 +322,12 @@ export class OpfsDrainScheduler {
     // the smallest honest scope (subtree bookkeeping buys nothing the pins
     // observe; extra fresh resolutions are always admissible).
     if (structural && !this.batch) this.dirHandles.clear();
-    const operation = { paths: [...paths], op: kind, sequence: this.sequence + 1 };
-    const settled = deferred<Awaited<ScheduledOp['settled']>>();
+    this.sequence += 1;
+    const operation: PersistOperation = { paths: [...paths], op: kind, sequence: this.sequence };
+    let settleOp!: ScheduledOp['settleOp'];
+    const settled = new HostPromise<Awaited<ScheduledOp['settled']>>((resolve) => {
+      settleOp = resolve;
+    });
     const op: ScheduledOp = {
       operation,
       structural,
@@ -280,12 +340,18 @@ export class OpfsDrainScheduler {
       reporting: HostPromise.resolve(),
       reportingSettled: true,
       settleReporting: () => {},
-      settled: settled.promise,
-      settleOp: settled.resolve,
+      settled,
+      settleOp,
     };
     resetReporting(op);
-    const parents = operation.paths.map(dirnameNormalized);
+    this.pending.set(operation.sequence, op);
     if (this.batch) {
+      for (const path of operation.paths) {
+        this.registry.set(path, op);
+        const parent = dirnameNormalized(path);
+        if (parent !== '/') this.lastChildIn.set(parent, op); // replica reads (hasPendingFor)
+      }
+      this.ready.push(op);
       for (const path of operation.paths) this.countGathered(path);
       const root = operation.paths[0]; // a rename's source, an rm's path
       if ((operation.op === 'rename' || operation.op === 'rm') && root !== undefined) {
@@ -294,24 +360,31 @@ export class OpfsDrainScheduler {
         for (const held of this.gatherBytes.keys())
           if (held.startsWith(under)) this.countGathered(held);
       }
-      // The batch watchdog already reported the queue. Replica ops have no dependents.
-      const wedge = this.activeCount > 0 ? this.timedOutHolders.values().next().value : undefined;
-      if (wedge) this.reportBlocked(op, wedge.operation);
-      room(COMMIT_ROOM);
-      this.register(op, parents, NO_DEPS);
-      if (this.activeCount > 0) return;
+      if (this.activeCount > 0) {
+        // The batch watchdog already reported the queue. Replica ops have no dependents.
+        const wedge = this.timedOutHolders.values().next().value;
+        if (wedge) this.reportBlocked(op, wedge.operation);
+        return;
+      }
       // Never admitted inside the caller's mutation: due ops wait for main's microtask.
       if (this.gatherWait() > 0) this.armGather();
       else if (!this.batchScheduled) {
+        this.batchScheduled = true;
         queueMicrotask(() => {
           this.batchScheduled = false;
           this.admit();
         });
-        this.batchScheduled = true; // after the call: a throw leaves the next enqueue to schedule it
       }
       return;
     }
     const deps = this.collectDependencies(op);
+    for (const dep of deps) dep.dependents.add(op);
+    op.pendingDeps = deps.size;
+    for (const path of paths) {
+      this.registry.set(path, op);
+      const parent = dirnameNormalized(path);
+      if (parent !== '/') this.lastChildIn.set(parent, op);
+    }
     // Fenced behind an already-timed-out op (directly or transitively):
     // bounded blocked reporting immediately, so flush() never parks on it.
     for (const dep of deps) {
@@ -325,25 +398,10 @@ export class OpfsDrainScheduler {
         break;
       }
     }
-    op.pendingDeps = deps.size; // a getter: a call, before the commit
-    room(COMMIT_ROOM);
-    this.register(op, parents, deps);
-    this.admit(); // fenced or not: an op before it that a throw left ready starts (E07)
-  }
-
-  /** Queues `op`: stores and built-ins alone, past {@link room} (E07). */
-  private register(op: ScheduledOp, parents: readonly string[], deps: ReadonlySet<ScheduledOp>) {
-    const { paths, sequence } = op.operation;
-    this.pending.set(sequence, op);
-    this.sequence = sequence;
-    for (const dep of deps) dep.dependents.add(op);
-    for (let index = 0; index < paths.length; index += 1) {
-      const path = paths[index] as string;
-      const parent = parents[index] as string;
-      this.registry.set(path, op);
-      if (parent !== '/') this.lastChildIn.set(parent, op); // replica reads (hasPendingFor)
+    if (op.pendingDeps === 0) {
+      this.ready.push(op);
+      this.admit();
     }
-    if (op.pendingDeps === 0) this.ready.push(op);
   }
 
   /** Existing registry is the authority; a reporting timeout is still pending. */
@@ -478,9 +536,9 @@ export class OpfsDrainScheduler {
     return deps;
   }
 
-  /** Barrier. Replica: every op so far is due, now or when the commit in flight settles; per-file: a ready op a throw left (E07) starts. */
+  /** Replica barrier: every op enqueued so far is due — admitted now, or when the commit in flight settles. */
   private hurry(): void {
-    if (!this.batch) return void this.admit();
+    if (!this.batch) return;
     this.dueThrough = this.sequence;
     if (this.activeCount === 0) this.admitBatch();
   }
@@ -514,7 +572,7 @@ export class OpfsDrainScheduler {
     if (wait === Number.POSITIVE_INFINITY) return;
     const at = this.timers.now() + wait;
     if (this.gatherTimer && this.gatherTimer.at <= at) return;
-    const earlier = this.gatherTimer;
+    this.gatherTimer?.clear();
     const timer = this.armRealmTimer(() => {
       this.gatherTimer = null;
       // A timer may fire early (a truncated fractional delay): it waits out the rest.
@@ -522,7 +580,6 @@ export class OpfsDrainScheduler {
       else this.admitBatch();
     }, wait);
     this.gatherTimer = { clear: timer.clear, at };
-    earlier?.clear(); // last: a throw before it (the end of the stack, E07) leaves that one armed
   }
 
   private armRealmTimer(run: () => void, ms: number): { clear(): void } {
@@ -539,7 +596,7 @@ export class OpfsDrainScheduler {
       return;
     }
     while (this.activeCount < MAX_ACTIVE_PERSIST_LANES) {
-      const op = this.ready[0];
+      const op = this.ready.shift();
       if (!op) return;
       this.activate(op);
     }
@@ -548,22 +605,23 @@ export class OpfsDrainScheduler {
     this.reportCapacityStarved();
   }
 
-  /** One immutable capture/commit; ops keep old barriers. Calls first (E07: a barrier's, on the program's stack). */
+  /** One immutable capture/commit; logical operation identities retain the old barriers. */
   private admitBatch(): void {
     if (this.activeCount > 0 || this.ready.length === 0) return;
     const batch = this.batch;
     if (!batch) throw new Error('Missing OPFS batch executor');
-    const ops = this.ready.slice();
-    const operations = ops.map((op) => op.operation);
-    for (const op of ops) if (op.reportingSettled) resetReporting(op);
-    const now = this.timers.now();
-    const finish = (ok: boolean, error?: unknown) => {
-      timer.clear();
-      this.refused = ok ? 0 : this.refused + 1;
-      this.lastRefusal = this.timers.now();
-      this.settle(ops, ok, error);
-    };
-    room(COMMIT_ROOM); // before the watchdog: one armed for ops a throw left ready would fire
+    this.gatherTimer?.clear();
+    this.gatherTimer = null;
+    this.gatherBytes.clear();
+    this.gatherTotal = 0;
+    this.lastAdmission = this.timers.now();
+    const ops = this.ready.splice(0);
+    this.activeCount = ops.length;
+    for (const op of ops) {
+      op.phase = 'active';
+      op.blockedBehind = null;
+      if (op.reportingSettled) resetReporting(op);
+    }
     const timer = this.armRealmTimer(() => {
       for (const op of ops) {
         op.timedOut = true;
@@ -573,20 +631,15 @@ export class OpfsDrainScheduler {
       }
       this.reportCapacityStarved();
     }, this.reportTimeoutMs);
-    const gather = this.gatherTimer;
-    this.gatherTimer = null;
-    this.gatherBytes.clear();
-    this.gatherTotal = 0;
-    this.lastAdmission = now;
-    this.ready.length = 0;
-    this.activeCount = ops.length;
-    for (const op of ops) {
-      op.phase = 'active';
-      op.blockedBehind = null;
-    }
+    const finish = (ok: boolean, error?: unknown) => {
+      timer.clear();
+      this.refused = ok ? 0 : this.refused + 1;
+      this.lastRefusal = this.timers.now();
+      this.settle(ops, ok, error);
+    };
     let outcome: Promise<void>;
     try {
-      outcome = batch(operations);
+      outcome = batch(ops.map((op) => op.operation));
     } catch (error) {
       outcome = HostPromise.reject(error);
     }
@@ -594,24 +647,16 @@ export class OpfsDrainScheduler {
       () => finish(true),
       (error) => finish(false, error),
     );
-    gather?.clear(); // last: a gather timer left armed by a throw finds nothing due
   }
 
-  /** Starts the first ready op. The calls come first (E07): a throw leaves it ready. */
   private activate(op: ScheduledOp): void {
-    const run = op.run;
-    if (!run) throw new Error('Missing per-file OPFS executor');
+    this.activeCount += 1;
+    op.phase = 'active';
+    op.blockedBehind = null;
     // A blocker timeout may have released this op's reporting while queued.
     // Active now: later flushes get a fresh active-I/O barrier; earlier
     // flushes keep their bounded dirty result.
     if (op.reportingSettled) resetReporting(op);
-    // Task rejection = failure-settle signal (ADR-0359): tasks record their
-    // ledger failure, then rethrow; it never escapes the scheduler.
-    const finish = (succeeded: boolean, error?: unknown) => {
-      timer.clear();
-      this.settle([op], succeeded, error);
-    };
-    room(COMMIT_ROOM); // before the watchdog, as a batch's
     const timer = this.armRealmTimer(() => {
       op.timedOut = true;
       this.timedOutHolders.add(op);
@@ -620,16 +665,21 @@ export class OpfsDrainScheduler {
       this.reportBlockedDependents(op);
       this.reportCapacityStarved();
     }, this.reportTimeoutMs);
-    this.ready.shift();
-    this.activeCount += 1;
-    op.phase = 'active';
-    op.blockedBehind = null;
+    const finish = (succeeded: boolean, error?: unknown): void => {
+      timer.clear();
+      this.settle([op], succeeded, error);
+    };
     let outcome: Promise<void>;
     try {
-      outcome = run(op.operation);
+      if (!op.run) throw new Error('Missing per-file OPFS executor');
+      outcome = op.run(op.operation);
     } catch (error) {
-      outcome = HostPromise.reject(error); // a synchronous throw still settles — as a failure-settle
+      // Tasks record their own failures in the ledger; a synchronous throw
+      // still settles — as a failure-settle (never advances progress).
+      outcome = HostPromise.reject(error);
     }
+    // Task rejection = failure-settle signal (ADR-0359): tasks record their
+    // ledger failure, then rethrow; it never escapes the scheduler.
     outcome.then(
       () => finish(true),
       (error) => finish(false, error),

@@ -4,7 +4,9 @@
  * under them in one pass over the ledger.
  */
 import { expect, it } from 'vitest';
+import { dirEntry, fileEntry } from './opfs-index-entry.ts';
 import { PersistLedger } from './opfs-persist-ledger.ts';
+import type { IndexEntry } from './opfs-preload.ts';
 
 const lost = new Error('QuotaExceededError');
 
@@ -20,6 +22,44 @@ it('a carried entry stays carried until a heal; a later provisional failure of t
   expect(ledger.carried()).toEqual([]);
   ledger.record('/g', 'write', lost, 4, true);
   expect(ledger.carried()).toEqual([]);
+});
+
+/** Two ops in a row that never came back from the drain: which ones is not known. */
+function lostTwo(): PersistLedger {
+  const ledger = new PersistLedger();
+  ledger.offered += 2;
+  return ledger;
+}
+
+it('a failure of the whole tree answers for every path, after each recorded one was asked about', () => {
+  const ledger = lostTwo();
+  expect([...ledger.failures.keys()]).toEqual(['/']);
+  ledger.record('/twin/file', 'write', lost, 3);
+  const asked: string[] = [];
+  const any = ledger.report().anyFailure?.((path) => {
+    asked.push(path);
+    return false;
+  });
+  expect(asked).toEqual(['/', '/twin/file']);
+  expect(any).toBe(true);
+});
+
+it('a retry of the whole tree names the root alone: its batch writes all below it', () => {
+  const index = new Map<string, IndexEntry>([
+    ['/', dirEntry()],
+    ['/d', dirEntry()],
+    ['/d/f', fileEntry(1)],
+    ['/a', fileEntry(1)],
+  ]);
+  index.get('/')?.children?.add('d').add('a');
+  index.get('/d')?.children?.add('f');
+  const offered: string[] = [];
+  lostTwo().retryReplica(
+    () => true,
+    index,
+    ({ op, paths }) => offered.push(`${op} ${paths.join(' ')}`),
+  );
+  expect(offered).toEqual(['rm /']);
 });
 
 it('a landing that deletes roots heals every entry at or under each, and no other', () => {
