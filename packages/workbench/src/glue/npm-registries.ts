@@ -181,9 +181,11 @@ export function projectRegistry(
       const { url: at, basic } = replaced(resolved);
       const from = registryOf(options.packageName ?? '').url;
       const key = authorizationOf({ url: at, basic }, options.packageName);
-      // Another host the connected registry names: its client knows the way there.
-      const isItsOwn = !key && isConnected(from) && at.href === url.href;
-      const viaProxy = proxied(at) ?? (isItsOwn ? at.href : undefined);
+      // An address the connected registry names: its client knows the way there, but to the host of
+      // `registryOrigin`, which only this realm's route knows.
+      const isOrigin = at.host === served[1] && served[1] !== served[0];
+      const isItsOwn = !key && isConnected(from) && at.href === url.href && !isOrigin;
+      const viaProxy = isItsOwn ? at.href : proxied(at);
       const client =
         viaProxy === undefined ? direct(at.href, options.packageName ?? at.href, key) : connected;
       return await client.getTarball(viaProxy ?? at.href, options).catch((error) => {
