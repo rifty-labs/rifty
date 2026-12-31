@@ -1,0 +1,203 @@
+import { createServer, request } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures/test.ts';
+
+/**
+ * A `register()` answered after its 30 s (C30): the sandbox takes the registration it answers with, never
+ * asks for its script again, and reads that worker's parts as an open in time does.
+ */
+const root = process.cwd().replaceAll('\\', '/');
+/** The stock service worker less preview routing (`fixtures/no-coi-frontend-build-sw.ts`). */
+const SET_SW = '/no-coi-frontend-build-sw.js';
+const NO_PREVIEW_ROUTING = `Not implemented: sandbox.toolchain.startBin (the service worker's preview routing is not in this sandbox: add the 'net' capability)`;
+
+/** The lane's server, except that a request for `held` gets its answer only at `answer()`. */
+async function startSite(upstream: string, held: string) {
+  let holding = true;
+  const asked: (() => void)[] = [];
+  const server = createServer(function serve(incoming, outgoing) {
+    if (holding && new URL(incoming.url ?? '/', upstream).pathname === held) {
+      asked.push(() => serve(incoming, outgoing));
+      return;
+    }
+    const forwarded = request(
+      new URL(incoming.url ?? '/', upstream),
+      { method: incoming.method, headers: { ...incoming.headers, host: new URL(upstream).host } },
+      (response) => {
+        outgoing.writeHead(response.statusCode ?? 502, response.headers);
+        response.pipe(outgoing);
+      },
+    );
+    forwarded.on('error', (error) => outgoing.destroy(error));
+    incoming.pipe(forwarded);
+  });
+  await new Promise<void>((resolve) => server.listen(0, 'localhost', resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://localhost:${port}`,
+    answer: () => {
+      holding = false;
+      for (const serve of asked.splice(0)) serve();
+    },
+    close: () => {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}
+
+type Opened = typeof globalThis & {
+  asked: string[];
+  opened: Record<string, Sandbox>;
+};
+interface Sandbox {
+  swError?: string;
+  capabilityReport: { features: { feature: string }[] };
+  toolchain: { startBin(input: unknown): Promise<unknown> };
+  dispose(): unknown;
+}
+
+/** Every `register()` of the page, in order, as it asks. */
+const recordRegistrations = (page: Page) =>
+  page.evaluate(() => {
+    const asked: string[] = [];
+    const register = ServiceWorkerContainer.prototype.register;
+    ServiceWorkerContainer.prototype.register = function (url, options) {
+      asked.push(new URL(String(url), document.baseURI).pathname);
+      return register.call(this, url, options);
+    };
+    Object.assign(globalThis, { asked, opened: {} });
+  });
+
+/** `globalThis.opened[name]` opens beside `serviceWorkerUrl`; its server written, not started. */
+const open = (page: Page, name: string, serviceWorkerUrl: string) =>
+  page.evaluate(
+    async ({ root, name, serviceWorkerUrl }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox: Sandbox & { fs: { writeFile(path: string, text: string): Promise<void> } } =
+        await createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl,
+          storage: { persistence: 'ephemeral' },
+          logger: { warn: () => {}, error: () => {} },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+      await sandbox.fs.writeFile(
+        '/app/server.cjs',
+        "require('node:http').createServer((q, r) => r.end('up')).listen(5198);",
+      );
+      await sandbox.fs.writeFile('/app/node_modules/.bin/serve', "import('../../server.cjs');\n");
+      (globalThis as Opened).opened[name] = sandbox;
+      return sandbox.swError ?? null;
+    },
+    { root, name, serviceWorkerUrl },
+  );
+
+/** What a sandbox tells of preview: its row and its startBin. */
+const preview = (page: Page, name: string) =>
+  page.evaluate(async (name) => {
+    const sandbox = (globalThis as Opened).opened[name] as Sandbox;
+    const hmr = sandbox.capabilityReport.features.find(
+      (row) => row.feature === 'toolchain.dev-hmr',
+    );
+    const started = await sandbox.toolchain
+      .startBin({ cwd: '/app', binPath: '/app/node_modules/.bin/serve', args: [], port: 5198 })
+      .then(
+        () => 'started',
+        (error: Error) => ({ name: error.name, message: error.message }),
+      );
+    return { hmr, started };
+  }, name);
+
+/** Its state follows the answer: the row no longer names the silence. */
+const answered = (page: Page, name: string) =>
+  page.waitForFunction(
+    (name) =>
+      !JSON.stringify((globalThis as Opened).opened[name]?.capabilityReport).includes(
+        'did not answer',
+      ),
+    name,
+  );
+
+const silent = (script: string) =>
+  `${script} did not answer its registration as a service worker within 30000ms: no preview and no child processes until it does; children then need a restart()`;
+const REFUSED = {
+  hmr: {
+    feature: 'toolchain.dev-hmr',
+    status: 'throwing',
+    error: { name: 'NotImplementedError', feature: 'sandbox.toolchain.startBin' },
+  },
+  started: { name: 'NotImplementedError', message: NO_PREVIEW_ROUTING },
+};
+
+test('[fault: observable-order] a registration answered late, after the page asked for another script of its scope: that one keeps the page, the late answer asks for nothing', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  const site = await startSite(baseURL as string, '/sw.js');
+  try {
+    await page.goto(`${site.url}/no-coi-harness.html`);
+    await recordRegistrations(page);
+    expect(await open(page, 'first', '/sw.js')).toBe(silent('/sw.js'));
+    // Its registration waits in the scope's queue behind the one still unanswered.
+    const second = open(page, 'second', SET_SW);
+    await page.waitForFunction(() => (globalThis as Opened).asked.length === 2);
+    site.answer();
+    expect(await second).toBeNull();
+    await answered(page, 'first');
+    // Until nothing more installs: the page's controller is the scope's active worker.
+    const settled = await page.evaluate(async () => {
+      const container = navigator.serviceWorker;
+      for (;;) {
+        const registration = await container.getRegistration('/');
+        const pending = registration?.installing ?? registration?.waiting;
+        if (!pending && container.controller === registration?.active)
+          return {
+            active: registration?.active?.scriptURL,
+            controller: container.controller?.scriptURL,
+          };
+        await new Promise<void>((resolve) => {
+          if (pending) pending.addEventListener('statechange', () => resolve(), { once: true });
+          else container.addEventListener('controllerchange', () => resolve(), { once: true });
+        });
+      }
+    });
+    expect({
+      asked: await page.evaluate(() => (globalThis as Opened).asked),
+      ...settled,
+    }).toEqual({
+      asked: ['/sw.js', SET_SW],
+      active: `${site.url}${SET_SW}`,
+      controller: `${site.url}${SET_SW}`,
+    });
+    await page.evaluate(() => {
+      for (const sandbox of Object.values((globalThis as Opened).opened)) sandbox.dispose();
+    });
+  } finally {
+    site.close();
+  }
+});
+
+test("[fault: silent-peer] a late answer from a service worker without preview routing: the page's startBin refuses naming the part and 'net', dev-hmr reports it", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  const site = await startSite(baseURL as string, SET_SW);
+  try {
+    await page.goto(`${site.url}/no-coi-harness.html`);
+    await recordRegistrations(page);
+    expect(await open(page, 'sandbox', SET_SW)).toBe(silent(SET_SW));
+    site.answer();
+    await answered(page, 'sandbox');
+    expect(await preview(page, 'sandbox')).toEqual(REFUSED);
+    expect(await page.evaluate(() => (globalThis as Opened).asked)).toEqual([SET_SW]);
+    await page.evaluate(() => (globalThis as Opened).opened.sandbox?.dispose());
+  } finally {
+    site.close();
+  }
+});
