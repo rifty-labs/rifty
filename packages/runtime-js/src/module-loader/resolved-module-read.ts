@@ -15,7 +15,9 @@ const stringEndsWithPrimordial = String.prototype.endsWith;
 const stringCharCodeAt = String.prototype.charCodeAt;
 const stringSlice = String.prototype.slice;
 const utf8KeepingBom = new TextDecoder('utf-8', { ignoreBOM: true });
-const ownDecode = utf8KeepingBom.decode;
+/** No program gets this instance: with `ownDecode`, captured here, it gives the bytes' own text. */
+const ownDecoder = new TextDecoder('utf-8', { ignoreBOM: true });
+const ownDecode = ownDecoder.decode;
 
 export function safeEndsWith(value: string, suffix: string): boolean {
   return safeReflectApply(stringEndsWithPrimordial, value, [suffix]) as boolean;
@@ -138,13 +140,14 @@ export function moduleTexts(bytes: Uint8Array): {
   decoded: string | undefined;
 } {
   const { decode } = utf8KeepingBom;
-  const kept = safeReflectApply(decode, utf8KeepingBom, [bytes]) as string;
+  const own = decode === ownDecode;
+  const kept = safeReflectApply(decode, own ? ownDecoder : utf8KeepingBom, [bytes]) as string;
   const raw = kept.charCodeAt(0) === 0xfeff ? kept.slice(1) : kept;
   return {
     raw,
     compiled: withoutShebang(raw),
     cjs: withoutShebang(kept),
-    decoded: decode === ownDecode ? kept : undefined,
+    decoded: own ? kept : undefined,
   };
 }
 
@@ -252,7 +255,9 @@ export function readResolvedModule(
       tscTwinSource(scope, filePath, twinHook) ??
       twinEntrySource(scope, filePath, text, twinHook))
     : text;
-  // By content: whatever made the source of the file's text, the store is told of the bytes' own.
+  // Told if and only if an ES module's source is the text that `ownDecode`, captured at load, gave on
+  // `ownDecoder`, which no program gets, for these very bytes. All else on the way comes after that
+  // call and is compared by content.
   if (kind === 'esm' && !typescript && source === decoded)
     store?.decoded?.(filePath, source, bytes);
   return {

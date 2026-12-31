@@ -156,6 +156,7 @@ describe('a source that is not the file’s own text: its key, never the bytes�
   const file = `const a = 1;\n/*${'x'.repeat(ESM_STORE_MIN_SOURCE)}*/\nexport { a as x };\n`;
   const renamed = (text: string) => text.replace('a as x', 'a as y');
   const BOM = [0xef, 0xbb, 0xbf];
+  const writable = { configurable: true, enumerable: true, writable: true };
   /** A twin's text in place of the file's (`TwinSubstitutionHook.sourceFor`). */
   const twin: ModuleLoaderOptions = {
     twinSubstitution: () => ({
@@ -208,6 +209,22 @@ describe('a source that is not the file’s own text: its key, never the bytes�
       expect(made.keys).toEqual([keyOf(source)]);
       expect(made.told).toEqual([]);
     });
+
+  it('a program that left the first byte of a character in the decoder, its `decode` put back', async () => {
+    const { decode } = TextDecoder.prototype;
+    const { keys, load } = program({ 'a.mjs': bytes([0xa0], file) });
+    Object.defineProperty(TextDecoder.prototype, 'decode', {
+      configurable: true,
+      get(this: TextDecoder) {
+        decode.call(this, Uint8Array.of(0xc2), { stream: true });
+        Object.defineProperty(TextDecoder.prototype, 'decode', { value: decode, ...writable });
+        return decode;
+      },
+    });
+    await load('a.mjs').catch(() => undefined);
+    // C2 A0 is a space, and no file's bytes here: A0 alone is no character.
+    expect(keys).toEqual([keyOf(`\ufffd${file}`)]);
+  });
 
   it('a `load` hook’s text: the store was told of the file’s own, and does not take it', async () => {
     const hooks = `import { registerHooks } from 'node:module';
