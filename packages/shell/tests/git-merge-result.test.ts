@@ -517,6 +517,65 @@ it('two best ancestors, then a new file in a directory the other side renamed: r
   expect(repo.oracle('merge', 'two').status).toBe(1);
 });
 
+type Change = (repo: Repo) => Promise<void>;
+const addTo =
+  (...names: string[]): Change =>
+  async ({ write }) => {
+    for (const name of names) write(name, `${name}\n`);
+  };
+const apart: Record<string, [ours: Change, theirs: Change, setting?: string]> = {
+  'a new directory in one the other side renamed': [
+    ({ both }) => both('mv', 'd/e', 'e'),
+    addTo('d/deep/new'),
+  ],
+  'a new file in a renamed directory, merge.directoryRenames=false': [
+    ({ both }) => both('mv', 'd/e', 'e'),
+    addTo('d/new'),
+    'merge.directoryRenames',
+  ],
+  'one file renamed to two names, merge.renames=false': [
+    ({ both }) => both('mv', 'd/e', 'here'),
+    ({ both }) => both('mv', 'd/e', 'there'),
+    'merge.renames',
+  ],
+};
+async function crossedThen(ours: Change, theirs: Change) {
+  const repo = await diverged();
+  const { both } = repo;
+  await crossed(repo);
+  await ours(repo);
+  await both('add', '-A');
+  await both('commit', '-m', 'ours');
+  await both('checkout', 'two');
+  await theirs(repo);
+  await both('add', '-A');
+  await both('commit', '-m', 'theirs');
+  await both('checkout', 'one');
+  return repo;
+}
+it.each(Object.entries(apart))(
+  'two best ancestors, then %s: merged',
+  async (_, [ours, theirs, setting]) => {
+    const repo = await crossedThen(ours, theirs);
+    if (setting) await repo.both('config', setting, 'false');
+    expect(repo.oracle('merge-tree', '--write-tree', 'one', 'two').status).toBe(0);
+    await expectSame(repo, 'merge', 'two');
+  },
+);
+
+it('two best ancestors, then new files where the other side renamed the directory, ours: refused by name', async () => {
+  const { oracle, rifty, state } = await crossedThen(addTo('d/new', 'd/deep/new'), ({ both }) =>
+    both('mv', 'd/e', 'e'),
+  );
+  const before = state();
+  expect(await rifty('merge', 'two')).toMatchObject({
+    status: 128,
+    stderr: expect.stringMatching(/Conflicts: d\/deep\/new, d\/new\)\n$/),
+  });
+  expect(state()).toEqual(before);
+  expect(oracle('merge', 'two').status).toBe(1);
+});
+
 it('two best ancestors that conflict: refused by name', async () => {
   const { both, write, rifty, state } = await pair();
   const set = async (branch: string, content: string, ...from: string[]) => {

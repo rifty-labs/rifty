@@ -64,3 +64,8 @@ then.
 ## Consequences
 
 - The page of the program itself loses what comes to its own `WebSocket` in a pause: `backlog/net/preview-messages-in-a-debugger-pause.md`.
+
+## Corrections
+
+- 2026-12-31: §4 «It waits 5 s for that at most»: the 5 s are the Worker's silence, in which it says nothing at all; a single wait may be longer.
+- 2026-12-31: §4 «What was open stays deaf: a request whose server lives waits on, so does the next one to its port»: the page ends with a `reset` every exchange still open when it gives the ear up, so its request fails (502, or a body that errors) and the next one is answered. Reason: a request without an outcome is a hang, and since each wait has its own echo one more order of events leads there. The sockets of a bridge still want a new bridge.
