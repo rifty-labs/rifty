@@ -67,7 +67,7 @@ export function reportInstallError(err: unknown, ctx: NpmOutput): number {
     reason?: string;
   };
   if (e.code === 'EVERSIONCONFLICT') {
-    ctx.stderr.write(
+    npmLog(ctx).refusal(
       `npm: version conflict on ${e.packageName ?? '?'}: ${
         e.firstVersion ?? '?'
       } vs ${e.secondVersion ?? '?'} (nested install lands in M11)\n`,
@@ -84,16 +84,16 @@ export function reportInstallError(err: unknown, ctx: NpmOutput): number {
   }
   // A cold replay cache is not a broken lock; the installer message names cause and exits.
   if (e.code === 'EBROKENLOCK' && e.reason === 'shadow-replay-cache-miss') {
-    ctx.stderr.write(`npm: ${e.message}\n`);
+    npmLog(ctx).refusal(`npm: ${e.message}\n`);
     return 1;
   }
   if (e.code === 'EBROKENLOCK') {
-    ctx.stderr.write(
+    npmLog(ctx).refusal(
       `npm: lockfile is broken (${e.message}); delete package-lock.json and retry\n`,
     );
     return 1;
   }
   if (!npmLog(ctx).silent || !isNpmFailure(err))
-    ctx.stderr.write(`npm: install failed: ${e.message}\n`);
+    npmLog(ctx).refusal(`npm: install failed: ${e.message}\n`);
   return 1;
 }

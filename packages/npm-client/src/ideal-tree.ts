@@ -320,7 +320,11 @@ async function registryManifest(
 ): Promise<NpmManifest> {
   const spec = request.subSpec ?? npm.npa(request);
   if (spec.name === null || !['version', 'range', 'tag'].includes(spec.type))
-    throw new NotImplementedError(`npm-client.dependency-spec.${spec.type}`, request.raw);
+    throw new NotImplementedError(
+      `npm-client.dependency-spec.${spec.type}`,
+      // Apart from the name: npm's `redactLog` knows an address by the whole word.
+      `${request.name}: ${request.rawSpec}`,
+    );
   const packument = await host.packument(spec.name, spec.fetchSpec);
   const picked = npm.pickManifest(packument, spec.fetchSpec, {
     nodeVersion: NODE_VERSION,

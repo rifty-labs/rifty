@@ -181,7 +181,7 @@ function assertRegistryDependencySpecs(
       // TODO(backlog: npm-client/tar-symlink-and-nonregistry-dep-tracking)
       throw new NotImplementedError(
         `npm-client.dependency-spec.${feature}`,
-        `${name}@${range} is outside registry semver/tag installs`,
+        `${name}: ${range} is outside registry semver/tag installs`,
       );
     }
   }

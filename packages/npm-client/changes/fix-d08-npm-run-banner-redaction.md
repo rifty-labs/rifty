@@ -1,0 +1,1 @@
+- The refusal of a dependency by its address names the address apart from the package (`a: https://…`, was `a@https://…`), so that npm's redaction hides its password.

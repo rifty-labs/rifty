@@ -285,7 +285,7 @@ async function installProject(
     // npm ends by the script's signal before it reports.
     if (exit.signal !== null) return result;
     if (exit.code !== 0) {
-      log.error(ctx.config.npm.redactLog(scriptFailureReport({ command: line, path }, exit)));
+      log.error(scriptFailureReport({ command: line, path }, exit));
       return exit.code;
     }
   }
@@ -309,9 +309,9 @@ async function projectScript(
   return builds ? 'node-gyp rebuild' : undefined;
 }
 
-/** npm's display: redacted as all it prints; with `json`, as read before `validate`, on stderr. */
+/** npm's display: with `json`, as read before `validate`, on stderr. */
 function printBanner(ctx: NpmContext, log: NpmLog, banner: string): void {
-  (ctx.config.flat.json ? log.error : log.output)(ctx.config.npm.redactLog(banner));
+  (ctx.config.flat.json ? log.error : log.output)(banner);
 }
 
 /** What npm prints before a script: `@npmcli/run-script` `run-script-pkg.js`, the words as given. */
@@ -429,8 +429,7 @@ async function runPackageScript(
     // npm says so of a member alone; it ends by the script's signal before.
     if (ctx.isMember && exit.signal === null) {
       log.error(npmError(`Lifecycle script \`${scriptName}\` failed with error:`));
-      const report = scriptFailureReport({ command: line, path, workspace }, exit);
-      log.error(ctx.config.npm.redactLog(report));
+      log.error(scriptFailureReport({ command: line, path, workspace }, exit));
     }
     return result;
   }

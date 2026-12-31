@@ -58,14 +58,14 @@ export function parseSpec(spec: string): { name: string; range: string } {
     if (at < 0) return { name: spec, range: '*' };
     const range = spec.slice(at + 1) || '*';
     const unsupported = unsupportedDependencySpec(range);
-    if (unsupported) throwUnsupportedDependencySpec(spec, unsupported);
+    if (unsupported) throwUnsupportedDependencySpec(range, unsupported);
     return { name: spec.slice(0, at), range };
   }
   const at = spec.indexOf('@');
   if (at < 0) return { name: spec, range: '*' };
   const range = spec.slice(at + 1) || '*';
   const unsupported = unsupportedDependencySpec(range);
-  if (unsupported) throwUnsupportedDependencySpec(spec, unsupported);
+  if (unsupported) throwUnsupportedDependencySpec(range, unsupported);
   return { name: spec.slice(0, at), range };
 }
 
@@ -119,7 +119,8 @@ function isGithubShorthand(spec: string): boolean {
 function throwUnsupportedDependencySpec(spec: string, feature: string): never {
   throw new NotImplementedError(
     `npm-client.dependency-spec.${feature}`,
-    `${spec} is outside registry semver/tag installs`,
+    // A word of its own: so npm's `redactLog` knows an address.
+    `dependency ${spec} is outside registry semver/tag installs`,
   );
 }
 
