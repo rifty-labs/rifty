@@ -25,10 +25,13 @@ const live =
   process.platform === 'linux' &&
   spawnSync(gnu, ['--version'], { encoding: 'utf8' }).stdout?.includes('GNU sed');
 
-/** `input` in reads of `size` bytes; `reused`: each read lands in the one buffer of the last. */
+/**
+ * `input` in reads of `size` bytes; `reused`: each read lands in the one buffer of the last,
+ * Node's own, whose `slice()` is no copy.
+ */
 function chunked(input: string, size: number, reused: boolean): StdinReader {
   const bytes = enc.encode(input);
-  const buffer = new Uint8Array(size);
+  const buffer = Buffer.alloc(size);
   let at = 0;
   return {
     read: async () => {
