@@ -1,10 +1,9 @@
 /** `git symbolic-ref <name>`: reading only; a write, `--delete` and `--no-recurse` are refused by name. */
-import type { makeGit } from '@riftydev/git';
+import { symbolicRef } from '@riftydev/git';
 import type { CommandContext } from '../types.ts';
 import { renderCheckoutOrFatal } from './_git-checkout.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
-
-type Git = ReturnType<typeof makeGit>;
+import { gitFs } from './_sync-vfs.ts';
 
 const SYMBOLIC_REF: VerbOptions = {
   verb: 'symbolic-ref',
@@ -15,7 +14,11 @@ const SYMBOLIC_REF: VerbOptions = {
   names: { quiet: 'q', delete: 'd', short: '', recurse: '', m: 'm=' },
 };
 
-export async function doSymbolicRef(g: Git, args: string[], ctx: CommandContext): Promise<number> {
+export async function doSymbolicRef(
+  dir: string,
+  args: string[],
+  ctx: CommandContext,
+): Promise<number> {
   try {
     const { options, operands } = parseOptions(SYMBOLIC_REF, args.slice(1));
     const on = new Map<string, boolean>();
@@ -30,7 +33,7 @@ export async function doSymbolicRef(g: Git, args: string[], ctx: CommandContext)
     if (remove) throw lacking(SYMBOLIC_REF, 'delete');
     if (target !== undefined) throw lacking(SYMBOLIC_REF, 'write');
     if (on.get('recurse') === false) throw lacking(SYMBOLIC_REF, 'no-recurse');
-    const ref = await g.symbolicRef(name, on.get('short') === true);
+    const ref = await symbolicRef({ fs: gitFs(ctx), dir }, name, on.get('short') === true);
     if (ref === null) throw new GitUsageError(`No such ref: ${name}`, 128);
     if (ref !== undefined) {
       ctx.stdout.write(`${ref}\n`);

@@ -67,7 +67,6 @@ import { type StagedNames, blobPairs, diffPairs, logChanges, stagedNames } from 
 import { ignoredPaths, isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import { follow, guessRemoteBranch, switchRef } from './switch-ref.ts';
 import { insideOf, switchTree } from './switch-tree.ts';
-import { symbolicRef } from './symbolic-ref.ts';
 import type {
   BracketPath,
   BranchEntry,
@@ -179,8 +178,6 @@ export interface Git {
   /** Make, rename or delete a branch, or set what it follows; HEAD follows a rename. */
   branch(input: BranchInput): Promise<BranchResult>;
   resolveRef(ref: string): Promise<string>;
-  /** `undefined`: no symbolic ref; `null`: no ref git reads by that name. */
-  symbolicRef(name: string, short: boolean): Promise<string | undefined | null>;
   /** `asGit`: refuse where git goes by a replacement of what is on the way, not by what is stored. */
   resolveRevision(rev: string, asGit?: boolean): Promise<string>;
   /** As {@link resolveRevision}, a tag's own object left unpeeled. */
@@ -584,7 +581,6 @@ function gitOver(opts: MakeGitOptions, bound: Bound, disk: OperationFs): Git {
     currentBranch: curBranch,
     listBranches: () => git.listBranches({ fs, dir }),
     resolveRef: (ref) => git.resolveRef({ fs, dir, ref }),
-    symbolicRef: (name, short) => symbolicRef(repo, name, short),
     resolveRevision,
     resolveObjectRevision,
     async hashBlob(object) {

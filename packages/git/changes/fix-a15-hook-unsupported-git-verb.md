@@ -1,1 +1,1 @@
-- `symbolicRef(name, short)`: where a symbolic ref leads, as `git symbolic-ref` reads it.
+- `symbolicRef({ fs, dir }, name, short)`: where a symbolic ref leads, as `git symbolic-ref` reads it.

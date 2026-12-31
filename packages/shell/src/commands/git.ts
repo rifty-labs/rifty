@@ -1755,7 +1755,7 @@ async function runGit(
       case 'rev-list':
         return doRevList(g, args, ctx);
       case 'symbolic-ref':
-        return doSymbolicRef(g, args, ctx);
+        return doSymbolicRef(root, args, ctx);
       case 'fetch':
       case 'pull':
         return doNetwork(g, sub, args, ctx);
