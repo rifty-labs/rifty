@@ -785,5 +785,32 @@
     "files": {
       "f": "old\n"
     }
+  },
+  "[\"bash\",\"-c\",\"echo new > f; bash -c \\\"false | true; echo \\\\$?; env | grep OPTS= | sort\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"braceexpand:emacs:hashall:histexpand:history:interactive-comments:monitor\",\"BASHOPTS\":\"checkwinsize:cmdhist:expand_aliases:histappend:interactive_comments:progcomp:promptvars\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "0\nBASHOPTS=checkwinsize:cmdhist:complete_fullquote:expand_aliases:extquote:force_fignore:globasciiranges:globskipdots:histappend:hostcomplete:interactive_comments:patsub_replacement:progcomp:promptvars:sourcepath\nSHELLOPTS=braceexpand:emacs:hashall:histexpand:history:interactive-comments:monitor\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "f": "new\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo new > f; bash -c \\\"false | true; echo \\\\$?; env | grep OPTS= | sort\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"errtrace:functrace:ignoreeof:nolog:notify:pipefail:privileged:vi\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "1\nSHELLOPTS=braceexpand:errtrace:functrace:hashall:ignoreeof:interactive-comments:nolog:notify:pipefail:privileged:vi\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "f": "new\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo new > f; bash -c \\\"false | true; echo \\\\$?; env | grep OPTS= | sort\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"BASHOPTS\":\"autocd:cdspell:checkhash:checkjobs:direxpand:dirspell:histreedit:histverify:huponexit:lithist:mailwarn:no_empty_cmd_completion:noexpand_translation:progcomp_alias:varredir_close\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "0\nBASHOPTS=autocd:cdspell:checkhash:checkjobs:checkwinsize:cmdhist:complete_fullquote:direxpand:dirspell:extquote:force_fignore:globasciiranges:globskipdots:histreedit:histverify:hostcomplete:huponexit:interactive_comments:lithist:mailwarn:no_empty_cmd_completion:noexpand_translation:patsub_replacement:progcomp:progcomp_alias:promptvars:sourcepath:varredir_close\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "f": "new\n"
+    }
   }
 }

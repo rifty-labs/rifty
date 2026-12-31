@@ -31,6 +31,11 @@ const run = (argv, extra, words = true) => new Promise((resolve) => {
   await run(['-c', 'false; echo published > report.txt'], { SHELLOPTS: 'errexit' });
   await run(['-c', 'echo "<$u>" > report.txt'], { SHELLOPTS: 'bogus:nounset' });
   await run(['-c', 'echo *.none'], { BASHOPTS: 'bogus:cmdhist' });
+  // What an interactive bash exports.
+  await run(['-c', 'echo new > report.txt; bash -c "false | true; echo \\\\$?"; env | grep ^SHELLOPTS='], {
+    SHELLOPTS: 'braceexpand:emacs:hashall:histexpand:history:interactive-comments:monitor',
+    BASHOPTS: 'checkwinsize:cmdhist:expand_aliases:histappend:progcomp',
+  });
   await run(['-c', 'echo *.txt'], { SHELLOPTS: 'noglob' });
   await run(['-c', 'echo a'], { SHELLOPTS: 'xtrace' });
   await run(['-c', 'set +o pipefail; bash -c "false | true; echo \\\\$?"; env | grep ^SHELLOPTS='], { SHELLOPTS: 'pipefail' });

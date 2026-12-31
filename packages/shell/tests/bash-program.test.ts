@@ -306,6 +306,25 @@ const inherited: [Record<string, string>, string[], Files?][] = [
   [{}, ['--noprofile', '-lc', 'export BASHOPTS; env | grep ^BASHOPTS=']],
   [{ SHELLOPTS: 'errexit' }, ['./s'], { s: 'false; echo late' }],
   [{ SHELLOPTS: 'bogus' }, ['./s'], { s: 'echo in' }],
+  // What an interactive bash exports: nothing here acts on it, a nested bash has it too.
+  ...(
+    [
+      {
+        SHELLOPTS: 'braceexpand:emacs:hashall:histexpand:history:interactive-comments:monitor',
+        BASHOPTS:
+          'checkwinsize:cmdhist:expand_aliases:histappend:interactive_comments:progcomp:promptvars',
+      },
+      { SHELLOPTS: 'errtrace:functrace:ignoreeof:nolog:notify:pipefail:privileged:vi' },
+      {
+        BASHOPTS:
+          'autocd:cdspell:checkhash:checkjobs:direxpand:dirspell:histreedit:histverify:huponexit:lithist:mailwarn:no_empty_cmd_completion:noexpand_translation:progcomp_alias:varredir_close',
+      },
+    ] as Record<string, string>[]
+  ).map((extra): [Record<string, string>, string[], Files] => [
+    extra,
+    ['-c', 'echo new > f; bash -c "false | true; echo \\$?; env | grep OPTS= | sort"'],
+    report,
+  ]),
 ];
 /** `-` and `--` end bash's options, once: after one, the other is the command. */
 const terminators: string[][] = [

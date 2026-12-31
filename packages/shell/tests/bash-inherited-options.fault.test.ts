@@ -7,6 +7,7 @@ import { VfsError } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
 import { createShellChildCommands } from '../src/child-commands.ts';
+import { Shell } from '../src/index.ts';
 
 const WRITES = /^(?:write|mkdir|rm|utimes|lutimes|copy|cp|rename|symlink|chmod|link|truncate)/u;
 
@@ -85,3 +86,17 @@ it('an option it has reaches the store, which fails loudly', async () => {
   expect(result.stderr).toContain('EIO');
   expect(result.f).toBe('old\n');
 });
+
+it.each(['bash -c true 2>>f', `bash -c 'bash -c true 2>>f'`])(
+  '%s, with nothing to tell, writes nothing',
+  async (line) => {
+    const { fs, writes } = failingStore();
+    const env = { PATH: '/usr/bin:/bin', HOME: '/home/u' };
+    const result = await new Shell({ cwd: '/work', env, fileSystem: fs }).run(line);
+    expect({ code: result.exitCode, stderr: result.stderr, writes }).toEqual({
+      code: 0,
+      stderr: '',
+      writes: [],
+    });
+  },
+);
