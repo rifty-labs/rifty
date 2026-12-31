@@ -44,6 +44,9 @@ editor core, not checked in Chromium:
 - What opens nothing also cancels a file waiting from before the load: a folder created, a folder or a file that is not
   active renamed (`FileExplorer.tsx` `submitEdit` asks `onOpenLater` for each). Done before the load: so on main; done
   after it: since H05. A file asked for in the loaded editor is not cancelled.
+- The request after the load cancels the earlier one for good, since H05; on main the earlier file opened. A file created,
+  or the active file renamed, before the load, another file asked for after it while the change still runs: the new file
+  does not open, the renamed file's tab does not come back. The later read fails: neither file opens.
 
 The simple rule does not fit here as it is: two quick clicks in the tree would open only the second file, and
 closing an unrelated tab would lose the tab of a file being renamed. A pick should send the late tab behind, a
