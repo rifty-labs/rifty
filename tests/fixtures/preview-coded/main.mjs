@@ -100,7 +100,8 @@ const answers = {
 const parts = {};
 const left = new Set();
 const inParts = (name, type, res, one, two) => {
-  res.writeHead(200, { 'content-type': type, 'content-encoding': 'gzip' });
+  // The page leaves one. Kept alive, a socket with no read in flight Chromium drains 5 s before it closes it.
+  res.writeHead(200, { 'content-type': type, 'content-encoding': 'gzip', connection: 'close' });
   const gzip = createGzip();
   gzip.pipe(res);
   gzip.write(one);

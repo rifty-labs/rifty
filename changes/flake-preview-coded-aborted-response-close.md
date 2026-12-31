@@ -1,0 +1,1 @@
+- Test: `preview-coded.spec.ts` — the reference server's answers in parts say `connection: close`. Kept alive, the one the page aborts was at times closed by Chromium 5 s late (it drains a socket that had no read in flight), past the page's limit: the Node side read `nothing`.
