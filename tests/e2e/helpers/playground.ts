@@ -26,13 +26,17 @@ export async function waitForProjectIndex(page: Page): Promise<void> {
 }
 
 /**
- * Awaits `document.fonts.ready`. Not `page.evaluate`: Chromium 148's inspector reports a settled
- * awaited promise as collected when GC lands before its reaction (v8 ddc9a959
- * injected-script.cc:224), Playwright 1.60 rewrites that to "context destroyed" (#2241).
- * Here the awaited promise is held by a handle. Drop once the lock carries the V8 fix.
+ * Awaits `document.fonts.ready` through a handle: Chromium 148's CDP can collect the settled promise
+ * of a plain `evaluate` and Playwright reports that as a navigation (#2241). Unlike
+ * `waitForFunction`, a real navigation during the wait stays an error.
  */
 export async function fontsReady(page: Page): Promise<void> {
-  await page.waitForFunction(() => document.fonts.ready.then(() => true));
+  const held = await page.evaluateHandle(() => ({ ready: document.fonts.ready.then(() => true) }));
+  try {
+    await held.evaluateHandle((h) => h.ready);
+  } finally {
+    await held.dispose();
+  }
 }
 
 export async function holdPanelImport(page: Page, panel: 'chat' | 'editor'): Promise<() => void> {
