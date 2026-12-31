@@ -11,6 +11,7 @@ export default defineConfig({
     'runtime/common': 'src/runtime/common.ts',
     twins: 'src/twins/index.ts',
     'runtime/twin-triggers': 'src/runtime/twin-triggers.ts',
+    'runtime/threaded-bindings': 'src/runtime/threaded-bindings.ts',
   },
   format: ['esm'],
   dts: true,

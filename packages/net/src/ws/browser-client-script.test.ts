@@ -424,6 +424,124 @@ describe('webSocketBridgeClientScript', () => {
     }
   });
 
+  // Chromium queues Close behind the sends it took: a Blob still being read, and what follows, go first.
+  it('sends a Blob and what follows it before the Close of a close() in the same turn', async () => {
+    const { win, restore } = installWindow();
+    const server = new WebSocketServer({ port: 9030, path: '/tail' });
+    const serverSeen: string[] = [];
+    server.on('connection', (sock) => {
+      const socket = sock as unknown as {
+        on(event: 'message', listener: (data: unknown) => void): void;
+        on(event: 'close', listener: (code: number) => void): void;
+      };
+      socket.on('message', (data: unknown) => {
+        if (typeof data === 'string') serverSeen.push(`text:${data}`);
+        else serverSeen.push(`bin:${new TextDecoder().decode(data as ArrayBuffer)}`);
+      });
+      socket.on('close', (code) => serverSeen.push(`close:${code}`));
+    });
+
+    try {
+      const script = webSocketBridgeClientScript({ bridgeHosts: ['preview.local'] });
+      expect(() => new Function(script)()).not.toThrow();
+      const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
+      const ws = new BrowserWebSocket('ws://preview.local:9030/tail');
+      await new Promise<void>((resolve) =>
+        ws.addEventListener('open', () => resolve(), { once: true }),
+      );
+      const closed = new Promise<CloseEvent>((resolve) =>
+        ws.addEventListener('close', (e) => resolve(e as CloseEvent), { once: true }),
+      );
+
+      ws.send(new Blob(['piece']));
+      const bytes = new Uint8Array([65]);
+      ws.send(bytes);
+      bytes[0] = 66;
+      ws.send(bytes);
+      structuredClone(bytes, { transfer: [bytes.buffer] });
+      ws.send('finish');
+      ws.close();
+      expect(ws.readyState).toBe(2); // CLOSING at once
+      ws.send('late');
+      const event = await closed;
+
+      expect(serverSeen).toEqual(['bin:piece', 'bin:A', 'bin:B', 'text:finish', 'close:1005']);
+      expect([event.code, event.wasClean]).toEqual([1005, true]);
+    } finally {
+      server.close();
+      restore();
+    }
+  });
+
+  // A slice's clone holds its whole buffer: 24 MB sent by 64 KB behind a Blob took 10 GB.
+  it('keeps of a slice sent behind a Blob its own bytes alone', async () => {
+    const { win, restore } = installWindow();
+    const server = new WebSocketServer({ port: 9033, path: '/slices' });
+    const kept: number[] = [];
+    const arrived: number[] = [];
+    server.on('connection', (sock) => {
+      const socket = sock as unknown as {
+        on(event: 'message', listener: (data: ArrayBuffer | Uint8Array) => void): void;
+      };
+      socket.on('message', (data) => {
+        arrived.push(data.byteLength);
+        kept.push(ArrayBuffer.isView(data) ? data.buffer.byteLength : data.byteLength);
+      });
+    });
+
+    try {
+      const script = webSocketBridgeClientScript({ bridgeHosts: ['preview.local'] });
+      expect(() => new Function(script)()).not.toThrow();
+      const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
+      const ws = new BrowserWebSocket('ws://preview.local:9033/slices');
+      await new Promise<void>((resolve) =>
+        ws.addEventListener('open', () => resolve(), { once: true }),
+      );
+      const closed = new Promise<void>((resolve) =>
+        ws.addEventListener('close', () => resolve(), { once: true }),
+      );
+
+      const whole = new Uint8Array(1000);
+      ws.send(new Blob(['piece']));
+      ws.send(whole.subarray(0, 10));
+      ws.send(whole.subarray(10, 30));
+      ws.close();
+      await closed;
+
+      expect(arrived).toEqual([5, 10, 20]);
+      expect(kept).toEqual([5, 10, 20]);
+    } finally {
+      server.close();
+      restore();
+    }
+  });
+
+  it('closes after a send() that threw', async () => {
+    const { win, restore } = installWindow();
+    const server = new WebSocketServer({ port: 9032, path: '/threw' });
+
+    try {
+      const script = webSocketBridgeClientScript({ bridgeHosts: ['preview.local'] });
+      expect(() => new Function(script)()).not.toThrow();
+      const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
+      const ws = new BrowserWebSocket('ws://preview.local:9032/threw');
+      await new Promise<void>((resolve) =>
+        ws.addEventListener('open', () => resolve(), { once: true }),
+      );
+      const closed = new Promise<CloseEvent>((resolve) =>
+        ws.addEventListener('close', (e) => resolve(e as CloseEvent), { once: true }),
+      );
+
+      expect(() => ws.send((() => {}) as unknown as string)).toThrow();
+      ws.close();
+
+      expect((await closed).code).toBe(1005);
+    } finally {
+      server.close();
+      restore();
+    }
+  });
+
   it('validates protocols and close parameters like a browser WebSocket', () => {
     const { win, restore } = installWindow();
 
@@ -546,6 +664,60 @@ describe('webSocketBridgeClientScript', () => {
   });
 });
 
+// Fault: the read of a Blob fails (a File whose disk file is gone: NotReadableError) while Close waits behind it.
+describe('webSocketBridgeClientScript faults: a Blob that cannot be read', () => {
+  class UnreadableBlob extends Blob {
+    override arrayBuffer(): Promise<ArrayBuffer> {
+      return Promise.reject(new DOMException('gone', 'NotReadableError'));
+    }
+  }
+
+  it('fails the socket as Chromium does: error and 1006 here, 1001 to the server, nothing behind the Blob', async () => {
+    const { win, restore } = installWindow();
+    const server = new WebSocketServer({ port: 9031, path: '/tail' });
+    const serverSeen: string[] = [];
+    server.on('connection', (sock) => {
+      const socket = sock as unknown as {
+        on(event: 'message', listener: (data: unknown) => void): void;
+        on(event: 'close', listener: (code: number) => void): void;
+      };
+      socket.on('message', (data: unknown) => serverSeen.push(`msg:${String(data)}`));
+      socket.on('close', (code) => serverSeen.push(`close:${code}`));
+    });
+
+    try {
+      const script = webSocketBridgeClientScript({ bridgeHosts: ['preview.local'] });
+      expect(() => new Function(script)()).not.toThrow();
+      const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
+      const ws = new BrowserWebSocket('ws://preview.local:9031/tail');
+      await new Promise<void>((resolve) =>
+        ws.addEventListener('open', () => resolve(), { once: true }),
+      );
+      const told: string[] = [];
+      ws.addEventListener('error', () => told.push(`error ${ws.readyState}`));
+      const closed = new Promise<void>((resolve) =>
+        ws.addEventListener('close', (e) => {
+          const { code, reason, wasClean } = e as CloseEvent;
+          told.push(`close ${code} '${reason}' ${wasClean}`);
+          resolve();
+        }),
+      );
+
+      ws.send(new UnreadableBlob(['piece']));
+      ws.send('finish');
+      ws.close();
+      await closed;
+      await waitFor(() => serverSeen.length > 0);
+
+      expect(told).toEqual(['error 3', "close 1006 '' false"]);
+      expect(serverSeen).toEqual(['close:1001']);
+    } finally {
+      server.close();
+      restore();
+    }
+  });
+});
+
 describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<port> (ADR-0702)', () => {
   interface OpenFrame {
     readonly type?: string;
@@ -553,6 +725,7 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
     readonly url?: string;
     readonly protocols?: readonly string[];
     readonly headers?: readonly string[];
+    readonly tls?: boolean;
   }
 
   function ackingPeer(guestPort: number): {
@@ -925,8 +1098,9 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
         ws.close();
       }
       const headers = ['Origin', 'http://localhost:9042'];
+      // The scheme of the site: it tells nothing of the server.
       expect(own.opens).toEqual([
-        expect.objectContaining({ url: 'ws://localhost:9042/a', headers }),
+        expect.objectContaining({ url: 'ws://localhost:9042/a', headers, tls: false }),
       ]);
       expect(other.opens).toEqual([
         expect.objectContaining({ url: 'ws://localhost:9052/b', headers }),
@@ -938,26 +1112,24 @@ describe('webSocketBridgeClientScript previewPort: a page of http://localhost:<p
     }
   });
 
-  it('refuses `wss:` on a site without TLS: no server of a project has it', async () => {
+  // webpack-dev-server writes it into its client with `--server-type https`.
+  it('tells the server of `wss:` on a site without TLS', async () => {
     const { win, restore } = installWindow({ hostname: 'localhost', pathname: '/preview/9046/' });
-    const peer = ackingPeer(9046);
+    const [own, other] = [ackingPeer(9046), ackingPeer(9056)];
 
     try {
       new Function(webSocketBridgeClientScript({ previewPort: 9046 }))();
       const BrowserWebSocket = win.WebSocket as BrowserWebSocketConstructor;
-      for (const url of ['wss://localhost:9046/', 'wss://localhost:5174/']) {
+      for (const url of ['wss://localhost:9046/ws', 'wss://localhost:9056/ws']) {
         const ws = new BrowserWebSocket(url);
-        const told: string[] = [];
-        ws.addEventListener('error', () => told.push('error'));
-        const closed = new Promise<number>((resolve) =>
-          ws.addEventListener('close', (event) => resolve((event as CloseEvent).code)),
-        );
-        expect(await closed).toBe(1006);
-        expect(told).toEqual(['error']);
+        await expect(openOrClose(ws), url).resolves.toBe('open');
+        ws.close();
       }
-      expect(peer.opens).toEqual([]);
+      expect(own.opens).toMatchObject([{ url: 'ws://localhost:9046/ws', tls: true }]);
+      expect(other.opens).toMatchObject([{ url: 'ws://localhost:9056/ws', tls: true }]);
     } finally {
-      peer.close();
+      own.close();
+      other.close();
       restore();
     }
   });

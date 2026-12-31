@@ -60,7 +60,7 @@ export async function branchNames(repo: Repo): Promise<string[]> {
 }
 
 /** git follows no longer row of symbolic refs. */
-const MOST_READ = 5;
+export const MOST_READ = 5;
 
 interface Followed {
   /** The last ref of the row: the one a write goes to. */
@@ -92,7 +92,7 @@ async function follow(
 }
 
 /** Where git looks for a short name, in its order: what stands before the name and after it. */
-const RULES = [
+export const RULES = [
   ['', ''],
   ['refs/', ''],
   ['refs/tags/', ''],
@@ -159,7 +159,7 @@ export async function readRefs(repo: Repo): Promise<Map<string, RefValue>> {
 }
 
 /** The refs a short name answers to, git's choice first. */
-export const refsNamed = (refs: ReadonlyMap<string, RefValue>, name: string): string[] =>
+export const refsNamed = (refs: Pick<ReadonlySet<string>, 'has'>, name: string): string[] =>
   meant(name).filter((ref) => refs.has(ref));
 
 /** git's `%(refname:short)`: the shortest name that no other ref answers to. */

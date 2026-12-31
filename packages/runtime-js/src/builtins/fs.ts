@@ -60,13 +60,7 @@ import {
 } from './fs-fd-sync.ts';
 import { validatedFd } from './fs-fd.ts';
 import { openAsBlob } from './fs-file-backed-blob.ts';
-import {
-  FileHandle,
-  open as openHandle,
-  readFileOf,
-  writeFile as writeFileOf,
-  writeItems,
-} from './fs-filehandle.ts';
+import { fileHandles, isFileHandle, open as openHandle, writeItems } from './fs-filehandle.ts';
 import { apply, inTurn, ioTurn, rejected } from './fs-io-turn.ts';
 import {
   link,
@@ -112,6 +106,7 @@ import { syncMirror } from './fs-sync-mirror.ts';
 import { setTimes, utimesArgs } from './fs-times.ts';
 import { statfsSync } from './loud-members.ts';
 import { runNodeCallback } from './node-callback.ts';
+import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { masked, parseFileMode } from './process-umask.ts';
 import { bytesOf, copyBytes, isView, jsViewBytes } from './view-bytes.ts';
 registerSocketFiles(fsSocketFiles);
@@ -401,7 +396,7 @@ export function existsSync(p: string): boolean {
 
 export { copyFileSync, cpSync, mkdirSync, renameSync, rmSync, rmdirSync, unlinkSync };
 /** For the isolate guest's stream core (`fs.promises.pipeline` over a handle): Node's class, its refs. */
-export { FileHandle, kRef, kUnref } from './fs-filehandle.ts';
+export { fileHandles, kRef, kUnref } from './fs-filehandle.ts';
 export {
   closeSync,
   constants,
@@ -526,18 +521,18 @@ const op = {
 export const promises = {
   // A `FileHandle` in the path's place: from its offset, as Node's `readFileHandle`/`writeFileHandle`.
   readFile: promised((path: unknown, options?: unknown) =>
-    path instanceof FileHandle
-      ? readFileOf(path, options)
+    isFileHandle(path)
+      ? fileHandles().readFile(path, options)
       : op.readFile(unaborted(at.readFile(path, options, true))),
   ),
   writeFile: promised((path: unknown, data: unknown, options?: unknown) =>
-    path instanceof FileHandle
-      ? writeFileOf(path, data, options)
+    isFileHandle(path)
+      ? fileHandles().writeFile(path, data, options)
       : op.writeFile(unaborted(at.writeFile(path, data, options, true))),
   ),
   appendFile: promised((path: unknown, data: unknown, options?: unknown) =>
-    path instanceof FileHandle
-      ? writeFileOf(path, data, options)
+    isFileHandle(path)
+      ? fileHandles().writeFile(path, data, options)
       : op.writeFile(unaborted(at.appendFile(path, data, options, true))),
   ),
   open: openHandle,
@@ -895,11 +890,13 @@ export function opendir(p: unknown, options?: unknown, cb?: unknown): void {
   const o = getOptions(options, { encoding: 'utf8' });
   // Node builds the Dir in the open's completion: an invalid `bufferSize` throws there, uncaught.
   const callback = done as unknown as (err: unknown, dir?: Dir) => void;
+  const owner = sameRealmCallbacks();
   ioTurn(() => dirEntries(path)).then(
     (entries) => {
       let dir: Dir;
       try {
-        dir = new Dir(path, entries, dirBufferSize(o));
+        const build = () => new Dir(path, entries, dirBufferSize(o));
+        dir = owner ? owner.run(build) : build();
       } catch (error) {
         queueMicrotask(() => {
           throw error;

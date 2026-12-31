@@ -1,0 +1,18 @@
+express
+ axios {"hello":"a","ip":null}
+ axios {"items":20000}
+ got {"hello":"b","ip":null}
+ undici {"hello":"c","ip":null}
+fastify
+ axios {"fast":"a"}
+ axios {"items":20000}
+ got {"fast":"b"}
+ undici {"fast":"c"}
+200 one two false | 404 | 200 one two true
+echo hi
+left 0
+ upload ["ECONNRESET",false]
+upload closed
+stdio {"hello":"pipe","ip":null}
+web
+raw hello

@@ -1,5 +1,9 @@
 /** Downloads the packages of a tree and settles which of them reach the disk. */
 import {
+  isThreadedPackage,
+  threadsRefused,
+} from '@riftydev/shadow-registry/runtime/threaded-bindings';
+import {
   type FetchAndUnpackCtx,
   type FetchAndUnpackResult,
   fetchAndUnpackToCache,
@@ -188,9 +192,23 @@ export function omissionOf(
   return undefined;
 }
 
+/** The install passes: what needs no rolldown runs (`rolldown-wasm-shared-memory-ceiling`). */
+export function warnThreaded(
+  { root }: InstallTree,
+  { runtimeTier }: TreePolicy,
+  onWarning?: (line: string) => void,
+): void {
+  if (runtimeTier !== 'no-coi') return;
+  const names = placedPackages(root).flatMap(({ inert, packageName }) =>
+    !inert && isThreadedPackage(packageName) ? [packageName] : [],
+  );
+  for (const name of new Set(names))
+    onWarning?.(`rolldown will not run on this page: ${threadsRefused(name)}`);
+}
+
 /** npm says nothing of them; rifty has reasons of its own. */
 export function warnLeftOut(
-  { root, leftOut }: InstallTree,
+  { root, leftOut, bindings }: InstallTree,
   policy: TreePolicy,
   omissions: Omissions,
   onWarning?: (line: string) => void,
@@ -201,6 +219,7 @@ export function warnLeftOut(
     for (const edge of from.edgesOut.values()) {
       const { name, spec, type, to } = edge;
       if (type !== 'optional' || (to && leftOut.has(to.location))) continue;
+      if (bindings.get(from.location)?.name === name) continue; // told of its package
       const error = omissionOf(edge, omissions);
       if (error instanceof KeyNotSentError && onWarning)
         withoutKey.set(error.packageName, error.message);
@@ -410,7 +429,7 @@ export function askedOnlyBy(root: ArboristNode, own: Iterable<ArboristNode>): re
 }
 
 /** Of a package whose registry gives none: where npm has the field, before all but these three. */
-function recordIntegrity({ packages }: Lockfile, location: string, integrity: string): void {
+export function recordIntegrity({ packages }: Lockfile, location: string, integrity: string): void {
   const entry = packages[location]!;
   if (entry.integrity) return;
   const { name, version, resolved, ...rest } = entry;

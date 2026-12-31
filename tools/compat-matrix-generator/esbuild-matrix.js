@@ -4,17 +4,17 @@ function buildEsbuildMatrix(verified) {
   return {
     file: 'esbuild-js-api.md',
     title: 'Compatibility matrix — esbuild JavaScript API',
-    intro: `COI installs unmodified upstream esbuild-wasm for the requested esbuild range (ADR-0543). Verified against stock esbuild-wasm on Node 24: ${verified.join(', ')}. Other admitted versions: ⚠️ not verified. No generated client or esbuild patches load in COI. No-COI uses the upstream 0.28.0 Node client through SW-backed children (ADR-0539); an active rifty SW is required. Exact admission remains a ceiling.`,
+    intro: `COI installs unmodified upstream esbuild-wasm for the requested esbuild range (ADR-0543). Verified against stock esbuild-wasm on Node 24: ${verified.join(', ')}. Other admitted versions: ⚠️ not verified. No generated client or esbuild patches load. No-COI installs the requested version too, and runs its Node client through SW-backed children (ADR-0539); an active rifty SW is required.`,
     rows: [
       [
         'TypeScript declarations',
         '✅',
-        'Both tiers resolve types to unchanged esbuild-wasm lib/main.d.ts; 0.28.0 bytes match native esbuild. Node10, Node16 and Bundler resolution plus the VFS language service are proven for no-COI 0.28.0 and the verified COI versions.',
+        'Both tiers resolve types to unchanged esbuild-wasm lib/main.d.ts; 0.28.0 bytes match native esbuild. Node10, Node16 and Bundler resolution plus the VFS language service are proven for the verified versions with COI and for 0.28.0 without; the file is the same.',
       ],
       [
-        'COI upstream source / range admission',
+        'Upstream source / range admission',
         '✅',
-        'Complete upstream tarball bytes retained; one thin name/types/bin facade, selected version unchanged. Other resolved versions are admitted without a verified-version allowlist. An npm-written lock replays its own esbuild pin, as `npm ci` does (ADR-0361); a pin whose esbuild-wasm version is not published fails by name.',
+        'COI and no-COI. Complete upstream tarball bytes retained; one thin name/types/bin facade, selected version unchanged. Other resolved versions are admitted without a verified-version allowlist. An npm-written lock replays its own esbuild pin, as `npm ci` does (ADR-0361); a pin whose esbuild-wasm version is not published fails by name.',
       ],
       [
         'COI async API and lifecycle',
@@ -34,12 +34,12 @@ function buildEsbuildMatrix(verified) {
       [
         'No-COI upstream Node client',
         '⚠️',
-        'Transform/build and fresh invocation parity are browser-proven at 0.28.0. Ranges admitting 0.28.0 install that version. Requests not admitting 0.28.0, and rifty-written COI locks pinning another version, fail by name with no-COI. An npm-written lock pinning another version in range is installed as 0.28.0: the substitution line is printed and the rewritten lock pins 0.28.0 (declared ceiling, `docs/backlog/npm-client/no-coi-fixed-twin-replaces-lock-pin.md`). The generated client and its former D4 gates are absent from this execution path.',
+        'Transform and build are browser-proven at 0.21.5 (Vite 5), 0.25.12 (Vite 6) and 0.28.0: `vite build` writes what it writes in Node. Other versions install and are not verified. ❌ the CLI (`esbuild.cli`), and what waits for a Worker or a process: next row.',
       ],
       [
         'No-COI Sync family',
         '⚠️',
-        'Run in place of the process upstream starts for them, with its answers (ADR-0539; `esbuild-in-place.test.ts`: errors, minify, source maps, over 1 MB): `transformSync`, `formatMessagesSync`, `analyzeMetafileSync`. `ESBUILD_WORKER_THREADS=1` asks for the upstream Worker: `worker_threads.Worker` refuses. No such route, each refused by name: the package `esbuild-wasm` required by its own name (`worker_threads.Worker`, after `esbuild` `child_process.execFileSync`), an `esbuild` first required after it (`worker_threads.Worker`), `build.esbuild` of a plugin (`child_process.execFileSync`; the `esbuild` the program requires answers there). The text of a refused call (a wrong option, an error thrown by an option) is the one of `ESBUILD_WORKER_THREADS=0`. All of it is of an `esbuild` the built-in npm installed; one that npm of `npmImageUrl` installed (observed at 0.28.2) refuses every synchronous call as `worker_threads.Worker`, tsx with it. ❌ `buildSync` (`child_process.execFileSync`).',
+        'Run in place of the process upstream starts for them, with its answers (ADR-0539; `esbuild-in-place.test.ts` at 0.21.5, 0.25.12, 0.28.0 and 0.28.2: errors, minify, source maps, over 1 MB): `transformSync`, `formatMessagesSync`, `analyzeMetafileSync`. `ESBUILD_WORKER_THREADS=1` asks for the upstream Worker: `worker_threads.Worker` refuses. No such route, each refused by name: the package `esbuild-wasm` required by its own name (`worker_threads.Worker`, after `esbuild` `child_process.execFileSync`), an `esbuild` first required after it (`worker_threads.Worker`), `build.esbuild` of a plugin (`child_process.execFileSync`; the `esbuild` the program requires answers there). The text of a refused call (a wrong option, an error thrown by an option) is the one of `ESBUILD_WORKER_THREADS=0`. All of it is of an `esbuild` the built-in npm installed; one that npm of `npmImageUrl` installed (observed at 0.28.2) refuses every synchronous call as `worker_threads.Worker`, tsx with it. esbuild 0.14.27 and older: refused by name (`its run gives no answer`; to 0.11 `worker_threads.Worker`). ❌ `buildSync` (`child_process.execFileSync`).',
       ],
     ],
     tests: [
@@ -50,13 +50,14 @@ function buildEsbuildMatrix(verified) {
       '`tests/browser-unit/esbuild-vite-contract.spec.ts`',
       '`tests/no-coi/no-coi-esbuild-retirement.spec.ts`',
       '`tests/no-coi/no-coi-import-tools.spec.ts`',
+      '`tests/no-coi/no-coi-vite-older.spec.ts`',
       '`tools/shadow-registry/src/internal/esbuild-in-place.test.ts`',
       '`tests/no-coi/no-coi-sandbox-build-loop.spec.ts`',
       '`tests/integration/no-coi-esbuild-graph-proof.mjs`',
     ],
     limitations: [
       'COI: esbuild-wasm on Node 24 is the oracle; native-esbuild differences remain visible. A verified version adds only its list entry and upstream archive; the same differential runs in browser-unit CI.',
-      'No-COI: requires an active rifty SW. Only 0.28.0 transform/build is claimed here; the COI differential matrix is not a no-COI API claim.',
+      'No-COI: requires an active rifty SW. The COI differential matrix is not a no-COI API claim.',
     ],
   };
 }

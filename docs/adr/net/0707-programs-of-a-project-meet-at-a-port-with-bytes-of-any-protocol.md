@@ -18,7 +18,7 @@ class of their own.
    `pipe.ts`: a channel per connection, a window, `end`, `gone`. It loads with the first connection, and imports nothing:
    its tools are handed in.
 2. **The server chooses.** Its own method `[acceptBytes]` (`net.ts`) takes a connection's bytes; `http.Server` sets it to
-   nothing and answers requests, over the wire of ADR-0689. HTTP over the pipe is to be that method's other body.
+   nothing and answers requests, over the wire of ADR-0689. At a path its bytes are read as HTTP (ADR-0705, Corrections); at a port they are not.
 3. **The table of ports tells the client which one it is, and which `listen`** (ADR-0671: a cell holds the run, the count of
    takes, whether the server reads bytes). A client of an `http.Server` never opens a pipe. Another `listen` on the port, by
    the same process too, is another server: a connection to the one before is reset.
@@ -54,4 +54,4 @@ channel for the requests that are nearly all there are).
 - Outside the browser there is still no TCP: ADR-0689 stands there as it was, its refusals too.
 - `http.request` and `fetch` to a bare `net.Server` still get one framed reply (`net/net-framed-reply-framing`).
 - Without the table: a client of a busy server waits for it, clients of two processes may have one port number, and a busy process that was killed keeps its port for 2 s.
-- TLS between two programs stays refused (`net/tls-between-own-programs`).
+- TLS between two programs goes over these bytes (ADR-0739).

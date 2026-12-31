@@ -20,7 +20,7 @@ import {
 import { awaitDrain, registerBuiltin } from '@riftydev/runtime-js';
 import nodeBuffer, { Buffer } from '@riftydev/runtime-js/builtins/buffer';
 import nodeConsole from '@riftydev/runtime-js/builtins/console';
-import { FileHandle, kRef, kUnref } from '@riftydev/runtime-js/builtins/fs';
+import { fileHandles, kRef, kUnref } from '@riftydev/runtime-js/builtins/fs';
 import { runNodeEntry } from '@riftydev/runtime-js/builtins/node-entry';
 import {
   installProcessGlobals,
@@ -37,7 +37,6 @@ import {
   bindNodeAborted,
   bindPerformanceEvents,
   describeReceived,
-  executeFileHandleDefaultTransfer,
   fatalReportText,
   fatalStatusAfterReport,
   handleRealmUncaughtError,
@@ -47,9 +46,7 @@ import {
   installRealmStackHook,
   installWebAssemblyHold,
   invalidArgTypeMessage,
-  isFileHandleBrand,
   isNodeProcessExiting,
-  isUnmodifiedIdleOpenFileHandle,
   maskSource,
   ownErrors,
   proxyIdentity,
@@ -495,6 +492,7 @@ function setUp(): void {
   // `internal/webidl` as `Blob`, as in Node.
   const events = createEventClasses(webidl);
   bindEventClasses(events);
+  const { FileHandle, isBrand, isUnmodifiedIdleOpen, runDefaultTransfer } = fileHandles();
   // Node's `structuredClone` (ADR-0598), over the same `internal/webidl` and Node's own classes.
   installStructuredClone(
     {
@@ -513,9 +511,9 @@ function setUp(): void {
     },
     riftyProcess.env,
     {
-      isBrand: isFileHandleBrand,
-      isUnmodifiedIdleOpen: isUnmodifiedIdleOpenFileHandle,
-      executeDefaultTransfer: executeFileHandleDefaultTransfer,
+      isBrand,
+      isUnmodifiedIdleOpen,
+      executeDefaultTransfer: runDefaultTransfer,
     },
     isWasmMemoryBuffer,
   );

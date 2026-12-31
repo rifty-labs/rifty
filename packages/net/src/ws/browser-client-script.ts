@@ -244,34 +244,39 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     // FIFO queue: Blob payloads must be read async (arrayBuffer()), but a real
     // WebSocket still delivers frames in call order. Buffering every frame
     // behind a pending Blob keeps that order and makes bufferedAmount honest.
+    // Behind a Blob being read: as it is now, the program may change the buffer or transfer it.
+    // Of a view its own bytes: a clone holds the whole buffer under it.
+    if (socket.__sendPumping && !(data instanceof Blob))
+      data = ArrayBuffer.isView(data) ? arrayBufferFromBinary(data) : structuredClone(data);
     socket.bufferedAmount += byteLengthOf(data);
     socket.__sendQueue.push(data);
     drainSendQueue(socket);
   }
+  // close() enters CLOSING at once; its Close goes out behind the sends taken before it (Chromium).
   function drainSendQueue(socket) {
     if (socket.__sendPumping) return;
-    socket.__sendPumping = true;
     while (socket.__sendQueue.length) {
-      if (socket.readyState !== RiftyBridgeWebSocket.OPEN || !socket.__activeChannel) {
-        socket.__sendPumping = false;
-        return;
-      }
+      if (!socket.__activeChannel) return;
       var item = socket.__sendQueue[0];
       if (typeof Blob !== 'undefined' && item instanceof Blob) {
+        socket.__sendPumping = true;
         item.arrayBuffer().then(function (buffer) {
           socket.__sendQueue.shift();
           socket.bufferedAmount -= item.size;
           socket.__sendPumping = false;
-          if (socket.readyState === RiftyBridgeWebSocket.OPEN && socket.__activeChannel) {
+          if (socket.__activeChannel) {
             socket.__activeChannel.postMessage({ type: 'msg', cid: socket.__cid, data: buffer });
           }
           drainSendQueue(socket);
         }, function () {
           socket.__sendPumping = false;
-          if (socket.readyState !== RiftyBridgeWebSocket.OPEN) return;
-          emit(socket, new Event('error'));
+          if (!socket.__activeChannel) return;
+          // Failed as Chromium fails it: Close 1001, then the end of the connection; nothing behind the Blob goes.
+          for (var code of [1001, 1006])
+            socket.__activeChannel.postMessage({ type: 'close', cid: socket.__cid, code: code, from: 'client' });
           socket.readyState = RiftyBridgeWebSocket.CLOSED;
-          emit(socket, makeCloseEvent(1006, 'failed to read Blob websocket payload', false));
+          emit(socket, new Event('error'));
+          emit(socket, makeCloseEvent(1006, '', false));
           socket.__cleanup();
         });
         return;
@@ -280,7 +285,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       socket.bufferedAmount -= byteLengthOf(item);
       socket.__activeChannel.postMessage({ type: 'msg', cid: socket.__cid, data: item });
     }
-    socket.__sendPumping = false;
+    if (socket.__closeFrame) socket.__sendClose();
   }
   function emit(socket, event) {
     var handler = socket['on' + event.type];
@@ -324,6 +329,8 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       // carries the one the page has on localhost.
       this.__frameUrl = guestFrameUrl(target);
       this.__frameOrigin = pageOrigin();
+      // On a site with TLS it is the scheme of the site, which a program copies from its page.
+      this.__tls = remapPort(target) !== null && target.protocol === 'wss:' && page().protocol !== 'https:';
       this.protocol = '';
       this.extensions = '';
       this.binaryType = 'blob';
@@ -341,13 +348,12 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       this.__closeTimer = null;
       this.__sendQueue = [];
       this.__sendPumping = false;
+      this.__closeFrame = null;
       this.__onMessage = (e) => this.__handleMessage(e);
       this.__over = new AbortController();
       this.__opening = true;
       if (opaque) console.error('[rifty] WebSocket: a page or Worker without an origin (a sandboxed frame) does not reach the project: ' + target.href);
-      // No server of a project speaks TLS. On a site that does, 'wss:' is the scheme of the page, which
-      // a program copies.
-      if (opaque || (remapPort(target) !== null && target.protocol === 'wss:' && page().protocol !== 'https:')) {
+      if (opaque) {
         setTimeout(() => this.__lost());
         return;
       }
@@ -373,6 +379,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
             type: 'open',
             cid: this.__cid,
             url: this.__frameUrl,
+            tls: this.__tls,
             headers: ['Origin', this.__frameOrigin],
             protocols: this.__protocols,
             realm: realm
@@ -480,18 +487,16 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       }
       if (this.readyState > RiftyBridgeWebSocket.OPEN) return;
       this.readyState = RiftyBridgeWebSocket.CLOSING;
-      var targets = this.__activeChannel ? [this.__activeChannel] : this.__channels;
-      for (var i = 0; i < targets.length; i++) {
-        targets[i].postMessage({
-          type: 'close',
-          cid: this.__cid,
-          code: code,
-          reason: reason,
-          from: 'client'
-        });
-      }
+      this.__closeFrame = { type: 'close', cid: this.__cid, code: code, reason: reason, from: 'client' };
+      if (!this.__opening) return void drainSendQueue(this);
+      this.__sendClose();
       // Its cleanup tells a server that ponders the upgrade.
-      if (this.__opening) return void setTimeout(() => this.__lost());
+      setTimeout(() => this.__lost());
+    }
+    __sendClose() {
+      var targets = this.__activeChannel ? [this.__activeChannel] : this.__channels;
+      for (var i = 0; i < targets.length; i++) targets[i].postMessage(this.__closeFrame);
+      this.__closeFrame = null;
       // As long as Chromium waits. A peer that named no realm may be gone: 'close' has to come.
       this.__closeTimer = setTimeout(() => {
         if (this.readyState === RiftyBridgeWebSocket.CLOSING) this.__lost();

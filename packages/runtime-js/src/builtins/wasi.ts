@@ -1,11 +1,10 @@
 import { NotImplementedError } from '@riftydev/io';
 import { Wasi, type WasiOptions, type WasiStdio } from '@riftydev/runtime-wasi';
-import { VfsError } from '@riftydev/vfs/internal';
+import { VfsError, isAbsolute } from '@riftydev/vfs/internal';
 import { invalidArgTypeMessage, outOfRange } from '../internal/node-received.ts';
 import { waitStdinSync } from './fs-stdio.ts';
 import { readSync, writeSync } from './fs.ts';
-import { physicalDirectory } from './process-chdir.ts';
-import { getProcessCwd } from './process.ts';
+import { cwdDirectory, physicalDirectory } from './process-chdir.ts';
 
 type StdioName = 'stdin' | 'stdout' | 'stderr';
 type NodeWasiOptions = Omit<WasiOptions, StdioName | 'stdio'> & {
@@ -106,10 +105,13 @@ function preopenNames(value: unknown): [guest: string, host: string][] {
 
 const UVWASI_ERRNO: Partial<Record<string, number>> = { ELOOP: 32, ENOENT: 44, ENOTDIR: 54 };
 
-/** `uvwasi_init` opens the directory as the WASI is made: where it is then, links walked. */
+/**
+ * `uvwasi_init` opens the directory as the WASI is made: where it is then, links walked; relative, from
+ * where the cwd's directory is then (`realpath(3)`: `ENOENT` once it is removed).
+ */
 function openPreopen(host: string): string {
   try {
-    return physicalDirectory(host, getProcessCwd());
+    return physicalDirectory(host, isAbsolute(host) ? '/' : cwdDirectory());
   } catch (error) {
     const errno = error instanceof VfsError ? UVWASI_ERRNO[error.code] : undefined;
     if (errno === undefined) throw error;

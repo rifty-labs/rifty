@@ -32,8 +32,8 @@ import { ambientModule } from '../module.ts';
 import { nodeAssert } from '../node-assert/index.ts';
 import { nodeDomain } from '../node-domain/index.ts';
 import { cluster } from '../node-members/index.ts';
-import { nodeSockets } from '../node-sockets/index.ts';
-import { dns, createHttp2, createTls } from '../null-net-stubs.ts';
+import { dgramModule, nodeSockets } from '../node-sockets/index.ts';
+import { dns, createHttp2 } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
 import { parcelWatcher } from '../parcel-watcher/index.ts';
 import pathModule from '../path.ts';
@@ -45,6 +45,7 @@ import querystringModule from '../querystring.ts';
 import { streamConsumers } from '../stream.ts';
 import stringDecoderModule from '../string_decoder.ts';
 import timersModule, { timersPromises } from '../timers.ts';
+import { createTls } from '../tls.ts';
 import ttyModule from '../tty.ts';
 import { installUrlInspect } from '../url-inspect.ts';
 import urlModule from '../url.ts';
@@ -118,7 +119,7 @@ export const baseBuiltins: BuiltinGroup = {
     dns: () => dns,
     'dns/promises': () => dns.promises,
     tls: createTls,
-    dgram: () => nodeSockets().dgram(),
+    dgram: dgramModule,
     http2: createHttp2,
     readline: undefined,
     'readline/promises': undefined,

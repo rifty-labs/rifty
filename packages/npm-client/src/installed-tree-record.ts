@@ -58,6 +58,7 @@ export async function writeTreeRecord(
   cwd: string,
   lockfile: Lockfile,
   installed: ReadonlySet<string>,
+  absentBuilds: readonly string[] = [],
 ): Promise<void> {
   const { name, version, requires, rifty } = lockfile;
   const trace = rifty?.shadowSubstitutions;
@@ -65,7 +66,12 @@ export async function writeTreeRecord(
   const record = {
     ...{ name, version, lockfileVersion: 3, requires },
     packages: installedEntries(lockfile, installed),
-    ...(applied?.length && { rifty: { shadowSubstitutions: { ...trace, applied } } }),
+    ...((applied?.length || absentBuilds.length > 0) && {
+      rifty: {
+        ...(applied?.length && { shadowSubstitutions: { ...trace, applied } }),
+        ...(absentBuilds.length > 0 && { absentBuilds }),
+      },
+    }),
   };
   await restoreTreeRecord(vfs, cwd, `${JSON.stringify(record, null, 2)}\n`);
 }
@@ -125,6 +131,12 @@ export async function finishedPackages(
 
 function recordedPackages(text: string): Readonly<Record<string, LockfileEntry>> {
   return parseTreeRecord(text)?.packages ?? {};
+}
+
+/** `writeTreeRecord`'s: an install need not ask npm again for what it does not have. */
+export function absentBuildsOf(record: Partial<Lockfile> | null): ReadonlySet<string> {
+  const { absentBuilds } = (record?.rifty ?? {}) as { readonly absentBuilds?: unknown };
+  return new Set(Array.isArray(absentBuilds) ? absentBuilds : []);
 }
 
 /** Damaged JSON is no record. */

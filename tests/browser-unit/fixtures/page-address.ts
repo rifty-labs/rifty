@@ -691,7 +691,10 @@ export async function proveEvidenceIsSpent(page: Page, url: string): Promise<voi
     ['open(), then sent', "open('').location.href = '/opened'"],
   ] as const) {
     const popup = await popupOf(source);
-    await expect.poll(() => seen(popup).catch(() => null)).toMatchObject({ at: '/opened' });
+    // Its answer, not its address: the document has that before its body.
+    await expect
+      .poll(() => seen(popup).catch(() => null))
+      .toEqual({ seen: '5173 GET /opened', at: '/opened' });
     await act(
       popup,
       `document.body.append(Object.assign(document.createElement('a'), { id: 'away', href: '${host}?away' })); document.querySelector('#away').click()`,
@@ -909,6 +912,16 @@ export async function proveRedirects(page: Page, url: string, otherUrl?: string)
     expect(await send(frame, `/${to(302, target)}`).catch(() => 'failed')).toBe('failed');
     await asked;
   }
+  // Nor has that server TLS for a socket.
+  const closed = frame.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const socket = new WebSocket('wss://localhost:5173/');
+        socket.onopen = () => resolve('open');
+        socket.onclose = ({ code }) => resolve(code);
+      }),
+  );
+  expect(await closed).toBe(1006);
 }
 
 /** A program names itself and its neighbours by `http://localhost:<port>`, in its pages too. */

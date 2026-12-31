@@ -4,7 +4,7 @@
 
 import {
   HOST_BROADCAST_CHANNEL,
-  isLoopbackUrl,
+  isLoopbackHost,
   loopbackWebSocket,
   realmRecord,
 } from '@riftydev/io';
@@ -167,8 +167,7 @@ function hostChannel(Native: typeof BroadcastChannel): typeof BroadcastChannel {
 function namesProject(url: string): boolean {
   try {
     const asked = new URLConstructor(url);
-    if (asked.protocol === 'ws:') asked.protocol = 'http:';
-    return isLoopbackUrl(asked);
+    return /^(?:ws|http):$/.test(asked.protocol) && isLoopbackHost(asked.hostname);
   } catch {
     return false;
   }

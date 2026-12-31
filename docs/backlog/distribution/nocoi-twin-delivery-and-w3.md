@@ -20,7 +20,7 @@ ADR-0614 follow-up — a cold in-place `node -e 1` with Rollup in npm’s hidden
 
 ## User scenario
 
-In fresh Chromium no-COI SDK (`crossOriginIsolated === false`), run `project.run('vite build')` on an unmodified `vite@7.3.8` tree (and `lightningcss@1.33.0`): cold fetch produces `dist/` byte-identical to live Node 24.16.0 with Window `longTasks = 0`, warm and `page.reload()` make 0 HTTP requests; running `vite@8.4.2` must fail loudly naming the missing threads at launch or binding load. The installed binding currently throws `NotImplementedError: worker_threads.Worker` (ADR-0694). Whether to preserve that error or issue a generic capability refusal is open. Count installation traffic separately. On `cpu=wasm32` both package managers install `@rolldown/binding-wasm32-wasi` directly. It never requests a twin.
+In fresh Chromium no-COI SDK (`crossOriginIsolated === false`), run `project.run('vite build')` on an unmodified `vite@7.3.8` tree (and `lightningcss@1.33.0`): cold fetch produces `dist/` byte-identical to live Node 24.16.0 with Window `longTasks = 0`, warm and `page.reload()` make 0 HTTP requests; running `vite@8.4.2` must fail loudly naming the missing threads at launch or binding load. Since 2026-12-29 the installed binding is refused where it runs, `worker_threads.Worker.shared-memory`, exit code 1 (ADR-0543). Count installation traffic separately. On `cpu=wasm32` both package managers install `@rolldown/binding-wasm32-wasi` directly. It never requests a twin.
 
 ## Acceptance
 
