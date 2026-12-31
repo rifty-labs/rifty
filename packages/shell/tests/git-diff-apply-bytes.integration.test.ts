@@ -3,6 +3,7 @@
  * continuation byte, CR, NUL. The patch rifty prints is git's to the byte, and applying it gives the
  * same bytes. `FILES=2000` for a long run, `SEED=<n>` for another draw.
  */
+import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { syncMirror } from '@riftydev/vfs';
@@ -100,6 +101,8 @@ function twin(files: Record<string, Buffer>) {
     remove,
     loaded,
     host: (...args: string[]) => native(dir, args),
+    /** What git prints, not decoded. */
+    shown: (object: string) => execFileSync('git', ['show', object], { cwd: dir }),
     /** The patch of `git <args>`, by each; `-c` settings rifty does not take go to git alone. */
     async patches(args: string[], settings: string[] = []) {
       const [verb = '', ...rest] = args;
@@ -306,7 +309,7 @@ it('git show <rev>:<path> prints the bytes of the file', async () => {
   repo.host('commit', '-qm', 'files');
   repo.loaded();
   for (const [name, bytes] of Object.entries(files)) {
-    expect(repo.host('show', `HEAD:${name}`).out).toBe(bytes.toString());
+    expect(repo.shown(`HEAD:${name}`).toString('hex')).toBe(bytes.toString('hex'));
     expect([name, (await repo.run(`git show HEAD:${name}`)).toString('hex')]).toEqual([
       name,
       bytes.toString('hex'),
@@ -329,16 +332,32 @@ it.each([
   expect(rifty).toEqual(git);
 });
 
-// git ends the name at the NUL: `.git` is refused, `n` is written.
-it.each(['.git\0x/n', '..\0/n', 'n\0x'])('a patch that names %j writes nothing', async (name) => {
+// git ends a name at its NUL: it writes `n`, `b`, or refuses `.git` and a name with no directory.
+const added = '@@ -0,0 +1 @@\n+x\n';
+it.each([
+  ['the name', `--- /dev/null\n+++ b/n\0x\n${added}`],
+  ['a directory', `--- /dev/null\n+++ b/.git\0x/n\n${added}`],
+  ['the first directory', `--- /dev/null\n+++ b\0/n\n${added}`],
+  ['the old first directory', '--- a\0/keep\n+++ b/keep\n@@ -1 +1 @@\n-k\n+x\n'],
+  [
+    'a name of diff --git',
+    `diff --git a/n\0x b/n\0x\nnew file mode 100644\n--- /dev/null\n+++ b/n\0x\n${added}`,
+  ],
+  [
+    'the first of an empty file',
+    'diff --git a\0/n b/n\nnew file mode 100644\nindex 0000000..e69de29\n',
+  ],
+  [
+    'the second of an empty file',
+    'diff --git a/n b\0/n\nnew file mode 100644\nindex 0000000..e69de29\n',
+  ],
+])('a patch with a NUL in %s writes nothing', async (_, patch) => {
   const repo = twin({});
   repo.loaded();
-  const made = `--- /dev/null\n+++ b/${name}\n@@ -0,0 +1 @@\n+x\n`;
-  for (const head of ['', `diff --git a/${name} b/${name}\nnew file mode 100644\n`]) {
-    const { rifty } = await repo.apply(Buffer.from(head + made));
-    expect(rifty).toEqual({ code: 128, err: 'Not implemented: git.apply.path\n' });
-    expect(repo.listed()).toEqual(['.git', 'keep', 'q']);
-  }
+  const { rifty } = await repo.apply(Buffer.from(patch));
+  expect(rifty).toEqual({ code: 128, err: 'Not implemented: git.apply.path\n' });
+  expect(repo.listed()).toEqual(['.git', 'keep', 'q']);
+  expect(repo.bytes('keep').rifty?.toString()).toBe('k\n');
 });
 
 it.each(['true', 'input'])("core.autocrlf=%s: bytes and line ends are git's", async (value) => {
