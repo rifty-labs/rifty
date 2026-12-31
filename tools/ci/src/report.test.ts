@@ -646,6 +646,22 @@ describe('re-roll by push (I5)', () => {
     pr(16, 'p3');
     const r16 = run(16, draftJobs(10, 'failure'));
     const n16 = run(16, draftJobs(60), 'p3');
+    // #17: two node shards red, ci:rerun of one green, the other's red copied → ready mark
+    pr(17, 'p1');
+    const a17 = [...draftJobs(10, 'failure'), job('unit-and-conformance (b)', 11, 30, 'failure')];
+    const r17 = run(17, [
+      ...a17,
+      ...rerun(a17, 60).map((j) =>
+        j.name === 'CI draft gate' ? { ...j, conclusion: 'failure' } : j,
+      ),
+    ]);
+    w.journal.push({
+      pr: 17,
+      run: r17.id,
+      job: (a17.find((j) => j.name === red) as Job).id,
+      void: false,
+    });
+    const n17 = run(17, ciJobs(120));
     const i5 = inv(await report(w), 'I5') as { details: string[]; caveats: string[] };
     expect(i5.details.filter((d) => d.startsWith('next run'))).toEqual(
       (
@@ -655,6 +671,7 @@ describe('re-roll by push (I5)', () => {
           [14, r14, n14],
           [15, r15, n15],
           [16, r16, n16],
+          [17, r17, n17],
         ] as const
       ).map(([n, r, x]) =>
         expect.stringMatching(
@@ -663,7 +680,7 @@ describe('re-roll by push (I5)', () => {
       ),
     );
     expect(i5.details.filter((d) => d.startsWith('re-roll'))).toEqual([]);
-    expect(i5.caveats[0]).toMatch(/: 4 — /);
+    expect(i5.caveats[0]).toMatch(/: 5 — /);
   });
 });
 

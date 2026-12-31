@@ -128,8 +128,10 @@ export function pullOf(pulls, run) {
 
 /**
  * A PR's next gating run after its red run, when the diff since that red changes none of the
- * PR's own files: a re-roll by push. Not read: flake-sentry's issues (map unit 12), so the
- * exception for a run bringing the `main` commits that closed them never applies.
+ * PR's own files: a re-roll by push. Read per attempt: a red its run's next attempt answered
+ * first (`ci:rerun` or any re-run: reRolls) is that attempt's, not the next run's. Not read:
+ * flake-sentry's issues (map unit 12), so the exception for a run bringing the `main` commits
+ * that closed them never applies.
  * @param {Model} model
  * @param {Source} source
  * @param {Pull[]} pulls
@@ -153,37 +155,40 @@ export async function nextRunsWithoutChange(model, source, pulls) {
     /** @type {Set<string> | null | undefined} */
     let own;
     for (const red of runs) {
-      if (red.redTestJobs.length === 0) continue;
-      // "after its red": created once the red was out, not a run raced alongside it
-      const seen =
-        red.redTestJobs
-          .map((j) => String(j.completed_at))
-          .sort()
-          .at(-1) ?? red.created_at;
-      const next = runs.find((r) => r.created_at >= seen && r.id !== red.id);
-      if (!next) continue;
-      if (own === undefined) {
-        const files = await source.pullFiles(/** @type {Pull} */ (pullByNumber.get(n)));
-        own = files === null ? null : new Set(files.map((f) => f.filename));
-      }
-      const cmp = await source.compare(red.head_sha, next.head_sha);
-      if (own === null || cmp === null || cmp.files === null) {
-        unknown.push(`#${n}: run ${red.id} → ${next.id} (files unavailable)`);
-        continue;
-      }
-      // compare diffs from the merge base: after a rebase or amend the red is not an ancestor, and
-      // the PR's own commits, replayed, read as a change
-      if (cmp.merge_base !== red.head_sha) {
-        unknown.push(`#${n}: run ${red.id} → ${next.id} (history rewritten since the red)`);
-        continue;
-      }
-      const ownFiles = own;
-      if (!cmp.files.some((f) => ownFiles.has(f))) {
-        signals.push({
-          kind: 'next run, no own change',
-          where: `#${n} run ${red.id} → ${next.id}`,
-          text: `${red.head_sha.slice(0, 9)} → ${next.head_sha.slice(0, 9)}: ${cmp.files.length} file(s), none of the PR's`,
-        });
+      for (const a of red.attempts) {
+        // every red the attempt lists, its copies of earlier ones too: the run's state after it
+        const reds = a.jobs.filter((j) => j.red);
+        if (reds.length === 0) continue;
+        // "after its red": created once the red was out and this attempt began, not raced alongside
+        const seen = Math.max(a.start, ...reds.map((j) => Date.parse(String(j.completed_at))));
+        const next = runs.find((r) => Date.parse(r.created_at) >= seen && r.id !== red.id);
+        if (!next) continue;
+        // the run's next attempt started first: it answered the red (reRolls judges it)
+        const again = red.attempts.find((x) => x.n === a.n + 1);
+        if (again && again.start <= Date.parse(next.created_at)) continue;
+        if (own === undefined) {
+          const files = await source.pullFiles(/** @type {Pull} */ (pullByNumber.get(n)));
+          own = files === null ? null : new Set(files.map((f) => f.filename));
+        }
+        const cmp = await source.compare(red.head_sha, next.head_sha);
+        if (own === null || cmp === null || cmp.files === null) {
+          unknown.push(`#${n}: run ${red.id} → ${next.id} (files unavailable)`);
+          continue;
+        }
+        // compare diffs from the merge base: after a rebase or amend the red is not an ancestor, and
+        // the PR's own commits, replayed, read as a change
+        if (cmp.merge_base !== red.head_sha) {
+          unknown.push(`#${n}: run ${red.id} → ${next.id} (history rewritten since the red)`);
+          continue;
+        }
+        const ownFiles = own;
+        if (!cmp.files.some((f) => ownFiles.has(f))) {
+          signals.push({
+            kind: 'next run, no own change',
+            where: `#${n} run ${red.id} → ${next.id}`,
+            text: `${red.head_sha.slice(0, 9)} → ${next.head_sha.slice(0, 9)}: ${cmp.files.length} file(s), none of the PR's`,
+          });
+        }
       }
     }
   }

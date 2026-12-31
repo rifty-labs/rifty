@@ -8,7 +8,8 @@ import { DRAFT_GATE_JOB, GATE_JOB, RED, gatingLane, isTestLane, reportLane } fro
  * @typedef {import('./source.mjs').Run} Run
  * @typedef {import('./source.mjs').Job} Job
  * @typedef {Job & { lane: string, test: boolean, browser: boolean, hours: number, duplicate: boolean, failed: boolean, red: boolean }} JobX
- * @typedef {{ n: number, jobs: JobX[], gate: string | null }} Attempt
+ * @typedef {{ n: number, jobs: JobX[], gate: string | null, start: number }} Attempt
+ *   start: ms, its own jobs' first creation (attemptsOf)
  * @typedef {Run & {
  *   gating: boolean, attempts: Attempt[], jobs: JobX[], heavy: boolean, nodeOnly: boolean,
  *   redTestJobs: JobX[], concludedTestJob: boolean,
@@ -223,7 +224,7 @@ export async function loadModel(source, from, to) {
           red,
         });
       }
-      attempts.push({ n, jobs: xs, gate });
+      attempts.push({ n, jobs: xs, gate, start });
     }
     const jobs = attempts.flatMap((a) => a.jobs);
     const tests = jobs.filter((j) => j.test && !j.duplicate);
