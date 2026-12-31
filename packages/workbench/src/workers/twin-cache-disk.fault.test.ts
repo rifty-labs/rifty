@@ -28,8 +28,10 @@ const reports = vi.hoisted(() => {
   const { setTimeout, clearTimeout } = globalThis;
   const ms = 2 ** 30;
   const held = new Map<unknown, () => void>();
+  let real: number | null = null;
   globalThis.setTimeout = ((run: () => void, after?: number, ...args: []) => {
     if (after !== ms) return setTimeout(run, after, ...args);
+    if (real !== null) return setTimeout(run, real, ...args);
     const id = {};
     held.set(id, run);
     return id;
@@ -44,8 +46,15 @@ const reports = vi.hoisted(() => {
       held.clear();
       for (const run of runs) run();
     },
+    /** From now on by the real clock, `after` ms from the write. */
+    byClock: (after: number) => {
+      real = after;
+    },
     /** What a row has left not due is no later row's. */
-    drop: () => held.clear(),
+    drop: () => {
+      held.clear();
+      real = null;
+    },
     loaded: () => Object.assign(globalThis, { setTimeout, clearTimeout }),
   };
 });
@@ -139,7 +148,7 @@ function disk() {
 async function page(files: ReturnType<typeof disk>, reportMs?: number) {
   const { fsSync } = await installOpfsFs(files.directory, {
     layout: 'replica',
-    ...(reportMs === undefined ? {} : { ioReportTimeoutMs: reportMs }),
+    ...(reportMs === undefined ? {} : { ioReportTimeoutMs: reports.ms }),
   });
   const composition = createOwnerVfsAuthorityComposition(fsSync, {
     initialRoots: ['/', '/.rifty'],
@@ -179,6 +188,8 @@ async function page(files: ReturnType<typeof disk>, reportMs?: number) {
       return Response.json({ name, versions: { [version]: { name, version, dist } } });
     },
   );
+  // Only now: a process that stalls while its project opens is no disk past its report time.
+  if (reportMs !== undefined && reportMs !== reports.ms) reports.byClock(reportMs);
   const main = `${project.projectRoot}/src/main.ts`;
   return {
     fsSync,
