@@ -558,6 +558,8 @@ export async function install(
   for (const prepared of preparedPackages) {
     const { relativePath, package: pkg } = prepared;
     if (replacesTree || relativePath.startsWith('node_modules/') || pkg.isInstalled) continue;
+    // The record decided: it stays, or is cleared below, written whole and its scripts run again.
+    if (proven.has(relativePath) || anew.has(relativePath)) continue;
     const files = await lacking(opts.vfs, opts.cwd, prepared);
     if (Object.keys(files).length === 0) finished.add(relativePath);
     else toFill.set(relativePath, files);
