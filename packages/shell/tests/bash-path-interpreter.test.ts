@@ -155,10 +155,10 @@ function host(dir: string, file: string, args: string[], env: Record<string, str
 }
 
 /** The refusal, or its report: a sh's line runs up to it. */
-function refused(got: Result, label: string): void {
-  if (got.refusal !== undefined) return void expect.soft(got.refusal, label).toBe('shell.builtin');
+function refused(got: Result, label: string, feature = 'shell.builtin'): void {
+  if (got.refusal !== undefined) return void expect.soft(got.refusal, label).toBe(feature);
   expect.soft(got, label).toMatchObject({ stdout: '', status: 1 });
-  expect.soft(got.stderr, label).toContain('Not implemented: shell.builtin');
+  expect.soft(got.stderr, label).toContain(`Not implemented: ${feature}`);
 }
 
 /**
@@ -214,6 +214,44 @@ describe.runIf(process.platform === 'linux')('a PATH hit whose interpreter does 
           rmSync(dir, { recursive: true, force: true });
         }
       });
+});
+
+// Linux runs a `#!` interpreter that is itself a script; rifty does not: refused by name, still named.
+describe.runIf(process.platform === 'linux')('a project file as the interpreter', () => {
+  it('starting it is a named refusal; naming it is the first hit', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rifty-b39-'));
+    try {
+      const tree: Files = {
+        'first/pick': [`#!${dir}/interp\necho FIRST\n`, 0o755],
+        'second/pick': ['#!/bin/bash\necho SECOND\n', 0o755],
+        interp: ['#!/bin/sh\necho "interp: $*"\n', 0o755],
+      };
+      hostTree(dir, tree);
+      const env = { PATH: 'first:second:/usr/bin:/bin', HOME: '/home/u' };
+      const rifty = machine(dir, tree, env);
+      expect(host(dir, 'bash', ['-c', 'pick a'], env)).toMatchObject({
+        stdout: 'interp: first/pick a\n',
+      });
+      for (const [file, ...args] of [
+        ['bash', '-c', 'pick'],
+        ['sh', '-c', 'pick'],
+        ['bash', '-c', 'exec pick'],
+      ])
+        refused(
+          await rifty.child(file!, args),
+          [file, ...args].join(' '),
+          'shell.exec.interpreter-file',
+        );
+      refused(await rifty.terminal('pick'), 'terminal: pick', 'shell.exec.interpreter-file');
+      for (const [file, ...args] of [
+        ['bash', '-c', 'command -v pick; which pick'],
+        ['sh', '-c', 'command -v pick; which pick'],
+      ])
+        expect.soft(await rifty.child(file!, args), args[1]).toEqual(host(dir, file!, args, env));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 // A file before the program dir holding the name of a builtin (`echo`) or a program of this machine
