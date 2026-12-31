@@ -12,6 +12,7 @@ import '@riftydev/runtime-js';
 //   exit 7, 'original'; then `process.exit(3)`: exit 3, 'original'
 // - a promise job or an async `finally` queued, then a throw: exit 1, 'original'
 // - an `'exit'` listener's write at the fatal: exit 1, 'exit'
+// - `main().catch(report)` with `process.exit(0)` behind it: 'done', nothing on stderr
 // - a rejected top-level await ends no process: the test runs, exit 1, 'changed'
 
 const nativeProcess = Object.getOwnPropertyDescriptor(globalThis, 'process');
@@ -55,6 +56,19 @@ import fs from 'node:fs';
 test('writes', () => fs.writeFileSync('data.txt', 'changed'));
 await Promise.reject(new Error('rejected at load'));
 `,
+  // `main().catch(…)`: its cut write must not be reported as a failure of the program.
+  '/project/reports.js': `async function main() { await null; require('node:fs').writeFileSync('data.txt', 'changed'); console.log('saved'); }
+main().catch((error) => { console.error('FATAL', error); process.exit(1); }).catch(() => {});
+console.log('done');
+process.exit(0);
+`,
+  '/project/reports-body.js': `const test = require('node:test');
+test('writes', () => { try { require('node:fs').writeFileSync('data.txt', 'changed'); } catch (error) { console.error('FATAL', error); } });
+throw new Error('at load');
+`,
+  '/project/exit-listener-prints.js': `process.on('exit', (code) => console.log('exit', code));
+throw new Error('plain');
+`,
   '/project/second.js': "require('node:fs').writeFileSync('data.txt', 'second');\n",
 };
 
@@ -68,6 +82,7 @@ function fixture() {
   const run = async (command: string) => {
     fs.writeFileSync('/project/data.txt', new TextEncoder().encode('original'));
     let saved: string | undefined;
+    let stdout = '';
     let stderr = '';
     const result = await runNoCoiProjectCommand(
       { project: { root: '/project' }, command, cwd: '/project', env: {} },
@@ -82,10 +97,11 @@ function fixture() {
         effects: () => 'unknown',
         onOutput(chunk, stream) {
           if (stream === 'stderr') stderr += chunk;
+          else stdout += chunk;
         },
       },
     );
-    return { status: result.status, exitCode: result.exitCode, saved, stderr };
+    return { status: result.status, exitCode: result.exitCode, saved, stdout, stderr };
   };
   return { run };
 }
@@ -104,6 +120,28 @@ describe('no-COI command: work resumed after the terminal reaches no project fil
     const observed = await run(`node ${file}`);
     expect(observed).toMatchObject({ status: 'exited', exitCode, saved: 'original' });
     expect(observed.stderr).toContain(error);
+  });
+
+  it('a cut call is no failure the program reports: it prints nothing after its terminal', async () => {
+    const { run } = fixture();
+    expect(await run('node reports.js')).toEqual({
+      status: 'exited',
+      exitCode: 0,
+      saved: 'original',
+      stdout: 'done\n',
+      stderr: '',
+    });
+    const body = await run('node reports-body.js');
+    expect(body).toMatchObject({ exitCode: 7, saved: 'original', stdout: '' });
+    expect(body.stderr).toContain('Error: at load');
+    expect(body.stderr).not.toContain('FATAL');
+  });
+
+  it("what is printed up to the terminal arrives: an 'exit' listener's line, the report", async () => {
+    const { run } = fixture();
+    const observed = await run('node exit-listener-prints.js');
+    expect(observed).toMatchObject({ exitCode: 1, stdout: 'exit 1\n' });
+    expect(observed.stderr).toContain('Error: plain');
   });
 
   it("an 'exit' listener at the fatal still writes, as in Node", async () => {

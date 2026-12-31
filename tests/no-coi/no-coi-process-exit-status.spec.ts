@@ -400,69 +400,41 @@ test('a server left listening by one command is gone in the next', async ({ page
   await expectNodeStatus(unrefServer, await runProjectCommand(page, unrefServer, 2), 'second run');
 });
 
-// Declared gap (backlog runtime-js/node-eval-work-queued-at-exit-runs): work already
-// queued when exit() runs still runs and prints here; the status is Node's. Pinned
-// exactly, so a fix or another regression turns it red. Rows with no extra equal Node.
+// Work queued when exit() runs prints nothing, as in Node: a dying process runs no queued timer
+// (parity timers/fatal-queued-timer), immediate (runtime-js/fs-callbacks-io-turn) or fs callback;
+// a microtask V8 still runs has no output (backlog runtime-js/node-eval-work-queued-at-exit-runs).
+// Node v24.16.0: no output, exit 3.
 const QUEUED_EXIT = 'Promise.resolve().then(()=>process.exit(3))';
-const queuedAtExit: readonly {
-  readonly testCase: ProcessLifecycleCase;
-  readonly extra: readonly string[];
-}[] = [
-  // A timer, an immediate or an fs request queued at exit() runs nothing, as in Node
-  // (a dying process runs no queued timer, parity timers/fatal-queued-timer, or immediate,
-  // runtime-js/fs-callbacks-io-turn; the process end settles no fs request).
-  // Node v24.16.0: no output, exit 3.
-  { testCase: evalCase('ripe-timer', microtaskExit(0)), extra: [] },
-  {
-    testCase: evalCase('immediate', `setImmediate(()=>console.log('L|immediate'));${QUEUED_EXIT}`),
-    extra: [],
-  },
-  {
-    testCase: evalCase(
-      'fs-callback',
-      `require('fs').stat('.',()=>console.log('L|fs'));${QUEUED_EXIT}`,
-    ),
-    extra: [],
-  },
-  {
-    testCase: evalCase(
-      'exit-listener-timer',
-      `process.on('exit',()=>setTimeout(()=>console.log('L|exit-timer'),0));${QUEUED_EXIT}`,
-    ),
-    extra: [],
-  },
-  {
-    testCase: evalCase(
-      'exit-listener-microtask',
-      `process.on('exit',()=>queueMicrotask(()=>console.log('L|exit-micro')));${QUEUED_EXIT}`,
-    ),
-    extra: ['L|exit-micro'],
-  },
-  {
-    testCase: evalCase(
-      'sync-exit-microtask',
-      "Promise.resolve().then(()=>console.log('L|micro'));process.exit(3)",
-    ),
-    extra: ['L|micro'],
-  },
-  {
-    testCase: evalCase(
-      'timer-exit-microtask',
-      "setTimeout(()=>{Promise.resolve().then(()=>console.log('L|micro'));process.exit(3)},1)",
-    ),
-    extra: ['L|micro'],
-  },
+const queuedAtExit: readonly ProcessLifecycleCase[] = [
+  evalCase('ripe-timer', microtaskExit(0)),
+  evalCase('immediate', `setImmediate(()=>console.log('L|immediate'));${QUEUED_EXIT}`),
+  evalCase('fs-callback', `require('fs').stat('.',()=>console.log('L|fs'));${QUEUED_EXIT}`),
+  evalCase(
+    'exit-listener-timer',
+    `process.on('exit',()=>setTimeout(()=>console.log('L|exit-timer'),0));${QUEUED_EXIT}`,
+  ),
+  evalCase(
+    'exit-listener-microtask',
+    `process.on('exit',()=>queueMicrotask(()=>console.log('L|exit-micro')));${QUEUED_EXIT}`,
+  ),
+  evalCase(
+    'sync-exit-microtask',
+    "Promise.resolve().then(()=>console.log('L|micro'));process.exit(3)",
+  ),
+  evalCase(
+    'timer-exit-microtask',
+    "setTimeout(()=>{Promise.resolve().then(()=>console.log('L|micro'));process.exit(3)},1)",
+  ),
 ];
 
-for (const { testCase, extra } of queuedAtExit) {
-  const verdict = extra.length === 0 ? 'runs nothing, as Node' : 'declared: still prints';
-  test(`work queued at exit() ${verdict}: ${testCase.name}`, async ({ page }) => {
+for (const testCase of queuedAtExit) {
+  test(`work queued at exit() prints nothing, as Node: ${testCase.name}`, async ({ page }) => {
     test.setTimeout(120_000);
     const oracle = await runLifecycleOracle(testCase);
     const observed = await runProjectCommand(page, testCase);
     expect({ exit: observed.exit, rows: lifecycleRows(observed.stdout) }).toEqual({
       exit: oracle.code,
-      rows: [...lifecycleRows(oracle.stdout), ...extra],
+      rows: lifecycleRows(oracle.stdout),
     });
   });
 }
