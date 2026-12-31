@@ -129,10 +129,18 @@ Remove when `typescript` picks the wasm build itself on a platform without a bin
   - Rejected: to give the package before the disk has answered. A refusal that comes later finds the cache in use. Left there it
     closed the project at the user's next edit and kept small files unsaved; deleted, it was gone under the program and under
     whoever had kept its path.
-- 2026-12-31 (E04): «what the disk had refused before is left alone» lost small project writes: a write still pending when
-  the report listed it, or a small rewrite of a path refused before, shared the refused cache's batch and was never written
-  again. Now every project path the disk does not hold is written again, all in one batch first; a batch refused again is
-  split in halves down to one path, so a file too big for the disk refuses only itself, its own later one included. Five
-  minutes count from the ask, the first 30 s report within them; the fence is taken before that report, so writes queued
-  after the package's no longer hold it. Its answer still waits for a write beside it, at most one report time and never
-  past the five minutes.
+- 2026-12-31 (E04): «what the disk had refused before is left alone» went by the path and lost small project writes: a write
+  still pending when the report listed it, or a small rewrite of a path refused before, shared the refused cache's batch and
+  was never written again. It goes by the attempt now (`PersistFailureReport.anyFailure`): left alone is only what no batch
+  has taken since that report.
+  - All the rest goes in one batch first. Refused again, it is cut to its smaller files, halving; what the program writes
+    meanwhile is taken in. The smallest left refused twice by itself ends it: no file left is smaller. So a full disk is
+    asked about log2 of the files, not once a file.
+  - Removals and directories go once every such file is saved: a big file moved in the refused batch does not fit again, and
+    its old name, removed by itself, was the only copy. Until then they stay unsaved, in the store's report, and a removed
+    file is back after a reload.
+  - Not helped: a big file in a batch that a sync request covered. Every later batch carries it (ADR-0682 §4).
+  - Five minutes count from the ask, the first 30 s report within them; the fence is taken before that report, so writes
+    queued after the package's no longer hold it. The answer still waits for a write beside it, at most one report time and
+    never past the five minutes. The writing again has five minutes of its own, none after a disk given up; closing the
+    project ends it.
