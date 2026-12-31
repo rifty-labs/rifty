@@ -59,10 +59,16 @@ for `readFile`/`stat`, so it never waits.
 Does the chain scope cost a measurable barrier or forced commit anywhere?
 Decide it by count: extra barriers and forced commits per install (above: 0
 reads waited for the no-COI installer, so 0 inferred), and per embedder
-`asyncVfs()` read after a `mkdir -p` (`initBackend({ namespace })`, then
-`new Shell({})` running `git init && mkdir -p src/lib && git status`: shell
-`ls` reads the sync mirror, `git` the replica's async view), with and without
-the existing ancestors in the scope. Open: whether batch mode needs the chain
+`asyncVfs()` read after a `mkdir -p`, with and without the existing ancestors in
+the scope. The cwd must exist and the setup be saved first: at Shell's default
+`/` the chain of `mkdir -p src/lib` is all new, and an unsaved `git init` makes
+`git status` wait in both variants. Counted in Node 24.16.0, main
+`03edf5bf6` (shipped `initBackend({ namespace })`, Shell and git; only native
+OPFS handles supplied; "without" = a patch in the probe):
+`syncMirror().mkdirSync('/w', {})`, `syncStore().flush()`, `git init` in
+`new Shell({ cwd: '/w' })`, flush, then `mkdir -p src/lib && git status`. With:
+the one async read of `git status` (`/w/.git/HEAD`) takes a barrier, which
+commits the mkdir. Without: neither. Open: whether batch mode needs the chain
 at all (batches commit in FIFO order, so the files-layout race may not exist
 there), and whether a pending chain makes a cached install write a package it
 could skip (the counts above match main before #1428, where the clean check is
