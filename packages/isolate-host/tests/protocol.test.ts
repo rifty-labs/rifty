@@ -113,6 +113,12 @@ function sinceActed(entry: string, at: number | undefined, workers = 1): number 
   return ms;
 }
 
+/** A right answer waited for nothing: a `timeoutMs` of 20 s, wide for a slow boot, would let a late one pass. */
+function expectPrompt(entry: string, at: number | undefined): void {
+  // physical: observed 300 ms, margin 16× (8-core x86-64, the test's own CPUQuota 30, 3 and 1 %, 6 runs, 2027-01-01)
+  expect(sinceActed(entry, at)).toBeLessThan(5000);
+}
+
 /**
  * Run `runCode('1', options)` in a separate consumer process; a throw there is reported, not fatal.
  * `at`: the `clock()` instant the call settled.
@@ -177,11 +183,13 @@ describe('consumer treats the child channel as hostile', () => {
     const entry = hostilePackage('gone twice', 'f(2, [0]); f(8, []); f(8, [])');
     const { value } = await consumer(
       `const r = await settle(runCode('1', { timeoutMs: 20000 }));
+       const at = ${CLOCK};
        await sleep(300);
-       out({ exitCode: r.exitCode, workers: children().length });`,
+       out({ exitCode: r.exitCode, at, workers: children().length });`,
       { entry: pathToFileURL(entry).href },
     );
-    expect(value).toEqual({ exitCode: 0, workers: 0 });
+    expect(value).toEqual({ exitCode: 0, at: expect.any(Number), workers: 0 });
+    expectPrompt(entry, (value as { at: number }).at);
   });
 
   it('a terminal frame never followed by gone: the worker is retired after the stuck grace', async () => {
@@ -250,8 +258,10 @@ describe('consumer treats the child channel as hostile', () => {
     );
     const report = (await consume(entry, '{ timeoutMs: 20000, maxOutputBytes: 1024 }')) as {
       resolved?: { stdout: string; exitCode: number | null };
+      at?: number;
     };
     expect(report.resolved).toEqual({ stdout: 'hi!', stderr: '', exitCode: 7 });
+    expectPrompt(entry, report.at);
   });
 
   it('bytes after a terminal frame are ignored, in its chunk or after it', async () => {
@@ -259,11 +269,13 @@ describe('consumer treats the child channel as hostile', () => {
       ['same chunk', 'f(2, [3]); raw([0xff, 0xff, 0xff, 0xff, 9])'],
       ['later chunk', 'f(2, [3]); setTimeout(() => raw([0xff, 0xff, 0xff, 0xff, 9]), 20)'],
     ] as const) {
-      const report = (await consume(
-        hostilePackage(`trailing garbage ${label}`, body),
-        '{ timeoutMs: 20000, maxOutputBytes: 1024 }',
-      )) as { resolved?: { exitCode: number | null } };
+      const entry = hostilePackage(`trailing garbage ${label}`, body);
+      const report = (await consume(entry, '{ timeoutMs: 20000, maxOutputBytes: 1024 }')) as {
+        resolved?: { exitCode: number | null };
+        at?: number;
+      };
       expect(report.resolved?.exitCode, label).toBe(3);
+      expectPrompt(entry, report.at);
     }
   });
 
@@ -584,7 +596,7 @@ describe('a hostile worker reaches no host function wrongly (ADR-0591)', () => {
   const calls = `globalThis.calls = [];
     Object.defineProperty(globalThis, 'held', { get: () => new Promise((r) => setTimeout(() => r(globalThis.calls), 100)) });`;
   const options =
-    '{ timeoutMs: 5000, maxOutputBytes: 1024, hostFunctions: { f: (v) => { globalThis.calls.push(v instanceof Uint8Array ? v.byteLength : v); return new Promise(() => {}); } } }';
+    '{ timeoutMs: 20000, maxOutputBytes: 1024, hostFunctions: { f: (v) => { globalThis.calls.push(v instanceof Uint8Array ? v.byteLength : v); return new Promise(() => {}); } } }';
   const helpers = `const u32 = (n) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
     const U = [0];
     const hostCall = (id, index, value) => f(9, [...u32(id), ...u32(index), ...value]);
@@ -598,8 +610,7 @@ describe('a hostile worker reaches no host function wrongly (ADR-0591)', () => {
   for (const [label, { body, calls: started }] of Object.entries(HOSTILE_CALLS)) {
     it(label, async () => {
       const entry = hostilePackage(`call ${label}`, `${helpers} ${body}`);
-      const patient = options.replace('timeoutMs: 5000', 'timeoutMs: 20000');
-      const report = (await consume(entry, patient, [], calls)) as {
+      const report = (await consume(entry, options, [], calls)) as {
         rejected?: string;
         at?: number;
         held?: unknown[];
@@ -616,24 +627,29 @@ describe('a hostile worker reaches no host function wrongly (ADR-0591)', () => {
   }
 
   it('an error frame after a call started: the rejection says a function was called', async () => {
-    const report = (await consume(
-      hostilePackage('error after a call', `${helpers} hostCall(1, 0, U); f(4, [120])`),
-      options.replace('timeoutMs: 5000', 'timeoutMs: 20000'),
-      [],
-      calls,
-    )) as { rejected?: string; held?: unknown[] };
+    const entry = hostilePackage('error after a call', `${helpers} hostCall(1, 0, U); f(4, [120])`);
+    const report = (await consume(entry, options, [], calls)) as {
+      rejected?: string;
+      at?: number;
+      held?: unknown[];
+    };
     expect(report.rejected).toMatch(/^isolate-host child failed: x; a host function was called/);
+    expectPrompt(entry, report.at);
     expect(report.held).toEqual([null]);
   });
 
   it('a call frame after the run ended starts nothing; the result stands', async () => {
-    const report = (await consume(
-      hostilePackage('call after the end', `${helpers} f(2, [0]); f(8, []); hostCall(1, 0, U)`),
-      options.replace('timeoutMs: 5000', 'timeoutMs: 20000'),
-      [],
-      calls,
-    )) as { resolved?: { exitCode: number }; held?: unknown[] };
+    const entry = hostilePackage(
+      'call after the end',
+      `${helpers} f(2, [0]); f(8, []); hostCall(1, 0, U)`,
+    );
+    const report = (await consume(entry, options, [], calls)) as {
+      resolved?: { exitCode: number };
+      at?: number;
+      held?: unknown[];
+    };
     expect(report.resolved?.exitCode).toBe(0);
+    expectPrompt(entry, report.at);
     expect(report.held).toEqual([]);
   });
 
@@ -644,7 +660,7 @@ describe('a hostile worker reaches no host function wrongly (ADR-0591)', () => {
         // Sent as the cancel arrives: the consumer settled the run before reading it.
         `${helpers} process.stdin.on('data', (d) => { if (String(d).includes('"cancel"')) { hostCall(1, 0, U); f(2, [1]); f(8, []); } })`,
       ),
-      options.replace('timeoutMs: 5000', 'timeoutMs: 300'),
+      options.replace('timeoutMs: 20000', 'timeoutMs: 300'),
       [],
       calls,
     )) as { resolved?: { termination: string }; held?: unknown[] };
