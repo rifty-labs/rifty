@@ -94,7 +94,7 @@ export function joinedConfig(files: readonly (readonly [text: string, file?: str
     .map(([text, file], i) => {
       if (i === 0) return text;
       const [first, ...rest] = configItems(text, file);
-      if (first?.name === undefined) return text;
+      if (first?.name === undefined) return text.replace(/^\uFEFF/, '');
       // No key of git's is without a section: none to read.
       return text.slice(rest.find(({ name }) => name === undefined)?.start ?? text.length);
     })

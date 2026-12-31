@@ -1,9 +1,10 @@
 /** What `fetch` and `pull` ask a server for, decided in one place: isomorphic-git is told all of it. */
+import { NotImplementedError } from '@riftydev/io';
 import git from 'isomorphic-git';
 import { isGitNotFound } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { onlyBranch } from './one-branch.ts';
-import { getSetting, listRemotes } from './repo-config.ts';
+import { getSetting, getSettings, listRemotes } from './repo-config.ts';
 
 interface Repo {
   readonly fs: GitFs;
@@ -19,6 +20,7 @@ interface Asked {
   readonly tags?: boolean | undefined;
   readonly prune?: boolean | undefined;
   readonly pruneTags?: boolean | undefined;
+  readonly pull?: boolean | undefined;
 }
 
 interface Request {
@@ -63,6 +65,14 @@ export async function planFetch(repo: Repo, asked: Asked): Promise<FetchPlan> {
   // git reads it only beside the remote it is a branch of.
   const merge = setRemote && ((await setting('merge')) || undefined);
   const upstream = remote === followed ? merge : undefined;
+  if (asked.pull && named === undefined && upstream) {
+    const all = new Set(await getSettings(repo.fs, repo.dir, `branch.${current}.merge`));
+    if (all.size > 1)
+      throw new NotImplementedError(
+        'git.pull.branches',
+        `branch.${current}.merge names ${all.size} branches to merge at once; name one`,
+      );
+  }
   // git merges a remote's only branch where the current one follows none at all.
   const target = named ?? (merge ? upstream : own);
 

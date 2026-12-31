@@ -1647,7 +1647,7 @@ async function runGit(
       return await doInit(plan, makeShellGit(plan.dir, ctx).client, vfs, ctx);
     } catch (e) {
       if (e instanceof GitfileError) throw e;
-      return renderCheckoutError(e, ctx);
+      return renderCheckoutOrFatal(e, ctx);
     }
   }
   if (sub === 'clone') return doClone(vfs, args, ctx, (dir) => makeShellGit(dir, ctx).client);
