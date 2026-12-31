@@ -244,3 +244,64 @@ describe('the sandbox id', () => {
     expect(one.noCoiSandboxId()).not.toBe(two.noCoiSandboxId());
   });
 });
+
+describe("a child's fs request once the owner's guest died before its final flush (ADR-0697)", () => {
+  it.each(['the Service Worker', 'the reply file'])(
+    'by %s: is not run, and none in flight is answered, no error reaches the live child',
+    async (way) => {
+      vi.resetModules();
+      const owner = await import('./no-coi-child-transport.ts');
+      const { getKernelHandlers } = await import('@riftydev/kernel/internal/rpc');
+      const target = new EventTarget();
+      const { port1, port2 } = new MessageChannel();
+      owner.installNoCoiChildFsOwner(target, () => {});
+      target.dispatchEvent(
+        Object.assign(new Event('message'), {
+          data: { type: 'no-coi-child-fs-connect', endpoint: 'https://h/s/t', workerUrl: 'w' },
+          ports: [port1],
+        }),
+      );
+      const caller = new URL(owner.openNoCoiChildRoute(false).transport.endpoint).searchParams.get(
+        'caller',
+      );
+      const ran: string[] = [];
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      getKernelHandlers().register('held', async () => {
+        ran.push('held');
+        await held;
+        throw new Error('EPERM: the store is sealed');
+      });
+      getKernelHandlers().register('later', () => void ran.push('later'));
+      const replies: unknown[] = [];
+      // Past the stop an answer never comes: turns are passed, it is not awaited.
+      const turns = async () => {
+        for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+      };
+      // What the owner gives back: to the reply port at the browser boundary, or to the file's writer.
+      const ask = (method: string) => {
+        const bytes = encodeRequest({ method, payload: null });
+        if (way === 'the reply file')
+          void owner.answerNoCoiChild(bytes, caller as string).then((frame) => replies.push(frame));
+        else
+          port1.onmessage!.call(port1, {
+            data: { caller, bytes },
+            ports: [{ postMessage: (frame: unknown) => replies.push(frame), close() {} }],
+          } as unknown as MessageEvent);
+        return turns();
+      };
+      await ask('later');
+      expect(replies).toHaveLength(1);
+      await ask('held');
+      owner.stopNoCoiChildRequests();
+      release();
+      await turns();
+      await ask('later');
+      expect({ ran, replies: replies.length }).toEqual({ ran: ['later', 'held'], replies: 1 });
+      port1.close();
+      port2.close();
+    },
+  );
+});

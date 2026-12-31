@@ -35,6 +35,10 @@ export const previewFetchedFiles = filesOf('preview-fetched');
 
 export const previewStreamsInNode = (browser: Browser, query: string) =>
   inNode(browser, 'preview-streams', query);
+/** An event stream its server breaks by `res.destroy()`, asked for in each way a page can. */
+export const previewStreamBreakFiles = filesOf('preview-stream-breaks');
+export const previewStreamBreaksInNode = (browser: Browser) =>
+  inNode(browser, 'preview-stream-breaks', '');
 export const previewDocumentsInNode = (browser: Browser) =>
   inNode(browser, 'preview-documents', '');
 /** The next page of a tab, which Chromium loaded ahead by the tab's rules: how it came, what its WebSocket says. */

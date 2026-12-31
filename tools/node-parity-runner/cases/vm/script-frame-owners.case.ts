@@ -1,8 +1,10 @@
 import type { ParityCase } from '../../src/types.ts';
 
 // Whose a frame is, and what of the program's stays its own: `eval` code named as its script, a hook
-// the script itself assigns, V8's own CallSite, an accessor on `Error.prepareStackTrace`.
+// the script itself assigns, V8's own CallSite, an accessor on `Error.prepareStackTrace`. Own realm:
+// no case before it touched the slot.
 export default {
+  patchesSharedRealm: true,
   code: `
     const vm = require('node:vm');
     const { value: native } = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace') ?? {};

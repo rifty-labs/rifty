@@ -1,0 +1,1 @@
+- Test: the foreground-child fixture's `coverage.cjs` prints its `exec` line once the `spawn` and `fork` children have closed. Node orders no output of children running at once, so the line could land before theirs.

@@ -6,12 +6,13 @@ const TURN_MS = 8;
 const ALONE_MS = 100;
 
 // Before a program's own globals replace them.
+const HostPromise = Promise;
 const HostChannel = globalThis.MessageChannel;
 const hostNow = performance.now.bind(performance);
 
 // A posted message, not a timer: nested timers are clamped to 4 ms.
 const nextTurn = () =>
-  new Promise<void>((resolve) => {
+  new HostPromise<void>((resolve) => {
     const { port1, port2 } = new HostChannel();
     port1.onmessage = () => {
       port1.close();

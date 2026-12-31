@@ -502,5 +502,322 @@
     "stderr": "",
     "status": null,
     "signal": "SIGTERM"
+  },
+  "[\"bash\",\"-c\",\"false | true; echo $?\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"pipefail\"},{}]": {
+    "stdout": "1\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"echo a > f; false; echo published > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"errexit\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1,
+    "signal": null,
+    "files": {
+      "f": "a\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo \\\"<$u>\\\"; echo late\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"nounset\"},{}]": {
+    "stdout": "",
+    "stderr": "bash: line 1: u: unbound variable\n",
+    "status": 127,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"echo *.txt\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"noglob\"},{\"a.txt\":\"a\"}]": {
+    "stdout": "*.txt\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "a.txt": "a"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo a\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"xtrace\"},{}]": {
+    "stdout": "a\n",
+    "stderr": "+ echo a\n",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"x=1; env | grep ^x=\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"allexport\"},{}]": {
+    "stdout": "x=1\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"false | true; echo published\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"errexit:pipefail\"},{}]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"+o\",\"pipefail\",\"-c\",\"false | true; echo $?\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"pipefail\"},{}]": {
+    "stdout": "1\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"false | true; echo $?\",\"name\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"bogus:pipefail\"},{}]": {
+    "stdout": "1\n",
+    "stderr": "bash: line 0: bogus: invalid option name\n",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"echo hi\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\":\"},{}]": {
+    "stdout": "hi\n",
+    "stderr": "bash: line 0: : invalid option name\n",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"echo hi\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"\"},{}]": {
+    "stdout": "hi\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"echo \\\"<$u>\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"braceexpand:hashall:interactive-comments:nounset\"},{}]": {
+    "stdout": "",
+    "stderr": "bash: line 1: u: unbound variable\n",
+    "status": 127,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"echo *.no\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"BASHOPTS\":\"bogus:checkwinsize:login_shell\"},{}]": {
+    "stdout": "*.no\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"set -u; env | grep ^SHELLOPTS=; env | grep ^BASHOPTS=\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"pipefail\",\"BASHOPTS\":\"cmdhist\"},{}]": {
+    "stdout": "SHELLOPTS=braceexpand:hashall:interactive-comments:nounset:pipefail\nBASHOPTS=checkwinsize:cmdhist:complete_fullquote:extquote:force_fignore:globasciiranges:globskipdots:hostcomplete:interactive_comments:patsub_replacement:progcomp:promptvars:sourcepath\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"set +o pipefail; bash -c \\\"false | true; echo \\\\$?\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"pipefail\"},{}]": {
+    "stdout": "0\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"set -o pipefail; export SHELLOPTS; bash -c \\\"false | true; echo \\\\$?\\\"; export -n SHELLOPTS; bash -c \\\"false | true; echo \\\\$?\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{}]": {
+    "stdout": "1\n0\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"-c\",\"(set +u; bash -c \\\"echo \\\\\\\"<\\\\$u>\\\\\\\"\\\"); bash -c \\\"echo \\\\$u\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"nounset\"},{}]": {
+    "stdout": "<>\n",
+    "stderr": "bash: line 1: u: unbound variable\n",
+    "status": 127,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"--noprofile\",\"-lc\",\"export BASHOPTS; env | grep ^BASHOPTS=\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{}]": {
+    "stdout": "BASHOPTS=checkwinsize:cmdhist:complete_fullquote:extquote:force_fignore:globasciiranges:globskipdots:hostcomplete:interactive_comments:login_shell:patsub_replacement:progcomp:promptvars:sourcepath\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
+  },
+  "[\"bash\",\"./s\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"errexit\"},{\"s\":\"false; echo late\"}]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1,
+    "signal": null,
+    "files": {
+      "s": "false; echo late"
+    }
+  },
+  "[\"bash\",\"./s\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"bogus\"},{\"s\":\"echo in\"}]": {
+    "stdout": "in\n",
+    "stderr": "bash: line 0: bogus: invalid option name\n",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "s": "echo in"
+    }
+  },
+  "[\"bash\",\"-c\",\"--\",\"-\",\"echo unintended > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "echo unintended > f: line 1: -: command not found\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"-\",\"echo intended > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "f": "intended\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"--\",\"echo \\\"<$0>\\\" > f\",\"zero\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "f": "<zero>\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"-\",\"--\",\"echo unintended > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "echo unintended > f: line 1: --: command not found\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"--\",\"--\",\"echo unintended > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "echo unintended > f: line 1: --: command not found\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo \\\"<$0>\\\" \\\"$@\\\" > f\",\"--\",\"a\",\"b\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "f": "<--> a b\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"-e\",\"--\",\"-\",\"echo unintended > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "echo unintended > f: line 1: -: command not found\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"--\",\"-c\",\"echo unintended > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: -c: No such file or directory\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-\",\"-c\",\"echo unintended > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: -c: No such file or directory\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo \\\"<$0>\\\" > f\",\"-\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "f": "<->\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo new > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"noclobber\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: line 1: f: cannot overwrite existing file\n",
+    "status": 1,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo new > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"pipefail:noclobber\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: line 1: f: cannot overwrite existing file\n",
+    "status": 1,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"bash -c \\\"echo new > f\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"noclobber\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: line 1: f: cannot overwrite existing file\n",
+    "status": 1,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"env SHELLOPTS=noclobber bash -c \\\"echo new > f\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: line 1: f: cannot overwrite existing file\n",
+    "status": 1,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo new > f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"noclobber\",\"BASHOPTS\":\"nullglob\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: line 1: f: cannot overwrite existing file\n",
+    "status": 1,
+    "signal": null,
+    "files": {
+      "f": "old\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo new > f; bash -c \\\"false | true; echo \\\\$?; env | grep OPTS= | sort\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"braceexpand:emacs:hashall:histexpand:history:interactive-comments:monitor\",\"BASHOPTS\":\"checkwinsize:cmdhist:expand_aliases:histappend:interactive_comments:progcomp:promptvars\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "0\nBASHOPTS=checkwinsize:cmdhist:complete_fullquote:expand_aliases:extquote:force_fignore:globasciiranges:globskipdots:histappend:hostcomplete:interactive_comments:patsub_replacement:progcomp:promptvars:sourcepath\nSHELLOPTS=braceexpand:emacs:hashall:histexpand:history:interactive-comments:monitor\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "f": "new\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo new > f; bash -c \\\"false | true; echo \\\\$?; env | grep OPTS= | sort\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"errtrace:functrace:ignoreeof:nolog:notify:pipefail:privileged:vi\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "1\nSHELLOPTS=braceexpand:errtrace:functrace:hashall:ignoreeof:interactive-comments:nolog:notify:pipefail:privileged:vi\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "f": "new\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo new > f; bash -c \\\"false | true; echo \\\\$?; env | grep OPTS= | sort\\\"\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"BASHOPTS\":\"autocd:cdspell:checkhash:checkjobs:direxpand:dirspell:histreedit:histverify:huponexit:lithist:mailwarn:no_empty_cmd_completion:noexpand_translation:progcomp_alias:varredir_close\"},{\"f\":\"old\\n\"}]": {
+    "stdout": "0\nBASHOPTS=autocd:cdspell:checkhash:checkjobs:checkwinsize:cmdhist:complete_fullquote:direxpand:dirspell:extquote:force_fignore:globasciiranges:globskipdots:histreedit:histverify:hostcomplete:huponexit:interactive_comments:lithist:mailwarn:no_empty_cmd_completion:noexpand_translation:patsub_replacement:progcomp:progcomp_alias:promptvars:sourcepath:varredir_close\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "f": "new\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"echo *.no; env | grep ^BASHOPTS=\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"privileged\",\"BASHOPTS\":\"nullglob:histappend\"},{}]": {
+    "stdout": "*.no\nBASHOPTS=checkwinsize:cmdhist:complete_fullquote:extquote:force_fignore:globasciiranges:globskipdots:hostcomplete:interactive_comments:patsub_replacement:progcomp:promptvars:sourcepath\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
   }
 }

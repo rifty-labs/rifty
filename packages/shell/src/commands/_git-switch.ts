@@ -102,7 +102,7 @@ export async function doSwitch(g: Git, args: string[], ctx: CommandContext): Pro
         op: 'switch',
         ref: plan.name,
         create: plan.reset ? 'reset' : true,
-        ...(plan.startPoint !== undefined ? { startPoint: plan.startPoint } : {}),
+        ...(plan.startPoint !== undefined ? { startPoint: plan.startPoint } : { refsOnly: true }),
         cwd: ctx.cwd,
       });
       if (res.op === 'switch') {
@@ -120,6 +120,7 @@ export async function doSwitch(g: Git, args: string[], ctx: CommandContext): Pro
         op: 'switch',
         ref: commit,
         detach: true,
+        refsOnly: plan.commit === undefined,
         cwd: ctx.cwd,
       });
       if (res.op === 'switch') {

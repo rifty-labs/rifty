@@ -579,6 +579,42 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
     },
   );
 
+  // npm 11.21.3 and its sh die of Ctrl-C, whatever the program made of it (`no-coi-stop.spec.ts`).
+  it.each([
+    '#!/usr/bin/env node',
+    '#!/usr/bin/env -S node --no-warnings',
+    '#!/bin/sh',
+    '#!/usr/bin/env bash',
+  ])('Stop ends npx itself: %s', async (line) => {
+    const listens = `const { clearInterval, setInterval } = require('node:timers');
+const running = setInterval(() => {}, 1000);
+process.on('SIGINT', () => { clearInterval(running); process.exitCode = 5; });
+console.log('up');`;
+    const { fs } = fixture({
+      '/project/main.cjs': listens,
+      '/project/node_modules/tool/cli': `${line}\n${line.includes('node') ? listens : 'node main.cjs'}\n`,
+      '/project/node_modules/.bin/.keep': '',
+    });
+    fs.chmodSync('/project/node_modules/tool/cli', 0o755);
+    fs.symlinkSync('../tool/cli', '/project/node_modules/.bin/tool');
+    const controller = new AbortController();
+    let shown = '';
+    const { exitCode } = await runNoCoiProjectCommand(
+      { project: { root: '/project' }, command: 'npx tool', cwd: '/project', env: {} },
+      controller.signal,
+      {
+        fs,
+        effects: () => 'no',
+        flush: async () => 'memory',
+        onOutput(chunk) {
+          shown += chunk;
+          if (shown === 'up\n') controller.abort();
+        },
+      },
+    );
+    expect([exitCode, shown]).toEqual([130, 'up\n']);
+  });
+
   it('keeps Stop pending through delayed Node handler effects and final flush', async () => {
     const { fs } = fixture({
       '/project/slow.cjs': `

@@ -121,7 +121,11 @@ export async function switchRef(repo: SwitchRepo, input: SwitchInput): Promise<S
   await repo.preflight(refs, force ? to : undefined);
   if (create) await clearRefDirectory(repo, ref);
   if (!inPlace && to !== undefined) {
-    await switchTree({ fs, dir, from, to, force, cwd: insideOf(dir, input.cwd), recurses: true });
+    const cwd = insideOf(dir, input.cwd);
+    // After `clone -n` there is no index.
+    const index = joinPath(await gitdirOf(fs, dir), 'index');
+    const initial = !input.refsOnly && !(await fs.promises.lstat(index).catch(absentOnProbe));
+    await switchTree({ fs, dir, from, to, force, cwd, recurses: true, initial });
   }
 
   const symbolic = (create || exists) && !detach;

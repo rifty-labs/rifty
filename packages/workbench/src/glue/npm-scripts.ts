@@ -12,6 +12,7 @@ import {
   type NpmWords,
   npmSettings,
   npmWords,
+  refusedInstallSetting,
   validateSettings,
 } from './npm-config.ts';
 import { NPM_VERSION } from './npm-entry.ts';
@@ -262,6 +263,11 @@ async function installProject(
 ): Promise<ShellCommandResult> {
   refuseMember(ctx);
   refuseOtherPackages(ctx, command);
+  const refused = refusedInstallSetting(ctx.config);
+  if (refused) {
+    ctx.stderr.write(refused);
+    return 1;
+  }
   const installed = await install([...words.flags, ...words.operands], ctx, command);
   if (deps.relayed || command === 'uninstall' || shellCommandExitCode(installed) !== 0)
     return installed;
@@ -273,7 +279,7 @@ async function installProject(
     const manifest = await readManifest(deps.vfs, ctx.cwd);
     const line = await projectScript(deps.vfs, ctx.cwd, manifest, event);
     if (line === undefined) continue;
-    log.output(scriptBanner(manifest, event, line));
+    printBanner(ctx, log, scriptBanner(manifest, event, line));
     const { result, path } = await startScript(event, line, line, manifest, ctx, deps);
     const exit = typeof result === 'number' ? { code: result, signal: null } : result;
     // npm ends by the script's signal before it reports.
@@ -301,6 +307,11 @@ async function projectScript(
     manifest.gypfile !== false &&
     (await vfs.exists(`${cwd}/binding.gyp`));
   return builds ? 'node-gyp rebuild' : undefined;
+}
+
+/** npm's display: with `json` on stderr. `flat` has it as npm's display reads it, before `validate`. */
+function printBanner(ctx: NpmContext, log: NpmLog, banner: string): void {
+  (ctx.config.flat.json ? log.error : log.output)(banner);
 }
 
 /** What npm prints before a script: `@npmcli/run-script` `run-script-pkg.js`, the words as given. */
@@ -344,7 +355,10 @@ function refuseOtherPackages(ctx: NpmContext, command: string): void {
 }
 
 /** npm `cmdExec`: the setting that chooses them. */
-function otherPackages({ config, isMember }: NpmContext): string | undefined {
+export function otherPackages({
+  config,
+  isMember,
+}: Pick<NpmContext, 'config' | 'isMember'>): string | undefined {
   if ((config.get('workspace') as readonly string[]).length > 0) return 'workspace';
   const all = config.get('workspaces');
   // Off, it is refused in a member by npm too.
@@ -401,8 +415,6 @@ async function runPackageScript(
   }
   // npm: `ignore-scripts` still runs the named script, without its pre and post.
   const hooks = ctx.config.get('ignore-scripts') ? {} : packageScripts;
-  // With `--json` stdout is the script's alone.
-  const print = flags.includes('--json') ? log.error : log.output;
   const steps: readonly (readonly [event: string, command?: string, words?: string[]])[] = [
     [`pre${scriptName}`, hooks[`pre${scriptName}`]],
     [scriptName, command, operands],
@@ -411,7 +423,7 @@ async function runPackageScript(
   let result: ShellCommandResult = 0;
   for (const [event, script, words = []] of steps) {
     if (script === undefined) continue;
-    print(scriptBanner(manifest, event, script, words));
+    printBanner(ctx, log, scriptBanner(manifest, event, script, words));
     const line = appendScriptArguments(script, words);
     let path: string;
     ({ result, path } = await startScript(event, script, line, manifest, ctx, deps));
@@ -443,16 +455,20 @@ export interface NpmProject {
 export async function npmProject(vfs: Vfs, cwd: string): Promise<NpmProject> {
   const original = normalizePath(cwd);
   let nearest: string | null = null;
+  let isPackage = false;
   let candidate = original;
   for (;;) {
     const base = candidate === '/' ? '' : candidate;
     const hasPackageJson = await npmPrefixMarker(vfs, `${base}/package.json`, 'file');
     if (nearest === null) {
-      if (hasPackageJson || (await npmPrefixMarker(vfs, `${base}/node_modules`, 'directory')))
+      if (hasPackageJson || (await npmPrefixMarker(vfs, `${base}/node_modules`, 'directory'))) {
         nearest = candidate;
+        isPackage = hasPackageJson;
+      }
     } else if (hasPackageJson) {
       const root = await workspaceAt(vfs, candidate);
-      if (root && includesWorkspace(nearest.slice(base.length + 1), root.patterns))
+      // `@npmcli/map-workspaces` names only a directory with package.json.
+      if (root && isPackage && includesWorkspace(nearest.slice(base.length + 1), root.patterns))
         return { prefix: candidate, member: nearest, manifest: root.manifest };
     }
     if (candidate === '/') return { prefix: nearest ?? original };

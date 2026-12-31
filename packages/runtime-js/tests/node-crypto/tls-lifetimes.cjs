@@ -10,10 +10,24 @@ const tls = require('node:tls');
 const read = (name) =>
   readFileSync(`${__dirname}/../fixtures/node-crypto/test/fixtures/keys/${name}.pem`);
 const [key, cert, ca] = ['agent1-key', 'agent1-cert', 'ca1-cert'].map(read);
+const rsa = { key, cert, ca };
+// For the many: a quarter of the processor's time of a handshake over RSA.
+// `openssl req -x509 -key ed25519_private.pem -subj /CN=agent1`, valid as long as the RSA chain: 2022 to 2296.
+const ed25519Cert = `-----BEGIN CERTIFICATE-----
+MIIBODCB66ADAgECAhQqgpuAur7GqraeWJ6I2qOHSIBiUDAFBgMrZXAwETEPMA0G
+A1UEAwwGYWdlbnQxMCAXDTIyMDkwMzIxNDAzN1oYDzIyOTYwNjE3MjE0MDM3WjAR
+MQ8wDQYDVQQDDAZhZ2VudDEwKjAFBgMrZXADIQArXAii6qe6IDThvdasxr7Eogoi
+l8d601lG/eH18F/vr6NTMFEwHQYDVR0OBBYEFN7F32ZPWg6+rGEAX4AcfzKLBNfK
+MB8GA1UdIwQYMBaAFN7F32ZPWg6+rGEAX4AcfzKLBNfKMA8GA1UdEwEB/wQFMAMB
+Af8wBQYDK2VwA0EAWqGDaeBOED8W/rffaRtYTYZXseG34s9gmk/Wgh2fAhdWEPvH
+Wo3TJF4VUZoqP/IhZQkOZgC0jB3ckFq4DD/SDg==
+-----END CERTIFICATE-----
+`;
+const ed25519 = { key: read('ed25519_private'), cert: ed25519Cert, ca: ed25519Cert };
 
 /** Collects until they are gone; the names of those that stay. */
-async function kept(refs) {
-  const end = Date.now() + 20_000;
+async function kept(refs, within = 20_000) {
+  const end = Date.now() + within;
   for (;;) {
     await turn();
     globalThis.gc();
@@ -22,7 +36,7 @@ async function kept(refs) {
     if (left.length === 0 || Date.now() > end) return left;
   }
 }
-async function connection() {
+async function connection({ key, cert, ca } = rsa) {
   const [a, b] = duplexPair();
   const own = tls.createSecureContext({ key, cert });
   const trust = tls.createSecureContext({ ca });
@@ -42,8 +56,8 @@ const weak = (objects) =>
   Object.entries(objects).map(([name, value]) => [name, new WeakRef(value)]);
 
 (async () => {
-  const closed = async () => {
-    const all = await connection();
+  const closed = async (keys) => {
+    const all = await connection(keys);
     all.client.destroy();
     all.server.destroy();
     return weak(all);
@@ -65,10 +79,11 @@ const weak = (objects) =>
 
   const handshakes = async (count) => {
     for (let i = 0; i < count; i++) {
-      await closed();
+      await closed(i % 20 === 0 ? rsa : ed25519);
       if (i % 20 === 0) globalThis.gc();
     }
-    await kept(await closed());
+    // Held, they stay: the bytes below say so, before the limit of the whole.
+    await kept(await closed(), 1000);
     return globalThis.__tlsMemory();
   };
   // Memory grows by 64 KB pages, once more where the collector came late: a leak grows in each thousand.

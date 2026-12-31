@@ -1,7 +1,7 @@
 import { syncMirror } from '@riftydev/vfs';
 import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, expect, it } from 'vitest';
-import { makeGit, vfsToGitFs } from '../src/index.ts';
+import { makeGit, symbolicRef, vfsToGitFs } from '../src/index.ts';
 
 afterEach(() => resetSyncMirror());
 
@@ -38,4 +38,17 @@ it('init again leaves the config, by a link and `..` too', async () => {
     await git(dir).init();
     expect(await git('/r').getConfig('core.ignorecase'), dir).toBe('true');
   }
+});
+
+it.each(['/meta', '../../meta'])('symbolicRef by a .git file that names %s', async (target) => {
+  installMemoryFs();
+  const disk = syncMirror();
+  const write = (path: string, text: string) =>
+    disk.writeFileSync(path, new TextEncoder().encode(text));
+  for (const path of ['/r/d', '/meta']) disk.mkdirSync(path, { recursive: true });
+  write('/r/d/.git', `gitdir: ${target}\n`);
+  write('/meta/HEAD', 'ref: refs/heads/topic\n');
+  const repo = { fs: vfsToGitFs(disk), dir: '/r/d' };
+  expect(await symbolicRef(repo, 'HEAD', false)).toBe('refs/heads/topic');
+  expect(await symbolicRef(repo, 'HEAD', true)).toBe('topic');
 });
