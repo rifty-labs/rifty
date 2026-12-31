@@ -465,8 +465,23 @@ export function setupPreviewBridge(
 ): () => void {
   if (!('serviceWorker' in navigator)) return (): void => {};
   const ownedPorts = opts.ports && opts.ports.length > 0 ? new Set(opts.ports) : null;
+  const container = navigator.serviceWorker;
+  let registration: ServiceWorkerRegistration | undefined;
+  const readRegistration = (): void => {
+    container.getRegistration().then(
+      (found) => {
+        registration = found;
+      },
+      () => {},
+    );
+  };
+  readRegistration();
   const announceReady = (): void => {
-    postHandshake(SW_PREVIEW_READY, opts);
+    postHandshake(SW_PREVIEW_READY, opts, registration);
+  };
+  const controllerChanged = (): void => {
+    readRegistration();
+    announceReady();
   };
   const readyHeartbeat = setInterval(announceReady, PREVIEW_READY_HEARTBEAT_MS);
   const listener = async (event: MessageEvent): Promise<void> => {
@@ -522,25 +537,36 @@ export function setupPreviewBridge(
   navigator.serviceWorker.addEventListener('message', listener);
   // Stays after teardown; the same function registers once.
   navigator.serviceWorker.addEventListener('message', answerUntakenRequest);
-  navigator.serviceWorker.addEventListener('controllerchange', announceReady);
+  navigator.serviceWorker.addEventListener('controllerchange', controllerChanged);
   announceReady();
   return (): void => {
     try {
-      postHandshake(SW_PREVIEW_GOODBYE, opts);
+      postHandshake(SW_PREVIEW_GOODBYE, opts, registration);
     } finally {
       clearInterval(readyHeartbeat);
-      navigator.serviceWorker.removeEventListener('controllerchange', announceReady);
+      navigator.serviceWorker.removeEventListener('controllerchange', controllerChanged);
       navigator.serviceWorker.removeEventListener('message', listener);
     }
   };
 }
 
+/**
+ * A newer worker is on the controller's registration: the controller makes way, and Chromium stops it for
+ * that. A post in that stop starts it again with no hurry to stop, and the next beat keeps it: the update
+ * waits up to 5 min (#2065). Nothing is posted to it; `controllerchange` tells the next one at once.
+ */
+function makesWay(controller: ServiceWorker, registration: ServiceWorkerRegistration | undefined) {
+  const next = registration?.installing ?? registration?.waiting;
+  return next != null && next !== controller;
+}
+
 function postHandshake(
   type: typeof SW_PREVIEW_READY | typeof SW_PREVIEW_GOODBYE,
   opts: PreviewBridgeOptions,
+  registration: ServiceWorkerRegistration | undefined,
 ): void {
   const controller = navigator.serviceWorker.controller;
-  if (!controller) return;
+  if (!controller || makesWay(controller, registration)) return;
   const message: {
     type: typeof SW_PREVIEW_READY | typeof SW_PREVIEW_GOODBYE;
     frameVersion: string;

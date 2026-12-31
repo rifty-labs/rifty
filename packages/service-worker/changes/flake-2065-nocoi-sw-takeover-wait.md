@@ -1,0 +1,1 @@
+- A page's preview bridge posts nothing to its controller while a newer worker installs or waits on the controller's registration; the next controller hears at once on `controllerchange`. Before, a post that came in Chromium's stop of the outgoing worker started it again, and the 1 s readiness beat kept it: the update waited up to 5 min.

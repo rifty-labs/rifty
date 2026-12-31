@@ -530,7 +530,10 @@ describe('a start whose port the Service Worker has not read yet', () => {
         if (message.type === SW_PING && transfer) unread.push(transfer[0]);
       },
     };
-    const serviceWorker = Object.assign(new EventTarget(), { controller });
+    const serviceWorker = Object.assign(new EventTarget(), {
+      controller,
+      getRegistration: async () => undefined,
+    });
     vi.stubGlobal('navigator', { serviceWorker });
   });
   const launch = (index: number) =>
@@ -968,7 +971,10 @@ const FAILING: Record<
           throw new DOMException('redundant', 'InvalidStateError');
       },
     };
-    const serviceWorker = Object.assign(new EventTarget(), { controller });
+    const serviceWorker = Object.assign(new EventTarget(), {
+      controller,
+      getRegistration: async () => undefined,
+    });
     vi.stubGlobal('navigator', { serviceWorker });
     const sandbox = await withResident(5198);
     const now = () => {
@@ -1389,6 +1395,9 @@ class BoundaryContainer {
       port?.postMessage({ endpoint: '/__rifty_sync_fs/test' });
     },
   };
+  async getRegistration(): Promise<undefined> {
+    return undefined;
+  }
   addEventListener(type: string, listener: unknown): void {
     if (type === 'message') this.messageListeners.add(listener);
   }

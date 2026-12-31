@@ -206,7 +206,7 @@ function messagesRead(): { readonly read: Promise<void>; stop(): void } {
 }
 
 export interface ToolchainPreview {
-  /** Its URL works, or it is torn. */
+  /** Its URL works, or it is torn. Rejects where its bridge's files did not come. */
   readonly routed: Promise<void>;
   tear(): void;
 }
@@ -245,7 +245,8 @@ export function mountToolchainPreview(
   );
   const { read, stop } = messagesRead();
   return {
-    routed: read,
+    // Its files too: a fetch of the page's in its controller's stop for an update wakes it (#2065).
+    routed: Promise.all([read, bridge.files]).then(() => {}),
     tear() {
       stop();
       try {

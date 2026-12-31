@@ -21,7 +21,10 @@ describe('createSandboxPreviews', () => {
         if (message.type === SW_PING) unread.push(() => transfer?.[0].postMessage('read'));
       },
     };
-    const serviceWorker = Object.assign(new EventTarget(), { controller });
+    const serviceWorker = Object.assign(new EventTarget(), {
+      controller,
+      getRegistration: async () => undefined,
+    });
     vi.stubGlobal('navigator', { serviceWorker });
     previews = createSandboxPreviews('token', (event: RuntimeEvent) => {
       if (event.type === 'ports') told.push(event.ports.map(({ port }) => port).join(' '));
@@ -43,23 +46,24 @@ describe('createSandboxPreviews', () => {
     await turn();
     expect(told).toEqual([]);
     await read();
-    expect(told).toEqual(['3000']);
+    await vi.waitFor(() => expect(told).toEqual(['3000']));
     previews.show([3000, 3001]);
     await turn();
     expect(told).toEqual(['3000']);
     await read();
-    expect(told).toEqual(['3000', '3000 3001']);
+    await vi.waitFor(() => expect(told).toEqual(['3000', '3000 3001']));
   });
 
   it('tells the set as it is by then, a port it knows at once', async () => {
     previews.show([3000]);
     await read();
+    await vi.waitFor(() => expect(told).toEqual(['3000']));
     previews.show([3000, 3001]);
     previews.show([3000]);
     previews.show([]);
     previews.show([3000]);
     await read();
-    expect(told).toEqual(['3000', '', '3000']);
+    await vi.waitFor(() => expect(told).toEqual(['3000', '', '3000']));
   });
 
   it('tells no port of a Worker that is gone', async () => {
@@ -75,7 +79,10 @@ describe('createSandboxPreviews', () => {
     await turn();
     expect(done).not.toHaveBeenCalled();
     await read();
-    expect(done).toHaveBeenCalledWith({ port: 3000, previewUrl: '/preview/3000/' });
+    // Its bridge's files too (#2065).
+    await vi.waitFor(() =>
+      expect(done).toHaveBeenCalledWith({ port: 3000, previewUrl: '/preview/3000/' }),
+    );
   });
 
   it('gives no URL of a Worker that went meanwhile, also where the next one has the port', async () => {
