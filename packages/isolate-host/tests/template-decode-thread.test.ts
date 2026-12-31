@@ -304,6 +304,43 @@ console.log(JSON.stringify(await registerTemplate(new Uint8Array(${JSON.stringif
     expect(JSON.parse(r.stdout)).toMatchObject({ id: 'one' });
   });
 
+  it('a registration settles once its decode thread has ended: nothing of it is left active', async () => {
+    // At the answer the thread is still being torn down; a `process.exit` then can hang Node (next row).
+    // The thread's resource: its MessagePort, active until the thread has ended (nothing else here has one).
+    const r = await consumer(
+      `const { registerTemplate } = await import(${JSON.stringify(DIST)});
+       const ports = () => process.getActiveResourcesInfo().filter((k) => k === 'MessagePort');
+       const before = ports();
+       await registerTemplate(new Uint8Array(${JSON.stringify([...ONE])}));
+       const registered = ports();
+       await settle(registerTemplate(new Uint8Array([1, 2, 3])));
+       out({ before, registered, refused: ports() });`,
+      { timeoutMs: 60_000 },
+    );
+    expect(r).toMatchObject({ exitCode: 0, value: { before: [], registered: [], refused: [] } });
+  });
+
+  it('two registrations at once, then process.exit: the process ends (16 runs)', LONG, async () => {
+    // Settled at the answer, the threads were still being torn down: Node 24 then hung in
+    // `process.exit`, 20 / 80 runs (2026-12-31, Ryzen 9 9950X, load 12–57); one run catches it
+    // 1 in 4 at best, 16 miss it 1 % of the time.
+    const [a, b] = ['parallel-a.tgz', 'parallel-b.tgz'].map((name) => join(work, name));
+    writeFileSync(a as string, await freshLibraries());
+    writeFileSync(b as string, await freshLibraries());
+    const ends: unknown[] = [];
+    for (let run = 0; run < 16; run++) {
+      const r = await consumer(
+        `const { registerTemplate } = await import(${JSON.stringify(DIST)});
+         out(await Promise.all([${JSON.stringify(a)}, ${JSON.stringify(b)}].map((f) => registerTemplate(readFileSync(f)))));`,
+        // A run takes ~3 s; a hung one never ends.
+        { timeoutMs: 60_000 },
+      );
+      ends.push(r.exitCode);
+      if (r.exitCode !== 0) break;
+    }
+    expect(ends).toEqual(Array.from({ length: 16 }, () => 0));
+  });
+
   it('the process ending with a decode in flight ends at once', LONG, async () => {
     const file = join(work, 'libraries-exit.tgz');
     writeFileSync(file, await freshLibraries());
