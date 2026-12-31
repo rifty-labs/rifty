@@ -91,12 +91,14 @@ afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
 /**
  * One `run.ready` wait. `beforeFetch(n)` runs inside the n-th probe's `fetch`, after the probe read
- * its controller and token: the moment a restart or replacement lands.
+ * its controller and token: the moment a restart or replacement lands. `beforeProbe(n)` runs before
+ * the n-th probe reads them, after the control proof.
  */
 async function ready(
   next: Answer,
   beforeFetch: (probe: number) => void = () => {},
   timeoutMs = 10_000,
+  beforeProbe: (probe: number) => void = () => {},
 ): Promise<{ readonly outcome: string; readonly probes: number }> {
   answer = next;
   sw = new Container();
@@ -131,11 +133,12 @@ async function ready(
         signal,
         timers: { setTimeout: (f, ms) => Number(setTimeout(f, ms)), clearTimeout },
       }),
-    probe: (url, signal) =>
-      probeControlledPreview(
+    probe: (url, signal) => {
+      beforeProbe(++probes);
+      return probeControlledPreview(
         {
           fetch: (path, init) => {
-            beforeFetch(++probes);
+            beforeFetch(probes);
             return fetch(`${origin}${path}`, init);
           },
           serviceWorker: container,
@@ -143,7 +146,8 @@ async function ready(
         PREFIX,
         url,
         signal,
-      ),
+      );
+    },
   });
   const outcome = await readiness
     .waitFor({ ownerToken: 'owner', ptySid: 'pty', ptyRid: 'run', matches: () => true })
@@ -183,13 +187,16 @@ describe('[fault: provenance-lie] preview readiness under SW restart or replacem
   });
 
   it('takes the program’s answer after a new controller misses its first SW_PING', async () => {
+    // The first probe waits out the 2 s of its `SW_PING`; the bound is well past it.
     const { outcome, probes } = await ready(
       { status: 200, from: 'program' },
+      undefined,
+      15_000,
       once(() => {
         sw.replace().dropPings = 1;
       }),
     );
-    expect({ outcome, probes }).toEqual({ outcome: `ready ${URL_PATH}`, probes: 3 });
+    expect({ outcome, probes }).toEqual({ outcome: `ready ${URL_PATH}`, probes: 2 });
   });
 
   it('never takes rifty’s own 502/503 for the program’s, restarted or not', async () => {
