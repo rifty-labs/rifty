@@ -1,0 +1,1 @@
+- A program that `exec` put in the place of its `sh` ends a signal to the group (Ctrl-C, Ctrl-\, `timeout`) with its own status, as in Node: `spawn('sh', ['-c', 'exec node server.js'])`, the server catching SIGINT and exiting 4, is `4 null`, not `null SIGINT`. Bin shims and `npm run` scripts that `exec` too.

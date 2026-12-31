@@ -16,6 +16,7 @@ export const PROCESS_PEER_DEATH_RPC = 'process.peer-death';
 export const PROCESS_SNAPSHOT_RPC = 'process.snapshot';
 export const PROCESS_SIGNAL_RPC = 'process.signal';
 export const PROCESS_CAUGHT_SIGNALS_RPC = 'process.caught-signals';
+export const PROCESS_REPLACED_RPC = 'process.replaced';
 
 export function callRequiredUpstream(method: string, payload: unknown): unknown {
   const upstream = readKernelSyncApi();

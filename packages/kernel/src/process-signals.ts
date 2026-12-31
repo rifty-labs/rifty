@@ -113,12 +113,13 @@ export class SignalDelivery {
   /**
    * The terminal's signal: `root` and its descendants each get it. Ending a process ends its
    * descendants, so one with no listener waits for those that have one, as npm and sh wait for
-   * their child. SIGQUIT waits for none: it is the key for what no longer answers.
+   * their child. SIGQUIT waits for none: it is the key for what no longer answers. One that `exec`
+   * replaced is its program, below it, and ends as that does.
    */
   tree(root: ProcessRecord, signal: SignalName): boolean {
     if (!this.#table.isLive(root)) return false;
     const members = this.#descendants(root)
-      .filter((record) => !record.terminationRequested)
+      .filter((record) => !record.terminationRequested && record.replacedBy === undefined)
       .reverse();
     const caught = new Set(members.filter((record) => catches(record, signal)));
     const ends = IGNORED.has(signal) ? [] : members.filter((record) => !caught.has(record));
