@@ -1,8 +1,10 @@
 /**
- * C16 — `project.run().ready` against the program's own answer when the SW thread restarts
- * between the control proof and the routed probe (same controller, new transport token).
+ * C16 — `project.run().ready` against the program's own answer when, between the control proof and
+ * the routed probe, the SW thread restarts (same controller, new transport token) or another SW
+ * takes control (`controllerchange`).
  * Real SW, real bridge, real guest `node:http`; the only seam is the moment: Chromium's CDP
- * `ServiceWorker.stopAllWorkers` runs right before the probe's `fetch`, which then runs as is.
+ * `ServiceWorker.stopAllWorkers`, or a registration of the same SW under a new URL, runs right
+ * before the probe's `fetch`, which then runs as is.
  * A program's answer is ready whatever its status or its own `x-rifty-preview-error`.
  * [fault: provenance-lie]
  */
@@ -14,19 +16,21 @@ interface Case {
   readonly port: number;
   readonly status: number;
   readonly marker: string | null;
-  readonly restart: boolean;
+  readonly sw: 'restart' | 'replace' | null;
 }
 
 const cases: readonly Case[] = [
-  { port: 4461, status: 503, marker: 'bridge', restart: true },
-  { port: 4462, status: 503, marker: null, restart: true },
-  { port: 4463, status: 503, marker: 'bridge', restart: false },
-  { port: 4464, status: 502, marker: 'bridge', restart: true },
-  { port: 4465, status: 500, marker: 'bridge', restart: true },
-  { port: 4466, status: 200, marker: null, restart: true },
+  { port: 4461, status: 503, marker: 'bridge', sw: 'restart' },
+  { port: 4462, status: 503, marker: null, sw: 'restart' },
+  { port: 4463, status: 503, marker: 'bridge', sw: null },
+  { port: 4464, status: 502, marker: 'bridge', sw: 'restart' },
+  { port: 4465, status: 500, marker: 'bridge', sw: 'restart' },
+  { port: 4466, status: 200, marker: null, sw: 'restart' },
+  { port: 4467, status: 200, marker: null, sw: 'replace' },
+  { port: 4468, status: 503, marker: 'bridge', sw: 'replace' },
 ];
 
-test('[fault: provenance-lie] SW thread restart before the routed probe: the program answer is ready for any status and guest marker', async ({
+test('[fault: provenance-lie] SW restarted or replaced before the routed probe: the program answer is ready for any status and guest marker', async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -39,23 +43,31 @@ test('[fault: provenance-lie] SW thread restart before the routed probe: the pro
         const fixture = await import(/* @vite-ignore */ fixtureUrl);
         const w = window as unknown as {
           __riftyStopServiceWorker(): Promise<void>;
-          __riftyArmedPort?: number;
+          __riftyArmed?: { readonly port: number; readonly sw: 'restart' | 'replace' };
         };
         const nativeFetch = window.fetch;
-        const stops: string[] = [];
-        // Arms one SW stop before the first page fetch of the case's preview route.
+        const moments: string[] = [];
+        const replaceServiceWorker = async (url: string) => {
+          const changed = new Promise((resolve) =>
+            navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }),
+          );
+          await navigator.serviceWorker.register(url, { scope: '/' });
+          await changed;
+        };
+        // One SW restart or replacement before the first page fetch of the case's preview route.
         window.fetch = async function (this: unknown, input, init) {
           const url = input instanceof Request ? input.url : String(input);
-          const armed = w.__riftyArmedPort;
+          const armed = w.__riftyArmed;
           if (
             armed !== undefined &&
-            new URL(url, location.href).pathname === `/preview/${armed}/`
+            new URL(url, location.href).pathname === `/preview/${armed.port}/`
           ) {
-            w.__riftyArmedPort = undefined;
+            w.__riftyArmed = undefined;
             const before = navigator.serviceWorker.controller;
-            await w.__riftyStopServiceWorker();
-            stops.push(
-              `${armed}:${navigator.serviceWorker.controller === before ? 'same' : 'new'}`,
+            if (armed.sw === 'restart') await w.__riftyStopServiceWorker();
+            else await replaceServiceWorker(`/sw.js?replaced=${armed.port}`);
+            moments.push(
+              `${armed.port}:${navigator.serviceWorker.controller === before ? 'same' : 'new'}`,
             );
           }
           return Reflect.apply(nativeFetch, this ?? window, [input, init]) as Promise<Response>;
@@ -89,7 +101,7 @@ test('[fault: provenance-lie] SW thread restart before the routed probe: the pro
               },
             });
             try {
-              if (c.restart) w.__riftyArmedPort = c.port;
+              if (c.sw !== null) w.__riftyArmed = { port: c.port, sw: c.sw };
               const outcome = await fixture
                 .currentProject()
                 .run()
@@ -100,24 +112,26 @@ test('[fault: provenance-lie] SW thread restart before the routed probe: the pro
                 );
               out.push({ port: c.port, outcome });
             } finally {
-              w.__riftyArmedPort = undefined;
+              w.__riftyArmed = undefined;
               await fixture.closeSealedWorkbenchFixture();
             }
           }
         } finally {
           window.fetch = nativeFetch;
         }
-        return { out, stops };
+        return { out, moments };
       },
       { fixtureUrl: sealedWorkbenchFixtureUrl, cases },
     );
 
-    // Every armed stop ran, under the same controller: the case is the token rotation, not a new SW.
-    expect(results.stops).toEqual(
-      cases.filter((c) => c.restart).map((c) => `${String(c.port)}:same`),
+    // Every moment came: a restart keeps the controller (only the token is new), a replacement does not.
+    expect(results.moments).toEqual(
+      cases
+        .filter((c) => c.sw !== null)
+        .map((c) => `${String(c.port)}:${c.sw === 'restart' ? 'same' : 'new'}`),
     );
     const row = (c: Case, outcome: string) =>
-      `${String(c.status)} marker=${String(c.marker)} restart=${String(c.restart)}: ${outcome}`;
+      `${String(c.status)} marker=${String(c.marker)} sw=${String(c.sw)}: ${outcome}`;
     expect(results.out.map(({ outcome }, i) => row(cases[i]!, outcome))).toEqual(
       cases.map((c) => row(c, `ready /preview/${String(c.port)}/`)),
     );

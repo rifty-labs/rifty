@@ -19,7 +19,7 @@ import {
 const PREFIX = '/preview/';
 const URL_PATH = '/preview/5173/';
 /** The readiness bound these rows take; the forever rows end on it. */
-const BOUND_MS = 1_000;
+const BOUND_MS = 2_000;
 /** Readiness waits this long between probes (`ASK_AGAIN_MS`): at most one probe a period. */
 const ASK_AGAIN_MS = 100;
 
