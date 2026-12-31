@@ -11,7 +11,8 @@ console.log(JSON.stringify({ cwd: process.cwd(), name: env.npm_package_name, ini
 `;
 const monorepo = (dir: string, npmrc?: string): Record<string, string> => ({
   [`${dir}/package.json`]: '{"name":"root","version":"1.0.0","workspaces":["ws/*"]}',
-  [`${dir}/ws/a/package.json`]: '{"name":"a","version":"1.0.0"}',
+  [`${dir}/ws/a/package.json`]:
+    '{"name":"a","version":"1.0.0","scripts":{"here":"npx probe","there":"npm_config_workspace=b npx probe"}}',
   [`${dir}/ws/a/sub/keep`]: '',
   [`${dir}/ws/b/package.json`]: '{"name":"b","version":"1.0.0"}',
   // The pattern names it; without package.json it is no member.
@@ -48,9 +49,16 @@ export const cases = [
   'cd plain && npx probe',
   'cd plain/ws/a/sub && npx probe',
   'cd plain/ws/without/sub && npx probe',
+  // From a script: `INIT_CWD` stays that of `npm run`.
+  'cd plain/ws/a/sub && npm run here',
+  'cd plain/ws/a/sub && npm run there',
   // The setting chooses what npm would start without it.
   'cd plain/ws/a && npm_config_workspaces=true npx probe',
   'cd plain/ws/a && npm_config_workspace=a npx probe',
+  'cd plain/ws/a/sub && npm_config_workspace=a npx probe',
+  'cd plain/ws/a && npm_config_workspace=. npx probe',
+  'cd plain/ws/a && npm_config_workspace=a npm_config_workspaces=false npx probe',
+  'cd plain/ws/a && npm_config_workspace=a npm_config_include_workspace_root=true npx probe',
   'cd plain/ws/a && npm_config_include_workspace_root=false npx probe',
   'cd plain/ws/without/sub && npm_config_workspaces=false npx probe',
   'cd single && npm_config_workspaces=false npx probe',
@@ -59,7 +67,8 @@ export const cases = [
   'cd single && npm_config_workspaces=true npx probe',
   'cd single && npm_config_workspace=x npx probe',
   'cd plain/ws/without/sub && npm_config_workspaces=true npx probe',
-];
+  // npm's look for its own update is no part of it, and the lock lane's registry refuses it.
+].map((line) => `export npm_config_update_notifier=false; ${line}`);
 
 /** Each start of the program, and what npm said of an error. A terminal's colors and spinner aside. */
 export function measured(exit: number | null, out: string, root: string) {
