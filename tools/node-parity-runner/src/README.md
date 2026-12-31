@@ -9,3 +9,15 @@ Belongs: running a case on real Node and on rifty and comparing what each printe
 - fixtures as `setup.files`/`setup.links`: `npm-tree-files.ts`, `pnpm-tree-files.ts`, `capture-pnpm-layout.ts`, `setup-links.ts`.
 
 Not: cases (`../cases/`), fixture bytes (`../fixtures/`), rifty behaviour itself (its packages).
+
+## What the verdict trusts
+
+Status 0 = as many `pass` lines on fd 3 as `total` counted, no `fail`. It says every case was compared and matched, not how the loop's process ended.
+
+Not trusted: that process's exit status, exit listeners, `exitCode`.
+
+Trusted, so a case can break it on purpose: a default case and every case file share the loop's process, its real `fs` (`process.getBuiltinModule`) and fd 3.
+- a cut run whose case wrote exactly the missing `pass` lines is green;
+- the runner waits for the loop to exit and for fd 3 to close: an `exit` listener that never returns, a replaced `process.exit` with a live handle, or a descendant given fd 3 holds it.
+
+Repros, and the oracle process a killed loop leaves: `docs/backlog/toolchain-build/parity-verdict-shares-case-process.md`.
