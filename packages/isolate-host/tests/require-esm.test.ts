@@ -118,8 +118,12 @@ async function nodeEvalIn(code: string): Promise<Run> {
 function nodeFile(files: Map<string, Uint8Array>, entry: string): Run {
   const r = inNode(files, entry, 'out/none');
   // `inNode`'s temp dir: the one absolute path in its output that is not the guest's.
+  const prefix = join(realpathSync(tmpdir()), 'isolate-host-library-oracle-');
   const at = (text: string): string =>
-    text.replace(/\/tmp\/isolate-host-library-oracle-[^/\s'"]+/g, '/workspace');
+    text
+      .split(prefix)
+      .map((part, i) => (i === 0 ? part : part.replace(/^[^/\s'"]+/, '/workspace')))
+      .join('');
   return { stdout: at(r.stdout), stderr: at(r.stderr), exitCode: r.exitCode };
 }
 
