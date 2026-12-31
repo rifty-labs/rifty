@@ -3,8 +3,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const params = new URLSearchParams(location.search);
 /** Frames at once: localhost has 6 connections a host. */
 const WIDE = 5;
-/** What a frame that shows nothing gets before it is told so: 5× the slowest shown, that the server ends after two waits. */
-const NOTHING_MS = 2500;
+/** When a frame is looked at, once: 1.5 s after the last that a server or the preview does, a cut of HTML. */
+const LOOK_MS = 3000;
 /** What a frame shows, or `nothing`: not committed, an error, a document of text without it. */
 const look = (child) => {
   const seen = child.contentDocument;
@@ -16,16 +16,10 @@ const look = (child) => {
 };
 const shown = async (name) => {
   const child = document.createElement('iframe');
-  const loaded = new Promise((resolve) => { child.onload = resolve; });
   child.src = `case?name=${encodeURIComponent(name)}`;
   document.body.append(child);
-  let over = false;
-  const first = (async () => { while (!over && look(child) === 'nothing') await sleep(20); })();
-  // An open answer never loads: what it shows comes before.
-  await Promise.race([name.split(' | ')[1] === 'open' ? first : loaded, sleep(NOTHING_MS)]);
-  over = true;
-  // Of an open one the first look may have a part: how it starts, not how long it is.
-  const seen = name.split(' | ')[1] === 'open' ? look(child).replace(/ \d+ /, ' ') : look(child);
+  await sleep(LOOK_MS);
+  const seen = look(child);
   let scripted = false;
   try { scripted = Boolean(child.contentWindow.__riftyWebSocketBridgeInstalled); } catch {}
   child.remove();

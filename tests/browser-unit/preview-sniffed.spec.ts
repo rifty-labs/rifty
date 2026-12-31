@@ -53,8 +53,8 @@ async function shownOf(
   return Object.assign({}, ...tabs);
 }
 
-/** Five hosts of a real Node server: a host has 6 connections, and open answers hold theirs. */
-const HOSTS = ['a', 'b', 'c', 'd', 'e'];
+/** Hosts of a real Node server: a host has 6 connections, and open answers hold theirs. */
+const HOSTS = [...'abcdefgh'];
 
 test('a body Chromium knows by its start is shown as from a real Node server', async ({
   page,

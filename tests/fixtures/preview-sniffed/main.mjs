@@ -105,9 +105,10 @@ for (const [start, parts] of Object.entries(STARTS))
         res.write(part);
       }
       if (state === 'open') return;
-      await wait(200);
-      if (state === 'end') res.end();
-      else res.destroy();
+      if (state === 'end') return res.end();
+      // Chromium loses what a service worker gave right before a break.
+      await wait(1000);
+      res.destroy();
     };
   }
 
