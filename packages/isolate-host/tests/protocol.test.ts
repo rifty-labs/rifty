@@ -57,6 +57,10 @@ const HOSTILE: Readonly<Record<string, string>> = {
   'byte-by-byte garbage': 'for (const b of [0xff, 0xff, 0xff, 0xff, 1, ...C]) raw([b])',
 };
 
+/** Milliseconds on the machine's monotonic clock, one scale for every process (`timeOrigin` is each one's own). */
+const CLOCK = '(Number(process.hrtime.bigint()) / 1e6)';
+const clock = (): number => Number(process.hrtime.bigint()) / 1e6;
+
 function hostilePackage(label: string, body: string): string {
   const dir = join(work, label.replace(/\W+/g, '-'));
   cpSync(join(PACKAGE_DIR, 'dist'), join(dir, 'dist'), { recursive: true });
@@ -64,7 +68,8 @@ function hostilePackage(label: string, body: string): string {
   symlinkSync(join(PACKAGE_DIR, 'node_modules'), join(dir, 'node_modules'));
   writeFileSync(
     join(dir, 'dist', 'child.js'),
-    `import { closeSync, writeFileSync, writeSync } from 'node:fs';
+    `import { appendFileSync, closeSync, writeFileSync, writeSync } from 'node:fs';
+     const act = () => { const at = ${CLOCK}; appendFileSync(${JSON.stringify(join(dir, 'acts'))}, JSON.stringify({ started: at - performance.now(), at }) + '\\n'); };
      const raw = (bytes) => writeSync(3, Uint8Array.from(bytes));
      let C = [];
      const f = (kind, payload) => {
@@ -78,25 +83,31 @@ function hostilePackage(label: string, body: string): string {
        // line's head: a sandbox run's line may come in pieces).
        const call = Number(/"call":(\\d+)/.exec(String(d))[1]);
        C = [call >>> 24, (call >>> 16) & 255, (call >>> 8) & 255, call & 255];
-       writeFileSync(${JSON.stringify(join(dir, 'acted'))}, String(performance.timeOrigin + performance.now()));
-       ${body}; setInterval(() => {}, 1000);
+       act(); ${body}; setInterval(() => {}, 1000);
      });`,
   );
   return join(dir, 'dist', 'index.js');
 }
 
 /**
- * Milliseconds from the hostile child's act (marked just before its body runs) to `at`, an instant
- * of the consumer: the worker's spawn and boot are outside the window. Absolute marks
- * (`performance.timeOrigin + performance.now()`): both processes read the machine's one clock.
+ * The hostile workers' marks, in order: `at` is the instant just before a body runs (or where it calls
+ * `act()` itself), `started` its process's start. A lost call runs the body again on a second worker.
  */
+function acts(entry: string): { started: number; at: number }[] {
+  const lines = readFileSync(join(entry, '..', '..', 'acts'), 'utf8')
+    .trim()
+    .split('\n');
+  return lines.map((line) => JSON.parse(line));
+}
+
+/** Milliseconds from the last act to `at`, a `clock()` instant: the worker's spawn and boot are outside. */
 function sinceActed(entry: string, at: number | undefined): number {
-  return Number(at) - Number(readFileSync(join(entry, '..', '..', 'acted'), 'utf8'));
+  return Number(at) - Number(acts(entry).at(-1)?.at);
 }
 
 /**
  * Run `runCode('1', options)` in a separate consumer process; a throw there is reported, not fatal.
- * `at`: the instant the call settled (`sinceActed`).
+ * `at`: the `clock()` instant the call settled.
  */
 async function consume(
   entry: string,
@@ -105,12 +116,11 @@ async function consume(
   before = '',
 ): Promise<unknown> {
   const script = `const { runCode } = await import(${JSON.stringify(new URL(`file://${entry}`).href)});
-    const at = () => performance.timeOrigin + performance.now();
     process.on('uncaughtException', (e) => { console.log(JSON.stringify({ uncaught: e.message })); process.exit(0); });
     ${before}
     runCode('1', ${options}).then(
-      async (r) => { const t = at(); console.log(JSON.stringify({ resolved: r, at: t, held: await globalThis.held })); },
-      async (e) => { const t = at(); console.log(JSON.stringify({ rejected: e.message, at: t, held: await globalThis.held })); },
+      async (r) => { const at = ${CLOCK}; console.log(JSON.stringify({ resolved: r, at, held: await globalThis.held })); },
+      async (e) => { const at = ${CLOCK}; console.log(JSON.stringify({ rejected: e.message, at, held: await globalThis.held })); },
     );`;
   const stdout = await childOut(process.execPath, [...flags, '--input-type=module', '-e', script]);
   // The last line: an uncaught throw after the call settled is printed after its result.
@@ -173,7 +183,7 @@ describe('consumer treats the child channel as hostile', () => {
        await sb.writeFile('a.js', '1');
        const r = await settle(sb.exec('a.js'));
        await sb.destroy();
-       out({ stateRefused: r.stateRefused, at: performance.timeOrigin + now(), workers: children().length });`,
+       out({ stateRefused: r.stateRefused, at: ${CLOCK}, workers: children().length });`,
       { entry: pathToFileURL(entry).href },
     );
     const v = value as { stateRefused: string; at: number; workers: number };
@@ -499,13 +509,21 @@ describe('consumer treats the child channel as hostile', () => {
       rejected?: string;
       at?: number;
     };
+    const ended = clock();
     // A lost worker (ADR-0563 §6): named by its exit, which the consumer forced.
     expect(report.rejected).toBe(
       'isolate-host child exited unexpectedly (code null, signal SIGKILL) after closing its result channel without a result',
     );
-    // From the close: its 50 ms grace, the kill and the exit read.
-    // physical: observed 218 ms, margin 4.6× (8-core x86-64, load 37–116, 4 runs, 2026-12-31)
-    expect(sinceActed(entry, report.at)).toBeLessThan(1000);
+    // The lost call reruns once, so two workers close: from each close its 50 ms grace, the kill and
+    // the exit read, then the rerun's spawn or the rejection. The rerun's boot is outside.
+    const [first, rerun, ...more] = acts(entry);
+    expect(more).toEqual([]);
+    const answered = Number(rerun?.started) - Number(first?.at) + sinceActed(entry, report.at);
+    // physical: observed 302 ms, margin 3.3× (8-core x86-64, load 20–70, 18 runs, 2026-12-31)
+    expect(answered).toBeLessThan(1000);
+    // The rejected call holds nothing: the consumer ended by itself, not at the 20 s deadline.
+    // physical: observed 127 ms, margin 39× (8-core x86-64, load 20–70, 18 runs, 2026-12-31)
+    expect(sinceActed(entry, ended)).toBeLessThan(5000);
   });
 });
 
@@ -545,9 +563,9 @@ const HOSTILE_CALLS: Readonly<Record<string, { body: string; calls: unknown[] }>
     body: 'C = [0, 0, 0x7f, 0x7f]; hostCall(1, 0, U)',
     calls: [],
   },
-  // 16 MiB encoded, then 16 MiB + 1 while the first is in flight.
+  // 16 MiB encoded, then 16 MiB + 1 while the first is in flight: the second is the hostile act.
   'calls past 32 MiB encoded in flight together': {
-    body: 'bytesCall(1, 16 * 2 ** 20 - 5); bytesCall(2, 16 * 2 ** 20 - 4)',
+    body: 'bytesCall(1, 16 * 2 ** 20 - 5); act(); bytesCall(2, 16 * 2 ** 20 - 4)',
     calls: [16 * 2 ** 20 - 5],
   },
 };
@@ -579,7 +597,7 @@ describe('a hostile worker reaches no host function wrongly (ADR-0591)', () => {
       // Once a function started, the rejection says so (ADR-0591 §10).
       if (started.length > 0) expect(report.rejected).toMatch(/; a host function was called/);
       else expect(report.rejected).not.toMatch(/host function was called/);
-      // physical: observed 388 ms, margin 2.6× (8-core x86-64, load 37–116, 4 runs, 2026-12-31)
+      // physical: observed 131 ms, margin 7.6× (8-core x86-64, load 37–116, 4 runs, 2026-12-31)
       expect(sinceActed(entry, report.at)).toBeLessThan(1000);
       // Undefined values print as null in the report's JSON.
       expect(report.held).toEqual(started.map((v) => v ?? null));
