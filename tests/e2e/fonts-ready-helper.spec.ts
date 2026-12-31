@@ -32,11 +32,16 @@ async function openWithHeldFont(page: Page): Promise<() => void> {
   return release;
 }
 
+/** Two round trips: the helper has its handle and the wait itself is pending in the page. */
+async function waitIsPending(page: Page): Promise<void> {
+  await page.evaluate(() => 0);
+  await page.evaluate(() => 0);
+}
+
 test('fontsReady survives a collection between ready and its reaction', async ({ page }) => {
   const release = await openWithHeldFont(page);
   const waiting = fontsReady(page);
-  // A round trip: the wait is pending before the font arrives.
-  await Promise.all([page.evaluate(() => 0).then(release), waiting]);
+  await Promise.all([waitIsPending(page).then(release), waiting]);
   expect(await page.evaluate(() => document.fonts.status)).toBe('loaded');
 });
 
@@ -45,6 +50,7 @@ test('fontsReady fails when the page navigates while it waits', async ({ page })
   const refused = expect(fontsReady(page)).rejects.toThrow(
     'Execution context was destroyed, most likely because of a navigation',
   );
+  await waitIsPending(page);
   await page.reload({ waitUntil: 'domcontentloaded' });
   release();
   await refused;
