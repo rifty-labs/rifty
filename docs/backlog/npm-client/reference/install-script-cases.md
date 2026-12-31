@@ -89,7 +89,7 @@ Same date, npm 11.21.3 from the npm image in the Workbench terminal (COI):
 | `core-js@3` | 0 | 0 | same output, same `core-js` files |
 | `protobufjs@7` | 0 | 0 | same output, same `protobufjs` files |
 | root `postinstall: patch-package` | 0 | 0 | same output, `ms` patched identically |
-| root `prepare: husky`, husky@9 | 0 | 1 | `spawnSync('git')`, as above |
+| root `prepare: husky`, husky@9 | 0 | 1 | `spawnSync('git')`, before ADR-0595 §6, not re-measured. Its `.git` is not recorded: Node's 0 need not mean hooks installed |
 | `prisma@6` + `@prisma/client@6` | 0 | 0 | at `f10d1a644`: installs, but without the generated client (`prisma` stops on `process.binding`) and without the native engines (CORS) |
 | `bufferutil@4` | 0 | 1 | native. npm puts its own `node-gyp` wrapper in PATH, an sh script that calls `node`: ran into the shell's old sh-file limit, lifted since (ADR-0618, 2026-12-24) |
 
