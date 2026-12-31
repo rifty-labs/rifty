@@ -581,6 +581,10 @@ const FINISHES = `setTimeout(() => { require('node:fs').writeFileSync('cleanup.t
 const GROUP_CLEANING = `const { spawn } = require('node:child_process');
 spawn('node', ['plain.cjs'], { stdio: 'inherit' });
 process.on('SIGINT', () => spawn('node', ['finishes.cjs'], { stdio: 'inherit' }).on('exit', (code) => { process.exitCode = code; }));`;
+/** Its child waits, as it does, for one started `detached`: that is in a group of its own and finishes. */
+const GROUP_GRAND = (child: string, detached: boolean) =>
+  `const c = require('node:child_process').spawn('node', ['${child}'], { stdio: 'inherit', detached: ${detached} });
+process.on('SIGINT', () => {}); c.on('exit', (code, signal) => console.log('${child} ' + code + ' ' + signal));`;
 /** Its child hears `signal` while its own listener still works, not after it. */
 const BUSY_PARENT = (signal: string, ms: number) =>
   `const fs = require('node:fs'); let done; const c = require('node:child_process').spawn('node', ['busy-child.cjs'], { stdio: 'inherit' });
@@ -651,6 +655,8 @@ test('no-COI Stop: a child its parent waits for hears it, as in Node', async ({ 
     'detaching.cjs': GROUP_DETACHING,
     'finishes.cjs': FINISHES,
     'cleaning.cjs': GROUP_CLEANING,
+    'grand.cjs': GROUP_GRAND('middle.cjs', false),
+    'middle.cjs': GROUP_GRAND('finishes.cjs', true),
     'busy.cjs': BUSY_PARENT('SIGINT', 500),
     'busy-child.cjs': BUSY_CHILD,
   };
@@ -660,6 +666,7 @@ test('no-COI Stop: a child its parent waits for hears it, as in Node', async ({ 
     ['supervisor', 'child up'],
     ['detaching', 'child up'],
     ['cleaning', 'child up'],
+    ['grand', 'child up'],
     ['busy', 'child up'],
   ];
   const node: Record<string, Awaited<ReturnType<typeof groupOnNode>>> = {};
@@ -673,6 +680,11 @@ test('no-COI Stop: a child its parent waits for hears it, as in Node', async ({ 
   expect(node.supervisor?.lines).toEqual(['child up', 'stopped SIGINT']);
   expect(node.detaching).toMatchObject({ exitCode: 6, cleanup: 'finished' });
   expect(node.cleaning).toMatchObject({ exitCode: 6, cleanup: 'finished' });
+  expect(node.grand).toEqual({
+    lines: ['child up', 'finishes.cjs 6 null', 'middle.cjs 0 null'],
+    exitCode: 0,
+    cleanup: 'finished',
+  });
   expect(node.busy).toEqual({
     lines: ['child 4, heard before its parent was done: true', 'child up'],
     exitCode: 0,
@@ -711,15 +723,22 @@ test('no-COI Stop: a child its parent waits for hears it, as in Node', async ({ 
     },
     { root, files, entries },
   );
-  const { busy, ...rest } = rifty;
-  const { busy: _, ...nodeRest } = node;
+  const { busy, grand, ...rest } = rifty;
+  const { busy: _, grand: __, ...nodeRest } = node;
   expect(rest).toEqual(
     Object.fromEntries(
       Object.entries(nodeRest).map(([name, end]) => [name, { status: 'cancelled', ...end }]),
     ),
   );
-  // Declared (compat process.md, "Handler dispatch and exit status in no-COI project commands and
-  // runBin"): the child of a parent whose SIGINT listener still works hears it once that is done.
+  // Both declared: compat process.md, "Handler dispatch and exit status in no-COI project commands
+  // and runBin". Stop reaches a `detached` grandchild (backlog kernel/no-coi-detached-outlives-parent).
+  expect.soft(grand, 'declared detached grandchild: changed? compat process.md').toEqual({
+    status: 'cancelled',
+    lines: ['child up', 'finishes.cjs null SIGINT', 'middle.cjs 0 null'],
+    exitCode: 0,
+    cleanup: null,
+  });
+  // The child of a parent whose SIGINT listener still works hears it once that is done.
   // Red: rifty has changed; as Node now, its sentence there and this row go.
   expect.soft(busy, 'declared busy: changed? compat process.md').toEqual({
     status: 'cancelled',
@@ -775,10 +794,14 @@ test('no-COI timeout: its signals reach a child at once and in order, as in Node
     }
   };
   const node = await Promise.all(lines.map(onNode));
-  expect(node).toEqual([
+  const expected = [
     { exitCode: 124, stdout: 'up\nSIGTERM\nSIGCONT\nSIGHUP\n' },
     { exitCode: 124, stdout: 'child up\nchild 4, heard before its parent was done: true\n' },
-  ]);
+  ];
+  // `timeout` sends SIGTERM, then SIGCONT, at once: the system hands Node both, in 1 run of 25 the
+  // second first. SIGHUP is always the last.
+  const inOrder = (out: string) => out.replace('SIGCONT\nSIGTERM\n', 'SIGTERM\nSIGCONT\n');
+  expect(node.map((end) => ({ ...end, stdout: inOrder(end.stdout) }))).toEqual(expected);
   await page.goto('/no-coi-harness.html');
   const rifty = await page.evaluate(
     async ({ root, files, lines }) => {
@@ -803,7 +826,7 @@ test('no-COI timeout: its signals reach a child at once and in order, as in Node
     },
     { root, files, lines },
   );
-  expect(rifty).toEqual(node);
+  expect(rifty).toEqual(expected);
 });
 
 // What Stop's order keeps (B13, review round 7 of #2160): the listener sends first, a throw in it is
@@ -817,6 +840,13 @@ const R7_FILES: Readonly<Record<string, string>> = {
   'plain.cjs': PLAIN_CHILD,
   'by-pid.cjs': `const c = require('node:child_process').spawn('node', ['plain.cjs'], { stdio: 'inherit' });
 process.on('SIGINT', () => process.kill(c.pid, 'SIGINT')); c.on('exit', (code, s) => console.log('exit ' + code + ' ' + s));`,
+  'by-pid-await.cjs': `const c = require('node:child_process').spawn('node', ['plain.cjs'], { stdio: 'inherit' });
+process.on('SIGINT', async () => { await 0; await 0; console.log('sent ' + process.kill(c.pid, 'SIGINT')); }); c.on('exit', (code, s) => console.log('exit ' + code + ' ' + s));`,
+  'by-pid-tick.cjs': `const c = require('node:child_process').spawn('node', ['plain.cjs'], { stdio: 'inherit' });
+process.on('SIGINT', () => process.nextTick(() => console.log('sent ' + process.kill(c.pid, 'SIGINT')))); c.on('exit', (code, s) => console.log('exit ' + code + ' ' + s));`,
+  'supervisor-await.cjs': `const { spawn } = require('node:child_process'); let stopping = false; let starts = 0;
+const start = () => { starts += 1; spawn('node', ['plain.cjs'], { stdio: 'inherit' }).on('exit', (code, signal) => { if (stopping) return console.log('stopped ' + signal); console.log('crashed ' + signal); if (starts < 2) start(); else process.exit(7); }); };
+start(); process.on('SIGINT', async () => { for (let i = 0; i < 20; i++) await 0; stopping = true; });`,
   'throws.cjs': `process.on('SIGINT', () => { process.nextTick(() => process.exit(0)); throw new Error('boom'); }); setInterval(() => {}, 1000); console.log('up');`,
   'timer.cjs': `process.on('SIGINT', () => { console.log('int'); process.exit(3); }); setTimeout(() => console.log('timer'), 10); console.log('up'); ${R7_BUSY(700)}`,
   'ended.cjs': `${R7_CP} ${R7_UP} const c = cp.spawn('node', ['ends.cjs']); c.stdout.on('data', busy); c.on('exit', (code, s) => console.log('child exit ' + code + ' ' + s)); process.on('SIGINT', () => { console.log('int'); ${R7_LATER}; });`,
@@ -829,6 +859,9 @@ process.on('SIGINT', () => process.kill(c.pid, 'SIGINT')); c.on('exit', (code, s
 /** Each is stopped 300 ms after its `at`. */
 const R7_ENTRIES: ReadonlyArray<readonly [string, string]> = [
   ['by-pid', 'child up'],
+  ['by-pid-await', 'child up'],
+  ['by-pid-tick', 'child up'],
+  ['supervisor-await', 'child up'],
   ['throws', 'up'],
   ['timer', 'up'],
   ['ended', 'up'],
@@ -847,6 +880,17 @@ test('no-COI Stop: the listener first, then what it left to its children, as in 
   }
   expect(node).toEqual({
     'by-pid': { stdout: 'child up\nexit null SIGINT\n', exitCode: 0, error: null },
+    'by-pid-await': {
+      stdout: 'child up\nsent true\nexit null SIGINT\n',
+      exitCode: 0,
+      error: null,
+    },
+    'by-pid-tick': {
+      stdout: 'child up\nsent true\nexit null SIGINT\n',
+      exitCode: 0,
+      error: null,
+    },
+    'supervisor-await': { stdout: 'child up\nstopped SIGINT\n', exitCode: 0, error: null },
     throws: { stdout: 'up\n', exitCode: 1, error: 'Error: boom' },
     timer: { stdout: 'up\ntimer\nint\n', exitCode: 3, error: null },
     ended: { stdout: 'up\nwork done\nchild exit 6 null\nint\n', exitCode: 3, error: null },
