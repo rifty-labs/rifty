@@ -79,6 +79,7 @@ it.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)(
   async (signal) => {
     const loops = `
       import { writeSync } from 'node:fs';
+      process.on('${signal}', () => {});
       writeSync(1, 'case in ' + process.pid + ';');
       for (;;);
     `;

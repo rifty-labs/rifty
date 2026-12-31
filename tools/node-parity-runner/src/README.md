@@ -20,4 +20,6 @@ Trusted, so a case can break it on purpose: a default case and every case file s
 - a cut run whose case wrote exactly the missing `pass` lines is green;
 - the runner waits for the loop to exit and for fd 3 to close: an `exit` listener that never returns, a replaced `process.exit` with a live handle, or a descendant given fd 3 holds it.
 
+A debugger attaches to the parent, not to the cases; for them: `node --inspect-brk --import tsx tools/node-parity-runner/src/run-suite.ts <filter> 3>/dev/null`.
+
 Repros, and the oracle process a killed loop leaves: `docs/backlog/toolchain-build/parity-verdict-shares-case-process.md`.
