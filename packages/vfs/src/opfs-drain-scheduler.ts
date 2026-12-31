@@ -705,10 +705,11 @@ export class OpfsDrainScheduler {
 
   /** Settles ops that ended together: one op, or a whole atomic batch (one commit). */
   private settle(ops: readonly ScheduledOp[], succeeded: boolean, error?: unknown): void {
-    if (!succeeded) {
-      const failed = ops.map(({ operation }) => operation);
-      this.hooks.onFailure?.(failed, error);
-    }
+    if (!succeeded)
+      this.hooks.onFailure?.(
+        ops.map((op) => op.operation),
+        error,
+      );
     for (const op of ops) {
       op.settleReporting();
       op.settleOp(succeeded ? { ok: true } : { ok: false, error });
