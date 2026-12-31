@@ -539,6 +539,7 @@ export async function install(
             !twinPaths.has(relativePath) &&
             !isPatched(pkg.registryName ?? pkg.name, pkg.version),
         ),
+        lockfile,
       )
     : [];
   // Not of a tree that has been replaced.
@@ -557,6 +558,8 @@ export async function install(
   for (const prepared of preparedPackages) {
     const { relativePath, package: pkg } = prepared;
     if (replacesTree || relativePath.startsWith('node_modules/') || pkg.isInstalled) continue;
+    // The record decided: it stays, or is cleared below, written whole and its scripts run again.
+    if (proven.has(relativePath) || anew.has(relativePath)) continue;
     const files = await lacking(opts.vfs, opts.cwd, prepared);
     if (Object.keys(files).length === 0) finished.add(relativePath);
     else toFill.set(relativePath, files);
@@ -704,7 +707,15 @@ export async function install(
     await writeTreeRecord(
       opts.vfs,
       opts.cwd,
-      lockfile,
+      // Not what left from inside a tarball, with all below it.
+      {
+        ...lockfile,
+        packages: Object.fromEntries(
+          Object.entries(lockfile.packages).filter(
+            ([path]) => ![...removed].some((gone) => `${path}/`.startsWith(`${gone}/`)),
+          ),
+        ),
+      },
       new Set([
         ...paths.filter((path) => !removed.has(path)),
         ...links
@@ -750,7 +761,10 @@ export async function install(
 
 /** What goes with an optional package whose script failed. */
 function optionalPaths({ tree, npm }: ResolvedProject, path: string): readonly string[] {
-  const node = placedPackages(tree.root).find(({ location }) => location === path);
+  // One in a tarball is no place of its own: npm's tree has it all the same.
+  const node =
+    placedPackages(tree.root).find(({ location }) => location === path) ??
+    tree.root.inventory.get(path);
   if (!node) return [path];
   const gone = [...npm.dropOptional(node)].map(({ location }) => location);
   // Not the directory a link that goes leads to.

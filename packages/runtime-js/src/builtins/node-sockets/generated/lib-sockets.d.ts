@@ -5,6 +5,8 @@ export default function createNodeSockets(
   require: (id: string) => unknown,
   internalBinding: (id: string) => unknown,
   process: object,
+  /** Modules of an earlier call to share: another `BlockList` would not know its instances. */
+  given?: Readonly<Record<string, unknown>>,
 ): {
   readonly BlockList: { isBlockList(value: unknown): boolean };
   readonly SocketAddress: object;

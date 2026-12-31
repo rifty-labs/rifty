@@ -74,3 +74,25 @@ export function refusesBrokenLists(http: HttpClient): HttpClient {
     },
   };
 }
+
+/** Notes the names of the list a fetch reads: isomorphic-git tells of branches, and of tags where asked. */
+export function tellsNames(http: HttpClient, names: Set<string>): HttpClient {
+  return {
+    async request(request): Promise<GitHttpResponse> {
+      const response = await http.request(request);
+      if (!request.url.includes('/info/refs?service=') || !response.body) return response;
+      const bytes = await collect(response.body);
+      names.clear();
+      for (let at = 0; at < bytes.length; ) {
+        const end =
+          at + Math.max(Number.parseInt(ascii.decode(bytes.subarray(at, at + 4)), 16) || 0, 4);
+        const line = new TextDecoder().decode(bytes.subarray(at + 4, end));
+        const [, name] = /^[0-9a-f]{40} ([^\0\n]+)/.exec(line) ?? [];
+        // `v1^{}`: what the tag above it leads to.
+        if (name && !name.endsWith('^{}')) names.add(name);
+        at = end;
+      }
+      return { ...response, body: [bytes] as unknown as typeof response.body };
+    },
+  };
+}

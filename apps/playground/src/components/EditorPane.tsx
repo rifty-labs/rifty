@@ -9,7 +9,7 @@ const EditorHost = lazy(() =>
 
 export function EditorPane(props: EditorHostProps) {
   return (
-    <div class="rf-editorhost rf-card">
+    <div id="rf-editor" class="rf-editorhost rf-card" tabIndex={-1}>
       <EditorTabs
         tabs={props.tabState.tabs()}
         activeId={props.tabState.activeId()}

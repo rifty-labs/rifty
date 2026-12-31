@@ -6,6 +6,17 @@ import {
 } from './playground-sidebar-recovery.tsx';
 
 describe('Playground collapsed-sidebar recovery', () => {
+  it('names the panel the command actually toggles', () => {
+    const toggleSidebar = vi.fn();
+    const item = createSidebarTogglePaletteItem({
+      view: () => 'scm',
+      sidebarCollapsed: () => false,
+      toggleSidebar,
+    });
+    expect(item.label).toBe('Hide Git panel');
+    item.run();
+    expect(toggleSidebar).toHaveBeenCalledOnce();
+  });
   it('keeps an always-visible expand affordance while the sidebar is collapsed', () => {
     const collapsed = renderToString(() =>
       SidebarRecoveryAffordance({ collapsed: true, onExpand: vi.fn() }),

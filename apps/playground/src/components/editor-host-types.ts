@@ -54,6 +54,7 @@ export interface EditorApi {
    * loaded (check:arch pins the seam).
    */
   readonly monaco: typeof monaco;
+  focus(): void;
   openFile(path: string, options?: EditorOpenFileOptions): void;
   openInitialFiles(paths: readonly string[]): void;
   openWorkingDiff(input: EditorWorkingDiffInput): void;
@@ -106,6 +107,8 @@ export interface EditorApi {
 
 export interface EditorHostProps {
   readonly tabState: EditorTabState;
+  readonly compact?: boolean;
+  readonly narrowSplit?: boolean;
   readonly initialEditorFiles: Accessor<readonly string[]>;
   readonly root: Accessor<string>;
   readonly vfs: FsOpsTarget;

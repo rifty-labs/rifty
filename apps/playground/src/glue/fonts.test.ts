@@ -32,10 +32,13 @@ describe('playground mono font', () => {
     expect(themeCss).toMatch(/--rf-font-mono:\s*"JetBrains Mono"/);
   });
 
-  it('uses JetBrains Mono for playground chrome text too', () => {
-    expect(themeCss).toMatch(/--rf-font-sans:\s*"JetBrains Mono"/);
-    expect(themeCss).not.toMatch(/--rf-font-sans:\s*"Inter"/);
-    expect(themeCss).not.toContain('font-family: "Inter"');
+  it('uses local Inter for controls, separate from the code face (ADR-0747)', () => {
+    expect(themeCss).toMatch(/--rf-font-sans:\s*"Inter"/);
+    expect(themeCss).toContain('font-family: "Inter"');
+    for (const file of ['inter.woff2', 'inter-cyr.woff2']) {
+      expect(themeCss).toContain(`/fonts/${file}`);
+      expect(existsSync(`${fontsDir}${file}`)).toBe(true);
+    }
   });
 
   it('ships the referenced self-hosted woff2 subsets', () => {
@@ -43,10 +46,10 @@ describe('playground mono font', () => {
     expect(existsSync(`${fontsDir}jetbrains-mono-cyr.woff2`)).toBe(true);
   });
 
-  it('preloads the JetBrains Mono subset, not the removed Roboto Mono', () => {
+  it('preloads both local workbench families before the entry bundle', () => {
     expect(indexHtml).toContain('/fonts/jetbrains-mono.woff2');
-    expect(indexHtml).not.toContain('/fonts/inter.woff2');
-    expect(indexHtml).not.toContain("'Inter'");
+    expect(indexHtml).toContain('/fonts/inter.woff2');
+    expect(indexHtml).toContain("'Inter'");
     expect(indexHtml).not.toContain('roboto-mono');
   });
 
