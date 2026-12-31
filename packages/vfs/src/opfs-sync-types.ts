@@ -20,6 +20,8 @@ export interface PersistFailure {
   readonly path: string;
   readonly op: 'write' | 'mkdir' | 'rm' | 'rename';
   readonly message: string;
+  /** Reported past its time, not refused: the write goes on and may still land (ADR-0358). */
+  readonly unsettled?: true;
 }
 
 /** {@link OpfsFsSync.flush} result (ADR-0358, carried from ADR-0187): the still-unhealed
@@ -57,7 +59,7 @@ export interface FlushOptions {
 export const PERSIST_REPORT_SAMPLE = 20;
 
 export interface TrackedPersistFailure {
-  readonly failure: PersistFailure;
+  failure: PersistFailure;
   readonly operationSequence: number;
   /** Settled structural failure; timeouts instead retain the scheduler's real-operation fence. */
   subtreeSequence?: number;

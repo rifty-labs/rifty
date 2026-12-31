@@ -9,14 +9,18 @@ import type { FsSync, OpfsFsSync } from '@riftydev/vfs';
 import { dirname, resetSyncMirror } from '@riftydev/vfs/internal';
 import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createPlaygroundProjectCatalog } from '../workbench/internal/playground-project-catalog.ts';
-import { definePlaygroundProject } from '../workbench/internal/playground-project-definition.ts';
-import { nativeReplica } from './native-replica.test-fixture.ts';
 import { createNoCoiInstallContext } from './no-coi-install-context.ts';
 import { TWIN_CACHE_PREFIX } from './no-coi-project-fs.ts';
 import { createTwinPreparation } from './no-coi-twin-preparation.ts';
-import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
-import { createPlaygroundProjectAuthority } from './playground-project-authority.ts';
+import {
+  REPORT_MS,
+  disk,
+  encoder,
+  failed,
+  pastReport,
+  scratchPage,
+  text,
+} from './scratch-on-disk.test-fixture.ts';
 import { TWIN_SAVE_TIMEOUT_MS, twinSave } from './twin-save.ts';
 import { installProjectTwins } from './workbench-owner-child-vfs.ts';
 
@@ -32,92 +36,15 @@ const packed = new Uint8Array(
     ),
   ),
 );
-const encoder = new TextEncoder();
-const text = (fs: FsSync, path: string) => new TextDecoder().decode(fs.readFileBytesSync(path));
-const definition = definePlaygroundProject(
-  {
-    kind: 'vite',
-    id: 'scratch',
-    starterId: 'starter',
-    templateId: 'vite-template-v1',
-    files: { '/package.json': '{}\n', '/src/main.ts': 'seed\n' },
-    devDependencies: {},
-    port: 5173,
-    firstMaterialization: { kind: 'install' },
-  },
-  { apiBaseUrl: 'https://play.invalid/app/', clientUrl: 'https://play.invalid/app/index.html' },
-);
-
 afterEach(() => {
   resetSyncMirror();
   vi.unstubAllGlobals();
 });
 
-/** The files of one origin across pages. `room`: the largest segment it takes. `pause`: writes wait. */
-function disk() {
-  let room = Number.POSITIVE_INFINITY;
-  let why = '';
-  let gate: Promise<void> | null = null;
-  let open = () => {};
-  const directory = nativeReplica(async (step, size) => {
-    if (step !== 'segment.write') return;
-    await gate;
-    if (size > room) throw new DOMException(why, 'QuotaExceededError');
-  });
-  return {
-    directory,
-    limit: (bytes: number, message = 'no room on the disk') => {
-      room = bytes;
-      why = message;
-    },
-    pause: () => {
-      gate = new Promise((resolve) => {
-        open = resolve;
-      });
-    },
-    resume: () => {
-      gate = null;
-      open();
-    },
-    /** Lets go what waits now; what comes after it waits. */
-    resumeOne: () => {
-      const go = open;
-      gate = new Promise((resolve) => {
-        open = resolve;
-      });
-      go();
-    },
-    /** The write that waits never ends: its page is gone. */
-    drop: () => {
-      gate = null;
-    },
-  };
-}
-
-/** One page: opens the Scratch project; `edit` is the user's, through the project's own bookkeeping. */
+/** The Scratch page with a registry of one package. */
 async function page(files: ReturnType<typeof disk>, reportMs?: number) {
-  const { fsSync } = await installOpfsFs(files.directory, {
-    layout: 'replica',
-    ...(reportMs === undefined ? {} : { ioReportTimeoutMs: reportMs }),
-  });
-  const composition = createOwnerVfsAuthorityComposition(fsSync, {
-    initialRoots: ['/', '/.rifty'],
-  });
-  const { authority } = composition;
-  let stage = 0;
-  const owner = await createPlaygroundProjectAuthority({
-    ...composition,
-    persistence: 'required',
-    now: () => '2026-12-29T12:00:00.000Z',
-    createStageId: () => `stage-${++stage}`,
-    acquisition: { ensure: async () => ({ kind: 'install', snapshotFailures: [] }) },
-    projectSave: {
-      projectSave: () => Promise.reject(new Error('no project is saved here')),
-    },
-  });
-  const catalog = createPlaygroundProjectCatalog(owner);
-  if (catalog.snapshot().scratch === null) await catalog.createScratch({ definition });
-  const project = await owner.openProject(definition);
+  const scratch = await scratchPage(files, reportMs);
+  const { authority, project } = scratch;
   const dispatcher = new SyncRpcDispatcher();
   const hits: string[] = [];
   let serving = () => {};
@@ -138,12 +65,8 @@ async function page(files: ReturnType<typeof disk>, reportMs?: number) {
       return Response.json({ name, versions: { [version]: { name, version, dist } } });
     },
   );
-  const main = `${project.projectRoot}/src/main.ts`;
   return {
-    fsSync,
-    authority,
-    catalog,
-    main,
+    ...scratch,
     hits,
     closeTwins,
     load: () =>
@@ -158,38 +81,7 @@ async function page(files: ReturnType<typeof disk>, reportMs?: number) {
     duringDownload: (run: () => Promise<void>) => {
       during = run;
     },
-    edit: async (path: string, value: string) => {
-      authority.writeFileSync(path, encoder.encode(value));
-      await owner.recordMutation({
-        kind: 'file',
-        project,
-        treeRevision: owner.treeRevision(),
-      });
-    },
-    leave: async () => {
-      expect((await fsSync.flush()).total).toBe(0);
-      fsSync.closeAll();
-      resetSyncMirror();
-    },
   };
-}
-const failed = async (fs: OpfsFsSync) => (await fs.flush()).total;
-/** The supplied report time: far over a stall of this process, whose writes are not slow. */
-const REPORT_MS = 400;
-/** Until the store has reported the held write; `work` still waits then. */
-async function pastReport(fs: OpfsFsSync, work: Promise<unknown>) {
-  let ended = false;
-  const end = () => {
-    ended = true;
-  };
-  work.then(end, end);
-  await vi.waitFor(async () => expect(await failed(fs)).toBeGreaterThan(0), {
-    timeout: 5_000,
-    interval: 20,
-  });
-  // The delivery hears of it in the same turn; a few more for its answer.
-  for (let turn = 0; turn < 20; turn++) await new Promise((next) => setImmediate(next));
-  expect(ended).toBe(false);
 }
 
 it('waits for a disk that still writes past the report time', async () => {

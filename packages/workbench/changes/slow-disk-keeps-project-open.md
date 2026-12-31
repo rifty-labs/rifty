@@ -1,0 +1,1 @@
+- An edit that meets a disk silent for more than 30 s still answers with an error, but no longer closes the project: its rollback is finished before the next operation, and the project closes only when the disk refuses (ADR-0279).

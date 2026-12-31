@@ -60,3 +60,14 @@ post-commit orphan collection as distinct classes.
   remains a real quota constraint and reports loudly.
 - Post-commit cleanup may complete during startup, but cannot change the
   catalog-visible result.
+
+## Corrections
+
+- 2026-12-29: a rollback whose writes are only past their report time (`PersistFailure.unsettled`, ADR-0358) does not close the
+  authority. Before, the first edit of a clean Scratch beside a disk silent for 30 s answered with the error and closed the
+  project for good, though the disk took everything a moment later. The operation still fails with the same error. The
+  transaction stays and the next catalog operation finishes its rollback first; a refusal then closes the authority as it does
+  at once. The live tree and the published catalog stay as before the operation in between.
+  - Opening from a snapshot reconciles the install stamps after its rollback, and may only inside its own operation. It waits
+    there for the disk, 20 s at most: the page ends an owner silent for 60 s, and 30 s of those went to the report. If the
+    rollback does not end then, the authority closes, as before.

@@ -1,0 +1,1 @@
+- `PersistFailure.unsettled` marks a write reported past its time and not refused (ADR-0358).
