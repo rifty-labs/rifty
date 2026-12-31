@@ -1,0 +1,1 @@
+- `net.connect` to a server of another process: a server that took the port as the client connected no longer gets that connection and its bytes; the client is reset, as by Node (C02).
