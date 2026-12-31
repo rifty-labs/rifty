@@ -1,0 +1,1 @@
+- Parity runner: an in-realm case's end SIGKILLs the processes it left alive; a drain-capped case's same-realm child no longer prints, exits or ends the drain inside the next `runInRifty` (G15). Its parent's `'exit'` listener still runs once between the cases (`docs/backlog/toolchain-build/parity-killed-child-exit-listener-after-case.md`).

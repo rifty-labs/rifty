@@ -1,5 +1,6 @@
 import { BroadcastChannel } from 'node:worker_threads';
 import { describe, expect, it, vi } from 'vitest';
+import { globalProcessManager } from '../../../packages/kernel/src/index.ts';
 import { inFlightIo } from '../../../packages/runtime-js/src/builtins/fs-io-submitted.ts';
 import { CaseDeadline, PhysicalWorkerClock, type PhysicalWorkerProgress } from './case-bounds.ts';
 import { runInRifty } from './run-in-rifty.ts';
@@ -460,6 +461,64 @@ describe('in-realm case', () => {
       } finally {
         Reflect.deleteProperty(g, '__riftyCaseBoundsChild');
       }
+    },
+    HANG_GUARD_MS,
+  );
+
+  it(
+    "a green case's let-go child ends with it: its stdout stays, nothing of the child runs in the next one",
+    async () => {
+      const g = globalThis as { __riftyCaseBoundsChild?: { turns: number } };
+      const child = { turns: 0 };
+      g.__riftyCaseBoundsChild = child;
+      try {
+        await expect(
+          runInRifty({
+            cwd: '/project',
+            setup: {
+              files: {
+                'project/child.cjs': `globalThis.__riftyCaseBoundsChild.turns++;
+                  setInterval(() => globalThis.__riftyCaseBoundsChild.turns++, 50);`,
+              },
+            },
+            code: `const c = require('node:child_process').spawn('node', ['/project/child.cjs'], {
+                detached: true,
+                stdio: 'ignore',
+              });
+              c.unref();
+              setTimeout(() => console.log('parent done'), 200);`,
+          }),
+        ).resolves.toBe('parent done\n');
+        const { turns } = child;
+        expect(turns).toBeGreaterThan(0);
+        await expect(
+          runInRifty({ code: "setTimeout(() => console.log('next fully ran'), 700);" }),
+        ).resolves.toBe('next fully ran\n');
+        expect(child.turns).toBe(turns);
+      } finally {
+        Reflect.deleteProperty(g, '__riftyCaseBoundsChild');
+      }
+    },
+    HANG_GUARD_MS,
+  );
+
+  it(
+    'after the drain cap a process that lived before the case lives on',
+    async () => {
+      let ended!: () => void;
+      const outer = globalProcessManager.spawn('outer', (io) => {
+        ended = () => io.complete(0);
+        return new Promise<void>(() => {});
+      });
+      try {
+        await expect(runInRifty({ code: 'setInterval(() => {}, 1000);' })).rejects.toThrow(
+          /keepalive drain cap \(1000ms\)/,
+        );
+        expect([outer.exitCode, outer.signalCode]).toEqual([null, null]);
+      } finally {
+        ended();
+      }
+      expect(outer.exitCode).toBe(0);
     },
     HANG_GUARD_MS,
   );
