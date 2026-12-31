@@ -1,0 +1,59 @@
+<!doctype html><html><head></head><body><script type="module">
+// Each way of asking, at each place the server breaks: what the page reads, and how it ends.
+const events = 'text/event-stream';
+const asks = {
+  'POST both': { method: 'POST', body: '{}', headers: { accept: events }, cache: 'no-store' },
+  'PUT both': { method: 'PUT', body: '{}', headers: { accept: events }, cache: 'no-store' },
+  'POST accept': { method: 'POST', body: '{}', headers: { accept: events } },
+  'GET both': { headers: { accept: events }, cache: 'no-store' },
+  GET: {},
+};
+// What the server waits for before it breaks: the head, the first event, the last.
+const breaksAfter = { head: '', middle: 'data: 1\n\n', last: 'data: 2\n\n' };
+const tell = (key) => fetch(`/has?key=${key}`);
+
+const fetched = async (at, key, init) => {
+  let text = '';
+  try {
+    const answer = await fetch(`/stream?at=${at}&key=${key}`, init);
+    if (at === 'head') void tell(key);
+    const reader = answer.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return `${answer.status} ${JSON.stringify(text)} done`;
+      text += new TextDecoder().decode(value);
+      if (breaksAfter[at] && text.endsWith(breaksAfter[at])) void tell(key);
+    }
+  } catch (error) {
+    return `${JSON.stringify(text)} ${error.name}`;
+  }
+};
+const sourced = (at, key) => new Promise((resolve) => {
+  const seen = [];
+  const source = new EventSource(`/stream?at=${at}&key=${key}`);
+  source.onopen = () => {
+    seen.push('open');
+    if (at === 'head') void tell(key);
+  };
+  source.onmessage = ({ data }) => {
+    seen.push(data);
+    if (breaksAfter[at] === `data: ${data}\n\n`) void tell(key);
+  };
+  // Its second error ends it: one that connects again for ever too.
+  let errors = 0;
+  source.onerror = () => {
+    seen.push(`error ${source.readyState}`);
+    if (source.readyState !== EventSource.CLOSED && ++errors < 2) return;
+    source.close();
+    resolve(seen.join(' '));
+  };
+});
+
+const result = {};
+for (const at of ['before', 'head', 'middle', 'last', 'end']) {
+  for (const [name, init] of Object.entries(asks))
+    result[`${name} ${at}`] = await fetched(at, `${name}-${at}`.replace(' ', '-'), init);
+  result[`EventSource ${at}`] = await sourced(at, `source-${at}`);
+}
+globalThis.result = result;
+</script></body></html>
