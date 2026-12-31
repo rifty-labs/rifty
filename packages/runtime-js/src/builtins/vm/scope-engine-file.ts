@@ -5,7 +5,6 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import { asyncContext, noteBuiltInPrototype } from '@riftydev/io/internal';
-import { parse } from 'acorn';
 import {
   addMessageRewrite,
   restoreMessage,
@@ -25,6 +24,7 @@ import { rewriteScript } from '../../module-loader/script-rewrite.ts';
 import { maskContextText, maskSource, unmaskSource, wrapFunction } from '../host-async-hold.ts';
 import { readActiveNodeProcess } from '../process-bootstrap-identity.ts';
 import { isModuleNamespaceObject } from '../util-types.ts';
+import { parse } from './acorn-parse.ts';
 import { sourceColumn } from './callsite-projection.ts';
 import { vmEngineOver } from './engine-from-file.ts';
 import { realmGlobals, realmMembers } from './realm-snapshot.ts';

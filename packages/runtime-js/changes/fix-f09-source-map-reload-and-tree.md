@@ -1,0 +1,1 @@
+- Source maps: an ES module compiled again at its URL after `loader.invalidate()` (a write from the page) has the map of that compilation, none when it names none; before, its stacks and `findSourceMap()` kept the build before. CommonJS after `delete require.cache` keeps Node's behavior.

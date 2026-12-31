@@ -6,7 +6,8 @@ export function restartBusyError(): Error {
   return error;
 }
 
-/** `restart()`/`stopResident()`/`dispose()` wait at most this long, from the call, for the old Worker to answer. */
+/** `restart()`/`stopResident()`/`dispose()` wait at most this long, from the call, for the old Worker to answer;
+ * then its program has as long, from the stop's arrival there, to finish the calls it began (ADR-0697). */
 export const RESTART_LIVENESS_TIMEOUT_MS = 1_000;
 /** Total bound on their storage flush, from the call (= vfs report timeout, ADR-0358). */
 export const RESTART_FLUSH_TIMEOUT_MS = 30_000;
@@ -28,8 +29,11 @@ export function markAccounted(target: ToolchainRuntimeController): void {
  * old Worker go (the project replacement does not wait). true = what it holds is on disk, or nothing to
  * wait for, returned synchronously (memory storage; a Worker that never finished its handshake
  * ran no guest code). A gone OPFS Worker (crashed, disposed) = unflushed: nothing vouches for it.
- * Page-side bounds: an unanswered probe = a wedged realm; storage past the total = unflushed.
- * Busy (a resident's launch refuses fs) or any rejection = unflushed.
+ * First its guest dies in place (ADR-0697): nothing it runs serves or binds after the stop's answer,
+ * which is the liveness probe, nor writes past the flush's. Page-side bounds: an unanswered stop = a
+ * wedged realm; storage past the total = unflushed. Refused (a resident's launch) or any rejection =
+ * unflushed. Beside a project command the stop only answers, nothing dies and this is the flush's own
+ * outcome; the report is `true` there by the caller's count of the command (its effects are unknown).
  */
 export function flushBeforeRestart(target: ToolchainRuntimeController): boolean | Promise<boolean> {
   if (backend(target) !== 'opfs' || accounted.has(target)) return true;
@@ -43,8 +47,7 @@ async function flushOpfs(ending: ToolchainRuntimeController['ending']): Promise<
     new Promise<false>((resolve) => timers.push(setTimeout(resolve, ms, false)));
   const total = after(RESTART_FLUSH_TIMEOUT_MS);
   try {
-    // Cheapest answer that proves the message loop runs; a resident's launch refuses it as busy.
-    const probe = ending.stat('/').then(
+    const probe = ending.stopGuest(RESTART_LIVENESS_TIMEOUT_MS).then(
       () => 'answers' as const,
       () => false,
     );

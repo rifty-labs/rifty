@@ -239,8 +239,7 @@ export class WebSocketServer extends EventEmitter {
   private onBridgeMessage = (e: MessageEvent): void => {
     if (this.closed) return;
     const frame = e.data as BridgeFrame;
-    const channel = this.channelFromEvent(e);
-    if (!channel) return;
+    const channel = e.currentTarget as BroadcastChannel;
     if (frame.type === 'open') {
       const isPortChannel = this.bridgePortChannels.has(channel);
       if (isPortChannel && frame.url === undefined) return;
@@ -274,11 +273,6 @@ export class WebSocketServer extends EventEmitter {
       }
     }
   };
-
-  private channelFromEvent(e: MessageEvent): BroadcastChannel | null {
-    const target = e.currentTarget;
-    return this.bridgeChannels.find((channel) => channel === target) ?? null;
-  }
 
   private matchesBridgeUrl(url: string): boolean {
     try {
@@ -524,7 +518,7 @@ export class WebSocket extends EventTarget {
     if (frame.cid !== this.bridgeCid) return;
     if (frame.type === 'open-ack' && this.readyState === State.CONNECTING) {
       this.clearBridgeConnectTimeout();
-      this.activeBridgeChannel = this.bridgeChannelFromEvent(e);
+      this.activeBridgeChannel = e.currentTarget as BroadcastChannel;
       this.closeInactiveBridgeChannels();
       this.protocol = frame.protocol ?? '';
       this.readyState = State.OPEN;
@@ -598,16 +592,6 @@ export class WebSocket extends EventTarget {
     }
     this.bridgeChannels.length = 0;
     this.activeBridgeChannel = null;
-  }
-
-  private bridgeChannelFromEvent(e: MessageEvent): BroadcastChannel | null {
-    const target = e.currentTarget;
-    return (
-      this.bridgeChannels.find((channel) => channel === target) ??
-      this.activeBridgeChannel ??
-      this.bridgeChannels[0] ??
-      null
-    );
   }
 
   private closeInactiveBridgeChannels(): void {

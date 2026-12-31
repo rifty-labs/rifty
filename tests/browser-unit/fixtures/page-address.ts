@@ -691,7 +691,10 @@ export async function proveEvidenceIsSpent(page: Page, url: string): Promise<voi
     ['open(), then sent', "open('').location.href = '/opened'"],
   ] as const) {
     const popup = await popupOf(source);
-    await expect.poll(() => seen(popup).catch(() => null)).toMatchObject({ at: '/opened' });
+    // Its answer, not its address: the document has that before its body.
+    await expect
+      .poll(() => seen(popup).catch(() => null))
+      .toEqual({ seen: '5173 GET /opened', at: '/opened' });
     await act(
       popup,
       `document.body.append(Object.assign(document.createElement('a'), { id: 'away', href: '${host}?away' })); document.querySelector('#away').click()`,

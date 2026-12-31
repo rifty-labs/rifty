@@ -1,4 +1,5 @@
 import { RESTART_LIVENESS_TIMEOUT_MS } from '../../packages/rifty/src/sandbox-restart.ts';
+import { nativeReplicaProbeSource } from './fixtures/native-replica-page.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
 // dispose() waits, bounded, for the Worker's writes to reach real OPFS (user decision 2026-12-26).
@@ -73,6 +74,13 @@ function inPage<T>(
     { root, namespace, cli, body, port: PORT, worker },
   ) as Promise<T>;
 }
+
+/** Slow storage from now: each native segment write waits `ms` on the host clock (the guest dies at
+ * the stop, ADR-0697: its own loop or timers hold nothing). */
+const holdSource = (ms: number) =>
+  `${nativeReplicaProbeSource}\nobserveNativeReplicaWrites(() => new Promise((r) => globalThis[Symbol.for('rifty.realm.v1')].browserGlobals.scheduler.postTask(r, { delay: ${ms} })));`;
+const hold = (ms: number) =>
+  `if (!(await sandbox.runtime.eval(${JSON.stringify(holdSource(ms))})).ok) throw new Error('native boundary patch failed');`;
 
 const listen = `require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT});`;
 /** A resident that runs `write` (with `v`, the request's `?v=`) on each request, then answers. */
@@ -354,15 +362,13 @@ test('a flush slower than the next opening: that opening answers occupied; once 
 }) => {
   test.setTimeout(120_000);
   await page.goto('/no-coi-harness.html');
-  // The guest holds its loop in 800 ms turns (the probe still answers within the liveness bound):
-  // each step of the flush waits a turn. The Worker, so the namespace, is held until the disposal
-  // resolves (2.4–3.3 s measured) and beyond (ADR-0428).
+  // Each native segment write waits 4.5 s: the Worker, so the namespace, is held until the
+  // disposal resolves and beyond (ADR-0428).
   const startupTimeoutMs = 1_000;
   const cli = `const fs = require('node:fs');
 fs.mkdirSync('/res/out', { recursive: true });
 require('node:http').createServer((q, s) => {
   for (let i = 0; i < 20; i++) fs.writeFileSync('/res/out/f' + i + '.txt', 'F' + i);
-  setInterval(() => { const end = Date.now() + 800; while (Date.now() < end); }, 0);
   s.end('ok');
 }).listen(${PORT});`;
   const observed = await inPage<{
@@ -376,6 +382,7 @@ require('node:http').createServer((q, s) => {
     cli,
     `
     const resident = await start();
+    ${hold(4500)}
     await (await fetch(resident.previewUrl)).text();
     const t0 = performance.now();
     let disposedMs = -1;
@@ -405,7 +412,21 @@ require('node:http').createServer((q, s) => {
   expect(observed.disposedMs).toBeGreaterThanOrEqual(2 * startupTimeoutMs);
 });
 
-test('dispose() cuts a restart whose flush was asked before a resident wrote: the write is kept', async ({
+/** A project command's program: it says each word back, and writes at `write`. */
+const writesAtACue = `const fs = require('node:fs');
+const page = new BroadcastChannel('cut');
+page.onmessage = ({ data }) => {
+  if (data === 'write') {
+    fs.writeFileSync('a1.txt', 'A1');
+    fs.writeFileSync('b1.txt', 'B1');
+  }
+  page.postMessage(data);
+};
+page.postMessage('up');`;
+
+// Beside a project command, the one program a stop leaves alive (ADR-0697). `true`: its effects are never
+// vouched for; what it wrote is on disk all the same.
+test('dispose() cuts a restart whose flush was asked before a command wrote: the write is kept', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -413,22 +434,28 @@ test('dispose() cuts a restart whose flush was asked before a resident wrote: th
   const observed = await inPage(
     page,
     'kit-dispose-cuts-restart',
-    twoWrites,
+    writesAtACue,
     `
-    const resident = await start();
+    const cue = new BroadcastChannel('cut');
+    const heard = (word) => new Promise((resolve) => { cue.onmessage = ({ data }) => data === word && resolve(data); });
+    const told = (word) => { const back = heard(word); cue.postMessage(word); return back; };
+    const up = heard('up');
+    sandbox.project({ root: '/cmd' }).run('node /res/node_modules/w/cli.js');
+    await up;
     const disk = new BroadcastChannel('disk:cut');
     await new Promise((held) => { disk.onmessage = held; disk.postMessage('hold'); });
-    sandbox.runtime.writeFile('/res/one.txt', 'one');
+    sandbox.runtime.writeFile('/cmd/one.txt', 'one');
     const restarting = sandbox.restart({ preview: { src: '' } }).catch((error) => error.message);
-    // The restart's flush waits for the disk; the resident answers meanwhile, over the same Worker.
-    const answer = await (await fetch(resident.previewUrl + '?v=1')).text();
+    // By these answers the restart has asked for its flush, which waits for the disk.
+    for (const n of [1, 2, 3]) await told('turn ' + n);
+    const wrote = await told('write');
     const disposing = sandbox.dispose();
     disk.postMessage('release');
     const report = await disposing;
     const cut = await restarting;
     const fresh = await open();
     try {
-      return { answer, cut, report, disk: await read(fresh, ['/res/one.txt', '/res/out/a1.txt', '/res/out/b1.txt']) };
+      return { wrote, cut, report, disk: await read(fresh, ['/cmd/one.txt', '/cmd/a1.txt', '/cmd/b1.txt']) };
     } finally {
       void fresh.dispose();
     }
@@ -436,16 +463,15 @@ test('dispose() cuts a restart whose flush was asked before a resident wrote: th
     'tests/no-coi/fixtures/sdk-held-disk-worker.ts?disk=cut',
   );
   expect(observed).toEqual({
-    answer: 'written 1',
+    wrote: 'write',
     cut: 'Sandbox was disposed during restart',
-    report: { unflushedWrites: false },
-    disk: { '/res/one.txt': 'one', '/res/out/a1.txt': 'A1', '/res/out/b1.txt': 'B1' },
+    report: { unflushedWrites: true },
+    disk: { '/cmd/one.txt': 'one', '/cmd/a1.txt': 'A1', '/cmd/b1.txt': 'B1' },
   });
 });
 
-// Declared (manager 2026-12-27; backlog flush-wait-serves-sibling-realms): until the wait ends the
-// page sends nothing new, but the old resident still answers the origin's other realms and keeps
-// its port; after the await only restart()'s relaunched one does. The fix flips `during` for all three.
+// ADR-0697: the old resident dies at the stop, before the wait: within it, it answers no other realm
+// of the origin and its port is free; after the await only restart()'s relaunched one answers.
 const recorder = `const boot = String(Math.random());
 require('node:http').createServer((q, s) => {
   require('node:fs').writeFileSync('/res/seen' + q.url.replaceAll('/', '-'), q.url);
@@ -457,7 +483,7 @@ const afterWait = {
   restart: { fetched: 'served /after', bound: 'EADDRINUSE', by: 'relaunched' },
 };
 for (const caller of ['dispose', 'stopResident', 'restart'] as const)
-  test(`${caller}() wait: the old resident still answers another realm and holds its port; after the await it does not`, async ({
+  test(`${caller}() wait: the old resident answers no other realm and its port is free, within the wait and after it`, async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -497,19 +523,23 @@ for (const caller of ['dispose', 'stopResident', 'restart'] as const)
       await new Promise((held) => { disk.onmessage = held; disk.postMessage('hold'); });
       sandbox.runtime.writeFile('/res/one.txt', 'one');
       const waiting = ${caller === 'restart' ? "sandbox.restart({ preview: { src: '' } })" : `sandbox.${caller}()`};
-      const during = await probe('during'); // the old Worker answers it
+      let settled = false;
+      void waiting.finally(() => { settled = true; });
+      const during = await probe('during');
+      const inWait = !settled; // answered within the wait
       disk.postMessage('release');
       await waiting;
       const after = await probe('after');
       void client.dispose();
       const who = (r) => r.by === undefined ? r : { ...r, by: r.by === before.by ? 'old' : 'relaunched' };
-      return { before: who(before), during: who(during), after: who(after) };
+      return { before: who(before), during: who(during), inWait, after: who(after) };
       `,
       `tests/no-coi/fixtures/sdk-held-disk-worker.ts?disk=${caller}`,
     );
     expect(observed).toEqual({
       before: { fetched: 'served /before', bound: 'EADDRINUSE', by: 'old' },
-      during: { fetched: 'served /during', bound: 'EADDRINUSE', by: 'old' },
+      during: { fetched: 'failed', bound: 'bound' },
+      inWait: true,
       after: afterWait[caller],
     });
   });

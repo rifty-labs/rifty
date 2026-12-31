@@ -63,7 +63,11 @@ export type FsOperation =
   /** `last`: with nothing left to save, the Worker frees its storage and ends with the answer. */
   | { readonly op: 'flush'; readonly last?: true };
 
-export type FsRequest = FsOperation & { readonly id: number };
+/** `stop`: a toolchain Worker's guest dies before the page's final flush of it, `within` ms of this
+ * request's arrival (ADR-0697). */
+export type FsRequest = (FsOperation | { readonly op: 'stop'; readonly within: number }) & {
+  readonly id: number;
+};
 
 export interface SerializedRuntimeError {
   readonly name: string;

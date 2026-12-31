@@ -250,7 +250,7 @@ export class BridgedWebSocket extends EventTarget {
     if (frame.cid !== this.cid) return;
     if (frame.type === 'open-ack' && this.readyState === State.CONNECTING) {
       clearTimeout(this.connectTimeout);
-      this.activeChannel = this.channelFromEvent(e);
+      this.activeChannel = e.currentTarget as BroadcastChannel;
       this.closeInactiveChannels();
       this.protocol = frame.protocol ?? '';
       this.readyState = State.OPEN;
@@ -329,16 +329,6 @@ export class BridgedWebSocket extends EventTarget {
       );
       this.cleanup();
     }, this.timeoutMs);
-  }
-
-  private channelFromEvent(e: MessageEvent): BroadcastChannel | null {
-    const target = e.currentTarget;
-    return (
-      this.channels.find((channel) => channel === target) ??
-      this.activeChannel ??
-      this.channels[0] ??
-      null
-    );
   }
 
   private closeInactiveChannels(): void {
