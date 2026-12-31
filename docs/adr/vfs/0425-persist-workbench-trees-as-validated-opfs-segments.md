@@ -164,6 +164,12 @@ Only the trigger changes. Format, order of writes and reclamation stay.
 ## Correction — 2026-12-31: a failed append can have replaced HEAD
 
 Decision 6 «Failed append/compaction retains the prior HEAD» does not hold for one failure: a read
-finds a listed segment damaged, or cannot read it, while the HEAD of an append is being replaced.
-That HEAD lands and lists the batch beside the damage; the commit fails, so its paths are reported
-unsaved, and the next commit writes the whole tree.
+finds a listed segment damaged, or cannot read it, while an append is being written. Its HEAD lands
+and lists the batch beside the damage; the commit fails, so its paths are reported unsaved, and the
+next commit writes the whole tree.
+
+Left open: a reopen after that failure and before the next write. The whole project is unavailable,
+not the batch alone, as it is with the prior HEAD, which lists the same segment. Nothing writes the
+tree without a program's write (`docs/backlog/vfs/replica-damage-found-reopen-before-next-write.md`);
+one damaged segment costs the whole tree
+(`docs/backlog/vfs/replica-one-damaged-segment-loses-project.md`).
