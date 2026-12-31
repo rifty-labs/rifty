@@ -10,7 +10,7 @@ import type { GitFs } from './fs-adapter.ts';
 import { named, pathspecMatch } from './pathspec.ts';
 import { gitdirOf } from './repo-config.ts';
 import { type Change, type Stat, changedPaths, same } from './switch-tree.ts';
-import { NO_FILE, parentsOf } from './worktree-entry.ts';
+import { GITLINK, NO_FILE, parentsOf } from './worktree-entry.ts';
 
 /** The commit's files the caller wrote, each as it was right after. */
 export type Written = Map<string, Stat>;
@@ -24,6 +24,29 @@ interface Selection {
   readonly overlay?: boolean;
   /** Status need not read these. */
   readonly written?: Written | undefined;
+}
+
+export interface IndexStages {
+  /** 0: merged. Otherwise bits 0–2 are base, ours and theirs. */
+  readonly mask: number;
+  readonly submodule: boolean;
+}
+
+export async function indexStages(fs: GitFs, dir: string): Promise<Map<string, IndexStages>> {
+  const gitdir = await gitdirOf(fs, dir);
+  const paths = new Map<string, IndexStages>();
+  await GitIndexManager.acquire(
+    { fs: new FileSystem(fs), gitdir, cache: {}, allowUnmerged: true },
+    async (index) => {
+      for (const { path, mode, flags } of index.entriesFlat) {
+        const bit = flags.stage ? 1 << (flags.stage - 1) : 0;
+        // git takes the kind of the first stage there is.
+        const { mask, submodule } = paths.get(path) ?? { mask: 0, submodule: mode === GITLINK };
+        paths.set(path, { mask: mask | bit, submodule });
+      }
+    },
+  );
+  return paths;
 }
 
 /** What a conflict left in several stages. */

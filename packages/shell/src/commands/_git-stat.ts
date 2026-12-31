@@ -343,8 +343,19 @@ export async function diffNamesText(
   ctx: CommandContext,
 ) {
   const page = await pageOf(g, ctx);
-  if (input.kind === 'staged' || input.kind === 'unstaged')
+  if (input.kind === 'staged' || input.kind === 'unstaged') {
+    if (filter === 'U') {
+      if (input.kind === 'staged' && input.ref) await g.resolveRevision(input.ref);
+      const paths = await unmergedIn(g, input.pathspecs ?? []);
+      return namesText(
+        paths.map((filepath) => ({ filepath, status: 'U' })),
+        names,
+        page,
+        z,
+      );
+    }
     await assertMergedPaths(g, input.pathspecs ?? []);
+  }
   const { copies, limit } = await renameOptions(g);
   const { files, skipped } =
     input.kind === 'staged'
@@ -371,13 +382,21 @@ export async function diffNamesText(
   return namesText(filterNames(filter)?.(files) ?? files, names, page, z);
 }
 
-export async function renameOptions(g: Git) {
-  const renames = (await g.getConfig('diff.renames', 'true')) ?? 'true';
+export async function renameOptions(g: Git, mode: 'diff' | 'status' | 'force' = 'diff') {
+  const status = mode === 'status' ? await g.getConfig('status.renames', 'true') : undefined;
+  const renames =
+    mode === 'force' ? 'true' : (status ?? (await g.getConfig('diff.renames', 'true')) ?? 'true');
   const copies = /^cop(y|ies)$/i.test(renames);
   const detect = copies || configBoolean(renames);
   if (detect === undefined)
-    throw new GitUsageError(`bad boolean config value '${renames}' for 'diff.renames'`, 128);
-  const wanted = (await g.getConfig('diff.renameLimit')) ?? '1000';
+    throw new GitUsageError(
+      `bad boolean config value '${renames}' for '${status === undefined ? 'diff' : 'status'}.renames'`,
+      128,
+    );
+  const wanted =
+    (mode === 'diff' ? undefined : await g.getConfig('status.renameLimit')) ??
+    (await g.getConfig('diff.renameLimit')) ??
+    '1000';
   const limit = Math.max(0, configNumber(wanted, 'diff.renamelimit'));
   return { copies, limit: detect ? limit : (false as const) };
 }
@@ -417,11 +436,17 @@ export function namesText(files: ChangedName[], names: 'only' | 'status', page: 
     .join('');
 }
 
-export async function assertMergedPaths(g: Git, pathspecs: DiffPaths) {
-  const asked = (path: string): boolean =>
+async function unmergedIn(g: Git, pathspecs: DiffPaths) {
+  const asked = (path: string, submodule: boolean): boolean =>
     typeof pathspecs === 'function'
-      ? pathspecs(path)
+      ? pathspecs(path, submodule)
       : pathspecs.length === 0 || pathspecs.some((spec) => pathspecMatch(path, spec));
-  const unmerged = (await g.unmergedPaths()).find(asked);
+  return [...(await g.indexStages())].flatMap(([path, { mask, submodule }]) =>
+    mask && asked(path, submodule) ? [path] : [],
+  );
+}
+
+export async function assertMergedPaths(g: Git, pathspecs: DiffPaths) {
+  const [unmerged] = await unmergedIn(g, pathspecs);
   if (unmerged !== undefined) throw new NotImplementedError('git.diff.unmerged', unmerged);
 }

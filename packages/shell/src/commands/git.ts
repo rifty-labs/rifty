@@ -1707,7 +1707,7 @@ async function runGit(
       case 'ls-files':
         return doLsFiles(g, args, ctx, mapPathspec);
       case 'status':
-        return doStatus(g, args, ctx, mapPathspec);
+        return doStatus(g, args, ctx, root, mapPathspec);
       case 'add':
         return doAdd(g, args, ctx, root, mapPathspec);
       case 'commit':

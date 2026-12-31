@@ -1497,8 +1497,7 @@ it('git rm and git mv update both worktree and index', async () => {
   expect(await git(['mv', 'a.txt', 'b.txt'], makeCtx({ cwd: '/repo', env: ENV }).ctx)).toBe(0);
   const moved = makeCtx({ cwd: '/repo', env: ENV });
   await git(['status', '--porcelain'], moved.ctx);
-  expect(moved.out()).toContain('D  a.txt');
-  expect(moved.out()).toContain('A  b.txt');
+  expect(moved.out()).toBe('R  a.txt -> b.txt\n');
 
   // b.txt is staged and in no commit: git asks for -f.
   expect(await git(['rm', 'b.txt'], makeCtx({ cwd: '/repo', env: ENV }).ctx)).toBe(1);
@@ -1583,8 +1582,7 @@ it('git mv refuses untracked sources before mutation and moves files into existi
 
   const st = makeCtx({ cwd: '/repo', env: ENV });
   await git(['status', '--porcelain'], st.ctx);
-  expect(st.out()).toContain('D  a.txt');
-  expect(st.out()).toContain('A  dir/a.txt');
+  expect(st.out()).toContain('R  a.txt -> dir/a.txt\n');
 });
 
 it('merge fast-forwards the current branch to another local branch', async () => {
