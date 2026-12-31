@@ -1,0 +1,1 @@
+- `PersistFailureReport.anyFailure` hands its predicate the attempt too: the same number in two reports means no save of the path has been refused, or timed out, between them.

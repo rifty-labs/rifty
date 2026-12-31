@@ -22,6 +22,30 @@ it('a carried entry stays carried until a heal; a later provisional failure of t
   expect(ledger.carried()).toEqual([]);
 });
 
+it('the report tells a new attempt at a path from the one it told before', () => {
+  const ledger = new PersistLedger();
+  const attempts = () => {
+    const told = new Map<string, number | undefined>();
+    ledger.report().anyFailure?.((path, _failure, attempt) => {
+      told.set(path, attempt);
+      return false;
+    });
+    return told;
+  };
+  ledger.record('/slow', 'write', lost, 1, true);
+  ledger.record('/left', 'write', lost, 2);
+  const first = attempts();
+  expect(first.get('/left')).toBeTypeOf('number');
+  // The same op, past its time before, is refused now.
+  ledger.record('/slow', 'write', lost, 1);
+  const second = attempts();
+  expect(second.get('/slow')).not.toBe(first.get('/slow'));
+  expect(second.get('/left')).toBe(first.get('/left'));
+  ledger.heal('/slow', 1);
+  ledger.record('/slow', 'write', lost, 3);
+  expect([first.get('/slow'), second.get('/slow')]).not.toContain(attempts().get('/slow'));
+});
+
 it('a landing that deletes roots heals every entry at or under each, and no other', () => {
   const ledger = new PersistLedger();
   for (const path of ['/a', '/a/x', '/a/x/y', '/ab', '/b/c', '/d'])
