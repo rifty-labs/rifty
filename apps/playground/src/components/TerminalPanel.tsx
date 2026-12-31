@@ -18,9 +18,18 @@ import {
   moveAutocompleteIndex,
   searchTerminalHistory,
 } from '@riftydev/terminal';
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  onCleanup,
+  onMount,
+} from 'solid-js';
 import type { TerminalCommandPresenter } from '../adapters/playground-terminal-ui.ts';
-import { MONO_FONT_STACK } from '../glue/fonts.ts';
+import { TERMINAL_FONT_STACK } from '../glue/fonts.ts';
 import { type TerminalQuickFix, detectTerminalQuickFix } from '../glue/terminal-quick-fix.ts';
 import { preferredTerminalTheme, watchPreferredTerminalTheme } from '../glue/terminal-theme.ts';
 import { terminalWelcomeBanner } from '../glue/terminal-welcome-banner.ts';
@@ -43,25 +52,29 @@ interface PaletteItem {
   readonly action?: () => void;
 }
 
-export interface TerminalModeHintAction {
-  readonly label: string;
-  readonly title: string;
-  readonly line?: string;
-  readonly onSelect?: () => void;
-}
-
-export interface TerminalModeHint {
-  readonly label: string;
-  readonly detail: string;
-  readonly actions?: readonly TerminalModeHintAction[];
+// Scroll just the menu. Scrolling its ancestors would also move the terminal.
+function followChoice(list: HTMLElement, index: () => number) {
+  function reveal() {
+    const item = list.querySelector('[data-active="true"]');
+    if (!item) return;
+    const top = list.getBoundingClientRect().top + list.clientTop;
+    const bottom = top + list.clientHeight;
+    const row = item.getBoundingClientRect();
+    if (row.top < top) list.scrollTop -= Math.ceil(top - row.top);
+    else if (row.bottom > bottom) list.scrollTop += Math.ceil(row.bottom - bottom);
+  }
+  createEffect(on(index, () => queueMicrotask(reveal)));
+  const resize = new ResizeObserver(reveal);
+  resize.observe(list);
+  onCleanup(() => resize.disconnect());
 }
 
 export function TerminalPanel(props: {
   attach(write: (chunk: string, stream?: 'stdout' | 'stderr') => void): void;
   bindPresenter?(presenter: TerminalCommandPresenter): () => void;
   onLine(line: string, dims: TerminalDims): TerminalInputResult | Promise<TerminalInputResult>;
-  modeHint?: TerminalModeHint;
   active?: boolean;
+  running?: boolean;
   completer?: TerminalCompleter;
   onCompletionError?(error: unknown): void;
   commandItems?: () => readonly string[];
@@ -309,20 +322,6 @@ export function TerminalPanel(props: {
     closePalette(false);
   };
 
-  const chooseModeHintAction = (action: TerminalModeHintAction) => {
-    setAutocomplete(null);
-    setHistoryOpen(false);
-    setPaletteOpen(false);
-    setFindOpen(false);
-    if (action.line) {
-      void term?.submitLine(action.line);
-      scheduleTerminalBufferRefresh();
-      return;
-    }
-    action.onSelect?.();
-    term?.focus();
-  };
-
   const inspectQuickFix = (chunk: string, stream?: 'stdout' | 'stderr') => {
     if (stream !== 'stderr') return;
     stderrTail = `${stderrTail}${chunk}`.slice(-600);
@@ -347,7 +346,19 @@ export function TerminalPanel(props: {
 
   onMount(() => {
     if (!container) return;
+    const promptHint = document.createElement('span');
+    promptHint.className = 'rf-terminal__prompt-hint';
+    const interrupt = document.createElement('kbd');
+    interrupt.textContent = 'Ctrl+C';
+    const shortcut = document.createElement('span');
+    shortcut.append(interrupt, ' to interrupt');
+    promptHint.append(shortcut);
+    createEffect(() => {
+      promptHint.hidden = !props.running;
+      if (!props.running) setBusyNotice(false);
+    });
     term = new RiftyTerminal({
+      promptHint,
       banner: terminalWelcomeBanner,
       onInput: (line, typeahead) => {
         lastSubmittedLine = line;
@@ -374,8 +385,8 @@ export function TerminalPanel(props: {
       },
       onBusyInput: showBusyNotice,
       theme: preferredTerminalTheme(),
-      fontFamily: MONO_FONT_STACK,
       ...TERMINAL_APPEARANCE,
+      fontFamily: TERMINAL_FONT_STACK,
       webLinks: props.onLink ? { onLink: props.onLink } : undefined,
       webgl: navigator.webdriver ? false : undefined,
       onSignal: props.onSignal ? (signal) => props.onSignal?.(signal) : undefined,
@@ -474,14 +485,15 @@ export function TerminalPanel(props: {
     else if (props.paneHasFocus?.() && !terminalOwnsFocus()) term?.focus();
   });
 
-  createEffect(() => {
-    const request = props.focusRequest;
-    if (!request) return;
-    const frame = requestAnimationFrame(() => {
-      if (isActive() && document.activeElement === request.from) term?.focus();
-    });
-    onCleanup(() => cancelAnimationFrame(frame));
-  });
+  // Delay until mount, never until paint. The next keystroke belongs to this session.
+  createEffect(
+    on(
+      () => props.focusRequest,
+      (request) => {
+        if (request && isActive() && document.activeElement === request.from) term?.focus();
+      },
+    ),
+  );
 
   onCleanup(() => {
     disposePresenter?.();
@@ -501,32 +513,60 @@ export function TerminalPanel(props: {
         aria-hidden="true"
         hidden
       />
-      <Show when={props.modeHint}>
-        {(hint) => (
-          <div class="rf-terminal-modehint" data-testid="terminal-mode-hint">
-            <span class="rf-terminal-modehint__label">{hint().label}</span>
-            <span class="rf-terminal-modehint__detail">{hint().detail}</span>
-            <Show when={hint().actions?.length}>
-              <span class="rf-terminal-modehint__actions">
-                <For each={hint().actions ?? []}>
-                  {(action) => (
-                    <button
-                      type="button"
-                      class="rf-terminal-modehint__action"
-                      aria-label={action.title}
-                      title={action.title}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => chooseModeHintAction(action)}
-                    >
-                      {action.label}
-                    </button>
-                  )}
-                </For>
+      <details
+        class="rf-terminal-modehint"
+        data-testid="terminal-mode-hint"
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || !event.currentTarget.open) return;
+          event.preventDefault();
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector('summary')?.focus();
+        }}
+        onFocusOut={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+            event.currentTarget.open = false;
+        }}
+      >
+        <summary title="Shell input help" aria-label="Shell input help">
+          <Icon name="help" size={15} /> <span>Help</span>
+        </summary>
+        <div class="rf-terminal-modehint__body">
+          <span class="rf-terminal-modehint__label">Shell controls</span>
+          <div class="rf-terminal-modehint__keys">
+            <kbd>Enter</kbd>
+            <span>Run a command</span>
+            <kbd>Ctrl+C</kbd>
+            <span>Interrupt the current command</span>
+            <strong>
+              <Icon name="stop" size={13} />
+              <span>
+                Stop<span class="rf-stop__project"> project</span>
               </span>
-            </Show>
+            </strong>
+            <span>Stop the app, keep its terminal</span>
+            <strong>
+              <Icon name="octagon-x" size={16} />
+              Close tab
+            </strong>
+            <span>Stop the command and close its tab</span>
           </div>
-        )}
-      </Show>
+          <span class="rf-terminal-modehint__named">
+            Choose{' '}
+            <strong>
+              <Icon name="plus" size={15} />
+              <span class="rf-new-terminal-label">
+                New<span> terminal</span>
+              </span>
+            </strong>{' '}
+            to open another shell.
+          </span>
+          <span class="rf-terminal-modehint__compact">
+            Use <strong>+</strong> to open another shell while a program is running.
+          </span>
+          <span>Stop other servers in their own terminals.</span>
+          <small>The app reads what you type (running programs own stdin).</small>
+        </div>
+      </details>
       <Show when={findOpen()}>
         <div class="rf-terminal-find">
           <Icon name="search" size={14} />
@@ -610,14 +650,14 @@ export function TerminalPanel(props: {
               }}
             />
           </div>
-          <div class="rf-terminal-palette__list">
+          <div class="rf-terminal-palette__list" ref={(el) => followChoice(el, paletteIndex)}>
             <For each={paletteItems()}>
               {(item, idx) => (
                 <button
                   type="button"
                   class="rf-terminal-palette__item"
                   data-active={idx() === paletteIndex()}
-                  onMouseEnter={() => setPaletteIndex(idx())}
+                  onMouseMove={() => setPaletteIndex(idx())}
                   onClick={() => choosePaletteItem(item)}
                 >
                   <span class="rf-terminal-palette__cmd">{item.label}</span>
@@ -661,7 +701,7 @@ export function TerminalPanel(props: {
               }}
             />
           </div>
-          <div class="rf-terminal-history__list">
+          <div class="rf-terminal-history__list" ref={(el) => followChoice(el, historyIndex)}>
             <For each={historyItems()}>
               {(item, idx) => (
                 <button
@@ -669,7 +709,7 @@ export function TerminalPanel(props: {
                   class="rf-terminal-history__item"
                   data-active={idx() === historyIndex()}
                   data-exit={item.exitCode ?? 'running'}
-                  onMouseEnter={() => setHistoryIndex(idx())}
+                  onMouseMove={() => setHistoryIndex(idx())}
                   onClick={() => chooseHistoryItem(item)}
                 >
                   <span class="rf-terminal-history__cmd">{item.command}</span>
@@ -687,7 +727,7 @@ export function TerminalPanel(props: {
       </Show>
       <Show when={autocomplete()}>
         {(state) => (
-          <div class="rf-terminal-autocomplete">
+          <div class="rf-terminal-autocomplete" ref={(el) => followChoice(el, () => state().index)}>
             <For each={state().items}>
               {(item, idx) => (
                 <button
@@ -695,7 +735,9 @@ export function TerminalPanel(props: {
                   class="rf-terminal-autocomplete__item"
                   data-active={idx() === state().index}
                   onMouseDown={(event) => event.preventDefault()}
-                  onMouseEnter={() => setAutocomplete({ ...state(), index: idx() })}
+                  onMouseMove={() => {
+                    if (state().index !== idx()) setAutocomplete({ ...state(), index: idx() });
+                  }}
                   onClick={() => chooseAutocompleteItem({ ...state(), index: idx() })}
                 >
                   <span class="rf-terminal-autocomplete__label">{item.display ?? item.value}</span>

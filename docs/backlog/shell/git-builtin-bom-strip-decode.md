@@ -29,9 +29,7 @@ Dedup: searched docs/backlog, traps.md, ADR §Declined for bom/FEFF/TextDecoder/
 Also (sweep critic, code read): iso-git `mergeFile` (isomorphic-git@1.38.5
 `index.js:8087-8123`) decodes with the global Buffer = io's, so since the
 2026-11-17 io fix a 3-way merge keeps the BOM (git 2.50.1 probe: merged head
-`efbbbf41310a`) — no regression case yet; with `core.autocrlf=true`
-(`index.js:5070` fatal TextDecoder) `git add` stores the blob without the BOM
-(git: `efbbbf610a`, iso-git `610a`).
+`efbbbf41310a`) — no regression case yet.
 
 ## Next
 

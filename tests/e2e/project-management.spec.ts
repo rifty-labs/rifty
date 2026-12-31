@@ -246,6 +246,54 @@ test.describe('starter git baseline', () => {
 });
 
 test.describe('ADR-0165 §9 — dirty-scratch switch dialog', () => {
+  test('saving before a palette switch mounts only the destination workspace', async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const { dirtyMarker } = await bootDirtyScratchWithSavedAlpha(page, 'Project notes');
+    const selectProject = async (name: string) => {
+      await page.keyboard.press('ControlOrMeta+KeyK');
+      const query = page.getByTestId('command-palette').getByRole('textbox');
+      await query.fill(name);
+      await query.press('Enter');
+    };
+    await selectProject('Project notes');
+    const dialog = page.locator('.rf-dialog[role=dialog]');
+    await dialog.getByRole('button', { name: 'Save scratch, then continue' }).click();
+    await dialog.locator('input.rf-dialog__input').fill('Work in progress');
+    const mounts = await page.evaluateHandle(() => {
+      const tabs = new Set<Element>();
+      const selector = '[role=tab][data-session-id]';
+      const observer = new MutationObserver((records) => {
+        for (const record of records)
+          for (const added of record.addedNodes) {
+            if (!(added instanceof Element)) continue;
+            if (added.matches(selector)) tabs.add(added);
+            for (const tab of added.querySelectorAll(selector)) tabs.add(tab);
+          }
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      return () => {
+        observer.disconnect();
+        return tabs.size;
+      };
+    });
+    await dialog.getByRole('button', { name: 'Save project', exact: true }).click();
+    await expectProjectChipName(page, 'Project notes');
+    await expect(page.locator('.rf-livepill')).toHaveAttribute('data-state', 'running', {
+      timeout: OWNER_TIMEOUT,
+    });
+    const opened = await mounts.evaluate((count) => count());
+    await selectProject('Work in progress');
+    await expectProjectChipName(page, 'Work in progress');
+    await expect(page.getByTestId('editor').locator('.view-lines').first()).toContainText(
+      dirtyMarker,
+      { timeout: OWNER_TIMEOUT },
+    );
+    expect.soft(opened).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
   test('Discard & continue switches to the target project (target active, no re-opened dialog)', async ({
     page,
     browserName,
@@ -442,6 +490,47 @@ async function closeLauncher(page: Page): Promise<void> {
   await page.locator('.rf-launcher__close').click();
   await expect(page.locator('[data-testid="launcher"]')).toHaveCount(0, { timeout: 5_000 });
 }
+
+test('project actions own the arrow keys and restore their opener', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'workspace owner requires COI');
+  test.setTimeout(180_000);
+  await bootScratch(page);
+  await saveScratchAs(page, 'Menu navigation');
+  await openProjects(page);
+  const launcher = page.getByTestId('launcher');
+  const trigger = launcher.getByRole('button', { name: 'Project actions' });
+  await trigger.press('Enter');
+  const rename = launcher.getByRole('button', { name: 'Rename…' });
+  await expect(rename).toBeFocused({ timeout: 1500 });
+  await expect(launcher.locator('footer')).toContainText('Rename');
+  await page.keyboard.press('ArrowDown');
+  await expect(launcher.getByRole('button', { name: 'Export archive' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  const reset = launcher.getByRole('button', { name: 'Reset to starter…' });
+  await expect(reset).toBeFocused();
+  await expect(launcher.locator('footer')).toContainText('Reset to starter');
+  await page.keyboard.press('ArrowDown');
+  const remove = launcher.getByRole('button', { name: 'Delete', exact: true });
+  await expect(remove).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(reset).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(remove).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(rename).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(rename).toBeHidden();
+  await trigger.click();
+  await expect(rename).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Rename project' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+});
 
 test.describe('ADR-0165 §9 — launcher remembers its tab', () => {
   test('opens on Starters when there are no projects, then remembers the chosen tab', async ({
