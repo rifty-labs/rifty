@@ -1,0 +1,1 @@
+- `awaitServiceWorkerActivation(registration, timeoutMs?)`, not for embedders: the SDK's wait for a registration that answered after its time (`ServiceWorkerRegistrationTimeoutError.late`), the one `registerServiceWorker` takes after its answer.

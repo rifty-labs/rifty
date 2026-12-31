@@ -1,0 +1,1 @@
+- New install artifact identity (the `bcrypt` shim takes a `Buffer`): a seed tree an earlier rifty installed is installed anew.

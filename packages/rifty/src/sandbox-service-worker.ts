@@ -13,6 +13,7 @@ import {
   type ServiceWorkerRegistrationResult,
   ServiceWorkerRegistrationTimeoutError,
   type SyncFsBridge,
+  awaitServiceWorkerActivation,
   awaitServiceWorkerReplacement,
   connectSyncFsBridge,
   registerServiceWorker,
@@ -27,6 +28,8 @@ export interface SandboxServiceWorker {
   readonly silent?: string | undefined;
   /** `serviceWorkerScope` was given (#914): the page need not be controlled. */
   readonly hasOwnScope?: boolean;
+  /** The worker's parts, read at a late answer: no child bridge reads them then. */
+  readonly routesPreview?: boolean;
 }
 
 /**
@@ -61,22 +64,23 @@ export async function bootServiceWorker(
   if (options.skipServiceWorker) return { active: false };
   const url = options.serviceWorkerUrl ?? '/sw.js';
   const scope = options.serviceWorkerScope;
-  const boot = async (): Promise<SandboxServiceWorker> => {
-    const register =
-      registerSw ??
-      ((u: string, s?: string) => registerServiceWorker(u, s === undefined ? {} : { scope: s }));
-    const result = (await (scope === undefined ? register(url) : register(url, scope))) as
-      | ServiceWorkerRegistrationResult
-      | undefined;
-    const registration = result?.registration;
-    if (registration === undefined) return { active: true };
+  const register =
+    registerSw ??
+    ((u: string, s?: string) => registerServiceWorker(u, s === undefined ? {} : { scope: s }));
+  const taken = async (
+    registration: ServiceWorkerRegistration,
+    parts: Pick<SandboxServiceWorker, 'routesPreview'> = {},
+  ): Promise<SandboxServiceWorker> => {
     // Active, and the page in its scope has no controller: nobody gives it one (ADR-0642).
     if (navigator.serviceWorker.controller === null && location.href.startsWith(registration.scope))
       await awaitServiceWorkerReplacement(navigator.serviceWorker, registration, window);
-    return { active: true, registration, hasOwnScope: scope !== undefined };
+    return { active: true, registration, hasOwnScope: scope !== undefined, ...parts };
   };
   try {
-    return await boot();
+    const result = (await (scope === undefined ? register(url) : register(url, scope))) as
+      | ServiceWorkerRegistrationResult
+      | undefined;
+    return result?.registration === undefined ? { active: true } : await taken(result.registration);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     const silent = err instanceof ServiceWorkerRegistrationTimeoutError;
@@ -86,12 +90,40 @@ export async function bootServiceWorker(
     logger.warn(`[rifty] service worker registration failed: ${swError}`);
     if (!silent) return { active: false, swError };
     const state: SandboxServiceWorker = { active: false, swError, silent: reason };
-    // Answered: asked again it answers at once, and is waited for until it is active, as any.
-    err.late.then(boot).then(
-      (next) => Object.assign(state, next, { silent: undefined }),
-      () => {},
-    );
+    // Its own answer, waited for as any; never asked again: the page may have asked for another
+    // script of the scope meanwhile (C30).
+    err.late
+      .then((registration) => awaitServiceWorkerActivation(registration))
+      .then(async ({ registration }) => taken(registration, await partsOf(registration)))
+      .then(
+        (next) => {
+          Object.assign(state, next, { silent: undefined });
+          // Else silent for who waits for `ports`: the event does not come.
+          if (state.routesPreview === false)
+            logger.warn(
+              '[rifty] the service worker that answered late does not route previews: this sandbox has no preview; a restart() reads the service worker again',
+            );
+        },
+        () => {},
+      );
     return state;
+  }
+}
+
+/** The worker's parts, as its child-process handshake states them; none read: as an SW from before parts. */
+async function partsOf(
+  registration: ServiceWorkerRegistration,
+): Promise<Pick<SandboxServiceWorker, 'routesPreview'>> {
+  try {
+    // The one the answer brought, though it may not be active yet: a message to the outgoing one
+    // makes Chromium hold the takeover up to 30 s.
+    const worker = registration.installing ?? registration.waiting ?? registration.active;
+    const brought = { active: worker } as ServiceWorkerRegistration;
+    const bridge = await connectSyncFsBridge(() => {}, navigator.serviceWorker, brought);
+    bridge.dispose();
+    return { routesPreview: bridge.routesPreview };
+  } catch {
+    return {};
   }
 }
 
@@ -121,7 +153,7 @@ export const PREVIEW_BASE = '/preview/';
  */
 export function previewRefusal(
   sw: SandboxServiceWorker,
-  routesPreview = true,
+  routesPreview = sw.routesPreview ?? true,
 ): NotImplementedError | null {
   if (!routesPreview)
     return new NotImplementedError(
@@ -148,7 +180,7 @@ export function previewRefusal(
 export function previewCapability<T extends { readonly feature: string }>(
   sw: SandboxServiceWorker,
   row: T,
-  routesPreview = true,
+  routesPreview = sw.routesPreview ?? true,
 ):
   | T
   | { readonly feature: string; readonly status: 'degraded'; readonly warning: string }
