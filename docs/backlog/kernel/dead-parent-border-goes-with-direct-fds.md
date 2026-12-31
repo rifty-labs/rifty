@@ -24,3 +24,5 @@ and terminal mode frames, and a child's end, which the parent settles.
 With these gone a process with no listener is ended at the signal, and `assertGuestAlive`,
 `atGuestDeath`, `isGuestDead`, the shared word and `dyingOf` with its waiting go. The rows stay: they are Node's
 readings, not the border's. Until then the border is not widened: a rare case is a compat line.
+The guards stay for a no-COI project command's program after its terminal (`watchGuestEnd`, 2026-12-31):
+its realm is never ended, so removing the border keeps them there.

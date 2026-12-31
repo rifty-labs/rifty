@@ -1,0 +1,1 @@
+- `watchGuestEnd`: a realm that cannot stop its program at its terminal (no-COI) makes the program's later calls throw that terminal, as ADR-0651's border does for a program dead of a signal.

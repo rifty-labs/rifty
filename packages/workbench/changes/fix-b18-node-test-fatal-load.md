@@ -1,0 +1,1 @@
+- No-COI project command: work its program queued before an `exit()` or an error that ended it (a promise job, a `finally`, a `node:test` body behind a load error) changes no project file; nothing it calls returns after the terminal, as Node runs none of it.

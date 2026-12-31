@@ -1,5 +1,5 @@
 import { NotImplementedError, type SignalName } from '@riftydev/io';
-import { guestDied, isGuestDead } from '@riftydev/kernel/internal';
+import { guestDied, isGuestDead, watchGuestEnd } from '@riftydev/kernel/internal';
 import {
   resetNodeProcessExit,
   riftyProcess,
@@ -25,6 +25,7 @@ import {
   onNodeProcessEnd,
   openCommandHttp,
   openCommandStdio,
+  readNodeProcessTerminal,
   runNodeEntry,
   setDefaultProcessOutputSink,
   takeUnhandledRejection,
@@ -210,6 +211,8 @@ export async function runNoCoiProjectCommand(
       riftyProcess.execArgv = [...execArgv];
       // ADR-0445: each invocation starts with an unset exitCode, not exiting.
       resetNodeProcessExit(riftyProcess);
+      // Its terminal ends what it does: a promise job queued before it (a `node:test` body) runs, nothing it calls returns.
+      watchGuestEnd(() => readNodeProcessTerminal(riftyProcess));
       setProcessCwd(ctx.cwd);
       try {
         // ADR-0594 §7: this shared realm keeps main's sequential drain (the entry's evaluation
@@ -291,6 +294,7 @@ export async function runNoCoiProjectCommand(
         restoreConsole();
         setDefaultProcessOutputSink(previousSink);
         resetNodeProcessExit(riftyProcess, true);
+        watchGuestEnd(null);
         riftyProcess.exitCode = previous.exitCode;
         setProcessCwd(previous.cwd);
         // Its code may still be resumed: from here on it reaches nothing (ADR-0651's border).

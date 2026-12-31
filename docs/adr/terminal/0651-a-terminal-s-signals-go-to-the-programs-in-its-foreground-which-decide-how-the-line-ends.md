@@ -59,6 +59,9 @@ Rejected:
   ports and end, and goes with that
   (`docs/backlog/kernel/dead-parent-border-goes-with-direct-fds.md`). Until then it is not widened: a
   rare case is a compat line.
+  Note 2026-12-31 (B18): a no-COI project command's program asks the same guards after its terminal
+  (`watchGuestEnd`, ADR-0445): its realm runs every command and is never ended, so these guards outlive
+  the dead-parent border there. The border stands in one more case; its list of guards is the same.
 - A `sh -c` line typed in the terminal has no process; `runForegroundSh` ends it as one (dash has no
   listener): 130 or 131, the rest of its line dropped, also when its program exits 0. What it `exec`s
   joins the foreground in its place, so that program's own end counts.

@@ -282,6 +282,8 @@ interface GuestDeath {
   dead: boolean;
   /** The parent's word, which needs no turn of this realm's loop. */
   told?: () => boolean;
+  /** The terminal of a program this realm cannot stop there; null while it runs. */
+  ended?: (() => unknown) | undefined;
   readonly runs: Set<() => void>;
 }
 
@@ -330,13 +332,27 @@ export function atGuestDeath(run: () => void): () => void {
   };
 }
 
+/**
+ * A realm that cannot stop its program at its terminal (no-COI: one realm for every command), where
+ * Node runs nothing after it: `ended` reads that terminal, which the program's later calls throw
+ * (its promise jobs still run); null for none. ADR-0445, the border of ADR-0651 for a living realm.
+ */
+export function watchGuestEnd(ended: (() => unknown) | null): void {
+  guestDeath().ended = ended ?? undefined;
+}
+
 /** A dead program's call does not return: the exit signal unwinds it, and nothing reports that. */
 export function assertGuestAlive(): void {
-  if (!isGuestDead()) return;
-  throw Object.assign(new Error('this process died of a signal'), {
-    code: 'RIFTY_PROCESS_EXIT',
-    exitCode: 0,
-  });
+  if (isGuestDead())
+    throw Object.assign(new Error('this process died of a signal'), {
+      code: 'RIFTY_PROCESS_EXIT',
+      exitCode: 0,
+    });
+  const state = (realmRecord as Record<string, unknown>)[KERNEL_GUEST_DEATH_KEY] as
+    | GuestDeath
+    | undefined;
+  const terminal = state?.ended?.();
+  if (terminal !== null && terminal !== undefined) throw terminal;
 }
 
 // A program may put a clock of its own over it later.
