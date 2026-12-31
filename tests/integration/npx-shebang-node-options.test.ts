@@ -36,13 +36,13 @@ const link = (x: string, t: string) => {
 const cli = (line: string) =>
   // Without COI the next command has the same globals.
   `${line}\nconsole.log('setup', globalThis.SETUP ?? false, ...process.execArgv, 'argv', ...process.argv.slice(1), require.main.filename);\ndelete globalThis.SETUP;\n`;
-const pkg = (name: string, bin: string, line: string) => {
+const pkg = (name: string, bin: string, line: string, dir = '') => {
   file(
-    `node_modules/${name}/package.json`,
+    `${dir}node_modules/${name}/package.json`,
     JSON.stringify({ name, version: '1.0.0', bin: { [bin]: 'cli.js' } }),
   );
-  file(`node_modules/${name}/cli.js`, cli(line));
-  link(`node_modules/.bin/${bin}`, `../${name}/cli.js`);
+  file(`${dir}node_modules/${name}/cli.js`, cli(line));
+  link(`${dir}node_modules/.bin/${bin}`, `../${name}/cli.js`);
 };
 file('package.json', '{"name":"root","private":true}');
 file('setup.cjs', "globalThis.SETUP = 'require';\n");
@@ -51,6 +51,17 @@ pkg('@s/one', 'tool', '#!/usr/bin/env -S node --require ./setup.cjs');
 pkg('imp', 'imp', '#!/usr/bin/env -S node --import ./setup.mjs');
 pkg('plain', 'plain', '#!/usr/bin/env node');
 
+// npm's `node` package: a native binary in `.bin`, first on the PATH npx gives the program.
+file('own/package.json', '{"name":"own","private":true,"scripts":{"plain":"npx plain a"}}');
+pkg('plain', 'plain', '#!/usr/bin/env node', 'own/');
+pkg('split', 'split', '#!/usr/bin/env -S node', 'own/');
+mk('own/node_modules/node/bin/node');
+symlinkSync(process.execPath, join(root, 'own/node_modules/node/bin/node'));
+const elf = new Uint8Array(4096);
+elf.set([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1]);
+fs.writeFileSync(join(root, 'own/node_modules/node/bin/node'), elf, 0o755);
+link('own/node_modules/.bin/node', '../node/bin/node');
+
 const LINES = [
   'tool a',
   'npx tool a',
@@ -58,6 +69,9 @@ const LINES = [
   'npx --no-install tool a',
   'npx imp a',
   'npx plain a',
+  'cd own && npx plain a',
+  'cd own && npx split a',
+  'cd own && npm run -s plain',
 ];
 
 const env = { PATH: `${root}/node_modules/.bin:${P}`, HOME: root };
@@ -79,13 +93,14 @@ const native = (line: string) =>
 // The no-COI host as shipped: its shell, npx environment and Node runtime.
 const nativeProcess = Object.getOwnPropertyDescriptor(globalThis, 'process')!;
 beforeAll(() => installProcessGlobals());
+const HOST_ENV = { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: root };
 async function rifty(line: string): Promise<string> {
   const out = { stdout: '', stderr: '' };
   setSyncMirror(fs);
   Object.defineProperty(globalThis, 'process', { configurable: true, value: riftyProcess });
   try {
     const { exitCode } = await runNoCoiProjectCommand(
-      { project: { root }, command: line, cwd: root, env: {} },
+      { project: { root }, command: line, cwd: root, env: HOST_ENV },
       new AbortController().signal,
       {
         fs,
