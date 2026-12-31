@@ -578,17 +578,6 @@ it.each([
   expect(await project.read('mine/package.json')).toContain('"mine"');
 });
 
-it('what a substitute stands on is put anew without a record of the tree', async () => {
-  const project = await riftyProject();
-  await project.install({ esbuild: '0.28.0' });
-  const path = 'node_modules/esbuild-wasm/lib/main.js';
-  const published = await project.read(path);
-  await project.write(path, 'mine');
-  await project.remove('node_modules/.package-lock.json');
-  await project.install({ esbuild: '0.28.0' });
-  expect(await project.read(path)).toBe(published);
-});
-
 it('a linked scope is replaced, its target is not touched (npm installs into the target)', async () => {
   const project = await riftyProject();
   await project.write('mine/kit/package.json', '{"name":"@team/kit","version":"0.0.1"}');

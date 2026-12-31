@@ -390,28 +390,6 @@ describe('install scripts of packages', () => {
     }
   });
 
-  it('of a bundled package run again without a record of the tree, over its owner put anew', async () => {
-    const p = await project({ dependencies: { carrier: '1.0.0' } });
-    await p.run();
-    await p.vfs.writeFile(`${CWD}/node_modules/carrier/x.js`, 'mine');
-    await p.vfs.rm(`${CWD}/node_modules/.package-lock.json`);
-    await p.run();
-    expect(await p.vfs.readFileText(`${CWD}/node_modules/carrier/x.js`)).toBe('');
-    expect(p.ran).toHaveLength(2);
-  });
-
-  it('or not: a package that a record storage kept does not name is put anew', async () => {
-    const p = await project({ dependencies: { plain: '1.0.0' } });
-    await p.run();
-    const at = `${CWD}/node_modules/.package-lock.json`;
-    const record = JSON.parse(await p.vfs.readFileText(at));
-    record.packages['node_modules/plain'] = undefined;
-    await p.vfs.writeFile(at, JSON.stringify(record));
-    await p.vfs.writeFile(`${CWD}/node_modules/plain/x.js`, 'mine');
-    await p.run({ keptTree: true });
-    expect(await p.vfs.readFileText(`${CWD}/node_modules/plain/x.js`)).toBe('');
-  });
-
   it('are those of the packages npm knows: not of one a tarball merely has inside', async () => {
     const p = await project({ dependencies: { fixture: '1.0.0' } });
     await p.run();

@@ -31,7 +31,6 @@ import {
   assertNoLinkBelow,
   lacking,
   removeReplacedPackages,
-  treeReader,
   withoutUnlinked,
 } from './installed-tree-cleanup.ts';
 import {
@@ -549,39 +548,26 @@ export async function install(
   const { finished: proven, anew } = await finishedPackages(
     opts.vfs,
     opts.cwd,
-    record,
-    proof !== null,
+    proof,
     preparedPackages.filter(({ relativePath }) => !twinPaths.has(relativePath)),
     lockfile,
     bins.links,
   );
   const finished = new Set(proven);
-  const toFill = new Map<string, Awaited<ReturnType<typeof lacking>>>();
-  const scriptOwners = new Set(scriptedPackages(preparedPackages, lockfile).map((s) => s.owner));
-  const reader = treeReader(opts.vfs, opts.cwd);
-  /** By the disk, as npm. */
-  const keep = async (isKept: (path: string) => boolean) => {
-    for (const prepared of preparedPackages) {
-      const { relativePath, package: pkg } = prepared;
-      if (replacesTree || pkg.isInstalled || !isKept(relativePath)) continue;
-      // The record decided: it stays, or is cleared below, written whole and its scripts run again.
-      if (proven.has(relativePath) || anew.has(relativePath)) continue;
-      const fill = await lacking(opts.vfs, opts.cwd, prepared, reader);
-      if (Object.keys(fill.files).length === 0) finished.add(relativePath);
-      toFill.set(relativePath, fill);
-    }
-  };
-  const isInModules = (path: string) => path.startsWith('node_modules/');
-  await keep((path) => !isInModules(path));
+  const toFill = new Map<string, Readonly<Record<string, Uint8Array>>>();
+  for (const prepared of preparedPackages) {
+    const { relativePath, package: pkg } = prepared;
+    if (replacesTree || relativePath.startsWith('node_modules/') || pkg.isInstalled) continue;
+    // The record decided: it stays, or is cleared below, written whole and its scripts run again.
+    if (proven.has(relativePath) || anew.has(relativePath)) continue;
+    const files = await lacking(opts.vfs, opts.cwd, prepared);
+    if (Object.keys(files).length === 0) finished.add(relativePath);
+    else toFill.set(relativePath, files);
+  }
   const toRun =
     opts.ignoreScripts === true
       ? []
       : scripted.filter((pkg) => !finished.has(pkg.owner) && !scripts!.denies?.(pkg));
-  const isThereNow = (path: string) => reader.locate(path).then(Boolean, () => false); // no project yet
-  // A script that runs again may count on its neighbours as published: it may have changed them.
-  const runsAgain = (await Promise.all(toRun.map(({ owner }) => isThereNow(owner)))).includes(true);
-  if (proof === null && !runsAgain)
-    await keep((path) => isInModules(path) && !twinPaths.has(path) && !scriptOwners.has(path));
   // As in npm, an unchanged package stays as scripts and patches left it.
   const toLink = preparedPackages.filter(
     ({ relativePath, package: pkg }) => !pkg.isInstalled && !finished.has(relativePath),
@@ -590,11 +576,15 @@ export async function install(
     const { relativePath, package: pkg } = prepared;
     if (pkg.isInstalled) return [];
     const shim = twinPaths.has(relativePath) ? undefined : shimFilesOf(pkg);
+    const files = toFill.get(relativePath) ?? pkg.files;
+    const modes = Object.fromEntries(
+      Object.entries(pkg.modes ?? {}).filter(([file]) => file in files),
+    );
+    if (!shim)
+      return finished.has(relativePath) ? [] : [{ ...prepared, package: { ...pkg, files, modes } }];
     // An unchanged package gets the files of this rifty's shim alone.
-    const { files, modes = {} } =
-      toFill.get(relativePath) ?? (finished.has(relativePath) ? { files: {} } : pkg);
-    if (!shim && Object.keys({ ...files, ...modes }).length === 0) return [];
-    return [{ ...prepared, package: { ...pkg, files: { ...files, ...shim }, modes } }];
+    const own = finished.has(relativePath) ? { files: shim, modes: {} } : {};
+    return [{ ...prepared, package: { ...pkg, files: { ...files, ...shim }, ...own } }];
   });
   const removed = new Set<string>();
   let changes: TreeUndo | undefined;
@@ -605,11 +595,9 @@ export async function install(
     checkpoint();
   };
   try {
+    await dropTreeRecord(opts.vfs, opts.cwd, remover);
     if (toRun.length + linkedToRun.length > 0)
       changes = await treeUndo(opts.vfs, opts.cwd, remover, [...toLink, ...links]);
-    // While the record still tells they are to go: cut off, they pass for no package.
-    for (const path of anew) await (changes?.discard ?? remover.remove)(`${path}/package.json`);
-    await dropTreeRecord(opts.vfs, opts.cwd, remover);
     if (await remover.isModulesLink())
       await (changes?.vacate('node_modules') ?? remover.removeFile('node_modules'));
     // A replaced tree has nothing but what links lead to: what goes there is placed anew.

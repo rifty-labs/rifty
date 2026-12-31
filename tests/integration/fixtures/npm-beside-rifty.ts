@@ -61,8 +61,6 @@ export interface Project {
   run(line: string): Promise<Outcome>;
   /** When `path` and all below it were written. */
   date(path: string, at: Date): Promise<void>;
-  /** A link at `path`, in place of what is there. */
-  link(target: string, path: string): Promise<void>;
 }
 export interface NpmProject extends Project {
   /** Remembers the project; the result puts it back. */
@@ -205,11 +203,7 @@ export async function npmBesideRifty(
       for (const below of ['', ...(await readdir(top, { recursive: true }))])
         await utimes(join(top, below), at, at);
     };
-    const link = async (target: string, path: string) => {
-      await rm(join(cwd, path), { recursive: true, force: true });
-      await symlink(target, join(cwd, path));
-    };
-    return { write, run, date, link, keep };
+    return { write, run, date, keep };
   };
   const npmAsking =
     (urls: string[]): Run =>
@@ -320,18 +314,13 @@ export async function npmBesideRifty(
           for (const { name } of await vfs.readdir(top)) await date(`${path}/${name}`, at);
         await vfs.utimes(top, +at, +at);
       };
-      const link = async (target: string, path: string) => {
-        await vfs.rm(`/project/${path}`, { recursive: true, force: true });
-        await vfs.symlink(target, `/project/${path}`);
-      };
-      return { write, read, run, date, link };
+      return { write, read, run, date };
     };
     let session = await open();
     return {
       write: (files) => session.write(files),
       run: (line) => session.run(line),
       date: (path, at) => session.date(path, at),
-      link: (target, path) => session.link(target, path),
       async reopen() {
         session = await open(await session.read());
       },

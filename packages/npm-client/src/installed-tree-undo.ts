@@ -104,8 +104,6 @@ export async function treeUndo(
       const back = moves.reverse().filter(([path]) => hadTree || !path.startsWith('node_modules/'));
       // First what is new: once a link is back in its place, a path below it is the directory's.
       for (const [path, aside] of back) if (aside === null) await remove(path);
-      // The new manifests before any old file; the old one went first, so it is back last.
-      for (const [path] of back) if (path.endsWith('/package.json')) await remove(path);
       for (const [path, aside] of back) {
         if (aside === null) continue;
         await (path === 'node_modules' ? remover.removeModules() : remove(path));
