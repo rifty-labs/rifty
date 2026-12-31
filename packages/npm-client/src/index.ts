@@ -94,3 +94,7 @@ export {
   type IntegrityAlgorithm,
   type TarballCache,
 } from './tarball-cache.ts';
+export type { NpmWorkspacesRequest } from './npm-workspaces.ts';
+/** The packages a `workspace` setting chooses, as npm 11.21.3 finds them. */
+export const npmWorkspaces: typeof import('./npm-workspaces.ts').npmWorkspaces = async (...args) =>
+  (await import('./npm-workspaces.ts')).npmWorkspaces(...args);
