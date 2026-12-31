@@ -190,6 +190,16 @@ it('names twice in a file left out change none in the directory', async () => {
   expect(rifty.files).toEqual(git.files);
 });
 
+// What stands after a line git does not read counts in bytes: `é` is two.
+it.each([
+  ['5 bytes', 'index', 0],
+  ['6 bytes', 'index ', 128],
+  ['4 bytes, none of ASCII', 'éé', 0],
+  ['6 bytes, none of ASCII', 'ééé', 128],
+])('a `diff --git` line of two names with %s after it does as git does', async (_, tail, code) => {
+  await asGit({ x: 'a\n' }, `${x}diff --git a/q b/r\n${tail}`, code);
+});
+
 it.each([
   ['`old mode` alone that is none', x.replace('index', 'old mode 999999\nindex'), 128],
   ['`old mode` between hunks', twoHunks('old mode 100644\n'), 128],
