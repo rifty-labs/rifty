@@ -35,7 +35,9 @@ beforeAll(async () => {
   vi.stubGlobal('self', {
     name: '',
     postMessage: (message: ToolchainWorkerMessage) => {
-      if (message.type === 'fs-result') done.push(message.ended ? 'last answer' : 'answer');
+      if (message.type !== 'fs-result') return;
+      done.push(message.ended ? 'last answer' : 'answer');
+      if (!message.result.ok) done.push(message.result.error.message);
     },
     addEventListener: (_: string, listener: typeof hear) => {
       hear = listener;
@@ -47,7 +49,18 @@ beforeAll(async () => {
     acquireRoot: async () => ({}),
     install: async () => setSyncMirror(store),
   } as unknown as OpfsStorage;
-  await bootRuntimeWorker({ load: () => Promise.reject(new Error('no program')) }, opfs).backend;
+  // The first stop ends the program at its bound; one asked again finds it dead.
+  let stops = 0;
+  const cut = () =>
+    stops++ === 0
+      ? Promise.reject(new Error('the program was ended with calls in flight'))
+      : Promise.resolve();
+  await bootRuntimeWorker(
+    { load: () => Promise.reject(new Error('no program')) },
+    opfs,
+    undefined,
+    cut,
+  ).backend;
 });
 afterAll(() => vi.unstubAllGlobals());
 beforeEach(() => {
@@ -91,4 +104,37 @@ it('an ordinary flush ends nothing', async () => {
   landed();
   await answered;
   expect(done).toEqual(['answer']);
+});
+
+it('a stop whose program its bound ended, no request behind it: nothing is left unhandled', async () => {
+  const unhandled: unknown[] = [];
+  const note = (reason: unknown) => unhandled.push(reason);
+  process.on('unhandledRejection', note);
+  try {
+    await hear({ data: { type: 'fs', request: { id: 3, op: 'stop', within: 1000 } } });
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(unhandled).toEqual([]);
+  } finally {
+    process.off('unhandledRejection', note);
+  }
+});
+
+// A disposal's stop over a restart's: the first death is told all the same.
+it('a program its bound ended (ADR-0697), stopped again: what it wrote lands, then the answer is that error', async () => {
+  for (const id of [2, 4])
+    await hear({ data: { type: 'fs', request: { id, op: 'stop', within: 1000 } } });
+  done.length = 0;
+  const answered = flush(true);
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(done).toEqual([]);
+  landed();
+  await answered;
+  expect(store.pending).toBe(false);
+  expect(done).toEqual([
+    'freed',
+    'last answer',
+    'the program was ended with calls in flight',
+    'closed',
+  ]);
 });

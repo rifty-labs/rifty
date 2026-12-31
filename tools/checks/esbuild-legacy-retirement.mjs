@@ -75,6 +75,8 @@ export const ALLOWED_COORDINATION_SOURCES = Object.freeze([
   'packages/workbench/src/workbench/service-worker-control.ts',
   'tools/shadow-registry/src/runtime/generated/esbuild-runtime.js',
   'packages/workbench/src/workers/no-coi-owner-core.ts',
+  // ADR-0697: lets only fs answers through the owner's own `postMessage` at the stop. No asset.
+  'packages/workbench/src/workers/no-coi-owner-stop.ts',
   // A MessageChannel per turn, posted and read in the same realm: a yield between Brotli steps
   // (ADR-0546), carries no asset or message across realms.
   'packages/workbench/src/glue/brotli-in-turns.ts',

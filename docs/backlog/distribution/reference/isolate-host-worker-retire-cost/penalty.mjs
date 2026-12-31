@@ -1,12 +1,9 @@
-import { readdirSync } from 'node:fs';
 // What a cold / waiting / short-waiting call costs (one at a time): its median minus the same block's plain warm median
 // of its row, pooled per variant: `node penalty.mjs <plan out dir>`.
-import { block } from './analyze.mjs';
+import { block, planned } from './analyze.mjs';
 const dir = process.argv[2];
 const groups = {};
-for (const d of readdirSync(dir)
-  .filter((d) => /-c1$/.test(d))
-  .sort()) {
+for (const d of planned(dir).filter((d) => /-c1$/.test(d))) {
   const r = block(`${dir}/${d}`);
   const name = d.split('-').slice(1, -2).join('-');
   // Per call class: its median minus the same block's plain median of the row.

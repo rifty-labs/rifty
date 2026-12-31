@@ -2,15 +2,14 @@
 //   node pairs.mjs <plan out dir>
 // Δ mean call (all calls but the process's first), Δ median of the plain warm calls per row (the variant's own warm cost:
 // CPU, allocator), Δ worker CPU per call; counts per 1000 as measured.
-import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { block } from './analyze.mjs';
+import { block, planned } from './analyze.mjs';
 
 const out = process.argv[2];
-const res = readdirSync(out)
-  .filter((d) => existsSync(join(out, d, 'calls.json')))
-  .sort()
-  .map((d) => ({ name: d.split('-').slice(1, -2).join('-'), ...block(join(out, d)) }));
+const res = planned(out).map((d) => ({
+  name: d.split('-').slice(1, -2).join('-'),
+  ...block(join(out, d)),
+}));
 const f = (x) => (Number.isFinite(x) ? (Math.abs(x) < 10 ? x.toFixed(1) : x.toFixed(0)) : '—');
 const sg = (x) => (Number.isFinite(x) ? (x > 0 ? '+' : '') + f(x) : '—');
 const avg = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;

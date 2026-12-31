@@ -4,7 +4,7 @@ status: draft
 title: A project's server answers at every loopback address, whichever it listens at
 created: 2026-12-28
 why: a server at 127.0.0.1 answers a client of ::1 and the reverse, where Node's client gets ECONNREFUSED, so a program that works here can fail on a real machine; two servers cannot share a port at two addresses
-sources: [ADR-0315, ADR-0671, ADR-0707]
+sources: [ADR-0315, ADR-0671, ADR-0707, "C25 probe against Node 24.16.0, parity-runner, 2026-12-31", tools/node-parity-runner/cases/http/loopback-peer-address.case.ts]
 code: [packages/io/src/port-table.ts, packages/net/src/registry.ts, packages/net/src/http/exchange.ts]
 ---
 
@@ -16,6 +16,10 @@ Beside Node 24.16.0, `http` and `net` alike:
 |---|---|---|---|
 | `listen(0, '127.0.0.1')` | `::1`, `::`, or `localhost` with `family: 6` | `ECONNREFUSED` | connects |
 | `listen(0, '::1')` | `127.0.0.1`, or `localhost` with `family: 4` | `ECONNREFUSED` | connects |
+
+The same missing address decides who a server sees (C25, 2026-12-31): an IPv4 client of `listen(0)` is
+`::ffff:127.0.0.1` `IPv6` at Node's server, both `remoteAddress` and `localAddress`, and `127.0.0.1` `IPv4` at
+rifty's `req.socket`; of `listen(0, '127.0.0.1')` `127.0.0.1` at both. `net.Server`: `net/path-socket-differences`.
 
 A port has one owner whatever its host: the registry and the port table (ADR-0671) key by port and keep
 no address, and a cell of the table has no bit left for one (`TAKES`, `BYTES`). `address()` says

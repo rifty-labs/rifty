@@ -353,6 +353,7 @@ describe('esbuild carrier retirement', () => {
       'packages/workbench/src/workbench/service-worker-control.ts',
       'tools/shadow-registry/src/runtime/generated/esbuild-runtime.js',
       'packages/workbench/src/workers/no-coi-owner-core.ts',
+      'packages/workbench/src/workers/no-coi-owner-stop.ts',
       'packages/workbench/src/glue/brotli-in-turns.ts',
       'packages/workbench/src/workers/owner-page-ipc.ts',
     ]);
