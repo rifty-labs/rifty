@@ -42,8 +42,13 @@ const quiet = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The ring stays claimed after owner teardown: the next caller's exchange is refused loudly. */
 async function expectWedged(sab: SharedArrayBuffer): Promise<void> {
-  const { messages } = child('probe', sab);
-  for (let i = 0; i < 1000 && messages.length === 0; i++) await quiet(10);
+  const { worker, messages } = child('probe', sab);
+  // Its first word or its end, never a clock: the probe's start (isolate + tsx) is no product time.
+  await new Promise<void>((done, fail) => {
+    worker.once('message', () => done());
+    worker.once('exit', () => done());
+    worker.once('error', fail);
+  });
   expect(messages).toEqual([expect.stringMatching(/previous request is being handled/)]);
 }
 
