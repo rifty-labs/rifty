@@ -1,0 +1,1 @@
+- `fetch` to a host outside the sandbox under another class as the global `AbortController` (Vitest's jsdom environment with jsdom before 22.1, the `abort-controller` polyfill) goes out as in Node instead of rejecting with `signal.throwIfAborted is not a function`; an abort of such a signal at the head rejects with its reason, none included, as Node does.
