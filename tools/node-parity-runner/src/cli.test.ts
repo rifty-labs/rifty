@@ -1,9 +1,10 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, onTestFinished } from 'vitest';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const guest = (code: string) => `export default { code: ${JSON.stringify(code)} };`;
@@ -15,16 +16,19 @@ afterEach(() => {
   dir = undefined;
 });
 
-/** The CLI over `files`, run in the order of their names. */
-function run(files: Record<string, string>): { status: number | null; output: string } {
+/** The arguments of the CLI over `files`, run in the order of their names. */
+function cli(files: Record<string, string>): string[] {
   dir = mkdtempSync(join(tmpdir(), 'parity-cli-'));
   writeFileSync(join(dir, 'package.json'), '{ "type": "module" }');
   for (const [name, source] of Object.entries(files)) writeFileSync(join(dir, name), source);
-  const { status, stdout, stderr } = spawnSync(
-    join(root, 'node_modules/.bin/tsx'),
-    ['tools/node-parity-runner/src/cli.ts', '.case.ts', dir],
-    { cwd: root, encoding: 'utf8' },
-  );
+  return ['tools/node-parity-runner/src/cli.ts', '.case.ts', dir];
+}
+
+function run(files: Record<string, string>): { status: number | null; output: string } {
+  const { status, stdout, stderr } = spawnSync(join(root, 'node_modules/.bin/tsx'), cli(files), {
+    cwd: root,
+    encoding: 'utf8',
+  });
   return { status, output: stdout + stderr };
 }
 
@@ -57,13 +61,53 @@ it.each([
     passes,
     guest('process.removeAllListeners("exit"); process.exit(0)'),
   ],
+  [
+    'a case writes to the report and exits with 0',
+    passes,
+    guest('process.getBuiltinModule("fs").writeSync(3, "done 0\\n"); process.exit(0)'),
+  ],
 ])('fails a run cut short: %s', (_, first, second) => {
   const { status, output } = run({ 'a.case.ts': first, 'b.case.ts': second, 'c.case.ts': passes });
   expect(output).toContain('✓ a.case.ts');
   expect(output).not.toContain('c.case.ts');
   expect(status).toBe(1);
-  expect(output).toContain('run cut short: 1 of 3 case(s)');
+  expect(output).toContain('run cut short: 1 of 3 case(s), during b.case.ts');
 });
+
+it.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)(
+  'takes the case down with it on %s',
+  async (signal) => {
+    const loops = `
+      import { writeSync } from 'node:fs';
+      writeSync(1, 'case in ' + process.pid + ';');
+      for (;;);
+    `;
+    const runner = spawn(process.execPath, ['--import', 'tsx', ...cli({ 'a.case.ts': loops })], {
+      cwd: root,
+    });
+    let output = '';
+    let casePid: number | undefined;
+    onTestFinished(() => {
+      runner.kill('SIGKILL');
+      try {
+        if (casePid) process.kill(casePid, 'SIGKILL');
+      } catch {} // gone, as it should be
+    });
+    runner.stderr.on('data', (chunk) => {
+      output += chunk;
+    });
+    runner.stdout.on('data', (chunk) => {
+      output += chunk;
+      if (casePid) return;
+      casePid = Number(/case in (\d+);/.exec(output)?.[1]) || undefined;
+      if (casePid) runner.kill(signal);
+    });
+    // The case holds the same stdout: it closes when both are gone.
+    const [status] = await once(runner, 'close');
+    expect(output).toContain('run cut short: 0 of 1 case(s), during a.case.ts');
+    expect(status).toBe(1);
+  },
+);
 
 it('fails a run whose passing case left an exit listener that sets the code to 0', () => {
   const { status, output } = run({
