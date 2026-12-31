@@ -443,8 +443,8 @@ class Input {
       lf = this.bytes.indexOf(10, this.at);
       const part = this.bytes.subarray(this.at, lf < 0 ? this.bytes.length : lf);
       this.at += part.length + Number(lf >= 0);
-      // A source may read the next chunk into the same buffer.
-      pieces.push(lf < 0 ? part.slice() : part);
+      // A source may read the next chunk into the same buffer. Buffer.slice() is no copy.
+      pieces.push(lf < 0 ? new Uint8Array(part) : part);
       length += part.length;
     } while (lf < 0 && (await this.more(false)));
     let bytes = pieces[0]!;
