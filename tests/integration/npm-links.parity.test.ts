@@ -42,6 +42,10 @@ const REGISTRY: Readonly<Record<string, Readonly<Record<string, object>>>> = {
   bcrypt: { '5.1.1': {}, '6.0.0': {} },
   bcryptjs: { '2.4.3': {}, '3.0.3': {} },
   bad: { '1.0.0': { scripts: { postinstall: 'exit 7' } } },
+  // A command whose file the tarball lacks.
+  ghost: { '1.0.0': { bin: { a: 'none.js' } } },
+  ghosted: { '1.0.0': { bin: { a: 'none.js' }, scripts: { postinstall: 'exit 0' } } },
+  fades: { '1.0.0': { bin: { a: 'index.js' } }, '2.0.0': { bin: { a: 'none.js' } } },
   // npm closes the cycle through two versions of each with a link.
   ca: { '1.0.0': { dependencies: { cb: '1.0.0' } }, '2.0.0': { dependencies: { cb: '2.0.0' } } },
   cb: { '1.0.0': { dependencies: { ca: '2.0.0' } }, '2.0.0': { dependencies: { ca: '1.0.0' } } },
@@ -777,6 +781,39 @@ describe('the npm command', () => {
         'node_modules/.bin/a': 'mine',
       },
       ['npm install', 'npm install', 'cat node_modules/.bin/a > seen'],
+    ],
+    ...['', ', and a script ran'].flatMap((ran): [string, Record<string, string>, string[]][] => {
+      const a = ran ? { scripts: { prepare: step('prepare') } } : {};
+      const seen = 'cat node_modules/.bin/a > seen';
+      return [
+        [
+          `a command over a directory of the user${ran}`,
+          { ...files(linked, a), 'node_modules/.bin/a/x': 'mine' },
+          ['npm install', 'npm install', seen],
+        ],
+        [
+          `a command whose file has gone since${ran}`,
+          files(linked, a),
+          ['npm install', 'rm libs/a/cli.js && npm install', 'ls node_modules/.bin > seen'],
+        ],
+        [
+          `a command of a package that lacks its file, over a file of the user${ran}`,
+          {
+            'package.json': JSON.stringify({
+              ...{ name: 'app', version: '1.0.0' },
+              dependencies: { [ran ? 'ghosted' : 'ghost']: '1.0.0' },
+            }),
+            'node_modules/.bin/a': 'mine',
+          },
+          // The next one, where scripts ran: `program-install-small-gaps`.
+          ran ? ['npm install', seen] : ['npm install', 'npm install', seen],
+        ],
+      ];
+    }),
+    [
+      'a command whose file the next version of the package lacks',
+      { 'package.json': JSON.stringify({ name: 'app', version: '1.0.0' }) },
+      ['npm install fades@1.0.0', 'npm install fades@2.0.0', 'ls node_modules/.bin > seen'],
     ],
     [
       'the command of a package below it, gone with it',

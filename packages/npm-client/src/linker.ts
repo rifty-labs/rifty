@@ -284,13 +284,25 @@ export async function linkInstallPackageBins(
   await linkBinsWith(await treeRemover(vfs, root, [], undefined), vfs, root, claims, checkpoint);
 }
 
+/** Whether a command without its file has the launcher of an earlier install: npm takes a package's own
+ * away with its old version, a directory's once it leads to nothing. */
+async function isOutdated(vfs: Vfs, binPath: string, claim: PackageBinClaim): Promise<boolean> {
+  const text = await vfs
+    .readlink(binPath)
+    .catch(() => vfs.readFileText(binPath))
+    .catch(() => '');
+  const into = `../${claim.owner}/`;
+  const isOwn = text.startsWith(into) || text.startsWith(`#!/usr/bin/env node\nimport('${into}`);
+  return isOwn && !(claim.isLink && (await vfs.exists(binPath)));
+}
+
 export async function linkBinsWith(
   remover: TreeRemover,
   vfs: Vfs,
   root: string,
   claims: readonly PackageBinClaim[],
   checkpoint: () => void | Promise<void>,
-  /** Moves what stands at a command aside, once it is replaced (`TreeUndo.vacate`). */
+  /** Moves what stands at a command aside (`TreeUndo.vacate`). */
   vacate?: (path: string) => Promise<void>,
 ): Promise<void> {
   for (const claim of claims) {
@@ -299,28 +311,27 @@ export async function linkBinsWith(
     await vfs.mkdir(binDir, { recursive: true });
     await checkpoint();
     const binPath = joinPath(binDir, claim.command);
-    // As npm: a directory's command whose file is not there leaves what stands there.
-    if (
-      claim.isLink &&
-      !(await vfs.exists(joinPath(root, claim.nodeModulesDir, claim.owner, claim.target)))
-    )
-      continue;
-    // Real npm leaves a link here: a write would go through it, into a package's own file.
-    await vacate?.(packageBinPath(claim));
-    await remover.removeFile(packageBinPath(claim));
-    await checkpoint();
     const targetPath = joinPath(root, claim.nodeModulesDir, claim.owner, claim.target);
+    // First the file: a cancel or a failure here leaves what stands at the command.
+    let hasFile = true;
     try {
       await vfs.chmod(targetPath, EXEC_MODE);
       await dropHashbangCr(vfs, targetPath);
     } catch (error) {
       const { code } = error as { code?: unknown };
-      // As npm: a command whose file the tarball lacks is no command; a directory is linked.
-      if (code === 'ENOENT') continue;
-      if (code !== 'EISDIR') throw error;
+      // As npm: a command whose file is not there is no command; a directory is linked.
+      if (code === 'ENOENT') hasFile = false;
+      else if (code !== 'EISDIR') throw error;
     } finally {
       await checkpoint();
     }
+    if (!hasFile && !(await isOutdated(vfs, binPath, claim))) continue;
+    // Real npm leaves a link here: a write would go through it, into a package's own file.
+    await vacate?.(packageBinPath(claim));
+    // Also after `vacate`, which does not look at the path where nothing stands: refuses a `.bin` that is a link.
+    await remover.removeFile(packageBinPath(claim), claim.isLink);
+    if (!hasFile) continue;
+    // No checkpoint since the removal: a cancel finds what stood there, or the link.
     try {
       await vfs.symlink(packageBinTarget(claim), binPath);
     } catch (error) {

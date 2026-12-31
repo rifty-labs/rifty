@@ -148,4 +148,44 @@ it.each(['coi', 'no-coi'] as const)("%s: the user's file at a command is back", 
   await expect(failed).rejects.toThrow(/abort/i);
   expect(controller.signal.aborted, 'the cancel landed').toBe(true);
   expect(await vfs.readFileText(launcher)).toBe('mine');
+  expect((await vfs.readdir(dirname(launcher))).map(({ name }) => name)).toEqual(['a']);
 });
+
+it.each(['chmod', 'rm'] as const)(
+  "no script to run, cancelled in the `%s` of a command: the user's file or the link is there",
+  async (operation) => {
+    const memory = createMemoryFs();
+    const fileSystem = new LinkResolvingFsSync(memory.fsSync);
+    const vfs = new LinkResolvingVfs(memory.vfs, fileSystem);
+    const files = {
+      ...project('absent'),
+      'libs/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0', bin: { a: 'cli.js' } }),
+      'libs/a/cli.js': '#!/usr/bin/env node\n',
+      'node_modules/.bin/a': 'mine',
+    };
+    for (const [path, text] of Object.entries(files)) {
+      await vfs.mkdir(dirname(`/w/${path}`), { recursive: true });
+      await vfs.writeFile(`/w/${path}`, text);
+    }
+    const launcher = '/w/node_modules/.bin/a';
+    const at = operation === 'rm' ? launcher : '/w/node_modules/a/cli.js';
+    const controller = new AbortController();
+    const cancelAfter =
+      <A extends [string, ...unknown[]]>(run: (...args: A) => Promise<void>) =>
+      async (...args: A) => {
+        await run(...args);
+        if (args[0] === at) controller.abort();
+      };
+    vfs.chmod = cancelAfter(vfs.chmod.bind(vfs));
+    vfs.rm = cancelAfter(vfs.rm.bind(vfs));
+    const failed = install({
+      ...{ vfs, cwd: '/w', runtimeTier: 'coi', onSubstitution: () => {} },
+      registry: new RegistryClient({ baseUrl: beside.origin, maxRetries: 0 }),
+      signal: controller.signal,
+    });
+    await expect(failed).rejects.toThrow(/abort/i);
+    expect(controller.signal.aborted, 'the cancel landed').toBe(true);
+    if (operation === 'rm') expect(await vfs.readlink(launcher)).toBe('../a/cli.js');
+    else expect(await vfs.readFileText(launcher)).toBe('mine');
+  },
+);

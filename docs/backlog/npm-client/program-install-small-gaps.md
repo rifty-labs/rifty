@@ -26,8 +26,11 @@ code: [packages/workbench/src/workers/npm-install-route.ts, packages/workbench/s
   the registry. Found by a review of #1712.
 - The title of a running npm in `ps`: `npm run dev -- --watch` is `npm run dev --watch` in npm, `npm run dev` here;
   `npm run dev --prefix .` is `npm run dev` in npm, `npm run dev .` here (`npmTitle`). The same review.
-- A directory with files at `node_modules/.bin/<command>`: npm 11.21.3 replaces it on the first install and leaves it when
-  up to date; rifty's install fails (`EISDIR`, `ENOTEMPTY`) and keeps the files.
+- A directory with files at `node_modules/.bin/<command>` of a package of the registry: npm 11.21.3 replaces it on the
+  first install and leaves it when up to date; rifty's install fails (`EISDIR`, `ENOTEMPTY`) and keeps the files.
+- A file of the user's at `node_modules/.bin/<command>` of a package of the registry that is up to date (npm 11.21.3,
+  2026-12-31): npm leaves it. rifty puts its link there; where the package lacks the file of the command and has an
+  install script, the second `npm install` puts the package there anew and the user's file goes, nothing in its place.
 
 ## Next
 

@@ -11,8 +11,8 @@ import { placesBelow } from './lockfile-lookup.ts';
 
 export interface TreeRemover {
   remove(path: string): Promise<void>;
-  /** A launcher, npm's record: nothing the scripts' host has to know of. */
-  removeFile(path: string): Promise<void>;
+  /** A launcher, npm's record: nothing the scripts' host has to know of. `recursive`: a directory too. */
+  removeFile(path: string, recursive?: boolean): Promise<void>;
   /** Aside, and back. */
   move(from: string, to: string): Promise<void>;
   /** The project's whole `node_modules`, for `npm ci` and an install that has made it. */
@@ -96,9 +96,9 @@ export async function treeRemover(
       await assertOurs(path);
       await rm(path);
     },
-    async removeFile(path) {
+    async removeFile(path, recursive = false) {
       await assertOurs(path);
-      await vfs.rm(at(path), { force: true });
+      await vfs.rm(at(path), { recursive, force: true });
     },
     async move(from, to) {
       await assertOurs(from);
