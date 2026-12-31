@@ -14,8 +14,15 @@ function machine(files: Record<string, string> = {}) {
   return { cwd: '/work', env, fileSystem };
 }
 
-async function child(argv: string[], file = 'bash', files = {}, extraEnv = {}) {
+async function child(
+  argv: string[],
+  file = 'bash',
+  files = {},
+  extraEnv = {},
+  watch?: (fileSystem: MemoryFsSync) => void,
+) {
   const { cwd, fileSystem } = machine(files);
+  watch?.(fileSystem);
   const commands = createShellChildCommands({
     fileSystem: () => fileSystem,
     uid: process.getuid?.(),
@@ -378,4 +385,120 @@ it.each([
   const result = await inWork(['-c', 'echo new > f; echo *.no'], extra, report);
   expect(result).toMatchObject({ status: 1, stdout: '', files: report });
   expect(result.stderr).toContain(`Not implemented: ${refusal}`);
+});
+
+/**
+ * A login bash runs its profiles, then opens its file: in the directory, by the `PATH` and with the
+ * content they left. `HOME` is the run's own directory, so the user's profiles are the row's.
+ */
+const home = { HOME: '/work' };
+const top = 'echo "top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*"\n';
+const other = 'echo "other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*"\n';
+const both = { 'build.sh': top, 'other/build.sh': other };
+const into = { '.bash_profile': 'cd other\n' };
+const empty = { 'other/keep': '' };
+const login: [string[], Files][] = [
+  [['-l', 'build.sh'], { ...into, ...both }],
+  [['--login', 'build.sh'], { ...into, ...both }],
+  [['-l', '--', 'build.sh', 'a', 'b'], { ...into, ...both }],
+  [['-l', './build.sh'], { ...into, ...both }],
+  [['-l', '/work/build.sh'], { ...into, ...both }],
+  [['-l', 'build.sh'], { ...into, 'other/build.sh': other }],
+  [['-l', 'build.sh'], { ...into, ...empty, 'build.sh': top }],
+  [['-l', './build.sh'], { ...into, ...empty, 'build.sh': top }],
+  [['-l', 'build.sh'], { ...into, ...empty }],
+  [['-l', 'd'], { ...into, 'other/d/keep': '' }],
+  [['-l', 'build.sh'], { '.bash_login': 'cd other\n', ...both }],
+  [['-l', 'build.sh'], { '.profile': 'cd other\n', ...both }],
+  [
+    ['-l', 'build.sh'],
+    {
+      '.bash_profile': 'echo bp; cd other\n',
+      '.bash_login': 'cd /\n',
+      '.profile': 'cd /\n',
+      ...both,
+    },
+  ],
+  [['-l', 'build.sh', 'x', 'y'], { '.bash_profile': 'echo "$0 $#:$*"; cd other\n', ...both }],
+  // The file is the profile's.
+  [['-l', 'build.sh'], { '.bash_profile': 'echo "echo rewritten" > build.sh\n', 'build.sh': top }],
+  [['-l', 'build.sh'], { '.bash_profile': 'rm build.sh\n', 'build.sh': top }],
+  [['-l', 'build.sh'], { '.bash_profile': 'echo "echo created" > build.sh\n', 'build.sh': null }],
+  // A bare name not in the directory: bash searches the profile's `PATH`.
+  [['-l', 'tool'], { '.bash_profile': 'PATH=$HOME/bin:$PATH\n', 'bin/tool': top }],
+  [['-l', 'tool'], { '.bash_profile': 'PATH=$HOME/bin:$PATH\n', 'bin/tool': top, tool: other }],
+  [['tool'], { '.bash_profile': 'PATH=$HOME/bin:$PATH\n', 'bin/tool': top }],
+  // What the profile ends, fails or sets.
+  [['-l', 'build.sh'], { '.bash_profile': 'echo in; exit 7\n' }],
+  [['-l', 'build.sh'], { '.bash_profile': 'echo a; return 3; cd other\n', ...both }],
+  [['-l', 'build.sh'], { '.bash_profile': 'cd /nosuch; nosuchcmd; cd other\n', ...both }],
+  [['-l', 'build.sh'], { '.bash_profile': 'exec echo replaced\n', ...both }],
+  [
+    ['-l', 'build.sh'],
+    {
+      '.bash_profile': 'set -e; cd other\n',
+      'other/build.sh': 'false; echo late\n',
+    },
+  ],
+  [['-l', 'build.sh'], { '.bash_profile': 'set -u; cd other\n', 'other/build.sh': 'echo "$u"\n' }],
+  [
+    ['-l', 'build.sh'],
+    {
+      '.bash_profile': 'export ENV=$HOME/e; cd other\n',
+      e: 'echo env\n',
+      ...both,
+    },
+  ],
+  [['-l', 'build.sh'], { '.bash_profile': 'trap "echo trap" EXIT; cd other\n', ...empty }],
+  [
+    ['-l', 'build.sh'],
+    {
+      '.bash_profile': "trap 'echo trap $?' EXIT; cd other\n",
+      'other/build.sh': 'exit 4\n',
+    },
+  ],
+  // As before: no profile, none read, not a login bash, a line.
+  [['-l', 'build.sh'], both],
+  [['--noprofile', '-l', 'build.sh'], { ...into, ...both }],
+  [['build.sh'], { ...into, ...both }],
+  [['-l', 'build.sh'], { '.bash_profile': 'export X=1\n', ...both }],
+  [['-lc', 'bash build.sh; echo "$0"', 'zero'], { ...into, ...both }],
+  // `#!/bin/bash -l`: the kernel starts `bash -l ./s`.
+  [
+    ['-c', 'chmod +x s other/s; ./s'],
+    {
+      ...into,
+      s: `#!/bin/bash -l\n${top}`,
+      'other/s': `#!/bin/bash -l\n${other}`,
+    },
+  ],
+];
+it.runIf(process.platform === 'linux').each(login.map(([argv, files]) => ({ argv, files })))(
+  'bash $argv with $files opens the file after the profiles, as bash',
+  async ({ argv, files }) => {
+    const oracle = bashAnswer('bash', argv, { ...env, ...home }, files);
+    expect(await inWork(argv, home, files)).toEqual(oracle);
+  },
+);
+
+it('a login bash reads its profile, then its file, each once', async () => {
+  const files = {
+    '/work/.bash_profile': 'cd other\n',
+    '/work/build.sh': top,
+    '/work/other/build.sh': other,
+  };
+  const reads = async (argv: string[]) => {
+    const read: string[] = [];
+    await child(argv, 'bash', files, home, (fileSystem) => {
+      const bytes = fileSystem.readFileBytesSync.bind(fileSystem);
+      fileSystem.readFileBytesSync = (path) => {
+        if (path.startsWith('/work/')) read.push(path);
+        return bytes(path);
+      };
+    });
+    return read;
+  };
+  expect(await reads(['-l', 'build.sh'])).toEqual(['/work/.bash_profile', '/work/other/build.sh']);
+  expect(await reads(['build.sh'])).toEqual(['/work/build.sh']);
+  expect(await reads(['--noprofile', '-l', 'build.sh'])).toEqual(['/work/build.sh']);
 });

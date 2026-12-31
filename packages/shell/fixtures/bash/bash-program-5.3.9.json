@@ -819,5 +819,378 @@
     "status": 0,
     "signal": null,
     "files": {}
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"cd other\\n\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"other/build.sh\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "other <build.sh> <build.sh> </work/other> 0:\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "cd other\n",
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "other/build.sh": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"--login\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"cd other\\n\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"other/build.sh\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "other <build.sh> <build.sh> </work/other> 0:\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "cd other\n",
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "other/build.sh": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"--\",\"build.sh\",\"a\",\"b\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"cd other\\n\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"other/build.sh\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "other <build.sh> <build.sh> </work/other> 2:a b\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "cd other\n",
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "other/build.sh": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"./build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"cd other\\n\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"other/build.sh\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "other <./build.sh> <./build.sh> </work/other> 0:\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "cd other\n",
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "other/build.sh": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"/work/build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"cd other\\n\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"other/build.sh\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "top </work/build.sh> </work/build.sh> </work/other> 0:\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "cd other\n",
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "other/build.sh": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"cd other\\n\",\"other/build.sh\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "other <build.sh> <build.sh> </work/other> 0:\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "cd other\n",
+      "other/build.sh": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"cd other\\n\",\"other/keep\":\"\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: build.sh: No such file or directory\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      ".bash_profile": "cd other\n",
+      "other/keep": "",
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"./build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"cd other\\n\",\"other/keep\":\"\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: ./build.sh: No such file or directory\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      ".bash_profile": "cd other\n",
+      "other/keep": "",
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"cd other\\n\",\"other/keep\":\"\"}]": {
+    "stdout": "",
+    "stderr": "bash: build.sh: No such file or directory\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      ".bash_profile": "cd other\n",
+      "other/keep": ""
+    }
+  },
+  "[\"bash\",\"-l\",\"d\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"cd other\\n\",\"other/d/keep\":\"\"}]": {
+    "stdout": "",
+    "stderr": "d: d: Is a directory\n",
+    "status": 126,
+    "signal": null,
+    "files": {
+      ".bash_profile": "cd other\n",
+      "other/d/keep": ""
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_login\":\"cd other\\n\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"other/build.sh\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "other <build.sh> <build.sh> </work/other> 0:\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_login": "cd other\n",
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "other/build.sh": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".profile\":\"cd other\\n\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"other/build.sh\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "other <build.sh> <build.sh> </work/other> 0:\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".profile": "cd other\n",
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "other/build.sh": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"echo bp; cd other\\n\",\".bash_login\":\"cd /\\n\",\".profile\":\"cd /\\n\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"other/build.sh\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "bp\nother <build.sh> <build.sh> </work/other> 0:\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "echo bp; cd other\n",
+      ".bash_login": "cd /\n",
+      ".profile": "cd /\n",
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "other/build.sh": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",\"x\",\"y\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"echo \\\"$0 $#:$*\\\"; cd other\\n\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"other/build.sh\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "build.sh 2:x y\nother <build.sh> <build.sh> </work/other> 2:x y\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "echo \"$0 $#:$*\"; cd other\n",
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "other/build.sh": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"echo \\\"echo rewritten\\\" > build.sh\\n\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "rewritten\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "echo \"echo rewritten\" > build.sh\n",
+      "build.sh": "echo rewritten\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"rm build.sh\\n\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: build.sh: No such file or directory\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      ".bash_profile": "rm build.sh\n",
+      "build.sh": null
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"echo \\\"echo created\\\" > build.sh\\n\",\"build.sh\":null}]": {
+    "stdout": "created\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "echo \"echo created\" > build.sh\n",
+      "build.sh": "echo created\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"tool\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"PATH=$HOME/bin:$PATH\\n\",\"bin/tool\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "top <tool> </work/bin/tool> </work> 0:\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "PATH=$HOME/bin:$PATH\n",
+      "bin/tool": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"tool\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"PATH=$HOME/bin:$PATH\\n\",\"bin/tool\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"tool\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "other <tool> <tool> </work> 0:\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "PATH=$HOME/bin:$PATH\n",
+      "bin/tool": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "tool": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"tool\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"PATH=$HOME/bin:$PATH\\n\",\"bin/tool\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "",
+    "stderr": "bash: tool: No such file or directory\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      ".bash_profile": "PATH=$HOME/bin:$PATH\n",
+      "bin/tool": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"echo in; exit 7\\n\"}]": {
+    "stdout": "in\n",
+    "stderr": "",
+    "status": 7,
+    "signal": null,
+    "files": {
+      ".bash_profile": "echo in; exit 7\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"echo a; return 3; cd other\\n\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"other/build.sh\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "a\ntop <build.sh> <build.sh> </work> 0:\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "echo a; return 3; cd other\n",
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "other/build.sh": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"cd /nosuch; nosuchcmd; cd other\\n\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"other/build.sh\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "other <build.sh> <build.sh> </work/other> 0:\n",
+    "stderr": "/work/.bash_profile: line 1: cd: /nosuch: No such file or directory\n/work/.bash_profile: line 1: nosuchcmd: command not found\n",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "cd /nosuch; nosuchcmd; cd other\n",
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "other/build.sh": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"exec echo replaced\\n\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"other/build.sh\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "replaced\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "exec echo replaced\n",
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "other/build.sh": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"set -e; cd other\\n\",\"other/build.sh\":\"false; echo late\\n\"}]": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1,
+    "signal": null,
+    "files": {
+      ".bash_profile": "set -e; cd other\n",
+      "other/build.sh": "false; echo late\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"set -u; cd other\\n\",\"other/build.sh\":\"echo \\\"$u\\\"\\n\"}]": {
+    "stdout": "",
+    "stderr": "build.sh: line 1: u: unbound variable\n",
+    "status": 1,
+    "signal": null,
+    "files": {
+      ".bash_profile": "set -u; cd other\n",
+      "other/build.sh": "echo \"$u\"\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"export ENV=$HOME/e; cd other\\n\",\"e\":\"echo env\\n\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"other/build.sh\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "other <build.sh> <build.sh> </work/other> 0:\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "export ENV=$HOME/e; cd other\n",
+      "e": "echo env\n",
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "other/build.sh": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"trap \\\"echo trap\\\" EXIT; cd other\\n\",\"other/keep\":\"\"}]": {
+    "stdout": "",
+    "stderr": "bash: build.sh: No such file or directory\n",
+    "status": 127,
+    "signal": null,
+    "files": {
+      ".bash_profile": "trap \"echo trap\" EXIT; cd other\n",
+      "other/keep": ""
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"trap 'echo trap $?' EXIT; cd other\\n\",\"other/build.sh\":\"exit 4\\n\"}]": {
+    "stdout": "trap 4\n",
+    "stderr": "",
+    "status": 4,
+    "signal": null,
+    "files": {
+      ".bash_profile": "trap 'echo trap $?' EXIT; cd other\n",
+      "other/build.sh": "exit 4\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"other/build.sh\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "top <build.sh> <build.sh> </work> 0:\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "other/build.sh": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"--noprofile\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"cd other\\n\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"other/build.sh\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "top <build.sh> <build.sh> </work> 0:\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "cd other\n",
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "other/build.sh": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"cd other\\n\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"other/build.sh\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "top <build.sh> <build.sh> </work> 0:\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "cd other\n",
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "other/build.sh": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"export X=1\\n\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"other/build.sh\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "top <build.sh> <build.sh> </work> 0:\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "export X=1\n",
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "other/build.sh": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-lc\",\"bash build.sh; echo \\\"$0\\\"\",\"zero\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"cd other\\n\",\"build.sh\":\"echo \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"other/build.sh\":\"echo \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "other <build.sh> <build.sh> </work/other> 0:\nzero\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "cd other\n",
+      "build.sh": "echo \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "other/build.sh": "echo \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
+  },
+  "[\"bash\",\"-c\",\"chmod +x s other/s; ./s\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"cd other\\n\",\"s\":\"#!/bin/bash -l\\necho \\\"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\",\"other/s\":\"#!/bin/bash -l\\necho \\\"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\\\"\\n\"}]": {
+    "stdout": "other <./s> <./s> </work/other> 0:\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "cd other\n",
+      "s": "#!/bin/bash -l\necho \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
+      "other/s": "#!/bin/bash -l\necho \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
+    }
   }
 }
