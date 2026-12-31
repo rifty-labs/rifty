@@ -76,6 +76,8 @@ export interface Npm {
   lockText(lock: object): string;
   /** An optional package failed: marks it and all that goes with it `inert`, and names them. */
   dropOptional(node: ArboristNode): ReadonlySet<ArboristNode>;
+  /** Its `os`, `cpu` and `libc` let npm install it here. */
+  fitsPlatform(node: ArboristNode): boolean;
 }
 
 type NpmManifest = Record<string, unknown> & {
@@ -86,6 +88,8 @@ type NpmManifest = Record<string, unknown> & {
 
 const NODE_VERSION = 'v24.16.0';
 const NPM_VERSION = '11.21.3';
+/** What npm checks `os`, `cpu` and `libc` against. */
+const PLATFORM = { cpu: 'wasm32', os: 'linux', libc: 'glibc' } as const;
 
 export function createNpm(host: NpmHost): Npm {
   const { cwd, registry } = host;
@@ -119,7 +123,7 @@ export function createNpm(host: NpmHost): Npm {
       registry,
       nodeVersion: NODE_VERSION,
       npmVersion: NPM_VERSION,
-      ...{ cpu: 'wasm32', os: 'linux', libc: 'glibc' },
+      ...PLATFORM,
       save: host.save ?? true, // the CLI's own default; Arborist alone has none
       ...host.options,
       ...(isOwn && { strictPeerDeps: false }),
@@ -158,6 +162,15 @@ export function createNpm(host: NpmHost): Npm {
       const set = npm.optionalSet(node);
       for (const gone of set) gone.inert = true;
       return set;
+    },
+    fitsPlatform(node) {
+      try {
+        npm.checkPlatform(node.package, false, PLATFORM);
+        return true;
+      } catch (error) {
+        if ((error as { code?: unknown }).code === 'EBADPLATFORM') return false;
+        throw error;
+      }
     },
   };
 }

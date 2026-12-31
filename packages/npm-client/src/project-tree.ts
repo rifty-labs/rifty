@@ -205,7 +205,7 @@ export function openProject({
           holds(opts.vfs, joinPath(opts.cwd, location), { name, version }),
       });
       copyIntegrity(tree);
-      const omissions = { dropped: packages.dropped, unread };
+      const omissions = { dropped: packages.dropped, unread, npm };
       // npm with the key would have what the command names, and save it.
       for (const name of named) {
         const edge = tree.root.edgesOut.get(name);

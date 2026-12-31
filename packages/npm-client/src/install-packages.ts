@@ -160,6 +160,7 @@ function leaveOut(
 export interface Omissions {
   readonly dropped: Dropped;
   readonly unread: ReadonlyMap<string, unknown>;
+  readonly npm: Pick<Npm, 'fitsPlatform'>;
 }
 
 /** The name and the range of `npm:<name>@<range>`. */
@@ -181,8 +182,7 @@ export function omissionOf(
   if (!to?.version) return omissions.unread.get(aliasOf(spec)?.[0] ?? name);
   const own = omissions.dropped.get(to);
   if (own !== undefined || !to.inert || seen.has(to)) return own;
-  const { cpu, os } = platformOf(to);
-  if (os || !nativeSupported({ cpu })) return undefined;
+  if (!omissions.npm.fitsPlatform(to)) return undefined;
   seen.add(to);
   for (const edge of to.edgesOut.values()) {
     if (edge.type !== 'prod' && edge.type !== 'peer') continue;

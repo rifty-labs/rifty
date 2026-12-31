@@ -83,6 +83,12 @@ export interface ArboristModules {
   readonly optionalSet: (node: ArboristNode) => ReadonlySet<ArboristNode>;
   /** Counts anew who needs what is below the node; its own flags stay. */
   readonly calcDepFlags: (node: ArboristNode, resetRoot: false) => void;
+  /** npm-install-checks': throws `EBADPLATFORM` where `os`, `cpu` or `libc` is not the given one. */
+  readonly checkPlatform: (
+    pkg: object,
+    force: false,
+    platform: { readonly cpu: string; readonly os: string; readonly libc: string },
+  ) => void;
   readonly lockKeyOrder: readonly string[];
   /** How npm writes a lock. */
   readonly stringifyNicely: (
