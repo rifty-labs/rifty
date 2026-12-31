@@ -195,8 +195,8 @@ function movesOf(base: TreeFiles, side: TreeFiles): Map<string, Move> {
 }
 
 /**
- * Files gone on both sides that one of them moved where the other has not: git stops there. By whole files
- * only; of equal ones any may have become any. What git says of directories is not foreseen.
+ * Files gone on both sides that one of them moved where the other has not: git stops there, unless it moves
+ * one after its directory. By whole files only; of equal ones any may have become any.
  */
 function movedApart([base, ours, theirs]: Sides): string[] {
   const risks: string[] = [];

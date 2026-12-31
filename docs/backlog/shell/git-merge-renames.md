@@ -23,8 +23,9 @@ What it cannot see merges path by path with 0, where git stops:
 | `a` | `a` becomes `m`, a line changed | `a` deleted | rename/delete | `m` |
 | `a` | `a` becomes `m`, a line changed | `a` becomes `n`, a line changed | rename/rename | `m` and `n` |
 | `p/LICENSE` `q/LICENSE`, equal | `p` becomes `r`, `q` deleted | `p/LICENSE` deleted | rename/delete | `r/LICENSE` |
+| `l` | `l` becomes `t` | `l` becomes `t`, new `c` equal to it | rename/rename | `c` `t` |
 
-Directories: a version of the check foretold these two from the files that moved whole. Each review found another rule of
+Directories: a version of the check foretold the first two from the files that moved whole. Each review found another rule of
 `merge-ort.c` by which git leaves the directories alone (a swap of two, one inside another, a name already taken), and there
 it refused merges git makes. Renamed and changed files need contents compared. Equal files git pairs in the order it finds
 them, partly that of a hash table (`handle_deferred_entries`); rifty stops only if no pairing of them suits both sides. A
@@ -33,14 +34,14 @@ several packages whose branches share changes.
 
 Missed, of the conflicts of renames that merge path by path (3,000 to 4,000 pairs each):
 
-| Random branches | Missed | Of them directories alone |
+| Random branches | Missed | Of them directories alone (`file location`, `directory rename split`, `implicit dir rename`) |
 |---|---|---|
 | packages with one licence and one-line `index.js` | 237 of 570 | 175 |
 | the same, both branches with some changes in common | 293 of 943 | 107 |
-| other files, changes in common | 128 of 252 | 70 |
-| all files much alike, changes in common | 270 of 696 | 78 |
-| whole files and directories moved | 234 of 1,691 | 225 |
-| directories that often change places | 236 of 1,587 | 222 |
+| other files, changes in common | 128 of 252 | 71 |
+| all files much alike, changes in common | 270 of 696 | 82 |
+| whole files and directories moved | 234 of 1,691 | 230 |
+| directories that often change places | 236 of 1,587 | 230 |
 
 The other way round, git moves a file after its directory and so settles what rifty refuses. Base `a/b/x` `a/k` `a/m`; both
 move `a/b/x` to `a/x`; ours moves `a/m` to `a/b/m`, theirs to `d/m`. Git takes ours back to `a/m`, prints `CONFLICT (file

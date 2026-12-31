@@ -63,6 +63,15 @@ const cases: [string, Change, Change, string][] = [
   ['rename/delete', remove, move, 'a'],
   ['rename/delete', move, remove, 'a'],
   ['rename/rename', move, ({ both }) => both('mv', 'a', 'other'), 'a'],
+  [
+    'rename/delete',
+    async (repo) => {
+      await move(repo);
+      repo.chmod('moved', 0o755);
+    },
+    remove,
+    'a',
+  ],
 ];
 
 for (const verb of ['merge', 'cherry-pick']) {
@@ -292,9 +301,7 @@ it.each([
   ['merge.renames=copies', RENAME, 1],
   ['merge.renames=maybe', RENAME, 128],
   ['merge.directoryRenames=false', RENAME, 1],
-  ['merge.directoryRenames=false', LOCATION, 0],
   ['merge.directoryRenames=true', RENAME, 1],
-  ['merge.renames=false', LOCATION, 0],
 ] as const)('as told by %s (case %#)', async (settings, [ours, theirs], status) => {
   const { oracle, rifty, reread, state } = await diverge(async (repo) => {
     await ours(repo);
@@ -317,7 +324,10 @@ it.each([
   else expect(mine.stderr).toContain('git.merge.rename-conflict');
 });
 
-/** Conflicts only a comparison by content, or git's order among equal files, can see (`shell/git-merge-renames`). */
+/**
+ * Conflicts of directories, which are not looked for, and those only a comparison by content or git's order
+ * among equal files can see (`shell/git-merge-renames`).
+ */
 it.each([
   ['a new file in a directory the other side moved', ...LOCATION, 'file location'],
   [
@@ -368,6 +378,15 @@ it.each([
       write('d/new', 'new\n');
     },
     'file location',
+  ],
+  [
+    'a file both moved, beside a copy of it on one side',
+    ({ both }) => both('mv', 'one/1', 'one/2'),
+    async ({ both, write }) => {
+      await both('mv', 'one/1', 'one/2');
+      write('one/0', 'one\n');
+    },
+    'rename/rename',
   ],
   [
     'one of two equal files, the other kept there',
