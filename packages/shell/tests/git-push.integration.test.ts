@@ -286,6 +286,15 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
         .git('config', 'remote.pushDefault', 'two'),
     [p(), ['config', 'branch.main.pushRemote', 'three'], ONE, p()],
   ],
+  'branch.<name>.pushRemote in .git/config.worktree, beside the push lines of origin': [
+    (r, up) => {
+      r.git('remote', 'add', 'fork', up.dir).git('config', 'push.default', 'current');
+      r.git('config', 'remote.origin.push', 'refs/heads/main:refs/heads/live');
+      r.git('config', 'extensions.worktreeConfig', 'true');
+      r.write('.git/config.worktree', '[branch "main"]\n\tpushRemote = fork\n');
+    },
+    [p(), ['config', 'extensions.worktreeConfig', 'false'], ONE, p()],
+  ],
   'the address a remote has for pushes': [
     (r, up) =>
       r.git('config', 'remote.origin.url', '/x').git('config', 'remote.origin.pushurl', up.dir),
@@ -479,6 +488,21 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
       expect(rifty).toEqual(git);
     });
   }
+
+  // git also says `error: key does not contain a section` for it, which rifty does not.
+  it('a pushRemote before any header of .git/config.worktree is in no section', async () => {
+    const setup = (r: Repo, up: Repo) => {
+      r.git('remote', 'add', 'fork', up.dir).git('config', 'push.default', 'current');
+      r.git('config', 'remote.origin.push', 'refs/heads/main:refs/heads/live');
+      r.git('config', 'extensions.worktreeConfig', 'true');
+      const config = join(r.dir, '.git/config');
+      writeFileSync(config, `${readFileSync(config, 'utf8')}[branch "main"]\n`);
+      r.write('.git/config.worktree', 'pushRemote = fork\n');
+    };
+    const { git, rifty } = await both(setup, [p()]);
+    const sent = ({ refs, there }: typeof git) => ({ refs, there });
+    expect(sent(rifty)).toEqual(sent(git));
+  });
 
   it.each([
     ['main', 'main -> main'],

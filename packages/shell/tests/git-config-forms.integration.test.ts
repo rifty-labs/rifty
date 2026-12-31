@@ -287,3 +287,30 @@ it('conflicting actions, bad names and missing operands fail before a write', as
   );
   expect(rifty).toEqual(git);
 });
+
+it('extensions.worktreeConfig: .git/config.worktree after .git/config, -c after both; written: .git/config', async () => {
+  const { git, rifty } = await session(
+    (r) => {
+      r.git('config', 'extensions.worktreeConfig', 'true').git('config', 'core.hooksPath', 'local');
+      r.write('.git/config.worktree', '[core]\n\thooksPath = custom\n');
+    },
+    [
+      ['config', 'core.hooksPath'],
+      ['config', '--get-all', 'core.hooksPath'],
+      ['config', '--show-origin', 'core.hooksPath'],
+      ['config', '--show-origin', '--get-all', 'core.hooksPath'],
+      ['config', '--local', '--get-all', 'core.hooksPath'],
+      ['config', '--list', '--show-origin'],
+      ['-c', 'core.hooksPath=once', 'config', '--show-origin', '--get-all', 'core.hooksPath'],
+      ['config', 'core.hooksPath', 'written'],
+      ['config', 'core.hooksPath'],
+      ['config', 'extensions.worktreeConfig', 'false'],
+      ['config', '--get-all', 'core.hooksPath'],
+      ['config', 'extensions.worktreeConfig', 'maybe'],
+      ['config', 'core.hooksPath'],
+    ],
+    'sub',
+    clean,
+  );
+  expect(rifty).toEqual(git);
+});
