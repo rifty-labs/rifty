@@ -77,6 +77,8 @@ it.each([
   ['page', '/npm/open/-/open-1.0.0.tgz'],
   ['page', '/npm/@acme/open/-/@acme/open-1.0.0.tgz'],
   ['page', '/npm/@acme%2fopen/-/open-1.0.0.tgz'],
+  ['page', '/group/-/packages/npm/open/-/open-1.0.0.tgz'],
+  ['page', '/group/-/open/-/open-1.0.0.tgz'],
 ])('the archives of registryOrigin: %s asks %s', async (who, path) => {
   const registry = await mirrorRegistry(mirror.registryUrl);
   // An alias: the project's name of the package is not the address's.

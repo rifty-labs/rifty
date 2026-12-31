@@ -26,9 +26,9 @@ function addressOf(text: string, setting: string): Address {
     : { url };
 }
 
-/** An archive not at the root of its host: `/<path>/<package>/-/<file>`. */
+/** An archive not at the root of its host: `/<path>/<package>/-/<file>`; the path may have `/-/` too. */
 const isUnderPath = (pathname: string) =>
-  /.\/-\//.test(pathname) && !/^\/(?:@[^/]+\/)?[^/]+\/-\//.test(pathname);
+  /.\/-\//.test(pathname) && !/^\/(?:@[^/]+\/)?[^/]+\/-\/(?!.*\/-\/)/.test(pathname);
 
 export function projectRegistry(
   config: NpmSettings,
