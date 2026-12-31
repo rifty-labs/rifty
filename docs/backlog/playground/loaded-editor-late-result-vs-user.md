@@ -25,6 +25,12 @@ PR #1503. Reproduced there in vitest over the editor core:
 - the same diff asked for twice, answers in reverse order: the older bytes stay (order at the core's boundary;
   not seen from the real transport).
 
+Reproduced in Chromium (H05 probe, main 7b613412fa; same hold as `tests/e2e/editor-tab-late-read.spec.ts`): Project Files
+starter, editor loaded, `workspace.css` tab closed; the owner's `workbench:project-vfs-read-file` for `workspace.css`
+held at the page's `postMessage`, `workspace.css` clicked in the tree, then `project.json` — it is in front; the held
+read let go: once its answer reaches the page `workspace.css` is in front. A request asked for before the load is
+cancelled by one after it (H05); both after the load is this item.
+
 The simple rule does not fit here as it is: two quick clicks in the tree would open only the second file, and
 closing an unrelated tab would lose the tab of a file being renamed. A pick should send the late tab behind, a
 close of the same tab should drop it, a repeat should replace the earlier request.
