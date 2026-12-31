@@ -128,7 +128,8 @@ function readHunk(lines: readonly string[], at: number) {
   let last = at;
   while (old < hunk.oldLines || now < hunk.newLines) {
     const line = lines[++last] ?? '';
-    const op = line[0];
+    // An empty line of context, without its space: `diff.suppressBlankEmpty`, editors.
+    const op = line === '' && last < lines.length ? ' ' : line[0];
     if (hunk.lines.length > 0 && endMark.test(line) && !endMark.test(lines[last - 1] as string)) {
       noNewline = true;
       continue;
@@ -235,11 +236,11 @@ function sectionsOf(text: string): Section[] {
     }
     const next = lines[i + 1] ?? '';
     const sole = /^(new|deleted) file mode ([0-7]{6})\r?$/.exec(line);
-    const from = /^(rename|copy) from (.*?)\r?$/.exec(line);
-    const to = /^(rename|copy) to (.*?)\r?$/.exec(next);
+    const from = /^(rename|copy) from ([^\r]+)\r?$/.exec(line);
+    const to = /^(rename|copy) to ([^\r]+)\r?$/.exec(next);
     if (sole && (current.sole ?? sole[1]) === sole[1]) {
       current.sole = sole[1] as 'new' | 'deleted';
-      if (sole[1] === 'new' && sole[2] === '100755') current.exec = true;
+      current.exec = sole[1] === 'new' && sole[2] === '100755';
       // A link, a submodule.
       if (!/^100(644|755)$/.test(sole[2] as string)) current.refused ??= 'mode';
     } else if (from && from[1] === to?.[1] && !current.moved) {
@@ -253,7 +254,7 @@ function sectionsOf(text: string): Section[] {
     } else if (/^(Binary files .* differ|GIT binary patch)$/.test(line)) {
       current.refused ??= 'binary';
       ended = true;
-    } else if (/^(--- |(old|new|deleted) |rename |copy )/.test(line)) {
+    } else if (/^(--- |\+\+\+ |(old|new|deleted) |rename |copy )/.test(line)) {
       // Half of a pair, or not as git writes it: git stops, whose ever it is.
       throw refusal('format');
     } else if (!unread.test(line)) {
@@ -325,7 +326,7 @@ export function readPatch(patch: Uint8Array, cwd: string): PatchFile[] {
       file.refused === 'mode' ||
       file.refused === 'binary';
     const none = file.sole === 'new' ? 'oldLines' : 'newLines';
-    if (!changes || (file.sole && file.hunks.some((hunk) => hunk[none] > 0)))
+    if (!changes || (file.sole && (file.moved || file.hunks.some((hunk) => hunk[none] > 0))))
       throw refusal(file.refused ?? 'format');
     const names = file.moved ?? [file.oldPath, file.newPath];
     if (names.every((name) => name === null)) throw refusal('path');
