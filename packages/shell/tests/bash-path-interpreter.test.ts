@@ -348,12 +348,14 @@ describe.runIf(process.platform === 'linux')('a PATH hit whose interpreter does 
     }
   });
 
-  // No search: a name with `/` is told as by sh (compat «Running a file»), bash 126 after `bash: `.
+  // No search: a name with `/` is told as by sh (compat «Running a file»), bash 126 after `bash: `;
+  // with CRLF as bash.
   it('a name with a slash', async () => {
+    const args = ['-c', './first/pick a'];
+    await same('slash, crlf', { 'first/pick': [CRLF, 0o755] }, [['bash', ...args]]);
     const tree: Files = { ...AROUND, 'first/pick': [FIRST.absent!, 0o755] };
     const live = host(tree);
     try {
-      const args = ['-c', './first/pick a'];
       const said =
         './first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n';
       const answer = recorded('slash|bash -c ./first/pick a', () => live.run('bash', args));

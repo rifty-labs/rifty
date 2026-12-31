@@ -25,13 +25,13 @@ bash 5.3.9 beside rifty: rows `declared: …` and `a name with a slash` of
 - **A literal `~` of `PATH`** (`PATH='~/bin':second:/bin`), `pick` in a directory named `~`: bash reads
   `HOME` there and runs `second/pick`; rifty stops at the broken `~/bin/pick`, 126, or runs the good
   one. The other half, a file in `$HOME/bin` not found: `path-tilde-search` of #2238.
-- **An interpreter that is a script of the project (`#!/work/interp`) or a command of rifty
-  (`#!/bin/cat`, `#!/usr/bin/basename`)**: Linux runs it; rifty says `bad interpreter: No such file or
-  directory`, 126. Other commands of rifty as interpreter are not measured.
+- **`#!/work/interp` (a script of the project), `#!/bin/cat`, `#!/usr/bin/basename`**: Linux runs the
+  interpreter; rifty says `bad interpreter: No such file or directory`, 126. Others are not measured.
 - **`which` of `echo`, `printf`, `pwd`, `true`, `false`, `cd`, `kill`** with a broken file of that name in
   `first`: Linux's `which` prints `first/echo`, rifty's the name `echo`; `env which echo` the same.
-- **`./first/pick a`, its interpreter absent**: bash says `bash: ./first/pick: … bad interpreter: …`, 126;
-  rifty the same without `bash: `, 127.
+- **`bash -c './first/pick a'`, `#!/usr/bin/no-such-interp`**: bash says `bash: ./first/pick: … bad
+  interpreter: …`, 126; rifty the same without `bash: `, 127. `#!/bin/bash` with CRLF: as bash. In a
+  bash file it is not measured.
 
 ## Challenge
 

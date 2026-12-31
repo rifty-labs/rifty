@@ -1778,5 +1778,10 @@
     "stdout": "first/echo\nfirst/printf\nfirst/pwd\nfirst/true\nfirst/false\nfirst/cd\nfirst/kill\n",
     "stderr": "",
     "status": 0
+  },
+  "slash, crlf|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
   }
 }
