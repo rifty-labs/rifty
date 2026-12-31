@@ -259,6 +259,24 @@ describe('applyEdits: lines', () => {
     }
     expect(applied).toEqual(expected);
   });
+  it('of a replaced range stand when the program’s `slice` gives no line end', () => {
+    const edits: EsmEdit[][] = [[{ start: 0, end: 5, text: 'x' }]];
+    const expected = applyEdits('a\r\nb\nc', edits);
+    expect(expected.body).toBe('x\r\n\nc');
+    const { slice } = String.prototype;
+    let applied: typeof expected;
+    try {
+      String.prototype.slice = function (start, end) {
+        const text = Reflect.apply(slice, this, [start, end]) as string;
+        return text === '\n' || text === '\r\n' ? '' : text;
+      };
+      applied = applyEdits('a\r\nb\nc', edits);
+    } finally {
+      String.prototype.slice = slice;
+    }
+    expect(applied.body).toBe(expected.body);
+    expect(applied).toEqual(expected);
+  });
 });
 
 describe('applyEdits: ranges', () => {

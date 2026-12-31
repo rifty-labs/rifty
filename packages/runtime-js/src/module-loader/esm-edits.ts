@@ -273,7 +273,7 @@ class Output {
       this.generated(text.slice(call));
     }
     this.advance(to, () => {
-      const end = this.text.slice(this.endStart, this.endStop);
+      const end = apply(slice, this.text, [this.endStart, this.endStop]) as string;
       this.separate(end);
       this.put(end, '');
       this.afterCR = end === '\r';

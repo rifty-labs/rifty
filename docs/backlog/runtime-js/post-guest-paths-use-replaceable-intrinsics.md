@@ -185,8 +185,8 @@ there (in-process, SDK, isolate = Node). `ERR_INVALID_ARG_TYPE` (`internal/node-
 with `Object.assign`, `Object.is`, `JSON.stringify`.
 
 That wrapper is a defect of its own: rifty's code in the guest's realm, on the way of every module's text, calls a live
-`Function.prototype.call` (2026-12-31, PR #2032: with the wrapper installed before the loader, a guest's `call` that edits
-a returned string changed an imported module's export from `x` to `y`; through the loader in Node, not in a browser).
+`Function.prototype.call` (2026-12-31, PR #2032: a guest's `call` that edits a returned string changed an imported module's
+export from `x` to `y`, the wrapper installed before the loader or after; through the loader in Node, not in a browser).
 
 Module text (2026-12-31, main `144322d75d`, Node v24.16.0, found in PR #2032). The loader decodes every module file with
 the live `TextDecoder.prototype.decode` (`module-loader/resolved-module-read.ts` `moduleTexts`). Node asks it for

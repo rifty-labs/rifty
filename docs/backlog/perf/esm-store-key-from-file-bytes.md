@@ -15,7 +15,8 @@ has just decoded that source from the file's bytes. PR #2032 handed the client t
 the key stayed the same.
 
 Gain, quiet machine, `26d0afa558` against its merge base `3630822f26`, COI Workbench, 10 interleaved pairs, medians
-(the head also found line ends without a pattern, about 3 of its 17 ms of CPU; that part stayed):
+(the head also found line ends without a pattern; that part stayed). CPU, in Node on a loaded server: about 14 ms of the
+encoding and its surrogate check, about 3 ms of the line ends:
 
 | row | difference | pairs won |
 |---|---:|---:|
@@ -43,10 +44,11 @@ A hint given only before any guest code gains nothing for `pnpm.mjs`: `bin/pnpm.
 
 Can the key be made without encoding the text again, and stay the key of the very text the plan is made of?
 
-Whatever is tried has to meet, from the three cases:
+If the key is made of the file's bytes, it has to meet, from the three cases:
 
-- the text comes from rifty's own code, with intrinsics captured before guest code, on state no program gets, and that code
-  is the same in every host; a program's own `decode` is still heard for `import`, as in Node;
-- proof of the gain is a count in a browser, on the product's path, of the loads whose key was made of the file's bytes.
+- the bytes make a key only for a text that rifty's own code made of them, with intrinsics captured before guest code, on
+  state no program gets, that code the same in every host; a text of a program's own `decode`, heard for `import` as in
+  Node, is keyed by itself;
+- proof of the gain is a count in a browser, on the product's path, of the loads whose source was not encoded for the key.
   Rows in Node do not see the wrapper of case 3: they were all green, «no source encoded» among them, with no hint given
   in the product's order.
