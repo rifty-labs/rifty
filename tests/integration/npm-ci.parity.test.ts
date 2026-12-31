@@ -356,6 +356,25 @@ it('runs the scripts of packages, then of the project, all of them every time', 
   }
 });
 
+it.each(['npm install', 'npm ci'])(
+  "a project script's banner is redacted as npm's, and with json not on stdout: %s",
+  async (line) => {
+    const scripts = { postinstall: 'true https://demo:example@example.invalid/archive' };
+    const files =
+      line === 'npm ci' ? await locked({ scripts }) : { 'package.json': manifest({ scripts }) };
+    const banner = ({ output }: Outcome) => output.match(/^> .*$/gm);
+    for (const [npmrc, words] of [
+      ['', line],
+      ['json=true\n', `${line} 2>/dev/null`],
+    ]) {
+      const given = { ...files, '.npmrc': npmrc! };
+      const [real, ours] = [await npm(given, words!), await rifty(given, words!)];
+      expect([real.code, ours.code], ours.output).toEqual([0, 0]);
+      expect(banner(ours), ours.output).toEqual(banner(real));
+    }
+  },
+);
+
 it('a script that fails ends it with that code and leaves no package', async () => {
   const files = await locked({ dependencies: { broken: '1.0.0', plain: '1.0.0' } });
   const [real, ours] = [await npm(files, 'npm ci'), await rifty(files, 'npm ci')];

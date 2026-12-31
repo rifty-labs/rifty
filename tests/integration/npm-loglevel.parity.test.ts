@@ -318,7 +318,9 @@ const ROWS: readonly (readonly [
 ];
 
 const SCRIPTS = { t: 'echo hi', pret: 'echo pre', postt: 'echo post' };
-const BANNER_ROWS: readonly (readonly [line: string, manifest: object])[] = [
+const SECRET = 'https://demo:example@example.invalid/archive';
+const TOKEN = `npm_${'a1B2'.repeat(9)}`;
+const BANNER_ROWS: readonly (readonly [line: string, manifest: object, setting?: Setting])[] = [
   ['npm run t', { name: 'pkg', version: '1.0.0', scripts: SCRIPTS }],
   ['npm run t', { scripts: SCRIPTS }],
   ['npm run t', { name: 'pkg', scripts: SCRIPTS }],
@@ -331,15 +333,47 @@ const BANNER_ROWS: readonly (readonly [line: string, manifest: object])[] = [
   ['npm run t', { scripts: { t: 'npm run u', u: 'echo in' } }],
   ['npm test', { name: 'pkg', version: '1.0.0', scripts: { test: 'echo hi' } }],
   ['npm start', { name: 'pkg', version: '1.0.0', scripts: { start: 'echo hi; exit 3' } }],
+  // npm's `json`, from any source, sends it to stderr: stdout is the script's alone.
+  ['npm run t', { name: 'pkg', version: '1.0.0', scripts: SCRIPTS }, { npmrc: 'json=true\n' }],
+  [
+    'npm run t',
+    { name: 'pkg', version: '1.0.0', scripts: SCRIPTS },
+    { env: { npm_config_json: 'true' } },
+  ],
+  [
+    'npm run t --no-json',
+    { name: 'pkg', version: '1.0.0', scripts: SCRIPTS },
+    { npmrc: 'json=true\n' },
+  ],
+  // npm redacts what it prints, word by word (`@npmcli/redact` `redactLog`).
+  [`npm run t -- ${SECRET}`, { name: 'pkg', version: '1.0.0', scripts: { t: 'true' } }],
+  ['npm run t', { scripts: { t: `true ${SECRET}`, pret: `true --url=${SECRET}` } }],
+  [
+    'npm run t',
+    {
+      scripts: {
+        t: [
+          'true git+https://demo:example@example.invalid/x.git',
+          'https://:example@example.invalid https://demo%40x:ex%40mple@example.invalid',
+          'https://token@example.invalid https://demo:@example.invalid',
+          `"${SECRET}" '${SECRET}'`,
+          `${TOKEN} 0f8e3c1a-9b2d-4c5e-8f7a-1b2c3d4e5f60`,
+        ].join(' '),
+      },
+    },
+  ],
 ];
 
 /** What `npm run` prints of its own is npm's, byte for byte. */
-it.each(BANNER_ROWS)('script banner: %s %j', async (line, manifest) => {
-  const setting = { manifest: JSON.stringify(manifest) };
-  const [node, ours] = await Promise.all([npm(line, setting), rifty(line, setting)]);
-  expect(node.stdout + node.stderr).toContain('\n> ');
-  expect(ours).toEqual(node);
-});
+it.each(BANNER_ROWS.map(([line, manifest, setting = {}]) => [line, manifest, setting] as const))(
+  'script banner: %s %j %j',
+  async (line, manifest, given) => {
+    const setting = { ...given, manifest: JSON.stringify(manifest) };
+    const [node, ours] = await Promise.all([npm(line, setting), rifty(line, setting)]);
+    expect(node.stdout + node.stderr).toContain('\n> ');
+    expect(ours).toEqual(node);
+  },
+);
 
 describe('npm loglevel', () => {
   it.each(ROWS)('%s %j', async (line, setting, code, stdout, stderr) => {
