@@ -426,3 +426,49 @@ test('an echo is behind its ask by more than 5 s of frames: the page keeps its e
   await tell(tab, 'later');
   expect(await Promise.all([answer, other])).toEqual([`200 ${'.'.repeat(12)}`, '200 other']);
 });
+
+// Its Worker lives and says nothing for 5 s while the page's clock runs: the ear is given up, and what is
+// open on it hears no more. Its servers may live on, so nobody else would end it.
+for (const [server, echoes] of [
+  ['dead', 1],
+  ['dead', 0],
+  ['alive', 1],
+  ['alive', 0],
+] as const)
+  test(`the ear is silent after ${echoes} echoes, the server is ${server}: every open request ends, the next is answered`, async ({
+    page,
+  }) => {
+    test.setTimeout(40_000);
+    const warnings: string[] = [];
+    page.on('console', (message) => {
+      if (message.text().includes('[rifty/net]')) warnings.push(message.text());
+    });
+    const tab = await setUp(page);
+    await serve(
+      tab,
+      `serveSiblingRealms(${PORT + 1}, async () => {
+        said.postMessage('other ran');
+        await told;
+        return new Response('other');
+      });`,
+      'other',
+    );
+    await bridge(page, PORT + 1);
+    const other = ask(page, 'GET', undefined, PORT + 1);
+    await expect.poll(() => ran(tab)).toEqual(['other ran']);
+    await gate(page, 'hold', 'echo');
+    const own = ask(page, 'POST', ' a=1');
+    await expect.poll(() => gate(page, 'came', 'echo')).toBeGreaterThanOrEqual(2);
+    if (server === 'dead') await kill(tab);
+    if (echoes === 1) await gate(page, 'releaseThrough', 'echo');
+    await expect.poll(() => warnings.length, { timeout: 20_000 }).toBe(1);
+    expect(warnings[0]).toContain('silent for 5 s');
+    expect(await Promise.all([own, other])).toEqual([
+      expect.stringMatching(/^502 .*socket hang up/),
+      expect.stringMatching(/^502 .*socket hang up/),
+    ]);
+    // The POST is not sent again.
+    expect(await ran(tab)).toEqual(['other ran', 'ran']);
+    await tell(tab, 'answer');
+    expect(await ask(page, 'GET', undefined, PORT + 1)).toBe('200 other');
+  });
