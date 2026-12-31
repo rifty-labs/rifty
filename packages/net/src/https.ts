@@ -141,8 +141,7 @@ function defineServer(): HttpServerConstructor {
   let agent: Agent | undefined;
   proto[serveRequest] = function servePage(request) {
     if (!isPageRequest(request)) return NetServer.prototype[serveRequest].call(this, request);
-    // Chromium's connections to a host: a request goes again at most once more than it keeps of them.
-    agent ??= new Agent({ keepAlive: true, maxFreeSockets: 6 });
+    agent ??= new Agent({ keepAlive: true });
     // The certificate is taken as it is: the user opens their own project.
     const to = { host: 'localhost', port: this._handle?.port ?? 0, rejectUnauthorized: false };
     return askTlsForPage(to, request, agent, (options) => ask(options as HttpsRequestOptions));

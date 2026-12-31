@@ -4,7 +4,7 @@
  */
 import { Response } from '@riftydev/io/internal/web-classes';
 import type { ClientRequest, ClientResponse } from './http/client.ts';
-import type { HttpsAgent } from './https-agent.ts';
+import { HttpsAgent } from './https-agent.ts';
 import { type PortAnswer, type PortRequest, headerIn } from './port-exchange.ts';
 
 /** Of the connection between that client and the server, not of the page's. */
@@ -17,8 +17,8 @@ export const isPageRequest = ({ target, headers }: PortRequest): boolean =>
 /** A connection that ended, as a socket here tells it: Chromium's `ERR_CONNECTION_RESET` and `_CLOSED`. */
 const ENDED = new Set(['ECONNRESET', 'EPIPE']);
 
-/** Chromium's `kMaxRetryAttemptsOnConnectionErrors` (`http_network_transaction.cc`). */
-const MOST_RESENT = 50;
+/** Chromium's connections to a host (`client_socket_pool_manager.cc`), the used ones a request can meet. */
+const CONNECTIONS = 6;
 
 type To = { readonly host: string; readonly port: number; readonly rejectUnauthorized?: boolean };
 type Ask = (options: object) => ClientRequest;
@@ -44,8 +44,9 @@ export async function askTls(
 }
 
 /**
- * A page's, asked as Chromium does (`ShouldResendRequest`): on a connection used before that ends without
- * a byte of the answer it goes again, a `POST` too. A server lets an idle connection go as a request comes.
+ * A page's, asked as Chromium does: on a connection used before that ends without a byte of the answer it
+ * goes again, a `POST` too. A server lets an idle connection go as a request comes. Chromium's rarer cases
+ * (`ShouldResendRequest`): `docs/backlog/net/preview-resend-rare-ends.md`.
  */
 export async function askTlsForPage(
   to: To,
@@ -56,7 +57,9 @@ export async function askTlsForPage(
   // A page's upload is whole before it goes out (`cross-realm/preview-port.ts`): it can go again.
   const body = request.body && new Uint8Array(await new Response(request.body).arrayBuffer());
   for (let resent = 0; ; resent += 1) {
-    const { client, response } = open(to, request, agent, ask);
+    // The pool has as many as were busy at once, and other requests give theirs back: then one of its own.
+    const from = resent < CONNECTIONS ? agent : new HttpsAgent({ keepAlive: true });
+    const { client, response } = open(to, request, from, ask);
     let heard = false;
     client.once('socket', ((socket: { once(event: 'data', listener: () => void): void }) =>
       socket.once('data', () => {
@@ -68,7 +71,7 @@ export async function askTlsForPage(
       return answered(await response, request.method);
     } catch (error) {
       const ended = ENDED.has((error as { code?: string }).code ?? '');
-      if (!ended || !client.reusedSocket || heard || resent === MOST_RESENT) throw error;
+      if (!ended || !client.reusedSocket || heard) throw error;
     }
   }
 }
