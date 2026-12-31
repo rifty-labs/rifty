@@ -8,7 +8,7 @@ import {
   signalName,
   signalNames,
 } from '@riftydev/io';
-import { asyncContext, runInFrame } from '@riftydev/io/internal';
+import { asyncContext, enterTurn, runInFrame } from '@riftydev/io/internal';
 import type { IpcFrame, SignalOutcome } from '@riftydev/kernel';
 import { assertGuestAlive, isIgnoredByDefault, signalBit } from '@riftydev/kernel/internal';
 import { readByLoop } from '../internal/event-loop-keepalive.ts';
@@ -148,16 +148,11 @@ export interface ProcessSignalsHost {
 const signalsOf = new WeakMap<object, ProcessSignals>();
 
 /**
- * The terminal's signal to a `process` whose children this realm signals itself: `toChildren` runs
- * right after its listener (thrown or not), as `SignalDelivery.tree` has it: a supervisor hears the
- * signal before it sees a child end.
+ * Runs `process`'s listeners of `signal` as a turn, now: a child the same key ended is seen to end in a
+ * later one. Not `receive`: that end may have been all that held the loop.
  */
-export function raiseGroupSignal(
-  process: object,
-  signal: SignalName,
-  toChildren: () => void,
-): void {
-  signalsOf.get(process)?.raise(signal, toChildren);
+export function hearSignal(process: object, signal: SignalName): void {
+  enterTurn(() => signalsOf.get(process)?.hear(signal));
 }
 
 /** A NodeProcess's signals: what it sends, what its listeners take, the default action. */
@@ -183,7 +178,7 @@ export class ProcessSignals {
     signalsOf.set(host.process, this);
     this.kill = createKill({
       ownPid: () => (host.isThread() ? null : host.process.pid),
-      raise: (signal) => this.raise(signal),
+      raise: (signal) => this.#raise(signal),
       send: (pid, signal) => host.table().signal(pid, signal),
     });
   }
@@ -192,14 +187,14 @@ export class ProcessSignals {
   receive(signal: SignalName, pid?: number, dying?: true): void {
     if (pid !== undefined) this.#host.table().signalHosted(pid, signal, dying);
     else {
-      const emit = (): void => this.#emit(signal);
+      const emit = (): void => this.hear(signal);
       // Kept by an idle loop that goes on: Node's poll reads it after the timers due by then.
       readByLoop(emit, () => afterDueTimers(emit));
     }
   }
 
   /** Caught when sent, as in Node: nothing happens if its last listener has gone since. */
-  #emit(signal: SignalName): void {
+  hear(signal: SignalName): void {
     emitSignal(this.#host.process, signal, this.#framesNow());
   }
 
@@ -234,27 +229,15 @@ export class ProcessSignals {
     });
   }
 
-  raise(signal: SignalName, toChildren?: () => void): void {
-    const caught = catches(this.#host.process, signal);
-    // One nobody hears waits too when children follow: the signal before it may be on its way to them.
-    if (!caught && (!toChildren || !isIgnoredByDefault(signal))) {
+  #raise(signal: SignalName): void {
+    if (!catches(this.#host.process, signal)) {
       // Node writes at its own `kill` of itself, and not at `abort`.
       if (!isIgnoredByDefault(signal)) endCoverage(this.#host.process);
-      try {
-        this.#defaultAction(signal);
-      } finally {
-        toChildren?.();
-      }
+      this.#defaultAction(signal);
       return;
     }
     // As Node's, it waits for the event loop, and the loop does not wait for it.
-    setTimeout(() => {
-      try {
-        if (caught) this.#emit(signal);
-      } finally {
-        toChildren?.();
-      }
-    }, 0).unref();
+    setTimeout(() => this.hear(signal), 0).unref();
   }
 
   #defaultAction(signal: SignalName): void {

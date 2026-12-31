@@ -16,8 +16,10 @@ import {
   assertProjectCommand,
   awaitDrain,
   captureNodeProcessGlobals,
+  catchesSignal,
   classifyNodeInvocation,
   exitNodeProcessAfterJobs,
+  hearSignal,
   installConsole,
   isNodeProcessExiting,
   nodeEvalEntryOptions,
@@ -25,7 +27,6 @@ import {
   onNodeProcessEnd,
   openCommandHttp,
   openCommandStdio,
-  raiseGroupSignal,
   runNodeEntry,
   setDefaultProcessOutputSink,
   takeUnhandledRejection,
@@ -82,6 +83,9 @@ interface CommandHooks {
   /** The servers and connections of one `node`; absent without net, where none can listen. */
   readonly openProgramNet?: NoCoiNet['openProgramNet'];
 }
+
+/** rifty's own, before a program can replace it: Node's default action where nothing listens. */
+const { kill } = riftyProcess;
 
 const HostPromise = Promise;
 
@@ -185,25 +189,30 @@ export async function runNoCoiProjectCommand(
     let evaluating = true;
     // Ended while suspended there.
     let cutShort = false;
-    // A terminal's key reaches the whole group: this process, then its children and theirs.
-    const toGroup = (sent: SignalName): void => {
-      // Those of now: one its listener starts, to clean up, did not get the key.
-      const signalChildren = invocation.childrenInGroup();
-      const toChildren = (): void => signalChildren(sent);
+    const take = (sent: SignalName): void => {
+      // Node: an exiting process runs no signal listener (its 'exit' jobs may still run).
+      if (isNodeProcessExiting(riftyProcess)) return;
       try {
-        // Node: an exiting process runs no signal listener (its 'exit' jobs may still run).
-        if (isNodeProcessExiting(riftyProcess)) toChildren();
-        else raiseGroupSignal(riftyProcess, sent, toChildren);
+        kill(riftyProcess.pid, sent);
       } catch {
         // No listener: the process ended there, as Node's, without `'exit'`. What is left of an
         // entry suspended there may run before `onNodeProcessEnd` looks.
         cutShort = evaluating;
       }
     };
-    // Stop is Ctrl-C.
-    const abort = (): void => toGroup('SIGINT');
+    // Stop is a terminal's Ctrl-C, to the whole group at once: its children, theirs, then this
+    // process, in the same turn: a supervisor hears it before it sees its child end.
+    const abort = (): void => {
+      invocation.signalChildren('SIGINT');
+      if (!isNodeProcessExiting(riftyProcess) && catchesSignal(riftyProcess, 'SIGINT'))
+        hearSignal(riftyProcess, 'SIGINT');
+      else take('SIGINT');
+    };
     ctx.signal?.addEventListener('abort', abort, { once: true });
-    const leaveForeground = ctx.foreground?.join(toGroup);
+    const leaveForeground = ctx.foreground?.join((sent) => {
+      invocation.signalChildren(sent);
+      take(sent);
+    });
     try {
       riftyProcess.env = { ...ctx.env };
       riftyProcess.argv = [riftyProcess.execPath, ...argv];

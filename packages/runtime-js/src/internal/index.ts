@@ -48,7 +48,7 @@ export { captureInvocationEnvironment } from './loader-environment.ts';
 export { captureHeldPorts } from './message-port-ref.ts';
 export { captureSubmittedIo } from '../builtins/fs-io-submitted.ts';
 export { captureDatagramSockets } from '../builtins/node-sockets/index.ts';
-export { raiseGroupSignal } from '../builtins/process-kill.ts';
+export { catches as catchesSignal, hearSignal } from '../builtins/process-kill.ts';
 export { isDetachedChild } from './detached-children.ts';
 export { captureTimerBoundary, clearTimersSince } from '../builtins/timers.ts';
 export { ref, unref } from './event-loop-keepalive.ts';
