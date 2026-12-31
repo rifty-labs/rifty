@@ -20,6 +20,9 @@ ${exported} [
   ['missing', () => evaluate("import('./nope.mjs')").catch((e) => e.code)],
   ['syntax', () => { try { evaluate("import x from './dep.mjs'"); } catch (e) { return e.name + ': ' + e.message; } }],
   ['not text', () => { const o = {}; return evaluate(o) === o; }],
+  ['the word in a string', () => evaluate('"import(" + 1')],
+  ['the word in a comment', () => ((x) => eval('x * 2 // import()'))(5)],
+  ['sourceURL', () => { try { evaluate("throw new Error('s') // import()\\n//# sourceURL=named.js"); } catch (e) { return e.stack.split('\\n')[1].trim(); } }],
 ];
 `;
 
