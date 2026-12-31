@@ -42,6 +42,8 @@ export function decodeCount(): number {
  * `artifact` (its buffer handed over) decoded on a thread of its own: the event loop runs
  * meanwhile. The thread holds the process as pending I/O would, ended at its answer; a refusal comes back
  * as thrown there; the thread lost (out of heap: `ERR_WORKER_OUT_OF_MEMORY`) rejects with its error.
+ * Settled once the thread has ended, not at its answer: a `process.exit` while a thread is still being
+ * torn down can hang Node 24 (two parallel registrations, then `process.exit`).
  */
 function decodeOffThread(artifact: Uint8Array): Promise<Decoded> {
   decodes++;
@@ -52,16 +54,19 @@ function decodeOffThread(artifact: Uint8Array): Promise<Decoded> {
       // None of the process's Node options: a worker refuses some (`--input-type`); V8's apply.
       execArgv: [],
     });
+    let settle = (code: number): void =>
+      reject(new Error(`isolate-host template: the decode thread exited (${code}) with no result`));
     thread.on('message', (m: Decoded | { error: Error; code?: unknown }) => {
+      settle = !('error' in m)
+        ? () => resolve(m)
+        : () => reject(m.code === undefined ? m.error : coded(m.error, String(m.code)));
       // Its one answer: whatever else holds the thread (a preload's handle) does not hold the process.
       void thread.terminate();
-      if (!('error' in m)) resolve(m);
-      else reject(m.code === undefined ? m.error : coded(m.error, String(m.code)));
     });
-    thread.on('error', reject);
-    thread.on('exit', (code) =>
-      reject(new Error(`isolate-host template: the decode thread exited (${code}) with no result`)),
-    );
+    thread.on('error', (error) => {
+      settle = () => reject(error);
+    });
+    thread.on('exit', (code) => settle(code));
   });
 }
 

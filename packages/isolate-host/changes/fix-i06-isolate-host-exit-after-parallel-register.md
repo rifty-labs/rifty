@@ -1,0 +1,1 @@
+- `registerTemplate` / `createSandbox({ template: bytes })` settle once the decode thread has ended, not at its answer: `process.exit` right after two registrations at once could hang the process forever (Node 24 tearing down a thread mid-exit). A registration of the four libraries settles about 10 ms later.
