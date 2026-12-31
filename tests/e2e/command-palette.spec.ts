@@ -78,6 +78,13 @@ test('Ctrl+K scrolls the active command, restores focus and reopens unfiltered',
   await expect(rows.and(palette.locator(':enabled')).last()).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(input).toBeFocused();
+  // The final section can have no available action while the server runs.
+  await input.fill('import');
+  await expect(palette.getByRole('button', { name: 'Import workspace archive' })).toBeDisabled();
+  await input.press('Shift+Tab');
+  await expect(palette.getByRole('button', { name: /TypeScript sandbox/ })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(input).toBeFocused();
   await input.fill('files panel');
   await active.click();
   await expect(palette).toHaveCount(0);

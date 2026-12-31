@@ -181,9 +181,12 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
     }
   }
 
-  // Tab reaches the initial commands before the controls. Keep controls ahead of
-  // long lists so Shift+Tab from search wraps to the last result, even in a single list.
-  const multipleSections = () => matches().sections.length > 1;
+  // Put controls after the initial commands only if Shift+Tab from search
+  // can still reach a result. A whole section (e.g. Import) can be disabled.
+  const controlsAfterFirstGroup = createMemo(() => {
+    const { items, sections } = matches();
+    return items.some((item) => item.section !== sections[0] && !item.disabled?.());
+  });
   function PaletteControls() {
     return (
       <>
@@ -272,7 +275,7 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
             class="rf-palette__list"
           >
             <div>
-              <Show when={!multipleSections()}>
+              <Show when={!controlsAfterFirstGroup()}>
                 <PaletteControls />
               </Show>
               <For each={matches().sections}>
@@ -346,7 +349,7 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                         );
                       }}
                     </For>
-                    <Show when={index() === 0 && multipleSections()}>
+                    <Show when={index() === 0 && controlsAfterFirstGroup()}>
                       <PaletteControls />
                     </Show>
                   </>
