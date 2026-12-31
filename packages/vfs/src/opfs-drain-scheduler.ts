@@ -148,14 +148,29 @@ interface ScheduledOp {
 }
 
 /** A promise and its resolve; an executor's throw (end of the stack, E07) would reject it unseen. */
-function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value: T) => void } {
-  let resolve: ((value: T) => void) | undefined;
-  const promise = new Promise<T>((settle) => {
+function deferred<T>() {
+  let resolve: ((value: T | PromiseLike<T>) => void) | undefined;
+  let reject: ((error: unknown) => void) | undefined;
+  const promise = new Promise<T>((settle, fail) => {
     resolve = settle;
+    reject = fail;
   });
-  if (resolve) return { promise, resolve };
+  if (resolve && reject) return { promise, resolve, reject };
   promise.catch(() => {}); // its rejection is this throw
   throw new RangeError('Maximum call stack size exceeded');
+}
+
+/** Settles `finish` with the outcome of `start`'s call. Its handlers go on before the commit; after it
+ * only a resolve or a reject of a promise that has them: a handler put on a rejected promise on the
+ * program's stack wakes the host's hook there, which can throw at its end (E07) — `finish` never runs
+ * and the rejection has no owner. A rejected outcome is adopted from a microtask. */
+function launcher(finish: (succeeded: boolean, error?: unknown) => void) {
+  const { promise, resolve, reject } = deferred<void>();
+  promise.then(
+    () => finish(true),
+    (error) => finish(false, error),
+  );
+  return { resolve, reject };
 }
 
 function resetReporting(op: ScheduledOp): void {
@@ -169,12 +184,11 @@ function resetReporting(op: ScheduledOp): void {
   };
 }
 
-/** Frames as deep as the built-ins a commit calls after it (they check the stack too, E07): a commit
- * starts past this call, so a throw at the end of the stack comes before its first store. */
-const COMMIT_ROOM = 16;
-function room(frames: number): number {
-  return frames === 0 ? 0 : room(frames - 1) + 1;
-}
+/** Stack the built-ins a commit calls after it need (they check the stack too, E07): a commit starts
+ * past {@link room}, so a throw at the end of the stack comes before its first store. Argument slots,
+ * pushed by the call itself: no tier folds them away, as it could a pure recursion. */
+const COMMIT_ROOM = new Array<number>(256).fill(0);
+const room = (slots: readonly number[]) => Reflect.apply(Math.max, undefined, slots);
 
 /** Yields '/a', '/a/b', … up to and including `path` itself ('/' yields '/'). */
 function* pathPrefixes(path: string): Generator<string> {
@@ -554,6 +568,12 @@ export class OpfsDrainScheduler {
     const operations = ops.map((op) => op.operation);
     for (const op of ops) if (op.reportingSettled) resetReporting(op);
     const now = this.timers.now();
+    const settle = launcher((ok, error) => {
+      timer.clear();
+      this.refused = ok ? 0 : this.refused + 1;
+      this.lastRefusal = this.timers.now();
+      this.settle(ops, ok, error);
+    });
     room(COMMIT_ROOM); // before the watchdog: one armed for ops a throw left ready would fire
     const timer = this.armRealmTimer(() => {
       for (const op of ops) {
@@ -575,22 +595,11 @@ export class OpfsDrainScheduler {
       op.phase = 'active';
       op.blockedBehind = null;
     }
-    const finish = (ok: boolean, error?: unknown) => {
-      timer.clear();
-      this.refused = ok ? 0 : this.refused + 1;
-      this.lastRefusal = this.timers.now();
-      this.settle(ops, ok, error);
-    };
-    let outcome: Promise<void>;
     try {
-      outcome = batch(operations);
+      settle.resolve(batch(operations));
     } catch (error) {
-      outcome = Promise.reject(error);
+      settle.reject(error);
     }
-    outcome.then(
-      () => finish(true),
-      (error) => finish(false, error),
-    );
     gather?.clear(); // last: a gather timer left armed by a throw finds nothing due
   }
 
@@ -602,6 +611,12 @@ export class OpfsDrainScheduler {
     // Active now: later flushes get a fresh active-I/O barrier; earlier
     // flushes keep their bounded dirty result.
     if (op.reportingSettled) resetReporting(op);
+    // Task rejection = failure-settle signal (ADR-0359): tasks record their
+    // ledger failure, then rethrow; it never escapes the scheduler.
+    const settle = launcher((succeeded, error) => {
+      timer.clear();
+      this.settle([op], succeeded, error);
+    });
     room(COMMIT_ROOM); // before the watchdog, as a batch's
     const timer = this.armRealmTimer(() => {
       op.timedOut = true;
@@ -615,23 +630,11 @@ export class OpfsDrainScheduler {
     this.activeCount += 1;
     op.phase = 'active';
     op.blockedBehind = null;
-    const finish = (succeeded: boolean, error?: unknown): void => {
-      timer.clear();
-      this.settle([op], succeeded, error);
-    };
-    let outcome: Promise<void>;
     try {
-      outcome = run(op.operation);
+      settle.resolve(run(op.operation));
     } catch (error) {
-      // A synchronous throw still settles — as a failure-settle (never advances progress).
-      outcome = Promise.reject(error);
+      settle.reject(error); // a synchronous throw still settles — as a failure-settle
     }
-    // Task rejection = failure-settle signal (ADR-0359): tasks record their
-    // ledger failure, then rethrow; it never escapes the scheduler.
-    outcome.then(
-      () => finish(true),
-      (error) => finish(false, error),
-    );
   }
 
   /** Settles ops that ended together: one op, or a whole atomic batch (one commit). */

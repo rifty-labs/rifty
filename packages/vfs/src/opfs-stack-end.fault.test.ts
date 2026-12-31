@@ -38,25 +38,62 @@ function atHeight(height: number, target: () => void): void {
 
 const SLOTS = Array.from({ length: 17 }, (_, n) => new Array<number>(n).fill(0));
 const through = (call: () => void, ..._slots: number[]) => call();
-const HEIGHTS = 80;
+/** Heights past the last throw a sweep goes on: the window ends where a call never throws. */
+const CLEAR = 4;
+const MAX_HEIGHT = 5_000;
 
 interface Trial {
   /** What the call threw, if it did. */
   readonly error: unknown;
 }
 
-/** Every distance: `call` once at each, from a fresh `make()`; `judge` after each, at the bottom. */
+/** The stacks of the throws a sweep met: the call's own, and what a drain reported (`seen`). */
+const seen: string[] = [];
+const met = (fragment: string) => seen.some((stack) => stack.includes(fragment));
+
+/**
+ * Every distance, twice — on code as compiled at first, then after `warm` calls at the bottom and a
+ * turn for the optimizer (a frame's size, and so where a throw lands, depends on the tier): `call` once
+ * at each height and stack slot, from a fresh `make()`, until {@link CLEAR} heights in a row never
+ * throw; `judge` after each, at the bottom. No rejection is left unhandled at any of them.
+ */
 async function sweep<T>(
   make: () => Promise<T> | T,
   call: (subject: T) => void,
   judge: (subject: T, trial: Trial) => Promise<void> | void,
+  warm = 400,
 ): Promise<void> {
-  const warm = await make();
-  call(warm);
-  atHeight(-1, () => {});
-  for (const slots of SLOTS) through(() => {}, ...slots);
-  for (const slots of SLOTS)
-    for (let height = 1; height <= HEIGHTS; height++) {
+  seen.length = 0;
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => void unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    for (const pass of ['cold', 'warm'])
+      for (let index = 0; index < (pass === 'cold' ? 1 : warm); index += 1) {
+        call(await make());
+        if (pass === 'cold' || index === warm - 1) {
+          if (pass === 'warm') await new Promise((resolve) => hostSetTimeout(resolve, 50));
+          atHeight(-1, () => {});
+          for (const slots of SLOTS) through(() => {}, ...slots);
+          await sweepOnce(make, call, judge);
+        }
+      }
+    await new Promise((resolve) => hostSetTimeout(resolve, 0));
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+  expect(unhandled.map(String)).toEqual([]);
+}
+
+async function sweepOnce<T>(
+  make: () => Promise<T> | T,
+  call: (subject: T) => void,
+  judge: (subject: T, trial: Trial) => Promise<void> | void,
+): Promise<void> {
+  let lastThrow = 0;
+  for (let height = 1; height <= lastThrow + CLEAR || lastThrow === 0; height++) {
+    if (height > MAX_HEIGHT) throw new Error(`no end of the throws below ${MAX_HEIGHT} frames`);
+    for (const slots of SLOTS) {
       const subject = await make();
       let error: unknown;
       atHeight(height, () =>
@@ -71,8 +108,13 @@ async function sweep<T>(
           ...slots,
         ),
       );
+      if (error !== undefined) {
+        lastThrow = height;
+        seen.push(String((error as Error).stack));
+      }
       await judge(subject, { error });
     }
+  }
 }
 
 /** A throw from inside the drain (the rows' scope; see the header). */
@@ -217,7 +259,6 @@ for (const [name, call] of Object.entries(REPLICA_CALLS))
     },
     async () => {
       const wrong: string[] = [];
-      let reached = 0;
       let files = new Map<string, Uint8Array<ArrayBuffer>>();
       await sweep(
         async () => {
@@ -231,7 +272,6 @@ for (const [name, call] of Object.entries(REPLICA_CALLS))
         call,
         async (fs, trial) => {
           if (!inDrain(trial)) return;
-          reached += 1;
           const at = String((trial.error as Error).stack)
             .split('\n')[1]
             ?.trim();
@@ -249,7 +289,7 @@ for (const [name, call] of Object.entries(REPLICA_CALLS))
             wrong.push(`after the next write a reopen is not memory; threw ${at}`);
         },
       );
-      expect(reached).toBeGreaterThan(0);
+      expect(met('OpfsDrainScheduler.enqueue')).toBe(true);
       expect([...new Set(wrong)]).toEqual([]);
     },
   );
@@ -261,7 +301,6 @@ it(
   },
   async () => {
     const wrong: string[] = [];
-    let reached = 0;
     let disk = new Map<string, string>();
     const surface: PairedAsyncSurface = {
       readFile: () => Promise.reject(new Error('not read here')),
@@ -282,7 +321,6 @@ it(
       (fs) => fs.writeFileSync('/x', bytes),
       async (fs, trial) => {
         if (!inDrain(trial)) return;
-        reached += 1;
         const at = String((trial.error as Error).stack)
           .split('\n')[1]
           ?.trim();
@@ -295,7 +333,8 @@ it(
           wrong.push(`flush answers 0 failures, the disk is not memory; threw ${at}`);
       },
     );
-    expect(reached).toBeGreaterThan(0);
+    for (const site of ['OpfsDrainScheduler.enqueue', 'OpfsDrainScheduler.activate'])
+      expect(met(site), site).toBe(true);
     expect([...new Set(wrong)]).toEqual([]);
   },
 );
@@ -326,7 +365,13 @@ function drain(mode: 'replica' | 'per-file', { wide: isWide }: DrainOptions = {}
     batches.push(operations);
   };
   const scheduler = new OpfsDrainScheduler(
-    { onTimeout: () => {}, onFailure: (operations) => void failed.push(...operations) },
+    {
+      onTimeout: () => {},
+      onFailure: (operations, error) => {
+        failed.push(...operations);
+        seen.push(String((error as Error)?.stack));
+      },
+    },
     undefined,
     mode === 'replica' ? (isWide ? wide(batch, batches) : batch) : undefined,
     INERT,
@@ -341,13 +386,14 @@ function drain(mode: 'replica' | 'per-file', { wide: isWide }: DrainOptions = {}
   return { scheduler, called, reported, enqueue };
 }
 
-const SCHEDULER_ROWS: [string, 'replica' | 'per-file', DrainOptions][] = [
-  ['replica', 'replica', {}],
-  ['per-file', 'per-file', {}],
-  ['per-file, a wide task', 'per-file', { wide: true }],
+/** Each row's sites a sweep must meet (a frame in a throw's stack): else it checked nothing there. */
+const SCHEDULER_ROWS: [string, 'replica' | 'per-file', DrainOptions, string[]][] = [
+  ['replica', 'replica', {}, ['OpfsDrainScheduler.enqueue']],
+  ['per-file', 'per-file', {}, ['OpfsDrainScheduler.enqueue', 'OpfsDrainScheduler.activate']],
+  ['per-file, a wide task', 'per-file', { wide: true }, ['OpfsDrainScheduler.activate', 'wide']],
 ];
 
-for (const [label, mode, options] of SCHEDULER_ROWS)
+for (const [label, mode, options, reach] of SCHEDULER_ROWS)
   it(
     `${label} drain: an enqueue at every distance from the end of the stack queues the op whole or not at all`,
     {
@@ -355,12 +401,10 @@ for (const [label, mode, options] of SCHEDULER_ROWS)
     },
     async () => {
       const wrong: string[] = [];
-      let reached = 0;
       await sweep(
         () => drain(mode, options),
         ({ enqueue }) => enqueue('/d/x'),
         async ({ scheduler, called, reported, enqueue }, trial) => {
-          if (trial.error !== undefined) reached += inDrain(trial) ? 1 : 0;
           const at = trial.error
             ? String((trial.error as Error).stack)
                 .split('\n')[1]
@@ -389,7 +433,7 @@ for (const [label, mode, options] of SCHEDULER_ROWS)
             wrong.push(`the next op is never called; threw ${at}`);
         },
       );
-      expect(reached).toBeGreaterThan(0);
+      for (const site of reach) expect(met(site), site).toBe(true);
       expect([...new Set(wrong)]).toEqual([]);
     },
   );
@@ -413,7 +457,6 @@ for (const [name, barrier] of Object.entries(BARRIERS))
       },
       async () => {
         const wrong: string[] = [];
-        let reached = 0;
         await sweep(
           () => {
             const subject = drain('replica', options);
@@ -423,7 +466,6 @@ for (const [name, barrier] of Object.entries(BARRIERS))
           },
           ({ scheduler }) => barrier(scheduler),
           async ({ scheduler, called, reported }, trial) => {
-            if (inDrain(trial)) reached += 1;
             const at = trial.error
               ? String((trial.error as Error).stack)
                   .split('\n')[1]
@@ -437,7 +479,8 @@ for (const [name, barrier] of Object.entries(BARRIERS))
               );
           },
         );
-        expect(reached).toBeGreaterThan(0);
+        for (const site of ['OpfsDrainScheduler.admitBatch', ...(options.wide ? ['wide'] : [])])
+          expect(met(site), site).toBe(true);
         expect([...new Set(wrong)]).toEqual([]);
       },
     );
