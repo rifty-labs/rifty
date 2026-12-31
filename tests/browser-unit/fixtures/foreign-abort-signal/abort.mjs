@@ -7,9 +7,13 @@ const polyfill = createRequire(import.meta.url)('abort-controller');
 const outside = readFileSync('outside.txt', 'utf8').trim();
 const Native = AbortController;
 void Request;
-Object.assign(globalThis, { AbortController: polyfill.AbortController, AbortSignal: polyfill.AbortSignal });
+Object.assign(globalThis, {
+  AbortController: polyfill.AbortController,
+  AbortSignal: polyfill.AbortSignal,
+});
 
-const shown = (error) => (error instanceof Error ? `${error.name}: ${error.message}` : String(error));
+const shown = (error) =>
+  error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 const row = async (name, run) => {
   try {
     console.log(name, JSON.stringify(await run()));
@@ -29,7 +33,10 @@ const later = (...reason) => {
 };
 const text = async (path, init) => (await fetch(outside + path, init)).text();
 
-console.log('own signal of the polyfill', new Request(outside).signal instanceof polyfill.AbortSignal);
+console.log(
+  'own signal of the polyfill',
+  new Request(outside).signal instanceof polyfill.AbortSignal,
+);
 await row('plain', () => text('/plain'));
 await row('aborted before', () => text('/plain', { signal: aborted(new Error('mine')) }));
 await row('aborted before, no reason', () => text('/plain', { signal: aborted() }));

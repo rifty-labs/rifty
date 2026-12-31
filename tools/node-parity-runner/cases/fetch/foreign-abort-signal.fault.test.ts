@@ -7,6 +7,7 @@
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
+import type { ParityCase } from '../../src/types.ts';
 import { FOREIGN_CLASSES, foreignSignalProgram, outsideServer } from './foreign-abort-signal.ts';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -25,7 +26,7 @@ const ROWS = `
 `;
 
 /** Its stdout and what the outside server saw of each request's end. */
-async function run(on: typeof runInNode, both: Parameters<typeof runInNode>[0]) {
+async function run(on: (both: ParityCase) => Promise<string>, both: ParityCase) {
   outside.closed.length = 0;
   const out = await on(both);
   await vi.waitFor(() => expect(outside.closed).toHaveLength(4));
@@ -36,13 +37,13 @@ it.each(FOREIGN_CLASSES)(
   'an abort with %s as the global AbortController ends a stalled fetch as in Node',
   async (_name, classes) => {
     const both = foreignSignalProgram(classes, outside.base, ROWS);
-    const node = await run(runInNode, both);
+    const node = await run((c) => runInNode(c), both);
     expect(node.outside).toEqual([
       '/half closed false',
       '/half closed false',
       '/half closed false',
       '/hang closed false',
     ]);
-    expect(await run(runInRifty, both)).toEqual(node);
+    expect(await run((c) => runInRifty(c), both)).toEqual(node);
   },
 );

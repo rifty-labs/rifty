@@ -17,7 +17,9 @@ test.each([
 });
 
 test('a jsdom signal is no signal of RequestInit', async () => {
-  await expect(fetch(`${outside}/signal`, { signal: new AbortController().signal })).rejects.toThrow(
+  await expect(
+    fetch(`${outside}/signal`, { signal: new AbortController().signal }),
+  ).rejects.toThrow(
     'RequestInit: Expected signal ("AbortSignal {}") to be an instance of AbortSignal.',
   );
 });

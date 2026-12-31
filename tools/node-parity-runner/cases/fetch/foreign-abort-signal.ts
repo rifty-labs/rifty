@@ -73,7 +73,11 @@ const files = npmTreeFiles(new URL('../../fixtures/npm/abort-controller/', impor
  * `rows`: `await row(where + name, () => …)` statements, with `base`, `text`, `aborted`, `later`,
  * `Native`, `NativeSignal`, `Foreign` in scope.
  */
-export const foreignSignalProgram = (classes: string, outside: string, rows: string): ParityCase => ({
+export const foreignSignalProgram = (
+  classes: string,
+  outside: string,
+  rows: string,
+): ParityCase => ({
   kind: 'http',
   nodeFetch: true,
   setup: { files },
