@@ -14,10 +14,10 @@ code: [packages/workbench/src/workers/no-coi-command-installs.ts, packages/workb
 `package.json` with `"dependencies":{"a":"https://demo:example@127.0.0.1:1/a.tgz"}`, `npm install`, nothing listening.
 npm 11.21.3: `npm error FetchError: request to https://demo:***@127.0.0.1:1/a.tgz failed, …`, exit 1.
 
-`createNoCoiCommandInstalls` over the installer, in Node, no browser run (2026-12-31, tree 718e260dc8), exit 1:
+`createNoCoiCommandInstalls` over the installer, in Node, no browser run (2026-12-31), exit 1:
 
 ```
-npm: Not implemented: npm-client.dependency-spec.http-tarball (a: https://demo:example@127.0.0.1:1/a.tgz is outside registry semver/tag installs)
+npm: Not implemented: npm-client.dependency-spec.http-tarball (dependency a@ https://demo:example@127.0.0.1:1/a.tgz is outside registry semver/tag installs)
 ```
 
 `npm install https://demo:example@127.0.0.1:1/a.tgz` shows it too. With COI both print `demo:***@`: there
