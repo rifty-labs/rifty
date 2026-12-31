@@ -22,16 +22,16 @@ export function twinSave(
   >,
 ) {
   const { setTimeout, clearTimeout, Promise } = host ?? globalThis;
-  /** What the project had unsaved when a twin's files were not written yet, by the attempt that failed. */
-  const before = new Map<string, ReadonlyMap<string, number | undefined>>();
+  /** What the project had unsaved when a twin's files were not written yet: no batch of theirs lost it. */
+  const before = new Map<string, ReadonlySet<string>>();
   const ask = async (dir: string): Promise<string | null> => {
     const report = await store.flush();
     let reason: string | null = null;
-    const others = new Map<string, number | undefined>();
+    const others = new Set<string>();
     if (report)
-      reportHasFailure(report, (path, failure, attempt) => {
+      reportHasFailure(report, (path, failure) => {
         if (path === dir || path.startsWith(`${dir}/`)) reason ??= failure?.message ?? 'not saved';
-        else if (!path.startsWith(prefix)) others.set(path, attempt);
+        else if (!path.startsWith(prefix)) others.add(path);
         return false;
       });
     if (reason === null) before.set(dir, others);
@@ -64,17 +64,6 @@ export function twinSave(
       // The emptied cache first: in one batch a file too big for the disk would have it refused again.
       await store.flush();
       store.retryReplica?.((path) => !path.startsWith(prefix) && !known?.has(path));
-      const report = await store.flush();
-      // Refused before, and lost once more since: pending then, or written again. In a batch of their
-      // own, for one of them may be too big for the disk still.
-      const again = new Set<string>();
-      if (known && report)
-        reportHasFailure(report, (path, _failure, attempt) => {
-          if (known.has(path) && known.get(path) !== attempt) again.add(path);
-          return false;
-        });
-      if (again.size === 0) return;
-      store.retryReplica?.((path) => again.has(path));
       await store.flush();
     },
   };

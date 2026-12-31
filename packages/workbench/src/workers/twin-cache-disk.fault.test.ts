@@ -600,57 +600,6 @@ const turns = async (count = 20) => {
   for (let turn = 0; turn < count; turn++) await new Promise((next) => setImmediate(next));
 };
 
-// E04: what a report listed as not saved yet is not what the disk refused on its own.
-it('saves a small write held behind the disk, listed before the package, that shared its refused batch', async () => {
-  const files = disk();
-  const one = await page(files, REPORT_MS);
-  const data = `${dirname(dirname(one.main))}/data.db`;
-  one.authority.writeFileSync(data, encoder.encode('old'));
-  expect(await failed(one.fsSync)).toBe(0);
-  one.onTarball(() => {
-    files.pause();
-    one.authority.writeFileSync(`${dirname(one.main)}/earlier`, encoder.encode('earlier'));
-    void one.fsSync.flush();
-    // Behind the held write: the report after the download lists it.
-    one.authority.writeFileSync(data, encoder.encode('new'));
-  });
-  const loading = one.load();
-  const refused = expect(loading).rejects.toThrow(/no room on the disk/);
-  await pastReport(one.fsSync, loading);
-  await cacheWritten(storeOf(one));
-  files.limit(1024 * 1024);
-  files.resume();
-  await refused;
-  expect(await failed(one.fsSync)).toBe(0);
-  await one.leave();
-
-  const two = await page(files);
-  expect(text(two.authority, data)).toBe('new');
-  await two.leave();
-});
-
-it('saves a small rewrite of a file the disk refused before, that shared the refused batch', async () => {
-  const files = disk();
-  const one = await page(files);
-  const again = `${dirname(dirname(one.main))}/again`;
-  files.limit(1024 * 1024);
-  one.authority.writeFileSync(again, new Uint8Array(2 * 1024 * 1024));
-  expect(await failed(one.fsSync)).toBe(1);
-  const served = holdAtTarball(files, one);
-  const refused = expect(one.load()).rejects.toThrow(/no room on the disk/);
-  await inOneBatch(files, storeOf(one), served, () => {
-    one.authority.writeFileSync(again, encoder.encode('rewritten'));
-  });
-  await refused;
-  expect(files.batches.some((paths) => paths.includes(again) && paths.some(ofCache))).toBe(true);
-  expect(await failed(one.fsSync)).toBe(0);
-  await one.leave();
-
-  const two = await page(files);
-  expect(text(two.authority, again)).toBe('rewritten');
-  await two.leave();
-});
-
 it('gives the package once it has landed, though a write queued before its report is held', async () => {
   const files = disk();
   // Long enough that the write beside is queued before the report.
@@ -810,7 +759,7 @@ it.each([
     await refused;
     expect(edits).toBeGreaterThan(0);
     one.authority.writeFileSync(`${root}/after`, encoder.encode('after'));
-    // Refused in one batch the two stay together (ADR-0614, 2026-12-31).
+    // Refused in one batch the two stay together: `vfs/replica-retry-refused-batch-in-order.md`.
     const together = when === 'with the package';
     expect(await unsaved(one.fsSync)).toEqual(
       together ? [`${root}/big`, `${root}/data.db`] : [`${root}/big`],
@@ -1010,6 +959,8 @@ type Fs = Awaited<ReturnType<typeof page>>['authority'];
 const only: readonly {
   readonly what: string;
   readonly before: (fs: Fs, at: string) => void;
+  /** Refused before the package. */
+  readonly early?: (fs: Fs, at: string) => void;
   readonly writes: (fs: Fs, at: string) => void;
   /** In a batch of its own, refused too: after the package's, before the cache's removal. */
   readonly later?: (fs: Fs, at: string) => void;
@@ -1077,6 +1028,29 @@ const only: readonly {
     kept: 'a',
   },
   {
+    what: 'moved with its directory before the package, the directory made again',
+    before: (fs, at) => {
+      fs.mkdirSync(`${at}/d`, {});
+      fs.writeFileSync(`${at}/d/big`, lots());
+    },
+    early: (fs, at) => fs.renameSync(`${at}/d`, `${at}/d.old`),
+    writes: (fs, at) => {
+      fs.mkdirSync(`${at}/d`, {});
+      fs.writeFileSync(`${at}/d/x`, encoder.encode('x'));
+    },
+    kept: 'd/big',
+  },
+  {
+    what: 'written bigger before the package, then rotated',
+    before: (fs, at) => fs.writeFileSync(`${at}/log`, lots()),
+    early: (fs, at) => fs.writeFileSync(`${at}/log`, lots(600 * KB)),
+    writes: (fs, at) => {
+      fs.renameSync(`${at}/log`, `${at}/log.1`);
+      fs.writeFileSync(`${at}/log`, encoder.encode('new'));
+    },
+    kept: 'log',
+  },
+  {
     what: 'moved on by the next refused batch',
     before: (fs, at) => fs.writeFileSync(`${at}/a`, lots()),
     writes: (fs, at) => fs.renameSync(`${at}/a`, `${at}/b`),
@@ -1101,12 +1075,17 @@ const only: readonly {
 ];
 it.each(only)(
   'keeps the only copy of a big file: $what',
-  async ({ before, writes, later, last, kept }) => {
+  async ({ before, early, writes, later, last, kept }) => {
     const files = disk();
     const one = await page(files);
     const root = dirname(dirname(one.main));
     before(one.authority, root);
     expect(await failed(one.fsSync)).toBe(0);
+    if (early) {
+      files.limit(256 * KB);
+      early(one.authority, root);
+      expect(await failed(one.fsSync)).toBeGreaterThan(0);
+    }
     const served = holdAtTarball(files, one);
     const refused = expect(one.load()).rejects.toThrow(/no room on the disk/);
     await inOneBatch(
@@ -1178,33 +1157,4 @@ it('ends on a moved directory whose files fit one by one and not together', asyn
   await refused;
   expect(batches()).toBeLessThan(40);
   one.fsSync.closeAll();
-});
-
-// ADR-0614, 2026-12-31: a move refused before the package, then a small write at the old name. The store
-// itself, with no twin, takes that write alone and drops the only copy: with a twin it is no worse.
-it('leaves of a file whose move was refused before the package what the store leaves without a twin', async () => {
-  const left = async (twin: boolean) => {
-    const files = disk();
-    const one = await page(files);
-    const root = dirname(dirname(one.main));
-    one.authority.writeFileSync(`${root}/log`, lots());
-    expect(await failed(one.fsSync)).toBe(0);
-    files.limit(256 * KB);
-    one.authority.renameSync(`${root}/log`, `${root}/log.1`);
-    expect(await failed(one.fsSync)).toBe(2);
-    const write = () => one.authority.writeFileSync(`${root}/log`, encoder.encode('new'));
-    if (twin) await (await refusedWith(files, one, write)).refused;
-    else write();
-    const lost = await unsaved(one.fsSync);
-    const later = await reopened(files, one);
-    const disked = ['log', 'log.1'].map((name) =>
-      later.existsSync(`${root}/${name}`)
-        ? later.readFileBytesSync(`${root}/${name}`).length
-        : null,
-    );
-    later.closeAll();
-    resetSyncMirror();
-    return { lost, disked };
-  };
-  expect(await left(true)).toEqual(await left(false));
 });

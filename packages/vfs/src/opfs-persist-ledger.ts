@@ -11,7 +11,6 @@ import { dirnameNormalized } from './path.ts';
 /** `OpfsFsSync`'s exact, uncapped logical-path failures; later successful state heals them. */
 export class PersistLedger {
   readonly failures = new Map<string, TrackedPersistFailure>();
-  private attempts = 0;
 
   report(): PersistFailureReport {
     const failures: PersistFailure[] = [];
@@ -23,8 +22,7 @@ export class PersistLedger {
       failures,
       total: this.failures.size,
       anyFailure: (predicate) => {
-        for (const [path, { failure, attempt }] of this.failures)
-          if (predicate(path, failure, attempt)) return true;
+        for (const [path, { failure }] of this.failures) if (predicate(path, failure)) return true;
         return false;
       },
     };
@@ -95,14 +93,12 @@ export class PersistLedger {
         : current?.subtreeSequence;
     if (current && current.operationSequence > operationSequence) {
       current.subtreeSequence = subtreeSequence;
-      current.attempt = ++this.attempts;
       return;
     }
     const message = err instanceof Error ? err.message : String(err);
     this.failures.set(path, {
       failure: { path, op, message },
       operationSequence,
-      attempt: ++this.attempts,
       subtreeSequence,
       carried: current?.carried,
     });

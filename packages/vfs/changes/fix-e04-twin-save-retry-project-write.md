@@ -1,1 +1,0 @@
-- `PersistFailureReport.anyFailure` hands its predicate the attempt too: another number each time an op at the path fails or times out.

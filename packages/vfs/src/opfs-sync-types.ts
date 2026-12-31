@@ -38,12 +38,8 @@ export interface PersistFailureReport {
    * matching X still unhealed?" MUST ask the whole ledger via this. Present on
    * the OpfsFsSync backend; absent on report literals / the memory backend
    * (there the sample IS the full set), where callers fall back to `failures`.
-   * `attempt`: another each time an op at the path fails or times out; the same in two reports =
-   * none has between them.
    */
-  readonly anyFailure?: (
-    predicate: (path: string, failure?: PersistFailure, attempt?: number) => boolean,
-  ) => boolean;
+  readonly anyFailure?: (predicate: (path: string, failure?: PersistFailure) => boolean) => boolean;
 }
 
 /** {@link OpfsFsSync.flush} options (ADR-0359): `onProgress` observes REAL
@@ -63,8 +59,6 @@ export const PERSIST_REPORT_SAMPLE = 20;
 export interface TrackedPersistFailure {
   readonly failure: PersistFailure;
   readonly operationSequence: number;
-  /** See {@link PersistFailureReport.anyFailure}. */
-  attempt: number;
   /** Settled structural failure; timeouts instead retain the scheduler's real-operation fence. */
   subtreeSequence?: number;
   /** Replica: lost by a batch a sync request covered, or one after it (ADR-0682 §4); every next
