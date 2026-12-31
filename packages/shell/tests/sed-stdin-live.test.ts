@@ -1,13 +1,14 @@
-import { spawnSync } from 'node:child_process';
 /**
  * `sed` reading stdin against GNU sed 4.9 under bash, B26: a line across two reads, a closed fd 0,
  * `timeout` over input that outlasts it.
  */
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterAll, describe, expect, it } from 'vitest';
+import { createShellChildCommands } from '../src/child-commands.ts';
 import { Shell, type StdinReader } from '../src/index.ts';
 
 type Reading = readonly [number, string, string];
@@ -126,6 +127,40 @@ describe.runIf(live)('sed on stdin, as GNU', () => {
     expect(await ours("sed -n '1,3p' && echo published; echo $?")).toEqual(
       theirs("sed -n '1,3p' <&- && echo published; echo $?"),
     );
+  });
+
+  // Node opens fd 0 of a child on /dev/null for 'ignore', and its own when started with it closed.
+  it("child_process with stdio 'ignore': sh -c sed reads an empty stdin", async () => {
+    const line = "sed -n '1,3p' && echo published; echo $?";
+    mkdirSync(`${root}/bin`);
+    symlinkSync(gnu, `${root}/bin/sed`);
+    const node = spawnSync('sh', ['-c', line], {
+      cwd: root,
+      env: { PATH: `${root}/bin:/usr/bin:/bin` },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const at = { cwd: root, env: {}, programs: [] };
+    const found = createShellChildCommands({ fileSystem: () => fs }).lookup('sh', ['-c', line], at);
+    if (found.kind !== 'program') throw new Error(`sh lookup: ${found.kind}`);
+    const out = { stdout: '', stderr: '' };
+    const sink = (stream: keyof typeof out) => ({
+      write: (chunk: string | Uint8Array) => {
+        out[stream] += typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk);
+      },
+    });
+    const exit = await found.run({
+      ...at,
+      // What child_process gives a program for 'ignore'.
+      stdin: { read: async () => null },
+      stdout: sink('stdout'),
+      stderr: sink('stderr'),
+      spawn: () => Promise.reject(new Error('no child expected')),
+    });
+    expect([exit.code, out.stdout, out.stderr]).toEqual([
+      node.status,
+      node.stdout.toString(),
+      node.stderr.toString(),
+    ]);
   });
 
   // The input outlasts the limit 40 times over: GNU is ended whatever the host's speed.
