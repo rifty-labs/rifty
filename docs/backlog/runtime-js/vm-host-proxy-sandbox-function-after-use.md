@@ -25,9 +25,9 @@ Default (`host`) engine, Node v24.16.0 vs rifty, 2026-12-31. `f` is on the targe
 - Assigned before: only writable, not enumerable, not configurable data; `f = 2`, `this.f = 2`, `f++`, `Reflect.set`,
   `Object.assign`, strict or not. With a `var f` before the first of them Node runs the function, as rifty. Before PR #2188 rifty refused,
   because it refused every such property, also with nothing before.
-- Descriptor read before: any property read-only or not enumerable (data or accessor); whatever asks the global for it, as
-  `Object.keys`, `for…in`, a spread, `Object.hasOwn` (not `Reflect.ownKeys`), or `Object.defineProperty(globalThis, 'f', {})`,
-  a definition that changes nothing. So on main before the PR. Over a read-only property or a getter Node runs the script
+- Descriptor read before: read-only data, or anything not enumerable; whatever asks the global for it, as
+  `Object.keys`, `for…in`, a spread, `Object.hasOwn` (not `Reflect.ownKeys`), or a definition
+  without a value, `Object.defineProperty(globalThis, 'f', {})`. So on main before the PR. Over a read-only property or a getter Node runs the script
   and keeps the value.
 - `let f` after them, over a given object that is no Proxy too, `{ value: 1, writable: true }`: after `f = 2` Node
   `SyntaxError`, rifty runs; after `Object.keys(globalThis)` Node runs, rifty `SyntaxError`. So on main before the PR.
