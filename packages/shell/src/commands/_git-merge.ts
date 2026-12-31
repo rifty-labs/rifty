@@ -54,11 +54,6 @@ the configured default per invocation.`,
 the same command with --no-ff merges them (a pull: with --no-rebase --no-ff).`,
 };
 
-export const warnTo =
-  ({ stderr }: CommandContext) =>
-  (lines: string) =>
-    stderr.write(`${lines.replace(/^/gm, 'warning: ')}\n`);
-
 /** What git says when `merge`, `cherry-pick` or `pull` stops, and its exit code. */
 export function renderMergeError(e: unknown, ctx: CommandContext, lead = 'fatal: '): number {
   if (e instanceof PullTargetError) {

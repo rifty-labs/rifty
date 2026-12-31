@@ -103,7 +103,7 @@ export async function mergeRef(
   const labels = { ours: 'HEAD', theirs: input.theirs };
   // isomorphic-git refused most merges with two best ancestors: unseen renames must not let them through.
   const refs = { base, ours, theirs, wary: bases.length > 1 };
-  const tree = await mergedTree(repo, refs, labels, feature, 'merge', input.warn);
+  const tree = await mergedTree(repo, refs, labels, feature, 'merge');
   const branch = branchOf(ref) ?? ref;
   // git leaves the name out for these two.
   const into = branch === 'main' || branch === 'master' ? '' : ` into ${branch}`;
@@ -126,7 +126,7 @@ export async function pullInto(
   args: PullArgs & Pick<MergeInput, 'author' | 'committer'>,
   fetch: () => Promise<Fetched>,
 ): Promise<void> {
-  const { remote, author, committer, cwd, warn } = args;
+  const { remote, author, committer, cwd } = args;
   const ref = branchOf((await readHead(repo)).ref);
   const settings = await pullSettings(repo, ref, args);
   const { fetchHead, description, forMerge, gone } = await fetch();
@@ -136,7 +136,7 @@ export async function pullInto(
   }
   if (fetchHead === null) throw new Error('git pull fetched no head');
   const message = `Merge ${description}`;
-  await mergeRef(repo, { theirs: fetchHead, author, committer, message, cwd, warn }, settings);
+  await mergeRef(repo, { theirs: fetchHead, author, committer, message, cwd }, settings);
 }
 
 /** What the last fetch brought for a merge; a branch called `FETCH_HEAD` does not go for it. */
@@ -174,7 +174,7 @@ export async function cherryPick(repo: MergeRepo, input: CherryPickInput): Promi
   const subject = commit.message.split('\n', 1)[0];
   const labels = { ours: 'HEAD', theirs: `${input.oid.slice(0, 7)} (${subject})` };
   const refs = { base, ours, theirs: input.oid };
-  const tree = await mergedTree(repo, refs, labels, 'cherry-pick', 'cherry-pick', input.warn);
+  const tree = await mergedTree(repo, refs, labels, 'cherry-pick', 'cherry-pick');
   if (tree === (await git.readCommit({ fs, dir, oid: ours })).commit.tree) {
     throw new MergeStoppedError(
       'empty',
@@ -226,7 +226,6 @@ async function mergedTree(
   labels: MergeLabels,
   feature: Verb | 'pull',
   what: Verb,
-  warn: MergeInput['warn'],
 ): Promise<string> {
   const merged = await threeWay({ fs, dir }, refs, labels, refs.wary);
   if (merged.renameConflicts.length) {
@@ -243,7 +242,6 @@ async function mergedTree(
       `the ${what} was not started and your files are as they were: rifty cannot stop at a conflict. Conflicts: ${files.join(', ')}`,
     );
   }
-  if (merged.skipped) warn?.(merged.skipped);
   return writeMerged({ fs, dir }, refs.ours, merged);
 }
 

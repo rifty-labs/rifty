@@ -162,8 +162,6 @@ export interface PullArgs {
   rebase?: Rebase;
   /** The caller's directory: git keeps it when it empties. */
   cwd?: string;
-  /** What git warns of on the way, a line each. */
-  warn?: (lines: string) => void;
 }
 
 /** What `git push` is told; the configuration says the rest. */
@@ -387,8 +385,6 @@ export interface MergeInput {
   fastForward?: FastForward;
   /** The caller's directory: git keeps it when it empties. */
   cwd?: string;
-  /** What git warns of on the way, a line each. */
-  warn?: (lines: string) => void;
 }
 
 export interface MergeSummary {
@@ -402,8 +398,6 @@ export interface CherryPickInput {
   oid: string;
   committer: GitIdentity;
   cwd?: string;
-  /** What git warns of on the way, a line each. */
-  warn?: (lines: string) => void;
 }
 
 export type StashOp = 'push' | 'pop' | 'apply' | 'drop' | 'list' | 'clear' | 'create' | 'store';

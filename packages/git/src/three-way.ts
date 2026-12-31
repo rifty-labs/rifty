@@ -6,12 +6,11 @@
  * the path is `unsupported`; with `wary`, also where a rename could change the result.
  */
 import git, { type WalkerEntry } from 'isomorphic-git';
-import { configBoolean, configNumber } from './config-text.ts';
+import { configBoolean } from './config-text.ts';
 import { MergeStoppedError } from './errors.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { type MergeLabels, isBinary, mergeLines } from './line-merge.ts';
 import { getSwitch } from './repo-config.ts';
-import { farInSize, similarity, spans } from './staged-names.ts';
 
 export interface TreeFile {
   readonly oid: string;
@@ -43,8 +42,6 @@ export interface ThreeWayResult {
   readonly unsupported: readonly string[];
   /** A clean path-by-path result that a rename could invalidate. */
   readonly renameConflicts: readonly string[];
-  /** Past a limit files were compared by an equal name alone; what to tell of it. */
-  readonly skipped?: string;
 }
 
 /** `base`, `ours`, `theirs`: commits or trees. */
@@ -143,13 +140,13 @@ export async function threeWay(
     if (directoriesOf(path).some((above) => after.has(above))) unsupported.add(path);
   }
   const search = await renameSearch(fs, dir);
-  const { risks, skipped } =
-    search.renames && (wary || (!conflicts.length && !unsupported.size))
-      ? await perhapsRenamed(sides, alike, read, wary, search)
-      : { risks: [] };
+  const risks =
+    search !== 'none' && (wary || (!conflicts.length && !unsupported.size))
+      ? perhapsRenamed(sides, alike, wary, search === 'all')
+      : [];
   if (wary) for (const path of risks) unsupported.add(path);
   const renameConflicts = wary ? [] : risks;
-  return { entries, blobs, conflicts, unsupported: [...unsupported], renameConflicts, skipped };
+  return { entries, blobs, conflicts, unsupported: [...unsupported], renameConflicts };
 }
 
 const same = (a: TreeFile | undefined, b: TreeFile | undefined): boolean =>
@@ -162,24 +159,9 @@ const directoriesOf = (path: string): string[] =>
 const parentOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
-/** The most pairs of files compared on a side; git's own limit is 7000 squared. */
-const MOST_PAIRS = 100_000;
-const EMPTY = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391';
-
-interface RenameSearch {
-  readonly renames: boolean;
-  readonly directories: boolean;
-  /** Pairs of files to compare on a side. */
-  readonly limit: number;
-}
-
-/** What `merge.renames`, `merge.renameLimit`, those of `diff` without them, and `merge.directoryRenames` say. */
-async function renameSearch(fs: GitFs, dir: string): Promise<RenameSearch> {
-  let [renames, side] = [true, 0];
-  for (const verb of ['diff', 'merge']) {
-    const value = await getSwitch(fs, dir, `${verb}.renamelimit`);
-    if (value !== undefined) side = configNumber(value, `${verb}.renamelimit`);
-  }
+/** What `merge.renames`, or `diff.renames` without it, and `merge.directoryRenames` have git look for. */
+async function renameSearch(fs: GitFs, dir: string): Promise<'none' | 'files' | 'all'> {
+  let renames = true;
   for (const key of ['diff.renames', 'merge.renames']) {
     const value = await getSwitch(fs, dir, key);
     if (value === undefined) continue;
@@ -188,107 +170,86 @@ async function renameSearch(fs: GitFs, dir: string): Promise<RenameSearch> {
       throw new MergeStoppedError('refused', `bad boolean config value '${value}' for '${key}'`);
     renames = said;
   }
+  if (!renames) return 'none';
   const directories = (await getSwitch(fs, dir, 'merge.directoryrenames')) ?? 'true';
-  return {
-    renames,
-    directories: configBoolean(directories) !== false,
-    limit: side > 0 ? Math.min(side ** 2, MOST_PAIRS) : MOST_PAIRS,
-  };
+  return configBoolean(directories) === false ? 'files' : 'all';
 }
 
-type Named = [path: string, file: TreeFile];
-
-/** What exact moves left on a side. */
-interface Comparison {
-  readonly sources: Named[];
-  /** `sources` and the files gone that no rename of matters. */
-  readonly gone: Named[];
-  readonly targets: Named[];
-  /** Fewer of the sources can be left: an exact copy has one of them, which one is open. */
-  readonly spent: number;
-  /** Where exact moves took files of a directory. */
-  readonly moves: ReadonlyMap<string, ReadonlySet<string>>;
-  readonly pair: (source: Named, target: Named) => void;
-  /** Of a file gone on both sides: the new names it is like. */
-  readonly found: ReadonlyMap<string, ReadonlySet<string>>;
-}
-
-/** Each of `to` can have come from each of `from`. */
+/** Files of one content that a side has no more and those it has new. Of an empty file git sees no move. */
 interface Move {
-  readonly from: readonly Named[];
-  readonly to: readonly Named[];
+  readonly from: string[];
+  readonly to: string[];
 }
+const EMPTY = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391';
 
-/** Files gone and new by content. Of an empty file git sees no move. */
-function alikeOf(gone: Named[], here: Named[]): Map<string, { from: Named[]; to: Named[] }> {
-  const groups = new Map<string, { from: Named[]; to: Named[] }>();
-  for (const [part, files] of [
-    ['from', gone],
-    ['to', here],
-  ] as const)
-    for (const named of files) {
-      const file = named[1];
-      if (file.oid === EMPTY) continue;
+function movesOf(base: TreeFiles, side: TreeFiles): Map<string, Move> {
+  const moves = new Map<string, Move>();
+  const add = (what: keyof Move, files: TreeFiles, without: TreeFiles) => {
+    for (const [path, file] of files) {
+      if (without.has(path) || file.oid === EMPTY) continue;
       const id = `${kindOf(file)}:${file.oid}`;
-      const group = groups.get(id) ?? { from: [], to: [] };
-      group[part].push(named);
-      groups.set(id, group);
+      const move = moves.get(id) ?? { from: [], to: [] };
+      move[what].push(path);
+      moves.set(id, move);
     }
-  return groups;
+  };
+  add('from', base, side);
+  add('to', side, base);
+  return moves;
 }
-
-const samePaths = (a: readonly Named[], b: readonly Named[]): boolean => {
-  const paths = new Set(a.map(([path]) => path));
-  return a.length === b.length && b.every(([path]) => paths.has(path));
-};
 
 /**
- * Files gone on both sides, if there is a new one; new files in a directory gone on the other side.
- * Without them renames make no conflict that the paths do not show.
+ * Where a rename is sure to stop git though every path merges: a file gone on both sides that one of
+ * them moved elsewhere, a new file in a directory the other side moved. By whole files only; of equal
+ * ones any may have become any. With `wary` whatever a rename could change.
  */
-async function perhapsRenamed(
+function perhapsRenamed(
   [base, ours, theirs]: Sides,
   alike: string[],
-  read: (file: TreeFile) => Promise<Uint8Array>,
   wary: boolean,
-  { directories, limit }: RenameSearch,
-): Promise<{ risks: string[]; skipped?: string }> {
-  const added = (files: TreeFiles) => [...files].filter(([path]) => !base.has(path));
-  const left = added(ours);
-  const right = added(theirs);
-  if (!left.length && !right.length) return { risks: [] };
+  directories: boolean,
+): string[] {
+  const added = (files: TreeFiles) => [...files.keys()].filter((path) => !base.has(path));
+  const [left, right] = [added(ours), added(theirs)];
+  if (!left.length && !right.length) return [];
   // With the same paths gone and new on both sides, git pairs them alike.
   if (
     left.length === right.length &&
-    left.every(([path, file]) => same(file, theirs.get(path))) &&
+    left.every((path) => same(ours.get(path), theirs.get(path))) &&
     [...base.keys()].every((path) => ours.has(path) === theirs.has(path))
   )
-    return { risks: [] };
+    return [];
+
+  const risks = new Set<string>();
+  const [mine, other] = [movesOf(base, ours), movesOf(base, theirs)];
+  if (wary) {
+    for (const path of base.keys()) if (!ours.has(path) && !theirs.has(path)) risks.add(path);
+  } else {
+    for (const [id, here] of mine) {
+      const there = other.get(id);
+      const gone = here.from.filter((path) => !theirs.has(path));
+      const both = here.to.filter((path) => same(ours.get(path), theirs.get(path))).length;
+      // What one side alone has new can all come from what it alone has not.
+      const apart = ({ from, to }: Move) => to.length - both <= from.length - gone.length;
+      if (there && gone.length > both && !(apart(here) && apart(there)))
+        for (const path of gone) risks.add(path);
+    }
+  }
 
   const inside = (files: TreeFiles) => new Set([...alike, ...files.keys()].flatMap(directoriesOf));
   const had = inside(base);
-  const risks = new Set<string>();
-  const comparisons: Comparison[] = [];
-  const splits: (() => void)[] = [];
-  /** Of a new file that is the same on both sides: what it may come from. */
-  const commonSources = new Map<string, (readonly Named[])[]>();
-  const goneFrom = (side: TreeFiles) => [...base].filter(([path]) => !side.has(path));
-  const [goneLeft, goneRight] = [goneFrom(ours), goneFrom(theirs)];
-  const [exactLeft, exactRight] = [alikeOf(goneLeft, left), alikeOf(goneRight, right)];
-  for (const [side, other, here, there, gone, exact, exactThere] of [
-    [ours, theirs, left, right, goneLeft, exactLeft, exactRight],
-    [theirs, ours, right, left, goneRight, exactRight, exactLeft],
+  const [hasOurs, hasTheirs] = [inside(ours), inside(theirs)];
+  for (const [side, moves, has, there, hasThere] of [
+    [ours, mine, hasOurs, right, hasTheirs],
+    [theirs, other, hasTheirs, left, hasOurs],
   ] as const) {
-    const has = inside(side);
+    if (!directories) break;
     // git asks where a directory went for a file new right in it. Then it also knows it of the lost
     // directories below, from the files right in them.
-    const asked = new Set<string>();
-    for (const [path] of there) {
-      const parent = parentOf(path);
-      if (had.has(parent) && !has.has(parent)) asked.add(parent);
-    }
+    const asked = new Set(there.map(parentOf).filter((dir) => had.has(dir) && !has.has(dir)));
+    if (!asked.size) continue;
     const lost = new Map<string, string[]>();
-    for (const [path] of asked.size ? there : []) {
+    for (const path of there) {
       let below = false;
       for (const dir of directoriesOf(path)) {
         below ||= asked.has(dir);
@@ -298,243 +259,66 @@ async function perhapsRenamed(
         lost.set(dir, paths);
       }
     }
+    const warn = (dir: string) => {
+      for (const path of lost.get(dir) ?? []) risks.add(path);
+    };
     if (wary) {
-      if (directories) for (const path of [...lost.values()].flat()) risks.add(path);
-      for (const [path] of gone) if (!other.has(path)) risks.add(path);
+      for (const dir of lost.keys()) warn(dir);
       continue;
     }
-    const sources = gone.filter(
-      ([path]) => !other.has(path) || directoriesOf(path).some((dir) => lost.has(dir)),
-    );
-    if (!here.length || !sources.length) continue;
-    const all: Move[] = [];
-    const warn = (dir: string) => {
-      for (const path of (directories && lost.get(dir)) || []) risks.add(path);
-      if (lost.has(dir)) lost.set(dir, []);
-    };
-    const moveDirectories = (move: Move) => {
-      const { from, to } = move;
-      all.push(move);
-      const places = new Set(to.map(([name]) => parentOf(name)));
-      for (const dir of new Set(from.map(([path]) => parentOf(path)))) {
-        warn(dir);
-        // `a/b/f` as `c/b/f`: `a/b` went to `c/b` and `a` to `c`.
-        for (const place of places)
-          for (let [was, is] = [dir, place]; was; ) {
-            if (asked.has(was)) warn(was);
-            if (nameOf(was) !== nameOf(is)) break;
-            [was, is] = [parentOf(was), parentOf(is)];
-          }
-      }
-    };
-    const found = new Map<string, Set<string>>();
-    const pair = (source: Named, target: Named) => {
-      record({ from: [source], to: [target] });
-      if (other.has(source[0])) return;
-      const names = found.get(source[0]) ?? new Set();
-      found.set(source[0], names.add(target[0]));
-    };
-    const record = (move: Move) => {
-      if (lost.size) moveDirectories(move);
-      const common = move.to.filter(([name, file]) => same(file, other.get(name)));
-      for (const [name] of common) {
-        const lists = commonSources.get(name) ?? [];
-        lists.push(move.from);
-        commonSources.set(name, lists);
-      }
-      if (common.length < move.to.length)
-        for (const [path] of move.from) if (!other.has(path)) risks.add(path);
-    };
-    // Below a lost directory git also stops at one whose files went to two places alike.
-    splits.push(() => {
-      for (const dir of scattered(all))
-        for (const above of [dir, ...directoriesOf(dir)]) warn(above);
-    });
-    // Exact moves first, on both sides: they need no reading and no limit.
-    const relevant = new Set(sources);
-    const rest: { from: Named[]; to: Named[]; spent: number } = { from: [], to: [], spent: 0 };
-    const moves = new Map<string, Set<string>>();
-    for (const [id, { from, to }] of exact) {
-      const twin = exactThere.get(id);
-      // The same files gone and new on both sides: git pairs them alike.
-      if (twin && samePaths(from, twin.from) && samePaths(to, twin.to)) {
-        if (lost.size && to.length) moveDirectories({ from, to });
-      } else if (from.length && to.length) record({ from, to });
-      if (to.length)
-        for (const dir of new Set(from.map(([path]) => parentOf(path)))) {
-          const places = moves.get(dir) ?? new Set();
-          for (const [name] of to) places.add(parentOf(name));
-          moves.set(dir, places);
+    // Into a directory that is gone there git moves nothing.
+    const shut = (place: string) => had.has(place) && !hasThere.has(place);
+    for (const [dir, { places, open }] of placesOf(moves, shut)) {
+      warn(dir);
+      const [place, second] = places.keys();
+      // `a/b/f` as `c/b/f`: `a/b` went to `c/b` and `a` to `c`.
+      if (place !== undefined && second === undefined && !open)
+        for (let [from, to] = [dir, place]; from && nameOf(from) === nameOf(to); ) {
+          [from, to] = [parentOf(from), parentOf(to)];
+          if (asked.has(from)) warn(from);
         }
-      // Each has one of the others, and none of the fewer is left to compare.
-      if (from.length > to.length) {
-        for (const named of from) rest.from.push(named);
-        if (to.length)
-          rest.spent += Math.min(to.length, from.filter((f) => relevant.has(f)).length);
-      } else for (const named of from.length < to.length ? to : []) rest.to.push(named);
-    }
-    comparisons.push({
-      sources: rest.from.filter((named) => relevant.has(named)),
-      gone: rest.from,
-      targets: rest.to,
-      spent: rest.spent,
-      moves,
-      pair,
-      found,
-    });
-  }
-
-  function checkCommon() {
-    const seen = new Set<readonly Named[]>();
-    for (const lists of commonSources.values()) {
-      const first = lists[0]?.[0]?.[0];
-      if (lists.every((files) => files.length === 1 && files[0]?.[0] === first)) continue;
-      for (const files of lists) {
-        if (seen.has(files)) continue;
-        seen.add(files);
-        for (const [path] of files) if (!ours.has(path) && !theirs.has(path)) risks.add(path);
-      }
+      // Below a lost directory it also stops at one whose files went to two places alike.
+      const above = directoriesOf(dir).filter((name) => asked.has(name));
+      const [most, next] = [...places.values()].sort((a, b) => b - a);
+      if (!above.length || open || most === undefined || most !== next) continue;
+      const files = [...base.keys()].filter((path) => parentOf(path) === dir && !side.has(path));
+      const known = [...places.values()].reduce((sum, count) => sum + count, 0);
+      if (known === files.length) for (const name of above) warn(name);
     }
   }
-  checkCommon();
-  if (risks.size) return { risks: [...risks].sort() };
-  let needed = 0;
-  // Choosing a single winner among duplicates can miss the source git uses.
-  for (const side of comparisons) {
-    let { sources, targets } = side;
-    const over = () => (sources.length - side.spent) * targets.length > limit;
-    if (over()) {
-      const paired = await sameNames(side, read);
-      sources = sources.filter((named) => !paired.has(named));
-      targets = targets.filter((named) => !paired.has(named));
-    }
-    if (over()) needed = Math.max(needed, sources.length - side.spent, targets.length);
-    else await compareAll(sources, targets, read, side.pair);
-  }
-  checkCommon();
-  // What both sides have, git pairs alike if it has the same to choose from and begins with the same name.
-  const [one, two] = comparisons;
-  if (one && two) {
-    const [first, second] = [namesakes(one), namesakes(two)];
-    for (const path of new Set([...one.found.keys(), ...two.found.keys()])) {
-      const [a, b] = [one, two].map(({ found }) => found.get(path) ?? new Set<string>());
-      const begins = (of: typeof first) =>
-        of(path)
-          .map(([name]) => name)
-          .filter((name) => a?.has(name))
-          .sort()
-          .join('\0');
-      if (a?.size !== b?.size || [...(a ?? [])].some((name) => !b?.has(name))) risks.add(path);
-      else if (a && a.size > 1 && begins(first) !== begins(second)) risks.add(path);
-    }
-  }
-  for (const check of splits) check();
-  if (!needed) return { risks: [...risks].sort() };
-  const advice =
-    limit < MOST_PAIRS
-      ? `you may want to set your merge.renamelimit variable to at least ${needed} and retry the command.`
-      : `rifty compares at most ${MOST_PAIRS} pairs of files on each side; a file renamed and changed may have gone unnoticed.`;
-  const skipped = `exhaustive rename detection was skipped due to too many files.\n${advice}`;
-  return { risks: [...risks].sort(), skipped };
+  return [...risks].sort();
 }
 
-type Read = (file: TreeFile) => Promise<Uint8Array>;
-
-async function compareAll(
-  from: Named[],
-  to: Named[],
-  read: Read,
-  pair: Comparison['pair'],
-): Promise<void> {
-  const [sources, targets] = [from, to].map((files) => files.filter(([, file]) => isFile(file)));
-  if (!sources?.length || !targets?.length) return;
-  // Tables of the shorter list stay, at most 316; those of all files at once would not fit in memory.
-  const bySource = sources.length < targets.length;
-  const [few, many] = bySource ? [sources, targets] : [targets, sources];
-  const kept = [];
-  for (const one of few) kept.push({ one, table: spans(await read(one[1])) });
-  for (const two of many) {
-    const bytes = await read(two[1]);
-    const near = kept.filter(({ table }) => !farInSize(table.size, bytes.length));
-    if (!near.length) continue;
-    const table = spans(bytes);
-    for (const { one, table: other } of near) {
-      if (similarity(other, table) < 50) continue;
-      if (bySource) pair(one, two);
-      else pair(two, one);
-    }
-  }
+interface Places {
+  /** How many files went to each. */
+  readonly places: Map<string, number>;
+  /** Equal files went to several: to which is open. */
+  open: boolean;
 }
 
-/**
- * The new files git compares a file with first, and whatever the limit: the one of its name when that is
- * alone on both sides, else the one in the directory where exact moves took its neighbours.
- */
-function namesakes({ gone, targets, moves }: Comparison): (path: string) => Named[] {
-  const names = (files: Named[]) => {
-    const found = new Map<string, Named | undefined>();
-    for (const named of files) {
-      const name = nameOf(named[0]);
-      found.set(name, found.has(name) ? undefined : named);
-    }
-    return found;
-  };
-  const [from, to] = [names(gone), names(targets)];
-  const byPath = new Map(targets.map((named) => [named[0], named]));
-  return (path) => {
-    const name = nameOf(path);
-    const only = from.get(name) && to.get(name);
-    if (only) return [only];
-    const places = [...(moves.get(parentOf(path)) ?? [])];
-    return places.map((dir) => byPath.get(`${dir}/${name}`)).filter((named) => named !== undefined);
-  };
-}
-
-/** Of these the pairs that count: at least 75 % alike. */
-async function sameNames(side: Comparison, read: Read): Promise<Set<Named>> {
-  const paired = new Set<Named>();
-  const candidates = namesakes(side);
-  for (const source of side.sources) {
-    if (!isFile(source[1])) continue;
-    for (const target of candidates(source[0])) {
-      if (!isFile(target[1])) continue;
-      const [a, b] = [await read(source[1]), await read(target[1])];
-      if (farInSize(a.length, b.length) || similarity(spans(a), spans(b)) < 75) continue;
-      side.pair(source, target);
-      paired.add(source).add(target);
+/** Where the files right in a directory are sure to have gone; not of one with a file in a `shut` place. */
+function placesOf(
+  moves: ReadonlyMap<string, Move>,
+  shut: (place: string) => boolean,
+): Map<string, Places> {
+  const all = new Map<string, Places>();
+  const out = new Set<string>();
+  for (const { from, to } of moves.values()) {
+    if (!to.length) continue;
+    const dirs = new Map<string, number>();
+    for (const dir of from.map(parentOf)) dirs.set(dir, (dirs.get(dir) ?? 0) + 1);
+    // Which of them kept its file is open.
+    if (dirs.size > 1 && from.length > to.length) continue;
+    const [place = '', ...more] = new Set(to.map(parentOf));
+    const closed = [place, ...more].some(shut);
+    for (const [dir, count] of dirs) {
+      if (closed) out.add(dir);
+      const found = all.get(dir) ?? { places: new Map<string, number>(), open: false };
+      if (more.length) found.open = true;
+      else found.places.set(place, (found.places.get(place) ?? 0) + Math.min(count, to.length));
+      all.set(dir, found);
     }
   }
-  return paired;
-}
-
-/** Directories with no one place that surely took the most of their files. */
-function scattered(moves: readonly Move[]): string[] {
-  const claims = new Map<string, number>();
-  for (const { to } of moves)
-    for (const [name] of to) claims.set(name, (claims.get(name) ?? 0) + 1);
-  const files = new Map<string, { dirs: Set<string>; sure: boolean }>();
-  for (const { from, to } of moves) {
-    const dirs = new Set(to.map(([name]) => parentOf(name)));
-    const enough = from.length <= to.length && to.some(([name]) => claims.get(name) === 1);
-    for (const [path] of from) {
-      const file = files.get(path) ?? { dirs: new Set(), sure: false };
-      for (const dir of dirs) file.dirs.add(dir);
-      file.sure ||= enough;
-      files.set(path, file);
-    }
-  }
-  const places = new Map<string, Map<string, { sure: number; most: number }>>();
-  for (const [path, { dirs, sure }] of files) {
-    const counts = places.get(parentOf(path)) ?? new Map();
-    places.set(parentOf(path), counts);
-    for (const dir of dirs) {
-      const { sure: n, most } = counts.get(dir) ?? { sure: 0, most: 0 };
-      counts.set(dir, { sure: n + Number(sure && dirs.size === 1), most: most + 1 });
-    }
-  }
-  const settled = (counts: Map<string, { sure: number; most: number }>) =>
-    [...counts].some(([dir, { sure }]) =>
-      [...counts].every(([rival, { most }]) => rival === dir || most < sure),
-    );
-  return [...places].filter(([, counts]) => !settled(counts)).map(([dir]) => dir);
+  for (const dir of out) all.delete(dir);
+  return all;
 }

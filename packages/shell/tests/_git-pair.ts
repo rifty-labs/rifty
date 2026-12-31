@@ -34,14 +34,9 @@ export async function pair() {
     GIT_COMMITTER_NAME: 'T',
     GIT_COMMITTER_EMAIL: 't@example.com',
   };
-  const oracle = (...args: string[]) => ask(args);
-  /** Commits for the host's git alone, as `git fast-import` reads them. */
-  const feed = (stream: string) =>
-    expect(ask(['fast-import', '--quiet'], stream)).toMatchObject({ status: 0 });
-  const ask = (args: string[], input?: string) => {
+  const oracle = (...args: string[]) => {
     const { status, stdout, stderr } = spawnSync('git', args, {
       cwd,
-      input,
       encoding: 'utf8',
       env: {
         ...env,
@@ -164,7 +159,6 @@ export async function pair() {
     cwd,
     disk,
     oracle,
-    feed,
     rifty,
     both,
     write,

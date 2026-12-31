@@ -1,4 +1,4 @@
-/** Random pairs of branches with renamed files and directories: where git stops, `threeWay` does too. */
+/** Random pairs of branches with renamed files and directories: what git merges `threeWay` never refuses for a rename. */
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, promises, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,6 +24,54 @@ function random(seed: number) {
 
 const DIRS = ['', 'a/', 'a/b/', 'a/b/c/', 'd/', 'd/b/', 'e/'];
 const text = (id: number) => Array.from({ length: 9 }, (_, i) => `file ${id} line ${i}\n`).join('');
+
+const LICENSE = Array.from({ length: 21 }, (_, i) => `Permission is granted, clause ${i}\n`).join(
+  '',
+);
+const HEADER = Array.from({ length: 20 }, (_, i) => `// generated, part ${i}\n`).join('');
+
+/** Packages with one licence, a one-line `index.js`, empty `__init__.py` and generated files alike. */
+function packages(seed: number, shared: boolean): [base: Files, ours: Files, theirs: Files] {
+  const { below, pick } = random(seed);
+  let made = 0;
+  const stub = () => pick(["export * from './main';\n", "module.exports = require('./main');\n"]);
+  const add = (files: Files, dir: string): void => {
+    files.set(`${dir}/LICENSE`, LICENSE);
+    files.set(`${dir}/index.js`, stub());
+    if (below(2)) files.set(`${dir}/__init__.py`, '');
+    if (below(2)) files.set(`${dir}/api.gen.js`, HEADER + text(made++));
+    if (below(3) === 0) files.set(`${dir}/lib/index.js`, stub());
+    for (let i = 1 + below(3); i > 0; i--) files.set(`${dir}/m${made}.js`, text(made++));
+  };
+  const change = (from: Files): Files => {
+    const files = new Map(from);
+    for (let i = 1 + below(4); i > 0; i--) {
+      const paths = [...files.keys()];
+      const path = pick(paths);
+      const dir = (path.includes('/') ? path : 'packages/p1/').split('/').slice(0, 2).join('/');
+      const within = paths.filter((other) => other.startsWith(`${dir}/`));
+      const what = below(10);
+      if (what < 3) files.set(path, `${files.get(path)}changed ${made++}\n`);
+      else if (what < 5) files.set(`${dir}/m${made}.js`, text(made++));
+      else if (what < 6) files.delete(path);
+      else if (what < 7) add(files, `packages/q${made++}`);
+      else {
+        const to = below(2) ? `libs/${dir.split('/')[1]}` : `packages/r${made++}`;
+        for (const other of within) {
+          const data = files.get(other) as string;
+          files.delete(other);
+          if (what > 7) files.set(to + other.slice(dir.length), data);
+        }
+      }
+      if (files.size === 0) add(files, 'packages/new');
+    }
+    return files;
+  };
+  const base: Files = new Map([['LICENSE', LICENSE]]);
+  for (let i = 3 + below(3); i > 0; i--) add(base, `packages/p${i}`);
+  const start = shared ? change(base) : base;
+  return [base, change(start), change(start)];
+}
 
 /** `twins`: few contents, so that many files are alike; else every file has its own. */
 function branches(
@@ -78,7 +126,7 @@ function branches(
       else {
         const path = pick(paths);
         const kept = pick(DIRS) + path.slice(path.lastIndexOf('/') + 1);
-        move(path, below(2) ? kept : name(), below(2) === 0);
+        move(path, below(2) ? kept : name(), twins && below(2) === 0);
       }
     }
     return files;
@@ -89,11 +137,15 @@ function branches(
 }
 
 it.each([
-  ['own contents', 1, false, undefined],
-  ['like contents', 2, true, undefined],
-  ['own contents, a limit of 1', 3, false, '1'],
-  ['like contents, a limit of 2', 4, true, '2'],
-] as const)('%s: stops where git does', { timeout: 60_000 }, async (_, seed, twins, limit) => {
+  [
+    'own contents, whole files moved',
+    (seed: number, shared: boolean) => branches(seed, false, shared),
+    1,
+  ],
+  ['few contents', (seed: number, shared: boolean) => branches(seed, true, shared), 2],
+  ['packages, no common change', (seed: number) => packages(seed, false), 3],
+  ['packages, common changes: a cherry-pick, a squash', (seed: number) => packages(seed, true), 4],
+] as const)('%s: refuses nothing git merges', { timeout: 60_000 }, async (_, make, seed) => {
   const COUNT = 200;
   const dir = mkdtempSync(join(tmpdir(), 'rifty-renames-'));
   onTestFinished(() => rmSync(dir, { recursive: true }));
@@ -106,10 +158,7 @@ it.each([
     return stdout;
   };
   git(['init', '-q', '-b', 'main']);
-  if (limit) git(['config', 'merge.renameLimit', limit]);
-  const cases = Array.from({ length: COUNT }, (_, i) =>
-    branches(seed * 10_000 + i, twins, i % 2 === 1),
-  );
+  const cases = Array.from({ length: COUNT }, (_, i) => make(seed * 10_000 + i, i % 2 === 1));
   const stream = cases.flatMap((files, i) =>
     files.flatMap((all, side) => [
       `commit refs/heads/${'bot'[side]}${i}\ncommitter T <t@e> 1700000000 +0000\ndata 0\n\n`,
@@ -154,9 +203,10 @@ it.each([
     const same = JSON.stringify([...files].sort());
     const other = JSON.stringify([...listed(real.stdout.split('\n')[0]!)].sort());
     if (!warned) expect(same, `pair ${i}`).toBe(other);
-    // Files alike leave open which one git pairs.
-    else if (!twins && same === other) needless.push(i);
+    else if (same === other) needless.push(i);
   }
-  expect({ missed, needless }).toEqual({ missed: [], needless: [] });
+  expect(needless).toEqual([]);
+  // Files changed on the way, or equal ones, are the rest (`shell/git-merge-renames`).
+  if (seed === 1) expect(missed).toEqual([]);
   expect(Math.min(seen.stopped, seen.merged)).toBeGreaterThan(COUNT / 10);
 });

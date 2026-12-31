@@ -1,1 +1,0 @@
-- `git merge`, `git pull` and `git cherry-pick` print the warning when not all renamed files were looked for.
