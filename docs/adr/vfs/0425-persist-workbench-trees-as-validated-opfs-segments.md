@@ -160,3 +160,14 @@ Only the trigger changes. Format, order of writes and reclamation stay.
   commit: nothing is appended to a segment known to be damaged.
 - Rejected: merging the small segments into one. It read segments back and retried inside a
   commit; 13 orders of failures were found where a tree or a save was lost that Decision 6 kept.
+
+## Correction — 2026-12-31: a failed append can have replaced HEAD
+
+Decision 6 «Failed append/compaction retains the prior HEAD» does not hold for one failure: a read
+finds a listed segment damaged, or cannot read it, during an append. HEAD may be replaced all the
+same; the commit fails, its paths are reported unsaved, and the next commit writes the whole tree.
+
+Left open: with a damaged segment, a reopen before that next commit finds the whole project
+unavailable, as with the prior HEAD:
+`docs/backlog/vfs/replica-damage-found-reopen-before-next-write.md`,
+`docs/backlog/vfs/replica-one-damaged-segment-loses-project.md`.

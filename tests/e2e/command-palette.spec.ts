@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { bootProjectFiles, pickStarter } from './helpers/playground.ts';
+import { bootProjectFiles, fontsReady, pickStarter } from './helpers/playground.ts';
 
 test('the palette opens on whole rows and Page Down selects the first hidden command or file', async ({
   page,
@@ -9,7 +9,7 @@ test('the palette opens on whole rows and Page Down selects the first hidden com
   const palette = page.getByTestId('command-palette');
   const list = palette.locator('.rf-palette__list');
   await expect(palette.getByRole('textbox')).toBeFocused();
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   for (const [width, height] of [
     [1440, 900],
     [620, 720],

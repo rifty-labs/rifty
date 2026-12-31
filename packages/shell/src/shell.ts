@@ -7,6 +7,7 @@ import { NotImplementedError, type SignalName, shellCommandExitCode } from '@rif
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { linkView, normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import { ABORTED, type AbortRace, abortRace } from './abort-race.ts';
+import { syntaxTold } from './bash-login.ts';
 import { loginProfiles, shellLevel } from './bash-program.ts';
 import { missingOption } from './builtin-options.ts';
 import type { BuiltinHost, Call, RunnerHost } from './builtin.ts';
@@ -314,7 +315,8 @@ export class Shell {
 
   /**
    * Execute one shell input: a line, or several with their heredocs, after a login bash's profiles.
-   * What the shell lacks and what is no syntax, in any of them, is told before anything runs.
+   * What the shell lacks and what is no syntax, in any of them, is told before anything runs; in a
+   * login bash's file, which it opens after the profiles, before the file runs.
    *
    * @param options per-call hooks (`onChunk` for live streaming — see {@link RunOptions})
    * @returns exit code of the last executed command plus captured stdout/stderr
@@ -347,16 +349,13 @@ export class Shell {
     } catch (error) {
       state.status = error instanceof NotImplementedError ? 1 : 2;
       if (this.typed || !(error instanceof ScriptSyntaxError)) throw error;
-      if (this.bashStart) {
-        const label = source.file ?? `${this.name}: -c`;
-        const where = `${label}: line ${error.line}: `;
-        display.write(`${where}${error.message.replace(/^shell: /u, '')}\n`, 'stderr');
-        if (error.message.includes(' near '))
-          display.write(`${where}\`${source.text.split('\n')[error.line - 1]}'\n`, 'stderr');
-      } else display.write(`${this.name}: ${error.line}: ${error.message}\n`, 'stderr');
+      if (this.bashStart)
+        display.write(syntaxTold(error, source, source.file ?? `${this.name}: -c`), 'stderr');
+      else display.write(`${this.name}: ${error.line}: ${error.message}\n`, 'stderr');
       return ended(state.exit);
     }
-    if (parsed.program.length === 0 && !profiles.length) return ended({ code: 0, signal: null });
+    if (parsed.program.length === 0 && !profiles.length && !this.bashStart?.opens)
+      return ended({ code: 0, signal: null });
     // A run cancelled before dispatch starts NOTHING, a background job included.
     if (options.signal?.aborted) return ended({ code: null, signal: 'SIGINT' });
 
@@ -380,7 +379,7 @@ export class Shell {
       const root = rootFds(display, options);
       const fds = redirected(root, this.moved);
       try {
-        await new Runner(this.host(scope), fds, input).run(
+        await new Runner(this.host(scope, syntax), fds, input).run(
           parsed.program,
           state,
           fds,
@@ -419,8 +418,8 @@ export class Shell {
     }
   }
 
-  private parse({ text, file }: Source): ReturnType<typeof parseLine> {
-    return parseLine(text, { ...this.syntax, file });
+  private parse({ text, file }: Source, syntax = this.syntax): ReturnType<typeof parseLine> {
+    return parseLine(text, { ...syntax, file });
   }
   private get syntax(): LineOptions {
     const dialect = this.bash ? 'bash' : 'sh';
@@ -445,8 +444,9 @@ export class Shell {
     return own ? { kind: 'miss', reason: 'bare' } : found;
   }
 
-  private host(scope: Scope): RunnerHost {
+  private host(scope: Scope, syntax?: LineOptions): RunnerHost {
     const { signal, race } = scope;
+    const opens = this.bashStart?.opens;
     return {
       dialect: this.bash ? 'bash' : 'sh',
       name: this.name,
@@ -473,7 +473,8 @@ export class Shell {
       signal,
       last: !!this.bashStart || scope.options.last === true,
       bashProgram: !!this.bashStart,
-      bashFile: !!this.bashStart?.file,
+      bashFile: !!(this.bashStart?.file ?? opens),
+      opens: opens && { ...opens, parse: (source) => this.parse(source, syntax) },
       checkpoint: () => {
         if (signal.aborted) throw new Interrupted();
       },
