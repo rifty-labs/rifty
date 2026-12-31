@@ -750,6 +750,35 @@ describe('the npm command', () => {
       ['npm install'],
     ],
     [
+      'a command whose file is not there, over a file of the user, and a script ran',
+      {
+        ...files(linked, { bin: { a: 'none.js' }, scripts: { prepare: step('prepare') } }),
+        'node_modules/.bin/a': 'mine',
+      },
+      ['npm install', 'npm install', 'cat node_modules/.bin/a > seen'],
+    ],
+    [
+      'a command over a file of the user, and a script ran',
+      {
+        ...files(linked, { scripts: { prepare: step('prepare') } }),
+        'node_modules/.bin/a': 'mine',
+      },
+      ['npm install', 'npm install', 'cat node_modules/.bin/a > seen'],
+    ],
+    [
+      'a command over a file of the user',
+      { ...files(linked), 'node_modules/.bin/a': 'mine' },
+      ['npm install', 'npm install', 'cat node_modules/.bin/a > seen'],
+    ],
+    [
+      'a command its `prepare` makes, over a file of the user',
+      {
+        ...files(linked, { bin: { a: 'built.js' }, scripts: { prepare: 'cp cli.js built.js' } }),
+        'node_modules/.bin/a': 'mine',
+      },
+      ['npm install', 'npm install', 'cat node_modules/.bin/a > seen'],
+    ],
+    [
       'the command of a package below it, gone with it',
       files(
         { dependencies: { a: 'file:libs/a', leaf: '1.0.0' } },
