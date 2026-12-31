@@ -153,10 +153,15 @@ const server = http.createServer().on('upgrade', (req, socket) => {
   {
     name: 'late-listener-sealed-event',
     files: {
-      'main.js': `const from = new BroadcastChannel('sealed'), to = new BroadcastChannel('sealed');
+      'main.js': `'use strict';
+const from = new BroadcastChannel('sealed'), to = new BroadcastChannel('sealed');
 if (process.versions.rifty)
   to.addEventListener('message', () => Promise.resolve().then(() => process.nextTick(() => {})));
-to.addEventListener('message', (event) => console.log(Object.isSealed(Object.seal(event))));
+to.addEventListener('message', (event) => {
+  const { composedPath } = event;
+  event.composedPath = composedPath;
+  console.log(event.composedPath === composedPath, Object.isSealed(Object.seal(event)));
+});
 to.addEventListener('message', (event) => {
   console.log(event.data);
   setImmediate(() => {

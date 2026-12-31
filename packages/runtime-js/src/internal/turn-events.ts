@@ -120,13 +120,13 @@ export async function handled(listener: Partial<EventListenerObject>, event: Eve
 function atTarget(event: Event, target: unknown, run: () => void): void {
   let at = true;
   const seen = {
-    currentTarget: () => (at ? target : null),
-    eventPhase: () => (at ? 2 : 0),
-    composedPath: () => () => (at ? [target] : []),
+    currentTarget: { get: () => (at ? target : null) },
+    eventPhase: { get: () => (at ? 2 : 0) },
+    composedPath: { value: () => (at ? [target] : []), writable: true },
   };
   // Refused by an event the program sealed. One sealed in `run` keeps them: they read as after it.
-  for (const [key, get] of Object.entries(seen))
-    Reflect.defineProperty(event, key, { get, configurable: true });
+  for (const [key, own] of Object.entries(seen))
+    Reflect.defineProperty(event, key, { ...own, configurable: true });
   try {
     run();
   } finally {
