@@ -39,6 +39,8 @@ export interface PreviewProbe {
   readonly status: number;
   /** Of a 502 the program did not give: what the bridge says of it. */
   readonly reason?: string;
+  /** The service worker changed around this answer: only another probe tells whose it is. */
+  readonly unsettled?: true;
 }
 
 /** Between two asks while nothing serves the advertised port. */
@@ -248,11 +250,14 @@ export function createPreviewReadiness(
           const response = await dependencies.probe(entry.url, abort.signal);
           if (ended()) return;
           if (response.ok) break;
-          if (response.status !== 502)
+          if (response.unsettled === true)
+            last = `: HTTP ${response.status}, the service worker changed while it answered`;
+          else if (response.status === 502)
+            // Vite 8 closes its port and opens it again before it serves. Not left to the
+            // advertisement: closed and opened at once, it does not change.
+            last = `: HTTP 502, ${response.reason}`;
+          else
             throw new Error(`Preview readiness routed proof failed with HTTP ${response.status}`);
-          // Vite 8 closes its port and opens it again before it serves. Not left to the
-          // advertisement: closed and opened at once, it does not change.
-          last = `: HTTP 502, ${response.reason}`;
           await new Promise((resolve) => setTimeout(resolve, ASK_AGAIN_MS));
           if (ended()) return;
         }
