@@ -3,7 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 // What a connection does next is decided by the order of events on it: every short one, against Node.
 // F, S, U: a request answered at once, in two parts, before its upload is whole. s, u: its rest.
 // H: half a head. E: end(). C: server.close(). K: closeIdleConnections(). A: closeAllConnections(). P, R: pause, resume.
-// D: destroy(). N: end() in the first 'data' to come. W: most of the server's keepAliveTimeout goes by, WW all of it. `,`: all that is due has come. `half`: allowHalfOpen.
+// D: destroy(). N: end() in the first 'data' to come. W: most of the server's keep-alive limit (timeout and buffer) goes by, WW all of it. `,`: all that is due has come. `half`: allowHalfOpen.
 // Left out, each in compat: two requests at once, end() inside a request, destroy() or the server's
 // close in the tick of a write.
 const c: ParityCase = {
@@ -117,7 +117,7 @@ const c: ParityCase = {
         }
       }
     }
-    for (const name of ['NU,', 'NF,', 'U,WuW,F,', 'U,WuWW', 'F,WHWh,', 'F,WHWW', 'S,Cs,', 'S,C,s,A', 'S,K,s,K', 'U,u,H,A', 'U,A', 'F,H,A', 'S,WWs,']) names.add(name);
+    for (const name of ['NU,', 'NF,', 'U,WuW,F,', 'U,WuWW', 'F,WHWh,', 'F,WHWW', 'S,Cs,', 'S,C,s,A', 'S,K,s,K', 'U,u,H,A', 'U,A', 'F,H,A', 'S,WWs,', 'F,S,WWs,']) names.add(name);
     // Nothing asked, nothing due: only a close of either side is to be told.
     const all = [...names].filter((name) => /[EDFSUH]/.test(name)).flatMap((name) => [[name, false], [name, true]]);
     const lines = [];
