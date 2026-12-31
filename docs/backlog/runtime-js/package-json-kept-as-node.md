@@ -10,7 +10,7 @@ code: [packages/runtime-js/src/module-loader/resolver.ts]
 
 ## Context
 
-Node v24.16.0 (`internal/modules/package_json_reader`) asks for each `package.json` once, by its path as spelled, and keeps the answer to the end of the program, "none there" too; a broken one is asked for again. rifty does the same since #2166 where Node reads one (`package-scope.ts` `readPackageJson`); its own looks are apart and leave nothing. That there was none only `require` keeps: on the way to the asking package and for the `type` of a `.js` (parity `modules/package-json-kept`, `modules/require-package-json-later`). Checked against live Node, 2026-12-31.
+Node v24.16.0 (`internal/modules/package_json_reader`) asks for each `package.json` once, by its path as spelled, and keeps the answer to the end of the program, "none there" too; a broken one is asked for again. rifty does so since #2166 in one place (`package-scope.ts` `readPackageJson`), its own looks apart, but not always where Node does: the three classes below. That there was none only `require` keeps: on the way to the asking package and for the `type` of a `.js` (parity `modules/package-json-kept`, `modules/require-package-json-later`). Checked against live Node, 2026-12-31.
 
 Left: a directory a request names, a package in a `node_modules` and `import` keep no miss. After a first load that looked there, Node keeps its answer and rifty has the new one:
 
@@ -22,10 +22,11 @@ Left: a directory a request names, a package in a `node_modules` and `import` ke
 
 The other way, a reading kept where Node has made none: a `package.json` changed or broken after a `.cjs`, `.mjs` or `.json` beside it was loaded, after `require.resolve`, a replaced `.js` handler or a filled `require.cache`: rifty has the first text, Node the new one.
 
-Two answers of Node that are no package.json: rifty does not take them, and before #2166 was right by chance.
+Three classes where #2166 runs another module, silently, and `main` before it answered as Node (its random sequences and three reviews, 2026-12-31). None needs a broken `package.json`.
 
-- `Module._pathCache`. `usual`, `spelled`: `createRequire` by `sub/a.cjs` and by `sub/../sub/b.cjs`. `usual.resolve('me', { paths: [sub] })`, `sub/package.json` with `name` `me` and `exports` written, `spelled.resolve('me', { paths: [sub] })`, a relative `resolve` from a third file of `sub`, `sub/package.json` broken, `require('me')` from a fourth. Node: the module's own file, kept by the second `resolve`; rifty: the installed `me`; before #2166: the own file, from a parse of `package.json` gone stale. With hooks as Node.
-- `relativeResolveCache`, with hooks: a relative `require` from `sub`, `sub/package.json` broken, `require('.')` from `sub`, then from `sub/deep/../q.cjs`. Node: `index.js`, then `ERR_INVALID_PACKAGE_CONFIG`; rifty: `index.js` twice, its cache is by the directory normalized; before #2166 both threw, so nothing was kept. Or, `sub/package.json` whole: `require('me')` from `sub/a.cjs`, then from `sub/../sub/b.cjs`, it is broken, a `resolve` with `paths` from the second file. Node walked for the second request and holds it; rifty answered from the cache, so it reads now and throws; before #2166 it had the parse.
+- One directory asked for by two spellings, a symlink or `/../`, its `package.json` written in between. Node keeps answers apart from files. `Module._pathCache`, hooks or not: `require.resolve('me', { paths: [dir] })` by the first path, `dir/package.json` with `name` `me` and `exports` written, the same by the second, `require('me')` in `dir`; Node: the module's own file, rifty: the installed `me`. `relativeResolveCache`, with hooks and `/../`: rifty's is by the directory normalized, Node's as spelled. Both closed by about four lines (`require-resolve.ts` asks `_pathCache`, `cjs.ts` takes `module.path` as spelled), not taken.
+- `import` that Node refuses. Of a directory with a `package.json` and no `index.js`: rifty refuses too, but has read and kept the file. Not where the process runs in the importing module's directory: there Node reads it as well, for the hint in its error. Of a directory with an `index.js`, or of a file without its extension: rifty loads it, and the load keeps what it found or did not. Closed for the last two only by a refusal like Node's.
+- A parse gone stale kept as the first read: rifty read the file for itself (beside a `.cjs` or `.json`, `require.resolve`), the program rewrote it, the first read Node makes takes the old text; seen once the file is removed. Closed by reading the file anew for Node's read: 5,043 store calls for `require('express')`, not 4,973 (6,024 before #2166).
 
 `runtime.eval` runs each program in one realm: one that follows a change of a package's `main` or `type` has the first text, and `require('p')` the first file.
 
@@ -44,7 +45,7 @@ Only these leave an answer behind:
 - `require` of a `.js` or `.ts`: the default handler, for the nearest one to the file, up to `node_modules`. Not of `.cjs`, `.mjs`, `.json`, `.node`, another or no extension; not when a guest's handler took the file or `require.cache` had it; not `require.resolve`, `Module._resolveFilename`.
 - `import` of a `.js`, `.ts` or extensionless file: the nearest one. Not of `.mjs`, `.cjs`, `.json`; not of a file read only for the names of a re-export.
 - `require` or `require.resolve` of a bare name or `#name`: the nearest one to the asking file (`trySelf`, `imports`); then that of the package in each `node_modules` that is a directory, until a file is found, a package has `exports`, or its `main` names no file and it has no `index.js`. `import` of a bare name: the same, but the package's directory is asked for first, and the first one there ends the walk, its file there or not. An `import` that found no package asks as `require` does too, for its message. The directory rule holds for a target of `#name`, for `require` too.
-- `require` of a directory: its own one. `import` of a directory asks for none.
+- `require` of a directory: its own one. `import` of a directory asks for none, but its error's hint does, from the cwd.
 - With `--import`, nothing for the main before those modules have run.
 
 ## Question
