@@ -100,7 +100,8 @@
     ],
     "packages/runtime-js/src/builtins/fs-io-turn.fault.test.ts": [
       "fs callbacks over a SAB sync-RPC ring (Workbench transport) › a responder dead at the process end: exit blocks on the submitted op (no exit request, no callback) ⟫ await quiet(500) ⟨500 ms⟩",
-      "fs callbacks over a SAB sync-RPC ring (Workbench transport) › a responder dead in HANDLING: the caller stays blocked, no callback runs ⟫ await quiet(500) ⟨500 ms⟩"
+      "fs callbacks over a SAB sync-RPC ring (Workbench transport) › a responder dead in HANDLING: the caller stays blocked, no callback runs ⟫ await quiet(500) ⟨500 ms⟩",
+      "fs callbacks over a SAB sync-RPC ring (Workbench transport) › an oversize reply reaches the callback as an error, in its I/O turn ⟫ await quiet(300) ⟨300 ms⟩"
     ],
     "packages/runtime-js/src/builtins/fs-io-turn.test.ts": [
       "process end with fs operations in flight › an immediate queued before the process end does not run (a host turn can precede the terminal) ⟫ await turns() ⟨20 ms⟩",
