@@ -4,8 +4,12 @@
  * got, one given up too, and the frame's own GET of the page takes as long again.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PREVIEW_WARMUP_CONFIG as CFG } from './preview-panel-core.ts';
-import { type PreviewWarmupHooks, runPreviewWarmup } from './preview-warmup.ts';
+import { PREVIEW_WARMUP_CONFIG as CFG, runPreviewAsk } from './preview-panel-core.ts';
+import {
+  PREVIEW_RETRY_CEILING_MS as CEILING,
+  type PreviewWarmupHooks,
+  runPreviewWarmup,
+} from './preview-warmup.ts';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -23,6 +27,8 @@ const ROUND = CFG.probeTimeoutMs + CFG.warmupIntervalMs;
  */
 function server(takes: (n: number) => number | null, queue = false) {
   const probes: AbortSignal[] = [];
+  /** When each probe came. */
+  const askedAt: number[] = [];
   /** Probes the panel still waits on. */
   const pending = new Set<AbortSignal>();
   let gets = 0;
@@ -36,12 +42,14 @@ function server(takes: (n: number) => number | null, queue = false) {
   };
   return {
     probes,
+    askedAt,
     pending,
     get gets() {
       return gets;
     },
     probe: (signal: AbortSignal): Promise<boolean> => {
       probes.push(signal);
+      askedAt.push(Date.now());
       const at = get();
       if (at === null) return Promise.resolve(false);
       if (at === Date.now()) return Promise.resolve(true);
@@ -115,7 +123,8 @@ function run(s: Server) {
 }
 
 describe('a server slower than one probe on every GET', () => {
-  for (const ms of [4_500, 5_000, 9_000, 20_000]) {
+  // 4.2 s: the answer comes in the wait between two probes.
+  for (const ms of [4_200, 4_500, 5_000, 9_000, 20_000]) {
     it(`answering in ${ms / 1000} s is shown on its first answer, the page's GET after it`, async () => {
       const s = server(() => ms);
       const r = run(s);
@@ -160,7 +169,20 @@ describe('a server slower than one probe on every GET', () => {
     expect(r.shown.at).toBeLessThanOrEqual(15_000 + CFG.commitIntervalMs);
   });
 
-  it('a silent one has 21 probes out at most: those of the first 90 s, then one at a time', async () => {
+  it('one whose later GETs are refused is shown on the first answer', async () => {
+    const s = server((n) => (n === 1 ? 10_000 : n < 5 ? null : 0));
+    const r = run(s);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(s.askedAt.length).toBeGreaterThan(1);
+    expect(r.shown.navigatedAt).toBe(ROUND + 3 * CFG.warmupIntervalMs);
+
+    const other = server((n) => (n === 1 ? 10_000 : null));
+    const refused = run(other);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(refused.shown.navigatedAt).toBe(10_000);
+  });
+
+  it('a silent one has 22 probes out at most: those before the notice, then one at a time', async () => {
     const s = server(() => 2 ** 31 - 1);
     const r = run(s);
     let most = 0;
@@ -168,36 +190,61 @@ describe('a server slower than one probe on every GET', () => {
       await vi.advanceTimersByTimeAsync(100);
       most = Math.max(most, s.pending.size);
     }
-    // Started 4.4 s apart in 0..88 s: 21. Past 90 s each later one is given up at its cap.
-    expect(most).toBe(Math.floor(CFG.warmupTimeoutMs / ROUND) + 1);
-    expect(s.pending.size).toBeLessThanOrEqual(most);
+    // Started 4.4 s apart in 0..88 s: 21, and the one out now, given up at its cap.
+    expect(most).toBe(Math.floor(CFG.warmupTimeoutMs / ROUND) + 2);
     r.end();
     await expect(r.result).resolves.toBe('cancelled');
     expect([...s.pending]).toEqual([]);
   });
 
-  it('the first-answer notice comes on time while a probe is out', async () => {
-    const s = server(() => 2 ** 31 - 1);
+  it('one that lost its first GETs and answers from 118 s on is asked then as before', async () => {
+    const start = Date.now();
+    const s = server(() => (Date.now() - start < 118_000 ? 2 ** 31 - 1 : 0));
     const r = run(s);
-    await vi.advanceTimersByTimeAsync(CFG.warmupTimeoutMs - 1);
-    expect(r.late).toEqual([]);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(r.late).toEqual([['unreachable', CFG.warmupTimeoutMs]]);
-    r.end();
-    await expect(r.result).resolves.toBe('cancelled');
+    await vi.advanceTimersByTimeAsync(300_000);
+    // The turn that tells the notice, then caps of 4, 8 and 16 s, each with the wait after it.
+    const told = Math.ceil(CFG.warmupTimeoutMs / ROUND) * ROUND;
+    expect(r.late[0]).toEqual(['unreachable', told]);
+    expect(r.shown.navigatedAt).toBe(told + 7 * CFG.probeTimeoutMs + 3 * CFG.warmupIntervalMs);
   });
 
-  it('an answer to a probe given up for an announce does not count, nor one of a run that is over', async () => {
-    const s = server(() => 6_000);
+  // 5 s: beside the second probe; 4.2 s: in the wait before it.
+  for (const at of [5_000, 4_200]) {
+    it(`an answer to a probe given up for an announce at ${at / 1000} s does not count`, async () => {
+      const s = server(() => 6_000);
+      const r = run(s);
+      await vi.advanceTimersByTimeAsync(at);
+      r.announce();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(s.probes.map((signal) => signal.aborted).lastIndexOf(true)).toBe(s.probes.length - 2);
+      await vi.advanceTimersByTimeAsync(5_999);
+      expect(r.shown.navigatedAt).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(r.shown.navigatedAt).toBe(at + 6_000);
+    });
+  }
+
+  it('nor does one already in as its probe is given up, nor one of a run that is over', async () => {
+    const s = server(() => 2 ** 31 - 1);
+    // The panel's probe still reads the answer when the abort comes.
+    let answer = (_ok: boolean): void => {};
+    const { probe } = s;
+    s.probe = (signal) => {
+      void probe(signal);
+      return s.probes.length > 1
+        ? new Promise(() => {})
+        : new Promise((resolve) => {
+            answer = resolve;
+          });
+    };
     const r = run(s);
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(1_000);
     r.announce();
     await vi.advanceTimersByTimeAsync(0);
-    expect(s.probes.slice(0, 2).map((signal) => signal.aborted)).toEqual([true, true]);
-    await vi.advanceTimersByTimeAsync(5_999);
+    answer(true);
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(r.shown.navigatedAt).toBeUndefined();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(r.shown.navigatedAt).toBe(11_000);
+    r.end();
 
     const other = server(() => 6_000);
     const old = run(other);
@@ -210,28 +257,56 @@ describe('a server slower than one probe on every GET', () => {
 });
 
 describe('a port that refuses every GET at once', () => {
-  it('is asked ever less often past the notice, at most 5 s apart', async () => {
+  it('is asked as ever till the notice, then ever less often, up to the ceiling', async () => {
     const s = server(() => null);
     const r = run(s);
     await vi.advanceTimersByTimeAsync(CFG.warmupTimeoutMs);
     expect(r.late.map(([phase]) => phase)).toEqual(['unreachable']);
     const atNotice = s.gets;
+    expect(atNotice).toBe(CFG.warmupTimeoutMs / CFG.warmupIntervalMs + 1);
     await vi.advanceTimersByTimeAsync(3_600_000);
-    // 400 ms apart an hour is 9000 GETs; 5 s apart, 720.
-    expect(s.gets - atNotice).toBeLessThanOrEqual(3_600_000 / 5_000 + 10);
-    expect(s.gets - atNotice).toBeGreaterThanOrEqual(3_600_000 / 5_000);
+    // 400 ms apart, an hour is 9000 GETs.
+    const atCeiling = 3_600_000 / CEILING;
+    expect(s.gets - atNotice).toBeGreaterThanOrEqual(atCeiling);
+    expect(s.gets - atNotice).toBeLessThanOrEqual(atCeiling + 10);
     r.end();
     await expect(r.result).resolves.toBe('cancelled');
   });
 
-  it('one that comes up after 5 min is shown within 5 s of it', async () => {
+  it('one that comes up after 5 min is shown within the ceiling', async () => {
     let up = false;
     const s = server(() => (up ? 0 : null));
     const r = run(s);
     await vi.advanceTimersByTimeAsync(300_000);
     up = true;
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(CEILING);
     expect(r.shown.result).toBe('live');
+  });
+
+  it('one that comes up slow is asked again right after a probe out of time', async () => {
+    let up = false;
+    const s = server(() => (up ? 5_000 : null));
+    const r = run(s);
+    await vi.advanceTimersByTimeAsync(300_000);
+    up = true;
+    const before = s.askedAt.length;
+    await vi.advanceTimersByTimeAsync(30_000);
+    const [first = 0, second = 0] = s.askedAt.slice(before);
+    expect(second - first).toBe(ROUND);
+    expect(r.shown.navigatedAt).toBeDefined();
+  });
+
+  it('refused once more after an announce, it is asked again as soon as at first', async () => {
+    const s = server(() => null);
+    const r = run(s);
+    await vi.advanceTimersByTimeAsync(CFG.warmupTimeoutMs + 600_000);
+    r.announce();
+    await vi.advanceTimersByTimeAsync(0);
+    const before = s.gets;
+    await vi.advanceTimersByTimeAsync(2 * CFG.warmupIntervalMs);
+    expect(s.gets).toBeGreaterThan(before);
+    r.end();
+    await expect(r.result).resolves.toBe('cancelled');
   });
 
   it('an announce asks again at once, however long the wait between asks has grown', async () => {
@@ -269,4 +344,22 @@ describe('[fault: cancel mid-probe] a run that ends (other port, Stop, Reload, p
       expect(s.gets).toBe(gets);
     });
   }
+
+  it("the panel's own wait between asks ends with the run", async () => {
+    let alive = true;
+    let wake = (): void => {};
+    const asked = runPreviewAsk('/preview/4310/', {
+      fetchImpl: () => Promise.reject(new TypeError('refused')),
+      armWake: () =>
+        new Promise((resolve) => {
+          wake = resolve;
+        }),
+      isAlive: () => alive,
+    });
+    await vi.advanceTimersByTimeAsync(200_000);
+    alive = false;
+    wake();
+    await asked;
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
