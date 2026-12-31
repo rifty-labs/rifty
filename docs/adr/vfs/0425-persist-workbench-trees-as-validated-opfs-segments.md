@@ -160,3 +160,10 @@ Only the trigger changes. Format, order of writes and reclamation stay.
   commit: nothing is appended to a segment known to be damaged.
 - Rejected: merging the small segments into one. It read segments back and retried inside a
   commit; 13 orders of failures were found where a tree or a save was lost that Decision 6 kept.
+
+## Correction — 2026-12-31: a failed append can have replaced HEAD
+
+Decision 6 «Failed append/compaction retains the prior HEAD» does not hold for one failure: a read
+finds a listed segment damaged, or cannot read it, while the HEAD of an append is being replaced.
+That HEAD lands and lists the batch beside the damage; the commit fails, so its paths are reported
+unsaved, and the next commit writes the whole tree.

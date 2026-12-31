@@ -435,7 +435,11 @@ export class OpfsReplicaStore implements ReplicaPersistence {
       const location = entry.location;
       if (!file || !location || location.digest === null)
         throw new VfsError('EIO', path, 'Missing native file record');
-      const bytes = await blobBytes(file.slice(location.offset, location.offset + location.size));
+      const content = file.slice(location.offset, location.offset + location.size);
+      const bytes = await blobBytes(content).catch((error) => {
+        this.#forceBase = true;
+        throw error;
+      });
       if (bytes.length !== location.size || (await replicaDigest(bytes)) !== location.digest) {
         this.#forceBase = true;
         throw new VfsError('EIO', path, 'Native replica content checksum mismatch');
