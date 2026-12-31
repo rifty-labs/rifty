@@ -52,6 +52,20 @@ function lifecycleCode(rows: string): string {
       store: ['_storeHeader()', (r) => r._storeHeader('GET / HTTP/1.1\\r\\n', {})],
     };
     const flat = ['Host', h, 'x-a', '1'];
+    // http-cookie-agent and http-proxy-agent 7; agent-base 6, whose agents clear later.
+    class Clears extends http.Agent {
+      addRequest(req, o) { req._header = null; super.addRequest(req, o); }
+    }
+    class Closes extends http.Agent {
+      addRequest(req, o) { req._last = true; req.shouldKeepAlive = false; super.addRequest(req, o); }
+    }
+    // A socket of the program's own: given in the constructor, or later.
+    const own = { createConnection: () => net.connect(port, '127.0.0.1') };
+    const late = () => {
+      const agent = new http.Agent();
+      agent.createConnection = (_, given) => void setImmediate(() => given(null, own.createConnection()));
+      return { agent };
+    };
     const rows = ${rows};
     for (const [name, options, steps] of rows) {
       const log = [];
@@ -96,12 +110,99 @@ const AS_NODE = `[
   ['raw, cleared', { headers: flat }, [step.null, step.end]],
   ['raw, cleared, set, rendered', { headers: flat }, [step.null, step.set, step.render, step.end]],
   ['raw, cleared, set, removed', { headers: flat }, [step.null, step.set, step.remove, step.end]],
+  // What the first render read stays with Node's message: the length, a connection that is kept.
+  ['raw POST with a length, cleared, rendered', { method: 'POST', headers: [...flat, 'Content-Length', '2'] }, [step.null, step.render, step.endBody]],
+  ['raw POST with a length, cleared', { method: 'POST', headers: [...flat, 'Content-Length', '2'] }, [step.null, step.endBody]],
+  ['raw, keep-alive, cleared by the agent', { agent: new Clears(), headers: [...flat, 'Connection', 'keep-alive'] }, [step.end]],
+  ['raw, close, cleared by the agent', { agent: new Clears(), headers: [...flat, 'Connection', 'close'] }, [step.end]],
+  ['raw, keep-alive, the agent closes', { agent: new Closes(), headers: [...flat, 'Connection', 'keep-alive'] }, [step.null, step.end]],
+]`;
+
+const OWN_SOCKET = `[
+  ['object, cleared before render', { ...own, headers: { 'x-a': '1' } }, [step.null, step.set, step.end]],
+  ['object, rendered, cleared, again', { ...own, headers: { 'x-a': '1' } }, [step.render, step.null, step.set, step.render, step.end]],
+  ['object, ended, cleared', { ...own, headers: { 'x-a': '1' } }, [step.end, step.null, step.set]],
+  ['object POST, no body', { ...own, method: 'POST', headers: { 'x-a': '1' } }, [step.end]],
+  ['object POST, end with body', { ...own, method: 'POST', headers: { 'x-a': '1' } }, [step.endBody]],
+  ['raw, cleared', { ...own, headers: flat }, [step.null, step.set, step.end]],
+  ['raw POST with a length, cleared', { ...own, method: 'POST', headers: [...flat, 'Content-Length', '2'] }, [step.null, step.render, step.endBody]],
+  ['late, raw, cleared', { ...late(), headers: flat }, [step.null, step.set, step.end]],
+  ['late, raw POST with a length, cleared', { ...late(), method: 'POST', headers: [...flat, 'Content-Length', '2'] }, [step.null, step.render, step.endBody]],
+  ['late, object, ended, cleared', { ...late(), headers: { 'x-a': '1' } }, [step.end, step.null, step.set]],
 ]`;
 
 it('`_header`: rifty as Node', async () => {
   const program = lifecycle(AS_NODE);
   const node = await runInNode(program, { timeoutMs: 30_000 });
   expect(node).toContain('raw, cleared\n');
+  expect(await runInRifty(program)).toBe(node);
+}, 60_000);
+
+it('`_header` over a socket of the program’s own: rifty as Node', async () => {
+  const program = lifecycle(OWN_SOCKET);
+  const node = await runInNode(program, { timeoutMs: 30_000 });
+  expect(node).toContain('late, object, ended, cleared\n');
+  expect(await runInRifty(program)).toBe(node);
+}, 60_000);
+
+it('a head cleared after it went out: `write` and `end` refuse to render a second one, by name', async () => {
+  const program = lifecycle(`[
+  ['flushed', { headers: { 'x-a': '1' } }, [step.flush, step.null, step.set, step.end]],
+  ['written', { method: 'POST', headers: { 'x-a': '1' } }, [step.write, step.null, step.set, step.write]],
+]`);
+  const steps = (out: string) =>
+    out.split('\n').flatMap((line) => (/^ {2}(.*) \| /.exec(line) ?? []).slice(1, 2));
+  // Node puts a second head on the wire.
+  const node = steps(await runInNode(program, { timeoutMs: 30_000 }));
+  expect(node.every((line) => line.endsWith(' ok'))).toBe(true);
+  expect(steps(await runInRifty(program))).toEqual([
+    'flushHeaders() ok',
+    '_header = null ok',
+    'setHeader(x-b) ok',
+    'end() NotImplementedError http.ClientRequest._implicitHeader',
+    "write('a') ok",
+    '_header = null ok',
+    'setHeader(x-b) ok',
+    "write('a') NotImplementedError http.ClientRequest._implicitHeader",
+  ]);
+}, 60_000);
+
+it('a raw array’s own `Connection`, nothing cleared: `shouldKeepAlive` and the end of the socket as Node', async () => {
+  const program: ParityCase = {
+    kind: 'http',
+    drainCapMs: 20_000,
+    code: `
+  const http = require('node:http');
+  // The runner's drain counts timers, not sockets.
+  const alive = setInterval(() => {}, 1000);
+  (async () => {
+    const server = http.createServer((q, s) => s.end('ok'));
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const { port } = server.address();
+    for (const connection of ['keep-alive', 'x-own', 'close', 'x, close']) {
+      const log = [];
+      await new Promise((resolve) => {
+        const headers = ['Host', 'h', 'Connection', connection];
+        const req = http.request({ host: '127.0.0.1', port, agent: new http.Agent(), headers }, (res) => {
+          log.push('response ' + req.shouldKeepAlive);
+          res.on('end', () => log.push('end')).resume();
+        });
+        log.push('new ' + req.shouldKeepAlive);
+        req.on('socket', (s) => s.on('free', () => log.push('free')).on('close', () => { log.push('socket close'); resolve(); }));
+        req.on('close', () => log.push('close ' + req.shouldKeepAlive));
+        req.end();
+      });
+      console.log(connection + ': ' + log.join(', '));
+    }
+    server.close();
+    clearInterval(alive);
+  })();
+`,
+  };
+  const node = await runInNode(program, { timeoutMs: 30_000 });
+  expect(node).toContain(
+    'keep-alive: new true, response true, end, close true, free, socket close\n',
+  );
   expect(await runInRifty(program)).toBe(node);
 }, 60_000);
 

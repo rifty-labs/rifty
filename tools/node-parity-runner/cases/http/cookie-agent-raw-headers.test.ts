@@ -26,7 +26,7 @@ const code = `
       res.on('end', () => resolve(res.statusCode + ' ' + t));
     });
     req.on('error', (e) => resolve('error ' + (e.code ?? e.message)));
-    req.end();
+    req.end(o.method === 'PUT' ? 'ab' : undefined);
   });
   (async () => {
     const wire = [];
@@ -35,6 +35,7 @@ const code = `
       s.on('data', (d) => {
         b += d;
         if (!b.includes('\\r\\n\\r\\n')) return;
+        if (b.startsWith('PUT') && !b.endsWith('ab')) return;
         wire.push(b);
         const cookie = b.startsWith('POST /login') ? 'Set-Cookie: sid=1; Path=/\\r\\n' : '';
         s.end('HTTP/1.1 200 OK\\r\\n' + cookie + 'Content-Length: 2\\r\\nConnection: close\\r\\n\\r\\nok');
@@ -56,6 +57,8 @@ const code = `
         ['flat', { agent, headers: ['Host', host, 'x-a', '1'] }],
         ['pairs', { agent, headers: [['Host', host], ['x-a', '1']] }],
         ['own cookie', { agent, headers: ['Host', host, 'Cookie', 'mine=1'] }],
+        // As a proxy passes on \`rawHeaders\`: the length and the kept connection outlive the head.
+        ['forwarded', { agent, method: 'PUT', headers: ['Host', host, 'Connection', 'keep-alive', 'Content-Length', '2'] }],
         ['none', { agent }],
         // After the login: read when its turn comes.
         ['jar by hand', () => ({ headers: ['Host', host, 'Cookie', jar.getCookieStringSync('http://' + host + '/'), 'x-a', '1'] })],
@@ -77,6 +80,7 @@ const NODE = [
   'server flat -> 400 ',
   'server pairs -> 400 ',
   'server own cookie -> 400 ',
+  'server forwarded -> 400 ',
   'server none -> 200 sid=1,host,',
   'server jar by hand -> 200 sid=1,host,1',
   'bytes login -> 200 ok',
@@ -84,6 +88,7 @@ const NODE = [
   'bytes flat -> 200 ok',
   'bytes pairs -> 200 ok',
   'bytes own cookie -> 200 ok',
+  'bytes forwarded -> 200 ok',
   'bytes none -> 200 ok',
   'bytes jar by hand -> 200 ok',
   '"POST /login HTTP/1.1\\r\\nHost: 127.0.0.1:PORT\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n"',
@@ -91,6 +96,7 @@ const NODE = [
   '"GET / HTTP/1.1\\r\\nCookie: sid=1\\r\\nConnection: close\\r\\n\\r\\n"',
   '"GET / HTTP/1.1\\r\\nCookie: sid=1\\r\\nConnection: close\\r\\n\\r\\n"',
   '"GET / HTTP/1.1\\r\\nCookie: sid=1\\r\\nConnection: close\\r\\n\\r\\n"',
+  '"PUT / HTTP/1.1\\r\\nCookie: sid=1\\r\\nConnection: keep-alive\\r\\nContent-Length: 2\\r\\n\\r\\nab"',
   '"GET / HTTP/1.1\\r\\nHost: 127.0.0.1:PORT\\r\\nCookie: sid=1\\r\\nConnection: close\\r\\n\\r\\n"',
   '"GET / HTTP/1.1\\r\\nHost: 127.0.0.1:PORT\\r\\nCookie: sid=1\\r\\nx-a: 1\\r\\nConnection: keep-alive\\r\\n\\r\\n"',
 ].join('\n');
