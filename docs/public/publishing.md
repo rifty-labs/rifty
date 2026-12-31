@@ -36,7 +36,7 @@ Host only (the epic's 2026-11-25 decision keeps `isolate-guest` off npm): skip s
 
 ### React is held until its name is bootstrapped
 
-`@riftydev/react` is not on npm (404, 2026-12-28). OIDC cannot create the name, and `pnpm -r publish` stops at the first failure, so a tag with it would stop partway. The filter copies carry `--filter '!@riftydev/react'` and `EXCLUDED` in `tools/checks/release-set.test.ts` names it: a tag ships 17 names, the counts of 18 and 16 here include React. Its changelog entries stay out of a tag's notes while it is held.
+`@riftydev/react` is not on npm (404, 2026-12-28). OIDC cannot create the name, and `pnpm -r publish` stops at the first failure, so a tag with it would stop partway. The filter copies carry `--filter '!@riftydev/react'` and `EXCLUDED` in `tools/checks/release-set.test.ts` names it: a tag ships 17 names, the counts of 16, 18, 19 and 20 here include React. Its changelog entries stay out of a tag's notes while it is held.
 
 To end it: §React name bootstrap (user: token and 2FA), then remove that filter from every copy, React from `EXCLUDED` and this section, and tag within the trust entry's 48 hours (§Phase 2).
 
