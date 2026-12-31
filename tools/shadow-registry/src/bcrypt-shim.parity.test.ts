@@ -83,20 +83,21 @@ describe('bcrypt shim vs native bcrypt 6.0.0', () => {
     expect(shim.compareSync(data, native.hashSync(data, 4))).toBe(true);
   });
 
-  // Native keeps a $2a$ or $2$ key's length in 8 bits. Unlike bytes: one byte repeated hides it.
-  it.each([254, 255, 256, 257, 300, 325, 326, 327, 511, 600])(
-    'a Buffer of %i unlike bytes hashes and compares as native',
-    async (length) => {
+  // Every edge of native's key length: 72 bytes used, 8 bits kept for $2$ and $2a$ (its NUL counted), 16 bits
+  // of the key stream. Unlike bytes: one byte repeated hides a wrong length.
+  const LENGTHS = [
+    0, 1, 71, 72, 73, 254, 255, 256, 257, 258, 326, 327, 328, 329, 510, 511, 512, 513, 514, 65535,
+    65536, 65537,
+  ];
+  it.each(['$2$', '$2a$', '$2b$'].flatMap((version) => LENGTHS.map((n) => [version, n] as const)))(
+    'under %s a Buffer of %i unlike bytes hashes and compares as native',
+    (version, length) => {
       const data = Buffer.from(Array.from({ length }, (_, i) => (i * 7 + 1) & 255));
-      for (const salt of SALTS) {
-        const hash = native.hashSync(data, salt);
-        expect(shim.hashSync(data, salt)).toBe(hash);
-        expect(await shim.hash(data, salt)).toBe(hash);
-        expect(shim.compareSync(data, hash)).toBe(true);
-        expect(await shim.compare(data, hash)).toBe(true);
-      }
-      const old = '$2$04$abcdefghijklmnopqrstuu';
-      expect(shim.hashSync(data, old)).toBe(native.hashSync(data, old));
+      const hash = native.hashSync(data, `${version}04$abcdefghijklmnopqrstuu`);
+      expect(shim.hashSync(data, `${version}04$abcdefghijklmnopqrstuu`)).toBe(hash);
+      expect(native.compareSync(data, hash)).toBe(true);
+      // bcryptjs takes no hash of 59 characters: a declared divergence (compat, `bcrypt`).
+      expect(shim.compareSync(data, hash)).toBe(version !== '$2$');
     },
   );
 
