@@ -41,9 +41,9 @@ Parity `modules/package-json-memory` holds the places where Node has asked for n
 
 Only these leave an answer behind:
 
-- `require` of a `.js` or `.ts`: the default handler, for the nearest one to the file, up to `node_modules`. Not of `.cjs`, `.mjs`, `.json`, `.node`, another or no extension; not when a guest's handler took the file or `require.cache` had it; not `require.resolve`, `Module._resolveFilename`.
+- `require` of a `.js` or `.ts`: the default handler, for the nearest one to the file, up to `node_modules`. Not of `.cjs`, `.mjs`, `.json`, `.node`, another or no extension; not when a guest's handler took the file or `require.cache` had it; not `require.resolve`, `Module._resolveFilename` (the asking file's one is below).
 - `import` of a `.js`, `.ts` or extensionless file: the nearest one. Not of `.mjs`, `.cjs`, `.json`; not of a file read only for the names of a re-export.
-- `require` or `require.resolve` of a bare name or `#name`: the nearest one to the asking file (`trySelf`, `imports`); then that of the package in each `node_modules` that is a directory, until a file is found, a package has `exports`, or its `main` names no file and it has no `index.js`. `import` of a bare name: the same, but the package's directory is asked for first, and the first one there ends the walk, its file there or not. An `import` that found no package asks as `require` does too, for its message. The directory rule holds for a target of `#name`, for `require` too.
+- `require` or `require.resolve` of anything but a builtin, a relative or absolute path too: the nearest one to the asking file, before the name is looked at (`trySelf`; `#name`: `imports`). Of a bare name or `#name`, then that of the package in each `node_modules` that is a directory, until a file is found, a package has `exports`, or its `main` names no file and it has no `index.js`. `import` of a bare name: the same, but the package's directory is asked for first, and the first one there ends the walk, its file there or not. An `import` that found no package asks as `require` does too, for its message. The directory rule holds for a target of `#name`, for `require` too.
 - `require` of a directory: its own one. `import` of a directory asks for none.
 - With `--import`, nothing for the main before those modules have run.
 
