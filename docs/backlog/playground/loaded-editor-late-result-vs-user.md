@@ -31,15 +31,19 @@ held at the page's `postMessage`, `workspace.css` clicked in the tree, then `pro
 read let go: once its answer reaches the page `workspace.css` is in front. A request asked for before the load is
 cancelled by one after it (H05); both after the load is this item.
 
-Left by H05 (PR #2194):
+Left by H05 (PR #2194). The first two are the same on main 7b613412fa, from vitest probes over the tab state and the
+editor core, not checked in Chromium:
 
-- Compare with HEAD asked for before the load, its git read still running after it: the diff takes the front from what
-  was asked for or picked since, on main 7b613412fa and with H05 alike. `later` is asked once, before
-  `openWorkingDiff` (`editor-host-core.ts`) starts that read. Vitest probe over the tab state and the editor core, not
-  checked in Chromium: `wanted = later()`; load; `wanted()` → `openWorkingDiff({ path: c, ref: 'HEAD' })`; b asked for and
-  opened (or `select(b)`) → b in front; `readGitOriginalText` resolves → `diff:HEAD:c` in front.
-- What opens nothing also cancels a waiting file: a folder created, a folder or a file that is not active renamed
-  (`FileExplorer.tsx` `submitEdit` asks `onOpenLater` for each). Before the load so on main; after the load since H05.
+- Compare with HEAD asked for before the load. `wanted()` is checked once, before `openWorkingDiff`
+  (`editor-host-core.ts`) starts its git read in the loaded editor. Probe: `wanted = later()`; load; `wanted()` →
+  `openWorkingDiff({ path: c, ref: 'HEAD' })`; b asked for and opened (or `select(b)`) → b in front;
+  `readGitOriginalText` resolves → `diff:HEAD:c` in front.
+- A file created, or the active file renamed, before the load, the change ending after it: `openEditorFile` asks `later`
+  again, now in the loaded editor. Probe: `open = afterMutation(openEditorFile)`; load; change ends → `open(new)`; b
+  asked for (or picked) during that read → b in front; the read ends → `new` in front.
+- What opens nothing also cancels a file waiting from before the load: a folder created, a folder or a file that is not
+  active renamed (`FileExplorer.tsx` `submitEdit` asks `onOpenLater` for each). Done before the load: so on main; done
+  after it: since H05. A file asked for in the loaded editor is not cancelled.
 
 The simple rule does not fit here as it is: two quick clicks in the tree would open only the second file, and
 closing an unrelated tab would lose the tab of a file being renamed. A pick should send the late tab behind, a
