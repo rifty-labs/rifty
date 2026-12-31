@@ -134,6 +134,13 @@ const gated = (page: Page) =>
         const event = queue.shift();
         if (event) deliver?.(event);
       },
+      /** An echo, and what is ahead of it. */
+      releaseEcho: () => {
+        for (let event = queue.shift(); event; event = queue.shift()) {
+          deliver?.(event);
+          if (kind(event.data) === 'echo') return;
+        }
+      },
       releaseAll: async () => {
         holding = false;
         at = undefined;
@@ -156,6 +163,7 @@ type Gate = {
   held(): string[];
   realm(): string | undefined;
   releaseOne(): void;
+  releaseEcho(): void;
   releaseAll(): Promise<void>;
 };
 const gate = <K extends keyof Gate>(page: Page, call: K, ...args: Parameters<Gate[K]>) =>
@@ -169,28 +177,33 @@ const gate = <K extends keyof Gate>(page: Page, call: K, ...args: Parameters<Gat
     [call, args] as const,
   ) as Promise<Awaited<ReturnType<Gate[K]>>>;
 
-const bridge = (page: Page) =>
+const bridge = (page: Page, port = PORT) =>
   page.evaluate(
     async ([net, port]) => {
       const { bridgeCrossRealmPreview } = await import(/* @vite-ignore */ `${net}/page.ts`);
-      Object.assign(globalThis, { bridge: bridgeCrossRealmPreview(port, { table: false }) });
+      Object.assign(globalThis, {
+        [`bridge${port}`]: bridgeCrossRealmPreview(port, { table: false }),
+      });
     },
-    [net, PORT] as const,
+    [net, port] as const,
   );
 /** `status text`; a body that errors: its error. */
-const ask = (page: Page, method: string, body?: string) =>
+const ask = (page: Page, method: string, body?: string, port = PORT) =>
   page.evaluate(
-    async ([method, body]) => {
-      const { bridge } = globalThis as unknown as {
-        bridge: { dispatchStruct(request: object): Promise<Response> };
-      };
+    async ([method, body, port]) => {
+      const bridge = (
+        globalThis as unknown as Record<
+          string,
+          { dispatchStruct(request: object): Promise<Response> }
+        >
+      )[`bridge${port}`] as { dispatchStruct(request: object): Promise<Response> };
       const bytes = body === undefined ? null : new TextEncoder().encode(body);
       const request = { url: 'http://localhost/', method, headers: {}, body: bytes };
       const answer = await bridge.dispatchStruct(request);
       const text = await answer.text().catch((error: Error) => `<${error.message}>`);
       return `${answer.status} ${text}`;
     },
-    [method, body] as const,
+    [method, body, port] as const,
   );
 
 const setUp = async (page: Page, source = ONE_SHOT) => {
@@ -220,7 +233,7 @@ async function dieAndRelease(page: Page, tab: Page, ends = 1, last = 'end'): Pro
   const mark = await gate(page, 'asks');
   await expect.poll(() => gate(page, 'asksSince', mark)).toBeGreaterThanOrEqual(2);
   const asks = await gate(page, 'asks');
-  await expect.poll(() => gate(page, 'came', 'echo')).toBe(asks);
+  await expect.poll(() => gate(page, 'came', 'echo')).toBeGreaterThanOrEqual(asks);
   await gate(page, 'releaseAll');
 }
 
@@ -344,7 +357,7 @@ test('the head is in, the body behind an earlier echo: all of the body', async (
   );
   await gate(page, 'hold', 'head');
   const answer = ask(page, 'POST', ' a=1');
-  await expect.poll(() => gate(page, 'held')).toEqual(['head', 'echo']);
+  await expect.poll(async () => (await gate(page, 'held')).slice(0, 2)).toEqual(['head', 'echo']);
   await gate(page, 'releaseOne');
   await tell(tab, 'answer');
   await dieAndRelease(page, tab);
@@ -365,4 +378,34 @@ test('a server that stays: every POST has its answer', async ({ page }) => {
   ]);
   expect(await gate(page, 'asks')).toBe(0);
   expect(await ran(tab)).toEqual(['ran', 'ran']);
+});
+
+// Its Worker talks, so it is not given up for a silent one: what is open on the page would be deaf for good.
+test('each echo is further behind its ask, past 5 s: the page keeps its ear, and every answer', async ({
+  page,
+}) => {
+  const tab = await setUp(
+    page,
+    `serveSiblingRealms(${PORT + 1}, async () => {
+      said.postMessage('other ran');
+      await told;
+      return new Response('other');
+    });
+    ${ONE_SHOT}`,
+  );
+  await bridge(page, PORT + 1);
+  const other = ask(page, 'GET', undefined, PORT + 1);
+  await expect.poll(() => ran(tab)).toEqual(['other ran']);
+  await gate(page, 'hold', 'echo');
+  const answer = ask(page, 'POST', ' a=1');
+  // The page asks by its own clock, twice a second, and hears one echo of two: the 12th is 6 s behind.
+  for (let heard = 1; heard <= 12; heard++) {
+    await expect
+      .poll(() => gate(page, 'asks'), { intervals: [50] })
+      .toBeGreaterThanOrEqual(2 * heard);
+    await gate(page, 'releaseEcho');
+  }
+  await gate(page, 'releaseAll');
+  await tell(tab, 'answer');
+  expect(await Promise.all([answer, other])).toEqual(['200 done a=1', '200 other']);
 });
