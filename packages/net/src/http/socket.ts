@@ -23,7 +23,7 @@ import { portHolder, realmIsHeld } from '../cross-realm/realm-life.ts';
 import { type PathPeer, knockAtPath } from '../path-socket.ts';
 import { PIPE_TOOLS, connectionName, knockForBytes, systemError } from '../pipe-tools.ts';
 import type { Inflow, Pipe, PipeKnock, PipeLine } from '../pipe.ts';
-import { type PortAnswer, type PortRequest, askHandler } from '../port-exchange.ts';
+import { type PortAnswer, type PortRequest, askHere } from '../port-exchange.ts';
 import {
   type ConnectionEnds,
   type PortRegistration,
@@ -783,7 +783,7 @@ export class Socket extends ClientSocket {
       };
       if (this.#server) {
         this.#asked = sent;
-        return askHandler(this.#server.handler, sent);
+        return askHere(this.#server.handler, sent);
       }
       await this.#still(port);
       return askPort(port, asked, sent, () => this.#refed);

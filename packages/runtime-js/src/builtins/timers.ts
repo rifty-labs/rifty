@@ -5,10 +5,12 @@ import {
   asyncContext,
   bindFrame,
   closeTurn,
+  currentOwner,
   inspect,
   installedProxyIdentity,
   keepTimers,
   openTurn,
+  pageOwner,
   runInFrame,
   turnEvents,
   turnMustWait,
@@ -98,10 +100,12 @@ class TimersList {
 type ChildTimers = Pick<SameRealmCallbacks, 'invoke' | 'wake' | 'retired'>;
 type TimerBoundary = { id: number; retired: boolean; parent?: TimerBoundary };
 
-export function createTimerScope(child?: ChildTimers) {
+export function createTimerScope(child?: ChildTimers, page = false) {
   const known: Record<string, Timeout> = create(null);
   const scope = {
     child,
+    /** The no-COI page's (ADR-0748): they hold no process, and no process's end touches them. */
+    page,
     // The frame outside `invoke`: the child's `'uncaughtException'` listeners run in it too.
     dispatch: child
       ? (timer: Timeout) =>
@@ -253,7 +257,8 @@ class Timeout {
     if (scope.child) {
       scope.refs += delta;
       scope.child.wake();
-    } else if (delta > 0) keepaliveRef(this.#kind);
+    } else if (scope.page) return;
+    else if (delta > 0) keepaliveRef(this.#kind);
     else keepaliveUnref(this.#kind);
   }
 
@@ -311,7 +316,7 @@ class Timeout {
     nameTimer = (handle, kind) => {
       const timer = timeoutOf(handle);
       if (!timer) return;
-      if (timer.#raw != null && timer.#held && !timer.#scope.child) {
+      if (timer.#raw != null && timer.#held && !timer.#scope.child && !timer.#scope.page) {
         keepaliveRef(kind);
         keepaliveUnref(timer.#kind);
       }
@@ -356,8 +361,8 @@ class Timeout {
     // `disposeSince` compares; the retired one once it is gone), all where none was. An older one
     // is the realm's and runs.
     const dying = (timer: Timeout) => {
-      if (!isActiveProcessExiting()) return false;
       const scope = timer.#scope;
+      if (scope.page || !isActiveProcessExiting()) return false;
       const since = scope.boundary?.id ?? scope.retiredSince;
       return since === undefined || timer.#id >= since;
     };
@@ -372,7 +377,7 @@ class Timeout {
         dueReads.enter();
         phases?.fires(timer);
         // An interval holds on through its callback: one hold, not a new one each time (`awaitDrain`'s cap).
-        const holdsOn = timer._repeat !== null && timer.#held && !scope.child;
+        const holdsOn = timer._repeat !== null && timer.#held && !scope.child && !scope.page;
         if (holdsOn) keepaliveRef();
         timer.#disarm();
         timer._idlePrev = timer._idleNext = null;
@@ -483,7 +488,25 @@ class Timeout {
 Object.defineProperty(Timeout.prototype, 'close', { enumerable: true });
 
 const root = createTimerScope();
-export const { setTimeout, setInterval, clearTimeout, clearInterval } = root;
+let pageTimers: Scope | undefined;
+/** Whose timers the work under way arms: the page's (ADR-0748), else the realm's as before. */
+const armedHere = (): Scope => {
+  if (currentOwner() !== pageOwner) return root;
+  pageTimers ??= createTimerScope(undefined, true);
+  return pageTimers;
+};
+export function setTimeout(callback: Callback, after?: number, ...args: unknown[]) {
+  return new Timeout(callback, after, args.length ? args : undefined, false, true, armedHere());
+}
+export function setInterval(callback: Callback, repeat?: number, ...args: unknown[]) {
+  return new Timeout(callback, repeat, args.length ? args : undefined, true, true, armedHere());
+}
+export function clearTimeout(timer: unknown): void {
+  armedHere().clearTimeout(timer);
+}
+export function clearInterval(timer: unknown): void {
+  armedHere().clearTimeout(timer);
+}
 const loopNow = () => trunc(now());
 const dueReads = createDueReads(root.armed, loopNow);
 /** @internal `read` once the timers due now have run: a signal kept for a loop that goes on. */
@@ -526,12 +549,13 @@ function pending(handle: ImmediateHandle | undefined): ImmediateItem | undefined
 function holdLoop(item: ImmediateItem | undefined, to: boolean): void {
   if (item === undefined || item.refed === to) return;
   item.refed = to;
+  const holds = !item.scope.page;
   if (to) {
     if (++refedImmediates === 1) refImmediateHost?.();
-    keepaliveRef(item.kind);
+    if (holds) keepaliveRef(item.kind);
   } else {
     if (--refedImmediates === 0) unrefImmediateHost?.();
-    keepaliveUnref(item.kind);
+    if (holds) keepaliveUnref(item.kind);
   }
   const { child } = item.scope;
   if (child) {
@@ -578,7 +602,7 @@ function runImmediateTurn(id: number): void {
   immediates.delete(id);
   holdLoop(item, false);
   // A dying process runs no later task (a host turn can come before its terminal lands).
-  if (isActiveProcessExiting()) return;
+  if (isActiveProcessExiting() && !item.scope.page) return;
   runImmediate(item);
 }
 
@@ -611,7 +635,7 @@ function queueImmediate(
 }
 
 export function setImmediate(fn: Callback, ...args: unknown[]): ImmediateHandle {
-  return queueImmediate(fn, args, root, 'Immediate');
+  return queueImmediate(fn, args, armedHere(), 'Immediate');
 }
 
 /** @internal The turn a request of Node's thread pool stands for: `kind` as `ref()`'s. */

@@ -1,0 +1,1 @@
+- The async context frame carries whose work it is (ADR-0748): `runOwnedBy`, `currentOwner`, `pageOwner` in `@riftydev/io/internal`; `captureAsyncContext` puts a program's slots back also where frames were on before it.

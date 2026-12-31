@@ -5,7 +5,7 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import { Request, Response } from '@riftydev/io/internal/web-classes';
-import type { PortHandler } from './port-registrations.ts';
+import { type PortHandler, askedHere } from './port-registrations.ts';
 
 export type HeaderPairs = Headers | readonly (readonly [string, string])[];
 
@@ -55,6 +55,12 @@ export function askHandler(handler: PortHandler, request: PortRequest): ReturnTy
   if (serve) return serve(request);
   if (request.target !== undefined) checkTarget(request.target);
   return handler(request instanceof Request ? request : requestOf(request));
+}
+
+/** `askHandler` for a client of this realm: a program's request holds it (`askedHere`). */
+export function askHere(handler: PortHandler, request: PortRequest): ReturnType<Serve> {
+  askedHere(request);
+  return askHandler(handler, request);
 }
 
 function requestOf({ url, method, headers, body, signal }: PortRequest): Request {

@@ -10,6 +10,7 @@ import {
   registerHttpTls,
   registerNetHandles,
 } from '@riftydev/io';
+import { currentOwner, pageOwner } from '@riftydev/io/internal';
 import { claimedHandlers, dropClaims, releasePort } from './cross-realm/port-claim.ts';
 import { holdRealm } from './cross-realm/realm-life.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
@@ -24,7 +25,7 @@ import { Socket, replaced } from './http/socket.ts';
 import { theirSocket } from './http/their-socket.ts';
 import https, { exchangeHttps } from './https.ts';
 import net, { type Server, inheritServer } from './net.ts';
-import { handleNames, registrations, startProgram } from './port-registrations.ts';
+import { handleNames, registrations, startProgram, tellPageWork } from './port-registrations.ts';
 import {
   type PortRegistrationOwner,
   bindPortRegistrationOwner,
@@ -59,6 +60,7 @@ export const netBuiltins: BuiltinGroup = {
       request,
     );
     registerNetHandles(handleNames);
+    tellPageWork(() => currentOwner() === pageOwner);
     registerHttpTls((...args) => {
       const options = connectOptions(args, true);
       if (ownTls(options)) return;

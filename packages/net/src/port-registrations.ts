@@ -77,6 +77,31 @@ export interface KeptConnection {
 export const keptConnections = new Set<KeptConnection>();
 
 const holds = new Set<{ hasRef(): boolean; readonly kind?: string }>();
+/** Made for the no-COI page (ADR-0748): they hold no program, and no program's end is theirs. */
+const pageHolds = new WeakSet<object>();
+/** Whether the work under way is the page's: the realm's net tells (this file is in a page's bundle too). */
+let pageWork = (): boolean => false;
+export function tellPageWork(is: () => boolean): void {
+  pageWork = is;
+}
+/** A server the page listens on: its `listen()` was the page's. */
+export function markPageServer(handler: PortHandler): void {
+  if (pageWork()) pageHolds.add(handler);
+}
+/** Requests a program of this realm asks of a server here: their connection holds it, whoever serves. */
+const askedByProgram = new WeakSet<object>();
+export function askedHere(request: object): void {
+  if (!pageWork()) askedByProgram.add(request);
+}
+/** The page's: made in its work, or for its `server`, unless a program here asked `request`. */
+const hold = <T extends object>(handle: T, server?: PortHandler, request?: object): T => {
+  const page = server === undefined ? pageWork() : pageHolds.has(server);
+  if (page && !(request !== undefined && askedByProgram.has(request))) pageHolds.add(handle);
+  holds.add(handle as never);
+  return handle;
+};
+/** A program's: none of the page's. */
+const programHolds = () => [...holds].filter((handle) => !pageHolds.has(handle));
 /** What the realm had open before its present program. */
 let earlier: ReadonlySet<unknown> | undefined;
 
@@ -84,8 +109,9 @@ let earlier: ReadonlySet<unknown> | undefined;
 export class LoopHandle {
   #held = true;
 
-  constructor() {
-    holds.add(this);
+  /** `request`: the one it brought, if any. */
+  constructor(request?: object) {
+    hold(this, undefined, request);
   }
 
   hasRef(): boolean {
@@ -109,10 +135,14 @@ export class LoopHandle {
  * An open connection, or a reply still on its way out, keeps the process past `server.close()`.
  * `hasRef`: whether it does now. `kind`: Node's name for it, '' for what Node has none of.
  */
-export function holdLoop(hasRef: () => boolean = () => true, kind = 'TCPSocketWrap'): () => void {
-  const hold = { hasRef, kind };
-  holds.add(hold);
-  return () => void holds.delete(hold);
+export function holdLoop(
+  hasRef: () => boolean = () => true,
+  kind = 'TCPSocketWrap',
+  /** Of a request to this server, from another realm. */
+  server?: PortHandler,
+): () => void {
+  const made = hold({ hasRef, kind }, server);
+  return () => void holds.delete(made);
 }
 
 /** Of a request from another process: ends the hold its bridge has on this one before the answer is out. */
@@ -120,7 +150,7 @@ export const bridgeHold = new WeakMap<PortRequest, () => void>();
 
 /** Handlers of the open ports, and holds, `unref()`ed too, as `portsHoldLoop` takes those of an earlier program. */
 export function openHandles(): readonly unknown[] {
-  return [...[...registrations.values()].map(({ handler }) => handler), ...holds];
+  return [...[...registrations.values()].map(({ handler }) => handler), ...programHolds()];
 }
 
 /**
@@ -128,7 +158,7 @@ export function openHandles(): readonly unknown[] {
  * `before`: what the realm had open when the program started is not the program's.
  */
 export function portsHoldLoop(before?: ReadonlySet<unknown>): boolean {
-  for (const hold of holds) if (!before?.has(hold) && hold.hasRef()) return true;
+  for (const hold of programHolds()) if (!before?.has(hold) && hold.hasRef()) return true;
   for (const { handler, holdsLoop } of registrations.values())
     if (!before?.has(handler) && (holdsLoop?.() ?? true)) return true;
   return false;
@@ -163,7 +193,7 @@ export const clientConnections = new Set<{ readonly timed: boolean }>();
  */
 export function handleNames(): string[] {
   const names: string[] = [];
-  for (const hold of holds)
+  for (const hold of programHolds())
     if (!earlier?.has(hold) && hold.hasRef() && hold.kind !== '')
       names.push(hold.kind ?? 'TCPSocketWrap');
   for (const { timed } of clientConnections) {

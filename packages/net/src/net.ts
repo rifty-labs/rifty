@@ -57,7 +57,7 @@ import { theirSocket } from './http/their-socket.ts';
 import { listenPath } from './path-socket.ts';
 import type { Inflow, Pipe } from './pipe.ts';
 import { type PortAnswer, type PortRequest, portHandler } from './port-exchange.ts';
-import { type AcceptConnection, kAccept } from './port-registrations.ts';
+import { type AcceptConnection, kAccept, markPageServer } from './port-registrations.ts';
 import {
   LoopHandle,
   addrInUseError,
@@ -277,6 +277,7 @@ function bind(server: Server, requested: number): void {
     ),
   );
   if (server[acceptBytes]) Object.assign(serve, { [kAccept]: accepting(server, handle) });
+  markPageServer(serve);
   const open = (): void => {
     handle.bound = true;
     registerPort(
@@ -387,7 +388,7 @@ interface Connection {
  * server's, which it keeps from `'close'`, until `close`. It holds the process until `handle` ends:
  * in Node a socket that has read EOF and writes nothing no longer does.
  */
-export function openConnection(server: Server, localPort: number): Connection {
+export function openConnection(server: Server, localPort: number, request?: object): Connection {
   if (isFull(server)) {
     const local = { localAddress: '127.0.0.1', localPort, localFamily: 'IPv4' };
     const remote = { remoteAddress: '127.0.0.1', remotePort: 0, remoteFamily: 'IPv4' };
@@ -396,7 +397,7 @@ export function openConnection(server: Server, localPort: number): Connection {
   }
   server._connections++;
   server[kHolding]++;
-  const handle = new LoopHandle();
+  const handle = new LoopHandle(request);
   let holds = true;
   const answered = (): void => {
     if (!holds) return;

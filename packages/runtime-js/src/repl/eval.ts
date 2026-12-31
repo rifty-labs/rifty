@@ -7,6 +7,10 @@
  * will refine the host-call semantics.
  */
 import { HostFunction } from '../internal/host-function.ts';
+import { rewriteScript } from '../module-loader/script-rewrite.ts';
+
+/** As `Function`'s text (ADR-0636 §3): the async frame stays across its own `await`s. */
+const compile = (text: string) => new HostFunction(rewriteScript(text).source);
 
 export async function evalInRepl(code: string): Promise<unknown> {
   const trimmed = code.trim();
@@ -15,18 +19,18 @@ export async function evalInRepl(code: string): Promise<unknown> {
   // Detect statement-shaped input (let/const/var/function/class declarations,
   // ifs, loops) and execute as a statement-list rather than as an expression.
   if (looksLikeStatement(trimmed)) {
-    const fn = new HostFunction(`return (async () => { ${code}\n})()`);
+    const fn = compile(`return (async () => { ${code}\n})()`);
     return await fn();
   }
 
   try {
-    const fn = new HostFunction(`return (async () => (${code}\n))()`);
+    const fn = compile(`return (async () => (${code}\n))()`);
     return await fn();
   } catch (err) {
     // Expression parse failed — fall back to statement form so things like
     // `let x = 1` still work without a leading semicolon hack.
     if (err instanceof SyntaxError) {
-      const fn = new HostFunction(`return (async () => { ${code}\n})()`);
+      const fn = compile(`return (async () => { ${code}\n})()`);
       return await fn();
     }
     throw err;

@@ -6,6 +6,7 @@
  * does nothing: `install` does, after opening.
  */
 import { type BuiltinGroup, registerBuiltins } from '@riftydev/io';
+import { activateAsyncContext, pageOwner, runOwnedBy } from '@riftydev/io/internal';
 import {
   resetNodeProcessExit,
   riftyProcess,
@@ -148,7 +149,13 @@ export function install(list: NoCoiOwnerProgramList) {
   installHostAsyncKeepalive();
   // After what reads the browser's names, before the console's `require` (ADR-0703).
   installGuestRealm(true);
-  const runtime = createRuntimeProgram();
+  // ADR-0748: frames before any program; the embedder's code, and what it schedules, is the page's.
+  activateAsyncContext();
+  const program = createRuntimeProgram();
+  const runtime: typeof program = {
+    ...program,
+    evaluate: (request, post) => runOwnedBy(pageOwner, () => program.evaluate(request, post)),
+  };
   return { runtime, vmEngine, runBin, runScriptChild, net: list.net };
 }
 

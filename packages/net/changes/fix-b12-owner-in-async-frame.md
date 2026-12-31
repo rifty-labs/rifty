@@ -1,0 +1,1 @@
+- No-COI: a connection to a server the page listens on, and a request another realm asks of it, holds no program; a request a program of the realm asks still holds that program until its answer ends (ADR-0748).
