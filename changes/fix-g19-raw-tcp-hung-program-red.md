@@ -1,1 +1,1 @@
-- Tests: the COI raw-TCP test reds a program that prints all it should and does not exit, by its line: the status of `timeout 60 <line> | cat` is the program's under `pipefail`, no longer `cat`'s 0.
+- Tests: the COI raw-TCP test reds a program that prints all it should and does not exit, by its line: each line prints the program's own status after its output, where `timeout 60 <line> | cat` gave `cat`'s 0.

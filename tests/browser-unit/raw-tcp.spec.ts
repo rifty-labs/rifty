@@ -22,10 +22,10 @@ test('programs speak any protocol over a port as in Node', async ({ page }) => {
     expect(install.exit, install.out).toBe(0);
     for (const [line, output] of Object.entries({ ...rawTcp.commands, ...rawTcp.coi })) {
       // mysql2 warns of the order of its own server's packets, in Node too.
-      // One that hangs is red by its own name, and the next ones still run: `pipefail` makes
-      // the line's status the program's (124 from `timeout`), not `cat`'s.
-      const run = await execLine(page, `set -o pipefail; timeout 60 ${line} 2>/dev/null | cat`);
-      expect.soft(run.out, line).toBe(output);
+      // One that hangs is red by its own name, and the next ones still run: its status (124 from
+      // `timeout`) is a line of the output, the pipeline's own is `cat`'s.
+      const run = await execLine(page, `{ timeout 60 ${line} 2>/dev/null; echo "exit $?"; } | cat`);
+      expect.soft(run.out, line).toBe(`${output}exit 0\n`);
       expect.soft(run.exit, line).toBe(0);
     }
   } finally {
