@@ -1,6 +1,9 @@
-/** The files of a text patch, named from the root of the repository. */
+/**
+ * The files of a text patch, named from the root of the repository. Patch and files are read one
+ * character a byte (Latin-1), as git reads bytes: what they hold is written back as it was.
+ */
 import { pathspecMatch } from '@riftydev/git';
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, bytesToString } from '@riftydev/io';
 import { isAbsolute } from '@riftydev/vfs/internal';
 
 interface PatchLine {
@@ -220,10 +223,11 @@ function settle(file: Section, head: string): void {
  * left out; `diff -u` from where the command runs. git guesses where a name begins with that directory, or has
  * none, and goes on with the guess for the files after it: refused.
  */
-export function readPatch(text: string, directory: string): PatchFile[] {
+export function readPatch(patch: Uint8Array, cwd: string): PatchFile[] {
+  const directory = bytesToString(new TextEncoder().encode(cwd), 'latin1');
   const below = (path: string) => directory === '' || pathspecMatch(path, directory);
   const files: PatchFile[] = [];
-  const sections = sectionsOf(text);
+  const sections = sectionsOf(bytesToString(patch, 'latin1'));
   if (sections.length === 0)
     throw new ApplyPathFailure('No valid patches in input (allow with "--allow-empty")', 128);
   const bare = sections.filter(({ typed }) =>
@@ -247,9 +251,26 @@ export function readPatch(text: string, directory: string): PatchFile[] {
     if (file.refused === 'corrupt') throw refusal('corrupt');
     if (!names.some((name) => name !== null && below(name))) continue;
     if (file.refused !== undefined) throw refusal(file.refused);
-    files.push(file);
+    files.push({ ...file, oldPath: utf8(file.oldPath), newPath: utf8(file.newPath) });
   }
   return files;
+}
+
+/** A name of the patch as the files have it. One that is not UTF-8 has no file here. */
+function utf8(name: string | null): string | null {
+  if (name === null) return null;
+  try {
+    const bytes = Uint8Array.from(name, (c) => c.charCodeAt(0));
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw refusal('path');
+  }
+}
+
+/** A file's text, one character a byte. */
+export function fileText(bytes: Uint8Array): string {
+  if (bytes.subarray(0, 8000).includes(0)) throw refusal('binary');
+  return bytesToString(bytes, 'latin1');
 }
 
 /** `apply.whitespace`: rifty writes what the patch says, without a word of white space. */
