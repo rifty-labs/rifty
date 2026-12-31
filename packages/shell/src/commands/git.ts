@@ -10,7 +10,7 @@ import {
   pathspecMatch,
   requireSupportedStatusEntries,
 } from '@riftydev/git';
-import { NotImplementedError } from '@riftydev/io';
+import { Buffer, NotImplementedError } from '@riftydev/io';
 import type { VfsMutationIntent } from '@riftydev/vfs';
 import {
   asyncVfs,
@@ -93,9 +93,13 @@ import {
   type PatchFile,
   applyHunks,
   assertWhitespace,
+  fileText,
   readPatch,
 } from './_git-patch.ts';
+import { doRevList } from './_git-rev-list.ts';
 import { doRevParse } from './_git-rev-parse.ts';
+import { doSymbolicRef } from './_git-symbolic-ref.ts';
+import { GIT_VERBS } from './_git-verbs.ts';
 
 /** Async VFS used by the `git` builtin (never undefined past the guard). */
 type Vfs = NonNullable<ReturnType<typeof asyncVfs>>;
@@ -617,7 +621,7 @@ async function doShow(
   try {
     const object = await g.show(rev);
     if (object.type === 'blob') {
-      ctx.stdout.write(new TextDecoder().decode(object.content));
+      ctx.stdout.write(object.content);
     } else if (object.type === 'commit') {
       await writeEntries([object.commit], await prettyFor(g, parseLog([], 'medium'), ctx), ctx);
       if (object.diff.length > 0 && object.commit.parents.length <= 1) ctx.stdout.write('\n');
@@ -969,16 +973,6 @@ function parseApply(args: string[]): ApplySource {
   return patchFile === '-' ? { kind: 'stdin' } : { kind: 'file', path: patchFile };
 }
 
-/** Kept to the byte, or refused: what is not UTF-8 would be written back as another text. */
-function patchableText(bytes: Uint8Array): string {
-  if (bytes.subarray(0, 8000).includes(0)) throw new NotImplementedError('git.apply.binary');
-  try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  } catch {
-    throw new NotImplementedError('git.apply.encoding');
-  }
-}
-
 type ApplyAction =
   | { kind: 'delete'; filepath: string }
   | { kind: 'write'; filepath: string; content: Uint8Array; exec: boolean };
@@ -1008,12 +1002,13 @@ async function planApply(g: Git, vfs: Vfs, root: string, files: PatchFile[]) {
     // A patch that says CRLF itself is meant for the file as it is.
     const says = file.hunks.some((h) => h.lines.some((l) => l.op !== '+' && l.text.endsWith('\r')));
     const bytes = says || !ends ? raw : await ends.toGit(target, raw);
-    const next = applyHunks(patchableText(bytes), file.hunks, target);
+    const next = applyHunks(fileText(bytes), file.hunks, target);
     if (file.newPath === null) {
       if (next !== '') throw new ApplyPatchFailure(target, file.hunks[0]?.oldStart ?? 0);
       actions.push({ kind: 'delete', filepath: target });
     } else {
-      const blob = new TextEncoder().encode(next);
+      // A copy: the file keeps the array, and that of a Buffer is shared.
+      const blob = new Uint8Array(Buffer.from(next, 'latin1'));
       const content = ends ? await ends.toWorktree(target, blob) : blob;
       actions.push({ kind: 'write', filepath: target, content, exec: file.exec === true });
     }
@@ -1035,7 +1030,7 @@ async function readApplySource(
   vfs: Vfs,
   ctx: CommandContext,
   source: ApplySource,
-): Promise<string> {
+): Promise<Uint8Array> {
   if (source.kind === 'file') {
     if (source.path === '') {
       throw new ApplyPathFailure("can't open patch '': No such file or directory", 128);
@@ -1043,10 +1038,10 @@ async function readApplySource(
     const path = isAbsolute(source.path)
       ? normalizePath(source.path)
       : normalizePath(joinPath(ctx.cwd, source.path));
-    return patchableText(await vfs.readFile(path));
+    return vfs.readFile(path);
   }
   if (ctx.stdin === undefined) throw new NotImplementedError('git.apply.stdin');
-  return patchableText(await readAllStdin(ctx));
+  return readAllStdin(ctx);
 }
 
 async function doApply(
@@ -1291,31 +1286,6 @@ async function doNetwork(
 /** The name of an option in a refusal: its value may hold a password. */
 const optionName = (token: string): string => token.replace(/^-+/, '').replace(/=.*/s, '');
 
-/** Known but unsupported verbs give a directed diagnostic (ADR-0167). */
-const UNIMPLEMENTED_SUBCOMMANDS = new Set([
-  'rebase',
-  'reflog',
-  'bisect',
-  'blame',
-  'submodule',
-  'worktree',
-  'clean',
-  'gc',
-  'prune',
-  'repack',
-  'fsck',
-  'am',
-  'format-patch',
-  'notes',
-  'describe',
-  'shortlog',
-  'mergetool',
-  'sparse-checkout',
-  'archive',
-  'bundle',
-  'grep',
-]);
-
 /** Verbs that operate on an EXISTING repo (everything but `init`/`clone`). */
 const REPO_VERBS = new Set([
   'ls-files',
@@ -1346,6 +1316,8 @@ const REPO_VERBS = new Set([
   'pull',
   'push',
   'rev-parse',
+  'rev-list',
+  'symbolic-ref',
 ]);
 
 async function cloneWorktreeIntents(
@@ -1772,6 +1744,10 @@ async function runGit(
         return doStash(g, args, portableCtx, root);
       case 'rev-parse':
         return doRevParse(g, args, ctx, root, vfs);
+      case 'rev-list':
+        return doRevList(g, args, ctx);
+      case 'symbolic-ref':
+        return doSymbolicRef(root, args, ctx);
       case 'fetch':
       case 'pull':
         return doNetwork(g, sub, args, ctx);
@@ -1780,7 +1756,7 @@ async function runGit(
     }
   }
 
-  if (sub && UNIMPLEMENTED_SUBCOMMANDS.has(sub)) {
+  if (sub && GIT_VERBS.has(sub)) {
     ctx.stderr.write(
       `git: '${sub}' is not implemented in rifty (browser git subset — see docs/public/compat/git.md)\n`,
     );

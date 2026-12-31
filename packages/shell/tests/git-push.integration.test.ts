@@ -888,6 +888,36 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
     expect(rifty).toEqual(git);
   });
 
+  // `$(…)` without `set -e` takes no status: the check holds only if the verb answers (A15).
+  // git's pre-push.sample, `zero` written out: the sample's own needs `hash-object` and `tr`.
+  const sample = `zero=${'0'.repeat(40)}
+while read local_ref local_oid remote_ref remote_oid; do
+  if test "$local_oid" != "$zero"; then
+    if test "$remote_oid" = "$zero"; then range="$local_oid"; else range="$remote_oid..$local_oid"; fi
+    commit=$(git rev-list -n 1 --grep '^WIP' "$range")
+    if test -n "$commit"; then echo >&2 "Found WIP commit in $local_ref, not pushing"; exit 1; fi
+  fi
+done`;
+  it('the pre-push.sample check stops a WIP commit, on a branch that moved and a new one', async () => {
+    const wip = ['commit', '--allow-empty', '-qm', 'WIP half done'];
+    const { git, rifty } = await both(
+      (r) => pre(sent(r), sample),
+      [ONE, p('origin', 'main'), wip, p('origin', 'main'), p('origin', 'main:fresh')],
+    );
+    expect(git.said.map((said) => (said as { code: number }).code)).toEqual([0, 0, 0, 1, 1]);
+    expect(rifty).toEqual(git);
+  });
+  it('a pre-push hook that guards main by its symbolic-ref', async () => {
+    const guard =
+      'b=$(git symbolic-ref --short HEAD)\nif [ "$b" = main ]; then echo "no push from main" >&2; exit 1; fi';
+    const { git, rifty } = await both(
+      (r) => pre(r, guard),
+      [p('origin', 'main'), ['checkout', '-b', 'side'], p('origin', 'side')],
+    );
+    expect(git.said.map((said) => (said as { code: number }).code)).toEqual([1, 0, 0]);
+    expect(rifty).toEqual(git);
+  });
+
   it('what git has and rifty lacks is refused by name before anything is sent', async () => {
     const options = [
       '--follow-tags',
