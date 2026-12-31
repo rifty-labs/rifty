@@ -581,9 +581,21 @@ const FINISHES = `setTimeout(() => { require('node:fs').writeFileSync('cleanup.t
 const GROUP_CLEANING = `const { spawn } = require('node:child_process');
 spawn('node', ['plain.cjs'], { stdio: 'inherit' });
 process.on('SIGINT', () => spawn('node', ['finishes.cjs'], { stdio: 'inherit' }).on('exit', (code) => { process.exitCode = code; }));`;
+/** Its child hears `signal` while its own listener still works, not after it. */
+const BUSY_PARENT = (signal: string, ms: number) =>
+  `const fs = require('node:fs'); let done; const c = require('node:child_process').spawn('node', ['busy-child.cjs'], { stdio: 'inherit' });
+process.on('${signal}', () => { done = Date.now() + ${ms}; while (Date.now() < done); });
+c.on('exit', (code) => { console.log('child ' + code + ', heard before its parent was done: ' + (Number(fs.readFileSync('heard-at', 'utf8')) < done)); });`;
+const BUSY_CHILD = `for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { const at = Date.now(); require('node:fs').writeFileSync('heard-at', String(at)); process.exit(4); });
+setInterval(() => {}, 1000); console.log('child up');`;
 /** No SIGINT listener of its own. */
 const COUNTS = `console.log(process.listenerCount('SIGINT')); setInterval(() => {}, 1000); console.log('up');`;
-const OWN_LISTENER = `process.on('SIGINT', () => process.exit(5)); setInterval(() => {}, 1000); console.log('up');`;
+/** Its listener's jobs run in Node's order. */
+const OWN_LISTENER = `process.on('SIGINT', () => {
+  const ran = []; Promise.resolve().then(() => ran.push('promise')); process.nextTick(() => ran.push('tick'));
+  setTimeout(() => { console.log(ran.join()); process.exit(5); }, 0);
+});
+setInterval(() => {}, 1000); console.log('up');`;
 
 /** Node under a terminal's Ctrl-C at `at`: its sorted lines, status, and the cleanup file. */
 async function groupOnNode(
@@ -630,6 +642,8 @@ test("no-COI Stop: a child its parent waits for hears it, the page's listener do
     'detaching.cjs': GROUP_DETACHING,
     'finishes.cjs': FINISHES,
     'cleaning.cjs': GROUP_CLEANING,
+    'busy.cjs': BUSY_PARENT('SIGINT', 500),
+    'busy-child.cjs': BUSY_CHILD,
     'ends.cjs': '',
   };
   const node = [
@@ -639,6 +653,7 @@ test("no-COI Stop: a child its parent waits for hears it, the page's listener do
     await groupOnNode(files, 'supervisor.cjs', 'child up'),
     await groupOnNode(files, 'detaching.cjs', 'child up'),
     await groupOnNode(files, 'cleaning.cjs', 'child up'),
+    await groupOnNode(files, 'busy.cjs', 'child up'),
   ];
   expect(node[0]).toEqual({
     lines: ['child up', 'child: SIGINT', 'parent: SIGINT', 'parent: child exit 5'],
@@ -648,6 +663,7 @@ test("no-COI Stop: a child its parent waits for hears it, the page's listener do
   expect(node[3]?.lines).toEqual(['child up', 'stopped SIGINT']);
   expect(node[4]).toMatchObject({ exitCode: 6, cleanup: 'finished' });
   expect(node[5]).toMatchObject({ exitCode: 6, cleanup: 'finished' });
+  expect(node[6]?.lines).toEqual(['child 4, heard before its parent was done: true', 'child up']);
   await page.goto('/no-coi-harness.html');
   const rifty = await page.evaluate(
     async ({ root, files }) => {
@@ -677,7 +693,7 @@ test("no-COI Stop: a child its parent waits for hears it, the page's listener do
       };
       const parent = await stopAt('node parent.cjs', 'child up');
       const group = [];
-      for (const name of ['supervisor', 'detaching', 'cleaning'])
+      for (const name of ['supervisor', 'detaching', 'cleaning', 'busy'])
         group.push(await stopAt(`node ${name}.cjs`, 'child up'));
       // The page's, before the commands: it would end neither with 9.
       await sandbox.runtime.eval(
@@ -707,21 +723,6 @@ test("no-COI Stop: a child its parent waits for hears it, the page's listener do
   });
 });
 
-// Declared differences (compat process.md, "Handler dispatch and exit status in no-COI project
-// commands and runBin"): Node's row, then rifty's own. A red `declared` row means that rifty has
-// changed: as Node now, its sentence there and the row go.
-const POLL = (file: string, then: string) =>
-  `const poll = setInterval(() => { if (fs.existsSync('${file}')) { clearInterval(poll); ${then} } }, 10);`;
-/** The page, whose `require` is away while a program runs: it signals itself once the program is up. */
-const SELF_SIGNAL = (dir: string) => `const fs = require('node:fs');
-process.on('SIGINT', () => fs.writeFileSync('${dir}heard', ''));
-${POLL(`${dir}up`, "process.kill(process.pid, 'SIGINT');")}`;
-/** Ends with 7 once the page has heard its signal. */
-const UNTIL_HEARD = `const fs = require('node:fs'); fs.writeFileSync('up', ''); ${POLL('heard', 'process.exit(7);')}`;
-const SELF_PROGRAMS = {
-  'unheard.cjs': UNTIL_HEARD,
-  'hears.cjs': `process.on('SIGINT', () => process.exit(5)); ${UNTIL_HEARD}`,
-};
 /** Hears all three, then ends. */
 const TIMED_CHILD = `let heard = 0;
 for (const signal of ['SIGTERM', 'SIGCONT', 'SIGHUP']) process.on(signal, () => {
@@ -738,49 +739,115 @@ process.on('SIGTERM', () => {
   c.kill('SIGHUP');
 });`;
 
-test('no-COI declared: whose signal it is, and the order of signals under timeout', async ({
+test('no-COI timeout: its signals reach a child at once and in order, as in Node', async ({
   page,
 }) => {
   test.setTimeout(60_000);
   const files = {
-    ...SELF_PROGRAMS,
     'timed-child.cjs': TIMED_CHILD,
     'timed-parent.cjs': TIMED_PARENT,
+    'busy.cjs': BUSY_PARENT('SIGTERM', 1000),
+    'busy-child.cjs': BUSY_CHILD,
   };
-  const cwd = await mkdtemp(join(tmpdir(), 'rifty-declared-signals-'));
-  const node: Record<string, unknown> = {};
-  try {
-    for (const [name, source] of Object.entries(files)) await writeFile(join(cwd, name), source);
-    const start = (file: string, args: string[]) => {
-      const child = spawn(file, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'] });
+  const lines = ['timed-parent.cjs', 'busy.cjs'];
+  const onNode = async (entry: string) => {
+    const cwd = await mkdtemp(join(tmpdir(), 'rifty-timeout-'));
+    try {
+      for (const [name, source] of Object.entries(files)) await writeFile(join(cwd, name), source);
+      const child = spawn('timeout', ['3', process.execPath, entry], {
+        cwd,
+        stdio: ['ignore', 'pipe', 'inherit'],
+      });
       let stdout = '';
       child.stdout.on('data', (chunk) => {
         stdout += chunk;
       });
-      return new Promise<{ exitCode: number | null; stdout: string }>((done) =>
-        child.on('close', (exitCode) => done({ exitCode, stdout })),
+      const exitCode = await new Promise<number | null>((done) => child.on('close', done));
+      return { exitCode, stdout };
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  };
+  const node = await Promise.all(lines.map(onNode));
+  expect(node).toEqual([
+    { exitCode: 124, stdout: 'up\nSIGTERM\nSIGCONT\nSIGHUP\n' },
+    { exitCode: 124, stdout: 'child up\nchild 4, heard before its parent was done: true\n' },
+  ]);
+  await page.goto('/no-coi-harness.html');
+  const rifty = await page.evaluate(
+    async ({ root, files, lines }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      const project = sandbox.project({ root: '/app' });
+      for (const [name, source] of Object.entries(files)) await project.fs.writeFile(name, source);
+      const ends = [];
+      for (const entry of lines) {
+        const { exitCode, stdout } = await project.run(`timeout 3 node ${entry}`).completion;
+        ends.push({ exitCode, stdout });
+      }
+      sandbox.dispose();
+      return ends;
+    },
+    { root, files, lines },
+  );
+  expect(rifty).toEqual(node);
+});
+
+// Declared differences (compat process.md, "Handler dispatch and exit status in no-COI project
+// commands and runBin"): Node's row, then rifty's own. A red `declared` row means that rifty has
+// changed: as Node now, its sentence there and the row go.
+const POLL = (file: string, then: string) =>
+  `const poll = setInterval(() => { if (fs.existsSync('${file}')) { clearInterval(poll); ${then} } }, 10);`;
+/** The page, whose `require` is away while a program runs: once the program is up, it looks for its listeners and signals itself. */
+const SELF_SIGNAL = (dir: string) => `const fs = require('node:fs');
+process.on('SIGINT', () => fs.writeFileSync('${dir}heard', ''));
+const mine = () => {}; const events = ['SIGTERM', 'exit', 'beforeExit']; for (const event of events) process.on(event, mine);
+${POLL(`${dir}up`, `fs.writeFileSync('${dir}seen', JSON.stringify(events.map((event) => process.listeners(event).includes(mine)))); process.kill(process.pid, 'SIGINT');`)}`;
+/** Ends with 7 once the page has heard its signal. */
+const UNTIL_HEARD = `const fs = require('node:fs'); fs.writeFileSync('up', ''); ${POLL('heard', 'process.exit(7);')}`;
+const SELF_PROGRAMS = {
+  'unheard.cjs': UNTIL_HEARD,
+  'hears.cjs': `process.on('SIGINT', () => process.exit(5)); ${UNTIL_HEARD}`,
+};
+test("no-COI declared: the page's own signal, and its listeners, while a program runs", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const files = SELF_PROGRAMS;
+  const cwd = await mkdtemp(join(tmpdir(), 'rifty-declared-signals-'));
+  const node: Record<string, unknown> = {};
+  try {
+    for (const [name, source] of Object.entries(files)) await writeFile(join(cwd, name), source);
+    const start = (args: string[]) =>
+      new Promise<number | null>((done) =>
+        spawn(process.execPath, args, { cwd, stdio: 'inherit' }).on('close', done),
       );
-    };
     for (const name of Object.keys(SELF_PROGRAMS)) {
       // A pending signal holds no process: it lives until it hears.
       const alive = `const alive = setInterval(() => {}, 1000); process.on('SIGINT', () => clearInterval(alive));`;
-      const other = start(process.execPath, ['-e', `${alive} ${SELF_SIGNAL('')}`]);
-      const { exitCode } = await start(process.execPath, [name]);
+      const other = start(['-e', `${alive} ${SELF_SIGNAL('')}`]);
+      const exitCode = await start([name]);
       await other;
       node[name] = {
         exitCode,
         pageHeard: await readFile(join(cwd, 'heard'), 'utf8').then(() => true),
+        pageSees: JSON.parse(await readFile(join(cwd, 'seen'), 'utf8')),
       };
-      for (const file of ['up', 'heard']) await rm(join(cwd, file));
+      for (const file of ['up', 'heard', 'seen']) await rm(join(cwd, file));
     }
-    node.timeout = await start('timeout', ['4', process.execPath, 'timed-parent.cjs']);
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
   expect(node).toEqual({
-    'unheard.cjs': { exitCode: 7, pageHeard: true },
-    'hears.cjs': { exitCode: 7, pageHeard: true },
-    timeout: { exitCode: 124, stdout: 'up\nSIGTERM\nSIGCONT\nSIGHUP\n' },
+    'unheard.cjs': { exitCode: 7, pageHeard: true, pageSees: [true, true, true] },
+    'hears.cjs': { exitCode: 7, pageHeard: true, pageSees: [true, true, true] },
   });
   await page.goto('/no-coi-harness.html');
   const rifty = await page.evaluate(
@@ -804,21 +871,20 @@ test('no-COI declared: whose signal it is, and the order of signals under timeou
           () => true,
           () => false,
         );
-        ends[name] = { exitCode, pageHeard };
-        for (const file of ['up', 'heard']) await project.fs.rm(file, { force: true });
+        const pageSees = JSON.parse(await project.fs.readFile('seen', 'utf8'));
+        ends[name] = { exitCode, pageHeard, pageSees };
+        for (const file of ['up', 'heard', 'seen']) await project.fs.rm(file, { force: true });
       }
-      const { exitCode, stdout } = await project.run('timeout 4 node timed-parent.cjs').completion;
       sandbox.dispose();
-      return { ...ends, timeout: { exitCode, stdout } };
+      return ends;
     },
     { root, files, selfSignal: SELF_SIGNAL('/app/'), programs: Object.keys(SELF_PROGRAMS) },
   );
   const declared = {
-    // The page's signal to itself is the running program's.
-    'unheard.cjs': { exitCode: 130, pageHeard: false },
-    'hears.cjs': { exitCode: 5, pageHeard: false },
-    // SIGCONT comes after the parent's SIGTERM listener, so after what that sends.
-    timeout: { exitCode: 124, stdout: 'up\nSIGTERM\nSIGHUP\nSIGCONT\n' },
+    // The page's signal to itself is the running program's, and its SIGTERM, `exit` and `beforeExit`
+    // listeners are away until that ends.
+    'unheard.cjs': { exitCode: 130, pageHeard: false, pageSees: [false, false, false] },
+    'hears.cjs': { exitCode: 5, pageHeard: false, pageSees: [false, false, false] },
   };
   for (const [name, row] of Object.entries(declared))
     expect
