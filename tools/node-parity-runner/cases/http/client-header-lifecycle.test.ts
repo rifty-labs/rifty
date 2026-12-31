@@ -127,6 +127,8 @@ const OWN_SOCKET = `[
   ['object POST, end with body', { ...own, method: 'POST', headers: { 'x-a': '1' } }, [step.endBody]],
   ['raw, cleared', { ...own, headers: flat }, [step.null, step.set, step.end]],
   ['raw POST with a length, cleared', { ...own, method: 'POST', headers: [...flat, 'Content-Length', '2'] }, [step.null, step.render, step.endBody]],
+  ['raw POST with a length, cleared, no body', { ...own, method: 'POST', headers: [...flat, 'Content-Length', '2'] }, [step.null, step.end]],
+  ['late, raw POST with a length, cleared, no body', { ...late(), method: 'POST', headers: [...flat, 'Content-Length', '2'] }, [step.null, step.end]],
   ['late, raw, cleared', { ...late(), headers: flat }, [step.null, step.set, step.end]],
   ['late, raw POST with a length, cleared', { ...late(), method: 'POST', headers: [...flat, 'Content-Length', '2'] }, [step.null, step.render, step.endBody]],
   ['late, object, ended, cleared', { ...late(), headers: { 'x-a': '1' } }, [step.end, step.null, step.set]],
