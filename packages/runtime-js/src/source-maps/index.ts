@@ -14,7 +14,6 @@ import type {
   MappedFile,
   MappedModule,
   PendingMaps,
-  ReadFile,
   SourceMapClass,
   SourceMapMembers,
   SourceMaps,
@@ -192,12 +191,12 @@ const matches = (pattern: RegExp, text: string): boolean =>
   primordials.RegExpPrototypeExec(pattern, text) !== null;
 
 /**
- * A module compiled from `source` under `file`, its name in a stack, read from `read`'s tree: Node keeps
- * its map while source maps are on or coverage is measured, for a CommonJS one as long as there is its
- * `module`. An ES module's is its URL's last compilation's: Node compiles a URL once, rifty again after
+ * A module compiled from `source` under `file`, its name in a stack: Node keeps its map while source
+ * maps are on or coverage is measured, for a CommonJS one as long as there is its `module`. An ES
+ * module's is its URL's last compilation's: Node compiles a URL once, rifty again after
  * `loader.invalidate()`.
  */
-export function keepSourceMap(file: string, source: string, read: ReadFile, module?: object): void {
+export function keepSourceMap(file: string, source: string, module?: object): void {
   const { pending, files, modules, esModules, support } = record();
   const sourceType = module === undefined ? 'module' : 'commonjs';
   const mappingURL =
@@ -223,7 +222,7 @@ export function keepSourceMap(file: string, source: string, read: ReadFile, modu
   const maps = known ?? new SafeMap<string, MappedFile>();
   if (module === undefined) esModules.set(url, maps);
   else modules.set(module, maps);
-  maps.set(name, { file, source, mappingURL, alias, support, read });
+  maps.set(name, { file, source, mappingURL, alias, support });
   pending.set(name, new SafeWeakRef(maps));
   files.set(url, true);
   if (alias !== undefined) files.set(urlOf(alias), true);

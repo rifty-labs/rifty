@@ -1,2 +1,1 @@
 - Source maps: an ES module compiled again at its URL after `loader.invalidate()` (a write from the page) has the map of that compilation, none when it names none; before, its stacks and `findSourceMap()` kept the build before. CommonJS after `delete require.cache` keeps Node's behavior.
-- Source maps: a map beside a module, and a source it has no text of (the line `assert` quotes), are read from the tree of the loader that read the module (`createModuleLoader(vfs)` over a tree other than the realm's mirror), never the mirror.
