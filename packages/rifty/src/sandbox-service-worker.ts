@@ -108,7 +108,11 @@ async function partsOf(
   registration: ServiceWorkerRegistration,
 ): Promise<Pick<SandboxServiceWorker, 'routesPreview'>> {
   try {
-    const bridge = await connectSyncFsBridge(() => {}, navigator.serviceWorker, registration);
+    // The one the answer brought, though it may not be active yet: a message to the outgoing one
+    // makes Chromium hold the takeover up to 30 s.
+    const worker = registration.installing ?? registration.waiting ?? registration.active;
+    const brought = { active: worker } as ServiceWorkerRegistration;
+    const bridge = await connectSyncFsBridge(() => {}, navigator.serviceWorker, brought);
     bridge.dispose();
     return { routesPreview: bridge.routesPreview };
   } catch {
