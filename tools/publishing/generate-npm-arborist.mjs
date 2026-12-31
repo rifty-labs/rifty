@@ -81,7 +81,7 @@ const ABSENT_FILES =
   /\/@npmcli\/((?:arborist\/lib\/(?:arborist\/(?:reify|rebuild|isolated-reifier)|audit-report|query-selector-all|packument-cache|diff|script-allowed|install-scripts|unreviewed-scripts)\.js|fs\/lib\/(?:cp|move-file|with-).*))$/;
 
 /** Beside the tree: how pacote turns a registry's answer into a manifest, and npm's CLI tells of a
- * conflict of peers. */
+ * conflict of peers and finds the workspaces a setting names. */
 const ENTRY = `
 exports.Arborist = require('@npmcli/arborist');
 exports.optionalSet = require('@npmcli/arborist/lib/optional-set.js');
@@ -91,7 +91,8 @@ exports.stringifyNicely = require('json-stringify-nice');
 exports.npa = require('npm-package-arg');
 exports.pickManifest = require('npm-pick-manifest');
 exports.PackageJson = require('@npmcli/package-json');
-exports.eresolve = require('../lib/utils/explain-eresolve.js');`;
+exports.eresolve = require('../lib/utils/explain-eresolve.js');
+exports.getWorkspaces = require('../lib/utils/get-workspaces.js');`;
 
 const CONFIG_ENTRY = `
 exports.Config = require('@npmcli/config');
