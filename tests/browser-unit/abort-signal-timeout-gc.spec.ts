@@ -7,30 +7,33 @@ test.use({ launchOptions: { args: ['--js-flags=--expose-gc'] } });
 
 // Node (`lib/internal/abort_controller.js`): a timeout nobody holds or hears is collected and its timer
 // cleared, so a program that makes one per request keeps nothing; one somebody hears stays and fires.
-test('AbortSignal.timeout: a dropped signal takes its timer along, a heard one fires', async ({
-  page,
-}) => {
-  const root = process.cwd().replaceAll('\\', '/');
-  const workerUrl = `/@fs${root}/tests/browser-unit/fixtures/abort-signal-timeout-gc-worker.ts`;
-  await page.goto('/unit-harness.html');
-  const seen = await page.evaluate(
-    (url) =>
-      new Promise<Record<string, unknown>>((resolve) => {
-        const worker = new Worker(url, { type: 'module' });
-        worker.onmessage = ({ data }) => resolve(data);
-        worker.onerror = ({ message }) => resolve({ error: message });
-      }),
-    workerUrl,
-  );
-  expect(seen).toEqual({
-    made: 100_000,
-    dropped: 0,
-    unfollowed: 0,
-    heard: 3000,
-    aborted: 1000,
-    left: 0,
+// G18 PROBE (not for the PR): 30 repeats on the runner, each reading printed.
+for (let repeat = 0; repeat < 30; repeat++)
+  test(`AbortSignal.timeout: a dropped signal takes its timer along, a heard one fires (G18 probe ${repeat})`, async ({
+    page,
+  }) => {
+    const root = process.cwd().replaceAll('\\', '/');
+    const workerUrl = `/@fs${root}/tests/browser-unit/fixtures/abort-signal-timeout-gc-worker.ts`;
+    await page.goto('/unit-harness.html');
+    const seen = await page.evaluate(
+      (url) =>
+        new Promise<Record<string, unknown>>((resolve) => {
+          const worker = new Worker(url, { type: 'module' });
+          worker.onmessage = ({ data }) => resolve(data);
+          worker.onerror = ({ message }) => resolve({ error: message });
+        }),
+      workerUrl,
+    );
+    console.log(`G18-READING ${JSON.stringify({ repeat, ...seen })}`);
+    expect(seen).toEqual({
+      made: 100_000,
+      dropped: 0,
+      unfollowed: 0,
+      heard: 3000,
+      aborted: 1000,
+      left: 0,
+    });
   });
-});
 
 test('AbortSignal.timeout: held by nothing but the API it was given to, it ends it as in Node', async ({
   page,
