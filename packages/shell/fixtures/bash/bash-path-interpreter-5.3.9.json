@@ -1654,9 +1654,104 @@
     "stderr": "",
     "status": 0
   },
-  "project file|bash -c pick a": {
+  "wrapper|true|bash -c env which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "wrapper|true|bash -c echo pick | xargs which": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "wrapper|true|bash -c timeout 5 which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "wrapper|true|bash -c find lib -exec which pick \\;": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "wrapper|true|bash -c /usr/bin/which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "wrapper|false|bash -c env which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "wrapper|false|bash -c echo pick | xargs which": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "wrapper|false|bash -c timeout 5 which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "wrapper|false|bash -c find lib -exec which pick \\;": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "wrapper|false|bash -c /usr/bin/which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "declared|a project file as interpreter|pick a": {
     "stdout": "interp: first/pick a\n",
     "stderr": "",
     "status": 0
+  },
+  "declared|cat as interpreter|pick": {
+    "stdout": "#!/bin/cat\n",
+    "stderr": "",
+    "status": 0
+  },
+  "declared|basename as interpreter|pick": {
+    "stdout": "pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "declared|the hash, cd|pick; cd sub; pick": {
+    "stdout": "SECOND\nSUBSECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "declared|the hash, cd, a good first|pick; cd sub; pick": {
+    "stdout": "SECOND\nSUBSECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "declared|the hash, chmod|pick; chmod +x first/pick; pick": {
+    "stdout": "SECOND\nSECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "declared|the hash, chmod, a good first|pick; chmod +x first/pick; pick": {
+    "stdout": "SECOND\nSECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "declared|a tilde of PATH|PATH='~/bin':second:/bin; pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "declared|a tilde of PATH, a good first|PATH='~/bin':second:/bin; pick": {
+    "stdout": "SECOND\n",
+    "stderr": "",
+    "status": 0
+  },
+  "slash|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
   }
 }

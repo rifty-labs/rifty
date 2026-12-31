@@ -127,6 +127,17 @@ const AROUND: Files = {
   interp: ['#!/bin/sh\necho "interp: $*"\n', 0o755],
   lib: ['pick a\n', 0o644],
 };
+const GOOD = ['#!/bin/bash\necho GOOD\n', 0o755] as const;
+const SUB: Files = {
+  'second/pick': SECOND,
+  'sub/second/pick': ['#!/bin/bash\necho SUBSECOND\n', 0o755],
+};
+/** bash's stop at `found: interpreter`, after `stdout`. */
+const stop = (found: string, stdout = ''): Result => ({
+  stdout,
+  stderr: `bash: ${found}: bad interpreter: No such file or directory\n`,
+  status: 126,
+});
 /** The first `pick` on PATH, by its `#!` line. */
 const FIRST: Record<string, string> = {
   crlf: CRLF,
@@ -193,23 +204,107 @@ describe.runIf(process.platform === 'linux')('a PATH hit whose interpreter does 
     );
   });
 
-  // Declared (compat «Running a file»): Linux runs a script as interpreter, rifty none.
-  it('a project file as interpreter: bash stops there too', async () => {
-    const tree: Files = {
-      ...AROUND,
-      'first/pick': ['#!/work/interp\n', 0o755],
-      'second/pick': SECOND,
-    };
+  // env and the like run this bash's `which`: its search is bash's.
+  it.each([true, false])('`which` by a wrapper; a second pick on PATH: %s', async (second) => {
+    const tree: Files = { ...AROUND, 'first/pick': [CRLF, 0o755] };
+    if (second) tree['second/pick'] = SECOND;
+    const lines = [
+      'env which pick',
+      'echo pick | xargs which',
+      'timeout 5 which pick',
+      'find lib -exec which pick \\;',
+      '/usr/bin/which pick',
+    ];
+    await same(
+      `wrapper|${second}`,
+      tree,
+      lines.map((line) => ['bash', '-c', line]),
+    );
+  });
+
+  /** Where rifty is not bash (compat «Finding a command», «Running a file»): both answers. */
+  const DECLARED: Record<string, [tree: Files, line: string, bash: string, rifty: Result]> = {
+    'a project file as interpreter': [
+      { 'first/pick': ['#!/work/interp\n', 0o755], 'second/pick': SECOND },
+      'pick a',
+      'interp: first/pick a\n',
+      stop('first/pick: /work/interp'),
+    ],
+    'cat as interpreter': [
+      { 'first/pick': ['#!/bin/cat\n', 0o755], 'second/pick': SECOND },
+      'pick',
+      '#!/bin/cat\n',
+      stop('first/pick: /bin/cat'),
+    ],
+    'basename as interpreter': [
+      { 'first/pick': ['#!/usr/bin/basename\n', 0o755], 'second/pick': SECOND },
+      'pick',
+      'pick\n',
+      stop('first/pick: /usr/bin/basename'),
+    ],
+    // No hash of the commands found: bash keeps `second/pick`, broken or not the new first one.
+    'the hash, cd': [
+      { ...SUB, 'sub/first/pick': [CRLF, 0o755] },
+      'pick; cd sub; pick',
+      'SECOND\nSUBSECOND\n',
+      stop('first/pick: /bin/bash^M', 'SECOND\n'),
+    ],
+    'the hash, cd, a good first': [
+      { ...SUB, 'sub/first/pick': GOOD },
+      'pick; cd sub; pick',
+      'SECOND\nSUBSECOND\n',
+      { stdout: 'SECOND\nGOOD\n', stderr: '', status: 0 },
+    ],
+    'the hash, chmod': [
+      { 'first/pick': [CRLF, 0o644], 'second/pick': SECOND },
+      'pick; chmod +x first/pick; pick',
+      'SECOND\nSECOND\n',
+      stop('first/pick: /bin/bash^M', 'SECOND\n'),
+    ],
+    'the hash, chmod, a good first': [
+      { 'first/pick': [GOOD[0], 0o644], 'second/pick': SECOND },
+      'pick; chmod +x first/pick; pick',
+      'SECOND\nSECOND\n',
+      { stdout: 'SECOND\nGOOD\n', stderr: '', status: 0 },
+    ],
+    // A literal `~` of PATH: bash's search reads HOME there, rifty a directory of that name.
+    'a tilde of PATH': [
+      { '~/bin/pick': [CRLF, 0o755], 'second/pick': SECOND },
+      "PATH='~/bin':second:/bin; pick",
+      'SECOND\n',
+      stop('~/bin/pick: /bin/bash^M'),
+    ],
+    'a tilde of PATH, a good first': [
+      { '~/bin/pick': GOOD, 'second/pick': SECOND },
+      "PATH='~/bin':second:/bin; pick",
+      'SECOND\n',
+      { stdout: 'GOOD\n', stderr: '', status: 0 },
+    ],
+  };
+  it.each(Object.entries(DECLARED))('declared: %s', async (name, [files, line, bash, rifty]) => {
+    const tree = { ...AROUND, ...files };
     const live = host(tree);
     try {
-      const args = ['-c', 'pick a'];
-      const answer = recorded('project file|bash -c pick a', () => live.run('bash', args));
-      expect(answer).toEqual({ stdout: 'interp: first/pick a\n', stderr: '', status: 0 });
-      expect(await machine(tree)('bash', args)).toEqual({
-        stdout: '',
-        stderr: 'bash: first/pick: /work/interp: bad interpreter: No such file or directory\n',
-        status: 126,
-      });
+      const args = ['-c', line];
+      const answer = recorded(`declared|${name}|${line}`, () => live.run('bash', args));
+      expect(answer).toEqual({ stdout: bash, stderr: '', status: 0 });
+      expect(await machine(tree)('bash', args)).toEqual(rifty);
+    } finally {
+      live.dispose();
+    }
+  });
+
+  // No search: a name with `/` is told as by sh (compat «Running a file»), bash 126 after `bash: `.
+  it('a name with a slash', async () => {
+    const tree: Files = { ...AROUND, 'first/pick': [FIRST.absent!, 0o755] };
+    const live = host(tree);
+    try {
+      const args = ['-c', './first/pick a'];
+      const said =
+        './first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n';
+      const answer = recorded('slash|bash -c ./first/pick a', () => live.run('bash', args));
+      expect(answer).toEqual({ stdout: '', stderr: `bash: ${said}`, status: 126 });
+      expect(await machine(tree)('bash', args)).toEqual({ stdout: '', stderr: said, status: 127 });
     } finally {
       live.dispose();
     }
