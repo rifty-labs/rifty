@@ -1,6 +1,6 @@
 /** GNU sed 4.9: one pattern space per input line, with independent ranges per command. */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
-import { VfsError } from '@riftydev/vfs/internal';
+import { VfsError, askedPath } from '@riftydev/vfs/internal';
 import type { LineReader } from '../fds.ts';
 import type { CommandContext, StdinReader } from '../types.ts';
 import type { LineMatcher } from './_regex-match.ts';
@@ -339,11 +339,14 @@ function parseArgs(args: readonly string[]) {
   const scripts: string[] = [];
   const operands: string[] = [];
   let separate = false;
+  let suffix: string | undefined;
   let [quiet, extended, ended] = [false, false, false];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
     if (ended || arg === '-' || !arg.startsWith('-')) operands.push(arg);
     else if (arg === '--') ended = true;
+    else if (arg === '--in-place' || arg.startsWith('--in-place='))
+      suffix = arg.slice('--in-place='.length);
     else if (arg === '--separate') separate = true;
     else if (arg === '--expression') scripts.push(args[++i] ?? gap('usage', 'missing expression'));
     else if (arg === '--quiet' || arg === '--silent') quiet = true;
@@ -356,7 +359,10 @@ function parseArgs(args: readonly string[]) {
         if (letter === 'n') quiet = true;
         else if (letter === 's') separate = true;
         else if (letter === 'E' || letter === 'r') extended = true;
-        else if (letter === 'e') {
+        else if (letter === 'i') {
+          suffix = arg.slice(at + 1);
+          break;
+        } else if (letter === 'e') {
           const script = at + 1 < arg.length ? arg.slice(at + 1) : args[++i];
           if (script === undefined) gap('usage', "option requires an argument -- 'e'");
           scripts.push(script!);
@@ -368,10 +374,11 @@ function parseArgs(args: readonly string[]) {
   if (scripts.length === 0) scripts.push(operands.shift() ?? gap('usage', 'sed without a script'));
   return {
     scripts,
-    files: operands.length ? operands : ['-'],
+    files: operands.length || suffix !== undefined ? operands : ['-'],
+    suffix,
     quiet: quiet || scripts[0]!.startsWith('#n'),
     extended,
-    separate,
+    separate: separate || suffix !== undefined,
   };
 }
 
@@ -380,6 +387,12 @@ class Input {
   status = 0;
   file = -1;
   private stdin = false;
+  private pending?: {
+    name: string;
+    path: string;
+    mode: number;
+    buffer: ReturnType<SedParts['pipe']>;
+  };
   private bytes: Uint8Array = new Uint8Array();
   private at = 0;
 
@@ -387,7 +400,59 @@ class Input {
     private readonly files: readonly string[],
     private readonly ctx: CommandContext,
     private readonly parts: SedParts,
+    private readonly suffix: string | undefined,
   ) {}
+
+  get output() {
+    return this.pending?.buffer.output.writer ?? this.ctx.stdout;
+  }
+
+  /** Only after a complete edit: create a sibling, move the original to its backup, then replace. */
+  async finish(): Promise<void> {
+    if (!this.pending || this.suffix === undefined) return;
+    const { name, path, mode, buffer } = this.pending;
+    this.pending = undefined;
+    const { ctx, parts, suffix } = this;
+    const fs = parts.commandFileSystem(ctx);
+    const tmp = askedPath(
+      `${path.slice(0, path.lastIndexOf('/') + 1)}sed${crypto.randomUUID()}`,
+      ctx.cwd,
+    );
+    const backupName = suffix.includes('*') ? suffix.replaceAll('*', () => name) : name + suffix;
+    let operation = 'cannot rename';
+    try {
+      const backup = backupName === name ? undefined : askedPath(backupName, ctx.cwd);
+      const target = backup && fs.walkedEntry(backup);
+      const rename = { kind: 'rename', sourcePath: tmp.entry, targetPath: path } as const;
+      const intents = [{ kind: 'write' as const, path: tmp.entry }, rename];
+      if (target) intents.splice(1, 0, { kind: 'rename', sourcePath: path, targetPath: target });
+      await parts.guardOperands(ctx.mutationGuard, intents, () => {
+        ctx.signal?.throwIfAborted();
+        const bytes = buffer.bytes();
+        // Linux clears setuid and executable setgid on a nonempty write.
+        const permissions = bytes.length ? mode & ~(mode & 0o010 ? 0o6000 : 0o4000) : mode;
+        operation = "couldn't write temporary file for";
+        fs.create(tmp, (p) => fs.writeFileSync(p, bytes, permissions), true);
+        let moved = false;
+        try {
+          operation = 'cannot rename';
+          if (target && backup) {
+            if (backup.slashed) throw new VfsError('ENOTDIR', backup.entry);
+            fs.renameSync(path, target);
+            moved = true;
+          }
+          fs.renameSync(tmp.entry, path);
+        } catch (error) {
+          if (moved && target) fs.renameSync(target, path);
+          fs.rmSync(tmp.entry, {});
+          throw error;
+        }
+      });
+    } catch (error) {
+      if (!(error instanceof VfsError)) throw error;
+      throw new SedError(`${operation} ${name}: ${parts.strerror(error)}`, 4);
+    }
+  }
 
   async more(across: boolean, peek = false): Promise<boolean> {
     const { commandFileSystem, isWalkErrno, readPath, strerror } = this.parts;
@@ -401,17 +466,34 @@ class Input {
         }
         this.stdin = false;
       }
-      if (!across || this.file + 1 >= this.files.length) return false;
+      if (!across) return false;
+      if (this.pending) await this.finish();
+      if (this.file + 1 >= this.files.length) return false;
       const file = this.files[++this.file]!;
-      if (file === '-') {
+      if (file === '-' && this.suffix === undefined) {
         this.stdin = true;
         continue;
       }
       try {
-        this.bytes = commandFileSystem(this.ctx).readFileBytesSync(readPath(this.ctx.cwd, file));
+        const fs = commandFileSystem(this.ctx);
+        const path = readPath(this.ctx.cwd, file);
+        const bytes = fs.readFileBytesSync(path);
+        if (this.suffix !== undefined) {
+          const mode = fs.statSync(path).mode ?? 0o644;
+          // Guard the physical parent, replacing the last name even when it is a link.
+          this.pending = {
+            name: file,
+            path: fs.canonical(path, false),
+            mode,
+            buffer: this.parts.pipe(),
+          };
+        }
+        this.bytes = bytes;
         this.at = 0;
       } catch (error) {
         if (error instanceof VfsError && error.code === 'EISDIR') {
+          if (this.suffix !== undefined)
+            throw new SedError(`couldn't edit ${file}: not a regular file`, 4);
           // GNU treats a directory encountered by `$`'s lookahead as empty.
           if (peek) continue;
           throw new SedError(`read error on ${file}: ${strerror(error)}`, 4);
@@ -457,9 +539,8 @@ class Input {
 
 async function edit(
   steps: readonly Step[],
-  { quiet, separate, scripts }: ReturnType<typeof parseArgs>,
+  { quiet, separate, scripts, suffix }: ReturnType<typeof parseArgs>,
   input: Input,
-  ctx: CommandContext,
   parts: SedParts,
 ): Promise<number> {
   let previous: LineMatcher | undefined;
@@ -506,6 +587,7 @@ async function edit(
   cycle: while (await input.more(true)) {
     if (separate && file !== input.file) {
       file = input.file;
+      if (suffix !== undefined) owed = '';
       number = 0;
       for (const step of steps) step.range = step.first === 0 ? 'open' : 'initial';
     }
@@ -513,7 +595,7 @@ async function edit(
     const { text, end } = await input.line();
     line = text;
     const print = (): void => {
-      ctx.stdout.write(parts.encodeText(owed + line + end));
+      input.output.write(parts.encodeText(owed + line + end));
       owed = end === '' ? '\n' : '';
     };
     for (const step of steps) {
@@ -523,7 +605,8 @@ async function edit(
       if (action === 'p') print();
       else if (typeof action === 'number') {
         if (!quiet) print();
-        if (owed) ctx.stdout.write(owed);
+        if (owed) input.output.write(owed);
+        await input.finish();
         return input.status || action;
       } else {
         const changed = substitute(line, use(action.matcher), action);
@@ -543,12 +626,13 @@ export async function sed(
   parts: SedParts,
 ): Promise<number> {
   const options = parseArgs(args);
-  const input = new Input(options.files, ctx, parts);
+  const input = new Input(options.files, ctx, parts, options.suffix);
   try {
     const steps = options.scripts.flatMap((text, i) =>
       new Script(text, i + 1, options.extended, parts).read(),
     );
-    return await edit(steps, options, input, ctx, parts);
+    if (!options.files.length) throw new SedError('no input files', 4);
+    return await edit(steps, options, input, parts);
   } catch (error) {
     if (!(error instanceof SedError)) throw error;
     ctx.stderr.write(`sed: ${error.message}\n`);
