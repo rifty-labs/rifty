@@ -15,24 +15,23 @@ let report = '';
 (child.stdio[3] as Readable).setEncoding('utf8').on('data', (chunk: string) => {
   report += chunk;
 });
-child.on('error', (error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+// SIGKILL: a case may listen for the signal or never yield to it.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
+  process.on(signal, () => child.kill('SIGKILL'));
 child.on('close', () => {
   const lines = report.split('\n');
-  const field = (key: string) =>
-    lines.filter((line) => line.startsWith(`${key} `)).map((line) => line.slice(key.length + 1));
-  const [failures] = field('done');
-  if (failures !== undefined) {
-    process.exitCode = failures === '0' ? 0 : 1;
+  const count = (verdict: string) => lines.filter((line) => line === verdict).length;
+  const passed = count('pass');
+  const ran = passed + count('fail');
+  // Its first line is written before any case runs.
+  const total = /^total (\d+)\n/.exec(report)?.[1];
+  if (total === String(ran)) {
+    process.exitCode = passed === ran ? 0 : 1;
     return;
   }
   // Whatever ends the child before the last case: a file that does not load, a listener that
   // swallows the error, `process.exit(0)`.
-  const ran = lines.filter((line) => line === 'end').length;
-  const started = field('start');
-  const during = started.length > ran ? `, during ${started.at(-1)}` : '';
-  console.error(`run cut short: ${ran} of ${field('total')[0] ?? '?'} case(s)${during}`);
+  const during = lines.findLast((line) => line.startsWith('start '))?.replace('start', ', during');
+  console.error(`run cut short: ${ran} of ${total ?? '?'} case(s)${during ?? ''}`);
   process.exitCode = 1;
 });
