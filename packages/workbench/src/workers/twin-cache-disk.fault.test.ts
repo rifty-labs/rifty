@@ -1120,3 +1120,153 @@ it.each([
   files.drop();
   fsSync.closeAll();
 });
+
+// A refused batch is atomic: whatever is written again of it, the disk keeps the only copy of what is not saved.
+const KB = 1024;
+const lots = (size = 512 * KB) => new Uint8Array(size).fill(7);
+type Fs = Awaited<ReturnType<typeof page>>['authority'];
+const only: readonly {
+  readonly what: string;
+  readonly before: (fs: Fs, at: string) => void;
+  readonly writes: (fs: Fs, at: string) => void;
+  /** In a batch of its own, refused too: after the package's, before the cache's removal. */
+  readonly later?: (fs: Fs, at: string) => void;
+  /** What the disk must still have, 512 KB of it. */
+  readonly kept: string;
+}[] = [
+  {
+    what: 'rotated, a small new file at its name',
+    before: (fs, at) => fs.writeFileSync(`${at}/log`, lots()),
+    writes: (fs, at) => {
+      fs.renameSync(`${at}/log`, `${at}/log.1`);
+      fs.writeFileSync(`${at}/log`, encoder.encode('new'));
+    },
+    kept: 'log',
+  },
+  {
+    what: 'copied, then emptied',
+    before: (fs, at) => fs.writeFileSync(`${at}/log`, lots()),
+    writes: (fs, at) => {
+      fs.writeFileSync(`${at}/log.1`, lots());
+      fs.writeFileSync(`${at}/log`, new Uint8Array());
+    },
+    kept: 'log',
+  },
+  {
+    what: 'moved with its directory, a link at the name',
+    before: (fs, at) => {
+      fs.mkdirSync(`${at}/d`);
+      fs.writeFileSync(`${at}/d/big`, lots());
+    },
+    writes: (fs, at) => {
+      fs.renameSync(`${at}/d`, `${at}/d.bak`);
+      fs.symlinkSync('d.bak', `${at}/d`);
+    },
+    kept: 'd/big',
+  },
+  {
+    what: 'moved, a directory with a small file at its name',
+    before: (fs, at) => fs.writeFileSync(`${at}/a`, lots()),
+    writes: (fs, at) => {
+      fs.renameSync(`${at}/a`, `${at}/b`);
+      fs.mkdirSync(`${at}/a`);
+      fs.writeFileSync(`${at}/a/x`, encoder.encode('x'));
+    },
+    kept: 'a',
+  },
+  {
+    what: 'moved, its new name written once more by the next refused batch',
+    before: (fs, at) => fs.writeFileSync(`${at}/a`, lots()),
+    writes: (fs, at) => fs.renameSync(`${at}/a`, `${at}/b`),
+    later: (fs, at) => fs.writeFileSync(`${at}/b`, lots(600 * KB)),
+    kept: 'a',
+  },
+  {
+    what: 'moved out of a directory the next refused batch removes',
+    before: (fs, at) => {
+      fs.mkdirSync(`${at}/d`);
+      fs.writeFileSync(`${at}/d/a`, lots());
+    },
+    writes: (fs, at) => fs.renameSync(`${at}/d/a`, `${at}/b`),
+    later: (fs, at) => {
+      fs.rmSync(`${at}/d`, { recursive: true });
+      fs.writeFileSync(`${at}/other`, lots());
+    },
+    kept: 'd/a',
+  },
+];
+it.each(only)(
+  'keeps the only copy of a big file: $what',
+  async ({ before, writes, later, kept }) => {
+    const files = disk();
+    const one = await page(files);
+    const root = dirname(dirname(one.main));
+    before(one.authority, root);
+    expect(await failed(one.fsSync)).toBe(0);
+    const served = holdAtTarball(files, one);
+    const refused = expect(one.load()).rejects.toThrow(/no room on the disk/);
+    await inOneBatch(
+      files,
+      storeOf(one),
+      served,
+      () => {
+        files.limit(256 * KB);
+        writes(one.authority, root);
+      },
+      () => {
+        later?.(one.authority, root);
+        if (later) void one.fsSync.flush();
+      },
+    );
+    await refused;
+    expect(await failed(one.fsSync)).toBeGreaterThan(0);
+    const disked = await reopened(files, one);
+    expect(Buffer.compare(disked.readFileBytesSync(`${root}/${kept}`), lots())).toBe(0);
+    disked.closeAll();
+  },
+);
+
+it('saves the files beside a directory that became a link in the refused batch', async () => {
+  const files = disk();
+  const one = await page(files);
+  const root = dirname(dirname(one.main));
+  const { refused } = await refusedWith(files, one, () => {
+    files.limit(MB);
+    one.authority.writeFileSync(`${root}/data.db`, encoder.encode('new'));
+    one.authority.mkdirSync(`${root}/d`);
+    one.authority.writeFileSync(`${root}/d/f`, encoder.encode('f'));
+    one.authority.rmSync(`${root}/d`, { recursive: true });
+    one.authority.symlinkSync('src', `${root}/d`);
+  });
+  await refused;
+  expect(await failed(one.fsSync)).toBe(0);
+  const later = await reopened(files, one);
+  expect(text(later, `${root}/data.db`)).toBe('new');
+  expect(later.readlinkSync(`${root}/d`)).toBe('src');
+  later.closeAll();
+});
+
+it('ends on a moved directory whose files fit one by one and not together', async () => {
+  const files = disk();
+  const one = await page(files);
+  const root = dirname(dirname(one.main));
+  one.authority.mkdirSync(`${root}/d`);
+  for (const name of ['a', 'b', 'c'])
+    one.authority.writeFileSync(`${root}/d/${name}`, lots(400 * KB));
+  expect(await failed(one.fsSync)).toBe(0);
+  const { refused, batches } = await refusedWith(
+    files,
+    one,
+    () => {
+      files.limit(MB);
+      one.authority.renameSync(`${root}/d`, `${root}/e`);
+    },
+    // Room at last: a loop ends too, and is counted.
+    (_paths, batch) => {
+      if (batch === 40) files.limit(Number.POSITIVE_INFINITY);
+    },
+  );
+  await refused;
+  expect(batches()).toBeLessThan(40);
+  one.fsSync.closeAll();
+});
