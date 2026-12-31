@@ -1,6 +1,6 @@
 import type { WorkbenchOptions } from '@riftydev/workbench';
 
-/** The origin of `RIFTY_REGISTRY_TARGET` when Vite started or built (vite.config.ts). */
+/** `RIFTY_REGISTRY_TARGET` when Vite started or built, if it is an origin (vite.config.ts). */
 declare const __RIFTY_REGISTRY_ORIGIN__: string | null;
 
 export const options: WorkbenchOptions = {

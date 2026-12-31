@@ -56,12 +56,16 @@ runs on the host origin. Keep sensitive app data off that origin.
    metadata and tarballs. The example forwards that path to the registry
    origin in `RIFTY_REGISTRY_TARGET` during dev and preview. Set the variable
    in the server environment. Use your own proxy in production. A mirror
-   (Verdaccio, Artifactory, Nexus) names its tarballs by its own address: set
-   `packageAcquisition.registryOrigin` to that origin and they go through the
-   proxy too; the example sets it from the variable when Vite starts or builds.
-   The proxy stands for the origin's root: a registry under a path of it
-   (`/artifactory/api/npm/<repo>/`) fails the install with E404 that names the
-   path ([compat](compat/http.md)). Optional
+   names its tarballs by its own address. When its registry is at the root of
+   its origin (Verdaccio), set `packageAcquisition.registryOrigin` to that
+   origin: the tarballs go through the proxy too. The example sets it from the
+   variable when the dev server starts or `vite build` runs; for `vite preview`
+   set the variable at the build as well. When the registry is under a path
+   (Artifactory `/artifactory/api/npm/<repo>/`, Nexus `/repository/<repo>/`),
+   the page asks for the tarballs directly and the mirror must send CORS
+   headers. Without them, forward the proxy to the origin's root, set
+   `registryOrigin` and name the registry's whole address as `registry=` in the
+   project's `.npmrc` ([compat](compat/http.md)). Optional
    [Eddy](hosting-eddy.md) goes directly under `packageAcquisition.eddy`
    with `resolverUrl`, optional `bundleBaseUrl` and `presetPins`.
 

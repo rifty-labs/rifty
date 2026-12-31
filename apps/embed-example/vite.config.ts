@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 
 const target = process.env.RIFTY_REGISTRY_TARGET;
+const mirror = target ? new URL(target) : undefined;
 const host = {
   headers: {
     'Cross-Origin-Opener-Policy': 'same-origin',
@@ -18,8 +19,11 @@ const host = {
 };
 
 export default defineConfig({
-  // A mirror names its archives by its own address: the page asks them through the proxy too.
-  define: { __RIFTY_REGISTRY_ORIGIN__: JSON.stringify(target ? new URL(target).origin : null) },
+  // A mirror names its archives by its own address: the page asks them through the proxy too, unless
+  // the registry is under a path, which `registryOrigin` cannot name.
+  define: {
+    __RIFTY_REGISTRY_ORIGIN__: JSON.stringify(mirror?.pathname === '/' ? mirror.origin : null),
+  },
   publicDir: 'build/public',
   server: host,
   preview: host,
