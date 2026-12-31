@@ -5,6 +5,10 @@ import { runRuntimeSmokeChild } from '../../packages/runtime-js/src/internal/run
 
 const fixture = fileURLToPath(new URL('./fixtures/runtime-smoke-child-fault.ts', import.meta.url));
 const marker = 'RIFTY_RUNTIME_SMOKE_CHILD_OK';
+// Child must print before the deadline: spawn → first line read max 826 ms locally (24 busy loops /
+// 8 cores, cold tsx), 770 ms on the runner (run 52979464805, `signal` row). Threshold ≥ 2× reading.
+const TIMEOUT_ROW_MS = 2_000;
+const timedOutMessage = new RegExp(`timed out after ${TIMEOUT_ROW_MS}ms`, 'i');
 
 function run(mode: string, timeoutMs = 5_000): Promise<string> {
   return runRuntimeSmokeChild({
@@ -18,13 +22,13 @@ function run(mode: string, timeoutMs = 5_000): Promise<string> {
 async function expectTimedOutAndGone(mode: string, diagnostic: RegExp): Promise<void> {
   let failure: unknown;
   try {
-    await run(mode, 500);
+    await run(mode, TIMEOUT_ROW_MS);
   } catch (error) {
     failure = error;
   }
   expect(failure).toBeInstanceOf(Error);
   const message = (failure as Error).message;
-  expect(message).toMatch(/timed out after 500ms/i);
+  expect(message).toMatch(timedOutMessage);
   expect(message).toMatch(diagnostic);
   const pid = Number(/(?:TIMEOUT|MARKER_LEAK)_PID:(\d+)/.exec(message)?.[1]);
   expect(Number.isInteger(pid)).toBe(true);
@@ -117,7 +121,7 @@ describe('runtime-global smoke child boundary', () => {
     let aliveAtRejection = false;
     try {
       try {
-        await run('timeout-ignore-term', 500);
+        await run('timeout-ignore-term', TIMEOUT_ROW_MS);
       } catch (error) {
         failure = error;
       }
@@ -130,7 +134,7 @@ describe('runtime-global smoke child boundary', () => {
       if (Number.isInteger(pid) && processIsAlive(pid)) process.kill(pid, 'SIGKILL');
     }
     expect(failure).toBeInstanceOf(Error);
-    expect((failure as Error).message).toMatch(/timed out after 500ms/i);
+    expect((failure as Error).message).toMatch(timedOutMessage);
     expect((failure as Error).message).toMatch(/injected timeout kill error/i);
     expect(aliveAtRejection).toBe(false);
   });
