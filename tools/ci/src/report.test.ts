@@ -563,6 +563,108 @@ describe('re-roll by push (I5)', () => {
     expect(details[0]).toMatch(/^next run, no own change: #2 /);
     expect(details[1]).toMatch(/^next run, no own change: #6 /);
   });
+
+  it("a red its run's later attempt answered first is that attempt's (re-roll or ci:rerun), not the next run's; a red the next run answered first stays one", async () => {
+    const w = world();
+    const red = 'unit-and-conformance (run)';
+    // a push's run (draft): static + node, `CI draft gate`
+    const draftJobs = (start: number, unit = 'success') => [
+      job('Change scope', start, 1, 'success'),
+      job('lint-and-typecheck', start + 1, 5, 'success'),
+      job(red, start + 1, 30, unit),
+      job('CI draft gate', start + 31, 1, unit),
+    ];
+    // the journaled `ci:rerun` of the node job: it and the gate anew, the rest copied
+    const rerun = (a1: Job[], start: number, c = 'success') => [
+      ...a1
+        .filter((j) => j.name !== red && j.name !== 'CI draft gate')
+        .map((j) => ({ ...j, id: nextJob++, run_attempt: 2 })),
+      job(red, start, 30, c, 2),
+      job('CI draft gate', start + 30, 1, c, 2),
+    ];
+    const pr = (n: number, sha: string) => {
+      w.pulls.push({
+        number: n,
+        head_ref: `b${n}`,
+        head_sha: sha,
+        created_at: t(0),
+        closed_at: null,
+        merged_at: null,
+        merge_commit_sha: null,
+      });
+      w.files.set(n, [{ filename: 'p1.ts', patch: '' }]);
+    };
+    const run = (n: number, jobs: Job[], sha = 'p1') =>
+      w.add(
+        {
+          head_sha: sha,
+          head_branch: `b${n}`,
+          run_attempt: Math.max(...jobs.map((j) => j.run_attempt)),
+        },
+        jobs,
+      );
+    const draftRerun = (n: number, start: number, c = 'success') => {
+      const a1 = draftJobs(start, 'failure');
+      const r = run(n, [...a1, ...rerun(a1, start + 50, c)]);
+      w.journal.push({
+        pr: n,
+        run: r.id,
+        job: (a1.find((j) => j.name === red) as Job).id,
+        void: false,
+      });
+      return r;
+    };
+    // #11: draft red → ci:rerun green → ready mark at that head: the ready mark is the route
+    pr(11, 'p1');
+    draftRerun(11, 10);
+    run(11, ciJobs(120));
+    // #12: draft red, no re-run → ready mark at that head: draft and ready again
+    pr(12, 'p1');
+    const r12 = run(12, draftJobs(10, 'failure'));
+    const n12 = run(12, ciJobs(120));
+    // #13: draft red → ci:rerun green → ready red → ready mark again at that head
+    pr(13, 'p1');
+    draftRerun(13, 10);
+    const r13 = run(13, ciJobs(120, { [red]: 'failure', 'CI gate': 'failure' }));
+    const n13 = run(13, ciJobs(200));
+    // #14: draft red → close/reopen (a run at that head) → then the ci:rerun
+    pr(14, 'p1');
+    const a14 = draftJobs(10, 'failure');
+    const r14 = run(14, [...a14, ...rerun(a14, 80)]);
+    w.journal.push({
+      pr: 14,
+      run: r14.id,
+      job: (a14.find((j) => j.name === red) as Job).id,
+      void: false,
+    });
+    const n14 = run(14, draftJobs(50));
+    // #15: ci:rerun red again → ready mark at that head
+    pr(15, 'p1');
+    const r15 = draftRerun(15, 10, 'failure');
+    const n15 = run(15, ciJobs(120));
+    // #16: draft red → a push changing none of its files (p1 → p3: m1.ts, p3.ts)
+    pr(16, 'p3');
+    const r16 = run(16, draftJobs(10, 'failure'));
+    const n16 = run(16, draftJobs(60), 'p3');
+    const i5 = inv(await report(w), 'I5') as { details: string[]; caveats: string[] };
+    expect(i5.details.filter((d) => d.startsWith('next run'))).toEqual(
+      (
+        [
+          [12, r12, n12],
+          [13, r13, n13],
+          [14, r14, n14],
+          [15, r15, n15],
+          [16, r16, n16],
+        ] as const
+      ).map(([n, r, x]) =>
+        expect.stringMatching(
+          new RegExp(`^next run, no own change: #${n} run ${r.id} → ${x.id} — `),
+        ),
+      ),
+    );
+    expect(i5.details.filter((d) => d.startsWith('re-roll'))).toEqual([]);
+    expect(i5.caveats[0]).toMatch(/: 4 — /);
+  });
 });
 
 describe('re-roll by rebase (I5)', () => {
