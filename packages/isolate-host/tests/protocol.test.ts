@@ -69,7 +69,7 @@ function hostilePackage(label: string, body: string): string {
   writeFileSync(
     join(dir, 'dist', 'child.js'),
     `import { appendFileSync, closeSync, writeFileSync, writeSync } from 'node:fs';
-     const act = () => { const at = ${CLOCK}; appendFileSync(${JSON.stringify(join(dir, 'acts'))}, JSON.stringify({ started: at - performance.now(), at }) + '\\n'); };
+     const act = () => { const up = performance.now(), at = ${CLOCK}; appendFileSync(${JSON.stringify(join(dir, 'acts'))}, JSON.stringify({ pid: process.pid, started: at - up, at }) + '\\n'); };
      const raw = (bytes) => writeSync(3, Uint8Array.from(bytes));
      let C = [];
      const f = (kind, payload) => {
@@ -93,16 +93,24 @@ function hostilePackage(label: string, body: string): string {
  * The hostile workers' marks, in order: `at` is the instant just before a body runs (or where it calls
  * `act()` itself), `started` its process's start. A lost call runs the body again on a second worker.
  */
-function acts(entry: string): { started: number; at: number }[] {
+function acts(entry: string): { pid: number; started: number; at: number }[] {
   const lines = readFileSync(join(entry, '..', '..', 'acts'), 'utf8')
     .trim()
     .split('\n');
   return lines.map((line) => JSON.parse(line));
 }
 
-/** Milliseconds from the last act to `at`, a `clock()` instant: the worker's spawn and boot are outside. */
-function sinceActed(entry: string, at: number | undefined): number {
-  return Number(at) - Number(acts(entry).at(-1)?.at);
+/**
+ * Milliseconds from the last act to `at`, a `clock()` instant: the worker's spawn, boot and request are
+ * outside. The acts are of `workers` workers (a call run again unasked would hide its first answer), and
+ * none is after `at`: what came before the act does not answer it.
+ */
+function sinceActed(entry: string, at: number | undefined, workers = 1): number {
+  const marks = acts(entry);
+  expect(new Set(marks.map((mark) => mark.pid)).size).toBe(workers);
+  const ms = Number(at) - Number(marks.at(-1)?.at);
+  expect(ms).toBeGreaterThanOrEqual(0);
+  return ms;
 }
 
 /**
@@ -515,15 +523,14 @@ describe('consumer treats the child channel as hostile', () => {
       'isolate-host child exited unexpectedly (code null, signal SIGKILL) after closing its result channel without a result',
     );
     // The lost call reruns once, so two workers close: from each close its 50 ms grace, the kill and
-    // the exit read, then the rerun's spawn or the rejection. The rerun's boot is outside.
-    const [first, rerun, ...more] = acts(entry);
-    expect(more).toEqual([]);
-    const answered = Number(rerun?.started) - Number(first?.at) + sinceActed(entry, report.at);
-    // physical: observed 302 ms, margin 3.3× (8-core x86-64, load 20–70, 18 runs, 2026-12-31)
+    // the exit read, then the rerun's spawn or the rejection. The rerun's boot and request are outside.
+    const [first, rerun] = acts(entry);
+    const answered = Number(rerun?.started) - Number(first?.at) + sinceActed(entry, report.at, 2);
+    // physical: observed 302 ms, margin 3.3× (8-core x86-64, load 20–70, 17 runs, 2026-12-31)
     expect(answered).toBeLessThan(1000);
     // The rejected call holds nothing: the consumer ended by itself, not at the 20 s deadline.
-    // physical: observed 127 ms, margin 39× (8-core x86-64, load 20–70, 18 runs, 2026-12-31)
-    expect(sinceActed(entry, ended)).toBeLessThan(5000);
+    // physical: observed 127 ms, margin 39× (8-core x86-64, load 20–70, 17 runs, 2026-12-31)
+    expect(sinceActed(entry, ended, 2)).toBeLessThan(5000);
   });
 });
 
