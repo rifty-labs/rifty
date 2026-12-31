@@ -1,0 +1,92 @@
+<!doctype html>
+<script>
+  // Programs that declare at their top a name the browser gives, and open a socket: pages, Workers of a
+  // blob that names WebSocket, SharedWorkers. Then what else such a Worker sees of where it runs. All in a
+  // function: this page declares no global name of its own.
+  (async () => {
+    const at = JSON.stringify(`ws://${location.host}/echo`);
+    // Node's server answers at once: a socket that reached none stays silent.
+    const told = (resolve) => setTimeout(resolve, 5000, 'nothing');
+    const address = (text) => URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
+    const tell = (worker) =>
+      new Promise((resolve) => {
+        told(resolve);
+        (worker.port ?? worker).onmessage = ({ data }) => resolve(data);
+        worker.onerror = ({ message, lineno, colno }) => resolve(['error', message, lineno, colno]);
+      });
+    const run = (text, type, name) => tell(new Worker(address(text), { type, name }));
+    const echo = (to, post = 'postMessage') => `const ws = new WebSocket(${to});
+ws.onopen = () => ws.send('hi');
+ws.onmessage = (e) => { ${post}(e.data); ws.close(); };
+ws.onclose = (e) => ${post}('close ' + e.code);`;
+    // Each name a Worker's global has, its own or inherited, that a program may declare.
+    const list = `const names = new Set();
+for (let on = globalThis; on; on = Object.getPrototypeOf(on))
+  for (const name of Object.getOwnPropertyNames(on))
+    if (/^[A-Za-z_$][\\w$]*$/.test(name) && Object.getOwnPropertyDescriptor(globalThis, name)?.configurable !== false) names.add(name);`;
+    // But those the program uses; 'eval' is no name in a module.
+    const but = (names, used) => names.filter((name) => ![...used, 'eval'].includes(name)).join(', ');
+    const result = { page: {}, shared: {} };
+    for (const name of ['own', 'URL', 'EventTarget', 'Object', 'BroadcastChannel', 'function', 'every'])
+      result.page[name] = await new Promise((resolve) => {
+        told(resolve);
+        const frame = document.createElement('iframe');
+        // The first it tells: the page before may still tell of its socket's end.
+        onmessage = ({ data, source }) => source === frame.contentWindow && resolve(data);
+        frame.src = `/?declared=${name}`;
+        document.documentElement.append(frame);
+      });
+    for (const type of ['classic', 'module']) {
+      const every = but(await run(`${list}\npostMessage([...names]);`, type), ['WebSocket', 'postMessage']);
+      result[type] = {
+        own: await run(`const address = ${at};\n${echo('address')}`, type),
+        URL: await run(`const URL = ${at};\n${echo('URL')}`, type),
+        EventTarget: await run(`class EventTarget {}\n${echo(at)}`, type),
+        Map: await run(`let Map = 1;\n${echo(at)}`, type),
+        // A function is the global's own, before any line runs.
+        importScripts: await run(`function importScripts() { postMessage('its own'); }\n${echo(at)}`, type),
+        proto: await run(`var __proto__ = 1;\n${echo(at)}`, type),
+        protoFunction: await run(`function __proto__() {}\n${echo(at)}`, type),
+        frozen: await run(`Object.freeze(Object.getPrototypeOf(Object.getPrototypeOf(self)));\n${echo(at)}`, type),
+        Object: await run('const Object = { id: 42 }; postMessage(Object.id); // WebSocket', type),
+        // No WebSocket in its text.
+        plain: await run('const Object = { id: 42 }; postMessage(Object.id);', type),
+        every: await run(`let ${every};\n${echo(at)}`, type),
+      };
+      // What the program sees of where it runs. Each names WebSocket.
+      const mark = '\n// WebSocket';
+      const other = address('self.got = 7;');
+      const big = 'x'.repeat(1 << 22);
+      const sloppy = `postMessage([this === self, (function () { return this; })() === undefined, (() => { try { undeclared = 1; return 'undeclared' in self; } catch (e) { return e.name; } })(), Object.getOwnPropertyDescriptor(self, 'v')?.configurable, typeof self.f]); var v = 1; function f() {}`;
+      result[type].env = {
+        name: await run(`postMessage(self.name);${mark}`, type, 'given'),
+        origin: (await run(`postMessage(self.location.origin);${mark}`, type)) === location.origin,
+        thrown: await run(`\n\n  nothing.here;${mark}`, type),
+        syntax: await run(`\n  let let;${mark}`, type),
+        inside: await run(`self.onerror = (message, at, line, column, error) => { postMessage([message, at === self.location.href, line, column, error instanceof Error]); return true; };
+setTimeout(() => nothing.here);${mark}`, type),
+        rejected: await run(`self.onunhandledrejection = (e) => postMessage(String(e.reason));\nPromise.reject(new Error('no'));${mark}`, type),
+        imported: await run(`const why = (run) => { try { return String(run()); } catch (e) { return e.name + ' ' + e.message; } };
+postMessage([why(() => importScripts('./near.js')), why(() => (importScripts(${JSON.stringify(other)}), self.got))]);${mark}`, type),
+        sloppy: await run(`${sloppy}${mark}`, type),
+        strict: await run(`"use strict";\n${sloppy}${mark}`, type),
+        closed: await run(`self.close(); postMessage('after close');${mark}`, type),
+        big: await run(`const big = '${big}'; postMessage(big.length);${mark}`, type),
+      };
+    }
+    const shared = (decl, to) =>
+      tell(new SharedWorker(address(`${decl}\nonconnect = (e) => { const port = e.ports[0];\n${echo(to, 'port.postMessage')} };`)));
+    const every = but(await tell(new SharedWorker(address(`${list}\nonconnect = (e) => e.ports[0].postMessage([...names]);`))), ['WebSocket', 'onconnect']);
+    result.shared = {
+      own: await shared(`const address = ${at};`, 'address'),
+      URL: await shared(`const URL = ${at};`, 'URL'),
+      EventTarget: await shared('class EventTarget {}', at),
+      importScripts: await shared('function importScripts() {}', at),
+      Object: await shared('const Object = { id: 42 };', at),
+      every: await shared(`let ${every};`, at),
+    };
+    // One that takes the browser's URL away runs all the same.
+    result.classic.functionURL = await run('function URL() {}\npostMessage(typeof URL); // WebSocket', 'classic');
+    globalThis.result = result;
+  })();
+</script>

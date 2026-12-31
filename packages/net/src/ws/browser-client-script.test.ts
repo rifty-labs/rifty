@@ -1,3 +1,4 @@
+import { parse } from 'acorn';
 import { describe, expect, it, vi } from 'vitest';
 import { PreviewCookies } from '../cross-realm/preview-cookies.ts';
 import { passSockets } from '../cross-realm/preview-socket-cookies.ts';
@@ -1296,4 +1297,136 @@ async function waitFor(predicate: () => boolean): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   throw new Error('timed out waiting for condition');
+}
+
+// A program's top-level `const URL` or `class EventTarget` is a binding the global object lacks: a name the
+// bridge reads when a socket is made is the program's then (C09).
+describe('webSocketBridgeClientScript: what it takes of the global', () => {
+  it('names no global: it takes each from the global object before any program runs', () => {
+    const script = webSocketBridgeClientScript({
+      bridgeHosts: ['preview.local'],
+      previewPort: 5173,
+      instrumentation: { eventPrefix: 'e', openFlag: 'o', lastMessageFlag: 'l' },
+    });
+    // No script may declare `undefined`.
+    expect(freeNames(script).filter((name) => name !== 'undefined')).toEqual([]);
+  });
+
+  it('finds what a script reads of the global', () => {
+    const script =
+      '(function (a, { b = c }) { var d; let [e] = f; class G extends H { [i]() { return j.k + this.l; } } try {} catch (m) { m; } for (const n of o) n; return { p, q: r }; })();';
+    expect(freeNames(script)).toEqual(['c', 'f', 'H', 'i', 'j', 'o', 'p', 'r']);
+  });
+});
+
+type Tree = { type: string; start: number; [key: string]: unknown };
+const isTree = (value: unknown): value is Tree =>
+  typeof value === 'object' && value !== null && typeof (value as Tree).type === 'string';
+const field = (tree: Tree, key: string): Tree => tree[key] as Tree;
+const list = (tree: Tree, key: string): Tree[] => tree[key] as Tree[];
+
+/** The names a script reads that none of its own scopes declares, in order. */
+function freeNames(source: string): string[] {
+  const free: string[] = [];
+  const bound = (pattern: Tree | null, into: Set<string>): void => {
+    if (!pattern) return;
+    if (pattern.type === 'Identifier') into.add(pattern.name as string);
+    if (pattern.type === 'ObjectPattern')
+      for (const p of list(pattern, 'properties'))
+        bound(p.type === 'RestElement' ? field(p, 'argument') : field(p, 'value'), into);
+    if (pattern.type === 'ArrayPattern') for (const e of list(pattern, 'elements')) bound(e, into);
+    if (pattern.type === 'RestElement') bound(field(pattern, 'argument'), into);
+    if (pattern.type === 'AssignmentPattern') bound(field(pattern, 'left'), into);
+  };
+  // What a block declares for itself.
+  const lexical = (statements: Tree[], into: Set<string>): Set<string> => {
+    for (const s of statements) {
+      if (s.type === 'VariableDeclaration' && s.kind !== 'var')
+        for (const d of list(s, 'declarations')) bound(field(d, 'id'), into);
+      if ((s.type === 'FunctionDeclaration' || s.type === 'ClassDeclaration') && s.id)
+        into.add(field(s, 'id').name as string);
+    }
+    return into;
+  };
+  // What a function declares with `var`, in any block of it.
+  const vars = (tree: unknown, into: Set<string>): Set<string> => {
+    if (Array.isArray(tree)) for (const one of tree) vars(one, into);
+    if (!isTree(tree) || /Function/.test(tree.type)) return into;
+    if (tree.type === 'VariableDeclaration' && tree.kind === 'var')
+      for (const d of list(tree, 'declarations')) bound(field(d, 'id'), into);
+    for (const value of Object.values(tree)) vars(value, into);
+    return into;
+  };
+  const walk = (tree: unknown, scopes: Set<string>[]): undefined => {
+    if (Array.isArray(tree)) for (const one of tree) walk(one, scopes);
+    if (!isTree(tree)) return;
+    const within = (own: Set<string>, ...parts: unknown[]) => walk(parts, [...scopes, own]);
+    switch (tree.type) {
+      case 'Identifier':
+        if (!scopes.some((scope) => scope.has(tree.name as string))) free.push(tree.name as string);
+        return;
+      case 'Program':
+        return within(lexical(list(tree, 'body'), vars(tree.body, new Set())), tree.body);
+      case 'FunctionDeclaration':
+      case 'FunctionExpression':
+      case 'ArrowFunctionExpression': {
+        const own = new Set(tree.type === 'ArrowFunctionExpression' ? [] : ['arguments']);
+        if (tree.type === 'FunctionExpression' && tree.id)
+          own.add(field(tree, 'id').name as string);
+        for (const p of list(tree, 'params')) bound(p, own);
+        const body = field(tree, 'body');
+        if (body.type !== 'BlockStatement') return within(own, tree.params, body);
+        return within(lexical(list(body, 'body'), vars(body, own)), tree.params, body.body);
+      }
+      case 'ClassDeclaration':
+      case 'ClassExpression':
+        walk(tree.superClass, scopes);
+        return within(
+          new Set(tree.id ? [field(tree, 'id').name as string] : []),
+          field(tree, 'body').body,
+        );
+      case 'MethodDefinition':
+      case 'PropertyDefinition':
+      case 'Property':
+        return walk(tree.computed ? [tree.key, tree.value] : tree.value, scopes);
+      case 'MemberExpression':
+        return walk(tree.computed ? [tree.object, tree.property] : tree.object, scopes);
+      case 'BlockStatement':
+        return within(lexical(list(tree, 'body'), new Set()), tree.body);
+      case 'SwitchStatement':
+        walk(tree.discriminant, scopes);
+        return within(
+          lexical(
+            list(tree, 'cases').flatMap((c) => list(c, 'consequent')),
+            new Set(),
+          ),
+          tree.cases,
+        );
+      case 'ForStatement':
+      case 'ForInStatement':
+      case 'ForOfStatement': {
+        const head = field(tree, tree.type === 'ForStatement' ? 'init' : 'left');
+        const own =
+          head?.type === 'VariableDeclaration' && head.kind !== 'var'
+            ? lexical([head], new Set())
+            : new Set<string>();
+        return within(own, tree.init, tree.test, tree.update, tree.left, tree.right, tree.body);
+      }
+      case 'CatchClause': {
+        const own = new Set<string>();
+        bound(field(tree, 'param'), own);
+        return within(own, tree.param, tree.body);
+      }
+      case 'LabeledStatement':
+        return walk(tree.body, scopes);
+      case 'BreakStatement':
+      case 'ContinueStatement':
+      case 'MetaProperty':
+        return;
+      default:
+        for (const [key, value] of Object.entries(tree)) if (key !== 'type') walk(value, scopes);
+    }
+  };
+  walk(parse(source, { ecmaVersion: 'latest' }), []);
+  return free;
 }

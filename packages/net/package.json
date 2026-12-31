@@ -102,6 +102,7 @@
     "sql.js": "1.14.1"
   },
   "devDependencies": {
-    "@types/sql.js": "^1.4.11"
+    "@types/sql.js": "^1.4.11",
+    "acorn": "^8.16.0"
   }
 }

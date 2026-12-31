@@ -364,6 +364,9 @@ importers:
       '@types/sql.js':
         specifier: ^1.4.11
         version: 1.4.11
+      acorn:
+        specifier: ^8.16.0
+        version: 8.16.0
 
   packages/npm-client:
     dependencies:

@@ -24,6 +24,8 @@ export const previewStreamFiles = filesOf('preview-streams');
 export const previewDocumentFiles = filesOf('preview-documents');
 /** WebSockets of a page and of its Workers, and a server whose process ends and starts again. */
 export const previewSocketFiles = filesOf('preview-sockets');
+/** Workers of a blob that name WebSocket and declare a name of the browser's at their top. */
+export const previewShadowedFiles = filesOf('preview-shadowed');
 
 /** Bodies in every `content-encoding`, asked for by nobody. */
 export const previewCodedFiles = filesOf('preview-coded');
@@ -73,6 +75,7 @@ export const previewFetchedExpected = async (browser: Browser) => {
   return { page: { ...node, fetched, alone: 'error WebSocket' }, rules };
 };
 export const previewSocketsInNode = (browser: Browser) => inNode(browser, 'preview-sockets', '');
+export const previewShadowedInNode = (browser: Browser) => inNode(browser, 'preview-shadowed', '');
 /** Node's, but for a page without an origin (sandboxed): the preview refuses it (compat). */
 export const previewSocketsInPreview = (node: unknown) => {
   const { whom, ...rest } = node as { whom: Record<string, string[]> };
