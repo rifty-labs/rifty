@@ -5,8 +5,8 @@
  * `destroy` aborts the exchange; the exchange failing is its `'error'`, the
  * response body breaking off is its `'end'` (a FIN: fetch tells no RST apart).
  * What is real here: those events, the idle timer (`setTimeout`, re-armed by
- * body chunks), and the TCP options the transports already hold. Its addresses
- * are not known to rifty: `undefined` (compat `http.md`).
+ * body chunks), and the TCP options the transports already hold. Its peer's
+ * address is known once a local server answered (compat `http.md`).
  */
 import {
   Duplex,

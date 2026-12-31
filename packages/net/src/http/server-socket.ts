@@ -10,7 +10,6 @@ import {
   type EventEmitter,
   type WriteChunk,
   deferTick,
-  isLoopbackHost,
   unpooledFromString,
 } from '@riftydev/io';
 import {
@@ -23,7 +22,6 @@ import {
 import type { PortAnswer, PortRequest } from '../port-exchange.ts';
 import { nodeError } from './client-headers.ts';
 import { handleCompletion, responseTick, timerDuration } from './client-socket.ts';
-import { askedAddress } from './exchange.ts';
 import {
   type IncomingMessage,
   type MessageSocket,
@@ -32,7 +30,6 @@ import {
 } from './node-messages.ts';
 import { Reply, connectionReset, refuseHead } from './reply.ts';
 import { demand } from './request.ts';
-import { familyOf, loopbackEnds } from './socket-peer.ts';
 
 type Done = (err?: Error | null) => void;
 type Piece = Pick<WriteChunk, 'chunk' | 'encoding'>;
@@ -88,14 +85,12 @@ export class ServerSocket extends Duplex implements MessageSocket {
     const options = { allowHalfOpen: true, emitClose: false, decodeStrings: false, highWaterMark };
     super(options);
     this.localPort = localPort;
-    // The client's ends, the other way round. Its address is the URL's host (`client.ts`); a page's
-    // origin names none.
-    const { hostname } = new URL(request.url);
-    const asked = askedAddress(isLoopbackHost(hostname) ? hostname : 'localhost');
-    const client = loopbackEnds(asked, localPort, 0);
-    this.remoteAddress = client.local.address;
-    this.remoteFamily = familyOf(client.local) as string;
-    this.localAddress = client.remote.address;
+    // A client by IPv6 has its address in the URL's host (`urlAt`). Any other is `127.0.0.1`: at which
+    // address the server listens is not known (compat `http.md`).
+    const { hostname } = new URL(request.url, 'http://localhost/');
+    const six = hostname === '[::1]' || hostname === '[::]';
+    this.remoteAddress = this.localAddress = six ? '::1' : '127.0.0.1';
+    this.remoteFamily = six ? 'IPv6' : 'IPv4';
     Object.defineProperty(this, refusesTrailers, { value: true });
     this.#request = request;
     this.#answered = answered;

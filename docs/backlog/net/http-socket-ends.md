@@ -25,7 +25,7 @@ after the C25 fix; `N` = a port number above 0):
 | client `'upgrade'` socket, `::1` or `family: 6` | `::1` `IPv6`, local `::1` | `127.0.0.1` `undefined`, local `127.0.0.1` |
 
 The plain exchange's addresses are as in Node since C25 (`http/loopback-peer-address`); the client's socket tells them
-once the answer came (when Node's does is not probed). The client's port is
+once the answer came (Node's from `'connect'` on, so on `'continue'` and a reset too). The client's port is
 nowhere: the exchange takes none (`net.connect` takes one, `takeClientPort`). The upgrade goes over its own
 socket, whose addresses are fixed (`upgrade-socket.ts`; `client.ts` gives `openUpgrade` `127.0.0.1` for a local route). IPv4 at a server that
 listens without a host: `net/server-answers-at-every-loopback-address`. Compat: row `req.socket` of `http.md`.

@@ -45,7 +45,7 @@ import {
 } from './client-socket.ts';
 import { connRefusedError } from './client-upgrade.ts';
 import { ConnectRefusal } from './connect-options.ts';
-import { askPort, portAnswers } from './exchange.ts';
+import { askPort, portAnswers, urlAt } from './exchange.ts';
 import { openUpgrade } from './open-upgrade.ts';
 import { httpParser } from './own-socket.ts';
 import { fetchHttp } from './registry-route.ts';
@@ -778,7 +778,7 @@ export class Socket extends ClientSocket {
     if (kind === 'loopback') {
       const sent = {
         ...request,
-        url: path.startsWith('/') ? url.origin + path : url.href,
+        url: urlAt(path.startsWith('/') ? url.origin + path : url.href, asked),
         target: path,
       };
       if (this.#server) {

@@ -27,7 +27,7 @@ import { kFamily, kServer, socketRefusal } from './client-socket.ts';
 import type { ClientTransport, OutgoingRequest, TransportResult } from './client-transport.ts';
 import { connRefusedError, isWebSocketUpgradeHeaders } from './client-upgrade.ts';
 import { transportDecodedHeaders } from './decoded-headers.ts';
-import { askPort, askedAddress } from './exchange.ts';
+import { askPort, askedAddress, urlAt } from './exchange.ts';
 import { openUpgrade } from './open-upgrade.ts';
 import { fetchHttp } from './registry-route.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
@@ -108,14 +108,6 @@ function routeClientRequest(host: string, { url, socket }: OutgoingRequest): Cli
   const dialled = socket instanceof Socket ? socket.dialled : undefined;
   const address = dialled ?? askedAddress(host, socket[kFamily]);
   return { kind: getHandler(port) === null ? 'refused' : 'local', address, port };
-}
-
-/** `url` at the address its client connects to, for its server (`server-socket.ts`). */
-function urlAt(url: string, address: string): string {
-  const at = new URL(url);
-  if (askedAddress(at.hostname) === address) return url;
-  at.hostname = address.includes(':') ? `[${address}]` : address;
-  return at.href;
 }
 
 function headerRecord(pairs: readonly [string, string][]): Record<string, string> {
