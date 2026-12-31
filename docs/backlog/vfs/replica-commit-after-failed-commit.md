@@ -6,7 +6,7 @@ created: 2026-12-26
 why: the prefix property is the replica's whole crash contract; after a failed commit (quota, I/O) of ops no sync request covered, a later small batch still appends and a reopen can show later writes without earlier ones — reported, not prevented (covered ops: carried by the next batch, ADR-0682 §4)
 epic: fault-honest-opfs-persistence
 sources: [docs/adr/vfs/0682-a-sync-request-joins-the-replica-s-spaced-batch.md, docs/adr/vfs/0643-space-opfs-replica-batch-admissions-100-ms-apart.md, docs/adr/vfs/0425-persist-workbench-trees-as-validated-opfs-segments.md]
-code: [packages/workbench/src/workers/twin-cache-disk.fault.test.ts, packages/vfs/src/opfs-sync.ts, packages/vfs/src/opfs-replica-store.ts, packages/vfs/src/opfs-persist-ledger.ts]
+code: [packages/vfs/src/opfs-sync.ts, packages/vfs/src/opfs-replica-store.ts, packages/vfs/src/opfs-persist-ledger.ts]
 ---
 
 ## Context
@@ -46,9 +46,7 @@ Also open, same case (#1611 review, 2026-12-26):
 Old bytes lost for good (#2207 review, 2026-12-31): `/log` (512 KB) is on the disk, room for 256 KB.
 `rename /log /log.1` is refused, its copy does not fit; then `/log` is written small, by itself, and lands
 over the only copy. After a reload `/log` has the 3 new bytes and `/log.1` is not there; the report names
-`/log.1` alone. Reproduced on the real store, with and without a twin's cache:
-`twin-cache-disk.fault.test.ts`, "leaves of a file whose move was refused before the package what the store
-leaves without a twin".
+`/log.1` alone. `reference/refused-twin-batch-probes.md`, round 3, "the same with no twin at all".
 
 ## Question
 
