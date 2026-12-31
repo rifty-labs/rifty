@@ -13,6 +13,8 @@ const declared = {
   Object: 'const Object = { id: 42 };',
   BroadcastChannel: 'let BroadcastChannel = 1;',
   function: 'function URL() {}',
+  origin: "var origin = 'http://api.example';",
+  originFunction: 'function origin() {}',
   // Every name its window has, its own or inherited, that a script may declare: but the two it uses.
   every: `(() => {
     const names = new Set();

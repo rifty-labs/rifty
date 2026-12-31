@@ -18,6 +18,9 @@ const workers = {
   proto: 'hi',
   protoFunction: 'hi',
   frozen: 'hi',
+  navigator: 'hi',
+  structuredClone: 'hi',
+  console: 'hi',
   Object: 42,
   plain: 42,
   every: 'hi',
@@ -29,6 +32,8 @@ const pages = {
   Object: 'hi',
   BroadcastChannel: 'hi',
   function: 'hi',
+  origin: 'hi',
+  originFunction: 'hi',
 };
 const shared = {
   own: 'hi',

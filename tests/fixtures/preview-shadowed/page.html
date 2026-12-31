@@ -27,7 +27,7 @@ for (let on = globalThis; on; on = Object.getPrototypeOf(on))
     // But those the program uses; 'eval' is no name in a module.
     const but = (names, used) => names.filter((name) => ![...used, 'eval'].includes(name)).join(', ');
     const result = { page: {}, shared: {} };
-    for (const name of ['own', 'URL', 'EventTarget', 'Object', 'BroadcastChannel', 'function', 'every'])
+    for (const name of ['own', 'URL', 'EventTarget', 'Object', 'BroadcastChannel', 'function', 'origin', 'originFunction', 'every'])
       result.page[name] = await new Promise((resolve) => {
         told(resolve);
         const frame = document.createElement('iframe');
@@ -48,6 +48,11 @@ for (let on = globalThis; on; on = Object.getPrototypeOf(on))
         proto: await run(`var __proto__ = 1;\n${echo(at)}`, type),
         protoFunction: await run(`function __proto__() {}\n${echo(at)}`, type),
         frozen: await run(`Object.freeze(Object.getPrototypeOf(Object.getPrototypeOf(self)));\n${echo(at)}`, type),
+        // Not on a Worker's global itself but on its prototype: a 'var' makes one there, empty until its line runs.
+        navigator: await run(`var navigator = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Object.getPrototypeOf(self)), 'navigator')?.get.call(self) ?? self.navigator;\n${echo(at)}`, type),
+        structuredClone: await run(`var structuredClone = (value) => value;\n${echo(at).replace("ws.send('hi')", "{ ws.send(new Blob([])); ws.send('hi'); }").replace('postMessage(e.data)', "if (e.data === 'hi') postMessage(e.data); else return")}`, type),
+        // The word on 'Map' needs the program's 'console'.
+        console: await run(`function console() {}\nfunction Map() {}\n${echo(at)}`, type),
         Object: await run('const Object = { id: 42 }; postMessage(Object.id); // WebSocket', type),
         // No WebSocket in its text.
         plain: await run('const Object = { id: 42 }; postMessage(Object.id);', type),
