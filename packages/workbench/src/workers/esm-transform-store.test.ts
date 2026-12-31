@@ -626,8 +626,8 @@ describe('ESM transform store: a record over one frame (ADR-0631)', () => {
   const sent = (frames: readonly Uint8Array[]) =>
     frames.map((frame) => decodeEsmStorePut(frame) ?? { key: '', record: new Uint8Array(0) });
 
-  /** A plan by hand, no two fields alike, and what the base (`daff59788d`) puts on the wire for it. */
-  const plain = (name: string) => ({
+  /** A plan by hand, no two fields alike, and what main (144322d75d) put on the wire for it. */
+  const plain = (name: string, asyncContext: readonly [string, string] | undefined) => ({
     plan: {
       producers: [
         [{ start: 1, end: 2, text: 'a' }],
@@ -636,9 +636,9 @@ describe('ESM transform store: a record over one frame (ADR-0631)', () => {
         [{ start: 7, end: 8, text: 'f', read: 9 }],
         [{ start: 10, end: 11, text: 'g', read: 12, call: 13 }],
       ],
-      staticImports: ['h'],
+      staticImports: ['./h'],
       hasTopLevelAwait: true,
-      asyncContext: ['i', 'j'] as const,
+      asyncContext,
       linkedExports: {
         explicitNames: new Set([name]),
         localExports: [{ local: 'k', exported: 'l' }],
@@ -666,24 +666,27 @@ describe('ESM transform store: a record over one frame (ADR-0631)', () => {
     },
     functionHelper: 'w',
   });
-  const plainJson = (name: string) =>
-    `[[[[1,2,"a"]],[[3,4,"b","c"]],[[5,6,"d","e",1]],[[7,8,"f",9]],[[10,11,"g",12,13]]],["h"],true,[["${name}"],[["k","l"]],[["m","n","o"]],[["p","q","r"]],[["s","t"]],["u"]],"v",false,["h0","h1","h2","h3","h4","h5","h6","h7","h8","h9","h10","h11"],"w",["i","j"]]`;
+  const plainJson = (name: string, asyncContext: string) =>
+    `[[[[1,2,"a"]],[[3,4,"b","c"]],[[5,6,"d","e",1]],[[7,8,"f",9]],[[10,11,"g",12,13]]],["./h"],true,[["${name}"],[["k","l"]],[["m","n","o"]],[["p","q","r"]],[["s","t"]],["u"]],"v",false,["h0","h1","h2","h3","h4","h5","h6","h7","h8","h9","h10","h11"],"w",${asyncContext}]`;
 
   it('a record that with its key fits one frame, up to exactly 960 KiB, goes whole, byte for byte', async () => {
     const { client, frames } = await clients();
     const key = `1\n70000\n${sha512(SOURCE)}\ncode`;
-    for (const size of [983_039, 983_040]) {
-      const name = 'x'.repeat(size - 4 - key.length - plainJson('').length);
+    for (const [size, context, contextJson] of [
+      [983_039, undefined, '[]'],
+      [983_040, ['i', 'j'], '["i","j"]'],
+    ] as const) {
+      const name = 'x'.repeat(size - 4 - key.length - plainJson('', contextJson).length);
       // All of it from here, none from the code under test: u32 LE key length, key, the record's JSON.
-      const expected = Buffer.from(`\0\0\0\0${key}${plainJson(name)}`);
+      const expected = Buffer.from(`\0\0\0\0${key}${plainJson(name, contextJson)}`);
       expected.writeUInt32LE(key.length);
       expect(expected.length).toBe(size);
       const store = createOwnerEsmTransformStore();
-      client(store).put('/m', SOURCE, true, plain(name));
+      client(store).put('/m', SOURCE, true, plain(name, context));
       const [frame, ...more] = frames.splice(0) as [Uint8Array];
       expect(more.length).toBe(0);
       expect(Buffer.compare(frame, expected)).toBe(0);
-      expect(client(store).get('/m', SOURCE, true)).toStrictEqual(plain(name));
+      expect(client(store).get('/m', SOURCE, true)).toStrictEqual(plain(name, context));
     }
   }, 60_000);
 
@@ -692,6 +695,10 @@ describe('ESM transform store: a record over one frame (ADR-0631)', () => {
     expect(ESM_STORE_MAX_FRAME).toBe(983_040);
     const over = ESM_STORE_MAX_FRAME + 1 - 4 - `1\n70000\n${sha512(SOURCE)}\ncode`.length;
     const store = createOwnerEsmTransformStore();
+    // Beside a whole record of another source, as long.
+    const other = `y${SOURCE}`.slice(0, SOURCE.length);
+    client(store).put('/m', other, true, sized(over - 1, 'b'));
+    expect(frames.splice(0).length).toBe(1);
     client(store).put('/m', SOURCE, true, sized(over));
     expect(sent(frames).map(({ record }) => record.length)).toEqual([
       ESM_STORE_PART,
@@ -699,6 +706,7 @@ describe('ESM transform store: a record over one frame (ADR-0631)', () => {
       2 * 129 + 1,
     ]);
     expect(client(store).get('/m', SOURCE, true)).toStrictEqual(sized(over));
+    expect(client(store).get('/m', other, true)).toStrictEqual(sized(over - 1, 'b'));
   }, 60_000);
 
   it('a record of exactly 7 MiB is stored; one byte more is never offered', async () => {
@@ -754,7 +762,7 @@ describe('ESM transform store: a record over one frame (ADR-0631)', () => {
     }
   }, 60_000);
 
-  it('corrupt-input: a part that is not its name’s or too long, a list too long: a miss', async () => {
+  it('corrupt-input: a part missing, too long or not its name’s, a list too long: a miss', async () => {
     const { client, frames, sized } = await clients();
     const record = sized(ESM_STORE_MAX_FRAME);
     client(createOwnerEsmTransformStore()).put('/m', SOURCE, true, record);
