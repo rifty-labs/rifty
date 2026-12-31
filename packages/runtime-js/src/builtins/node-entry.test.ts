@@ -200,7 +200,10 @@ describe('runNodeEntry', () => {
       startWith(['-r', '/proj/pre.cjs']);
       const entryPath = '/proj/node_modules/.bin/cli';
       await runNodeEntry({ vfs, entryPath, cwd: '/proj', bin: true });
-      expect(g.__launched).toEqual([`/proj/node_modules/widget/${target}`, printed]);
+      // A replaced `runMain` starts an ES module main; nothing waits for it here.
+      await expect
+        .poll(() => g.__launched)
+        .toEqual([`/proj/node_modules/widget/${target}`, printed]);
       Reflect.deleteProperty(g, '__launched');
     }
   });
