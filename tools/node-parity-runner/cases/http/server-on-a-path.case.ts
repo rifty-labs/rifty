@@ -22,7 +22,8 @@ const c: ParityCase = {
       req.end(body);
     });
     (async () => {
-      const hold = setInterval(() => {}, 1000);
+      // An event that never comes: this row's red with the lines so far, not a silent browser page. Past drainCapMs.
+      const hold = setTimeout(() => { console.log('hung'); process.exit(1); }, 25_000);
       const log = [];
       const server = http.createServer(async (req, res) => {
         let body = '';
@@ -177,7 +178,7 @@ const c: ParityCase = {
       both.close();
       web.closeAllConnections();
       agent.destroy();
-      clearInterval(hold);
+      clearTimeout(hold);
     })();
   `,
 };
