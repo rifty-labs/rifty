@@ -566,6 +566,11 @@ setInterval(() => {}, 1000); console.log('child up');`;
 const GROUP_PARENT = `const c = require('node:child_process').spawn('node', ['child.cjs'], { stdio: 'inherit' });
 process.on('SIGINT', () => console.log('parent: SIGINT'));
 c.on('exit', (code) => { console.log('parent: child exit ' + code); process.exitCode = code; });`;
+/** Its child's `sh` gives its place to a program: one process, which ends as that does. */
+const GROUP_REPLACED = (child: string) =>
+  `const c = require('node:child_process').spawn('sh', ['-c', 'exec node ${child}'], { stdio: 'inherit' });
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {});
+c.on('exit', (code, signal) => { console.log('sh ' + code + ' ' + signal); process.exitCode = code ?? 8; });`;
 /** Starts its child again unless it is stopping: it hears Stop before it sees the child end. */
 const GROUP_SUPERVISOR = `const { spawn } = require('node:child_process'); let stopping = false; let starts = 0;
 const start = () => { starts += 1; const c = spawn('node', ['plain.cjs'], { stdio: 'inherit' });
@@ -655,6 +660,8 @@ test('no-COI Stop: a child its parent waits for hears it, as in Node', async ({ 
     'detaching.cjs': GROUP_DETACHING,
     'finishes.cjs': FINISHES,
     'cleaning.cjs': GROUP_CLEANING,
+    'replaced.cjs': GROUP_REPLACED('child.cjs'),
+    'replaced-plain.cjs': GROUP_REPLACED('plain.cjs'),
     'grand.cjs': GROUP_GRAND('middle.cjs', false),
     'middle.cjs': GROUP_GRAND('finishes.cjs', true),
     'busy.cjs': BUSY_PARENT('SIGINT', 500),
@@ -666,6 +673,8 @@ test('no-COI Stop: a child its parent waits for hears it, as in Node', async ({ 
     ['supervisor', 'child up'],
     ['detaching', 'child up'],
     ['cleaning', 'child up'],
+    ['replaced', 'child up'],
+    ['replaced-plain', 'child up'],
     ['grand', 'child up'],
     ['busy', 'child up'],
   ];
@@ -680,6 +689,15 @@ test('no-COI Stop: a child its parent waits for hears it, as in Node', async ({ 
   expect(node.supervisor?.lines).toEqual(['child up', 'stopped SIGINT']);
   expect(node.detaching).toMatchObject({ exitCode: 6, cleanup: 'finished' });
   expect(node.cleaning).toMatchObject({ exitCode: 6, cleanup: 'finished' });
+  expect(node.replaced).toEqual({
+    lines: ['child up', 'child: SIGINT', 'sh 5 null'],
+    exitCode: 5,
+    cleanup: 'by the child',
+  });
+  expect(node['replaced-plain']).toMatchObject({
+    lines: ['child up', 'sh null SIGINT'],
+    exitCode: 8,
+  });
   expect(node.grand).toEqual({
     lines: ['child up', 'finishes.cjs 6 null', 'middle.cjs 0 null'],
     exitCode: 0,
@@ -773,8 +791,9 @@ test('no-COI timeout: its signals reach a child at once and in order, as in Node
     'timed-parent.cjs': TIMED_PARENT,
     'busy.cjs': BUSY_PARENT('SIGTERM', 1000),
     'busy-child.cjs': BUSY_CHILD,
+    'replaced.cjs': GROUP_REPLACED('busy-child.cjs'),
   };
-  const lines = ['timed-parent.cjs', 'busy.cjs'];
+  const lines = ['timed-parent.cjs', 'busy.cjs', 'replaced.cjs'];
   const onNode = async (entry: string) => {
     const cwd = await mkdtemp(join(tmpdir(), 'rifty-timeout-'));
     try {
@@ -797,6 +816,7 @@ test('no-COI timeout: its signals reach a child at once and in order, as in Node
   const expected = [
     { exitCode: 124, stdout: 'up\nSIGTERM\nSIGCONT\nSIGHUP\n' },
     { exitCode: 124, stdout: 'child up\nchild 4, heard before its parent was done: true\n' },
+    { exitCode: 124, stdout: 'child up\nsh 4 null\n' },
   ];
   // `timeout` sends SIGTERM, then SIGCONT, at once: the system hands Node both, in 1 run of 25 the
   // second first. SIGHUP is always the last.

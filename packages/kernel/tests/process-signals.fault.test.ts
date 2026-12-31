@@ -265,6 +265,34 @@ describe('ProcessManager.signal', () => {
       expect([child.signalCode, sh.signalCode]).toEqual(['SIGKILL', null]);
     });
 
+    it("the terminal's signal after `exec` is the program's, whose status it ends with", async () => {
+      const manager = new ProcessManager();
+      const heard: SignalName[] = [];
+      const parent = manager.spawn('node', catching(['SIGINT'], heard));
+      let exit = (): void => {};
+      const line = (io: ProcessIO): Promise<void> =>
+        new Promise((resolve) => {
+          exit = () => {
+            io.complete(4);
+            resolve();
+          };
+        });
+      const sh = manager.spawn('sh', line, parent.pid, { childrenOutlive: true });
+      const got: SignalName[] = [];
+      const program = manager.spawn('node', catching(['SIGINT'], got), sh.pid);
+      await Promise.resolve();
+      manager.replaced(sh.pid, program.pid);
+
+      expect(parent.signalTree('SIGINT')).toBe(true);
+      expect([heard, got]).toEqual([['SIGINT'], ['SIGINT']]);
+      expect(manager.signals.isDying(sh.pid)).toBe(false);
+      expect([sh.signalCode, program.signalCode]).toEqual([null, null]);
+      program.kill('SIGKILL');
+      exit();
+      await vi.waitFor(() => expect(sh.exitCode ?? sh.signalCode).not.toBeNull());
+      expect([sh.exitCode, sh.signalCode]).toEqual([4, null]);
+    });
+
     it('dies alone with the program that `exec` put in its place', async () => {
       const manager = new ProcessManager();
       const { sh, child, events } = shell(manager);
@@ -471,6 +499,26 @@ describe('ProcessManager.signal', () => {
     );
     await call('process.settle', { pid: sh, code: null, signal: 'SIGINT' });
     await vi.waitFor(() => expect(npm.signalCode).toBe('SIGINT'));
+  });
+
+  it('the terminal signal in a nested realm after `exec`: its ledger is told, the program alone hears', async () => {
+    const { npm, controls, call, sh, server } = await npmTree();
+    await call('process.caught-signals', { pid: server, mask: signalBit('SIGINT') });
+    expect(await call('process.replaced', { pid: sh })).toMatchObject({ ok: false });
+    expect(await call('process.replaced', { pid: sh, program: server })).toMatchObject({
+      ok: true,
+    });
+    // Its end was faster than the word of it.
+    expect(await call('process.replaced', { pid: 999_999, program: server })).toMatchObject({
+      ok: true,
+    });
+    expect(npm.signalTree('SIGINT')).toBe(true);
+    await vi.waitFor(() =>
+      expect(controls).toEqual([
+        { kind: 'control:signal', signal: 'SIGINT', pid: npm.pid, dying: true },
+        { kind: 'control:signal', signal: 'SIGINT', pid: server },
+      ]),
+    );
   });
 
   it('a parent dead of the signal stops its program, and waits for no child started since', async () => {

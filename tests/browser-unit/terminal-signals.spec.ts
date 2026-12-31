@@ -372,11 +372,12 @@ test('a program that died of the key starts nothing more: not the rest of its li
     ['node orphan.cjs unref', CTRL_C, ['child RD', 'child runs leaf', 'child stops'], INTERRUPTED],
     ['node starting.cjs', CTRL_C, ['parent RD up', 'parent hears', 'sh ended null SIGINT'], ended],
     ['node farewell.cjs', CTRL_C, ['child RD', 'gone'], INTERRUPTED],
+    ['node replaced.cjs', CTRL_C, ['child RD', 'parent hears', 'sh ended 4 null'], ended],
   ];
   try {
     for (const name of [
       ...['levels.cjs', 'steps.cjs', 'supervisor.cjs', 'keeper.cjs', 'orphan.cjs', 'starting.cjs'],
-      'farewell.cjs',
+      ...['farewell.cjs', 'replaced.cjs'],
     ])
       await writeOwnerFile(page, `/scratch/${name}`, readFileSync(new URL(name, programs), 'utf8'));
     for (const [name, text] of Object.entries({
