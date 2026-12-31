@@ -9,6 +9,9 @@ import { afterEach, expect, it, onTestFinished } from 'vitest';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const guest = (code: string) => `export default { code: ${JSON.stringify(code)} };`;
 const passes = guest('console.log(1)');
+/** Matches, then runs `code` on the rifty side only: there the case shares the loop's process. */
+const passesThen = (code: string) =>
+  guest(`console.log(1); if (!__filename.includes('rifty-parity-')) { ${code} }`);
 let dir: string | undefined;
 
 afterEach(() => {
@@ -66,6 +69,17 @@ it.each([
     passes,
     guest('process.getBuiltinModule("fs").writeSync(3, "done 0\\n"); process.exit(0)'),
   ],
+  ...[
+    'process.exit(3)',
+    'process.reallyExit(0)',
+    'process.abort()',
+    'process.kill(process.pid, "SIGKILL")',
+    'setImmediate(() => process.exit(0))',
+    'setImmediate(() => { throw new Error("late") })',
+  ].map(
+    (code) =>
+      [`a case that matches runs ${code}`, passes, passesThen(code)] as [string, string, string],
+  ),
 ])('fails a run cut short: %s', (_, first, second) => {
   const { status, output } = run({ 'a.case.ts': first, 'b.case.ts': second, 'c.case.ts': passes });
   expect(output).toContain('✓ a.case.ts');
@@ -110,9 +124,16 @@ it.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)(
   },
 );
 
-it('fails a run whose passing case left an exit listener that sets the code to 0', () => {
+it.each([
+  [
+    'sets the code to 0',
+    guest('process.on("exit", () => { process.exitCode = 0 }); console.log(1)'),
+  ],
+  ['exits with 0', passesThen('process.on("exit", () => process.exit(0))')],
+  ['ends the process with 0', passesThen('process.on("exit", () => process.reallyExit(0))')],
+])('fails a run whose passing case left an exit listener that %s', (_, first) => {
   const { status, output } = run({
-    'a.case.ts': guest('process.on("exit", () => { process.exitCode = 0 }); console.log(1)'),
+    'a.case.ts': first,
     'b.case.ts': "export default { code: 'console.log(1)', expected: '2' };",
   });
   expect(output).toContain('1 case(s) failed');
@@ -121,12 +142,17 @@ it('fails a run whose passing case left an exit listener that sets the code to 0
 });
 
 it.each([
-  ['sets a code', 'process.exitCode = 3', '3'],
-  ['throws', "throw new Error('called twice')", '1'],
-  ['aborts', 'process.abort()', 'SIGABRT'],
-])('fails a run of matching cases when an exit listener %s', (_, check, ending) => {
+  [
+    'of a case file sets a code',
+    `process.on('exit', () => { process.exitCode = 3 }); ${passes}`,
+    '3',
+  ],
+  ['of a case sets a code', passesThen('process.on("exit", () => { process.exitCode = 3 })'), '3'],
+  ['throws', passesThen('process.on("exit", () => { throw new Error("called twice") })'), '1'],
+  ['aborts', passesThen('process.on("exit", () => process.abort())'), 'SIGABRT'],
+])('fails a run of matching cases when an exit listener %s', (_, first, ending) => {
   const { status, output } = run({
-    'a.case.ts': `process.on('exit', () => { ${check} }); ${passes}`,
+    'a.case.ts': first,
     'b.case.ts': passes,
   });
   expect(output).toContain('all cases match');
