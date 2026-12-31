@@ -47,6 +47,7 @@ it('npm 11.21.3 exits silently for an invalid loglevel', async () => {
 const MONOREPO = {
   '/app/package.json': '{"name":"root","version":"1.0.0","workspaces":["ws/*"]}',
   '/app/ws/a/package.json': '{"name":"a","version":"1.0.0"}',
+  '/app/ws/a/sub/keep': '',
   '/app/ws/b/package.json': '{"name":"b","version":"1.0.0"}',
   '/app/ws/without/node_modules/keep': '',
   '/app/ws/without/sub/keep': '',
@@ -97,8 +98,15 @@ const CHOSEN = [
   ['cd single && npm_config_workspaces=true npx probe x', 'workspaces'],
   ['cd single && npm_config_workspace=x npx probe x', 'workspace'],
   ['cd ws/without/sub && npm_config_workspaces=true npx probe x', 'workspaces'],
-  // npm starts it in `a` too: only its own exec matches the filter to the member.
-  ['cd ws/a && npm_config_workspace=a npx probe x', 'workspace'],
+  // The member's own name, but not it alone.
+  ['cd ws/a && npm_config_workspace=a npm_config_workspaces=false npx probe x', 'workspace'],
+  [
+    'cd ws/a && npm_config_workspace=a npm_config_include_workspace_root=true npx probe x',
+    'workspace',
+  ],
+  ["printf 'workspace[]=a\\nworkspace[]=b\\n' > .npmrc && cd ws/a && npx probe x", 'workspace'],
+  // npm asks for `<cwd>/a` and `<cwd>/a/*` by that word too.
+  ['cd ws/a && mkdir a && npm_config_workspace=a npx probe x', 'workspace'],
 ] as const;
 
 describe('the packages a setting chooses go to npm exec, as `-w` does', () => {
@@ -139,6 +147,15 @@ describe('the packages a setting chooses go to npm exec, as `-w` does', () => {
     ],
     ['cd ws/a && npx probe', 'bin cwd=/app/ws/a name=root\n'],
     ['cd ws/a && npm_config_workspaces=true npx probe', 'bin cwd=/app/ws/a name=root\n'],
+    ['cd ws/a && npm_config_workspace=a npx probe', 'bin cwd=/app/ws/a name=root\n'],
+    [
+      "printf 'workspace=a\\n' > .npmrc && cd ws/a/sub && npx probe",
+      'bin cwd=/app/ws/a name=root\n',
+    ],
+    [
+      'cd ws/a && npm_config_workspace=a npm_config_workspaces=true npx probe',
+      'bin cwd=/app/ws/a name=root\n',
+    ],
     [
       'cd ws/a && npm_config_include_workspace_root=false npx probe',
       'bin cwd=/app/ws/a name=root\n',

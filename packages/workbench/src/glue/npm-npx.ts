@@ -1,5 +1,7 @@
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import type { ShellOptions } from '@riftydev/shell';
+import type { Vfs } from '@riftydev/vfs';
+import { joinPath } from '@riftydev/vfs/internal';
 import { npmSettings } from './npm-config.ts';
 import { lifecycleEnv, npmCommandEnv } from './npm-lifecycle.ts';
 import { npmLog, validateLogLevel } from './npm-log.ts';
@@ -38,14 +40,15 @@ export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
     return 1 as const;
   });
   if (config === 1) return config;
-  const isMember = !!project?.member;
-  // In a member `workspaces` alone is filtered by that member: npm starts it there, as without.
-  const alone =
-    isMember &&
-    config.get('workspaces') === true &&
-    (config.get('workspace') as readonly string[]).length === 0 &&
-    !config.get('include-workspace-root');
-  const chosenBy = alone ? undefined : otherPackages({ config, isMember });
+  const member = project?.member;
+  const named = config.get('workspace') as readonly string[];
+  // `workspaces` alone, or the member's own name: npm starts it there, as without.
+  const itself =
+    member !== undefined &&
+    config.get('workspaces') !== false &&
+    !config.get('include-workspace-root') &&
+    (!named.length || (await namesOnly(vfs, named, member, ctx.cwd)));
+  const chosenBy = itself ? undefined : otherPackages({ config, isMember: member !== undefined });
   if (chosenBy) return chosenBy;
   try {
     validateLogLevel(config);
@@ -59,8 +62,8 @@ export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
   const shell = config.get('script-shell');
   if (shell && !/^(?:\/(?:usr\/)?bin\/)?(?:ba|da)?sh$/.test(String(shell)))
     throw new NotImplementedError('npm.exec.script-shell', String(shell));
-  const cwd = project?.member ?? ctx.cwd;
-  const env = lifecycleEnv(npmCommandEnv(config.env, 'exec', !!project?.member), {
+  const cwd = member ?? ctx.cwd;
+  const env = lifecycleEnv(npmCommandEnv(config.env, 'exec', member !== undefined), {
     event: 'npx',
     command: quoteShellWord(bin, true),
     path: cwd,
@@ -74,3 +77,9 @@ export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
     for (const key of Object.keys(env)) if (!/^[A-Za-z_]\w*$/.test(key)) delete env[key];
   return { cwd, env };
 };
+
+/** By its name: npm takes the word for a path from `cwd` too, `<cwd>/<name>` and those in it. */
+async function namesOnly(vfs: Vfs, named: readonly string[], member: string, cwd: string) {
+  const { name } = await readManifestFile(vfs, member).catch(() => ({ name: undefined }));
+  return named.every((word) => word === name) && !(await vfs.exists(joinPath(cwd, String(name))));
+}
