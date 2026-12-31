@@ -7,6 +7,7 @@ import { createNoCoiChildSyncApi } from '../ipc/no-coi-child-transport.ts';
 import { Stats } from './fs-stats.ts';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror, syncMirror } from './fs-sync-mirror.ts';
 import { FSWatcher, unwatchFile, watch, watchFile } from './fs-watch.ts';
+import { statSync } from './fs.ts';
 import { installTimerGlobals } from './timers.ts';
 
 afterEach(() => {
@@ -752,6 +753,96 @@ describe('nothing was written: a poll reads nothing (ADR-0701)', () => {
       store.rmSync(FILE, {});
       vi.advanceTimersByTime(101);
       expect(seen.sort()).toEqual(['dir rename', 'size 0']);
+    });
+
+    /** The reads of `path` by `name` from now. */
+    const counted = (name: 'statSync' | 'lstatSync', path: string) => {
+      const read = store[name].bind(store) as (path: string) => never;
+      let asked = 0;
+      store[name] = (asking: string) => {
+        if (asking === path) asked += 1;
+        return read(asking);
+      };
+      return () => asked;
+    };
+    const sizes = (seen: string[]) => (curr: Stats, prev: Stats) =>
+      seen.push(`${prev.size}->${curr.size}`);
+
+    // Node v24 (parity fs/watchfile-edit-before-first-poll): an edit 40 ms after watchFile → 1->2.
+    it('the first read got no answer: an edit before the first poll is told, from what it replaced', () => {
+      silence('statSync', FILE);
+      const asked = counted('statSync', FILE);
+      const seen: string[] = [];
+      watchFile(FILE, { interval: 100 }, sizes(seen));
+      vi.advanceTimersByTime(40);
+      store.writeFileSync(FILE, new Uint8Array([1, 2]));
+      vi.advanceTimersByTime(101);
+      expect(seen).toEqual(['1->2']);
+      store.writeFileSync(FILE, new Uint8Array([1, 2, 3]));
+      vi.advanceTimersByTime(101);
+      expect(seen).toEqual(['1->2', '2->3']);
+      // The repeat at registration, then a poll for each write.
+      expect(asked()).toBe(4);
+    });
+
+    it('the first read and its repeat got no answer: watchFile throws what statSync throws', () => {
+      const error = noAnswer();
+      const blocked = (name: 'statSync' | 'lstatSync') => {
+        const read = store[name].bind(store) as (path: string) => never;
+        store[name] = (asking: string) => {
+          if (asking === FILE) throw error;
+          return read(asking);
+        };
+        return () => {
+          store[name] = read;
+        };
+      };
+      const answers = [blocked('statSync'), blocked('lstatSync')];
+      let fromStat: unknown;
+      try {
+        statSync(FILE);
+      } catch (thrown) {
+        fromStat = thrown;
+      }
+      expect(fromStat).toBe(error);
+      const seen: string[] = [];
+      const timers = vi.getTimerCount();
+      let thrown: unknown;
+      try {
+        watchFile(FILE, { interval: 100 }, sizes(seen));
+      } catch (caught) {
+        thrown = caught;
+      }
+      expect(thrown).toBe(error);
+      expect(vi.getTimerCount()).toBe(timers);
+      for (const answer of answers) answer();
+      // Nothing was left watching: the next watchFile starts its own poll, from a read of its own.
+      const asked = counted('statSync', FILE);
+      watchFile(FILE, { interval: 100 }, sizes(seen));
+      expect(asked()).toBe(1);
+      vi.advanceTimersByTime(40);
+      store.writeFileSync(FILE, new Uint8Array([1, 2]));
+      vi.advanceTimersByTime(101);
+      expect(seen).toEqual(['1->2']);
+    });
+
+    it('a missing file is an answer: one read, one zeroed call, as Node', () => {
+      store.rmSync(FILE, {});
+      const asked = counted('statSync', FILE);
+      const seen: string[] = [];
+      watchFile(FILE, { interval: 100 }, sizes(seen));
+      expect(asked()).toBe(1);
+      vi.advanceTimersByTime(101);
+      expect(seen).toEqual(['0->0']);
+      store.writeFileSync(FILE, new Uint8Array([1, 2]));
+      vi.advanceTimersByTime(101);
+      expect(seen).toEqual(['0->0', '0->2']);
+    });
+
+    it('the first read answered: watchFile reads once', () => {
+      const asked = counted('statSync', FILE);
+      watchFile(FILE, { interval: 100 }, () => {});
+      expect(asked()).toBe(1);
     });
   });
 
