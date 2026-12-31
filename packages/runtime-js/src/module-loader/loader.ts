@@ -695,7 +695,7 @@ function createModuleLoaderCore(
       let loaded: Promise<NamespaceBox>;
       if (!startedByRunner() && nodeModule.runMain(specifier))
         loaded = Promise.resolve(boxNamespace({}));
-      else if (!importsEveryMain() && nodeModule.asked() && !esmMainOf(specifier, resolver)) {
+      else if (!importsEveryMain() && nodeModule.mainByLoad() && !esmMainOf(specifier, resolver)) {
         loaded = byRequire(specifier);
       } else {
         const main = importsEveryMain() ? mainAt(specifier) : resolver.resolve(specifier, at);

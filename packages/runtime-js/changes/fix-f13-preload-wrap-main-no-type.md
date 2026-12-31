@@ -1,0 +1,1 @@
+- A main program without `"type"` after a preload wrote `Module.wrapper` or `Module.wrap` is compiled by that wrapper, as in Node: ES module text (`export`, `import`, `import.meta`, top-level `await`) is refused instead of run as an ES module, and a top-level `const module` (or `require`, `exports`, `__filename`) inside the written wrapper runs with what it added.
