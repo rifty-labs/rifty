@@ -172,6 +172,30 @@ describe('runNodeEntry', () => {
     expect(g.__cliEsm).toBe(1);
   });
 
+  // Node 24.16 over npm's links: number, undefined, number. Declared: a launcher's typeless target that reads
+  // as an ES module gets no wrapper (backlog `bin-launcher-target-cwd`).
+  it('runs a .bin launcher after a preload wrote Module.wrapper', async () => {
+    for (const [target, text, marker] of [
+      ['cli.js', 'globalThis.__launched = typeof marker;', 'number'],
+      ['bin.mjs', 'globalThis.__launched = typeof marker;', 'undefined'],
+      ['shadow.js', 'const module = 1; globalThis.__launched = typeof marker;', 'undefined'],
+    ] as const) {
+      const vfs = new MemoryFsSync();
+      setSyncMirror(vfs);
+      vfs.loadFixture({
+        '/proj/pre.cjs':
+          "const { wrapper } = require('module'); wrapper[0] += 'var marker = 1;{'; wrapper[1] = '}' + wrapper[1];",
+        '/proj/node_modules/.bin/cli': `#!/usr/bin/env node\nimport('../widget/${target}');\n`,
+        [`/proj/node_modules/widget/${target}`]: text,
+      });
+      startWith(['-r', '/proj/pre.cjs']);
+      const entryPath = '/proj/node_modules/.bin/cli';
+      await runNodeEntry({ vfs, entryPath, cwd: '/proj', bin: true });
+      expect([target, g.__launched]).toEqual([target, marker]);
+      Reflect.deleteProperty(g, '__launched');
+    }
+  });
+
   it('runs a Prettier-style CJS bin that builds its ESM importer with Function', async () => {
     const vfs = new MemoryFsSync();
     setSyncMirror(vfs);

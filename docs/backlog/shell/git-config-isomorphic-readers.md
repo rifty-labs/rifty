@@ -13,7 +13,10 @@ code: [packages/git/src/config-text.ts, packages/git/src/repo-config.ts, package
 Rare, found in review, each beside git:
 
 - an invalid boolean (`core.autocrlf = x`) makes git refuse every command and passes here;
-- of several urls of a remote git fetches from the first, pushes to all and lists each; here the last is used;
+- of several urls of a remote git pushes to all and lists each; here a push is refused (`git.push.remote.urls`) and
+  `remote -v` lists the first, from which both fetch;
+- of several `branch.<name>.merge` git pulls all the server has at once; here the last is pulled, without a word;
+- `core.repositoryformatversion` above 1 or no number stops git; here it passes;
 - `remote remove` leaves `branch.<x>.remote`, `remote.pushDefault` and `refs/remotes/<name>`, which git removes;
 - an escape git does not know (`\d`) makes git refuse the file; here it is taken as written, since rifty wrote
   such values before;
@@ -30,9 +33,10 @@ Rare, found in review, each beside git:
 - a remote branch `a./b`, a name git takes, stops `clone` and `fetch` with isomorphic-git's `InvalidRefNameError`;
 - a section added to a file that ends in `\` goes into the value before it.
 
-`.git/config.worktree` (`extensions.worktreeConfig`, `git sparse-checkout` turns it on) is read for the upstream in
-`status`, `branch -vv` and `branch -d` alone: `fetch`, `pull`, `push`, `git config` and the settings above pass over it.
+`.git/config.worktree` (`extensions.worktreeConfig`, `git sparse-checkout` turns it on) is read after `.git/config`
+but for `core.ignorecase` (`ignore-rules.ts`), which skips it. What is wrong with a value of it is said of
+`.git/config`.
 
 ## Direction
 
-Read booleans through one function that refuses as git does. A push to several urls: do it, or refuse.
+Read booleans through one function that refuses as git does.

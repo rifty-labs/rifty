@@ -1,0 +1,1 @@
+- Parity runner: the case Worker installs the host-I/O holds (`installHostAsyncKeepalive`) as the product's Workers do, so an outside `WebSocket` holds the program until it is closed; before, the drain ended with it open and only the stdout grace caught what came after (#2220).

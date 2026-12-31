@@ -465,10 +465,42 @@ export function setupPreviewBridge(
 ): () => void {
   if (!('serviceWorker' in navigator)) return (): void => {};
   const ownedPorts = opts.ports && opts.ports.length > 0 ? new Set(opts.ports) : null;
-  const announceReady = (): void => {
-    postHandshake(SW_PREVIEW_READY, opts);
+  const container = navigator.serviceWorker;
+  let registration: ServiceWorkerRegistration | undefined;
+  const readRegistration = (): void => {
+    container.getRegistration().then(
+      (found) => {
+        registration = found;
+      },
+      () => {},
+    );
   };
-  const readyHeartbeat = setInterval(announceReady, PREVIEW_READY_HEARTBEAT_MS);
+  readRegistration();
+  /** The newer worker that waited at the last beat. */
+  let waited: ServiceWorker | null = null;
+  /**
+   * A newer worker installs, or has just: Chromium stops the controller to swap them. A post in that stop
+   * starts it again with no hurry to stop, and the next beat keeps it: the update waits up to 5 min (#2065).
+   * One that still waits a beat later is not swapped in at once: the controller serves on, and where it was
+   * started again only the beat tells it the ports.
+   */
+  const makesWay = (): boolean =>
+    registration?.installing != null ||
+    (registration?.waiting != null && registration.waiting !== waited);
+  const announceReady = (): void => {
+    if (!makesWay()) postHandshake(SW_PREVIEW_READY, opts);
+  };
+  const beat = (): void => {
+    announceReady();
+    waited = registration?.waiting ?? null;
+  };
+  const controllerChanged = (): void => {
+    // Of the one before. The new one hears at once.
+    registration = undefined;
+    readRegistration();
+    announceReady();
+  };
+  const readyHeartbeat = setInterval(beat, PREVIEW_READY_HEARTBEAT_MS);
   const listener = async (event: MessageEvent): Promise<void> => {
     const data = event.data as {
       type?: string;
@@ -522,14 +554,14 @@ export function setupPreviewBridge(
   navigator.serviceWorker.addEventListener('message', listener);
   // Stays after teardown; the same function registers once.
   navigator.serviceWorker.addEventListener('message', answerUntakenRequest);
-  navigator.serviceWorker.addEventListener('controllerchange', announceReady);
+  navigator.serviceWorker.addEventListener('controllerchange', controllerChanged);
   announceReady();
   return (): void => {
     try {
-      postHandshake(SW_PREVIEW_GOODBYE, opts);
+      if (!makesWay()) postHandshake(SW_PREVIEW_GOODBYE, opts);
     } finally {
       clearInterval(readyHeartbeat);
-      navigator.serviceWorker.removeEventListener('controllerchange', announceReady);
+      navigator.serviceWorker.removeEventListener('controllerchange', controllerChanged);
       navigator.serviceWorker.removeEventListener('message', listener);
     }
   };
