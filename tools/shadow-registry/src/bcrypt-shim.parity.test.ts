@@ -83,7 +83,7 @@ describe('bcrypt shim vs native bcrypt 6.0.0', () => {
     expect(shim.compareSync(data, native.hashSync(data, 4))).toBe(true);
   });
 
-  // Native keeps a $2a$ key's length in 8 bits. Unlike bytes: a key of one byte repeated hides it.
+  // Native keeps a $2a$ or $2$ key's length in 8 bits. Unlike bytes: one byte repeated hides it.
   it.each([254, 255, 256, 257, 300, 325, 326, 327, 511, 600])(
     'a Buffer of %i unlike bytes hashes and compares as native',
     async (length) => {
@@ -94,6 +94,19 @@ describe('bcrypt shim vs native bcrypt 6.0.0', () => {
         expect(await shim.hash(data, salt)).toBe(hash);
         expect(shim.compareSync(data, hash)).toBe(true);
         expect(await shim.compare(data, hash)).toBe(true);
+      }
+      const old = '$2$04$abcdefghijklmnopqrstuu';
+      expect(shim.hashSync(data, old)).toBe(native.hashSync(data, old));
+    },
+  );
+
+  it.each([10, 300])(
+    'a salt that is no string rejects over a Buffer of %i bytes',
+    async (length) => {
+      const salt = Object.create(null) as string;
+      for (const b of [native, shim]) {
+        await expect(b.hash(Buffer.alloc(length, 1), salt)).rejects.toThrow(Error);
+        await expect(b.compare(Buffer.alloc(length, 1), salt)).rejects.toThrow(Error);
       }
     },
   );
