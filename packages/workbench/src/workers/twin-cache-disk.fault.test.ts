@@ -360,6 +360,8 @@ async function inOneBatch(
 ) {
   await served;
   await flushed(store.fsSync);
+  // An answer that is there is read before `writes`: they are not what it lists.
+  await turns();
   // Only a barrier starts a batch now, the package's own: `writes` cannot go before it.
   const release = store.fsSync.holdSaving();
   writes();
@@ -733,15 +735,15 @@ const turns = async (count = 20) => {
 
 it('gives the package once it has landed, though a write queued before its report is held', async () => {
   const files = disk();
-  // Long enough that the write beside is queued before the report.
-  const one = await page(files, 2_000);
+  const one = await page(files, reports.ms);
   one.onTarball(files.pause);
+  const packaged = given(files, '/.rifty-twin-ready.json');
   const loading = one.load();
   let path: string | undefined;
   void loading.then((root) => {
     path = root;
   });
-  await cacheWritten(storeOf(one));
+  await packaged;
   await turns();
   let reported = false;
   const report1 = one.fsSync.flush().then(() => {
@@ -750,11 +752,17 @@ it('gives the package once it has landed, though a write queued before its repor
   await turns();
   one.authority.writeFileSync(`${dirname(one.main)}/beside`, encoder.encode('beside'));
   expect(reported).toBe(false);
+  reports.due();
   await report1;
   await pastReport(one.fsSync, loading);
+  const next = given(files, '/beside');
   files.resumeOne();
+  await next;
+  await turns();
   // Its own report waits for the write beside, at most its report time.
-  await vi.waitFor(() => expect(path).toBeDefined(), { timeout: 5_000, interval: 20 });
+  reports.due();
+  await turns();
+  expect(path).toBeDefined();
   const report = await one.fsSync.flush();
   expect(report.anyFailure?.((at) => `${at}/`.startsWith(`${dirname(path ?? '')}/`))).toBe(false);
   expect(report.anyFailure?.((at) => at.endsWith('/beside'))).toBe(true);
@@ -768,11 +776,12 @@ it('gives a disk that never answers up at five minutes from the ask, its report 
   const files = disk();
   const { fsSync } = await installOpfsFs(files.directory, {
     layout: 'replica',
-    ioReportTimeoutMs: REPORT_MS,
+    ioReportTimeoutMs: reports.ms,
   });
   const dir = '/.rifty-twins+x';
   fsSync.mkdirSync(dir);
   expect(await failed(fsSync)).toBe(0);
+  reports.byClock(REPORT_MS);
   files.pause();
   fsSync.writeFileSync(`${dir}/package`, encoder.encode('package'));
   // The supplied clock: the drain's stays the realm's, its report REPORT_MS real.
@@ -938,7 +947,7 @@ it('asks a full disk once for each refused batch, not once a file', async () => 
 
 it('does not hold the closing of a project while the batch is written again on a silent disk', async () => {
   const files = disk();
-  const one = await page(files, REPORT_MS);
+  const one = await page(files, reports.ms);
   const root = dirname(dirname(one.main));
   let silent = () => {};
   const paused = new Promise<void>((resolve) => {
@@ -958,7 +967,11 @@ it('does not hold the closing of a project while the batch is written again on a
     },
   );
   await paused;
-  await one.closeTwins();
+  const closing = one.closeTwins();
+  await turns();
+  // At most the store's report, not the write's end.
+  reports.due();
+  await closing;
   await refused;
   files.onBatch(() => {});
   files.resume();
@@ -970,8 +983,9 @@ it('does not hold the closing of a project while the batch is written again on a
 async function side(files: ReturnType<typeof disk>, reportMs = REPORT_MS) {
   const { fsSync } = await installOpfsFs(files.directory, {
     layout: 'replica',
-    ioReportTimeoutMs: reportMs,
+    ioReportTimeoutMs: reports.ms,
   });
+  if (reportMs !== reports.ms) reports.byClock(reportMs);
   const save = () =>
     twinSave(
       {
