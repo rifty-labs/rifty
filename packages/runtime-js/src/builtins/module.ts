@@ -112,8 +112,6 @@ export interface NodeModule {
   asked(parent?: ModuleInstance): boolean;
   /** Node's `patched`: something was written to `Module.wrapper` or `Module.wrap`. */
   readonly patched: boolean;
-  /** Whether a main not ES module by name goes by `_load`: a member replaced, or the wrapper written. */
-  mainByLoad(): boolean;
   /** Starts the main program by the `Module.runMain` a preload put in place; false: none did. */
   runMain(main: string): boolean;
 }
@@ -424,9 +422,6 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
       (parent !== undefined && parent.require !== requireDefault) ||
       (M.prototype as typeof proto).load !== load ||
       (M.prototype as typeof proto)._compile !== binding.compile,
-    mainByLoad() {
-      return patched || this.asked();
-    },
     runMain(main) {
       if (mainRunner === runMain) return false;
       reflectApply(mainRunner, M, [main]);

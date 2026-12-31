@@ -632,11 +632,6 @@ function findMain(loader: ModuleLoader, vfs: FsSync, entryPath: string, bin: boo
     } catch {
       // Its import reports it, after the preloads.
     }
-  } else if (launched) {
-    // `Module._load` and a replaced `runMain` find from the cwd: not there, it is refused here.
-    const at = { fromFile: entryPath, esm: true, main: true };
-    const found = loader.resolver.resolvePath(specifier, at);
-    if (found.kind === 'file') specifier = found.path;
   }
   return { specifier, from: entryPath, launched };
 }
