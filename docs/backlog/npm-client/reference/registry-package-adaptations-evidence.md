@@ -37,7 +37,7 @@ installed-file and launch preparations in
 | Sass facade over `sass` of the requested version (`sass-embedded-policy.json` ids `clean-export-namespace`, `embedded-info`, `exception-message-prefix`, `exception-span-url`, `absolute-file-stacks`, `embedded-alert-color-default`, `compiler-dispose-errors`, `compiler-identity`, `legacy-logger-routing`; declared divergence `sync-compile-async-importer`; bin gates) | `substitution-environment` | ADR-0344, ADR-0361; compat `sass-embedded.md` | exact-only admission, projection, digests | none |
 | Vite 8.0.16 manifest override `@napi-rs/wasm-runtime` → `npm:@napi-rs/wasm-runtime@1.1.6` (visible in the project manifest; a caller value wins) | `upstream-edge` | real npm 11.17.0 + Node, forced WASI: 1.2.0 fails, 1.1.6 works (`docs/backlog/playground/reference/vite8-wasi-runtime-closure-probe.md`); ADR-0336 D1-D5 | exact declaration `8.0.16` only; snapshot manifest equality (`check-dep-snapshot-artifacts.ts`) | the admitted Vite 8 closure imports Rolldown unmodified under forced WASI (ADR-0336 D5 re-proof) |
 
-The retained exact no-COI facade still gates `esbuild.cli` (ADR-0316) and
+2026-12-29: the no-COI facade starts upstream's own command as a child process; it still
 carries the historical adapter binding in its install receipt. SDK execution
 uses its upstream Node API branch; it does not activate that adapter.
 

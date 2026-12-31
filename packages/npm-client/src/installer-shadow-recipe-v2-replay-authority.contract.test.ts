@@ -70,17 +70,23 @@ const ESBUILD_RECIPE = {
     {
       path: 'bin/esbuild',
       content: `#!/usr/bin/env node
-class NotImplementedError extends Error {
-  constructor(feature) {
-    super(\`Not implemented: \${feature}\`);
-    this.name = 'NotImplementedError';
-    this.feature = feature;
-  }
-}
-throw new NotImplementedError('esbuild.cli');
+'use strict';
+// A process of its own: the command changes fs and globalThis, and programs here share a realm.
+const { spawn } = require('node:child_process');
+const given = process.argv.slice(2);
+// Input that esbuild does not read stays for who reads next: \`while read f; do esbuild "$f"; done\`.
+const reads =
+  given.some((arg) => arg === '--watch' || arg === '--watch=true') ||
+  given.every((arg) => arg.startsWith('-') && arg !== '--version' && arg !== '--help');
+const stdio = [reads ? 'inherit' : 'ignore', 'inherit', 'inherit'];
+const args = [require.resolve('esbuild-wasm/bin/esbuild'), ...given];
+spawn(process.execPath, args, { stdio }).on('exit', (code, signal) => {
+  if (signal) process.kill(process.pid, signal);
+  else process.exitCode = code;
+});
 `,
-      sha256: 'd1e76833fddb0febf70bfaf8d6942286382fbb549b0722e49de997fdaa773f47',
-      bytes: 248,
+      sha256: '03896f74b9e554f9e44c12335a7bba9b504f629116e0fdd81a1c9a3895eca36e',
+      bytes: 785,
     },
     {
       path: 'lib/in-place.cjs',

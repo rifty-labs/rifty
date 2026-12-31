@@ -34,7 +34,7 @@ function buildEsbuildMatrix(verified) {
       [
         'No-COI upstream Node client',
         '⚠️',
-        'Transform and build are browser-proven at 0.21.5 (Vite 5), 0.25.12 (Vite 6) and 0.28.0: `vite build` writes what it writes in Node. Other versions install and are not verified. ❌ the CLI (`esbuild.cli`), and what waits for a Worker or a process: next row.',
+        "Transform and build are browser-proven at 0.21.5 (Vite 5), 0.25.12 (Vite 6) and 0.28.0: `vite build` writes what it writes in Node. Other versions install and are not verified. The command (`npx esbuild`, an npm script, `.bin/esbuild`) is `esbuild-wasm`'s own and gives Node's output (`no-coi-esbuild-cli.spec.ts`, 0.28.2). ❌ `--serve`: esbuild itself refuses it in WebAssembly. ⚠️ With no arguments it waits for input; in a terminal native esbuild prints its help. ❌ What waits for a Worker or a process: next row.",
       ],
       [
         'No-COI Sync family',

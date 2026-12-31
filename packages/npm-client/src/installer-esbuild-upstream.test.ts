@@ -179,7 +179,6 @@ async function assertNodeFacade(
     const result = JSON.parse(run('esbuild'));
     expect(result).toEqual(JSON.parse(run('esbuild-wasm')));
     expect(result.version).toBe(version);
-    if (runtimeTier === 'no-coi') return; // Its command is a named gap: `esbuild.cli`.
     expect(
       execFileSync(process.execPath, ['node_modules/.bin/esbuild', '--version'], {
         cwd: temporary,
