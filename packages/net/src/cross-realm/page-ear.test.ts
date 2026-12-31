@@ -482,28 +482,37 @@ const HELD_ECHOES = `{
   next.onmessage = () => pass(held.shift());
 }
 `;
-it('a Worker is silent from its last echo on, not from the ask: a page behind it keeps it', async () => {
+it('a Worker is silent from its last word on, not from the ask: a page behind it keeps it', async () => {
   first = HELD_ECHOES;
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   onTestFinished(() => void vi.useRealTimers());
   const { holdEar, knock } = await page();
   const release = await holdEar();
   const next = peer('ear-next');
-  const channel = knock.openFrames('ear-behind');
+  const other = peer('ear-other');
+  const channels = [knock.openFrames('ear-behind'), knock.openFrames('ear-other')] as const;
+  // The Worker has its channels.
+  const there = once(other as never, 'message');
+  channels[1].postMessage('there');
+  await there;
   const ended: string[] = [];
-  const wait = (name: string) => channel.settled?.().then(() => ended.push(name));
-  const waits = [wait('first')];
-  await vi.advanceTimersByTimeAsync(2_000);
-  waits.push(wait('second'), wait('third'));
-  await vi.advanceTimersByTimeAsync(2_000);
+  const wait = (name: string) => channels[0].settled?.().then(() => ended.push(name));
+  const waits = [wait('first'), wait('second'), wait('third')];
+  await vi.advanceTimersByTimeAsync(4_000);
   next.postMessage('');
   await waits[0];
   await vi.advanceTimersByTimeAsync(4_000);
+  // A frame, of another channel.
+  const heard = once(channels[1] as never, 'message');
+  other.postMessage('frame');
+  await heard;
+  await vi.advanceTimersByTimeAsync(4_000);
   next.postMessage('');
   await waits[1];
-  expect([ended, warned.mock.calls]).toEqual([['first', 'second'], []]);
+  // Those that are over have no clock.
+  expect([ended, vi.getTimerCount(), warned.mock.calls]).toEqual([['first', 'second'], 1, []]);
   // It says no more.
-  await vi.advanceTimersByTimeAsync(4_000);
+  await vi.advanceTimersByTimeAsync(5_000);
   expect(warned).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1_000);
   await waits[2];
@@ -511,7 +520,7 @@ it('a Worker is silent from its last echo on, not from the ask: a page behind it
     'silent for 5 s',
   ]);
   expect(vi.getTimerCount()).toBe(0);
-  channel.close();
+  for (const channel of channels) channel.close();
   release();
   await gone();
 });

@@ -134,11 +134,12 @@ const gated = (page: Page) =>
         const event = queue.shift();
         if (event) deliver?.(event);
       },
-      /** An echo, and what is ahead of it. */
-      releaseEcho: () => {
+      /** The first of a `kind`, and what is ahead of it, `ms` apart by the page's clock. */
+      releaseThrough: async (last: string, ms?: number) => {
         for (let event = queue.shift(); event; event = queue.shift()) {
           deliver?.(event);
-          if (kind(event.data) === 'echo') return;
+          if (kind(event.data) === last) return;
+          if (ms) await new Promise((resolve) => setTimeout(resolve, ms));
         }
       },
       releaseAll: async () => {
@@ -163,7 +164,7 @@ type Gate = {
   held(): string[];
   realm(): string | undefined;
   releaseOne(): void;
-  releaseEcho(): void;
+  releaseThrough(kind: string, ms?: number): Promise<void>;
   releaseAll(): Promise<void>;
 };
 const gate = <K extends keyof Gate>(page: Page, call: K, ...args: Parameters<Gate[K]>) =>
@@ -381,31 +382,47 @@ test('a server that stays: every POST has its answer', async ({ page }) => {
 });
 
 // Its Worker talks, so it is not given up for a silent one: what is open on the page would be deaf for good.
-test('each echo is further behind its ask, past 5 s: the page keeps its ear, and every answer', async ({
+test('an echo is behind its ask by more than 5 s of frames: the page keeps its ear, and every answer', async ({
   page,
 }) => {
   const tab = await setUp(
     page,
-    `serveSiblingRealms(${PORT + 1}, async () => {
+    `const later = new Promise((resolve) => {
+      said.addEventListener('message', ({ data }) => data === 'later' && resolve());
+    });
+    serveSiblingRealms(${PORT + 1}, async () => {
       said.postMessage('other ran');
-      await told;
+      await later;
       return new Response('other');
     });
-    ${ONE_SHOT}`,
+    const stop = serveSiblingRealms(${PORT}, async (request) => {
+      stop();
+      await request.text();
+      await told;
+      let left = 12;
+      const body = new ReadableStream({
+        pull: (controller) => {
+          controller.enqueue(new TextEncoder().encode('.'));
+          if (--left === 0) controller.close();
+        },
+      });
+      return new Response(body);
+    });`,
   );
   await bridge(page, PORT + 1);
   const other = ask(page, 'GET', undefined, PORT + 1);
   await expect.poll(() => ran(tab)).toEqual(['other ran']);
   await gate(page, 'hold', 'echo');
   const answer = ask(page, 'POST', ' a=1');
-  // The page asks by its own clock, twice a second, and hears one echo of two: the 12th is 6 s behind.
-  for (let heard = 1; heard <= 12; heard++) {
-    await expect
-      .poll(() => gate(page, 'asks'), { intervals: [50] })
-      .toBeGreaterThanOrEqual(2 * heard);
-    await gate(page, 'releaseEcho');
-  }
-  await gate(page, 'releaseAll');
+  await expect.poll(() => gate(page, 'came', 'echo')).toBeGreaterThanOrEqual(1);
   await tell(tab, 'answer');
-  expect(await Promise.all([answer, other])).toEqual(['200 done a=1', '200 other']);
+  await expect.poll(() => gate(page, 'came', 'end')).toBe(1);
+  const echoes = await gate(page, 'came', 'echo');
+  await expect.poll(() => gate(page, 'came', 'echo')).toBeGreaterThan(echoes);
+  await gate(page, 'releaseThrough', 'head');
+  // 13 frames of half a second are ahead of the echo.
+  await gate(page, 'releaseThrough', 'echo', 500);
+  await gate(page, 'releaseAll');
+  await tell(tab, 'later');
+  expect(await Promise.all([answer, other])).toEqual([`200 ${'.'.repeat(12)}`, '200 other']);
 });
