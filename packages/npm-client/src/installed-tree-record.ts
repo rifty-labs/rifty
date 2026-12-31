@@ -119,7 +119,7 @@ export async function finishedPackages(
     const before = recorded[relativePath];
     const next = lockfile.packages[relativePath];
     if (!next) continue;
-    const isOther = !!before?.integrity && !!next.integrity && before.integrity !== next.integrity;
+    const isOther = !!before && !!next.integrity && before.integrity !== next.integrity;
     const isSame =
       before?.version === next.version &&
       before.name === next.name &&

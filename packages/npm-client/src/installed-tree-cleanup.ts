@@ -57,9 +57,12 @@ export async function removeReplacedPackages(
     const slash = path.lastIndexOf('/');
     (await listed.get(path.slice(0, Math.max(slash, 0))))?.delete(path.slice(slash + 1));
   };
-  /** Empties `dir` but for the packages placed in it on their own. */
+  /** Empties `dir` but for the packages placed in it on their own. The manifest goes first: cut off
+   * after it, what is left passes for no package (`holds`). */
   const clear = async (dir: string): Promise<void> => {
-    for (const { name, isDirectory } of [...(await list(dir)).values()]) {
+    const isManifest = ({ name }: VfsDirent) => Number(name === 'package.json');
+    const entries = [...(await list(dir)).values()];
+    for (const { name, isDirectory } of entries.sort((a, b) => isManifest(b) - isManifest(a))) {
       const at = `${dir}/${name}`;
       if (kept.has(at)) continue;
       if (isDirectory && above.has(at)) await clear(at);

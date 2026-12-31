@@ -154,6 +154,8 @@ async function session(stored?: Vfs) {
         const at = `${dir}/${name}`;
         // npm killed there leaves what it moved aside too.
         if (/^\.\w+-\w{8}$/.test(name)) continue;
+        // Not in the next project: a top-level package no lock names stays (npm-replaced-packages.parity).
+        if (name === 'broken') continue;
         if (isSymbolicLink) all[at] = `-> ${await vfs.readlink(at)}`;
         else if (isDirectory) await walk(at);
         else
@@ -254,4 +256,17 @@ it('[fault: provenance-lie] other bits of the same version, cut off at any chang
     await next.run({ same: '1.0.0' }, undefined, true);
     expect(await next.tree(), `${cut}`).toEqual(expected);
   }
+});
+
+it("a link of the user in the place of an executable: the mode of what it leads to is the user's", async () => {
+  const { vfs: installed, run } = await session();
+  await run({ tool: '1.0.0' });
+  await installed.writeFile(`${CWD}/mine.sh`, '# mine');
+  await installed.chmod(`${CWD}/mine.sh`, 0o600);
+  await installed.rm(`${CWD}/node_modules/tool/helper.sh`);
+  await installed.symlink('../../mine.sh', `${CWD}/node_modules/tool/helper.sh`);
+  const next = await session(installed);
+  await next.run({ tool: '1.0.0' });
+  expect((await next.tree())[`${CWD}/node_modules/tool/helper.sh`]).toBe('-> ../../mine.sh');
+  expect((await next.vfs.stat(`${CWD}/mine.sh`)).mode! & 0o777).toBe(0o600);
 });
