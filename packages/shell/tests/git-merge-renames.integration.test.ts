@@ -13,6 +13,14 @@ async function diverge(ours: Change, theirs: Change) {
   const { both, write } = repo;
   write('a', 'first line\nsecond line\nthird line\n');
   write('empty', '');
+  write('x/y/empty', '');
+  write('twin/a/f', 'twin\n');
+  for (const [n, text] of ['same', 'same', 'three', 'four'].entries())
+    write(`even/y/${n + 1}`, `even ${text}\n`);
+  write('twin/b/f', 'twin\n');
+  write('w/top', 'top\n');
+  write('w/top2', 'top2\n');
+  write('w/y/z', 'below\n');
   write('one/1', 'one\n');
   write('two/2', 'two\n');
   write('LICENSE', 'do as you like\n');
@@ -71,6 +79,35 @@ const LOCATIONS: [string, Change, Change][] = [
     },
   ],
   [
+    'a directory whose part below mostly moved with it',
+    async ({ both, write }) => {
+      write('q/y/n', 'n\n');
+      write('q/n', 'nn\n');
+      await both('mv', 'x/y/z', 'q/y/z');
+      await both('mv', 'x/y/z2', 'q/y/z2');
+      await both('mv', 'x/y/z3', 'q/z3');
+      await both('rm', 'x/y/empty');
+    },
+    async ({ write }) => write('x/new', 'new\n'),
+  ],
+  [
+    'a directory whose file has two copies now',
+    async ({ both, write }) => {
+      write('copy/1', 'one\n');
+      await both('mv', 'one/1', 'moved');
+    },
+    async ({ write }) => write('one/new', 'new\n'),
+  ],
+  [
+    'one of two directories of equal files, both moved',
+    async ({ both, write }) => {
+      write('p/n', 'n\n');
+      await both('mv', 'twin/a/f', 'p/1');
+      await both('mv', 'twin/b/f', 'p/2');
+    },
+    async ({ write }) => write('twin/b/new', 'new\n'),
+  ],
+  [
     'a directory moved with the one below',
     async ({ both, write }) => {
       write('q/n', 'n\n');
@@ -96,6 +133,7 @@ it('a new file above a directory that went to two places', async () => {
       await both('mv', 'x/y/z2', 'there/z2');
       write('third/n', 'nnn\n');
       await both('mv', 'x/y/z3', 'third/z3');
+      await both('rm', 'x/y/empty');
     },
     async ({ write }) => write('x/new', 'new\n'),
   );
@@ -210,6 +248,7 @@ it.each([
       await both('mv', 'x/y/z', 'here/z');
       await both('mv', 'x/y/z2', 'here/z2');
       await both('mv', 'x/y/z3', 'there/z3');
+      await both('rm', 'x/y/empty');
     },
     async ({ write }) => write('x/new', 'new\n'),
   ],
@@ -250,9 +289,56 @@ it.each([
     async ({ write }) => write('pkg/two/new', 'new\n'),
   ],
   [
+    'a new file of the name another would move to',
+    async ({ both, write }) => {
+      await both('mv', 'one/1', 'elsewhere');
+      write('two/3', 'three\n');
+    },
+    ({ both }) => both('mv', 'two/2', 'one/3'),
+  ],
+  [
+    'a new directory inside a moved one, a new file in another',
+    ({ both }) => both('mv', 'd/e', 'elsewhere'),
+    async ({ write }) => {
+      write('d/deep/new', 'new\n');
+      write('one/new', 'new too\n');
+    },
+  ],
+  [
+    'a new file above a directory where equal files became one',
+    async ({ both, write }) => {
+      write('here/n', 'n\n');
+      write('there/n', 'nn\n');
+      await both('mv', 'even/y/1', 'here/1');
+      await both('rm', 'even/y/2');
+      await both('mv', 'even/y/3', 'there/3');
+      await both('mv', 'even/y/4', 'there/4');
+    },
+    async ({ write }) => write('even/new', 'new\n'),
+  ],
+  [
     'two directories that change places',
     ({ both }) => both('mv', 'one/1', 'two/1'),
     ({ both }) => both('mv', 'two/2', 'one/2'),
+  ],
+  [
+    'two directories that change places, one with a directory in it',
+    async ({ both }) => {
+      await both('mv', 'w/y', 'two/y');
+      await both('mv', 'w/top', 'two/top');
+      await both('rm', '-r', 'w');
+    },
+    ({ both }) => both('mv', 'two/2', 'w/2'),
+  ],
+  [
+    'two that change places, a part of one gone elsewhere',
+    async ({ both, write }) => {
+      await both('mv', 'w/top', 'two/top');
+      await both('mv', 'w/top2', 'two/top2');
+      write('here/n', 'n\n');
+      await both('mv', 'w/y', 'here/y');
+    },
+    ({ both }) => both('mv', 'two/2', 'w/2'),
   ],
   [
     'a new file above a directory whose changed file decides where it went',
@@ -263,6 +349,7 @@ it.each([
       await both('mv', 'x/y/z2', 'there/z2');
       await both('mv', 'x/y/z3', 'here/z3');
       write('here/z3', `${lines}a third one\nand more\n`);
+      await both('rm', 'x/y/empty');
     },
     async ({ write }) => write('x/new', 'new\n'),
   ],
@@ -336,6 +423,15 @@ it.each([
       for (const name of ['z', 'z2', 'z3']) repo.write(`moved/${name}`, `${lines}${name}\n`);
     },
     async ({ write }) => write('x/y/new', 'new\n'),
+    'file location',
+  ],
+  [
+    'a new file in a directory moved into one deleted there',
+    ({ both }) => both('mv', 'd/e', 'two/e'),
+    async ({ both, write }) => {
+      await both('rm', 'two/2');
+      write('d/new', 'new\n');
+    },
     'file location',
   ],
   [

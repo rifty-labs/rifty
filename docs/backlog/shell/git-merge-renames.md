@@ -10,9 +10,9 @@ code: [packages/git/src/three-way.ts, packages/git/src/merge.ts]
 
 ## Context
 
-Single merge base, Git 2.53.0. The first three rows used to commit without a warning. Now
-`git.<verb>.rename-conflict` stops them before the merge writes. The check knows moves of whole files and what they say
-of directories. In 27,000 random pairs of branches it refused none of the 10,408 merges that git makes and a merge path
+Single merge base, Git 2.53.0. A file renamed on one side and deleted or renamed otherwise on the other, and a new file
+in a directory the other side moved, used to commit without a warning. Now `git.<verb>.rename-conflict` stops them before
+the merge writes. The check knows moves of whole files and what they say of directories. In 23,000 random pairs of branches it refused none of the 10,080 merges that git makes and a merge path
 by path gets right.
 
 What it cannot see merges path by path with 0, where git stops:
@@ -22,9 +22,11 @@ What it cannot see merges path by path with 0, where git stops:
 | `a` | `a` becomes `m`, a line changed | `a` deleted | rename/delete | `m` |
 | `a` | `a` becomes `m`, a line changed | `a` becomes `n`, a line changed | rename/rename | `m` and `n` |
 | `x/1` `x/2` | `x` becomes `y`, both files changed | new `x/new` | file location | `y/1` `y/2` `x/new` |
+| `x/1` `y/3` | `x/1` becomes `y/1` | new `x/new`, `y/3` deleted | file location | `x/new` `y/1` |
 | `p/LICENSE` `q/LICENSE`, equal | `p` becomes `r`, `q` deleted | `p/LICENSE` deleted | rename/delete | `r/LICENSE` |
 
-The first three need contents compared. In the last git pairs equal files in the order it finds them, partly that of a hash
+The first three need contents compared. In the fourth `y` is gone on the other side: had it moved, git would leave
+`x/new`, and rifty cannot always tell. In the last git pairs equal files in the order it finds them, partly that of a hash
 table (`handle_deferred_entries` in `merge-ort.c`); rifty stops only if no pairing of them suits both sides. A first
 version compared contents and took any pair for possible: in branches that share changes it refused 212 of 1,570 merges
 git makes, over one licence in several packages, and still missed conflicts.
@@ -33,11 +35,12 @@ Missed, of the conflicts of renames that merge path by path (3,000 to 5,000 pair
 
 | Random branches | Missed |
 |---|---|
-| packages with one licence and one-line `index.js` | 67 of 688 |
-| the same, both branches with some changes in common | 197 of 1,138 |
-| other files, changes in common | 40 of 224 |
-| all files alike, changes in common | 213 of 741 |
-| whole files and directories moved | 10 of 1,679 |
+| packages with one licence and one-line `index.js` | 68 of 688 |
+| the same, both branches with some changes in common | 202 of 1,138 |
+| other files, changes in common | 41 of 224 |
+| all files much alike, changes in common | 216 of 741 |
+| whole files and directories moved | 28 of 1,679 |
+| directories that often change places | 49 of 2,080 |
 
 In a base with `f`, `d/e` and more:
 

@@ -23,6 +23,7 @@ function random(seed: number) {
 }
 
 const DIRS = ['', 'a/', 'a/b/', 'a/b/c/', 'd/', 'd/b/', 'e/'];
+const FEW = ['a/', 'a/b/', 'c/', 'c/b/', 'd/'];
 const text = (id: number) => Array.from({ length: 9 }, (_, i) => `file ${id} line ${i}\n`).join('');
 
 const LICENSE = Array.from({ length: 21 }, (_, i) => `Permission is granted, clause ${i}\n`).join(
@@ -78,6 +79,8 @@ function branches(
   seed: number,
   twins: boolean,
   shared: boolean,
+  dirs = DIRS,
+  into = ['a/', 'e/b/', 'f/', 'f/b/', ''],
 ): [base: Files, ours: Files, theirs: Files] {
   const { below, pick } = random(seed);
   let made = 0;
@@ -91,7 +94,7 @@ function branches(
       .map((line) => (below(3) === 0 ? `edit ${made++}` : line))
       .join('\n');
   const name = (): string => {
-    const dir = `${pick(DIRS)}${below(7) === 0 ? `n${below(3)}/` : ''}`;
+    const dir = `${pick(dirs)}${below(7) === 0 ? `n${below(3)}/` : ''}`;
     return `${dir}${twins ? pick(['f', 'g', 'h']) : `m${made++}`}`;
   };
   const free = (files: Files, path: string): boolean =>
@@ -118,14 +121,14 @@ function branches(
         const path = name();
         if (free(files, path)) files.set(path, content());
       } else if (what < 5) {
-        const dir = pick(DIRS.slice(1));
-        const to = pick(['a/', 'e/b/', 'f/', 'f/b/', '']);
+        const dir = pick(dirs.slice(1));
+        const to = pick(into);
         for (const path of paths) if (path.startsWith(dir)) move(path, to + path.slice(dir.length));
       } else if (paths.length === 0) continue;
       else if (what < 6) files.delete(pick(paths));
       else {
         const path = pick(paths);
-        const kept = pick(DIRS) + path.slice(path.lastIndexOf('/') + 1);
+        const kept = pick(dirs) + path.slice(path.lastIndexOf('/') + 1);
         move(path, below(2) ? kept : name(), twins && below(2) === 0);
       }
     }
@@ -143,6 +146,11 @@ it.each([
     1,
   ],
   ['few contents', (seed: number, shared: boolean) => branches(seed, true, shared), 2],
+  [
+    'directories that change places',
+    (seed: number, shared: boolean) => branches(seed, false, shared, FEW, FEW),
+    5,
+  ],
   ['packages, no common change', (seed: number) => packages(seed, false), 3],
   ['packages, common changes: a cherry-pick, a squash', (seed: number) => packages(seed, true), 4],
 ] as const)('%s: refuses nothing git merges', { timeout: 60_000 }, async (_, make, seed) => {

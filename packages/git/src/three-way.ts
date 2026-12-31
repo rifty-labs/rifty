@@ -239,9 +239,9 @@ function perhapsRenamed(
   const inside = (files: TreeFiles) => new Set([...alike, ...files.keys()].flatMap(directoriesOf));
   const had = inside(base);
   const [hasOurs, hasTheirs] = [inside(ours), inside(theirs)];
-  for (const [side, moves, has, there, hasThere] of [
-    [ours, mine, hasOurs, right, hasTheirs],
-    [theirs, other, hasTheirs, left, hasOurs],
+  for (const [side, moves, has, here, there, hasThere] of [
+    [ours, mine, hasOurs, left, right, hasTheirs],
+    [theirs, other, hasTheirs, right, left, hasOurs],
   ] as const) {
     if (!directories) break;
     // git asks where a directory went for a file new right in it. Then it also knows it of the lost
@@ -266,59 +266,49 @@ function perhapsRenamed(
       for (const dir of lost.keys()) warn(dir);
       continue;
     }
-    // Into a directory that is gone there git moves nothing.
-    const shut = (place: string) => had.has(place) && !hasThere.has(place);
-    for (const [dir, { places, open }] of placesOf(moves, shut)) {
+    // Into a directory that itself moved there git moves nothing, and it can have moved unseen.
+    if (here.some((path) => directoriesOf(path).some((dir) => had.has(dir) && !hasThere.has(dir))))
+      continue;
+    const leaving = new Map<string, number>();
+    for (const [path, { oid }] of base)
+      if (!side.has(path) && oid !== EMPTY)
+        leaving.set(parentOf(path), (leaving.get(parentOf(path)) ?? 0) + 1);
+    for (const [dir, places] of placesOf(moves)) {
       warn(dir);
-      const [place, second] = places.keys();
       // `a/b/f` as `c/b/f`: `a/b` went to `c/b` and `a` to `c`.
-      if (place !== undefined && second === undefined && !open)
+      for (const place of places.keys())
         for (let [from, to] = [dir, place]; from && nameOf(from) === nameOf(to); ) {
           [from, to] = [parentOf(from), parentOf(to)];
           if (asked.has(from)) warn(from);
         }
-      // Below a lost directory it also stops at one whose files went to two places alike.
-      const above = directoriesOf(dir).filter((name) => asked.has(name));
+      // Below a lost directory it also stops at one whose files, all known, went to two places alike.
       const [most, next] = [...places.values()].sort((a, b) => b - a);
-      if (!above.length || open || most === undefined || most !== next) continue;
-      const files = [...base.keys()].filter((path) => parentOf(path) === dir && !side.has(path));
       const known = [...places.values()].reduce((sum, count) => sum + count, 0);
-      if (known === files.length) for (const name of above) warn(name);
+      if (most === next && known === leaving.get(dir))
+        for (const name of directoriesOf(dir)) if (asked.has(name)) warn(name);
     }
   }
   return [...risks].sort();
 }
 
-interface Places {
-  /** How many files went to each. */
-  readonly places: Map<string, number>;
-  /** Equal files went to several: to which is open. */
-  open: boolean;
-}
-
-/** Where the files right in a directory are sure to have gone; not of one with a file in a `shut` place. */
-function placesOf(
-  moves: ReadonlyMap<string, Move>,
-  shut: (place: string) => boolean,
-): Map<string, Places> {
-  const all = new Map<string, Places>();
-  const out = new Set<string>();
+/**
+ * Where the files right in a directory are sure to have gone, and how many. Of equal files that went to
+ * several places it is sure only that they left.
+ */
+function placesOf(moves: ReadonlyMap<string, Move>): Map<string, Map<string, number>> {
+  const all = new Map<string, Map<string, number>>();
   for (const { from, to } of moves.values()) {
-    if (!to.length) continue;
+    if (!from.length || !to.length) continue;
     const dirs = new Map<string, number>();
     for (const dir of from.map(parentOf)) dirs.set(dir, (dirs.get(dir) ?? 0) + 1);
     // Which of them kept its file is open.
     if (dirs.size > 1 && from.length > to.length) continue;
     const [place = '', ...more] = new Set(to.map(parentOf));
-    const closed = [place, ...more].some(shut);
     for (const [dir, count] of dirs) {
-      if (closed) out.add(dir);
-      const found = all.get(dir) ?? { places: new Map<string, number>(), open: false };
-      if (more.length) found.open = true;
-      else found.places.set(place, (found.places.get(place) ?? 0) + Math.min(count, to.length));
-      all.set(dir, found);
+      const places = all.get(dir) ?? new Map<string, number>();
+      if (!more.length) places.set(place, (places.get(place) ?? 0) + Math.min(count, to.length));
+      all.set(dir, places);
     }
   }
-  for (const dir of out) all.delete(dir);
   return all;
 }
