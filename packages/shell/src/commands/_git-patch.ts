@@ -34,7 +34,7 @@ interface Section extends PatchFile {
   /** After a `diff --git` line alone: below a directory git takes its names in ways not followed here. */
   stray?: boolean;
   /** `rename from`, `rename to`. */
-  moved?: string[];
+  moved?: [string, string];
   /** What rifty does not apply. Of a file outside of the directory it does not matter. */
   refused?: string;
 }
@@ -87,6 +87,10 @@ function nameOf(raw: string, plain: boolean, bare = plain): string | null {
   return names.join('/');
 }
 
+const execChange = /^old mode 100(644\r?\nnew mode 100755|755\r?\nnew mode 100644)\r?$/;
+/** `\ No newline at end of file`, in any language, as git tells it. */
+const endMark = /^\\ .{9}/;
+
 /** The path a `diff --git a/x b/x` names twice: it may have spaces. */
 function namedTwice(line: string): string | null {
   const names = line.slice('diff --git '.length);
@@ -119,7 +123,7 @@ function readHunk(lines: readonly string[], at: number) {
   while (old < hunk.oldLines || now < hunk.newLines) {
     const line = lines[++last] ?? '';
     const op = line[0];
-    if (hunk.lines.length > 0 && /^\\ .{9}/.test(line)) {
+    if (hunk.lines.length > 0 && endMark.test(line) && !endMark.test(lines[last - 1] as string)) {
       noNewline = true;
       continue;
     }
@@ -204,48 +208,49 @@ function sectionsOf(text: string): Section[] {
           .filter((n) => !n.startsWith('/dev/null'));
       continue;
     }
-    if (ended) {
-      if (line.startsWith('@@ -')) throw refusal('corrupt');
-      continue;
-    }
-    if (!current) throw refusal('format');
-    if (line.startsWith('@@ ') && current.named) {
+    if (!ended && current?.named && line.startsWith('@@ ')) {
       const { hunk, last, noNewline } = readHunk(lines, i);
       current.hunks.push(hunk);
       if (noNewline) current.refused ??= 'no-newline';
       i = last;
       continue;
     }
+    if (line.startsWith('@@ -')) throw refusal('corrupt');
+    if (ended) continue;
+    if (!current) throw refusal('format');
     if (current.hunks.length > 0 || current.head === undefined) {
       // No header line here.
-      if (line.startsWith('\\')) current.refused ??= 'no-newline';
+      if (endMark.test(line)) current.refused ??= 'no-newline';
       else {
         if (!unread.test(line)) current.refused ??= 'format';
         ended = true;
       }
       continue;
     }
-    // A name without the other one: git finds none for the file.
-    if (line.startsWith('--- ') && !current.named && !current.sole && !current.moved)
-      throw refusal('format');
+    const next = lines[i + 1] ?? '';
     const sole = /^(new|deleted) file mode ([0-7]{6})\r?$/.exec(line);
-    const moved = /^(rename|copy) (?:from|to) (.*?)\r?$/.exec(line);
-    if (sole) {
+    const from = /^(rename|copy) from (.*?)\r?$/.exec(line);
+    const to = /^(rename|copy) to (.*?)\r?$/.exec(next);
+    if (sole && (current.sole ?? sole[1]) === sole[1]) {
       current.sole = sole[1] as 'new' | 'deleted';
       if (sole[1] === 'new' && sole[2] === '100755') current.exec = true;
       // A link, a submodule.
       if (!/^100(644|755)$/.test(sole[2] as string)) current.refused ??= 'mode';
-    } else if (moved) {
-      if (moved[2]?.startsWith('"')) throw refusal('path');
-      current.moved = [...(current.moved ?? []), moved[2] as string];
-      if (/^(rename|copy) to /.test(line)) current.refused ??= moved[1] as string;
-    } else if (/^old mode 100[0-7]{3}\r?$/.test(line)) {
-      // git writes both. One alone is no change.
-      if (!/^new mode 100[0-7]{3}\r?$/.test(lines[++i] ?? '')) throw refusal('mode');
+    } else if (from && from[1] === to?.[1] && !current.moved) {
+      current.moved = [from[2] as string, to?.[2] as string];
+      if (current.moved.some((name) => name.startsWith('"'))) throw refusal('path');
+      current.refused ??= from[1] as string;
+      i++;
+    } else if (execChange.test(`${line}\n${next}`)) {
       current.refused ??= 'mode';
-    } else if (/^(Binary files .* differ$|GIT binary patch)/.test(line))
+      i++;
+    } else if (/^(Binary files .* differ|GIT binary patch)$/.test(line)) {
       current.refused ??= 'binary';
-    else if (!unread.test(line)) {
+      ended = true;
+    } else if (/^(--- |(old|new|deleted) |rename |copy )/.test(line)) {
+      // Half of a pair, or not as git writes it: git stops, whose ever it is.
+      throw refusal('format');
+    } else if (!unread.test(line)) {
       current.refused ??= 'format';
       ended = true;
     }
@@ -309,10 +314,12 @@ export function readPatch(text: string, directory: string): PatchFile[] {
     const changes =
       file.hunks.length > 0 ||
       (file.sole && !(file.named && file.refused === undefined)) ||
-      file.moved?.[1] ||
+      file.moved ||
       file.refused === 'mode' ||
       file.refused === 'binary';
-    if (!changes) throw refusal(file.refused ?? 'format');
+    const none = file.sole === 'new' ? 'oldLines' : 'newLines';
+    if (!changes || (file.sole && file.hunks.some((hunk) => hunk[none] > 0)))
+      throw refusal(file.refused ?? 'format');
     const names = file.moved ?? [file.oldPath, file.newPath];
     if (names.every((name) => name === null)) throw refusal('path');
     if (!names.some((name) => name !== null && below(name))) continue;
