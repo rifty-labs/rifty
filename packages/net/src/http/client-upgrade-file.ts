@@ -27,7 +27,6 @@ export interface UpgradeBindings {
   readonly dateNow: typeof internal.dateNow;
   readonly hostWebSocket: typeof internal.hostWebSocket;
   readonly queueMicrotask: typeof internal.queueMicrotask;
-  readonly runTurn: typeof internal.runTurn;
   readonly setTimeout: typeof internal.setTimeout;
   readonly AbortController: typeof webClasses.AbortController;
   readonly REALM: typeof realmLife.REALM;
@@ -67,7 +66,6 @@ export function clientUpgrades({
   dateNow,
   hostWebSocket,
   queueMicrotask,
-  runTurn,
   setTimeout,
   AbortController,
   REALM,
@@ -349,11 +347,10 @@ export function clientUpgrades({
       opts.onUpgrade(upgradeResponse(statusMessage, raw, socket), socket, Buffer.alloc(0));
     };
 
-    const onMessage = (event: MessageEvent): void => {
-      void normaliseNativeWebSocketMessage(event.data).then(
-        (data) => runTurn(() => WebSocketClientSocket.receive(socket, data)),
-        (err) => socket.destroy(err as Error),
-      );
+    // Never a Blob (`binaryType`). Its own turn, as Node's read: what a listener throws is
+    // uncaught, ahead of its ticks.
+    const onMessage = (event: MessageEvent<string | ArrayBuffer>): void => {
+      WebSocketClientSocket.receive(socket, event.data);
     };
 
     const onClose = (event: CloseEvent): void => {
@@ -397,16 +394,6 @@ export function clientUpgrades({
     if (typeof data === 'string') return data;
     if (data instanceof ArrayBuffer) return data;
     return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
-  }
-
-  async function normaliseNativeWebSocketMessage(data: unknown): Promise<WsMessage> {
-    if (typeof data === 'string' || data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
-      return data as WsMessage;
-    }
-    if (typeof Blob !== 'undefined' && data instanceof Blob) {
-      return await data.arrayBuffer();
-    }
-    return String(data);
   }
 
   function toWebSocketUrl(url: string): string {

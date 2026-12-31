@@ -14,7 +14,6 @@ import {
   dateNow,
   hostWebSocket,
   queueMicrotask,
-  runTurn,
   setTimeout,
 } from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
@@ -101,7 +100,6 @@ const bindings: UpgradeBindings = {
   dateNow,
   hostWebSocket,
   queueMicrotask,
-  runTurn,
   setTimeout,
   AbortController,
   REALM,
