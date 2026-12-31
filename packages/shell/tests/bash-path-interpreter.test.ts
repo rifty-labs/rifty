@@ -287,3 +287,30 @@ describe.runIf(process.platform === 'linux')('a bash launcher without its execut
     }
   });
 });
+
+// npm's sh starts it on a PATH of each ancestor's `.bin` (npm 11), past the one without its bit.
+it.runIf(process.platform === 'linux')('npx runs the launcher npm runs', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rifty-b39-'));
+  try {
+    const tree: Files = {
+      'w/package.json': ['{"name":"w","version":"1.0.0"}', 0o644],
+      'w/node_modules/.bin/disabled': ['#!/bin/bash\necho ran\n', 0o644],
+      'node_modules/.bin/disabled': ['#!/bin/bash\necho parent\n', 0o755],
+    };
+    hostTree(dir, tree);
+    const cwd = join(dir, 'w');
+    const env = { PATH: '/usr/bin:/bin', HOME: '/home/u' };
+    const npm = {
+      PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+      HOME: dir,
+      npm_config_offline: 'true',
+      npm_config_update_notifier: 'false',
+    };
+    const line = 'npx --no-install disabled';
+    const [file, ...args] = line.split(' ');
+    const got = await machine(dir, tree, env, cwd).terminal(line);
+    expect(got).toEqual(host(cwd, file!, args, npm));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
