@@ -57,6 +57,7 @@ const PUBLISHED: Published = {
   broken: { '1.0.0': { scripts: { postinstall: 'exit 3' } } },
   quiet: { '1.0.0': { scripts: { postinstall: `true ${SECRET}` } } },
   choosy: { '1.0.0': { engines: { node: '>=99', other: TOKEN } } },
+  faraway: { '1.0.0': { dependencies: { a: 'https://demo:example@127.0.0.1:1/a.tgz' } } },
   telling: {
     '1.0.0': { scripts: { postinstall: `echo --from=${SECRET}; echo ${SECRET} >&2; exit 4` } },
   },
@@ -433,6 +434,8 @@ it("a warning is redacted as npm's: scripts nobody has reviewed, an engine that 
 it.each<[line: string, dependencies: object]>([
   ['npm install', { a: 'https://demo:example@127.0.0.1:1/a.tgz' }],
   ['npm install https://demo:example@127.0.0.1:1/a.tgz', {}],
+  ['npm install a@https://demo:example@127.0.0.1:1/a.tgz', {}],
+  ['npm install', { faraway: '1.0.0' }],
 ])(
   "rifty's own refusal of an address hides what npm's failure hides: %s %j",
   async (line, dependencies) => {
