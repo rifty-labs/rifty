@@ -83,8 +83,7 @@ export interface DrainSchedulerHooks {
    * one is transitively fenced behind a timed-out op, or capacity-starved while a
    * timed-out holder wedges a full lane window (then released). */
   onTimeout(operation: PersistOperation, error: Error): void;
-  /** Record that the ops failed, before anyone waiting hears of it. At the bottom of the stack: a task's own
-   * `catch` may run at its end (E07), or the task not start at all. */
+  /** Record that the ops failed, before a waiter hears of it. A task's own `catch` may have no stack (E07). */
   onFailure?(operations: readonly PersistOperation[], error: unknown): void;
 }
 
@@ -705,11 +704,8 @@ export class OpfsDrainScheduler {
 
   /** Settles ops that ended together: one op, or a whole atomic batch (one commit). */
   private settle(ops: readonly ScheduledOp[], succeeded: boolean, error?: unknown): void {
-    if (!succeeded)
-      this.hooks.onFailure?.(
-        ops.map((op) => op.operation),
-        error,
-      );
+    const failed = succeeded ? [] : ops.map((op) => op.operation);
+    if (failed.length > 0) this.hooks.onFailure?.(failed, error);
     for (const op of ops) {
       op.settleReporting();
       op.settleOp(succeeded ? { ok: true } : { ok: false, error });
