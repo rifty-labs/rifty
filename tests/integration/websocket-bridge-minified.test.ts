@@ -27,8 +27,9 @@ const { webSocketBridgeClientScript } = await import(
 it('ships without comments, indentation and long local names', () => {
   const text = webSocketBridgeClientScript({ previewPort: 5173 });
   expect(text.split('\n').length).toBeLessThan(5);
-  // 12 000 until it went into the documents a page makes too (ADR-0189 §7): 1 100 more.
-  expect(text.length).toBeLessThan(13_500);
+  // 12 000 until it went into the documents a page makes too (ADR-0189 §7): 1 100 more. The globals it
+  // takes as properties, and its word on a Worker that replaced one: 400 more (ADR-0189 §Corrections).
+  expect(text.length).toBeLessThan(13_900);
 });
 
 it('keeps a script it is given: escapes, and each value once', async () => {

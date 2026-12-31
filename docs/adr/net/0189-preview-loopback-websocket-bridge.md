@@ -8,6 +8,7 @@ Date: 2026-07
 > Refined by ADR-0690 (2026-12-27): the port is given at injection, not read from the page's address.
 > Amended (2026-12-27): §7, not into every `text/html` answer but into documents.
 > Refined by ADR-0702 (2026-12-27): §2, a socket to another port reaches that port's server, not the page's.
+> Corrected (2026-12-31): §7, the size of the script (§Corrections).
 
 ## Context
 
@@ -35,3 +36,7 @@ Rejected for 5: a blob that loads the program's blob, which needs no reading. Ch
 - The last vite-keyed branch (`binNameOf === 'vite'` in the CLI prep) becomes deletable once every forced option retires (tracked in the item; phased).
 - Buffered HTML injection adds latency on very large documents (streaming rewrite is a follow-up if measured).
 - Close/backpressure semantics remain the bridge protocol's (no send-queue backpressure); real `ws` parity for high-volume streams is out of scope v1 — gaps stay loud in socket-lab.
+
+## Corrections
+
+- 2026-12-31: §7, the size of the script that goes into documents and blob Workers: what ships is under 13 900 characters, not 13 500 (`tests/integration/websocket-bridge-minified.test.ts`; main 13 415, then 13 885). Reason: a program's top-level `const URL` or `class EventTarget` took the names it read when a socket was made (C09), so it takes each global as a property of the global object once (`var { URL, … } = this`), names the build cannot shorten; and it says in the console when a classic Worker's top-level `function` took one before it ran, a loud rest instead of a silent one (#2252).
