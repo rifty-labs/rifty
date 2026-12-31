@@ -69,3 +69,65 @@ it.each([
     expect(recordMatchesDisk(ours), tier).toEqual([]);
   }
 });
+
+const PATCH = 'module.exports = "my own";\n';
+type Record = 'kept' | 'deleted' | 'of another session';
+const rootProject = (leaf: string) => ({
+  'package.json': JSON.stringify({
+    name: 'app',
+    version: '1.0.0',
+    dependencies: { [leaf]: '1.0.0' },
+  }),
+});
+
+/** npm has no record to go by (`binsExist` on the disk): the same, a file edited by hand goes. */
+it.each(
+  (['libs/a/node_modules', 'node_modules'] as const).flatMap((dir) =>
+    (['deleted', 'of another session'] as Record[]).flatMap((record) =>
+      (
+        [
+          ['its command points at a file the package lacks', 'absent', ''],
+          ['its command was removed', 'valid', 'rm DIR/.bin/leaf'],
+          ['what its command runs was removed', 'valid', 'rm DIR/valid/index.js'],
+          ['nothing changed', 'valid', ''],
+          ['it has a postinstall script and a command to a file it lacks', 'built', ''],
+        ] as const
+      ).map(
+        ([name, leaf, between]) => [dir, record, name, leaf, between.replace('DIR', dir)] as const,
+      ),
+    ),
+  ),
+)(
+  'a package in %s, the record %s, %s: the second install',
+  async (dir, record, _name, leaf, between) => {
+    const files = dir === 'node_modules' ? rootProject(leaf) : project(leaf);
+    const edit = async (p: {
+      run(line: string): Promise<Outcome>;
+      write(files: object): Promise<void>;
+    }) => {
+      if (between) await p.run(between);
+      if (!between.endsWith('index.js')) await p.write({ [`${dir}/${leaf}/index.js`]: PATCH });
+    };
+    const npm = await beside.npmProject();
+    await npm.write(files);
+    expect((await npm.run('npm install')).code).toBe(0);
+    await edit(npm);
+    if (record === 'deleted') await npm.run('rm node_modules/.package-lock.json');
+    const theirs = await npm.run('npm install');
+    for (const tier of ['coi', 'no-coi'] as const) {
+      const rifty = await beside.riftyProject(tier);
+      await rifty.write(files);
+      await rifty.run('npm install');
+      await edit(rifty);
+      if (record === 'deleted') await rifty.run('rm node_modules/.package-lock.json');
+      else {
+        // Nothing vouches for the tree: its record is another's.
+        await rifty.run('rm -f node_modules/.rifty-install-stamp.json');
+        await rifty.reopen();
+      }
+      const ours: Outcome = await rifty.run('npm install');
+      expect(stateOf(ours), `${tier}: ${ours.output}`).toEqual(stateOf(theirs));
+      expect(recordMatchesDisk(ours), tier).toEqual([]);
+    }
+  },
+);
