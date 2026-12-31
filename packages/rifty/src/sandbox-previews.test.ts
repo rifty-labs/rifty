@@ -1,3 +1,4 @@
+import { bridgeCrossRealmPreview } from '@riftydev/net/page';
 import type { RuntimeEvent } from '@riftydev/runtime-js';
 import { SW_PING } from '@riftydev/service-worker';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -5,7 +6,13 @@ import { createSandboxPreviews } from './sandbox-previews.ts';
 
 // The page's side alone; the Service Worker that answers it: tests/no-coi/no-coi-ports-event.spec.ts.
 
-const turn = () => new Promise((resolve) => setImmediate(resolve));
+/** The files every bridge loads late came (#2065), then a turn. */
+const turn = async () => {
+  const bridge = bridgeCrossRealmPreview(1);
+  await bridge.files;
+  bridge.dispose();
+  await new Promise((resolve) => setImmediate(resolve));
+};
 
 describe('createSandboxPreviews', () => {
   /** What the Service Worker has not read yet: each its answer to one question. */
@@ -46,45 +53,23 @@ describe('createSandboxPreviews', () => {
     await turn();
     expect(told).toEqual([]);
     await read();
-    await vi.waitFor(() => expect(told).toEqual(['3000']));
+    expect(told).toEqual(['3000']);
     previews.show([3000, 3001]);
     await turn();
     expect(told).toEqual(['3000']);
     await read();
-    await vi.waitFor(() => expect(told).toEqual(['3000', '3000 3001']));
+    expect(told).toEqual(['3000', '3000 3001']);
   });
 
   it('tells the set as it is by then, a port it knows at once', async () => {
     previews.show([3000]);
     await read();
-    await vi.waitFor(() => expect(told).toEqual(['3000']));
     previews.show([3000, 3001]);
     previews.show([3000]);
     previews.show([]);
     previews.show([3000]);
     await read();
-    await vi.waitFor(() => expect(told).toEqual(['3000', '', '3000']));
-  });
-
-  it('[fault: false-fallback] tells a port whose files did not come too: its URL says why', async () => {
-    vi.resetModules();
-    vi.doMock('../../net/src/cross-realm/preview-html.ts', () => {
-      throw new Error('404');
-    });
-    try {
-      const fresh = await import('./sandbox-previews.ts');
-      previews = fresh.createSandboxPreviews('token', (event: RuntimeEvent) => {
-        if (event.type === 'ports') told.push(event.ports.map(({ port }) => port).join(' '));
-      });
-      previews.show([3000]);
-      const started = previews.mount(3000).catch((error: Error) => error.message);
-      await read();
-      expect(await started).toMatch(/module/);
-      await vi.waitFor(() => expect(told).toEqual(['3000']));
-    } finally {
-      vi.doUnmock('../../net/src/cross-realm/preview-html.ts');
-      vi.resetModules();
-    }
+    expect(told).toEqual(['3000', '', '3000']);
   });
 
   it('tells no port of a Worker that is gone', async () => {
@@ -100,10 +85,7 @@ describe('createSandboxPreviews', () => {
     await turn();
     expect(done).not.toHaveBeenCalled();
     await read();
-    // Its bridge's files too (#2065).
-    await vi.waitFor(() =>
-      expect(done).toHaveBeenCalledWith({ port: 3000, previewUrl: '/preview/3000/' }),
-    );
+    expect(done).toHaveBeenCalledWith({ port: 3000, previewUrl: '/preview/3000/' });
   });
 
   it('gives no URL of a Worker that went meanwhile, also where the next one has the port', async () => {

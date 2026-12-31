@@ -187,7 +187,7 @@ test('[fault: peer-death] a deploy that goes on waiting: the outgoing service wo
   }
 });
 
-test("[fault: false-fallback] a file the preview's bridge loads late does not come: startBin rejects with the browser's error, and so do the port's requests", async ({
+test("[fault: false-fallback] a file the preview's bridge loads late does not come: startBin rejects with the browser's error; `ports` tells the port, its requests answer 502 with that error", async ({
   page,
   baseURL,
 }) => {
@@ -210,6 +210,11 @@ test("[fault: false-fallback] a file the preview's bridge loads late does not co
             workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
           },
         });
+        const ports: string[] = [];
+        sandbox.runtime.on((event) => {
+          if (event.type === 'ports') ports.push(event.ports.map(({ port }) => port).join(' '));
+        });
+        const cause = (text: string) => text.replace(/: .*/, '');
         try {
           await sandbox.fs.writeFile('/app/server.cjs', server);
           await sandbox.fs.writeFile(
@@ -227,19 +232,26 @@ test("[fault: false-fallback] a file the preview's bridge loads late does not co
               () => 'started',
               (error: Error) => ({
                 name: error.name,
-                message: error.message.replace(/: .*/, ''),
+                message: cause(error.message),
               }),
             );
-          const preview = await fetch('/preview/5198/').then((r) => r.status);
-          return { started, preview };
+          // As told by now, before `dispose()` empties it.
+          const told = [...ports];
+          const response = await fetch('/preview/5198/');
+          const preview = `${response.status} ${cause(await response.text())}`;
+          return { started, told, preview };
         } finally {
           sandbox.dispose();
         }
       },
       { root, server },
     );
-    const started = { name: 'TypeError', message: 'Failed to fetch dynamically imported module' };
-    expect(result).toEqual({ started, preview: 502 });
+    const message = 'Failed to fetch dynamically imported module';
+    expect(result).toEqual({
+      started: { name: 'TypeError', message },
+      told: ['5198'],
+      preview: `502 ${message}`,
+    });
   } finally {
     site.close();
   }
