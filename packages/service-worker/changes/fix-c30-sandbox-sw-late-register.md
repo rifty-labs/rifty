@@ -1,0 +1,1 @@
+- `awaitServiceWorkerActivation(registration, timeoutMs?)`: the wait `registerServiceWorker` takes after its answer, for a `ServiceWorkerRegistrationTimeoutError.late` registration.

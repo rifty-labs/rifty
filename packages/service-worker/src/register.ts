@@ -42,12 +42,18 @@ export async function registerServiceWorker(
     { scope: options?.scope ?? '/', type: options?.type ?? 'module' },
     timeoutMs,
   );
+  return awaitServiceWorkerActivation(registration, timeoutMs);
+}
 
-  // If a worker is already active, we're done — no waiting, no timeout.
-  if (registration.active) {
-    return { registration, active: registration.active };
-  }
-
+/**
+ * The wait `registerServiceWorker` takes after its answer: at once with a worker already active, else
+ * until the one it installs is `activated`. For an answer that came late (`ServiceWorkerRegistrationTimeoutError.late`).
+ */
+export async function awaitServiceWorkerActivation(
+  registration: ServiceWorkerRegistration,
+  timeoutMs: number = REGISTRATION_TIMEOUT_MS,
+): Promise<ServiceWorkerRegistrationResult> {
+  if (registration.active) return { registration, active: registration.active };
   const active = await waitForActivation(registration, timeoutMs);
   return { registration, active };
 }
