@@ -187,3 +187,57 @@ test("[fault: false-fallback] a file the preview's bridge loads late does not co
     site.close();
   }
 });
+
+test("[fault: unbounded-read] a file the preview's bridge loads late hangs: startBin resolves 5 s on, as for a silent service worker", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  const site = await startSite(
+    baseURL as string,
+    () => 2,
+    (path) => (lateFile(path) ? 60_000 : 0),
+  );
+  try {
+    await page.goto(`${site.url}/no-coi-harness.html`);
+    const result = await page.evaluate(
+      async ({ root, server }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { persistence: 'ephemeral' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        try {
+          await sandbox.fs.writeFile('/app/server.cjs', server);
+          await sandbox.fs.writeFile(
+            '/app/node_modules/.bin/serve',
+            "import('../../server.cjs');\n",
+          );
+          const t0 = performance.now();
+          const started = await sandbox.toolchain
+            .startBin({
+              cwd: '/app',
+              binPath: '/app/node_modules/.bin/serve',
+              args: [],
+              port: 5198,
+            })
+            .then(() => 'started', String);
+          return { started, ms: performance.now() - t0 };
+        } finally {
+          sandbox.dispose();
+        }
+      },
+      { root, server },
+    );
+    expect(result.started).toBe('started');
+    // ROUTED_WAIT_MS (packages/rifty/src/sandbox-service-worker.ts).
+    expect(result.ms).toBeGreaterThanOrEqual(5_000);
+    expect(result.ms).toBeLessThan(20_000);
+  } finally {
+    site.close();
+  }
+});

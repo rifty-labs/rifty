@@ -192,9 +192,9 @@ them within 10 s. Fix the files in
 bin that never yields (`while (true) {}`) blocks that limit too: set your own timeout and
 `restart`.
 
-`startBin` resolves once the page has the files its preview loads late. One that does not come rejects it
-with the browser's error, and so does each later `startBin` of the port: the page keeps a failed
-`import()` until it is loaded again.
+`startBin` resolves once the page has the files its preview loads late, or after 5 s of a request that
+hangs. One that does not come rejects it with the browser's error, and so does each later `startBin` of
+the port: the page keeps a failed `import()` until it is loaded again.
 
 Every port a program of the sandbox opens is told, one of a process it started too, so a project
 command has a preview as well:
