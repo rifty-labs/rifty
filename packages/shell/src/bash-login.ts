@@ -41,18 +41,18 @@ function loginFile(host: RunnerHost, state: State, fds: Fds): [Source, Program] 
   }
 }
 
-/** `loginFile`; what rifty refuses in it is told as any refusal, once `exits` ran the EXIT set. */
+/** `loginFile`; what rifty refuses in it is told as any refusal, once `finish` ran the EXIT set. */
 export async function checkedLoginFile(
   host: RunnerHost,
   state: State,
   fds: Fds,
-  exits: () => Promise<void>,
+  finish: (run: () => Promise<void>, state: State, fds: Fds, main: boolean) => Promise<void>,
 ): Promise<[Source, Program] | undefined> {
   try {
     return loginFile(host, state, fds);
   } catch (error) {
     if (error instanceof NotImplementedError)
-      await exits().catch((end) => {
+      await finish(() => Promise.reject(new Exit(1)), state, fds, true).catch((end) => {
         if (!(end instanceof Exit)) throw end;
       });
     throw error;

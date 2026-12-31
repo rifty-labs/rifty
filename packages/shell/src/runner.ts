@@ -115,8 +115,7 @@ export class Runner {
       for (const { source, parsed } of profiles ?? [])
         await state.returning(() => this.evaluate(source, state, fds, 0, main, parsed));
       state.errexit ||= errexit;
-      const exits = () => this.finish(() => Promise.reject(new Exit(1)), state, fds, main);
-      const file = main && (await checkedLoginFile(this.host, state, fds, exits));
+      const file = main && (await checkedLoginFile(this.host, state, fds, this.finish.bind(this)));
       await this.on(file ? file[0] : this.source).list(file ? file[1] : program, state, fds, main);
     };
     return this.finish(all, state, fds, main);
