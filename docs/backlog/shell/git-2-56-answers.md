@@ -27,6 +27,7 @@ The same commands in the same repositories, only what differed. rifty was not ru
 | `mv b l/`, `l` a link to a directory without a `b`; `mv b l/new` | 0, and the index names `l/b`, below the link | `destination is beyond a symbolic link, source=b, destination=l/b`, 128 |
 | any writer beside `.git/index.lock` | five lines, `… remove the file manually to continue.` | `… in this repository, or the lock file may be stale`, both 128; rifty follows |
 | `apply bad.patch`, corrupt | `corrupt patch at line 6` | `corrupt patch at bad.patch:6`, both 128 |
+| `add -A -u` | `options '-A' and '-u' cannot be used together`; rifty too | `options '-u/--update' and '-A/--all' cannot be used together`, both 128 |
 | `checkout far`, `switch far`, two remotes have it | a hint with `origin/<name>` | the hint names the remotes, and `switch` says `git switch --track` |
 
 Both git 2.53 and 2.56 print the full status for `commit -m x` with nothing to commit, with or without paths (`On branch …` or `HEAD detached at …`, untracked files and hints when applicable). rifty prints only the last line.

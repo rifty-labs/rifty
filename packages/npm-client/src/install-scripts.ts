@@ -81,9 +81,11 @@ type Tarball = ResolvedPackage & {
   readonly hasInstallScript?: true;
 };
 
-/** Which of the packages have install scripts; npm reads them where the registry or the lock says. */
+/** Which of the packages have install scripts; npm reads them where the registry or the lock says,
+ * and goes into a tarball only by the lock. */
 export function scriptedPackages(
   packages: readonly PreparedInstallPackage<Tarball>[],
+  { packages: locked }: Lockfile,
 ): readonly ScriptedPackage[] {
   const found: ScriptedPackage[] = [];
   for (const { package: pkg, relativePath } of packages) {
@@ -103,10 +105,10 @@ export function scriptedPackages(
       });
     };
     if (pkg.hasInstallScript || Object.hasOwn(files, 'binding.gyp')) add('', false);
-    if (!bundles(manifestIn(files, 'package.json'))) continue;
+    if (!locked[relativePath]?.bundleDependencies?.length) continue;
     for (const file of Object.keys(files)) {
       const dir = BUNDLED_MANIFEST.exec(file)?.[1];
-      if (dir !== undefined) add(dir, true);
+      if (dir !== undefined && locked[`${relativePath}/${dir}`.slice(0, -1)]) add(dir, true);
     }
   }
   return found.sort(byDepth(({ installPath }) => installPath));
@@ -144,12 +146,6 @@ const byDepth =
     const depth = (path: string) => path.split('/node_modules/').length;
     return depth(a) - depth(b) || a.localeCompare(b, 'en');
   };
-
-/** npm looks into the `node_modules` of a tarball only where its package bundles something. */
-function bundles(manifest: Readonly<Record<string, unknown>>): boolean {
-  const names = manifest.bundleDependencies ?? manifest.bundledDependencies;
-  return names === true || (!!names && Object.keys(names).length > 0);
-}
 
 function manifestIn(
   files: Readonly<Record<string, Uint8Array>>,
@@ -202,10 +198,15 @@ export async function runInstallScripts(
     const command = scripts[event];
     if (command === undefined || removed.has(installPath) || removed.has(owner)) continue;
     checkpoint();
-    const marks: LockfileEntry = lockfile.packages[isLink ? installPath : owner]!;
+    // npm: a bundled one's own marks; of a link, those of its directory.
+    const marks: LockfileEntry = lockfile.packages[installPath]!;
+    // What nobody asks for is of every kind.
+    const { optional, dev, peer } = marks.extraneous
+      ? { optional: true, dev: true, peer: true }
+      : marks;
     // npm: these have neither, and `null` reaches the environment as text.
     const none = bundled || isLink ? 'null' : undefined;
-    const { resolved = none, integrity = none } = lockfile.packages[installPath] ?? {};
+    const { resolved = none, integrity = none } = marks;
     const path = joinPath(cwd, installPath);
     const exit = await host.run({
       event,
@@ -215,15 +216,15 @@ export async function runInstallScripts(
       env: {
         ...(resolved === undefined ? {} : { npm_package_resolved: resolved }),
         ...(integrity === undefined ? {} : { npm_package_integrity: integrity }),
-        npm_package_optional: marks.optional ? '1' : '',
-        npm_package_dev: marks.dev ? '1' : '',
-        npm_package_peer: marks.peer ? '1' : '',
+        npm_package_optional: optional ? '1' : '',
+        npm_package_dev: dev ? '1' : '',
+        npm_package_peer: peer ? '1' : '',
         npm_package_dev_optional: marks.devOptional ? '1' : '',
       },
     });
     checkpoint();
     if (exit.code === 0) continue;
-    if (!marks.optional) throw new InstallScriptError({ command, path }, exit);
-    for (const gone of tree.optionalSet(owner)) removed.add(gone);
+    if (!optional) throw new InstallScriptError({ command, path }, exit);
+    for (const gone of tree.optionalSet(isLink ? owner : installPath)) removed.add(gone);
   }
 }

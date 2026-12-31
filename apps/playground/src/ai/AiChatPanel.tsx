@@ -4,13 +4,15 @@ import {
   type AgentSession,
   type AgentSessionEvent,
   type AgentTrace,
+  type AgentTranscript,
   type AgentTranscriptItem,
   createAgentSession,
   createAgentTranscript,
   reduceAgentTranscript,
 } from '@riftydev/agent';
-import { For, Show, createEffect, createSignal, onCleanup } from 'solid-js';
+import { For, Show, createEffect, createSignal, onCleanup, onMount } from 'solid-js';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
+import { Icon } from '../components/icons.tsx';
 import { downloadBlob } from '../glue/download.ts';
 import { CatalogSettings } from './CatalogSettings.tsx';
 import { ResourceReport } from './ResourceReport.tsx';
@@ -97,7 +99,14 @@ function transcriptNotice(
   }
 }
 
-export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: () => void }) {
+export function AiChatPanel(
+  props: PlaygroundAgentOptions & {
+    readonly openedFrom: Element | null;
+    readonly onClose: () => void;
+    onStatus(status: AgentTranscript['status'] | 'load-failed'): void;
+    onFileChanged(kind: 'create' | 'edit'): void;
+  },
+) {
   const [settings, setSettings] = createSignal(loadSettings());
   const [draft, setDraft] = createSignal<ChatSettings>({ ...settings() });
   const [settingsOpen, setSettingsOpen] = createSignal(false);
@@ -105,6 +114,7 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
   const [localError, setLocalError] = createSignal(false);
   const items = () => transcript.items;
   const status = () => (localError() ? 'error' : transcript.status);
+  createEffect(() => props.onStatus(status()));
   const clearTranscript = () => {
     setLocalError(false);
     setTranscript(reconcile(createAgentTranscript(), { key: 'id' }));
@@ -123,8 +133,19 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
   let alive = true;
   let taskId: string | undefined;
   let list: HTMLDivElement | undefined;
+  let message!: HTMLTextAreaElement;
+  let setup: HTMLButtonElement | undefined;
+  function focusChat() {
+    if (!input() && !attachments().length && setup?.isConnected) setup.focus();
+    else message.focus();
+  }
+  onMount(() => {
+    if (document.activeElement === props.openedFrom) focusChat();
+  });
   let followOutput = true;
   const running = () => status() === 'running' || busy();
+  const canSend = () =>
+    !!settings().model && !running() && (!!input().trim() || !!attachments().length);
 
   createEffect(() => {
     items().map((item) =>
@@ -143,7 +164,9 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
   function ensureSession(): ActiveSession {
     if (active) return active;
     const selected = validateSettings(settings());
-    const host = createPlaygroundAgentHost(props);
+    const host = createPlaygroundAgentHost(props, (kind) => {
+      if (alive && active?.host === host) props.onFileChanged(kind);
+    });
     try {
       const { maxToolCalls, runTimeoutMs } = selected;
       const agent = createAgentSession({
@@ -190,10 +213,10 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
   }
 
   async function send() {
+    if (!canSend()) return;
     const draft = input();
     const text = draft.trim();
     const pendingAttachments = attachments();
-    if ((!text && !pendingAttachments.length) || running()) return;
     restoredDraft = undefined;
     const images = pendingAttachments.flatMap((attachment) =>
       attachment.image ? [attachment.image] : [],
@@ -229,6 +252,12 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
     } finally {
       setBusy(false);
     }
+  }
+
+  function toggleSettings() {
+    if (!settingsOpen()) setDraft({ ...settings() });
+    setSettingsOpen((open) => !open);
+    if (!settingsOpen()) focusChat();
   }
 
   function reset() {
@@ -354,70 +383,83 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
   });
 
   return (
-    <section
-      class="rf-ai rf-card"
-      data-testid="ai-panel"
-      data-status={status()}
-      aria-label="AI agent chat"
-    >
+    <>
       <header class="rf-ai__head">
         <div>
-          <strong>Chat</strong>
-          <span class="rf-ai__status" data-testid="ai-status">
+          <strong>{settingsOpen() ? 'Model settings' : 'Chat'}</strong>
+          <span
+            class="rf-ai__status"
+            data-testid="ai-status"
+            hidden={settingsOpen() || status() === 'idle'}
+          >
             {busy() ? 'preparing…' : status() === 'budget-exceeded' ? 'budget exceeded' : status()}
           </span>
         </div>
-        <button
-          type="button"
-          class="rf-btn rf-btn--ghost"
-          aria-label="Close chat"
-          title="Stop and close this conversation"
-          onClick={props.onClose}
-        >
-          ×
-        </button>
+        <div class="rf-ai__controls">
+          <button
+            type="button"
+            class="rf-iconbtn rf-ai__settings-toggle"
+            aria-label="Settings"
+            title={settingsOpen() ? 'Back to chat' : 'Model settings'}
+            aria-expanded={settingsOpen()}
+            disabled={running()}
+            onClick={toggleSettings}
+          >
+            <Icon name={settingsOpen() ? 'chevron-left' : 'sliders'} size={16} />
+            <span>{settingsOpen() ? 'Back' : 'Settings'}</span>
+          </button>
+          <button
+            type="button"
+            class="rf-iconbtn"
+            aria-label="Close chat"
+            title="Stop and close this conversation"
+            onClick={props.onClose}
+          >
+            <Icon name="x" size={17} />
+          </button>
+        </div>
       </header>
-      <div class="rf-ai__controls">
-        <button
-          type="button"
-          class="rf-btn rf-btn--ghost"
-          disabled={running()}
-          onClick={() => {
-            setDraft({ ...settings() });
-            setSettingsOpen((open) => !open);
-          }}
-        >
-          Settings
-        </button>
-        <button type="button" class="rf-btn rf-btn--ghost" disabled={running()} onClick={reset}>
-          Reset
-        </button>
-        <button
-          type="button"
-          class="rf-btn rf-btn--ghost"
-          disabled={!hasSession() || busy()}
-          onClick={() => void exportSession()}
-        >
-          Export session
-        </button>
-      </div>
-      <label class="rf-ai__model">
-        Chat model
-        <select
-          aria-label="Chat model"
-          value={settings().model}
-          onChange={(event) => pickModel(event.currentTarget.value)}
-        >
-          <For each={settings().models}>
-            {(model) => (
-              <option value={model.id}>{model.name || model.id || 'Configure a model'}</option>
-            )}
-          </For>
-        </select>
-      </label>
+      <Show when={settings().model && !settingsOpen()}>
+        <label class="rf-ai__model">
+          <select
+            aria-label="Chat model"
+            value={settings().model}
+            onChange={(event) => pickModel(event.currentTarget.value)}
+          >
+            <For each={settings().models}>
+              {(model) => <option value={model.id}>{model.name || model.id}</option>}
+            </For>
+          </select>
+          <Icon name="chevron-down" size={16} />
+        </label>
+      </Show>
+      <Show when={hasSession() && !settingsOpen()}>
+        <div class="rf-ai__session-actions">
+          <button
+            type="button"
+            class="rf-btn"
+            aria-label="Reset"
+            title="Reset conversation"
+            disabled={running()}
+            onClick={reset}
+          >
+            <Icon name="chat-plus" size={15} /> Reset chat
+          </button>
+          <button
+            type="button"
+            class="rf-btn"
+            aria-label="Export session"
+            disabled={busy()}
+            onClick={() => void exportSession()}
+          >
+            <Icon name="file-arrow-down" size={15} /> Export session
+          </button>
+        </div>
+      </Show>
       <Show when={settingsOpen()}>
         <CatalogSettings
           value={draft()}
+          hasHistory={items().length > 0}
           disabled={running()}
           onChange={setDraft}
           onApply={(event) => void applySettings(event)}
@@ -473,10 +515,31 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
         }}
       >
         <Show when={items().length === 0}>
-          <p class="rf-ai__empty">
-            Edit this project with an agent. Configure your endpoint and model in Settings, then
-            send a request.
-          </p>
+          <div class="rf-ai__empty">
+            <span class="rf-ai__mark">
+              <Icon name="chat" size={22} />
+            </span>
+            <Show
+              when={settings().model}
+              fallback={
+                <>
+                  <strong>Connect a model</strong>
+                  <p>Choose an endpoint and model to start editing this project in chat.</p>
+                  <button
+                    ref={setup}
+                    type="button"
+                    class="rf-btn rf-btn--lime"
+                    onClick={toggleSettings}
+                  >
+                    <Icon name="sliders" size={16} /> Set up model
+                  </button>
+                </>
+              }
+            >
+              <strong>Start a conversation</strong>
+              <p>Ask about a file, request an edit or run a command in this project.</p>
+            </Show>
+          </div>
         </Show>
         <For each={items()}>
           {(item) =>
@@ -549,21 +612,12 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
       </div>
       <form
         class="rf-ai__compose"
+        data-draft={!settings().model}
         onSubmit={(event) => {
           event.preventDefault();
           void send();
         }}
       >
-        <label>
-          Attach files
-          <input
-            type="file"
-            multiple
-            aria-label="Attach files"
-            disabled={running()}
-            onChange={(event) => void attach(event)}
-          />
-        </label>
         <div data-testid="ai-attachments" class="rf-ai__attachments">
           <For each={attachments()}>
             {(attachment) => (
@@ -571,44 +625,62 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
                 {attachment.path ?? attachment.name}
                 <button
                   type="button"
-                  class="rf-btn rf-btn--ghost"
+                  class="rf-iconbtn"
                   aria-label={`Remove ${attachment.name}`}
                   disabled={running()}
                   onClick={() =>
                     setAttachments((current) => current.filter((item) => item !== attachment))
                   }
                 >
-                  ×
+                  <Icon name="x" size={14} />
                 </button>
               </span>
             )}
           </For>
         </div>
         <textarea
+          ref={message}
           aria-label="Message"
+          aria-describedby="rf-send-hint"
           rows={3}
           value={input()}
           disabled={running()}
-          placeholder="What should we change?"
+          placeholder={settings().model ? 'What should we change?' : 'Draft a message…'}
           onInput={(event) => setInput(event.currentTarget.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+            if (
+              settings().model &&
+              event.key === 'Enter' &&
+              !event.shiftKey &&
+              !event.isComposing
+            ) {
               event.preventDefault();
               void send();
             }
           }}
         />
-        <div>
-          <small>Enter to send · Shift+Enter for newline</small>
+        <div class="rf-ai__sendbar">
+          <label class="rf-ai__attach" title="Attach files">
+            <Icon name="attach" size={16} /> <span>Attach files</span>
+            <input
+              type="file"
+              multiple
+              aria-label="Attach files"
+              disabled={running()}
+              onChange={(event) => void attach(event)}
+            />
+          </label>
           <Show
             when={status() === 'running'}
             fallback={
               <button
                 type="submit"
-                class="rf-btn"
-                disabled={running() || (!input().trim() && !attachments().length)}
+                class="rf-btn rf-btn--lime"
+                title={settings().model ? 'Send (Enter)' : 'Connect a model to send'}
+                disabled={!canSend()}
+                aria-describedby="rf-send-hint"
               >
-                Send
+                <Icon name="send" size={15} /> Send
               </button>
             }
           >
@@ -617,7 +689,12 @@ export function AiChatPanel(props: PlaygroundAgentOptions & { readonly onClose: 
             </button>
           </Show>
         </div>
+        <small id="rf-send-hint" class="rf-ai__keys">
+          {settings().model
+            ? 'Enter to send · Shift+Enter for a new line'
+            : 'Connect a model to send'}
+        </small>
       </form>
-    </section>
+    </>
   );
 }

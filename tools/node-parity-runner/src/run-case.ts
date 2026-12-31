@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { isStackProjectionOf } from '../../../packages/runtime-js/src/internal/error-stack-hook.ts';
 import { diff, normalise } from './diff.ts';
 import { runInNode } from './run-in-node.ts';
 import { runInRifty } from './run-in-rifty.ts';
@@ -14,6 +15,14 @@ const globals = [
   'process',
   'Buffer',
 ] as const;
+
+const { prepareStackTrace } = Error;
+
+/** The realm's own hook, or the runtime's stand-in for it: the first module a case loads installs one. */
+function keepsStackHook(): boolean {
+  const slot = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace');
+  return slot?.value === prepareStackTrace || isStackProjectionOf(slot, prepareStackTrace);
+}
 
 // Check the runner between cases, after harness cleanup. A first leaking case can
 // mask every subsequent one (same-realm children install the nextTick patch once).
@@ -31,6 +40,7 @@ function sharedIntrinsics() {
     string: members(String.prototype),
     json: members(JSON),
     defineProperty: descriptor(Object, 'defineProperty'),
+    error: { ...Object.getOwnPropertyDescriptors(Error), prepareStackTrace: keepsStackHook() },
     console: ['log', 'info', 'debug', 'warn', 'error'].map((key) => descriptor(console, key)),
   };
 }

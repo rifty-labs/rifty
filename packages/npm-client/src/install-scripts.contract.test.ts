@@ -198,11 +198,13 @@ describe('install scripts of packages', () => {
       npm_package_optional: '',
       npm_package_dev_optional: '',
     });
+    // Nobody asks for it: of every kind, as npm (npm-ci.parity.test.ts).
     expect(p.envs['carried post']).toMatchObject({
       npm_package_resolved: 'null',
       npm_package_integrity: 'null',
       npm_package_optional: '1',
-      npm_package_dev: '',
+      npm_package_dev: '1',
+      npm_package_peer: '1',
     });
   });
 

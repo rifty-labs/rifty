@@ -1,4 +1,3 @@
-import { FitAddon } from '@xterm/addon-fit';
 import { type IImageAddonOptions, ImageAddon } from '@xterm/addon-image';
 import { type ISearchOptions, SearchAddon } from '@xterm/addon-search';
 import { SerializeAddon } from '@xterm/addon-serialize';
@@ -23,8 +22,10 @@ import {
 import { classifyClipboardKey } from './clipboard-keys.ts';
 import { classifyCommandNavKey } from './command-nav-keys.ts';
 import { isEditRedoKey } from './edit-redo-keys.ts';
+import { fitViewport } from './fit-viewport.ts';
 import { type KeyEvent, classifyKey } from './keys.ts';
 import { extractOsc52Writes } from './osc52.ts';
+import { followPrompt } from './prompt-hint.ts';
 import { type TerminalTypeahead, TypeaheadQueue } from './typeahead.ts';
 import type { TerminalStream } from './types.ts';
 
@@ -41,12 +42,17 @@ const ANSI_GREY = '\x1b[90m';
 const ANSI_DIM = '\x1b[2m';
 const ANSI_DIM_OFF = '\x1b[22m';
 const ANSI_RESET = '\x1b[0m';
-const PROMPT = `${ANSI_GREY}> ${ANSI_RESET}`;
-const PROMPT_CELLS = 2;
+const PROMPT_TEXT = '> ';
+const PROMPT = `${ANSI_GREY}${PROMPT_TEXT}${ANSI_RESET}`;
+const PROMPT_CELLS = PROMPT_TEXT.length;
 const CURSOR_RIGHT = '\x1b[C';
 const CURSOR_UP = '\x1b[A';
 const CURSOR_DOWN = '\x1b[B';
 const CLEAR_TO_EOL = '\x1b[K';
+// Redrawing starts in column one. CUP/HVP to that column and standalone
+// erase or styling sequences leave it available for the prompt.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI sequences start with ESC.
+const PROMPT_COLUMN = /^(?:\x1b\[(?:\d*(?:;[01]?)?[Hf]|[01]?G|[0-3]?[JK]|[\d;:]*m))*$/u;
 const HIDE_CURSOR = '\x1b[?25l';
 const SHOW_CURSOR = '\x1b[?25h';
 const SEARCH_DECORATIONS = {
@@ -372,20 +378,22 @@ export interface RiftyTerminalOptions {
    * fresh terminal instance reprints it.
    */
   banner?: string;
+  /** Host decoration spanning the empty input prompt and blank rows below it. */
+  promptHint?: HTMLElement;
   /** Called when xterm scrolls the viewport. */
   onViewportChange?(line: number): void;
   /** Called when command block markers are added or updated. */
   onCommandBlocksChange?(blocks: readonly TerminalCommandBlock[]): void;
   /** xterm theme override. Defaults to rifty's dark console palette. */
   theme?: ITheme;
-  /** xterm font family override. */
   fontFamily?: string;
-  /** xterm font size override. Defaults to 13. */
   fontSize?: number;
+  /** Extra CSS pixels per cell, optionally based on the mount width. */
+  letterSpacing?: number | ((width: number) => number);
   /** xterm line-height multiplier override (e.g. 19/12). Defaults to xterm's 1. */
   lineHeight?: number;
-  /** xterm cursor style override. */
   cursorStyle?: ITerminalOptions['cursorStyle'];
+  cursorInactiveStyle?: ITerminalOptions['cursorInactiveStyle'];
   /** xterm macOS Option-as-Meta. Defaults to false. */
   macOptionIsMeta?: boolean;
   /** xterm screen reader mode. Defaults to false. */
@@ -412,19 +420,10 @@ export interface RiftyTerminalOptions {
   serialize?: boolean;
 }
 
-/**
- * Thin line-mode wrapper over xterm.js. Keeps history (up/down arrows),
- * echoes typed characters, emits one full line per Enter to `onInput`,
- * and emits `SIGINT` on Ctrl+C via `onSignal`.
- *
- * Framework-agnostic: knows nothing about Solid/React/etc.
- *
- * Construction does not touch the DOM — only {@link mount} does. This
- * keeps the class testable in a plain Node environment.
- */
+/** Line editing over xterm.js. Only {@link mount} needs a DOM. */
 export class RiftyTerminal {
   private readonly term: Terminal;
-  private fit: FitAddon | null = null;
+  private fit: ReturnType<typeof fitViewport> | null = null;
   /** Set once the onboarding banner has printed (first mount); never reprinted. */
   private bannerPrinted = false;
   private readonly opts: RiftyTerminalOptions;
@@ -474,12 +473,14 @@ export class RiftyTerminal {
       cursorBlink: true,
       fontFamily: opts.fontFamily ?? 'ui-monospace, "SF Mono", Menlo, monospace',
       fontSize: opts.fontSize ?? 13,
+      letterSpacing: typeof opts.letterSpacing === 'number' ? opts.letterSpacing : 0,
       lineHeight: opts.lineHeight ?? 1,
       theme: opts.theme ?? { background: '#0f1115', foreground: '#e6e6e6' },
       convertEol: true,
       minimumContrastRatio: opts.minimumContrastRatio ?? 4.5,
       screenReaderMode: opts.screenReaderMode,
       cursorStyle: opts.cursorStyle,
+      cursorInactiveStyle: opts.cursorInactiveStyle ?? 'outline',
       macOptionIsMeta: opts.macOptionIsMeta,
       ignoreBracketedPasteMode: true,
       linkHandler: createOsc8LinkHandler(opts.webLinks),
@@ -535,8 +536,18 @@ export class RiftyTerminal {
 
   mount(element: HTMLElement): void {
     this.term.open(element);
-    this.fit = new FitAddon();
-    this.term.loadAddon(this.fit);
+    this.fit = fitViewport(this.term, this.opts.letterSpacing, () => this.remeasureFontOnLoad());
+    this.disposables.push(this.fit);
+    if (this.opts.promptHint) {
+      this.disposables.push(
+        followPrompt(
+          this.term,
+          this.opts.promptHint,
+          PROMPT_TEXT,
+          () => this.promptActive && !this.buffer && !this.reverseSearch && !this.suggestion,
+        ),
+      );
+    }
     this.loadWebglAddon();
     this.fit.fit();
     this.remeasureFontOnLoad();
@@ -544,9 +555,7 @@ export class RiftyTerminal {
       this.resizeObserver = new ResizeObserver(() => this.fit?.fit());
       this.resizeObserver.observe(element);
     }
-    // Onboarding banner once, before the first prompt (host owns the copy). Not
-    // reprinted on `clear`; a fresh instance reprints. writePrompt's leading
-    // `\r\n` separates it from the prompt, so the banner carries no trailing one.
+    // Print the banner once. The first prompt supplies a missing line break.
     if (this.opts.banner && !this.bannerPrinted) {
       this.term.write(this.opts.banner);
       this.atLineStart = /[\n\r]$/.test(this.opts.banner);
@@ -555,7 +564,7 @@ export class RiftyTerminal {
     this.writePrompt();
   }
 
-  // open() can measure a fallback font. Reassigning fontFamily forces a new glyph measurement.
+  // Opening or resizing may measure a fallback before the chosen face has loaded.
   private remeasureFontOnLoad(): void {
     const fonts = globalThis.document?.fonts;
     if (!fonts?.ready) return;
@@ -563,8 +572,7 @@ export class RiftyTerminal {
       if (this.disposed) return;
       const family = this.term.options.fontFamily;
       if (family) {
-        // Toggle to a different-but-equivalent value and back so the change
-        // fires even if the options proxy guards against equal assignments.
+        // Equal assignments don't force glyph measurement.
         this.term.options.fontFamily = `${family}, monospace`;
         this.term.options.fontFamily = family;
       }
@@ -660,11 +668,7 @@ export class RiftyTerminal {
     return this.requireSerializeAddon().serializeAsHTML(options);
   }
 
-  /**
-   * Stable test/debug text snapshot of the terminal scrollback. Prefer this over
-   * renderer DOM internals such as `.xterm-rows`, which are absent with canvas
-   * or WebGL renderers.
-   */
+  /** Scrollback text independent of renderer (DOM, canvas or WebGL). */
   snapshotBuffer(options: TerminalSerializeOptions = { excludeModes: true }): string {
     return this.serializeText(options);
   }
@@ -905,8 +909,9 @@ export class RiftyTerminal {
     this.suggestion = null;
     this.term.write(cursorMoveByOffset(buffer, cursorPos, 0, this.term.cols));
     this.term.write(clearWrappedInputRegion(buffer, this.term.cols));
-    this.term.write(text);
-    if (!endedAtLineStart) this.term.write('\r\n');
+    // The input starts after the prompt. Async output replaces both, even on blank lines.
+    this.term.write(`\r${CLEAR_TO_EOL}${text}`);
+    if (!endedAtLineStart && !PROMPT_COLUMN.test(text)) this.term.write('\r\n');
     this.term.write(`${PROMPT}${this.renderInputBuffer(buffer)}`);
     const tail = buffer.slice(cursorPos);
     if (tail.length > 0) this.term.write(cursorLeft(cellWidth(tail)));
