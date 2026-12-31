@@ -188,8 +188,11 @@ require('node:http').createServer((q, s) => {
       `,
     );
     expect(observed.served).toBeGreaterThan(3);
-    // 0 of N lost, or the report says so.
-    expect(observed.unflushed ? [] : observed.lost).toEqual([]);
+    // Each write is done before its answer: nothing is in flight to cut.
+    expect({ unflushed: observed.unflushed, lost: observed.lost }).toEqual({
+      unflushed: false,
+      lost: [],
+    });
   });
 
 // A writer on the guest's own timer, each turn: what the page saw it write is on disk.
@@ -650,6 +653,87 @@ require('node:http').createServer((q, s) => {
   expect(observed.later).toBe(observed.disk);
 });
 
+test('stopResident(): a program that only reads without a pause is ended at its bound too, and reported', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  // A write may follow any read (a copy, a pipeline), so a read in flight at the bound is a chain cut there.
+  const observed = await inPage<{ report: unknown; ms: number }>(
+    page,
+    'kit-stop-reads',
+    `const fs = require('node:fs');
+(function read() { fs.stat('/res/node_modules/w/cli.js', read); })();
+require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT});`,
+    `
+    await start();
+    const called = performance.now();
+    const report = await sandbox.stopResident();
+    return { report, ms: performance.now() - called };
+    `,
+  );
+  expect(observed.report).toEqual({ unflushedWrites: true, resident: null });
+  expect(observed.ms).toBeGreaterThanOrEqual(RESTART_LIVENESS_TIMEOUT_MS);
+  expect(observed.ms).toBeLessThan(RESTART_FLUSH_TIMEOUT_MS / 2);
+});
+
+// The Worker is stopped once, asked twice: the disposal's own stop and flush tell what the first death was.
+for (const [kind, go, files, unflushedWrites] of [
+  [
+    'its chain of writes lands whole',
+    "(async () => { for (let i = 0; i < 200; i++) await fs.promises.writeFile('/res/out/' + i + '.txt', String(i)); })();",
+    200,
+    false,
+  ],
+  [
+    'a program ended at its bound is reported',
+    "(function next() { fs.writeFile('/res/out/n.txt', 'n', next); })();",
+    1,
+    true,
+  ],
+] as const)
+  test(`dispose() over a restart() that waits for its flush: ${kind}`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto('/no-coi-harness.html');
+    const namespace = `kit-stop-twice-${files}`;
+    const observed = await inPage<unknown>(
+      page,
+      namespace,
+      `const fs = require('node:fs');
+fs.mkdirSync('/res/out', { recursive: true });
+require('node:http').createServer((q, s) => {
+  if (q.url !== '/go') return s.end('ok');
+  ${go}
+  s.end('going');
+}).listen(${PORT});`,
+      `
+      await start();
+      ${client(`${namespace}-client`)}
+      await hold(2000);
+      if ((await client.ask("console.log(JSON.stringify(await (await fetch('http://127.0.0.1:${PORT}/go')).text()))")) !== 'going')
+        throw new Error('not going');
+      const stopped = new Promise((resolve) => sandbox.runtime.on((event) => { if (event.type === 'ports' && event.ports.length === 0) resolve(); }));
+      let restarted = 'waits';
+      const restarting = sandbox.restart({ preview: { src: '' } }).then(() => 'restarted', (error) => error.message).then((end) => (restarted = end));
+      await stopped;
+      const before = restarted;
+      const report = await sandbox.dispose();
+      const cut = await restarting;
+      void client.dispose();
+      const again = await open();
+      const files = (await again.fs.readdir('/res/out')).length;
+      await again.dispose();
+      return { before, cut, report, files };
+      `,
+    );
+    expect(observed).toEqual({
+      before: 'waits',
+      cut: 'Sandbox was disposed during restart',
+      report: { unflushedWrites },
+      files,
+    });
+  });
+
 test('stopResident(): a chain longer than its bound, slow storage, is cut there, and reported', async ({
   page,
 }) => {
@@ -938,6 +1022,8 @@ const http = require('node:http');
 const { spawn, spawnSync, exec, execSync, fork } = require('node:child_process');
 const { Worker } = require('node:worker_threads');
 const seen = (globalThis.seen = {});
+const heard = [];
+for (const event of ['exit', 'beforeExit']) process.on(event, () => heard.push(event));
 // Each way out, tried by the dead program; one that neither throws nor settles within 1 s is \`pending\`.
 const tried = async ([name, way]) => {
   try {
@@ -990,6 +1076,9 @@ http.createServer((q, s) => {
       'BroadcastChannel new': () => new BroadcastChannel('leak').postMessage('leak'),
       'BroadcastChannel open': () => channel.postMessage('leak'),
     }).map(tried));
+    // The stop's death is a killed process's: no listener hears it. The browser's names stay hidden past it.
+    seen.heard = heard.join();
+    seen.names = [typeof postMessage, typeof XMLHttpRequest, typeof indexedDB, typeof self].join();
     // Its own end, last.
     for (const way of Object.entries({
       exit: () => process.exit(7),
@@ -1153,6 +1242,8 @@ http.createServer((q, s) => {
       'BroadcastChannel new': 'RIFTY_PROCESS_EXIT',
       'BroadcastChannel open':
         "InvalidStateError: Failed to execute 'postMessage' on 'BroadcastChannel': Channel is closed",
+      heard: '',
+      names: 'undefined,undefined,undefined,undefined',
       exit: 'RIFTY_PROCESS_EXIT',
       reallyExit: 'RIFTY_PROCESS_EXIT',
       'kill self': 'RIFTY_PROCESS_EXIT',

@@ -206,7 +206,8 @@ project.run('npm run dev');
 
 `ports` holds all that are open now, on each change, and each `previewUrl` is routed by then. It is empty after a
 restart, `stopResident()`, `dispose()` or the program's end; on OPFS storage the flush's wait already holds only a
-child process's (the program's ports go at its stop, ADR-0697; one it binds in the wait is told, and goes at its death). Subscribe before the program starts: there is no
+child process's (the program's ports go at its stop, ADR-0697; one it binds in the wait is told, and goes at its death;
+beside a project command nothing goes before the end). Subscribe before the program starts: there is no
 replay. Where `startBin` refuses for want of a preview, the event does not come; where
 `toolchain.dev-hmr` is `degraded` (no Service Worker controls the page) it comes, and its URL does not load.
 Edit its files meanwhile through `project.fs` or `sandbox.fs`: a dev server updates the page.
@@ -742,8 +743,8 @@ Worker holds to reach disk, writes no flush covered yet included (`runtime.write
 running resident bin's, one whose `fsync` returned), and only then replace the Worker.
 Two bounds, both counted from the call: the Worker must answer within 1 s (one stuck in synchronous code, `while (true) {}`, or
 still loading its program for a waiting `eval`, is replaced then), and its files get at
-most 30 s in total. `unflushedWrites` is `true` when either bound runs out, the program still writes 1 s
-after its stop (below), storage
+most 30 s in total. `unflushedWrites` is `true` when either bound runs out, the program still has fs calls
+in flight 1 s after its stop (below; reads too), storage
 reports a failed write, a project command runs at the call (also one that ends cleanly meanwhile, everything
 on disk: what runs beside it is not stopped, backlog `restart-loses-writes-after-flush-answer`), a `startBin` launch
 owns the Worker, or the Worker crashed or ended with its bin (`exit` with `reason: 'error'` or
@@ -767,15 +768,15 @@ its death and is served and told in `ports` (backlog `flush-wait-serves-sibling-
 spawns starts (one that asks the fs waits unanswered), its own exit or throw ends it as Node's,
 `'exit'` listeners run; a `runBin` that ends in the wait rejects `WorkerTerminated` all the same,
 its writes saved). The program is given up to 1 s, from when its Worker takes the stop, to finish what
-it began; one still writing then is ended where it stands: what it had written is saved, the rest is not, and
-`unflushedWrites` is `true`. No event tells of the wait but `ports`. From then
+it began; one with an fs call still in flight then is ended where it stands: what it had written is
+saved, the rest is not, and `unflushedWrites` is `true` (also of a program that only reads: a write may
+follow a read). `toolchain.install`, `open` and `applySnapshot` are not waited for as a chain: they end
+at the first check, what they wrote is saved. No event tells of the wait but `ports`. From then
 on it writes nothing (a later call does not return), binds and sends nothing; its child
 processes hear its end as a killed parent's (their input ends, one IPC `disconnect`); a call still pending rejects with `WorkerTerminated`, never with a result its
-end made. Its child processes are not ended until the Worker is: during the wait a child still
-serves, sends and binds (its server answers other realms, its requests go out, a new `listen`
-holds its port; backlog `flush-wait-serves-sibling-realms`); a child's write past
-the stop waits, unanswered, until the Worker ends (a page busy past the 30 s total bound: it fails
-30 s in, `child filesystem transport failed (504)`), and lands nothing. With the flush's answer the
+end made. Its child processes are not ended until the Worker is: during the wait a child runs on, its
+server answers other realms and holds its port (backlog `flush-wait-serves-sibling-realms`); a child's write past
+the stop gets no answer and lands nothing. With the flush's answer the
 Worker ends itself and frees the storage for the next one, or, with a write or a read under way, is
 terminated.
 

@@ -94,7 +94,8 @@ Mechanism sweep: no new coordination mechanism. Guest death is ADR-0651's; the s
 - A guest's loop of host promises (digests back to back) holds the stop's message until it yields: the stop
   is when the Worker takes it; what ran before it is flushed.
 - The owner's hooks are close, abort and end calls that do not throw; the net's end runs before
-  `guestDied()`, not as a hook. One that throws: the stop answers its error, unflushed, terminated.
+  `guestDied()`, not as a hook. One that throws at the stop: the stop answers its error; at the death: the
+  flush does. Either way unflushed, terminated.
 - Two rows whose premise was the guest's own loop or timer holding the flush moved to the host clock at the
   native OPFS boundary, same assertions.
 - What would remove this use of the border: the program in a realm apart from the store's; the page would
