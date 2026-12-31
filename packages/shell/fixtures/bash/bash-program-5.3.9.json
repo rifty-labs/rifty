@@ -812,5 +812,12 @@
     "files": {
       "f": "new\n"
     }
+  },
+  "[\"bash\",\"-c\",\"echo *.no; env | grep ^BASHOPTS=\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/home/u\",\"SHELLOPTS\":\"privileged\",\"BASHOPTS\":\"nullglob:histappend\"},{}]": {
+    "stdout": "*.no\nBASHOPTS=checkwinsize:cmdhist:complete_fullquote:extquote:force_fignore:globasciiranges:globskipdots:hostcomplete:interactive_comments:patsub_replacement:progcomp:promptvars:sourcepath\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {}
   }
 }

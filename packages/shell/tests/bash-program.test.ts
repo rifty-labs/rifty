@@ -306,6 +306,11 @@ const inherited: [Record<string, string>, string[], Files?][] = [
   [{}, ['--noprofile', '-lc', 'export BASHOPTS; env | grep ^BASHOPTS=']],
   [{ SHELLOPTS: 'errexit' }, ['./s'], { s: 'false; echo late' }],
   [{ SHELLOPTS: 'bogus' }, ['./s'], { s: 'echo in' }],
+  // `privileged`: bash reads no `BASHOPTS`.
+  [
+    { SHELLOPTS: 'privileged', BASHOPTS: 'nullglob:histappend' },
+    ['-c', 'echo *.no; env | grep ^BASHOPTS='],
+  ],
   // What an interactive bash exports: nothing here acts on it, a nested bash has it too.
   ...(
     [
