@@ -2,8 +2,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import relaunch from '../../tools/node-parity-runner/cases/child_process/relaunch-argv0.case.ts';
+import turnsDepth from '../../tools/node-parity-runner/cases/modules/import-turns-depth.case.ts';
+import pluginOrder from '../../tools/node-parity-runner/cases/modules/main-hook-plugin-order.case.ts';
 import minified from '../../tools/node-parity-runner/cases/modules/minified-esm-forms.case.ts';
 import compileEsm from '../../tools/node-parity-runner/cases/modules/module-compile-esm.case.ts';
 import runMain from '../../tools/node-parity-runner/cases/modules/module-run-main.case.ts';
@@ -23,7 +25,15 @@ const PROGRAMS = {
   'compile-esm': { entry: 'compile.cjs', case: compileEsm, root: '' },
 } as const;
 
-const filesOf = ({ entry, case: parity, root }: (typeof PROGRAMS)[keyof typeof PROGRAMS]) => {
+/** The order of promise jobs and tasks: the browser's queues, not the Node host's. */
+const TURNS = {
+  'plugin-order': { entry: 'plugin-order.cjs', case: pluginOrder, root: 'project/' },
+  'turns-depth': { entry: 'turns-depth.cjs', case: turnsDepth, root: 'project/' },
+} as const;
+
+type Program = (typeof PROGRAMS)[keyof typeof PROGRAMS] | (typeof TURNS)[keyof typeof TURNS];
+
+const filesOf = ({ entry, case: parity, root }: Program) => {
   const files: Record<string, string> = 'setup' in parity ? parity.setup.files : {};
   return {
     ...Object.fromEntries(
@@ -48,16 +58,15 @@ function liveNode(files: Record<string, string>, entry: string): string {
   }
 }
 
-test('programs typed in the terminal print what Node prints', async ({ page }) => {
-  test.setTimeout(120_000);
+async function typedPrograms(
+  page: Page,
+  workspaceId: string,
+  programs: Readonly<Record<string, Program>>,
+): Promise<void> {
   await gotoHarness(page);
-  await bootOwner(page, {
-    workspaceId: 'node-program-parity',
-    template: 'hidden-empty',
-    persistence: 'ephemeral',
-  });
+  await bootOwner(page, { workspaceId, template: 'hidden-empty', persistence: 'ephemeral' });
   try {
-    for (const [name, program] of Object.entries(PROGRAMS)) {
+    for (const [name, program] of Object.entries(programs)) {
       const files = filesOf(program);
       for (const [path, body] of Object.entries(files)) {
         await writeOwnerFile(page, `/scratch/${path}`, body);
@@ -70,4 +79,14 @@ test('programs typed in the terminal print what Node prints', async ({ page }) =
   } finally {
     await closeOwner(page);
   }
+}
+
+test('programs typed in the terminal print what Node prints', async ({ page }) => {
+  test.setTimeout(120_000);
+  await typedPrograms(page, 'node-program-parity', PROGRAMS);
+});
+
+test('an import() a preload starts runs in the turn Node runs it', async ({ page }) => {
+  test.setTimeout(120_000);
+  await typedPrograms(page, 'node-program-turns', TURNS);
 });
