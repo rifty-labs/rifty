@@ -16,7 +16,7 @@
 import { createHook } from 'node:async_hooks';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { replicaRetry } from './fs-sync.ts';
-import { OpfsDrainScheduler } from './opfs-drain-scheduler.ts';
+import { type DrainTimers, OpfsDrainScheduler } from './opfs-drain-scheduler.ts';
 import { OpfsReplicaStore } from './opfs-replica-store.ts';
 import { OpfsFsSync, type PairedAsyncSurface } from './opfs-sync.ts';
 
@@ -219,12 +219,13 @@ const mounted: OpfsFsSync[] = [];
 async function mount(
   files: Map<string, Uint8Array<ArrayBuffer>>,
   landing?: () => Promise<void>,
+  timers: DrainTimers = INERT,
 ): Promise<OpfsFsSync> {
   const { store, images } = await OpfsReplicaStore.open(nativeOpfs(files, landing));
   const fs = new OpfsFsSync(nativeOpfs(files), replicaSurface, {
     replica: store,
     initialImage: images,
-    timers: INERT,
+    timers,
   });
   mounted.push(fs);
   return fs;
@@ -508,7 +509,7 @@ it('replica: a refused rename, then a refused synced chmod of its target: the la
 });
 
 /** Per-file: a disk of paths (a directory's value is `dir`), and a mount over it. `landing`: what a write waits for. */
-function perFile(timers?: typeof INERT, landing: () => Promise<void> = async () => {}) {
+function perFile(timers?: DrainTimers, landing: () => Promise<void> = async () => {}) {
   const disk = new Map<string, string>();
   const remove = async (path: string) => {
     for (const key of [...disk.keys()])
@@ -583,6 +584,12 @@ it('per-file renameSync of a directory queued behind a timed-out write is no los
   await fs.fence();
   expect((await fs.flush()).failures).toEqual([]);
 });
+
+const seeded = async (fs: OpfsFsSync) => {
+  fs.mkdirSync('/d');
+  fs.writeFileSync('/d/f', bytes);
+  await fs.flush();
+};
 
 const PER_FILE_CALLS: Record<string, (fs: OpfsFsSync) => void> = {
   mkdirSync: (fs) => fs.mkdirSync('/d/m'),
@@ -704,6 +711,55 @@ it('per-file: a write whose surface throws in the call is one failure of its pat
   expect((await fs.flush()).failures).toEqual([]);
 });
 
+for (const layout of ['per-file', 'replica'])
+  it(
+    `${layout} writeFileSync behind an op that timed out, at every distance from the end of the stack: flush answers while that op still hangs`,
+    {
+      timeout: 120_000,
+    },
+    async () => {
+      let judged = 0;
+      await sweep(
+        async () => {
+          let hangs = false;
+          let land = () => {};
+          const landing = new Promise<void>((resolve) => {
+            land = resolve;
+          });
+          const wait = async () => (hangs ? landing : undefined);
+          let expire = () => {};
+          const timers = {
+            ...INERT,
+            setTimeout: (run: () => void) => {
+              expire = run;
+              return INERT.setTimeout();
+            },
+          };
+          const fs =
+            layout === 'replica' ? await mount(new Map(), wait, timers) : perFile(timers, wait).fs;
+          await seeded(fs);
+          hangs = true;
+          fs.writeFileSync('/d/f', new Uint8Array([8]));
+          const first = fs.flush();
+          expire(); // its own watchdog, the last armed
+          await first;
+          return { fs, land };
+        },
+        ({ fs }) => fs.writeFileSync('/d/f', new Uint8Array([9])),
+        async ({ fs, land }, trial) => {
+          const flushed = await within(fs.flush(), 1_000);
+          if (flushed === 'hang') throw new Error(`flush never settles; threw ${site(trial)}`);
+          expect(flushed.value.total).toBeGreaterThan(0);
+          judged += 1;
+          land();
+          await fs.fence();
+        },
+      );
+      expect(judged).toBeGreaterThan(0);
+      expect(met('OpfsDrainScheduler.enqueue')).toBe(true);
+    },
+  );
+
 const BARRIERS: Record<string, (fs: OpfsFsSync) => Promise<unknown>> = {
   flush: (fs) => fs.flush(),
   fence: (fs) => fs.fence(),
@@ -802,12 +858,13 @@ it(
   },
 );
 
-/** Runs `call` once, with less than 64 KB of stack left and more than half of that. */
-function near(call: () => void): void {
-  const left = new Array<number>(8_192).fill(0);
+/** Runs `call` once, with less than `kb` KB of stack left and more than it less a frame. */
+function near(kb: number, call: () => void): void {
+  const left = new Array<number>(kb * 128).fill(0);
+  const take = () => {};
   const fits = () => {
     try {
-      Reflect.apply(() => {}, undefined, left);
+      Reflect.apply(take, undefined, left);
       return true;
     } catch {
       return false;
@@ -835,70 +892,196 @@ function madeBy(call: () => void): string[] {
  * Why no rejection of the drain's is left unhandled at the end of the stack, whatever the frames measure
  * there: a handler attached where a promise was just rejected may not fit, nor may Node's note that it
  * was attached, and the sweeps meet that in some runs only. So there the drain makes no promise at all.
+ * Counted by Node's own hook, which only watches; the same call unwatched must end the same.
  */
-it('near the end of the stack no mutation makes a promise or a timer: what it asks for runs from a microtask, and is saved', async () => {
-  for (const [name, call] of Object.entries(REPLICA_CALLS)) {
-    const files = new Map<string, Uint8Array<ArrayBuffer>>();
-    const fs = await mount(files);
-    fs.mkdirSync('/d');
-    fs.writeFileSync('/d/f', bytes);
-    await fs.flush();
-    let made: string[] = ['not called'];
-    near(() => {
-      made = madeBy(() => call(fs));
-    });
-    expect(made, `replica ${name}`).toEqual([]);
-    expect((await fs.flush()).total).toBe(0);
-    expect(same(fs, await mount(new Map(files))), `replica ${name}`).toBe(true);
-  }
-  for (const [name, call] of Object.entries(PER_FILE_CALLS)) {
-    const make = async () => {
-      const subject = perFile();
-      subject.fs.mkdirSync('/d');
-      subject.fs.writeFileSync('/d/f', bytes);
-      await subject.fs.flush();
-      return subject;
-    };
-    const roomy = await make();
-    expect(
-      madeBy(() => call(roomy.fs)),
-      `per-file ${name}, with room`,
-    ).toContain('Timeout');
-    const subject = await make();
-    let made: string[] = ['not called'];
-    near(() => {
-      made = madeBy(() => call(subject.fs));
-    });
-    expect(made, `per-file ${name}`).toEqual([]);
-    expect((await subject.fs.flush()).total).toBe(0);
-    expect(saved(subject), `per-file ${name}`).toBe(true);
-  }
-});
+for (const warm of [0, 300])
+  it(`near the end of the stack no mutation makes a promise or a timer, after ${warm} calls with room: a microtask runs what it asks for, and saves it`, async () => {
+    for (const [name, call] of Object.entries(REPLICA_CALLS)) {
+      for (let index = 0; index < warm / 10; index += 1) {
+        const fs = await mount(new Map());
+        await seeded(fs);
+        call(fs);
+        await fs.flush();
+      }
+      for (const watched of [true, false]) {
+        const files = new Map<string, Uint8Array<ArrayBuffer>>();
+        const fs = await mount(files);
+        await seeded(fs);
+        let made: string[] = ['not called'];
+        near(64, () => {
+          made = [];
+          if (watched) made = madeBy(() => call(fs));
+          else call(fs);
+        });
+        expect(made, `replica ${name}`).toEqual([]);
+        expect((await fs.flush()).total).toBe(0);
+        expect(same(fs, await mount(new Map(files))), `replica ${name}`).toBe(true);
+      }
+    }
+    for (const [name, call] of Object.entries(PER_FILE_CALLS)) {
+      const roomy = perFile();
+      await seeded(roomy.fs);
+      expect(
+        madeBy(() => call(roomy.fs)),
+        `per-file ${name}, with room`,
+      ).toContain('Timeout');
+      for (let index = 0; index < warm; index += 1) {
+        const { fs } = perFile(INERT);
+        await seeded(fs);
+        call(fs);
+        await fs.flush();
+      }
+      for (const watched of [true, false]) {
+        const subject = perFile();
+        await seeded(subject.fs);
+        let made: string[] = ['not called'];
+        near(64, () => {
+          made = [];
+          if (watched) made = madeBy(() => call(subject.fs));
+          else call(subject.fs);
+        });
+        expect(made, `per-file ${name}`).toEqual([]);
+        expect((await subject.fs.flush()).total).toBe(0);
+        expect(saved(subject), `per-file ${name}`).toBe(true);
+      }
+    }
+  });
 
 it('near the end of the stack a barrier starts nothing there: its batch is a microtask later, a fence makes one promise, an fsync one more, no timer', async () => {
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
   const fs = await mount(files);
   fs.writeFileSync('/x', bytes);
   let made: string[] = [];
-  let fence = Promise.reject<void>(new Error('not called'));
-  fence.catch(() => {});
-  near(() => {
+  let answer: Promise<void> | undefined;
+  near(64, () => {
     made = madeBy(() => {
-      fence = fs.fence();
+      answer = fs.fence();
     });
   });
   expect(made).toEqual(['PROMISE']);
-  await fence;
+  await answer;
   expect(same(fs, await mount(new Map(files)))).toBe(true);
   // An fsync that waits for the drain: nothing in it can be rejected there.
   const { fs: other } = perFile(INERT);
   other.writeFileSync('/x', bytes);
-  let synced: Promise<void> | undefined;
-  near(() => {
+  near(64, () => {
     made = madeBy(() => {
-      synced = other.syncFile('/x');
+      answer = other.syncFile('/x');
     });
   });
   expect(made).toEqual(['PROMISE', 'PROMISE']);
-  await synced;
+  await answer;
+});
+
+/** The compiler alone takes some 40 KB: a drain that started them here would end them as failures. */
+it('32 KB from the end of the stack a task and a batch that never ran before are not started there, and succeed', async () => {
+  const ran: string[] = [];
+  const failed: unknown[] = [];
+  const hooks = {
+    onTimeout: () => {},
+    onFailure: (_operations: unknown, error: unknown) => void failed.push(error),
+  };
+  const drains = (task: () => Promise<void>, batch: () => Promise<void>) => {
+    const files = new OpfsDrainScheduler(hooks, undefined, undefined, INERT);
+    const replica = new OpfsDrainScheduler(hooks, undefined, batch, INERT);
+    replica.enqueue('write', ['/x']);
+    let barrier: Promise<void> | undefined;
+    return {
+      hand: () => {
+        files.enqueue('write', ['/x'], task);
+        barrier = replica.settledBarrier();
+      },
+      landed: () => Promise.all([barrier, files.settledBarrier()]),
+    };
+  };
+  // Every function of the drain's runs before, on another task and batch.
+  const other = drains(
+    async () => {},
+    async () => {},
+  );
+  near(200, other.hand);
+  await other.landed();
+  const first = drains(
+    async () => void ran.push('task'),
+    async () => void ran.push('batch'),
+  );
+  near(32, first.hand);
+  expect(ran).toEqual([]);
+  await first.landed();
+  expect(failed).toEqual([]);
+  expect(ran.sort()).toEqual(['batch', 'task']);
+});
+
+/** ADR-0358: an op whose start waits for the microtask keeps its place before what comes after it. */
+it('per-file: calls near the end of the stack, then calls with room in the same turn, reach the disk in the order with room', async () => {
+  const run = async (first: (call: () => void) => void) => {
+    const calls: string[] = [];
+    const surface: PairedAsyncSurface = {
+      readFile: () => Promise.reject(new Error('not read here')),
+      writeFile: async (path, data) => void calls.push(`write ${path} ${data[0]}`),
+      rm: async (path) => void calls.push(`rm ${path}`),
+    };
+    const directory = (at: string): unknown => ({
+      getDirectoryHandle: async (name: string, options?: { create?: boolean }) => {
+        if (options?.create) calls.push(`mkdir ${at}/${name}`);
+        return directory(`${at}/${name}`);
+      },
+      removeEntry: async (name: string) => void calls.push(`rm ${at}/${name}`),
+    });
+    const fs = new OpfsFsSync(directory('') as FileSystemDirectoryHandle, surface, {
+      timers: INERT,
+    });
+    mounted.push(fs);
+    first(() => {
+      fs.mkdirSync('/d');
+      fs.writeFileSync('/d/x', new Uint8Array([1]));
+      fs.writeFileSync('/y', new Uint8Array([1]));
+    });
+    fs.writeFileSync('/d/x', new Uint8Array([2]));
+    fs.writeFileSync('/y', new Uint8Array([2]));
+    fs.rmSync('/d', { recursive: true });
+    let landed: string[] = [];
+    const fence = fs.fence().then(() => {
+      landed = [...calls];
+    });
+    fs.mkdirSync('/d');
+    await fence;
+    await fs.flush();
+    return { landed, calls };
+  };
+  const roomy = await run((call) => call());
+  const deferred = await run((call) => near(64, call));
+  /** The order of the ops of one path and of those above it; unrelated ones drain side by side. */
+  const under = (calls: readonly string[], root: string) =>
+    calls.filter((call) => call.split(' ')[1]?.startsWith(root));
+  for (const root of ['/d', '/y'])
+    expect(under(deferred.calls, root)).toEqual(under(roomy.calls, root));
+  expect(under(deferred.calls, '/y')).toEqual(['write /y 1', 'write /y 2']);
+  expect(under(deferred.calls, '/d')).toEqual([
+    'mkdir /d',
+    'write /d/x 1',
+    'write /d/x 2',
+    'rm /d',
+    'mkdir /d',
+  ]);
+  // The fence covers every op before it, the ones that waited for the microtask included.
+  for (const call of ['write /y 2', 'rm /d']) expect(deferred.landed).toContain(call);
+});
+
+it('replica: a write near the end of the stack, then one with room of the same path and a barrier in the same turn: one batch, the later bytes', async () => {
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  const fs = await mount(files);
+  await seeded(fs);
+  near(64, () => fs.writeFileSync('/x', new Uint8Array([1])));
+  fs.writeFileSync('/x', new Uint8Array([2]));
+  await fs.fence();
+  expect((await mount(new Map(files))).readFileBytesSync('/x')).toEqual(new Uint8Array([2]));
+  // The barrier near the end: what is written after it in the turn is saved too, never out of order.
+  let fence: Promise<void> | undefined;
+  fs.writeFileSync('/x', new Uint8Array([3]));
+  near(64, () => {
+    fence = fs.fence();
+  });
+  await fence;
+  expect((await mount(new Map(files))).readFileBytesSync('/x')).toEqual(new Uint8Array([3]));
 });

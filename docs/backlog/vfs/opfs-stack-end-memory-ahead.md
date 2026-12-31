@@ -26,6 +26,8 @@ a fresh mount each, `main` `2140baaddc` → #2218.
    before: other orders leave up to 51 for a call (`main` up to 130, and more than here for each). Where: the table below.
 2. **Per-file: several lost ops in a row are one failure at `/`** (which ones is not known). It answers for every
    path and nothing ends it before a reopen. The replica's next batch writes the whole tree and ends it.
+3. **`closeAll()` at the end of the stack**, as on `main`: `OpfsReplicaStore.closeAfter` composes promises there with no
+   handler (`opfs-replica-store.ts`, by reading); a rejection would leave the writer's lock until the realm ends.
 
 Probe 2026-12-31, Node v24.16.0, vitest `--project unit`, main `14f2e6d2cf`, interpreted code (each function
 compiled at the bottom of the stack first), `OpfsFsSync` replica over a stub store; each call once at every

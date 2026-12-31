@@ -106,14 +106,16 @@ const REPLICA_GATHER_MAX_BYTES = 16 * 1024 * 1024;
 const HostPromise = Promise;
 /** Its `then` runs a callback at the bottom of the stack, and rejects nothing where it is called. */
 const TURN = HostPromise.resolve();
-/** 128 KB of stack, as arguments of one call. */
+const { apply } = Reflect;
+/** 128 KB of stack, as arguments of one call. A first start, compiled on the way, takes 40–48 KB in Node (of
+ * 984) and in a Chromium Worker (of 496). */
 const ROOM: readonly number[] = new Array<number>(16_384).fill(0);
 const take = () => {};
 /** Whether the caller's stack has room for all a start runs, the compiler and the host's rejection notes
  * included (E07). Without it a start waits for a turn: nothing is refused. */
 function hasRoom(): boolean {
   try {
-    Reflect.apply(take, undefined, ROOM);
+    apply(take, undefined, ROOM);
     return true;
   } catch {
     return false;
@@ -362,8 +364,10 @@ export class OpfsDrainScheduler {
       result: null,
     };
     // Never admitted inside the caller's mutation on the replica: its ops wait for main's microtask.
-    const starts = op.pendingDeps === 0 && !this.batch && hasRoom();
-    if (!starts) this.askTurn();
+    const free = !this.batch && this.activeCount < MAX_ACTIVE_PERSIST_LANES;
+    const starts = free && op.pendingDeps === 0 && hasRoom();
+    // Asked whether needed or not: code first run near the end of the stack would have to compile there.
+    this.askTurn();
     // Stores alone from here, but for a start that has room.
     this.pending.set(operation.sequence, op);
     for (const [index, path] of operation.paths.entries()) {
