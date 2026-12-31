@@ -502,6 +502,59 @@ describe('in-realm case', () => {
     HANG_GUARD_MS,
   );
 
+  it.each([
+    ['a fork no one listens to', "cp.fork('/project/child.cjs');", 'capped'],
+    ['a fork', "heard(cp.fork('/project/child.cjs'));", 'capped'],
+    [
+      'a fork a green case let go',
+      `const c = heard(cp.fork('/project/child.cjs'));
+       c.unref();
+       c.channel.unref();`,
+      'green',
+    ],
+    ['a spawn', "heard(cp.spawn('node', ['/project/child.cjs']));", 'capped'],
+    [
+      'an execFile',
+      "cp.execFile('node', ['/project/child.cjs'], () => globalThis.__riftyCaseBoundsHeard.push('callback'));",
+      'capped',
+    ],
+  ])(
+    'the end of a child its case left alive reaches no listener and ends no drain of the next one: %s',
+    async (_name, start, end) => {
+      const g = globalThis as { __riftyCaseBoundsHeard?: string[] };
+      const heard: string[] = [];
+      g.__riftyCaseBoundsHeard = heard;
+      try {
+        const first = runInRifty({
+          cwd: '/project',
+          setup: {
+            files: {
+              'project/child.cjs': "process.on('message', () => {}); setInterval(() => {}, 50);",
+            },
+          },
+          drainCapMs: 200,
+          code: `const cp = require('node:child_process');
+            const heard = (child) => {
+              for (const event of ['disconnect', 'exit', 'close'])
+                child.on(event, () => globalThis.__riftyCaseBoundsHeard.push(event));
+              return child;
+            };
+            ${start}
+            setTimeout(() => console.log('parent done'), 50);`,
+        });
+        if (end === 'green') await expect(first).resolves.toBe('parent done\n');
+        else await expect(first).rejects.toThrow(/keepalive drain cap \(200ms\)/);
+        await expect(
+          runInRifty({ code: "setTimeout(() => console.log('next fully ran'), 100);" }),
+        ).resolves.toBe('next fully ran\n');
+        expect(heard).toEqual([]);
+      } finally {
+        Reflect.deleteProperty(g, '__riftyCaseBoundsHeard');
+      }
+    },
+    HANG_GUARD_MS,
+  );
+
   it(
     'after the drain cap a process that lived before the case lives on',
     async () => {
