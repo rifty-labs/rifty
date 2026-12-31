@@ -65,10 +65,6 @@ const DECLARED = new Set([
   'diamond-cycle+require-c [b:syntax,c:missing]',
   'diamond-cycle+require-c [b:missing,d:syntax]',
   'diamond-cycle+require-c [b:missing,d:missing]',
-  // Residual 5: two import()s in one tick, the second module evaluates first in Node.
-  'diamond+b@0ms [a:tla-throw,b:tla-throw]',
-  'diamond+b@0ms [b:tla-throw,d:tla-throw]',
-  'diamond+d@0ms [c:tla-throw,d:tla-throw]',
 ]);
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
