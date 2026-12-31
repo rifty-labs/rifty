@@ -314,7 +314,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
       set(this: object, value: unknown) {
         // A `WeakMap` takes a symbol for a key; no property, Node's slot included, can be set on one.
         if (typeof this === 'symbol')
-          throw new TypeError("Cannot create property 'parent' on symbol");
+          throw new primordials.TypeError("Cannot create property 'parent' on symbol");
         parents.set(this, value);
       },
     } as PropertyDescriptor,
