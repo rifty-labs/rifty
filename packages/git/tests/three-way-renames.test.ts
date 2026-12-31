@@ -1,4 +1,4 @@
-/** Random pairs of branches with renamed files and directories: what git merges `threeWay` never refuses for a rename. */
+/** Random pairs of branches with renamed files and directories: a merge that git and a merge path by path make alike `threeWay` never refuses for a rename. */
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, promises, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -153,69 +153,75 @@ it.each([
   ],
   ['packages, no common change', (seed: number) => packages(seed, false), 3],
   ['packages, common changes: a cherry-pick, a squash', (seed: number) => packages(seed, true), 4],
-] as const)('%s: refuses nothing git merges', { timeout: 60_000 }, async (_, make, seed) => {
-  const COUNT = 200;
-  const dir = mkdtempSync(join(tmpdir(), 'rifty-renames-'));
-  onTestFinished(() => rmSync(dir, { recursive: true }));
-  const env = { PATH: process.env.PATH, HOME: dir, LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1' };
-  const run = (args: string[], input?: string) =>
-    spawnSync('git', args, { cwd: dir, env, input, encoding: 'utf8', maxBuffer: 2 ** 28 });
-  const git = (args: string[], input?: string): string => {
-    const { status, stdout, stderr } = run(args, input);
-    expect(status, stderr).toBe(0);
-    return stdout;
-  };
-  git(['init', '-q', '-b', 'main']);
-  const cases = Array.from({ length: COUNT }, (_, i) => make(seed * 10_000 + i, i % 2 === 1));
-  const stream = cases.flatMap((files, i) =>
-    files.flatMap((all, side) => [
-      `commit refs/heads/${'bot'[side]}${i}\ncommitter T <t@e> 1700000000 +0000\ndata 0\n\n`,
-      ...[...all].map(([path, data]) => `M 100644 inline ${path}\ndata ${data.length}\n${data}\n`),
-    ]),
-  );
-  git(['fast-import', '--quiet'], stream.join(''));
-  const ids = new Map(
-    git(['for-each-ref', '--format=%(refname:short) %(objectname)'])
-      .trim()
-      .split('\n')
-      .map((line) => line.split(' ') as [string, string]),
-  );
-  const listed = (tree: string): Files =>
-    new Map(
-      git(['ls-tree', '-r', '-z', tree])
-        .split('\0')
-        .filter(Boolean)
-        .map((line) => [line.slice(line.indexOf('\t') + 1), line.split(' ')[2]!.split('\t')[0]!]),
+] as const)(
+  '%s: refuses nothing where git makes the tree of a merge path by path',
+  { timeout: 60_000 },
+  async (_, make, seed) => {
+    const COUNT = 200;
+    const dir = mkdtempSync(join(tmpdir(), 'rifty-renames-'));
+    onTestFinished(() => rmSync(dir, { recursive: true }));
+    const env = { PATH: process.env.PATH, HOME: dir, LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1' };
+    const run = (args: string[], input?: string) =>
+      spawnSync('git', args, { cwd: dir, env, input, encoding: 'utf8', maxBuffer: 2 ** 28 });
+    const git = (args: string[], input?: string): string => {
+      const { status, stdout, stderr } = run(args, input);
+      expect(status, stderr).toBe(0);
+      return stdout;
+    };
+    git(['init', '-q', '-b', 'main']);
+    const cases = Array.from({ length: COUNT }, (_, i) => make(seed * 10_000 + i, i % 2 === 1));
+    const stream = cases.flatMap((files, i) =>
+      files.flatMap((all, side) => [
+        `commit refs/heads/${'bot'[side]}${i}\ncommitter T <t@e> 1700000000 +0000\ndata 0\n\n`,
+        ...[...all].map(
+          ([path, data]) => `M 100644 inline ${path}\ndata ${data.length}\n${data}\n`,
+        ),
+      ]),
     );
-  const seen = { stopped: 0, merged: 0 };
-  const missed: number[] = [];
-  const needless: number[] = [];
-  for (let i = 0; i < COUNT; i++) {
-    const [base, ours, theirs] = [...'bot'].map((side) => ids.get(`${side}${i}`)) as [
-      string,
-      string,
-      string,
-    ];
-    const real = run(['merge-tree', '--write-tree', `--merge-base=${base}`, ours, theirs]);
-    const mine = await threeWay({ fs, dir }, { base, ours, theirs }, { ours: 'o', theirs: 't' });
-    const refused = mine.conflicts.length + mine.unsupported.length > 0;
-    const warned = mine.renameConflicts.length > 0;
-    seen[real.status ? 'stopped' : 'merged']++;
-    const ofFiles = /CONFLICT \(rename\/(delete|rename)\)/.test(real.stdout);
-    if (ofFiles && !refused && !warned) missed.push(i);
-    if (real.status || refused) continue;
-    const files = listed(ours);
-    for (const [path, entry] of mine.entries) {
-      if (entry) files.set(path, entry.oid);
-      else files.delete(path);
+    git(['fast-import', '--quiet'], stream.join(''));
+    const ids = new Map(
+      git(['for-each-ref', '--format=%(refname:short) %(objectname)'])
+        .trim()
+        .split('\n')
+        .map((line) => line.split(' ') as [string, string]),
+    );
+    const listed = (tree: string): Files =>
+      new Map(
+        git(['ls-tree', '-r', '-z', tree])
+          .split('\0')
+          .filter(Boolean)
+          .map((line) => [line.slice(line.indexOf('\t') + 1), line.split(' ')[2]!.split('\t')[0]!]),
+      );
+    const seen = { stopped: 0, merged: 0 };
+    const missed: number[] = [];
+    const needless: number[] = [];
+    for (let i = 0; i < COUNT; i++) {
+      const [base, ours, theirs] = [...'bot'].map((side) => ids.get(`${side}${i}`)) as [
+        string,
+        string,
+        string,
+      ];
+      const real = run(['merge-tree', '--write-tree', `--merge-base=${base}`, ours, theirs]);
+      const mine = await threeWay({ fs, dir }, { base, ours, theirs }, { ours: 'o', theirs: 't' });
+      const refused = mine.conflicts.length + mine.unsupported.length > 0;
+      const warned = mine.renameConflicts.length > 0;
+      seen[real.status ? 'stopped' : 'merged']++;
+      const ofFiles = /CONFLICT \(rename\/(delete|rename)\)/.test(real.stdout);
+      if (ofFiles && !refused && !warned) missed.push(i);
+      if (real.status || refused) continue;
+      const files = listed(ours);
+      for (const [path, entry] of mine.entries) {
+        if (entry) files.set(path, entry.oid);
+        else files.delete(path);
+      }
+      const same = JSON.stringify([...files].sort());
+      const other = JSON.stringify([...listed(real.stdout.split('\n')[0]!)].sort());
+      if (!warned) expect(same, `pair ${i}`).toBe(other);
+      else if (same === other) needless.push(i);
     }
-    const same = JSON.stringify([...files].sort());
-    const other = JSON.stringify([...listed(real.stdout.split('\n')[0]!)].sort());
-    if (!warned) expect(same, `pair ${i}`).toBe(other);
-    else if (same === other) needless.push(i);
-  }
-  expect(needless).toEqual([]);
-  // Files changed on the way, or equal ones, are the rest (`shell/git-merge-renames`).
-  if (seed === 1) expect(missed).toEqual([]);
-  expect(Math.min(seen.stopped, seen.merged)).toBeGreaterThan(COUNT / 10);
-});
+    expect(needless).toEqual([]);
+    // Files changed on the way, or equal ones, are the rest (`shell/git-merge-renames`).
+    if (seed === 1) expect(missed).toEqual([]);
+    expect(Math.min(seen.stopped, seen.merged)).toBeGreaterThan(COUNT / 10);
+  },
+);

@@ -7,6 +7,8 @@ import { type Repo, pair } from './_git-pair.ts';
 afterEach(() => resetSyncMirror());
 
 type Change = (repo: Repo) => Promise<void>;
+/** Contents by path. */
+type Tree = Record<string, string>;
 
 async function diverge(ours: Change, theirs: Change) {
   const repo = await pair();
@@ -384,5 +386,57 @@ it.each([
     expect(real.status).toBe(1);
     expect(real.stdout).toContain(`CONFLICT (${kind})`);
     expect(await rifty('merge', 'side')).toMatchObject({ status: 0, stderr: '' });
+  },
+);
+
+/**
+ * A declared difference, no parity: git 2.53 moves a file after its directory, which settles the conflict,
+ * and exits 0. rifty does not move files after directories and refuses; without it both names would stay.
+ */
+it.each([
+  [
+    'back to its old name, by default',
+    undefined,
+    { 'n/b/x': 'x', 'n/k': 'k', 'n/m': 'm' },
+    { 'n/x': 'x', 'n/k': 'k', 'n/b/m': 'm' },
+    { 'n/x': 'x', 'n/k': 'k', 'o/m': 'm' },
+    ['n/k', 'n/x', 'o/m'],
+    'n/m',
+  ],
+  [
+    'to where the other side has it, with merge.directoryRenames=true',
+    'true',
+    { 'n/f': 'f', 'o/k': 'k' },
+    { 'p/f': 'f', 'p/k': 'k' },
+    { 'o/f': 'f', 'o/k': 'k' },
+    ['p/f', 'p/k'],
+    'n/f',
+  ],
+] as [string, string | undefined, Tree, Tree, Tree, string[], string][])(
+  'git merges, rifty refuses: a file moved after its directory %s',
+  async (_, setting, base, ours, theirs, merged, path) => {
+    const { both, write, remove, oracle, rifty, state, takeOver } = await pair();
+    const commit = async (from: Tree, to: Tree, message: string) => {
+      for (const name of Object.keys(from)) if (!(name in to)) remove(name);
+      for (const [name, text] of Object.entries(to)) write(name, `${text} of its own\n`);
+      await both('add', '-A');
+      await both('commit', '-m', message);
+    };
+    await commit({}, base, 'files');
+    await both('checkout', '-b', 'side');
+    await commit(base, theirs, 'side');
+    await both('checkout', 'main');
+    await commit(base, ours, 'ours');
+    if (setting) expect(oracle('config', 'merge.directoryRenames', setting).status).toBe(0);
+    takeOver();
+    const before = state();
+    expect(oracle('merge', 'side').status).toBe(0);
+    const files = oracle('ls-tree', '-r', '--name-only', 'HEAD', 'n/', 'o/', 'p/').stdout;
+    expect(files.trim().split('\n')).toEqual(merged);
+    const mine = await rifty('merge', 'side');
+    expect(mine.status).toBe(128);
+    expect(mine.stderr).toContain('git.merge.rename-conflict');
+    expect(mine.stderr).toContain(`Paths: ${path})`);
+    expect(state()).toEqual(before);
   },
 );

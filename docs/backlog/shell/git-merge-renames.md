@@ -46,7 +46,8 @@ The other way round, git moves a file after its directory and so settles what ri
 move `a/b/x` to `a/x`; ours moves `a/m` to `a/b/m`, theirs to `d/m`. Git takes ours back to `a/m`, prints `CONFLICT (file
 location)`, exits 0 and commits `d/m`. With `merge.directoryRenames=true` also: base `a/f` `c/k`, ours `b/f` `b/k`, theirs
 `c/f` `c/k`; git commits `b/f` alone. Before the check rifty committed both names in either. 5 of 27,500 pairs, with `true`
-109 of 13,500.
+109 of 13,500. A declared difference, pinned in `git-merge-renames.integration.test.ts`. Parity needs files moved after
+their directory, all of git's rules of directories with it.
 
 In a base with `f`, `d/e` and more:
 
@@ -54,7 +55,7 @@ In a base with `f`, `d/e` and more:
 |---|---|---|---|
 | `f` becomes `s` | `f` becomes `m` | 1, rename/rename | 128, refused |
 | `f` becomes `s` | `f` deleted | 1, rename/delete | 128, refused |
-| `d` becomes `dd` | new `d/n` | 1, file location | 128, refused |
+| `d` becomes `dd` | new `d/n` | 1, file location | 0, `d/n` stays |
 | `f` becomes `s` | `f` changed | 0, the change is in `s` | 128, refused |
 | `f` becomes `s` | the same, `s` executable | 0, `s` executable | 128, refused; before #1464 0 with our mode |
 
