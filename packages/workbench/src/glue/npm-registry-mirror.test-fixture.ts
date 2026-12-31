@@ -1,12 +1,12 @@
 /** An embedder's mirror (Verdaccio, Artifactory, Nexus) behind its `/npm-registry/` proxy, as
- * `apps/embed-example/vite.config.ts` forwards it. The mirror names archives by its own address and
- * lets no page read it (no CORS): a page reaches it only through the proxy. */
+ * `apps/embed-example/vite.config.ts` forwards it. The mirror names archives by its own address. By
+ * default it lets no page read it (no CORS): what a browser makes a failed fetch is one here too. */
 import { createHash } from 'node:crypto';
 import { type IncomingMessage, type Server, createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { registerBuiltins } from '@riftydev/io';
-import { install } from '@riftydev/npm-client';
+import { type PackageRegistry, install } from '@riftydev/npm-client';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 import { MemoryVfs } from '@riftydev/vfs';
 import { npmSettings } from './npm-config.ts';
@@ -48,7 +48,7 @@ const archive = gzipSync(
     Buffer.alloc(1024),
   ]),
 );
-const integrity = `sha512-${createHash('sha512').update(archive).digest('base64')}`;
+export const integrity = `sha512-${createHash('sha512').update(archive).digest('base64')}`;
 
 const listen = (server: Server, host: string) =>
   new Promise<string>((done) =>
@@ -63,7 +63,7 @@ export interface MirrorStand {
   readonly origin: string;
   /** `packageAcquisition.registryUrl`: the host's proxy. */
   readonly registryUrl: string;
-  /** Each request the mirror got: through the proxy or straight from the page. */
+  /** Each request the mirror got: through the proxy or straight from the page; a key it carried. */
   readonly seen: string[];
   /** While set, each archive the proxy serves goes wrong so. */
   fault?: ProxyFault;
@@ -71,11 +71,17 @@ export interface MirrorStand {
 }
 
 /** `path`: where the mirror's registry is (Artifactory `/artifactory/api/npm/<repo>`); the proxy
- * forwards `/npm-registry/` there, as `RIFTY_REGISTRY_TARGET=<origin><path>` does. */
-export async function startMirror(path = ''): Promise<MirrorStand> {
+ * forwards `/npm-registry/` there, as `RIFTY_REGISTRY_TARGET=<origin><path>` does. `cors`: a page
+ * may read the mirror. */
+export async function startMirror(path = '', cors = false): Promise<MirrorStand> {
   const seen: string[] = [];
   const mirror = createServer((asked: IncomingMessage, response) => {
-    seen.push(`${asked.headers['x-host-proxy'] ? 'proxy' : 'page'} ${asked.url}`);
+    const isPage = !asked.headers['x-host-proxy'];
+    const { authorization } = asked.headers;
+    seen.push(
+      `${isPage ? 'page' : 'proxy'} ${asked.url}${authorization ? ` ${authorization}` : ''}`,
+    );
+    if (isPage && !cors) return asked.socket.destroy();
     // As Verdaccio: its address is the one it was asked by.
     const self = `http://${asked.headers.host}${path}`;
     if (asked.url === `${path}/${NAME}`) {
@@ -126,15 +132,37 @@ export async function startMirror(path = ''): Promise<MirrorStand> {
   return stand;
 }
 
-/** `npm install` of a project that needs the mirror's package, as the Workbench terminal runs it. */
-export async function installFromMirror(registryUrl: string): Promise<string> {
-  const vfs = new MemoryVfs();
+export interface MirrorProject {
+  readonly vfs?: MemoryVfs;
+  readonly section?: 'dependencies' | 'optionalDependencies';
+  readonly npmrc?: string;
+  readonly onWarning?: (line: string) => void;
+}
+
+/** The registry an install of `/app` asks, as the Workbench terminal has it. */
+export async function mirrorRegistry(
+  registryUrl: string,
+  { vfs = new MemoryVfs(), npmrc = '' }: MirrorProject = {},
+): Promise<PackageRegistry> {
   await vfs.mkdir('/app');
-  const manifest = { name: 'app', version: '1.0.0', dependencies: { [NAME]: '1.0.0' } };
-  await vfs.writeFile('/app/package.json', JSON.stringify(manifest));
+  await vfs.writeFile('/app/.npmrc', npmrc);
   const config = await npmSettings(vfs, { cwd: '/app', args: ['install'] });
   const connected = createProxiedRegistryClient({ proxyPrefix: registryUrl });
-  const { registry } = await installRegistry(vfs, { cwd: '/app', config }, connected);
-  await install({ vfs, cwd: '/app', registry, ignoreScripts: true });
+  return (await installRegistry(vfs, { cwd: '/app', config }, connected)).registry;
+}
+
+/** `npm install` of a project that needs the mirror's package, as the Workbench terminal runs it. */
+export async function installFromMirror(
+  registryUrl: string,
+  project: MirrorProject = {},
+): Promise<string> {
+  const { vfs = new MemoryVfs(), section = 'dependencies', onWarning } = project;
+  const registry = await mirrorRegistry(registryUrl, { ...project, vfs });
+  const manifest = { name: 'app', version: '1.0.0', [section]: { [NAME]: '1.0.0' } };
+  await vfs.writeFile('/app/package.json', JSON.stringify(manifest));
+  await install({
+    ...{ vfs, cwd: '/app', registry, ignoreScripts: true },
+    ...(onWarning && { onWarning }),
+  });
   return await vfs.readFileText(`/app/node_modules/${NAME}/index.js`);
 }
