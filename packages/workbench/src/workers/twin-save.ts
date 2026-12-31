@@ -44,17 +44,24 @@ export function twinSave(
       // `flush()` answers for a write after 30 s though it goes on (ADR-0358): within the five minutes.
       let timer: ReturnType<typeof setTimeout> | undefined;
       let stop = () => {};
-      const enough = new Promise<undefined>((resolve) => {
-        stop = () => resolve(undefined);
-        timer = setTimeout(stop, TWIN_SAVE_TIMEOUT_MS);
+      let over = false;
+      const enough = new Promise<string | null | undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), TWIN_SAVE_TIMEOUT_MS);
+        // A close asks once more: what has landed is kept.
+        stop = () => resolve(ask(dir));
         wait.addEventListener('abort', stop);
       });
       try {
         const first = await ask(dir);
         if (first === null || wait.aborted || !landed) return first;
-        const asked = await (host?.settle ?? Promise).race([landed.then(() => ask(dir)), enough]);
+        const asked = await (host?.settle ?? Promise).race([
+          // Answered already, the store is not asked again: it may be another project's by then.
+          landed.then(() => (over ? undefined : ask(dir))),
+          enough,
+        ]);
         return asked === undefined ? first : asked;
       } finally {
+        over = true;
         clearTimeout(timer);
         wait.removeEventListener('abort', stop);
       }
