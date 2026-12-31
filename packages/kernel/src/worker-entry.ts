@@ -82,6 +82,9 @@ import {
   workerOutputAttestation,
 } from './worker-stdio-drain.ts';
 
+/** The engine's: a program's may refuse while a port it read waits for its message (`runtime-js` `message-port-late.ts`). */
+const { wait } = Atomics;
+
 /** The program is over: no output of its after this, and its ports are free. */
 function endProgram(state: WorkerOutputState): boolean {
   endRun();
@@ -241,7 +244,7 @@ function publishSyncCallShim(ring: SabRing): SyncRpcClient {
 /** {@link KernelProcessSpec.awaitTermination}: the parent's `terminate()` wakes nothing, it ends the thread. */
 export function awaitWorkerTermination(): never {
   const cell = new Int32Array(new SharedArrayBuffer(4));
-  for (;;) Atomics.wait(cell, 0, 0);
+  for (;;) wait(cell, 0, 0);
 }
 
 function publishProcessSpec(

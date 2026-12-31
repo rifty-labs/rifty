@@ -1724,6 +1724,38 @@
     "worker-error-of-a-listener-after-event-target-online": "node",
     "worker-error-of-a-listener-after-event-target-error": "node",
     "own-listener-signal-heard": "node",
+    "worker-threads-late-ports": "node",
+    "worker-threads-late-memory": {
+      "stdout": "at once NotImplementedError Not implemented: worker_threads.receiveMessageOnPort.memory (\"cells\" holds shared memory, which is here once the thread returned to its event loop)\nkeys cells,twice,plain\nplain 1,2\nlater 7\none memory 4\na member {\"value\":{\"0\":7},\"writable\":true,\"enumerable\":true,\"configurable\":true}\nexit 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "worker-threads-late-wait": {
+      "stdout": "no listener TypeError The \"listener\" argument must be an instance of EventListener. Received type number (42)\na while timed-out\nfor ever NotImplementedError Not implemented: worker_threads.receiveMessageOnPort.post (a port it read has a message to send, which goes once the thread returns to its event loop: Atomics.wait would never end)\na file true\nsleep object\nfor ever, later not-equal\nmain heard question\nexit 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "worker-threads-late-wrapped-wait": "node",
+    "worker-threads-late-moves": {
+      "stdout": "null undefined undefined\nnot cloneable DataCloneError () => {} could not be cloned.\nmoved on NotImplementedError Not implemented: MessagePort.transfer.late (a port that receiveMessageOnPort read before its message came does not move on)\na Map(1) { 1 => Uint8Array(1) [ 1 ] }\na after\nexit 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "worker-threads-late-exit": {
+      "stdout": "at once NotImplementedError Not implemented: worker_threads.receiveMessageOnPort.post (a port it read has a message to send, which goes once the thread returns to its event loop: process.exit would lose it)\nends 0\nmain got result\nexit 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "worker-threads-late-carrier-closed": "node",
+    "worker-threads-late-carrier-gone": "node",
+    "worker-threads-late-third-thread": "node",
+    "worker-threads-late-after-plain": "node",
+    "worker-threads-late-carrier": {
+      "stdout": "moves NotImplementedError Not implemented: MessagePort.transfer.read (messages that came while the port had no listener (it had one before, or was read synchronously), or are on their way, cannot move with it)\nread once closed NotImplementedError Not implemented: worker_threads.receiveMessageOnPort.message (the port was closed, and what the message holds (a port, shared memory) comes only by its event)\na kept\nexit 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "worker-threads-late-event": "node",
     "own-listener-signal-fatal": {
       "stdout": "1 up\nexit 1\n\n",
       "stderr": "Error: signal\n    at fail (<root>/child.js:4:9)\n    at process.<anonymous> (<root>/child.js:8:54)\n\nNode.js v24.16.0\n\n",
@@ -1786,7 +1818,7 @@
     "worker-threads-port-listener-errors-unheard": "node",
     "message-port-events": "node",
     "worker-threads-receive-message-refusals": {
-      "stdout": "a pair that stays here NotImplementedError worker_threads.receiveMessageOnPort\nthe thread's own port Not implemented: worker_threads.receiveMessageOnPort.parentPort\nbefore it went on to a third thread here\nand from there undefined\nfirst 1\na port NotImplementedError worker_threads.receiveMessageOnPort.message\nthe port again NotImplementedError worker_threads.receiveMessageOnPort.message\nevents port,shared 2\n14 MB no. 0 bytes 0\n14 MB no. 1 bytes 1\n14 MB no. 2 bytes 2\n14 MB no. 3 bytes 3\n14 MB no. 4 NotImplementedError worker_threads.receiveMessageOnPort.unread\nevents bytes 4\none end by constructor after a post, the other by postMessage goes\none end by constructor, the other by constructor goes\none end by postMessage, the other by constructor goes\none end by constructor, the other by postMessage goes\none end by a getter of the other go\none end in a post, the other by its getter goes\ninside DataCloneError\nthe same after a post inside that failed goes\nan end without its prototype goes\na constructor stopped by its getter Error undefined\nthen the end it left goes\nan end structuredClone moved, then the other goes\nboth ends to one Worker go\nemit NotImplementedError MessagePort.emit\nan ES module in an eval Worker starts\non('close') object\non('close') of a kept end function\nan end moved after its pair's on('close') NotImplementedError MessagePort.close-event\n",
+      "stdout": "a pair that stays here NotImplementedError worker_threads.receiveMessageOnPort\nthe thread's own port Not implemented: worker_threads.receiveMessageOnPort.parentPort\nbefore it went on to a third thread here\nand from there undefined\nfirst 1\na port port\nthe port again NotImplementedError worker_threads.receiveMessageOnPort.message\nevents shared 2\n14 MB no. 0 bytes 0\n14 MB no. 1 bytes 1\n14 MB no. 2 bytes 2\n14 MB no. 3 bytes 3\n14 MB no. 4 NotImplementedError worker_threads.receiveMessageOnPort.unread\nevents bytes 4\none end by constructor after a post, the other by postMessage goes\none end by constructor, the other by constructor goes\none end by postMessage, the other by constructor goes\none end by constructor, the other by postMessage goes\none end by a getter of the other go\none end in a post, the other by its getter goes\ninside DataCloneError\nthe same after a post inside that failed goes\nan end without its prototype goes\na constructor stopped by its getter Error undefined\nthen the end it left goes\nan end structuredClone moved, then the other goes\nboth ends to one Worker go\nemit NotImplementedError MessagePort.emit\nan ES module in an eval Worker starts\non('close') object\non('close') of a kept end function\nan end moved after its pair's on('close') NotImplementedError MessagePort.close-event\n",
       "stderr": "",
       "exitCode": 0
     },
