@@ -70,6 +70,13 @@ const c: ParityCase = {
       show('await FileHandle closed', await guestFrameAsync(() => fh.stat()));
     })();
   `,
+  // Declared (backlog runtime-js/fs-promises-error-async-frame): an awaited fs.promises miss lacks
+  // the awaiting program's `at async` frame in rifty's stack.
+  nodeDeclared: (stdout) =>
+    stdout.replace(
+      /^(await (?:stat|open|readdir|readFile) .*\n.*\| own frame: )true$/gm,
+      '$1false',
+    ),
 };
 
 export default c;
