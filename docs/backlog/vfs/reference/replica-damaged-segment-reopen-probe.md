@@ -7,19 +7,19 @@ OPFS is a map of files. Save the script as `probe.mts` outside the repository, t
 
 ```ts
 // Commit refused in the HEAD window -> reopen with no further write. Landed HEAD against the prior HEAD put back.
-const unreadable = new WeakSet<Blob>();
+const unreadable = new WeakMap<Blob, Promise<void>>(); // a Blob -> when its read fails
 const nativeRead = Blob.prototype.arrayBuffer;
 Blob.prototype.arrayBuffer = function () {
-  return unreadable.has(this)
-    ? Promise.reject(new DOMException('native-read-denied', 'NotReadableError'))
-    : nativeRead.call(this);
+  const failing = unreadable.get(this);
+  if (!failing) return nativeRead.call(this);
+  return failing.then(() => { throw new DOMException('native-read-denied', 'NotReadableError'); });
 };
 const src = `${process.argv[2]}/packages/vfs/src`;
 const { OpfsReplicaStore } = await import(`${src}/opfs-replica-store.ts`);
 const { OpfsFsSync } = await import(`${src}/opfs-sync.ts`);
 const KB = 1024, MB = 1024 * KB;
 type Files = Map<string, Uint8Array<ArrayBuffer>>;
-interface Disk { room: number; refused: number; bad?: string; badOnce?: boolean; atHead?: () => Promise<void> }
+interface Disk { room: number; refused: number; bad?: string; badOnce?: boolean; slow?: Promise<void>; atHead?: () => Promise<void> }
 function nativeOpfs(files: Files, disk: Disk) {
   class NativeFile {
     name: string;
@@ -30,10 +30,10 @@ function nativeOpfs(files: Files, disk: Disk) {
       const slice = file.slice.bind(file);
       file.slice = (...range) => {
         const part = slice(...range);
-        if (part.size >= KB) { unreadable.add(part); if (disk.badOnce) disk.bad = undefined; }
+        if (part.size >= KB) { unreadable.set(part, disk.slow ?? Promise.resolve()); if (disk.badOnce) disk.bad = undefined; }
         return part;
       };
-      if (!disk.badOnce) unreadable.add(file);
+      if (!disk.badOnce) unreadable.set(file, disk.slow ?? Promise.resolve());
       return file;
     }
     async createSyncAccessHandle() { return { close() {} }; }
@@ -78,7 +78,7 @@ async function reopen(files: Files, disk: Disk) {
   } catch (e: any) { return { opens: false, error: `${e.name}: ${e.message}` }; }
 }
 for (const refusedTree of [false, true])
-  for (const damage of ['emptied', 'one-byte', 'missing', 'unreadable', 'read-failed-once']) {
+  for (const damage of ['zeroed', 'one-byte', 'missing', 'unreadable', 'read-failed-once']) {
     const files: Files = new Map(); const disk: Disk = { room: Infinity, refused: 0 };
     const { fs, store } = await mount(files, disk);
     fs.writeFileSync('/dep', new Uint8Array(512 * KB).fill(1)); await fs.flush();
@@ -90,7 +90,7 @@ for (const refusedTree of [false, true])
       disk.room = 64 * KB;
     }
     const bytes = files.get(seed)!;
-    if (damage === 'emptied') files.set(seed, new Uint8Array(bytes.length));
+    if (damage === 'zeroed') files.set(seed, new Uint8Array(bytes.length));
     if (damage === 'one-byte') { const c = bytes.slice(); c[c.length - 100]! ^= 255; files.set(seed, c); }
     if (damage === 'missing') files.delete(seed);
     if (damage === 'unreadable' || damage === 'read-failed-once') { disk.bad = seed; disk.badOnce = damage === 'read-failed-once'; }
@@ -121,13 +121,50 @@ for (const refusedTree of [false, true])
   console.log(JSON.stringify({ idle: true, read, total, live }));
   console.log('   reopen after close:', JSON.stringify(await reopen(files, disk)));
 }
+// The tree's HEAD has landed; its commit waits for a read still on the old segment.
+const pause = () => new Promise((r) => setTimeout(r, 50));
+for (const equalTree of [false, true]) {
+  const files: Files = new Map(); const disk: Disk = { room: Infinity, refused: 0 };
+  const { fs, store } = await mount(files, disk);
+  const listed = (): string[] => JSON.parse(new TextDecoder().decode(files.get('HEAD'))).segments;
+  fs.writeFileSync('/dep', new Uint8Array(512 * KB).fill(1)); fs.utimes('/dep', 1000, 1000); await fs.flush();
+  const old = listed()[0]!;
+  disk.bad = `segment-${old}.bin`;
+  await store.readFile('/dep').catch(() => {}); // the next commit writes the tree
+  let fail = () => {};
+  disk.slow = new Promise((r) => { fail = r; });
+  const late = store.readFile('/dep').then(() => 'ok', (e: Error) => e.name);
+  await pause(); // it holds the old file
+  disk.bad = undefined;
+  if (equalTree) fs.utimes('/dep', 1000, 1000);
+  else fs.writeFileSync('/a', Uint8Array.of(2));
+  let settled = false;
+  const tree = fs.flush().then((report) => { settled = true; return report.total; });
+  await pause();
+  if (equalTree) {
+    fail();
+    const out = { equalTree, sameDigest: listed()[0] === old, late: await late, treeTotal: await tree };
+    disk.room = 64 * KB; // room for a batch, not for the tree
+    fs.writeFileSync('/b', Uint8Array.of(3));
+    console.log(JSON.stringify({ ...out, nextTotal: (await fs.flush()).total, segments: listed().length }));
+  } else {
+    const next = `segment-${listed()[0]}.bin`;
+    files.set(next, new Uint8Array(files.get(next)!.length)); // the new segment is damaged
+    const read = await store.readFile('/dep').then(() => 'ok', (e: Error) => e.name);
+    const settledBeforeFound = settled;
+    fail();
+    console.log(JSON.stringify({ equalTree, headReplaced: listed()[0] !== old, read, settledBeforeFound, late: await late, treeTotal: await tree }));
+    console.log('   reopen:', JSON.stringify(await reopen(files, disk)));
+  }
+  fs.closeAll();
+}
 ```
 
 Output (first line: the commit it ran on and Node):
 
 ```
-HEAD a28055439356f289cb9b08aa69e9928829eeae48, node v24.16.0
-{"damage":"emptied","refusedTree":false,"read":"ReplicaCorruptionError","total":1,"headReplaced":true}
+HEAD 39f9e914c6357f07aa0c823542b968ca79184522, node v24.16.0
+{"damage":"zeroed","refusedTree":false,"read":"ReplicaCorruptionError","total":1,"headReplaced":true}
    landed HEAD: {"opens":true,"issue":"corrupt","dep":"absent","other":"absent","final":"absent"}
    prior HEAD:  {"opens":true,"issue":"corrupt","dep":"absent","other":"absent","final":"absent"}
 {"damage":"one-byte","refusedTree":false,"read":"VfsError","total":1,"headReplaced":true}
@@ -142,7 +179,7 @@ HEAD a28055439356f289cb9b08aa69e9928829eeae48, node v24.16.0
 {"damage":"read-failed-once","refusedTree":false,"read":"NotReadableError","total":1,"headReplaced":true}
    landed HEAD: {"opens":true,"issue":null,"dep":1,"other":9,"final":4}
    prior HEAD:  {"opens":true,"issue":null,"dep":1,"other":9,"final":"absent"}
-{"damage":"emptied","refusedTree":true,"read":"ReplicaCorruptionError","total":1,"headReplaced":true}
+{"damage":"zeroed","refusedTree":true,"read":"ReplicaCorruptionError","total":1,"headReplaced":true}
    landed HEAD: {"opens":true,"issue":"corrupt","dep":"absent","other":"absent","final":"absent"}
    prior HEAD:  {"opens":true,"issue":"corrupt","dep":"absent","other":"absent","final":"absent"}
 {"damage":"one-byte","refusedTree":true,"read":"VfsError","total":1,"headReplaced":true}
@@ -159,4 +196,7 @@ HEAD a28055439356f289cb9b08aa69e9928829eeae48, node v24.16.0
    prior HEAD:  {"opens":true,"issue":null,"dep":1,"other":9,"final":"absent"}
 {"idle":true,"read":"ReplicaCorruptionError","total":0,"live":1}
    reopen after close: {"opens":true,"issue":"corrupt","dep":"absent","other":"absent","final":"absent"}
+{"equalTree":false,"headReplaced":true,"read":"ReplicaCorruptionError","settledBeforeFound":false,"late":"NotReadableError","treeTotal":0}
+   reopen: {"opens":true,"issue":"corrupt","dep":"absent","other":"absent","final":"absent"}
+{"equalTree":true,"sameDigest":true,"late":"NotReadableError","treeTotal":0,"nextTotal":1,"segments":1}
 ```
