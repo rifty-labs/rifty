@@ -2,7 +2,6 @@ import { primordials } from '@riftydev/io';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import type { CjsAnalysis } from './cjs-source-rewrite.ts';
-import type { EsmTransformStore } from './esm-transform-store.ts';
 import { twinEntrySource } from './lightningcss-twin.ts';
 import { type ExportsField, readWhole } from './package-config.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
@@ -15,9 +14,6 @@ const stringEndsWithPrimordial = String.prototype.endsWith;
 const stringCharCodeAt = String.prototype.charCodeAt;
 const stringSlice = String.prototype.slice;
 const utf8KeepingBom = new TextDecoder('utf-8', { ignoreBOM: true });
-/** No program gets this instance: with `ownDecode`, captured here, it gives the bytes' own text. */
-const ownDecoder = new TextDecoder('utf-8', { ignoreBOM: true });
-const ownDecode = ownDecoder.decode;
 
 export function safeEndsWith(value: string, suffix: string): boolean {
   return safeReflectApply(stringEndsWithPrimordial, value, [suffix]) as boolean;
@@ -117,38 +113,14 @@ export interface ModuleAnalysis {
  */
 export type ModuleAnalysisLookup = (bytes: Uint8Array, path: string) => ModuleAnalysis | undefined;
 
-/** Who is asked or told of a module file's bytes as they are read. */
-export interface ModuleReadOptions {
-  /** Analyses of files computed ahead, by the bytes a read returns (an isolate's template). */
-  readonly precomputedAnalysis?: ModuleAnalysisLookup;
-  /** Told of the ES module files. */
-  readonly esmTransformStore?: Pick<EsmTransformStore, 'decoded'>;
-}
-
 const withoutShebang = (text: string): string =>
   text.charCodeAt(0) === 0x23 && text.charCodeAt(1) === 0x21 ? `//${text.slice(2)}` : text;
 
-/**
- * A file's texts: `raw` without a BOM, `compiled` that without a shebang (ESM, detection), `cjs` the BOM kept (so `\uFEFF#!` is a SyntaxError).
- * `decoded`: what the engine's decoder gave for all of `bytes`; none where a program replaced
- * `decode`, whose text its modules have, as in Node.
- */
-export function moduleTexts(bytes: Uint8Array): {
-  raw: string;
-  compiled: string;
-  cjs: string;
-  decoded: string | undefined;
-} {
-  const { decode } = utf8KeepingBom;
-  const own = decode === ownDecode;
-  const kept = safeReflectApply(decode, own ? ownDecoder : utf8KeepingBom, [bytes]) as string;
+/** A file's texts: `raw` without a BOM, `compiled` that without a shebang (ESM, detection), `cjs` the BOM kept (so `\uFEFF#!` is a SyntaxError). */
+export function moduleTexts(bytes: Uint8Array): { raw: string; compiled: string; cjs: string } {
+  const kept = utf8KeepingBom.decode(bytes);
   const raw = kept.charCodeAt(0) === 0xfeff ? kept.slice(1) : kept;
-  return {
-    raw,
-    compiled: withoutShebang(raw),
-    cjs: withoutShebang(kept),
-    decoded: own ? kept : undefined,
-  };
+  return { raw, compiled: withoutShebang(raw), cjs: withoutShebang(kept) };
 }
 
 /** One instance per URL (Node): what the registry and a graph know an ES module by. */
@@ -216,7 +188,6 @@ export function readResolvedModule(
   route: ModuleRoute = 'require',
   redirected = false,
   precomputed?: ModuleAnalysisLookup,
-  store?: ModuleReadOptions['esmTransformStore'],
 ): ResolvedModule {
   // The module is its real path: its id, file name and URL, its deps' base.
   const { bytes, path: filePath } = vfs.readFileReal(resolvedPath);
@@ -244,7 +215,7 @@ export function readResolvedModule(
     return readResolvedModule(vfs, target, findScope, twinHook, route, true, precomputed);
   }
   // CJS keeps a BOM. JSON, ESM and TypeScript strip it.
-  const { raw, compiled, cjs, decoded } = moduleTexts(bytes);
+  const { raw, compiled, cjs } = moduleTexts(bytes);
   const kind = detectKind(filePath, type, compiled, bytes, route, known?.syntax);
   // An ES module main is loaded as `import` loads one.
   if (route === 'main' && kind === 'esm') packageTypeOf(scope, filePath, 'import');
@@ -255,11 +226,6 @@ export function readResolvedModule(
       tscTwinSource(scope, filePath, twinHook) ??
       twinEntrySource(scope, filePath, text, twinHook))
     : text;
-  // Told if and only if an ES module's source is the text that `ownDecode`, captured at load, gave on
-  // `ownDecoder`, which no program gets, for these very bytes. All else on the way comes after that
-  // call and is compared by content.
-  if (kind === 'esm' && !typescript && source === decoded)
-    store?.decoded?.(filePath, source, bytes);
   return {
     id: filePath,
     twinCandidate,

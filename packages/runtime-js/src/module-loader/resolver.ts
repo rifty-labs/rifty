@@ -25,8 +25,8 @@ import {
 import { withWatcherBinding } from './parcel-watcher-binding.ts';
 import { requireNotFound } from './require-not-found.ts';
 import {
+  type ModuleAnalysisLookup,
   type ModuleKind,
-  type ModuleReadOptions,
   type ModuleRoute,
   type PackageScopeRecord,
   type ResolvedModule,
@@ -93,7 +93,7 @@ export interface ResolveOptions {
 export type PathAliases = Readonly<Record<string, string | readonly string[]>>;
 
 /** Options for {@link createResolver}. */
-export interface ResolverOptions extends ModuleReadOptions {
+export interface ResolverOptions {
   /** tsconfig-style path aliases (ADR-0066). Absent = Node-faithful resolution. */
   readonly paths?: PathAliases;
   /**
@@ -105,6 +105,8 @@ export interface ResolverOptions extends ModuleReadOptions {
   readonly autoDiscoverTsconfigPaths?: boolean;
   /** Optional load-time native-package → twin redirect hook. */
   readonly twinSubstitution?: TwinSubstitution;
+  /** Analyses of files computed ahead, by the bytes a read returns (an isolate's template). */
+  readonly precomputedAnalysis?: ModuleAnalysisLookup;
 }
 
 export type ResolvedPath = (
@@ -179,10 +181,10 @@ export function createResolver(
   const orderFor = (esm: boolean) =>
     esm ? IMPORT_RESOLUTION : requireResolutionOrder(requireExtensions());
   // Read once, before guest code: a guest's later `Object.prototype.precomputedAnalysis` is none.
-  const { precomputedAnalysis: known, esmTransformStore: plans } = resolverOpts;
+  const precomputed = resolverOpts.precomputedAnalysis;
   const findScope = (filePath: string) => findPackageScope(vfs, pkgCache, filePath);
   const finish = (p: string, route: ModuleRoute = 'require'): ResolvedModule => {
-    const resolved = readResolvedModule(vfs, p, findScope, twinHook, route, false, known, plans);
+    const resolved = readResolvedModule(vfs, p, findScope, twinHook, route, false, precomputed);
     modules.set(resolved.id, true);
     if (route === 'require' && !resolved.twinCandidate) canonicalPathCache[p] = resolved.id;
     return resolved;

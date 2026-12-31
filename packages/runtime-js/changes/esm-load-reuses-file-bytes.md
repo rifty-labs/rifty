@@ -1,1 +1,1 @@
-- A large ES module loads faster, `pnpm` first of all: the key of the session's transform store is made from the bytes the file was read as instead of encoding its text again, and the rewrite finds the source's line ends without a pattern. The code that runs, its stacks and errors are the same.
+- The ES module transform finds a source's line ends without running a pattern on every line: about 3 ms of CPU less for each transform or stored plan of `pnpm.mjs` (277 644 lines). The code that runs, its stacks and errors are the same.

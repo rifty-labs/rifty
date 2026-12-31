@@ -19,13 +19,8 @@ export const ESM_STORE_MIN_SOURCE = 64 * 1024;
 /** A put is one ring frame: method header + key + record stay under the 1 MiB ring payload. */
 export const ESM_STORE_MAX_FRAME = 1024 * 1024 - 64 * 1024;
 
-/** The loader's seam (`ModuleLoaderOptions.esmTransformStore`). No method throws. */
+/** The loader's seam (`ModuleLoaderOptions.esmTransformStore`). Neither method throws. */
 export interface EsmTransformStore {
-  /**
-   * The module file `id` was read: `source` is what a replacing UTF-8 decoder gives for `bytes`, all
-   * of them. Its key may be made from them; a store that makes none so has no use for this.
-   */
-  decoded?(id: string, source: string, bytes: Uint8Array): void;
   /** The record stored for `source` loaded as `id`, or `undefined`. */
   get(id: string, source: string, markTopLevelAwaits: boolean): EsmPlanRecord | undefined;
   /** Offers the record this realm just made from `source`. */
@@ -50,7 +45,6 @@ const CODE_ID = import.meta.url;
 const reflectApply = Reflect.apply;
 const bytesIndexOf = Uint8Array.prototype.indexOf;
 const regExpTest = RegExp.prototype.test;
-const stringIncludes = String.prototype.includes;
 /** A lone surrogate (ES2018 `u` mode reads a pair as one code point). */
 const LONE_SURROGATE = /\p{Cs}/u;
 const encoder = new TextEncoder();
@@ -108,38 +102,19 @@ export function decodeEsmStorePut(
 
 export function createEsmTransformStoreClient(
   options: EsmTransformStoreClientOptions,
-): Required<EsmTransformStore> {
+): EsmTransformStore {
   const { call, callBinary, admits } = options;
   const codeId = options.codeId ?? CODE_ID;
   let on = true;
   // The key of the last source asked: a miss's put follows its get for the same string.
   let last: { readonly source: string; readonly key: string } | undefined;
-  // The last large ES module read whole, `bytes` the UTF-8 of `source`: until its key is asked or the
-  // next one is read.
-  let file: { readonly source: string; readonly bytes: Uint8Array } | undefined;
-  // Read again, a loaded module is cached: its bytes are not kept. If its text changed, it is encoded.
-  const loaded = Object.create(null) as Record<string, true>;
-
-  /** For good: the transport refused or failed. */
-  const turnOff = (): void => {
-    on = false;
-    file = undefined;
-  };
 
   const keyOf = (id: string, source: string, tla: boolean): string | undefined => {
-    // By text, the same string at once. Taken: the bytes go with the module's own load.
-    const read = file?.source === source ? file : undefined;
-    if (read !== undefined) file = undefined;
     // `admits` first, every time: the last source's key is the bytes', never the path's.
-    if (source.length < ESM_STORE_MIN_SOURCE) return undefined;
-    loaded[id] = true;
-    if (!on || !admits(id)) return undefined;
+    if (!on || source.length < ESM_STORE_MIN_SOURCE || !admits(id)) return undefined;
     if (last?.source === source) return `${tla ? 1 : 0}${last.key}`;
-    let bytes = read?.bytes;
-    if (bytes === undefined) {
-      bytes = encoder.encode(source);
-      if (!wellFormed(source, bytes)) return undefined;
-    }
+    const bytes = encoder.encode(source);
+    if (!wellFormed(source, bytes)) return undefined;
     const hash = new Sha512(64);
     hash.update(bytes);
     const key = `\n${source.length}\n${hex(hash.digest())}\n${codeId}`;
@@ -148,12 +123,6 @@ export function createEsmTransformStoreClient(
   };
 
   return {
-    decoded(id, source, bytes) {
-      if (!on || source.length < ESM_STORE_MIN_SOURCE) return;
-      // No U+FFFD: the decoder replaced nothing, so `bytes` are what `source` encodes to.
-      const lossless = !reflectApply(stringIncludes, source, ['\ufffd']);
-      file = lossless && !loaded[id] ? { source, bytes } : undefined;
-    },
     get(id, source, markTopLevelAwaits) {
       const key = keyOf(id, source, markTopLevelAwaits);
       if (key === undefined) return undefined;
@@ -161,11 +130,11 @@ export function createEsmTransformStoreClient(
       try {
         reply = call(ESM_STORE_GET, { key });
       } catch {
-        turnOff();
+        on = false;
         return undefined;
       }
       if (!(reply instanceof Uint8ArrayCtor)) {
-        turnOff();
+        on = false;
         return undefined;
       }
       return reply.length === 0
@@ -180,7 +149,7 @@ export function createEsmTransformStoreClient(
       try {
         callBinary(ESM_STORE_PUT, frame);
       } catch {
-        turnOff();
+        on = false;
       }
     },
   };

@@ -53,7 +53,6 @@ if (data.sab !== undefined) {
   // Records the client handed the loader: with no put after them, they rendered without a transform.
   const counted = esmTransformStore;
   esmTransformStore = {
-    decoded: (id, source, bytes) => counted.decoded?.(id, source, bytes),
     get(id, source, mark) {
       const record = counted.get(id, source, mark);
       if (record !== undefined) served++;
@@ -68,7 +67,6 @@ if (data.sab !== undefined) {
     const counter = new Int32Array(barrier.counter);
     let waited = false;
     esmTransformStore = {
-      decoded: (id, source, bytes) => store.decoded?.(id, source, bytes),
       get: (id, source, mark) => store.get(id, source, mark),
       put(id, source, mark, record) {
         if (!waited) {
