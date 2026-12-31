@@ -1,17 +1,16 @@
 // The allocator settings' own cost, no retirement on either side (line away): `node warm.mjs <plan out dir> [base]`.
 // Blocks of the same seq/conc alternate ABCD DCBA; per cycle (one block of each), each variant's warm median per row,
 // its mean call and its worker CPU per call minus the base's of that cycle; the median of those paired deltas [min–max].
-import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { block } from './analyze.mjs';
+import { block, planned } from './analyze.mjs';
 
 const out = process.argv[2];
 const base = process.argv[3] ?? 'away';
-const all = readdirSync(out)
-  .filter((d) => existsSync(join(out, d, 'calls.json')) && d.endsWith('-rotation-c1'))
-  .sort()
+const all = planned(out)
+  .filter((d) => d.endsWith('-rotation-c1'))
   .map((d) => ({ name: d.split('-').slice(1, -2).join('-'), ...block(join(out, d)) }))
   .filter((r) => r.n <= 200);
+if (all.length === 0) throw new Error(`${out}: no rotation-c1 block of ≤ 200 calls`);
 const names = [...new Set(all.map((r) => r.name))];
 const cycles = [];
 for (let i = 0; i + names.length <= all.length; i += names.length)

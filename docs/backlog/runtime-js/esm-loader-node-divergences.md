@@ -4,7 +4,7 @@ status: draft
 title: The shared ES module loader resolves, shapes and reports several module forms unlike Node 24
 created: 2026-12-07
 why: with ES module files on in the isolate guest (ADR-0557, 2026-12-07) the loader's rows against live Node v24.16.0 show silent differences (a module loads or prints where Node throws or prints otherwise) and loud ones (a throw where Node loads, or Node's error with another text)
-sources: [packages/isolate-host/tests/esm-files-rows.ts, tools/node-parity-runner/cases/modules/extensionless-file-format.case.ts, packages/isolate-host/tests/require-esm.test.ts, docs/public/compat/modules.md]
+sources: ["PR #2195 review (closed, 2026-12-31)", packages/isolate-host/tests/esm-files-rows.ts, tools/node-parity-runner/cases/modules/extensionless-file-format.case.ts, packages/isolate-host/tests/require-esm.test.ts, docs/public/compat/modules.md]
 code: [packages/runtime-js/src/module-loader/resolver.ts, packages/runtime-js/src/module-loader/interop.ts, packages/runtime-js/src/module-loader/esm-job-preparation.ts, packages/runtime-js/src/module-loader/loader.ts]
 ---
 
@@ -89,8 +89,7 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `require('./b.cjs')`, `delete require.cache[…]` of it, then `import('./a.cjs')` whose text is `module.exports =
   require('./b.cjs')`: `b.cjs` runs again, its values; Node does not run it, the default is `{}` and each name `undefined`
   (2026-12-27, live Node v24.16.0; `main` too).
-- a package whose `main` names no file and that has no `index.js`: `require` goes on to a copy in a `node_modules` above and
-  loads it; Node stops, `MODULE_NOT_FOUND`. `import` goes on too, also for a missing `pkg/sub.js`: Node
+- `import` of a `pkg/sub.js` the nearest `pkg` lacks goes on to a copy in a `node_modules` above and loads it; Node
   `ERR_MODULE_NOT_FOUND` (this and the next three: random programs against live Node v24.16.0, PR #1818, 2026-12-27; `main` too).
 - `createRequire('/dir')` of a directory, no slash at the end: looks in it; Node takes it for a file's name, looks beside it.
 - a link put where a directory was whose files were loaded: the link is followed; Node keeps the real path it knew (`toRealPath`).
@@ -128,6 +127,36 @@ Loud (throws where Node loads, or Node's error under another text):
   `ERR_REQUIRE_ESM_RACE_CONDITION`. An `import()` of a loaded
   module settles a turn early, of a CommonJS or builtin one not loaded yet four; from an ES module each three more
   (2026-12-27, live Node v24.16.0).
+  Silent through it: `node -r ./hook.cjs main.js`, the hook's `.js` handler calls the default one, then starts
+  `import('./plugin.mjs')` without waiting, `main.js` an ES module with more levels of static imports than the plugin: the
+  main's body runs before the plugin. Started before the default one (`first*.cjs`): a plugin with more levels than the main runs before it
+  (`pnpm -s test:parity repro docs/backlog/runtime-js/reference/esm-import-turns-preload-plugin`, main `7b613412fa`,
+  Node v24.16.0, 2026-12-31):
+
+      -r ./hook.cjs with-dep.js    Node  hook plugin dep consumer true         rifty  hook dep consumer false plugin
+      -r ./hook.cjs with-deep.js   Node  hook plugin dep deep consumer true    rifty  hook dep deep consumer false plugin
+      -r ./hook1.cjs with-deep.js  Node  hook plugin-dep plugin dep deep consumer true    rifty  hook dep deep consumer false plugin-dep plugin
+      -r ./hook1.cjs with-dep.js   both  hook dep consumer false plugin-dep plugin   (hook1's plugin has a static import too)
+      -r ./first1.cjs leaf.js      Node  hook consumer false plugin-dep plugin    rifty  hook plugin-dep plugin consumer true
+      -r ./first.cjs with-dep.js   both  hook plugin dep consumer true
+      -r ./hook.cjs leaf.js        both  hook consumer false plugin   (no static import)
+      -r ./hook.cjs cjs-main.js    both  hook hook dep consumer false plugin
+      -r ./flag.cjs main.mjs       both  dep consumer false fs ns     (preload's import('node:fs') sets the flag)
+
+  Node's turn (PR #2195 review, from Node's `ModuleJob`): an `import()` instantiates after one async step per module
+  of its graph (CommonJS and builtin ones too), imports in parallel, so on turn 4 + 2·h (h: depth of its static
+  imports), evaluates a turn later; here an ES module's 4 and 5 for any h. Not fixed: graded S4 (the program
+  races an `import()` it did not wait for). Closed PR #2195 replaced the fixed turns
+  by that walk for an `import()`'s graph alone: the hook case above and the `require` race as Node, but of the small programs compared 96 of 1 655 and, in a second set, 25 of 59
+  ordered as Node on main and no longer did (Chromium; the parity runner the same), five classes: the last
+  program above (the PR: `consumer true`); a fallback `import()` after `require` refused a top-level `await`; a second
+  `import()` over a dependency still in flight; `import()`s after a sibling's failed one; a missing export name
+  beside another `import()` — each settles in another order. A prototype that counts turns the same way for CommonJS,
+  builtin and loaded modules, with an "instantiated" state on the module, mended the 96 and 24 of the 25 (the missing
+  name stays), but put 4 others of the 1 655 out of Node's order (two `import()`s of one CommonJS or builtin module; an
+  `import()` of a module over one still in its top-level `await`) and turned one existing parity case red, at +18 % for
+  300 `import()`s over a loaded graph of 1 000 modules (the PR itself +41 %);
+  measured in the parity runner only, not in Chromium (PR #2195 review).
 - `import(x)`, then `import()` of a module over `x`, `x` failing after its top-level `await`: the second is told first; Node
   in the order of the calls (same measurement).
 - a CommonJS main imported by its own hook and by itself: the two `import()`s settle in the reverse order (PR #1708 review).

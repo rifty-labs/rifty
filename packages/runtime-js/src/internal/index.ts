@@ -46,7 +46,7 @@ export { exitNodeProcessAfterJobs, onNodeProcessEnd } from './event-loop-keepali
 export { handleRealmUncaughtError, handleRealmUnhandledRejection } from './realm-error-traps.ts';
 export { captureInvocationEnvironment } from './loader-environment.ts';
 export { captureHeldPorts } from './message-port-ref.ts';
-export { captureSubmittedIo } from '../builtins/fs-io-submitted.ts';
+export { captureSubmittedIo, hasIoRequest, untilNoIoRequest } from '../builtins/fs-io-submitted.ts';
 export { captureDatagramSockets } from '../builtins/node-sockets/index.ts';
 export { captureTimerBoundary, clearTimersSince } from '../builtins/timers.ts';
 export { ref, unref } from './event-loop-keepalive.ts';

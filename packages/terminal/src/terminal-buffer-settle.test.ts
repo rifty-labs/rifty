@@ -12,6 +12,7 @@
  * it), so it exercises the actual async parse→serialize path. xterm addon
  * bundles touch `self` at load, hence the shim + dynamic import.
  */
+import { stripVTControlCharacters } from 'node:util';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 const MARKER = '[vite] dev server ready on port 5174';
@@ -58,6 +59,19 @@ describe('terminal buffer settle (mirror marker flush)', () => {
     const settled = await term.snapshotBufferSettled();
     expect(settled).toContain('VITE v7.3.6');
     expect(settled).toContain(MARKER);
+  });
+
+  it('keeps a split cursor reset and erase on the same row as the next update', async () => {
+    const term = makeTerm();
+    term.writePrompt();
+    await term.handleInput('draft');
+    term.write('old output\n');
+    term.write('\x1b[1;1H');
+    term.write('\x1b[0J');
+    term.write('updated\n\nnext');
+    const text = stripVTControlCharacters(await term.snapshotBufferSettled());
+    expect(text).toBe('updated\r\n\r\nnext\r\n> draft');
+    term.dispose();
   });
 
   it('resolves empty after dispose without hanging', async () => {

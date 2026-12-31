@@ -45,6 +45,7 @@ import {
   programLoadError,
   refusal,
 } from './no-coi-owner-composition.ts';
+import { ownGuest, stopOwner, toPage } from './no-coi-owner-stop.ts';
 import type { NoCoiOwnerProgram } from './no-coi-program-core.ts';
 import {
   type ToolchainRecoveryState,
@@ -111,8 +112,8 @@ function fetchProgram(loadChild: () => Promise<NoCoiChildModule>): void {
   installed = Promise.race([fetched, deadline]).then(async (module) => {
     await afterOpening;
     const ready = module.install(module.list);
-    ready.net?.tellPorts((ports) => send({ type: 'toolchain-ports', ports }));
-    return ready;
+    ready.net?.tellPorts((ports) => toPage({ type: 'toolchain-ports', ports }));
+    return ownGuest(ready);
   });
   program = installed.then(async (ready) => {
     // A failed engine fails the `vm` call that needs it, not every program (as boot did).
@@ -214,9 +215,8 @@ function installationSlug(registryUrl: string): string {
   return JSON.stringify(['rifty.no-coi-install/v1', registryUrl]);
 }
 
-function post(message: ToolchainResult): void {
-  send({ type: 'toolchain-result', result: message });
-}
+const answering = (to: typeof send) => (result: ToolchainResult) =>
+  to({ type: 'toolchain-result', result });
 
 const flushProject: typeof installContext.fs.flush = (options) => projectContext.fs.flush(options);
 async function flushMirror(): Promise<void> {
@@ -683,6 +683,8 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
   }
   if (event.data?.type !== 'toolchain') return;
   const request = event.data.request as ToolchainRequest;
+  // Past the page's stop its own file calls alone are answered, as `fs-result`: no end the death made.
+  const post = answering(request.op === 'project-fs' ? toPage : send);
   const beside = request.op === 'project-fs' && besideCommand();
   if (busy !== null && !beside) {
     const error = new Error('another sandbox toolchain operation is already active');
@@ -740,6 +742,7 @@ export function noCoiOwner(
       { load: async () => (await ownerProgram()).runtime },
       composition.opfs,
       () => (besideCommand() ? linkView(projectContext.host()) : undefined),
+      (within) => stopOwner(installContext.applicationFs, within),
     );
     installNoCoiChildFsOwner(
       self,

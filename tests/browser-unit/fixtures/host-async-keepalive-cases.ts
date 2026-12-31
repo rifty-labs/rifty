@@ -696,6 +696,28 @@ socket.addEventListener('close', (event) => console.log('HA|close=' + event.code
 `;
 }
 
+/** A program's own `readyState` (a subclass, an instance, one that throws, the prototype) keeps no closed socket. */
+export function ownReadyStateCase(url: string): string {
+  return `const url = ${JSON.stringify(url)};
+class Own extends WebSocket { get readyState() { return 1; } }
+const sockets = [new Own(url), new WebSocket(url), new WebSocket(url), new WebSocket(url)];
+Object.defineProperty(sockets[1], 'readyState', { value: 1 });
+Object.defineProperty(sockets[2], 'readyState', { get() { throw new Error('readyState'); } });
+Object.defineProperty(WebSocket.prototype, 'readyState', { get: () => 1 });
+let closed = 0;
+for (const socket of sockets) socket.onclose = () => { if (++closed === 4) console.log('HA|all closed'); };
+`;
+}
+
+/** Its own `readyState` of 3 and its own `close` event end no open socket. */
+export function ownClosedStateCase(url: string): string {
+  return `const socket = new WebSocket(${JSON.stringify(url)});
+Object.defineProperty(socket, 'readyState', { value: 3 });
+socket.onopen = () => socket.dispatchEvent(new Event('close'));
+socket.onmessage = ({ data }) => console.log('HA|message=' + data);
+`;
+}
+
 /** `fetch(request)` with a FormData-with-File body sends one consistent multipart body. */
 export function fetchFormDataCase(url: string): string {
   return `console.log('HA|top');

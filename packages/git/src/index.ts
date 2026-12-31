@@ -7,6 +7,7 @@ export {
   keyName,
   settingText,
 } from './config-text.ts';
+export { AddRefusal } from './add.ts';
 export { configOutput } from './repo-config.ts';
 export { getGitCorsProxyUrl } from './cors-proxy.ts';
 export {
@@ -34,6 +35,7 @@ export {
   PushStopped,
   RemoteBranchAmbiguityError,
   CheckedOutBranchError,
+  FetchRejectedError,
   RemoteError,
   SeveralValuesError,
   StartPointError,
@@ -87,6 +89,7 @@ export type {
   CloneArgs,
   DiffChange,
   DiffEntry,
+  DiffByteHunk,
   DiffHunk,
   DiffInput,
   DiffPaths,
@@ -119,5 +122,6 @@ export type {
   TagInput,
   UnsupportedStatusEntry,
 } from './types.ts';
+export { symbolicRef } from './symbolic-ref.ts';
 export { EMPTY_TREE } from './merge.ts';
 export { type ListInput, type ListedFile, directoriesOf } from './ls-files.ts';

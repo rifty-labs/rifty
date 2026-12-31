@@ -8,7 +8,7 @@ import { primordials } from '@riftydev/io';
 import { bindFrame } from '@riftydev/io/internal';
 import { readByLoop } from '../../internal/event-loop-keepalive.ts';
 import { holdHostIo } from '../host-async-hold.ts';
-import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
+import { type SameRealmCallbacks, sameRealmCallbacks } from '../process-bootstrap-identity.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import { pollCallbackQueue } from '../timers-poll.ts';
 import { setImmediate } from '../timers.ts';
@@ -122,7 +122,7 @@ export class UDP {
   #receiving = false;
   #release: (() => void) | undefined;
   /** The program that made it. */
-  readonly #owner = sameRealmCallbacks();
+  readonly #owner: SameRealmCallbacks | undefined;
   readonly #closed = (): void => this.close();
   declare [owner_symbol]: object;
   declare onmessage: (nread: number, handle: UDP) => void;
@@ -133,6 +133,10 @@ export class UDP {
     this.#failed = false;
     this.onmessage(ECONNREFUSED, this);
   });
+
+  constructor(owner = sameRealmCallbacks()) {
+    this.#owner = owner;
+  }
 
   /** rifty's `async_hooks` numbers no resources. */
   getAsyncId(): number {
@@ -340,4 +344,12 @@ export class UDP {
     open.delete(this);
     this.#owner?.end.removeEventListener('abort', this.#closed);
   }
+}
+
+/** `UDP` whose sockets are `owner`'s. Called with `new`, it gives a `UDP`: no name of its own to print. */
+export function udpOf(owner: SameRealmCallbacks | undefined): new () => UDP {
+  // biome-ignore lint/complexity/useArrowFunction: it is called with `new`.
+  return function () {
+    return new UDP(owner);
+  } as unknown as new () => UDP;
 }

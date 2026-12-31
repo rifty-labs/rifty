@@ -100,6 +100,8 @@ const REPLICA_GATHER_MAX_OPS = 4096;
 /** Replica: a gather whose capture copies this many file bytes is admitted at once (ADR-0643). */
 const REPLICA_GATHER_MAX_BYTES = 16 * 1024 * 1024;
 
+/** At load: a program may put its own in its place, whose callbacks end with it (ADR-0697). */
+const HostPromise = Promise;
 /** The clock a replica drain reads and arms: its gather deadline and batch watchdog (ADR-0643). */
 export interface DrainTimers {
   readonly now: () => number;
@@ -146,7 +148,7 @@ interface ScheduledOp {
 
 function resetReporting(op: ScheduledOp): void {
   op.reportingSettled = false;
-  op.reporting = new Promise<void>((resolve) => {
+  op.reporting = new HostPromise<void>((resolve) => {
     op.settleReporting = () => {
       if (op.reportingSettled) return;
       op.reportingSettled = true;
@@ -322,7 +324,7 @@ export class OpfsDrainScheduler {
     this.sequence += 1;
     const operation: PersistOperation = { paths: [...paths], op: kind, sequence: this.sequence };
     let settleOp!: ScheduledOp['settleOp'];
-    const settled = new Promise<Awaited<ScheduledOp['settled']>>((resolve) => {
+    const settled = new HostPromise<Awaited<ScheduledOp['settled']>>((resolve) => {
       settleOp = resolve;
     });
     const op: ScheduledOp = {
@@ -334,7 +336,7 @@ export class OpfsDrainScheduler {
       blockedBehind: null,
       pendingDeps: 0,
       dependents: new Set(),
-      reporting: Promise.resolve(),
+      reporting: HostPromise.resolve(),
       reportingSettled: true,
       settleReporting: () => {},
       settled,
@@ -458,7 +460,7 @@ export class OpfsDrainScheduler {
     this.hurry();
     const barriers: Promise<void>[] = [];
     for (const op of this.pending.values()) barriers.push(op.reporting);
-    return Promise.allSettled(barriers).then(() => undefined);
+    return HostPromise.allSettled(barriers).then(() => undefined);
   }
 
   /** Observes flush progress over the CURRENT pending watermark (ADR-0359).
@@ -487,7 +489,7 @@ export class OpfsDrainScheduler {
     this.hurry();
     const barriers: ScheduledOp['settled'][] = [];
     for (const op of this.pending.values()) barriers.push(op.settled);
-    return Promise.all(barriers).then(() => undefined);
+    return HostPromise.all(barriers).then(() => undefined);
   }
 
   /** Paired native mutations await their own real result, not a later ledger snapshot. */
@@ -501,7 +503,7 @@ export class OpfsDrainScheduler {
     }
     this.hurry();
     const admitted = [...this.pending.values()].filter((op) => op.operation.sequence > before);
-    const results = await Promise.all(admitted.map((op) => op.settled));
+    const results = await HostPromise.all(admitted.map((op) => op.settled));
     for (const result of results) if (!result.ok) throw result.error;
   }
 
@@ -638,7 +640,7 @@ export class OpfsDrainScheduler {
     try {
       outcome = batch(ops.map((op) => op.operation));
     } catch (error) {
-      outcome = Promise.reject(error);
+      outcome = HostPromise.reject(error);
     }
     outcome.then(
       () => finish(true),
@@ -673,7 +675,7 @@ export class OpfsDrainScheduler {
     } catch (error) {
       // Tasks record their own failures in the ledger; a synchronous throw
       // still settles — as a failure-settle (never advances progress).
-      outcome = Promise.reject(error);
+      outcome = HostPromise.reject(error);
     }
     // Task rejection = failure-settle signal (ADR-0359): tasks record their
     // ledger failure, then rethrow; it never escapes the scheduler.

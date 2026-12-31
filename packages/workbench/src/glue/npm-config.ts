@@ -44,6 +44,7 @@ const READ = new Set([
   // Of no address, it opens nothing.
   '_auth',
   ...['loglevel', 'ignore-scripts', 'legacy-peer-deps', 'strict-peer-deps', 'force'],
+  'save-exact',
 ]);
 const isAddressed = (name: string) => /^(?:@.+:registry|\/\/.+)$/.test(name);
 /** Whether rifty's npm does what this option of npm says; a command may have some of its own. */
@@ -68,6 +69,61 @@ export function npmWords(config: NpmSettings): NpmWords {
     else for (const one of [value].flat()) flags.push(`--${name}=${String(one)}`);
   }
   return { operands: config.parsedArgv.remain.slice(1), flags };
+}
+
+/**
+ * Whether npm saves a version exact. Its `save-prefix` flatten, over the sources from the weakest up,
+ * writes `''` back into one that has `save-exact`: a `--no-save-exact` above does not undo it.
+ */
+export function savesExact(config: NpmSettings): boolean {
+  let prefix: unknown;
+  for (const { data } of config.data.values()) {
+    const ownPrefix = Object.hasOwn(data, 'save-prefix');
+    if (!ownPrefix && !Object.hasOwn(data, 'save-exact')) continue;
+    // Each inherits from the one below.
+    prefix = data['save-exact'] ? '' : ownPrefix ? data['save-prefix'] : prefix;
+  }
+  return prefix === '';
+}
+
+const OMIT_SETTINGS = ['omit', 'include', 'only', 'production', 'also', 'dev', 'optional'];
+
+/**
+ * What npm leaves out, and the setting that says so: `buildOmitList` of its `definitions.js`, which the
+ * bundle has not. npm works it out at each source that has one of these, from the weakest up, and the
+ * next inherits the result: `include` below a `production` above still puts back.
+ */
+function omitted(config: NpmSettings): ReadonlyMap<string, string> {
+  let omit = new Map<string, string>();
+  let include: string[] = [];
+  for (const { data } of config.data.values()) {
+    if (!OMIT_SETTINGS.some((key) => Object.hasOwn(data, key))) continue;
+    if (Object.hasOwn(data, 'omit'))
+      omit = new Map((data.omit as string[]).map((type) => [type, 'omit']));
+    if (Object.hasOwn(data, 'include')) include = [...(data.include as string[])];
+    const isOnly = /^prod(uction)?$/.test(String(data.only));
+    if (isOnly || data.production) omit.set('dev', isOnly ? 'only' : 'production');
+    else if (data.production === false) include.push('dev');
+    if (/^dev/.test(String(data.also)) || data.dev) include.push('dev');
+    if (data.optional === false) omit.set('optional', 'optional');
+    else if (data.optional === true) include.push('optional');
+    for (const type of include) omit.delete(type);
+  }
+  return omit;
+}
+
+/**
+ * Of an install: a setting from a file or the environment that npm would act on and rifty's npm does
+ * not, refused by name; one from a flag is refused with the other flags. Undefined: none.
+ */
+export function refusedInstallSetting(config: NpmSettings): string | undefined {
+  for (const key of omitted(config).values()) {
+    const from = config.find(key);
+    if (from === null || from === 'cli') continue;
+    const { source } = config.data.get(from)!;
+    return `npm: rifty's npm does not do the setting '${key}', set in ${source}\n`;
+  }
+  return undefined;
 }
 
 /** npm takes no key that does not say whose it is. */

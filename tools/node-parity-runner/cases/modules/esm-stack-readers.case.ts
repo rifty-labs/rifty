@@ -59,10 +59,12 @@ export default class Service { start() { return caller(); } }
 console.log('caller', caller(), new Service().start(), (() =>   caller())(), eval('caller()').replace(/^.*?</, '<'));
 
 // As source-map-support: a hook that writes the text itself.
+const { prepareStackTrace: native } = Error;
 Error.prepareStackTrace = (error, stack) => error + stack.filter((s) => cut(s).match(/<[RP]>/)).map((s) => '\n    at ' + s).join('');
 show('own text', () => new Error('mapped')); show('own text, minified', () => run());
 Error.prepareStackTrace = undefined;
 show('hook gone', () => new Error('plain'));
+Error.prepareStackTrace = native;
 `,
     },
   },

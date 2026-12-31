@@ -296,6 +296,20 @@ describe.skipIf(!gitHttpBackendAvailable())('git pull', () => {
     await repo.expectSame();
   });
 
+  const merge = (ref: string) => `[branch "main"]\n\tmerge = ${ref}`;
+  // `branch -M main` over a branch of that name leaves the line of each: git passes by one the server
+  // has no longer.
+  it.each<[string, first: string, then: string]>([
+    ['one branch twice', 'refs/heads/main', 'refs/heads/main'],
+    ['one branch by two names', 'refs/heads/main', 'main'],
+    ['a branch that is gone, then this one', 'refs/heads/master', 'refs/heads/main'],
+  ])('branch.<name>.merge, %s: as git', async (_, first, then) => {
+    const repo = await clones();
+    await repo.both('config', 'branch.main.merge', first);
+    repo.configure(merge(then));
+    await repo.expectSame();
+  });
+
   it.each(['a', 'b'])('pull beside a mode-only change to %s', async (name) => {
     const repo = await clones();
     await repo.makeExecutable(name, false);

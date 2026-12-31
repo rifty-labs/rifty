@@ -72,7 +72,7 @@ import './workspace.css';
 export function render() {
   const app = document.getElementById('app');
   if (!app) throw new Error('Missing #app root');
-
+  const summary = describeProject(project);
   const fileItems = formatFileList(project.files)
     .map((file) => '<li><code>' + file.path + '</code><span>' + file.reason + '</span></li>')
     .join('');
@@ -80,7 +80,7 @@ export function render() {
   app.innerHTML = '<main class="workspace-shell">'
     + '<p class="eyebrow">Project files</p>'
     + '<h1>' + project.name + '</h1>'
-    + '<p class="lede">' + describeProject(project) + '</p>'
+    + '<p class="lede">' + summary + '</p>'
     + '<section><h2>Open these in Explorer</h2>'
     + '<ul class="file-list">' + fileItems + '</ul></section>'
     + '</main>';
@@ -97,7 +97,13 @@ if (import.meta.hot) {
 `;
 
 const PROJECT_SUMMARY_SOURCE = `export function describeProject(project) {
-  return project.name + ' is rendered from ' + project.files.length + ' workspace files. The preview is useful here because Vite has to resolve imports from the in-browser filesystem.';
+  return (
+    project.name + ' is rendered from '
+    + project.files.length + ' workspace files. '
+    + 'The preview is useful here because Vite '
+    + 'has to resolve imports from the '
+    + 'in-browser filesystem.'
+  );
 }
 
 export function formatFileList(files) {
@@ -131,73 +137,106 @@ const PROJECT_JSON_SOURCE = `{
 }
 `;
 
-const WORKSPACE_CSS_SOURCE = `/* Soft Panels preview typography (matches the playground design tokens). */
-body {
+const WORKSPACE_CSS_SOURCE = `body {
   margin: 0;
-  background: #101218;
-  color: rgba(255, 255, 255, 0.85);
-  font-family: ${MONO_FONT_STACK};
+  background: #101319;
+  color: #f3f5f8;
+  font: 14px/1.55 system-ui, sans-serif;
 }
 
 .workspace-shell {
-  max-width: 720px;
-  padding: 28px;
+  max-width: 640px;
+  margin: auto;
+  padding: clamp(14px, 6vw, 40px);
+  overflow-wrap: anywhere;
 }
 
 .eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
   color: #c7f05a;
-  font: 600 10px/12px ${MONO_FONT_STACK};
-  letter-spacing: 0.2em;
-  margin: 0 0 10px;
+  font: 700 10px/14px system-ui, sans-serif;
+  letter-spacing: 0.15em;
   text-transform: uppercase;
 }
 
-h1 {
-  font: 600 26px/32px ${MONO_FONT_STACK};
-  letter-spacing: 0;
-  color: rgba(255, 255, 255, 0.92);
-  margin: 0 0 8px;
+.eyebrow::before {
+  content: '';
+  width: 15px;
+  height: 2px;
+  background: currentColor;
 }
 
-h2 {
-  font: 600 15px/20px ${MONO_FONT_STACK};
-  color: rgba(255, 255, 255, 0.85);
-  margin: 24px 0 0;
+h1 {
+  font-size: clamp(18px, 7.4vw, 36px);
+  line-height: 1.18;
+  letter-spacing: -0.04em;
+  margin: 0 0 12px;
 }
 
 .lede {
-  color: rgba(255, 255, 255, 0.55);
-  font-size: 13px;
-  line-height: 19px;
-  max-width: 520px;
+  color: #b3bccb;
+  max-width: 54ch;
   margin: 0;
+  text-wrap: pretty;
+}
+
+h2 {
+  font: 630 14px/20px system-ui, sans-serif;
+  margin: 28px 0 0;
 }
 
 .file-list {
-  display: grid;
-  gap: 8px;
   list-style: none;
+  counter-reset: file;
+  margin: 12px 0 0;
   padding: 0;
-  margin: 14px 0 0;
+  border-top: 1px solid #333945;
 }
 
 .file-list li {
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 8px;
   display: grid;
-  gap: 2px;
-  padding: 11px 13px;
+  gap: 4px 14px;
+  grid-template-columns: auto minmax(0, 1fr);
+  padding: 15px 0;
+  counter-increment: file;
+  border-bottom: 1px solid #303642;
+  align-items: baseline;
 }
 
-.file-list span {
-  color: rgba(255, 255, 255, 0.5);
-  font-size: 11.5px;
-  line-height: 16px;
+.file-list li::before {
+  content: counter(file, decimal-leading-zero);
+  font: 500 12px/18px ${MONO_FONT_STACK};
+  color: #909db1;
+  grid-row: span 2;
+  align-self: start;
 }
 
 code {
-  color: #dff7ad;
-  font: 400 12px/16px ${MONO_FONT_STACK};
+  font: 550 13px/18px ${MONO_FONT_STACK};
+  color: #d9f799;
+}
+
+.file-list span {
+  color: #b3bccb;
+  font-size: 13px;
+  text-wrap: balance;
+}
+
+@media (max-width: 359px) {
+  body { font-size: 13px; }
+  .eyebrow, h1 { margin-bottom: 8px; }
+  h2 { margin-top: 18px; }
+  .file-list { margin-top: 8px; }
+  .file-list li { padding: 9px 0; gap: 2px 9px; }
+  .file-list span { font-size: 12px; line-height: 1.35; }
+}
+
+@media (max-width: 299px) {
+  .file-list li { grid-template-columns: 1fr; padding-block: 7px; }
+  .file-list li::before { display: none; }
 }
 `;
 
@@ -321,7 +360,7 @@ const PROJECT_FILES_PRESET: Preset = {
   mode: 'real-vite',
   setup: 'instant',
   templateId: 'vite',
-  blurb: 'A small module graph with JS, JSON, CSS, and a README to inspect.',
+  blurb: 'Explore how JS, JSON and CSS fit together in a small Vite app.',
   glyph: { text: 'JS', color: '#E8D44D' },
   tag: { text: 'instant', tone: 'live' },
   openFiles: ['src/main.js', 'src/project-summary.js', 'src/project.json', 'src/workspace.css'],
@@ -342,7 +381,7 @@ const NODE_WORKER_PRESET: Preset = {
   mode: 'real-vite',
   setup: 'instant',
   templateId: 'vite',
-  blurb: 'Shows where Node-style project files fit around the worker dev server.',
+  blurb: 'See how Node project files connect to a dev server in a worker.',
   glyph: { text: 'N', color: '#9BD060' },
   tag: { text: 'instant', tone: 'live' },
   openFiles: ['src/main.js', 'src/runtime-notes.js', 'scripts/inspect-workspace.mjs'],
@@ -363,7 +402,7 @@ const TYPESCRIPT_LS_PRESET: Preset = {
   mode: 'real-vite',
   setup: 'instant',
   templateId: TYPESCRIPT_TEMPLATE.id,
-  blurb: 'Strict TS project seeded with imports, .d.ts resolution, diagnostics, and refactors.',
+  blurb: 'Try strict TS, .d.ts imports, diagnostics and refactoring.',
   glyph: { text: 'TS', color: '#7FB5FF' },
   tag: { text: 'instant', tone: 'live' },
   openFiles: ['src/main.ts', 'tsconfig.json', 'src/model.ts', 'src/math.ts'],
@@ -395,8 +434,8 @@ const REAL_VITE_PRESET: Preset = {
   mode: 'real-vite',
   setup: 'from-scratch',
   templateId: REACT_VITE_TEMPLATE.id,
-  blurb: 'Installs React 19 + Router from npm, then boots the Vite dev server with Fast Refresh.',
-  glyph: { text: 'RE', color: '#61DAFB' },
+  blurb: 'Run React 19 and React Router on Vite with Fast Refresh.',
+  glyph: { text: 'TSX', color: '#61DAFB' },
   tag: { text: 'npm install', tone: 'slow' },
   openFiles: [
     'src/App.tsx',
@@ -425,8 +464,8 @@ const VITE8_PRESET: Preset = {
   mode: 'real-vite',
   setup: 'instant',
   templateId: 'vite8',
-  blurb: 'Vite 8 + Rolldown WASI dev server, production build, and preview.',
-  glyph: { text: 'V8', color: '#E8D44D' },
+  blurb: 'Run Vite 8 with Rolldown WASI, build for production and preview.',
+  glyph: { text: 'V', color: '#BAA4FF' },
   tag: { text: 'instant', tone: 'live' },
   openFiles: ['src/main.js'],
   files: [{ path: 'src/main.js', content: REAL_VITE_SOURCE }],
@@ -440,7 +479,7 @@ const WEBPACK_DEV_SERVER_PRESET: Preset = {
   mode: 'real-vite',
   setup: 'from-scratch',
   templateId: WEBPACK_DEV_SERVER_TEMPLATE.id,
-  blurb: 'A plain webpack app with webpack-cli, webpack-dev-server, and stock HMR.',
+  blurb: 'Try live updates with webpack-cli, webpack-dev-server and HMR.',
   glyph: { text: 'WP', color: '#8BD3FF' },
   tag: { text: 'npm install', tone: 'slow' },
   openFiles: ['src/index.js', 'webpack.config.js', 'src/styles.css', 'public/index.html'],
@@ -495,7 +534,7 @@ const EXPRESS_SQLITE_PRESET: Preset = {
   mode: 'real-vite',
   setup: 'from-scratch',
   templateId: EXPRESS_SQLITE_TEMPLATE.id,
-  blurb: 'A client-server app: real Express from npm, SQLite-as-WASM behind node:sqlite.',
+  blurb: 'Run an Express app using node:sqlite backed by SQLite in WASM.',
   glyph: { text: 'EX', color: '#7FB7E8' },
   tag: { text: 'npm install', tone: 'slow' },
   openFiles: ['src/main.js', 'public/index.html', 'public/client.js'],
@@ -524,7 +563,7 @@ const SOCKET_LAB_PRESET: Preset = {
   mode: 'real-vite',
   setup: 'from-scratch',
   templateId: SOCKET_LAB_TEMPLATE.id,
-  blurb: 'HTTP/WebSocket lab over the browser port registry, with raw-socket ceilings marked.',
+  blurb: 'Explore HTTP, WebSockets and raw socket limits in the browser.',
   glyph: { text: 'SO', color: '#80C7FF' },
   tag: { text: 'npm install', tone: 'slow' },
   openFiles: ['src/main.js', 'public/client.js', 'README.md'],
@@ -548,7 +587,7 @@ const HONO_API_PRESET: Preset = {
   mode: 'real-vite',
   setup: 'from-scratch',
   templateId: HONO_API_TEMPLATE.id,
-  blurb: 'A middleware-style API: Hono ctx routes, JSON bodies, and VFS-served assets.',
+  blurb: 'Serve JSON and static files with Hono routes and middleware.',
   glyph: { text: 'HN', color: '#F6C768' },
   tag: { text: 'npm install', tone: 'slow' },
   openFiles: ['public/index.html', 'public/client.js'],
@@ -572,7 +611,7 @@ const KOA_API_PRESET: Preset = {
   mode: 'real-vite',
   setup: 'from-scratch',
   templateId: KOA_API_TEMPLATE.id,
-  blurb: 'A ctx-first API: Koa middleware, router params, cookies, and JSON bodies.',
+  blurb: 'Try Koa middleware, route parameters, cookies and JSON bodies.',
   glyph: { text: 'KOA', color: '#93E08F' },
   tag: { text: 'npm install', tone: 'slow' },
   openFiles: ['public/index.html', 'public/client.js'],
@@ -596,10 +635,14 @@ const CLI_REPORT_PRESET: Preset = {
   mode: 'real-vite',
   setup: 'from-scratch',
   templateId: CLI_REPORT_TEMPLATE.id,
-  blurb: 'A run-to-completion Node CLI: npm dependency, VFS input, stdout, exit code.',
+  blurb: 'Read YAML with Node, print a package report and check the exit code.',
   glyph: { text: 'CLI', color: '#9BD060' },
   tag: { text: 'npm install', tone: 'slow' },
-  openFiles: ['data/packages.yml', 'README.md'],
+  openFiles: [
+    CLI_REPORT_TEMPLATE.entry.relativePath.replace(/^\/+/, ''),
+    'data/packages.yml',
+    'README.md',
+  ],
   files: [
     {
       path: CLI_REPORT_TEMPLATE.entry.relativePath.replace(/^\/+/, ''),
@@ -620,7 +663,7 @@ const MARKDOWN_SSG_PRESET: Preset = {
   mode: 'real-vite',
   setup: 'from-scratch',
   templateId: MARKDOWN_SSG_TEMPLATE.id,
-  blurb: 'A filesystem-heavy static-site build: markdown in, generated HTML out.',
+  blurb: 'Build a static site by converting Markdown files into HTML.',
   glyph: { text: 'MD', color: '#8BD3FF' },
   tag: { text: 'npm install', tone: 'slow' },
   openFiles: ['content/intro.md', 'content/runtime.md'],

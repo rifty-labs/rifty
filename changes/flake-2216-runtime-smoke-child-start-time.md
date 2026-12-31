@@ -1,0 +1,1 @@
+- Test: the five runtime smoke child timeout rows give the child 4000 ms instead of 500 ms to print before the deadline. On a busy CI runner `node --import tsx` took up to 1513 ms to start and exit, so the rows timed out on start-up, with no output (#2216, #2221).

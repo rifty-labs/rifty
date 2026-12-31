@@ -1,4 +1,5 @@
 /** GNU sed 4.9: one pattern space per input line, with independent ranges per command. */
+import { now, setTimeout } from '@riftydev/io/internal';
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { VfsError } from '@riftydev/vfs/internal';
 import type { LineReader } from '../fds.ts';
@@ -393,7 +394,10 @@ class Input {
     const { commandFileSystem, isWalkErrno, readPath, strerror } = this.parts;
     while (this.at === this.bytes.length) {
       if (this.stdin) {
-        const chunk = await this.ctx.stdin?.read();
+        const { stdin } = this.ctx;
+        // No stdin: fd 0 closed. GNU's `$` lookahead takes it for an empty one.
+        if (!stdin && !peek) throw new SedError('read error on stdin: Bad file descriptor', 4);
+        const chunk = await stdin?.read();
         if (chunk) {
           this.bytes = chunk;
           this.at = 0;
@@ -439,7 +443,8 @@ class Input {
       lf = this.bytes.indexOf(10, this.at);
       const part = this.bytes.subarray(this.at, lf < 0 ? this.bytes.length : lf);
       this.at += part.length + Number(lf >= 0);
-      pieces.push(part);
+      // A source may read the next chunk into the same buffer. Buffer.slice() is no copy.
+      pieces.push(lf < 0 ? new Uint8Array(part) : part);
       length += part.length;
     } while (lf < 0 && (await this.more(false)));
     let bytes = pieces[0]!;
@@ -503,7 +508,14 @@ async function edit(
 
   let owed = '';
   let file = -1;
+  let turned = now();
   cycle: while (await input.more(true)) {
+    // Reads that resolve at once never leave the microtask queue: Stop and `timeout` could not land.
+    if (now() - turned > 50) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      turned = now();
+      ctx.signal?.throwIfAborted();
+    }
     if (separate && file !== input.file) {
       file = input.file;
       number = 0;

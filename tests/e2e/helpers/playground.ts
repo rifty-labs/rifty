@@ -1,4 +1,4 @@
-import { type Locator, type Page, expect } from '@playwright/test';
+import { type Locator, type Page, expect, test } from '@playwright/test';
 
 const ANSI_SGR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'gu');
 
@@ -23,6 +23,29 @@ export async function waitForProjectIndex(page: Page): Promise<void> {
   await expect(page.locator('.rf-app[data-project-index="ready"]')).toBeVisible({
     timeout: 90_000,
   });
+}
+
+export async function holdPanelImport(page: Page, panel: 'chat' | 'editor'): Promise<() => void> {
+  let release!: () => void;
+  const held = new Promise<void>((done) => {
+    release = done;
+  });
+  const module = panel === 'chat' ? 'ai/AiChatPanel' : 'components/EditorHost';
+  await page.route(`**/src/${module}.tsx*`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  return release;
+}
+
+export async function expectWholeTabLabels(strip: Locator, width: number) {
+  const normal = await strip.screenshot();
+  const unmasked = await strip.screenshot({ style: '.rf-tab__label { overflow: visible; }' });
+  if (!normal.equals(unmasked)) {
+    for (const [label, body] of Object.entries({ normal, unmasked }))
+      await test.info().attach(`${label}-${width}`, { body, contentType: 'image/png' });
+  }
+  expect.soft(normal.equals(unmasked), `whole glyphs at ${width}px`).toBe(true);
 }
 
 async function terminalSlot(page: Page, slot: TerminalTarget): Promise<Locator> {
@@ -232,6 +255,24 @@ export async function bootProjectFiles(page: Page): Promise<void> {
   await bootStarter(page, 'project-files');
 }
 
+export async function expectFileTabClearance(tab: Locator): Promise<void> {
+  const box = await tab.evaluate((node) => {
+    const label = node.querySelector('.rf-tab__label')!.getBoundingClientRect();
+    const close = node.querySelector('button')!.getBoundingClientRect();
+    const mark = node.querySelector('button path')!.getBoundingClientRect();
+    return {
+      baseline: label.top + label.height / 2 - (close.top + close.height / 2),
+      clearance: mark.left - label.right,
+      height: close.height,
+      gap: close.left - label.right,
+    };
+  });
+  expect.soft(box.baseline).toBeCloseTo(0, 0);
+  expect.soft(box.gap).toBeGreaterThanOrEqual(4);
+  expect.soft(box.clearance).toBeGreaterThanOrEqual(10);
+  expect.soft(box.height).toBeGreaterThanOrEqual(24);
+}
+
 export async function bootShell(page: Page): Promise<void> {
   await bootProjectFiles(page);
 }
@@ -240,6 +281,7 @@ export async function resetSandboxThroughUi(page: Page): Promise<void> {
   await page.goto('/');
   const launcher = await openLauncher(page);
   await launcher.getByRole('button', { name: /^Projects/ }).click();
+  await launcher.getByText('Manage browser data', { exact: true }).click();
   await launcher.getByRole('button', { name: 'Reset sandbox' }).click();
   const dialog = page.locator('.rf-dialog[role="dialog"]');
   await expect(dialog).toContainText('Reset browser sandbox?');

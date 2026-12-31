@@ -6,7 +6,6 @@ import {
   hasPortTable,
   openHostBroadcastChannel,
   ownTarget,
-  portBind,
   registerSocketEnd,
   unpooledCopy,
 } from '@riftydev/io';
@@ -87,7 +86,8 @@ export function knockForBytes(
   const knock = knockAtPort(
     port,
     connection,
-    { connection, realm: REALM, from, early, bind: portBind(port) },
+    // Who had it as the client connected: another `listen` since does not hear it.
+    { connection, realm: REALM, from, early, bind: hasPortTable() ? holder : 0 },
     async () =>
       server ? localServer(port) === server : (await portHolder(port, hasPortTable())) === holder,
     () => void setTimeout(lost, LAST_FRAMES_MS),
