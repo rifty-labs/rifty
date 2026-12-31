@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": { "test": "vitest run" },
   "devDependencies": {
+    "abort-controller": "3.0.0",
     "jsdom": "20.0.3",
     "vitest": "2.1.9"
   }
