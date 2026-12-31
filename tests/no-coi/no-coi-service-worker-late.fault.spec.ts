@@ -176,57 +176,49 @@ test('[fault: observable-order] a registration answered late, after the page ask
   }
 });
 
-test("[fault: silent-peer] a late answer from a service worker without preview routing: the page's startBin refuses naming the part and 'net', dev-hmr reports it", async ({
-  page,
-  baseURL,
-}) => {
-  test.setTimeout(120_000);
-  const site = await startSite(baseURL as string, SET_SW);
-  try {
-    await page.goto(`${site.url}/no-coi-harness.html`);
-    await recordRegistrations(page);
-    expect(await open(page, 'sandbox', SET_SW)).toBe(silent(SET_SW));
-    site.answer();
-    await answered(page, 'sandbox');
-    expect(await preview(page, 'sandbox')).toEqual(REFUSED);
-    expect(await page.evaluate(() => (globalThis as Opened).asked)).toEqual([SET_SW]);
-    await page.evaluate(() => (globalThis as Opened).opened.sandbox?.dispose());
-  } finally {
-    site.close();
-  }
-});
-
-test("[fault: provenance-lie] a late answer beside an earlier active service worker with other parts: the sandbox tells its own worker's parts, not the outgoing one's", async ({
+test("[fault: silent-peer] a late answer: the sandbox tells the parts of the service worker it brought, alone or beside an earlier active one with other parts; without preview routing startBin refuses naming the part and 'net', dev-hmr reports it", async ({
   context,
   baseURL,
 }) => {
   test.setTimeout(120_000);
-  // Both ways at once: they wait the same 30 s.
-  const late = async (earlier: string, script: string) => {
+  // All at once: they wait the same 30 s, on the real clock.
+  const late = async (script: string, earlier?: string) => {
     const site = await startSite(baseURL as string, script);
     const page = await context.newPage();
     try {
       await page.goto(`${site.url}/no-coi-harness.html`);
-      await page.evaluate(
-        (earlier) => navigator.serviceWorker.register(earlier, { scope: '/', type: 'module' }),
-        earlier,
-      );
-      await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated');
+      if (earlier !== undefined) {
+        await page.evaluate(
+          (earlier) => navigator.serviceWorker.register(earlier, { scope: '/', type: 'module' }),
+          earlier,
+        );
+        await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated');
+      }
       await recordRegistrations(page);
       expect(await open(page, 'sandbox', script)).toBe(silent(script));
       site.answer();
       await answered(page, 'sandbox');
       const told = await preview(page, 'sandbox');
+      const asked = await page.evaluate(() => (globalThis as Opened).asked);
       await page.evaluate(() => (globalThis as Opened).opened.sandbox?.dispose());
-      return told;
+      return { ...told, asked };
     } finally {
       await page.close();
       site.close();
     }
   };
-  const [routing, without] = await Promise.all([late(SET_SW, '/sw.js'), late('/sw.js', SET_SW)]);
-  expect({ routing, without }).toEqual({
-    routing: { hmr: { feature: 'toolchain.dev-hmr', status: 'working' }, started: 'started' },
-    without: REFUSED,
+  const [alone, besideRouting, routing] = await Promise.all([
+    late(SET_SW),
+    late(SET_SW, '/sw.js'),
+    late('/sw.js', SET_SW),
+  ]);
+  expect({ alone, besideRouting, routing }).toEqual({
+    alone: { ...REFUSED, asked: [SET_SW] },
+    besideRouting: { ...REFUSED, asked: [SET_SW] },
+    routing: {
+      hmr: { feature: 'toolchain.dev-hmr', status: 'working' },
+      started: 'started',
+      asked: ['/sw.js'],
+    },
   });
 });
