@@ -199,17 +199,15 @@ export async function runNoCoiProjectCommand(
         cutShort = evaluating;
       }
     };
-    // Stop is Ctrl-C to the whole group: this process, then, in that turn, its children of now.
+    // Stop is Ctrl-C to the whole group: this process, then its children of now (one its listener
+    // starts, to clean up, did not get the key). Where it ends first, they end with it.
     const abort = (): void => {
-      // One its listener starts, to clean up, did not get the key.
+      // As in `take`.
+      if (isNodeProcessExiting(riftyProcess)) return;
       const group = invocation.childrenInGroup();
-      const toChildren = (): void => group('SIGINT');
       try {
-        // Node: an exiting process runs no signal listener (its 'exit' jobs may still run).
-        if (isNodeProcessExiting(riftyProcess)) toChildren();
-        else raiseGroupSignal(riftyProcess, 'SIGINT', toChildren);
+        raiseGroupSignal(riftyProcess, 'SIGINT', () => group('SIGINT'));
       } catch {
-        // No listener: ended there, as in `take`.
         cutShort = evaluating;
       }
     };

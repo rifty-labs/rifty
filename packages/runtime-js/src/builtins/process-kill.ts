@@ -145,21 +145,23 @@ export interface ProcessSignalsHost {
   end(status: number): void;
 }
 
-const groupRaise = new WeakMap<object, (signal: SignalName, toChildren: () => void) => void>();
+const groupRaise = new WeakMap<object, (signal: SignalName, afterListener: () => void) => void>();
 
 /**
- * A terminal's key to `process` and its group: `toChildren` runs right after its listener (thrown
- * or not) or its default action, as `SignalDelivery.tree`: a supervisor hears it before it sees a
- * child end.
+ * A terminal's key to `process`, whose group hears it in `afterListener`. Invariant: what a child
+ * makes of the key is not seen by its parent before the parent's listener has run, with all it
+ * queued that waits for no real time (promise jobs, ticks, immediates, 0 ms timers). In Node a
+ * death takes time and comes as an event of the loop of its own; here a child is gone at once, so
+ * `afterListener` is a timer behind them. Not called where the process ends first.
  */
 export function raiseGroupSignal(
   process: object,
   signal: SignalName,
-  toChildren: () => void,
+  afterListener: () => void,
 ): void {
   const raise = groupRaise.get(process);
   if (raise === undefined) throw new TypeError('raiseGroupSignal: not a NodeProcess');
-  raise(signal, toChildren);
+  raise(signal, afterListener);
 }
 
 /** A NodeProcess's signals: what it sends, what its listeners take, the default action. */
@@ -182,7 +184,7 @@ export class ProcessSignals {
 
   constructor(host: ProcessSignalsHost) {
     this.#host = host;
-    groupRaise.set(host.process, (signal, toChildren) => this.#raise(signal, toChildren));
+    groupRaise.set(host.process, (signal, afterListener) => this.#raise(signal, afterListener));
     this.kill = createKill({
       ownPid: () => (host.isThread() ? null : host.process.pid),
       raise: (signal) => this.#raise(signal),
@@ -225,15 +227,11 @@ export class ProcessSignals {
     });
   }
 
-  #raise(signal: SignalName, then = (): void => {}): void {
+  #raise(signal: SignalName, afterListener?: () => void): void {
     if (!catches(this.#host.process, signal)) {
       // Node writes at its own `kill` of itself, and not at `abort`.
       if (!isIgnoredByDefault(signal)) endCoverage(this.#host.process);
-      try {
-        this.#defaultAction(signal);
-      } finally {
-        then();
-      }
+      this.#defaultAction(signal);
       return;
     }
     // As Node's, it waits for the event loop, and the loop does not wait for it.
@@ -241,7 +239,7 @@ export class ProcessSignals {
       try {
         this.#emit(signal);
       } finally {
-        then();
+        if (afterListener) setTimeout(afterListener, 0).unref();
       }
     }, 0).unref();
   }

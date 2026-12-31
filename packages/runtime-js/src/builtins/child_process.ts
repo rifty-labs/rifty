@@ -586,7 +586,7 @@ giveSpawnMethod(ChildProcess.prototype, {
       env: environmentOf(envPairs),
       ...(fork ? { __fork: true } : {}),
     });
-    if (options.detached && this.pid) markDetachedChild(globalProcessManager.get(this.pid));
+    if (given.detached && this.pid) markDetachedChild(globalProcessManager.get(this.pid));
     Object.assign(this, { spawnfile: file, spawnargs: argv });
     return error;
   },
