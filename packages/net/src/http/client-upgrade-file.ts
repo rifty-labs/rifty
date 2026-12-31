@@ -30,7 +30,7 @@ export interface UpgradeBindings {
   readonly queueMicrotask: typeof internal.queueMicrotask;
   readonly setTimeout: typeof internal.setTimeout;
   readonly turnEvents: typeof internal.turnEvents;
-  readonly webSocketMembers: (prototype: object) => PropertyDescriptorMap;
+  readonly webSocketPrototype: (now: object) => object;
   readonly AbortController: typeof webClasses.AbortController;
   readonly REALM: typeof realmLife.REALM;
   readonly channelHeld: typeof realmLife.channelHeld;
@@ -72,7 +72,7 @@ export function clientUpgrades({
   queueMicrotask,
   setTimeout,
   turnEvents,
-  webSocketMembers,
+  webSocketPrototype,
   AbortController,
   REALM,
   channelHeld,
@@ -300,7 +300,7 @@ export function clientUpgrades({
     let opened = false;
     let closed = false;
     const native = new WebSocket(wsUrl, [...protocols]);
-    Object.defineProperties(native, webSocketMembers(WebSocket.prototype));
+    Object.setPrototypeOf(native, webSocketPrototype(WebSocket.prototype));
     native.binaryType = 'arraybuffer';
 
     const sendNative = (frame: WebSocketBridgeFrame): void => {

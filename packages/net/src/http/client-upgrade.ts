@@ -94,13 +94,10 @@ export interface PortUpgradeOptions extends UpgradeOptions {
 }
 
 const webSocket: object = hostWebSocket()?.prototype ?? {};
-const members = Object.getOwnPropertyDescriptors(webSocket);
-/**
- * The browser's own, read with the start bundle: the program may replace one on the prototype. Another
- * class in its place has its own.
- */
-const webSocketMembers = (prototype: object): PropertyDescriptorMap =>
-  prototype === webSocket ? members : {};
+/** Its heir, with its members as the start bundle found them: the program may replace one. */
+const untouched: object = Object.create(webSocket, Object.getOwnPropertyDescriptors(webSocket));
+/** Another class in the browser's place keeps its own. */
+const webSocketPrototype = (now: object): object => (now === webSocket ? untouched : now);
 
 const bindings: UpgradeBindings = {
   Buffer,
@@ -114,7 +111,7 @@ const bindings: UpgradeBindings = {
   queueMicrotask,
   setTimeout,
   turnEvents,
-  webSocketMembers,
+  webSocketPrototype,
   AbortController,
   REALM,
   channelHeld,
