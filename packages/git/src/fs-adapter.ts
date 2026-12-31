@@ -132,6 +132,21 @@ function createMode(opts: unknown): number | undefined {
   return typeof opts.mode === 'number' ? opts.mode : undefined;
 }
 
+/** Node `writeFile`'s `{ flag: 'wx' }` (`O_CREAT | O_EXCL`): any entry there, a link too, is `EEXIST`. */
+function exclusive(opts: unknown): boolean {
+  return typeof opts === 'object' && opts !== null && 'flag' in opts && opts.flag === 'wx';
+}
+
+/** The entry at `p` itself, a final link not followed; `null` when there is none. */
+function entryAt(fs: FsSync, p: string): FsStat | null {
+  try {
+    return fs.lstatSync(p);
+  } catch (error) {
+    absentOnProbe(error);
+    return null;
+  }
+}
+
 /** `fs`: the namespace view (a link-resolving {@link FsSync}); links + modes carried. */
 export function vfsToGitFs(fs: FsSync): GitFs {
   return {
@@ -143,9 +158,12 @@ export function vfsToGitFs(fs: FsSync): GitFs {
           return encoding === 'utf8' ? new TextDecoder().decode(bytes) : bytes;
         }),
       // Node `writeFile` mode: create only, umask applied (isomorphic-git writes 100755 as 0o777).
+      // `wx`: the probe and the write are one synchronous call, nothing of this realm between them.
       writeFile: (p, data, opts) =>
         later(() => {
           const mode = createMode(opts);
+          if (exclusive(opts) && entryAt(fs, p))
+            throw makeError(`EEXIST: file already exists, open '${p}'`, 'EEXIST');
           const bytes = typeof data === 'string' ? encoder.encode(data) : new Uint8Array(data);
           fs.writeFileSync(p, bytes, mode === undefined ? undefined : mode & ~UMASK);
         }),

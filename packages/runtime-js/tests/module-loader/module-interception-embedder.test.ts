@@ -32,3 +32,23 @@ it('`loader.invalidate()` forgets where a package was found', () => {
   loader.invalidate();
   expect(loader.require('p')).toBe('two');
 });
+
+it("a replaced `Module.prototype.require` answers `loader.require`, as a file's `require` (F12)", () => {
+  const vfs = new MemoryFsSync();
+  vfs.loadFixture({
+    // require-in-the-middle's shape: only the prototype's `require`.
+    '/work/hook.js': `const M = require('module');
+const own = M.prototype.require;
+M.prototype.require = function (id) {
+  const exports = own.apply(this, arguments);
+  return id === 'p' || id === 'path' ? { hookedAs: id } : exports;
+};`,
+    '/work/inside.js': "module.exports = [require('p'), require('path')];",
+    '/work/node_modules/p/index.js': "module.exports = 'p';",
+  });
+  const loader = createModuleLoader(vfs, { cwd: '/work' });
+  loader.require('./hook.js');
+  const tagged = [{ hookedAs: 'p' }, { hookedAs: 'path' }];
+  expect(loader.require('./inside.js')).toEqual(tagged);
+  expect([loader.require('p'), loader.require('path', '/work/x.js')]).toEqual(tagged);
+});

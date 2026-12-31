@@ -1,0 +1,1 @@
+- A WebSocket to a server outside, opened with `http.request` and `Upgrade` (the npm `ws` client's way): what a `'data'` listener of its socket throws is an uncaught exception, as in Node, told before the ticks and promise jobs the listener queued; it was an unhandled rejection after them, and a process with only an `'unhandledRejection'` listener went on where Node exits with 1.

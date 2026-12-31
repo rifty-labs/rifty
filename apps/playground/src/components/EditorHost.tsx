@@ -29,29 +29,31 @@ export type {
 } from './editor-host-core.ts';
 
 let themeDefined = false;
-/** Soft Panels editor theme — gravity syntax tokens on the #1D1F26 panel. */
+
 function ensureTheme(): void {
   if (themeDefined) return;
   monaco.editor.defineTheme('rifty-dark', {
     base: 'vs-dark',
     inherit: true,
     rules: [
-      { token: 'comment', foreground: 'ffffff4d', fontStyle: 'italic' },
-      { token: 'string', foreground: '6fd89a' },
-      { token: 'keyword', foreground: 'c7f05a' },
+      { token: 'comment', foreground: 'a0a7b7', fontStyle: 'italic' },
+      { token: 'string', foreground: 'ade69c' },
+      { token: 'keyword', foreground: 'c8a8fc' },
       { token: 'number', foreground: 'ffad7a' },
-      { token: 'type', foreground: '7fb5ff' },
+      { token: 'type', foreground: '8bbaff' },
       { token: 'attribute.name', foreground: 'c9a6ff' },
       { token: 'key', foreground: 'c9a6ff' },
       { token: 'string.key.json', foreground: 'c9a6ff' },
     ],
     colors: {
-      'editor.background': '#1d1f26',
-      'editor.foreground': '#ddddde',
-      'editorLineNumber.foreground': '#ffffff38',
-      'editorLineNumber.activeForeground': '#ffffff80',
+      'editor.background': '#171a21',
+      'editor.foreground': '#d3d6df',
+      'editorLineNumber.foreground': '#8993a5',
+      'editorLineNumber.activeForeground': '#c9ccd5',
       'editor.selectionBackground': '#c7f05a26',
-      'editor.lineHighlightBackground': '#ffffff08',
+      'editor.wordHighlightTextBackground': '#8bbaff2e',
+      'editor.wordHighlightTextBorder': '#8bbaff75',
+      'editor.lineHighlightBackground': '#ffffff0d',
       'editorCursor.foreground': '#c7f05a',
       'editorIndentGuide.background1': '#ffffff12',
       'editorIndentGuide.activeBackground1': '#ffffff24',
@@ -127,8 +129,8 @@ export function EditorHost(props: EditorHostProps) {
           theme: 'rifty-dark',
           automaticLayout: true,
           minimap: { enabled: false },
-          fontSize: 12.5,
-          lineHeight: 21,
+          fontSize: 14,
+          lineHeight: 23,
           fontFamily: MONO_FONT_STACK,
           fontLigatures: true,
           renderSideBySide: true,
@@ -142,21 +144,41 @@ export function EditorHost(props: EditorHostProps) {
     getDirtyGutter: () => dirtyGutterDecorations,
   });
 
+  const lineHeight = () => (props.narrowSplit ? 18 : props.compact ? 20 : 23);
+  const inset = () => (props.narrowSplit ? 4 : props.compact ? 10 : 14);
+
   onMount(() => {
     if (!container) return;
     ensureTheme();
     retireBuiltinTsIntelligence();
+    const metrics = (): monaco.editor.IEditorOptions => ({
+      fontSize: 14,
+      letterSpacing: props.narrowSplit ? -0.25 : 0,
+      lineHeight: lineHeight(),
+      lineNumbersMinChars: 3,
+      // Monaco reserves the fold control in addition to the decorations gutter.
+      lineDecorationsWidth: props.narrowSplit ? 0 : props.compact ? 4 : 10,
+      scrollbar: {
+        verticalScrollbarSize: props.narrowSplit ? 5 : props.compact ? 8 : 10,
+        horizontalScrollbarSize: 10,
+      },
+      padding: { top: inset(), bottom: inset() },
+    });
     editor = monaco.editor.create(container, {
       model: null,
       theme: 'rifty-dark',
       automaticLayout: true,
       minimap: { enabled: false },
-      fontSize: 12.5,
-      lineHeight: 21,
+      ...metrics(),
       fontFamily: MONO_FONT_STACK,
       fontLigatures: true,
-      lineNumbersMinChars: 3,
-      padding: { top: 14, bottom: 14 },
+      wordWrap: 'on',
+      wrappingIndent: 'indent',
+      // Favor spaces over splitting paths, calls and quoted markup.
+      wordWrapBreakAfterCharacters:
+        monaco.editor.EditorOptions.wordWrapBreakAfterCharacters.defaultValue.replace(/[./]/gu, ''),
+      wordWrapBreakBeforeCharacters:
+        monaco.editor.EditorOptions.wordWrapBreakBeforeCharacters.defaultValue.replace('(', ''),
       scrollBeyondLastLine: false,
       smoothScrolling: true,
       cursorBlinking: 'smooth',
@@ -167,7 +189,21 @@ export function EditorHost(props: EditorHostProps) {
       overviewRulerLanes: 0,
       overviewRulerBorder: false,
       hideCursorInOverviewRuler: true,
-      scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
+    });
+    const alignWraps = ({ lineNumbersWidth }: monaco.editor.EditorLayoutInfo) =>
+      container?.style.setProperty('--rf-number-width', `${lineNumbersWidth}px`);
+    alignWraps(editor.getLayoutInfo());
+    editor.onDidLayoutChange(alignWraps);
+    createEffect(() => editor?.updateOptions(metrics()));
+    // Initial focus can put the caret on a repeated keyword before the user picks a word.
+    editor.onDidChangeModel(() => container?.removeAttribute('data-cursor-moved'));
+    editor.onDidChangeCursorPosition(({ source }) => {
+      if (source === 'mouse' || source === 'keyboard')
+        container?.toggleAttribute('data-cursor-moved', true);
+    });
+    // Monaco can cache fallback glyph widths during the first layout.
+    void document.fonts.ready.then(() => {
+      if (container?.isConnected) monaco.editor.remeasureFonts();
     });
     dirtyGutterDecorations = editor.createDecorationsCollection();
     editorOpenerDisposable = monaco.editor.registerEditorOpener({
@@ -181,6 +217,13 @@ export function EditorHost(props: EditorHostProps) {
     // Monaco mounted. The reactive echo below shares the core dedup key.
     core.registerHydratedApi(() => {
       props.registerApi(core.api);
+    });
+    // A click on Editor or Split can focus the pane before Monaco mounts.
+    queueMicrotask(() => {
+      if (!container?.isConnected || !container.checkVisibility()) return;
+      const focused = document.activeElement;
+      if (focused === document.body || focused === container.closest('#rf-editor'))
+        core.api.focus();
     });
 
     // E2E-only window hooks (ADR-0166 P1.9d) — DEV-only: `import.meta.env.DEV`
@@ -232,6 +275,7 @@ export function EditorHost(props: EditorHostProps) {
       <div
         ref={container}
         class="rf-editor"
+        style={{ '--rf-code-pad': `${inset()}px`, '--rf-code-step': `${lineHeight()}px` }}
         data-testid="editor"
         data-active={core.activeTabKind() !== 'diff'}
       />

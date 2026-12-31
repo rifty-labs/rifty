@@ -203,3 +203,67 @@ test.describe('Real npm project (React + Vite issue tracker)', () => {
     },
   );
 });
+
+test('the issue tracker keeps navigation, filters and details inside a narrow Split', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'workspace owner requires cross-origin isolation');
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 800, height: 768 });
+  await openPresetForLane(page, 'real-vite');
+  const frame = page.frameLocator(`iframe[title="Preview port ${PORT}"]`);
+  const nav = frame.getByRole('navigation');
+  await expect(nav).toBeVisible({ timeout: 120_000 });
+  const fits = async (name: string) => {
+    const geometry = await frame.locator('html').evaluate((el) => {
+      const view = el.ownerDocument.defaultView!;
+      return [el.scrollWidth, view.innerWidth];
+    });
+    expect.soft(geometry[0], name).toBe(geometry[1]);
+    for (const link of await nav.getByRole('link').all())
+      await expect.soft(link).toBeInViewport({ ratio: 0.99, timeout: 500 });
+  };
+  await fits('Dashboard, 320 px');
+  await page.setViewportSize({ width: 720, height: 760 });
+  await page.getByRole('button', { name: 'Split editor and preview' }).click();
+  await expect
+    .poll(() => nav.evaluate((el) => el.ownerDocument.defaultView!.innerWidth), { timeout: 1500 })
+    .toBe(240);
+  await fits('Dashboard, 240 px');
+  await nav.getByRole('link', { name: 'Issues' }).click();
+  await expect(frame.locator('.filter-bar')).toBeVisible();
+  await fits('Issues');
+  await frame.locator('.issue-card').first().click();
+  await expect(frame.locator('.issue-detail')).toBeVisible();
+  await fits('Issue details');
+  await nav.getByRole('link', { name: 'Settings' }).click();
+  await expect(frame.locator('.settings form')).toBeVisible();
+  await fits('Settings');
+
+  await page.evaluate(() => document.fonts.ready);
+  const title = page.locator('.rf-chip__name');
+  await expect(title).toHaveText('Real npm project scratch');
+  for (const width of [720, 800, 880, 881, 940, 941, 1060, 1061, 1080, 1280, 1024]) {
+    await page.setViewportSize({ width, height: 768 });
+    const overflow = await title.evaluate((el) => {
+      const label = document.createRange();
+      label.selectNodeContents(el.firstChild!);
+      return label.getBoundingClientRect().right - el.getBoundingClientRect().right;
+    });
+    expect.soft(overflow, String(width)).toBeLessThanOrEqual(0);
+  }
+  const process = page.locator('.rf-process');
+  const before = (await process.boundingBox())!;
+  const search = (await page.locator('.rf-cmdbar').boundingBox())!;
+  const project = (await page.locator('.rf-current-project').boundingBox())!;
+  expect.soft(search.x - project.x - project.width).toBeGreaterThanOrEqual(16);
+  expect.soft(before.x - search.x - search.width).toBeGreaterThanOrEqual(16);
+  expect.soft(search.width).toBeGreaterThanOrEqual(190);
+  await page.getByTestId('editor').locator('.view-line').first().click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('// Track the selected project\n');
+  await expect(page.getByRole('button', { name: 'Save scratch project' })).toBeVisible();
+  expect.soft(await process.boundingBox()).toEqual(before);
+  expect.soft(await title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+});

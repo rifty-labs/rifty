@@ -5,7 +5,7 @@ title: A removed or renamed cwd stays walkable in Node (held directory) but not 
 created: 2026-12-09
 why: "rifty's cwd is a path string; Linux holds the cwd's directory, so after it is removed Node still walks from it (`stat('.')`, `mkdir('../n')`) and `process.cwd()` throws ENOENT, after it is renamed `process.cwd()` is the new name — rifty answers from the stale name"
 sources: [tools/node-parity-runner/cases/fs/link-walk-cwd-declared.test.ts, tools/node-parity-runner/cases/fs/link-walk-cwd.case.ts]
-code: [packages/runtime-js/src/builtins/process-chdir.ts, packages/runtime-js/src/builtins/process.ts, packages/runtime-js/src/builtins/fs-path.ts]
+code: [packages/runtime-js/src/builtins/process-chdir.ts, packages/runtime-js/src/builtins/wasi.ts, packages/runtime-js/src/builtins/process.ts, packages/runtime-js/src/builtins/fs-path.ts]
 ---
 
 ## Context
@@ -27,6 +27,26 @@ and both `ENOENT`.
 Pinned both ways in `link-walk-cwd-declared.test.ts` (both); the 12 matrix cells `* * .. rmRf` are
 skipped in `link-walk-cwd.case.ts` for it. compat ⚠️: `docs/public/compat/process.md`.
 
-Today the cwd is kept as a path (`process-chdir.ts`); whether the VFS can identify a directory
-no name reaches is unverified. Open question: does a held-directory identity belong in the VFS;
-no user program is known to meet a removed or renamed cwd.
+The cwd is kept as a path (`process-chdir.ts`). `chdir` also holds the directory it landed on, an
+open file (ADR-0645: `OpenFile.pathSync()` is its name now, `null` once removed); only a `node:wasi`
+relative preopen opens from it (B07, parity `wasi/preopen-held-cwd`). Left: `process.cwd()`, `node:fs`
+relative paths and `chdir` walk from the name (a removed cwd's walks need a store call by handle, not
+by path); a cwd set by name (`spec.cwd`, `setProcessCwd`: the process's startup cwd) holds none.
+
+Two directories since B07: cwd `w/a` by `chdir`, renamed to `w/b`, `w/a` made again. `node:fs` relative
+paths act in the new `w/a`, a relative preopen in `w/b`; Node: both in `w/b`. Measured (v24.16.0 / rifty):
+
+| Step | Node | rifty |
+|---|---|---|
+| `fs.writeFileSync('new')`, the guest reads `new` | its text | errno 44 |
+| the guest writes `out`, `fs.readFileSync('out')` | its text | `ENOENT` |
+| `in` in both directories, `fs.readFileSync('in')` | `w/b`'s | `w/a`'s, silently |
+| `process.chdir('.')` or `'sub'`, then a preopen `.`, the guest writes | in `w/b`, `w/b/sub` | in `w/a`, `w/a/sub`, silently |
+
+Before B07 the preopen went by name too: rows 1 and 2 passed, both sides in the wrong directory. Closed by
+`node:fs` and `chdir` walking from the held directory.
+
+Same class, no cwd involved, older than B07: `fd_filestat_set_times` on a preopen's fd goes by the fd's path
+(`packages/runtime-wasi/src/syscalls/fd.ts`). Directory renamed after `new WASI`, its name made again: Node
+changes the opened directory's times, rifty the new one's. `OpenFile` for WASI fds:
+`runtime-wasi/wasi-fd-write-by-range`.

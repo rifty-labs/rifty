@@ -48,6 +48,7 @@ import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { memoryUsage } from './memory-usage.ts';
 import { enqueueTick, patchPromiseForNextTick } from './next-tick.ts';
+import { childDgram } from './node-sockets/index.ts';
 import { dns, Http2ServerRequest, childDnsModule, createHttp2 } from './null-net-stubs.ts';
 import osModule, { childOsModule } from './os.ts';
 import { createPerfHooks, publishPerformance } from './perf_hooks.ts';
@@ -646,8 +647,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         overrides.set('node:worker_threads', childThreads);
       }
       if (childWeb) overrides.set('node:stream/web', childWeb);
+      const dgram = childDgram(childProcess, (id) => builtins.get(id));
       const builtins = {
-        get(id: string) {
+        get(id: string): Record<string, unknown> | undefined {
           if (
             id === 'node:http2' &&
             loadBuiltin('http2')?.Http2ServerRequest === Http2ServerRequest
@@ -655,6 +657,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
             http2 ??= createHttp2();
             return http2;
           }
+          if (id === 'node:dgram') return dgram();
           return id === 'node:zlib' && zlibGroup ? getZlib() : overrides.get(id);
         },
       };

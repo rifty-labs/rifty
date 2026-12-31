@@ -1,0 +1,379 @@
+/* ADR-0747. Widths are the same bounded measurements the separator keys use. */
+.rf-app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  background: var(--rf-bg-0);
+}
+.rf-card {
+  background: var(--rf-panel);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.rf-shell {
+  position: relative;
+  isolation: isolate;
+  flex: 1;
+  display: grid;
+  grid-template-columns: var(--rf-sidebar-w) min(1px, var(--rf-sidebar-w)) var(--rf-workspace-w) var(
+      --rf-chat-w
+    );
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  background: var(--rf-divider);
+}
+.rf-rail,
+.rf-sidebar {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  background: var(--rf-panel);
+}
+.rf-rail {
+  align-items: center;
+  padding: 9px 0;
+  gap: 6px;
+}
+.rf-rail .rf-iconbtn {
+  width: 36px;
+  height: 36px;
+}
+.rf-shell .rf-rail .rf-iconbtn {
+  width: calc(100% - 4px);
+  height: 46px;
+  gap: 5px;
+  white-space: nowrap;
+  justify-content: center;
+  display: flex;
+  flex-direction: column;
+  font: 500 11.5px / 13px var(--rf-font-sans);
+  font-variation-settings: "opsz" 32;
+}
+.rf-rail__new {
+  position: relative;
+  letter-spacing: -.028em;
+  margin-top: 18px;
+  &::before {
+    content: "";
+    position: absolute;
+    top: -13px;
+    width: 32px;
+    border-top: 1px solid var(--rf-switch-line);
+  }
+}
+/* Tablet navigation joins the terminal toggle in the status bar. */
+.rf-statusbar .rf-rail {
+  grid-area: auto;
+  flex-direction: row;
+  padding: 0;
+  gap: 8px;
+  background: none;
+}
+.rf-statusbar .rf-rail .rf-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: auto;
+  height: 28px;
+  padding-inline: 3px;
+  font: 510 12.5px / 16px var(--rf-font-sans);
+  color: var(--rf-text-dim);
+  & svg {
+    width: 16px;
+    height: 16px;
+  }
+  &[aria-expanded="true"] {
+    background: var(--rf-current);
+    color: var(--rf-text);
+  }
+}
+.rf-git-recovery[aria-expanded="true"] .rf-rail__branch {
+  display: none;
+}
+.rf-rail__branch {
+  max-width: 74px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--rf-text-faint);
+  font-weight: 460;
+}
+@container (width < 312px) {
+  .rf-rail__branch {
+    display: none;
+  }
+}
+.rf-shell > .rf-splitter {
+  grid-area: 1 / 2;
+}
+.rf-shell[data-sidebar="collapsed"] .rf-sidebar {
+  display: none;
+}
+.rf-shell[data-compact="true"] .rf-sidebar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: min(292px, 88vw);
+  z-index: 9;
+  border-right: 1px solid var(--rf-line-strong);
+  box-shadow: 20px 0 50px #0004;
+}
+.rf-drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  background: #08090cb0;
+  border: 0;
+  z-index: 8;
+}
+.rf-editorarea,
+.rf-main,
+.rf-editorslot {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  background: var(--rf-bg-0);
+}
+.rf-editorarea {
+  grid-area: 1 / 3;
+}
+.rf-editorarea[data-surface="split"] {
+  grid-template-columns: minmax(0, 1fr) 1px var(--rf-preview-w);
+}
+.rf-main {
+  grid-template-rows: minmax(0, 1fr) 1px var(--rf-console-h);
+}
+.rf-main[data-console="collapsed"] {
+  grid-template-rows: minmax(0, 1fr) 1px var(--rf-consolehead-h);
+}
+.rf-main[data-console="collapsed"] > .rf-splitter,
+.rf-editorarea:not([data-surface="split"]) > .rf-splitter,
+.rf-editorarea:is([data-surface="work"], [data-surface="editor"]) > .rf-pane,
+.rf-editorarea[data-surface="editor"] .rf-main > :not(.rf-editorslot),
+.rf-editorarea[data-surface="preview"] > .rf-main,
+.rf-editorarea[data-surface="terminal"] > .rf-pane,
+.rf-editorarea[data-surface="terminal"] .rf-main > :not(.rf-console) {
+  display: none;
+}
+.rf-main[data-console="collapsed"] .rf-console {
+  grid-row: 3;
+  border-top: 1px solid var(--rf-divider);
+}
+.rf-editorarea:is([data-surface="editor"], [data-surface="terminal"]) .rf-main {
+  grid-template-rows: minmax(0, 1fr);
+}
+.rf-editorarea[data-surface="terminal"] .rf-console {
+  grid-row: 1;
+}
+
+/* A manual tablet Split keeps the page full-height. Reserve its divider,
+   but offer no resize when the editor is already at its minimum. */
+.rf-editorarea[data-narrow-split="true"] {
+  background: var(--rf-divider);
+  & .rf-main[data-console="open"] {
+    grid-template-rows: minmax(0, 1fr) 4px var(--rf-console-h);
+  }
+  & .rf-main > .rf-splitter {
+    background: linear-gradient(
+      var(--rf-bg-0) 1px,
+      var(--rf-divider) 1px 2px,
+      var(--rf-toolbar) 2px
+    );
+  }
+  & .rf-main > .rf-splitter .rf-splitter__grip {
+    inset-block: 0;
+  }
+  & > .rf-splitter {
+    display: none;
+  }
+  & > .rf-pane {
+    grid-column: 3;
+  }
+}
+
+/* Pointer hit area straddles the hairline. */
+.rf-splitter {
+  position: relative;
+  z-index: 4;
+  touch-action: none;
+  background: var(--rf-divider);
+}
+.rf-splitter[data-orientation="vertical"] {
+  cursor: col-resize;
+}
+.rf-splitter[data-orientation="horizontal"] {
+  cursor: row-resize;
+}
+.rf-splitter::before {
+  content: "";
+  position: absolute;
+  inset: 0 -4px;
+}
+.rf-splitter[data-orientation="horizontal"]::before {
+  inset: -4px 0;
+}
+.rf-splitter__grip {
+  position: absolute;
+  inset: 0 -1px;
+}
+.rf-splitter[data-orientation="horizontal"] .rf-splitter__grip {
+  inset: -1px 0;
+}
+.rf-splitter:hover .rf-splitter__grip {
+  background: var(--rf-accent-border);
+}
+.rf-splitter:focus-visible {
+  outline: none;
+}
+.rf-splitter:focus-visible .rf-splitter__grip,
+.rf-splitter:active .rf-splitter__grip {
+  background: var(--rf-accent);
+}
+body.rf-resizing {
+  user-select: none;
+}
+body.rf-resizing iframe {
+  pointer-events: none;
+}
+
+.rf-sidebar__nav,
+.rf-tabsbar,
+.rf-preview__chrome,
+.rf-console__head {
+  height: var(--rf-tabbar-h);
+  flex: none;
+  display: flex;
+  align-items: center;
+  background: var(--rf-toolbar);
+  border-bottom: 1px solid var(--rf-divider);
+  gap: 4px;
+  padding: 0 8px;
+}
+.rf-sidebar__nav {
+  padding: 0 10px 0 0;
+  gap: 0;
+}
+.rf-sidebar__nav .rf-iconbtn {
+  margin-left: auto;
+}
+.rf-sidebar__tab {
+  height: 100%;
+  padding: 0 9px;
+  color: var(--rf-text-faint);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font: 540 13.5px / 18px var(--rf-font-sans);
+}
+.rf-sidebar__tab:first-child {
+  padding-left: 16px;
+}
+.rf-sidebar__tab:hover {
+  color: var(--rf-text);
+}
+.rf-sidebar__tab[aria-selected="true"],
+.rf-terminal-tab[data-active="true"],
+.rf-tab[data-active="true"],
+.rf-launcher__tab[data-active="true"] {
+  color: var(--rf-text);
+  background-color: var(--rf-bg-0);
+  box-shadow: inset 0 -2px var(--rf-accent);
+}
+.rf-sidebar__tab[aria-selected="true"],
+.rf-terminal-tab[data-active="true"] .rf-terminal-tab__label {
+  font-weight: 620;
+}
+.rf-tab[data-active="true"],
+.rf-launcher__tab[data-active="true"] {
+  background-color: var(--rf-choice);
+}
+.rf-shell .rf-rail .rf-iconbtn:focus,
+.rf-header .rf-chat-toggle:focus {
+  outline: 2px solid var(--rf-field-focus);
+  outline-offset: -2px;
+}
+.rf-header .rf-chat-toggle:focus {
+  outline-offset: 1px;
+}
+/* A control in the header already carries its own focus ring. */
+.rf-sidebar:focus-within .rf-sidebar__nav:not(:focus-within),
+.rf-editorslot:focus-within .rf-tabsbar:not(:focus-within),
+.rf-console:focus-within .rf-console__head:not(:focus-within),
+.rf-pane:focus-within .rf-preview__chrome:not(:focus-within),
+.rf-ai:focus-within .rf-ai__head:not(:focus-within) {
+  border-bottom-color: var(--rf-pane-focus);
+}
+
+.rf-file-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  flex: none;
+  color: var(--rf-text-faint);
+  letter-spacing: -.04em;
+  font: 720 11.5px / 16px var(--rf-font-sans);
+}
+:is(.rf-file-glyph, .rf-tab__extension)[data-cat="js"] {
+  color: #ead171;
+}
+:is(.rf-file-glyph, .rf-tab__extension)[data-cat="json"] {
+  color: #d4cb86;
+}
+:is(.rf-file-glyph, .rf-tab__extension):is([data-cat="ts"], [data-cat="md"], [data-cat="css"]) {
+  color: #88baff;
+}
+:is(.rf-file-glyph, .rf-tab__extension)[data-cat="jsx"] {
+  color: #73d6e5;
+}
+:is(.rf-file-glyph, .rf-tab__extension)[data-cat="html"] {
+  color: #f29976;
+}
+
+.rf-preview__frame {
+  display: block;
+}
+.rf-views {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  margin: 0 4px 0 0;
+  padding: 3px;
+  gap: 2px;
+  border: 0;
+}
+.rf-views button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 6px;
+  gap: 4px;
+  color: var(--rf-text-faint);
+  font: 510 12px / 1 var(--rf-font-sans);
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+@media (max-width: 599px) {
+  .rf-views svg {
+    display: none;
+  }
+}
+.rf-views button:hover {
+  background: var(--rf-hover);
+  color: var(--rf-text);
+}
+.rf-views button[aria-pressed="true"] {
+  background: var(--rf-current);
+  color: var(--rf-text);
+  font-weight: 600;
+  cursor: default;
+}
+@media (max-width: 720px) {
+  .rf-views:not([data-split]) button {
+    padding-inline: 5px;
+  }
+}

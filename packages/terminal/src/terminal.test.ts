@@ -1688,18 +1688,22 @@ describe('RiftyTerminal — options polish API', () => {
       theme,
       fontFamily: 'Test Mono',
       fontSize: 15,
+      letterSpacing: -1,
       minimumContrastRatio: 7,
       screenReaderMode: true,
       cursorStyle: 'bar',
+      cursorInactiveStyle: 'none',
       macOptionIsMeta: true,
     });
     const xterm = internalXterm(term);
     expect(xterm.options.theme).toEqual(theme);
     expect(xterm.options.fontFamily).toBe('Test Mono');
     expect(xterm.options.fontSize).toBe(15);
+    expect(xterm.options.letterSpacing).toBe(-1);
     expect(xterm.options.minimumContrastRatio).toBe(7);
     expect(xterm.options.screenReaderMode).toBe(true);
     expect(xterm.options.cursorStyle).toBe('bar');
+    expect(xterm.options.cursorInactiveStyle).toBe('none');
     expect(xterm.options.macOptionIsMeta).toBe(true);
   });
 
