@@ -202,8 +202,12 @@ const arrayPush = Array.prototype.push;
 const parents = new primordials.SafeWeakMap<object, unknown>();
 /** The parent a module was made with or last given (`Require stack` walks it); undefined for any other value. */
 export const moduleParentOf = (module: unknown): unknown => parents.get(module as object);
-export const setModuleParent = (module: object, parent: unknown): void =>
-  void parents.set(module, parent);
+export function setModuleParent(module: object, parent: unknown): void {
+  // A `WeakMap` takes a symbol for a key; no property, Node's slot included, can be set on one.
+  if (typeof module === 'symbol')
+    throw new primordials.TypeError("Cannot create property 'parent' on symbol");
+  parents.set(module, parent);
+}
 
 const NO_LOADER = 'no loader registered — runtime-js worker bootstrap missing';
 
@@ -234,7 +238,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
       this.id = id;
       (this as { path?: string }).path = pathModule.dirname(id);
       this.exports = {};
-      parents.set(this, parent);
+      setModuleParent(this, parent);
       // Node `updateChildren`: any truthy `children`, through the primordial push.
       const siblings = parent?.children;
       if (siblings) reflectApply(arrayPush, siblings, [this]);
@@ -312,10 +316,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
         return moduleParentOf(this);
       },
       set(this: object, value: unknown) {
-        // A `WeakMap` takes a symbol for a key; no property, Node's slot included, can be set on one.
-        if (typeof this === 'symbol')
-          throw new primordials.TypeError("Cannot create property 'parent' on symbol");
-        parents.set(this, value);
+        setModuleParent(this, value);
       },
     } as PropertyDescriptor,
   });
