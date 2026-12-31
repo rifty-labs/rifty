@@ -41,11 +41,7 @@ const TOOLCHAIN_CAPABILITY_REPORT = freezeDeep({
       feature: 'child_process.spawn',
       status: 'working',
     },
-    {
-      feature: 'worker_threads.Worker',
-      status: 'throwing',
-      error: { name: 'NotImplementedError', feature: 'worker_threads.Worker' },
-    },
+    { feature: 'worker_threads.Worker', status: 'working' },
     {
       feature: 'os.parallelism',
       status: 'degraded',
@@ -60,11 +56,19 @@ const TOOLCHAIN_CAPABILITY_REPORT = freezeDeep({
     {
       feature: 'toolchain.threaded-wasm',
       status: 'throwing',
-      error: { name: 'NotImplementedError', feature: 'worker_threads.Worker' },
+      error: { name: 'NotImplementedError', feature: 'worker_threads.Worker.shared-memory' },
     },
     { feature: 'toolchain.dev-hmr', status: 'working' },
   ],
 } satisfies SandboxCapabilityReport);
+
+/** Rows whose realm the bridge starts → the call's refusal without one. */
+const BRIDGED: ReadonlyMap<string, string> = new Map([
+  ['child_process.spawn.stdio', 'child_process.spawn.service-worker'],
+  ['child_process.spawn', 'child_process.spawn.service-worker'],
+  ['worker_threads.Worker', 'worker_threads.Worker'],
+  ['toolchain.threaded-wasm', 'worker_threads.Worker'],
+]);
 
 type AbsentRow = readonly [NoCoiCapability, string, string, NoCoiCapability?];
 
@@ -134,15 +138,13 @@ export function toolchainCapabilityReport(
   ];
   const rows = stock.map((row): SandboxCapabilityFeature => {
     const entry = absent.find(([, feature]) => feature === row.feature);
+    const unbridged = childBridge === null && !entry ? BRIDGED.get(row.feature) : undefined;
     const shown =
-      !entry && row.feature.startsWith('child_process.spawn') && childBridge === null
+      unbridged !== undefined
         ? {
             feature: row.feature,
             status: 'throwing' as const,
-            error: {
-              name: 'NotImplementedError' as const,
-              feature: 'child_process.spawn.service-worker',
-            },
+            error: { name: 'NotImplementedError' as const, feature: unbridged },
           }
         : previewCapability(sw, row, childBridge?.routesPreview);
     return entry &&

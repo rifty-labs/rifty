@@ -9,6 +9,8 @@ import {
   captureTimerBoundary,
   captureTrapListeners,
   clearTimersSince,
+  endProgramThreads,
+  holdNoCoiEnds,
 } from '@riftydev/runtime-js/internal';
 
 /**
@@ -21,7 +23,10 @@ import {
 export interface NoCoiInvocationScope {
   /** Its timers, its UDP sockets, the `fs` requests its end did not join and the ports that held it. */
   clearWork(): void;
-  /** Ends the processes it started: each releases its hold of the loop before this returns. */
+  /**
+   * Ends the processes and threads it started: each releases its hold of the loop before this returns.
+   * Whoever then knows whether this realm runs on tells their Workers' end (`settleNoCoiEnds`).
+   */
   killChildren(): void;
   /** To each process it started, and theirs. */
   signalChildren(signal: SignalName): void;
@@ -47,6 +52,8 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
       .snapshot()
       .filter(({ pid, ppid }) => ppid === riftyProcess.pid && !priorChildren.has(pid));
   const killChildren = (): void => {
+    holdNoCoiEnds();
+    endProgramThreads();
     for (const { pid } of children()) globalProcessManager.kill(pid);
   };
   const clearWork = (): void => {

@@ -119,8 +119,9 @@ synchronous guest code. Their answers come by a file in the origin's private sto
 Chromium 121 and later), 64 KB of quota a child, with `persistence: 'ephemeral'` too: a tab killed, or a sandbox
 disposed, with a child alive leaves its last answer there until a sandbox of the origin opened later first starts one. Such a child runs also after the Service Worker's
 registration was removed. No such storage or no room: through the
-Service Worker, about 20 times slower a call (ADR-0737). Synchronous child-process APIs and `worker_threads`
-retain their existing limits (ADR-0539).
+Service Worker, about 20 times slower a call (ADR-0737). Synchronous child-process APIs
+retain their existing limits (ADR-0539); `worker_threads` run without shared memory (ADR-0747,
+[no-coi.md](./compat/no-coi.md)).
 Set `wasm: true` when non-COI programs need `node:sqlite`, WASI binaries or
 `vmEngine: 'quickjs'`. For QuickJS, also match the selected engine with
 `nonCoiVmEngine: 'quickjs'`; that option already makes WASM required even without

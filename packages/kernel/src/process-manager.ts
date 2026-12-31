@@ -13,6 +13,7 @@
 
 import { type SignalName, retireEventEmitterListeners } from '@riftydev/io';
 import { queueMicrotask } from '@riftydev/io/internal';
+import { type HostedThread, hostThread } from './hosted-thread.ts';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { getKernelHandlers } from './ipc/kernel-dispatcher.ts';
 import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';
@@ -551,6 +552,9 @@ export class ProcessManager {
 
   kill(pid: number, signal = 'SIGTERM'): boolean {
     const record = this.table.get(pid); // ADR-0347: manager confirms settlement; handles admit once.
+    // A child of a thread this realm hosts for itself (`hostThread`): that thread's realm runs it.
+    if (record === undefined)
+      for (const { route } of this.hiddenThreads) route?.controlKill?.(pid, signal);
     // TODO(backlog: kernel/sigkill-escalation-after-accepted-outcome): escalation stops the
     // writer after the descendant barrier but preserves the accepted end.
     return (
@@ -592,6 +596,7 @@ export class ProcessManager {
     else {
       // A no-COI realm's children report to the root past it: the process, if it lives, is below.
       for (const { handle } of this.table.values()) handle?.controlSignal?.(pid, signal, dying);
+      for (const { route } of this.hiddenThreads) route?.controlSignal?.(pid, signal, dying);
     }
   }
 
@@ -816,6 +821,11 @@ export class ProcessManager {
       errors.push(error);
     }
     throwCollectedErrors(`Remote process PID ${String(pid)} settlement failed`, errors);
+  }
+
+  /** A thread whose Worker the caller started itself (`hosted-thread.ts`). */
+  hostThread(thread: HostedThread): () => void {
+    return hostThread(this.workerTable, thread);
   }
 
   spawnWorkerThread(

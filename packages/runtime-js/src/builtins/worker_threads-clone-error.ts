@@ -21,6 +21,26 @@ const BLINK_HOST_OBJECT = /^[A-Za-z]\w* object could not be cloned\.$/u;
 const BLINK_PORT_NEUTERED = /^Port at index \d+ is already neutered\.$/u;
 const NODE_PORT_DETACHED = 'MessagePort in transfer list is already detached';
 
+const refusals = new WeakMap<object, 'memory' | 'port'>();
+/** This very error is such a refusal: nothing of it is read, it may be a program's. */
+const refusalOf = (error: unknown): 'memory' | 'port' | undefined =>
+  typeof error === 'object' && error !== null ? refusals.get(error) : undefined;
+export const isSharedRefusal = (error: unknown): boolean => refusalOf(error) === 'memory';
+/** What no thread is given without isolation: shared memory, a port. */
+export const isThreadRefusal = (error: unknown): boolean => refusalOf(error) !== undefined;
+
+export function portRefusal(surface: string): NotImplementedError {
+  const refused = new NotImplementedError(
+    `${surface}.port`,
+    'a MessagePort moves between threads only on a cross-origin isolated page',
+  );
+  refusals.set(refused, 'port');
+  return refused;
+}
+
+/** Blink's refusal without cross-origin isolation, of a SharedArrayBuffer and of a shared memory. */
+const BLINK_SHARED = 'SharedArrayBuffer transfer requires self.crossOriginIsolated.';
+
 /** Node's text for a native clone or transfer refusal; any other error unchanged. */
 export function nodeCloneError(error: unknown, surface: string): unknown {
   if (
@@ -34,6 +54,14 @@ export function nodeCloneError(error: unknown, surface: string): unknown {
   if (text === BLINK_PORT_NOT_TRANSFERRED)
     return new DOMException(NODE_PORT_NOT_LISTED, 'DataCloneError');
   if (BLINK_PORT_NEUTERED.test(text)) return new DOMException(NODE_PORT_DETACHED, 'DataCloneError');
+  if (text === BLINK_SHARED) {
+    const refused = new NotImplementedError(
+      'worker_threads.Worker.shared-memory',
+      'the program shares memory with its threads, and the page is not cross-origin isolated',
+    );
+    refusals.set(refused, 'memory');
+    return refused;
+  }
   if (BLINK_HOST_OBJECT.test(text)) {
     return new NotImplementedError(
       `${surface}.host-object`,

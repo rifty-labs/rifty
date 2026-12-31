@@ -1,0 +1,1 @@
+- `worker_threads.Worker` runs without cross-origin isolation (ADR-0747): a thread is a Worker of its own over the project's files. What needs shared memory is refused by name (`worker_threads.Worker.shared-memory`, `….port`, `worker_threads.receiveMessageOnPort`); a program whose WebAssembly drops that refusal and waits for its thread ends with that name.

@@ -49,3 +49,6 @@ program that posts a moved port. Telling the two
 apart needs the value's ports (`isDetachedMessagePort` per port in the
 message) before the native call — a value walk the clone already does; row
 first, vs live Node.
+
+Residue 3, a page without cross-origin isolation (ADR-0747 §4): a port in a `transferList` is refused, `….port`. Take it up
+when a program turns up that needs a port and no shared memory; `piscina` and `tinypool` send both in one message.

@@ -23,6 +23,13 @@ import type { AskByFile } from './child-reply-file.ts';
 import { installRuntimeJsFsHandlers } from './fs-handlers.ts';
 import { markOwnerUnanswered } from './owner-unanswered.ts';
 
+/**
+ * Taken before a program: its fake `randomUUID` gives two children one token, its `URL` may throw.
+ * `globalThis.`: no free `URL` in a bundle that also holds a class named `URL` (builtins/url.ts).
+ */
+const HostURL = globalThis.URL;
+const randomUUID = crypto.randomUUID.bind(crypto);
+
 export const NO_COI_CHILD_NAME = 'rifty-no-coi-node-child/v1';
 /** The npm image answers only what rifty's own npm does not have (`npmImageMode: 'fallback'`). */
 export interface NoCoiNpmFallback {
@@ -100,8 +107,7 @@ function liveCaller(token: string): Caller {
 }
 
 export function callerOf(endpoint: string): string {
-  // `globalThis.`: no free `URL` in a bundle that also holds a class named `URL` (builtins/url.ts).
-  return new globalThis.URL(endpoint).searchParams.get('caller')!;
+  return new HostURL(endpoint).searchParams.get('caller')!;
 }
 
 /** This child, for {@link noCoiCallerEnded}. */
@@ -124,9 +130,8 @@ export function openNoCoiChildRoute(inherited: boolean): {
   close(): void;
 } {
   const base = noCoiChildTransport();
-  const token = crypto.randomUUID();
-  // `globalThis.`: see `callerOf`.
-  const endpoint = new globalThis.URL(base.endpoint);
+  const token = randomUUID();
+  const endpoint = new HostURL(base.endpoint);
   endpoint.searchParams.set('caller', token);
   const { context, end } = admitCaller(token);
   if (!inherited)
@@ -162,6 +167,8 @@ export function setNoCoiChildTransport(
   tellOwner = call;
 }
 
+export const hasNoCoiChildTransport = (): boolean => transport !== null;
+
 export function noCoiChildTransport(): NoCoiChildTransport {
   if (transport === null)
     throw new NotImplementedError(
@@ -177,7 +184,7 @@ export function noCoiChildTransport(): NoCoiChildTransport {
  */
 export function noCoiRouteCaller(
   endpoint: string,
-): { end(): void; hold(number: number, answer: Uint8Array): void } | null {
+): Pick<Caller, 'context' | 'end' | 'hold'> | null {
   return callers.get(callerOf(endpoint)) ?? null;
 }
 
@@ -187,8 +194,8 @@ let unbridged: string | undefined;
  * a bridge (`skipServiceWorker`) there are no children: this realm's own.
  */
 export function noCoiSandboxId(): string {
-  if (transport !== null) return new globalThis.URL(transport.endpoint).pathname;
-  unbridged ??= crypto.randomUUID();
+  if (transport !== null) return new HostURL(transport.endpoint).pathname;
+  unbridged ??= randomUUID();
   return unbridged;
 }
 
@@ -285,8 +292,7 @@ export const REPLY_TIMEOUT_MS = 30_000;
  */
 export function createNoCoiChildSyncApi(endpoint: string, byFile?: AskByFile): KernelSyncApi {
   const NativeXHR = browserGlobals().XMLHttpRequest;
-  // `globalThis.`: see `callerOf`.
-  const marked = new globalThis.URL(endpoint).searchParams.get('answers') === 'marked';
+  const marked = new HostURL(endpoint).searchParams.get('answers') === 'marked';
   const askFile = (method: string, bytes: Uint8Array): Uint8Array => {
     const answer = cpuWaits(isFileCall(method), () => byFile?.(bytes));
     // Done once: only its answer comes the other way.

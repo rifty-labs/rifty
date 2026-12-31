@@ -7,10 +7,13 @@
  */
 import type { EventEmitter } from '@riftydev/io';
 import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
+import { awaitInVain, awaitNoMore, awaitedInVain } from './thread-refusals.ts';
 
 export class WorkerReference {
   #referenced = false;
   #disposed = false;
+  /** It holds nothing while so, whatever is asked of it. */
+  #suspended = false;
   readonly #kind: string | undefined;
 
   /** `kind`: `ref()`'s. */
@@ -21,13 +24,13 @@ export class WorkerReference {
   ref(): void {
     if (this.#referenced || this.#disposed) return;
     this.#referenced = true;
-    keepaliveRef(this.#kind);
+    if (!this.#suspended) keepaliveRef(this.#kind);
   }
 
   unref(): void {
     if (!this.#referenced) return;
     this.#referenced = false;
-    keepaliveUnref(this.#kind);
+    if (!this.#suspended) keepaliveUnref(this.#kind);
   }
 
   hasRef(): boolean {
@@ -39,7 +42,13 @@ export class WorkerReference {
     reference.#disposed = true;
     if (!reference.#referenced) return;
     reference.#referenced = false;
-    keepaliveUnref(reference.#kind);
+    if (!reference.#suspended) keepaliveUnref(reference.#kind);
+  }
+
+  static suspend(reference: WorkerReference, suspended: boolean): void {
+    if (reference.#suspended === suspended) return;
+    reference.#suspended = suspended;
+    if (reference.#referenced) (suspended ? keepaliveUnref : keepaliveRef)(reference.#kind);
   }
 }
 
@@ -54,6 +63,10 @@ const kPublicPort = Symbol('kPublicPort');
 type ReferenceSlots = Record<typeof kHandle | typeof kPublicPort, Reference | null>;
 
 export interface WorkerReferences {
+  /** The program may take the refusal: a thread that has had no message yet holds it no more. */
+  refused(refusal: unknown): void;
+  /** A message went to it or came from it, or it is being ended. */
+  reached(): void;
   /** Node's `kDispose`: release both, then both slots read `null`. */
   dispose(): void;
 }
@@ -76,8 +89,23 @@ export function attachWorkerReferences(worker: EventEmitter): WorkerReferences {
     if (name === 'message' && worker.listenerCount(name) === 0) publicPort.ref();
   });
   worker.on('removeListener', onRemoveListener);
+  let reached = false;
+  const suspend = (suspended: boolean): void => {
+    WorkerReference.suspend(handle, suspended);
+    WorkerReference.suspend(publicPort, suspended);
+  };
   return {
+    refused(refusal) {
+      if (reached || awaitedInVain(handle)) return;
+      awaitInVain(handle, refusal);
+      suspend(true);
+    },
+    reached() {
+      reached = true;
+      if (awaitNoMore(handle)) suspend(false);
+    },
     dispose() {
+      awaitNoMore(handle);
       WorkerReference.dispose(handle);
       WorkerReference.dispose(publicPort);
       slots[kHandle] = null;

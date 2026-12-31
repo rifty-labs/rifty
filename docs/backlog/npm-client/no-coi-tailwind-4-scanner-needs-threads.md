@@ -3,7 +3,7 @@ area: npm-client
 status: draft
 title: Tailwind CSS 4 builds without cross-origin isolation
 created: 2026-12-29
-why: "`@tailwindcss/vite`, `/postcss` and `/cli` all scan with `@tailwindcss/oxide`, whose only wasm build starts threads that share memory; without COI a project with Tailwind 4 installs and `vite build` exits 1 with `Not implemented: worker_threads.Worker`"
+why: "`@tailwindcss/vite`, `/postcss` and `/cli` all scan with `@tailwindcss/oxide`, whose only wasm build starts threads that share memory; without COI a project with Tailwind 4 installs and `vite build` ends with `Not implemented: worker_threads.Worker.shared-memory`"
 user_story: As a developer with a Vite 7 project and Tailwind 4 on a page without cross-origin isolation, I want `vite build` to write the CSS it writes in Node, but today it ends by name
 sources: [docs/public/compat/incompatible-packages.md, docs/backlog/npm-client/rolldown-wasm-shared-memory-ceiling.md]
 code: [tests/no-coi/no-coi-vite-older.spec.ts]

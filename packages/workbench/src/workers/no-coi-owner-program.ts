@@ -11,7 +11,7 @@ import { readlineBuiltins } from '@riftydev/runtime-js/internal/builtins/readlin
 import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
 import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
 import { webStreamsBuiltins } from '@riftydev/runtime-js/internal/builtins/web-streams';
-import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
+import { noCoiWorkerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads-no-coi';
 import { zlibBuiltins } from '@riftydev/runtime-js/internal/builtins/zlib';
 import { nodeFetch } from '@riftydev/runtime-js/internal/worker-realm';
 import { noCoiNet } from './no-coi-net.ts';
@@ -25,7 +25,7 @@ export const list: NoCoiOwnerProgramList = {
   builtins: [
     baseBuiltins,
     childProcessBuiltins,
-    workerThreadsBuiltins,
+    noCoiWorkerThreadsBuiltins,
     readlineBuiltins,
     webStreamsBuiltins,
     vmBuiltins,

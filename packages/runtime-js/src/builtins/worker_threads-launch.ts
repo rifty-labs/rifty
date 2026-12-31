@@ -12,7 +12,8 @@ import {
   parseWorkerNodeOptions,
 } from '../internal/node-command-line.ts';
 import { invalidArgType } from '../internal/node-received.ts';
-import { tellUndelivered } from '../internal/node-startup-options.ts';
+import { nodeStartupOptions, tellUndelivered } from '../internal/node-startup-options.ts';
+import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import {
   getConfiguredNodeEntryWorkerUrl,
   readNodeEntryBootstrapIfPresent,
@@ -28,7 +29,7 @@ export interface WorkerLaunchOptions {
 }
 
 export interface WorkerLaunch {
-  /** A real kernel Worker realm; otherwise the same-realm fallback. */
+  /** A Worker realm of its own, the kernel's or a no-COI owner's; otherwise the same-realm fallback. */
   readonly kernelBacked: boolean;
   /** The worker's exact `process.execArgv`. */
   readonly execArgv: readonly string[];
@@ -52,7 +53,8 @@ export function resolveWorkerLaunch(options: WorkerLaunchOptions): WorkerLaunch 
     readonly env: Record<string, string | undefined>;
     readonly stderr: { write(text: string): unknown };
   };
-  let execArgv = readNodeEntryBootstrapIfPresent()?.launch.execArgv ?? [];
+  let execArgv =
+    readNodeEntryBootstrapIfPresent()?.launch.execArgv ?? nodeStartupOptions().execArgv;
   if (explicit) {
     const parsed = parseWorkerExecArgv((explicit as readonly unknown[]).map(String));
     if (parsed.error !== null) throw invalidOptions(`execArgv flags: ${parsed.error}`);
@@ -72,9 +74,10 @@ export function resolveWorkerLaunch(options: WorkerLaunchOptions): WorkerLaunch 
     );
   }
   const kernelBacked =
-    isSabIpcSupported() &&
-    getKernelWorkerUrl() !== null &&
-    getConfiguredNodeEntryWorkerUrl() !== null;
+    isSandboxToolchainRealm() ||
+    (isSabIpcSupported() &&
+      getKernelWorkerUrl() !== null &&
+      getConfiguredNodeEntryWorkerUrl() !== null);
   if (!kernelBacked && execArgv.length > 0) {
     throw new NotImplementedError(
       'worker_threads.Worker.execArgv.same-realm',

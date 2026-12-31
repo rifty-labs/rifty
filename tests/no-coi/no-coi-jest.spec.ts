@@ -25,7 +25,12 @@ const projects = [
     total: 'Tests:       15 failed, 9 passed, 24 total',
   },
 ];
-const commands = ['npx jest', 'npx jest --runInBand', 'npx jest --coverage --coverageProvider=v8'];
+const commands = [
+  'npx jest',
+  'npx jest --runInBand',
+  'npx jest --coverage --coverageProvider=v8',
+  'npx jest --workerThreads -w 2',
+];
 
 interface Run {
   readonly exitCode: number;
@@ -90,7 +95,7 @@ for (const { title, fixtures, lock: name, total } of projects)
         const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
         const sandbox = await createSandbox({
           requireCrossOriginIsolation: false,
-          skipServiceWorker: true,
+          serviceWorkerUrl: '/sw.js',
           storage: { persistence: 'ephemeral' },
           toolchain: {
             workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,

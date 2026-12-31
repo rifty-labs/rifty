@@ -173,6 +173,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0733 | Rifty's modules keep timers of their own under a program's fake clock |
 | 0734 | node --watch is two processes, as in Node; its code is a file |
 | 0738 | V8's coverage is counters in the module's text and V8's own rules for ranges |
+| 0747 | Without isolation a worker_threads thread is a Worker of the owner's, as a child process |
 
 ### runtime-wasi
 

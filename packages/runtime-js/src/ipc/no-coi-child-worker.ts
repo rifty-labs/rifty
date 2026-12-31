@@ -22,6 +22,7 @@ import { refreshRuntimeJsProcessBuiltin } from '../builtins/groups/base.ts';
 import { installHostAsyncKeepalive } from '../builtins/host-async-keepalive.ts';
 import {
   type NodeEntryTerminalBootstrap,
+  type NodeEntryWorkerThreadLaunch,
   buildNodeEntryWorkerEntry,
 } from '../builtins/node-entry-runtime-config.ts';
 import { runNodeEntry } from '../builtins/node-entry.ts';
@@ -71,6 +72,8 @@ export interface NoCoiChildInit {
     readonly print: boolean;
     readonly execArgv: readonly string[];
   };
+  /** A `worker_threads` thread of the process `pid`, not a process. */
+  readonly thread?: NodeEntryWorkerThreadLaunch;
   /** The parent's selection, as it stands. */
   readonly vmEngine: string;
 }
@@ -156,23 +159,24 @@ export function installNoCoiChildWorker({
         init.transport.workerUrl,
         { RIFTY_CHILD_TRANSPORT: 'service-worker' },
         // An eval child's launch carries its `-e/-p <source>` as `process.execArgv`, as Node's.
-        init.eval === undefined
-          ? {
-              kind: 'program',
-              bin: false,
-              remoteFs: true,
-              nodeServe: false,
-              ipc: init.ipc,
-              execArgv: init.execArgv,
-              ...terminal,
-            }
-          : {
-              kind: 'eval',
-              ...init.eval,
-              ipc: init.ipc,
-              remoteFs: true,
-              ...terminal,
-            },
+        init.thread ??
+          (init.eval === undefined
+            ? {
+                kind: 'program',
+                bin: false,
+                remoteFs: true,
+                nodeServe: false,
+                ipc: init.ipc,
+                execArgv: init.execArgv,
+                ...terminal,
+              }
+            : {
+                kind: 'eval',
+                ...init.eval,
+                ipc: init.ipc,
+                remoteFs: true,
+                ...terminal,
+              }),
       );
       publishKernelEntryBootstrap(entry.bootstrap ?? null);
       const spec: KernelProcessSpec = {
@@ -195,7 +199,7 @@ export function installNoCoiChildWorker({
             twinSubstitution: await prepareTwins(
               api.call,
               init.cwd,
-              init.eval ? undefined : init.argv[1],
+              init.eval || init.thread?.source !== undefined ? undefined : init.argv[1],
             ),
           }
         : {};
@@ -225,10 +229,14 @@ export function installNoCoiChildWorker({
           cwd: init.cwd,
         });
         await awaitDrain(drain);
+      } else if (init.thread?.source !== undefined) {
+        const source = init.thread.source;
+        await runNodeEntry({ ...twins, vfs, cwd: init.cwd, kind: 'worker-eval', source });
+        await awaitDrain(drain);
       } else {
         const entryPath = init.argv[1];
         if (entryPath === undefined) throw new Error('child entry is missing');
-        const code = await enterProgram?.(entryPath, api.call);
+        const code = init.thread ? undefined : await enterProgram?.(entryPath, api.call);
         if (code !== undefined) proc.exit(code);
         // ADR-0594: the drain runs from launch; a stalled ES module entry ends at it.
         await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), drain);

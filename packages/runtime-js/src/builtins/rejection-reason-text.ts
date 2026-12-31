@@ -30,6 +30,46 @@ export class UnhandledPromiseRejection extends Error {
   }
 }
 
+const UNHANDLED_WARNING =
+  'Unhandled promise rejection. This error originated either by throwing inside of an async ' +
+  'function without a catch block, or by rejecting a promise which was not handled with ' +
+  '.catch(). To terminate the node process on unhandled promise rejection, use the CLI flag ' +
+  '`--unhandled-rejections=strict` (see ' +
+  'https://nodejs.org/api/cli.html#cli_unhandled_rejections_mode). ';
+
+/** Node v24 `UnhandledPromiseRejectionWarning`: its frames are the reason's. */
+class UnhandledPromiseRejectionWarning extends Error {
+  override name = 'UnhandledPromiseRejectionWarning';
+  constructor(id: number) {
+    super(`${UNHANDLED_WARNING}(rejection id: ${id})`);
+    this.stack = `${this.name}: ${this.message}`;
+  }
+}
+
+/** Node `emitUnhandledRejectionWarning`: the reason, then what became of it. */
+export function warnOfRejection(
+  process: { emitWarning(warning: unknown, type?: string): void },
+  reason: unknown,
+  id: number,
+): void {
+  const warning = new UnhandledPromiseRejectionWarning(id);
+  const tellText = () => process.emitWarning(noSideEffectsToString(reason), warning.name);
+  try {
+    if (isErrorLike(reason)) {
+      const { stack } = reason as Error;
+      warning.stack = stack;
+      process.emitWarning(stack, warning.name);
+    } else tellText();
+  } catch {
+    try {
+      tellText();
+    } catch {
+      // Node ignores it.
+    }
+  }
+  process.emitWarning(warning);
+}
+
 /** `[[Get]]` restricted to data properties: accessors and proxies are never run. */
 function dataProperty(value: object, key: PropertyKey): unknown {
   let current: object | null = value;

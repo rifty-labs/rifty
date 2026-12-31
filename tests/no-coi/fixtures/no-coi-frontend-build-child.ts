@@ -16,7 +16,7 @@ import {
 } from '@riftydev/io';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
-import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
+import { noCoiWorkerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads-no-coi';
 
 // Apart from the groups: sorted in, it would evaluate before them.
 import {
@@ -35,7 +35,7 @@ export function composition(
     builtins: [
       baseBuiltins,
       childProcessBuiltins,
-      workerThreadsBuiltins,
+      noCoiWorkerThreadsBuiltins,
       readlineAbsent,
       webStreamsAbsent,
       vmAbsent,

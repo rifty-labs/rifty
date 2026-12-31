@@ -30,10 +30,9 @@ interface Accumulator {
 const INPUT_TYPES = ['module', 'commonjs', 'module-typescript', 'commonjs-typescript'];
 /** Where only these values say what rifty does (`localhost` is 127.0.0.1, the one name it looks up). */
 const DELIVERED: Readonly<Record<string, readonly string[]>> = {
-  '--unhandled-rejections': ['throw'],
   '--dns-result-order': ['ipv4first', 'verbatim'],
 };
-const REJECTION_MODES = ['warn-with-error-codes', 'throw', 'strict', 'warn', 'none'];
+const REJECTION_MODES = ['warn-with-error-code', 'throw', 'strict', 'warn', 'none'];
 
 /** A child has its parent's NODE_OPTIONS: from there `--watch` would start watchers without end (Node 24 does). */
 const watches = (name: string): boolean => name === '--watch' || name === '--watch-path';
@@ -265,7 +264,11 @@ export function parseNodeCommandLine(
   nodeOptions?: string,
 ): NodeCommandLine {
   const into = accumulator();
-  if (nodeOptions) readEnvironment(nodeOptions, false, into);
+  if (nodeOptions) {
+    readEnvironment(nodeOptions, false, into);
+    // For itself, as Node: the line may give the same option a good value.
+    into.error ??= check(into, false);
+  }
   const { options, positionals } = read(args, { environment: false, worker: false }, into);
   const error = into.error ?? check(into, false);
   return {

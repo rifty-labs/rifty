@@ -121,6 +121,7 @@ import {
 import { exitOutputSealInvariants, exitOutputSealPrograms } from './exit-output-seal-programs.ts';
 import { fatalReportCoiPrograms, fatalReportPrograms } from './fatal-report-programs.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
+import { latePortPrograms } from './late-port-programs.ts';
 import {
   nextTickCoiNodeFilePrograms,
   nextTickNodeFilePrograms,
@@ -1026,6 +1027,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...portLogPrograms,
   ...receiveMessagePrograms,
   ...signalListenerPrograms,
+  ...latePortPrograms,
   ...workerThreadFdPrograms,
   ...workerTransferListPrograms,
   ...workerExitTerminatePrograms,

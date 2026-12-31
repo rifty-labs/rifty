@@ -28,6 +28,7 @@ import {
   onNodeProcessEnd,
   openCommandStdio,
   runNodeEntry,
+  settleNoCoiEnds,
   takeUnhandledRejection,
 } from '@riftydev/runtime-js/internal';
 import {
@@ -149,7 +150,7 @@ export function install(list: NoCoiOwnerProgramList) {
   // After what reads the browser's names, before the console's `require` (ADR-0703).
   installGuestRealm(true);
   const runtime = createRuntimeProgram();
-  return { runtime, vmEngine, runBin, runScriptChild, net: list.net };
+  return { runtime, vmEngine, runBin, settleNoCoiEnds, runScriptChild, net: list.net };
 }
 
 interface ProcessExitSignal {
@@ -235,9 +236,12 @@ async function runBin(
     try {
       if (invocation) {
         // Jobs behind an `exit()` or a throw still run: what they ask for ends with this program.
-        invocation.clearWork();
-        await new Promise((resolve) => hostSetTimeout(resolve, 0));
-        invocation.end();
+        try {
+          invocation.clearWork();
+          await new HostPromise<void>((resolve) => void hostSetTimeout(resolve, 0));
+        } finally {
+          invocation.end();
+        }
       }
       await cancelTwins();
     } finally {

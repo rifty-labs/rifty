@@ -182,6 +182,8 @@ interface Walk {
   readonly visited: WeakSet<object>;
   readonly transfer: readonly unknown[] | undefined;
   readonly exact: boolean;
+  /** Told of each ordinary object instead of asking its tag. */
+  readonly meets?: (value: object) => void;
 }
 
 function walk(value: unknown, by: Walk): void {
@@ -219,7 +221,8 @@ function walk(value: unknown, by: Walk): void {
   if (by.exact && isIntrinsic(value)) return;
   // A `String` object has a property for each character.
   if (apply(hasOwn, value, ['length']) && branded(stringBrand, value)) return;
-  refuseTagged(value);
+  if (by.meets === undefined) refuseTagged(value);
+  else by.meets(value);
   if (errorBrand(value)) {
     const cause = getDescriptor(value, 'cause');
     if (cause !== undefined && isData(cause)) walk(cause.value, by);
@@ -260,4 +263,21 @@ export function assertCloneable(value: unknown, transfer?: readonly unknown[]): 
   } catch {
     walk(value, { visited: new WeakSetCtor(), transfer, exact: true });
   }
+}
+
+const memoryBuffer = getDescriptor(globalThis.WebAssembly?.Memory?.prototype ?? {}, 'buffer')?.get;
+
+/** The clone of `value` would hold a `WebAssembly.Memory`; one behind an accessor is not seen, as above. */
+export function clonesMemory(value: unknown): boolean {
+  if (memoryBuffer === undefined) return false;
+  let found = false;
+  const meets = (object: object): void => {
+    found ||= branded(memoryBuffer as NativeMethod, object);
+  };
+  try {
+    walk(value, { visited: new WeakSetCtor(), transfer: undefined, exact: true, meets });
+  } catch {
+    // Too deep, or a stream the clone refuses: what was met so far.
+  }
+  return found;
 }

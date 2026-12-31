@@ -24,7 +24,7 @@ import {
   streamTransfer,
 } from './clone-marks.ts';
 import { DOMException } from './dom-exception.ts';
-import { copyList, ownerOf, readTransfer, setOwn, wrapMethod } from './message-port-ref.ts';
+import { copyList, ownerOf, readTransfer, setOwn, wrapMethod } from './transfer-argument.ts';
 
 const INSTALLED = Symbol.for('rifty.runtime-js.clone-admission.v1');
 // Captured at load: the wrapper runs after guest code may have patched `Reflect`.

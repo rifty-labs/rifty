@@ -112,6 +112,7 @@ export function startNodeProcess(vfs: FsSync, cwd: string): WatchedLine | undefi
         ? 'thread'
         : 'process'
       : undefined,
+    typed,
   );
   startSourceMaps(nodeStartupOptions().sourceMaps);
   // A Worker's own were told where it was made, its parent's by the parent, a watcher's by its child.

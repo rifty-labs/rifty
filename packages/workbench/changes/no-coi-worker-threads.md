@@ -1,0 +1,2 @@
+- No-COI toolchain: `worker_threads.Worker` runs in stock and in the frontend-build set (ADR-0747). SvelteKit 2 `vite build`, `@rollup/plugin-terser`, `jest --workerThreads` and Vitest `--pool=threads` work.
+- No-COI toolchain: a program that ends with child processes or threads alive, where its realm is replaced after it, no longer leaves a Worker in the tab until reload (ADR-0548, ADR-0747 §6).

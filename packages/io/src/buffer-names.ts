@@ -22,6 +22,13 @@ const NODE_METHOD_NAMES: Readonly<Record<string, string>> = {
   writeDoubleBE: 'writeDoubleBackwards',
 };
 
+/** Node's second names, the same functions: `readUint8` of `readUInt8`, `toLocaleString` of `toString`. */
+export function aliasAsNode(proto: Record<string, unknown>): void {
+  for (const key of Object.getOwnPropertyNames(proto))
+    if (key.includes('UInt')) proto[key.replace('UInt', 'Uint')] = proto[key];
+  proto.toLocaleString = proto.toString;
+}
+
 /**
  * Every name of `Buffer`, its class, statics and prototype methods, set here once as Node's: a bundler
  * renames or drops identifiers (`Buffer3` beside `export const Buffer`, minified `n`, `compare2`).

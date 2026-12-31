@@ -5,9 +5,8 @@ import { registryLockFile } from '../registry-locks/locks.ts';
 import { expect, test } from './fixtures/test.ts';
 
 // Not run here (compat/process.md, `node --import`). drizzle-kit does not install: esbuild 0.18.
-const absent = /drizzle|out\/|threads/u;
+const absent = /drizzle|out\//u;
 const runs = [...importToolsRuns].filter(([line]) => !absent.test(line));
-const refusals = [['node --import tsx threads.mjs', 'worker_threads.Worker']] as const;
 
 test('no-COI: programs started with node --import run as in Node', async ({ page }) => {
   test.setTimeout(300_000);
@@ -46,7 +45,7 @@ test('no-COI: programs started with node --import run as in Node', async ({ page
         sandbox.dispose();
       }
     },
-    { root, files, lines: [...runs, ...refusals].map(([line]) => line) },
+    { root, files, lines: runs.map(([line]) => line) },
   );
   expect(observed.coi).toBe(false);
   const [install, ...ends] = observed.ends;
@@ -55,11 +54,5 @@ test('no-COI: programs started with node --import run as in Node', async ({ page
     const { exitCode, out } = ends[i] as { exitCode: number | null; out: string };
     expect.soft(exitCode, `${line}\n${out}`).toBe(code);
     expect.soft(dense(out), line).toContain(dense(text));
-  }
-  for (const [i, [line, feature]] of refusals.entries()) {
-    // A named gap ends the command `failed`, without an exit code (`no-coi-project-command-exit.test.ts`).
-    const { exitCode, out } = ends[runs.length + i] as { exitCode: number | null; out: string };
-    expect.soft(exitCode, `${line}\n${out}`).toBeNull();
-    expect.soft(out, line).toContain(`Not implemented: ${feature}`);
   }
 });

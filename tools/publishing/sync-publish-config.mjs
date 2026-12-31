@@ -279,6 +279,7 @@ const SPEC = {
       './internal/builtins/vm': './src/builtins/groups/vm.ts',
       './internal/builtins/wasi': './src/builtins/groups/wasi.ts',
       './internal/builtins/worker-threads': './src/builtins/groups/worker-threads.ts',
+      './internal/builtins/worker-threads-no-coi': './src/builtins/groups/worker-threads-no-coi.ts',
       './internal/builtins/zlib': './src/builtins/groups/zlib.ts',
       './internal/runtime-worker': './src/runtime-worker.ts',
       // The boot without what runs a program: an owner that loads that later (no-COI, ADR-0620).

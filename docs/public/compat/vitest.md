@@ -50,8 +50,9 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 |---|---|---|
 | Vitest 5, 4 and 3 on Vite 7, Vitest 2 on its Vite 5: `npm install`, `npm test`, `npx vitest run`, `--pool=forks` | ⚠️ | As Node 24.16.0 with vitest 5.1.2, 4.1.12 and 3.2.7 on vite 7.3.8, and 2.1.9 on vite 5.4.21, output to a file: a TypeScript config, TypeScript tests, ES module and CommonJS packages, the place, code frame and difference of a failed test, exit 0 and 1 (`tests/no-coi/no-coi-vitest.spec.ts`). A program sees one CPU (process.md), so the test files run one after another, each in a worker that takes seconds to start; Vitest 5 then adds its advice on `isolate: false`. Name Vite in `package.json` (`"vite": "^7"`): alone, Vitest takes the newest Vite 8 |
 | Vite 8 | ❌ | Installs, with a warning. Its Rolldown shares memory with its threads: `vitest run` exits 1 with `Not implemented: worker_threads.Worker.shared-memory` (Vitest 5.1.2 on Vite 8.4.6, `no-coi-vite-8.spec.ts`; `backlog/npm-client/rolldown-wasm-shared-memory-ceiling`) |
-| `--pool=threads`, `--pool=vmThreads`, `--pool=vmForks` | ❌ | Vitest 5 exits 1 by name: `worker_threads.Worker` for the first two, `v8.setFlagsFromString` for `vmForks` |
-| Vitest 3: `--pool=threads`, `--pool=vmThreads`, `--pool=vmForks` | ❌ | The first two exit 1 on `Not implemented: worker_threads.Worker`, `vmForks` on `SourceTextModule is not a constructor`. By hand, 2026-12-27. The default pool `forks` runs, as above |
+| `--pool=threads` | ✅ | Vitest 4 and 5 as in Node (`tests/no-coi/no-coi-vitest.spec.ts`, ADR-0747) |
+| `--pool=vmThreads`, `--pool=vmForks` | ❌ | Vitest 5 exits 1 by name: `v8.setFlagsFromString` |
+| Vitest 3: `--pool=threads`, `--pool=vmThreads`, `--pool=vmForks` | ❌ | `threads` exits 1 on `Not implemented: worker_threads.Worker.postMessage.port` (`tests/no-coi/no-coi-vitest.spec.ts`); `vmForks` on `SourceTextModule is not a constructor`, by hand, 2026-12-27; `vmThreads` not tried since threads run. The default pool `forks` runs, as above |
 
 ## Test Sources
 

@@ -84,6 +84,10 @@
  * `fs.cp` and the JS of zlib and Brotli left for files a program's first use reads (ADR-0640), −21756/−6103:
  * 1780503/599257 (local packed run at c2f3bbc24a; main 30554023ee 1802259/605360, queue 52110613460). Rule:
  * measured + 20000/8000, room for the PRs in work, rounded up to 1000.
+ * 2026-12-29, start set + runner gzip only: 608000 → 612000 (the manager's decision). Cause: `worker_threads.Worker`
+ * without isolation (ADR-0747), +3749 (604205 → 607954 at 2520d29cf7). It cannot wait for a first use: `new Worker` is
+ * synchronous and starts its thread in the call, its creator may block on it next. 608416 on a trial merge with
+ * #2062 and #2066.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
@@ -101,7 +105,7 @@ export const CLIENT_BUNDLE_BUDGETS = {
 
 /** Start set + what runs a program, both fetched at every boot (ADR-0620). */
 export const CLIENT_BUNDLE_BOOT_BUDGETS = {
-  toolchain: { min: 1_801_000, gzip: 608_000 },
+  toolchain: { min: 1_801_000, gzip: 612_000 },
 };
 
 /** The report must already include all readiness-joined JS requests. */

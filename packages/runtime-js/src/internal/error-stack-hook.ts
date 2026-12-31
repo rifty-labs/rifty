@@ -461,13 +461,22 @@ function createOwner(): StackHookOwner {
       sites = trace as readonly NodeJS.CallSite[];
       return write?.(read as object, trace as readonly unknown[]);
     };
-    if (!defineProperty(ErrorCtor, 'prepareStackTrace', { ...defaultSlot, value: take }))
+    // On a sealed `Error` the slot takes a value and keeps its attributes.
+    const taking =
+      slot !== undefined && hasOwn(slot, 'value')
+        ? { __proto__: null, value: take }
+        : { __proto__: null, ...defaultSlot, value: take };
+    if (!defineProperty(ErrorCtor, 'prepareStackTrace', taking as PropertyDescriptor))
       return undefined;
     try {
       void (error as Error).stack;
     } finally {
       if (slot === undefined) deleteProperty(ErrorCtor, 'prepareStackTrace');
-      else defineProperty(ErrorCtor, 'prepareStackTrace', slot);
+      else
+        defineProperty(ErrorCtor, 'prepareStackTrace', {
+          __proto__: null,
+          ...slot,
+        } as PropertyDescriptor);
     }
     return sites;
   }
