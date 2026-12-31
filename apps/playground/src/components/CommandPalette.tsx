@@ -181,6 +181,51 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
     }
   }
 
+  // Tab reaches the initial commands before the controls. Keep controls ahead of
+  // long lists so Shift+Tab from search wraps to the last result, even in a single list.
+  const multipleSections = () => matches().sections.length > 1;
+  function PaletteControls() {
+    return (
+      <>
+        <button
+          type="button"
+          class="rf-palette__close rf-iconbtn"
+          aria-label="Close"
+          title="Close"
+          onClick={props.onClose}
+        >
+          <Icon name="x" size={18} />
+        </button>
+        <div class="rf-palette__paging">
+          <Show when={archive()}>
+            {(first) => (
+              <button
+                type="button"
+                class="rf-palette__archives"
+                onClick={() => {
+                  const item = first();
+                  search(ARCHIVE_SECTION);
+                  highlight(item);
+                  inputEl?.select();
+                }}
+              >
+                <Icon name="package" size={14} /> {ARCHIVE_SECTION}
+              </button>
+            )}
+          </Show>
+          <button
+            type="button"
+            class="rf-palette__more"
+            onClick={moreResults}
+            title="Next page of results (Page Down)"
+          >
+            More results <Icon name="chevron-down" size={15} />
+          </button>
+        </div>
+      </>
+    );
+  }
+
   return (
     <div
       class="rf-palette"
@@ -218,15 +263,6 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                 Clear
               </button>
             </Show>
-            <button
-              type="button"
-              class="rf-palette__close rf-iconbtn"
-              aria-label="Close"
-              title="Close"
-              onClick={props.onClose}
-            >
-              <Icon name="x" size={18} />
-            </button>
           </div>
           <div
             ref={(el) => {
@@ -236,35 +272,11 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
             class="rf-palette__list"
           >
             <div>
-              {/* Keep the last result one Shift+Tab away from search. */}
-              <div class="rf-palette__paging">
-                <Show when={archive()}>
-                  {(first) => (
-                    <button
-                      type="button"
-                      class="rf-palette__archives"
-                      onClick={() => {
-                        const item = first();
-                        search(ARCHIVE_SECTION);
-                        highlight(item);
-                        inputEl?.select();
-                      }}
-                    >
-                      <Icon name="package" size={14} /> {ARCHIVE_SECTION}
-                    </button>
-                  )}
-                </Show>
-                <button
-                  type="button"
-                  class="rf-palette__more"
-                  onClick={moreResults}
-                  title="Next page of results (Page Down)"
-                >
-                  More results <Icon name="chevron-down" size={15} />
-                </button>
-              </div>
+              <Show when={!multipleSections()}>
+                <PaletteControls />
+              </Show>
               <For each={matches().sections}>
-                {(section) => (
+                {(section, index) => (
                   <>
                     <div class="rf-palette__section">
                       {section}
@@ -334,6 +346,9 @@ function OpenPalette(props: Omit<PaletteProps, 'open'>) {
                         );
                       }}
                     </For>
+                    <Show when={index() === 0 && multipleSections()}>
+                      <PaletteControls />
+                    </Show>
                   </>
                 )}
               </For>
