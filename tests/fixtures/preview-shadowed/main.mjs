@@ -49,10 +49,19 @@ http
     );
     socket.on('error', () => {});
     socket.on('data', (data) => {
-      const body = data
-        .subarray(6, 6 + (data[1] & 127))
-        .map((byte, at) => byte ^ data[2 + (at % 4)]);
-      socket.write(frame(data[0] & 15, body));
+      // Frames sent one after another may come in one piece.
+      for (let from = 0; from < data.length; ) {
+        const [head, size] = [data[from] & 15, data[from + 1] & 127];
+        const mask = data.subarray(from + 2, from + 6);
+        const body = data.subarray(from + 6, from + 6 + size);
+        socket.write(
+          frame(
+            head,
+            body.map((byte, at) => byte ^ mask[at % 4]),
+          ),
+        );
+        from += 6 + size;
+      }
     });
   })
   .listen(Number(process.argv[2]), () => console.log('up'));
