@@ -53,7 +53,6 @@ export type {
   PairedAsyncSurface,
   PersistFailure,
   PersistFailureReport,
-  PersistLoss,
 } from './opfs-sync-types.ts';
 import { type FsStat, PERMISSION_BITS } from './stat-metadata.ts';
 export { walkOpfsTree } from './opfs-preload.ts';
@@ -158,11 +157,9 @@ export class OpfsFsSync implements FsSync {
     );
     const replica = this.replica;
     if (replica)
-      this[retryReplicaFailures] = (matches, alone = false) => {
+      this[retryReplicaFailures] = (matches, alone) => {
         replica.assertWritable();
-        if (alone && !this.scheduler.idle) return false;
-        this.ledger.retryReplica(matches, this.index, this.scheduler);
-        return true;
+        return this.ledger.retryReplica(matches, this.index, this.scheduler, alone);
       };
     // Seed root so `readdirSync('/')` works before `refreshIndex` runs.
     this.index.set('/', dirEntry());

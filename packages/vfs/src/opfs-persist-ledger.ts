@@ -31,12 +31,15 @@ export class PersistLedger {
   }
 
   /** Re-admit paths, never old bytes. A delete heals a subtree: include even children
-   * healed individually since the refusal. Enqueue in one turn before batch capture. */
+   * healed individually since the refusal. Enqueue in one turn before batch capture.
+   * `alone`: `ReplicaRetry` (`fs-sync.ts`). */
   retryReplica(
     matches: (path: string) => boolean,
     index: ReadonlyMap<string, IndexEntry>,
     scheduler: OpfsDrainScheduler,
-  ): void {
+    alone = false,
+  ): boolean {
+    if (alone && !scheduler.idle) return false;
     const replace = new Set<string>();
     const entries = new Set<string>();
     for (const [path, failure] of this.failures) {
@@ -57,6 +60,7 @@ export class PersistLedger {
     }
     for (const path of entries)
       scheduler.enqueue(index.get(path)?.kind === 'dir' ? 'mkdir' : 'write', [path]);
+    return true;
   }
 
   /** Replica: the paths the next batch captures again with its own (ADR-0682 §4) — a program went on
