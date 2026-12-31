@@ -8,7 +8,8 @@ const BASIC = Buffer.from(`joe:${TOKEN}`).toString('base64');
 const SECRETS = [TOKEN, PASSWORD, BASIC];
 const one = { '1.0.0': {} };
 const needs = { '1.0.0': { dependencies: { '@acme/s404': '1.0.0' } } };
-const win = { '1.0.0': { os: ['win32'], dependencies: { '@acme/s404': '1.0.0' } } };
+const on = (os: string[]) => ({ '1.0.0': { os, dependencies: { '@acme/s404': '1.0.0' } } });
+const win = on(['win32']);
 const wants = { '1.0.0': { optionalDependencies: { '@acme/s404': '1.0.0' } } };
 const wantsPlain = { '1.0.0': { optionalDependencies: { plain: '2.0.0' } } };
 const needsKey: Record<string, number> = {
@@ -21,6 +22,7 @@ beforeAll(async () => {
   beside = await npmBesideRifty(
     {
       ...{ plain: { '2.0.0': {}, ...one }, win, 'wants-plain': wantsPlain },
+      ...{ linux: on(['linux']), 'not-win': on(['!win32']) },
       ...{ '@acme/s401': one, '@acme/s403': one, '@acme/s404': one },
       ...{
         '@acme/archive': one,
@@ -78,6 +80,8 @@ it.each([
   ['its tarball', { '@acme/archive': '1.0.0' }, {}, '@acme/archive'],
   ['two packages want it', {}, { wants: '1.0.0', 'wants-too': '1.0.0' }, '@acme/s404'],
   ['an optional package needs it', { needs: '1.0.0' }, {}, '@acme/s404'],
+  ['one of this platform needs it: linux', { linux: '1.0.0' }, {}, '@acme/s404'],
+  ['one of this platform needs it: !win32', { 'not-win': '1.0.0' }, {}, '@acme/s404'],
   ['under another name', { other: 'npm:@acme/s404@1.0.0' }, {}, '@acme/s404'],
 ])('one warning: %s', async (_name, optional, required, left) => {
   const files = project(optional, KEY, required);
@@ -159,6 +163,8 @@ it.each([
   ['its tarball', '@acme/archive', '1.0.0'],
   ['under another name', 'other', 'npm:@acme/s404@1.0.0'],
   ['what it needs', 'needs', '1.0.0'],
+  ['what one of this platform needs: linux', 'linux', '1.0.0'],
+  ['what one of this platform needs: !win32', 'not-win', '1.0.0'],
 ])('an optional one asked for by its name is refused: %s', async (_name, name, spec) => {
   const files = project({ [name]: spec }, KEY);
   const line = `npm install ${name} ${ERRORS_ONLY}`;
@@ -193,6 +199,16 @@ it('says nothing of what a package of another platform needs', async () => {
   const line = `npm install ${ERRORS_ONLY}`;
   for (const run of [beside.npm, ...rifty.map((tier) => beside.riftyOn(tier))])
     expect(await run(files, line)).toMatchObject({ code: 0, output: '' });
+});
+
+it('one of another platform asked for by its name is left out, as npm', async () => {
+  const files = project({ win: '1.0.0' }, KEY);
+  const line = `npm install win ${ERRORS_ONLY}`;
+  for (const run of [beside.npm, ...rifty.map((tier) => beside.riftyOn(tier))]) {
+    const { code, output, installed } = await run(files, line);
+    expect({ code, output }).toEqual({ code: 0, output: '' });
+    expect(installed).not.toHaveProperty(['node_modules/win/package.json']);
+  }
 });
 
 it('a key of the command line', async () => {
