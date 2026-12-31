@@ -132,8 +132,9 @@ export function createCjsResolution(
       paths = [...all];
     }
     const from = packagePathOf(parent);
-    // Node reads the asking package for every request, keeping a package.json found missing.
-    const asking = from === undefined ? null : resolver.scopeOf(from, true);
+    // Node reads the asking package for every request, keeping a package.json found missing as spelled.
+    const keep = !parent?.filename || parent.filename === from;
+    const asking = from === undefined ? null : resolver.scopeOf(from, keep);
     if (asking?.broken) throw asking.broken;
     if (from !== undefined && !/^(?:\/|\.\.?(?:\/|$))/.test(request)) {
       const imports = request[0] === '#';
