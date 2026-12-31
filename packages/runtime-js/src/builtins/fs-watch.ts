@@ -691,7 +691,7 @@ export function watchFile(
     return;
   }
   // The base every poll compares with (Node's first stat). No answer (without isolation: owner busy
-  // 30 s) → asked once more; none again → the transport's error, as `statSync`. E05.
+  // 30 s) → asked once more; none again → the transport's error, as `statSync`.
   const initial = answered(() => snapshotFile(target)) ?? snapshotFile(target);
   const unwritten = writesSince();
   const entry: PollEntry = {

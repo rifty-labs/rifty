@@ -7,7 +7,7 @@ import { SYNC_FS_TIMEOUT_MS } from '../../packages/service-worker/src/sync-fs-br
 import { expect, test } from './fixtures/test.ts';
 
 /**
- * E05: the owner (the root's realm) blocked while a child calls `fs.watchFile`: its first stat gets
+ * The owner (the root's realm) blocked while a child calls `fs.watchFile`: its first stat gets
  * the SW's 504 after `SYNC_FS_TIMEOUT_MS`; the block ends before a second wait does, so the repeat is
  * answered. An edit before the first poll is told, from what it replaced, as in Node. Without the
  * repeat the first answered poll compared with itself: nothing told.
@@ -18,28 +18,33 @@ const WORKERS = [
   'tests/no-coi/fixtures/no-coi-toolchain-worker-without-unsafe-handles.ts',
 ];
 const BLOCK_MS = SYNC_FS_TIMEOUT_MS + 5_000;
-// The child's watchFile starts 300 ms after `ready`, once the root is blocked.
+// The root blocks in the turn it sends `go` in, so no read after `go` is answered before the block
+// ends. The child's last line says its first stat's wait ran out within the block: a stat that got an
+// answer would pass without the repeat too.
 const program = `
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const file = path.join(__dirname, 'watched');
 if (process.argv[2] === 'child') {
-  console.log('ready');
-  setTimeout(() => {
+  process.stdin.once('data', (go) => {
+    const asked = Date.now() - Number(go);
     const told = [];
     fs.watchFile(file, { interval: 500 }, (curr, prev) => told.push(prev.size + '->' + curr.size));
     setTimeout(() => fs.writeFileSync(file, '22'), 40);
     setTimeout(() => {
       console.log('told', JSON.stringify(told));
+      console.log('no answer to the first stat', asked + ${SYNC_FS_TIMEOUT_MS} < ${BLOCK_MS});
       process.exit();
     }, 3000);
-  }, 300);
+  });
+  console.log('ready');
 } else {
   fs.writeFileSync(file, '1');
   const child = spawn(process.execPath, [__filename, 'child']);
   child.stdout.once('data', () => {
     const blocked = Date.now();
+    child.stdin.write(String(blocked));
     for (; Date.now() - blocked < ${BLOCK_MS};);
     child.stdout.pipe(process.stdout);
   });
@@ -93,7 +98,7 @@ test('the owner is blocked at a child’s watchFile: an edit before the first po
       body: JSON.stringify({ version: process.version, ...node }),
       contentType: 'application/json',
     });
-    expect(node.stdout).toBe('told ["1->2"]\n');
+    expect(node.stdout).toBe('told ["1->2"]\nno answer to the first stat true\n');
     const { stdout, stderr } = node;
     expect(observed, JSON.stringify(observed)).toMatchObject(
       WORKERS.map((worker) => ({

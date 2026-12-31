@@ -2,9 +2,10 @@ import type { ParityCase } from '../../src/types.ts';
 
 /**
  * `fs.watchFile`: an edit soon after registration, before the first poll (probed v24: `1->2`, `prev`
- * the file as it was, not zeros), and an untouched file (no call). E05: rifty's base read at
+ * the file as it was, not zeros), and an untouched file (no call). rifty's base is its read at
  * registration; without it the first answered read compared with itself and the edit went untold.
- * The edit waits for the listener, not a window: a stalled poll comes late, never different. Then a
+ * Node's first stat is asynchronous, so the edit waits for the zeroed call of a missing file watched
+ * after it, whose poll is 50 times as frequent. A stalled poll comes late, never different. Then a
  * quiet window of several polls: an unchanged stat reported adds calls.
  */
 const c: ParityCase = {
@@ -20,10 +21,11 @@ const c: ParityCase = {
       calls.push(name + ' ' + prev.size + '->' + curr.size + ' prevMtime0=' + (prev.mtimeMs === 0));
       wake();
     };
-    fs.watchFile('edited.txt', { interval: 100 }, tell('edited'));
+    fs.watchFile('edited.txt', { interval: 500 }, tell('edited'));
     fs.watchFile('kept.txt', { interval: 100 }, tell('kept'));
     (async () => {
-      await sleep(20);
+      await new Promise((r) => fs.watchFile('missing.txt', { interval: 10 }, r));
+      fs.unwatchFile('missing.txt');
       fs.writeFileSync('edited.txt', '22');
       while (calls.length === 0) await new Promise((r) => (wake = r));
       await sleep(300);

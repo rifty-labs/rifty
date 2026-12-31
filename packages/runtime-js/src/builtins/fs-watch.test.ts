@@ -787,10 +787,14 @@ describe('nothing was written: a poll reads nothing (ADR-0701)', () => {
 
     it('the first read and its repeat got no answer: watchFile throws what statSync throws', () => {
       const error = noAnswer();
+      let refused = 0;
       const blocked = (name: 'statSync' | 'lstatSync') => {
         const read = store[name].bind(store) as (path: string) => never;
         store[name] = (asking: string) => {
-          if (asking === FILE) throw error;
+          if (asking === FILE) {
+            refused += 1;
+            throw error;
+          }
           return read(asking);
         };
         return () => {
@@ -807,6 +811,7 @@ describe('nothing was written: a poll reads nothing (ADR-0701)', () => {
       expect(fromStat).toBe(error);
       const seen: string[] = [];
       const timers = vi.getTimerCount();
+      refused = 0;
       let thrown: unknown;
       try {
         watchFile(FILE, { interval: 100 }, sizes(seen));
@@ -814,6 +819,8 @@ describe('nothing was written: a poll reads nothing (ADR-0701)', () => {
         thrown = caught;
       }
       expect(thrown).toBe(error);
+      // Each is a wait of 30 s: the first and one repeat.
+      expect(refused).toBe(2);
       expect(vi.getTimerCount()).toBe(timers);
       for (const answer of answers) answer();
       // Nothing was left watching: the next watchFile starts its own poll, from a read of its own.
