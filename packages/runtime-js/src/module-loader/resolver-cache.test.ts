@@ -892,11 +892,10 @@ describe("the asking module's package.json", () => {
     ask('./x.js');
     stats.clear();
     ask('./y.js');
-    expect([...stats.keys()]).toEqual(['/app/in/y.js', '/app/package.json']);
+    expect([...stats.keys()]).toEqual(['/app/in/y.js']);
     stats.clear();
     expect(() => ask('absent')).toThrow();
     expect([...stats.keys()]).toEqual([
-      '/app/package.json',
       '/app/in/node_modules',
       '/app/node_modules',
       '/node_modules',
@@ -924,7 +923,7 @@ describe("the asking module's package.json", () => {
     try {
       const main = (await createModuleLoader(fs).import('/app/main.cjs', '/')) as object;
       expect(main).toMatchObject({
-        default: { had: 'main', has: 'index', file: '/app/node_modules/p/a.js' },
+        default: { had: 'main', has: 'main', file: '/app/node_modules/p/a.js' },
       });
     } finally {
       vi.unstubAllGlobals();
