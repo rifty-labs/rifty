@@ -1,7 +1,8 @@
 /**
  * The client destroys the response on its head; the server's one write was past the mark (C12). Node's
  * kernel took the 4 KiB (under any OS's send buffer): `'drain'`, the callback, an `end()` in either is
- * `'finish'`, then `'close'`. A body past the kernel's buffer is cancelled in Node: not modelled here.
+ * `'finish'`, then `'close'`. 32 MiB are past any kernel's: neither `'drain'` nor `'finish'`; the callback's
+ * error (Node: ECANCELED) is not modelled, so not printed.
  */
 import type { ParityCase } from '../../src/types.ts';
 
@@ -37,13 +38,14 @@ const c: ParityCase = {
         req.on('error', resolve);
       });
       await serverClosed;
-      console.log(name + ': ' + log.join(' '));
+      console.log(name + ': ' + log.filter((x) => size < 1e6 || !x.startsWith('write-cb')).join(' '));
       server.close();
     }
     (async () => {
       await scene('past the mark, end() in drain', 4096, 'drain');
       await scene('past the mark, end() in the callback', 4096, 'cb');
       await scene('past the mark, end() after await once(drain)', 4096, 'await');
+      await scene('past the kernel, end() in drain', 32 * 1024 * 1024, 'drain');
       await scene('under the mark, end() at once', 512, 'now');
     })();
   `,

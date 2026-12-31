@@ -62,7 +62,8 @@ async function leaveTwice(port: number, between?: Promise<unknown>): Promise<voi
   const read = reader.read();
   client.abort();
   if (between) await between;
-  void reader.cancel();
+  // Refused with the reset where the signal closed the connection at once.
+  reader.cancel().catch(() => {});
   await read;
 }
 
@@ -111,5 +112,35 @@ it('a producer without an end stops at the client that left: it does not hold th
   await leaveTwice((server.address() as { port: number }).port);
   await serverClosed;
   expect(writes).toBeLessThan(ENOUGH);
+  await new Promise((resolve) => server.close(resolve));
+});
+
+// Sizes far from the window on both sides: the kernel's own is the machine's. Past it: no more than before.
+it.each([
+  [256 * 1024, ['write=false', 'drain', 'cb:ok', 'finish', 'close']],
+  [32 * 1024 * 1024, ['write=false', 'cb:ok', 'close']],
+])('a write of %i bytes, its client gone: done if a kernel would have it', async (size, told) => {
+  const events: string[] = [];
+  let closed!: () => void;
+  const serverClosed = new Promise<void>((resolve) => {
+    closed = resolve;
+  });
+  const server = createServer({ highWaterMark: 1024 }, (_req, res) => {
+    res.on('drain', () => {
+      events.push('drain');
+      res.end();
+    });
+    res.on('finish', () => events.push('finish'));
+    res.on('close', () => {
+      events.push('close');
+      closed();
+    });
+    events.push(
+      `write=${res.write(new Uint8Array(size), (err) => events.push(`cb:${err?.message ?? 'ok'}`))}`,
+    );
+  }).listen(0);
+  await leaveTwice((server.address() as { port: number }).port);
+  await serverClosed;
+  expect(events).toEqual(told);
   await new Promise((resolve) => server.close(resolve));
 });
