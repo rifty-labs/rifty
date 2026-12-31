@@ -1,0 +1,1 @@
+- `drainProgramEntry`'s `capMs` counts from the end of a program entry that ran synchronously, not from the drain's start: an entry computing past the cap before a short timer is no longer rejected as a hang. No cap (`node-entry`'s `Infinity`) is unchanged.
