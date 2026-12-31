@@ -281,8 +281,9 @@ export function createResolver(
     // A new URL of a deleted file is not found: a memo would answer for it.
     const memo = !byUrl && !opts.lookup && !conditionsImposed();
     const cached = memo ? resolveCache.get(resolveKey) : undefined;
-    // Node's `require` reads the asking package first.
-    if (!opts.esm && !opts.main && (!itself || opts.byModule) && !askedFrom.has(fromDir)) {
+    // Node's `require` reads the asking package first, by the asking file as spelled.
+    const asks = !itself || (opts.byModule && specifier === normalizePath(specifier));
+    if (!opts.esm && !opts.main && asks && !askedFrom.has(fromDir)) {
       const asking = findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'), keep);
       if (asking?.broken) throw asking.broken;
       void asking?.pkg.exports;

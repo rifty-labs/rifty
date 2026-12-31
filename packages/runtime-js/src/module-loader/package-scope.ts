@@ -9,8 +9,8 @@ const { SafeMap } = primordials;
 export const createPkgCache = () => ({
   /** Parsed once (perf #5), good while the file is there. */
   parsed: new SafeMap<string, PackageJson>(),
-  /** Where a module's `require` found none on the way to its own package. Kept as Node keeps it. */
-  absent: new SafeMap<string, true>(),
+  /** Whether a module's `require` found none there, first on the way to its own package. Kept as Node keeps it. */
+  absent: new SafeMap<string, boolean>(),
 });
 export type PkgCache = ReturnType<typeof createPkgCache>;
 
@@ -39,15 +39,18 @@ export function findPackageScope(
   while (true) {
     if (basename(dir) === 'node_modules') return null;
     const candidate = joinPath(dir, 'package.json');
-    if (!pkgCache.absent.has(candidate)) {
+    const known = pkgCache.absent.get(candidate);
+    if (known !== true) {
       if (vfs.statSyncOrNull(candidate)?.isFile) {
         try {
-          return { dir, pkg: readPackageJson(vfs, pkgCache, candidate), broken: undefined };
+          const pkg = readPackageJson(vfs, pkgCache, candidate);
+          if (keep) pkgCache.absent.set(candidate, false);
+          return { dir, pkg, broken: undefined };
         } catch (broken) {
           return { dir, pkg: {}, broken };
         }
       }
-      if (keep) pkgCache.absent.set(candidate, true);
+      if (keep && known === undefined) pkgCache.absent.set(candidate, true);
     }
     if (dir === '/') return null;
     const parent = dirname(dir);

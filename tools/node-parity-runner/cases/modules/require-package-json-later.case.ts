@@ -2,7 +2,7 @@ import { mainHookCase } from './main-hook-programs.ts';
 
 /**
  * A module's directory had no package.json when it first asked; the module writes one, then asks again.
- * Node keeps the miss whatever that first request was; with none before the write it reads the new file.
+ * Node keeps the miss whatever file or package that request named; with none before the write it reads the new file.
  */
 const WRITE = `require('node:fs').writeFileSync(__dirname + '/package.json', JSON.stringify({ name: 'me', exports: './b.cjs' }));`;
 const program = (dir: string, first: string): Record<string, string> => ({
@@ -38,7 +38,8 @@ files['project/type/sub/x.cjs'] = `require('#a');
 require('node:fs').writeFileSync(__dirname + '/package.json', '{"type":"module"}');
 let r; try { r = require('./y.js'); } catch (e) { r = e.code || e.name; } console.log('type', r);`;
 files['project/type/main.cjs'] = `require('./sub/x.cjs');`;
-// Asked for a parent whose filename is spelled another way: Node keeps the miss under that spelling only.
+// Asked for a parent whose filename is spelled another way: Node walks
+// it as spelled, so here keeps no miss for the directory.
 Object.assign(files, program('spelled', ''));
 files['project/spelled/sub/x.cjs'] = `const M = require('node:module');
 M._resolveFilename('a', { id: 'p', filename: __dirname + '/../sub/x.cjs', paths: module.paths });
