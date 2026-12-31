@@ -112,3 +112,58 @@ spawn('node', ['child.js'], { stdio: 'ignore' }).on('close', (code) => {
 `;
 export const cpOtherProcessNode = '0 OLDER\n';
 export const cpOtherProcessRifty = '0 NEW\n';
+
+/**
+ * `fs.fstat(1)` of a child whose stdout is the file a `cp` goes over: its size at the child's start,
+ * then after the copy, sync and callback. Only the process that copies refuses; its child sees the new
+ * file on either route (declared: the same). `copyFileSync` is in place in Node too.
+ */
+export const cpChildOutput = `const fs = require('node:fs');
+const { fork } = require('node:child_process');
+fs.writeFileSync('new', 'NEW');
+fs.writeFileSync('child.js', \`const fs = require('node:fs');
+const size = () => { try { return fs.fstatSync(1).size; } catch (e) { return e.name; } };
+const before = size();
+if (process.argv[2] === 'copies') fs.cpSync('new', 'out');
+process.once('message', () => fs.fstat(1, (e, s) => {
+  process.send([before, size(), e ? e.name : s.size].join(' '));
+  process.disconnect();
+}));
+process.send('ready');
+\`);
+const row = async (label, copy, { early, open, args = [] } = {}) => {
+  fs.rmSync('out', { force: true });
+  fs.writeFileSync('out', 'OLDER');
+  const fd = fs.openSync('out', 'a');
+  if (early) copy();
+  const child = fork('child.js', args, { stdio: ['ignore', fd, 'inherit', 'ipc'] });
+  if (!open) fs.closeSync(fd);
+  let said = 'nothing';
+  child.on('message', async (message) => {
+    if (message !== 'ready') { said = message; return; }
+    if (!early) await copy();
+    child.send('copied');
+  });
+  await new Promise((resolve) => child.on('close', resolve));
+  if (open) fs.closeSync(fd);
+  console.log(label + ': ' + said);
+};
+(async () => {
+  const sync = () => fs.cpSync('new', 'out');
+  await row('parent cpSync', sync);
+  await row('parent cpSync, its fd open', sync, { open: true });
+  await row('parent promises.cp', () => fs.promises.cp('new', 'out'));
+  await row('parent cpSync before the spawn', sync, { early: true });
+  await row('child cpSync', () => {}, { args: ['copies'] });
+  await row('parent copyFileSync', () => fs.copyFileSync('new', 'out'));
+})();
+`;
+const childOutput = (parent: string, early: string, child: string): string =>
+  `parent cpSync: ${parent}\nparent cpSync, its fd open: ${parent}\nparent promises.cp: ${parent}\n` +
+  `parent cpSync before the spawn: ${early}\nchild cpSync: ${child}\nparent copyFileSync: 5 3 3\n`;
+export const cpChildOutputNode = childOutput('5 5 5', '5 5 5', '5 5 5');
+export const cpChildOutputRifty = childOutput(
+  '5 3 3',
+  '3 3 3',
+  '5 NotImplementedError NotImplementedError',
+);

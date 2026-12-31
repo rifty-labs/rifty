@@ -24,13 +24,15 @@ Node's line (`cp-replaced-fd-program.ts`, node-file rows on every host; `fs-cp.f
 |---|---|---|
 | `ino` / `birthtimeMs` of the destination after each unlinking form (`cpIdentity`) | new | same |
 | the old fd, same realm, sync and callback forms (`cpReplacedFd`) | the old bytes | `ENOENT` |
-| `fs.fstat(1)` after a `cp` over the file of `> f`, same realm (`fstat-stdio.spec.ts`) | the old file | `NotImplementedError` |
+| `fs.fstat(1)` of the process that made the `cp`, over the file its fd 1 is (`fstat-stdio.spec.ts`; `cpChildOutput`, «child cpSync») | the old file | `NotImplementedError` |
+| `fs.fstat(1)` of its child, same-realm or Worker, whose fd 1 is that file, the parent's fd closed or not (`cpChildOutput`) | the old file | the new file, silently; a same-realm child refused before #2223, as every `fstat` of its fds 1 and 2 |
+| the same, the child started after the `cp` on an fd opened before it (`cpChildOutput`) | the old file | the new file from its start; the parent's own `fstat` of that fd is `ENOENT` |
 | the same bytes copied again over a file an fd reads | `SAME` | `ENOENT` |
 | a copy the store refuses or fails (quota, a claim path's `EPERM`, a refused single file, a tree stopped midway, an owner that applied and then failed) | the fd keeps the old bytes (the files not reached: their fds) | every held fd `ENOENT` (main: kept reading the untouched file) |
 | an install-stamp file the owner's tree copy excludes, held by a guest fd | fd kept (no claims in Node) | `ENOENT` |
 | the old fd, another process (`cpOtherProcess`) or worker realm | the old bytes | the new file |
 | a failed copy | has unlinked the destination | leaves the old file |
-| a file only a running child holds as its output, closed here (`holders`, `fs-fd.ts`; not marked) | the child writes the old file | the child writes the new file |
+| a file only a running child holds as its output, closed here (`holders`, `fs-fd.ts`; not marked) | the child writes the old file | the child writes the new file, the one its `fs.fstat(1)` tells |
 
 Since ADR-0645 an fd is the file, so every row here has one cause left: rifty's `cp` writes into the old file instead of
 making a new one. Kill condition: `cp` gives the destination a new identity on every store; the mark
