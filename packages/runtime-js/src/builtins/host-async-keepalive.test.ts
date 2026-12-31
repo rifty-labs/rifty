@@ -160,11 +160,13 @@ const { WebSocketServer } = createRequire(import.meta.url)('ws') as {
   WebSocketServer: new (options: { host: string; port: 0 }) => Wss;
 };
 
-// Node's own `WebSocket` (undici): its events are not trusted. A class of its own: the hold wraps it in place.
+// Node's own `WebSocket` (undici): its events are not trusted. Wrapped once, as a realm's.
 describe("an outside WebSocket holds the loop until it is closed, as Node's socket", () => {
   let wss: Wss;
   let url: string;
+  const target = { WebSocket };
   beforeAll(async () => {
+    installHostAsyncKeepalive(target as never);
     wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
     wss.on('connection', (peer, req) => {
       if (req.url === '/close') peer.close(1000, 'bye');
@@ -177,11 +179,7 @@ describe("an outside WebSocket holds the loop until it is closed, as Node's sock
     for (const peer of wss.clients) peer.terminate();
     await new Promise<void>((resolve) => wss.close(resolve));
   });
-  const open = (path = '/') => {
-    const target = { WebSocket: class extends WebSocket {} };
-    installHostAsyncKeepalive(target as never);
-    return new target.WebSocket(url + path);
-  };
+  const open = (path = '/') => new target.WebSocket(url + path);
   const event = (socket: WebSocket, name: 'open' | 'close') =>
     new Promise((resolve) => socket.addEventListener(name, resolve, { once: true }));
 
@@ -214,6 +212,59 @@ describe("an outside WebSocket holds the loop until it is closed, as Node's sock
     expect(activeRefs()).toBe(2);
     for (const socket of sockets.slice(1)) socket.close();
     await Promise.all(sockets.slice(1).map((socket) => event(socket, 'close')));
+    expect(activeRefs()).toBe(0);
+  });
+
+  // A program's `readyState` is not the socket's.
+  const own = (get: () => unknown): PropertyDescriptor => ({ configurable: true, get });
+  it.each<[string, (path: string) => WebSocket]>([
+    [
+      'of a subclass',
+      (path) =>
+        new (class extends target.WebSocket {
+          override get readyState(): 1 {
+            return 1;
+          }
+        })(url + path),
+    ],
+    ['of the instance', (path) => Object.defineProperty(open(path), 'readyState', own(() => 1))],
+    [
+      'that throws',
+      (path) =>
+        Object.defineProperty(
+          open(path),
+          'readyState',
+          own(() => {
+            throw new Error('readyState');
+          }),
+        ),
+    ],
+  ])('no hold after its close, with a `readyState` %s', async (_name, make) => {
+    const socket = make('/close');
+    expect(activeRefs()).toBe(1);
+    await event(socket, 'close');
+    expect(activeRefs()).toBe(0);
+  });
+
+  it('no hold after its close, with a `readyState` put on the prototype', async () => {
+    const { prototype } = WebSocket;
+    const before = Object.getOwnPropertyDescriptor(prototype, 'readyState') as PropertyDescriptor;
+    Object.defineProperty(prototype, 'readyState', own(() => 1));
+    try {
+      await event(open('/close'), 'close');
+      expect(activeRefs()).toBe(0);
+    } finally {
+      Object.defineProperty(prototype, 'readyState', before);
+    }
+  });
+
+  it("a program's `readyState` of 3 and its own close event: the open socket holds on", async () => {
+    const socket = Object.defineProperty(open(), 'readyState', own(() => 3));
+    await event(socket, 'open');
+    socket.dispatchEvent(new Event('close'));
+    expect(activeRefs()).toBe(1);
+    socket.close();
+    await event(socket, 'close');
     expect(activeRefs()).toBe(0);
   });
 });
