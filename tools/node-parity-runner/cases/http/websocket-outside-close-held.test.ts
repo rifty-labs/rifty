@@ -28,11 +28,11 @@ const { WebSocketServer } = createRequire(import.meta.url)('ws') as {
   WebSocketServer: new (options: { host: string; port: 0 }) => Wss;
 };
 
-/** Only bounds the test: the order is the hold's, whatever this is. */
+/** From the program's frame on: what holds nothing has ended by then. */
 const BOUND_MS = 1_000;
 let wss: Wss;
 let to: UpgradeTo;
-let held: Promise<void> = Promise.resolve();
+let ended: Promise<void> = Promise.resolve();
 beforeAll(async () => {
   const host = Object.values(networkInterfaces())
     .flat()
@@ -40,7 +40,10 @@ beforeAll(async () => {
   if (host === undefined) throw new Error('no non-loopback IPv4 interface');
   wss = new WebSocketServer({ host, port: 0 });
   wss.on('connection', (peer) => {
-    peer.on('message', () => void held.then(() => peer.close(1000, 'bye')));
+    peer.on('message', () => {
+      const bound = new Promise<void>((resolve) => setTimeout(resolve, BOUND_MS));
+      void Promise.race([ended, bound]).then(() => peer.close(1000, 'bye'));
+    });
   });
   await new Promise<void>((resolve) => wss.once('listening', resolve));
   to = { host, port: wss.address().port };
@@ -52,15 +55,14 @@ afterAll(async () => {
 
 /** The run, with the server's Close held until it has ended. */
 async function heldRun(run: () => Promise<string>): Promise<string> {
-  let ended!: () => void;
-  const end = new Promise<void>((resolve) => {
-    ended = resolve;
+  let end!: () => void;
+  ended = new Promise<void>((resolve) => {
+    end = resolve;
   });
-  held = Promise.race([end, new Promise<void>((resolve) => setTimeout(resolve, BOUND_MS))]);
   try {
     return await run();
   } finally {
-    ended();
+    end();
   }
 }
 

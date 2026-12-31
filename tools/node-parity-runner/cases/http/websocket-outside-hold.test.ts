@@ -1,10 +1,12 @@
 /**
  * An outside WebSocket holds the process while it is open, as Node's socket, and lets it end once it
- * is closed (#2220). The npm `ws` server holds each connection until the run has ended, or a bound of
- * the test's own; a timer the program `unref()`s tells whether something still held the process.
+ * is closed (#2220). The npm `ws` server holds each connection until the program says that something
+ * still holds it (a timer it `unref()`ed fired), or until the run has ended: no clock but that timer's.
  * Global `WebSocket` and `http.request` with `Upgrade` (the npm `ws` client's way).
  */
+import { type Server, createServer } from 'node:http';
 import { createRequire } from 'node:module';
+import type { AddressInfo } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runInNode } from '../../src/run-in-node.ts';
@@ -17,27 +19,29 @@ interface Peer {
   terminate(): void;
 }
 interface Wss {
-  once(event: 'listening', listener: () => void): unknown;
   on(event: 'connection', listener: (peer: Peer, req: { readonly url?: string }) => void): unknown;
-  address(): { readonly port: number };
   readonly clients: Set<Peer>;
   close(done: () => void): void;
 }
 const { WebSocketServer } = createRequire(import.meta.url)('ws') as {
-  WebSocketServer: new (options: { host: string; port: 0 }) => Wss;
+  WebSocketServer: new (options: { server: Server }) => Wss;
 };
 
-/** Only bounds the test: what is held is released when the run ends, whatever this is. */
-const BOUND_MS = 3_000;
+let http: Server;
 let wss: Wss;
 let to: To;
 let held: Promise<void> = Promise.resolve();
+let release = (): void => {};
 beforeAll(async () => {
   const host = Object.values(networkInterfaces())
     .flat()
     .find((info) => info?.family === 'IPv4' && !info.internal)?.address;
   if (host === undefined) throw new Error('no non-loopback IPv4 interface');
-  wss = new WebSocketServer({ host, port: 0 });
+  http = createServer((_req, res) => {
+    release();
+    res.end();
+  });
+  wss = new WebSocketServer({ server: http });
   // `/drop`: gone at once, no Close. `/mute`: reads nothing (a Close of the client stays unanswered).
   wss.on('connection', (peer, req) => {
     if (req.url === '/drop') return peer.terminate();
@@ -47,12 +51,13 @@ beforeAll(async () => {
       peer.close(1000, 'bye');
     });
   });
-  await new Promise<void>((resolve) => wss.once('listening', resolve));
-  to = { host, port: wss.address().port };
+  await new Promise<void>((resolve) => http.listen(0, host, resolve));
+  to = { host, port: (http.address() as AddressInfo).port };
 });
 afterAll(async () => {
   for (const peer of wss.clients) peer.terminate();
   await new Promise<void>((resolve) => wss.close(resolve));
+  await new Promise<void>((resolve) => http.close(() => resolve()));
 });
 
 interface To {
@@ -61,27 +66,29 @@ interface To {
 }
 
 async function heldRun(run: () => Promise<string>): Promise<string> {
-  let ended!: () => void;
-  const end = new Promise<void>((resolve) => {
-    ended = resolve;
+  held = new Promise<void>((resolve) => {
+    release = resolve;
   });
-  held = Promise.race([end, new Promise<void>((resolve) => setTimeout(resolve, BOUND_MS))]);
   try {
     return await run();
   } finally {
-    ended();
+    release();
   }
 }
 
-const head = `const http = require('node:http');
+/** `watch()`: a second on, does something still hold the process? */
+const head = (to: To) => `const http = require('node:http');
 const { Buffer } = require('node:buffer');
 const log = (line) => console.log('H|' + line);
-setTimeout(() => log('held'), 300).unref();
+const watch = () => setTimeout(() => {
+  log('held');
+  http.get({ host: ${JSON.stringify(to.host)}, port: ${to.port}, agent: false }, (res) => res.resume());
+}, 1000).unref();
 `;
-const global = (to: To, path: string, body: string) => `${head}
+const global = (to: To, path: string, body: string) => `${head(to)}
 const url = ${JSON.stringify(`ws://${to.host}:${to.port}${path}`)};
 ${body}`;
-const upgrade = (to: To, path: string, body: string) => `${head}
+const upgrade = (to: To, path: string, body: string) => `${head(to)}
 const req = http.request({
   host: ${JSON.stringify(to.host)}, port: ${to.port}, path: ${JSON.stringify(path)},
   headers: {
@@ -91,6 +98,7 @@ const req = http.request({
 });
 req.on('upgrade', (res, socket) => {
   log('upgraded');
+  watch();
   // A Close of the server is answered (a masked one, its key 0), as the npm \`ws\` client does.
   socket.on('data', (data) => {
     if ((data[0] & 15) === 8) socket.write(Buffer.from([0x88, 0x82, 0, 0, 0, 0, 0x03, 0xe8]));
@@ -101,33 +109,39 @@ req.on('upgrade', (res, socket) => {
 });
 req.end();`;
 const onClose = "(e) => log('close ' + e.code)";
+/** Its end is what is watched. */
+const lastClose = "(e) => { log('close ' + e.code); watch(); }";
 
 /** `declared`: Node's stdout as rifty gives it, its backlog item named. */
 const rows = (to: To): Record<string, { code: string; declared?: (node: string) => string }> => ({
-  'global, open, no listeners': { code: global(to, '/', 'new WebSocket(url);') },
+  'global, open, no listeners': { code: global(to, '/', 'new WebSocket(url);\nwatch();') },
   'global, closed by the client': {
     code: global(
       to,
       '/',
-      `const ws = new WebSocket(url);\nws.onopen = () => ws.close();\nws.onclose = ${onClose};`,
+      `const ws = new WebSocket(url);\nws.onopen = () => ws.close();\nws.onclose = ${lastClose};`,
     ),
   },
   'global, closed by the client, the server does not answer': {
     code: global(
       to,
       '/mute',
-      `const ws = new WebSocket(url);\nws.onopen = () => ws.close();\nws.onclose = ${onClose};`,
+      `const ws = new WebSocket(url);\nws.onopen = () => { ws.close(); watch(); };\nws.onclose = ${onClose};`,
     ),
   },
   'global, the server gone without a Close': {
     code: global(
       to,
       '/drop',
-      `const ws = new WebSocket(url);\nws.onerror = () => {};\nws.onclose = ${onClose};`,
+      `const ws = new WebSocket(url);\nws.onerror = () => {};\nws.onclose = ${lastClose};`,
     ),
   },
-  'global, two of them': {
-    code: global(to, '/', `for (let i = 0; i < 2; i++) new WebSocket(url).onclose = ${onClose};`),
+  'global, one of two closed': {
+    code: global(
+      to,
+      '/',
+      `new WebSocket(url).onclose = ${onClose};\nconst ws = new WebSocket(url);\nws.onopen = () => ws.close();\nws.onclose = ${lastClose};`,
+    ),
   },
   'upgrade, open': { code: upgrade(to, '/', '') },
   'upgrade, unref() then ref()': { code: upgrade(to, '/', 'socket.unref();\n  socket.ref();') },
@@ -140,6 +154,11 @@ const rows = (to: To): Record<string, { code: string; declared?: (node: string) 
     code: upgrade(to, '/', "socket.removeAllListeners('data').resume().end();"),
     // backlog net/outside-upgrade-socket-hold: the browser's WebSocket stays open.
     declared: (node) => node.replace('H|close\n', 'H|held\nH|close\n'),
+  },
+  'upgrade, destroy(), the server does not answer': {
+    code: upgrade(to, '/mute', 'socket.destroy();'),
+    // backlog net/outside-upgrade-socket-hold: the browser's WebSocket waits for the server's Close.
+    declared: (node) => `${node}H|held\n`,
   },
   'upgrade, the server gone without a Close': {
     code: upgrade(to, '/drop', ''),
