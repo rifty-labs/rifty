@@ -35,7 +35,8 @@ const del =
   'diff --git a/d b/d\ndeleted file mode 100644\nindex 1111111..0000000\n--- a/d\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n';
 const edit =
   'diff --git a/f b/f\nindex 1111111..2222222 100644\n--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n one\n-old\n+incomplete line\n three\n';
-const last = edit.replace('-1,3 +1,3', '-1,2 +1,2').replace(' three\n', '');
+const last =
+  'diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,3 +1,2 @@\n one\n-old\n-three\n+incomplete line\n';
 const files = { d: 'gone\n', f: 'one\nold\nthree\n' };
 const at = (text: string, part: string, more = 0) => text.slice(0, text.indexOf(part) + more);
 
@@ -60,11 +61,26 @@ it.each([
   await asGit(files, patch, code);
 });
 
+it('the patches cut above apply when whole', async () => {
+  for (const patch of [del + edit, del + last]) await asGit(files, patch, 0);
+});
+
 it.each([
   ['empty', '', 128],
   ['not empty', 'data\n', 128],
 ])('a deletion of an %s file cut after its mode does as git does', async (_, text, code) => {
   await asGit({ e: text }, 'diff --git a/e b/e\ndeleted file mode 100644', code);
+});
+
+const bare = (text: string) => text.replace(/^(diff|index).*\n/gm, '');
+
+it.each([
+  ['the numbers of', '@@ -1,'],
+  ['the end of', '@@ -1 +1 @@'],
+])('a patch of `diff -u` cut in %s a hunk header after a blank line stops', async (_, cut) => {
+  const y = `--- a/y\n+++ b/y\n${cut}`;
+  for (const blank of ['\n', '\r\n'])
+    await asGit({ f: 'one\nold\nthree\n', y: 'a\n' }, `${bare(edit)}${blank}${y}`, 128);
 });
 
 const crlf = (text: string) => text.replaceAll('\n', '\r\n');
@@ -101,6 +117,44 @@ it.each([
   await asGit(before, patch, code);
 });
 
+const lone = 'diff --git a/q b/q\n';
+const made =
+  'diff --git a/n b/n\nnew file mode 100644\n--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+new\n';
+
+// git keeps the names of a `diff --git` line without a header for the patch after it.
+it.each([
+  ['an edit', x],
+  ['a new file', made],
+  ['a deletion', del],
+])('a `diff --git` line alone before %s of `diff --git` stops the patch', async (_, next) => {
+  for (const blank of ['', '\n', '\r\n', '\njunk\n'])
+    await asGit({ x: 'a\n', y: 'a\n', d: 'gone\n' }, y + lone + blank + next, 128);
+});
+
+/** The same below `s`, where git reads the whole patch, also what it leaves out. */
+const below = 'diff --git a/s/x b/s/x\n--- a/s/x\n+++ b/s/x\n@@ -1 +1 @@\n-a\n+b\n';
+const mode = 'diff --git a/y b/y\nold mode 100644\nnew mode 100755\n--- a/y\n+++ b/y\n';
+
+it.each([
+  ['cut in `+++ ` of a file', `${below}${at(y, '+++ ', 7)}`, 128],
+  ['cut after the `index` line of a file', `${below}${at(y, '--- ')}`, 128],
+  ['cut after `old mode` of a file', `${below}${at(mode, 'new')}`, 128],
+  ['cut in a hunk of a file of another mode', `${below}${mode}@@ -1 +1 @@\n-a\n+`, 128],
+  ['with a blank line in the hunk of a file', `${below}${y.replace('-a\n', '-a\n\n')}`, 128],
+  ['whole, of a file', `${below}${y}`, 0],
+  ['cut after `diff --git` of a file', `${below}${at(y, 'index')}`, 0],
+  ['with a blank line after `diff --git` of a file', y.replace('\n', '\n\n') + below, 0],
+])('a patch %s outside of the directory does as git does', async (_, patch, code) => {
+  const { git, rifty } = await session(
+    (r) => r.write('s/x', 'a\n').write('s/y', 'a\n').write('y', 'a\n').write('p', patch),
+    [['apply', '../p']],
+    's',
+  );
+  expect(git.said[0]).toMatchObject({ code });
+  expect(rifty.said[0]).toMatchObject({ code });
+  expect(rifty.files).toEqual(git.files);
+});
+
 it.each([
   [
     'an LF blank line in a hunk, an empty line of context',
@@ -112,6 +166,12 @@ it.each([
     `${x}\\ No newline at end of file`,
     'no-newline',
   ],
+  [
+    'an LF blank line after `new file mode`: two patches of one file to git',
+    `${x}${made.replace('--- ', '\n--- ')}`,
+    'duplicate-path',
+  ],
+  ['a `diff --git` line alone before another file of `diff -u`', `${lone}\n${bare(x)}`, 'path'],
 ])('refuses a patch with %s and changes no file', async (_, patch, reason) => {
   const { git, rifty } = await apply({ f: 'one\n\nold\nthree\n', x: 'a\n' }, patch);
   expect(git.said[0]).toMatchObject({ code: 0 });

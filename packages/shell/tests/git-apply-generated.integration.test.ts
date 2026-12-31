@@ -1,6 +1,7 @@
 /**
- * `git apply` of random patches written by the host's git, then cut short at a random byte, with
- * bytes put wrong, or both, with blank lines, LF or CRLF, beside git: the same exit code and files to the byte. Or rifty refuses
+ * `git apply` of random patches written by the host's git, some with the lines of `diff -u` alone, then
+ * cut short at a random byte, with bytes put wrong, blank lines (LF, CRLF), a `diff --git` line put in, or
+ * several of these, beside git, at the root or in `d`: the same exit code and files to the byte. Or rifty refuses
  * (`git.apply.*`, status 128) and leaves every file as it was. `PATCHES=4000` for a long run,
  * `FIRST=<seed>` to repeat one.
  */
@@ -98,15 +99,20 @@ it(`${PATCHES} random broken patches apply as git applies them`, async () => {
     }
     let patch = diffOf(before, after, pick([1, 3, 3]));
     if (patch === '') continue;
-    const how = pick(['cut', 'cut', 'bytes', 'both', 'blank', 'whole']);
+    const how = pick(['cut', 'bytes', 'both', 'blank', 'blank, cut', 'blank, cut', 'whole']);
+    if (next() < 0.3) patch = patch.replace(/^(diff --git|index|new file|deleted file) .*\n/gm, '');
+    if (patch === '') continue;
     if (next() < 0.2) patch = patch.replaceAll('\n', '\r\n');
-    if (how === 'blank')
+    if (how.startsWith('blank'))
       for (let n = 1 + Math.floor(next() * 3); n > 0; n--) {
         const starts = [0, ...[...patch.matchAll(/\n/g)].map(({ index }) => index + 1)];
         const at = pick(starts);
-        patch = patch.slice(0, at) + pick(['\n', '\r\n']) + patch.slice(at);
+        patch =
+          patch.slice(0, at) +
+          pick(['\n', '\n', '\r\n', '\r\n', 'diff --git a/b b/b\n']) +
+          patch.slice(at);
       }
-    if (how === 'cut' || how === 'both')
+    if (how.endsWith('cut') || how === 'both')
       patch = patch.slice(0, 1 + Math.floor(next() * (patch.length - 1)));
     if (how === 'bytes' || how === 'both')
       for (let n = 1 + Math.floor(next() * 3); n > 0 && patch !== ''; n--) {
@@ -121,11 +127,13 @@ it(`${PATCHES} random broken patches apply as git applies them`, async () => {
     for (const [path, content] of Object.entries(before)) repo.write(path, content);
     writeFileSync(join(repo.cwd, '../p'), patch);
     repo.disk.writeFileSync('/p', new TextEncoder().encode(patch));
+    const cwd = next() < 0.3 ? 'd' : '';
+    repo.mkdir('d');
     const was = repo.files();
     const mine = await repo
-      .rifty('apply', '../p')
+      .rifty('-C', join('/r', cwd), 'apply', '/p')
       .catch((error: unknown) => ({ status: String(error), stderr: '' }));
-    const real = repo.oracle('apply', '../p');
+    const real = repo.oracle('-C', join(repo.cwd, cwd), 'apply', join(repo.cwd, '../p'));
     const [files, hostFiles] = [repo.files(), repo.hostFiles()];
     const reason = /^Not implemented: (git\.apply\.\S+)\n$/.exec(mine.stderr)?.[1];
     const same = mine.status === real.status && JSON.stringify(files) === JSON.stringify(hostFiles);
@@ -136,7 +144,7 @@ it(`${PATCHES} random broken patches apply as git applies them`, async () => {
     )
       count(real.status === 0 ? `applied by git, refused: ${reason}` : 'refused by both');
     // An assertion of git 2.53 (`check_preimage`) stops it on some patches it was to apply.
-    else if (real.status === null) count('git aborted');
+    else if (real.status === null && mine.status !== 0) count('git aborted');
     else if (same) count(mine.status === 0 ? 'applied as by git' : 'refused by both');
     else {
       const touched = JSON.stringify(files) === JSON.stringify(was) ? '' : ', files changed';
