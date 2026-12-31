@@ -13,7 +13,6 @@ import {
   ERR_UNSUPPORTED_DIR_IMPORT,
   type Requirer,
   mainNotFound,
-  requireNotFound,
 } from './not-found-errors.ts';
 import { type ExportsField, type PackageJson, readWhole } from './package-config.ts';
 import { atCwd, nodeModulesPaths, readGlobalPaths } from './package-dirs.ts';
@@ -24,6 +23,7 @@ import {
   readPackageJson,
 } from './package-scope.ts';
 import { withWatcherBinding } from './parcel-watcher-binding.ts';
+import { requireNotFound } from './require-not-found.ts';
 import {
   type ModuleAnalysisLookup,
   type ModuleKind,

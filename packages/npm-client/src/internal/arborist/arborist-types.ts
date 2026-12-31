@@ -95,6 +95,15 @@ export interface ArboristModules {
     explain(conflict: object, chalk: object, depth: number): string;
     report(conflict: object, chalk: object, plain: object): { readonly explanation: string };
   };
+  /** By name; throws where it finds none. */
+  readonly getWorkspaces: (
+    named: readonly string[],
+    options: {
+      readonly path: string;
+      readonly includeWorkspaceRoot: boolean;
+      readonly relativeFrom: string;
+    },
+  ) => Promise<Map<string, string>>;
   readonly npa: (spec: string | NpaSpec) => NpaSpec;
   readonly pickManifest: (
     packument: object,

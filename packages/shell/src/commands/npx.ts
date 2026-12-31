@@ -6,13 +6,15 @@ import type { CommandResolution } from '../command-resolver.ts';
 import type { BinExecutor, ShellOptions } from '../shell.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
 
+/** A string: the setting that chooses the packages, which npm's own npx answers then. Without a
+ * `bin` there is none to start: only that is asked. */
 export type NpxContext = (
   vfs: Vfs,
   ctx: CommandContext,
-  bin: string,
+  bin: string | undefined,
   binDir: string | undefined,
   noInstall: boolean,
-) => Promise<Started | number>;
+) => Promise<Started | number | string>;
 
 type Started = Pick<CommandContext, 'cwd' | 'env'>;
 
@@ -92,6 +94,27 @@ export function npx(
     const argv = args.slice(index);
     const bare = !/[@/\\:]/u.test(name);
     let bin = name;
+    /** The packages a setting chooses, before what is wrong with the program here. */
+    const started = async <T>(program: string | undefined, then: (script: Started) => T) => {
+      // npm prepends the bin directory only on a direct hit, before package-name lookup.
+      const binDir = program && name === bin ? dirname(program) : undefined;
+      const script = npxContext
+        ? await npxContext(
+            asyncFileSystem(),
+            ctx,
+            program && bin,
+            binDir,
+            args[0] === '--no-install',
+          )
+        : { cwd, env: ctx.env };
+      if (typeof script === 'number') return script;
+      return typeof script === 'string' ? other(`npm.exec.${script}`, args, ctx) : then(script);
+    };
+    const fail = (text: string, code: number) =>
+      started(undefined, () => {
+        ctx.stderr.write(text);
+        return code;
+      });
     let selected: CommandResolution = bare
       ? resolveBin(name, cwd)
       : { kind: 'miss', reason: 'bare' };
@@ -108,30 +131,20 @@ export function npx(
         return other('shell.npx.directories-bin', args, ctx);
       }
       const own = packageBin(name, binsOf(found));
-      if (own === undefined) {
-        ctx.stderr.write('npm error could not determine executable to run\n');
-        return 1;
-      }
+      if (own === undefined) return fail('npm error could not determine executable to run\n', 1);
       bin = own;
       selected = resolveBin(bin, cwd);
     }
     // The program's name, whichever way it was asked for.
     assertCommand?.(bin, argv);
-    if (selected.kind !== 'file') {
-      ctx.stderr.write(`sh: 1: ${bin}: not found\n`);
-      return 127;
-    }
+    if (selected.kind !== 'file') return fail(`sh: 1: ${bin}: not found\n`, 127);
     if (!execute) {
       ctx.stderr.write(`${bin}: cannot execute ${selected.path}: no Node executor configured\n`);
       return 126;
     }
-    // npm prepends the bin directory only on a direct hit, before package-name lookup.
-    const binDir = name === bin ? dirname(selected.path) : undefined;
-    const noInstall = args[0] === '--no-install';
-    const script = npxContext
-      ? await npxContext(asyncFileSystem(), ctx, bin, binDir, noInstall)
-      : { cwd, env: ctx.env };
-    if (typeof script === 'number') return script;
-    return execute(selected.path, argv, { ...ctx, cwd: script.cwd, env: asSh(script).env });
+    const { path } = selected;
+    return started(path, (script) =>
+      execute(path, argv, { ...ctx, cwd: script.cwd, env: asSh(script).env }),
+    );
   };
 }

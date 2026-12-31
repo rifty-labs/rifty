@@ -30,7 +30,10 @@ function shown(config: string): string {
   }
   // `[branch "work.merge"]` is to it a last value of the key `branch.work.merge`: the longer first.
   const length = ({ subsection }: ConfigEntry): number => subsection?.length ?? 0;
+  const isAutocrlf = ({ section, subsection, name }: ConfigEntry) =>
+    section.toLowerCase() === 'core' && subsection === undefined && name === 'autocrlf';
   return entries
+    .filter((entry) => !isAutocrlf(entry))
     .sort((a, b) => length(b) - length(a))
     .map(({ section, subsection, name, value }) => {
       // The one boolean it reads as one: it refuses git's `0x0` and `1k`.
@@ -42,7 +45,10 @@ function shown(config: string): string {
     .join('');
 }
 
-/** `author`: the last word on `user.name` and `user.email`; git's own must not reach the file. */
+/**
+ * `author`: the last word on `user.name` and `user.email`; git's own must not reach the file.
+ * `core.autocrlf` is not shown: rifty converts line ends itself (`line-ends.ts`).
+ */
 export function withShownConfig(fs: GitFs, dir: string, author?: StashAuthor): GitFs {
   const isConfig = async (path: string): Promise<boolean> => {
     if (!path?.endsWith('/config')) return false;

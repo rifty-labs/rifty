@@ -54,6 +54,7 @@ export {
   recordSwTransportErrorToken,
 } from './protocol.ts';
 export {
+  classifyPreviewResponse,
   verifyPreviewUpstreamResponse,
   type SwTokenContainer,
   type SwTokenController,

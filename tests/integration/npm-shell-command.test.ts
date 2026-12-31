@@ -467,7 +467,8 @@ npm error command sh -c node src/dev.mjs --x
     expect(runScript).toHaveBeenCalledTimes(runs);
   });
 
-  it('rejects ancestor npm workspaces above a node_modules-only nearest prefix', async () => {
+  // npm 11.21.3: `workspaces` names no directory without package.json; `npm prefix` there is itself.
+  it('installs at a node_modules-only nearest prefix that the workspaces above name', async () => {
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj/packages/app/src', { recursive: true });
     await vfs.mkdir('/proj/packages/app/node_modules');
@@ -481,9 +482,10 @@ npm error command sh -c node src/dev.mjs --x
 
     const result = await runShell(shell, 'npm install kleur@4.1.5');
 
-    expect(result.exitCode).toBe(1);
-    expect(result.rec.stderr.join('')).toContain('Not implemented: npm.workspaces');
-    expect(calls).toEqual([]);
+    expect(result.exitCode).toBe(0);
+    expect(calls).toEqual([{ root: 'root', deps: { kleur: '4.1.5' }, cwd: '/proj/packages/app' }]);
+    expect(await vfs.exists('/proj/packages/app/package.json')).toBe(true);
+    expect(await vfs.exists('/proj/packages/app/node_modules/kleur/package.json')).toBe(true);
   });
 
   it.each([
