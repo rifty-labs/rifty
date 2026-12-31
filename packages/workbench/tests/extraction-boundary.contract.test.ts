@@ -467,9 +467,10 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 254 → 255: workers/readonly-mount.ts, the read-only files over the store: bash alone or beside the
     // npm image (out of npm-image.ts).
     // 255 → 256: workers/twin-save.ts, whether the disk kept a twin's cache: the no-COI install context's.
-    // 256 → 257: workers/guest-namespace-errors.ts, the owner's errors in the guest's names, out of
+    // 256 → 257 (ADR-0697): workers/no-coi-owner-stop.ts, the owner's turn at the page's stop.
+    // 257 → 258: workers/guest-namespace-errors.ts, the owner's errors in the guest's names, out of
     // project-terminal-namespace.ts (≤ 800).
-    expect(packageProductionFiles).toHaveLength(257);
+    expect(packageProductionFiles).toHaveLength(258);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

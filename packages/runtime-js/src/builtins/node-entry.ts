@@ -533,7 +533,7 @@ async function runNodeEvalModule(
         const text = nodeEvalModule(program);
         refusal = text.refusal;
         startCpuTime();
-        await runner.importModule(text.source);
+        await runner.importModule(text.source, program.main === true);
       } catch (error) {
         if (refusal !== undefined && error instanceof Error)
           error.stack = `${refusal}\n\n${error.stack}`;

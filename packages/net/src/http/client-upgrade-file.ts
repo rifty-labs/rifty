@@ -204,6 +204,7 @@ export function clientUpgrades({
     };
 
     const onMessage = (event: MessageEvent): void => {
+      if (closed) return; // put off behind a tick that gave it up (`turn-events`)
       const frame = event.data as WebSocketBridgeFrame;
       if (!frame || frame.cid !== cid) return;
       if (frame.type === 'accept' && frame.realm !== undefined) {
@@ -217,8 +218,7 @@ export function clientUpgrades({
         accepted = true;
         clearTimeout(timer);
         if (!activeChannel) {
-          activeChannel =
-            channels.find((channel) => channel === event.currentTarget) ?? channels[0] ?? null;
+          activeChannel = event.currentTarget as BroadcastChannel;
           closeInactiveChannels();
         }
         if (frame.type === 'reply' && frame.data instanceof Uint8Array) {

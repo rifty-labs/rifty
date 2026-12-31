@@ -93,7 +93,6 @@ export function createNpm(host: NpmHost): Npm {
   if (host.manifest !== undefined) overlay.set(joinPath(cwd, 'package.json'), host.manifest);
   // TODO(backlog: npm-client/foreign-lockfiles)
   for (const name of ['npm-shrinkwrap.json', 'yarn.lock']) overlay.set(joinPath(cwd, name), null);
-  const files = fsPromises(host, overlay);
   const omitted = new Map<string, readonly string[]>();
   const manifestOf = (request: NpaSpec) => registryManifest(npm, host, request);
   const trimmed = async (request: NpaSpec): Promise<NpmManifest> => {
@@ -109,20 +108,8 @@ export function createNpm(host: NpmHost): Npm {
     host.onManifest?.(manifest);
     return manifest;
   };
-  const npm: ArboristModules = createNpmArborist(
-    (id: string) => {
-      if (id === 'fs/promises') return files;
-      if (id === 'fs') return { readdir: withCallback(files.readdir), realpathSync: {} };
-      if (id === 'pacote') return { manifest: picked };
-      const found = HOST[id];
-      if (found === undefined) throw new Error(`npm's Arborist asks for ${id}`);
-      return found;
-    },
-    hostProcess(
-      { ...host, warn: (heading, text) => isMuted || host.warn?.(heading, text) },
-      (conflict) => npm.eresolve.explain(conflict, PLAIN, 2),
-    ),
-  ) as ArboristModules;
+  const warn = (heading: string, text: string) => void (isMuted || host.warn?.(heading, text));
+  const npm = loadNpm({ ...host, warn }, overlay, picked);
   let isMuted = false;
   const arboristOver = (lock: string | null, isOwn = false) => {
     isMuted = isOwn;
@@ -175,6 +162,27 @@ export function createNpm(host: NpmHost): Npm {
   };
 }
 
+/** npm's own modules over the host's files; `manifest` is pacote's. */
+export function loadNpm(
+  host: Pick<NpmHost, 'vfs' | 'cwd' | 'canStay' | 'warn'>,
+  overlay: ReadonlyMap<string, string | null> = new Map(),
+  manifest?: (request: NpaSpec) => Promise<NpmManifest>,
+): ArboristModules {
+  const files = fsPromises(host, overlay);
+  const npm: ArboristModules = createNpmArborist(
+    (id: string) => {
+      if (id === 'fs/promises') return files;
+      if (id === 'fs') return { readdir: withCallback(files.readdir), realpathSync: {} };
+      if (id === 'pacote') return { manifest };
+      const found = HOST[id];
+      if (found === undefined) throw new Error(`npm's Arborist asks for ${id}`);
+      return found;
+    },
+    hostProcess(host, (conflict) => npm.eresolve.explain(conflict, PLAIN, 2)),
+  );
+  return npm;
+}
+
 /**
  * From a lock npm looks for what is missing along the edges, and a link has none: it would not see
  * that a package below its target has got a twin. Until npm starts to place, the project has an edge to
@@ -205,7 +213,10 @@ const HOST: Readonly<Record<string, unknown>> = {
   util: { inspect: { custom: Symbol.for('nodejs.util.inspect.custom') } },
 };
 
-function hostProcess({ cwd, warn }: NpmHost, explainConflict: (conflict: object) => string) {
+function hostProcess(
+  { cwd, warn }: Pick<NpmHost, 'cwd' | 'warn'>,
+  explainConflict: (conflict: object) => string,
+) {
   return {
     platform: 'linux',
     arch: 'wasm32',
@@ -249,7 +260,10 @@ function explained(npm: ArboristModules, error: unknown): unknown {
 const no = () => false;
 
 /** `node:fs/promises` as Arborist uses it. */
-function fsPromises({ vfs, canStay }: NpmHost, overlay: ReadonlyMap<string, string | null>) {
+function fsPromises(
+  { vfs, canStay }: Pick<NpmHost, 'vfs' | 'canStay'>,
+  overlay: ReadonlyMap<string, string | null>,
+) {
   const statOf = async (path: string) => {
     const over = overlay.get(path);
     if (over === null) throw new VfsError('ENOENT', path);

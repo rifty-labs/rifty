@@ -24,11 +24,10 @@ script by sh without a word, as before.
 
 Measured against the same npm at 6785da32db, local `npx` in both modes:
 
-- `workspaces=true` in the root's .npmrc: npm runs the program in every member,
-  rifty once in the root. In a member `workspaces=false`, and `global=true`
-  anywhere: npm exits 1, rifty runs the program.
-- Two members of one name: npm exits 1, rifty runs the program. A directory of
-  the pattern with `node_modules` and no package.json counts as a member.
+- `global=true` anywhere: npm exits 1, rifty runs the program.
+- `workspace=true` or `=false` in a .npmrc is no name: npm exits 1
+  (`filters.reduce is not a function`), rifty runs the program.
+- Two members of one name: npm exits 1, rifty runs the program.
 - A member whose package.json is not JSON: npm exits 1 in every member, rifty
   runs the program. With `packages/**` a package inside a member's
   `node_modules` counts as a member.
@@ -62,5 +61,9 @@ Separate observation for the image route in both modes. With the unmodified
 probe, `npx -c probe` exports `npm_config_workspaces_update=""` from the
 fallback image's `workspaces-update=false` setting. Clean npm 11.21.3 omits it.
 The setting protects rifty's install (compat, npm commands beside rifty's install).
+
+Without COI the rule "Ctrl-C ends npx itself" stands twice, in `commands/npx.ts` and in the `execBin` of
+`no-coi-project-command.ts`: the second goes with the work on Stop's exit status there (task B13). Both take
+the signal of `timeout -p 1 npx <bin>` for Ctrl-C: 130, npm 143.
 
 No match for the signal case in backlog titles, code links, traps or declined concepts.
