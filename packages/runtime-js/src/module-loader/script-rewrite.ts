@@ -1,3 +1,4 @@
+import { primordials } from '@riftydev/io';
 import { asyncContext } from '@riftydev/io/internal';
 import type { Options } from 'acorn';
 import {
@@ -10,6 +11,9 @@ import {
 import { coverage } from './coverage-edits.ts';
 import { applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
+
+const includes = primordials.StringPrototypeIncludes as (text: string, part: string) => boolean;
+const importToken = /\bimport\b/;
 
 asyncContext.e = class {
   ª: unknown;
@@ -45,7 +49,8 @@ export function rewriteScript(
     ? applyEdits(source, counters)
     : { body: source, columnShifts: [] };
   const unchanged = { source: counted, shifts, mark: counters && markOf(source) };
-  const imports = dynamicImport && /\bimport\b/.test(source);
+  // `includes` first: every direct `eval` of a module asks.
+  const imports = dynamicImport && includes(source, 'import') && importToken.test(source);
   if (!imports && !asyncToken.test(source)) return unchanged;
   let parsed: ReturnType<typeof parseNotingAsync>;
   try {
