@@ -90,8 +90,8 @@ function hostilePackage(label: string, body: string): string {
 }
 
 /**
- * The hostile workers' marks, in order: `at` is the instant just before a body runs (or where it calls
- * `act()` itself), `started` its process's start. A lost call runs the body again on a second worker.
+ * The hostile workers' marks, in order: `at` is the instant just before a body runs, `started` its
+ * process's start. A lost call runs the body again on a second worker.
  */
 function acts(entry: string): { pid: number; started: number; at: number }[] {
   const lines = readFileSync(join(entry, '..', '..', 'acts'), 'utf8')
@@ -162,7 +162,8 @@ describe('consumer treats the child channel as hostile', () => {
   for (const [label, body] of Object.entries(HOSTILE)) {
     it(label, async () => {
       const entry = hostilePackage(label, body);
-      const report = (await consume(entry, '{ timeoutMs: 5000, maxOutputBytes: 1024 }')) as {
+      // No reachable deadline for a slow boot; an answer at it is `timeout`, no violation.
+      const report = (await consume(entry, '{ timeoutMs: 20000, maxOutputBytes: 1024 }')) as {
         rejected?: string;
         at?: number;
       };
@@ -525,7 +526,9 @@ describe('consumer treats the child channel as hostile', () => {
     // The lost call reruns once, so two workers close: from each close its 50 ms grace, the kill and
     // the exit read, then the rerun's spawn or the rejection. The rerun's boot and request are outside.
     const [first, rerun] = acts(entry);
-    const answered = Number(rerun?.started) - Number(first?.at) + sinceActed(entry, report.at, 2);
+    const firstAnswer = Number(rerun?.started) - Number(first?.at);
+    expect(firstAnswer).toBeGreaterThanOrEqual(0);
+    const answered = firstAnswer + sinceActed(entry, report.at, 2);
     // physical: observed 302 ms, margin 3.3× (8-core x86-64, load 20–70, 17 runs, 2026-12-31)
     expect(answered).toBeLessThan(1000);
     // The rejected call holds nothing: the consumer ended by itself, not at the 20 s deadline.
@@ -570,9 +573,9 @@ const HOSTILE_CALLS: Readonly<Record<string, { body: string; calls: unknown[] }>
     body: 'C = [0, 0, 0x7f, 0x7f]; hostCall(1, 0, U)',
     calls: [],
   },
-  // 16 MiB encoded, then 16 MiB + 1 while the first is in flight: the second is the hostile act.
+  // 16 MiB encoded, then 16 MiB + 1 while the first is in flight.
   'calls past 32 MiB encoded in flight together': {
-    body: 'bytesCall(1, 16 * 2 ** 20 - 5); act(); bytesCall(2, 16 * 2 ** 20 - 4)',
+    body: 'bytesCall(1, 16 * 2 ** 20 - 5); bytesCall(2, 16 * 2 ** 20 - 4)',
     calls: [16 * 2 ** 20 - 5],
   },
 };
@@ -595,7 +598,8 @@ describe('a hostile worker reaches no host function wrongly (ADR-0591)', () => {
   for (const [label, { body, calls: started }] of Object.entries(HOSTILE_CALLS)) {
     it(label, async () => {
       const entry = hostilePackage(`call ${label}`, `${helpers} ${body}`);
-      const report = (await consume(entry, options, [], calls)) as {
+      const patient = options.replace('timeoutMs: 5000', 'timeoutMs: 20000');
+      const report = (await consume(entry, patient, [], calls)) as {
         rejected?: string;
         at?: number;
         held?: unknown[];
@@ -604,7 +608,7 @@ describe('a hostile worker reaches no host function wrongly (ADR-0591)', () => {
       // Once a function started, the rejection says so (ADR-0591 §10).
       if (started.length > 0) expect(report.rejected).toMatch(/; a host function was called/);
       else expect(report.rejected).not.toMatch(/host function was called/);
-      // physical: observed 131 ms, margin 7.6× (8-core x86-64, load 37–116, 4 runs, 2026-12-31)
+      // physical: observed 388 ms, margin 2.6× (8-core x86-64, load 37–116, 4 runs, 2026-12-31)
       expect(sinceActed(entry, report.at)).toBeLessThan(1000);
       // Undefined values print as null in the report's JSON.
       expect(report.held).toEqual(started.map((v) => v ?? null));
