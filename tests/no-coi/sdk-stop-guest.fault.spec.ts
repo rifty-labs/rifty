@@ -533,10 +533,6 @@ const RESTING = {
   'stat poll on a timer': "setInterval(() => fs.stat('/res/node_modules/w/cli.js', () => {}), 10);",
   'logger on setInterval':
     "setInterval(() => fs.appendFile('/res/log.txt', 'line\\n', () => {}), 20);",
-  'a read of a transferred stream nobody writes': `const { port1, port2 } = new MessageChannel();
-port1.on('message', (stream) => stream.getReader().read());
-const idle = new ReadableStream();
-port2.postMessage(idle, [idle]);`,
 } as const;
 
 for (const [kind, rest] of Object.entries(RESTING))
@@ -656,20 +652,29 @@ require('node:http').createServer((q, s) => {
   expect(observed.later).toBe(observed.disk);
 });
 
-// A write may follow any read or compression (a copy, a pipeline through gzip): one in flight at the bound
-// is a chain cut there.
-for (const [kind, loop] of [
-  ['reads', "(function next() { fs.stat('/res/node_modules/w/cli.js', next); })();"],
-  ['compresses', "(function next() { require('node:zlib').gzip('text', next); })();"],
+// What the 1 s bound counts, each kind alone: the README's one list ("What counts"). A write may follow any
+// read or compression (a copy, a pipeline through gzip): one in flight at the bound is a chain cut there.
+for (const [kind, loop, counts] of [
+  ['an fs read', "(function next() { fs.stat('/res/node_modules/w/cli.js', next); })();", true],
+  ['an fs write', "(function next() { fs.writeFile('/res/n.txt', 'n', next); })();", true],
+  ['an async zlib call', "(function next() { require('node:zlib').gzip('text', next); })();", true],
+  [
+    "a transferred stream's port",
+    `const { port1, port2 } = new MessageChannel();
+port1.on('message', (stream) => stream.getReader().read());
+const idle = new ReadableStream();
+port2.postMessage(idle, [idle]);`,
+    false,
+  ],
 ] as const)
-  test(`stopResident(): a program that only ${kind} without a pause is ended at its bound too, and reported`, async ({
+  test(`stopResident(): what the bound counts: ${kind} ${counts ? 'without a pause is, ended there and reported' : 'held open is not'}`, async ({
     page,
   }) => {
     test.setTimeout(120_000);
     await page.goto('/no-coi-harness.html');
     const observed = await inPage<{ report: unknown; ms: number; closedFor: number }>(
       page,
-      `kit-stop-${kind}`,
+      `kit-stop-counts-${kind.replace(/\W+/g, '-')}`,
       `const fs = require('node:fs');
 ${loop}
 require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT});`,
@@ -683,7 +688,9 @@ require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT});`,
       return { report, ms: settled - called, closedFor: settled - closedAt };
       `,
     );
-    expect(observed.report).toEqual({ unflushedWrites: true, resident: null });
+    // One not counted ends at the first check: `true` would be the bound's.
+    expect(observed.report).toEqual({ unflushedWrites: counts, resident: null });
+    if (!counts) return;
     expect(observed.ms).toBeGreaterThanOrEqual(RESTART_LIVENESS_TIMEOUT_MS);
     expect(observed.ms).toBeLessThan(RESTART_FLUSH_TIMEOUT_MS / 2);
     // Its stop was taken, and it ran on to its bound: no stop left unanswered.
@@ -692,7 +699,9 @@ require('node:http').createServer((q, s) => s.end('ok')).listen(${PORT});`,
 
 // Its second stop comes with the program still writing. The disposal hears the restart's flush, the Worker's last
 // answer (`ended`); that a second stop changes no first death: units `no-coi-owner-stop`, `runtime-worker-last-flush`.
-for (const [kind, go, files, unflushedWrites] of [
+// Each outcome is an event's: the finite chain's own end, its bound never coming (its real clock: "the writes a
+// program began before the call land whole"); an endless one has no end but its bound, the shipped one.
+for (const [kind, go, files, unflushedWrites, worker] of [
   [
     'its chain of writes lands whole',
     // Still at it when it hears of the stop, then 20 files more.
@@ -704,12 +713,14 @@ for (const [kind, go, files, unflushedWrites] of [
   })();`,
     21,
     false,
+    HELD_BOUND,
   ],
   [
     'a program ended at its bound is reported',
     "(function next() { fs.writeFile('/res/out/n.txt', 'n', next); })();",
     1,
     true,
+    SHIPPED,
   ],
 ] as const)
   test(`dispose() over a restart() that waits for its flush: ${kind}`, async ({ page }) => {
@@ -746,6 +757,7 @@ require('node:http').createServer((q, s) => {
       await again.dispose();
       return { before, cut, report, files };
       `,
+      worker,
     );
     expect(observed).toEqual({
       before: 'waits',
