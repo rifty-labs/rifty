@@ -355,7 +355,10 @@ function refuseOtherPackages(ctx: NpmContext, command: string): void {
 }
 
 /** npm `cmdExec`: the setting that chooses them. */
-function otherPackages({ config, isMember }: NpmContext): string | undefined {
+export function otherPackages({
+  config,
+  isMember,
+}: Pick<NpmContext, 'config' | 'isMember'>): string | undefined {
   if ((config.get('workspace') as readonly string[]).length > 0) return 'workspace';
   const all = config.get('workspaces');
   // Off, it is refused in a member by npm too.
@@ -452,16 +455,20 @@ export interface NpmProject {
 export async function npmProject(vfs: Vfs, cwd: string): Promise<NpmProject> {
   const original = normalizePath(cwd);
   let nearest: string | null = null;
+  let isPackage = false;
   let candidate = original;
   for (;;) {
     const base = candidate === '/' ? '' : candidate;
     const hasPackageJson = await npmPrefixMarker(vfs, `${base}/package.json`, 'file');
     if (nearest === null) {
-      if (hasPackageJson || (await npmPrefixMarker(vfs, `${base}/node_modules`, 'directory')))
+      if (hasPackageJson || (await npmPrefixMarker(vfs, `${base}/node_modules`, 'directory'))) {
         nearest = candidate;
+        isPackage = hasPackageJson;
+      }
     } else if (hasPackageJson) {
       const root = await workspaceAt(vfs, candidate);
-      if (root && includesWorkspace(nearest.slice(base.length + 1), root.patterns))
+      // `@npmcli/map-workspaces` names only a directory with package.json.
+      if (root && isPackage && includesWorkspace(nearest.slice(base.length + 1), root.patterns))
         return { prefix: candidate, member: nearest, manifest: root.manifest };
     }
     if (candidate === '/') return { prefix: nearest ?? original };
