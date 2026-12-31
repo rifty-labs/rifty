@@ -240,7 +240,7 @@ export function compiledCjs(
     );
   }
 
-  keepSourceMap(filename, sourceText, moduleObject);
+  keepSourceMap(filename, sourceText, deps.resolver.stats.tree.readFileBytesSync, moduleObject);
   const { exports } = moduleObject;
   return [fn, exports, exports, require, moduleObject, filename, dirname(filename)];
 }

@@ -45,7 +45,8 @@ export function finishPreparation(
   const { transformed, functionHelper } = prepareEsmTransform(source, resolved.id);
   // Before a dependency's hooks run, as Node, which has compiled it by now.
   // Node keeps none of a URL that is no file's.
-  if (resolved.url !== resolved.id) keepSourceMap(urlOf(resolved), source);
+  if (resolved.url !== resolved.id)
+    keepSourceMap(urlOf(resolved), source, deps.resolver.stats.tree.readFileBytesSync);
   const stash: Record<string, string> = readRuntimeGlobal('esmStash') ?? {};
   stash[resolved.id] = transformed.body;
   publishRuntimeGlobal('esmStash', stash);

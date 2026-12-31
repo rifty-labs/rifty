@@ -14,6 +14,9 @@ export interface SourceMapsSupport {
   readonly generatedCode: boolean;
 }
 
+/** A file of the tree a module was read from. */
+export type ReadFile = (path: string) => Uint8Array;
+
 /** One load of a file that names a map, while `support` held. */
 export interface MappedFile {
   readonly file: string;
@@ -22,10 +25,12 @@ export interface MappedFile {
   /** Its `sourceURL`: a second name of the map. */
   readonly alias: string | undefined;
   readonly support: SourceMapsSupport;
+  /** Its loader's tree: a map beside it is read there. */
+  readonly read: ReadFile;
 }
 
 /** The files compiled as one module, by URL and alias, until they are read; Node puts the map on it. */
-export type MappedModule = SafeMapLike<string, MappedFile>;
+export type MappedModule = SafeMapLike<string, MappedFile> & Iterable<[string, MappedFile]>;
 
 /** By URL and alias, a later load in place of the one before; weak, as Node's cache. */
 export type PendingMaps = SafeMapLike<string, SafeWeakRefLike<MappedModule>> &
@@ -55,7 +60,10 @@ interface NodeSourceMaps {
   ): void;
   /** Every module's map, by its URL. */
   sourceMapCacheToObject():
-    | Record<string, { readonly data: { readonly sources: readonly string[] } | null }>
+    | Record<
+        string,
+        { readonly data: { readonly sources: readonly string[] } | null; readonly url: unknown }
+      >
     | undefined;
 }
 
@@ -76,8 +84,8 @@ export interface SourceMapHost {
     from(data: string, encoding: 'base64'): { toString(encoding: 'utf8'): string };
   };
   readonly kIsNodeError: symbol;
-  /** A file of the program, as Node's `utf8`. */
-  readonly readText: (path: string) => string;
+  /** A file of the program, as Node's `utf8`: of `tree` when there is one. */
+  readonly readText: (path: string, tree: ReadFile | undefined) => string;
   readonly getStringWidth: (text: string) => number;
   readonly validators: { readonly validateObject: unknown; readonly validateBoolean: unknown };
   readonly URLConstructor: typeof URL;
@@ -100,6 +108,8 @@ export interface SourceMaps {
   readonly getErrorSource: ErrorSource;
   /** Takes `modules` out and reads their maps, each as Node did at its load; then `now` holds. */
   keep(modules: PendingMaps, now: SourceMapsSupport): void;
+  /** `module` was compiled again and named no map: none of its names finds one. */
+  forget(module: MappedModule): void;
   /** For the file of `NODE_V8_COVERAGE`. */
   cache(): object | undefined;
   /** Whether a kept map has a source a stack writes as `place`. */
@@ -117,9 +127,11 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
       return null;
     }
   };
+  /** The tree of the module whose map is read. */
+  let tree: ReadFile | undefined;
   const bindings: Readonly<Record<string, unknown>> = {
     buffer: { Buffer: host.Buffer },
-    fs: { readFileSync: (path: string) => host.readText(path) },
+    fs: { readFileSync: (path: string) => host.readText(path, tree) },
     'internal/errors': {
       kIsNodeError: host.kIsNodeError,
       // The switch is the start's (`index.ts`), which asks for the formatter.
@@ -146,6 +158,9 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
     path: { isAbsolute },
   };
   let getErrorSource!: ErrorSource;
+  const mapData = Symbol('source_map_data');
+  /** No data and no URL: Node writes no such entry, so `cache()` knows `forget`'s. */
+  const FORGOTTEN = { __proto__: null, data: null, sourceMapURL: null };
   const internalBindings: Readonly<Record<string, unknown>> = {
     errors: {
       setSourceMapsEnabled() {},
@@ -153,7 +168,7 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
         getErrorSource = read;
       },
     },
-    util: { privateSymbols: { source_map_data_private_symbol: Symbol('source_map_data') } },
+    util: { privateSymbols: { source_map_data_private_symbol: mapData } },
   };
   const require = create(
     host.primordials,
@@ -195,13 +210,30 @@ export function openSourceMaps(create: CreateNodeSourceMap, host: SourceMapHost)
           module.delete(url);
           setSupport(found.support);
           const { file, source, alias, mappingURL } = found;
+          tree = found.read;
           node.maybeCacheSourceMap(file, source, module, false, alias, mappingURL);
         }
       } finally {
+        tree = undefined;
         setSupport(now);
       }
     },
-    cache: () => node.sourceMapCacheToObject(),
+    forget(module) {
+      const own = module as unknown as Record<symbol, unknown>;
+      if (own[mapData] !== undefined) own[mapData] = FORGOTTEN;
+    },
+    cache() {
+      const all = node.sourceMapCacheToObject();
+      let forgotten = false;
+      let kept = false;
+      for (const name in all) {
+        const { data, url } = all[name] as { data: unknown; url: unknown };
+        if (data !== null || url !== null) kept = true;
+        else forgotten = delete all[name];
+      }
+      // Node's cache without them may be empty: it says so with no object.
+      return forgotten && !kept ? undefined : all;
+    },
     isSource: (place) =>
       Object.values(node.sourceMapCacheToObject() ?? {}).some(({ data }) =>
         data?.sources.some((source) => placeOf(source) === place),

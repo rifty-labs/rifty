@@ -35,7 +35,8 @@ export const openSourceMaps = (exposed: SourceMapClass): SourceMaps =>
       },
     },
     kIsNodeError,
-    readText: (path) => utf8.decode(syncMirror().readFileBytesSync(path)),
+    readText: (path, tree) =>
+      utf8.decode(tree === undefined ? syncMirror().readFileBytesSync(path) : tree(path)),
     getStringWidth,
     validators,
     URLConstructor,
