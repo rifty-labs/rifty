@@ -116,12 +116,32 @@ export async function handled(listener: Partial<EventListenerObject>, event: Eve
   if (listener.handleEvent) await listener.handleEvent(event);
 }
 
+/** `run` for an event the browser is done with: its listener reads it as at the dispatch to `target`. */
+function atTarget(event: Event, target: unknown, run: () => void): void {
+  let at = true;
+  const seen = {
+    currentTarget: { get: () => (at ? target : null) },
+    eventPhase: { get: () => (at ? 2 : 0) },
+    composedPath: { value: () => (at ? [target] : []), writable: true },
+  };
+  // Refused by an event the program sealed. One sealed in `run` keeps them: they read as after it.
+  for (const [key, own] of Object.entries(seen))
+    Reflect.defineProperty(event, key, { ...own, configurable: true });
+  try {
+    run();
+  } finally {
+    at = false;
+    for (const key of Object.keys(seen)) Reflect.deleteProperty(event, key);
+  }
+}
+
 function asTurn(listener: object): Handler {
   const known = turns.get(listener);
   if (known !== undefined) return known;
   const run: Handler = function (event) {
     const delivered = isDelivered(event);
-    if (delivered && turnMustWait(() => apply(run, this, [event]))) return;
+    if (delivered && turnMustWait(() => atTarget(event, this, () => apply(run, this, [event]))))
+      return;
     const turn = delivered && openTurn();
     const own = isOwnTarget(this);
     let returned = false;
