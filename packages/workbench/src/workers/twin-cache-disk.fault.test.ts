@@ -44,6 +44,8 @@ const reports = vi.hoisted(() => {
       held.clear();
       for (const run of runs) run();
     },
+    /** What a row has left not due is no later row's. */
+    drop: () => held.clear(),
     loaded: () => Object.assign(globalThis, { setTimeout, clearTimeout }),
   };
 });
@@ -78,6 +80,7 @@ const definition = definePlaygroundProject(
 );
 
 afterEach(() => {
+  reports.drop();
   resetSyncMirror();
   vi.unstubAllGlobals();
 });
@@ -592,6 +595,38 @@ it('keeps a cache that has landed when the project closes, a write beside it sti
   reports.due();
   await closing;
   await aborted;
+  files.resume();
+  await one.fsSync.fence();
+  await one.leave();
+
+  const two = await page(files);
+  expect(await two.load()).toContain(version);
+  expect(two.hits).toEqual([]);
+  await two.leave();
+});
+
+// The anchor of the row above on the real clock: that supplying the report's time does not lie (AGENTS
+// §Fidelity, «OS readings»). The mutant is held deterministically there. Here a process stalled past the
+// report closes too late and passes idle; it cannot red for it.
+it('keeps a landed cache at a close on the real clock too', async () => {
+  const files = disk();
+  const one = await page(files, 1_000);
+  const packaged = given(files, '/.rifty-twin-ready.json');
+  one.onTarball(files.pause);
+  const ended = Promise.allSettled([one.load()]);
+  await packaged;
+  // The store's own second.
+  expect(await failed(one.fsSync)).toBeGreaterThan(0);
+  await turns();
+  const landed = one.fsSync.fence();
+  const waits = given(files, '/beside');
+  one.authority.writeFileSync(`${dirname(one.main)}/beside`, encoder.encode('beside'));
+  files.resumeOne();
+  await landed;
+  await waits;
+  await turns();
+  await one.closeTwins();
+  await ended;
   files.resume();
   await one.fsSync.fence();
   await one.leave();
