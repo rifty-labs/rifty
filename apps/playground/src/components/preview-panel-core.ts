@@ -20,9 +20,9 @@ import {
 } from './preview-warmup.ts';
 
 // Warm-up budget spans a Real Vite npm install + boot (ADR-0076/0077); a down
-// dev server is `unreachable` after it, still probed. Per-probe cap keeps a 30 s
-// cross-realm preview-bridge timeout (worker not serving yet) from blocking
-// the poll loop — abort and re-probe instead.
+// dev server is `unreachable` after it, still probed. Per-probe cap keeps a hung
+// probe (worker not serving yet) from blocking the poll loop: the next one goes
+// beside it, or past the budget instead of it.
 export const PREVIEW_WARMUP_CONFIG: PreviewWarmupConfig = {
   warmupTimeoutMs: 90_000,
   warmupIntervalMs: 400,

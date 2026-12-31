@@ -6,11 +6,11 @@
  *     an external `wake()` (dev-server announce), whichever first; a wake gives up
  *     the probes out and asks at once. An abort does not reach the server: it renders
  *     every GET it got. So till the deadline a probe out past `probeTimeoutMs` stays
- *     out, the next goes beside it, and the first answer to any counts. The deadline
- *     (its own timer) with NO upstream response is `late('unreachable')`, and the
- *     probes go on: a server is announced once, when it listens, so nothing else tells
- *     that it answers at last. Past it a probe out of time is given up and the next
- *     gets twice as long; after a refusal the wait doubles, up to
+ *     out, the next goes beside it, and the first answer to any counts. A deadline
+ *     with NO upstream response is `late('unreachable')`, and the probes go on: a
+ *     server is announced once, when it listens, so nothing else tells that it
+ *     answers at last. Past it a probe out of time is given up and the next gets
+ *     twice as long; after each refusal in a row the wait doubles, up to
  *     PREVIEW_RETRY_CEILING_MS. Till an answer never navigate:
  *     the SW's 503 error page commits like a real document, so the commit phase cannot
  *     arbitrate a dead route (a dead dev server used to show a LIVE preview and measure
@@ -63,7 +63,6 @@ export async function runPreviewWarmup(
   const probeDeadline = hooks.now() + cfg.warmupTimeoutMs;
   const WAKE = Symbol('wake');
   const CAP = Symbol('cap');
-  const NOTICE = Symbol('notice');
   let late = false;
   let capMs = cfg.probeTimeoutMs;
   let intervalMs = cfg.warmupIntervalMs;
@@ -75,22 +74,12 @@ export async function runPreviewWarmup(
     out.clear();
   };
   /** The first answer to any probe of the run. */
-  let gotAnswer = false;
   let answer = (): void => {};
   const answered = new Promise<true>((resolve) => {
-    answer = () => {
-      gotAnswer = true;
-      resolve(true);
-    };
+    answer = () => resolve(true);
   });
-  let tell = (): void => {};
-  const notice = new Promise<typeof NOTICE>((resolve) => {
-    tell = () => resolve(NOTICE);
-  });
-  const noticeTimer = setTimeout(tell, probeDeadline - hooks.now());
   try {
-    let live = false;
-    while (isAlive() && !live) {
+    while (isAlive()) {
       if (!late && hooks.now() >= probeDeadline) {
         late = true;
         hooks.late('unreachable');
@@ -98,9 +87,13 @@ export async function runPreviewWarmup(
       // ONE wake arm per iteration, shared by the probe race AND the interval
       // sleep below — two arms would leave a gap (probe settled, sleep not yet
       // awaited) where an announce resolves an abandoned promise and is lost.
-      const wake = hooks.wake().then(() => WAKE);
+      // It asks anew at once: a probe hung in the SW ready-wait must not hold it up.
+      const wake = hooks.wake().then(() => {
+        giveUp();
+        intervalMs = cfg.warmupIntervalMs;
+        return WAKE;
+      });
       const ac = new AbortController();
-      const earlier = gotAnswer || out.size > 0;
       out.add(ac);
       const probe = hooks.probe(ac.signal).then((ok) => {
         out.delete(ac);
@@ -114,49 +107,26 @@ export async function runPreviewWarmup(
       const cap = setTimeout(outOfTime, capMs);
       let raced: boolean | symbol;
       try {
-        for (;;) {
-          raced = await Promise.race([
-            probe,
-            wake,
-            capped,
-            ...(earlier ? [answered] : []),
-            ...(late ? [] : [notice]),
-          ]);
-          if (raced !== NOTICE || !isAlive()) break;
-          late = true;
-          hooks.late('unreachable');
-        }
+        raced = await Promise.race([probe, wake, capped, answered]);
       } finally {
         clearTimeout(cap);
       }
-      // An announce re-probes at once: a probe hung in the SW ready-wait must not hold it up.
-      if (raced === WAKE) giveUp();
+      if (!isAlive()) return 'cancelled';
+      if (raced === true) break;
+      if (raced === WAKE) continue;
       // Past the deadline a silent server must not gather probes without end.
       if (raced === CAP && late) {
         ac.abort();
         capMs *= 2;
       }
-      if (!isAlive()) return 'cancelled';
-      if (raced === true) break;
-      if (raced === WAKE) continue;
-      if (raced === false && late)
-        intervalMs = Math.max(
-          cfg.warmupIntervalMs,
-          Math.min(intervalMs * 2, PREVIEW_RETRY_CEILING_MS),
-        );
-      // The notice ends the wait too: the next turn tells it.
-      const waited = await Promise.race([
-        hooks.sleep(intervalMs, ended.signal),
-        wake,
-        ...(gotAnswer || out.size > 0 ? [answered] : []),
-        ...(late ? [] : [notice]),
-      ]);
-      if (waited === WAKE) giveUp();
-      live = waited === true;
+      intervalMs =
+        raced === false && late
+          ? Math.max(cfg.warmupIntervalMs, Math.min(intervalMs * 2, PREVIEW_RETRY_CEILING_MS))
+          : cfg.warmupIntervalMs;
+      if ((await Promise.race([hooks.sleep(intervalMs, ended.signal), wake, answered])) === true)
+        break;
     }
     if (!isAlive()) return 'cancelled';
-    clearTimeout(noticeTimer);
-    giveUp();
     // It has answered at last: only its page is late now.
     if (late) hooks.late('error');
     await hooks.navigate();
@@ -171,7 +141,6 @@ export async function runPreviewWarmup(
     }
     return 'cancelled';
   } finally {
-    clearTimeout(noticeTimer);
     giveUp();
     ended.abort();
   }

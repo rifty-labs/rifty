@@ -13,8 +13,9 @@ import {
 } from './helpers/playground.ts';
 
 /**
- * Port 4310 answers each `/` 5 s after it came. After `/arm`, `/until` tells whether the frame asked
- * for the page (`accept: text/html`) within one more render after the first answer, and how soon.
+ * Port 4310 answers each `/` 5 s after it came, one that came before `/arm` never: the panel asks a
+ * port it does not show too. After `/arm`, `/until` tells whether the frame asked for the page
+ * (`accept: text/html`) within one more render after the first answer, and how soon.
  */
 const SERVER = `
 const http = require('http');
@@ -31,12 +32,13 @@ http.createServer((req, res) => {
   }
   if (req.url === '/until') return armed.told ? res.end(armed.told) : armed.waiting.push(res);
   if (req.url !== '/') return res.writeHead(404).end();
-  if (armed?.first && (req.headers.accept || '').includes('text/html'))
+  if (!armed) return;
+  if (armed.first && (req.headers.accept || '').includes('text/html'))
     done({ page: true, after: Date.now() - armed.first });
   setTimeout(() => {
     res.writeHead(200, { 'content-type': 'text/html' })
       .end('<!doctype html><title>slow</title><p>rendered in 5 s</p>');
-    if (!armed || armed.first) return;
+    if (armed.first) return;
     armed.first = Date.now();
     setTimeout(() => done({ page: false }), 5000);
   }, 5000);
