@@ -144,7 +144,7 @@ function defineServer(): HttpServerConstructor {
     agent ??= new Agent({ keepAlive: true });
     // The certificate is taken as it is: the user opens their own project.
     const to = { host: 'localhost', port: this._handle?.port ?? 0, rejectUnauthorized: false };
-    return askTls(to, request, agent, (options) => ask(options as HttpsRequestOptions));
+    return askTls(to, request, agent, (options) => ask(options as HttpsRequestOptions), true);
   };
   return Server as unknown as HttpServerConstructor;
 }
