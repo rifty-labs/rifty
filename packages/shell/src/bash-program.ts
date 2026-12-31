@@ -12,6 +12,61 @@ export interface BashStart {
   readonly file?: string;
   readonly login: boolean;
   readonly locale: 'utf8' | 'C';
+  /** `BASHOPTS` as bash keeps it: its shell options are those it starts with. */
+  readonly bashopts: string;
+}
+
+/** bash 5.3's `set -o` names; those on from the start. */
+const SET_ALL = new Set(
+  'allexport braceexpand emacs errexit errtrace functrace hashall histexpand history ignoreeof interactive-comments keyword monitor noclobber noexec noglob nolog notify nounset onecmd physical pipefail posix privileged verbose vi xtrace'.split(
+    ' ',
+  ),
+);
+const SET_START = ['braceexpand', 'hashall', 'interactive-comments'];
+/** bash 5.3's `shopt` names; those on in a non-interactive bash, `login_shell` aside. */
+const SHOPT_ALL = new Set(
+  'array_expand_once assoc_expand_once autocd bash_source_fullpath cdable_vars cdspell checkhash checkjobs checkwinsize cmdhist compat31 compat32 compat40 compat41 compat42 compat43 compat44 complete_fullquote direxpand dirspell dotglob execfail expand_aliases extdebug extglob extquote failglob force_fignore globasciiranges globskipdots globstar gnu_errfmt histappend histreedit histverify hostcomplete huponexit inherit_errexit interactive_comments lastpipe lithist localvar_inherit localvar_unset mailwarn no_empty_cmd_completion nocaseglob nocasematch noexpand_translation nullglob patsub_replacement progcomp progcomp_alias promptvars shift_verbose sourcepath varredir_close xpg_echo'.split(
+    ' ',
+  ),
+);
+const SHOPT_START =
+  'checkwinsize cmdhist complete_fullquote extquote force_fignore globasciiranges globskipdots hostcomplete interactive_comments patsub_replacement progcomp promptvars sourcepath'.split(
+    ' ',
+  );
+
+/** `SHELLOPTS` as bash keeps it. */
+export const shellopts = (on: Readonly<Record<Flag, boolean>>): string =>
+  [...SET_ALL].filter((name) => SET_START.includes(name) || on[name as Flag]).join(':');
+
+/** bash's `extract_colon_unit`: a leading `:` is an empty name and the separator after it. */
+function colonUnits(value: string): string[] {
+  const units: string[] = [];
+  for (let at = 0; at < value.length; ) {
+    let end = at > 0 && value[at] === ':' ? at + 1 : at;
+    const start = end;
+    while (end < value.length && value[end] !== ':') end++;
+    units.push(value.slice(start, end));
+    at = end === start && end < value.length ? end + 1 : end;
+  }
+  return units;
+}
+
+/**
+ * bash turns on what `SHELLOPTS` and `BASHOPTS` of its environment name, after its own options; a
+ * name it lacks is told (`SHELLOPTS`) or skipped. What rifty lacks is refused before anything runs.
+ * Returns what bash tells.
+ */
+function inheritedOptions(env: Readonly<Record<string, string>>, flags: Set<Flag>, name: string) {
+  let told = '';
+  for (const option of colonUnits(env.SHELLOPTS ?? '')) {
+    if (!SET_ALL.has(option)) told += `${name}: line 0: ${option}: invalid option name\n`;
+    else if (SET_NAMES.has(option)) flags.add(option as Flag);
+    else if (!SET_START.includes(option)) throw new NotImplementedError('shell.SHELLOPTS', option);
+  }
+  for (const option of env.BASHOPTS?.split(':') ?? [])
+    if (SHOPT_ALL.has(option) && !SHOPT_START.includes(option))
+      throw new NotImplementedError('shell.BASHOPTS', option);
+  return told;
 }
 
 export function bashInvocation(
@@ -20,7 +75,7 @@ export function bashInvocation(
   name: string,
   fs: FsSync,
   { cwd, env }: { cwd: string; env: Readonly<Record<string, string>> },
-): (ShLine & { text: string }) | { code: number; message: string } {
+): (ShLine & { text: string; told: string }) | { code: number; message: string } {
   const flags = new Set<Flag>();
   let login = name.startsWith('-');
   let profiles = true;
@@ -51,18 +106,29 @@ export function bashInvocation(
   const offset = start + rest;
 
   if (env.BASH_ENV !== undefined) throw new NotImplementedError('shell.BASH_ENV');
+  const shopts = login ? [...SHOPT_START, 'login_shell'].sort() : SHOPT_START;
   const bash: BashStart = {
     path,
     login: login && profiles,
     locale: /utf-?8/iu.test(env.LC_ALL || env.LC_CTYPE || env.LANG || '') ? 'utf8' : 'C',
+    bashopts: shopts.join(':'),
   };
-  const [input, ...args] = argv.slice(offset + Number(argv[offset] === '-'));
-  if (command) {
-    if (input === undefined)
-      return { code: 2, message: `${name}: -c: option requires an argument\n` };
-    return { text: input, zero: args[0] ?? name, params: args.slice(1), options: flags, bash };
-  }
+  // `-` ends the options as `--` does, once: after `--` it is the operand.
+  const ended = rest > 0 && argv[offset - 1] === '--';
+  const [input, ...args] = argv.slice(offset + Number(!ended && argv[offset] === '-'));
+  if (command && input === undefined)
+    return { code: 2, message: `${name}: -c: option requires an argument\n` };
+  const told = inheritedOptions(env, flags, name);
   if (input === undefined) throw new NotImplementedError('child_process.bash.invocation', 'stdin');
+  if (command)
+    return {
+      text: input,
+      zero: args[0] ?? name,
+      params: args.slice(1),
+      options: flags,
+      bash,
+      told,
+    };
   // bash opens the operand first, then searches PATH for a bare name. Only BASH_SOURCE follows it.
   let file = input;
   let found = reach(fs, cwd, file);
@@ -81,11 +147,13 @@ export function bashInvocation(
       ENOTDIR: 'Not a directory',
       ELOOP: 'Too many levels of symbolic links',
     }[found.code];
-    return { code: found.code === 'ENOENT' ? 127 : 126, message: `${name}: ${input}: ${reason}\n` };
+    const message = `${told}${name}: ${input}: ${reason}\n`;
+    return { code: found.code === 'ENOENT' ? 127 : 126, message };
   }
-  if (found.kind !== 'file') return { code: 126, message: `${file}: ${file}: Is a directory\n` };
+  if (found.kind !== 'file')
+    return { code: 126, message: `${told}${file}: ${file}: Is a directory\n` };
   const text = shText(file, fs.readFileBytesSync(found.path));
-  return { text, zero: input, params: args, options: flags, bash: { ...bash, file } };
+  return { text, zero: input, params: args, options: flags, bash: { ...bash, file }, told };
 }
 
 export function loginProfiles(fs: FsSync, home: string | undefined): Source[] {

@@ -35,6 +35,7 @@ export function bashCmd(runLine: RunLine): ShellCommand {
       ctx.stderr.write(invocation.message);
       return invocation.code;
     }
+    ctx.stderr.write(invocation.told);
     return runLine(invocation.text, invocation, ctx);
   };
 }

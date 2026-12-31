@@ -3,6 +3,7 @@ import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
 import { normalizePath } from '@riftydev/vfs/internal';
 import { ArithmeticError, evaluate } from './arithmetic.ts';
+import { shellopts } from './bash-program.ts';
 import { BashNumbers, COMPUTED, bashNumber, refuseKept } from './bash-variables.ts';
 import type { Flag } from './builtin-options.ts';
 import { Jobs } from './jobs.ts';
@@ -230,6 +231,8 @@ export class State {
   noglob = false;
   xtrace = false;
   pipefail = false;
+  /** A bash program's `BASHOPTS`: it exports this one and `SHELLOPTS` as they are, not as given. */
+  bashopts?: string | undefined;
   /** Under a condition, `!` or a list's left side: `set -e` waits. */
   tested = false;
   /** Loops around the running command. */
@@ -544,7 +547,8 @@ export class State {
     const own = new State(new Map(vars), new Set(exported), cwd, params, here ? jobs : jobs.copy());
     for (const [name, each] of this.functions) own.functions.set(name, each);
     const { exit, tested, loops, returns, running, depth, level, frame, options } = this;
-    Object.assign(own, { owner: this.owner, top: this.top, self: this.self, deaf: this.deaf });
+    const { owner, top, self, deaf, bashopts } = this;
+    Object.assign(own, { owner, top, self, deaf, bashopts });
     if (here || this.onInt === '') own.onInt = this.onInt;
     if (here || this.onExit === '') own.onExit = this.onExit;
     own.inheritedTraps = this.inheritedTraps;
@@ -561,10 +565,15 @@ export class State {
     );
   }
 
+  private kept(name: string): string | undefined {
+    if (name === 'SHELLOPTS') return shellopts(this.options);
+    return name === 'BASHOPTS' ? this.bashopts : this.vars.get(name);
+  }
+
   env(extra: Iterable<readonly [string, string]> = []): Record<string, string> {
     const own: (readonly [string, string])[] = [];
     for (const name of this.exported) {
-      const value = this.vars.get(name);
+      const value = this.bashopts === undefined ? this.vars.get(name) : this.kept(name);
       if (value !== undefined) own.push([name, value]);
     }
     // Defines each: a variable can be named `__proto__`.
