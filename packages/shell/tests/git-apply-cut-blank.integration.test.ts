@@ -140,6 +140,15 @@ it.each([
   ['cut after the `index` line of a file', `${below}${at(y, '--- ')}`, 128],
   ['cut after `old mode` of a file', `${below}${at(mode, 'new')}`, 128],
   ['cut in a hunk of a file of another mode', `${below}${mode}@@ -1 +1 @@\n-a\n+`, 128],
+  ['cut after `--- ` of a file of another mode', `${below}${at(mode, '+++ ')}`, 128],
+  ['with a mode that is none of a file', `${below}${mode.replace('100644', '999999')}`, 128],
+  ['with `new mode` alone of a file', `${below}diff --git a/y b/y\nnew mode 100755\n`, 128],
+  ['with `rename to` alone of a file', `${below}diff --git a/y b/z\nrename to z\n`, 128],
+  [
+    'with a short `\\` line in the hunk of a file',
+    `${below}${y.replace('-a\n', '-a\n\\ No\n')}`,
+    128,
+  ],
   ['with a blank line in the hunk of a file', `${below}${y.replace('-a\n', '-a\n\n')}`, 128],
   ['whole, of a file', `${below}${y}`, 0],
   ['cut after `diff --git` of a file', `${below}${at(y, 'index')}`, 0],
@@ -153,6 +162,27 @@ it.each([
   expect(git.said[0]).toMatchObject({ code });
   expect(rifty.said[0]).toMatchObject({ code });
   expect(rifty.files).toEqual(git.files);
+});
+
+it('names twice in a file left out change none in the directory', async () => {
+  const names = '--- a/y\n+++ /dev/null\n';
+  const patch = `diff --git a/y b/y\ndeleted file mode 100644\n${names}${names}@@ -1 +0,0 @@\n-a\n`;
+  const { git, rifty } = await session(
+    (r) => r.write('s/y', 'a\n').write('y', 'a\n').write('p', patch),
+    [['apply', '../p']],
+    's',
+  );
+  expect(git.said[0]).toMatchObject({ code: 0 });
+  expect(rifty.said[0]).toMatchObject({ code: 128 });
+  expect(rifty.files).toEqual(git.files);
+});
+
+it.each([
+  ['`old mode` alone that is none', x.replace('index', 'old mode 999999\nindex'), 128],
+  ['`old mode` between hunks', twoHunks('old mode 100644\n'), 128],
+  ['an `index` line between hunks', twoHunks('index 1111111..2222222\n'), 128],
+])('a patch with %s does as git does', async (_, patch, code) => {
+  await asGit({ ...files, x: 'a\n' }, patch, code);
 });
 
 it.each([

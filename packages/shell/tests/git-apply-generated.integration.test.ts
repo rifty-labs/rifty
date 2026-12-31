@@ -6,7 +6,7 @@
  * `FIRST=<seed>` to repeat one.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { resetSyncMirror } from '@riftydev/vfs/internal';
@@ -19,7 +19,7 @@ const FIRST = Number(process.env.FIRST ?? 0);
 const PATCHES = Number(process.env.PATCHES ?? 150);
 const PATHS = ['a', 'b', 'c', 'd/e', 'd/f', 'n'] as const;
 const WORDS = ['one', 'two', 'three', '', 'x', '  y', 'a b', 'end'];
-const BYTES = ['\n', '\r', ' ', '-', '+', '@', '\\', 'x', '0', '/', ','];
+const BYTES = ['\n', '\r', ' ', '-', '+', '@', '\\', 'x', '0', '9', '/', ','];
 
 function random(seed: number): () => number {
   let state = Math.imul(seed + 1, 0x9e3779b1) >>> 0;
@@ -34,7 +34,7 @@ function random(seed: number): () => number {
 type Tree = Partial<Record<(typeof PATHS)[number], string>>;
 
 /** `git diff --cached` from `before` to `after`, in a repository of its own. */
-function diffOf(before: Tree, after: Tree, context: number): string {
+function diffOf(before: Tree, after: Tree, exec: readonly string[], ...how: string[]): string {
   const dir = mkdtempSync(join(tmpdir(), 'rifty-apply-diff-'));
   const run = (...args: string[]) =>
     spawnSync('git', args, {
@@ -49,19 +49,20 @@ function diffOf(before: Tree, after: Tree, context: number): string {
         GIT_CEILING_DIRECTORIES: dirname(dir),
       },
     }).stdout;
-  const put = (tree: Tree) => {
+  const put = (tree: Tree, runs: readonly string[] = []) => {
     for (const path of PATHS) rmSync(join(dir, path), { force: true });
     for (const [path, text] of Object.entries(tree)) {
       mkdirSync(dirname(join(dir, path)), { recursive: true });
       writeFileSync(join(dir, path), text);
+      chmodSync(join(dir, path), runs.includes(path) ? 0o755 : 0o644);
     }
     run('add', '-A');
   };
   run('init', '-q');
   put(before);
   run('-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-qm', 'before');
-  put(after);
-  const patch = run('diff', '--cached', '--no-renames', `-U${context}`);
+  put(after, exec);
+  const patch = run('diff', '--cached', ...how);
   rmSync(dir, { recursive: true });
   return patch;
 }
@@ -97,7 +98,9 @@ it(`${PATCHES} random broken patches apply as git applies them`, async () => {
         after[path] = lines.join('\n');
       }
     }
-    let patch = diffOf(before, after, pick([1, 3, 3]));
+    const exec = PATHS.filter(() => next() < 0.1);
+    const renames = pick(['-M', '--no-renames']);
+    let patch = diffOf(before, after, exec, `-U${pick([1, 3, 3])}`, renames);
     if (patch === '') continue;
     const how = pick(['cut', 'bytes', 'both', 'blank', 'blank, cut', 'blank, cut', 'whole']);
     if (next() < 0.3) patch = patch.replace(/^(diff --git|index|new file|deleted file) .*\n/gm, '');
