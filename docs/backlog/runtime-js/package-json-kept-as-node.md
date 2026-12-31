@@ -25,6 +25,30 @@ After a first load that looked there, Node keeps its answer and rifty has the ne
 | a package's `package.json`, a `.js` of the package loaded before | not found | loads |
 | `package.json` with `main` beside a `.js` that `require` or `import` loaded, or an extensionless file that `import` did; the directory required next, hooks or not | not found | the `main` |
 
+A miss rifty forgets (2026-12-31, main `7b613412fa`, Node v24.16.0;
+`pnpm -s test:parity repro docs/backlog/runtime-js/reference/package-json-written-after-first-request`): `sub/x.cjs`
+asks first, then writes `sub/package.json` (`name` `me`, `exports` `./b.cjs`), then `require('me')`:
+
+| First request in `sub/x.cjs` | Node | rifty |
+|---|---|---|
+| `require('#a')` (`#a` in the parent's `imports`) | installed `me` | `sub/b.cjs`, silently |
+| `require.resolve('a', { paths: [__dirname] })` | installed `me` | `sub/b.cjs`, silently |
+| `require(__filename)` | installed `me` | `sub/b.cjs`, silently |
+| `require('#a')`, then `{"type":"module"}` written, `require('./y.js')` | CommonJS | `ReferenceError` |
+| `require('../a.cjs')`, plain `require.resolve('a')` | installed `me` | installed `me` |
+| none | `sub/b.cjs` | `sub/b.cjs` |
+
+Same cause, kept parse of a file's format (`esm-edit.case.ts` beside it, same day): a typeless `x.js` loaded as
+CommonJS by `import('./x.js?1')`, rewritten to `export default {`, by `?2`, mended, by `?2` and `?3`: Node
+`ran 1 | SyntaxError | ran 2 | ran 2`, rifty `ran 1 | ran 1 | ran 1 | ran 2`, silently (an ES module first: the failure
+comes, as `ModuleLoadError`); bullet "`x.js` that ran as CommonJS…" of `esm-loader-node-divergences`.
+
+Not fixed: graded S3 (the program writes a `package.json` into a running module's directory). Closed #2166 and a
+second, narrower branch kept the miss after these first requests: the rows above as Node, but in random request
+sequences against Node (186 258 steps, with and without hooks, parity runner) each lost answers `main` gave as Node:
+#2166 9 steps, the second 108 (it mended 1 155). A whole fix needs Node's resolver memory: misses by
+the path as spelled, a parse found before the file was removed.
+
 The other way, a reading kept where Node has made none: a `package.json` changed or broken after a `.cjs`, `.mjs` or `.json` beside it was loaded, after `require.resolve`, a replaced `.js` handler or a filled `require.cache`: rifty has the first text, Node the new one.
 
 `runtime.eval` runs each program in one realm: one that follows a change of a package's `main` or `type` has the first text, and `require('p')` the first file.
