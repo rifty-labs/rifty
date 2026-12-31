@@ -116,7 +116,31 @@ it('fails a run whose passing case left an exit listener that sets the code to 0
     'b.case.ts': "export default { code: 'console.log(1)', expected: '2' };",
   });
   expect(output).toContain('1 case(s) failed');
+  expect(output).not.toContain('run cut short');
   expect(status).toBe(1);
+});
+
+it.each([
+  ['sets a code', 'process.exitCode = 3', '3'],
+  ['throws', "throw new Error('called twice')", '1'],
+  ['aborts', 'process.abort()', 'SIGABRT'],
+])('fails a run of matching cases when an exit listener %s', (_, check, ending) => {
+  const { status, output } = run({
+    'a.case.ts': `process.on('exit', () => { ${check} }); ${passes}`,
+    'b.case.ts': passes,
+  });
+  expect(output).toContain('all cases match');
+  expect(output).toContain(`the cases' process ended with ${ending}`);
+  expect(status).toBe(1);
+});
+
+it('passes a run whose case left an exitCode', () => {
+  const { status, output } = run({
+    'a.case.ts': `process.exitCode = 3; ${passes}`,
+    'b.case.ts': passes,
+  });
+  expect(output).toContain('all cases match');
+  expect(status).toBe(0);
 });
 
 it('fails the case that leaves a request waiting for a lock, not the one that then hangs', () => {
