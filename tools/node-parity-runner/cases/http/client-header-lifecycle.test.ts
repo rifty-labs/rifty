@@ -73,7 +73,7 @@ function lifecycleCode(rows: string): string {
       await new Promise((resolve) => {
         const req = http.request({ host: '127.0.0.1', port, path: '/', ...options }, (res) => {
           res.resume();
-          res.on('end', () => { log.push('-> ' + res.statusCode); resolve(); });
+          res.on('end', () => { log.push('-> ' + res.statusCode + ' | ' + shown(req._header) + ' ' + req.headersSent); resolve(); });
         });
         req.on('error', (e) => { log.push('-> ' + (e.code ?? e.name)); resolve(); });
         log.push('new ' + state(req));
@@ -127,6 +127,8 @@ const OWN_SOCKET = `[
   ['object POST, end with body', { ...own, method: 'POST', headers: { 'x-a': '1' } }, [step.endBody]],
   ['raw, cleared', { ...own, headers: flat }, [step.null, step.set, step.end]],
   ['raw POST with a length, cleared', { ...own, method: 'POST', headers: [...flat, 'Content-Length', '2'] }, [step.null, step.render, step.endBody]],
+  ['raw, keep-alive, the agent closes', { agent: Object.assign(new Closes(), own), headers: [...flat, 'Connection', 'keep-alive'] }, [step.null, step.end]],
+  ['raw POST with a length, cleared, a longer body', { ...own, method: 'POST', headers: [...flat, 'Content-Length', '1'] }, [step.null, step.endBody]],
   ['raw POST with a length, cleared, no body', { ...own, method: 'POST', headers: [...flat, 'Content-Length', '2'] }, [step.null, step.end]],
   ['late, raw POST with a length, cleared, no body', { ...late(), method: 'POST', headers: [...flat, 'Content-Length', '2'] }, [step.null, step.end]],
   ['late, raw, cleared', { ...late(), headers: flat }, [step.null, step.set, step.end]],
@@ -155,7 +157,7 @@ it('a head cleared after it went out: `write` and `end` refuse to render a secon
   ['written, destroyed', { method: 'POST', headers: { 'x-a': '1' } }, [step.write, step.null, step.destroy, step.end]],
 ]`);
   const steps = (out: string) =>
-    out.split('\n').flatMap((line) => (/^ {2}(.*) \| /.exec(line) ?? []).slice(1, 2));
+    out.split('\n').flatMap((line) => (/^ {2}(?!->)(.*) \| /.exec(line) ?? []).slice(1, 2));
   // Node puts a second head on the wire.
   const node = steps(await runInNode(program, { timeoutMs: 30_000 }));
   expect(node.every((line) => line.endsWith(' ok'))).toBe(true);
