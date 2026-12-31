@@ -28,9 +28,9 @@ export interface UpgradeBindings {
   readonly enterTurn: typeof internal.enterTurn;
   readonly hostWebSocket: typeof internal.hostWebSocket;
   readonly queueMicrotask: typeof internal.queueMicrotask;
+  readonly runTurn: typeof internal.runTurn;
   readonly setTimeout: typeof internal.setTimeout;
   readonly turnEvents: typeof internal.turnEvents;
-  readonly webSocketPrototype: (now: object) => object;
   readonly AbortController: typeof webClasses.AbortController;
   readonly REALM: typeof realmLife.REALM;
   readonly channelHeld: typeof realmLife.channelHeld;
@@ -70,9 +70,9 @@ export function clientUpgrades({
   enterTurn,
   hostWebSocket,
   queueMicrotask,
+  runTurn,
   setTimeout,
   turnEvents,
-  webSocketPrototype,
   AbortController,
   REALM,
   channelHeld,
@@ -300,7 +300,6 @@ export function clientUpgrades({
     let opened = false;
     let closed = false;
     const native = new WebSocket(wsUrl, [...protocols]);
-    Object.setPrototypeOf(native, webSocketPrototype(WebSocket.prototype));
     native.binaryType = 'arraybuffer';
 
     const sendNative = (frame: WebSocketBridgeFrame): void => {
@@ -354,10 +353,19 @@ export function clientUpgrades({
       opts.onUpgrade(upgradeResponse(statusMessage, raw, socket), socket, Buffer.alloc(0));
     };
 
-    // Never a Blob (`binaryType`). A turn, as Node's read: what a listener throws is uncaught, ahead of
-    // its ticks. Opened here: `turn-events` throws an error on, and its report loses the place.
-    const onMessage = (event: MessageEvent<string | ArrayBuffer>): void =>
-      enterTurn(() => WebSocketClientSocket.receive(socket, event.data));
+    // A turn, as Node's read: what a listener throws is uncaught, ahead of its ticks. Opened here:
+    // `turn-events` throws an error on, and its report loses the place.
+    const onMessage = ({ data }: MessageEvent<unknown>): void => {
+      if (typeof data === 'string' || data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
+        enterTurn(() => WebSocketClientSocket.receive(socket, data as WsMessage));
+        return;
+      }
+      // The program replaced `binaryType` of the browser's prototype.
+      void normaliseNativeWebSocketMessage(data).then(
+        (whole) => runTurn(() => WebSocketClientSocket.receive(socket, whole)),
+        (err) => socket.destroy(err as Error),
+      );
+    };
     turnEvents.opensOwnTurn.add(onMessage);
 
     const onClose = (event: CloseEvent): void => {
@@ -401,6 +409,13 @@ export function clientUpgrades({
     if (typeof data === 'string') return data;
     if (data instanceof ArrayBuffer) return data;
     return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
+  }
+
+  async function normaliseNativeWebSocketMessage(data: unknown): Promise<WsMessage> {
+    if (typeof Blob !== 'undefined' && data instanceof Blob) {
+      return await data.arrayBuffer();
+    }
+    return String(data);
   }
 
   function toWebSocketUrl(url: string): string {

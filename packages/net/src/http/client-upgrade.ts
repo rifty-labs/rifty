@@ -15,6 +15,7 @@ import {
   enterTurn,
   hostWebSocket,
   queueMicrotask,
+  runTurn,
   setTimeout,
   turnEvents,
 } from '@riftydev/io/internal';
@@ -93,12 +94,6 @@ export interface PortUpgradeOptions extends UpgradeOptions {
   readonly onResponse: (response?: PortAnswer) => void;
 }
 
-const webSocket: object = hostWebSocket()?.prototype ?? {};
-/** Its heir, with its members as the start bundle found them: the program may replace one. */
-const untouched: object = Object.create(webSocket, Object.getOwnPropertyDescriptors(webSocket));
-/** Another class in the browser's place keeps its own. */
-const webSocketPrototype = (now: object): object => (now === webSocket ? untouched : now);
-
 const bindings: UpgradeBindings = {
   Buffer,
   NotImplementedError,
@@ -109,9 +104,9 @@ const bindings: UpgradeBindings = {
   enterTurn,
   hostWebSocket,
   queueMicrotask,
+  runTurn,
   setTimeout,
   turnEvents,
-  webSocketPrototype,
   AbortController,
   REALM,
   channelHeld,
