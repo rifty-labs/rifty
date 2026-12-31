@@ -175,9 +175,15 @@ call is a `TypeError`. A named import links. Checked: `tests/conformance/builtin
 - ❌ `toString()` of a module's function that holds `import()` gives rifty's helper name in its place, and code
   built from that text throws `ReferenceError: __import is not defined`. Stops `.less` files in Vite 8
   (`docs/backlog/runtime-js/import-in-function-source-text.md`).
-- A direct `eval` of literal text resolves its `import()` from the module.
-  ❌ `import()` in text an indirect, aliased, nested or composed `eval` compiles is the browser's:
-  a relative specifier fails with Chromium's error (`docs/backlog/runtime-js/eval-text-import.md`).
+- A direct `eval` resolves its text's `import()` from the module, the text literal or built at run time
+  (make-synchronous 3 given a string), a direct `eval` in that text too (2026-12-31; parity
+  `modules/eval-composed-text-import`, browser spec `make-synchronous`). Not Node: an error's column on the
+  text's line past an `import()` is as much further as rifty's name for it is longer (`__import`,
+  `__riftyDynamicImport` in CommonJS).
+  ❌ `import()` in text an indirect (`(0, eval)`, `eval?.()`, `globalThis.eval`, an alias) or a locally bound
+  `eval` compiles, and in the code of the SDK's `runtime.eval` (`import('node:fs')` too), is the browser's: it
+  rejects with Chromium's `TypeError` (`Failed to fetch dynamically imported module: node:fs`), and a program
+  that waits on nothing else ends with code 0 before that (`docs/backlog/runtime-js/eval-text-import.md`).
   ❌ A CommonJS module whose text holds the word `import`, `eval` or `Function` throws `ModuleLoadError`
   when it also has a top-level `new.target`, reads `await` as a top-level name, or assigns to a call
   (`f()++`, legal until it runs); a `new Function` body with `import` or `eval` does for the last one
