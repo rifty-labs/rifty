@@ -78,13 +78,29 @@ hash(buffer, 4), the buffer then changed: hash of | native | resolves b
 hash(buffer, 4), the buffer then changed: hash of | shim | resolves a
 genSaltSync(260) | native | ok $2b$04$
 genSaltSync(260) | shim | ok $2b$31$
+genSaltSync(287) | native | ok $2b$31$
+genSaltSync(287) | shim | ok $2b$31$
 hashSync('a', $2b$4a$ salt) | native | ok $2b$04$abcdefghijklmnopqrstuuMFdJu9yVgmagVAIC24fOZkaFqd3s9JC
 hashSync('a', $2b$4a$ salt) | shim | ok $2b$NaN$abcdefghijklmnopqrstuu2is4iMH42p2wuNs7El8dwehXYG5mCO.
 compareSync('a', its $2b$ hash + NUL x) | native | ok true
 compareSync('a', its $2b$ hash + NUL x) | shim | ok false
-$2b$ 130 MiB Buffer hashSync | native | ok $2b$04$abcdefghijklmnopqrstuuOXg89pgYxYFU0P08NmF9aBrMU8l11va
-$2b$ 130 MiB Buffer hashSync | shim | throws Invalid array length
+$2b$ 128 MiB - 1 Buffer hashSync | native | ok $2b$04$abcdefghijklmnopqrstuuOXg89pgYxYFU0P08NmF9aBrMU8l11va
+$2b$ 128 MiB - 1 Buffer hashSync | shim | ok $2b$04$abcdefghijklmnopqrstuuOXg89pgYxYFU0P08NmF9aBrMU8l11va
+$2b$ 128 MiB Buffer hashSync | native | ok $2b$04$abcdefghijklmnopqrstuuOXg89pgYxYFU0P08NmF9aBrMU8l11va
+$2b$ 128 MiB Buffer hashSync | shim | throws Invalid array length
+128 MiB Buffer hashSync, 4 rounds | native | ok $2b$04$
+128 MiB Buffer hashSync, 4 rounds | shim | throws Invalid array length
+128 MiB Buffer compareSync | native | ok false
+128 MiB Buffer compareSync | shim | throws Invalid array length
+$2a$ 128 MiB Buffer hashSync | native | ok $2a$04$abcdefghijklmnopqrstuuOXg89pgYxYFU0P08NmF9aBrMU8l11va
+$2a$ 128 MiB Buffer hashSync | shim | ok $2a$04$abcdefghijklmnopqrstuuOXg89pgYxYFU0P08NmF9aBrMU8l11va
+$2b$ 128 MiB - 1 string hashSync | native | ok $2b$04$abcdefghijklmnopqrstuuBzzIgyKkz7xMWYSzkIjUSnxEQFQ0WNe
+$2b$ 128 MiB - 1 string hashSync | shim | ok $2b$04$abcdefghijklmnopqrstuuBzzIgyKkz7xMWYSzkIjUSnxEQFQ0WNe
+$2b$ 128 MiB string hashSync | native | ok $2b$04$abcdefghijklmnopqrstuuBzzIgyKkz7xMWYSzkIjUSnxEQFQ0WNe
+$2b$ 128 MiB string hashSync | shim | throws Invalid array length
 compareSync('a', $2b$31$ hash) | native | ok false
 compareSync('a', $2b$31$ hash) | shim | ok not run, 2^31 rounds
 hashSync('a', 32) | native | throws Invalid salt. Salt must be in the form of: $Vers$log2(NumRounds)$saltvalue
 hashSync('a', 32) | shim | ok not run, 2^31 rounds
+hashSync('a', 260) | native | ok $2b$04$
+hashSync('a', 260) | shim | ok not run, 2^31 rounds

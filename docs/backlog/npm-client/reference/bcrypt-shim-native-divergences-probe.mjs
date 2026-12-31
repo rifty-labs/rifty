@@ -8,6 +8,7 @@ const shim = { exports: {} };
 new Function('require', 'module', 'exports', BCRYPT_SHIM)(require, shim, shim.exports);
 const sides = { native: require('bcrypt'), shim: shim.exports };
 const salt = (v) => `$2${v}$04$abcdefghijklmnopqrstuu`;
+const MIB128 = 128 * 2 ** 20;
 const HASH = '$2b$04$abcdefghijklmnopqrstuuMFdJu9yVgmagVAIC24fOZkaFqd3s9JC';
 const unlike = (n) =>
   Array.from({ length: n }, (_, i) => String.fromCharCode(33 + (i % 90))).join('');
@@ -80,13 +81,22 @@ const rows = {
     return hash.then((h) => (sides.native.compareSync('a', h) ? 'a' : 'b'));
   },
   'genSaltSync(260)': (b) => b.genSaltSync(260).slice(0, 7),
+  'genSaltSync(287)': (b) => b.genSaltSync(287).slice(0, 7),
   "hashSync('a', $2b$4a$ salt)": (b) => b.hashSync('a', '$2b$4a$abcdefghijklmnopqrstuu'),
   "compareSync('a', its $2b$ hash + NUL x)": (b) => b.compareSync('a', `${HASH}\0x`),
-  '$2b$ 130 MiB Buffer hashSync': (b) => b.hashSync(Buffer.alloc(130 * 2 ** 20, 7), salt('b')),
+  '$2b$ 128 MiB - 1 Buffer hashSync': (b) => b.hashSync(Buffer.alloc(MIB128 - 1, 7), salt('b')),
+  '$2b$ 128 MiB Buffer hashSync': (b) => b.hashSync(Buffer.alloc(MIB128, 7), salt('b')),
+  '128 MiB Buffer hashSync, 4 rounds': (b) => b.hashSync(Buffer.alloc(MIB128, 7), 4).slice(0, 7),
+  '128 MiB Buffer compareSync': (b) => b.compareSync(Buffer.alloc(MIB128, 7), HASH),
+  '$2a$ 128 MiB Buffer hashSync': (b) => b.hashSync(Buffer.alloc(MIB128, 7), salt('a')),
+  '$2b$ 128 MiB - 1 string hashSync': (b) => b.hashSync('a'.repeat(MIB128 - 1), salt('b')),
+  '$2b$ 128 MiB string hashSync': (b) => b.hashSync('a'.repeat(MIB128), salt('b')),
   // The shim runs 2^31 rounds: not run here.
   "compareSync('a', $2b$31$ hash)": (b) =>
     b === sides.native ? b.compareSync('a', HASH.replace('$04$', '$31$')) : 'not run, 2^31 rounds',
   "hashSync('a', 32)": (b) => (b === sides.native ? b.hashSync('a', 32) : 'not run, 2^31 rounds'),
+  "hashSync('a', 260)": (b) =>
+    b === sides.native ? b.hashSync('a', 260).slice(0, 7) : 'not run, 2^31 rounds',
 };
 // A refusal is told from a rejection: only the first throws at the call.
 for (const [name, run] of Object.entries(rows))
