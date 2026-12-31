@@ -148,11 +148,12 @@ function closeAtDeath(connection: { close(): void }): () => void {
 }
 
 /** rifty's own channels (ports, loopback, preview): past the guest's wrapper, not past its death.
- * One opened later takes a timer to be of use, and a dead program has none. */
+ * One opened later is the dead program's: a loopback request needs no timer to send (ADR-0697). */
 function hostChannel(Native: typeof BroadcastChannel): typeof BroadcastChannel {
   return class BroadcastChannel extends Native {
     readonly #closed: () => void;
     constructor(name: string) {
+      assertGuestAlive();
       super(name);
       this.#closed = closeAtDeath(this);
     }
@@ -194,11 +195,17 @@ function serveNodeSockets(prototype: object): void {
   }
 }
 
+/** `WebSocket.CLOSED`. */
+const CLOSED = 3;
+
 function installWebSocketKeepalive(target: HostAsyncTarget): void {
   // No WebSocket, no hold: a realm may install its EventTarget later (the isolate guest).
   if (typeof target.WebSocket !== 'function') return;
   const addEventListener = EventTarget.prototype.addEventListener;
   const removeEventListener = EventTarget.prototype.removeEventListener;
+  // A program may put its own `readyState` in front (a subclass's, say).
+  const readyState = Object.getOwnPropertyDescriptor(target.WebSocket.prototype, 'readyState')
+    ?.get as AnyFunction;
   serveNodeSockets(target.WebSocket.prototype);
   wrapConstructor(target, 'WebSocket', (original, args, newTarget) => {
     assertGuestAlive();
@@ -220,8 +227,9 @@ function installWebSocketKeepalive(target: HostAsyncTarget): void {
     const socket = reflectConstruct(original, args, newTarget) as WebSocket;
     const closed = closeAtDeath(socket);
     // Native listener API: a subclass override must not run before its constructor.
-    const release = (event: Event): void => {
-      if (!event.isTrusted) return; // a synthetic `close` does not end the socket
+    const release = (): void => {
+      // CLOSED, not `isTrusted`: Node's own (undici) are not. A program's `close` of an open one ends nothing.
+      if (reflectApply(readyState, socket, []) !== CLOSED) return;
       reflectApply(removeEventListener, socket, ['close', release]);
       closed();
       keepaliveUnref('TCPSocketWrap');

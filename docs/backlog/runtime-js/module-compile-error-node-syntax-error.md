@@ -42,6 +42,10 @@ with 'sourceType: module' (1:0)` / `… Cannot use 'import.meta' outside a modul
 `SyntaxError: Cannot use import statement outside a module` / `Cannot use 'import.meta' outside a
 module` (pinned, `packages/isolate-host/tests/require-esm.test.ts`).
 
+2026-12-31 (PR #2196, F13): a typeless main after a preload wrote `Module.wrapper`/`Module.wrap`
+is compiled as CJS, so its ES module text reaches this same error (declared in
+`tools/node-parity-runner/cases/modules/module-patched-main-format.case.ts`).
+
 ## Question
 
 Can rifty throw V8's own `SyntaxError` (V8's message, e.g. `Unexpected token ';'`)

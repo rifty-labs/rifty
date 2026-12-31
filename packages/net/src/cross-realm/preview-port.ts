@@ -27,6 +27,11 @@ export interface CrossRealmPortHandler extends PortHandler {
   dispose(): void;
   /** For the service worker (ADR-0086): no Request, and the answer decoded. */
   dispatchStruct(req: PreviewDispatchStruct): Promise<Response>;
+  /**
+   * Its files came, or it is disposed. Rejects with the error of one that did not come: the page keeps
+   * that until it is loaded again, so every request of its port fails as well.
+   */
+  readonly files: Promise<void>;
 }
 
 function mediaType(headers: Headers): string {
@@ -49,7 +54,7 @@ export function bridgeCrossRealmPreview(
   let stopSockets = (): void => {};
   // A page starts without them (`../page.ts`). Not with the first request: Chromium keeps an `import()`
   // that failed until the page is loaded again.
-  const loaded = Promise.all([
+  const fetched = Promise.all([
     import('./loopback.ts'),
     import('./preview-coding.ts'),
     import('./preview-html.ts'),
@@ -57,7 +62,8 @@ export function bridgeCrossRealmPreview(
     import('./preview-cookies.ts'),
     import('./preview-socket-cookies.ts'),
     import('./page-ear.ts'),
-  ]).then(async ([exchange, coding, html, headers, cookies, sockets, ear]) => {
+  ]);
+  const loaded = fetched.then(async ([exchange, coding, html, headers, cookies, sockets, ear]) => {
     // Last: nobody lets go of it where another file did not come.
     const release = await ear.holdEar();
     return [exchange, coding, html, headers, cookies, sockets, ear, release] as const;
@@ -161,8 +167,17 @@ export function bridgeCrossRealmPreview(
   }) as CrossRealmPortHandler;
   Object.defineProperty(handler, kPreviewBridge, { value: true });
   handler.dispatchStruct = (req) => send(req, Object.entries(req.headers), true);
+  let disposed = (): void => {};
+  const gone = new Promise<void>((resolve) => {
+    disposed = resolve;
+  });
+  const files = Promise.race([fetched.then(() => {}), gone]);
+  // Its requests tell it too; a caller may not ask.
+  files.catch(() => {});
+  Object.defineProperty(handler, 'files', { value: files });
   handler.dispose = (): void => {
     torn = true;
+    disposed();
     stopSockets();
   };
   return handler;

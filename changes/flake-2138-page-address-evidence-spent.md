@@ -1,0 +1,1 @@
+- Tests: the page-address step «evidence is spent» waits for a popup's answer, not its address, before it clicks there: the document has `/opened` before its body (#2138).
