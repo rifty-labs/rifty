@@ -154,5 +154,7 @@ export function binaryPrograms(to: UpgradeTo) {
   return {
     'binary-replaced-before.cjs': `${replaced}\n${p(body)}`,
     'binary-replaced-after.cjs': p(`${replaced}\n  ${body}`),
+    // Every descriptor inherits it: Node's own modules load before.
+    'binary-object-value.cjs': `require('node:http');\nObject.prototype.value = 1;\n${p(body)}`,
   };
 }

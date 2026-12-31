@@ -63,7 +63,11 @@ describe('a throw of a listener of the upgraded socket is uncaught, and the sock
 });
 
 describe("a binary frame comes whole past the program's own `WebSocket.prototype.binaryType`, as in Node", () => {
-  for (const file of Object.keys(binaryPrograms({ host: '', port: 0 }))) {
+  // `binary-object-value.cjs` in browser-unit only: this host's own WebSocket does not connect then.
+  const binary = Object.keys(binaryPrograms({ host: '', port: 0 })).filter(
+    (file) => file !== 'binary-object-value.cjs',
+  );
+  for (const file of binary) {
     it(file, async () => {
       const program: ParityCase = {
         kind: 'http',

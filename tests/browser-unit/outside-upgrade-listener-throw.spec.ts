@@ -51,12 +51,13 @@ test('a throw of a listener of an outside upgraded socket is uncaught, in Node o
       'U|data frame 2',
       'U|close',
     ]);
-    expect(rows(oracles.get('binary-replaced-before.cjs')?.stdout ?? '')).toEqual([
-      'U|upgraded 101',
-      'U|data 82030100ff',
-      'U|data 82030200ff',
-      'U|close',
-    ]);
+    for (const file of Object.keys(binaryPrograms({ host: '', port: 0 })))
+      expect(rows(oracles.get(file)?.stdout ?? ''), file).toEqual([
+        'U|upgraded 101',
+        'U|data 82030100ff',
+        'U|data 82030200ff',
+        'U|close',
+      ]);
     expect(oracles.get('data-rejection.cjs')?.code).toBe(1);
     expect(place(oracles.get('data-rejection.cjs')?.stderr ?? '')?.slice(1)).toEqual([
       '  throw new Error(label);',
