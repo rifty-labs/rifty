@@ -612,9 +612,7 @@ export async function prepareCheckout(
   }
 
   const { positionals, force } = plan;
-  if (positionals.length === 0) {
-    return force ? { kind: 'switch', ref: 'HEAD', force, create: false } : { kind: 'noop' };
-  }
+  if (positionals.length === 0) return { kind: 'switch', ref: 'HEAD', force, create: false };
   if (positionals.length === 1) {
     const arg = positionals[0] as string;
     if (await commitExists(g, arg)) {

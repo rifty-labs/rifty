@@ -12,7 +12,7 @@ import {
   type makeGit,
   pathspecMatch,
 } from '@riftydev/git';
-import { NotImplementedError } from '@riftydev/io';
+import { Buffer, NotImplementedError } from '@riftydev/io';
 import type { CommandContext } from '../types.ts';
 import { GitUsageError } from './_git-options.ts';
 import { quotePath, quotesHigh } from './_git-quote.ts';
@@ -257,6 +257,8 @@ export function changesText(
   ].join('');
 }
 
+const LF = Uint8Array.of(10);
+
 export async function renderDiffEntries(
   g: Git,
   entries: Awaited<ReturnType<Git['diff']>>,
@@ -281,7 +283,7 @@ export async function renderDiffEntries(
       const empty = shorten('0'.repeat(40));
       ctx.stdout.write(`${added ? 'new' : 'deleted'} file mode ${e.newMode ?? e.oldMode}\n`);
       ctx.stdout.write(`index ${added ? empty : id}..${added ? id : empty}\n`);
-      if (!e.binary && !e.hunks.length) continue;
+      if (!e.binary && !e.byteHunks.length) continue;
     }
     const from = added ? '/dev/null' : a;
     const to = e.change === 'delete' ? '/dev/null' : b;
@@ -293,13 +295,13 @@ export async function renderDiffEntries(
     // git ends a name that has a space with a tab.
     const end = e.file && e.filepath.includes(' ') ? '\t' : '';
     ctx.stdout.write(`--- ${from}${added ? '' : end}\n+++ ${to}${added ? end : ''}\n`);
-    for (const h of e.hunks) {
+    for (const h of e.byteHunks) {
       if (e.file)
         ctx.stdout.write(
           `@@ -${range(h.oldStart, h.oldLines)} +${range(h.newStart, h.newLines)} @@\n`,
         );
       else ctx.stdout.write(`@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@\n`);
-      for (const line of h.lines) ctx.stdout.write(`${line}\n`);
+      for (const line of h.lines) ctx.stdout.write(Buffer.concat([line, LF]));
     }
     if (e.file?.noFinalLF) ctx.stdout.write('\\ No newline at end of file\n');
   }

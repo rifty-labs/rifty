@@ -418,9 +418,10 @@ async function runCleanups(label, cleanups) {
   if (errors.length > 1) throw new AggregateError(errors, label);
 }
 
-function startBrowserRegistry(packages, tarballOrigin) {
+function startBrowserRegistry(packages, tarballOrigin, cors) {
   return startInstalledRegistry(packages, {
     tarballOrigin,
+    cors,
     registerClose: (close) =>
       resources.register(() =>
         withDeadline(close(), 5_000, 'Packed consumer registry did not close during cleanup'),
@@ -1320,14 +1321,13 @@ async function proveEmbeddedApp(consumerRoot) {
     await cp(resolve(repoRoot, 'tests/integration/fixtures', name), resolve(consumerRoot, name));
   }
   const packages = await browserRegistryPackages(repoRoot);
-  // Exercise Workbench's registry rewrite with the real upstream origin.
-  const registry = await startBrowserRegistry(
-    packages,
-    new URL(packages.get('vite').manifest.dist.tarball).origin,
-  );
-  try {
-    // React replays effects only in development. Exercise both from the same install.
-    for (const dev of [false, true]) {
+  const upstream = new URL(packages.get('vite').manifest.dist.tarball).origin;
+  // React replays effects only in development. Exercise both from the same install.
+  for (const dev of [false, true]) {
+    // Preview, built without the target: archives under npm's own address. Dev: a mirror's under
+    // its own, which no page may read; the example names it as registryOrigin (D17).
+    const registry = await startBrowserRegistry(packages, dev ? undefined : upstream, !dev);
+    try {
       const port = await reserveLoopbackPort();
       const url = `http://127.0.0.1:${port}/`;
       const server = startProcess(
@@ -1352,9 +1352,9 @@ async function proveEmbeddedApp(consumerRoot) {
       } finally {
         await server.stop();
       }
+    } finally {
+      await registry.close();
     }
-  } finally {
-    await registry.close();
   }
   console.log('Packed React Vite host passed');
 }

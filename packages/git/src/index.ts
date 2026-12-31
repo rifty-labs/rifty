@@ -89,6 +89,7 @@ export type {
   CloneArgs,
   DiffChange,
   DiffEntry,
+  DiffByteHunk,
   DiffHunk,
   DiffInput,
   DiffPaths,

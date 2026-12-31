@@ -17,6 +17,7 @@ import { isIP } from '@riftydev/io/internal';
 import { markAsUncloneable } from '../../internal/clone-marks.ts';
 import { nodeError } from '../../internal/node-validators.ts';
 import { URLConstructor } from '../../internal/posix-file-url.ts';
+import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
 import { deprecate, inspect, promisify } from '../util.ts';
 import { AF_INET, AF_INET6, AddressHandle, BlockListHandle } from './block-list.ts';
 import createNodeSockets from './generated/lib-sockets.js';
@@ -36,6 +37,7 @@ import {
   openSockets,
   owner_symbol,
   programsOwn,
+  udpOf,
 } from './udp.ts';
 
 type ErrorClass = new (...args: unknown[]) => Error;
@@ -169,11 +171,12 @@ const MODULES: Readonly<Record<string, unknown>> = {
     kDeserialize: HostSymbol('messaging_deserialize_symbol'),
   },
 };
+const UDP_WRAP = { constants: { UV_UDP_IPV6ONLY: 1, UV_UDP_REUSEPORT: 8 }, SendWrap, UDP };
 const BINDINGS: Readonly<Record<string, unknown>> = {
   block_list: { BlockList: BlockListHandle, SocketAddress: AddressHandle, AF_INET, AF_INET6 },
   constants: { os: { UV_UDP_REUSEADDR: 4 } },
   symbols: { owner_symbol },
-  udp_wrap: { constants: { UV_UDP_IPV6ONLY: 1, UV_UDP_REUSEPORT: 8 }, SendWrap, UDP },
+  udp_wrap: UDP_WRAP,
   uv: { UV_EINVAL: -22 },
 };
 
@@ -194,9 +197,26 @@ function isImplicit(options: unknown): boolean {
 export const nodeSockets = {
   BlockList: node.BlockList,
   SocketAddress: node.SocketAddress,
-  /** `node:dgram`, made as it is first loaded. */
-  dgram() {
-    const dgram = node.dgram();
+  /**
+   * `node:dgram`, made as it is first loaded. A same-realm child's is Node's file run anew: its sockets,
+   * their callbacks and their `dns` are the child's whatever process is active (after an await, B10).
+   */
+  dgram(child?: { process: object; load(id: string): unknown }) {
+    const owner = child && sameRealmCallbacks(child.process);
+    const dgram = (
+      child
+        ? createNodeSockets(
+            primordials,
+            (id) => MODULES[id] ?? child.load(id),
+            (id) => (id === 'udp_wrap' ? { ...UDP_WRAP, UDP: udpOf(owner) } : BINDINGS[id]),
+            child.process,
+            {
+              'internal/blocklist': { BlockList: node.BlockList },
+              'internal/socketaddress': { SocketAddress: node.SocketAddress },
+            },
+          )
+        : node
+    ).dgram();
     const { prototype } = dgram.Socket;
     const { bind } = prototype;
     prototype.bind = function (this: object, port: unknown, address: unknown) {

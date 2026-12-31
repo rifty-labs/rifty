@@ -2,9 +2,25 @@
  * Editor tab strip (ADR-0075). Presentational: editor tabs render a dirty dot +
  * close affordance; state lives in {@link ./editor-tab-state.ts}.
  */
-import { For, Show } from 'solid-js';
+import { For, Show, createMemo } from 'solid-js';
 import type { EditorTab } from '../glue/editor-tabs.ts';
+import { fileCategory } from '../glue/file-tree.ts';
+import { adjacentTab, followActiveTab } from './active-tab.ts';
 import { Icon } from './icons.tsx';
+
+function fileLabel(tab: EditorTab) {
+  const { title } = tab;
+  const dot = title.lastIndexOf('.');
+  if (tab.kind !== 'file' || dot <= title.lastIndexOf('/') + 1) return title;
+  return (
+    <>
+      {title.slice(0, dot)}
+      <span class="rf-tab__extension" data-cat={fileCategory(title)}>
+        {title.slice(dot)}
+      </span>
+    </>
+  );
+}
 
 export function EditorTabs(props: {
   tabs: EditorTab[];
@@ -15,31 +31,64 @@ export function EditorTabs(props: {
   onOpenPreviewTab?(): void;
   persistenceAtRisk?: boolean;
 }) {
-  const canOpenPreview = () => Boolean(props.previewUrl && props.onOpenPreviewTab);
   const persistenceAtRisk = (tab: EditorTab): boolean =>
     tab.kind === 'file' && props.persistenceAtRisk === true;
+  const repeated = createMemo(() => {
+    const names = new Set<string>();
+    const duplicates = new Set<string>();
+    for (const tab of props.tabs) {
+      if (names.has(tab.title)) duplicates.add(tab.title);
+      names.add(tab.title);
+    }
+    return duplicates;
+  });
+  const tabName = (tab: EditorTab) =>
+    repeated().has(tab.title) ? `${tab.title} · ${tab.path}` : tab.title;
+
+  function navigate(event: KeyboardEvent & { currentTarget: HTMLDivElement }, index: number) {
+    if (event.target !== event.currentTarget) return;
+    const next =
+      event.key === 'Enter' || event.key === ' '
+        ? index
+        : adjacentTab(event.key, index, props.tabs.length);
+    if (next === undefined) return;
+    event.preventDefault();
+    const tab = props.tabs[next];
+    const strip = event.currentTarget.parentElement;
+    if (tab) props.onSelect(tab.id);
+    strip?.querySelector<HTMLElement>('[aria-selected=true]')?.focus();
+  }
 
   return (
     <div class="rf-tabsbar">
-      <div class="rf-tabs" role="tablist" aria-label="Open editors">
+      <div
+        class="rf-tabs"
+        ref={(el) =>
+          followActiveTab(
+            el,
+            () => props.activeId,
+            () => props.tabs.length,
+          )
+        }
+        role="tablist"
+        aria-label="Open editors"
+      >
         <For each={props.tabs}>
-          {(tab) => (
+          {(tab, index) => (
             <div
               class="rf-tab"
               role="tab"
-              tabIndex={0}
+              tabIndex={props.activeId === tab.id ? 0 : -1}
               data-tab={tab.kind}
+              title={tab.path}
               data-active={props.activeId === tab.id}
               data-dirty={tab.dirty}
               data-persistence-risk={persistenceAtRisk(tab)}
+              aria-label={tabName(tab)}
+              aria-describedby={persistenceAtRisk(tab) ? `rf-tab-risk-${index()}` : undefined}
               aria-selected={props.activeId === tab.id}
               onClick={() => props.onSelect(tab.id)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  props.onSelect(tab.id);
-                }
-              }}
+              onKeyDown={(e) => navigate(e, index())}
               onAuxClick={(e) => {
                 // Middle-click closes editor tabs (VSCode parity).
                 if (e.button === 1) {
@@ -51,6 +100,7 @@ export function EditorTabs(props: {
               <span class="rf-tab__dot" data-dirty={tab.dirty} aria-hidden="true" />
               <Show when={persistenceAtRisk(tab)}>
                 <span
+                  id={`rf-tab-risk-${index()}`}
                   class="rf-tab__persistence-risk"
                   aria-label="Workspace persistence at risk"
                   title="Workspace persistence failed; retry before closing this tab"
@@ -58,23 +108,45 @@ export function EditorTabs(props: {
                   !
                 </span>
               </Show>
-              <span class="rf-tab__label">{tab.title}</span>
+              <span class="rf-tab__label">{fileLabel(tab)}</span>
               <button
                 type="button"
                 class="rf-tab__close"
-                aria-label={`Close ${tab.title}`}
+                tabIndex={props.activeId === tab.id ? 0 : -1}
+                aria-label={`Close ${tabName(tab)}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   props.onClose(tab.id);
                 }}
               >
-                ✕
+                <Icon name="x" size={14} />
               </button>
             </div>
           )}
         </For>
       </div>
-      {canOpenPreview() && (
+      <Show when={props.tabs.length > 1}>
+        <span class="rf-switcher" title={`All ${props.tabs.length} tabs`}>
+          <select
+            aria-label="Switch editor"
+            onChange={(e) => props.onSelect(e.currentTarget.value)}
+          >
+            <For each={props.tabs}>
+              {(tab) => (
+                <option value={tab.id} selected={tab.id === props.activeId} title={tab.path}>
+                  {tabName(tab)}
+                </option>
+              )}
+            </For>
+          </select>
+          <span aria-hidden="true">
+            <span class="rf-switcher__kind">All </span>
+            {props.tabs.length} tabs
+          </span>
+          <Icon name="chevron-down" class="rf-switcher__arrow" size={13} />
+        </span>
+      </Show>
+      <Show when={props.previewUrl && props.onOpenPreviewTab}>
         <div class="rf-tabs__actions">
           <button
             type="button"
@@ -87,7 +159,7 @@ export function EditorTabs(props: {
             <span>Preview</span>
           </button>
         </div>
-      )}
+      </Show>
     </div>
   );
 }

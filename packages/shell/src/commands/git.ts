@@ -10,7 +10,7 @@ import {
   pathspecMatch,
   requireSupportedStatusEntries,
 } from '@riftydev/git';
-import { NotImplementedError } from '@riftydev/io';
+import { Buffer, NotImplementedError } from '@riftydev/io';
 import type { VfsMutationIntent } from '@riftydev/vfs';
 import {
   asyncVfs,
@@ -93,6 +93,7 @@ import {
   type PatchFile,
   applyHunks,
   assertWhitespace,
+  fileText,
   readPatch,
 } from './_git-patch.ts';
 import { doRevParse } from './_git-rev-parse.ts';
@@ -617,7 +618,7 @@ async function doShow(
   try {
     const object = await g.show(rev);
     if (object.type === 'blob') {
-      ctx.stdout.write(new TextDecoder().decode(object.content));
+      ctx.stdout.write(object.content);
     } else if (object.type === 'commit') {
       await writeEntries([object.commit], await prettyFor(g, parseLog([], 'medium'), ctx), ctx);
       if (object.diff.length > 0 && object.commit.parents.length <= 1) ctx.stdout.write('\n');
@@ -969,23 +970,14 @@ function parseApply(args: string[]): ApplySource {
   return patchFile === '-' ? { kind: 'stdin' } : { kind: 'file', path: patchFile };
 }
 
-/** Kept to the byte, or refused: what is not UTF-8 would be written back as another text. */
-function patchableText(bytes: Uint8Array): string {
-  if (bytes.subarray(0, 8000).includes(0)) throw new NotImplementedError('git.apply.binary');
-  try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  } catch {
-    throw new NotImplementedError('git.apply.encoding');
-  }
-}
-
 type ApplyAction =
   | { kind: 'delete'; filepath: string }
-  | { kind: 'write'; filepath: string; content: string; exec: boolean };
+  | { kind: 'write'; filepath: string; content: Uint8Array; exec: boolean };
 
-async function planApply(vfs: Vfs, root: string, files: PatchFile[]): Promise<ApplyAction[]> {
+async function planApply(g: Git, vfs: Vfs, root: string, files: PatchFile[]) {
   const seen = new Set<string>();
   const actions: ApplyAction[] = [];
+  const ends = await g.lineEnds();
   for (const file of files) {
     if (file.hunks.length === 0 && file.oldPath !== null && file.newPath !== null)
       throw new NotImplementedError('git.apply.mode');
@@ -1003,13 +995,19 @@ async function planApply(vfs: Vfs, root: string, files: PatchFile[]): Promise<Ap
       throw new ApplyPathFailure(`${target}: already exists in working directory`);
     if (file.oldPath !== null && !exists)
       throw new ApplyPathFailure(`${target}: No such file or directory`);
-    const currentBytes = exists ? await vfs.readFile(abs) : new Uint8Array();
-    const next = applyHunks(patchableText(currentBytes), file.hunks, target);
+    const raw = exists ? await vfs.readFile(abs) : new Uint8Array();
+    // A patch that says CRLF itself is meant for the file as it is.
+    const says = file.hunks.some((h) => h.lines.some((l) => l.op !== '+' && l.text.endsWith('\r')));
+    const bytes = says || !ends ? raw : await ends.toGit(target, raw);
+    const next = applyHunks(fileText(bytes), file.hunks, target);
     if (file.newPath === null) {
       if (next !== '') throw new ApplyPatchFailure(target, file.hunks[0]?.oldStart ?? 0);
       actions.push({ kind: 'delete', filepath: target });
     } else {
-      actions.push({ kind: 'write', filepath: target, content: next, exec: file.exec === true });
+      // A copy: the file keeps the array, and that of a Buffer is shared.
+      const blob = new Uint8Array(Buffer.from(next, 'latin1'));
+      const content = ends ? await ends.toWorktree(target, blob) : blob;
+      actions.push({ kind: 'write', filepath: target, content, exec: file.exec === true });
     }
   }
   return actions;
@@ -1029,7 +1027,7 @@ async function readApplySource(
   vfs: Vfs,
   ctx: CommandContext,
   source: ApplySource,
-): Promise<string> {
+): Promise<Uint8Array> {
   if (source.kind === 'file') {
     if (source.path === '') {
       throw new ApplyPathFailure("can't open patch '': No such file or directory", 128);
@@ -1037,10 +1035,10 @@ async function readApplySource(
     const path = isAbsolute(source.path)
       ? normalizePath(source.path)
       : normalizePath(joinPath(ctx.cwd, source.path));
-    return patchableText(await vfs.readFile(path));
+    return vfs.readFile(path);
   }
   if (ctx.stdin === undefined) throw new NotImplementedError('git.apply.stdin');
-  return patchableText(await readAllStdin(ctx));
+  return readAllStdin(ctx);
 }
 
 async function doApply(
@@ -1056,7 +1054,7 @@ async function doApply(
     assertWhitespace(await g.getConfig('apply.whitespace'));
     const patch = await readApplySource(vfs, ctx, source);
     const files = readPatch(patch, repoRelativeCwd(root, ctx.cwd));
-    const actions = await planApply(vfs, root, files);
+    const actions = await planApply(g, vfs, root, files);
     if (ctx.assertPortablePaths) {
       const fs = commandFileSystem(ctx);
       await ctx.assertPortablePaths(
@@ -1073,7 +1071,7 @@ async function doApply(
         const error = await unlinkTracked(files, action.filepath, false);
         if (error) throw new ApplyPathFailure(`${action.filepath}: ${error}`);
       } else {
-        await writeRepoFile(vfs, root, action.filepath, new TextEncoder().encode(action.content));
+        await writeRepoFile(vfs, root, action.filepath, action.content);
         if (action.exec) await vfs.chmod(joinPath(root, action.filepath), 0o755);
       }
     }
