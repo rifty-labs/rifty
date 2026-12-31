@@ -10,8 +10,8 @@ code: [packages/shell/src/commands/_git-patch.ts, packages/shell/tests/git-apply
 
 ## Context
 
-Found by the random broken-patch run of A21 (`git-apply-generated.integration.test.ts`,
-`PATCHES=2000`: seeds 242, 253, 267, 793, 1502 put a byte wrong in an `index` line). `sectionsOf`
+Found by the random broken-patch run of A21 (`git-apply-generated.integration.test.ts`: a byte put
+wrong in an `index` line). `sectionsOf`
 takes every `index ` line as one it does not read (`unread`). git 2.53.0 parses its mode. Probe
 (scratch repo, file `x` = `a\n` mode 644, patch `diff --git a/x b/x` / `index 7898192..6178079 <mode>`
 / `-a` `+b`):

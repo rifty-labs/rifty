@@ -31,6 +31,8 @@ interface Section extends PatchFile {
   named?: boolean;
   /** The names as they stand in a patch of `diff -u`. */
   typed?: string[];
+  /** After a `diff --git` line alone: below a directory git takes its names in ways not followed here. */
+  stray?: boolean;
   /** `rename from`, `rename to`. */
   moved?: string[];
   /** What rifty does not apply. Of a file outside of the directory it does not matter. */
@@ -97,10 +99,13 @@ function namedTwice(line: string): string | null {
   return null;
 }
 
-/** `lines` from `at`, a `@@` line; the hunk ends where its counts say. */
-function readHunk(lines: readonly string[], at: number): PatchHunk | string {
+/**
+ * `lines` from `at`, a `@@` line; the hunk ends where its counts say, `last` is its last line. git stops
+ * at one that does not count up, whose ever it is.
+ */
+function readHunk(lines: readonly string[], at: number) {
   const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(lines[at] ?? '');
-  if (!match) return 'corrupt';
+  if (!match) throw refusal('corrupt');
   const hunk: PatchHunk = {
     oldStart: Number(match[1]),
     oldLines: Number(match[2] ?? 1),
@@ -110,22 +115,23 @@ function readHunk(lines: readonly string[], at: number): PatchHunk | string {
   };
   let [old, now] = [0, 0];
   let noNewline = false;
-  for (let i = at + 1; old < hunk.oldLines || now < hunk.newLines; i++) {
-    const line = lines[i] ?? '';
+  let last = at;
+  while (old < hunk.oldLines || now < hunk.newLines) {
+    const line = lines[++last] ?? '';
     const op = line[0];
-    if (op === '\\') {
+    if (hunk.lines.length > 0 && /^\\ .{9}/.test(line)) {
       noNewline = true;
       continue;
     }
-    if (op !== ' ' && op !== '-' && op !== '+') return 'corrupt';
+    if (op !== ' ' && op !== '-' && op !== '+') throw refusal('corrupt');
     if (op !== '+') old++;
     if (op !== '-') now++;
-    if (old > hunk.oldLines || now > hunk.newLines) return 'corrupt';
+    if (old > hunk.oldLines || now > hunk.newLines) throw refusal('corrupt');
     hunk.lines.push({ op, text: line.slice(1) });
   }
   // Nor does git take one that changes nothing.
-  if (hunk.lines.every(({ op }) => op === ' ')) return 'corrupt';
-  return noNewline ? 'no-newline' : hunk;
+  if (hunk.lines.every(({ op }) => op === ' ')) throw refusal('corrupt');
+  return { hunk, last, noNewline };
 }
 
 function sectionsOf(text: string): Section[] {
@@ -135,24 +141,25 @@ function sectionsOf(text: string): Section[] {
   const cut = lines.pop() as string;
   const blank = (line: string) => line === '' || line === '\r';
   // Header lines rifty does not read.
-  const unread = /^(index |(dis)?similarity index )/;
+  const unread = /^(index |(dis)?similarity index |old mode \d+\r?$)/;
   const sections: Section[] = [];
   let current: Section | undefined;
-  // git ends a patch at a blank line. What follows, up to the next patch, it does not read; but a
-  // hunk there stops them all.
+  // git ends a patch at a blank line, and at one it does not know. What follows, up to the next patch, it
+  // does not read; but a hunk there stops them all.
   let ended = false;
   // A `diff --git` line with no header line after it is no patch. One without its names stops them
   // all, unless less than 6 bytes follow it, which git does not read.
   let lone = -1;
+  // git keeps its names for the next patch: they stop another `diff --git` and a new file of `diff -u`.
+  let stray: string | undefined;
   const drop = () => {
     if (lone < 0) return;
-    const { head } = sections.pop() as Section;
-    const rest = new TextEncoder().encode([...lines.slice(lone + 1), cut].join('\n'));
-    if (rest.length >= 6 && namedTwice(head as string) === null) throw refusal('path');
+    stray = sections.pop()?.head as string;
+    const few = /^\p{ASCII}{0,5}$/u.test([...lines.slice(lone + 1), cut].join('\n'));
+    if (!few && namedTwice(stray) === null) throw refusal('path');
     [current, lone, ended] = [sections.at(-1), -1, true];
   };
   const start = (head?: string): Section => {
-    drop();
     current = { oldPath: null, newPath: null, hunks: [], ...(head === undefined ? {} : { head }) };
     sections.push(current);
     ended = false;
@@ -166,6 +173,8 @@ function sectionsOf(text: string): Section[] {
       continue;
     }
     if (line.startsWith('diff --git ')) {
+      drop();
+      if (stray !== undefined) throw refusal('format');
       start(line);
       lone = i;
       continue;
@@ -175,16 +184,20 @@ function sectionsOf(text: string): Section[] {
     const names =
       line.startsWith('--- ') &&
       lines[i + 1]?.startsWith('+++ ') &&
-      ((!current?.named && !ended) || lines[i + 2]?.startsWith('@@ '));
+      ((!current?.named && !ended) || (lines[i + 2] ?? cut).startsWith('@@ -'));
     if (names) {
       // A patch in the text of what could not be read, or another file: not to be told apart.
-      if (current?.named && current.refused !== undefined) throw refusal(current.refused);
-      const file: Section = !current || current.named || ended ? start() : current;
+      if (current?.refused !== undefined && (current.named || ended))
+        throw refusal(current.refused);
+      const file: Section = !current || current.named || ended ? start(stray) : current;
       file.named = true;
       const plain = file.head === undefined;
       file.newPath = nameOf((lines[++i] as string).slice(4), plain);
       // git takes no name without a directory for a deletion.
       file.oldPath = nameOf(line.slice(4), plain, plain && file.newPath !== null);
+      if (stray !== undefined && file.oldPath === null) throw refusal('format');
+      file.stray = stray !== undefined;
+      stray = undefined;
       if (plain)
         file.typed = [line, lines[i] as string]
           .map((each) => each.slice(4))
@@ -195,40 +208,42 @@ function sectionsOf(text: string): Section[] {
       if (line.startsWith('@@ -')) throw refusal('corrupt');
       continue;
     }
-    if (current?.refused !== undefined) continue;
     if (!current) throw refusal('format');
     if (line.startsWith('@@ ') && current.named) {
-      const hunk = readHunk(lines, i);
-      if (typeof hunk === 'string') current.refused = hunk;
-      else {
-        current.hunks.push(hunk);
-        i += hunk.lines.length;
-      }
+      const { hunk, last, noNewline } = readHunk(lines, i);
+      current.hunks.push(hunk);
+      if (noNewline) current.refused ??= 'no-newline';
+      i = last;
       continue;
     }
+    // A name without the other one: git finds none for the file.
+    if (line.startsWith('--- ') && !current.named && !current.sole && !current.moved)
+      throw refusal('format');
     const sole = /^(new|deleted) file mode (\d+)\r?$/.exec(line);
     const moved = /^(rename|copy) (?:from|to) (.*?)\r?$/.exec(line);
     if (sole) {
       current.sole = sole[1] as 'new' | 'deleted';
       if (sole[1] === 'new' && sole[2] === '100755') current.exec = true;
       // A link, a submodule.
-      if (!/^100(644|755)$/.test(sole[2] as string)) current.refused = 'mode';
+      if (!/^100(644|755)$/.test(sole[2] as string)) current.refused ??= 'mode';
     } else if (moved) {
       if (moved[2]?.startsWith('"')) throw refusal('path');
       current.moved = [...(current.moved ?? []), moved[2] as string];
-      if (/^(rename|copy) to /.test(line)) current.refused = moved[1] as string;
-    } else if (/^(old|new) mode /.test(line)) current.refused = 'mode';
-    else if (/^(Binary files |GIT binary patch)/.test(line)) current.refused = 'binary';
-    else if (line.startsWith('\\')) current.refused = 'no-newline';
-    else if (!unread.test(line)) current.refused = 'format';
+      if (/^(rename|copy) to /.test(line)) current.refused ??= moved[1] as string;
+    } else if (line.startsWith('new mode ')) current.refused ??= 'mode';
+    else if (/^(Binary files |GIT binary patch)/.test(line)) current.refused ??= 'binary';
+    else if (line.startsWith('\\') && current.hunks.length > 0) current.refused ??= 'no-newline';
+    else if (!unread.test(line)) {
+      current.refused ??= 'format';
+      ended = true;
+    }
   }
   drop();
-  // A line cut short after a header or a hunk: git stops at a hunk header, skips any other line that
-  // rifty does not skip.
+  // A line cut short: git stops at a hunk header, skips any other line that rifty does not skip.
+  if (cut.startsWith('@@ -')) throw refusal('corrupt');
   if (!ended && !blank(cut) && !unread.test(cut) && !cut.startsWith('diff --git ')) {
     if (!current) throw refusal('format');
-    if (cut.startsWith('@@ -')) throw refusal('corrupt');
-    current.refused ??= cut.startsWith('\\') ? 'no-newline' : 'format';
+    current.refused ??= cut.startsWith('\\') && current.hunks.length > 0 ? 'no-newline' : 'format';
   }
   return sections;
 }
@@ -278,14 +293,15 @@ export function readPatch(text: string, directory: string): PatchFile[] {
       file.oldPath &&= `${directory}/${file.oldPath}`;
       file.newPath &&= `${directory}/${file.newPath}`;
     }
-    if (file.named && file.hunks.length === 0 && file.refused === undefined)
-      throw refusal('format');
+    // git stops at a patch that changes nothing, and at what is wrong in a file it leaves out.
+    const changes = file.hunks.length > 0 || file.sole || file.moved?.[1];
+    if (!changes && (file.refused ?? 'format') === 'format') throw refusal('format');
     const names = file.moved ?? [file.oldPath, file.newPath];
     if (names.every((name) => name === null)) throw refusal('path');
-    // git stops at a hunk that does not count up, whose ever it is.
-    if (file.refused === 'corrupt') throw refusal('corrupt');
     if (!names.some((name) => name !== null && below(name))) continue;
     if (file.refused !== undefined) throw refusal(file.refused);
+    if ((file.named && file.hunks.length === 0) || (file.stray && directory !== ''))
+      throw refusal('format');
     files.push(file);
   }
   return files;
