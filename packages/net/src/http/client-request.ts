@@ -133,6 +133,8 @@ export class ClientRequest extends EventEmitter {
   #wrote = false;
   /** Node's `_contentLength`: the whole body, given to `end()` before the head was rendered. */
   #length: number | undefined;
+  /** The `Content-Length` of a head the program cleared: Node's message still has it. */
+  #told: number | undefined;
   #framing: [string, string][] = [];
   /** The head for Node's own rendering, on a socket of the program's. */
   #head!: ReturnType<CarriedRequest['head']>;
@@ -141,7 +143,7 @@ export class ClientRequest extends EventEmitter {
   /** The first of `#calls` the platform's exchange cannot do. */
   #refusal: Error | undefined;
   /** Its exchange over a socket of the program's own. */
-  #own: OwnSocketExchange | null = null;
+  #own: (OwnSocketExchange & { _header?: unknown }) | null = null;
   /** `#own` goes over the platform's socket to a host outside: fetch owns that connection. */
   #outside = false;
   #sent = false;
@@ -187,7 +189,13 @@ export class ClientRequest extends EventEmitter {
       // Node renders array (raw-pair) headers at once: sent, none to introspect, no Host added.
       rewriteForProxiedHttp(this, init.agent.options);
       this.#calls?.push(['_implicitHeader']);
-      this.#render(rawHeaderPairs(init.headers, this.#unique), init.headers);
+      const raw = rawHeaderPairs(init.headers, this.#unique);
+      const keeps = raw.some(
+        ([name, value]) => /^connection$/i.test(name) && !/(?:^|\W)close(?:$|\W)/i.test(value),
+      );
+      this.#render(raw, init.headers);
+      // `matchHeader`: before the agent has the request, it may say otherwise.
+      if (keeps) this.shouldKeepAlive = true;
     } else {
       const headers = init.headers as Record<string, unknown> | null | undefined;
       if (headers) for (const key of Object.keys(headers)) this.#headers.set(key, headers[key]);
@@ -303,7 +311,7 @@ export class ClientRequest extends EventEmitter {
           options: this.#options,
           removed: this.#removed,
           head: () => {
-            this.#renderHeaders();
+            if (this.#wire === null) this._implicitHeader();
             return this.#head;
           },
         },
@@ -319,24 +327,26 @@ export class ClientRequest extends EventEmitter {
     this.#body.drop();
   }
 
-  /** Node's: the head as rendered, else falsy (`null` at first). */
-  get _header(): string | null {
-    return this.#header;
+  /** Node's: the head as rendered, else falsy (`null` at first). Over the program's own socket Node's message has it. */
+  get _header(): unknown {
+    return this.#own ? this.#own._header : this.#header;
   }
 
   /** Cleared, the next render takes the headers as they are then (http-cookie-agent after a raw array). */
   set _header(value: unknown) {
-    if (value || this.#own)
+    if (value)
       throw new NotImplementedError(
         'http.ClientRequest._header',
-        value
-          ? 'a head of the program’s own: rifty renders the request head into the transport'
-          : 'over a socket of the program’s own, Node’s message holds the head',
+        'a head of the program’s own: rifty renders the request head into the transport',
       );
     this.#header = value as null;
     this.#headers.sent = false;
+    if (this.#own) this.#own._header = value;
     // Gone out (Node: in `outputData`): the head stays, a second render refuses.
-    if (this.#sent || this.#wrote) return;
+    else if (this.#sent || this.#wrote) return;
+    // `matchHeader`: the length the first render read stays.
+    for (const [name, told] of this.#wire ?? [])
+      if (/^content-length$/i.test(name)) this.#told = Number(told);
     this.#wire = null;
     this.#calls = this.#calls?.filter(([method]) => method !== '_implicitHeader') ?? null;
   }
@@ -344,7 +354,7 @@ export class ClientRequest extends EventEmitter {
   /** An agent may put its own in place, to add a header last. A proxy's renders a second time, for an `outputData` rifty has not. */
   _implicitHeader(): void {
     // `_http_client.js:493`
-    if (this.#header) throw headersSent('render');
+    if (this._header) throw headersSent('render');
     this.#calls?.push(['_implicitHeader']);
     if (this.#wire !== null)
       throw new NotImplementedError(
@@ -358,12 +368,13 @@ export class ClientRequest extends EventEmitter {
   #render(wire: [string, string][], given: unknown): void {
     this.#line = [this.method, String(this.path)];
     this.#wire = this.#withConnection(wire);
-    this.#framing = framing(wire, this.method, this.#removed, this.#length);
+    this.#framing = framing(wire, this.method, this.#removed, this.#length ?? this.#told);
     this.#held.chunked = sendsChunks(wire, this.method);
     this.#body.length = Number(wire.find(([name]) => /^content-length$/i.test(name))?.[1]);
     this.#head = [
       `${this.#line[0]} ${this.#line[1]} HTTP/1.1\r\n`,
-      snapshot(given),
+      // Its message on a socket of the program's own did not see the head that told the length.
+      this.#told === undefined ? snapshot(given) : [...this.#wire, ...this.#framing],
       this.shouldKeepAlive,
     ];
     // Loops, not `join`: a program may have replaced `Array.prototype` members.
@@ -671,8 +682,9 @@ export class ClientRequest extends EventEmitter {
     }
   }
 
+  /** Node's `if (!this._header)`: a head cleared after it went out refuses here. */
   #renderHeaders(): void {
-    if (this.#wire === null) this._implicitHeader();
+    if (!this.#header) this._implicitHeader();
   }
 
   /** `_http_outgoing.js:484`: a request says whether its connection stays. */
