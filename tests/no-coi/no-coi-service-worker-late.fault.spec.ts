@@ -221,10 +221,17 @@ test("[fault: silent-peer] a late answer: the sandbox tells the parts of the ser
       site.answer();
       await answered(page, 'sandbox');
       if (script === FAILING_SW)
-        await page.waitForFunction(async () => {
-          const registration = await navigator.serviceWorker.getRegistration('/');
-          return registration?.installing === null && registration.waiting === null;
-        });
+        await expect
+          .poll(() =>
+            page.evaluate(async () => {
+              const registration = await navigator.serviceWorker.getRegistration('/');
+              const { installing, waiting, active } = registration as ServiceWorkerRegistration;
+              return [installing, waiting, active].map(
+                (worker) => worker && `${new URL(worker.scriptURL).pathname}:${worker.state}`,
+              );
+            }),
+          )
+          .toEqual([null, null, '/sw.js:activated']);
       const told = await preview(page, 'sandbox');
       const asked = await page.evaluate(() => (globalThis as Opened).asked);
       await page.evaluate(() => (globalThis as Opened).opened.sandbox?.dispose());

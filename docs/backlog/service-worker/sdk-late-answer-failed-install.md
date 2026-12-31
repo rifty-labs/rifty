@@ -40,7 +40,11 @@ without preview routing, then `/sw.js`, the first sandbox refuses until `restart
 #2191 its preview loaded. A sandbox opened in time refuses there too, on `main` as well: its child bridge keeps the
 parts it read at the open. The step below does not change this one.
 
+A `createSandbox` without `toolchain` gets the same warning, though it has no `restart()`; the one at the 30 s names it
+there too, on `main` as well.
+
 ## Next
 
-RED first: a page in the real-clock row of `tests/no-coi/no-coi-service-worker-late.fault.spec.ts`. Then `partsOf`
-waits for the end of the new worker's `install` and, when that worker is `redundant`, reads `registration.active`.
+RED first: `besideRoutingFailed` in the real-clock row of `tests/no-coi/no-coi-service-worker-late.fault.spec.ts`
+expects `working`, `started` and no late warning. Then `partsOf` waits for the end of the new worker's `install` and,
+when that worker is `redundant`, reads `registration.active`.
