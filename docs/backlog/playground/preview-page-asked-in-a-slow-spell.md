@@ -19,12 +19,14 @@ Lost time, seconds from `listen` to the page (a GET's time depends only on when 
 
 | server | before H07 | now |
 |---|---|---|
-| 95 s for GETs of the first 102 s, then 3 s | 111 | 190 |
+| 95 s for GETs of the first 102 s, then 3 s | 111.2 | 190 |
 | 50 s for GETs of the first 60 s, then at once | 61.6 | 100 |
 | 30 s for GETs of the first 40 s, then at once: a render with a 30 s timeout to an API that is up at 40 s | 44 | 60 |
-| worst of 440 such servers (85 later than before): 120 s for the first 125 s, then at once | 154 | 240 |
+| 120 s for GETs of the first 125 s, then at once: the worst with the slow spell in 5 s steps (85 of 440 later than before) | 154 | 240 |
+| 150 s for GETs of the first 151 s, then at once: the worst in 1 s steps, GETs up to 150 s (1654 of 9000 later) | 154 | 300 |
 
-Never over twice the time of one GET, which is what a server that stays slow takes. Meanwhile the panel says
+The loss is always less than the time of one GET: the page never takes over twice that, which is what a server
+that stays slow takes. Meanwhile the panel says
 "The page has not loaded yet" and offers Reload. No real project that does this is known.
 
 Not this: a long first build. GETs that came during a warm-up and are answered at its end, long after it or
@@ -32,7 +34,7 @@ never, with GETs after it answered at once: 360 such servers, none later than be
 
 The numbers are the real `runPreviewWarmup` of both versions on a manual clock; the first two rows were seen in
 Chromium too. The third row is pinned in `preview-warmup-slow-server.test.ts` ("a render with a 30 s timeout to an
-API that is up at 40 s"): a repair turns that row's 60 s back into 44.
+API that is up at 40 s"): a repair turns that row's 60 s into about 44.
 
 ## Reproduce
 
@@ -56,12 +58,12 @@ anew. About 18 lines in the commit loop. Manual clock:
 
 | server | now: page, GETs, server busy till | with it |
 |---|---|---|
-| 95 s for the first 102 s, then 3 s | 190 | 109.8 |
-| 50 s for the first 60 s, then at once | 100 | 63.6 |
+| 95 s for the first 102 s, then 3 s | 190 s, 23, 190 s | 109.8 s, 27, 194.4 s |
+| 50 s for the first 60 s, then at once | 100 s, 13, 100 s | 63.6 s, 17, 108.8 s |
 | 20 s always | 40 s, 6, 40 s | 40 s, 10, 57.6 s |
 | 95 s always | 190 s, 23, 190 s | 190 s, 44, 282.4 s |
 | one GET at a time, 5 s each | 15 s, 3, 15 s | 15 s, 5, 25 s |
 | one GET at a time, 9 s each | 36 s, 4, 36 s | 36 s, 10, 90 s |
 
-Up to twice the GETs for a server that is always slow, the case H07 is about; one that renders a GET at a time
-makes the page's scripts and styles wait behind the extra probes. It also ends "probe, then navigate".
+About twice the GETs for a server that is always slow, the case H07 is about, and 2.5 times for one that renders
+a GET at a time in 9 s: the page's scripts and styles wait behind the extra probes there. It also ends "probe, then navigate".
