@@ -721,6 +721,11 @@ describe('re-roll by push (I5)', () => {
     const a25 = draftJobs(10, 'failure');
     const r25 = run(25, [...a25, ...rerun(a25, 60)]);
     run(25, ciJobs(90));
+    // #26: close/reopen, then a re-run by hand of the first run red again, then the ready mark
+    pr(26, 'p1');
+    const a26 = draftJobs(10, 'failure');
+    const r26 = run(26, [...a26, ...rerun(a26, 60, 'failure')]);
+    const n26 = [run(26, draftJobs(50)), run(26, ciJobs(120))];
     const { details } = inv(await report(w), 'I5');
     expect(
       details.map((d) => d.split(' — ')[0]).filter((d) => /^(re-roll|next run)/.test(d)),
@@ -728,8 +733,10 @@ describe('re-roll by push (I5)', () => {
       `re-roll: run ${r23.id} attempt 3`,
       `re-roll: run ${r24.id} attempt 3`,
       `re-roll: run ${r25.id} attempt 2`,
+      `re-roll: run ${r26.id} attempt 2`,
       `next run, no own change: #21 run ${r21.id} → ${n21.id}`,
       `next run, no own change: #22 run ${r22.id} → ${n22.id}`,
+      ...n26.map((n) => `next run, no own change: #26 run ${r26.id} → ${n.id}`),
     ]);
   });
 });
