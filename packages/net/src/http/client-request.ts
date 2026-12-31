@@ -242,6 +242,7 @@ export class ClientRequest extends EventEmitter {
     socket.signal.addEventListener('abort', gone, { once: true });
     this.#minted = socket;
     this.#tls = tls;
+    if (!supplied && !refusal && socket instanceof TlsExchange) socket.secures();
     // A refused exchange returned unused before assignment cannot be kept alive.
     if (refusal) socket.once('free', () => socket.destroy());
     else if (timeout) socket.setTimeout(timeout);
@@ -671,6 +672,8 @@ export class ClientRequest extends EventEmitter {
     // The exchange goes out once the socket has connected (`#connect`).
     if (socket.sought) await socket.sought;
     await new Promise<void>((go) => loopTask(go));
+    // Under a tracer's `connect` the handshake is a turn later still, and an answer must find it over.
+    if (Reflect.get(socket, 'secureConnecting')) await new Promise<void>((go) => loopTask(go));
     if (socket.destroyed) return;
     const [method, target] = this.#line;
     let result: TransportResult;

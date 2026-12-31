@@ -134,12 +134,17 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
     res.end(req.url);
   });
   const proxy = http();
+  const other = makeCa('nobody trusts');
+  let stranger: Server | undefined;
   try {
     const host = Object.values(networkInterfaces())
       .flat()
       .find((i) => i?.family === 'IPv4' && !i.internal)?.address;
     if (!host) throw Error('need non-loopback IPv4 for direct fetch');
     const direct = `http://${host}:${await listen(custom, host)}`;
+    const its = other.leaf([host]);
+    stranger = https({ key: its.keyPem, cert: its.certPem }, (_req, res) => res.end());
+    const untrusted = `https://${host}:${await listen(stranger, host)}`;
     const files = workspace(dir);
     const port = await listen(origin);
     const base = `https://localhost:${port}`;
@@ -149,7 +154,7 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
     writeFileSync(pem, ca.certPem);
     const { stdout } = await promisify(execFile)(
       process.execPath,
-      ['probe.cjs', base, dead, direct],
+      ['probe.cjs', base, dead, direct, untrusted],
       {
         cwd: dir,
         env: { NODE_EXTRA_CA_CERTS: pem },
@@ -205,7 +210,7 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
       return r.continue({ url: `http://127.0.0.1:${local}/${path}` });
     });
     await serveSteps(page, () => new Map([['npm', { files }]]));
-    const actual = read(await run(`${publicOrigin} ${dead} ${direct}`));
+    const actual = read(await run(`${publicOrigin} ${dead} ${direct} ${untrusted}`));
     expect(expected.reuse).toEqual([
       [200, false],
       [200, true],
@@ -214,6 +219,30 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
     expect(expected.cors).toBe('/cors');
     expect(expected.facts).toEqual([true, true, true]);
     expect(expected.redirect).toBe('/followed');
+    // Node knows the certificate from the handshake on, the browser tells by its answer: from
+    // 'secureConnect' to it, and in an error without it, both fields are refused by name. Every
+    // other cell is Node's own; a kept request's is a new socket's, as `reuse` tells.
+    type Told = Record<string, unknown[]>;
+    const [node, here] = [expected.authorized as Told, actual.authorized as Told];
+    const known = (cell: string) =>
+      /^tls\.connect, .*: (made|connect)$|, trusted: (answer|end|close)$/.test(cell) ||
+      /^(?!npm).*: (createConnection|socket)$/.test(cell);
+    expect(Object.keys(node).length).toBeGreaterThan(50);
+    expect(Object.keys(here)).toEqual(expect.arrayContaining(Object.keys(node)));
+    // Seen here and not in Node: the event ahead of an untrusted certificate's error, a kept
+    // request's own socket. Nothing else, and no event twice.
+    const more =
+      /, untrusted: (secureConnect|sent)$|^npm, untrusted: |^kept again, trusted: secureConnect$/;
+    expect(Object.keys(here).filter((cell) => !(cell in node || more.test(cell)))).toEqual([]);
+    expect(Object.keys(here).join()).not.toContain('twice');
+    const yes = [true, true, true];
+    const unanswered = [
+      'tls.TLSSocket.authorized',
+      'tls.TLSSocket.authorizationError',
+      false,
+      // Copies and keys are without the two.
+      [true, Array(2).fill([null, null, false]), yes, yes, ['secureConnecting']],
+    ];
     const refusal = (request: string) => `Not implemented: http.registry.credentials (${request})`;
     const declared: Record<string, unknown> = {
       legacy: ['http.registry.credentials', refusal('PUT /-/user/org.couchdb.user:fixture')],
@@ -237,6 +266,12 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
       lookup: 'http.Agent.lookup',
       idleLookup: 'http.Agent.lookup',
       pendingLookup: 'http.Agent.lookup',
+      authorized: Object.fromEntries(
+        Object.keys(here).map((cell) => [
+          cell,
+          known(cell) ? node[cell.replace('kept again', 'kept')] : unanswered,
+        ]),
+      ),
       facts: [
         'tls.TLSSocket.authorized',
         'tls.TLSSocket.getPeerCertificate',
@@ -283,6 +318,7 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
       s.closeAllConnections();
       s.close();
     }
+    stranger?.close();
     rmSync(dir, { recursive: true, force: true });
   }
 }

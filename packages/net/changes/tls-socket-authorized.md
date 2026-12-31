@@ -1,0 +1,9 @@
+- To a host outside the project: `authorized` of an `https` response's socket is `true` and its `authorizationError` `null`, as in Node, and of an upgraded `wss:` one: `request` with `strictSSL` works, and `yarn install` of yarn 1 (`npx yarn@1 install` on an isolated page).
+- There the socket of an `https` request is `secureConnecting` first and emits `'secureConnect'`, as in Node; before, it was connected from the start and said nothing. The browser tells that it took the certificate only by the answer: between the event and the answer, and in an error without one, `authorized` and `authorizationError` throw by name (`tls.TLSSocket.authorized`), where Node says `true`, or `false` and the reason. The same on a `tls.connect` socket.
+- A program that checks the certificate in that event (`socket.on('secureConnect', () => socket.getPeerCertificate())`) now stops with `tls.TLSSocket.getPeerCertificate`, an `uncaughtException`: the event did not come before, and the check was skipped in silence. Every method `tls.TLSSocket` adds is refused by its name (`getProtocol()`, `getSession()` and others were a `TypeError`).
+- An agent that answers from `tls.connect(options, listener)`'s listener gets its answer (`agent-base` too); the request hung.
+- `tls.connect`'s socket emits `'connect'` and `'secureConnect'` on two turns, as in Node: a program that awaited the first missed the second.
+- A request destroyed in `'secureConnect'` has its `'finish'`, the callbacks of `write()` (`EBADF`) and `end()` before its error, as in Node.
+- The socket of an `https` request, and an upgraded `wss:` one, is `encrypted`.
+- What a request writes first in `'secureConnect'` is told in the writer's async context, and without a false `EBADF` when the request is destroyed at once.
+- `tls.connect`: a write that waits for the handshake is told `ECANCELED` before `'close'`, not after.

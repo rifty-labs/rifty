@@ -63,7 +63,7 @@ export const netBuiltins: BuiltinGroup = {
       const options = connectOptions(args, true);
       if (ownTls(options)) return;
       if (hasIntent(options))
-        return theirSocket(options, true, args.at(-1)) ?? connectHttp(options, true);
+        return theirSocket(options, true, args.at(-1)) ?? connectHttp(options, true, args.at(-1));
       return Socket.open(options, true, args.at(-1));
     }, checkSecureContext);
   },

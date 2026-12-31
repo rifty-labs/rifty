@@ -11,7 +11,7 @@ class Mine extends tls.TLSSocket {}
 console.log(Object.getPrototypeOf(Mine) === tls.TLSSocket, {} instanceof tls.TLSSocket);
 const socket = new tls.TLSSocket(new PassThrough());
 console.log(socket instanceof tls.TLSSocket, socket instanceof Duplex);
-console.log(socket.encrypted, socket.authorized, socket.connecting, socket.destroyed);
+console.log(socket.encrypted, socket.authorized, socket.authorizationError, socket.connecting, socket.destroyed);
 const JSStreamSocket = socket._handle._parentWrap.constructor;
 console.log(socket._handle.constructor.name, JSStreamSocket.name, typeof JSStreamSocket);
 socket.on('close', () => {

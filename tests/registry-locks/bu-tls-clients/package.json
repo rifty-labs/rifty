@@ -1,0 +1,8 @@
+{
+  "name": "tls-clients",
+  "private": true,
+  "dependencies": {
+    "request": "2.88.2",
+    "yarn": "1.22.22"
+  }
+}

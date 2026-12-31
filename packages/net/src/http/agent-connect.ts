@@ -55,7 +55,7 @@ export function hasIntent(options?: Options): boolean {
   );
 }
 
-export function connectHttp(options: Options, tls: boolean): ClientSocket {
+export function connectHttp(options: Options, tls: boolean, listener?: unknown): ClientSocket {
   const req = options?.[kRequest];
   const target = req && transportExchange.get(req);
   const name = tls ? 'tls.connect' : 'net.connect';
@@ -84,6 +84,10 @@ export function connectHttp(options: Options, tls: boolean): ClientSocket {
   const Socket = tls ? TlsExchange : ClientSocket;
   const socket = new Socket({ host, port, protocol });
   socket[kFamily] = opts.family;
+  if (socket instanceof TlsExchange) {
+    if (typeof listener === 'function') socket.once('secureConnect', listener as () => void);
+    socket.secures();
+  }
   if (opts.timeout) socket.setTimeout(opts.timeout);
   return socket;
 }

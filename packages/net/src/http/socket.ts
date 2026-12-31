@@ -21,7 +21,7 @@ import { asyncContext, bindFrame, isIPv4, runInFrame } from '@riftydev/io/intern
 import { wholeBody } from '@riftydev/io/internal/primitives';
 import { portHolder, realmIsHeld } from '../cross-realm/realm-life.ts';
 import { type PathPeer, knockAtPath } from '../path-socket.ts';
-import { PIPE_TOOLS, connectionName, knockForBytes, systemError } from '../pipe-tools.ts';
+import { PIPE_TOOLS, connectionName, knockForBytes } from '../pipe-tools.ts';
 import type { Inflow, Pipe, PipeKnock, PipeLine } from '../pipe.ts';
 import { type PortAnswer, type PortRequest, askHandler } from '../port-exchange.ts';
 import {
@@ -37,11 +37,15 @@ import { connResetException, type socketErrorListener } from './client-connectio
 import { invalidArgType, nodeError } from './client-headers.ts';
 import {
   ClientSocket,
+  certificateTaken,
   loopTask,
   peerEOF,
   responseTick,
+  securesLater,
   socketClosedBeforeConnectionError,
   socketClosedError,
+  startsTls,
+  systemError,
 } from './client-socket.ts';
 import { connRefusedError } from './client-upgrade.ts';
 import { ConnectRefusal } from './connect-options.ts';
@@ -54,7 +58,6 @@ import {
   type Program,
   type SocketEnds,
   type SocketOptions,
-  TLS_MEMBERS,
   askLookup,
   connectError,
   connectOptions,
@@ -70,7 +73,6 @@ import type { Wire, WireRequest } from './wire.ts';
 
 type Options = Record<string, unknown>;
 type Done = (error?: Error | null) => void;
-
 type PipeClass = typeof Pipe;
 
 export class Socket extends ClientSocket {
@@ -380,10 +382,7 @@ export class Socket extends ClientSocket {
       throw new NotImplementedError('net.Socket.connect', 'a socket connects once; open another');
     this.#peer = peer;
     this.connecting = true;
-    if (peer.tls) {
-      Object.defineProperties(this, Object.getOwnPropertyDescriptors(TLS_MEMBERS));
-      this.secureConnecting = true;
-    }
+    if (peer.tls) startsTls(this);
     if (typeof listener === 'function')
       this.once(peer.tls ? 'secureConnect' : 'connect', listener as never);
     this.#hold();
@@ -493,14 +492,11 @@ export class Socket extends ClientSocket {
     // `afterConnect`: read from the start, unless paused.
     if (this.#pipe && this._readableState.flowing !== false) this.#pipe.read();
     if (this.#reads) this._read();
-    if (!this.secureConnecting) return;
-    this.secureConnecting = false;
-    if (!this.destroyed) {
-      this.emit('secure');
-      this.emit('secureConnect');
-    }
-    if (this.#secured) responseTick(this.#secured);
-    this.#secured = undefined;
+    if (this.secureConnecting)
+      securesLater(this, () => {
+        if (this.#secured) responseTick(this.#secured);
+        this.#secured = undefined;
+      });
   }
 
   /** The address its program or its `lookup` asked for, once that is known. */
@@ -656,10 +652,8 @@ export class Socket extends ClientSocket {
     }
     // A write accepted on TCP readiness still waits for TLS readiness.
     if (this.secureConnecting) {
-      this.#secured = () => {
-        if (this.destroyed) cb(systemError('write', 'ECANCELED', -125));
-        else again();
-      };
+      this.#secured = () =>
+        this.destroyed ? cb(systemError('write', 'ECANCELED', -125)) : again();
       return;
     }
     this.activity();
@@ -729,7 +723,10 @@ export class Socket extends ClientSocket {
   }
 
   protected override cancel(): boolean {
-    return this.#pipe?.cancel() ?? false;
+    const waiting = this.#secured;
+    this.#secured = undefined;
+    waiting?.();
+    return !!waiting || (this.#pipe?.cancel() ?? false);
   }
 
   #load(): Promise<Wire> {
@@ -789,8 +786,10 @@ export class Socket extends ClientSocket {
       return askPort(port, asked, sent, () => this.#refed);
     }
     const body = request.body && (await wholeBody(request.body, signal));
-    const headers = request.headers as [string, string][];
-    return fetchHttp(url.origin + path, { method, headers, body, signal }, 'socket');
+    const init = { method, headers: request.headers as [string, string][], body, signal };
+    const response = await fetchHttp(url.origin + path, init, 'socket');
+    certificateTaken(this);
+    return response;
   }
 }
 

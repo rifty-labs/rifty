@@ -13,13 +13,17 @@ code: [packages/net/src/http/client.ts, packages/net/src/http/agent.ts, packages
 The local HTTP registration can prove readiness. Fetch and the sibling broker
 need assignment before dispatch. A socket assigned independently works, even
 with a timing listener. An agent assigning only from `socket.once('connect', …)`
-can hang. No TLS handshake is exposed to a `secureConnect` listener either.
+can hang, and `net.connect(options, listener)`'s listener is not called there
+(`tls.connect`'s is: `secureConnect`, ADR-0689).
 A deferred call to base createConnection outside createSocket refuses.
 Fetch resolves names and does not expose the address. A wrapper that calls
 built-in `dns.lookup` synchronously for the same host is accepted. Its callback
 result is ignored. A filter in that callback is not applied. Programs must
 not rely on it here. A lookup that does not delegate synchronously (e.g.
 cacheable-lookup returning a cached address) fails with `http.Agent.lookup`.
+npm's own agent (`@npmcli/agent` `dns.js`) keeps addresses for 5 minutes: its second new connection to the registry
+in one process is refused so, which npm tells as `FETCH_ERROR` (2026-12-29, `npx yarn@1` over a test's registry without
+COI; the live registry works, its connection is kept).
 A thrown error propagates.
 
 ## Resolver acceptance

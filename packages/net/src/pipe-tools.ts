@@ -27,16 +27,11 @@ import {
   portHolder,
   realmIsHeld,
 } from './cross-realm/realm-life.ts';
-import { handleCompletion, peerEOF } from './http/client-socket.ts';
+import { handleCompletion, peerEOF, systemError } from './http/client-socket.ts';
 import { CROSS_REALM_PROBE_MS } from './http/exchange.ts';
 import type { PipeKnock, PipeTools } from './pipe.ts';
 import { type ConnectionEnds, type PortRegistration, localServer } from './port-registrations.ts';
 import { holdLoop } from './registry.ts';
-
-/** The fields in Node's order: a `listen` error alone has `code` first. */
-export function systemError(syscall: string, code: string, errno: number): Error {
-  return Object.assign(new Error(`${syscall} ${code}`), { errno, code, syscall });
-}
 
 // Read now: a program's fake timers replace it.
 const clock = performance.now.bind(performance);

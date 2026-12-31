@@ -214,19 +214,6 @@ function placeOf(list: Found[], host: string, port: unknown, any: boolean): stri
   return Object.assign(nodeError(error, 'ERR_INVALID_ADDRESS_FAMILY'), { host, port });
 }
 
-/** What the browser keeps of its TLS; the certificate is checked with the first request. */
-export const TLS_MEMBERS = {
-  get authorized(): never {
-    throw new NotImplementedError('tls.TLSSocket.authorized');
-  },
-  getPeerCertificate(): never {
-    throw new NotImplementedError('tls.TLSSocket.getPeerCertificate');
-  },
-  getCipher(): never {
-    throw new NotImplementedError('tls.TLSSocket.getCipher');
-  },
-};
-
 export const connectError = (code: string, errno: number, address: string, port: number): Error =>
   Object.assign(new Error(`connect ${code} ${address}:${port}`), {
     errno,

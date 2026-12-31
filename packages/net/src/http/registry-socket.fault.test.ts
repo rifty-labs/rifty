@@ -1,8 +1,11 @@
+import type { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
 import { connectHttpTls } from '@riftydev/io';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import '../register-builtins.ts';
 import https from '../https.ts';
+import net from '../net.ts';
+import { allocateEphemeralPort, registerPort, unregisterPort } from '../registry.ts';
 import { installHttpRegistry } from './registry-route.ts';
 import { Socket } from './socket.ts';
 
@@ -132,6 +135,148 @@ it('exposes transport readiness without claiming a peer or TLS handshake', async
   expect(() => Reflect.get(s, 'getPeerCertificate').call(s)).toThrow(/getPeerCertificate/);
   expect(() => Reflect.get(s, 'getCipher').call(s)).toThrow(/getCipher/);
   s.destroy();
+});
+
+// Node: false until the handshake, then true for good, a plain property. Here the browser checks the
+// certificate with the first request and tells by its answer: in between nobody knows.
+const FIELDS = ['authorized', 'authorizationError', 'secureConnecting'];
+// The fields, and a copy, which in Node throws at no moment.
+const told = (socket: object) => [
+  ...FIELDS.map((name) => {
+    try {
+      return Reflect.get(socket, name);
+    } catch (error) {
+      return (error as { feature?: string }).feature;
+    }
+  }),
+  FIELDS.map((name) => Reflect.get({ ...socket }, name)),
+  FIELDS.every((name) => name in socket),
+];
+const plain = (...values: unknown[]) => [...values, values, true];
+const UNKNOWN = [
+  'tls.TLSSocket.authorized',
+  'tls.TLSSocket.authorizationError',
+  false,
+  [undefined, undefined, false],
+  true,
+];
+const [NO, YES] = [plain(false, null, true), plain(true, null, false)];
+it('tls.connect: authorized is false, refused from secureConnect to the first answer, then true', async () => {
+  const s = open();
+  expect(told(s)).toEqual(NO);
+  expect(s).toHaveProperty('encrypted', true);
+  await new Promise((resolve) => s.once('secureConnect', resolve));
+  expect(told(s)).toEqual(UNKNOWN);
+  const seen: unknown[] = [];
+  s.once('data', () => seen.push(told(s)));
+  // Bytes of the program's own are no answer.
+  s.push(Buffer.alloc(0));
+  expect(told(s)).toEqual(UNKNOWN);
+  const closed = new Promise((resolve) => s.once('close', resolve));
+  s.write(`${start}Connection: close${end}`);
+  await closed;
+  expect([...seen, told(s)]).toEqual([YES, YES]);
+});
+
+it('tls.connect: a request the browser refused, a socket that never connected: not authorized', async () => {
+  const failed = open();
+  const error = new Promise((resolve) => failed.once('error', resolve));
+  failed.write(`${start.replace(' / ', ' /redirect ')}\r\n`);
+  await error;
+  expect(told(failed)).toEqual(UNKNOWN);
+  const never = open();
+  never.destroy();
+  expect(told(never)).toEqual(NO);
+});
+
+it.each([
+  ['/', 'the platform’s socket'],
+  ['/', 'an agent’s own tls.connect'],
+  ['/redirect', 'the platform’s socket'],
+  ['/redirect', 'an agent’s own tls.connect'],
+])('https.get %s over %s: the handshake, then unknown until the response', async (path, over) => {
+  const agent = new https.Agent();
+  if (over !== 'the platform’s socket')
+    agent.createConnection = ((o: object) => connectHttpTls!(o)) as never;
+  const seen: unknown[] = [];
+  let socket: EventEmitter;
+  const at = (moment: string) => seen.push([moment, told(socket)]);
+  await new Promise<void>((resolve) => {
+    https
+      .get(`https://${host}${path}`, { agent }, (res) => {
+        at('response');
+        res.resume().on('end', () => resolve());
+      })
+      .on('error', () => resolve())
+      .on('finish', () => at('finish'))
+      .on('socket', (s) => {
+        socket = s as EventEmitter;
+        at('socket');
+        socket.on('secureConnect', () => at('secureConnect'));
+      });
+  });
+  at('over');
+  expect(seen).toEqual([
+    ['socket', NO],
+    ['secureConnect', UNKNOWN],
+    ['finish', UNKNOWN],
+    ...(path === '/' ? [['response', YES]] : []),
+    ['over', path === '/' ? YES : UNKNOWN],
+  ]);
+});
+
+it('a request destroyed at its socket: no handshake, the fields as before it', async () => {
+  const seen: string[] = [];
+  let socket: EventEmitter | undefined;
+  const req = https.get(`https://${host}/`, () => seen.push('response'));
+  req.on('error', () => seen.push('error'));
+  req.on('socket', (s) => {
+    socket = s as EventEmitter;
+    socket.on('secureConnect', () => seen.push('secureConnect'));
+    req.destroy();
+  });
+  await new Promise((resolve) => req.on('close', resolve));
+  // A later request has had its answer: the turn of this one is over.
+  await new Promise((resolve) =>
+    https.get(`https://${host}/`, (res) => res.resume().on('end', resolve as () => void)),
+  );
+  expect(seen).toEqual(['error']);
+  expect(told(socket!)).toEqual(NO);
+});
+
+it('a program that sends its body once the socket is secure gets the answer', async () => {
+  const body = await new Promise((resolve, reject) => {
+    const req = https.request(
+      `https://${host}/-/npm/v1/security/advisories/bulk`,
+      { method: 'POST' },
+      (res) => {
+        let text = '';
+        res.on('data', (chunk) => {
+          text += chunk;
+        });
+        res.on('end', () => resolve(text));
+      },
+    );
+    req.on('error', reject);
+    req.on('socket', (s) => {
+      const socket = s as EventEmitter & { secureConnecting: boolean };
+      if (socket.secureConnecting) socket.once('secureConnect', () => req.end('{"ms":["2.1.3"]}'));
+      else reject(Error('connected from the start'));
+    });
+  });
+  expect(body).toBe('{"ms":["2.1.3"]}');
+});
+
+it('a plain socket has no authorized, before and after an answer', async () => {
+  const port = allocateEphemeralPort();
+  registerPort(port, () => new Response('ok'));
+  const s = net.connect(port) as Socket;
+  const closed = new Promise((resolve) => s.once('close', resolve));
+  s.resume();
+  s.write(`GET / HTTP/1.1\r\nHost: localhost:${port}\r\nConnection: close${end}`);
+  await closed;
+  unregisterPort(port);
+  expect([s.bytesRead! > 0, 'authorized' in s]).toEqual([true, false]);
 });
 
 it.each([true, false])('cancel before readiness (already aborted %s)', async (preAborted) => {

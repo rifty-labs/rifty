@@ -1,7 +1,7 @@
 const registry = require('npm-registry-fetch');
 const { Agent } = require('@npmcli/agent');
 const https = require('node:https');
-const [base, proxy, direct] = process.argv.slice(2);
+const [base, proxy, direct, untrusted] = process.argv.slice(2);
 const rows = {};
 const error = (e) =>
   e.body
@@ -143,6 +143,109 @@ async function main() {
           });
       }),
   );
+  // What a socket says of the certificate: who made it, and when it is read.
+  await cell('authorized', async () => {
+    const tls = require('node:tls');
+    const FIELDS = ['authorized', 'authorizationError', 'secureConnecting'];
+    // What a program does with any object: prints it, copies it, asks for its keys.
+    const walk = (socket) => {
+      try {
+        const copies = [Object.assign({}, socket), { ...socket }].map((c) =>
+          FIELDS.map((f) => c[f]),
+        );
+        const [keys, own] = [Object.keys(socket), FIELDS.map((f) => Object.hasOwn(socket, f))];
+        return [
+          require('node:util').inspect(socket).length > 0,
+          copies,
+          FIELDS.map((f) => f in socket),
+          own,
+          FIELDS.filter((f) => keys.includes(f)),
+        ];
+      } catch (e) {
+        return error(e);
+      }
+    };
+    const table = {};
+    const secured = new Set();
+    const look = (key, socket) => {
+      // The event comes once to a socket.
+      if (key.endsWith('secureConnect')) {
+        if (secured.has(socket)) table[`${key}, twice`] = true;
+        secured.add(socket);
+      }
+      if (!(key in table))
+        table[key] = [
+          ...FIELDS.map((name) => {
+            try {
+              return socket[name];
+            } catch (e) {
+              return error(e);
+            }
+          }),
+          walk(socket),
+        ];
+    };
+    const own = new https.Agent();
+    own.createConnection = (o) => tls.connect(o);
+    class Base extends https.Agent {
+      createConnection(...args) {
+        const socket = super.createConnection(...args);
+        look(`${this.row}: createConnection`, socket);
+        return socket;
+      }
+    }
+    const kept = new https.Agent({ keepAlive: true, maxSockets: 1 });
+    for (const [server, origin] of [
+      ['trusted', base],
+      ['untrusted', untrusted],
+    ]) {
+      const { hostname, port } = new URL(origin);
+      await new Promise((resolve) => {
+        const at = (moment) => look(`tls.connect, ${server}: ${moment}`, socket);
+        const socket = tls.connect({ host: hostname, port: Number(port) || 443 });
+        at('made');
+        socket.on('connect', () => at('connect'));
+        socket.on('secureConnect', () => at('secureConnect'));
+        socket.on('data', () => at('answer'));
+        socket.on('error', () => at('error'));
+        socket.on('close', () => resolve(at('close')));
+        socket.write(
+          `GET /told HTTP/1.1\r\nHost: ${new URL(origin).host}\r\nConnection: close\r\n\r\n`,
+        );
+      });
+      const above = new Base();
+      const npm = new Agent();
+      for (const [name, agent] of [
+        ['https.get', new https.Agent()],
+        ['kept', kept],
+        ['kept again', kept],
+        ['own tls.connect', own],
+        ['super.createConnection', above],
+        ['npm', npm],
+      ]) {
+        const row = `${name}, ${server}`;
+        above.row = row;
+        await new Promise((resolve) => {
+          let socket;
+          const at = (moment) => socket && look(`${row}: ${moment}`, socket);
+          const req = https.get(`${origin}/told`, { agent }, (res) => {
+            at('answer');
+            res.on('end', () => at('end')).resume();
+          });
+          req.on('socket', (s) => {
+            socket = s;
+            at('socket');
+            req.on('finish', () => at('sent'));
+            s.on('secureConnect', () => at('secureConnect'));
+          });
+          req.on('error', () => at('error'));
+          req.on('close', () => setImmediate(() => resolve(at('close'))));
+        });
+      }
+    }
+    kept.destroy();
+    return table;
+  });
   for (const key of ['host', 'port', 'write']) {
     class Moved extends https.Agent {
       createConnection(o) {

@@ -10,11 +10,10 @@ import {
 import { clearInterval, setInterval } from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { portHolder } from '../cross-realm/realm-life.ts';
-import { systemError } from '../pipe-tools.ts';
 import { headerIn } from '../port-exchange.ts';
 import { type PortRegistration, keptConnections } from '../port-registrations.ts';
 import { isHttpToken } from './client-headers.ts';
-import { loopTask, peerEOF } from './client-socket.ts';
+import { loopTask, peerEOF, systemError } from './client-socket.ts';
 import { bodyless, transportDecodedHeaders } from './decoded-headers.ts';
 import { CROSS_REALM_PROBE_MS } from './exchange.ts';
 import { KNOWN_METHODS, maxHeaderSize } from './methods.ts';

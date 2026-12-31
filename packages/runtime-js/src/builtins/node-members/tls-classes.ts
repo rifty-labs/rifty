@@ -73,6 +73,7 @@ export function createTlsClasses(): Record<string, unknown> {
   class TLSSocket extends Duplex {
     readonly encrypted = true;
     readonly authorized = false;
+    readonly authorizationError = null;
     readonly connecting = false;
     _handle: TLSWrap | null;
 

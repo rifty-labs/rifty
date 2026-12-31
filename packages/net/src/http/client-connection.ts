@@ -17,10 +17,14 @@ import { invalidArgType } from './client-headers.ts';
 import type { ClientRequest } from './client-request.ts';
 import {
   type ClientSocket,
+  TlsExchange,
+  certificateTaken,
   connected,
   loopTask,
+  refusesTls,
   responseTick,
   socketClosedBeforeConnectionError,
+  systemError,
 } from './client-socket.ts';
 import { type IncomingMessageFromFetch, joinHeaders } from './request.ts';
 
@@ -115,6 +119,7 @@ export function handoffUpgrade(
     req._closed = true;
     req.emit('close');
   };
+  certificateTaken(socket);
   // The peer answered 101. Closing an unclaimed upgrade is not a hang-up.
   socket.removeListener('close', socketCloseListener);
   socket.removeListener('error', socketErrorListener);
@@ -125,6 +130,15 @@ export function handoffUpgrade(
     upgraded.destroy();
     socket.destroy();
     return;
+  }
+  if (socket instanceof TlsExchange) {
+    Object.assign(upgraded, {
+      encrypted: true,
+      authorized: true,
+      authorizationError: null,
+      secureConnecting: false,
+    });
+    refusesTls(upgraded);
   }
   socket.emit('agentRemove');
   socket.idle();
@@ -152,6 +166,7 @@ export function parserOnIncomingClient(
   shouldKeepAlive: boolean,
 ): void {
   const req = requestOf(socket);
+  certificateTaken(socket);
   // The server must answer keep-alive for the connection to stay.
   if (req.shouldKeepAlive && !shouldKeepAlive) req.shouldKeepAlive = false;
   req.res = res;
@@ -366,7 +381,8 @@ export class SocketWrites {
   /**
    * `net.js` `_writeGeneric` while connecting: the writes go out at `'connect'`
    * (an I/O completion, after every tick queued now), or fail at a `'close'`
-   * before it, after the request's own `'close'` handling.
+   * before it, after the request's own `'close'` handling; ahead of it once the
+   * handshake was over: that connection stood.
    */
   connect(socket: ClientSocket): void {
     if (this.#socket) return;
@@ -376,14 +392,20 @@ export class SocketWrites {
       this.#held = null;
       return writes;
     };
+    const lost = (): void => {
+      if (!(socket instanceof TlsExchange) || socket.secureConnecting) return;
+      for (const callback of take()) callback(systemError('write', 'EBADF', -9));
+    };
     const onClose = (): void => {
       for (const callback of take()) callback(socketClosedBeforeConnectionError());
     };
+    socket.prependOnceListener('close', lost);
     socket.once('close', onClose);
     const go = (): void =>
       loopTask(() => {
         connected.delete(socket);
         if (socket.destroyed) return;
+        socket.off('close', lost);
         socket.off('close', onClose);
         for (const callback of take()) callback();
       });

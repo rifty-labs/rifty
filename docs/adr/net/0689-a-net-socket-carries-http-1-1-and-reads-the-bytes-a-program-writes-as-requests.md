@@ -46,7 +46,12 @@ package, copied its pool's rules, and was wrong where they differ between majors
 
 - `undici` 6, 7, 8, their `MockAgent`, discord.js run unchanged; `ioredis`, `pg` to a host outside fail at once with the reason.
 - Response names come in lower case and `1xx` heads are not seen: both already so in `node:http` here.
-- `authorized`, `getPeerCertificate()`, `getCipher()` throw; addresses are absent.
+- Every method `tls.TLSSocket` adds (`getPeerCertificate()`, `getProtocol()`, …) throws by name; addresses are absent. `authorized`, `authorizationError` (2026-12-28):
+  `true`, `null` once `fetch` answered, for it took the certificate (the mapped registry: its host did). `false`,
+  `null` while `secureConnecting`, on `tls.connect`'s socket and a request's alike; `'secureConnect'` comes on a later
+  turn and tells that the page may ask (npm's agent and others wait for it before they hand the socket over, so it
+  cannot wait for the answer). Between the two, and in an error without an answer, both throw: Node says `true`, or
+  `false` and the reason, and `fetch` tells neither. Not enumerable then: a copy of a socket throws at no moment.
 - Raw TCP between two programs of the project: ADR-0707.
 
 ## Decisions

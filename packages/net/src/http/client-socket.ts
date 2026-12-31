@@ -20,6 +20,7 @@ import {
 } from '@riftydev/io';
 import {
   asyncContext,
+  bindFrame,
   clearTimeout,
   keptSetImmediate,
   runInFrame,
@@ -45,6 +46,11 @@ export function socketClosedBeforeConnectionError(): Error {
   return Object.assign(new Error('Socket closed before the connection was established'), {
     code: 'ERR_SOCKET_CLOSED_BEFORE_CONNECTION',
   });
+}
+
+/** The fields in Node's order: a `listen` error alone has `code` first. */
+export function systemError(syscall: string, code: string, errno: number): Error {
+  return Object.assign(new Error(`${syscall} ${code}`), { errno, code, syscall });
 }
 
 export function socketRefusal(member: string, hint: string): NotImplementedError {
@@ -103,7 +109,7 @@ export function peerEOF(socket: Duplex): void {
   socket.read(0);
 }
 
-/** Sockets whose `'connect'` is out, until the writes that waited for it are told. */
+/** Sockets whose `'connect'`, or `'secureConnect'`, is out, until the writes that waited for it are told. */
 export const connected = new WeakSet<object>();
 
 /** A handle's completion: a later turn of the loop, after every tick queued now. */
@@ -349,17 +355,106 @@ export class ClientSocket extends HttpSocketStream {
   }
 }
 
-/** No handshake is observable on the exchange. The browser verifies TLS at fetch. */
+const unanswered = (name: string): PropertyDescriptor & ThisType<object> => ({
+  // Copying the socket reads what is enumerable, and in Node throws at no moment.
+  enumerable: false,
+  configurable: true,
+  get(): never {
+    throw new NotImplementedError(
+      `tls.TLSSocket.${name}`,
+      'the browser checks the certificate with the request and tells only by its answer; read it once that came',
+    );
+  },
+  set(value: unknown) {
+    Object.defineProperty(this, name, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  },
+});
+const UNANSWERED = /* @__PURE__ */ (() => ({
+  authorized: unanswered('authorized'),
+  authorizationError: unanswered('authorizationError'),
+}))();
+/** Node knows from the handshake on; here nobody does until the answer. */
+export function certificateAsked(socket: object): void {
+  Object.defineProperties(socket, UNANSWERED);
+}
+/** The answer came: the browser took the certificate. */
+export function certificateTaken(socket: object): void {
+  if (Object.getOwnPropertyDescriptor(socket, 'authorized')?.get)
+    Object.assign(socket, { authorized: true, authorizationError: null });
+}
+
+/** `tls.TLSSocket.prototype`'s own of Node 24.16.0: the browser keeps its TLS to itself. */
+const TLS_METHODS =
+  'disableRenegotiation renegotiate exportKeyingMaterial setMaxSendFragment setServername setSession getPeerCertificate getCertificate getPeerX509Certificate getX509Certificate setKeyCert getCipher getSharedSigalgs getEphemeralKeyInfo getFinished getPeerFinished getProtocol getSession getTLSTicket isSessionReused enableTrace'.split(
+    ' ',
+  );
+export function refusesTls(socket: object): void {
+  for (const name of TLS_METHODS)
+    Object.defineProperty(socket, name, {
+      value() {
+        throw new NotImplementedError(`tls.TLSSocket.${name}`);
+      },
+      writable: true,
+      configurable: true,
+    });
+}
+
+/** A `net.Socket` that will be secured, as Node makes it. */
+export function startsTls(socket: object): void {
+  Object.assign(socket, {
+    encrypted: true,
+    authorized: false,
+    authorizationError: null,
+    secureConnecting: true,
+  });
+  refusesTls(socket);
+}
+/** Its handshake as the program sees it: over on a later turn. */
+export function securesLater(
+  socket: ClientSocket & { secureConnecting?: boolean },
+  over: () => void,
+): void {
+  const secured = (): void => {
+    if (socket.destroyed) return;
+    socket.secureConnecting = false;
+    certificateAsked(socket);
+    socket.emit('secure');
+    socket.emit('secureConnect');
+    over();
+  };
+  loopTask(bindFrame(secured));
+}
+
+/** The browser verifies TLS at fetch: `'secureConnect'` tells that it may ask, as on `tls.connect`'s own socket. */
 export class TlsExchange extends ClientSocket {
-  readonly secureConnecting = false;
-  get authorized(): never {
-    throw new NotImplementedError('tls.TLSSocket.authorized');
+  readonly encrypted = true;
+  secureConnecting = true;
+  authorized = false;
+  readonly authorizationError = null;
+  /** Its handle calls back in the store of who made it, until `asyncReset`. */
+  #maker = asyncContext.c;
+  /** The handshake as the program sees it: over on a later turn, as in Node. */
+  secures(): void {
+    loopTask(() => runInFrame(this.#maker, this.secured, this, []));
   }
-  getPeerCertificate(): never {
-    throw new NotImplementedError('tls.TLSSocket.getPeerCertificate');
+  /** Node's handle, given to a request that waited in the agent's queue. */
+  asyncReset(): void {
+    this.#maker = asyncContext.c;
   }
-  getCipher(): never {
-    throw new NotImplementedError('tls.TLSSocket.getCipher');
+  secured(): void {
+    if (!this.secureConnecting || this.destroyed) return;
+    this.secureConnecting = false;
+    certificateAsked(this);
+    connected.add(this);
+    this.emit('secureConnect');
+  }
+  static {
+    refusesTls(TlsExchange.prototype);
   }
 }
 
