@@ -213,7 +213,8 @@ project.run('npm run dev');
 restart, `stopResident()`, `dispose()` or the program's end; on OPFS storage the flush's wait already holds only a
 child process's (the program's ports go at its stop, ADR-0697; one it binds in the wait is told, and goes at its death;
 beside a project command the stop ends none). Subscribe before the program starts: there is no
-replay. Where `startBin` refuses for want of a preview, the event does not come; where
+replay. Where `startBin` refuses for want of a preview, the event does not come (a service worker that answered later
+than its 30 s and routes no previews is told in a `logger` warning); where
 `toolchain.dev-hmr` is `degraded` (no Service Worker controls the page) it comes, and its URL does not load.
 Edit its files meanwhile through `project.fs` or `sandbox.fs`: a dev server updates the page.
 
