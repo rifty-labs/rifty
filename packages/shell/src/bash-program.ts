@@ -75,7 +75,8 @@ function inheritedOptions(env: Readonly<Record<string, string>>, flags: Set<Flag
     else if (!set.has(option)) told += `${name}: line 0: ${option}: invalid option name\n`;
   }
   const shopt = new Set(SHOPT_START);
-  for (const option of env.BASHOPTS?.split(':') ?? []) {
+  // A `privileged` bash does not read it.
+  for (const option of set.has('privileged') ? [] : (env.BASHOPTS?.split(':') ?? [])) {
     if (SHOPT_REFUSED.has(option)) throw new NotImplementedError('shell.BASHOPTS', option);
     if (SHOPT_IDLE.has(option)) shopt.add(option);
   }
