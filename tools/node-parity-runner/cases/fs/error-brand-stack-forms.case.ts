@@ -71,12 +71,20 @@ const c: ParityCase = {
     })();
   `,
   // Declared (backlog runtime-js/fs-promises-error-async-frame): an awaited fs.promises miss lacks
-  // the awaiting program's `at async` frame in rifty's stack.
-  nodeDeclared: (stdout) =>
-    stdout.replace(
-      /^(await (?:stat|open|readdir|readFile) .*\n.*\| own frame: )true$/gm,
-      '$1false',
-    ),
+  // the awaiting program's `at async` frame in rifty's stack. Fewer than four rows = the case no
+  // longer calls them from a named caller, or Node changed.
+  nodeDeclared: (stdout) => {
+    let rows = 0;
+    const declared = stdout.replace(
+      /^(await (?:stat|open|readdir|readFile) true .*\n.*\| own frame: )true$/gm,
+      (_row, head: string) => {
+        rows++;
+        return `${head}false`;
+      },
+    );
+    if (rows !== 4) throw new Error(`Node has the caller's frame in ${rows} of 4 declared rows`);
+    return declared;
+  },
 };
 
 export default c;

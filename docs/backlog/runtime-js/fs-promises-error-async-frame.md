@@ -19,13 +19,15 @@ const e = await guestFrameAsync(() => fs.promises.stat('nope'));
 ```
 
 Node: `true` (`… at async Object.stat (node:internal/fs/promises…)\n    at async guestFrameAsync …`).
-rifty: `false` for `fs.promises.stat`, `open`, `readdir`, `readFile`. Both `false` (matching): `opendir`,
-a closed `FileHandle`'s `stat`, the callback, `.then` and stream forms. `stat`, `readdir` and
+rifty: `false` for `fs.promises.stat`, `lstat`, `open`, `readdir`, `readFile`, `access`, `mkdir`,
+`unlink`, `rename`, `realpath`, `writeFile`, `copyFile`, `rmdir`, `utimes` (14 measured 2026-12-31).
+Matching: `false` on both for `opendir`, `rm`, the callback, `.then` and stream forms; `true` on both
+for a closed `FileHandle`'s `stat` (thrown at the call: a sync frame). `stat`, `readdir` and
 `readFile` go through `promised(...)` (`fs.ts:469`), as `opendir` does; `open` is `openHandle`.
 Where the frame is lost is not established.
 
-Declared: `fs/error-brand-stack-forms` `nodeDeclared` turns Node's four `await` rows to `false`;
-the fix reds it there, the declaration goes with the fix.
+Declared: `fs/error-brand-stack-forms` `nodeDeclared` turns Node's four `await` rows to `false`
+(the fix reds it there, the declaration goes with the fix); compat `fs.md` row "`fs.promises` file ops".
 
 Dedup: `fs-dir-closed-error-shape.md`, `module-not-found-error-shape.md`,
 `raw-vfs-error-reaches-program.md` cover other error shapes, none an async frame.
