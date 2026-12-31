@@ -29,10 +29,8 @@ import {
   initialiseDetachedCjsRecord,
   refuseNativeAddon,
   registeredExtension,
-  rewriteCjsSource,
 } from './cjs.ts';
 import { createDynamicImport } from './dynamic-import.ts';
-import { ModuleLoadError } from './errors.ts';
 import { currentJob, hasEsmJob, requireCycleError } from './esm-job-state.ts';
 import { executeEsm, forgetRefusedRequires, refusedRequire } from './esm-job.ts';
 import { createEsmTransformCache } from './esm-transform-cache.ts';
@@ -72,6 +70,7 @@ import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import { installNodeEvalCjsBindings } from './node-eval-cjs-bindings.ts';
 import { type NodeEvalName, projectNodeEvalError } from './node-eval-error.ts';
 import { nodeEvalModule } from './node-eval-module.ts';
+import { rewriteNodeEvalScript } from './node-eval-script-rewrite.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
 import { type RequireResolveSeams, createAsked, createRequireResolve } from './require-resolve.ts';
 import {
@@ -87,7 +86,6 @@ import {
 } from './resolved-module-read.ts';
 import { detectJavaScriptKind, isBrokenEsModule } from './resolver-profile.ts';
 import { type ResolvedModule, createResolver } from './resolver.ts';
-import { rewriteScript } from './script-rewrite.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
 import {
   compiledTypeScript,
@@ -719,15 +717,7 @@ function createModuleLoaderCore(
       const moduleObject = initialiseDetachedCjsRecord(record, deps, filename);
       const require = makeRequire(filename, moduleObject);
       installNodeEvalCjsBindings(moduleObject, require, name);
-      let rewritten: ReturnType<typeof rewriteCjsSource> = { source, shifts: [] };
-      try {
-        rewritten = imports
-          ? rewriteCjsSource(source, filename, NODE_EVAL_IMPORT)
-          : rewriteScript(source);
-      } catch (error) {
-        // No script: V8 words it.
-        if (!(error instanceof ModuleLoadError)) throw error;
-      }
+      const rewritten = rewriteNodeEvalScript(source, filename, imports);
       if (rewritten.source.includes(NODE_EVAL_IMPORT))
         objectDefinePropertyPrimordial(globalThis, NODE_EVAL_IMPORT, {
           value: createDynamicImport(filename, deps),
