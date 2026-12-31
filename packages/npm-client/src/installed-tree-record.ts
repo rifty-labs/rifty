@@ -85,19 +85,21 @@ function isUnder(path: string, installed: ReadonlySet<string>): boolean {
   }
 }
 
-/** The packages of `incoming` the record says are finished and disk still holds, not through a link;
- * `anew`: npm replaces them all the same, for a command that is gone (`binsExist`), with no record too. */
+/** The packages of `incoming` a proven record says are finished and disk still holds, not through a
+ * link; `anew`: npm replaces them all the same, for a command that is gone (`binsExist`) or because the
+ * record, proven or not, names other bits than the lock. */
 export async function finishedPackages(
   vfs: Vfs,
   cwd: string,
   record: string | null,
+  isProven: boolean,
   incoming: readonly PreparedInstallPackage[],
   lockfile: Lockfile,
   bins: readonly PackageBinClaim[],
 ): Promise<{ readonly finished: ReadonlySet<string>; readonly anew: ReadonlySet<string> }> {
   const finished = new Set<string>();
   const anew = new Set<string>();
-  const recorded = record === null ? null : recordedPackages(record);
+  const recorded = recordedPackages(record);
   const { locate } = treeReader(vfs, cwd);
   const without = new Set<string>();
   for (const { nodeModulesDir, command, owner, target } of bins) {
@@ -114,24 +116,26 @@ export async function finishedPackages(
     if (found?.at !== bin || there.includes(false)) without.add(`${nodeModulesDir}/${owner}`);
   }
   for (const { relativePath, package: pkg } of incoming) {
-    const before = recorded?.[relativePath];
+    const before = recorded[relativePath];
     const next = lockfile.packages[relativePath];
     if (!next) continue;
-    // No record: only a command that is gone tells; the disk is the rest (`lacking`).
-    if (recorded === null) {
-      if (!without.has(relativePath)) continue;
-    } else if (!before || before.version !== next.version) continue;
-    else if (before.name !== next.name || before.integrity !== next.integrity) continue;
+    const isOther = !!before?.integrity && !!next.integrity && before.integrity !== next.integrity;
+    const isSame =
+      before?.version === next.version &&
+      before.name === next.name &&
+      before.integrity === next.integrity;
+    // Without proof the disk is the rest (`lacking`).
+    if (!isOther && !(isProven ? isSame : without.has(relativePath))) continue;
     const manifest = pkg.files['package.json'];
     const wanted = manifest && identity(new TextDecoder().decode(manifest));
     if (!(await holds(vfs, joinPath(cwd, relativePath), wanted))) continue;
     if ((await locate(relativePath))?.link) continue;
-    (without.has(relativePath) ? anew : finished).add(relativePath);
+    (isOther || without.has(relativePath) ? anew : finished).add(relativePath);
   }
   return { finished, anew };
 }
 
-function recordedPackages(text: string): Readonly<Record<string, LockfileEntry>> {
+function recordedPackages(text: string | null): Readonly<Record<string, LockfileEntry>> {
   return parseTreeRecord(text)?.packages ?? {};
 }
 

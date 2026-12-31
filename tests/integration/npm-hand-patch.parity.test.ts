@@ -210,8 +210,11 @@ it.each(
       p.write({ [inner]: text }),
     );
     expect(theirs.installed[inner]).toBe(text);
+    // With no record npm writes the version it finds into the lock; rifty the tarball's.
+    const isWhole = record !== 'the record is deleted';
+    const shown = (outcome: Outcome) => (isWhole ? stateOf(outcome) : outcome.installed);
     for (const [tier, outcome] of ours)
-      expect(stateOf(outcome), `${tier}: ${outcome.output}`).toEqual(stateOf(theirs));
+      expect(shown(outcome), `${tier}: ${outcome.output}`).toEqual(shown(theirs));
   },
 );
 

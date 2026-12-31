@@ -55,7 +55,7 @@ export async function removeReplacedPackages(
     await checkpoint();
     await discard(path);
     const slash = path.lastIndexOf('/');
-    listed.get(path.slice(0, Math.max(slash, 0)))?.delete(path.slice(slash + 1));
+    (await listed.get(path.slice(0, Math.max(slash, 0))))?.delete(path.slice(slash + 1));
   };
   /** Empties `dir` but for the packages placed in it on their own. */
   const clear = async (dir: string): Promise<void> => {
@@ -95,8 +95,10 @@ export async function removeReplacedPackages(
     } else if (!tree.has(path) || (goes && !found.directory)) {
       await take(path);
     } else if (goes) {
-      if (anew.has(path) || !(await holds(vfs, joinPath(cwd, path), incoming.get(path))))
-        await clear(path);
+      // One in a tarball stays or goes with the package around it.
+      const isOther =
+        !bundled.has(path) && !(await holds(vfs, joinPath(cwd, path), incoming.get(path)));
+      if (anew.has(path) || isOther) await clear(path);
       const modules = `${path}/node_modules`;
       if (!(await list(path)).get('node_modules')?.isDirectory) continue;
       const isListed = (nested: string) => path.startsWith('node_modules/') || nested in before;
@@ -140,14 +142,14 @@ export async function withoutUnlinked(
 
 /** What is on disk below `cwd`, each directory read once. */
 export function treeReader(vfs: Vfs, cwd: string) {
-  const listed = new Map<string, Map<string, VfsDirent>>();
+  const listed = new Map<string, Promise<Map<string, VfsDirent>>>();
   /** `dir` is a directory that is there. */
-  const list = async (dir: string) => {
+  const list = (dir: string) => {
     let entries = listed.get(dir);
     if (entries === undefined) {
-      entries = new Map(
-        (await vfs.readdir(joinPath(cwd, dir))).map((entry) => [entry.name, entry]),
-      );
+      entries = vfs
+        .readdir(joinPath(cwd, dir))
+        .then((all) => new Map(all.map((entry) => [entry.name, entry])));
       listed.set(dir, entries);
     }
     return entries;
@@ -205,27 +207,37 @@ export async function assertNoLinkBelow(
 
 /**
  * What to write of a package below a linked directory, or of one without npm's record of the tree.
- * The same one that is there is the user's to edit, as npm leaves it: only what it lacks, for an
- * install that was cut off.
+ * The same one that is there is the user's to edit, as npm leaves it, a link inside it too: only what
+ * it lacks, for an install that was cut off. That one may have left a file without its mode.
  */
 export async function lacking<T extends PlacedPackage>(
   vfs: Vfs,
   cwd: string,
   { relativePath, package: pkg }: PreparedInstallPackage<T>,
   { locate }: Pick<ReturnType<typeof treeReader>, 'locate'> = treeReader(vfs, cwd),
-): Promise<Record<string, Uint8Array>> {
+): Promise<Pick<PlacedPackage, 'files' | 'modes'>> {
   const manifest = pkg.files['package.json'];
   const wanted = manifest && identity(new TextDecoder().decode(manifest));
-  const dir = joinPath(cwd, relativePath);
-  if (!(await holds(vfs, dir, wanted))) return pkg.files;
-  // Not through a link: the link goes, what it led to is not the package's.
-  const isThere = await Promise.all(
-    Object.keys(pkg.files).map(async (file) => {
-      const found = await locate(`${relativePath}/${file}`);
-      return found?.at === `${relativePath}/${file}` && !found.link;
-    }),
-  );
-  return Object.fromEntries(Object.entries(pkg.files).filter((_, index) => !isThere[index]));
+  if (!(await holds(vfs, joinPath(cwd, relativePath), wanted))) return pkg;
+  if ((await locate(relativePath))?.link) return pkg;
+  /** Links in the place of a bundled package: `removeReplacedPackages` takes them. */
+  const going = new Set<string>();
+  for (const file of Object.keys(pkg.files)) {
+    const bundled = BUNDLED_MANIFEST.exec(file)?.[1];
+    if (bundled === undefined) continue;
+    const found = await locate(`${relativePath}/${bundled}`.slice(0, -1));
+    if (found?.link) going.add(found.at);
+  }
+  const files: Record<string, Uint8Array> = {};
+  const modes: Record<string, number> = {};
+  for (const [file, bytes] of Object.entries(pkg.files)) {
+    const found = await locate(`${relativePath}/${file}`);
+    const isGone = found === undefined || going.has(found.at);
+    if (isGone) files[file] = bytes;
+    const mode = pkg.modes?.[file];
+    if (mode !== undefined && (isGone || !found.link)) modes[file] = mode;
+  }
+  return { files, modes };
 }
 
 /** Whether `dir` is a copy of the package `files` make up, by name and version. */

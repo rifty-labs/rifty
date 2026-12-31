@@ -90,7 +90,7 @@ async function session(stored?: Vfs) {
         await copy(from, at);
       } else {
         await vfs.writeFile(at, await from.readFile(at));
-        await vfs.chmod(at, (await from.stat(at)).mode & 0o777);
+        await vfs.chmod(at, (await from.stat(at)).mode! & 0o777);
       }
     }
   };
@@ -145,7 +145,7 @@ async function session(stored?: Vfs) {
         else if (isDirectory) await walk(at);
         else
           all[at] =
-            `${((await vfs.stat(at)).mode & 0o777).toString(8)} ${await vfs.readFileText(at)}`;
+            `${((await vfs.stat(at)).mode! & 0o777).toString(8)} ${await vfs.readFileText(at)}`;
       }
     };
     await walk(`${CWD}/node_modules`);

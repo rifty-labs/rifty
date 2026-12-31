@@ -549,30 +549,29 @@ export async function install(
   const { finished: proven, anew } = await finishedPackages(
     opts.vfs,
     opts.cwd,
-    proof,
+    record,
+    proof !== null,
     preparedPackages.filter(({ relativePath }) => !twinPaths.has(relativePath)),
     lockfile,
     bins.links,
   );
   const finished = new Set(proven);
-  const toFill = new Map<string, Readonly<Record<string, Uint8Array>>>();
+  const toFill = new Map<string, Awaited<ReturnType<typeof lacking>>>();
   const scriptOwners = new Set(scriptedPackages(preparedPackages, lockfile).map((s) => s.owner));
-  const { locate } = treeReader(opts.vfs, opts.cwd);
-  // No record to go by: the disk, as npm; not where a script may not have finished, nor a link.
-  const unproven = async (path: string) =>
-    proof === null &&
-    !twinPaths.has(path) &&
-    !scriptOwners.has(path) &&
-    (await locate(path).catch(() => undefined))?.link === false; // no project yet: undefined
+  const reader = treeReader(opts.vfs, opts.cwd);
+  // No record to go by: the disk, as npm; not where a script may not have finished.
+  const byDisk = (path: string) =>
+    !path.startsWith('node_modules/') ||
+    (proof === null && !twinPaths.has(path) && !scriptOwners.has(path));
   for (const prepared of preparedPackages) {
     const { relativePath, package: pkg } = prepared;
     if (replacesTree || pkg.isInstalled) continue;
     // The record decided: it stays, or is cleared below, written whole and its scripts run again.
     if (proven.has(relativePath) || anew.has(relativePath)) continue;
-    if (relativePath.startsWith('node_modules/') && !(await unproven(relativePath))) continue;
-    const files = await lacking(opts.vfs, opts.cwd, prepared, { locate });
-    if (Object.keys(files).length === 0) finished.add(relativePath);
-    else toFill.set(relativePath, files);
+    if (!byDisk(relativePath)) continue;
+    const fill = await lacking(opts.vfs, opts.cwd, prepared, reader);
+    if (Object.keys(fill.files).length === 0) finished.add(relativePath);
+    toFill.set(relativePath, fill);
   }
   const toRun =
     opts.ignoreScripts === true
@@ -586,15 +585,11 @@ export async function install(
     const { relativePath, package: pkg } = prepared;
     if (pkg.isInstalled) return [];
     const shim = twinPaths.has(relativePath) ? undefined : shimFilesOf(pkg);
-    const files = toFill.get(relativePath) ?? pkg.files;
-    const modes = Object.fromEntries(
-      Object.entries(pkg.modes ?? {}).filter(([file]) => file in files),
-    );
-    if (!shim)
-      return finished.has(relativePath) ? [] : [{ ...prepared, package: { ...pkg, files, modes } }];
     // An unchanged package gets the files of this rifty's shim alone.
-    const own = finished.has(relativePath) ? { files: shim, modes: {} } : {};
-    return [{ ...prepared, package: { ...pkg, files: { ...files, ...shim }, ...own } }];
+    const { files, modes = {} } =
+      toFill.get(relativePath) ?? (finished.has(relativePath) ? { files: {} } : pkg);
+    if (!shim && Object.keys({ ...files, ...modes }).length === 0) return [];
+    return [{ ...prepared, package: { ...pkg, files: { ...files, ...shim }, modes } }];
   });
   const removed = new Set<string>();
   let changes: TreeUndo | undefined;
