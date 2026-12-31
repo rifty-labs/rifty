@@ -294,7 +294,13 @@ export class SabRing {
       if (Atomics.load(this.i32, REP_STATE_INDEX) !== STATE_IDLE) return this.consumeReply();
       const remaining = deadline - now();
       if (remaining <= 0) throw new RingTimeoutError(timeout, this.headerState());
-      const result = Atomics.wait(this.i32, REP_STATE_INDEX, STATE_IDLE, remaining);
+      // Never without an end: that `runtime-js` `message-port-late.ts` may refuse, for a program's sake.
+      const result = Atomics.wait(
+        this.i32,
+        REP_STATE_INDEX,
+        STATE_IDLE,
+        Math.min(remaining, Number.MAX_SAFE_INTEGER),
+      );
       if (result === 'timed-out') throw new RingTimeoutError(timeout, this.headerState());
     }
   }

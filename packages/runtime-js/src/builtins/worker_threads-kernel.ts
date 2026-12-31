@@ -113,7 +113,7 @@ export class KernelThread {
       ...moved,
       port: data.transfer[transfer.indexOf(moved.port)] as MessagePort,
     }));
-    portLinks()?.sent(this.ends, ports);
+    portLinks()?.sent(this.ends, ports, portMessageCodec);
   }
 
   start(thread: ThreadStart, events: ThreadEvents): void {
@@ -183,7 +183,7 @@ export class KernelThread {
       // the list at the call all the same.
       if (handle?.kind !== 'worker' || !sendKernelMessage(handle, msg, transfer, POST, ports))
         cloneAtCall(msg, transfer, POST);
-      portLinks()?.sent(this.ends, ports);
+      portLinks()?.sent(this.ends, ports, portMessageCodec);
     });
   }
 

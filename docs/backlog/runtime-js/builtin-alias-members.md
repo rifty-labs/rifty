@@ -16,15 +16,10 @@ forwarding twin (`EventEmitter#on`/`off`). Parity-runner sweep: every own
 function-valued key sharing one function object on each builtin module and its
 exported prototypes, Node vs rifty (default CJS harness, `require()`d
 modules — bare `Buffer` there is the host's). Spot checks with
-`const { Buffer } = require('node:buffer')`: `Buffer.from('hi').toLocaleString()`
-Node `"hi"`, rifty `"104,105"`; `typeof Buffer.from('hi').readUint8`
-`function` / `undefined`; `typeof require('node:fs').Dir.prototype.entries`
-`function` / `undefined`.
+`typeof require('node:fs').Dir.prototype.entries` `function` / `undefined`.
 
 | Node alias (same object) | rifty |
 |---|---|
-| `Buffer#readUInt8 = readUint8` … all `[read\|write](U)Int*`/`BigUInt64*` lowercase forms | lowercase forms `undefined` |
-| `Buffer#toLocaleString = toString` | `Uint8Array#toLocaleString` (`"104,105"`, Node: decoded text) |
 | `Buffer#inspect = [util.inspect.custom]` | both `undefined` |
 | `fs.Dir#entries = [Symbol.asyncIterator]` | `entries` absent |
 | `net.Stream = Socket` (`@riftydev/net`) | `Stream` absent |
@@ -38,6 +33,5 @@ sweep in the `http` harness plus `git grep writeHeader packages/net/src`
 
 ## Next
 
-Owner runtime-js. Trigger: a consumer calling a lowercase `Buffer` accessor,
-`buf.toLocaleString()` or `dir.entries()`, or the next builtin-surface unit. Parity first: a
+Owner runtime-js. Trigger: a consumer calling `dir.entries()`, or the next builtin-surface unit. Parity first: a
 per-module identity case like `events/listener-alias-identity`.

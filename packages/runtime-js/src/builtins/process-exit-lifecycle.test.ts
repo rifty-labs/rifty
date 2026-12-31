@@ -10,6 +10,7 @@ import {
   resetKeepalive,
   takeUnhandledRejection,
 } from '../internal/event-loop-keepalive.ts';
+import { installNodeStartupOptions } from '../internal/node-startup-options.ts';
 import {
   handleRealmUncaughtError,
   handleRealmUnhandledRejection,
@@ -1183,4 +1184,21 @@ describe('a guest-canceled realm error report (ADR-0340)', () => {
     await tick();
     expect(ran).toEqual([]);
   });
+});
+
+it('numbers the rejections of each program from 1 (`--unhandled-rejections=warn`)', () => {
+  const process = processWithControl().process;
+  installNodeStartupOptions(new Map([['--unhandled-rejections', 'warn']]));
+  const told: string[] = [];
+  process.emitWarning = (warning: unknown) => void told.push(String(warning).slice(-4));
+  try {
+    for (const program of ['first', 'second']) {
+      dispatchUnhandledRejection(program, Promise.resolve());
+      dispatchUnhandledRejection(program, Promise.resolve());
+      resetNodeProcessExit(process);
+    }
+  } finally {
+    installNodeStartupOptions(new Map());
+  }
+  expect(told).toEqual(['irst', ': 1)', 'irst', ': 2)', 'cond', ': 1)', 'cond', ': 2)']);
 });
