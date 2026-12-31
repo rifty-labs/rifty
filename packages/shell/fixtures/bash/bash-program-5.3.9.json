@@ -1192,5 +1192,81 @@
       "s": "#!/bin/bash -l\necho \"top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n",
       "other/s": "#!/bin/bash -l\necho \"other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*\"\n"
     }
+  },
+  "[\"bash\",\"-l\",\"build.sh\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"trap 'echo trap $?' EXIT\\n\",\"build.sh\":\"fi\\n\"}]": {
+    "stdout": "trap 2\n",
+    "stderr": "build.sh: line 1: syntax error near unexpected token `fi'\nbuild.sh: line 1: `fi'\n",
+    "status": 2,
+    "signal": null,
+    "files": {
+      ".bash_profile": "trap 'echo trap $?' EXIT\n",
+      "build.sh": "fi\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"BASH_ENV=$HOME/e\\n\",\"e\":\"echo env\\n\",\"f\":\"echo file\\n\"}]": {
+    "stdout": "env\nfile\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "BASH_ENV=$HOME/e\n",
+      "e": "echo env\n",
+      "f": "echo file\n"
+    }
+  },
+  "[\"bash\",\"-lc\",\"echo file\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"BASH_ENV=$HOME/e\\n\",\"e\":\"echo env\\n\",\"f\":\"echo file\\n\"}]": {
+    "stdout": "env\nfile\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "BASH_ENV=$HOME/e\n",
+      "e": "echo env\n",
+      "f": "echo file\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"export BASH_ENV=$HOME/e\\n\",\"e\":\"echo env\\n\",\"f\":\"echo file\\n\"}]": {
+    "stdout": "env\nfile\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "export BASH_ENV=$HOME/e\n",
+      "e": "echo env\n",
+      "f": "echo file\n"
+    }
+  },
+  "[\"bash\",\"-lc\",\"echo file\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"export BASH_ENV=$HOME/e\\n\",\"e\":\"echo env\\n\",\"f\":\"echo file\\n\"}]": {
+    "stdout": "env\nfile\n",
+    "stderr": "",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "export BASH_ENV=$HOME/e\n",
+      "e": "echo env\n",
+      "f": "echo file\n"
+    }
+  },
+  "[\"bash\",\"-l\",\"f\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"echo a\\nfi\\n\",\"e\":\"echo env\\n\",\"f\":\"echo file\\n\"}]": {
+    "stdout": "a\nfile\n",
+    "stderr": "/work/.bash_profile: line 2: syntax error near unexpected token `fi'\n/work/.bash_profile: line 2: `fi'\n",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "echo a\nfi\n",
+      "e": "echo env\n",
+      "f": "echo file\n"
+    }
+  },
+  "[\"bash\",\"-lc\",\"echo file\",{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/work\"},{\".bash_profile\":\"echo a\\nfi\\n\",\"e\":\"echo env\\n\",\"f\":\"echo file\\n\"}]": {
+    "stdout": "a\nfile\n",
+    "stderr": "/work/.bash_profile: line 2: syntax error near unexpected token `fi'\n/work/.bash_profile: line 2: `fi'\n",
+    "status": 0,
+    "signal": null,
+    "files": {
+      ".bash_profile": "echo a\nfi\n",
+      "e": "echo env\n",
+      "f": "echo file\n"
+    }
   }
 }

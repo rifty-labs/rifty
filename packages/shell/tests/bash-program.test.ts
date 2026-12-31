@@ -457,6 +457,8 @@ const login: [string[], Files][] = [
       'other/build.sh': 'exit 4\n',
     },
   ],
+  // No syntax: told, nothing of it runs, EXIT does.
+  [['-l', 'build.sh'], { '.bash_profile': "trap 'echo trap $?' EXIT\n", 'build.sh': 'fi\n' }],
   // As before: no profile, none read, not a login bash, a line.
   [['-l', 'build.sh'], both],
   [['--noprofile', '-l', 'build.sh'], { ...into, ...both }],
@@ -501,4 +503,53 @@ it('a login bash reads its profile, then its file, each once', async () => {
   expect(await reads(['-l', 'build.sh'])).toEqual(['/work/.bash_profile', '/work/other/build.sh']);
   expect(await reads(['build.sh'])).toEqual(['/work/build.sh']);
   expect(await reads(['--noprofile', '-l', 'build.sh'])).toEqual(['/work/build.sh']);
+});
+
+it.each([
+  ['declare -A x', 'shell.builtin'],
+  ['fi', 'syntax error'],
+])('a login bash checks its file whole, after the profile: %s', async (text, told) => {
+  const files = {
+    '.bash_profile': 'echo in > profile\n',
+    f: `echo bad > file\n${text}\n`,
+    profile: null,
+    file: null,
+  };
+  const result = await inWork(['-l', 'f'], home, files);
+  expect(result.stderr).toContain(told);
+  expect(result.files).toMatchObject({ profile: 'in\n', file: null });
+});
+
+/** After a command bash computes `$_`; it takes no `GROUPS=…`. The value kept is not bash's. */
+it.each([
+  [':', '_', { _: '/usr/bin/bash' }],
+  ['GROUPS=a', 'GROUPS', {}],
+])('a login bash refuses after the profile %s, in a file as in a line: $%s', async (...row) => {
+  const [profile, name, given] = row;
+  const files = { '/work/.bash_profile': `${profile}\n`, '/work/f': `echo "$${name}"\n` };
+  const refused = {
+    status: 1,
+    stdout: '',
+    stderr: `bash: Not implemented: shell.special-parameter (${name})\n`,
+  };
+  const extra = { ...home, ...given };
+  expect(await child(['-lc', files['/work/f']], 'bash', files, extra)).toMatchObject(refused);
+  expect(await child(['-l', 'f'], 'bash', files, extra)).toMatchObject(refused);
+});
+
+/** Gaps (docs/backlog/shell/bash-program.md): what bash answers, and what rifty does. */
+it.runIf(process.platform === 'linux').each([
+  ['BASH_ENV=$HOME/e\n', 'env\nfile\n', { status: 0, stdout: 'file\n', stderr: '' }],
+  ['export BASH_ENV=$HOME/e\n', 'env\nfile\n', { status: 0, stdout: 'file\n', stderr: '' }],
+  ['echo a\nfi\n', 'a\nfile\n', { status: 2, stdout: '' }],
+])('a gap of a login bash: the profile %j', async (profile, stdout, own) => {
+  const files = { '.bash_profile': profile, e: 'echo env\n', f: 'echo file\n' };
+  for (const argv of [
+    ['-l', 'f'],
+    ['-lc', 'echo file'],
+  ]) {
+    const oracle = bashAnswer('bash', argv, { ...env, ...home }, files);
+    expect(oracle).toMatchObject({ status: 0, stdout });
+    expect(await inWork(argv, home, files)).toMatchObject(own);
+  }
 });
