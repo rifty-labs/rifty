@@ -234,23 +234,25 @@ export class ProcessSignals {
     });
   }
 
-  raise(signal: SignalName, then = (): void => {}): void {
-    if (!catches(this.#host.process, signal)) {
+  raise(signal: SignalName, toChildren?: () => void): void {
+    const caught = catches(this.#host.process, signal);
+    // One nobody hears waits too when children follow: the signal before it may be on its way to them.
+    if (!caught && (!toChildren || !isIgnoredByDefault(signal))) {
       // Node writes at its own `kill` of itself, and not at `abort`.
       if (!isIgnoredByDefault(signal)) endCoverage(this.#host.process);
       try {
         this.#defaultAction(signal);
       } finally {
-        then();
+        toChildren?.();
       }
       return;
     }
     // As Node's, it waits for the event loop, and the loop does not wait for it.
     setTimeout(() => {
       try {
-        this.#emit(signal);
+        if (caught) this.#emit(signal);
       } finally {
-        then();
+        toChildren?.();
       }
     }, 0).unref();
   }
