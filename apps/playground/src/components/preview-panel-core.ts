@@ -143,7 +143,16 @@ async function ask(url: string, host: PreviewAsker, signal: AbortSignal): Promis
 }
 
 const warmupClock = {
-  sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
+  sleep: (ms: number, signal?: AbortSignal) =>
+    new Promise<void>((resolve) => {
+      const done = (): void => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      signal?.addEventListener('abort', done);
+    }),
   now: Date.now,
 };
 

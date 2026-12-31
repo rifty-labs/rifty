@@ -160,6 +160,22 @@ describe('a server slower than one probe on every GET', () => {
     expect(r.shown.at).toBeLessThanOrEqual(15_000 + CFG.commitIntervalMs);
   });
 
+  it('a silent one has 21 probes out at most: those of the first 90 s, then one at a time', async () => {
+    const s = server(() => 2 ** 31 - 1);
+    const r = run(s);
+    let most = 0;
+    for (let t = 0; t < CFG.warmupTimeoutMs + 3_600_000; t += 100) {
+      await vi.advanceTimersByTimeAsync(100);
+      most = Math.max(most, s.pending.size);
+    }
+    // Started 4.4 s apart in 0..88 s: 21. Past 90 s each later one is given up at its cap.
+    expect(most).toBe(Math.floor(CFG.warmupTimeoutMs / ROUND) + 1);
+    expect(s.pending.size).toBeLessThanOrEqual(most);
+    r.end();
+    await expect(r.result).resolves.toBe('cancelled');
+    expect([...s.pending]).toEqual([]);
+  });
+
   it('the first-answer notice comes on time while a probe is out', async () => {
     const s = server(() => 2 ** 31 - 1);
     const r = run(s);
