@@ -40,6 +40,7 @@ const CALLS: Record<keyof Git, 'reads' | { line: string } | { apart: string }> =
   fetch: { apart: 'git fetch origin' },
   push: { apart: 'git push origin main' },
   pushTarget: 'reads',
+  assertAddable: 'reads',
   status: 'reads',
   changedFiles: 'reads',
   log: 'reads',
@@ -73,6 +74,7 @@ const CALLS: Record<keyof Git, 'reads' | { line: string } | { apart: string }> =
   listTags: 'reads',
   listRemotes: 'reads',
   lsRemote: 'reads',
+  lineEnds: 'reads',
 };
 
 const seen = vi.hoisted(() => ({

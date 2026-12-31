@@ -6,7 +6,7 @@ import { byBytes } from './branch.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs, GitStat } from './fs-adapter.ts';
 import { IgnoreRules } from './ignore-rules.ts';
-import { getSwitch, gitdirOf, tracksFileMode, tracksLinks } from './repo-config.ts';
+import { gitdirOf, tracksFileMode, tracksLinks } from './repo-config.ts';
 import { GITLINK, diskMode, entryAt, executableChanged } from './worktree-entry.ts';
 
 export interface ListInput {
@@ -120,7 +120,6 @@ export async function lsFiles(fs: GitFs, dir: string, ask: ListInput): Promise<L
   const links = !ask.modified || (await tracksLinks(fs, dir));
   const index = ask.modified && (await io.lstat(joinPath(gitdir, 'index')).catch(absentOnProbe));
   const written = index ? index.mtimeMs : 0;
-  const autocrlf = ask.modified ? await getSwitch(fs, dir, 'core.autocrlf') : undefined;
   for (const entry of entries) {
     const { path, mode, flags, oid } = entry;
     if (!ask.matches(path, mode === GITLINK)) continue;
@@ -139,7 +138,7 @@ export async function lsFiles(fs: GitFs, dir: string, ask: ListInput): Promise<L
         if (unchanged(entry, stat, written)) continue;
         const object = stat.isSymbolicLink()
           ? new TextEncoder().encode(await io.readlink(abs(path)))
-          : ((await reader.read(abs(path), { autocrlf })) as Uint8Array | null);
+          : ((await reader.read(abs(path))) as Uint8Array | null);
         if (object && (await git.hashBlob({ object })).oid === oid) continue;
       }
     }

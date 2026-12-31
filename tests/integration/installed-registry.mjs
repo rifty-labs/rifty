@@ -141,10 +141,12 @@ export function closeServer(server) {
   });
 }
 
-export function sendResponse(request, response, status, headers, body) {
+export function sendResponse(request, response, status, headers, body, cors = true) {
   response.writeHead(status, {
-    'Access-Control-Allow-Origin': '*',
-    'Cross-Origin-Resource-Policy': 'cross-origin',
+    ...(cors && {
+      'Access-Control-Allow-Origin': '*',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+    }),
     ...headers,
   });
   if (request.method === 'HEAD' || body === undefined) response.end();
@@ -154,8 +156,11 @@ export function sendResponse(request, response, status, headers, body) {
 /**
  * Serve packuments and tarballs for `packages` (identity → registry entry) on loopback.
  * `registerClose` lets a caller own cleanup ordering; default closes on `close()`.
+ * `cors: false`: a mirror no page may read (Artifactory, Nexus by default).
  */
 export async function startInstalledRegistry(packages, options = {}) {
+  const send = (request, response, status, headers, body) =>
+    sendResponse(request, response, status, headers, body, options.cors !== false);
   const requests = [];
   const responses = [];
   let origin = '';
@@ -166,7 +171,7 @@ export async function startInstalledRegistry(packages, options = {}) {
       const requestUrl = new URL(request.url ?? '/', origin || 'http://127.0.0.1');
       requests.push(`${request.method ?? 'GET'} ${requestUrl.pathname}`);
       if (denied) {
-        sendResponse(
+        send(
           request,
           response,
           503,
@@ -176,23 +181,23 @@ export async function startInstalledRegistry(packages, options = {}) {
         return;
       }
       if (request.method === 'OPTIONS') {
-        sendResponse(request, response, 204, { 'Access-Control-Allow-Methods': 'GET, HEAD' });
+        send(request, response, 204, { 'Access-Control-Allow-Methods': 'GET, HEAD' });
         return;
       }
       if (request.method !== 'GET' && request.method !== 'HEAD') {
-        sendResponse(request, response, 405, { Allow: 'GET, HEAD' });
+        send(request, response, 405, { Allow: 'GET, HEAD' });
         return;
       }
 
       const tarballPackage = tarballRoutes.get(requestUrl.pathname);
       if (tarballPackage?.tarball === null) {
-        sendResponse(request, response, 404, { 'Content-Type': 'text/plain' }, 'Manifest only');
+        send(request, response, 404, { 'Content-Type': 'text/plain' }, 'Manifest only');
         return;
       }
       if (tarballPackage !== undefined) {
         const bytes = await readFile(tarballPackage.tarball);
         responses.push({ kind: 'tarball', packageName: tarballPackage.name, status: 200 });
-        sendResponse(
+        send(
           request,
           response,
           200,
@@ -209,12 +214,12 @@ export async function startInstalledRegistry(packages, options = {}) {
       try {
         name = decodeURIComponent(requestUrl.pathname.slice(1));
       } catch {
-        sendResponse(request, response, 400, { 'Content-Type': 'application/json' }, '{}');
+        send(request, response, 400, { 'Content-Type': 'application/json' }, '{}');
         return;
       }
       const entries = [...packages.values()].filter((entry) => entry.manifest.name === name);
       if (entries.length === 0) {
-        sendResponse(request, response, 404, { 'Content-Type': 'application/json' }, '{}');
+        send(request, response, 404, { 'Content-Type': 'application/json' }, '{}');
         return;
       }
       const versions = {};
@@ -240,7 +245,7 @@ export async function startInstalledRegistry(packages, options = {}) {
         }),
       );
       responses.push({ kind: 'packument', packageName: name, status: 200 });
-      sendResponse(
+      send(
         request,
         response,
         200,
@@ -249,7 +254,7 @@ export async function startInstalledRegistry(packages, options = {}) {
       );
     })().catch((error) => {
       if (!response.headersSent) {
-        sendResponse(
+        send(
           request,
           response,
           500,

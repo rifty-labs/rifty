@@ -1,5 +1,5 @@
 import git, { type GitAuth, type FsClient, type ServerRef, type TreeEntry } from 'isomorphic-git';
-import { addPaths } from './add.ts';
+import { addPaths, assertAddable } from './add.ts';
 import { branchUpstream, changeBranch, listBranchEntries } from './branch.ts';
 import { type FileStat, changedFiles, changedPairs } from './changed-files.ts';
 import { assertNothingIn, cloneInto } from './clone.ts';
@@ -39,6 +39,7 @@ import { type HistoryEntry, history, parseTips } from './history.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { initRepository } from './init.ts';
 import { type StashAuthor, withShownConfig } from './isomorphic-config.ts';
+import { LineEnds, readsAsGit } from './line-ends.ts';
 import { loginWhenAsked } from './login-when-asked.ts';
 import { type ListInput, type ListedFile, lsFiles } from './ls-files.ts';
 import { mergeBases, onlyMergeBase } from './merge-base.ts';
@@ -130,6 +131,8 @@ export interface Git {
   init(branch?: string): Promise<{ fresh: boolean; gitdir: string }>;
   /** Name many files in one call: each call reads and writes the whole index. */
   add(filepath: string | readonly string[], opts?: { force?: boolean }): Promise<void>;
+  /** Throws `AddRefusal` where git, run in `from`, refuses before staging any; `add` asks it too. */
+  assertAddable(paths: readonly string[], from?: string): Promise<void>;
   remove(filepath: string): Promise<void>;
   status(scope?: { readonly ignored?: boolean }): Promise<StatusEntry[]>;
   commit(args: CommitArgs): Promise<string>;
@@ -183,6 +186,8 @@ export interface Git {
   /** As {@link resolveRevision}, a tag's own object left unpeeled. */
   resolveObjectRevision(rev: string): Promise<string>;
   hashBlob(object: Uint8Array | string): Promise<string>;
+  /** Between a worktree file and its blob; undefined where nothing is converted. */
+  lineEnds(): Promise<LineEnds | undefined>;
   /** Paths tracked in the index. */
   listFiles(): Promise<string[]>;
   /** The same as a pathspec takes them: a submodule with `/` at its end. */
@@ -272,7 +277,8 @@ interface Bound extends Required<Pick<MakeGitOptions, 'fs' | 'dir' | 'http' | 'c
 }
 
 /** The facade over the fs of one operation. */
-function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git {
+function gitOver(opts: MakeGitOptions, bound: Bound, disk: OperationFs): Git {
+  const { compared: carrier, stored } = readsAsGit(disk, opts.dir);
   // isomorphic-git types fs as a union of callback and promise clients.
   const shown = (from: GitFs) => withShownConfig(from, opts.dir);
   const shownFs = shown(carrier.fs);
@@ -364,7 +370,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     );
 
   const diskPairs = async (paths?: DiffPaths, ref?: string) => {
-    const walkFs = statusFs(); // As in status, abandoned siblings can issue late reads.
+    const walkFs = shown(stored.statusFs()); // As in status, abandoned siblings can issue late reads.
     const track = await tracksFileMode(carrier.fs, dir);
     const links = await tracksLinks(carrier.fs, dir);
     return worktreePairs({ fs: walkFs, dir, track, links }, readBlob, paths, ref);
@@ -508,8 +514,9 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
     init: (branch) => initRepository(carrier.fs, dir, branch),
     async add(filepath, addOpts = {}) {
       const paths = typeof filepath === 'string' ? [filepath] : filepath;
-      await addPaths(statusFs(), dir, paths, addOpts.force);
+      await addPaths(shown(stored.statusFs()), dir, paths, addOpts.force);
     },
+    assertAddable: (paths, from) => assertAddable(statusFs(), dir, paths, from),
     async remove(filepath) {
       await git.remove({ fs, dir, filepath });
     },
@@ -533,7 +540,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
         ...(amend ? { amend } : {}),
       });
     },
-    nextCommit: (input) => nextCommit(carrier.fs, dir, input),
+    nextCommit: (input) => nextCommit(shown(stored.fs), dir, input),
     makeCommit: (next, words) => makeCommit(carrier.fs, dir, next, words),
     getConfig(path, bare) {
       return getSetting(carrier.fs, dir, path, bare);
@@ -585,6 +592,7 @@ function gitOver(opts: MakeGitOptions, bound: Bound, carrier: OperationFs): Git 
       const { oid } = await git.hashBlob({ object: blob });
       return oid;
     },
+    lineEnds: () => LineEnds.open(disk.fs, dir),
     listFiles: () => git.listFiles({ fs, dir }),
     lsFiles: (input) => lsFiles(carrier.fs, dir, input),
     listNamed: async () => (await allStageBlobs(ENTRIES)).map(named),

@@ -452,6 +452,8 @@ export class Wire {
         } else {
           if (this.#exchange) throw refusal('pipelining');
           if (this.#shut) return;
+          // `#due` is forgotten above, its timer is not: it would end the connection under this request.
+          clearTimeout(this.#timer);
           due =
             this.#exchange =
             this.#uploading =

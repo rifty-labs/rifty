@@ -86,7 +86,7 @@ function readOnly(op: string, path: string): never {
   throw new Error(`${op}: ${JSON.stringify(path)} is an owner-authoritative read view`);
 }
 
-function decodeProjectText(label: string, bytes: Uint8Array): string {
+export function decodeProjectText(label: string, bytes: Uint8Array): string {
   if (looksBinary(bytes)) throw new Error(`${label} is binary; text diff is unavailable`);
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);

@@ -11,10 +11,11 @@ export type SidebarView = 'explorer' | 'presets' | 'scm';
 export interface LayoutState {
   /** Sidebar width, px. */
   sidebarW: number;
-  /** Console (bottom panel) height, px. */
-  consoleH: number;
-  /** Preview pane width, px (dev/real-vite only). */
+  /** A dragged height in pixels or a share of the live workbench. */
+  consoleH: number | 'auto';
+  /** Preferred width in pixels. Existing saved numbers are explicit sizes. */
   previewW: number;
+  autoPreview?: true;
   sidebarCollapsed: boolean;
   consoleCollapsed: boolean;
   view: SidebarView;
@@ -31,12 +32,11 @@ export interface StorageLike {
 // recovery UI once the activity bar was removed.
 export const LAYOUT_KEY = 'rf.layout.v2';
 
-/* Soft Panels mockup sizes started at files 232 · preview 464; preview widened
-   for main's default browser, terminal raised to 280 for useful log depth. */
 export const LAYOUT_DEFAULTS: LayoutState = {
-  sidebarW: 232,
-  consoleH: 280,
-  previewW: 560,
+  sidebarW: 268,
+  consoleH: 'auto',
+  previewW: 472,
+  autoPreview: true,
   sidebarCollapsed: false,
   consoleCollapsed: false,
   // Explorer is the boot default — the file manager is the headline feature.
@@ -56,7 +56,8 @@ export function clampLayout(state: LayoutState): LayoutState {
   return {
     ...state,
     sidebarW: clampSize(state.sidebarW, LAYOUT_BOUNDS.sidebarW[0], LAYOUT_BOUNDS.sidebarW[1]),
-    consoleH: clampSize(state.consoleH, LAYOUT_BOUNDS.consoleH[0], LAYOUT_BOUNDS.consoleH[1]),
+    consoleH:
+      state.consoleH === 'auto' ? 'auto' : clampSize(state.consoleH, ...LAYOUT_BOUNDS.consoleH),
     previewW: clampSize(state.previewW, LAYOUT_BOUNDS.previewW[0], LAYOUT_BOUNDS.previewW[1]),
   };
 }
@@ -85,6 +86,9 @@ export function loadLayout(storage: StorageLike | undefined): LayoutState {
       sidebarW: typeof parsed.sidebarW === 'number' ? parsed.sidebarW : LAYOUT_DEFAULTS.sidebarW,
       consoleH: typeof parsed.consoleH === 'number' ? parsed.consoleH : LAYOUT_DEFAULTS.consoleH,
       previewW: typeof parsed.previewW === 'number' ? parsed.previewW : LAYOUT_DEFAULTS.previewW,
+      ...(typeof parsed.previewW !== 'number' || parsed.autoPreview === true
+        ? { autoPreview: true }
+        : {}),
       sidebarCollapsed:
         typeof parsed.sidebarCollapsed === 'boolean'
           ? parsed.sidebarCollapsed
