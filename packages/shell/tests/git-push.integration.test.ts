@@ -305,33 +305,6 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
     },
     [p()],
   ],
-  'fetch from a remote with another url in .git/config.worktree: the first': [
-    (r, up) => {
-      sent(r);
-      ahead(up);
-      r.git('config', 'extensions.worktreeConfig', 'true');
-      r.write('.git/config.worktree', '[remote "origin"]\n\turl = /nowhere\n');
-    },
-    [
-      ['fetch', '-q'],
-      ['fetch', '-q', 'origin'],
-      ['ls-remote', 'origin'],
-    ],
-  ],
-  'fetch from a remote with several urls: an empty one takes back those before': [
-    (r, up) => {
-      sent(r);
-      ahead(up);
-      r.git('config', 'remote.origin.url', '/nowhere');
-      r.git('config', '--add', 'remote.origin.url', '');
-      r.git('config', '--add', 'remote.origin.url', up.dir);
-    },
-    [
-      ['fetch', '-q'],
-      ['remote', '-v'],
-      ['ls-remote', 'origin'],
-    ],
-  ],
   'the address a remote has for pushes': [
     (r, up) =>
       r.git('config', 'remote.origin.url', '/x').git('config', 'remote.origin.pushurl', up.dir),
@@ -525,6 +498,41 @@ describe.skipIf(!AVAILABLE)('git push beside git', () => {
       expect(rifty).toEqual(git);
     });
   }
+
+  // What git tells of the refs it brings, rifty does not.
+  it.each<[string, (r: Repo, up: Repo) => unknown]>([
+    [
+      'the first, before one of .git/config.worktree',
+      (r) => {
+        r.git('config', 'extensions.worktreeConfig', 'true');
+        r.write('.git/config.worktree', '[remote "origin"]\n\turl = /nowhere\n');
+      },
+    ],
+    [
+      'an empty one takes back those before it',
+      (r, up) => {
+        r.git('config', 'remote.origin.url', '/nowhere');
+        r.git('config', '--add', 'remote.origin.url', '');
+        r.git('config', '--add', 'remote.origin.url', up.dir);
+      },
+    ],
+  ])('fetch from a remote with several urls: %s', async (_, urls) => {
+    const setup = (r: Repo, up: Repo) => {
+      sent(r);
+      ahead(up);
+      urls(r, up);
+    };
+    const { git, rifty } = await both(setup, [
+      ['ls-remote', 'origin'],
+      ['fetch'],
+      ['fetch', 'origin'],
+    ]);
+    const brought = ({ said, refs }: typeof git) => ({
+      said: said.map((line) => ({ ...(line as object), err: undefined })),
+      refs,
+    });
+    expect(brought(rifty)).toEqual(brought(git));
+  });
 
   // git also says `error: key does not contain a section` for it, which rifty does not.
   it('a pushRemote before any header of .git/config.worktree is in no section', async () => {

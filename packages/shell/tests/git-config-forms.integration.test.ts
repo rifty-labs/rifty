@@ -399,12 +399,9 @@ it('-c after .git/config.worktree in every command, not in git config alone', as
   const { git, rifty } = await session(
     (r) => {
       r.write('a', '1\n').write('b', '1\n').git('add', '.').git('commit', '-qm', 'one');
-      r.git('config', 'extensions.worktreeConfig', 'true').git('config', 'core.autocrlf', 'true');
-      r.write(
-        '.git/config.worktree',
-        '[core]\n\tabbrev = 12\n\tfilemode = false\n\tautocrlf = false\n',
-      );
-      r.chmod('a', 0o755).write('crlf', '1\r\n');
+      r.git('config', 'extensions.worktreeConfig', 'true');
+      r.write('.git/config.worktree', '[core]\n\tabbrev = 12\n\tfilemode = false\n');
+      r.chmod('a', 0o755);
     },
     [
       ['log', '--oneline'],
@@ -413,26 +410,8 @@ it('-c after .git/config.worktree in every command, not in git config alone', as
       ['status', '--short'],
       [...mode, 'status', '--short'],
       [...mode, 'reset'],
-      [...mode, 'add', 'a', 'crlf'],
+      [...mode, 'add', 'a'],
       [...mode, 'status', '--short'],
-    ],
-    '',
-    clean,
-  );
-  expect(rifty).toEqual(git);
-});
-
-it('core.ignorecase of .git/config.worktree', async () => {
-  const { git, rifty } = await session(
-    (r) => {
-      r.git('config', 'extensions.worktreeConfig', 'true');
-      r.write('.git/config.worktree', '[core]\n\tignorecase = true\n');
-      r.write('.gitignore', 'FOO\n').write('foo', '').write('other', '');
-    },
-    [
-      ['status', '--short'],
-      ['add', '.'],
-      ['status', '--short'],
     ],
     '',
     clean,

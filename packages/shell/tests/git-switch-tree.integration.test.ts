@@ -3,10 +3,13 @@
  * state, the same command line runs in both, and git reads both results back: a path rifty
  * loses, keeps or stages otherwise is a red row.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { makeGit, vfsToGitFs } from '@riftydev/git';
+import { syncMirror } from '@riftydev/vfs';
+import { installMemoryFs } from '@riftydev/vfs/internal';
 import { beforeAll, expect, it } from 'vitest';
-import { Repo, base, both, native } from './_host-git.ts';
+import { Repo, base, both, load, native, root, save, state } from './_host-git.ts';
 
 beforeAll(() => {
   mkdirSync(base);
@@ -650,6 +653,54 @@ it('a changed submodule in a directory that becomes a file, `submodule.recurse` 
   expect([git.code, rifty.code]).toEqual([1, 128]);
   expect([rifty.head, rifty.index, rifty.files]).toEqual([git.head, git.index, git.files]);
 });
+const recursing = (value: boolean) => `[submodule]\n\trecurse = ${value}\n`;
+const ON = '[extensions]\n\tworktreeConfig = true\n';
+it.each<[string, config: string, own: string, on: boolean]>([
+  // A03: git keeps the change, and so must rifty.
+  ['off, false there', recursing(true), recursing(false), true],
+  ['off, true there', recursing(false), recursing(true), false],
+  ['off, an include there', '', '[include]\n\tpath = more\n', false],
+  ['off by name', `${recursing(true)}${ON.replace('true', 'false')}`, recursing(false), true],
+  ['on, false there', recursing(true) + ON, recursing(false), false],
+  ['on, true there', recursing(false) + ON, recursing(true), true],
+  ['on, nothing there', recursing(true) + ON, '', true],
+])(
+  'a changed submodule in a directory that becomes a file, extensions.worktreeConfig %s in config.worktree',
+  async (_, config, own, on) => {
+    const setup = (r: Repo) => {
+      changedSubmodule(config)(r);
+      r.write('.git/config.worktree', own);
+    };
+    const { git, rifty } = await both(setup, 'checkout other');
+    expect([git.code, rifty.code]).toEqual(on ? [1, 128] : [0, 0]);
+    expect([rifty.head, rifty.index, rifty.files]).toEqual([git.head, git.index, git.files]);
+  },
+);
+// The shell refuses `-c submodule.recurse` by name; an embedder gives it as `commandConfig`.
+it.each([true, false])(
+  'a changed submodule in a directory that becomes a file, -c submodule.recurse=%s over both files',
+  async (on) => {
+    const host = join(root, `recurse-${on}`);
+    cpSync(base, host, { recursive: true, verbatimSymlinks: true });
+    changedSubmodule(recursing(!on) + ON)(new Repo(host));
+    new Repo(host).write('.git/config.worktree', recursing(!on));
+    installMemoryFs();
+    load(host, '/r');
+    const g = makeGit({ fs: vfsToGitFs(syncMirror()), dir: '/r', commandConfig: recursing(on) });
+    const done = await g.checkout({ op: 'switch', ref: 'other' }).then(
+      () => 0,
+      (error: Error) => error.message,
+    );
+    const git = native(host, ['-c', `submodule.recurse=${on}`, 'checkout', 'other']);
+    expect(git.code).toBe(on ? 1 : 0);
+    if (on) expect(done).toContain('git.submodule.recurse');
+    else expect(done).toBe(0);
+    const back = `${host}-back`;
+    save('/r', back);
+    const [ours, theirs] = [state(back), state(host)];
+    expect([ours.head, ours.index, ours.files]).toEqual([theirs.head, theirs.index, theirs.files]);
+  },
+);
 it('`submodule.recurse` says nothing to a merge', async () => {
   const setup = (r: Repo) => {
     changedSubmodule('[submodule]\n\trecurse = true\n')(r);
