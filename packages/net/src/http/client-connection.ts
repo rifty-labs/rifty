@@ -351,16 +351,29 @@ type WriteCallback = (err?: Error) => void;
 export class SocketWrites {
   #held: WriteCallback[] | null = [];
   #socket: ClientSocket | null = null;
+  /** Taken by the socket, not told yet. */
+  readonly #going: WriteCallback[] = [];
 
   get held(): number {
     return this.#held?.length ?? 0;
   }
 
-  add(callback: WriteCallback): void {
+  /** `last`: the `end()`'s. */
+  add(callback: WriteCallback, last = false): void {
     // With nothing waiting, what a `'connect'` listener writes is its caller's own.
     if (this.#socket && !this.held && connected.has(this.#socket)) this.#held = null;
     if (this.#held) this.#held.push(callback);
-    else deferTask(callback);
+    else if (!last) {
+      this.#going.push(callback);
+      // In order: unless an `end()` told it, it heads the list.
+      deferTask(() => {
+        if (this.#going[0] === callback) this.#going.shift()!();
+      });
+    } else {
+      // `end()` uncorks the socket: its bytes and those before them go at once, told a tick later (`afterWriteTick`).
+      for (const told of this.#going.splice(0)) deferTick(told);
+      deferTick(callback);
+    }
   }
 
   /**

@@ -511,7 +511,7 @@ export class ClientRequest extends EventEmitter {
     };
     // `_http_outgoing.js:1117`: nothing is left to write, so the socket's end does not matter.
     if (idle) deferTick(finish);
-    else this.#send(finish);
+    else this.#send(finish, true);
     this.finished = true;
     this.#startDispatch();
     return this;
@@ -527,14 +527,14 @@ export class ClientRequest extends EventEmitter {
   }
 
   /** `_http_outgoing.js` `_writeRaw`: to the socket, or buffered until it is assigned. */
-  #send(callback: Told): void {
+  #send(callback: Told, last = false): void {
     this.#sent = true;
     const socket = this.socket;
     // The socket was destroyed: the data goes nowhere.
     if (socket?.destroyed) return;
     if (socket && socket._httpMessage === this && socket.writable) {
       this.#flushOutput();
-      if (callback) this.#writes.add(callback);
+      if (callback) this.#writes.add(callback, last);
       return;
     }
     this.outputData.push({ callback });
