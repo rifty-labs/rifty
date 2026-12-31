@@ -14,52 +14,22 @@ const HOP = new Set(['connection', 'keep-alive', 'transfer-encoding']);
 export const isPageRequest = ({ target, headers }: PortRequest): boolean =>
   target === undefined && headerIn(headers, 'sec-fetch-dest') !== null;
 
-/** Chromium's errors of a connection that ends, `ShouldResendRequest`'s (`http_network_transaction.cc`). */
-const ENDED = new Set(['ECONNRESET', 'EPIPE', 'ECONNABORTED', 'ENOTCONN']);
+/** A connection that ended, as a socket here tells it: Chromium's `ERR_CONNECTION_RESET` and `_CLOSED`. */
+const ENDED = new Set(['ECONNRESET', 'EPIPE']);
+
+/** Chromium's `kMaxRetryAttemptsOnConnectionErrors` (`http_network_transaction.cc`). */
+const MOST_RESENT = 50;
 
 type To = { readonly host: string; readonly port: number; readonly rejectUnauthorized?: boolean };
+type Ask = (options: object) => ClientRequest;
 
-/**
- * `page`: asked as Chromium does. A request on a connection used before that ends without a byte of the
- * answer goes again, on the next one or a new one: a server lets an idle connection go as it comes.
- */
 export async function askTls(
   to: To,
   request: PortRequest,
   agent: HttpsAgent,
-  ask: (options: object) => ClientRequest,
-  page = false,
+  ask: Ask,
 ): Promise<PortAnswer> {
-  if (!page) return (await askOnce(to, request, agent, ask, false)) as PortAnswer;
-  // A page's upload is whole before it goes out (`cross-realm/preview-port.ts`): it can go again.
-  const bytes = request.body && new Uint8Array(await new Response(request.body).arrayBuffer());
-  const { url, method, headers, signal } = request;
-  for (;;) {
-    const body = bytes && new Response(bytes).body;
-    const answer = await askOnce(to, { url, method, headers, signal, body }, agent, ask, true);
-    // Each time on another connection of the pool, until a new one: none is used twice.
-    if (answer) return answer;
-  }
-}
-
-/** `undefined`: `again`, and its connection used before ended without a byte of the answer. */
-async function askOnce(
-  to: To,
-  request: PortRequest,
-  agent: HttpsAgent,
-  ask: (options: object) => ClientRequest,
-  again: boolean,
-): Promise<PortAnswer | undefined> {
-  const { pathname, search } = new URL(request.url);
-  const headers = [...request.headers].flat();
-  if (headerIn(request.headers, 'host') === null) headers.push('host', `${to.host}:${to.port}`);
-  const { method, signal } = request;
-  const client = ask({
-    ...{ ...to, method, path: pathname + search, headers, agent, signal },
-  });
-  const answer = new Promise<ClientResponse>((resolve, reject) => {
-    client.on('response', resolve as never).on('error', reject as never);
-  });
+  const { client, response } = open(to, request, agent, ask);
   const sent = (async () => {
     const reader = request.body?.getReader();
     for (let part = await reader?.read(); part && !part.done; part = await reader?.read())
@@ -70,19 +40,51 @@ async function askOnce(
     client.end();
   })();
   sent.catch(() => client.destroy());
-  if (!again) return answered(await answer, method);
-  // The answer's first byte, Chromium's `has_received_headers` and its truncated head both.
-  let heard = false;
-  client.once('socket', ((socket: { once(event: 'data', listener: () => void): void }) =>
-    socket.once('data', () => {
-      heard = true;
-    })) as never);
-  const response = await answer.catch((error: { code?: unknown }) => {
-    if (client.reusedSocket && !heard && !signal.aborted && ENDED.has(error?.code as string))
-      return undefined;
-    throw error;
+  return answered(await response, request.method);
+}
+
+/**
+ * A page's, asked as Chromium does (`ShouldResendRequest`): on a connection used before that ends without
+ * a byte of the answer it goes again, a `POST` too. A server lets an idle connection go as a request comes.
+ */
+export async function askTlsForPage(
+  to: To,
+  request: PortRequest,
+  agent: HttpsAgent,
+  ask: Ask,
+): Promise<PortAnswer> {
+  // A page's upload is whole before it goes out (`cross-realm/preview-port.ts`): it can go again.
+  const body = request.body && new Uint8Array(await new Response(request.body).arrayBuffer());
+  for (let resent = 0; ; resent += 1) {
+    const { client, response } = open(to, request, agent, ask);
+    let heard = false;
+    client.once('socket', ((socket: { once(event: 'data', listener: () => void): void }) =>
+      socket.once('data', () => {
+        heard = true;
+      })) as never);
+    if (body) client.end(body);
+    else client.end();
+    try {
+      return answered(await response, request.method);
+    } catch (error) {
+      const ended = ENDED.has((error as { code?: string }).code ?? '');
+      if (!ended || !client.reusedSocket || heard || resent === MOST_RESENT) throw error;
+    }
+  }
+}
+
+function open(to: To, request: PortRequest, agent: HttpsAgent, ask: Ask) {
+  const { pathname, search } = new URL(request.url);
+  const headers = [...request.headers].flat();
+  if (headerIn(request.headers, 'host') === null) headers.push('host', `${to.host}:${to.port}`);
+  const { method, signal } = request;
+  const client = ask({
+    ...{ ...to, method, path: pathname + search, headers, agent, signal },
   });
-  return response && answered(response, method);
+  const response = new Promise<ClientResponse>((resolve, reject) => {
+    client.on('response', resolve as never).on('error', reject as never);
+  });
+  return { client, response };
 }
 
 function answered(response: ClientResponse, method: string): PortAnswer {
