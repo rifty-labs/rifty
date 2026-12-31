@@ -343,6 +343,8 @@ export class OpfsReplicaStore implements ReplicaPersistence {
     this.#entries = entries;
     this.#segments = segments;
     this.#sizes = base ? [encoded.bytes.length] : [...this.#sizes, encoded.bytes.length];
+    // A reader found a segment this HEAD lists damaged meanwhile: on the disk, not saved, until a tree.
+    if (!base && this.#forceBase) throw new ReplicaCorruptionError('A listed segment is damaged');
     if (base) {
       this.#forceBase = false;
       this.#postponed = 0;
