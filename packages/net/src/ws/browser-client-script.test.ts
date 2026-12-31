@@ -1318,25 +1318,31 @@ describe('webSocketBridgeClientScript: what it takes of the global', () => {
       const script = webSocketBridgeClientScript({ previewPort: 9051 });
       new Function(`"use strict";${script}`)();
       expect(win.__riftyWebSocketBridgeInstalled).toBeDefined();
+      win.__riftyWebSocketBridgeInstalled = undefined;
+      // Nor is a host's `this` the global always.
+      new Function(script).call({});
+      expect(win.__riftyWebSocketBridgeInstalled).toBeDefined();
     } finally {
       restore();
     }
   });
 
   it('takes no function of the browser for the program’s, however the engine prints it', () => {
-    const { restore } = installWindow();
     const print = Function.prototype.toString;
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // No window: a Worker. The install ends at its word, so Node's own global stays as it is.
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {
+      throw new Error('said');
+    });
     // Firefox: `function Map() {\n    [native code]\n}`.
     const firefox = vi.spyOn(Function.prototype, 'toString').mockImplementation(function (
       this: unknown,
     ) {
       return print.call(this).replace('{ [native code] }', '{\n    [native code]\n}');
     });
-    vi.stubGlobal('importScripts', () => {});
     vi.stubGlobal('WeakSet', function own() {});
     try {
-      new Function(webSocketBridgeClientScript({ previewPort: 9052 }))();
+      const script = webSocketBridgeClientScript({ previewPort: 9052 });
+      expect(() => new Function(script)()).toThrow('said');
       const said = String(error.mock.calls[0]?.[0]);
       expect(said).toMatch(/\bown\b/);
       expect(said).not.toMatch(/\b(Array|Map|Promise)\b/);
@@ -1344,7 +1350,6 @@ describe('webSocketBridgeClientScript: what it takes of the global', () => {
       vi.unstubAllGlobals();
       firefox.mockRestore();
       error.mockRestore();
-      restore();
     }
   });
 

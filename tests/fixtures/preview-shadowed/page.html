@@ -51,6 +51,8 @@ for (let on = globalThis; on; on = Object.getPrototypeOf(on))
         // Not on a Worker's global itself but on its prototype: a 'var' makes one there, empty until its line runs.
         navigator: await run(`var navigator = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Object.getPrototypeOf(self)), 'navigator')?.get.call(self) ?? self.navigator;\n${echo(at)}`, type),
         structuredClone: await run(`var structuredClone = (value) => value;\n${echo(at).replace("ws.send('hi')", "{ ws.send(new Blob([])); ws.send('hi'); }").replace('postMessage(e.data)', "if (e.data === 'hi') postMessage(e.data); else return")}`, type),
+        origin: await run(`var origin = location.origin;\n${echo(at)}`, type),
+        originOther: await run(`var origin = 'http://api.example';\n${echo(at)}`, type),
         // The word on 'Map' needs the program's 'console'.
         console: await run(`function console() {}\nfunction Map() {}\n${echo(at)}`, type),
         Object: await run('const Object = { id: 42 }; postMessage(Object.id); // WebSocket', type),
@@ -88,10 +90,12 @@ postMessage([why(() => importScripts('./near.js')), why(() => (importScripts(${J
       EventTarget: await shared('class EventTarget {}', at),
       importScripts: await shared('function importScripts() {}', at),
       Object: await shared('const Object = { id: 42 };', at),
+      origin: await shared('var origin = location.origin;', at),
       every: await shared(`let ${every};`, at),
     };
     // One that takes the browser's URL away runs all the same.
     result.classic.functionURL = await run('function URL() {}\npostMessage(typeof URL); // WebSocket', 'classic');
+    result.classic.functionURLToo = await run('var importScripts;\nfunction URL() {}\npostMessage(typeof URL); // WebSocket', 'classic');
     globalThis.result = result;
   })();
 </script>

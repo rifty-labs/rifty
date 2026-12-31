@@ -21,6 +21,8 @@ const workers = {
   navigator: 'hi',
   structuredClone: 'hi',
   console: 'hi',
+  origin: 'hi',
+  originOther: 'hi',
   Object: 42,
   plain: 42,
   every: 'hi',
@@ -41,6 +43,7 @@ const shared = {
   EventTarget: 'hi',
   importScripts: 'hi',
   Object: 'hi',
+  origin: 'hi',
   every: 'hi',
 };
 
@@ -55,7 +58,7 @@ test("pages and blob Workers that declare a global's name at their top have the 
   // Without rifty each opens its socket and runs.
   expect(node).toMatchObject({
     page: { ...pages, every: 'hi' },
-    classic: { ...workers, functionURL: 'function' },
+    classic: { ...workers, functionURL: 'function', functionURLToo: 'function' },
     module: workers,
     shared,
   });
@@ -96,7 +99,11 @@ test("pages and blob Workers that declare a global's name at their top have the 
     expect(rifty).toEqual(node);
     await expect
       .poll(() => said)
-      .toEqual(['[rifty] WebSocket: sockets may miss the project: the program has its own URL']);
+      .toEqual(
+        Array(2).fill(
+          '[rifty] WebSocket: sockets may miss the project: the program has its own URL',
+        ),
+      );
   } finally {
     await closeOwner(page);
   }
