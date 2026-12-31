@@ -64,6 +64,12 @@ export async function runFile(
     ctx.stderr.write(`${cmd}: cannot execute ${path}: no Node executor configured\n`);
     return 126;
   };
+  /** The file as bash names it: as found; by its `exec`, the full pathname. */
+  const named = () => {
+    const { spelled } = file;
+    if (!diagnostic?.name || !diagnostic.exec || spelled.startsWith('/')) return spelled;
+    return `${ctx.cwd === '/' ? '' : ctx.cwd}/${spelled.replace(/^\.\//u, '')}`;
+  };
   let started: ReturnType<typeof startFile>;
   try {
     started = startFile(fs, file, args, ctx, externalNpx);
@@ -74,7 +80,7 @@ export async function runFile(
   if (!execBin && (started.kind === 'sh' || started.kind === 'sh-words')) return noExecutor();
   switch (started.kind) {
     case 'denied':
-      ctx.stderr.write(`${diagnostic?.where ?? ''}${file.spelled}: Permission denied\n`);
+      ctx.stderr.write(`${diagnostic?.where ?? ''}${named()}: Permission denied\n`);
       return 126;
     case 'bash':
       return own.bash([...started.argv], { ...ctx, argv0: cmd, executable: started.path });
@@ -111,12 +117,7 @@ export async function runFile(
       const shown = cr ? `${interpreter.slice(0, -1)}^M` : interpreter;
       const words = `${shown}: bad interpreter: ${denied ? 'Permission denied' : 'No such file or directory'}`;
       if (diagnostic?.name !== undefined) {
-        // bash names the file it found; its `exec`, by the full pathname.
-        const { spelled } = file;
-        const full = spelled.startsWith('/')
-          ? spelled
-          : `${ctx.cwd === '/' ? '' : ctx.cwd}/${spelled.replace(/^\.\//u, '')}`;
-        ctx.stderr.write(`${diagnostic.name}: ${diagnostic.exec ? full : spelled}: ${words}\n`);
+        ctx.stderr.write(`${diagnostic.name}: ${named()}: ${words}\n`);
         return 126;
       }
       // Declared (bash-path-interpreter.test.ts): typed, the name as typed; an absent one is 127.

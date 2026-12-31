@@ -76,7 +76,9 @@ export function findProgram(
   for (const spelled of spellings(name, ctx.env.PATH ?? DEFAULT_PATH)) {
     const reached = reach(fs, ctx.cwd, spelled);
     if (reached.kind === 'file') {
-      const fault = deniedBash(fs, reached) ? 'EACCES' : interpreterFault(fs, reached.path);
+      const fault = deniedBash(fs, reached)
+        ? 'EACCES'
+        : interpreterFault(fs, ctx.cwd, reached.path);
       if (fault === undefined) return file(reached.path, spelled);
       if (fault === 'EACCES') denied = true;
     } else if (reached.kind !== 'missing') {

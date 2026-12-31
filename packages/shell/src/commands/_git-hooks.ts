@@ -121,7 +121,7 @@ async function runHook(
   if (!programs) throw new NotImplementedError(`git.${verb}.hook-executor`);
   const fs = commandFileSystem(ctx);
   const { spelled, path } = file;
-  if (interpreterFault(fs, path) !== undefined) {
+  if (interpreterFault(fs, root, path) !== undefined) {
     ctx.stderr.write(`fatal: cannot exec '${spelled}': No such file or directory\n`);
     return false;
   }

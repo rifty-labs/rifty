@@ -750,8 +750,8 @@ export class Shell {
   private resolve(call: Call, exec: boolean): ShellCommand | number {
     const { name: cmd, state } = call;
     const dash = !this.bash;
-    // `/bin/sh` starts as dash's execvp; a bash process stops at the file it found.
-    const found = this.find(cmd, call, exec, this.binSh && !this.bashStart);
+    // A dash starts as execvp does; a bash stops at the file it found.
+    const found = this.find(cmd, call, exec, dash);
     // `cd`, `help`, `jobs` are the shell's alone.
     if (found.kind === 'registered' && !(exec && BUILTIN_ONLY.has(cmd))) {
       if (found.command === this.commands.get('bash'))

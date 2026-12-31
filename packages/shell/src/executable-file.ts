@@ -108,6 +108,8 @@ export function classifyExecutable(bytes: Uint8Array): ExecutableKind {
 export interface Admitted {
   readonly path: string;
   readonly spelled: string;
+  /** The search's verdict: no execute bit, no start. */
+  readonly denied?: boolean;
 }
 
 /** `sh <spelled> args…`: unchecked; sh parses the whole file before it runs any of it. */
@@ -194,6 +196,7 @@ export function startFile(
   depth = 0,
 ): FileStart {
   const { path, spelled } = file;
+  if (file.denied) return { kind: 'denied' };
   if (depth === MAX_INTERPRETERS) {
     throw new NotImplementedError(
       'shell.exec.interpreter-chain',
@@ -214,7 +217,7 @@ export function startFile(
       }
       return shScript(file, bytes, args);
     case 'bad-interpreter': {
-      const denied = interpreterError(fs, kind.interpreter) === 'EACCES';
+      const denied = interpreterFault(fs, at.cwd, path) === 'EACCES';
       return { kind: 'no-interpreter', interpreter: kind.interpreter, denied };
     }
     case 'interpreter': {
@@ -268,11 +271,19 @@ function bashScript(kind: ExecutableKind): boolean {
 /** Every file is the process's own: the owner's bit answers (ADR-0596). */
 export const executable = ({ mode = 0 }: { mode?: number }): boolean => (mode & 0o100) !== 0;
 
-/** Skip a non-executable bash script when another PATH entry might run. */
-export function deniedBash(fs: FsSync, found: { path: string; stat?: { mode?: number } }): boolean {
+/**
+ * Skip a non-executable bash script when another PATH entry might run; `broken`: also a file whose
+ * `#!` interpreter is not this machine's.
+ */
+export function deniedBash(
+  fs: FsSync,
+  found: { path: string; stat?: { mode?: number } },
+  broken = false,
+): boolean {
   if (executable(found.stat ?? {})) return false;
   try {
-    return bashScript(classifyExecutable(fs.readFileBytesSync(found.path)));
+    const kind = classifyExecutable(fs.readFileBytesSync(found.path));
+    return bashScript(kind) || (broken && kind.kind === 'bad-interpreter');
   } catch (error) {
     if (error instanceof NotImplementedError) return false;
     throw error;
@@ -280,13 +291,23 @@ export function deniedBash(fs: FsSync, found: { path: string; stat?: { mode?: nu
 }
 
 /**
- * `execve`'s error at a `#!` interpreter this machine has no program for: a directory or a file
- * without its execute bit is EACCES, nothing there ENOENT. An executable file there would run.
+ * `execve`'s error at a `#!` interpreter this machine has no program for, walked from the cwd: a
+ * directory or a file without its execute bit is EACCES, nothing there ENOENT, a script there its own
+ * interpreter's. Any other executable file there would run.
  */
-function interpreterError(fs: FsSync, interpreter: string): 'ENOENT' | 'EACCES' {
-  const there = pathKind(fs, interpreter);
-  if (there === 'absent') return 'ENOENT';
-  if (there === 'other' || !executable(fs.statSync(interpreter))) return 'EACCES';
+function interpreterError(
+  fs: FsSync,
+  cwd: string,
+  interpreter: string,
+  depth = 0,
+): 'ENOENT' | 'EACCES' {
+  const there = reach(fs, cwd, interpreter);
+  if (there.kind === 'missing') return 'ENOENT';
+  if (there.kind !== 'file' || !executable(there.stat ?? {})) return 'EACCES';
+  // An endless chain starts nothing either (ELOOP).
+  const own =
+    depth < MAX_INTERPRETERS ? interpreterFault(fs, cwd, there.path, depth + 1) : 'ENOENT';
+  if (own) return own;
   throw new NotImplementedError(
     'shell.exec.interpreter-file',
     `'#!${interpreter}': a file of the project as interpreter`,
@@ -297,7 +318,12 @@ function interpreterError(fs: FsSync, interpreter: string): 'ENOENT' | 'EACCES' 
  * Why `execve` cannot start the file at `path` (its `#!` interpreter), or `undefined`: it starts.
  * `execvp` (dash, env, xargs) searches on past it; bash stops there.
  */
-export function interpreterFault(fs: FsSync, path: string): 'ENOENT' | 'EACCES' | undefined {
+export function interpreterFault(
+  fs: FsSync,
+  cwd: string,
+  path: string,
+  depth = 0,
+): 'ENOENT' | 'EACCES' | undefined {
   let kind: ExecutableKind;
   try {
     kind = classifyExecutable(fs.readFileBytesSync(path));
@@ -306,7 +332,10 @@ export function interpreterFault(fs: FsSync, path: string): 'ENOENT' | 'EACCES' 
     if (error instanceof NotImplementedError) return undefined;
     throw error;
   }
-  return kind.kind === 'bad-interpreter' ? interpreterError(fs, kind.interpreter) : undefined;
+  if (kind.kind !== 'bad-interpreter') return undefined;
+  // Without its own execute bit its interpreter is not reached: told as an absent one.
+  if (!executable(fs.statSync(path))) return 'ENOENT';
+  return interpreterError(fs, cwd, kind.interpreter, depth);
 }
 
 /** GNU env's report of a program it cannot run (a name with whitespace gets a hint). */

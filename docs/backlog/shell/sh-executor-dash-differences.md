@@ -14,7 +14,8 @@ code: [packages/shell/src/runner.ts, packages/shell/src/shell.ts, packages/shell
   `sh-line-exit.test.ts`.
 - **dash's own variables**: `PS1` `$ `, `PS2` `> `, `PS4` `+ `, `OPTIND` `1`, `PPID` read as unset.
 - **Environment names**: dash drops a name that is no variable name (`a-b`). rifty passes it on.
-- **A file without the execute bit**: it starts, and `PATH` finds it. dash gives 126
+- **A file without the execute bit**: it starts, and `PATH` finds it, past a file that does not start
+  too (`npm run`: a parent's launcher, `bash-path-interpreter.test.ts`). dash gives 126
   `Permission denied` or skips it. `[ -x ]` reads the bit.
 - **Line numbers**: inside backticks dash counts from the backtick body (`1:`), rifty from the file
   (`4:`); after a line continuation (`x=7 \⏎exit bad`) dash names the line the command starts on,
@@ -31,7 +32,8 @@ code: [packages/shell/src/runner.ts, packages/shell/src/shell.ts, packages/shell
 - **A program ended by a signal**: the status is dash's (143), its word on stderr (`Terminated`) is
   not written. A program `exec` ran as a child (`exec node -e …`, `exec node app.js 2>&1`) and lost
   to a signal: 143, Linux the signal itself.
-- **`command -v`** passes over a file whose `#!` interpreter is missing; dash prints it.
+- **`npx`** stops at a launcher whose `#!` interpreter does not start (126 or 127, `bad interpreter`);
+  npm's sh goes on to a parent's `.bin`, or says `not found`. `bash-path-interpreter.test.ts`.
 - **An fd above 2 stays in the shell that opened it** (`sh -c 'echo x >&3' 3>&1`).
 - **Globs** match as bash: `[^a]` negates (dash: `^` or `a`), `?` takes a character (dash a byte:
   `caf?.js` misses `café.js`), `echo .*` omits `.` and `..`.
