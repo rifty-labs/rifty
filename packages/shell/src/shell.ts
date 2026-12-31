@@ -379,7 +379,7 @@ export class Shell {
       const root = rootFds(display, options);
       const fds = redirected(root, this.moved);
       try {
-        await new Runner(this.host(scope), fds, input).run(
+        await new Runner(this.host(scope, syntax), fds, input).run(
           parsed.program,
           state,
           fds,
@@ -418,8 +418,8 @@ export class Shell {
     }
   }
 
-  private parse({ text, file }: Source): ReturnType<typeof parseLine> {
-    return parseLine(text, { ...this.syntax, file });
+  private parse({ text, file }: Source, syntax = this.syntax): ReturnType<typeof parseLine> {
+    return parseLine(text, { ...syntax, file });
   }
   private get syntax(): LineOptions {
     const dialect = this.bash ? 'bash' : 'sh';
@@ -444,8 +444,9 @@ export class Shell {
     return own ? { kind: 'miss', reason: 'bare' } : found;
   }
 
-  private host(scope: Scope): RunnerHost {
+  private host(scope: Scope, syntax?: LineOptions): RunnerHost {
     const { signal, race } = scope;
+    const opens = this.bashStart?.opens;
     return {
       dialect: this.bash ? 'bash' : 'sh',
       name: this.name,
@@ -472,8 +473,8 @@ export class Shell {
       signal,
       last: !!this.bashStart || scope.options.last === true,
       bashProgram: !!this.bashStart,
-      bashFile: !!(this.bashStart?.file ?? this.bashStart?.opens),
-      opens: this.bashStart?.opens,
+      bashFile: !!(this.bashStart?.file ?? opens),
+      opens: opens && { ...opens, parse: (source) => this.parse(source, syntax) },
       checkpoint: () => {
         if (signal.aborted) throw new Interrupted();
       },

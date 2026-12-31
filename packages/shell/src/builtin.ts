@@ -70,8 +70,9 @@ export interface RunnerHost {
   readonly last?: boolean;
   readonly bashProgram?: boolean;
   readonly bashFile?: boolean;
-  /** A login bash's file, opened after its profiles. */
-  readonly opens?: import('./bash-program.ts').BashStart['opens'];
+  /** A login bash's file, opened after its profiles; parsed knowing the names they surely gave. */
+  readonly opens?: NonNullable<import('./bash-program.ts').BashStart['opens']> &
+    Required<Pick<RunnerHost, 'parse'>>;
 }
 
 export interface BuiltinHost {

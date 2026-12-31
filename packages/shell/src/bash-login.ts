@@ -30,7 +30,7 @@ export function loginFile(host: RunnerHost, state: State, fds: Fds): [Source, Pr
     throw new Exit(opened.code, true, { code: opened.code, signal: null });
   }
   try {
-    const { program, warnings } = host.parse!(opened);
+    const { program, warnings } = host.opens.parse(opened);
     for (const warning of warnings) told(`${host.name}: ${warning}\n`);
     return [opened, program];
   } catch (error) {
