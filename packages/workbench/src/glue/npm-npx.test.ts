@@ -77,7 +77,9 @@ function monorepo(npm?: (args: string[]) => void) {
       },
     }),
     execBin: async (_path, _args, ctx) => {
-      ctx.stdout.write(`bin cwd=${ctx.cwd} name=${ctx.env.npm_package_name}\n`);
+      ctx.stdout.write(
+        `bin cwd=${ctx.cwd} name=${ctx.env.npm_package_name} agent=${ctx.env.npm_config_user_agent}\n`,
+      );
       return 0;
     },
   });
@@ -147,6 +149,24 @@ describe('the packages a setting chooses go to npm exec, as `-w` does', () => {
     });
   });
 
+  it.each([
+    ['npx probe', false],
+    ['npm_config_workspaces=false npx probe', false],
+    ['cd ws/a && npx probe', true],
+    ['npm_config_workspace=nope npm_config_include_workspace_root=true npx probe', true],
+  ])('%s: the user agent says workspaces/%s', async (line, said) => {
+    const { stdout } = await monorepo().run(line);
+    expect(stdout).toContain(` workspaces/${said}\n`);
+  });
+
+  it('asks nothing else of the settings for a package with no program to run', async () => {
+    const line = "printf 'script-shell=/usr/bin/zsh\\n' > .npmrc && npx multi";
+    expect(await monorepo().run(line)).toMatchObject({
+      exitCode: 1,
+      stderr: 'npm error could not determine executable to run\n',
+    });
+  });
+
   // npm 11.21.3 starts it once, where it would without the setting: rifty does, image or not.
   it.each([
     ['npm_config_workspaces=false npx probe', 'bin cwd=/app name=root\n'],
@@ -171,6 +191,22 @@ describe('the packages a setting chooses go to npm exec, as `-w` does', () => {
     ['cd ws/a && npm_config_workspace=/app/ws/a npx probe', 'bin cwd=/app/ws/a name=root\n'],
     ["printf 'workspace=\\n' > .npmrc && cd ws/a && npx probe", 'bin cwd=/app/ws/a name=root\n'],
     ['cd ws/a && mkdir a && npm_config_workspace=a npx probe', 'bin cwd=/app/ws/a name=root\n'],
+    // A word is minimatch's: this one says every other member.
+    ['rm -r ws/b && cd ws/a && npm_config_workspace=!x npx probe', 'bin cwd=/app/ws/a name=root\n'],
+    [
+      'echo \'{"name":"root","workspaces":["ws\\\\*"]}\' > package.json && cd ws/a && npm_config_workspace=a npx probe',
+      'bin cwd=/app/ws/a name=root\n',
+    ],
+    // Named by its directory: `@` begins a scope only at the start of one.
+    [
+      'mkdir -p ws@1/m && echo "{}" > ws@1/m/package.json && echo \'{"name":"root","workspaces":["ws@1/*"]}\' > package.json && cd ws@1/m && npm_config_workspace=m npx probe',
+      'bin cwd=/app/ws@1/m name=root\n',
+    ],
+    // The root, its own member.
+    [
+      'echo \'{"name":"root","workspaces":["."]}\' > package.json && npm_config_workspaces=true npx probe',
+      'bin cwd=/app name=root\n',
+    ],
     // The root, with no member beside it.
     [
       'npm_config_workspace=nope npm_config_include_workspace_root=true npx probe',
@@ -203,7 +239,11 @@ describe('the packages a setting chooses go to npm exec, as `-w` does', () => {
       const asked: string[][] = [];
       const shell = monorepo(image ? (args) => asked.push(args) : undefined);
       const result = await shell.run(line);
-      expect({ stdout: result.stdout, exitCode: result.exitCode, asked }, String(image)).toEqual({
+      const { stdout: said } = result;
+      expect(
+        { stdout: said.replace(/ agent=.*/, ''), exitCode: result.exitCode, asked },
+        String(image),
+      ).toEqual({
         stdout,
         exitCode: 0,
         asked: [],

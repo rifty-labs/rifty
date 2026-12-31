@@ -51,6 +51,7 @@ export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
     const chosen = await chosenPackages(vfs, config, member, ctx.cwd).catch(() => []);
     if (chosen.length !== 1 || chosen[0] !== cwd) return chosenBy;
   }
+  if (bin === undefined) return { cwd, env: ctx.env };
   try {
     validateLogLevel(config);
   } catch {
@@ -63,7 +64,7 @@ export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
   const shell = config.get('script-shell');
   if (shell && !/^(?:\/(?:usr\/)?bin\/)?(?:ba|da)?sh$/.test(String(shell)))
     throw new NotImplementedError('npm.exec.script-shell', String(shell));
-  const env = lifecycleEnv(npmCommandEnv(config.env, 'exec', member !== undefined), {
+  const env = lifecycleEnv(npmCommandEnv(config.env, 'exec', !!(member || chosenBy)), {
     event: 'npx',
     command: quoteShellWord(bin, true),
     path: cwd,
@@ -99,12 +100,16 @@ async function chosenPackages(
       word === own ||
       resolve(cwd, word) === path ||
       [relative(root, resolve(cwd, word)), word].some((dir) =>
-        matchesGlob(word.startsWith('./') ? `./${at}` : at, `${dir}/*`),
+        minimatch(word.startsWith('./') ? `./${at}` : at, `${dir}/*`),
       );
     if (words.length === 0 || words.some(isNamed)) chosen.set(own, path);
   }
   return [...chosen.values()];
 }
+
+/** `matchesGlob`, and a leading `!` says every other. */
+const minimatch = (path: string, pattern: string): boolean =>
+  pattern.startsWith('!') ? !minimatch(path, pattern.slice(1)) : matchesGlob(path, pattern);
 
 /** `@npmcli/map-workspaces`: each directory with a package.json that `workspaces` names, by its name. */
 async function members(vfs: Vfs, root: string, workspaces: unknown): Promise<Map<string, string>> {
@@ -113,24 +118,27 @@ async function members(vfs: Vfs, root: string, workspaces: unknown): Promise<Map
   const patterns = npmWorkspaceDeclaration(workspaces);
   const depth = patterns.some((pattern) => pattern.includes('**'))
     ? Number.POSITIVE_INFINITY
-    : Math.max(...patterns.map((pattern) => pattern.split('/').length));
-  const walk = async (below: string, level: number): Promise<void> => {
-    for (const entry of await vfs.readdir(joinPath(root, below))) {
-      const at = below ? `${below}/${entry.name}` : entry.name;
-      const path = joinPath(root, at);
-      const { isDirectory } = entry.isSymbolicLink
-        ? await vfs.stat(path).catch(() => entry)
-        : entry;
-      if (!isDirectory || entry.name === 'node_modules') continue;
-      if (includesWorkspace(at, patterns) && (await vfs.exists(`${path}/package.json`))) {
-        const { name } = await readManifestFile(vfs, path);
-        const own = name ? String(name) : (/(?:@[^/]*\/)?[^/]+$/.exec(path)?.[0] ?? path);
-        if (found.has(own)) throw new Error(`two workspaces named ${own}`);
-        found.set(own, path);
-      }
-      if (level < depth && !entry.isSymbolicLink) await walk(at, level + 1);
+    : Math.max(...patterns.map((pattern) => pattern.split(/[\\/]/).length));
+  const visit = async (at: string, level: number): Promise<void> => {
+    const dir = joinPath(root, at);
+    if (includesWorkspace(at, patterns) && (await vfs.exists(joinPath(dir, 'package.json')))) {
+      const { name } = await readManifestFile(vfs, dir);
+      const own = name ? String(name) : (/\/(@[^/]*\/[^/]+|[^/]+)$/.exec(dir)?.[1] ?? dir);
+      if (found.has(own)) throw new Error(`two workspaces named ${own}`);
+      found.set(own, dir);
+    }
+    if (level === depth) return;
+    for (const entry of await vfs.readdir(dir)) {
+      const below = at === '.' ? entry.name : `${at}/${entry.name}`;
+      // As glob: `**` goes through no link.
+      const isDirectory =
+        entry.isDirectory ||
+        (entry.isSymbolicLink &&
+          depth !== Number.POSITIVE_INFINITY &&
+          (await vfs.stat(joinPath(root, below)).catch(() => entry)).isDirectory);
+      if (isDirectory && entry.name !== 'node_modules') await visit(below, level + 1);
     }
   };
-  await walk('', 1);
+  await visit('.', 0);
   return found;
 }

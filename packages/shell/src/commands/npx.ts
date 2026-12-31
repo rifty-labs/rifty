@@ -6,11 +6,12 @@ import type { CommandResolution } from '../command-resolver.ts';
 import type { BinExecutor, ShellOptions } from '../shell.ts';
 import type { CommandContext, ShellCommand } from '../types.ts';
 
-/** A string: the setting that chooses the packages, which npm's own npx answers then. */
+/** A string: the setting that chooses the packages, which npm's own npx answers then. Without a
+ * `bin` there is none to start: only that is asked. */
 export type NpxContext = (
   vfs: Vfs,
   ctx: CommandContext,
-  bin: string,
+  bin: string | undefined,
   binDir: string | undefined,
   noInstall: boolean,
 ) => Promise<Started | number | string>;
@@ -94,9 +95,17 @@ export function npx(
     const bare = !/[@/\\:]/u.test(name);
     let bin = name;
     /** The packages a setting chooses, before what is wrong with the program here. */
-    const started = async <T>(binDir: string | undefined, then: (script: Started) => T) => {
+    const started = async <T>(program: string | undefined, then: (script: Started) => T) => {
+      // npm prepends the bin directory only on a direct hit, before package-name lookup.
+      const binDir = program && name === bin ? dirname(program) : undefined;
       const script = npxContext
-        ? await npxContext(asyncFileSystem(), ctx, bin, binDir, args[0] === '--no-install')
+        ? await npxContext(
+            asyncFileSystem(),
+            ctx,
+            program && bin,
+            binDir,
+            args[0] === '--no-install',
+          )
         : { cwd, env: ctx.env };
       if (typeof script === 'number') return script;
       return typeof script === 'string' ? other(`npm.exec.${script}`, args, ctx) : then(script);
@@ -134,8 +143,7 @@ export function npx(
       return 126;
     }
     const { path } = selected;
-    // npm prepends the bin directory only on a direct hit, before package-name lookup.
-    return started(name === bin ? dirname(path) : undefined, (script) =>
+    return started(path, (script) =>
       execute(path, argv, { ...ctx, cwd: script.cwd, env: asSh(script).env }),
     );
   };
