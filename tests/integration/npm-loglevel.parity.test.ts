@@ -340,14 +340,16 @@ const BANNER_ROWS: readonly (readonly [line: string, manifest: object, setting?:
     { name: 'pkg', version: '1.0.0', scripts: SCRIPTS },
     { env: { npm_config_json: 'true' } },
   ],
+  // Its display reads `0` before npm makes a boolean of it.
+  ['npm run t', { name: 'pkg', version: '1.0.0', scripts: SCRIPTS }, { npmrc: 'json=0\n' }],
   [
     'npm run t --no-json',
     { name: 'pkg', version: '1.0.0', scripts: SCRIPTS },
     { npmrc: 'json=true\n' },
   ],
-  // npm redacts what it prints, word by word (`@npmcli/redact` `redactLog`).
-  [`npm run t -- ${SECRET}`, { name: 'pkg', version: '1.0.0', scripts: { t: 'true' } }],
-  ['npm run t', { scripts: { t: `true ${SECRET}`, pret: `true --url=${SECRET}` } }],
+  // npm redacts what it prints, word by word (`@npmcli/redact` `redactLog`); the script gets it whole.
+  [`npm run t -- ${SECRET}`, { name: 'pkg', version: '1.0.0', scripts: { t: 'echo' } }],
+  ['npm run t', { scripts: { t: `echo ${SECRET}`, pret: `echo --url=${SECRET}` } }],
   [
     'npm run t',
     {
