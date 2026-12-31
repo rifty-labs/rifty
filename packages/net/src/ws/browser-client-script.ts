@@ -40,11 +40,26 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
   const lastMessageFlag = opts.instrumentation?.lastMessageFlag ?? '';
   // The build renames the script's local names: a `${…}` puts in a value, never code that names one.
   return `(function install() {
+  // All it takes of the global, as properties of the global object, before a program's own scripts: a
+  // top-level 'const URL' or 'class EventTarget' of a program is no property, nor is a fake clock put
+  // there later. A Worker's program is in the script that loads this one: its names are there already.
+  var {
+    AbortController, Array, ArrayBuffer, Blob, BroadcastChannel, CloseEvent, CustomEvent, DOMException, Error,
+    Event, EventTarget, JSON, Map, Math, MessageChannel, MessageEvent, MutationObserver, Number, Object, Promise,
+    Proxy, Reflect, RegExp, String, TextEncoder, URL, WeakSet, clearTimeout, console, navigator, setTimeout,
+    structuredClone
+  } = this;
   if (typeof BroadcastChannel === 'undefined') return;
-  // By property: a Worker's program may have a 'const self' or 'const window' of its own.
-  var scope = globalThis.window || globalThis;
-  // Before a program's own scripts put a fake clock there: the browser's WebSocket asks none.
-  var { setTimeout, clearTimeout } = globalThis;
+  // A Worker's top-level 'function URL() {}' took the browser's one before (C09): said, not mended. Not
+  // 'console': it says it.
+  var theirs = [
+    AbortController, Array, ArrayBuffer, Blob, BroadcastChannel, CloseEvent, CustomEvent, DOMException, Error,
+    Event, EventTarget, JSON, Map, Math, MessageChannel, MessageEvent, MutationObserver, Number, Object, Promise,
+    Proxy, Reflect, RegExp, String, TextEncoder, URL, WeakSet, clearTimeout, navigator, setTimeout,
+    structuredClone
+  ].filter((one) => typeof one == 'function' && !/\\[native code\\] \\}$/.test(install.toString.call(one)));
+  if (theirs[0]) console.error('[rifty] WebSocket: sockets may miss the project: the program has its own ' + theirs.map((one) => one.name));
+  var scope = this.window || this;
   // What a relative address is resolved against. Read at each use: pushState changes it.
   function baseUrl() {
     return (scope.document && scope.document.baseURI) || (scope.location && scope.location.href) || 'http://localhost/';
@@ -540,7 +555,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
     dropUrl.apply(URL, arguments);
     url = String(url);
     // A Worker that drops its own address (Vite's '?worker&inline') means the program's.
-    if (scope.__riftyBlobUrl && url === scope.location.href && !scope.location.hash) dropUrl.call(URL, scope.__riftyBlobUrl);
+    if (watch.blob && url === scope.location.href && !scope.location.hash) dropUrl.call(URL, watch.blob);
     blobWorkers.drop(url);
   };
   function isStrict(text) {
@@ -579,11 +594,18 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       }
       var text = program.responseText.replace(/^#!.*/, '');
       if (!/WebSocket/.test(text)) return url;
-      bridgeUrl = bridgeUrl || makeUrl.call(URL, new Blob(['(' + install + ')();'], { type: 'text/javascript' }));
+      // A module has no 'this', and no program's name in its scope.
+      bridgeUrl = bridgeUrl || makeUrl.call(URL, new Blob(['(' + install + ').call(this || globalThis);'], { type: 'text/javascript' }));
       var bridge = JSON.stringify(bridgeUrl);
+      var blob = JSON.stringify(at[0]);
+      // What goes before the program's text names nothing: its top-level names are there from the start.
+      // A module's are its own, but for one that is imported: kept until the page goes, as the bridge's
+      // own, since it is imported after the page may drop the program's address. A 'function
+      // importScripts' of the program is the global's own: then the prototype's ('var __proto__' takes
+      // that way).
+      var tag = kind === 'module' && makeUrl.call(URL, new Blob(['globalThis.__riftyWebSocketBridgeInstalled.blob=' + blob + ';'], { type: 'text/javascript' }));
       ours = makeUrl.call(URL, new Blob([
-        kind === 'module' ? 'import ' + bridge + ';' : (isStrict(text) ? '"use strict";' : '') + 'try{importScripts(' + bridge + ')}catch(_){}',
-        'Object.defineProperty(globalThis,"__riftyBlobUrl",{configurable:true,value:' + JSON.stringify(at[0]) + '});',
+        tag ? 'import ' + bridge + ';import ' + JSON.stringify(tag) + ';' : (isStrict(text) ? '"use strict";' : '') + 'try{((i)=>(i+"").endsWith("[native code] }")?i:this.__proto__.__proto__.importScripts)(this.importScripts).call(this,' + bridge + ');this.__riftyWebSocketBridgeInstalled.blob=' + blob + '}catch(_){}',
         text
       ], { type: (program.getResponseHeader('content-type') || '').split(';')[0] }));
       made.set(kind + at[0], ours);
@@ -640,7 +662,7 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       if (tried.has(doc)) return;
       tried.add(doc);
       var script = doc.createElementNS('http://www.w3.org/1999/xhtml', 'script');
-      script.textContent = '(' + install + ')();';
+      script.textContent = '(' + install + ').call(this);';
       (doc.head || doc.documentElement || doc).append(script);
       script.remove();
     } catch (_) {}
@@ -680,5 +702,5 @@ export function webSocketBridgeClientScript(opts: WebSocketBridgeClientScriptOpt
       return win;
     }
   }));
-})();`;
+}).call(this);`;
 }
