@@ -1,5 +1,4 @@
 /** A login bash's file: opened after its profiles, which may move the directory, `PATH` or the file. */
-import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { openBashFile } from './bash-program.ts';
 import type { RunnerHost } from './builtin.ts';
 import { type Fds, writerOf } from './fds.ts';
@@ -22,7 +21,7 @@ export function syntaxTold(
  * The file as `bash <file>` would open it now, checked whole. One bash cannot open ends it, EXIT
  * not run; one that is no syntax runs nothing, EXIT does. None to open: `undefined`.
  */
-function loginFile(host: RunnerHost, state: State, fds: Fds): [Source, Program] | undefined {
+export function loginFile(host: RunnerHost, state: State, fds: Fds): [Source, Program] | undefined {
   if (!host.opens) return undefined;
   const told = (text: string) => writerOf(fds, 2).write(text);
   const opened = openBashFile(host.fs, host.opens, state.cwd, state.get('PATH'));
@@ -38,23 +37,5 @@ function loginFile(host: RunnerHost, state: State, fds: Fds): [Source, Program] 
     if (!(error instanceof ScriptSyntaxError)) throw error;
     told(syntaxTold(error, opened));
     throw new Exit(2);
-  }
-}
-
-/** `loginFile`; what rifty refuses in it is told as any refusal, once `finish` ran the EXIT set. */
-export async function checkedLoginFile(
-  host: RunnerHost,
-  state: State,
-  fds: Fds,
-  finish: (run: () => Promise<void>, state: State, fds: Fds, main: boolean) => Promise<void>,
-): Promise<[Source, Program] | undefined> {
-  try {
-    return loginFile(host, state, fds);
-  } catch (error) {
-    if (error instanceof NotImplementedError)
-      await finish(() => Promise.reject(new Exit(1)), state, fds, true).catch((end) => {
-        if (!(end instanceof Exit)) throw end;
-      });
-    throw error;
   }
 }

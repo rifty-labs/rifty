@@ -5,7 +5,7 @@
 import { now, setTimeout } from '@riftydev/io/internal';
 import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import { ArithmeticError } from './arithmetic.ts';
-import { checkedLoginFile } from './bash-login.ts';
+import { loginFile } from './bash-login.ts';
 import { expandBraces } from './brace-expand.ts';
 import type { Call, RunnerHost } from './builtin.ts';
 import { runsProgram } from './command-names.ts';
@@ -115,8 +115,8 @@ export class Runner {
       for (const { source, parsed } of profiles ?? [])
         await state.returning(() => this.evaluate(source, state, fds, 0, main, parsed));
       state.errexit ||= errexit;
-      const file = main && (await checkedLoginFile(this.host, state, fds, this.finish.bind(this)));
-      await this.on(file ? file[0] : this.source).list(file ? file[1] : program, state, fds, main);
+      const [source, list] = (main && loginFile(this.host, state, fds)) || [this.source, program];
+      await this.on(source).list(list, state, fds, main);
     };
     return this.finish(all, state, fds, main);
   }
