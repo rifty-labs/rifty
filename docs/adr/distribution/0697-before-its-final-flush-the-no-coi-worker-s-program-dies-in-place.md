@@ -50,7 +50,7 @@ Within the wait the old resident answered other realms and held its port (backlo
 
    Then, at the first check (a host timer task, its microtasks and ticks done) that finds no counted call of its
    own in flight (`untilNoIoRequest`, over the set `completeSubmittedIo` joins at an exit, bar what `markIoWait`
-   marks; the calls counted: rifty's README, "What counts"): a chain it began (a stream, a pipeline, a
+   marks; the calls counted: `packages/rifty/README.md`, "What counts"): a chain it began (a stream, a pipeline, a
    `FileHandle`, writes in a row) lands whole; its timers run meanwhile; a child's requests are not counted
    (they get no answer). One that never pauses is ended by the page's bound. Then, in one turn:
    - the store is sealed at its one door: `OpfsFsSync.closeAll()` (existing, unused in prod until now);

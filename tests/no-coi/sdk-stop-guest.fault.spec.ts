@@ -526,7 +526,7 @@ require('node:http').createServer((q, s) => {
     });
   });
 
-/** A resident at rest, of each kind whose waiting is no write: its stop does not wait for it. */
+/** A resident at rest, of each kind whose waiting is no counted call: its stop does not wait for it. */
 const RESTING = {
   'stdin listener': "process.stdin.on('data', () => {});",
   'fs.watch on the project': "fs.watch('/res', { recursive: true }, () => {});",
