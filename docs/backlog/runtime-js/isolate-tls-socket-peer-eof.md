@@ -21,7 +21,7 @@ Over a stream at EOF, not read yet. Events in 1.5 s, 2026-12-31, Node v24.16.0; 
 
 `pnpm exec tsx docs/backlog/runtime-js/reference/isolate-tls-socket-peer-eof.mjs node|rifty`.
 
-The class never reads the stream it is given; only a read of the socket itself refuses by name.
+The class never reads the stream it is given.
 
 No package that does this is known.
 
