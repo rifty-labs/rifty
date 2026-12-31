@@ -55,7 +55,7 @@ function heldGets(count: number) {
 // where the page's other requests give theirs back (`docs/backlog/net/preview-resend-rare-ends.md`); left alone
 // it sends seven too (`tests/browser-unit/https-resend.fault.spec.ts`). Fault: every connection lost, another
 // given back each time.
-it('a page request whose every connection is lost is sent seven times, as many as others give back', async () => {
+it('a page request whose every connection is lost is sent seven times, however many others give back', async () => {
   const COUNT = 20;
   const { holds, there, hold } = heldGets(COUNT);
   const held: Promise<string>[] = [];
