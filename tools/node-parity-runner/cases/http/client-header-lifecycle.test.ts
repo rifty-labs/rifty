@@ -47,6 +47,7 @@ function lifecycleCode(rows: string): string {
       end: ['end()', (r) => { r.end(); }],
       endBody: ["end('ab')", (r) => { r.end('ab'); }],
       write: ["write('a')", (r) => { r.write('a'); }],
+      destroy: ['destroy()', (r) => { r.destroy(); }],
       flush: ['flushHeaders()', (r) => r.flushHeaders()],
       string: ['_header = text', (r) => { r._header = 'GET /x HTTP/1.1\\r\\nHost: ' + h + '\\r\\n\\r\\n'; }],
       store: ['_storeHeader()', (r) => r._storeHeader('GET / HTTP/1.1\\r\\n', {})],
@@ -149,6 +150,7 @@ it('a head cleared after it went out: `write` and `end` refuse to render a secon
   const program = lifecycle(`[
   ['flushed', { headers: { 'x-a': '1' } }, [step.flush, step.null, step.set, step.end]],
   ['written', { method: 'POST', headers: { 'x-a': '1' } }, [step.write, step.null, step.set, step.write]],
+  ['written, destroyed', { method: 'POST', headers: { 'x-a': '1' } }, [step.write, step.null, step.destroy, step.end]],
 ]`);
   const steps = (out: string) =>
     out.split('\n').flatMap((line) => (/^ {2}(.*) \| /.exec(line) ?? []).slice(1, 2));
@@ -164,6 +166,11 @@ it('a head cleared after it went out: `write` and `end` refuse to render a secon
     '_header = null ok',
     'setHeader(x-b) ok',
     "write('a') NotImplementedError http.ClientRequest._implicitHeader",
+    // Nothing is left to render for: http-proxy-agent refused it, the program ends it later.
+    "write('a') ok",
+    '_header = null ok',
+    'destroy() ok',
+    'end() ok',
   ]);
 }, 60_000);
 
@@ -203,6 +210,35 @@ it('a raw array’s own `Connection`, nothing cleared: `shouldKeepAlive` and the
   expect(node).toContain(
     'keep-alive: new true, response true, end, close true, free, socket close\n',
   );
+  expect(await runInRifty(program)).toBe(node);
+}, 60_000);
+
+it('clearing `_header` calls no builtin a program may have replaced, as Node', async () => {
+  const program: ParityCase = {
+    kind: 'http',
+    code: `
+  const http = require('node:http');
+  const method = (proto, name) => [proto, name, Object.getOwnPropertyDescriptor(proto, name)];
+  const methods = [
+    ...['filter', 'some', 'find', 'push', 'map', 'slice', Symbol.iterator].map((n) => method(Array.prototype, n)),
+    ...['test', 'exec'].map((n) => method(RegExp.prototype, n)),
+    ...['toLowerCase', 'match', 'replace'].map((n) => method(String.prototype, n)),
+  ];
+  const headers = ['Host', 'h', 'Content-Length', '2', 'Connection', 'keep-alive'];
+  for (const [proto, name, own] of methods) {
+    const req = http.request({ host: '127.0.0.1', port: 1, method: 'POST', headers });
+    req.on('error', () => {});
+    let outcome = 'ok';
+    Object.defineProperty(proto, name, { ...own, value() { throw new Error('replaced'); } });
+    try { req._header = null; } catch (e) { outcome = e.message; }
+    Object.defineProperty(proto, name, own);
+    console.log(String(name), outcome, req._header, req.headersSent);
+    req.destroy();
+  }
+`,
+  };
+  const node = await runInNode(program, { timeoutMs: 30_000 });
+  expect(node).toContain('filter ok null false\n');
   expect(await runInRifty(program)).toBe(node);
 }, 60_000);
 
