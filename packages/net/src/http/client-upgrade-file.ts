@@ -200,6 +200,7 @@ export function clientUpgrades({
     };
 
     const onMessage = (event: MessageEvent): void => {
+      if (closed) return; // put off behind a tick that gave it up (`turn-events`)
       const frame = event.data as WebSocketBridgeFrame;
       if (!frame || frame.cid !== cid) return;
       if (frame.type === 'accept' && frame.realm !== undefined) {

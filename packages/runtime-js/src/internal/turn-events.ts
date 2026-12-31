@@ -120,7 +120,7 @@ export async function handled(listener: Partial<EventListenerObject>, event: Eve
 function atTarget(event: Event, target: unknown, run: () => void): void {
   const seen = { currentTarget: target, eventPhase: 2, composedPath: () => [target] };
   for (const [key, value] of Object.entries(seen))
-    Object.defineProperty(event, key, { value, configurable: true });
+    Reflect.defineProperty(event, key, { value, configurable: true }); // refused: the program sealed it
   try {
     run();
   } finally {

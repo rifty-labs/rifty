@@ -118,6 +118,52 @@ const server = http.createServer().on('upgrade', (req, socket) => {
 export const lateListenerPrograms: readonly NodeFileProgram[] = [
   ...['request', 'websocket'].map(late),
   {
+    // The waiting tick itself gives the request up: the answer put off behind it finds its channels closed.
+    name: 'own-listener-late-given-up',
+    files: {
+      'main.js': `const http = require('node:http');
+const { rifty } = process.versions;
+const giveUp = () => request.destroy();
+const add = EventTarget.prototype.addEventListener;
+if (rifty) EventTarget.prototype.addEventListener = function (type, ...rest) {
+  if (type === 'message') add.call(this, type, ({ data }) => {
+    if (data?.type === 'open-ack') Promise.resolve().then(() => process.nextTick(giveUp));
+  });
+  return add.call(this, type, ...rest);
+};
+let request;
+const server = http.createServer().on('upgrade', (req, socket) => {
+  socket.on('error', () => {});
+  socket.write('HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\n' +
+    'Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\\r\\n\\r\\n');
+  if (!rifty) giveUp();
+}).listen(0, () => {
+  const headers = { Connection: 'Upgrade', Upgrade: 'websocket',
+    'Sec-WebSocket-Version': 13, 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==' };
+  request = http.request({ port: server.address().port, headers })
+    .on('upgrade', () => console.log('upgraded'))
+    .on('error', ({ code }) => console.log(code))
+    .on('close', () => { console.log('close'); setTimeout(() => process.exit(), 50); });
+  request.end();
+});
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
+    name: 'late-listener-sealed-event',
+    files: {
+      'main.js': `const from = new BroadcastChannel('sealed'), to = new BroadcastChannel('sealed');
+if (process.versions.rifty)
+  to.addEventListener('message', () => Promise.resolve().then(() => process.nextTick(() => {})));
+to.addEventListener('message', (event) => console.log(Object.isSealed(Object.seal(event))));
+to.addEventListener('message', ({ data }) => { console.log(data); from.close(); to.close(); });
+from.postMessage(1);
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
     // The program's own listener. Node runs no job between two listeners: there no tick can wait.
     name: 'late-listener-event',
     files: {
