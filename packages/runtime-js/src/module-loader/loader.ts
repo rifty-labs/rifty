@@ -748,9 +748,10 @@ function createModuleLoaderCore(
         closeTurn(turn, returned);
       }
     },
-    importNodeEvalModule(source) {
+    importNodeEvalModule(source, main) {
       importStarted();
       const resolved = nodeEvalModule(source);
+      if (main) mainEsm = moduleKey(resolved);
       // As a file's: the preloads' ticks are ahead of the module.
       const loaded = runTurn(() => deps.loadAsyncResolved(resolved));
       const settled = trackEsmEntry(resolved);
@@ -794,6 +795,6 @@ export function createNodeEvalScriptRunner(opts: {
     registry: core.loader.registry,
     loader: core.loader,
     run: (source) => core.runNodeEvalScript(source, opts.name, opts.imports),
-    importModule: (source) => core.importNodeEvalModule(source),
+    importModule: (source, main) => core.importNodeEvalModule(source, main),
   };
 }
