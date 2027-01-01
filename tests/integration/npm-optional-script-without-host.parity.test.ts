@@ -162,6 +162,17 @@ it.each<[string, string, string[], Record<string, string>?]>([
     [leftOut('post', 'postinstall')],
     member,
   ],
+  [
+    'an optional directory needs it: the directory stays, as where the script fails in npm',
+    manifest({ optionalDependencies: { needy: 'file:packages/needy' } }),
+    [
+      leftOut('needy', 'postinstall', 'post@1.0.0').replace(
+        'optional needy',
+        'what optional needy needs',
+      ),
+    ],
+    { 'packages/needy/package.json': JSON.stringify({ dependencies: { post: '1.0.0' } }) },
+  ],
 ])('%s', async (_title, packageJson, lines, others = {}) => {
   const npm = await beside.npm({ 'package.json': packageJson, ...others }, 'npm install');
   expect(npm.own).toHaveProperty(['ran']);
@@ -178,6 +189,19 @@ it('by the lock, which has no name of the script: npm names the group `install`'
   const ours = await withoutHost(packageJson, { others, frozenLockfile: true });
   expect(ours.outcome).toBe('resolves');
   expect(ours.warnings).toEqual([leftOut('post', 'install')]);
+});
+
+it('two links to one directory: a line each on the console, not two', async () => {
+  const packageJson = manifest({ dependencies: { m: 'file:packages/m', self: 'file:.' } });
+  const others = {
+    'packages/m/package.json': JSON.stringify({ optionalDependencies: { aix: '1.0.0' } }),
+  };
+  const again = packageJson.replace('"m":', '"m2":"file:packages/m","m":');
+  const ours = await withoutHost(again, { others });
+  expect(ours.outcome).toBe('resolves');
+  expect(ours.consoleWarnings).toEqual([
+    'npm: skipped optional dependency aix@1.0.0 (os: ["aix"])',
+  ]);
 });
 
 it('without `onWarning`: on the console, as before', async () => {
@@ -200,8 +224,9 @@ it.each([
     await terminal.write(ours.files);
     const again = await terminal.run('npm install');
     const npm = await beside.npm(files, 'npm install');
-    for (const { code, installed } of [again, npm]) {
+    for (const { code, installed, own } of [again, npm]) {
       expect(code).toBe(0);
+      if (name === 'fails') expect(own).toHaveProperty(['ran']);
       expect(installed).not.toHaveProperty([`node_modules/${name}/package.json`]);
     }
   },

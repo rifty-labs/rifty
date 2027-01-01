@@ -74,6 +74,7 @@ it.each([
   }
 });
 
+const needy = { 'dir/package.json': JSON.stringify({ name: 'dir', ...needs['1.0.0'] }) };
 const directory = { 'dir/package.json': JSON.stringify({ name: 'dir', ...wants['1.0.0'] }) };
 it.each<[string, object, object, string, Files?]>([
   ['its tarball', { '@acme/archive': '1.0.0' }, {}, '@acme/archive'],
@@ -81,6 +82,7 @@ it.each<[string, object, object, string, Files?]>([
   ['an optional package needs it', { needs: '1.0.0' }, {}, '@acme/s404'],
   ['under another name', { other: 'npm:@acme/s404@1.0.0' }, {}, '@acme/s404'],
   ['a directory wants it', {}, { dir: 'file:dir' }, '@acme/s404', directory],
+  ['an optional directory needs it', { dir: 'file:dir' }, {}, '@acme/s404', needy],
 ])('one warning: %s', async (_name, optional, required, left, others = {}) => {
   const files = { ...project(optional, KEY, required), ...others };
   expect(await beside.npm(files, `npm install ${ERRORS_ONLY}`)).toMatchObject({
