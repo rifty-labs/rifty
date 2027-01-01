@@ -41,7 +41,7 @@ The replica, `writeFileSync('/x')` the first call of the process on it, 410 fram
 | unhandled rejection | `op.settleOp is not a function` |
 
 At 409 frames the same, but the call throws `RangeError`; at 408 and 411 no such op. A program that goes on after each error, one frame more each
-time, meets it at 532 (`drain-stops.mjs`).
+time, meets it at 532 (`drain-stops.mjs`): its call throws, and a second rejection is unhandled, `Maximum call stack size exceeded`.
 
 **One call near the end of the stack**, 1 037 trials a case: 61 heights × 17 one-slot steps, a fresh store each. Trials, not distances: in optimised
 code a frame is shorter than 17 slots, and steps of two heights meet. Seven calls per-file and ten on the replica, each run once and 200
@@ -62,10 +62,10 @@ memory, not on the disk, named by no failure of `flush()`. Waits: `flush()` does
 | | silent once it has answered | 1 103–1 140 | 850–868 |
 
 **`rmSync('/', { recursive: true })`** of six files (`$S/rm-root.mjs`): memory drops all, then one op is offered for each. Of the calls that
-threw, silent at once: on `30df356868` per-file 87 of 364, replica 45 of 254; on `2d2a9d4be3` per-file 40 of 361, replica 0 of 254–271, in one run
-of a reviewer 13 of 250.
+threw, silent at once: on `30df356868` per-file 87 of 364, replica 45 of 254; on `2d2a9d4be3` per-file 40 of 361; replica 0 of 254 or 271 in each
+of 15 runs, 13 of 250 in some runs of this record's check.
 
-**Chromium**, native OPFS in a Worker, one `writeFileSync` per distance, sources of `30df356868`, one run: replica 111 silent of 128 that threw in
+**Chromium**, native OPFS in a Worker, one `writeFileSync` at each step of such a sweep, sources of `30df356868`, one run: replica 111 silent of 128 that threw in
 the drain; per-file 106 silent, 64 stopped drains, 4 unhandled rejections, of 699. Command, on the branch of the attempt with `main`'s
 `packages/vfs/src/opfs-*.ts` put back: `npx playwright test --config playwright.browser-unit.config.ts tests/browser-unit/opfs-stack-end.spec.ts`.
 

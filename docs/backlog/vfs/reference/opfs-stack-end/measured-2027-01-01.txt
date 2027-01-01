@@ -404,7 +404,17 @@ files: 2 calls of the program's then; returned; flush(): 0 failures
 replica: 0 calls of the program's then; returned; flush(): 0 failures
 attempt-776c3aa9c2
 
+### main 2d2a9d4be3: rm-root.mjs, twelve more runs, the replica
+6 runs: replica {"threw":254,"silentAtOnce":0,"namedInPart":0,"silentAfterTheNextWrite":0,"waits":0}
+6 runs: replica {"threw":271,"silentAtOnce":0,"namedInPart":0,"silentAfterTheNextWrite":0,"waits":0}
+### main 2d2a9d4be3: rm-root.mjs, the replica, in two of five runs of this record's check
+silentAtOnce 13 of 250, silentAfterTheNextWrite 13
+
 ## drain-stops.mjs, then one first call at 409 and at 410 frames
+### main 2d2a9d4be3 and main 30df356868, the same: drain-stops.mjs 408
+408 frames: no such op
+### main 2d2a9d4be3 and main 30df356868, the same: drain-stops.mjs 411
+411 frames: no such op
 ### main 30df356868, the base of the attempt: drain-stops.mjs
 532 frames: writeFileSync('/x') throws RangeError; /x readable: true
 flush(): resolves, 0 failures
