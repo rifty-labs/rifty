@@ -38,7 +38,9 @@ come before the verb ends: in practice a large tree.
 | `git commit -a` | no commit, the index as it was | the same; the objects are written |
 
 While a hook runs the key does end git (`inGroup`, `foreground-sh.ts`): the hook ends, git makes no
-commit and sends nothing.
+commit and sends nothing. A later stage of a pipeline starts after the key all the same (stages run one
+after another): `node h.cjs | git commit -q -m next`, `h` exits 0 of the key: git 2.53.0 makes no commit, rifty
+runs the hook and commits (2027-01-01).
 
 Trap: `stash`, `checkout` and `mv` print `fatal: This operation was aborted` when their filesystem
 starts to refuse; git prints nothing.

@@ -21,4 +21,8 @@ Ctrl-C while a `bash` without an INT trap waits for a program: as `bash ./x` on 
 
 dash does neither, and rifty reads as dash. One cause by the code, not traced in a run: `runForegroundSh` marks the
 `sh` dead at the key (`died`) whichever shell it is; bash decides by how the program ended.
+It holds up another gap. Under `trap '' INT` git 2.53 gives INT back to a commit's hook (not to a push's) and npx to
+its program: `#!/bin/bash`, `trap 'echo caught; exit 1' INT; node h.cjs` runs the trap there, so `sh -c "trap '' INT; git
+commit …"` makes no commit; rifty's bash stays deaf and the commit is made. Letting it hear (tried in PR #2304) put the
+two rows above in place of today's right ones: a hook `node h.cjs; git status` was cut, its commit lost.
 Related: `missing-posix-builtins` (a script line of the built-in npm, a stopped no-COI command).
