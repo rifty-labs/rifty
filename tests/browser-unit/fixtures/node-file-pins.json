@@ -1251,6 +1251,7 @@
     "fs-rm-recursive-watch": "node",
     "fs-open-file-calls": "node",
     "fs-open-file-other-process": "node",
+    "fs-open-races": "node",
     "fs-write-data-kinds": "node",
     "fs-file-signal": "node",
     "fs-signal-child-directory": "node",

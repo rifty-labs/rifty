@@ -64,6 +64,8 @@ export interface RunInRiftyOptions {
   readonly opfsStore?: true;
   /** The case's fs in the Workbench guest namespace (`run-in-rifty-store.ts`): several mounts; cjs/esm only. */
   readonly guestMounts?: true;
+  /** That store is another realm's, reached by the real RPC client and handlers; this realm's cases only. */
+  readonly remoteStore?: true;
 }
 
 /** Options refused unless the case is `kind: 'node-cli-eval'`. */
@@ -77,4 +79,16 @@ export const NODE_CLI_EVAL_ONLY_OPTIONS = [
 /** The case leaves its realm changed for the next one: it runs in a disposable Worker. */
 export function changesItsRealm(testCase: ParityCase): boolean {
   return Boolean(testCase.patchesSharedRealm || testCase.composedWithoutNet || testCase.nodeFetch);
+}
+
+/** Why the case cannot have the store its options ask for, or `null`. */
+export function refusedStore(testCase: ParityCase, options: RunInRiftyOptions): string | null {
+  const plain = testCase.kind === undefined || testCase.kind === 'cjs' || testCase.kind === 'esm';
+  // The namespace is the case realm's store: a physical child has its own, an OPFS case another;
+  // setup is rooted at `/`, above every mount.
+  if (options.guestMounts && (options.opfsStore || !plain || testCase.setup))
+    return 'RunInRiftyOptions.guestMounts requires kind cjs or esm, no opfsStore, no setup';
+  if (options.remoteStore && (options.opfsStore || !plain || changesItsRealm(testCase)))
+    return 'RunInRiftyOptions.remoteStore requires kind cjs or esm in this realm, no opfsStore';
+  return null;
 }

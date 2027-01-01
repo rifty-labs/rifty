@@ -305,3 +305,63 @@ describe("a child's fs request once the owner's guest died before its final flus
     },
   );
 });
+
+// A child's open for writing is one request (ADR-0645): the page's stop finds it done or not begun, no guard
+// holds it between (this owner has none). What is there is what a kill leaves in Node: the whole open's file.
+it.each([
+  ['a free name', { create: true, exclusive: false, truncate: true }, '/new', ''],
+  ['a free name, `wx`', { create: true, exclusive: true, truncate: true }, '/new', ''],
+  ['a file, `w`', { create: true, exclusive: false, truncate: true }, '/old', ''],
+  ['a file, `a`', { create: true, exclusive: false, truncate: false }, '/old', 'OLD'],
+])(
+  "a child's open for writing of %s and the stop: asked before it, done and unanswered; after it, not run",
+  async (_, flags, path, left) => {
+    for (const asked of ['before', 'after']) {
+      vi.resetModules();
+      const owner = await import('./no-coi-child-transport.ts');
+      const { MemoryFsSync, setSyncMirror } = await import('@riftydev/vfs/internal');
+      const store = new MemoryFsSync();
+      store.writeFileSync('/old', new TextEncoder().encode('OLD'));
+      let opened = 0;
+      const open = store.openFileSync.bind(store);
+      store.openFileSync = (at) => {
+        const file = open(at);
+        opened++;
+        return file;
+      };
+      setSyncMirror(store);
+      const target = new EventTarget();
+      const { port1, port2 } = new MessageChannel();
+      owner.installNoCoiChildFsOwner(target, () => {});
+      target.dispatchEvent(
+        Object.assign(new Event('message'), {
+          data: { type: 'no-coi-child-fs-connect', endpoint: 'https://h/s/t', workerUrl: 'w' },
+          ports: [port1],
+        }),
+      );
+      const { endpoint } = owner.openNoCoiChildRoute(false).transport;
+      const caller = new URL(endpoint).searchParams.get('caller') as string;
+      const found = () =>
+        store.existsSync(path) ? new TextDecoder().decode(store.readFileBytesSync(path)) : null;
+      const state = () => ({ file: found(), opened, replies });
+      const write = { ...flags, mode: 0o640 };
+      const bytes = encodeRequest({
+        method: 'fs.openForWrite',
+        payload: { path, closed: [], write },
+      });
+      let replies = 0;
+      const untouched = state();
+      const ask = () => void owner.answerNoCoiChild(bytes, caller).then(() => replies++);
+      if (asked === 'before') ask();
+      // The stop's own turn, not a later one: all of the open is behind it, or none.
+      const atStop = state();
+      owner.stopNoCoiChildRequests();
+      if (asked === 'after') ask();
+      for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+      const expected = asked === 'before' ? { file: left, opened: 1, replies: 0 } : untouched;
+      expect([asked, atStop, state()]).toEqual([asked, expected, expected]);
+      port1.close();
+      port2.close();
+    }
+  },
+);
