@@ -2,17 +2,31 @@
 bind(implicit, null): 'listening'
 bind(implicit, null, null): 'listening'
 bind(implicit, null, cb): 'listening', callback
+bind(implicit, null, 'x'): 'listening'
 bind({ exclusive: true, port: 0 }, null): 'listening'
+bind({ ...implicit, [Symbol()]: 1 }, null): 'listening'
+bind(inherited implicit with two keys of its own, null): 'listening'
+udp6, bind(implicit, null): 'listening'
 bind(implicit): 'listening'
 bind(implicit, null), a datagram of this program: 'listening', send: ok 1, 'message' x
 # a receiver that is not the socket
 new Proxy(s, {}).bind(implicit): 'listening'
-Object.create(s).bind(implicit): 'listening'
 new Proxy(s, {}).bind(implicit, null): 'listening'
-Object.create(s).bind(implicit, null): 'listening'
+new Proxy(s, {}).bind({ exclusive: true }): 'listening'
+new Proxy(s, {}).bind({ port: 0, exclusive: 1, address: '127.0.0.1' }): 'listening'
+new Proxy(s, {}).bind({ port: 41234, exclusive: true }): 'listening'
 new Proxy(s, {}).bind(0): 'listening'
-Object.create(s).bind(0): 'listening'
 reusePort, new Proxy(s, {}).bind(0): 'listening'
+Object.create(s).bind(implicit): 'listening'
+Object.create(s).bind(implicit, null): 'listening'
+Object.create(s).bind({ exclusive: true }): 'listening'
+Object.create(s).bind({ port: 0, exclusive: 1, address: '127.0.0.1' }): 'listening'
+Object.create(s).bind({ port: 41234, exclusive: true }): 'listening'
+Object.create(s).bind(0): 'listening'
+reusePort, Object.create(s).bind(0): 'listening'
+# another socket's handle
+bind(other._handle, cb), a datagram of this program: 'listening', callback, the other's port, send: ok 1, 'message' x
+bind({ recvStart() {}, close() {} }): 'listening'
 # the program's own bind under send and connect
 bind later, send: 'listening', send: ok 1
 bind later, connect: 'listening', 'connect'

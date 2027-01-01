@@ -43,8 +43,20 @@ const sent = (say) => (error, size) => say(`send: ${told(error, size)}`);
   await row('bind(implicit, null, cb)', (s, say) =>
     s.bind(implicit(), null, () => say('callback')),
   );
+  await row("bind(implicit, null, 'x')", (s) => s.bind(implicit(), null, 'x'));
   await row('bind({ exclusive: true, port: 0 }, null)', (s) =>
     s.bind({ exclusive: true, port: 0 }, null),
+  );
+  await row('bind({ ...implicit, [Symbol()]: 1 }, null)', (s) =>
+    s.bind({ ...implicit(), [Symbol()]: 1 }, null),
+  );
+  await row('bind(inherited implicit with two keys of its own, null)', (s) =>
+    s.bind(Object.assign(Object.create(implicit()), { a: 1, b: 2 }), null),
+  );
+  await row(
+    'udp6, bind(implicit, null)',
+    (s) => s.bind(implicit(), null),
+    () => dgram.createSocket('udp6'),
   );
   await row('bind(implicit)', (s) => s.bind(implicit()));
   await row('bind(implicit, null), a datagram of this program', (s, say) => {
@@ -60,19 +72,46 @@ const sent = (say) => (error, size) => say(`send: ${told(error, size)}`);
   });
 
   console.log('# a receiver that is not the socket');
-  for (const [form, args] of [
-    ['implicit', [implicit()]],
-    ['implicit, null', [implicit(), null]],
-    ['0', [0]],
-  ]) {
-    await row(`new Proxy(s, {}).bind(${form})`, (s) => new Proxy(s, {}).bind(...args));
-    await row(`Object.create(s).bind(${form})`, (s) => Object.create(s).bind(...args));
+  const receivers = [
+    ['new Proxy(s, {})', (s) => new Proxy(s, {})],
+    ['Object.create(s)', (s) => Object.create(s)],
+  ];
+  for (const [name, of] of receivers) {
+    for (const [form, args] of [
+      ['implicit', [implicit()]],
+      ['implicit, null', [implicit(), null]],
+      ['{ exclusive: true }', [{ exclusive: true }]],
+      [
+        "{ port: 0, exclusive: 1, address: '127.0.0.1' }",
+        [{ port: 0, exclusive: 1, address: '127.0.0.1' }],
+      ],
+      ['{ port: 41234, exclusive: true }', [{ port: 41234, exclusive: true }]],
+      ['0', [0]],
+    ])
+      await row(`${name}.bind(${form})`, (s) => of(s).bind(...args));
+    await row(
+      `reusePort, ${name}.bind(0)`,
+      (s) => of(s).bind(0),
+      () => udp4({ reusePort: true }),
+    );
   }
-  await row(
-    'reusePort, new Proxy(s, {}).bind(0)',
-    (s) => new Proxy(s, {}).bind(0),
-    () => udp4({ reusePort: true }),
-  );
+
+  console.log("# another socket's handle");
+  await row('bind(other._handle, cb), a datagram of this program', async (s, say) => {
+    const other = udp4();
+    await new Promise((resolve) => other.send('x', 9, resolve));
+    const { port } = other.address();
+    s.on('message', (message) => say(`'message' ${message}`));
+    s.bind(other._handle, () => say('callback'));
+    say(s.address().port === port ? "the other's port" : 'another port');
+    const sender = udp4();
+    sender.send('x', port, '127.0.0.1', (error, size) => {
+      sent(say)(error, size);
+      sender.close();
+    });
+  });
+
+  await row('bind({ recvStart() {}, close() {} })', (s) => s.bind({ recvStart() {}, close() {} }));
 
   console.log("# the program's own bind under send and connect");
   await row('bind later, send', (s, say) => s.send('x', 9, sent(say)), late);

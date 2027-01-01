@@ -2,17 +2,34 @@
 bind(implicit, null): 'listening'
 bind(implicit, null, null): 'listening'
 bind(implicit, null, cb): 'listening'
+bind(implicit, null, 'x'): 'listening'
 bind({ exclusive: true, port: 0 }, null): 'listening'
+bind({ ...implicit, [Symbol()]: 1 }, null): 'listening'
+bind(inherited implicit with two keys of its own, null): 'listening'
+udp6, bind(implicit, null): 'listening'
 bind(implicit): 'error' NotImplementedError Not implemented: dgram.Socket.bind (rifty has no UDP)
 bind(implicit, null), a datagram of this program: 'listening', send: NotImplementedError Not implemented: dgram.Socket.send (rifty has no UDP)
 # a receiver that is not the socket
 new Proxy(s, {}).bind(implicit): 'listening'
-Object.create(s).bind(implicit): 'listening'
 new Proxy(s, {}).bind(implicit, null): 'listening'
-Object.create(s).bind(implicit, null): 'listening'
+new Proxy(s, {}).bind({ exclusive: true }): 'listening'
+new Proxy(s, {}).bind({ port: 0, exclusive: 1, address: '127.0.0.1' }): 'listening'
+new Proxy(s, {}).bind({ port: 41234, exclusive: true }): 'error' NotImplementedError Not implemented: dgram.Socket.bind (rifty has no UDP)
 new Proxy(s, {}).bind(0): 'error' NotImplementedError Not implemented: dgram.Socket.bind (rifty has no UDP)
-Object.create(s).bind(0): 'error' NotImplementedError Not implemented: dgram.Socket.bind (rifty has no UDP)
 reusePort, new Proxy(s, {}).bind(0): 'listening'
+Object.create(s).bind(implicit): 'listening'
+Object.create(s).bind(implicit, null): 'listening'
+Object.create(s).bind({ exclusive: true }): 'listening'
+Object.create(s).bind({ port: 0, exclusive: 1, address: '127.0.0.1' }): 'listening'
+Object.create(s).bind({ port: 41234, exclusive: true }): 'error' NotImplementedError Not implemented: dgram.Socket.bind (rifty has no UDP)
+Object.create(s).bind(0): 'error' NotImplementedError Not implemented: dgram.Socket.bind (rifty has no UDP)
+reusePort, Object.create(s).bind(0): 'listening'
+# another socket's handle
+(node:1) [DEP0112] DeprecationWarning: Socket.prototype._handle is deprecated
+(Use `node --trace-deprecation ...` to show where the warning was created)
+
+bind(other._handle, cb), a datagram of this program: 'listening', the other's port, send: NotImplementedError Not implemented: dgram.Socket.send (rifty has no UDP)
+bind({ recvStart() {}, close() {} }): 'listening'
 # the program's own bind under send and connect
 bind later, send: 'listening', send: ok 1
 bind later, connect: 'listening', 'connect'
