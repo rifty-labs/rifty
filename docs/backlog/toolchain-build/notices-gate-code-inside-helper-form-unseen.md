@@ -18,10 +18,14 @@ outside brackets, and a top-level `var __x = …` counts as esbuild's helper. Gr
 |---|---|
 | code inside the value | `var __x = (() => { real(); })();` |
 | a name that looks like a helper's | `var __myCode = () => real();` |
-| brackets in strings (regex, template alike) of own `__` variables | `var __a = "("; real(); var __b = ")";` |
+| a bracket in a string (regex, template alike) of an own `__` variable, closed in any later string | `var __a = "("; real(")");` |
 | `//` in such a string, code on the same line | `var __a = "http://x"; real();` |
 | `/*` in such a string | `var __a = "/*"; real(); var __b = "*/";` |
 | no `;` after the value | `var __a = 1⏎real();` (`⏎` = newline) |
+
+Main's checker (`d101a54252`) split before any `var`, so two variants were red there and are green now:
+`var __x = (() => { f(); var c = real(); })();` and `var __a = "("; var c = real(); var __b = ")";`. The same
+split made it red on esbuild's own `__async` and `__using`, whose bodies hold `; var`.
 
 Repro, from the repo root; `real();` alone is red, the rows above print `[]`:
 
@@ -41,8 +45,8 @@ no code (four re-exports, the empty `support-service-worker.js`).
 
 ## Question
 
-Is a parser (or a list of esbuild's helper names, red on a helper a new esbuild adds) worth it for a
-fallback that has had no real hit?
+Is a parser worth it for a fallback that has had no real hit? A list of esbuild's helper names would close
+only the second row, and be red on a helper a new esbuild adds.
 
 Dedup: no match in `docs/backlog` (`third-party-notices`, `SPDX`, `empty input list`, `licence audit`:
 `client-bundles-drops-third-party-notices`, `dependency-license-audit` — other defects),
