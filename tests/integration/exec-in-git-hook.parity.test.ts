@@ -140,3 +140,23 @@ it.each(['pre-commit', 'commit-msg', 'pre-push'])(
     expect(await after(riftySpawn, dir, hook, '#!/bin/sh', true)).toEqual(real);
   },
 );
+
+it.each(
+  ['pre-commit', 'commit-msg', 'pre-push'].flatMap((hook) =>
+    ['#!/bin/bash', '#!/usr/bin/env bash'].map((shebang) => [hook, shebang] as const),
+  ),
+)(
+  'declared, a defect: a %s of %s under a sh that catches Ctrl-C does not stop git',
+  async (hook, shebang) => {
+    const dir = join(root, `trapped-${hook}-${shebang.replace(/\W+/gu, '-')}`);
+    const nothing = { end: '0 null', heard: true, commits: ['first'], pushed: '' };
+    expect(await after(nodeSpawn, dir, hook, shebang, true)).toEqual(nothing);
+    const rifty = await after(riftySpawn, dir, hook, shebang, true);
+    // parity: none (declared, compat git.md): the real git writes nothing
+    expect({ ...rifty, pushed: rifty.pushed.replace(/^\S+ /u, '') }).toEqual(
+      hook === 'pre-push'
+        ? { ...nothing, pushed: 'commit\trefs/heads/main' }
+        : { ...nothing, commits: ['second', 'first'] },
+    );
+  },
+);

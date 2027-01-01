@@ -555,7 +555,7 @@ const matrices = [
       [
         'A killed git (`kill()`, `timeout`, Ctrl-C)',
         '⚠️',
-        'The process ends for its parent; the verb finishes its writes, and a push can still be sent. Ctrl-C during `pre-push` stops the send; not when the hook is a bash file that `exec`s a program ending with 0 and the git runs under a `sh -c` that traps the key: the push is sent, and by `pre-commit` and `commit-msg` the commit made, which git does not ([backlog](../../backlog/kernel/exec-status-under-group-signal.md)). The next git waits until it has stopped ([backlog](../../backlog/shell/killed-git-goes-on.md)).',
+        'The process ends for its parent; the verb finishes its writes, and a push can still be sent. Ctrl-C during `pre-push` stops the send. A defect: SIGINT to the group of `sh -c "trap \'…\' INT; git …"` while a `#!/bin/bash` or `#!/usr/bin/env bash` hook runs a program it `exec`ed, which catches it and ends with 0: the push is sent (`pre-push`), the commit made (`pre-commit`, `commit-msg`); git 2.43.0 does neither (`tests/integration/exec-in-git-hook.parity.test.ts`, [backlog](../../backlog/kernel/exec-status-under-group-signal.md)). The next git waits until it has stopped ([backlog](../../backlog/shell/killed-git-goes-on.md)).',
       ],
       [
         '`git push` with `pre-push`',

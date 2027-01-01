@@ -1,6 +1,6 @@
-import { spawn as nodeSpawn } from 'node:child_process';
+import { spawn as nodeSpawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { constants, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { installChildCommandExecutor } from '../../packages/runtime-js/src/internal/index.ts';
@@ -9,9 +9,8 @@ import { MemoryFsSync, linkView, setSyncMirror } from '../../packages/vfs/src/in
 
 /** Whose a signal by pid is after `exec`, of `env` and of `timeout` (compat process.md), against live Node and `timeout`. */
 const SIGNALS = ['TERM', 'HUP', 'INT', 'QUIT', 'USR1', 'USR2', 'PIPE', 'ALRM'] as const;
-// It ends with 128 + the signal: uutils' `timeout` ends so whatever its program's status.
 const PROGRAM = `for (const signal of ${JSON.stringify(SIGNALS)})
-  process.once('SIG' + signal, (name, number) => { console.log('heard ' + name); process.exit(128 + number); });
+  process.once('SIG' + signal, (name) => { console.log('heard ' + name); process.exit(4); });
 setTimeout(() => process.exit(9), 5000); console.log('UP');`;
 type Spawn = typeof nodeSpawn;
 
@@ -47,30 +46,42 @@ function sent(spawn: Spawn, [file, ...args]: readonly string[], signal: NodeJS.S
   return new Promise<string>((done) => child.on('close', () => done(`${out}${end}`)));
 }
 
+const exits4 = (signal: string): string => `UP\nheard ${signal}\n4 null`;
+const both = (argv: readonly string[], signal: NodeJS.Signals) =>
+  Promise.all([sent(nodeSpawn, argv, signal), sent(riftySpawn, argv, signal)]);
+
 it.each([
   ["sh -c 'exec node'", ['sh', '-c', 'exec node k.cjs']],
   ['env node', ['env', 'node', 'k.cjs']],
+])('a signal by pid: %s', async (_launch, argv) => {
+  await Promise.all(
+    SIGNALS.map(async (name) => {
+      const [node, rifty] = await both(argv, `SIG${name}`);
+      expect.soft(node, `Node: ${name}`).toBe(exits4(`SIG${name}`));
+      expect.soft(rifty, name).toBe(node);
+    }),
+  );
+});
+
+/** What is installed here: the difference is declared against GNU coreutils (read with 9.4), uutils' may answer otherwise. */
+const TIMEOUT = spawnSync('timeout', ['--version'], { encoding: 'utf8' }).stdout?.split('\n')[0];
+
+it.for([
   ['timeout', ['timeout', '20', 'node', 'k.cjs']],
   ["sh -c 'exec timeout'", ['sh', '-c', 'exec timeout 20 node k.cjs']],
-])('a signal by pid: %s', async (launch, argv) => {
+] as const)("a signal by pid, against GNU's timeout: %s", async ([, argv], { skip }) => {
+  console.info(`timeout here: ${TIMEOUT}`);
+  if (!TIMEOUT?.includes('GNU coreutils')) skip(`declared against GNU coreutils, here: ${TIMEOUT}`);
   await Promise.all(
     SIGNALS.map(async (name) => {
       const signal = `SIG${name}` as const;
-      const [node, rifty] = await Promise.all([
-        sent(nodeSpawn, argv, signal),
-        sent(riftySpawn, argv, signal),
-      ]);
-      const heard = `UP\nheard ${signal}\n${128 + constants.signals[signal]} null`;
-      // parity: none for these four of `timeout` (declared, compat process.md): it dies alone of
-      // them and its program hears nothing; ALRM is the end of its time.
-      const live =
-        !launch.includes('timeout') || ['TERM', 'HUP', 'INT', 'QUIT'].includes(name)
-          ? heard
-          : name === 'ALRM'
-            ? 'UP\nheard SIGTERM\n124 null'
-            : `UP\nnull ${signal}`;
-      expect.soft(node, `Node: ${signal}`).toBe(live);
-      expect.soft(rifty, signal).toBe(heard);
+      const [node, rifty] = await both(argv, signal);
+      // parity: none for four of them (declared, compat process.md): GNU's dies alone of USR1, USR2
+      // and PIPE, its program hears nothing; ALRM is the end of its time.
+      const dies = ['USR1', 'USR2', 'PIPE'].includes(name);
+      const gnu = name === 'ALRM' ? 'UP\nheard SIGTERM\n124 null' : exits4(signal);
+      expect.soft(node, `GNU: ${signal}`).toBe(dies ? `UP\nnull ${signal}` : gnu);
+      expect.soft(rifty, signal).toBe(exits4(signal));
     }),
   );
 });
