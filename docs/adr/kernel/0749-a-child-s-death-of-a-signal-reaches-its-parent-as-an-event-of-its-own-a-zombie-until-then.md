@@ -73,6 +73,9 @@ killed, B 2.5 ms later, 4 `setImmediate`: Node `a b chain` 44/50); load5 21–24
 | 5 ms | 0 of 45 (×5) | `chain a b` 5/5 | later |
 | 10 ms | prototype: 2000-turn chains (`kill` after 2000 `true`, Node `ESRCH`) | — | later |
 
+Chromium, no-COI project command, ×20 (`zombie`, `reject-imm4` / `later`): 3 ms — as Node 20/20 each /
+`chain a b` 17/20; 2 ms — 20/20 each / 18/20; main — both red 20/20 / `a b chain` 20/20.
+
 Seen earlier than Node is the dangerous side (a program finds gone what it just killed and still
 expects); later is the safe one. `later` is a declared row (`nodeDeclared`: rifty's `chain a b`).
 Cost: +3 ms to each child killed by a signal, against ~1 ms of Node's on a quiet machine; children
