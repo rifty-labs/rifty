@@ -1,0 +1,1 @@
+- Parity: `fs/path-nul-and-utimes-edge-times` checks "now" between the times before and after the call on both clocks, JS and file system. Node stamps an infinite string with the kernel's coarser clock, which can be behind a `Date.now()` read just before, so Node printed `false` now and then (#2270).

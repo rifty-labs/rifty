@@ -29,7 +29,14 @@ async function refuseImport(): Promise<never> {
 export function installRealmFunction(): void {
   if (realmFunctionRecord() !== undefined) return;
   const route = (target: FunctionConstructor, kind: FunctionKind): FunctionConstructor => {
-    const routed = routeConstructor(target, kind, refuseImport, 'a passed Function');
+    const routed = routeConstructor(
+      target,
+      kind,
+      refuseImport,
+      'a passed Function',
+      undefined,
+      false,
+    );
     maskSource(routed, target);
     return routed;
   };

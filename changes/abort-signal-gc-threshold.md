@@ -1,1 +1,0 @@
-- Test: the `AbortSignal.timeout` collection row bounds the timers left after `gc()` by half of the smallest leak (1000 signals) instead of zero. V8 can take a stale word on the stack for a reference and keep a few.
