@@ -209,7 +209,7 @@ export const fsMatrix = {
     [
       'A sync call near the end of the stack, in the realm that owns an OPFS store (by the code: the SDK without isolation)',
       '⚠️',
-      'May lose its change silently: whether it throws `RangeError` or returns, its change can be in memory and not on the disk while `flush()` reports 0 failures; `fence()` may reject with `RangeError`. The per-file layout: `flush()` may never answer again, and after sixteen such calls nothing after them is saved until the storage is opened again. `backlog/vfs/opfs-drain-enqueue-out-of-stack-never-settles`',
+      'May lose its change silently: whether it throws `RangeError` or returns, its change can be in memory and not on the disk while `flush()` reports 0 failures; `fence()` may reject with `RangeError`. A `flush()` or `fence()` itself called there may lose the writes before it the same way, or stop the saving until the storage is opened again. The per-file layout: `flush()` may never answer again, and after sixteen such calls nothing after them is saved until the storage is opened again. `backlog/vfs/opfs-drain-enqueue-out-of-stack-never-settles`',
     ],
     [
       'fd write cost per host',

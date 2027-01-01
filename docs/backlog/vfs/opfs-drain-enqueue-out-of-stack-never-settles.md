@@ -1,7 +1,7 @@
 ---
 area: vfs
 status: draft
-title: A sync fs call near the end of the stack may lose its change silently, or stop the per-file OPFS drain, even if it returns
+title: A sync fs call near the end of the stack may lose its change silently, even if it returns; a flush there, or per-file the call, may stop the OPFS drain
 created: 2026-12-29
 why: silent loss for an SDK host: one sync fs call deep in its program, its `RangeError` swallowed or none thrown, and a change is in memory and not on the disk while `flush()` says 0 failures; per-file, after sixteen such calls nothing after them is saved until the storage is opened again
 sources: [docs/adr/vfs/0358-bounded-per-path-parallel-opfs-write-through-drain-with-ancestor-fencing-and-stamp-barrier.md, docs/adr/vfs/0643-space-opfs-replica-batch-admissions-100-ms-apart.md]
@@ -23,7 +23,7 @@ of the machine: a run may fall a few per cent outside a range here. Compare two 
 
 ### On `main`
 
-**The drain stops**, up to `c0e637055e` (fixed by PR #2313: next section) (`$S/drain-stops.mjs`; `main` `2d2a9d4be3`, `30df356868` and `c0e637055e`, the same). `enqueue` makes the promises of an op with
+**The drain stops**, up to `c0e637055e` (by a write: fixed by PR #2313, next section) (`$S/drain-stops.mjs`; `main` `2d2a9d4be3`, `30df356868` and `c0e637055e`, the same). `enqueue` makes the promises of an op with
 `new Promise((resolve) => { settleOp = resolve; })` (`settled`; the same in `resetReporting`). Out of stack there, the executor does not run: the
 constructor throws nothing, the promise rejects unheard, `settleOp` stays undefined, and the op is queued. When its batch ends, `settle` calls
 it: `op.settleOp is not a function`, inside a `then` nobody holds. `activeCount` is not brought down, so no batch starts again, and the
@@ -75,12 +75,35 @@ program is evaluated in the Worker that holds the store (`runtime-worker-boot.ts
 own stack; the SDK's `storage` is OPFS by default where the browser has it (`packages/rifty/README.md`). A guest of the isolated Workbench
 calls over RPC, from the owner's own shallow stack.
 
-### The drain stops no more (PR #2313)
+### A write no longer stops the replica's drain; a `flush()`, `fence()` or end of a `hold()` there still may (PR #2313)
 
-`settle`: `op.settleOp?.(…)`. The op without its executor ends: its lane or its batch is let go, its ops after it are settled, the next batch
+`settle`: `op.settleOp?.(…)`. The replica's op without its executor ends: its batch is let go, the ops after it are settled, the next batch
 starts. Its `settled` stays rejected with the `RangeError`, as on `main`: whoever waits for it hears that (`fence()`, `persistMutation`, and
-`closeAll()`, whose writer's guard then stays held). Rows: `packages/vfs/src/opfs-drain-stack-end.fault.test.ts`,
+`closeAll()`, whose writer's guard then stays held) until the op ends; on `main` it never does. Per-file such an op does not get as far as
+`settle`, on `main` nor with it: it stays queued, holds no lane, is not on the disk (`$S/untested.mjs files`: 2 of 2 positions, both trees). Rows:
+`packages/vfs/src/opfs-drain-stack-end.fault.test.ts`, `packages/vfs/src/opfs-drain-stack-end-programs.fault.test.ts` (random programs),
 `tests/browser-unit/opfs-stack-end-session.spec.ts` (native OPFS in a Chromium Worker): red on `c0e637055e`, green with it.
+
+**What of a program is on the disk** (`BASE=<main> TREE=<with it> node --no-warnings docs/backlog/vfs/reference/opfs-stack-end/disk-programs.mjs`; the
+replica, cold code, 360 random programs near the end of the stack × 4: an empty disk or one with an image, sync calls only or `flush()`, `fence()`
+and the end of a `hold()` there too; 1 440 pairs, 225 with an op without its executor). The session goes on; the change of a call that threw near
+the end of the stack is still lost, and `flush()` does not say so: on `main`, in the programs where that is new, `flush()` did not answer at all.
+
+| | `main` `c0e637055e` | with it |
+|---|---|---|
+| content on the disk of this side, not saved by the other, of 1 440 | **0** | 223 |
+| the 1 215 without such an op: calls, reports, disk | - | all the same |
+| `flush()` never answers again, sync calls only / with `flush()`, `fence()`, `hold()` there, of 720 each | 90 / 160 | **0** / 27, each of them on `main` too |
+| `flush()` says 0 failures, a change is lost, of 1 440 | 186 | 239; every path of them is off the disk of `main` too |
+| of those: only changes of calls that threw / a batch that a `flush()`, `fence()` or `hold()` near the end led | 163 / 23 | 198 / 41 |
+
+One program of the 1 440 (seed 4130) has on `main` a removed file off the disk and with it the file still there: on `main` nothing at all is on the
+disk, the drain had stopped; with it eight files are, and `flush()` names the removal the disk refused.
+
+The batch that a `flush()` near the end leads (`$S/flush-near-end.mjs <window|plain>`, two writes, then `flush()` at every third height of 699):
+neither its capture nor the record of its failure fits, so `flush()` says 0 failures and both writes are off the disk until the next batch. Heights
+529, 532, 535, 538, the same four on `main` with two plain writes and with an op without its executor here; on `main` with such an op no
+`flush()` answers. At 526 the drain stops, on both, with such an op or not.
 
 `main` `c0e637055e` → with it, the same scripts, three runs each, the two sides one after the other in a run. `$S/session.mjs`: after the call,
 with the stack free, `/later1`, `flush`, `/later2`, `flush`; dead: neither on the disk (`bash <ref>/all.sh <out> <tree>…`, then `python3 <ref>/sum.py <out>`; `<ref>` = `reference/opfs-stack-end`).
@@ -95,7 +118,7 @@ each (`hold` ten). Sums: `reference/opfs-stack-end/measured-2027-01-01-settle.tx
 | the call's own change lost silently: per-file / replica, code that ran | 596–615 / 834–842 | 592–630 / 832–859 |
 | `stands.mjs ordinary`: silent / before the drain was asked / returned / waits | 1 641–1 661 / 147–151 / 62 / 550–569 | 1 641–1 662 / 147–148 / 62 / 548–570 |
 | `stuck-files`: waits while stuck / silent after | 831–896 / 472–524 | 897–900 / 463–471 |
-| `stuck-replica`: waits while stuck / silent after | 227–232 / 818–864 | 227–231 / 864 |
+| `stuck-replica`: waits while stuck / silent after | 227–232 / 814–860 | 227–231 / 860 |
 | cases with more than `main` in all three runs, any count of `stands.mjs`, of 34 / 14 / 20 | - | 0 |
 | `released-by-another-call.mjs`, of 748 | 0 | 0 |
 | `rm-root.mjs` silent at once: per-file / replica | 40–41 / 0 | 40 / 0 |
@@ -113,7 +136,8 @@ each (`hold` ten). Sums: `reference/opfs-stack-end/measured-2027-01-01-settle.tx
 | per-file, one store, calls out of stack until sixteen leave a lane held (`untested2.mjs lanes`) | 431 calls; then `/later` not saved, `flush()` no answer in 200 ms | the same |
 
 Left, as on `main`: the call's own change may be lost silently; `fence()` over such an op rejects with a `RangeError`; `flush()` may answer before
-the disk; per-file, a call that leaves its lane held (`flush()` waits) — after sixteen, nothing is saved until the storage is opened again.
+the disk; a `flush()`, `fence()` or end of a `hold()` itself near the end may stop the replica's drain (27 of 720 programs above) or lose its batch
+silently (41 of those 720); per-file, a call that leaves its lane held (`flush()` waits) — after sixteen, nothing is saved until the storage is opened again.
 
 ### An attempt, kept aside
 

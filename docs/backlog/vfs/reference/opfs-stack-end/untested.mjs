@@ -7,9 +7,10 @@ import { registerHooks } from 'node:module';
 //   two:       two window ops in one batch
 //   reporting: an op whose `resetReporting` executor did not run (`settleOp` there)
 //   close:     `closeAll()` at once after the window op: is the writer's guard let go (what it waits for resolves)?
+//   files:     per-file, the window op: does it ever end (no lane is taken for it)?
 //   hold:      the end of a `hold()` near the end of the stack, one write held; sums only
 // Per position: flush0 / fence0 = first answers; later = `/later` on the disk after write + flush; x = the call's own path on the disk.
-import { TREE, gate, load, near, replica, standingClock, turns } from './lib.mjs';
+import { TREE, gate, load, near, perFile, replica, standingClock, turns } from './lib.mjs';
 registerHooks({
   resolve(s, c, next) {
     const f = next(s, c);
@@ -71,7 +72,7 @@ for (let h = 1; h < 700; h += 1) {
     if (refusing) throw new DOMException('refused', 'QuotaExceededError');
   };
   const clock = mode === 'timedout' ? standingClock() : undefined;
-  const x = await replica(s, pass, clock?.timers);
+  const x = mode === 'files' ? perFile(s, pass) : await replica(s, pass, clock?.timers);
   const fs = x.fs;
   let guardClosed = 0; // the writer's sync access handle: closed by `closeAll()` once what it waits for has settled
   if (mode === 'close') {
@@ -133,6 +134,14 @@ for (let h = 1; h < 700; h += 1) {
   const w = mode === 'reporting' ? await reportingLost(fs) : windowOps(fs);
   if (w === 0 || (mode === 'two' && w < 2)) continue;
   out.ops = w;
+  if (mode === 'files') {
+    await turns(20);
+    out.pendingAfter = fs.scheduler.pending.size;
+    out.active = fs.scheduler.activeCount;
+    out.x = (await x.onDisk()).has('/x');
+    found.push(out);
+    continue;
+  }
   if (p) p.catch(() => {});
   if (mode === 'close') {
     fs.closeAll(); // at once, the window op's batch not settled yet

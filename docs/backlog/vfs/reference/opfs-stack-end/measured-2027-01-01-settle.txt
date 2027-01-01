@@ -2518,3 +2518,116 @@ replica: 400 of 400 programs say the same on both
 {"tree":"head","mode":"lanes","trials":431,"threw":430,"held":16,"flushed":"no answer","later":false}
 {"tree":"main","mode":"gather","trials":1037,"threw":272,"queued":765,"dead":0,"bLost":43,"cLost":0}
 {"tree":"head","mode":"gather","trials":1037,"threw":272,"queued":765,"dead":0,"bLost":43,"cLost":0}
+## disk-programs.mjs, all
+  seed 4130 calls empty: /p7
+## calls, empty
+  360 programs
+   45 with a window op: main
+   45 with a window op: head
+  315 no window op, all the same
+    0 content on the disk of main, not saved by head
+   45 content on the disk of head, not saved by main
+   45 flush() does not answer at the end: main
+   18 clean flush(), a change lost: main
+    0 flush() does not answer at the end: head
+   18 clean flush(), a change lost: head
+    0 of those, a path that main did save
+    0 flush() does not answer: head, and main answers
+    1 main's disk empty; head has the removed file stale, the removal named by flush()
+   18 main, only changes of the calls that threw
+   18 head, only changes of the calls that threw
+## calls, image
+  360 programs
+   45 with a window op: main
+   45 with a window op: head
+  315 no window op, all the same
+    0 content on the disk of main, not saved by head
+   45 content on the disk of head, not saved by main
+   45 flush() does not answer at the end: main
+   80 clean flush(), a change lost: main
+    0 flush() does not answer at the end: head
+   95 clean flush(), a change lost: head
+    0 of those, a path that main did save
+    0 flush() does not answer: head, and main answers
+   80 main, only changes of the calls that threw
+   95 head, only changes of the calls that threw
+## barriers, empty
+  360 programs
+   72 with a window op: main
+   72 with a window op: head
+  288 no window op, all the same
+    0 content on the disk of main, not saved by head
+   71 content on the disk of head, not saved by main
+   85 flush() does not answer at the end: main
+    8 clean flush(), a change lost: main
+   14 flush() does not answer at the end: head
+   11 clean flush(), a change lost: head
+    0 of those, a path that main did save
+    0 flush() does not answer: head, and main answers
+    5 main, a batch that a flush(), fence() or hold() led
+    7 head, a batch that a flush(), fence() or hold() led
+    3 main, only changes of the calls that threw
+    4 head, only changes of the calls that threw
+## barriers, image
+  360 programs
+   63 with a window op: main
+   63 with a window op: head
+  297 no window op, all the same
+    0 content on the disk of main, not saved by head
+   62 content on the disk of head, not saved by main
+   75 flush() does not answer at the end: main
+   80 clean flush(), a change lost: main
+   13 flush() does not answer at the end: head
+  115 clean flush(), a change lost: head
+    0 of those, a path that main did save
+    0 flush() does not answer: head, and main answers
+   62 main, only changes of the calls that threw
+   81 head, only changes of the calls that threw
+   18 main, a batch that a flush(), fence() or hold() led
+   34 head, a batch that a flush(), fence() or hold() led
+## all four, base-main -> head
+ 1440 programs
+  225 with a window op: main
+  225 with a window op: head
+ 1215 no window op, all the same
+    0 content on the disk of main, not saved by head
+  223 content on the disk of head, not saved by main
+  250 flush() does not answer at the end: main
+  186 clean flush(), a change lost: main
+   27 flush() does not answer at the end: head
+  239 clean flush(), a change lost: head
+    0 of those, a path that main did save
+    0 flush() does not answer: head, and main answers
+    1 main's disk empty; head has the removed file stale, the removal named by flush()
+  163 main, only changes of the calls that threw
+  198 head, only changes of the calls that threw
+   23 main, a batch that a flush(), fence() or hold() led
+   41 head, a batch that a flush(), fence() or hold() led
+## flush-near-end.mjs, window and plain, main and head
+## base-main window
+  56x no window []
+  168x flush no answer | after /later: no answer | disk /x,/y [10,19,22,25,28,31]
+  9x flush no answer | after /later: no answer | disk - [523,526,529,532,535,538]
+## head window
+  7x no window []
+  217x flush 0 failures, unnamed - | after /later: 0 failures, unnamed - | disk /x,/y,/later [10,19,22,25,28,31]
+  1x flush no answer | after /later: no answer | disk - [526]
+  4x flush 0 failures, unnamed /x,/y | after /later: 0 failures, unnamed - | disk /x,/y,/later [529,532,535,538]
+  4x flush 2 failures, unnamed - | after /later: 0 failures, unnamed - | disk /x,/y,/later [541,544,547,550]
+## base-main plain
+  223x flush 0 failures, unnamed - | after /later: 0 failures, unnamed - | disk /x,/y,/later [1,4,7,10,13,16]
+  1x flush no answer | after /later: no answer | disk - [526]
+  4x flush 0 failures, unnamed /x,/y | after /later: 0 failures, unnamed - | disk /x,/y,/later [529,532,535,538]
+  5x flush 2 failures, unnamed - | after /later: 0 failures, unnamed - | disk /x,/y,/later [541,544,547,550,553]
+## head plain
+  223x flush 0 failures, unnamed - | after /later: 0 failures, unnamed - | disk /x,/y,/later [1,4,7,10,13,16]
+  1x flush no answer | after /later: no answer | disk - [526]
+  4x flush 0 failures, unnamed /x,/y | after /later: 0 failures, unnamed - | disk /x,/y,/later [529,532,535,538]
+  5x flush 2 failures, unnamed - | after /later: 0 failures, unnamed - | disk /x,/y,/later [541,544,547,550,553]
+## untested.mjs files, main and head
+{"h":532,"threw":"RangeError","ops":1,"pendingAfter":1,"active":0,"x":false}
+{"h":533,"threw":"RangeError","ops":1,"pendingAfter":1,"active":0,"x":false}
+{"tree":"base-main","mode":"files","trials":699,"threw":542,"heldLost":0,"dead":0,"found":2,"heard":[]}
+{"h":532,"threw":"RangeError","ops":1,"pendingAfter":1,"active":0,"x":false}
+{"h":533,"threw":"RangeError","ops":1,"pendingAfter":1,"active":0,"x":false}
+{"tree":"head","mode":"files","trials":699,"threw":542,"heldLost":0,"dead":0,"found":2,"heard":[]}
