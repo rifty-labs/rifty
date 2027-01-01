@@ -69,9 +69,9 @@ function fileSystem(tree: Files) {
 }
 
 /** `tree` in rifty: `child_process`'s start of `argv`. */
-async function child(tree: Files, argv: readonly string[]): Promise<Result> {
+async function child(tree: Files, argv: readonly string[], env = ENV): Promise<Result> {
   const fs = fileSystem(tree);
-  const at = { cwd: '/work', env: ENV, programs: [] };
+  const at = { cwd: '/work', env, programs: [] };
   const io = (stdio: ChildCommandStdio): ChildCommandIo => ({
     ...stdio,
     programs: [],
@@ -128,6 +128,11 @@ const SECONDS: Record<string, Files> = {
   'no bit': { 'second/pick': [GOOD[0], 0o644] },
 };
 const ASKED = ['which pick', 'command -v pick'];
+/** A name with a `/`, and a directory of the name before the file. */
+const SPELLED: Record<string, readonly [name: string, PATH: string]> = {
+  'a name with /': ['./first/pick', ENV.PATH],
+  'a directory first': ['pick', `dir:${ENV.PATH}`],
+};
 
 describe.runIf(process.platform === 'linux')('which and command -v by the file mode', () => {
   const cases = [
@@ -164,6 +169,36 @@ describe.runIf(process.platform === 'linux')('which and command -v by the file m
             CI_USERLAND,
           );
           expect.soft(await child(tree, ['which', 'pick']), 'spawn which').toEqual(answer);
+        } finally {
+          live.dispose();
+        }
+      });
+
+  // dash's `command -v` prints a path that is there, whatever its mode; `which` and bash read the bit.
+  for (const [what, [name, PATH]] of Object.entries(SPELLED))
+    for (const [kind, text, mode] of [...cases, ['its bit', GOOD[0], 0o755] as const])
+      it(`${what}: ${kind}`, async () => {
+        const tree: Files = { 'first/pick': [text, mode], 'dir/pick/in': ['', 0o644] };
+        const env = { ...ENV, PATH };
+        const live = host(tree);
+        try {
+          for (const argv of [
+            ['bash', '-c', `which ${name}`],
+            ['bash', '-c', `command -v ${name}`],
+            ['sh', '-c', `which ${name}`],
+            ['sh', '-c', `command -v ${name}`],
+            ['which', name],
+          ]) {
+            const line = argv[2] ?? '';
+            const also = CI_USERLAND || (argv[0] === 'bash' && line.startsWith('command'));
+            const key = `${what}|${kind}|${argv.join(' ')}`;
+            const answer = recorded(key, () => live.run(argv, env), also);
+            expect.soft(await child(tree, argv, env), argv.join(' ')).toEqual(answer);
+            if (argv[0] === 'bash')
+              expect
+                .soft(await typed(fileSystem(tree), line, env), `typed ${line}`)
+                .toEqual(answer);
+          }
         } finally {
           live.dispose();
         }

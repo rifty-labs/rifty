@@ -469,5 +469,355 @@
     "stdout": "/work/w/node_modules/.bin/disabled\n",
     "stderr": "",
     "status": 0
+  },
+  "a name with /|no bit, bash|bash -c which ./first/pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a name with /|no bit, bash|bash -c command -v ./first/pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a name with /|no bit, bash|sh -c which ./first/pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a name with /|no bit, bash|sh -c command -v ./first/pick": {
+    "stdout": "./first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a name with /|no bit, bash|which ./first/pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a name with /|no bit, sh|bash -c which ./first/pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a name with /|no bit, sh|bash -c command -v ./first/pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a name with /|no bit, sh|sh -c which ./first/pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a name with /|no bit, sh|sh -c command -v ./first/pick": {
+    "stdout": "./first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a name with /|no bit, sh|which ./first/pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a name with /|no bit, no #!|bash -c which ./first/pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a name with /|no bit, no #!|bash -c command -v ./first/pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a name with /|no bit, no #!|sh -c which ./first/pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a name with /|no bit, no #!|sh -c command -v ./first/pick": {
+    "stdout": "./first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a name with /|no bit, no #!|which ./first/pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a name with /|no bit, node|bash -c which ./first/pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a name with /|no bit, node|bash -c command -v ./first/pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a name with /|no bit, node|sh -c which ./first/pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a name with /|no bit, node|sh -c command -v ./first/pick": {
+    "stdout": "./first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a name with /|no bit, node|which ./first/pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a name with /|does not start, crlf|bash -c which ./first/pick": {
+    "stdout": "./first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a name with /|does not start, crlf|bash -c command -v ./first/pick": {
+    "stdout": "./first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a name with /|does not start, crlf|sh -c which ./first/pick": {
+    "stdout": "./first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a name with /|does not start, crlf|sh -c command -v ./first/pick": {
+    "stdout": "./first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a name with /|does not start, crlf|which ./first/pick": {
+    "stdout": "./first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a name with /|does not start, absent|bash -c which ./first/pick": {
+    "stdout": "./first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a name with /|does not start, absent|bash -c command -v ./first/pick": {
+    "stdout": "./first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a name with /|does not start, absent|sh -c which ./first/pick": {
+    "stdout": "./first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a name with /|does not start, absent|sh -c command -v ./first/pick": {
+    "stdout": "./first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a name with /|does not start, absent|which ./first/pick": {
+    "stdout": "./first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a name with /|its bit|bash -c which ./first/pick": {
+    "stdout": "./first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a name with /|its bit|bash -c command -v ./first/pick": {
+    "stdout": "./first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a name with /|its bit|sh -c which ./first/pick": {
+    "stdout": "./first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a name with /|its bit|sh -c command -v ./first/pick": {
+    "stdout": "./first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a name with /|its bit|which ./first/pick": {
+    "stdout": "./first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a directory first|no bit, bash|bash -c which pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a directory first|no bit, bash|bash -c command -v pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a directory first|no bit, bash|sh -c which pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a directory first|no bit, bash|sh -c command -v pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 127
+  },
+  "a directory first|no bit, bash|which pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a directory first|no bit, sh|bash -c which pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a directory first|no bit, sh|bash -c command -v pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a directory first|no bit, sh|sh -c which pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a directory first|no bit, sh|sh -c command -v pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 127
+  },
+  "a directory first|no bit, sh|which pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a directory first|no bit, no #!|bash -c which pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a directory first|no bit, no #!|bash -c command -v pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a directory first|no bit, no #!|sh -c which pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a directory first|no bit, no #!|sh -c command -v pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 127
+  },
+  "a directory first|no bit, no #!|which pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a directory first|no bit, node|bash -c which pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a directory first|no bit, node|bash -c command -v pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a directory first|no bit, node|sh -c which pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a directory first|no bit, node|sh -c command -v pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 127
+  },
+  "a directory first|no bit, node|which pick": {
+    "stdout": "",
+    "stderr": "",
+    "status": 1
+  },
+  "a directory first|does not start, crlf|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a directory first|does not start, crlf|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a directory first|does not start, crlf|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a directory first|does not start, crlf|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a directory first|does not start, crlf|which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a directory first|does not start, absent|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a directory first|does not start, absent|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a directory first|does not start, absent|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a directory first|does not start, absent|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a directory first|does not start, absent|which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a directory first|its bit|bash -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a directory first|its bit|bash -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a directory first|its bit|sh -c which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a directory first|its bit|sh -c command -v pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
+  },
+  "a directory first|its bit|which pick": {
+    "stdout": "first/pick\n",
+    "stderr": "",
+    "status": 0
   }
 }
