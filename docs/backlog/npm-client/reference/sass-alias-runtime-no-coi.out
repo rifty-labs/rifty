@@ -1,0 +1,142 @@
+===== no-COI sass-embedded@1.75.0, npm install; lock: npm's (integrity, resolved aside)
+$ npm install
+exit 0
+--- stdout
+npm: installing all from package.json…
+npm: + buffer-builder@0.2.0
+npm: + supports-color@8.1.1
+npm: + sass@1.75.0
+npm: + immutable@4.3.9
+npm: + @bufbuild/protobuf@1.10.1
+npm: + varint@6.0.0
+npm: + tslib@2.9.1
+npm: + has-flag@4.0.0
+npm: + rxjs@7.8.2
+npm: installed 9 package(s) in 821ms
+--- stderr
+
+$ node probe.cjs
+exit 2
+--- stdout
+require threw Embedded Dart Sass couldn't find the embedded compiler executable. Please make sure the optional dependency sass-embedded-rifty-wasm32 is installed in node_modules.
+--- stderr
+
+$ npx sass --no-source-map in.scss
+exit 1
+--- stdout
+--- stderr
+npx: Not implemented: shell.npx.acquire
+
+$ node_modules/.bin/sass --version
+exit 127
+--- stdout
+--- stderr
+node_modules/.bin/sass: No such file or directory
+
+$ node cause.cjs
+exit 0
+--- stdout
+execFileSync threw NotImplementedError code undefined status undefined
+--- stderr
+
+
+===== no-COI sass-embedded@1.75.0, npm ci on npm's lock; lock: npm's (integrity, resolved aside)
+$ npm ci
+exit 0
+--- stdout
+npm: installing all from package-lock.json…
+npm: + @bufbuild/protobuf@1.10.1
+npm: + buffer-builder@0.2.0
+npm: + has-flag@4.0.0
+npm: + immutable@4.3.9
+npm: + rxjs@7.8.2
+npm: + sass@1.75.0
+npm: + supports-color@8.1.1
+npm: + tslib@2.9.1
+npm: + varint@6.0.0
+npm: installed 9 package(s) in 173ms
+--- stderr
+
+$ node probe.cjs
+exit 2
+--- stdout
+require threw Embedded Dart Sass couldn't find the embedded compiler executable. Please make sure the optional dependency sass-embedded-rifty-wasm32 is installed in node_modules.
+--- stderr
+
+$ npx sass --no-source-map in.scss
+exit 1
+--- stdout
+--- stderr
+npx: Not implemented: shell.npx.acquire
+
+$ node_modules/.bin/sass --version
+exit 127
+--- stdout
+--- stderr
+node_modules/.bin/sass: No such file or directory
+
+$ node cause.cjs
+exit 0
+--- stdout
+execFileSync threw NotImplementedError code undefined status undefined
+--- stderr
+
+
+===== no-COI sass-embedded@1.100.0, npm install; lock: npm's (integrity, resolved aside)
+$ npm install
+exit 0
+--- stdout
+npm: installing all from package.json…
+npm: + rxjs@7.8.2
+npm: + supports-color@8.1.1
+npm: + varint@6.0.0
+npm: + sync-child-process@1.1.1
+npm: + sass@1.100.0
+npm: + tslib@2.9.1
+npm: + sass-embedded-all-unknown@1.100.0
+npm: + @bufbuild/protobuf@2.17.0
+npm: + immutable@5.2.1
+npm: + has-flag@4.0.0
+npm: + sync-message-port@1.2.0
+npm: + colorjs.io@0.5.2
+npm: installed 12 package(s) in 577ms
+--- stderr
+
+$ node probe.cjs
+exit 1
+--- stdout
+info "sass-embedded\t1.100.0"
+compile threw DOMException Failed to execute 'postMessage' on 'MessagePort': SharedArrayBuffer transfer requires self.crossOriginIsolated.
+--- stderr
+Error: spawn /usr/local/bin/node ENOENT
+    at /app/node_modules/sass/dist/lib/src/compiler/async.js:47:30
+    at <instance_members_initializer> (/app/node_modules/sass/dist/lib/src/compiler/async.js:48:7)
+    at new AsyncCompiler (/app/node_modules/sass/dist/lib/src/compiler/async.js:122:16)
+    at initAsyncCompiler (/app/node_modules/sass/dist/lib/src/compiler/async.js:152:12)
+    at Object.compileAsync (/app/node_modules/sass/dist/lib/src/compile.js:34:58)
+Emitted 'error' event on ChildProcess instance at: {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'spawn /usr/local/bin/node',
+  path: '/usr/local/bin/node',
+  spawnargs: [ '/app/node_modules/sass/dist/lib/sass.js', '--embedded' ]
+}
+
+Node.js v24.16.0
+
+$ npx sass --no-source-map in.scss
+exit 0
+--- stdout
+--- stderr
+
+$ node_modules/.bin/sass --version
+exit 0
+--- stdout
+--- stderr
+
+$ node cause.cjs
+exit 0
+--- stdout
+execFileSync threw NotImplementedError code undefined status undefined
+--- stderr
+

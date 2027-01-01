@@ -69,9 +69,16 @@ function buildSassMatrix(policyValue) {
       const feature = sassPolicyString(entry.feature, `unsupported[${index}].feature`);
       return [surface, '❌', `${notes} Throws \`NotImplementedError('${feature}')\`.`];
     }
+    // What the package itself does, no NotImplementedError of rifty's: the notes say it.
+    if (entry.kind === 'not-replaced') {
+      if (Object.hasOwn(entry, 'feature')) {
+        throw new Error(`sass-embedded policy: unsupported[${index}] not-replaced has a feature`);
+      }
+      return [surface, '❌', notes];
+    }
     if (entry.kind !== 'not-published') {
       throw new Error(
-        `sass-embedded policy: unsupported[${index}].kind must be runtime-throw or not-published`,
+        `sass-embedded policy: unsupported[${index}].kind must be runtime-throw, not-replaced or not-published`,
       );
     }
     if (Object.hasOwn(entry, 'feature')) {
@@ -89,7 +96,7 @@ function buildSassMatrix(policyValue) {
   return {
     file: 'sass-embedded.md',
     title: 'Compatibility matrix — sass-embedded',
-    intro: `\`sass-embedded\` of the version asked for runs as a facade over \`${source}\` of the same version; proven against real Node for ${proven.join(' and ')}. ${
+    intro: `\`sass-embedded\` of the version asked for, under its own name, runs as a facade over \`${source}\` of the same version; proven against real Node for ${proven.join(' and ')}. ${
       finalGreen
         ? 'Vite is proven in Chromium too.'
         : 'Proof against real Node and Chromium is pending.'

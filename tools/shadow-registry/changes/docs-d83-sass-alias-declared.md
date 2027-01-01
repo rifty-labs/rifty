@@ -1,0 +1,1 @@
+- `sass-embedded-policy.json`: a `not-replaced` row for `sass-embedded` under an `npm:` alias of another name — ❌ in compat `sass-embedded.md`, with what the package itself does (no `NotImplementedError` of rifty's).

@@ -1,0 +1,175 @@
+===== COI sass-embedded@1.75.0, npm install; lock: npm's (integrity, resolved aside)
+$ npm install
+exit 0
+--- stdout
+$ npm install
+npm: installing all from package.json…
+npm: + supports-color@8.1.1
+npm: + buffer-builder@0.2.0
+npm: + sass@1.75.0
+npm: + immutable@4.3.9
+npm: + @bufbuild/protobuf@1.10.1
+npm: + tslib@2.9.1
+npm: + varint@6.0.0
+npm: + has-flag@4.0.0
+npm: + rxjs@7.8.2
+npm: installed 9 package(s) in 715ms
+--- stderr
+
+$ node probe.cjs
+exit 2
+--- stdout
+require threw Embedded Dart Sass couldn't find the embedded compiler executable. Please make sure the optional dependency sass-embedded-rifty-wasm32 is installed in node_modules.
+--- stderr
+
+$ npx sass --no-source-map in.scss
+exit 1
+--- stdout
+npx: Not implemented: shell.npx.acquire
+--- stderr
+
+$ node_modules/.bin/sass --version
+exit 127
+--- stdout
+node_modules/.bin/sass: No such file or directory
+--- stderr
+
+$ node cause.cjs
+exit 0
+--- stdout
+Error: Cannot find module '/home/project/missing.js' {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v24.16.0
+execFileSync threw Error code [90mundefined[39m status [33m1[39m
+--- stderr
+
+
+===== COI sass-embedded@1.75.0, npm ci on npm's lock; lock: npm's (integrity, resolved aside)
+$ npm ci
+exit 0
+--- stdout
+$ npm ci
+npm: installing all from package-lock.json…
+npm: + @bufbuild/protobuf@1.10.1
+npm: + buffer-builder@0.2.0
+npm: + has-flag@4.0.0
+npm: + immutable@4.3.9
+npm: + sass@1.75.0
+npm: + rxjs@7.8.2
+npm: + supports-color@8.1.1
+npm: + tslib@2.9.1
+npm: + varint@6.0.0
+npm: installed 9 package(s) in 341ms
+--- stderr
+
+$ node probe.cjs
+exit 2
+--- stdout
+require threw Embedded Dart Sass couldn't find the embedded compiler executable. Please make sure the optional dependency sass-embedded-rifty-wasm32 is installed in node_modules.
+--- stderr
+
+$ npx sass --no-source-map in.scss
+exit 1
+--- stdout
+npx: Not implemented: shell.npx.acquire
+--- stderr
+
+$ node_modules/.bin/sass --version
+exit 127
+--- stdout
+node_modules/.bin/sass: No such file or directory
+--- stderr
+
+$ node cause.cjs
+exit 0
+--- stdout
+Error: Cannot find module '/home/project/missing.js' {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v24.16.0
+execFileSync threw Error code [90mundefined[39m status [33m1[39m
+--- stderr
+
+
+===== COI sass-embedded@1.100.0, npm install; lock: npm's (integrity, resolved aside)
+$ npm install
+exit 0
+--- stdout
+$ npm install
+npm: installing all from package.json…
+npm: + rxjs@7.8.2
+npm: + supports-color@8.1.1
+npm: + sass@1.100.0
+npm: + sync-child-process@1.1.1
+npm: + varint@6.0.0
+npm: + sass-embedded-all-unknown@1.100.0
+npm: + tslib@2.9.1
+npm: + immutable@5.2.1
+npm: + has-flag@4.0.0
+npm: + @bufbuild/protobuf@2.17.0
+npm: + sync-message-port@1.2.0
+npm: + colorjs.io@0.5.2
+npm: installed 12 package(s) in 1.0s
+--- stderr
+
+$ node probe.cjs
+exit 1
+--- stdout
+info "sass-embedded\t1.100.0"
+compile threw NotImplementedError Not implemented: worker_threads.receiveMessageOnPort (it reads a port whose pair worker_threads split between threads before the other end posted, while there is memory for its messages)
+Error: spawn /usr/local/bin/node ENOENT
+    at /home/project/node_modules/sass/dist/lib/src/compiler/async.js:47:30
+    at <instance_members_initializer> (/home/project/node_modules/sass/dist/lib/src/compiler/async.js:48:7)
+    at new AsyncCompiler (/home/project/node_modules/sass/dist/lib/src/compiler/async.js:122:16)
+    at initAsyncCompiler (/home/project/node_modules/sass/dist/lib/src/compiler/async.js:152:12)
+    at Object.compileAsync (/home/project/node_modules/sass/dist/lib/src/compile.js:34:58)
+Emitted 'error' event on ChildProcess instance at: {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'spawn /usr/local/bin/node',
+  path: '/usr/local/bin/node',
+  spawnargs: [ '/home/project/node_modules/sass/dist/lib/sass.js', '--embedded' ]
+}
+
+Node.js v24.16.0
+--- stderr
+
+$ npx sass --no-source-map in.scss
+exit 1
+--- stdout
+Error: Cannot find module '/home/project/node_modules/sass/dist/lib/sass.js' {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v24.16.0
+--- stderr
+
+$ node_modules/.bin/sass --version
+exit 1
+--- stdout
+Error: Cannot find module '/home/project/node_modules/sass/dist/lib/sass.js' {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v24.16.0
+--- stderr
+
+$ node cause.cjs
+exit 0
+--- stdout
+Error: Cannot find module '/home/project/missing.js' {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v24.16.0
+execFileSync threw Error code [90mundefined[39m status [33m1[39m
+--- stderr
+
