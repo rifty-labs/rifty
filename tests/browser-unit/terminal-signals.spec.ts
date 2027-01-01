@@ -9,6 +9,8 @@ import type { AddressInfo } from 'node:net';
 import { type Page, expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
+import { LINES, REPLACED, rows } from '../fixtures/real-tools/exec-under-group-signal.ts';
+import { reference } from '../fixtures/real-tools/index.ts';
 import { outsideOrigin } from '../outside-origin.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import {
@@ -814,3 +816,30 @@ for (const npm of ['rifty’s', 'the original'] as const)
       await closeOwner(page);
     }
   });
+
+test('declared: after `exec` the parent sees the key, not the status of the program', async ({
+  page,
+}) => {
+  await boot(page, 'terminal-signals-exec');
+  try {
+    await writeOwnerFile(page, '/scratch/replaced.cjs', REPLACED);
+    const real = reference('exec-under-group-signal', rows);
+    for (const [name, key, heard] of [
+      ['exec, SIGINT', CTRL_C, ['child heard SIGINT']],
+      ['env, SIGINT', CTRL_C, ['child heard SIGINT']],
+      // Ctrl-\ ends it before its listener runs.
+      ['exec, SIGQUIT', CTRL_BACKSLASH, []],
+    ] as const) {
+      const { line, key: signal } = LINES[name];
+      const node = lines(await real(name));
+      expect(node, name).toEqual(['child RD', `child heard ${signal}`, 'ended 4 null']);
+      const run = await execLineKeys(page, line, [{ after: 'child RD', key }]);
+      // parity: none (declared, compat process.md): Node ends it with 4
+      expect(lines(run.out), name).toEqual(
+        [key === CTRL_C ? '^C' : '^\\', 'child RD', ...heard, `ended null ${signal}`].sort(),
+      );
+    }
+  } finally {
+    await closeOwner(page);
+  }
+});
