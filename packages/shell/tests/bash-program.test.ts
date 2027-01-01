@@ -14,8 +14,15 @@ function machine(files: Record<string, string> = {}) {
   return { cwd: '/work', env, fileSystem };
 }
 
-async function child(argv: string[], file = 'bash', files = {}, extraEnv = {}) {
+async function child(
+  argv: string[],
+  file = 'bash',
+  files = {},
+  extraEnv = {},
+  watch?: (fileSystem: MemoryFsSync) => void,
+) {
   const { cwd, fileSystem } = machine(files);
+  watch?.(fileSystem);
   const commands = createShellChildCommands({
     fileSystem: () => fileSystem,
     uid: process.getuid?.(),
@@ -378,4 +385,218 @@ it.each([
   const result = await inWork(['-c', 'echo new > f; echo *.no'], extra, report);
   expect(result).toMatchObject({ status: 1, stdout: '', files: report });
   expect(result.stderr).toContain(`Not implemented: ${refusal}`);
+});
+
+/**
+ * A login bash runs its profiles, then opens its file: in the directory, by the `PATH` and with the
+ * content they left. `HOME` is the run's own directory, so the user's profiles are the row's.
+ */
+const home = { HOME: '/work' };
+const top = 'echo "top <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*"\n';
+const other = 'echo "other <$0> <${BASH_SOURCE[0]}> <$PWD> $#:$*"\n';
+const both = { 'build.sh': top, 'other/build.sh': other };
+const into = { '.bash_profile': 'cd other\n' };
+const empty = { 'other/keep': '' };
+const login: [string[], Files][] = [
+  [['-l', 'build.sh'], { ...into, ...both }],
+  [['--login', 'build.sh'], { ...into, ...both }],
+  [['-l', '--', 'build.sh', 'a', 'b'], { ...into, ...both }],
+  [['-l', './build.sh'], { ...into, ...both }],
+  [['-l', '/work/build.sh'], { ...into, ...both }],
+  [['-l', 'build.sh'], { ...into, 'other/build.sh': other }],
+  [['-l', 'build.sh'], { ...into, ...empty, 'build.sh': top }],
+  [['-l', './build.sh'], { ...into, ...empty, 'build.sh': top }],
+  [['-l', 'build.sh'], { ...into, ...empty }],
+  [['-l', 'd'], { ...into, 'other/d/keep': '' }],
+  [['-l', 'build.sh'], { '.bash_login': 'cd other\n', ...both }],
+  [['-l', 'build.sh'], { '.profile': 'cd other\n', ...both }],
+  [
+    ['-l', 'build.sh'],
+    {
+      '.bash_profile': 'echo bp; cd other\n',
+      '.bash_login': 'cd /\n',
+      '.profile': 'cd /\n',
+      ...both,
+    },
+  ],
+  [['-l', 'build.sh', 'x', 'y'], { '.bash_profile': 'echo "$0 $#:$*"; cd other\n', ...both }],
+  // The file is the profile's.
+  [['-l', 'build.sh'], { '.bash_profile': 'echo "echo rewritten" > build.sh\n', 'build.sh': top }],
+  [['-l', 'build.sh'], { '.bash_profile': 'rm build.sh\n', 'build.sh': top }],
+  [['-l', 'build.sh'], { '.bash_profile': 'echo "echo created" > build.sh\n', 'build.sh': null }],
+  // A bare name not in the directory: bash searches the profile's `PATH`.
+  [['-l', 'tool'], { '.bash_profile': 'PATH=$HOME/bin:$PATH\n', 'bin/tool': top }],
+  [['-l', 'tool'], { '.bash_profile': 'PATH=$HOME/bin:$PATH\n', 'bin/tool': top, tool: other }],
+  [['tool'], { '.bash_profile': 'PATH=$HOME/bin:$PATH\n', 'bin/tool': top }],
+  // What the profile ends, fails or sets.
+  [['-l', 'build.sh'], { '.bash_profile': 'echo in; exit 7\n' }],
+  [['-l', 'build.sh'], { '.bash_profile': 'echo a; return 3; cd other\n', ...both }],
+  [['-l', 'build.sh'], { '.bash_profile': 'cd /nosuch; nosuchcmd; cd other\n', ...both }],
+  [['-l', 'build.sh'], { '.bash_profile': 'exec echo replaced\n', ...both }],
+  [
+    ['-l', 'build.sh'],
+    {
+      '.bash_profile': 'set -e; cd other\n',
+      'other/build.sh': 'false; echo late\n',
+    },
+  ],
+  [['-l', 'build.sh'], { '.bash_profile': 'set -u; cd other\n', 'other/build.sh': 'echo "$u"\n' }],
+  [
+    ['-l', 'build.sh'],
+    {
+      '.bash_profile': 'export ENV=$HOME/e; cd other\n',
+      e: 'echo env\n',
+      ...both,
+    },
+  ],
+  [['-l', 'build.sh'], { '.bash_profile': 'trap "echo trap" EXIT; cd other\n', ...empty }],
+  [
+    ['-l', 'build.sh'],
+    {
+      '.bash_profile': "trap 'echo trap $?' EXIT; cd other\n",
+      'other/build.sh': 'exit 4\n',
+    },
+  ],
+  // No syntax: told, nothing of it runs, EXIT does.
+  [['-l', 'build.sh'], { '.bash_profile': "trap 'echo trap $?' EXIT\n", 'build.sh': 'fi\n' }],
+  // As before: no profile, none read, not a login bash, a line.
+  [['-l', 'build.sh'], both],
+  [['--noprofile', '-l', 'build.sh'], { ...into, ...both }],
+  [['build.sh'], { ...into, ...both }],
+  [['-l', 'build.sh'], { '.bash_profile': 'export X=1\n', ...both }],
+  [['-lc', 'bash build.sh; echo "$0"', 'zero'], { ...into, ...both }],
+  // `#!/bin/bash -l`: the kernel starts `bash -l ./s`.
+  [
+    ['-c', 'chmod +x s other/s; ./s'],
+    {
+      ...into,
+      s: `#!/bin/bash -l\n${top}`,
+      'other/s': `#!/bin/bash -l\n${other}`,
+    },
+  ],
+];
+it.runIf(process.platform === 'linux').each(login.map(([argv, files]) => ({ argv, files })))(
+  'bash $argv with $files opens the file after the profiles, as bash',
+  async ({ argv, files }) => {
+    const oracle = bashAnswer('bash', argv, { ...env, ...home }, files);
+    expect(await inWork(argv, home, files)).toEqual(oracle);
+  },
+);
+
+it('a login bash reads its profile, then its file, each once', async () => {
+  const files = {
+    '/work/.bash_profile': 'cd other\n',
+    '/work/build.sh': top,
+    '/work/other/build.sh': other,
+  };
+  const reads = async (argv: string[]) => {
+    const read: string[] = [];
+    await child(argv, 'bash', files, home, (fileSystem) => {
+      const bytes = fileSystem.readFileBytesSync.bind(fileSystem);
+      fileSystem.readFileBytesSync = (path) => {
+        if (path.startsWith('/work/')) read.push(path);
+        return bytes(path);
+      };
+    });
+    return read;
+  };
+  expect(await reads(['-l', 'build.sh'])).toEqual(['/work/.bash_profile', '/work/other/build.sh']);
+  expect(await reads(['build.sh'])).toEqual(['/work/build.sh']);
+  expect(await reads(['--noprofile', '-l', 'build.sh'])).toEqual(['/work/build.sh']);
+});
+
+it.each([
+  ['declare -A x', 'shell.builtin'],
+  ['fi', 'syntax error'],
+])('a login bash checks its file whole, after the profile: %s', async (text, told) => {
+  const files = {
+    '.bash_profile': 'echo in > profile\n',
+    f: `echo bad > file\n${text}\n`,
+    profile: null,
+    file: null,
+  };
+  const result = await inWork(['-l', 'f'], home, files);
+  expect(result.stderr).toContain(told);
+  expect(result.files).toMatchObject({ profile: 'in\n', file: null });
+});
+
+/** A gap, docs/backlog/shell/bash-login-refusal-exit.md: bash runs `f`, rifty refuses it. */
+const locks = "echo in > lock; trap 'echo trap $?; rm lock' EXIT";
+it.runIf(process.platform === 'linux').each([[['-l', 'f']], [['-c', `${locks}\n. ./f`]]])(
+  'a refusal skips the EXIT set before it: %j',
+  async (argv) => {
+    const files = { '.bash_profile': `${locks}\n`, f: 'declare -A x\n', lock: null };
+    const oracle = bashAnswer('bash', argv, { ...env, ...home }, files);
+    expect(oracle).toMatchObject({ status: 0, stdout: 'trap 0\n', files: { lock: null } });
+    const result = await inWork(argv, home, files);
+    expect(result).toMatchObject({ status: 1, stdout: '', files: { lock: 'in\n' } });
+    expect(result.stderr).toMatch(/^bash: Not implemented: shell\.builtin /u);
+  },
+);
+
+/** After a command bash computes `$_`; it takes no `GROUPS=…`. The value kept is not bash's. */
+it.each([
+  [':', '_', { _: '/usr/bin/bash' }],
+  ['GROUPS=a', 'GROUPS', {}],
+])('a login bash refuses after the profile %s, in a file as in a line: $%s', async (...row) => {
+  const [profile, name, given] = row;
+  const files = { '/work/.bash_profile': `${profile}\n`, '/work/f': `echo "$${name}"\n` };
+  const refused = {
+    status: 1,
+    stdout: '',
+    stderr: `bash: Not implemented: shell.special-parameter (${name})\n`,
+  };
+  const extra = { ...home, ...given };
+  expect(await child(['-lc', files['/work/f']], 'bash', files, extra)).toMatchObject(refused);
+  expect(await child(['-l', 'f'], 'bash', files, extra)).toMatchObject(refused);
+});
+
+/** Gaps (docs/backlog/shell/bash-program.md): what bash answers, and what rifty does. */
+it.runIf(process.platform === 'linux').each([
+  ['BASH_ENV=$HOME/e\n', 'env\nfile\n', { status: 0, stdout: 'file\n', stderr: '' }],
+  ['export BASH_ENV=$HOME/e\n', 'env\nfile\n', { status: 0, stdout: 'file\n', stderr: '' }],
+  ['echo a\nfi\n', 'a\nfile\n', { status: 2, stdout: '' }],
+])('a gap of a login bash: the profile %j', async (profile, stdout, own) => {
+  const files = { '.bash_profile': profile, e: 'echo env\n', f: 'echo file\n' };
+  for (const argv of [
+    ['-l', 'f'],
+    ['-lc', 'echo file'],
+  ]) {
+    const oracle = bashAnswer('bash', argv, { ...env, ...home }, files);
+    expect(oracle).toMatchObject({ status: 0, stdout });
+    expect(await inWork(argv, home, files)).toMatchObject(own);
+  }
+});
+
+/**
+ * Gaps of every bash that looks for its file, a login one's profile or a line before it:
+ * docs/backlog/shell/path-tilde-search.md, docs/backlog/shell/bash-program.md,
+ * docs/backlog/vfs/mode-enforcement.md, docs/backlog/runtime-js/cwd-held-directory.md.
+ */
+const bin = { 'bin/foo': 'echo bin\n' };
+const bins = { ...bin, 'b/foo': 'echo b\n' };
+const nested = { ...bin, 'b/bin/foo': 'echo nested\n' };
+const from = { 'bin/foo': 'echo "${BASH_SOURCE[0]}"\n' };
+it.runIf(process.platform === 'linux').each([
+  ['PATH="~/bin:$PATH"', bin, [0, 'bin\n'], [127, '']],
+  ['PATH="~/bin:$HOME/b:$PATH"', bins, [0, 'bin\n'], [0, 'b\n']],
+  ['cd bin; chmod 000 foo', bin, [126, ''], [0, 'bin\n']],
+  ['PATH=$HOME/bin:$PATH; chmod 000 bin/foo', bin, [127, ''], [0, 'bin\n']],
+  ['PATH=$HOME/bin:$HOME/b:$PATH; chmod 000 bin/foo', bins, [0, 'b\n'], [0, 'bin\n']],
+  ['CDPATH=$HOME/b; cd bin >/dev/null', nested, [0, 'nested\n'], [0, 'bin\n']],
+  ['PATH=$HOME/bin/:$PATH', from, [0, '/work/bin/foo\n'], [0, '/work/bin//foo\n']],
+  // Started in the directory the profile renames.
+  ['mv $HOME/bin $HOME/old', bin, [0, 'bin\n'], [127, ''], 'cd bin; '],
+  ['mv $HOME/bin $HOME/old; mv $HOME/b $HOME/bin', bins, [0, 'bin\n'], [0, 'b\n'], 'cd bin; '],
+])('a gap with and without -l: %s', async (before, given, bash, own, start = '') => {
+  const files = { '.bash_profile': `${before}\n`, ...given };
+  for (const argv of [
+    start ? ['-c', `${start}bash -l foo`] : ['-l', 'foo'],
+    ['-c', `${start}${before}; bash foo`],
+  ]) {
+    const oracle = bashAnswer('bash', argv, { ...env, ...home }, files);
+    expect([oracle.status, oracle.stdout]).toEqual(bash);
+    const { status, stdout } = await inWork(argv, home, files);
+    expect([status, stdout]).toEqual(own);
+  }
 });

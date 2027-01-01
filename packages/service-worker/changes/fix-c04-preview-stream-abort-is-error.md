@@ -1,0 +1,1 @@
+- Preview: a `fetch` other than GET with `accept: text/event-stream` and `cache: 'no-store'` (a chat's POST) whose event stream the server breaks gets a read error, as from Node on localhost, not an end of stream. A GET one still ends, as an `EventSource` must to connect again (C04).

@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import { type TemplateIndex, loadCodec } from './codec-loader.ts';
-import { type Decoded, coded } from './template-decode.ts';
+import { ANSWER, type Answer, type Decoded, coded } from './template-decode.ts';
 
 /** A registered template: the artifact's `templateId` and its `snapshotId` (sha256 of the tar). */
 export interface TemplateIdentity {
@@ -54,20 +54,23 @@ function decodeOffThread(artifact: Uint8Array): Promise<Decoded> {
       // None of the process's Node options: a worker refuses some (`--input-type`); V8's apply.
       execArgv: [],
     });
-    // The first outcome stands: a thread failing after its answer (a preload there) does not undo it.
+    // The first outcome stands: a thread failing after its answer does not undo it.
     let settle: (() => void) | undefined;
     const end = (outcome: () => void): void => {
       settle ??= outcome;
       // Whatever else holds the thread (a preload's handle) does not hold the process.
       void thread.terminate();
     };
-    thread.on('message', (m: Decoded | { error: Error; code?: unknown }) =>
+    thread.on('message', (message: unknown) => {
+      // Its one answer, by its key; anything else posted (a preload's, `--watch`'s) is not.
+      const m = (message as { [ANSWER]?: Answer } | null)?.[ANSWER];
+      if (m === undefined) return;
       end(
         !('error' in m)
           ? () => resolve(m)
           : () => reject(m.code === undefined ? m.error : coded(m.error, String(m.code))),
-      ),
-    );
+      );
+    });
     thread.on('error', (error) => end(() => reject(error)));
     thread.on('exit', (code) =>
       settle === undefined

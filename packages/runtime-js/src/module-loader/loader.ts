@@ -693,7 +693,13 @@ function createModuleLoaderCore(
       let loaded: Promise<NamespaceBox>;
       if (!startedByRunner() && nodeModule.runMain(specifier))
         loaded = Promise.resolve(boxNamespace({}));
-      else if (!importsEveryMain() && nodeModule.asked() && !esmMainOf(specifier, resolver)) {
+      else if (
+        !importsEveryMain() &&
+        // A written wrapper is `_compile`'s; `_load` finds a `.bin` launcher's relative main from the cwd
+        // (backlog bin-launcher-target-cwd).
+        (nodeModule.asked() || (nodeModule.patched && specifier[0] === '/')) &&
+        !esmMainOf(specifier, resolver)
+      ) {
         loaded = byRequire(specifier);
       } else {
         const main = importsEveryMain() ? mainAt(specifier) : resolver.resolve(specifier, at);

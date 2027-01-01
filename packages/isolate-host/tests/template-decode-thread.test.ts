@@ -3,7 +3,8 @@
  * `registerTemplate` / `createSandbox({ template: bytes })` decode on a thread of their own. The
  * result is the synchronous decode's (`decodeArtifact` on this thread), byte for byte, its refusals
  * too; the event loop runs other work meanwhile; the faults of a thread (two at once, a race with
- * `createSandbox`, the thread out of heap or failing before it decodes, the process ending mid-decode).
+ * `createSandbox`, the thread out of heap or failing before it decodes, the process ending mid-decode,
+ * what else the thread posts: a preload's, `--watch`'s).
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -436,5 +437,65 @@ console.log(JSON.stringify([await outcome(new Uint8Array(${JSON.stringify([...ON
       exitCode: 0,
       value: { id: 'one', version: expect.stringMatching(/^sha256:/) },
     });
+  });
+});
+
+describe('what else the decode thread posts is not its answer', () => {
+  /** A consumer registering `ONE`: its one stdout line is the identity or `{ rejected }`. */
+  const registering = (name: string): string => {
+    const file = join(work, `${name}.mjs`);
+    writeFileSync(
+      file,
+      `const { registerTemplate } = await import(${JSON.stringify(DIST)});
+const r = await registerTemplate(new Uint8Array(${JSON.stringify([...ONE])})).then((v) => v, (e) => ({ rejected: e.message }));
+console.log(JSON.stringify(r));`,
+    );
+    return file;
+  };
+  /** `registering(name)` run with a `NODE_OPTIONS` preload that posts `message` from every worker. */
+  const withPreload = async (name: string, message: string) => {
+    const preload = join(work, `${name}-preload.mjs`);
+    writeFileSync(
+      preload,
+      `import { parentPort } from 'node:worker_threads';\nparentPort?.postMessage(${message});\n`,
+    );
+    return nodeRun([registering(name)], {
+      env: { PATH: process.env.PATH ?? '', NODE_OPTIONS: `--import="${preload}"` },
+      stdin: 'ignore',
+      timeout: 30_000,
+    });
+  };
+  const identity = async () => {
+    const { id, version } = await sync(ONE);
+    return { id, version };
+  };
+
+  for (const message of ["'ready'", '1', 'null'])
+    it(`a preload posting ${message}: the registration is the decode's, the process lives`, async () => {
+      const r = await withPreload(`primitive-${message.length}`, message);
+      expect(r).toMatchObject({ status: 0, signal: null, stderr: '' });
+      expect(JSON.parse(r.stdout)).toEqual(await identity());
+    });
+
+  for (const message of [
+    "{ kind: 'worker-started', pid: process.pid }",
+    "{ error: new Error('not the decoder') }",
+    "{ id: 'forged', version: 'sha256:0', pack: new Uint8Array(8), budget: 0 }",
+  ])
+    it(`a preload posting ${message}: the registration is the decode's`, async () => {
+      const r = await withPreload(`object-${message.length}`, message);
+      expect(r).toMatchObject({ status: 0, signal: null, stderr: '' });
+      expect(JSON.parse(r.stdout)).toEqual(await identity());
+    });
+
+  it("under `node --watch` (its loader posts `watch:import` from the thread): the decode's", async () => {
+    const r = await nodeRun(['--watch', registering('watch')], {
+      env: { PATH: process.env.PATH ?? '' },
+      stdin: 'ignore',
+      timeout: 30_000,
+      endAtLine: true,
+    });
+    expect(r.stderr).toBe('');
+    expect(r.stdout.split('\n')[0]).toBe(JSON.stringify(await identity()));
   });
 });
