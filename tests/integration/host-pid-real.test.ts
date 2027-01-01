@@ -1,11 +1,12 @@
 // B47 on the real reading: the host's own `process.pid`, which the table's count is brought to with
-// `startPidsAt`. The rows with a supplied reading: host-pid-collision.test.ts.
+// `startPidsAt`; a guest's child would get it. The rows with a supplied reading: host-pid-collision.test.ts.
 //
-// It runs in the machine's pid namespace, where a virtual number is some real process's too. Safe by
-// construction: `no-real-signal.mjs` stubs the host's ways to a real signal (`process.kill`, `_kill`,
-// `_debugProcess`, `ChildProcess.kill`; rifty's sources import no other), so none leaves whatever the
-// product does, and a call is a line on stderr: red. rifty makes none: on main 40d2bcfe0f, in a pid
-// namespace of its own, no witness process and not the host got one.
+// It runs in the machine's pid namespace, where a virtual number is some real process's too. So
+// `no-real-signal.mjs` stubs `process.kill`, `_kill`, `_debugProcess` and `ChildProcess.kill` in the host: a
+// call sends nothing and is a line on stderr, red. Safe while rifty's sources have no other way to a real
+// signal: they import no value of `node:child_process`, and this host starts no thread (a thread has a
+// `process` of its own). rifty makes no such call: on main 40d2bcfe0f, in a pid namespace of its own, no
+// witness process and not the host got a signal.
 // Red with `real signal: …`: rifty signals a real process by a virtual number. Fix that first, and try it
 // only under `unshare -rpm --fork --kill-child --mount-proc`.
 import { type ChildProcess, spawn } from 'node:child_process';
@@ -15,13 +16,14 @@ import { PUBLIC_HOST } from './fixtures/host-pid/run.ts';
 
 let host: ChildProcess | undefined;
 afterEach(() => {
-  // The process this row started, by its handle: nothing once it has ended. It has no child of the OS.
+  // The process this row started, by its handle: nothing once it has ended. Its one possible child of the
+  // OS, tsx's esbuild on a cold cache, ends with its stdin.
   host?.kill('SIGKILL');
 });
 
 it("public export, the host's real pid: the table skips it, the long guest lives on", async () => {
   const noSignal = './tests/integration/fixtures/host-pid/no-real-signal.mjs';
-  const args = ['--import', noSignal, '--import', 'tsx', PUBLIC_HOST, 'bare', '5', 'near'];
+  const args = ['--import', noSignal, '--import', 'tsx', PUBLIC_HOST, 'near', '5'];
   const child = spawn(process.execPath, args, {
     cwd: fileURLToPath(new URL('../..', import.meta.url)),
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -40,8 +42,9 @@ it("public export, the host's real pid: the table skips it, the long guest lives
   expect(stderr).toBe('');
   expect(stdout.trim().split('\n')).toEqual([
     `host ${pid}`,
-    // The long guest: pid - 3.
-    ...[-2, -1, 1, 2, 3].map((n) => `short ${pid + n} exit 0 null: ${pid + n} ppid ${pid}`),
+    // The long guest: pid - 3; the starter: pid - 2.
+    ...[-1, 1, 2, 3, 4].map((n) => `short ${pid + n} exit 0 null: ${pid + n} ppid ${pid - 2}`),
+    `starter ${pid - 2} exit 0 null`,
     `long ${pid - 3} exit 7 null`,
     'host exits',
   ]);

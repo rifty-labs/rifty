@@ -1,5 +1,5 @@
-// OS exit of the host process, closed: each way from Node to a real signal is a stub that names the call
-// on stderr and sends nothing, to any pid, its own too (host-pid-real.test.ts).
+// Preload of the host process: these four calls send no real signal, to any pid, its own too; each is named
+// on stderr. This thread only; what else could send one: host-pid-real.test.ts.
 import { ChildProcess } from 'node:child_process';
 import { writeSync } from 'node:fs';
 
