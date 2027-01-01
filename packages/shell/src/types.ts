@@ -114,7 +114,7 @@ export interface CommandContext {
    * `130`); absent ⇒ never cancelled (ADR-0089).
    */
   readonly signal?: AbortSignal;
-  /** Started ignoring INT (`trap '' INT`), as what it starts is. */
+  /** Started ignoring INT (`trap '' INT`). */
   readonly ignoresInt?: boolean;
   /** Where a program joins the terminal's foreground; a background job has none. */
   readonly foreground?: ForegroundSignals;

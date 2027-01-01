@@ -390,7 +390,6 @@ export async function doCommit(
     const steps = commit(g, parseCommit(args), ctx, root, mapPathspec, index, programs);
     return await commitTurns(steps, ctx, root, vfs, index);
   } catch (error) {
-    if (error instanceof Killed) throw error;
     if (error instanceof IndexPublicationError)
       return renderCheckoutError(new GitUsageError(error.message, 128), ctx);
     if (!(error instanceof UnmergedIndexError)) return renderCheckoutError(error, ctx);

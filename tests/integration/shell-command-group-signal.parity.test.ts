@@ -70,6 +70,8 @@ const DEAF = (cmd: string) => `sh -c 'trap "" INT; ${cmd}; echo st=$?'`;
 const TRAPPED = (cmd: string, shell = 'sh') =>
   `${shell} -c 'trap "echo t" INT; ${cmd}; echo st=$?'`;
 const NPX = 'npx --no-install tool';
+/** A push's hook is deaf where git is. */
+const HEARS = "#!/bin/bash\ntrap 'echo caught >&2; exit 1' INT\nnode h0.cjs\necho deaf >&2\n";
 /** Its clean-up is a file removed and a word. */
 const CLEANS = (shell: string, first: string) =>
   `#!/bin/${shell}\ntrap '${first}; rm -f hook.lock; echo cleaned >&2; exit 1' INT\ntouch hook.lock\nnode hdef.cjs\n`;
@@ -227,6 +229,22 @@ const ROWS: Record<string, Row> = {
   'term: sh with INT trap over npx, hdef': { line: TRAPPED(NPX), host: 'term', bin: 'hdef' },
   // node takes an ignored INT back, so npx does not inherit it, as git does.
   "term: sh with trap '' INT over npx, h0": { line: DEAF(NPX), host: 'term', bin: 'h0' },
+  "term: sh with trap '' INT over git push, pre-push bash with a trap of its own": {
+    line: DEAF('git push -q origin main'),
+    host: 'term',
+    hook: ['pre-push', HEARS],
+  },
+  'term: sh with INT trap over git push, pre-push bash exec h0': {
+    line: TRAPPED('git push -q origin main'),
+    host: 'term',
+    hook: ['pre-push', BASH_EXEC('h0')],
+  },
+  'term: git commit, pre-commit bash exec h0, SIGWINCH': {
+    line: ST(COMMIT),
+    host: 'term',
+    hook: ['pre-commit', BASH_EXEC('h0')],
+    signal: 'SIGWINCH',
+  },
   'term: sh with INT trap over env npx, h0': {
     line: TRAPPED(`env A=1 ${NPX}`),
     host: 'term',

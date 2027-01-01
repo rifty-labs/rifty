@@ -1,9 +1,8 @@
 /**
- * With no signal at all, a command that runs as a process (command-process.ts) is the command it
- * was: each of a fixed list, in each form of the shell over it, against live bash and dash — what it
- * prints, `$?`, the cwd and a variable of the shell after it, the files. The shell has a foreground,
- * as in the terminal: without one no command is wrapped, and `cd` in a `( )` once moved the shell
- * around it past every test that had none (A33).
+ * With no signal at all: each command of a fixed list, in each form of the shell over it, against live
+ * bash and dash: what it prints, `$?`, the cwd and a variable of the shell after it, the files. The
+ * shell has a foreground, as in the terminal. A change of how commands take signals once moved `cd`
+ * of a `( )` to the shell around it, past every test, as none of them had one (A33).
  */
 import { spawnSync } from 'node:child_process';
 import {

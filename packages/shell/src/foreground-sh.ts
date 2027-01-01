@@ -121,7 +121,6 @@ export async function inGroup<T>(
   const result = await wait({
     ...ctx,
     foreground: {
-      outer: foreground.outer,
       get ending() {
         return foreground.ending;
       },

@@ -3,7 +3,7 @@
  * program a signal. Who they are is read from the code: a new one reds this until it is listed here
  * with its rule (A33: git and npx had none, and a commit went through Ctrl-C).
  */
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { SignalName } from '@riftydev/io';
 import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
@@ -29,6 +29,8 @@ const COMMANDS: Record<string, Rule> = {
   npx: { rule: 'the signal (inGroup)', line: 'npx --no-install tool', status: 130 },
   find: { rule: 'starts none: -exec runs its own readers', line: 'find . -exec node a \\;' },
 };
+/** The table's own that start none. */
+const OTHERS = ['kill', 'pgrep', 'pkill'];
 /** What a host registers. */
 const HOST: Record<string, string> = {
   node: 'the program itself',
@@ -36,10 +38,11 @@ const HOST: Record<string, string> = {
   ps: 'starts none: it reads the process table',
 };
 
-const PACKAGES = join(import.meta.dirname, '../..');
+const ROOT = join(import.meta.dirname, '../../..');
+const PACKAGES = join(ROOT, 'packages');
 /** What a start of a program goes through. */
 const STARTS = new Set(
-  'programs execBin execSh shProcess runFile runLine runShLine runShellProcess findProgram spawn child_process'.split(
+  'programs commands customCommands execBin execSh shProcess runFile runLine runShLine runShellProcess findProgram Shell spawn child_process foreground'.split(
     ' ',
   ),
 );
@@ -67,18 +70,22 @@ function* calls(file: ts.SourceFile, method: string, of?: string) {
   }
 }
 const sources = (dir: string): string[] =>
-  readdirSync(dir, { recursive: true, encoding: 'utf8' })
+  (existsSync(dir) ? readdirSync(dir, { recursive: true, encoding: 'utf8' }) : [])
     .filter((name) => name.endsWith('.ts') && !/\.test\.ts$|\.d\.ts$|test-/.test(name))
     .map((name) => join(dir, name));
 
 describe('the list is whole', () => {
-  it("the shell's table gives the start of programs to these alone", () => {
+  it("the shell's table names these alone, and the builtins get no start of programs", () => {
     const shell = parse(join(PACKAGES, 'shell/src/shell.ts'));
-    const given = [...calls(shell, 'set', 'this.commands')].flatMap(([name, command]) =>
-      // `name` of a loop: the builtins, below.
-      ts.isStringLiteral(name!) && starts(command!) ? [name.text] : [],
+    const set = [...calls(shell, 'set', 'this.commands')];
+    const named = set.filter(([name]) => ts.isStringLiteral(name!));
+    const names = (of: typeof named) => of.map(([name]) => (name as ts.StringLiteral).text).sort();
+    expect(names(named)).toEqual([...Object.keys(COMMANDS), ...OTHERS].sort());
+    expect(names(named.filter(([, command]) => starts(command!)))).toEqual(
+      Object.keys(COMMANDS).sort(),
     );
-    expect(given.sort()).toEqual(Object.keys(COMMANDS).sort());
+    // The builtins (a loop over `builtinCommands(…)`) and a host's (`registerCommand`).
+    expect(set.length - named.length).toBe(2);
     const builtins = [...nodes(shell)].filter(
       (node) => ts.isCallExpression(node) && node.expression.getText() === 'builtinCommands',
     );
@@ -94,11 +101,28 @@ describe('the list is whole', () => {
   });
 
   it('a host registers these alone', () => {
-    const names = ['workbench/src', 'isolate-host/src', 'shell/src']
-      .flatMap((dir) => sources(join(PACKAGES, dir)))
-      .flatMap((path) => [...calls(parse(path), 'registerCommand')])
-      .flatMap(([name]) => (ts.isStringLiteral(name!) ? [name.text] : []));
+    const registered = ['packages', 'apps']
+      .flatMap((top) =>
+        readdirSync(join(ROOT, top)).flatMap((name) => sources(join(ROOT, top, name, 'src'))),
+      )
+      // Monaco's editor has commands of its own.
+      .filter((path) => /(?<!monaco\.editor)\.registerCommand\(/.test(readFileSync(path, 'utf8')))
+      .flatMap((path) =>
+        [...calls(parse(path), 'registerCommand')].map(([name]) => ({
+          path: path.slice(ROOT.length + 1),
+          name: name!,
+        })),
+      );
+    const literal = registered.filter(({ name }) => ts.isStringLiteral(name));
+    const names = literal.map(({ name }) => (name as ts.StringLiteral).text);
     expect([...new Set(names)].sort()).toEqual(Object.keys(HOST).sort());
+    // A child's shell: node's own package programs, and `node`, `sh` and the machine's as found; a
+    // shell's own, over again in its fork.
+    expect(registered.filter((one) => !literal.includes(one)).map(({ path }) => path)).toEqual([
+      'packages/shell/src/child-commands.ts',
+      'packages/shell/src/child-commands.ts',
+      'packages/shell/src/shell.ts',
+    ]);
   });
 });
 
