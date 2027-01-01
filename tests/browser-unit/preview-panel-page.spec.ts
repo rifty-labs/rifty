@@ -116,7 +116,8 @@ test.describe('the preview panel of a program with several servers', () => {
     page,
   }) => {
     await start(page, 'nego');
-    await expect(heading(page)).toHaveText('nego');
+    // Boot to the first page: up to 2.9 s under CPUQuota=30%.
+    await expect(heading(page)).toHaveText('nego', { timeout: 15_000 });
     await open(page, PAGE, 'api');
     await expect(log(page)).toContainText('api answered');
     await expect(shown(page).locator('option')).toHaveCount(2);
