@@ -77,6 +77,13 @@ const SYNTHETIC: readonly (readonly [string, string, Fields])[] = [
     '1.0.0',
     { peerDependencies: { sass: V }, peerDependenciesMeta: { sass: { optional: true } } },
   ],
+  // `wrench` 2 goes to the top for `broad`, which then finds the copy its `helper` needs.
+  ['broad', '1.0.0', { dependencies: { wrench: '*', helper: '1.0.0' } }],
+  ['helper', '1.0.0', { dependencies: { wrench: '1.0.0' } }],
+  ['helper', '2.0.0', {}],
+  ['wrench', '1.0.0', {}],
+  ['wrench', '2.0.0', { bin: { tool: 'wrench.js' } }],
+  ['scripted', '1.0.0', { scripts: { postinstall: 'true' } }],
 ];
 
 async function tarball(manifest: Fields): Promise<Uint8Array> {
@@ -90,8 +97,13 @@ async function tarball(manifest: Fields): Promise<Uint8Array> {
   return gzip(concat(...entries, TAR_TRAILER));
 }
 
-/** Of each name, its one version's manifest (without `dist`) and tarball. */
-const published = new Map<string, { manifest: Fields; bytes: Uint8Array }>();
+/** Of each name, the manifest (without `dist`) and tarball of its versions, the latest last. */
+const published = new Map<string, Map<string, { manifest: Fields; bytes: Uint8Array }>>();
+const publish = (manifest: Fields, bytes: Uint8Array) => {
+  const { name, version } = manifest as { name: string; version: string };
+  const versions = published.get(name) ?? new Map();
+  published.set(name, versions.set(version, { manifest, bytes }));
+};
 let dir = '';
 let origin = '';
 let npmRuns: (args: string[]) => Promise<unknown>;
@@ -101,30 +113,33 @@ let closed: Promise<void> | undefined;
 beforeAll(async () => {
   for (const { manifest, tarball: bytes } of await loadOfficialSassEntries()) {
     const { dist: _, ...rest } = manifest;
-    published.set(manifest.name, { manifest: rest, bytes });
+    publish(rest, bytes);
   }
   for (const [name, version, fields] of SYNTHETIC) {
     const manifest = { name, version, ...fields };
-    published.set(name, { manifest, bytes: await tarball(manifest) });
+    publish(manifest, await tarball(manifest));
   }
   await new Promise<void>((ready, failed) => {
     closed = withRegistry(
       async (request, response) => {
         const path = decodeURIComponent(request.url ?? '/').slice(1);
-        const [, of] = /^(.+)\/-\/.+\.tgz$/.exec(path) ?? [];
-        const entry = published.get(of ?? path);
-        if (!entry) return response.writeHead(404).end();
-        if (of) return OFFLINE.has(of) ? response.writeHead(500).end() : response.end(entry.bytes);
-        const { manifest, bytes } = entry;
-        const version = manifest.version as string;
-        const dist = {
-          tarball: `${origin}/${path}/-/${version}.tgz`,
-          integrity: await computeIntegrity(bytes),
-        };
-        const versions = { [version]: { ...manifest, dist } };
-        return response.end(
-          JSON.stringify({ name: path, 'dist-tags': { latest: version }, versions }),
-        );
+        const [, of, at] = /^(.+)\/-\/(.+)\.tgz$/.exec(path) ?? [];
+        const entries = published.get(of ?? path);
+        if (!entries) return response.writeHead(404).end();
+        if (of)
+          return OFFLINE.has(of)
+            ? response.writeHead(500).end()
+            : response.end(entries.get(at!)!.bytes);
+        const versions: Record<string, Fields> = {};
+        for (const [version, { manifest, bytes }] of entries) {
+          const dist = {
+            tarball: `${origin}/${path}/-/${version}.tgz`,
+            integrity: await computeIntegrity(bytes),
+          };
+          versions[version] = { ...manifest, dist };
+        }
+        const latest = [...entries.keys()].at(-1);
+        return response.end(JSON.stringify({ name: path, 'dist-tags': { latest }, versions }));
       },
       (at, address, node) => {
         [dir, origin, npmRuns] = [at, address, node];
@@ -319,6 +334,15 @@ const HISTORIES: readonly {
   {
     name: 'the same of rollup, then another package runs rollup',
     steps: [[withOptional('opt-needs-wasm-node', { rollup: ROLLUP, 'runs-rollup': '1.0.0' }), {}]],
+  },
+  {
+    name: 'a package npm leaves with nobody asking for it, beside one with a script',
+    steps: [
+      [
+        { dependencies: { broad: '1.0.0', helper: '2.0.0', scripted: '1.0.0' } },
+        { tool: 'wrench' },
+      ],
+    ],
   },
 ];
 
