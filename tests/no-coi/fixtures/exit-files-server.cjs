@@ -39,15 +39,25 @@ const ends = {
     setImmediate(() => process.exit(0));
   },
 };
-// In rifty alone: the image of the files is read in this realm.
-const noSort = (error) => () => {
-  Array.prototype.sort = () => {
-    throw error;
-  };
-  process.exit(3);
+// In rifty alone: the image of the files is read in this realm, and what it throws may refuse to be text.
+const refuse = () => {
+  throw new Error('refused');
 };
-ends.unreadable = noSort(new Error('no sort'));
-ends.unprintable = noSort(Object.create(null));
+const thrown = {
+  error: new Error('no sort'),
+  'no error': Object.create(null),
+  'symbol message': Object.assign(new Error(), { message: Symbol('no sort') }),
+  'message getter throws': Object.defineProperty(new Error(), 'message', { get: refuse }),
+  'toString throws': { toString: refuse },
+  'frozen proxy': new Proxy(Object.freeze({}), { get: refuse, getPrototypeOf: refuse }),
+};
+for (const [what, error] of Object.entries(thrown))
+  ends[what] = () => {
+    Array.prototype.sort = () => {
+      throw error;
+    };
+    process.exit(3);
+  };
 const server = http.createServer((req, res) => {
   const how = new URL(req.url, 'http://localhost').searchParams.get('how');
   res.end('ok', () => setTimeout(ends[how], 20));

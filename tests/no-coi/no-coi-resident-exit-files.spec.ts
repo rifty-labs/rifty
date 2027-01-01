@@ -15,10 +15,20 @@ const PORT = 5232;
 /** Written by the host before the server starts: one the server overwrites, one it removes. */
 const BEFORE = { 'pre.txt': 'pre', 'over.txt': 'host', 'gone.txt': 'gone' };
 
+/** What reading the files threw there, after the program broke `Array.prototype.sort`. */
+const THROWN = [
+  'error',
+  'no error',
+  'symbol message',
+  'message getter throws',
+  'toString throws',
+  'frozen proxy',
+] as const;
+
 type Step =
   | readonly ['start', string]
   | readonly ['host' | 'launch' | 'settle' | 'restart' | 'command' | 'close' | 'list' | 'dispose']
-  | readonly ['end', 'exit' | 'throw' | 'close' | 'writing' | 'unreadable' | 'unprintable'];
+  | readonly ['end', 'exit' | 'throw' | 'close' | 'writing' | (typeof THROWN)[number]];
 
 const program = (url: URL) => fileURLToPath(url);
 
@@ -296,17 +306,16 @@ test('[fault: peer-death] no-COI memory storage: a Worker gone before its progra
 });
 
 // The program broke what the image is read with; the browser refuses to clone it.
-for (const [why, how, exitCode, workerFile] of [
-  ['no sort', 'unreadable', 3, WORKER],
-  ['unknown error', 'unprintable', 3, WORKER],
-  ['Data cannot be cloned, out of memory.', 'exit', 3, UNCLONABLE],
-] as const)
-  test(`[fault: torn-write] no-COI memory storage: files that cannot be handed over are told and reported unflushed: ${why}`, async ({
+for (const [how, why, workerFile] of [
+  ...THROWN.map((how) => [how, how === 'error' ? 'no sort' : 'unknown error', WORKER] as const),
+  ['exit', 'Data cannot be cloned, out of memory.', UNCLONABLE] as const,
+])
+  test(`[fault: torn-write] no-COI memory storage: files that cannot be handed over are told and reported unflushed: ${how}: ${why}`, async ({
     page,
   }) => {
     const plan: Step[] = [['start', 'one'], ['host'], ['end', how], ['settle']];
     const rifty = await inRifty(page, plan, 'ephemeral', workerFile);
-    expect(rifty.exits).toEqual([{ type: 'exit', reason: 'exited', exitCode }]);
+    expect(rifty.exits).toEqual([{ type: 'exit', reason: 'exited', exitCode: 3 }]);
     expect(rifty.stderr).toBe(`[rifty] the files it wrote are not kept: ${why}\n`);
     expect(rifty.frames).toEqual([['exitCode', 'reason', 'type']]);
     expect(rifty.reports).toEqual([unvouched]);

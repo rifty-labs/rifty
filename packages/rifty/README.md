@@ -236,17 +236,17 @@ Worker. Without either, calls fail as after a crash, and a `project.run()` that 
 to the next one: a bin that ended is started by `restart()` alone, and no more once another `startBin` ran. Files the bin wrote are kept on OPFS if storage takes
 them within 10 s, else `stderr` tells. In memory storage its Worker hands them to the page as it ends, with every
 other file it holds (as a retiring `runBin`), and `restart()` or `stopResident()` starts the next Worker over them
-(`tests/no-coi/no-coi-resident-exit-files.spec.ts`). Where that fails (the files cannot be read or cloned, or are not
-ones a restore takes), `stderr` says `[rifty] the files it wrote are not kept: …`, the `exit` event comes all the
+(`tests/no-coi/no-coi-resident-exit-files.spec.ts`). Where that fails (the files cannot be read or cloned, or fail the
+page's check), `stderr` says `[rifty] the files it wrote are not kept: …`, the `exit` event comes all the
 same, and the page keeps the files it had before. They go with the page.
 
 In memory storage one rule gives what the next `stopResident()`, `restart()` or `dispose()` reports of a `startBin`:
 `unflushedWrites` is `false` only if the Worker refused the start and went on, or the page took the bin's files as it
-ended. Else it is `true`: the bin still launches or runs, its start ended the Worker, its Worker crashed, its files
-were not taken. `true` says that nobody vouches for its files, not that it had any: the page cannot tell whether it
-wrote. With a port already taken the program may not even have begun, and the report is `true` all the same. What it
-did write is lost. A retained `runBin`'s files also go with
-`restart()`, reported `false` (backlog `no-coi-bin-memory-restart`).
+ended. Else it is `true`: the bin still launches or runs, its start ended the Worker (also the start `restart()`
+makes), its Worker crashed, its files were not taken. `true` says that nobody vouches for its files, not that it had
+any: the page cannot tell whether it wrote. With a port already taken the program may not even have begun, and the
+report is `true` all the same. What it did write is lost. A retained `runBin`'s files also go with `restart()`,
+reported `false` (backlog `no-coi-bin-memory-restart`).
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name

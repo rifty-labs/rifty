@@ -746,6 +746,38 @@ describe('[fault: peer-death] the report after a resident, by storage, by how it
     await expect(sandbox.dispose()).resolves.toEqual({ unflushedWrites: false });
   });
 
+  it.each(['stopResident()', 'dispose()'] as const)(
+    'memory: the start restart() makes ended its Worker: %s reports it',
+    async (name) => {
+      BoundaryWorker.backend = 'memory';
+      const sandbox = await prepared('listens');
+      exited(image());
+      const restarting = sandbox.restart({ preview: { src: '' } });
+      await idle();
+      worker(1).ready();
+      await idle();
+      answerToolchain(1); // the restore
+      await vi.waitFor(() =>
+        expect(worker(1).sent.at(-1)).toMatchObject({ request: { op: 'start-bin' } }),
+      );
+      worker(1).emit({
+        type: 'toolchain-terminal',
+        reason: 'closed',
+        error: { name: 'SandboxResidentExitError', message: 'exited' },
+      } as never);
+      await expect(restarting).rejects.toMatchObject({ name: 'SandboxResidentExitError' });
+      const report = calls[name](sandbox);
+      if (name === 'stopResident()') {
+        await idle();
+        worker(2).ready();
+        await idle();
+        answerToolchain(2);
+      }
+      await expect(report).resolves.toMatchObject({ unflushedWrites: true });
+      sandbox.dispose();
+    },
+  );
+
   it('memory: a startBin during restart() is refused and leaves nothing to vouch for', async () => {
     BoundaryWorker.backend = 'memory';
     const sandbox = await prepared('never');

@@ -103,7 +103,7 @@ export function detachedRecovery(state: ToolchainActivationState): ToolchainActi
   });
 }
 
-/** Of a resident that ended, in memory storage. What no restore takes is told on `stderr`, as its Worker
+/** Of a resident that ended, in memory storage. What the check refuses is told on `stderr`, as its Worker
  * tells what it cannot read or clone, and never replaces the page's own. */
 export function residentRecovery(
   state: unknown,
