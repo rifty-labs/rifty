@@ -458,11 +458,11 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   if (opts.kind === 'worker-eval' && options.inputType === 'module')
     (process as { argv: string[] }).argv.splice(1, 1);
   try {
-    requirePreloads();
+    const runMainReplaced = requirePreloads();
     // Found before the `--import` modules run (Node).
     if (opts.kind !== 'worker-eval') {
       if (options.check) checked = readChecked(loader, opts.vfs, opts.entryPath);
-      else main = findMain(loader, opts.vfs, opts.entryPath, opts.bin === true);
+      else main = findMain(loader, opts.vfs, opts.entryPath, opts.bin === true, runMainReplaced);
     }
   } catch (error) {
     return entryFailed(error, 'uncaughtException');
@@ -547,11 +547,18 @@ async function runNodeEvalModule(
   });
 }
 
-/** ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. No load of `node:module` (ADR-0623). */
-function requirePreloads(): void {
+/**
+ * ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. No load of
+ * `node:module` (ADR-0623). True: one replaced `Module.runMain`.
+ */
+function requirePreloads(): boolean {
   startCpuTime();
   const { preloads } = nodeStartupOptions();
-  if (preloads.length > 0) (getBuiltinModule('module') as ModuleTables)._preloadModules(preloads);
+  if (preloads.length === 0) return false;
+  const tables = getBuiltinModule('module') as ModuleTables;
+  const { runMain } = tables;
+  tables._preloadModules(preloads);
+  return tables.runMain !== runMain;
 }
 
 /** The `--import` modules ran. False: one failed and the program handled it; nothing runs after it. */
@@ -610,8 +617,17 @@ interface NodeMain {
   readonly launched: boolean;
 }
 
-/** The program's file, or its launcher's target. With `--import`, Node's `resolveMainPath`. */
-function findMain(loader: ModuleLoader, vfs: FsSync, entryPath: string, bin: boolean): NodeMain {
+/**
+ * The program's file, or its launcher's target. With `--import`, Node's `resolveMainPath`; a
+ * replaced `Module.runMain` gets the main as written.
+ */
+function findMain(
+  loader: ModuleLoader,
+  vfs: FsSync,
+  entryPath: string,
+  bin: boolean,
+  runMainReplaced: boolean,
+): NodeMain {
   let specifier = entryPath;
   const launched = bin && !binIsNodeLink(linkView(vfs), entryPath);
   if (launched) {
@@ -625,17 +641,17 @@ function findMain(loader: ModuleLoader, vfs: FsSync, entryPath: string, bin: boo
     }
     specifier = target;
   }
-  if (nodeStartupOptions().imports.length > 0) {
-    const at = { fromFile: entryPath, esm: false, main: true };
+  if (nodeStartupOptions().imports.length > 0 && !runMainReplaced) {
     try {
-      specifier = loader.resolver.resolve(specifier, at).id;
+      // The path alone: the file and its scope are read after the preloads.
+      const at = { fromFile: entryPath, esm: false, main: true };
+      const found = loader.resolver.resolvePath(specifier, at);
+      if (found.kind === 'file') specifier = loader.resolver.realFile(found.path);
     } catch (error) {
-      // A miss, or the found file's own scope: its import reports it, after the preloads. The path
-      // alone failing (a directory's broken package.json) ends the start here.
-      if ((error as { code?: unknown } | null)?.code !== 'MODULE_NOT_FOUND') {
-        const found = loader.resolver.resolvePath(specifier, at);
-        if (found.kind === 'file') specifier = loader.resolver.realFile(found.path);
-      }
+      // A directory's broken package.json ends the start here. The rest its import reports, after the
+      // preloads.
+      const broken = (error as { code?: unknown } | null)?.code === 'ERR_INVALID_PACKAGE_CONFIG';
+      if (broken || error instanceof SyntaxError) throw error;
     }
   }
   return { specifier, from: entryPath, launched };
