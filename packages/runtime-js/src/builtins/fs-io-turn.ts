@@ -16,8 +16,9 @@
  * and a sandbox stop do not.
  * Cost (PR #468): one extra host turn per call, accepted.
  */
+import { pageWork } from '@riftydev/io/internal';
 import { ref, unref } from '../internal/event-loop-keepalive.ts';
-import { inFlightIo } from './fs-io-submitted.ts';
+import { inFlightIo, submitIo } from './fs-io-submitted.ts';
 import { type PathLike, pathToString } from './fs-path.ts';
 import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { clearImmediate, queueIoCompletion, queueRequestTurn } from './timers.ts';
@@ -25,7 +26,7 @@ import { clearImmediate, queueIoCompletion, queueRequestTurn } from './timers.ts
 // Load-time intrinsics: a program's replacement reaches no call (`fs/no-signal-altered-globals`).
 const PromisePrimordial = Promise;
 export const { apply } = Reflect;
-const { add: setAdd, delete: setDelete } = Set.prototype;
+const { delete: setDelete } = Set.prototype;
 /** Node's name for a request (`process.getActiveResourcesInfo()`). */
 const FS_REQUEST = 'FSReqCallback';
 
@@ -116,7 +117,7 @@ export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Pro
     };
     const turn = queueRequestTurn(owner ? () => owner.run(run) : run, FS_REQUEST);
     // Registered once its turn exists: a throw while scheduling (it rejects) leaves no end step.
-    apply(setAdd, inFlight, [end]);
+    submitIo(inFlight, end);
   });
 }
 
@@ -127,16 +128,17 @@ export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Pro
  */
 export function stillInFlight<T>(later: Promise<T>): Promise<T> {
   const owner = sameRealmCallbacks();
+  const held = !owner && !pageWork(); // the no-COI page's holds no process (ADR-0748)
   const inFlight = inFlightIo(owner);
   const rest = new PromisePrimordial<T>((resolve, reject) => {
     const release = (): boolean => {
       if (!apply(setDelete, inFlight, [release])) return false;
       if (owner) owner.wake();
-      else unref(FS_REQUEST);
+      else if (held) unref(FS_REQUEST);
       return true;
     };
-    apply(setAdd, inFlight, [release]); // a child's loop counts this set
-    if (!owner) ref(FS_REQUEST);
+    submitIo(inFlight, release); // a child's loop counts this set
+    if (held) ref(FS_REQUEST);
     later.then(
       (value) => release() && resolve(value),
       (error: unknown) => release() && reject(error),

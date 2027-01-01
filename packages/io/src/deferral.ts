@@ -19,6 +19,7 @@
 import { readBuiltinUncached } from './builtin-registry.ts';
 import { primordials } from './primordials/node-primordials.ts';
 import { asyncContext, bindFrame } from './util/async-context.ts';
+import { pageWork } from './util/async-owner.ts';
 import { queuePending, queueTick, queueTurn } from './util/turn.ts';
 
 type Run = () => void;
@@ -57,9 +58,9 @@ export const loopTurns = /* @__PURE__ */ new (
   primordials.SafeWeakSet as unknown as WeakSetConstructor
 )<object>();
 
-/** io's own streams only: Node's `nextTick` queues nothing now. */
+/** io's own streams only: Node's `nextTick` queues nothing now. The no-COI page's does: no command's exit is its own. */
 export function tickRefused(): boolean {
-  return !!readBuiltinUncached('process')?._exiting;
+  return !!readBuiltinUncached('process')?._exiting && !pageWork();
 }
 
 /** io's own streams only: the process's event loop has stopped. */

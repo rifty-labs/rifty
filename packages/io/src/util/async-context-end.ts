@@ -52,8 +52,12 @@ export function captureAsyncContext(): () => boolean {
   };
   return () => {
     cell.blind = blind;
-    // On from the realm's start (no-COI, ADR-0748): what the program put over the wrappers ends with it.
-    if (active) return putBack();
+    // On before it (the no-COI page's, ADR-0748): what it put over the wrappers ends with it. A slot it locked
+    // stays as it left it: the wrappers stay too, so the realm need not go, and the page's servers with it.
+    if (active) {
+      putBack();
+      return true;
+    }
     if (!cell.active || cell.evals) return true;
     cell.active = false;
     return putBack();

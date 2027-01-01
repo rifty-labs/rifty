@@ -14,6 +14,7 @@ import {
 } from '@riftydev/io';
 import {
   asyncContext,
+  bareFrame,
   bindFrame,
   clearTimeout,
   runInFrame,
@@ -97,7 +98,7 @@ export class ServerSocket extends Duplex implements MessageSocket {
     this.#reply = new Reply(request.method, this.writableHighWaterMark, {
       // Told by `end()` in its own async context if that brought the last byte, else in none.
       whole: () => {
-        runInFrame(null, deferTick, undefined, [answered]);
+        runInFrame(bareFrame(), deferTick, undefined, [answered]);
         // Written past the response, whose end would close it: closed as by a client that left.
         if (!this._httpMessage?._headerSent) afterLeaving(() => ServerSocket.release(this));
       },
@@ -243,7 +244,7 @@ export class ServerSocket extends Duplex implements MessageSocket {
       else responseTick(() => deferTick(() => deferTick(closed)));
     };
     // In no request's async context, whoever ended the connection (Node).
-    runInFrame(null, over, undefined, []);
+    runInFrame(bareFrame(), over, undefined, []);
   }
 
   /** `net.Socket.destroySoon` */

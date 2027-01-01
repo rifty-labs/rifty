@@ -21,6 +21,7 @@ import {
 } from '@riftydev/io';
 import {
   asyncContext,
+  bareFrame,
   bindFrame,
   isIP,
   isIPv4,
@@ -566,7 +567,7 @@ function defineServer(): ServerConstructor {
       unregisterPort(handle.port);
     }
     // Node tells it as the last open connection closes, never in the closer's store: here in none.
-    const frame = this._connections > 0 ? null : asyncContext.c;
+    const frame = this._connections > 0 ? bareFrame() : asyncContext.c;
     runInFrame(frame, this._emitCloseIfDrained, this, []);
     return this;
   };

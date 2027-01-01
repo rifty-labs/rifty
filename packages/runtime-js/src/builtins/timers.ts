@@ -5,12 +5,11 @@ import {
   asyncContext,
   bindFrame,
   closeTurn,
-  currentOwner,
   inspect,
   installedProxyIdentity,
   keepTimers,
   openTurn,
-  pageOwner,
+  pageWork,
   runInFrame,
   turnEvents,
   turnMustWait,
@@ -180,7 +179,7 @@ export function clearTimersSince(boundary: number): void {
 
 /** @internal — one key per process, a run of a reused realm too: what retires the timers it arms now. */
 export function timerOwner(): object {
-  const scope = sameRealmCallbacks()?.timers ?? root;
+  const scope = sameRealmCallbacks()?.timers ?? armedHere();
   return scope.boundary ?? scope;
 }
 
@@ -489,7 +488,7 @@ const root = createTimerScope();
 let pageTimers: Scope | undefined;
 /** Whose timers the work under way arms: the page's (ADR-0748), else the realm's as before. */
 const armedHere = (): Scope => {
-  if (currentOwner() !== pageOwner) return root;
+  if (!pageWork()) return root;
   pageTimers ??= createTimerScope(undefined, true);
   return pageTimers;
 };
@@ -500,10 +499,14 @@ export function setInterval(callback: Callback, repeat?: number, ...args: unknow
   return new Timeout(callback, repeat, args.length ? args : undefined, true, true, armedHere());
 }
 export function clearTimeout(timer: unknown): void {
-  armedHere().clearTimeout(timer);
+  let scope = armedHere();
+  // By its number where the page's frame does not reach, or of a timer armed there.
+  if ((typeof timer === 'number' || typeof timer === 'string') && !(timer in scope.known))
+    scope = scope === root ? (pageTimers ?? root) : root;
+  scope.clearTimeout(timer);
 }
 export function clearInterval(timer: unknown): void {
-  armedHere().clearTimeout(timer);
+  clearTimeout(timer);
 }
 const loopNow = () => trunc(now());
 const dueReads = createDueReads(root.armed, loopNow);
@@ -638,7 +641,7 @@ export function setImmediate(fn: Callback, ...args: unknown[]): ImmediateHandle 
 
 /** @internal The turn a request of Node's thread pool stands for: `kind` as `ref()`'s. */
 export function queueRequestTurn(run: () => void, kind?: string): ImmediateHandle {
-  return queueImmediate(run, [], root, kind);
+  return queueImmediate(run, [], armedHere(), kind);
 }
 
 // An I/O completion's turn (`fs-io-turn.ts`). A Node host delivers it in its poll
@@ -646,7 +649,10 @@ export function queueRequestTurn(run: () => void, kind?: string): ImmediateHandl
 // completion queues before any timer, as Node's guarantee; the submitting turn stays
 // a check-phase immediate, so timers get their phase every loop turn. Other hosts
 // have no phases to tell apart: the immediate queue.
-const ioCompletions = new Map<number, { run: () => void; kind: string | undefined }>();
+const ioCompletions = new Map<
+  number,
+  { run: () => void; kind: string | undefined; held: boolean }
+>();
 let nextIoCompletionId = 1;
 const ioChannel: MessageChannel | null =
   hostSetImmediate !== null && typeof MessageChannel === 'function' ? new MessageChannel() : null;
@@ -660,7 +666,7 @@ function takeIoCompletion(id: number) {
   const completion = ioCompletions.get(id);
   if (completion === undefined) return undefined;
   ioCompletions.delete(id);
-  keepaliveUnref(completion.kind);
+  if (completion.held) keepaliveUnref(completion.kind);
   if (ioCompletions.size === 0) ioPort?.unref?.();
   return completion;
 }
@@ -672,9 +678,10 @@ export function queueIoCompletion(run: () => void, kind?: string): () => void {
     return () => clearImmediate(handle);
   }
   const id = nextIoCompletionId++;
-  ioCompletions.set(id, { run: asyncContext.active ? bindFrame(run) : run, kind });
+  const held = !pageWork();
+  ioCompletions.set(id, { run: asyncContext.active ? bindFrame(run) : run, kind, held });
   if (ioCompletions.size === 1) ioPort.ref?.();
-  keepaliveRef(kind);
+  if (held) keepaliveRef(kind);
   ioChannel.port2.postMessage(id);
   return () => void takeIoCompletion(id);
 }

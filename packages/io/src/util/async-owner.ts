@@ -15,25 +15,39 @@ const { get: mapGet, forEach: mapForEach } = SafeMap.prototype as unknown as Fra
 interface Owners {
   readonly key: symbol;
   readonly page: object;
+  /** The page's frame with no store in it. */
+  readonly bare: object;
 }
 const SLOT = primordials.Symbol('rifty.async-owner.v1');
 const NAME = 'rifty.async-owner.v1';
 // One key and one page per realm, whichever bundle's copy of io asks.
-if (realmRecord[NAME] === undefined)
+if (realmRecord[NAME] === undefined) {
+  const page = { __proto__: null };
+  const bare = new SafeMap<unknown, unknown>();
+  bare.set(SLOT, page);
   defineProperty(realmRecord, NAME, {
     __proto__: null,
-    value: { __proto__: null, key: SLOT, page: { __proto__: null } },
+    value: { __proto__: null, key: SLOT, page, bare },
   } as PropertyDescriptor);
+}
 const owners = realmRecord[NAME] as Owners;
 
 /** The embedder's page: `runtime.eval`'s code and what it schedules. */
 export const pageOwner: object = owners.page;
 
 /** The owner the current frame names; `undefined`: none (unknown). */
-export function currentOwner(): object | undefined {
-  const frame = cell.c as Frame | null;
+export function currentOwner(frame = cell.c as Frame | null): object | undefined {
   return frame === null ? undefined : (apply(mapGet, frame, [owners.key]) as object | undefined);
 }
+
+/** The work under way, or `frame`'s, is the page's: no process ends it, and it holds none (ADR-0748). */
+export const pageWork = (frame = cell.c): boolean =>
+  currentOwner(frame as Frame | null) === pageOwner;
+
+/**
+ * The frame of what Node runs in no async context: no store of a program's. Its owner it keeps, `null`: none.
+ */
+export const bareFrame = (): object | null => (pageWork() ? owners.bare : null);
 
 /** `fn`, and what it schedules as far as frames reach, is `owner`'s; the frame's stores stay. */
 export function runOwnedBy<T>(owner: object, fn: () => T): T {

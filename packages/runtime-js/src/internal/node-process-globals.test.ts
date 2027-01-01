@@ -186,3 +186,29 @@ process.stdout.write(JSON.stringify([during, asyncContext.active, !retire, back]
   });
   expect(child.stdout, child.stderr).toBe(JSON.stringify(expected));
 });
+
+// A page's frames are on beside every program: one that locks a slot keeps the Worker, and the page's servers (ADR-0748).
+it.each([
+  'Object.freeze(Promise)',
+  'Object.freeze(Promise.prototype)',
+  'Object.seal(Promise); Object.seal(Promise.prototype)',
+  'Object.preventExtensions(Promise); Object.preventExtensions(Promise.prototype)',
+  "for (const [target, name] of [[Promise.prototype, 'then'], [Promise, 'resolve']]) Object.defineProperty(target, name, { value: target[name], writable: false, configurable: false })",
+  "const { then } = Promise.prototype; Object.defineProperty(Promise.prototype, 'then', { value(...args) { return Reflect.apply(then, this, args); }, writable: false, configurable: false })",
+])('a program beside the page that runs %s keeps the realm', (locks) => {
+  const code = `import { asyncContext, asyncLocalStorage } from '@riftydev/io/internal';
+import { NodeProcess } from './src/builtins/process.ts';
+import { captureNodeProcessGlobals } from './src/internal/node-process-globals.ts';
+asyncLocalStorage(); asyncContext.evals = true;
+void globalThis.FormData; // Node's own lazy getter locks a symbol of undici's
+const { queueMicrotask } = globalThis;
+const restore = captureNodeProcessGlobals(false, new NodeProcess());
+${locks}; globalThis.queueMicrotask = () => {};
+const { retire } = restore();
+Promise.resolve(globalThis.queueMicrotask === queueMicrotask).then((back) => process.stdout.write(JSON.stringify({ retire, back })));`;
+  const child = spawnSync(TSX, ['--input-type=module', '--eval', code], {
+    cwd: fileURLToPath(new URL('../..', import.meta.url)),
+    encoding: 'utf8',
+  });
+  expect(child.stdout, child.stderr).toBe(JSON.stringify({ retire: false, back: true }));
+});

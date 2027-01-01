@@ -4,7 +4,7 @@
  * carries no Blob/WebSocket/BroadcastChannel code.
  */
 import { primordials } from '@riftydev/io';
-import { cpuResumes, enqueueMicrotask } from '@riftydev/io/internal';
+import { cpuResumes, enqueueMicrotask, pageWork } from '@riftydev/io/internal';
 import { withoutInsertions } from '../internal/async-context-text.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
@@ -35,6 +35,7 @@ const { add, delete: remove } = Set.prototype;
 /** A logical child drains its own submitted work, independently of the root. Released once. */
 export function holdHostIo(owner?: SameRealmCallbacks, kind?: string): () => void {
   if (!owner) {
+    if (pageWork()) return () => {}; // no process's (ADR-0748)
     let held = true;
     keepaliveRef(kind);
     return () => {

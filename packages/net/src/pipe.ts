@@ -169,7 +169,8 @@ export class Pipe {
   }
 
   #deliver(frame: PipeFrame, met = true): void {
-    this.#tools.turn(() => this.#run(() => this.#hear(frame, met)));
+    // Asked in its frame too: whether the turn comes is its owner's to say.
+    this.#run(() => this.#tools.turn(() => this.#run(() => this.#hear(frame, met))));
   }
 
   /** The end is told, though who has the bytes ahead of the stream (`Socket.tap`) may keep it back. */

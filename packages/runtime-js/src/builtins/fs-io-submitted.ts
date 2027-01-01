@@ -1,6 +1,9 @@
 import { primordials, realmRecord } from '@riftydev/io';
+import { pageWork } from '@riftydev/io/internal';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 
+// A load-time intrinsic: a program's replacement reaches no call.
+const { add: setAdd } = Set.prototype;
 const SafeSet = primordials.SafeSet as SetConstructor;
 // Not the guest's, which stop with it.
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
@@ -28,13 +31,22 @@ export function inFlightIo(owner?: SameRealmCallbacks): Set<EndStep> {
   return realm[IN_FLIGHT] as Set<EndStep>;
 }
 
+/** The no-COI page's: no process's end is theirs (ADR-0748). */
+const pages = new WeakSet<EndStep>();
+export function submitIo(inFlight: Set<EndStep>, step: EndStep): void {
+  primordials.ReflectApply(setAdd, inFlight, [step]);
+  if (pageWork()) pages.add(step);
+}
+
 /**
  * The process ends (`exit()`, a fatal error): Node joins its threadpool, so every
  * submitted request completes and no callback runs. An aborted child only cancels.
  * Only pending requests. An operation submits no other; its own rest (`stillInFlight`) ends in this walk.
  */
 export function completeSubmittedIo(process: object): void {
-  primordials.SetPrototypeForEach(inFlightIo(sameRealmCallbacks(process)), (end) => endOne(end));
+  primordials.SetPrototypeForEach(inFlightIo(sameRealmCallbacks(process)), (end) => {
+    if (!pages.has(end)) endOne(end);
+  });
 }
 
 /**
@@ -48,7 +60,7 @@ export function captureSubmittedIo(): () => void {
   primordials.SetPrototypeForEach(inFlightIo(), (end) => others.add(end));
   return () =>
     primordials.SetPrototypeForEach(inFlightIo(), (end) => {
-      if (!others.has(end)) endOne(end, true);
+      if (!others.has(end) && !pages.has(end)) endOne(end, true);
     });
 }
 

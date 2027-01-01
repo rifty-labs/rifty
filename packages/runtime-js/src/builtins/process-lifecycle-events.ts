@@ -3,7 +3,7 @@
  * listeners before any terminal path. Another bundle reaches the state via the `Symbol.for` slot.
  */
 import { primordials, setProcessEndingProbe } from '@riftydev/io';
-import { closeTurn, notePromise, openTurn } from '@riftydev/io/internal';
+import { closeTurn, notePromise, openTurn, pageWork } from '@riftydev/io/internal';
 import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
 import { defineData } from '../internal/primordial-error.ts';
 import { callNoting, keepThrow } from '../internal/throw-place.ts';
@@ -380,9 +380,9 @@ export function isNodeProcessExiting(process: unknown): boolean {
   return exitStateOf(process)?.exiting === true;
 }
 
-/** The active process is ending (`exit()`, a fatal error): Node runs no later task. */
+/** The active process is ending (`exit()`, a fatal error): Node runs no later task. Asked in work of the no-COI page, whose process it is not: false. */
 export function isActiveProcessExiting(): boolean {
-  return lifecycleTarget(undefined)?.exit.exiting === true;
+  return lifecycleTarget(undefined)?.exit.exiting === true && !pageWork();
 }
 
 /** Active process's first terminal (in-process hosts settle the drain with it). */

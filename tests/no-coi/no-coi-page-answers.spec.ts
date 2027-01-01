@@ -1,0 +1,179 @@
+// B12: a command that ends beside the page's server takes none of its answers with it (ADR-0748). In Node the
+// page is another process, so every request gets its whole answer, whatever the command did meanwhile.
+import { expect, test } from './fixtures/test.ts';
+
+const COMMANDS = 50;
+const PORT = 4588;
+/** Each ends its answer over steps of its own: a tick, a stream's, a timer's, an `await`, the network's. */
+const WAYS = `{
+  once: (q, s) => s.end('ok'),
+  post: (q, s) => { q.resume(); q.on('end', () => s.end('ok')); },
+  tick: (q, s) => setTimeout(() => process.nextTick(() => s.end('ok')), 1),
+  turns: (q, s) => { let n = 0; const go = () => (++n === 30 ? s.end('ok') : setImmediate(() => process.nextTick(go))); go(); },
+  pipe: (q, s) => Readable.from(['o', 'k']).pipe(s),
+  write: (q, s) => setTimeout(() => s.write('o', () => s.end('k')), 1),
+  awaits: async (q, s) => { for await (const c of q); await new Promise((r) => setImmediate(r)); s.end('ok'); },
+  outside: async (q, s) => s.end(await (await fetch('https://outside.test/')).text()),
+}`;
+const PAGE = `const http = require('node:http'), net = require('node:net');
+const { createHash } = require('node:crypto');
+const { Readable } = require('node:stream'), { AsyncResource } = require('node:async_hooks');
+const ways = ${WAYS};
+const server = http.createServer((q, s) => {
+  if (q.url === '/') return void s.writeHead(200, { 'content-type': 'text/html' }).end(\`<script>
+const socket = new WebSocket(location.href.replace('http', 'ws')); const waiting = [];
+window.up = new Promise((done) => { socket.onopen = done; }); socket.onmessage = ({ data }) => waiting.shift()(data);
+window.say = () => new Promise((done) => { waiting.push(done); socket.send('ok'); });
+</script>\`);
+  if (q.url === '/told') return void s.end(JSON.stringify(globalThis.told));
+  ways[q.url.slice(1)](q, s);
+});
+server.on('upgrade', (q, socket) => {
+  const accept = createHash('sha1').update(q.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+  socket.write('HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: ' + accept + '\\r\\n\\r\\n');
+  // A masked text frame of under 126 bytes, sent back a tick later.
+  socket.on('data', (d) => { if ((d[0] & 15) !== 1) return; const text = d.subarray(6, 6 + (d[1] & 127)).map((byte, i) => byte ^ d[2 + (i & 3)]); process.nextTick(() => socket.write(Buffer.concat([Buffer.from([129, text.length]), text]))); });
+});
+// The page asks itself as a command ends: in the turn of its 'exit'.
+const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+const get = (path) => new Promise((done) => http.request({ port: ${PORT}, agent, method: 'POST', path }, (r) => { let text = ''; r.on('data', (d) => { text += d; }); r.on('end', () => done(text)); }).on('error', (e) => done(String(e))).end('x'));
+globalThis.told = { asked: 0, ok: 0, other: [] };
+globalThis.askPage = AsyncResource.bind(() => {
+  for (const way of Object.keys(ways)) { told.asked++; get('/' + way).then((text) => { if (text === 'ok') told.ok++; else told.other.push(way + ' ' + text); }); }
+});
+server.listen(${PORT}); void 0`;
+const ENDS = {
+  'of itself': '',
+  'by exit()': 'process.exit(3);',
+  'by a throw': "throw new Error('x');",
+};
+
+for (const [name, end] of Object.entries(ENDS))
+  test(`no-COI: ${COMMANDS} commands end ${name} beside the page's server; every answer of it comes`, async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await page.route('https://outside.test/**', (route) =>
+      route.fulfill({ body: 'ok', headers: { 'access-control-allow-origin': '*' } }),
+    );
+    await page.goto('/no-coi-harness.html');
+    const seen = await page.evaluate(
+      async ({ root, PAGE, PORT, COMMANDS, ways, source }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { persistence: 'ephemeral' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        try {
+          const project = sandbox.project({ root: '/app' });
+          await project.fs.writeFile('main.cjs', source);
+          const told = new Promise<string>((resolve) =>
+            sandbox.runtime.on(
+              (event: { type: string; ports?: { port: number; previewUrl: string }[] }) => {
+                for (const open of event.ports ?? [])
+                  if (open.port === PORT) resolve(open.previewUrl);
+              },
+            ),
+          );
+          const evaluated = await sandbox.runtime.eval(PAGE);
+          if (!evaluated.ok) throw new Error(evaluated.error?.message);
+          const base = await told;
+          const frame = document.createElement('iframe');
+          frame.src = base;
+          const loaded = new Promise((done) => frame.addEventListener('load', done));
+          document.body.append(frame);
+          await loaded;
+          const view = frame.contentWindow as Window & {
+            up?: Promise<void>;
+            say?(): Promise<string>;
+          };
+          await view.up;
+          const asked: { way: string; text?: string }[] = [];
+          const note = (way: string, answer: Promise<string>): void => {
+            const one: { way: string; text?: string } = { way };
+            asked.push(one);
+            void answer.then(
+              (text) => {
+                one.text = text;
+              },
+              (error) => {
+                one.text = String(error);
+              },
+            );
+          };
+          const workers = new Set<string>();
+          const codes = new Set<number | null>();
+          let on = true;
+          const ask = async () => {
+            while (on) {
+              for (const way of ways)
+                note(
+                  way,
+                  fetch(base + way, { method: 'POST', body: 'x' }).then((r) => r.text()),
+                );
+              note('socket', view.say!());
+              await new Promise((done) => setTimeout(done, 15));
+            }
+          };
+          const asking = ask();
+          for (let n = 0; n < COMMANDS; n++) {
+            const { exitCode, worker } = await project.run('node main.cjs').completion;
+            workers.add(worker);
+            codes.add(exitCode);
+          }
+          on = false;
+          await asking;
+          // One that never comes is told by the time the others took, and more.
+          const until = Date.now() + 10_000;
+          const inside = async () =>
+            JSON.parse(await (await fetch(`${base}told`)).text()) as {
+              asked: number;
+              ok: number;
+              other: string[];
+            };
+          let own = await inside();
+          while (Date.now() < until) {
+            if (
+              own.ok + own.other.length === own.asked &&
+              asked.every(({ text }) => text !== undefined)
+            )
+              break;
+            await new Promise((done) => setTimeout(done, 100));
+            own = await inside();
+          }
+          const wrong = asked
+            .filter(({ text }) => text !== 'ok')
+            .map(({ way, text }) => `${way} ${text}`);
+          return {
+            workers: [...workers],
+            codes: [...codes],
+            wrong,
+            enough: asked.length >= COMMANDS,
+            own: { asked: own.asked, ok: own.ok, other: own.other },
+          };
+        } finally {
+          sandbox.dispose();
+        }
+      },
+      {
+        root: process.cwd().replaceAll('\\', '/'),
+        PAGE,
+        PORT,
+        COMMANDS,
+        ways: ['once', 'post', 'tick', 'turns', 'pipe', 'write', 'awaits', 'outside'],
+        source: `process.on('exit', () => askPage()); ${end}`,
+      },
+    );
+    const all = COMMANDS * 8;
+    expect(seen).toEqual({
+      workers: ['retained'],
+      codes: [{ 'of itself': 0, 'by exit()': 3, 'by a throw': 1 }[name]],
+      wrong: [],
+      enough: true,
+      own: { asked: all, ok: all, other: [] },
+    });
+  });

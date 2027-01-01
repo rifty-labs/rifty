@@ -17,7 +17,7 @@ import {
   portBind,
   unpooledConcat,
 } from '@riftydev/io';
-import { asyncContext, bindFrame, isIPv4, runInFrame } from '@riftydev/io/internal';
+import { asyncContext, bareFrame, bindFrame, isIPv4, runInFrame } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
 import { portHolder, realmIsHeld } from '../cross-realm/realm-life.ts';
 import { type PathPeer, knockAtPath } from '../path-socket.ts';
@@ -301,7 +301,7 @@ export class Socket extends ClientSocket {
   ): Socket {
     // As Node's handle: in no async context, whoever resumes it.
     return runInFrame(
-      null,
+      bareFrame(),
       () => {
         // biome-ignore lint/complexity/noThisInStatic: a bundler renames a class that names itself in its body, stack frames too.
         const socket = new this({ allowHalfOpen, highWaterMark });

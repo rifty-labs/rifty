@@ -8,9 +8,25 @@ import { setTimeout as hostTimeout } from 'node:timers';
 import { dispatchToPort } from '@riftydev/net';
 import { openProgramNet } from '@riftydev/net/internal/builtins';
 import { MemoryFsSync, setSyncMirror } from '@riftydev/vfs/internal';
-import { beforeAll, expect, it } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import { install, list } from './no-coi-owner-program.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
+
+/** The network: `https://outside.test/` answers when told. The realm keeps the host's `fetch` from its load. */
+const outside = vi.hoisted(() => {
+  const waiting: (() => void)[] = [];
+  const { fetch } = globalThis;
+  globalThis.fetch = (input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (!url.startsWith('https://outside.test/')) return fetch(input, init);
+    return new Promise((done) =>
+      waiting.push(() =>
+        done(Object.defineProperty(new Response('outside'), 'url', { value: url })),
+      ),
+    );
+  };
+  return waiting;
+});
 
 const fs = new MemoryFsSync();
 const encode = (text: string) => new TextEncoder().encode(text);
@@ -22,6 +38,7 @@ beforeAll(() => {
     (globalThis as Record<string, unknown>)[name] ??= target[name].bind(target);
   fs.mkdirSync('/project', { recursive: true });
   setSyncMirror(fs);
+  fs.writeFileSync('/page.txt', encode('ok'));
   const { runtime } = install(list);
   evaluate = async (code) => {
     const result = await runtime.evaluate({ id: 1, code }, () => {});
@@ -74,12 +91,15 @@ function command(stop: boolean, source = stop ? STOPPED : WAITS) {
   return { started, finish };
 }
 
+type Kind = 'interval' | 'timeout' | 'immediate';
 /** A page's server whose answer a timer armed `where` ends, 600 ms on. */
-async function pageServer(where: 'now' | 'await' | 'end', kind: 'interval' | 'timeout') {
+async function pageServer(where: 'now' | 'await' | 'end', kind: Kind) {
   await evaluate(`const server = require('node:http').createServer((q, s) => {
   s.writeHead(200); s.write('head ');
   const arm = () => {
     if (${JSON.stringify(kind)} === 'timeout') return void s.setTimeout(600, () => s.end('tail'));
+    const until = Date.now() + 600; const turn = () => void (Date.now() < until ? setImmediate(turn) : s.end('tail'));
+    if (${JSON.stringify(kind)} === 'immediate') return turn();
     let n = 0; const t = setInterval(() => { if (++n < 6) return void s.write('x'); clearInterval(t); s.end(' tail'); }, 100);
   };
   const where = ${JSON.stringify(where)};
@@ -99,7 +119,7 @@ const WAITS = `console.log('up'); const wait = setInterval(() => {
 const STOPPED = `console.log('up'); setInterval(() => {}, 1000);`;
 
 for (const where of ['now', 'await', 'end'] as const)
-  for (const kind of ['interval', 'timeout'] as const)
+  for (const kind of ['interval', 'timeout', 'immediate'] as const)
     it.each([false, true])(
       `the page's answer under a ${kind} armed ${where} holds no command (stopped: %s), and it ends after`,
       async (stop) => {
@@ -169,3 +189,221 @@ it("the command's own request to the page's server holds it until answered", asy
     early: false,
   });
 });
+
+/**
+ * The page's server and its own clients, each answer over a step of its own: a tick, a stream's, a timer's, an
+ * `await`. `ask[name]()`: asks once, in the page's frame, and settles with the whole answer.
+ */
+const ANSWERS = `const http = require('node:http'), net = require('node:net');
+const fs = require('node:fs'), zlib = require('node:zlib'), crypto = require('node:crypto');
+const { Readable } = require('node:stream'), { AsyncResource } = require('node:async_hooks');
+const ways = {
+  'at once': (q, s) => s.end('ok'),
+  "at a POST's end": (q, s) => { q.resume(); q.on('end', () => s.end('ok')); },
+  'on a tick after a timer': (q, s) => setTimeout(() => process.nextTick(() => s.end('ok')), 1),
+  'on ticks between immediates': (q, s) => { let n = 0; const go = () => (++n === 30 ? s.end('ok') : setImmediate(() => process.nextTick(go))); go(); },
+  'piped': (q, s) => Readable.from(['o', 'k']).pipe(s),
+  'written by a timer, ended by the write': (q, s) => setTimeout(() => s.write('o', () => s.end('k')), 1),
+  'of a file read': (q, s) => fs.readFile('/page.txt', 'utf8', (e, text) => s.end(text)),
+  'of a file awaited': async (q, s) => s.end(await fs.promises.readFile('/page.txt', 'utf8')),
+  'of a file piped': (q, s) => fs.createReadStream('/page.txt').pipe(s),
+  'inflated': (q, s) => zlib.inflate(zlib.deflateSync('ok'), (e, text) => s.end(text)),
+  'after random bytes': (q, s) => crypto.randomBytes(8, () => s.end('ok')),
+  'after awaits': async (q, s) => { let text = ''; for await (const c of q) text += c; await new Promise((r) => setImmediate(r)); s.end(text === 'x' ? 'ok' : text); },
+};
+const server = http.createServer((q, s) => ways[decodeURIComponent(q.url.slice(1))](q, s));
+await new Promise((listening) => server.listen(0, listening));
+const { port } = server.address();
+const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+const get = () => new Promise((done, fail) => http.request({ port, agent, method: 'POST', path: encodeURI("/at a POST's end") }, (r) => { let text = ''; r.on('data', (d) => { text += d; }); r.on('end', () => done(text)); }).on('error', fail).end('x'));
+const echo = net.createServer((c) => c.on('data', (d) => process.nextTick(() => c.write(d))));
+await new Promise((listening) => echo.listen(0, listening));
+const line = net.connect(echo.address().port);
+await new Promise((up) => line.once('connect', up));
+const ask = {
+  'twice over one connection': async () => (await get()) === 'ok' ? get() : 'no first',
+  'a message over an open socket': () => new Promise((done) => { line.once('data', (d) => done(String(d))); line.write('ok'); }),
+};
+globalThis.pageAsks = { port, ways: Object.keys(ways), ask: Object.fromEntries(Object.entries(ask).map(([name, run]) => [name, AsyncResource.bind(run)])) };
+void 0`;
+const WAYS = [
+  'at once',
+  "at a POST's end",
+  'on a tick after a timer',
+  'on ticks between immediates',
+  'piped',
+  'written by a timer, ended by the write',
+  'of a file read',
+  'of a file awaited',
+  'of a file piped',
+  'inflated',
+  'after random bytes',
+  'after awaits',
+  'twice over one connection',
+  'a message over an open socket',
+];
+/** Ways to end, each telling `bye` from `'exit'`: from there on the command is a process that ends. */
+const ENDS = {
+  'of itself': '',
+  'by exit()': 'process.exit(3);',
+  'by a throw': "throw new Error('x');",
+};
+
+// The command's exit is its own: a tick, a stream's step or a turn of the page's work is refused by none of it.
+it.each(WAYS.flatMap((way) => Object.keys(ENDS).map((end) => [way, end] as const)))(
+  "the page's answer %s comes, asked as a command ends %s",
+  async (way, end) => {
+    await evaluate(ANSWERS);
+    const page = (globalThis as unknown as { pageAsks: PageAsks }).pageAsks;
+    const ask = async (): Promise<string> => {
+      const own = page.ask[way];
+      if (own) return own();
+      const url = `http://localhost:${page.port}/${encodeURIComponent(way)}`;
+      return (
+        await dispatchToPort(page.port, new Request(url, { method: 'POST', body: 'x' }))
+      ).text();
+    };
+    expect(await ask()).toBe('ok');
+    fs.writeFileSync(
+      '/project/main.cjs',
+      encode(`process.on('exit', () => console.log('bye')); ${ENDS[end as keyof typeof ENDS]}`),
+    );
+    const answers: Promise<string>[] = [];
+    for (let n = 0; n < 50; n++) {
+      const ended = await runNoCoiProjectCommand(
+        { project: { root: '/project' }, command: 'node main.cjs', cwd: '/project', env: {} },
+        new AbortController().signal,
+        {
+          fs,
+          flush: async () => 'memory',
+          effects: () => 'unknown',
+          openProgramNet,
+          onOutput(chunk) {
+            if (chunk.includes('bye')) answers.push(ask());
+          },
+        },
+      );
+      expect(ended.requiresTermination ?? false).toBe(false);
+    }
+    expect(answers).toHaveLength(50);
+    // Physical: an answer that never comes is told by the time the others took, and more.
+    const lost = Symbol('lost');
+    const seen = await Promise.all(
+      answers.map((answer) => Promise.race([answer, later(3000).then(() => lost)])),
+    );
+    expect(seen.filter((answer) => answer !== 'ok')).toEqual([]);
+  },
+  20_000,
+);
+
+interface PageAsks {
+  readonly port: number;
+  readonly ask: Readonly<Record<string, () => Promise<string>>>;
+}
+
+const run = (source: string, onOutput: (chunk: string) => void = () => {}) => {
+  fs.writeFileSync('/project/main.cjs', encode(source));
+  return runNoCoiProjectCommand(
+    { project: { root: '/project' }, command: 'node main.cjs', cwd: '/project', env: {} },
+    new AbortController().signal,
+    { fs, flush: async () => 'memory', effects: () => 'unknown', openProgramNet, onOutput },
+  );
+};
+
+// The other side of it: what a command asks for as it ends is refused still, a page with work of its own beside it.
+it.each(Object.entries(ENDS))("a command's own steps are refused as it ends %s", async (_, end) => {
+  await evaluate('globalThis.pageTicks = setInterval(() => process.nextTick(() => {}), 1); void 0');
+  let stdout = '';
+  await run(
+    `const no = (name) => () => console.log('NO ' + name);
+process.on('exit', () => {
+  console.log('bye');
+  process.nextTick(no('tick')); setImmediate(no('immediate')); setTimeout(no('timer'));
+  Promise.resolve().then(() => process.nextTick(no('a tick of a job')));
+  require('node:fs').readFile('main.cjs', no('pool'));
+  require('node:stream').Readable.from(['x']).on('data', no('stream'));
+}); ${end}`,
+    (chunk) => {
+      if (/bye|NO/.test(chunk)) stdout += chunk;
+    },
+  );
+  await later(50);
+  await evaluate('clearInterval(globalThis.pageTicks); void 0');
+  expect(stdout).toBe('bye\n');
+});
+
+// One watcher a path, one poll an interval: of a process. The page is another.
+it.each(['watchFile', 'watch'] as const)(
+  'fs.%s of a file the page watches too holds the command until it changes',
+  async (method) => {
+    fs.writeFileSync('/project/cfg', encode('1'));
+    const args = method === 'watchFile' ? "'/project/cfg', { interval: 20 }" : "'/project/cfg'";
+    (globalThis as { pageSaw?: number }).pageSaw = 0;
+    await evaluate(
+      `globalThis.pageWatcher = require('node:fs').${method}(${args}, () => { globalThis.pageSaw++; }); void 0`,
+    );
+    let stdout = '';
+    const ended = await run(
+      `const fs = require('node:fs'); let seen = 0;
+const watcher = fs.${method}(${args}, () => { if (seen++) return; console.log('saw'); ${method === 'watchFile' ? "fs.unwatchFile('/project/cfg')" : 'watcher.close()'}; });
+console.log('up');`,
+      (chunk) => {
+        stdout += chunk;
+        if (chunk.includes('up'))
+          hostTimeout(() => fs.writeFileSync('/project/cfg', encode('22')), 100);
+      },
+    );
+    expect({ exitCode: ended.exitCode, stdout }).toEqual({ exitCode: 0, stdout: 'up\nsaw\n' });
+    // The command's end is no end of the page's.
+    (globalThis as { pageSaw?: number }).pageSaw = 0;
+    fs.writeFileSync('/project/cfg', encode('333'));
+    await expect
+      .poll(() => (globalThis as { pageSaw?: number }).pageSaw, { timeout: 3000 })
+      .toBeGreaterThan(0);
+    await evaluate(
+      method === 'watchFile'
+        ? "require('node:fs').unwatchFile('/project/cfg'); void 0"
+        : 'globalThis.pageWatcher.close(); void 0',
+    );
+  },
+  10_000,
+);
+
+it("a page's timer is cleared by its number where no frame of the page reaches", async () => {
+  await evaluate(`globalThis.pageCount = 0; const id = +setInterval(() => { globalThis.pageCount++; }, 2);
+const { port1, port2 } = new MessageChannel(); port2.onmessage = () => { clearInterval(id); globalThis.pageCleared = true; port2.close(); };
+globalThis.pageClears = () => port1.postMessage(0); void 0`);
+  const page = globalThis as unknown as {
+    pageCount: number;
+    pageCleared?: true;
+    pageClears(): void;
+  };
+  await expect.poll(() => page.pageCount).toBeGreaterThan(2);
+  page.pageClears();
+  await expect.poll(() => page.pageCleared).toBe(true);
+  const { pageCount } = page;
+  await later(50);
+  expect(page.pageCount).toBe(pageCount);
+});
+
+it.each([false, true])(
+  "the page's answer that waits for the network holds no command (stopped: %s), and it ends after",
+  async (stop) => {
+    await evaluate(`const server = require('node:http').createServer(async (q, s) => { s.write('head '); s.end(await (await fetch('https://outside.test/')).text()); });
+await new Promise((listening) => server.listen(0, listening)); globalThis.pagePort = server.address().port; void 0`);
+    const at = (globalThis as unknown as { pagePort: number }).pagePort;
+    const beside = command(stop);
+    await beside.started;
+    const answer = dispatchToPort(at, new Request(`http://localhost:${at}/`)).then((r) => r.text());
+    await expect.poll(() => outside.length).toBe(1);
+    expect(await beside.finish()).toEqual({
+      exitCode: stop ? 130 : 0,
+      stdout: stop ? 'up\n' : 'up\n[]\n',
+      retire: false,
+      early: true,
+    });
+    outside.pop()?.();
+    expect(await answer).toBe('head outside');
+  },
+  10_000,
+);

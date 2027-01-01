@@ -10,7 +10,7 @@ import {
   registerHttpTls,
   registerNetHandles,
 } from '@riftydev/io';
-import { currentOwner, pageOwner } from '@riftydev/io/internal';
+import { pageWork } from '@riftydev/io/internal';
 import { claimedHandlers, dropClaims, releasePort } from './cross-realm/port-claim.ts';
 import { holdRealm, leaveRealm } from './cross-realm/realm-life.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
@@ -60,7 +60,7 @@ export const netBuiltins: BuiltinGroup = {
       request,
     );
     registerNetHandles(handleNames);
-    tellPageWork(() => currentOwner() === pageOwner);
+    tellPageWork(() => pageWork());
     registerHttpTls((...args) => {
       const options = connectOptions(args, true);
       if (ownTls(options)) return;

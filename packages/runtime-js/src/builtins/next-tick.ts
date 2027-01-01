@@ -3,6 +3,7 @@ import {
   asyncContext,
   enqueueMicrotask,
   installTickQueue,
+  pageWork,
   tickQueued,
 } from '@riftydev/io/internal';
 import { holdForHop } from '../internal/event-loop-keepalive.ts';
@@ -36,7 +37,9 @@ function runTicks(): void {
   while (drainHead < nextTickQueue.length) {
     const item = nextTickQueue[drainHead++] as Tick;
     // Queued before its process ended, in a realm that outlives it: Node's is gone with it.
-    if (item.owner && readNodeProcessTerminal(item.owner) !== null) continue;
+    // The no-COI page's goes on: it is no process's that ends (ADR-0748).
+    if (item.owner && readNodeProcessTerminal(item.owner) !== null && !pageWork(item.frame))
+      continue;
     running = item;
     const { domains } = asyncContext;
     if (domains) domains.run(item.frame, item.fn, undefined, item.args);
@@ -107,7 +110,7 @@ export function enqueueTick(
 ): void {
   if (typeof fn !== 'function') throw invalidCallback(fn);
   // Node `task_queues.js`: nothing is queued once the process is exiting (`_exiting`).
-  if (owner._exiting) return;
+  if (owner._exiting && !pageWork()) return;
   const frame = asyncContext.c;
   nextTickQueue.push(
     invoke

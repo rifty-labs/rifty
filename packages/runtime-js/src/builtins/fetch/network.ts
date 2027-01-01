@@ -10,7 +10,7 @@ import {
   primordials,
   uploadingFetch,
 } from '@riftydev/io';
-import { cpuResumes } from '@riftydev/io/internal';
+import { cpuResumes, pageWork } from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { assertGuestAlive } from '@riftydev/kernel/internal';
 import { commandHttpEnd } from '../../internal/command-http.ts';
@@ -431,7 +431,8 @@ function holdNetwork(
   let child = lifetime ? undefined : sameRealmCallbacks();
   const root = !lifetime && !child;
   const end = child?.end;
-  if (root) ref('TCPSocketWrap');
+  const held = root && !pageWork(); // the no-COI page's holds no process (ADR-0748)
+  if (held) ref('TCPSocketWrap');
   if (request) activeRequests.add(request);
   // The child can retire while a host operation is still pending.
   const holdRead = child && (() => child && holdHostIo(child, 'TCPSocketWrap'));
@@ -444,7 +445,7 @@ function holdNetwork(
       end?.removeEventListener('abort', release);
       headers?.();
       child = undefined;
-      if (root) unref('TCPSocketWrap');
+      if (held) unref('TCPSocketWrap');
     }
   };
   end?.addEventListener('abort', release, { once: true });

@@ -11,7 +11,13 @@
  */
 
 import { NotImplementedError, deferTick, retireEventEmitterListeners } from '@riftydev/io';
-import { asyncContext, clearInterval, runInFrame, setInterval } from '@riftydev/io/internal';
+import {
+  asyncContext,
+  clearInterval,
+  pageWork,
+  runInFrame,
+  setInterval,
+} from '@riftydev/io/internal';
 import { basename, joinPath, writeCount } from '@riftydev/vfs/internal';
 import { name } from '../internal/event-loop-keepalive.ts';
 import { noCoiOwnerUnanswered } from '../ipc/owner-unanswered.ts';
@@ -638,15 +644,17 @@ function toStats(snap: FileSnapshot, bigint: boolean): Stats | BigIntStats {
 }
 
 const pollers = new Map<string, PollEntry>();
+/** One watcher a path, of a process: the no-COI page's is not the command's (ADR-0748). */
+const pollerOf = (target: string): string => (pageWork() ? `\0page ${target}` : target);
 
-function addPollListener(target: string, entry: PollEntry, callback: WatchFileListener): void {
+function addPollListener(key: string, entry: PollEntry, callback: WatchFileListener): void {
   const listener: PollListener = { callback, detachScope: () => {} };
   entry.listeners.push(listener);
   listener.detachScope = onTimerScopeDispose(entry.timer, () => {
     entry.listeners = entry.listeners.filter((candidate) => candidate !== listener);
-    if (entry.listeners.length === 0 && pollers.get(target) === entry) {
+    if (entry.listeners.length === 0 && pollers.get(key) === entry) {
       clearInterval(entry.timer);
-      pollers.delete(target);
+      pollers.delete(key);
     }
   });
 }
@@ -685,9 +693,10 @@ export function watchFile(
   // Node's `watchFile`: `path.resolve` (lexical; `''` the cwd), each poll a `stat` of that.
   const target = watchedFile(path);
   const interval = opts.interval ?? 5007;
-  const existing = pollers.get(target);
+  const key = pollerOf(target);
+  const existing = pollers.get(key);
   if (existing) {
-    addPollListener(target, existing, cb);
+    addPollListener(key, existing, cb);
     return;
   }
   // The base every poll compares with (Node's first stat). No answer (without isolation: owner busy
@@ -720,8 +729,8 @@ export function watchFile(
     (entry.timer as { unref?: () => unknown }).unref?.();
   }
   nameTimer(entry.timer, 'StatWatcher');
-  pollers.set(target, entry);
-  addPollListener(target, entry, cb);
+  pollers.set(key, entry);
+  addPollListener(key, entry, cb);
 }
 
 /**
@@ -735,8 +744,8 @@ function watchedFile(path: string): string {
 }
 
 export function unwatchFile(path: string, listener?: WatchFileListener): void {
-  const target = watchedFile(path);
-  const entry = pollers.get(target);
+  const key = pollerOf(watchedFile(path));
+  const entry = pollers.get(key);
   if (!entry) return;
   if (listener) {
     for (const registered of entry.listeners) {
@@ -746,5 +755,5 @@ export function unwatchFile(path: string, listener?: WatchFileListener): void {
     if (entry.listeners.length > 0) return;
   }
   clearInterval(entry.timer);
-  pollers.delete(target);
+  pollers.delete(key);
 }

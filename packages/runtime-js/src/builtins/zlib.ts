@@ -3,11 +3,11 @@ import { enqueueMicrotask } from '@riftydev/io/internal';
 import { type NodeZlibCore, createNodeZlib } from '@riftydev/io/internal/zlib';
 import { ref, unref } from '../internal/event-loop-keepalive.ts';
 import { type ScheduleWork, createNodeZlibBinding } from '../zlib-engine/from-file.ts';
-import { inFlightIo } from './fs-io-submitted.ts';
+import { inFlightIo, submitIo } from './fs-io-submitted.ts';
 import type { SameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { clearImmediate, queueIoCompletion, queueRequestTurn } from './timers.ts';
 
-const { add, delete: remove } = Set.prototype;
+const { delete: remove } = Set.prototype;
 const { apply } = Reflect;
 
 const classes = [
@@ -52,7 +52,7 @@ function turn(
       if (owner) owner.invoke(run);
       else run();
     });
-    apply(add, pending, [cancel]);
+    submitIo(pending, cancel);
   };
 }
 

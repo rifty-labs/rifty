@@ -33,7 +33,7 @@ import {
   deferTickThenPool,
   unpooledCopy,
 } from '@riftydev/io';
-import { setTimeout } from '@riftydev/io/internal';
+import { pageWork, setTimeout } from '@riftydev/io/internal';
 import type { OpenFile } from '@riftydev/vfs';
 import { VfsError, asyncVfs } from '@riftydev/vfs/internal';
 import { AbortError } from '../internal/abort-error.ts';
@@ -428,7 +428,8 @@ class FileReadStream extends EventEmitter {
 
     const vfs = asyncVfs();
     if (vfs) {
-      keepaliveRef('FSReqCallback'); // Node's open and reads are pool requests: held until the stream ends.
+      const held = !pageWork(); // the no-COI page's holds no process (ADR-0748)
+      if (held) keepaliveRef('FSReqCallback'); // Node's open and reads are pool requests: held until the stream ends.
       vfs
         .openReadable(real, {
           chunkSize: hwm,
@@ -474,7 +475,9 @@ class FileReadStream extends EventEmitter {
           }
           this.emitError(err);
         })
-        .finally(() => keepaliveUnref('FSReqCallback'));
+        .finally(() => {
+          if (held) keepaliveUnref('FSReqCallback');
+        });
       return;
     }
     // No async surface: the sync mirror, chunked over microtasks (stream event order).
@@ -567,12 +570,13 @@ class FileWriteStream extends EventEmitter {
     // (per-write encoding still overrides; probed v24).
     this.defaultEncoding = opts.encoding ?? 'utf8';
     this.path = path;
-    keepaliveRef('FSReqCallback');
+    const held = !pageWork();
+    if (held) keepaliveRef('FSReqCallback');
     setTimeout(() => {
       try {
         this.open();
       } finally {
-        keepaliveUnref('FSReqCallback');
+        if (held) keepaliveUnref('FSReqCallback');
       }
     }, 0);
   }

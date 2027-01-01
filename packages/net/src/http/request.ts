@@ -10,7 +10,13 @@
  */
 
 import { NotImplementedError, Readable, deferTask, deferTick, unpooledCopy } from '@riftydev/io';
-import { asyncContext, queueMicrotask, runInFrame, runTurn } from '@riftydev/io/internal';
+import {
+  asyncContext,
+  bareFrame,
+  queueMicrotask,
+  runInFrame,
+  runTurn,
+} from '@riftydev/io/internal';
 import { Headers } from '@riftydev/io/internal/web-classes';
 import { type PortAnswer, type PortRequest, headerIn } from '../port-exchange.ts';
 import { type ClientSocket, HttpSocketStream } from './client-socket.ts';
@@ -310,7 +316,7 @@ async function pipeBodyStream(
         if (failure !== null) target.destroy(failure);
       };
       // A server hears of a lost connection in no store.
-      runInFrame(hooks.request ? null : frame, fail, undefined, []);
+      runInFrame(hooks.request ? bareFrame() : frame, fail, undefined, []);
     }
   } finally {
     hooks.request?.signal.removeEventListener('abort', onClose);
