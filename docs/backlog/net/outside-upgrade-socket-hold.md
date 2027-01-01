@@ -29,7 +29,8 @@ npm `ws` server, a 1 s `unref()`ed timer that tells whether something holds the 
 2. **Only the runner's Node host: a connection gone without a Close is an error.** undici fires `error`
    before `close` (1006), and `onError` destroys the socket with `WebSocket connection failed`. Chromium
    fires `close` alone for a socket that was open.
-3. **`unref()` of the program's own `net.Socket` under the upgrade** turns that socket's hold alone (`socket.ts` `#hold`);
+3. **`unref()` of a `net.Socket` the program opened without the request's options** (`createConnection: net.connect`, which
+   takes them, as the npm `ws` client does, is Node's) turns that socket's hold alone (`socket.ts` `#hold`);
    the upgrade under it (`wire.ts` `#tunnel`) keeps its own, which nothing turns. `destroy()` reaches both. As before C34; not
    pinned by a test.
 

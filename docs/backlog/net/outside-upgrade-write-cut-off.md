@@ -1,9 +1,9 @@
 ---
 area: net
 status: draft
-title: "What is written right before `destroy()` or `unref()` of an outside upgrade socket is silently lost past about 2 MiB when the server reads slowly"
+title: "What is written right before `destroy()` or `unref()` of an outside upgrade socket can be silently lost once more than about 2 MiB of it is unread by the server"
 created: 2027-01-01
-why: "a program that sends more than about 2 MiB, in one message or in many, to a server outside and at once `destroy()`s its upgrade socket (`ws.terminate()` in the callback of `send`) or `unref()`s it and ends: with a server that starts to read 100 ms later the rest does not arrive, no error; Node delivers all"
+why: "a program that sends more than about 2 MiB, in one message or in many, to a server outside and at once `destroy()`s its upgrade socket (`ws.terminate()` in the callback of `send`) or `unref()`s it and ends: with a server that starts to read late (one message of 4 MiB: 100 ms) the rest does not arrive, no error; Node delivers all"
 user_story: As a developer whose CLI sends a report over an outside `ws` connection and cuts it off once `send` called back, I want the report to arrive, but today a large one to a slow server vanishes without a word
 sources: ["#2251 review (C34), 2027-01-01: Chromium 148.0.7778.96, COI Workbench, against Node v24.16.0 and main 5782de5bc8", "owner's decision in that review: declared, no time limit added"]
 code: [packages/net/src/http/upgrade-socket.ts, packages/net/src/http/client-upgrade-file.ts, packages/runtime-js/src/builtins/host-async-keepalive.ts, tools/node-parity-runner/cases/http/websocket-outside-hold-programs.ts]
@@ -21,7 +21,7 @@ end of the program, `ws.send(data, () => ws.terminate())` (`ws` 8); one run per 
 | 4 MiB, 8 MiB | all | **none** |
 | 16 MiB | **none** (`ws.send`: all) | **none** |
 
-The limit is of all that the server has not read, not of one message. A server that reads after 1 s, `destroy()` in the
+It is counted in all that the server has not read, not per message; about 2 MiB is where the loss begins, more may arrive. A server that reads after 1 s, `destroy()` in the
 callback of the last write:
 
 | written | the server got |
