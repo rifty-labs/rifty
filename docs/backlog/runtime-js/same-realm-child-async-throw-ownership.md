@@ -31,6 +31,7 @@ Node parent 0, child 1 with the report; rifty parent 1, the report on the parent
 A sync or timer throw of the child is the child's. Kernel-Worker children (`child-worker` kind) are Node's. The `-e`
 parent's report comes out of its eval terminal (`nodeEvalLifecycle`, one per realm:
 `internal/event-loop-keepalive.ts`). Same-realm route for `worker_threads`: `worker-same-realm-fallback-shares-process`.
+Chromium generic SDK sandbox (`createSandbox({ workerUrl })`): not measured, no fixture in the repo runs a `node` command there.
 
 ### Directory callbacks
 
