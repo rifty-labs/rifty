@@ -1,0 +1,81 @@
+{
+  "versions": {
+    "git": "2.53.0",
+    "bash": "5.3.9",
+    "node": "24.16.0"
+  },
+  "answers": {
+    "pre-commit of #!/bin/bash": {
+      "end": "null SIGINT",
+      "heard": true,
+      "commits": "first",
+      "pushed": ""
+    },
+    "pre-commit of #!/bin/sh": {
+      "end": "null SIGINT",
+      "heard": true,
+      "commits": "first",
+      "pushed": ""
+    },
+    "pre-commit of #!/usr/bin/env bash": {
+      "end": "null SIGINT",
+      "heard": true,
+      "commits": "first",
+      "pushed": ""
+    },
+    "commit-msg of #!/bin/bash": {
+      "end": "null SIGINT",
+      "heard": true,
+      "commits": "first",
+      "pushed": ""
+    },
+    "commit-msg of #!/bin/sh": {
+      "end": "null SIGINT",
+      "heard": true,
+      "commits": "first",
+      "pushed": ""
+    },
+    "commit-msg of #!/usr/bin/env bash": {
+      "end": "null SIGINT",
+      "heard": true,
+      "commits": "first",
+      "pushed": ""
+    },
+    "pre-push of #!/bin/bash": {
+      "end": "null SIGINT",
+      "heard": true,
+      "commits": "first",
+      "pushed": ""
+    },
+    "pre-push of #!/bin/sh": {
+      "end": "null SIGINT",
+      "heard": true,
+      "commits": "first",
+      "pushed": ""
+    },
+    "pre-push of #!/usr/bin/env bash": {
+      "end": "null SIGINT",
+      "heard": true,
+      "commits": "first",
+      "pushed": ""
+    },
+    "pre-commit of #!/bin/sh under a sh that catches it": {
+      "end": "0 null",
+      "heard": true,
+      "commits": "first",
+      "pushed": ""
+    },
+    "commit-msg of #!/bin/sh under a sh that catches it": {
+      "end": "0 null",
+      "heard": true,
+      "commits": "first",
+      "pushed": ""
+    },
+    "pre-push of #!/bin/sh under a sh that catches it": {
+      "end": "0 null",
+      "heard": true,
+      "commits": "first",
+      "pushed": ""
+    }
+  }
+}
