@@ -216,7 +216,8 @@ export function kernelThreadPort(
   const deliverWaiting = (): void => {
     if (waiting.length > 0 && heard()) give(waiting.shift() as Envelope);
   };
-  // A turn for each, as the ones that come later have.
+  // A turn for each, as the ones that come later have; a macrotask: Rolldown's `wasi-worker.mjs` listens at
+  // its top and sets the handler on its last line. TODO(backlog: runtime-js/ipc-backlog-flush-entry-resolution)
   referenceParentPort(port, () => {
     for (const _ of waiting) hostSetTimeout(deliverWaiting, 0);
   });

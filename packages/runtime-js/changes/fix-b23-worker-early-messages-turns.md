@@ -1,0 +1,1 @@
+- `worker_threads`: messages a thread got while an `--import` preload waited, before its program first reached `parentPort`, come one turn each, as Node's: microtasks and `process.nextTick` run between them, and a throw in one handler no longer loses the rest and hangs the thread.

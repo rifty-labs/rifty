@@ -6,7 +6,7 @@ created: 2026-06-20
 why: the #workerIpcBacklog flush uses setTimeout(0) which only works while the entry module body fits one macrotask — Node delivers IPC strictly on event-loop turns, never mid-eval
 user_story: As a worker entry that attaches its 'message' listener early but sets its handler later in the same module, I want buffered parent frames delivered only AFTER my module fully evaluated — like Node — but today delivery is a setTimeout(0) macrotask that merely happens to land after a single-macrotask entry body.
 sources: [handoff-vite8-refactor-tails.md #4, packages/runtime-js/src/ipc/install-process.ts]
-code: [packages/runtime-js/src/builtins/process.ts, packages/kernel/src/worker-entry.ts]
+code: [packages/runtime-js/src/builtins/worker_threads-kernel.ts, packages/runtime-js/src/builtins/process.ts, packages/kernel/src/worker-entry.ts]
 ---
 
 ## Context
@@ -23,6 +23,10 @@ entry module finishes evaluating, not mid-eval. The forcing case: Rolldown's
 near the TOP but assigns `globalThis.onmessage = …` on its LAST line; a microtask
 flushed the `{__emnapi__:load}` frame in the gap → "globalThis.onmessage is not a
 function".
+
+Since B23 the process hands its buffered frames to `parentPort`'s own queue at once
+(`kernelThreadPort`, `worker_threads-kernel.ts`); that queue gives each its `setTimeout(0)`
+turn once a listener attaches — the same fragility, now there.
 
 `setTimeout(0)` works **because the entry module body runs synchronously in one
 macrotask**, so a macrotask scheduled during it fires after the whole body
