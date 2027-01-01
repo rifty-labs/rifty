@@ -1,11 +1,11 @@
-// Random programs with sync fs calls near the end of the stack on `main` and on the attempt `t3/e07-oneline-kept-aside`, where the session stops no more:
+// Random programs with sync fs calls near the end of the stack on `main` and on the attempt `t3/e07-oneline-kept-aside`, where an op without its executor ends:
 // where is the disk of the attempt worse? The replica, code not run yet; the disk refuses or hangs for a while in half of them; one manual clock.
 // BASE=<main> TREE=<attempt> node stall-masks-damage.mjs <from> <count>        a process a program, six at a time, and the sums
 // TREE=<checkout> node --predictable --no-warnings --experimental-transform-types stall-masks-damage.mjs one <seed>        one program, a line of JSON
 //   lost:  on the disk of `main` and equal to its memory, not so on that of the attempt (seed 102)
 //   stays: on the disk of the attempt, gone from its memory by a call that returned, not on the disk of `main` (seed 782)
 // BASE=<main> TREE=<attempt> node stall-masks-damage.mjs why      what lost the paths of the four seeds whose `flush()` says 0 failures: the tree after
-//   each call (`unlisted`: in `index`, not in the list of its directory), the batches that failed, and the program again without the calls named
+//   each call (`torn`: in `index` and not in the list of its directory, or the other way), the batches that failed, and the program again without the calls named
 // Each found one with its control: the same program without the calls that made an op without its executor (SKIP; `main` stops on such an op).
 import { execFile } from 'node:child_process';
 import { registerHooks } from 'node:module';
@@ -76,9 +76,9 @@ async function program(seed) {
   Object.assign(globalThis, { setTimeout: host.setTimeout, clearTimeout: host.clearTimeout });
   const x = await replica(mod, pass, timers, files);
   const fs = x.fs;
-  const unlisted = new Set();
+  const torn = new Set();
   const batches = [];
-  let current = '';
+  let current = 'the first calls';
   if (process.env.TRACE) {
     const { scheduler } = fs;
     const { batch } = scheduler;
@@ -103,7 +103,10 @@ async function program(seed) {
           b.ok = true;
         },
         (error) => {
-          b.error = `${error.name} at ${/at (\S+ \(|).*\/(\S+?:\d+)/.exec(error.stack)?.slice(1).join('')})`;
+          b.error = `${error.name}, ${error.stack
+            .split('\n')[1]
+            .trim()
+            .replace(/\(?(file:)?\/.*\//, '(')}`;
           b.named = ops.filter((o) => o.paths.some((q) => fs.ledger.failures.has(q))).length;
         },
       );
@@ -114,7 +117,9 @@ async function program(seed) {
     for (const q of fs.index.keys()) {
       const cut = q.lastIndexOf('/');
       const list = fs.index.get(q.slice(0, cut) || '/')?.children;
-      if (q !== '/' && !list?.has(q.slice(cut + 1))) unlisted.add(q);
+      if (q !== '/' && !list?.has(q.slice(cut + 1))) torn.add(q);
+      for (const name of fs.index.get(q).children ?? [])
+        if (!fs.index.has(`${q === '/' ? '' : q}/${name}`)) torn.add(`${q} lists ${name}`);
     }
   };
   const _base = 380 + Math.floor(r() * 60);
@@ -154,6 +159,7 @@ async function program(seed) {
           if (x instanceof RangeError) throw x;
         }
       });
+      if (process.env.TRACE) check();
       const a = x.inMemory();
       const ch = [...new Set([...mem.keys(), ...a.keys()])].filter((z) => mem.get(z) !== a.get(z));
       mem = a;
@@ -341,7 +347,7 @@ async function program(seed) {
       lt,
       first,
       end,
-      ...(process.env.TRACE ? { unlisted: [...unlisted], batches } : {}),
+      ...(process.env.TRACE ? { torn: [...torn], batches } : {}),
       fence: !fence ? 'no answer' : (fence.rejects ?? 'resolves'),
     }),
   );
@@ -469,7 +475,7 @@ async function why() {
   const on = (x, p) =>
     x.end.disk.find((e) => e.startsWith(`${p}=`))?.slice(p.length + 1) ?? 'absent';
   for (const [seed, skip, paths] of [
-    ['102', '6,7', ['/b/p2']],
+    ['102', '21', ['/b/p2']],
     ['350', '56', ['/a/f3']],
     ['648', '55', ['/b', '/b/f0', '/b/f3', '/b/p1']],
     ['782', '28,48', ['/c', '/b/f3']],
@@ -477,12 +483,10 @@ async function why() {
     const m = await at(process.env.BASE, seed, '');
     const h = await at(TREE, seed, '');
     const less = await at(TREE, seed, skip);
-    console.log(
-      `seed ${seed}, the attempt: unlisted after some call: ${h.unlisted.join(' ') || 'none'}`,
-    );
-    for (const b of h.batches.filter((x) => !x.ok))
+    console.log(`seed ${seed}, the attempt: torn after some call: ${h.torn.join(' ') || 'none'}`);
+    for (const b of h.batches.filter((x) => x.error))
       console.log(
-        `  batch started in ${b.in}: ${b.ops.length} ops, capture ${b.capture ?? 'ends'}, rejects with ${b.error}, ops named by a failure: ${b.named}`,
+        `  batch started in ${b.in}: ${b.ops.length} ops, capture ${b.capture ?? 'does not throw'}, rejects with ${b.error}, ops named by a failure: ${b.named}`,
       );
     const say = (x) =>
       `flush() ${x.end.flush}, ops without executor ${x.windows}, ${paths.map((p) => `${p} ${x.end.lost.some((l) => l.p === p) ? 'NOT as in memory' : 'as in memory'}`).join(', ')}`;
@@ -490,9 +494,9 @@ async function why() {
     console.log(`  without calls ${skip}: ${say(less)}`);
     if (seed === '102' || seed === '350')
       for (const p of paths) {
-        const wrote = m.batches.filter((b) => !b.error);
+        const wrote = m.batches.filter((b) => b.ok);
         console.log(
-          `  ${p} on the disk of main: ${on(m, p)}; batches of main with it: ${wrote.filter((b) => b.ops.some((o) => o.split(' ').includes(p))).length}`,
+          `  ${p} on the disk of main: ${on(m, p)}; saved batches of main with an op on it: ${wrote.filter((b) => b.ops.some((o) => o.split(' ').includes(p))).length}`,
         );
         console.log(`  ${p} on the disk of the attempt: ${on(h, p)}`);
       }

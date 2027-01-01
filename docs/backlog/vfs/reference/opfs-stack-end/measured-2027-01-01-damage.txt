@@ -25,24 +25,24 @@ stays 894 /p1 main no answer, head named, named | skipped s534 | control named/n
     1 stays: control both sides the same, neither loses it so
   419 with such an op
 ## stall-masks-damage.mjs why
-seed 102, the attempt: unlisted after some call: /p9 /b /b/p2 /c
+seed 102, the attempt: torn after some call: /p9 /b /b/p2 /c
   whole program: flush() clean, ops without executor 2, /b/p2 NOT as in memory
-  without calls 6,7: flush() clean, ops without executor 1, /b/p2 as in memory
-  /b/p2 on the disk of main: file 420  {"atime":1000000,"mtime":1000001} 8; batches of main with it: 1
+  without calls 21: flush() clean, ops without executor 2, /b/p2 as in memory
+  /b/p2 on the disk of main: file 420  {"atime":1000000,"mtime":1000001} 8; saved batches of main with an op on it: 1
   /b/p2 on the disk of the attempt: absent
-seed 350, the attempt: unlisted after some call: /p9
-  batch started in call 56, flush, 330 frames: 7 ops, capture RangeError, rejects with RangeError at OpfsFsSync.persistReplicaBatch (opfs-sync.ts:698), ops named by a failure: 0
+seed 350, the attempt: torn after some call: /p9
+  batch started in call 56, flush, 330 frames: 7 ops, capture RangeError, rejects with RangeError, at OpfsFsSync.persistReplicaBatch (opfs-sync.ts:698:65), ops named by a failure: 0
   whole program: flush() clean, ops without executor 1, /a/f3 NOT as in memory
   without calls 56: flush() clean, ops without executor 1, /a/f3 as in memory
-  /a/f3 on the disk of main: file 420  {"atime":1000000,"mtime":1000000} 200; batches of main with it: 0
+  /a/f3 on the disk of main: file 420  {"atime":1000000,"mtime":1000000} 200; saved batches of main with an op on it: 0
   /a/f3 on the disk of the attempt: file 420  {"atime":1000000,"mtime":1000002} 25
-seed 648, the attempt: unlisted after some call: /p9
-  batch started in call 55, flush, 530 frames: 3 ops, capture RangeError, rejects with RangeError at OpfsFsSync.persistReplicaBatch (opfs-sync.ts:698), ops named by a failure: 0
+seed 648, the attempt: torn after some call: /p9
+  batch started in call 55, flush, 530 frames: 3 ops, capture RangeError, rejects with RangeError, at OpfsFsSync.persistReplicaBatch (opfs-sync.ts:698:65), ops named by a failure: 0
   whole program: flush() clean, ops without executor 1, /b NOT as in memory, /b/f0 NOT as in memory, /b/f3 NOT as in memory, /b/p1 NOT as in memory
   without calls 55: flush() clean, ops without executor 1, /b as in memory, /b/f0 as in memory, /b/f3 as in memory, /b/p1 as in memory
-seed 782, the attempt: unlisted after some call: none
-  batch started in call 28, fence, 533 frames: 6 ops, capture RangeError, rejects with RangeError at OpfsFsSync.persistReplicaBatch (opfs-sync.ts:698), ops named by a failure: 0
-  batch started in call 48, flush, 71 frames: 10 ops, capture RangeError, rejects with RangeError at OpfsFsSync.persistReplicaBatch (opfs-sync.ts:698), ops named by a failure: 0
+seed 782, the attempt: torn after some call: none
+  batch started in call 28, fence, 533 frames: 6 ops, capture RangeError, rejects with RangeError, at OpfsFsSync.persistReplicaBatch (opfs-sync.ts:698:65), ops named by a failure: 0
+  batch started in call 48, flush, 71 frames: 10 ops, capture RangeError, rejects with RangeError, at OpfsFsSync.persistReplicaBatch (opfs-sync.ts:698:65), ops named by a failure: 0
   whole program: flush() clean, ops without executor 1, /c NOT as in memory, /b/f3 NOT as in memory
   without calls 28,48: flush() clean, ops without executor 1, /c as in memory, /b/f3 as in memory
 ## disk-programs.mjs of t3/e07-oneline-kept-aside, run 1 (run 2: the same lines)
@@ -224,7 +224,24 @@ seed 782, the attempt: unlisted after some call: none
     1 head, another named; main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError
     1 head, another named; main had stopped, its first flush(): clean; NOT EACH of these calls threw a RangeError
     2 head, 0 failures; main had stopped, its first flush(): clean; NOT EACH of these calls threw a RangeError
-## disk-programs.mjs of t3/e07-oneline-kept-aside on another machine (Node v24.16.0, linux x64), one run: all four, main -> attempt
+## disk-programs.mjs of t3/e07-oneline-kept-aside on another machine (Node v24.16.0, linux x64), one run; of each four, three counts
+## calls, empty
+    0 content on the disk of main, not saved by head
+   51 flush() does not answer at the end: main
+    0 flush() does not answer at the end: head
+## calls, image
+    0 content on the disk of main, not saved by head
+   46 flush() does not answer at the end: main
+    0 flush() does not answer at the end: head
+## barriers, empty
+    0 content on the disk of main, not saved by head
+   82 flush() does not answer at the end: main
+   14 flush() does not answer at the end: head
+## barriers, image
+    0 content on the disk of main, not saved by head
+   68 flush() does not answer at the end: main
+   14 flush() does not answer at the end: head
+## all four, main -> attempt
  1440 programs
   223 with a window op: main
   223 with a window op: head

@@ -115,8 +115,8 @@ A second one, the whole scheduler rewritten so that near the end of the stack it
 ### One line tried: losses that the stop hid come out (PR #2313, closed)
 
 Branch `t3/e07-oneline-kept-aside` (`b1b9b12a6a`): in `settle`, `op.settleOp?.(…)`. The op without its executor ends, the next batch starts. Not merged: a
-session that goes on meets two older faults of the end of the stack, both below and both on `main` without such an op too. In the programs
-below `main` had stopped.
+session that goes on meets two older faults of the end of the stack, both below (seeds 102; 350, 648 and 782) and both on `main` without such an op too. In the
+programs below `main` had stopped. The 10 programs with a named failure are not explained here.
 
 `BASE=<main> TREE=<attempt> node --no-warnings --experimental-transform-types docs/backlog/vfs/reference/opfs-stack-end/stall-masks-damage.mjs 1 900`: random programs on
 the replica, cold code; output in `measured-2027-01-01-damage.txt`. Of 900 pairs 419 have such an op; the other 481 are the same on both. Control: the same
@@ -137,14 +137,14 @@ program without the calls that made the op.
 The attempt: `/b/p2` in memory, not on the disk, `flush()` says 0 failures; nine entries are on the disk. `main` had stopped before 3: `/b/p2` is on the disk,
 three entries in all, and `flush()` does not answer. Without the two calls that made such ops both lose `/b/p2`.
 
-**A batch that a barrier starts near the end of the stack.** Seeds 350, 648 and 782: `fence()` or `flush()` starts the batch itself; the batch and the record of
-its failure (`recordBatch`) throw a `RangeError`, and `flush()` says 0 failures. In 782 the tree in memory is whole after each call; in 350 and 648 only `/p9`, none of the
+**A batch that a barrier starts near the end of the stack.** Seeds 350, 648 and 782: `fence()` or `flush()` starts the batch itself; it throws a `RangeError`, the
+line that records its failure (`recordBatch`, `opfs-sync.ts:698`) another, and `flush()` says 0 failures. In 782 the tree in memory is whole after each call; in 350 and 648 only `/p9`, none of the
 paths found, is torn. `BASE=<main> TREE=<attempt> … stall-masks-damage.mjs why`, of 782:
 
 ```
-seed 782, the attempt: unlisted after some call: none
-  batch started in call 28, fence, 533 frames: 6 ops, capture RangeError, rejects with RangeError at OpfsFsSync.persistReplicaBatch (opfs-sync.ts:698), ops named by a failure: 0
-  batch started in call 48, flush, 71 frames: 10 ops, capture RangeError, rejects with RangeError at OpfsFsSync.persistReplicaBatch (opfs-sync.ts:698), ops named by a failure: 0
+seed 782, the attempt: torn after some call: none
+  batch started in call 28, fence, 533 frames: 6 ops, capture RangeError, rejects with RangeError, at OpfsFsSync.persistReplicaBatch (opfs-sync.ts:698:65), ops named by a failure: 0
+  batch started in call 48, flush, 71 frames: 10 ops, capture RangeError, rejects with RangeError, at OpfsFsSync.persistReplicaBatch (opfs-sync.ts:698:65), ops named by a failure: 0
   whole program: flush() clean, ops without executor 1, /c NOT as in memory, /b/f3 NOT as in memory
   without calls 28,48: flush() clean, ops without executor 1, /c as in memory, /b/f3 as in memory
 ```
@@ -168,7 +168,7 @@ Each on both layouts and in all three states of the drain, before the first revi
 3. On the ordinary path no more calls of built-ins a program can replace than on `main`. `built-ins.mjs`: no line; `patched-then.mjs`: as `main`.
 4. No silent count above `main` in any case. `stands.mjs`, all three states; `rm-root.mjs`; `drain-stops.mjs`: no such op.
 5. Programs of more than one generator: `stall-masks-damage.mjs` (the replica only) beside `stands.mjs`. `0 content on the disk of main, not saved by head`
-   of 1 440 programs of the stand of #2313, on both machines; of the 900 of the other, seed 102.
+   of 1 440 programs of the stand of #2313, on both machines; `2 KIND lost` of the 900 of the other, seeds 102 and 350.
 
 ### Not measured
 
