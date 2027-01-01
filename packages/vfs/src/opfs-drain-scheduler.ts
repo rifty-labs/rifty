@@ -308,6 +308,8 @@ export class OpfsDrainScheduler {
   private dueThrough = 0;
   /** Replica: {@link hold}s not yet released. */
   private holds = 0;
+  /** The turn asked for admits: an op of it was not {@link isHeld}, or a barrier waits. */
+  private admits = false;
   /** Replica: the latest sync request's watermark — a hold keeps no ready op at or below it. */
   private syncThrough = 0;
   readonly dirHandles = new DrainDirHandleCache();
@@ -365,7 +367,7 @@ export class OpfsDrainScheduler {
     };
     // Never admitted inside the caller's mutation on the replica: its ops wait for main's microtask.
     const free = !this.batch && this.activeCount < MAX_ACTIVE_PERSIST_LANES;
-    // Behind a timed-out op too: its failure is there for an fsync in the same turn.
+    // Behind a timed-out op too: an fsync in the same turn hears of it.
     const reports = wedge !== null || this.timedOutHolders.size > 0;
     const inCall = (reports || (free && op.pendingDeps === 0)) && hasRoom();
     // Asked whether needed or not: code first run near the end of the stack would have to compile there.
@@ -380,15 +382,17 @@ export class OpfsDrainScheduler {
     for (const dep of deps ?? []) dep.dependents.add(op);
     if (wedge) this.blocked.push(op);
     if (op.pendingDeps === 0) this.ready.push(op);
+    if (!this.isHeld()) this.admits = true;
     if (inCall) this.turn();
   }
 
-  /** What an op or a barrier leaves for the bottom of the stack: one microtask for all of a turn. */
+  /** One microtask for all that a turn's ops and barriers leave for the bottom of the stack. */
   private askTurn(): void {
     if (this.turnAsked) return;
     queueMicrotask(() => {
       this.turnAsked = false;
       this.turn();
+      this.admits = false;
     });
     this.turnAsked = true;
   }
@@ -396,7 +400,16 @@ export class OpfsDrainScheduler {
   private turn(): void {
     for (const op of this.blocked.splice(0))
       if (op.blockedBehind) this.reportBlocked(op, op.blockedBehind);
-    this.admit();
+    // All held as they came: what a sync request let go since goes by its timer (ADR-0682).
+    if (this.admits || this.activeCount > 0) this.admit();
+    else this.armGather();
+  }
+
+  /** Replica: a {@link hold} keeps the ready ops, no barrier or sync request having covered the first. */
+  private isHeld(): boolean {
+    const first = this.ready[0]?.operation.sequence ?? 0;
+    if (!this.batch || this.holds === 0) return false;
+    return first > this.dueThrough && first > this.syncThrough;
   }
 
   /** Existing registry is the authority; a reporting timeout is still pending. */
@@ -465,19 +478,18 @@ export class OpfsDrainScheduler {
   private barrier(wait: (op: ScheduledOp, done: () => void) => void): Promise<void> {
     this.hurry();
     const through = this.sequence;
-    return TURN.then(
-      () =>
-        new HostPromise<void>((resolve) => {
-          const ops = [...this.pending.values()].filter((op) => op.operation.sequence <= through);
-          let left = ops.length;
+    return TURN.then(() => {
+      const ops = [...this.pending.values()].filter((op) => op.operation.sequence <= through);
+      if (ops.length === 0) return;
+      return new HostPromise<void>((resolve) => {
+        let left = ops.length;
+        const done = () => {
+          left -= 1;
           if (left === 0) resolve();
-          for (const op of ops)
-            wait(op, () => {
-              left -= 1;
-              if (left === 0) resolve();
-            });
-        }),
-    );
+        };
+        for (const op of ops) wait(op, done);
+      });
+    }).then(() => undefined); // answers as late as a combinator of promises would
   }
 
   /** Observes flush progress over the CURRENT pending watermark (ADR-0359).
@@ -556,8 +568,9 @@ export class OpfsDrainScheduler {
   private hurry(): void {
     this.dueThrough = this.sequence;
     if (!this.batch || this.activeCount > 0 || this.ready.length === 0) return;
-    if (hasRoom()) this.admitBatch();
-    else this.askTurn();
+    if (hasRoom()) return void this.admitBatch();
+    this.admits = true;
+    this.askTurn();
   }
 
   /** Replica: ms until the gathered ops are due; ≤ 0 = due now, Infinity = nothing is or it is held. */
@@ -565,8 +578,7 @@ export class OpfsDrainScheduler {
     const first = this.ready[0];
     if (!first) return Number.POSITIVE_INFINITY;
     if (first.operation.sequence <= this.dueThrough) return 0;
-    if (this.holds > 0 && first.operation.sequence > this.syncThrough)
-      return Number.POSITIVE_INFINITY;
+    if (this.isHeld()) return Number.POSITIVE_INFINITY;
     // A refusing disk: twice the spacing after each refused commit, the caps notwithstanding.
     const backoff = this.refused === 0 ? 0 : REPLICA_GATHER_MS * 2 ** this.refused;
     const retry = this.lastRefusal + Math.min(backoff, REPLICA_REFUSED_MAX_MS) - this.timers.now();

@@ -206,5 +206,3 @@ root and grew while the disk refused: three review rounds of one class.)
   2026-12-26); `dispose()` unchanged.
 - 2026-12-27 — same Consequences, for `dispose()`: it flushes them too, with the same bounds (ADR-0377
   correction 2026-12-27).
-
-2026-12-31 — #2218: under a hold, a sync request of ops already past the spacing may have them admitted on the drain's microtask, not a 0 ms timer (§2); the spacing is unchanged.

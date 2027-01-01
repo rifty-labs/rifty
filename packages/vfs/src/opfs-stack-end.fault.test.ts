@@ -952,7 +952,7 @@ for (const warm of [0, 300])
     }
   });
 
-it('near the end of the stack a barrier starts nothing there: its batch is a microtask later, a fence makes one promise, an fsync one more, no timer', async () => {
+it('near the end of the stack a barrier starts nothing there: its batch is a microtask later; a fence and an fsync make promises that nothing can reject there, no timer', async () => {
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
   const fs = await mount(files);
   fs.writeFileSync('/x', bytes);
@@ -963,7 +963,7 @@ it('near the end of the stack a barrier starts nothing there: its batch is a mic
       answer = fs.fence();
     });
   });
-  expect(made).toEqual(['PROMISE']);
+  expect(made).toEqual(new Array(2).fill('PROMISE')); // each a `then`: no combinator, no executor
   await answer;
   expect(same(fs, await mount(new Map(files)))).toBe(true);
   // An fsync that waits for the drain: nothing in it can be rejected there.
@@ -974,7 +974,7 @@ it('near the end of the stack a barrier starts nothing there: its batch is a mic
       answer = other.syncFile('/x');
     });
   });
-  expect(made).toEqual(['PROMISE', 'PROMISE']);
+  expect(made).toEqual(new Array(7).fill('PROMISE'));
   await answer;
 });
 
@@ -1198,6 +1198,38 @@ it('per-file: ops reported blocked from inside their hand-off, two of them near 
   await subject.fs.fence();
   expect((await subject.fs.flush()).failures).toEqual([]);
   expect(saved(subject)).toBe(true);
+});
+
+it('a sync request under a hold, past the spacing: its ops go by a timer, with room and near the end of the stack', async () => {
+  for (const room of [true, false]) {
+    const { armed, timers } = manualClock();
+    let now = 0;
+    const batches: string[][] = [];
+    const drain = new OpfsDrainScheduler(
+      { onTimeout: () => {} },
+      undefined,
+      async (operations) => void batches.push(operations.flatMap(({ paths }) => paths)),
+      { ...timers, now: () => now },
+    );
+    drain.enqueue('write', ['/first']);
+    await drain.settledBarrier();
+    now = 1_000; // past the spacing
+    const release = drain.hold();
+    const sync = () => {
+      drain.enqueue('write', ['/x']);
+      drain.requestSync();
+    };
+    armed.length = 0;
+    if (room) sync();
+    else near(64, sync);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(batches, `room: ${room}`).toEqual([['/first']]);
+    expect(armed).toHaveLength(1);
+    armed[0]?.();
+    expect(batches).toEqual([['/first'], ['/x']]);
+    release();
+    await drain.settledBarrier();
+  }
 });
 
 it("replica on the realm's own clock: near the end of the stack an fsync arms no timer, with room it does; both are saved", async () => {
