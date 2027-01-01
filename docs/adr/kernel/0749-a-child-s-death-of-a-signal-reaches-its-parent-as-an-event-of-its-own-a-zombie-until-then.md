@@ -90,9 +90,10 @@ Chromium, no-COI project command, ×20 (`zombie`, `reject-imm4` / `later`): 3 ms
 `chain a b` 17/20; 2 ms — 20/20 each / 18/20; main — both red 20/20 / `a b chain` 20/20.
 
 Node's own answer on a row that races the death against the parent's turns is declared as its majority
-(`nodeDeclared`; 100 runs, load 9: `forward-imm3` 3/100 and `reject-imm4` 8/100 saw the death earlier,
-the other chain rows and `child-death-order` 100/100): a live comparison would red the gate on Node's
-minority; no non-blocking parity lane exists to run them live. `zombie` stays live.
+(`nodeDeclared`): a live comparison would red the gate on Node's minority; no non-blocking parity lane exists
+to run them live. Node's minority: 100 runs, load 9 — the death earlier: `forward-imm3` 3, `reject-imm4`
+8, the other rows and `child-death-order` 0; 120 runs under quotas (§The floor) — earlier: `flag-imm4` 1,
+`forward-imm3` 8, `reject-imm4` 3, later: `timer50` 2. `zombie`, `micro1000` and `tick1000` stay live: 0 of 220.
 
 Seen earlier than Node is the dangerous side (a program finds gone what it just killed and still
 expects); later is the safe one. `later` is declared and in no gate: a race on rifty's side too.
@@ -105,10 +106,25 @@ A parent kept off its CPU for longer than 3 ms has a ripe timer before its loop 
 the floor, one 8-core host: under `CPUQuota` 50 % `zombie` 1/20 and `reject-imm4` 1/20, under 25 %
 `reject-imm4` 1/12, with no quota at load 15–31 `flag-imm4` 1/20 saw the death before the chain (Node
 under 50 %: 0/12 each): in Node the dying child waits for the same CPU. `REAP_AFTER_TURNS = 5`: the
-longest chain of `setImmediate` Node keeps ahead of the `'exit'` 100/100 in the gate, 4 (`flag-imm4`), and one. It
-runs beside the 3 ms, so a loop that turns adds nothing: `kill` → `'exit'` medians of 3 × 20, without 3.78 /
-3.79 / 3.86 ms, with 3.66 / 3.71 / 3.73. A floor under the time, not in its place: #2160 and #2210 counted
-turns instead of time. `child_process-zombie.fault` reds when a gated `child-death-*` chain is longer than the floor less one.
+longest `setImmediate` chain of the gate, 4, and one. Node keeps the `'exit'` behind it as its majority, not
+always: `flag-imm4` 219 of 220, `reject-imm4` 209 of 220. The count runs beside the 3 ms, so a loop that
+turns adds nothing: `kill` → `'exit'` medians of 3 × 20, load 25, without 3.78 / 3.79 / 3.86 ms, with 3.66 /
+3.71 / 3.73. A floor under the time, not in its place: #2160 and #2210 counted turns instead of time.
+`child_process-zombie.fault` reds when a gated `child-death-*` chain is longer than the floor less one.
+
+With the floor, WSL2, `CPUQuota` on the test's process, 40 runs a cell, `6e9b7776c0`; load at the start of the
+six series 12.5 / 16.1 / 17.3 / 42.9 / 39.3 / 21.4, others' work included. Earlier than Node's majority / later / as it:
+
+| row | rifty 100 % | Node 100 % | rifty 50 % | Node 50 % | rifty 25 % | Node 25 % |
+|---|---|---|---|---|---|---|
+| `zombie`, `micro1000`, `tick1000`, `imm1`, `clean`, each | 0/0/40 | 0/0/40 | 0/0/40 | 0/0/40 | 0/0/40 | 0/0/40 |
+| `flag-imm4` | 0/0/40 | 1/0/39 | 0/0/40 | 0/0/40 | 0/0/40 | 0/0/40 |
+| `forward-imm3` | 0/0/40 | 7/0/33 | 0/0/40 | 1/0/39 | 0/0/40 | 0/0/40 |
+| `reject-imm4` | 0/0/40 | 1/0/39 | 0/0/40 | 2/0/38 | 0/0/40 | 0/0/40 |
+| `timer50` | 0/0/40 | 0/0/40 | 0/1/39 | 0/1/39 | 0/3/37 | 0/1/39 |
+
+rifty earlier than Node: 0 of 840 (the seven rows that can show it). `timer50` is rifty's own race too, on the
+safe side: a parent starved for 50 ms hears the timer first, 4 of 120; its declared answer covers Node's side only.
 
 ## Alternatives
 

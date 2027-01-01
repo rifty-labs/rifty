@@ -10,8 +10,9 @@ import type { ParityCase } from '../../src/types.ts';
 
 /**
  * Where a row is a race of the child's death against the parent's turns, Node's answer is declared:
- * its majority (Node 24.16.0, 100 runs, load 9); `zombie`, `micro1000` and `tick1000` stay live: no poll comes before the end of those chains.
- * Node's minority: `forward-imm3` 3/100, `reject-imm4` 8/100 — the death seen earlier; the rest 100/100.
+ * its majority. Node 24.16.0, 100 runs at load 9 / 120 under CPU quotas (ADR-0749), not the majority:
+ * the death earlier — `flag-imm4` 0 / 1, `forward-imm3` 3 / 8, `reject-imm4` 8 / 3; later — `timer50` 0 / 2;
+ * `imm1`, `clean` 0 / 0. `zombie`, `micro1000`, `tick1000` stay live (0 / 0).
  */
 const DECLARED: Record<string, string> = {
   'flag-imm4': 'chain 4; exit null true flag true',

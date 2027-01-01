@@ -22,7 +22,8 @@ export interface ParentLoop {
 export const REAP_AFTER_MS = 3;
 /**
  * The floor under it: a parent kept off its CPU past `REAP_AFTER_MS` still makes this many turns of
- * its loop first. Node's longest gated `setImmediate` chain ahead of the `'exit'`, 4, and one.
+ * its loop first. The gate's longest `setImmediate` chain, which Node's majority keeps ahead of the
+ * `'exit'`, 4, and one.
  */
 export const REAP_AFTER_TURNS = 5;
 

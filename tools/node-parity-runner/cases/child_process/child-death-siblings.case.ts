@@ -1,7 +1,7 @@
 /**
  * Children killed together (ADR-0749): each death is an event of its own, its ticks and promise jobs
  * run before the next one's; none is heard sooner for a sibling's end. Which of two killed at once is
- * heard first is a race in Node: the rows do not name it. Node 24.16.0: 30/30 each row.
+ * heard first is a race in Node: the rows do not name it. Node 24.16.0: 40/40 each row.
  */
 import type { ParityCase } from '../../src/types.ts';
 
@@ -82,23 +82,6 @@ export default {
         order.push('immediate ' + probe(kid.pid));
         await closed;
         console.log('helper:', order[0]);
-      }
-
-      // Killed; then a sibling ends by itself; then a third is killed, all before the loop turns.
-      {
-        const [a, helper, b] = [await start('kid.js'), await start('helper.js'), await start('kid.js')];
-        const order = [];
-        for (const [name, child] of [['a', a], ['helper', helper], ['b', b]])
-          child.on('exit', () => order.push(name));
-        const closed = Promise.all([a, helper, b].map(ends));
-        process.kill(a.pid);
-        await immediate();
-        helper.stdin.write('go');
-        await new Promise((resolve) => helper.stdout.once('end', resolve));
-        await null;
-        process.kill(b.pid);
-        await closed;
-        console.log('between:', order.join(' '));
       }
 
       // A fork's pid answers until its 'exit', its channel ends first; a sibling's end is behind it.

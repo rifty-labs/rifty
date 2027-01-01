@@ -134,11 +134,12 @@ describe('a zombie (ADR-0749)', () => {
       manager.signal(handle.pid, 'SIGTERM');
     };
     kill(second, 'second');
+    helper.end();
+    for (let job = 0; job < 5; job++) await null; // It has ended.
     while (performance.now() - (died.get('second') ?? 0) < REAP_AFTER_MS - 1);
     kill(first, 'first');
-    helper.end();
     await vi.waitFor(() => expect(said).toHaveLength(6));
-    expect(said).toEqual(['second', 'second job', 'first', 'first job', 'ends', 'ends job']);
+    expect(said).toEqual(['second', 'second job', 'ends', 'ends job', 'first', 'first job']);
     // A host timer may count from a clock up to 1 ms behind.
     for (const name of ['first', 'second'])
       expect(age.get(name)).toBeGreaterThanOrEqual(REAP_AFTER_MS - 1);
@@ -159,7 +160,7 @@ describe('a zombie (ADR-0749)', () => {
     const longest = REAP_AFTER_TURNS - 1;
     expect(await heard).toBeGreaterThanOrEqual(longest);
 
-    // Node's `'exit'` is behind each of these chains: a longer one here needs a larger floor.
+    // Node's majority has the `'exit'` behind each chain of the gate: a longer one needs a larger floor.
     const cases = new URL(
       '../../../../tools/node-parity-runner/cases/child_process/',
       import.meta.url,
