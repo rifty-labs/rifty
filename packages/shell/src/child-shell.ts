@@ -9,6 +9,7 @@ import {
 } from './exec-commands.ts';
 import { machineOf } from './processes.ts';
 import type { CommandContext, ProcessExit } from './types.ts';
+export { BESIDE_MACHINE } from './processes.ts';
 export { Shell, ownProcesses } from './shell.ts';
 export { bashInvocation } from './bash-program.ts';
 
@@ -49,9 +50,7 @@ export async function start(
   if (ctx.replaces === 'process' && (found.kind === 'sh' || (node && becomes?.(node))))
     throw new Replaced(found, node ?? argv, { cwd: ctx.cwd, env: ctx.env });
   const stdio = stdioOf(ctx);
-  if (!io.command || !ctx.process) return shellExit(await io.spawn(name, argv, found, stdio));
-  // Under the machine's process it runs in; an `exec` of a shell that is none takes no place there.
-  const parent = machineOf(ctx.process);
-  const replaces = stdio.replaces === true && ctx.process.machine === undefined;
-  return shellExit(await io.spawn(name, argv, found, { ...stdio, parent, replaces }));
+  // Under a command that waits (git's hook): its process's child, and an `exec` there takes no one's place.
+  const waited = ctx.process?.waited && { parent: machineOf(ctx.process), replaces: false };
+  return shellExit(await io.spawn(name, argv, found, { ...stdio, ...waited }));
 }

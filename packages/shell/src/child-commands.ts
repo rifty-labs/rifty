@@ -92,7 +92,7 @@ async function runSh(
 ): Promise<ProcessExit> {
   const { fileSystem, externalNpx, assertCommand, processes, writes } = options;
   const fs = fileSystem?.() ?? syncMirror();
-  const { Shell, ownProcesses, start } = await import('./child-shell.ts');
+  const { BESIDE_MACHINE, Shell, ownProcesses, start } = await import('./child-shell.ts');
   const nodePrograms = options.nodePrograms?.() ?? {};
   const runNode = (args: readonly string[], ctx: CommandContext): Promise<ProcessExit> => {
     const cwd = physicalCwd(fs, ctx.cwd); // getcwd's
@@ -105,17 +105,17 @@ async function runSh(
   const npxEntry = nodeProgram(nodePrograms, 'npx');
   const admission = writes?.();
   // A command waiting for its program is a process of the machine's, the program under it.
-  const own = ownProcesses();
+  const own = ownProcesses(BESIDE_MACHINE);
   const table: ShellProcesses | undefined =
     processes || io.command
       ? {
           ...own,
           ...processes,
-          // A bash of this realm is in its own table alone.
+          // A bash of this realm (a hook's `kill $$`) is in its own table alone.
           ...(processes && {
             signal: (pid, signal) => {
-              const outcome = own.signal(pid, signal);
-              return outcome === 'ESRCH' ? processes.signal(pid, signal) : outcome;
+              const outcome = processes.signal(pid, signal);
+              return outcome === 'ESRCH' ? own.signal(pid, signal) : outcome;
             },
           }),
           command: io.command,

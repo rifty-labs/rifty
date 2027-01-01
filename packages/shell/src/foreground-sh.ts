@@ -24,6 +24,8 @@ type ShScope = Pick<
   Pick<RunOptions, 'listenInt'> & {
     readonly process?: number;
     readonly machine?: number;
+    readonly waited?: true;
+    readonly beside: boolean;
     readonly awaitAbortSettlement: true;
   };
 
@@ -51,6 +53,8 @@ export async function runForegroundSh(
     ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
     ...(ctx.process ? { process: ctx.process.pid } : {}),
     ...(ctx.process?.machine !== undefined && { machine: ctx.process.machine }),
+    ...(ctx.process?.waited && { waited: true as const }),
+    beside: ctx.table !== undefined || ctx.process?.waited === true,
     hostRun: ctx.hostRun,
     awaitAbortSettlement: true,
   };
@@ -136,7 +140,7 @@ export async function inGroup<T>(
       ...ctx,
       // A child of the command's process, whole as that may be: it takes no place there.
       ...(process && {
-        process: own ? { pid: own.pid, replace: false } : { ...process, replace: false },
+        process: { ...(own ? { pid: own.pid } : process), replace: false, waited: true },
       }),
       // `timeout` signals what it runs here, in a program's sh too.
       ...(foreground && {

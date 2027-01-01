@@ -192,6 +192,10 @@ export interface RunOptions {
   readonly process?: number;
   /** The machine's process that one runs in, where it is the shell's alone. */
   readonly machine?: number;
+  /** It stands beside that process, not in its place (the last command of a `bash -c`). */
+  readonly beside?: boolean;
+  /** {@link CommandProcess.waited} of it. */
+  readonly waited?: true;
   /** The host's own mark of this run, handed to its commands as is, however late they start. */
   readonly hostRun?: unknown;
 }

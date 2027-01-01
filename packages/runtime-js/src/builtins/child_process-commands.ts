@@ -359,9 +359,14 @@ export function startHostProcess(
         stderr: { write: (chunk) => io.write('stderr', chunk) },
         signal: io.signal,
         command: (line, parent, end) =>
-          waitingCommand(line, parent, end, nodeChildSpawnOptions(at.cwd, at.federated)),
+          waitingCommand(
+            line,
+            parentOf(own.pid, { parent }),
+            end,
+            nodeChildSpawnOptions(at.cwd, at.federated),
+          ),
         spawn: (child, argv, found, stdio) => {
-          replaced ||= stdio.replaces === true && (stdio.parent ?? own.pid) === own.pid;
+          replaced ||= stdio.replaces === true;
           return spawnChild(own.pid, child, argv, found, stdio, host.childTerminal(stdio));
         },
         programs: MACHINE_PROGRAMS,
@@ -433,7 +438,7 @@ export function waitingCommand(
 }
 
 /** The process a child starts under: its command's, or the shell's where that one is dead. */
-export function parentOf(ppid: number, { parent }: ChildCommandStdio): number {
+export function parentOf(ppid: number, { parent }: Pick<ChildCommandStdio, 'parent'>): number {
   const command = parent === undefined ? null : globalProcessManager.get(parent);
   return command && command.exitCode === null && command.signalCode === null ? command.pid : ppid;
 }

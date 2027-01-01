@@ -59,7 +59,7 @@ export function spawnUnder(
     });
   }
   releaseOwnerLoop(child);
-  if (stdio.replaces && child.pid !== undefined) globalProcessManager.replaced(parent, child.pid);
+  if (stdio.replaces && child.pid !== undefined) globalProcessManager.replaced(ppid, child.pid);
   if (copied) copyStdin(stdio.stdin as ChildCommandStdinReader, child);
   return new Promise((resolve) => {
     const kill = (): void => {

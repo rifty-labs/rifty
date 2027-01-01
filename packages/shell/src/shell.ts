@@ -621,8 +621,7 @@ export class Shell {
     const { options, signal, job } = scope;
     // A program of a function, `eval` or a sourced file: not the last thing its process does.
     const lone = this.program || (state === job?.state && state.depth === job.lone);
-    const whole = lone || (call.last === true && this.processes.command !== undefined);
-    const process = commandProcess(job?.process.pid ?? options.process, whole, options.machine);
+    const process = commandProcess(job?.process.pid ?? options.process, lone, options);
     const stdin = fds.get(0);
     const stdout = fds.get(1);
     const stderr = writerOf(fds, 2);
@@ -662,8 +661,8 @@ export class Shell {
       foreground: (becomes && foreground?.outer) || foreground,
       ignoresInt: state.ignoresInt,
       ...process,
-      // In the place of this shell (`exec`) it is this shell's process: none of its own.
-      ...(!becomes && { table: this.processes }),
+      // In the place of this shell it is this shell's process, where that is one of the machine's.
+      ...((options.beside || !(becomes || call.last)) && { table: this.processes }),
       hostRun: options.hostRun,
       fileSystem: this.fileSystem,
       mutationGuard: this.mutationGuard,
