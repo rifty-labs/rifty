@@ -193,6 +193,7 @@ export class Shell {
       this.commands,
       () => this.activeFileSystem(),
       this.binSh,
+      !!this.bashStart,
     );
     const builtins = builtinCommands(
       {
@@ -767,9 +768,8 @@ export class Shell {
         this.bashStart ? [] : this.commandResolver.names(state.cwd),
       );
     }
-    // VFS programs share the normal handler path, inheriting SIGINT and
-    // redirect behavior. File resolutions always carry a normalized absolute.
-    const diagnostic = { where: call.where, name: this.bashStart ? this.name : undefined };
+    // A VFS program is a handler as any (SIGINT, redirects); its path is a normalized absolute.
+    const diagnostic = { where: call.where, name: this.bashStart ? this.name : undefined, exec };
     return (args, ctx) => this.runFile(cmd, found, args, ctx, diagnostic);
   }
 
@@ -779,7 +779,7 @@ export class Shell {
     file: Admitted,
     args: string[],
     ctx: CommandContext,
-    diagnostic?: { where: string; name?: string },
+    diagnostic?: { where: string; name?: string; exec?: boolean },
   ): Promise<ShellCommandResult> {
     const own = {
       node: this.commands.get('node'),
