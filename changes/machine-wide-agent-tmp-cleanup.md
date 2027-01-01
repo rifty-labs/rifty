@@ -1,0 +1,1 @@
+- Dev tooling: a worktree's temp folder comes from the machine (`TMPDIR` is already set in an agent's shell) and goes once the worktree is gone; rifty has no tool of its own for it (`docs/process/rules/temp-files.md`).

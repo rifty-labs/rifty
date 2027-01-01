@@ -34,7 +34,7 @@ Never trade real behavior for speed of delivery; never propose a shortcut, mock,
 - `docs/adr/` — decisions + strategic choices: write one for an important decision with non-obvious trade-offs (`pnpm adr:new <area> "Title"`); index + D→ADR map: `docs/adr/README.md`
 - `docs/process/traps.md` — hard-won gotchas (worktrees/git, CI, e2e, browser runtime, tooling); check before debugging a weird fail or re-proposing a rejected speedup
 - `docs/process/rules/fault-classes.md` — fault taxonomy; `docs/process/rules/testing.md` — test pyramid + why parity; `docs/process/rules/merge-queue.md` — the path to `main`: ready, enqueue, ejected
-- `docs/process/rules/temp-files.md` — `TMPDIR` of a worktree: disposable, deleted when its thread settles; where evidence goes instead
+- `docs/process/rules/temp-files.md` — `TMPDIR` of a worktree: already set, disposable, deleted once the worktree is gone; where evidence goes instead
 - `docs/public/` — compat matrix, publishing, hosting
 
 ## Confirm-first
