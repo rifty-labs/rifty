@@ -4,10 +4,12 @@ import type { ParityCase } from '../../src/types.ts';
  * `fs.watch` (inotify on Linux): a chmod is a `change` (IN_ATTRIB); a directory's watch sees its own
  * entries — a child's chmod is a `change`, a write to a link's target outside it is no event there
  * (the directory's events sorted: a poll cannot tell their order). Each part waits for the event
- * it expects (a fallback of 600 ms prints `none`); both run at once (the harness drains for 1 s).
+ * it expects (a fallback of 600 ms prints `none`); both run at once, each
+ * `sleep(600)` holding the loop: 630–640 ms measured (5 runs), under a cap twice that.
  */
 export default {
   cwd: '/project',
+  drainCapMs: 1_500,
   code: `const fs=require('fs');const {setTimeout:sleep}=require('timers/promises');
 fs.writeFileSync('f','F');fs.mkdirSync('d');fs.writeFileSync('t','T');fs.symlinkSync('../t','d/l');fs.writeFileSync('d/c','C');
 const mode=(async()=>{const w=fs.watch('f');

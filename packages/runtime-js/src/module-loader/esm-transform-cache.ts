@@ -48,12 +48,13 @@ export function createEsmTransformCache(store: EsmTransformStore | undefined): E
         source,
         id,
         markTopLevelAwaits,
-        (program, helperNames) => {
+        (program, helperNames, helpers) => {
           functionHelper = helperNames.sameLength('Function'.length);
           if (!routingToken.test(source)) return [];
           return collectRoutingEdits(program, {
             functionConstructor: functionHelper,
             evalIn: source,
+            evalImport: helpers.dynamicImport,
             sloppy: false,
           });
         },

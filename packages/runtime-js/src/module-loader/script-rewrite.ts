@@ -10,13 +10,38 @@ import {
 import { coverage } from './coverage-edits.ts';
 import { applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
+import { mayCall } from './source-trivia.ts';
+
+const { getOwnPropertyDescriptor, hasOwn } = Object;
+const realm = globalThis;
+// biome-ignore lint/security/noGlobalEval: the one value whose call by its name is a direct `eval`.
+const realmEval = eval;
 
 asyncContext.e = class {
   ª: unknown;
-  constructor(text: unknown) {
-    this.ª = typeof text === 'string' ? rewriteScript(text).source : text;
+  /** `dynamicImport`: the `import()` helper a direct `eval` sees. */
+  constructor(text: unknown, dynamicImport?: string) {
+    this.ª = typeof text === 'string' ? rewriteEvalText(text, dynamicImport) : text;
   }
 };
+
+/** Not a guest's: read without running a getter. */
+function evalIsRealm(): boolean {
+  const own = getOwnPropertyDescriptor(realm, 'eval');
+  return own !== undefined && hasOwn(own, 'value') && own.value === realmEval;
+}
+
+/** Text without `import(…)`, or a replaced `eval`'s, goes as without a helper. */
+function rewriteEvalText(text: string, dynamicImport?: string): string {
+  if (dynamicImport && mayCall(text, 'import') && evalIsRealm()) {
+    try {
+      return rewriteScript(text, false, dynamicImport, undefined, 0, true).source;
+    } catch {
+      // acorn does not read it: the engine reports it, or runs it.
+    }
+  }
+  return rewriteScript(text).source;
+}
 
 interface RewrittenScript {
   readonly source: string;
@@ -37,6 +62,8 @@ export function rewriteScript(
   filename?: string,
   /** `source` is a function: its body starts here, 3 characters before the end its last. */
   head = 0,
+  /** `source` is a direct `eval`'s: only its own `import()` calls `dynamicImport`. */
+  evalText = false,
 ): RewrittenScript {
   const counters =
     filename === undefined ? undefined : coverage.edits?.(source, filename, false, head);
@@ -62,7 +89,12 @@ export function rewriteScript(
   const { wraps } = collectAsyncContextWraps(parsed.suspending, source);
   const evals = inContext
     ? []
-    : collectRoutingEdits(parsed.program, { evalIn: source, sloppy: true, dynamicImport });
+    : collectRoutingEdits(parsed.program, {
+        evalIn: evalText && !asyncToken.test(source) ? undefined : source,
+        sloppy: true,
+        dynamicImport,
+        evalText,
+      });
   if (wraps.length === 0 && evals.length === 0) return unchanged;
   const { body, columnShifts } = applyEdits(
     source,
