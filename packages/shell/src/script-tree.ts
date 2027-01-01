@@ -41,8 +41,13 @@ export interface Branch {
   condition: Program;
   body: Program;
 }
+export type Condition =
+  | { kind: 'and' | 'or'; left: Condition; right: Condition }
+  | { kind: 'not'; test: Condition }
+  | { kind: 'test'; op: string; operand: Word; right?: Word };
 export type Command = { redirects: Redirect[] } & (
   | { kind: 'simple'; assignments: Word[]; words: Word[] }
+  | { kind: 'condition'; test: Condition; at: number }
   | { kind: 'if'; branches: Branch[]; otherwise: Program }
   /** Without `words`: over `"$@"`. */
   | { kind: 'for'; at: number; name: string; words?: Word[]; body: Program }

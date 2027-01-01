@@ -5,6 +5,7 @@
 import { now, setTimeout } from '@riftydev/io/internal';
 import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import { ArithmeticError } from './arithmetic.ts';
+import { condition } from './bash-condition.ts';
 import { loginFile } from './bash-login.ts';
 import { expandBraces } from './brace-expand.ts';
 import type { Call, RunnerHost } from './builtin.ts';
@@ -37,11 +38,12 @@ type Parsed = ReturnType<NonNullable<RunnerHost['parse']>>;
 export class Runner {
   private readonly bash: boolean;
   private lastProgram?: Command;
-  private readonly expansion: Expansion;
-  private readonly xtrace: Xtrace;
+  /** What a `[[ … ]]` reads with (bash-condition.ts). */
+  readonly expansion: Expansion;
+  readonly xtrace: Xtrace;
   private readonly redirects: Redirects;
   constructor(
-    private readonly host: RunnerHost,
+    readonly host: RunnerHost,
     /** The process's own descriptors: the only ones an `exec`ed program takes. */
     private readonly root: Fds,
     private readonly source: Source,
@@ -160,7 +162,7 @@ export class Runner {
       }
       await run();
       const { kind } = stages[0]!;
-      if (stages.length > 1 || kind === 'simple' || kind === 'subshell' || kind === 'arithmetic')
+      if (stages.length > 1 || ['simple', 'subshell', 'arithmetic', 'condition'].includes(kind))
         this.failed(state);
     }
   }
@@ -321,7 +323,7 @@ export class Runner {
       else await this.list(command.otherwise, state, own, main);
     } else if (command.kind === 'for') {
       const words = command.words
-        ? (await this.words(command.words, { state, fds: own, at: command.at })).values()
+        ? (await this.expansion.words(command.words, { state, fds: own, at: command.at })).values()
         : state.params.values();
       let wrong = false;
       await this.loop(state, async () => {
@@ -385,6 +387,10 @@ export class Runner {
       const { expression } = command;
       const value = await this.arithmetic(expression, { state, fds: own, at: expression.at });
       if (value !== undefined) state.status = value === 0n ? 1 : 0;
+    } else if (command.kind === 'condition') {
+      const from = { state, fds: own, at: command.at };
+      const tell = (message: string) => this.report(own, from.at, message);
+      state.status = await condition(command.test, from, this, tell);
     } else if (command.kind === 'case') await this.case(command, state, own, main);
   }
 
@@ -728,14 +734,6 @@ export class Runner {
     const where = `${file ?? this.host.name}: ${label}line ${line}: `;
     err.write(`${where}${why}\n`);
     if (why.includes(' near ')) err.write(`${where}\`${text.split('\n')[at - 1]}'\n`);
-  }
-
-  /** The fields of a `for`'s words. */
-  private async words(words: readonly Word[], from: Reading): Promise<string[]> {
-    const fields: string[] = [];
-    for (const word of this.bash ? words.flatMap(expandBraces) : words)
-      for (const field of await this.expansion.split(word, from)) fields.push(field);
-    return fields;
   }
 
   /** What the command prints, if that is all it does; a failure or a diagnostic runs in its turn. */

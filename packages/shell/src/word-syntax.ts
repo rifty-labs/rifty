@@ -15,7 +15,7 @@ import {
 const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string]>> = {
   compound: [
     'compound-command',
-    'select, [[ … ]] and time are not supported yet — use case, if, for, while and [ … ], or a node script',
+    'select and time are not supported yet — use case, if, for, while and [ … ], or a node script',
   ],
   builtin: [
     'builtin',
@@ -37,6 +37,7 @@ const LINE_GAPS: Readonly<Record<string, readonly [feature: string, hint: string
   fd: ['fd-redirect', '<>, {fd}> and moving a descriptor (2>&1-) are not supported'],
   background: ['background', 'background execution is prohibited'],
   nesting: ['nesting', 'the line nests too deep'],
+  regex: ['conditional-regex', '[[ … =~ … ]] is not supported yet — use grep -E, or a node script'],
 };
 
 export class ScriptSyntaxError extends SyntaxError {
@@ -68,7 +69,8 @@ const OPERATOR = /^(?::?[-=?+]|##?|%%?|:|\/\/?|\^\^?|,,?|[@~])$/u;
 
 /** What is read as one text: a here-document's body, `$((…))`, or the operand of `${x…}`. */
 interface Inside {
-  readonly kind: 'body' | 'arithmetic' | 'operand';
+  /** `pattern`: the right of `[[ … == … ]]`, whose `(…)` after `?*+@!` and `[…]` are its own. */
+  readonly kind: 'body' | 'arithmetic' | 'operand' | 'pattern';
   /** Double-quoted from its start. */
   readonly quoted: boolean;
   /** Ends before one of these, outside quotes and the parentheses it opened. */
@@ -149,6 +151,8 @@ export abstract class WordSyntax {
       inside?.kind === 'body' || (inside?.kind === 'arithmetic' && this.dialect !== 'bash');
     const escapes = `\\\`$${plain ? '' : '"'}${inside?.kind === 'operand' ? '}' : ''}`;
     const sums = inside?.kind === 'arithmetic';
+    const pattern = inside?.kind === 'pattern';
+    let bracket = false;
     let inner = false;
     /** bash: past a `'` of `"${x-'…'}"`, itself a character that hides `}` up to the next one. */
     let hidden = -1;
@@ -165,6 +169,11 @@ export abstract class WordSyntax {
     };
     const ends = (): boolean => {
       if (!inside) return !inner && boundary.test(this.char);
+      if (pattern && !inner && /[<>]/u.test(this.char) && this.source[this.i + 1] === '(')
+        this.gap('process', this.source.slice(this.i, this.i + 2), this.i);
+      if (pattern && bracket && this.char === ')') return false;
+      if (pattern && this.char === '(' && /[?*+@!]/u.test(this.source[this.i - 1] ?? ''))
+        return false;
       return (
         !inner &&
         hidden < 0 &&
@@ -236,7 +245,8 @@ export abstract class WordSyntax {
         if (part) parts.push(part);
         else literal(c, double);
       } else {
-        if (sums && !inner) level += c === '(' ? 1 : c === ')' ? -1 : 0;
+        if (pattern && !inner && (c === '[' || c === ']')) bracket = c === '[';
+        if ((sums || (pattern && !bracket)) && !inner) level += c === '(' ? 1 : c === ')' ? -1 : 0;
         literal(c, double);
       }
     }

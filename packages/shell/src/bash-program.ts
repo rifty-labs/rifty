@@ -210,11 +210,15 @@ export function loginProfiles(fs: FsSync, home: string | undefined): Source[] {
 const dynamic =
   /^(?:BASHPID|BASH_ARGC|BASH_ARGV|BASH_LINENO|BASH_SUBSHELL|BASH_COMMAND|BASHOPTS|SHELLOPTS|EPOCHREALTIME|SRANDOM|PPID|PIPESTATUS)$/u;
 const initial =
-  /^(?:UID|EUID|HOSTNAME|OSTYPE|MACHTYPE|HOSTTYPE|GROUPS|DIRSTACK|BASH_ARGV0|BASH_EXECUTION_STRING|_)$/u;
+  /^(?:UID|EUID|HOSTNAME|MACHTYPE|HOSTTYPE|GROUPS|DIRSTACK|BASH_ARGV0|BASH_EXECUTION_STRING|_)$/u;
 export interface BashRead {
   readonly locale: BashStart['locale'];
   readonly known: Set<string>;
 }
+
+/** bash always holds it; unset here, rifty lacks its value. */
+export const unknownBashVariable = (name: string): boolean =>
+  dynamic.test(name) || initial.test(name);
 
 export function checkBashVariable(name: string, { known }: BashRead): void {
   if (dynamic.test(name) || (initial.test(name) && !known.has(name)))

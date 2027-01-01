@@ -5,6 +5,7 @@
 import type { FsSync } from '@riftydev/vfs';
 import { ArithmeticError, evaluate } from './arithmetic.ts';
 import { refuseKept } from './bash-variables.ts';
+import { expandBraces } from './brace-expand.ts';
 import type { Fds } from './fds.ts';
 import { type Field, expandGlob } from './glob-expand.ts';
 import { matches, replace, trim } from './pattern.ts';
@@ -101,10 +102,23 @@ export class Expansion {
     return this.fields(await this.read(word, from), from.state);
   }
 
+  /** The fields of a `for`'s words. */
+  async words(words: readonly Word[], from: Reading): Promise<string[]> {
+    const fields: string[] = [];
+    for (const word of this.bash ? words.flatMap(expandBraces) : words)
+      for (const field of await this.split(word, from)) fields.push(field);
+    return fields;
+  }
+
   /** `subject` against a `case` pattern. */
   async matches(subject: string, pattern: Word, from: Reading): Promise<boolean> {
     const pieces = await this.read(pattern, from);
     return matches(subject, this.pattern(pieces, from.state), { dash: !this.bash });
+  }
+
+  /** The right of `[[ x == … ]]`: a pattern, its quoted parts literal. */
+  async conditionGlob(word: Word, from: Reading): Promise<string> {
+    return this.pattern(await this.read(word, from), from.state);
   }
 
   /** The value of an expression; what is wrong with it throws `ArithmeticError`. */
@@ -125,7 +139,12 @@ export class Expansion {
   }
 
   private evaluate(pieces: readonly Piece[], from: Reading): bigint {
-    return evaluate(this.join(pieces, from.state), this.bash, {
+    return this.integer(this.join(pieces, from.state), from);
+  }
+
+  /** An expression given as text: an operand of `[[ … -eq … ]]`. */
+  integer(text: string, from: Reading): bigint {
+    return evaluate(text, this.bash, {
       get: (name) => {
         const value = this.value(name, from);
         this.lacks(name, value);

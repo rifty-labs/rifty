@@ -287,6 +287,8 @@ export class State {
     for (const name of ['RANDOM', 'EPOCHSECONDS']) this.vars.delete(name);
     const ids = ['UID', 'EUID'].filter((name) => !this.vars.has(name));
     if (uid !== undefined) for (const name of ids) this.vars.set(name, String(uid));
+    // bash 5.3 on Linux; an inherited one stays.
+    if (!this.vars.has('OSTYPE')) this.vars.set('OSTYPE', 'linux-gnu');
     this.readonly = new Set(uid === undefined ? ['PPID'] : [...ids, 'PPID']);
     return this;
   }

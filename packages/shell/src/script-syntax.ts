@@ -11,6 +11,7 @@ import {
   type Arm,
   type Branch,
   type Command,
+  type Condition,
   type Dialect,
   type Join,
   type Program,
@@ -18,6 +19,7 @@ import {
   type Word,
   literalText,
 } from './script-tree.ts';
+import { BINARY, UNARY } from './test-expression.ts';
 import { checkBashTrap } from './traps.ts';
 import { ScriptSyntaxError, UnfinishedInput, WordSyntax } from './word-syntax.ts';
 
@@ -39,13 +41,13 @@ const closes = names('then elif else fi do done esac } ) ;;');
 /** A line's reserved words this shell refuses. */
 const COMPOUND: Readonly<Record<Dialect, ReadonlySet<string>>> = {
   sh: names('time'),
-  bash: names('select time coproc [['),
+  bash: names('select time coproc'),
 };
 /** Reserved as a literal first word of a typed command. */
 export const RESERVED_WORDS: ReadonlySet<string> = new Set([
   ...endings,
   ...COMPOUND.bash,
-  ...names('if case for while until function { ! ]]'),
+  ...names('if case for while until function { ! [[ ]]'),
 ]);
 /** dash's: `command -v` prints the name (measured). */
 export const DASH_KEYWORDS: ReadonlySet<string> = new Set([
@@ -332,10 +334,9 @@ class Parser extends WordSyntax {
               ? words.slice(1)
               : [];
           for (const word of vars) {
-            const key =
-              /^(HOSTNAME|OSTYPE|MACHTYPE|HOSTTYPE|BASH_EXECUTION_STRING|BASH_ARGV0)=/u.exec(
-                word.raw,
-              )?.[1];
+            const key = /^(HOSTNAME|MACHTYPE|HOSTTYPE|BASH_EXECUTION_STRING|BASH_ARGV0)=/u.exec(
+              word.raw,
+            )?.[1];
             if (key) known.add(key);
           }
         }
@@ -398,6 +399,11 @@ class Parser extends WordSyntax {
     const t = this.peek();
     const redirects: Redirect[] = [];
     if (COMPOUND[this.dialect].has(t.raw)) this.gap('compound', t.raw, t.at);
+    if (this.dialect === 'bash' && this.eat('[[')) {
+      const test = this.condition();
+      this.need(']]');
+      return { kind: 'condition', test, at: t.at, redirects: this.redirects() };
+    }
     if (this.eat('if')) {
       const branches: Branch[] = [];
       do {
@@ -490,6 +496,54 @@ class Parser extends WordSyntax {
       this.checkBuiltin(words);
     }
     return { kind: 'simple', words, assignments, redirects };
+  }
+
+  /** `[[ … ]]` has its own precedence; `=~` is refused. */
+  private condition(min = 0, depth = 0): Condition {
+    if (depth > 128) this.gap('nesting', '[[', this.i);
+    this.lines();
+    let node: Condition;
+    if (this.eat('!')) node = { kind: 'not', test: this.condition(3, depth + 1) };
+    else if (this.eat('(')) {
+      node = this.condition(0, depth + 1);
+      this.need(')');
+    } else {
+      const first = this.readWord();
+      if (first.raw === ']]') this.unexpected('', first);
+      if (UNARY.bash.has(first.raw)) {
+        const operand = this.readWord();
+        if (first.raw === '-v') {
+          const name = /^\w+/u.exec(literalText(operand) ?? '')?.[0];
+          if (name) this.special(name, `-v ${name}`, operand.at);
+        }
+        node = { kind: 'test', op: first.raw, operand };
+      } else {
+        const { raw: op, at } = this.peek();
+        if (op === '=~') this.gap('regex', op, at);
+        if (BINARY.bash.has(op)) {
+          this.take();
+          let right: Word;
+          if (['==', '!=', '='].includes(op)) {
+            while (/[ \t]/u.test(this.char)) this.i++;
+            right = this.word({ kind: 'pattern', quoted: false, stops: ' \t\n;()|&<>' });
+            if (!right.raw) this.unexpected();
+          } else right = this.readWord();
+          node = { kind: 'test', op, operand: first, right };
+        } else node = { kind: 'test', op: '-n', operand: first };
+      }
+    }
+    for (;;) {
+      this.lines();
+      const op = this.peek().raw;
+      const precedence = op === '&&' ? 2 : op === '||' ? 1 : 0;
+      if (precedence <= min) return node;
+      this.take();
+      node = {
+        kind: op === '&&' ? 'and' : 'or',
+        left: node,
+        right: this.condition(precedence, depth + 1),
+      };
+    }
   }
 
   private casePattern(): Word {
