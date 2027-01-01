@@ -261,12 +261,10 @@ describe('faults', () => {
   );
 
   it('declared ceiling: a 40 MiB module at a 20 MiB heap ends the process', LONG, async () => {
-    // The thread's loader analysis compiles the module's whole text: a GC then finds the heap past
-    // the limit and Node's 16 MiB over it, V8's fatal OOM, every thread. This module: fatal at 20,
-    // 24, 40 MiB, rejected at 44–64 (Node 24.16.0: ADR-0572 Corrections 2027-01-01); 20 is 2.2x
-    // under 44. Red = this module no longer does it, not that none can (the four libraries do at 40,
-    // rarely): measure again before lifting compat isolate-host.md's row, the README's clause, backlog
-    // `distribution/isolate-host-template-decode-oom-ends-process`.
+    // V8's fatal OOM in the decode thread ends every thread. This module rejects at 44 MiB (Node
+    // 24.16.0: ADR-0572 Corrections 2027-01-01); 20 is 2.2x under it. Red = this module no longer does
+    // it, not that no decode can: measure again before lifting compat isolate-host.md's row, the
+    // README's clause, backlog `distribution/isolate-host-template-decode-oom-ends-process`.
     let text = '';
     for (let k = 0; text.length < 40 * 2 ** 20; k++)
       text += `exports.f${k} = function (a) { return a + ${k} + 'x${k}'; };\n`;

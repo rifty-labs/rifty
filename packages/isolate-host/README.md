@@ -470,12 +470,10 @@ await sandbox.destroy();
   thread takes none of your process's command-line options; `NODE_OPTIONS` (its preloads run there too)
   and V8's flags apply; under `--permission` it needs `--allow-worker`. It holds your process as pending
   I/O would; `process.exit` ends it. A decode out of heap usually rejects `ERR_WORKER_OUT_OF_MEMORY`,
-  your process living on, but V8's fatal OOM in the thread can end your process (`SIGABRT`,
-  `FATAL ERROR: Reached heap limit`): the four libraries at `--max-old-space-size=40` in 7 of 370 runs
-  (2026-12-31, Node 24.16.0); a template module not smaller than that limit can end it (one of 40 MiB
-  at 20 MiB, every run: `template-decode-thread.test.ts`, «declared ceiling») — your
-  `--max-old-space-size` is the thread's too (ADR-0572 Corrections 2027-01-01; a decode in a process of its own: backlog
-  `distribution/isolate-host-template-decode-oom-ends-process`). A chain
+  your process living on, but V8's fatal OOM in the thread can end your process instead (`SIGABRT`,
+  `FATAL ERROR: … JavaScript heap out of memory`): a template with one 40 MiB module does at
+  `--max-old-space-size=20` (`template-decode-thread.test.ts`, «declared ceiling»; ADR-0572
+  Corrections 2027-01-01, backlog `distribution/isolate-host-template-decode-oom-ends-process`). A chain
   costs the square of its depth: its pack holds each entry's whole path, its budget charges each
   entry's depth and path (12 000 levels: a 276 MiB pack, a 6.7 GiB budget); no depth or size
   ceiling is declared (backlog `distribution/isolate-host-template-pack-quadratic-in-depth`). br carries no
