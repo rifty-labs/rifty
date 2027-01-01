@@ -19,7 +19,7 @@ Chromium, main 93c2a836ff, Node v24.16.0, 2027-01-01. A cell is a name in a prog
 the moment of its end and what "open" means: `reference/no-coi-page-and-command-matrix.probe.ts` (matrix, 3 of 3 a cell) and
 `reference/no-coi-page-and-command-stop-moment.probe.ts` (stop moment, 15 runs a cell). The cases with a row in
 `tests/no-coi/no-coi-shared-with-page.spec.ts` are the table of compat process.md "No-COI project command: the page beside it, jobs
-after its end"; the cells below are probes, no rows. Both repeated on 818102d13a: the same outcomes but for
+after its end"; the cells below are probes, no rows. Both repeated on 818102d13a (this branch with main 8284d7c708): the same outcomes but for
 `before/setImmediate-chain/stop` (below); the counts of `stop-0` to `stop-20` moved by two runs at most.
 
 **The page's server is asked once the command runs** (matrix).

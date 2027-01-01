@@ -2,7 +2,7 @@
 // that has ended (in Node gone with it). A `declared` row pins what differs, a defect: red = it is gone, or another one. As Node
 // (the row's comment, or its live Node)? Expect that, and take the case out of compat process.md / test.md and the backlog.
 // A row pins the statuses, the file, the Worker, the answer and the server it compares, nothing else. "What runs a Node
-// program did not load (not within the sandbox's startupTimeoutMs)" is no such red: the program never ran, a slow machine.
+// program did not load (not within the sandbox's startupTimeoutMs)" is no such red: the SDK gave up loading it.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -68,14 +68,24 @@ function run(page: Page, given: Run) {
         if (opens === 'before') await open();
         const command = project.run(`node ${file}`);
         let out = '';
+        /** Red at once, with the SDK's error, when the command ends without the word. */
         const said = (word: string) =>
-          new Promise<void>((resolve) =>
+          new Promise<void>((resolve, reject) => {
             command.onOutput(({ chunk }: { chunk: string }) => {
               out += chunk;
               if (out.includes(word)) resolve();
-            }),
-          );
-        const done = said(stops ? 'stop me' : 'done');
+            });
+            command.completion.then(
+              ({ exitCode, error }: { exitCode: number | null; error?: { message: string } }) =>
+                reject(
+                  new Error(
+                    `no "${word}", the command ended: ${error?.message ?? `exit ${exitCode}`}`,
+                  ),
+                ),
+              reject,
+            );
+          });
+        const done = stops || holds ? said(stops ? 'stop me' : 'done') : undefined;
         if (opens === 'beside') {
           await said('up');
           await open();
@@ -109,7 +119,7 @@ function run(page: Page, given: Run) {
         const { exitCode, worker, status, error } = await (stops
           ? command.stop()
           : command.completion);
-        // No outcome of a program: it did not run.
+        // `failed` has no exit status to compare. The SDK's error says why.
         if (status === 'failed') throw new Error(`the command failed: ${error?.message}`);
         if (opens === 'before' && worker === 'retained' && over)
           throw new Error('the answer ended before it was asked to');
@@ -120,7 +130,7 @@ function run(page: Page, given: Run) {
           exitCode: exitCode as number | null,
           worker: worker as string,
           ...(holds && { held }),
-          ...(opens && { answer: over ? await answer : 'never ends', server }),
+          ...(opens && { answer: over ? await answer : 'open', server }),
           ...(reads && { text: (await project.fs.readFile(reads, 'utf8')) as string }),
         };
       } finally {
@@ -249,10 +259,11 @@ for (const [by, goesOn] of Object.entries(GOES_ON_BY)) {
     ...(by === "a socket's data"
       ? ([['its own end', "console.log('up'); setTimeout(() => {}, 200);", 0]] as const)
       : []),
-    // No Stop beside the immediates: it replaced the Worker in 12 runs of 300 (the backlog entry).
+    // No Stop beside the immediates: 200 ms after the first output, by the page's clock, it replaced the Worker in 12 runs
+    // of 300 (`stop-200`, the backlog entry).
     ...forced(after200ms).filter(([how]) => how !== 'a Stop' || by !== 'a chain of immediates'),
   ];
-  test(`${whole ? '' : 'declared, '}no-COI: an answer open before a command goes on by ${by}: ${ends.map(([how]) => how).join(', ')}: ${whole ? 'it is whole' : 'it is cut in silence'}`, async ({
+  test(`${whole ? '' : 'declared, '}no-COI: an answer open before a command goes on by ${by}: ${ends.map(([how]) => how).join(', ')}: ${whole ? 'it is whole' : 'it stays open, with no error'}`, async ({
     page,
   }) => {
     await page.goto('/no-coi-harness.html');
@@ -271,7 +282,7 @@ for (const [by, goesOn] of Object.entries(GOES_ON_BY)) {
         .toEqual({
           exitCode,
           worker: 'retained',
-          answer: whole ? 'head|' : 'never ends', // Node: 'head|'
+          answer: whole ? 'head|' : 'open', // Node: 'head|'
           server: '200 serves',
         });
   });

@@ -40,7 +40,7 @@ const ANSWERS = {
   'unref-setInterval':
     "s.write('head'); const t = setInterval(() => { if (asked) { clearInterval(t); s.end('|'); } }, 50).unref();",
 };
-/** Nothing ends it but the request: Node only, its cells in Chromium are rows of the spec. */
+/** Nothing ends it but the request. Node only: in Chromium `beside` is a row of the spec, `before` is `before/next-request` of the matrix. */
 const PARKED = "s.write('head'); parked.push(s);";
 
 const OWN = "console.log('up'); setTimeout(() => {}, 200);";
