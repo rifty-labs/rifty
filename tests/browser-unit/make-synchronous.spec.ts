@@ -33,13 +33,6 @@ readme text again 42
 text dep
 missing threw Error Cannot find module './nope.mjs'
 `;
-// Declared: the function's text holds rifty's name for `import`, which the Worker's module lacks
-// (`docs/backlog/runtime-js/import-in-function-source-text.md`). Red once that item lands.
-const OUTPUT = NODE.replace(
-  'readme 4\nagain 42\n',
-  'readme threw ReferenceError __import is not defined\nagain threw ReferenceError __import is not defined\n',
-);
-
 test('make-synchronous runs a function given as text that imports a dependency, as in Node', async ({
   page,
 }) => {
@@ -63,7 +56,7 @@ test('make-synchronous runs a function given as text that imports a dependency, 
     const install = await execLine(page, 'npm install');
     expect(install.exit, install.out).toBe(0);
     const run = await execLine(page, 'node main.mjs');
-    expect(run.out.replaceAll('\r\n', '\n')).toBe(OUTPUT);
+    expect(run.out.replaceAll('\r\n', '\n')).toBe(NODE);
     expect(run.exit).toBe(0);
   } finally {
     await closeOwner(page);
