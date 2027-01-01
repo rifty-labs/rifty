@@ -1,0 +1,3 @@
+× |isolate-host| packages/isolate-host/tests/p5main.tmp.test.ts > a hostile worker reaches no host function wrongly (ADR-0591) > an error frame after a call started: the rejection says a function was called 8154ms
+× |isolate-host| packages/isolate-host/tests/p5main.tmp.test.ts > a hostile worker reaches no host function wrongly (ADR-0591) > a call frame after the run ended starts nothing; the result stands 8147ms
+Tests  2 failed | 65 skipped (67)

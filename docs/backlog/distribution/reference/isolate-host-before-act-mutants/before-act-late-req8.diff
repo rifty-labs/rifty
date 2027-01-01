@@ -1,0 +1,32 @@
+diff --git a/packages/isolate-host/src/pool.ts b/packages/isolate-host/src/pool.ts
+index 780a84cb8e..b43fe79517 100644
+--- a/packages/isolate-host/src/pool.ts
++++ b/packages/isolate-host/src/pool.ts
+@@ -352,8 +352,12 @@ class Worker {
+    * past INT_MAX / 3 chars with ENOBUFS (`StreamBase::Writev`, `WriteString`: a string
+    * counts 3 bytes per char, a buffer nothing), so four large requests at once would fail.
+    */
++  #late: Promise<unknown> | undefined;
+   #write(data: string | Uint8Array, done?: (error?: Error | null) => void): void {
+-    this.child.stdin?.write(typeof data === 'string' ? Buffer.from(data, 'utf8') : data, done);
++    const go = () =>
++      void this.child.stdin?.write(typeof data === 'string' ? Buffer.from(data, 'utf8') : data, done);
++    if (this.#late === undefined) go();
++    else void this.#late.then(go);
+   }
+ 
+   send(request: WorkerRequest): void {
+@@ -403,6 +407,13 @@ class Worker {
+     // part and then failed counts as not sent — the request never completes, so the rerun is safe.
+     // The other way round, a batch [this line, later requests] failing after this line is whole: this
+     // call is rejected all the same (its first write had called back done), no rerun, its run ended with the worker.
++    const late: Promise<unknown> = Promise.all([
++      this.#late,
++      new Promise((r) => setTimeout(r, 8000).unref()),
++    ]).then(() => {
++      if (this.#late === late) this.#late = undefined;
++    });
++    this.#late = late;
+     let reached = false;
+     const first = (error?: Error | null) => {
+       reached = error == null;
