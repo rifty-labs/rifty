@@ -132,6 +132,8 @@ export interface MessagePortSync {
   begin(port: MessagePort, arrived: number): void;
   /** Its other end, in another thread, ended. */
   ended(port: MessagePort): void;
+  /** It had ended before this one came: Node tells on the loop's next turn, behind two rounds of immediates. */
+  cameEnded(port: MessagePort): void;
   /** Its other end went where nobody can tell, and it waits for the close. */
   lost(port: MessagePort): void;
   /** `then`, once each of `ports` whose messages are on their way had its `'close'`. */
@@ -509,6 +511,8 @@ export function installMessagePortSync(
       stateOf(port).arrived = arrived;
     },
     ended: endIfClosed,
+    // `endIfClosed` takes the third.
+    cameEnded: (port) => inTurn(port, false, () => inTurn(port, false, () => endIfClosed(port))),
     lost: (port) =>
       inTurn(port, false, () => {
         throw new NotImplementedError('MessagePort.close-event', CLOSE_UNTOLD);

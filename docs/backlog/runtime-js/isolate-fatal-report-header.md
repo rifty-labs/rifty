@@ -33,6 +33,9 @@ The place is V8's message location, which JS cannot read. Chromium gives it in t
       throw new Error(…)                        all   its line
 
   In a `'data'` listener of a `net` socket of the project and in a timer: the "after" column on both.
+- **Node realm (parity runner), 2027-01-01.** No place: `-e` with a rethrowing `uncaughtException` listener, an ES
+  module `-e`, an Error whose `stack` getter throws (sync, microtask, timer), a `node <file>` child's throw
+  (`reference/fatal-report-place/node-realm-rows-2027-01-01.md`). Parity row `corked-stack-getter-throws` declares it.
 - **Code of a string** (`eval`, `Function`, `vm`) and `JSON.parse`: Node prints `<anonymous_script>:N`.
   The text is not kept (rows `throw-in-direct-eval`, `throw-in-indirect-eval`, `throw-in-new-function`).
 

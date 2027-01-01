@@ -1,0 +1,52 @@
+# git version 2.53.0, Node v24.16.0, main 4622f9a03d
+
+== A27 diff.renames=copies
+ $ git diff --name-only --diff-filter=d --no-relative main  DIFF
+   git   0 ".changeset/calm-pens.md\npackage.json\n"
+   rifty 128 "" "Not implemented: git.diff.copies"
+ $ git diff --name-only --no-relative main  SAME
+   git   0 ".changeset/calm-pens.md\npackage.json\n"
+   rifty 0 ".changeset/calm-pens.md\npackage.json\n" ""
+
+== A27 diff.renames=true (control)
+ $ git diff --name-only --diff-filter=d --no-relative main  SAME
+   git   0 ".changeset/calm-pens.md\npackage.json\n"
+   rifty 0 ".changeset/calm-pens.md\npackage.json\n" ""
+ $ git diff --name-only --no-relative main  SAME
+   git   0 ".changeset/calm-pens.md\npackage.json\n"
+   rifty 0 ".changeset/calm-pens.md\npackage.json\n" ""
+
+== A27 diff.renames=unset (control)
+ $ git diff --name-only --diff-filter=d --no-relative main  SAME
+   git   0 ".changeset/calm-pens.md\npackage.json\n"
+   rifty 0 ".changeset/calm-pens.md\npackage.json\n" ""
+ $ git diff --name-only --no-relative main  SAME
+   git   0 ".changeset/calm-pens.md\npackage.json\n"
+   rifty 0 ".changeset/calm-pens.md\npackage.json\n" ""
+
+== A28 can rifty stage a gitlink?
+ rifty submodule add 128 "git: 'submodule' is not implemented in rifty (browser git subset — see docs/public/compat/git.md)"
+ rifty update-index --add 128 "git: 'update-index' is not implemented in rifty (browser git subset — see docs/public/compat/git.md)"
+
+== A28 only the gitlink packages/a/sub changed on topic; an empty packages/a/sub/ on disk
+ $ git diff --name-only --no-relative main  DIFF
+   git   0 "packages/a/sub\n"
+   rifty 0 "" ""
+ $ git diff --name-status main  DIFF
+   git   0 "M\tpackages/a/sub\n"
+   rifty 0 "" ""
+ $ git diff --stat main  DIFF
+   git   0 " packages/a/sub | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n"
+   rifty 0 "" ""
+ $ git diff --name-only main topic  SAME
+   git   0 "packages/a/sub\n"
+   rifty 0 "packages/a/sub\n" ""
+ $ git diff --name-only main...topic  SAME
+   git   0 "packages/a/sub\n"
+   rifty 0 "packages/a/sub\n" ""
+ $ git diff --cached --name-only main  SAME
+   git   0 "packages/a/sub\n"
+   rifty 0 "packages/a/sub\n" ""
+ $ git status --porcelain  SAME
+   git   0 ""
+   rifty 0 "" ""

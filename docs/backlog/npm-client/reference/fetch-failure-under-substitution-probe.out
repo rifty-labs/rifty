@@ -1,0 +1,239 @@
+node v24.16.0, npm 11.21.3
+## A lightningcss + opt watcher; watcher+detect-libc fail [D04]
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz failed, reason: socket hang up
+  npm  again, registry whole: exit 0 | node_modules: lightningcss, detect-libc, @parcel/watcher, @parcel/watcher-linux-x64-glibc | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+  rifty again, registry whole: exit 0 | node_modules: lightningcss, lightningcss-wasm, detect-libc, @parcel/watcher | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm
+          npm: skipped optional native dependency @parcel/watcher-linux-x64-glibc@2.5.6 (expected — rifty runs JS+WASI only, ADR-0051)
+## B lightningcss + opt watcher; watcher fails
+  npm : exit 0 | node_modules: lightningcss, detect-libc | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss
+  rifty: exit 0 | node_modules: lightningcss, lightningcss-wasm | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm
+          optional dependency @parcel/watcher@2.5.6 of app could not be installed: fetch failed
+## C lightningcss + opt watcher; detect-libc fails
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## D lightningcss + required watcher; watcher+detect-libc fail
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## E lightningcss + required watcher; detect-libc fails
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## F lightningcss alone; detect-libc fails
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz failed, reason: socket hang up
+  rifty: exit 0 | node_modules: lightningcss, lightningcss-wasm | lock: detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm
+## G plain + opt watcher; watcher+detect-libc fail
+  npm : exit 0 | node_modules: plain | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, plain
+  rifty: exit 0 | node_modules: plain | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, plain
+          optional dependency @parcel/watcher@2.5.6 of app could not be installed: fetch failed
+## H plain + opt watcher; detect-libc fails
+  npm : exit 0 | node_modules: plain | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, plain
+  rifty: exit 0 | node_modules: plain | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, plain
+          optional dependency @parcel/watcher@2.5.6 of app could not be installed: fetch failed
+## I plain + opt watcher; watcher fails
+  npm : exit 0 | node_modules: plain | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, plain
+  rifty: exit 0 | node_modules: plain | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, plain
+          optional dependency @parcel/watcher@2.5.6 of app could not be installed: fetch failed
+## J lightningcss + opt watcher; nothing fails
+  npm : exit 0 | node_modules: lightningcss, detect-libc, @parcel/watcher, @parcel/watcher-linux-x64-glibc | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss
+  rifty: exit 0 | node_modules: lightningcss, lightningcss-wasm, detect-libc, @parcel/watcher | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm
+          npm: skipped optional native dependency @parcel/watcher-linux-x64-glibc@2.5.6 (expected — rifty runs JS+WASI only, ADR-0051)
+## K lightningcss alone; nothing fails
+  npm : exit 0 | node_modules: lightningcss, detect-libc | lock: detect-libc, lightningcss
+  rifty: exit 0 | node_modules: lightningcss, lightningcss-wasm | lock: detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm
+## L lightningcss + opt zwatch (placed after detect-libc); zwatch+detect-libc fail
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## M plain + required watcher; detect-libc fails
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## N lightningcss + opt watcher; watcher+lightningcss-wasm fail
+  npm : exit 0 | node_modules: lightningcss, detect-libc | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss
+  npm  again, registry whole: exit 0 | node_modules: lightningcss, detect-libc, @parcel/watcher, @parcel/watcher-linux-x64-glibc | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+  rifty again, registry whole: exit 0 | node_modules: lightningcss, lightningcss-wasm, detect-libc, @parcel/watcher | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm
+          npm: skipped optional native dependency @parcel/watcher-linux-x64-glibc@2.5.6 (expected — rifty runs JS+WASI only, ADR-0051)
+## O lightningcss alone; lightningcss-wasm fails
+  npm : exit 0 | node_modules: lightningcss, detect-libc | lock: detect-libc, lightningcss
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## P lightningcss alone; lightningcss fails
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/lightningcss-1.32.0.tgz failed, reason: socket hang up
+  rifty: exit 0 | node_modules: lightningcss, lightningcss-wasm | lock: detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm
+## Q lightningcss + opt watcher; watcher+lightningcss fail
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/lightningcss-1.32.0.tgz failed, reason: socket hang up
+  rifty: exit 0 | node_modules: lightningcss, lightningcss-wasm | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm
+          optional dependency @parcel/watcher@2.5.6 of app could not be installed: fetch failed
+## R lightningcss + opt watcher, zwatch; both and detect-libc fail
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## S lightningcss + opt watcher, zwatch; watcher+detect-libc fail
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## T lightningcss + required needy + opt watcher; watcher+detect-libc fail
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## U plain + opt lightningcss; lightningcss-wasm fails
+  npm : exit 0 | node_modules: lightningcss, detect-libc, plain | lock: detect-libc, lightningcss, plain
+  rifty: exit 0 | node_modules: plain | lock: detect-libc, lightningcss, lightningcss-wasm, plain
+          optional dependency lightningcss@1.32.0 of app could not be installed: fetch failed
+## V plain + opt lightningcss, zwatch; zwatch+detect-libc fail
+  npm : exit 0 | node_modules: plain | lock: detect-libc, lightningcss, plain, zwatch
+  rifty: exit 0 | node_modules: plain | lock: detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm, plain, zwatch
+          optional dependency lightningcss@1.32.0 of app could not be installed: fetch failed | optional dependency zwatch@1.0.0 of app could not be installed: fetch failed
+## W plain + opt lightningcss, zwatch; detect-libc fails
+  npm : exit 0 | node_modules: plain | lock: detect-libc, lightningcss, plain, zwatch
+  rifty: exit 0 | node_modules: plain | lock: detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm, plain, zwatch
+          optional dependency lightningcss@1.32.0 of app could not be installed: fetch failed | optional dependency zwatch@1.0.0 of app could not be installed: fetch failed
+## X sass-embedded; sass fails
+  npm : exit 0 | node_modules: sass-embedded, rxjs, tslib | lock: @bufbuild/protobuf, immutable, rxjs, sass-embedded, tslib
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## Y sass-embedded; chokidar (needed by sass) fails
+  npm : exit 0 | node_modules: sass-embedded, rxjs, tslib | lock: @bufbuild/protobuf, immutable, rxjs, sass-embedded, tslib
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## Z sass-embedded + opt needs-rxjs; needs-rxjs+rxjs fail
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/rxjs-7.8.2.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## AA sass-embedded; immutable (needed by it and by sass) fails
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/immutable-5.1.9.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## AB esbuild; esbuild-wasm fails
+  npm : exit 0 | node_modules: esbuild | lock: esbuild
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## AC sass-embedded + opt needs-rxjs; needs-rxjs+tslib (needed by rxjs) fail
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/tslib-2.8.1.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## AD sass-embedded + opt needs-tslib; needs-tslib+tslib (needed by rxjs) fail
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/tslib-2.8.1.tgz failed, reason: socket hang up
+  rifty: exit 0 | node_modules: sass-embedded, sass | lock: @bufbuild/protobuf, chokidar, immutable, needs-tslib, readdirp, rxjs, sass, sass-embedded, source-map-js, tslib
+          optional dependency needs-tslib@1.0.0 of app could not be installed: fetch failed
+## AE sass-embedded + opt wrap (needs zneeds-tslib); zneeds-tslib+tslib fail
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/tslib-2.8.1.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## O over the lock npm wrote for it, nothing cached
+  npm : exit 0 | node_modules: lightningcss, detect-libc | lock: detect-libc, lightningcss
+  rifty: exit throw | node_modules: - | lock: detect-libc, lightningcss
+          fetch failed
+## 404 instead of a dropped connection: exit of npm / rifty
+  A 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 404
+  B 0 / 0
+  C 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 404
+  D 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/@parcel/watcher-2.5.6.tgz: 404
+  E 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 404
+  F 1 / 0
+  G 0 / 0
+  H 0 / 0
+  I 0 / 0
+  L 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 404
+  M 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 404
+  N 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/lightningcss-wasm-1.32.0.tgz: 404
+  O 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/lightningcss-wasm-1.32.0.tgz: 404
+  P 1 / 0
+  Q 1 / 0
+  R 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 404
+  S 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 404
+  T 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 404
+  U 0 / 0
+  V 0 / 0
+  W 0 / 0
+  X 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/sass-1.100.0.tgz: 404
+  Y 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/chokidar-5.0.0.tgz: 404
+  Z 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/rxjs-7.8.2.tgz: 404
+  AA 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/immutable-5.1.9.tgz: 404
+  AB 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/esbuild-wasm-0.28.0.tgz: 404
+  AC 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/tslib-2.8.1.tgz: 404
+  AD 1 / 0
+  AE 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/tslib-2.8.1.tgz: 404
+## 500 instead of a dropped connection: exit of npm / rifty
+  A 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 500
+  B 0 / 0
+  C 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 500
+  D 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/@parcel/watcher-2.5.6.tgz: 500
+  E 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 500
+  F 1 / 0
+  G 0 / 0
+  H 0 / 0
+  I 0 / 0
+  L 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 500
+  M 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 500
+  N 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/lightningcss-wasm-1.32.0.tgz: 500
+  O 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/lightningcss-wasm-1.32.0.tgz: 500
+  P 1 / 0
+  Q 1 / 0
+  R 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 500
+  S 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 500
+  T 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 500
+  U 0 / 0
+  V 0 / 0
+  W 0 / 0
+  X 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/sass-1.100.0.tgz: 500
+  Y 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/chokidar-5.0.0.tgz: 500
+  Z 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/rxjs-7.8.2.tgz: 500
+  AA 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/immutable-5.1.9.tgz: 500
+  AB 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/esbuild-wasm-0.28.0.tgz: 500
+  AC 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/tslib-2.8.1.tgz: 500
+  AD 1 / 0
+  AE 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/tslib-2.8.1.tgz: 500
+## other bytes instead of a dropped connection: exit of npm / rifty
+  A 1 / throw: Integrity mismatch for detect-libc@2.1.2: expected sha512-Ev/x3w9es7tfz3QOHh4gTCRs/hPSnrjS5nXqvGWTlZplnJ6tVQg0NdwV5K1U5rsnCoMzhKOBsr1N1V/KERPfPA==, got sha512-Y
+  B 0 / 0
+  C 1 / throw: Integrity mismatch for detect-libc@2.1.2: expected sha512-Ev/x3w9es7tfz3QOHh4gTCRs/hPSnrjS5nXqvGWTlZplnJ6tVQg0NdwV5K1U5rsnCoMzhKOBsr1N1V/KERPfPA==, got sha512-Y
+  D 1 / throw: Integrity mismatch for @parcel/watcher@2.5.6: expected sha512-qcG16lrStxqfDhHD6ICAVsMwGgljBxZO1/H+XIi1Fm4BFJBbhcP4Q0xU+KsLVbcKh2OHmj+5KGJ6V9VHAaxppg==, got sha5
+  E 1 / throw: Integrity mismatch for detect-libc@2.1.2: expected sha512-Ev/x3w9es7tfz3QOHh4gTCRs/hPSnrjS5nXqvGWTlZplnJ6tVQg0NdwV5K1U5rsnCoMzhKOBsr1N1V/KERPfPA==, got sha512-Y
+  F 1 / 0
+  G 0 / 0
+  H 0 / 0
+  I 0 / 0
+  L 1 / throw: Integrity mismatch for detect-libc@2.1.2: expected sha512-Ev/x3w9es7tfz3QOHh4gTCRs/hPSnrjS5nXqvGWTlZplnJ6tVQg0NdwV5K1U5rsnCoMzhKOBsr1N1V/KERPfPA==, got sha512-Y
+  M 1 / throw: Integrity mismatch for detect-libc@2.1.2: expected sha512-Ev/x3w9es7tfz3QOHh4gTCRs/hPSnrjS5nXqvGWTlZplnJ6tVQg0NdwV5K1U5rsnCoMzhKOBsr1N1V/KERPfPA==, got sha512-Y
+  N 0 / throw: Integrity mismatch for lightningcss-wasm@1.32.0 (substitute of lightningcss@1.32.0, shadow recipe rifty.shadow-substitution.lightningcss.wasm.v1): expected sha5
+  O 0 / throw: Integrity mismatch for lightningcss-wasm@1.32.0 (substitute of lightningcss@1.32.0, shadow recipe rifty.shadow-substitution.lightningcss.wasm.v1): expected sha5
+  P 1 / 0
+  Q 1 / 0
+  R 1 / throw: Integrity mismatch for detect-libc@2.1.2: expected sha512-Ev/x3w9es7tfz3QOHh4gTCRs/hPSnrjS5nXqvGWTlZplnJ6tVQg0NdwV5K1U5rsnCoMzhKOBsr1N1V/KERPfPA==, got sha512-Y
+  S 1 / throw: Integrity mismatch for detect-libc@2.1.2: expected sha512-Ev/x3w9es7tfz3QOHh4gTCRs/hPSnrjS5nXqvGWTlZplnJ6tVQg0NdwV5K1U5rsnCoMzhKOBsr1N1V/KERPfPA==, got sha512-Y
+  T 1 / throw: Integrity mismatch for detect-libc@2.1.2: expected sha512-Ev/x3w9es7tfz3QOHh4gTCRs/hPSnrjS5nXqvGWTlZplnJ6tVQg0NdwV5K1U5rsnCoMzhKOBsr1N1V/KERPfPA==, got sha512-Y
+  U 0 / 0
+  V 0 / 0
+  W 0 / 0
+  X 0 / throw: Integrity mismatch for sass@1.100.0 (substitute of sass-embedded@1.100.0, shadow recipe rifty.shadow-substitution.sass-embedded.v2): expected sha512-B5j0rYMlinh
+  Y 0 / throw: Integrity mismatch for chokidar@5.0.0: expected sha512-TQMmc3w+5AxjpL8iIiwebF73dRDF4fBIieAqGn9RGCWaEVwQ6Fb2cGe31Yns0RRIzii5goJ1Y7xbMwo1TxMplw==, got sha512-YQlU
+  Z 1 / throw: Integrity mismatch for rxjs@7.8.2: expected sha512-3adsEGbiYb6zN/vJgBGOnmEPG8Keu3ncmretDb+frN9b4b+bsNmByyF9I5JmRdLSAcEVjAy6dg2y1QHG0+VOIQ==, got sha512-YQlUpVed
+  AA 1 / throw: Integrity mismatch for immutable@5.1.9: expected sha512-m8nVez3rwrgmWxtLMt1ZYXB2Lv7OKYn/disyxAlSDYAlKSlFoPPfIAmAM/M5xqL4m4C/wAPw7S2/CNaUii1Hxg==, got sha512-YQl
+  AB 0 / throw: Integrity mismatch for esbuild-wasm@0.28.0 (substitute of esbuild@0.28.0, shadow recipe rifty.shadow-substitution.esbuild.v2): expected sha512-5TRVKExcEmeMkccIZ
+  AC 1 / throw: Integrity mismatch for tslib@2.8.1: expected sha512-o74idRwnG6ZUFwQkhRK5P2WhahBPJrR7X3mvG8JC0PdIrPDSum4o1tkSNajBT8iqiJqxiNn6/3pSXw/n4k+8yA==, got sha512-YQlUpVe
+  AD 1 / 0
+  AE 1 / throw: Integrity mismatch for tslib@2.8.1: expected sha512-o74idRwnG6ZUFwQkhRK5P2WhahBPJrR7X3mvG8JC0PdIrPDSum4o1tkSNajBT8iqiJqxiNn6/3pSXw/n4k+8yA==, got sha512-YQlUpVe
