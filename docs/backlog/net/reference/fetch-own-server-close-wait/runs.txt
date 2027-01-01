@@ -15,3 +15,40 @@ node alone wall 116 "hang AbortError\nend at 83\nclosed at 84\nexit at 85\n"
 rifty alone wall 895 "hang AbortError\nend at 61\nclosed at 62\n"
 node then wall 4117 "hang AbortError\nend at 87\nclosed at 4088\nexit at 4088\n"
 rifty then wall 398 "hang AbortError\nend at 65\nclosed at 66\n"
+# 2027-01-01, review, main 93c2a836ff: min2.cjs again, through the parity runner (node, rifty) and direct
+node alone wall 105 "hang AbortError\nend at 77\nclosed at 78\nexit at 79\n"
+node alone wall 127 "hang AbortError\nend at 82\nclosed at 84\nexit at 85\n"
+node alone wall 127 "hang AbortError\nend at 83\nclosed at 85\nexit at 86\n"
+node alone wall 127 "hang AbortError\nend at 85\nclosed at 88\nexit at 89\n"
+node alone wall 127 "hang AbortError\nend at 89\nclosed at 91\nexit at 92\n"
+node then wall 4110 "hang AbortError\nend at 81\nclosed at 4081\nexit at 4082\n"
+node then wall 4111 "hang AbortError\nend at 85\nclosed at 4086\nexit at 4086\n"
+node then wall 4114 "hang AbortError\nend at 84\nclosed at 4084\nexit at 4084\n"
+node then wall 4114 "hang AbortError\nend at 86\nclosed at 4087\nexit at 4087\n"
+node then wall 4125 "hang AbortError\nend at 88\nclosed at 4088\nexit at 4088\n"
+rifty alone wall 734 "hang AbortError\nend at 63\nclosed at 63\n"
+rifty alone wall 911 "hang AbortError\nend at 67\nclosed at 67\n"
+rifty alone wall 932 "hang AbortError\nend at 65\nclosed at 65\n"
+rifty alone wall 936 "hang AbortError\nend at 67\nclosed at 68\n"
+rifty alone wall 944 "hang AbortError\nend at 60\nclosed at 61\n"
+rifty then wall 322 "hang AbortError\nend at 61\nclosed at 61\n"
+rifty then wall 381 "hang AbortError\nend at 68\nclosed at 69\n"
+rifty then wall 391 "hang AbortError\nend at 70\nclosed at 71\n"
+rifty then wall 397 "hang AbortError\nend at 63\nclosed at 63\n"
+rifty then wall 441 "hang AbortError\nend at 65\nclosed at 65\n"
+then: hang AbortError end at 74 closed at 4074 exit at 4075
+then: hang AbortError end at 82 closed at 4082 exit at 4083
+then: hang AbortError end at 92 closed at 4092 exit at 4093
+then: hang AbortError end at 78 closed at 4078 exit at 4079
+then: hang AbortError end at 77 closed at 4077 exit at 4078
+then: hang AbortError end at 79 closed at 4080 exit at 4080
+then: hang AbortError end at 76 closed at 4076 exit at 4077
+then: hang AbortError end at 79 closed at 4079 exit at 4079
+then: hang AbortError end at 87 closed at 4087 exit at 4088
+then: hang AbortError end at 90 closed at 4090 exit at 4091
+## trace.cjs
+KA=1500 500 ms after close() [{"requests":["/hang"],"open":false},{"requests":["/whole"],"open":false},{"requests":["/whole"],"open":false},{"requests":[],"open":true}] closed after 1501
+KA= 500 ms after close() [{"requests":["/hang"],"open":false},{"requests":["/whole"],"open":false},{"requests":["/whole"],"open":false},{"requests":[],"open":true}] closed after 4000
+KA= 500 ms after close() [{"requests":["/hang"],"open":false},{"requests":["/whole"],"open":false},{"requests":["/whole"],"open":false},{"requests":[],"open":true}] closed after 4001
+KA= 500 ms after close() [{"requests":["/hang"],"open":false},{"requests":["/whole"],"open":false},{"requests":["/whole"],"open":false},{"requests":[],"open":true}] closed after 4000
+KA=8000 500 ms after close() [{"requests":["/hang"],"open":false},{"requests":["/whole"],"open":false},{"requests":["/whole"],"open":false},{"requests":[],"open":true}] closed after 8002

@@ -28,16 +28,21 @@ writableFinished=true`). rifty's `ClientSocket` is one per request and connects 
 and `*/socket-tick/req.end(cb)/*/close` (`FRESH_SOCKET`); `reusedSocket` always `false` is the same
 class (compat `http.md`, `ClientRequest` members).
 
-### `fetch` to the program's own server: `server.close()` does not wait for a kept connection
+### After an aborted `fetch` to the program's own server, rifty's `server.close()` ends 4 s sooner than Node's
 
-2027-01-01, Node v24.16.0, main `c0e637055e`. A program's `http.Server`; `fetch` of `/hang` (never answered), 50 ms
-later `fetch` of `/whole` read out, the first aborted, one more `/whole` read out, then `server.close(cb)`. Node:
-`cb` and exit 4 s later, 10 of 10 direct runs, 1 of 2 through the parity runner (not traced; 4 s is undici's
-keep-alive timeout, so likely the client's idle connection, which the server's close does not count as idle).
-rifty (parity runner): `cb` at once, 2 of 2. Without the last `/whole` both close at once. Output is otherwise the same (rifty's `exit at` line is not in the runner's stdout: the
-in-process runner's own gap, `toolchain-build/parity-seeded-process-emits-no-exit.md`). Seen first as ~2 s of Node's
-loop after the end of the parity case `fetch/foreign-abort-signal.fault` (its rows `aborted at the head`, then
-another). Programs: `reference/fetch-own-server-close-wait/`.
+2027-01-01, Node v24.16.0, main `c0e637055e`, `93c2a836ff`. A program's `http.Server`; `fetch` of `/hang` (never
+answered), 50 ms later `fetch` of `/whole` read out, the first aborted, one more `/whole` read out, then
+`server.close(cb)`. Node: `cb` and exit 4 s later, 22 of 22 direct runs, 6 of 7 through the parity runner. rifty
+(parity runner): `cb` at once, 7 of 7. Without the last `/whole` both close at once. Output is otherwise the same
+(rifty's `exit at` line comes after the runner's capture: `process` there is the host's, `traps.md`
+`parity-runner-in-process`).
+
+Node's wait, traced (`trace.cjs`): after the abort undici opens one connection more than it uses. `close()` ends the
+kept ones that had a request; this one never had any and stays for undici's `keepAliveTimeout` (4 s; set to 1.5 or
+8 s, the close takes that). So not the freed socket of §Question: handing that on would not bring this wait.
+
+Seen first as ~2 s of Node's loop after the end of the parity case `fetch/foreign-abort-signal.fault` (its rows
+`aborted at the head`, then another). Programs: `reference/fetch-own-server-close-wait/`.
 
 ## Question
 

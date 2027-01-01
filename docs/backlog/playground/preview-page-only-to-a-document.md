@@ -73,8 +73,8 @@ server that renders only to them renders:
 | answers in 45 s | 1 | 12 |
 | drops connections for 30 s | 1 | 77 |
 
-Counted on servers that render to any `Accept`. How much later a slow page given only to a document is shown was not
-measured.
+Counted by #2306's author, not re-measured, on servers that render to any `Accept`. How much later a slow page
+given only to a document is shown was not measured.
 
 ## What a repair needs
 

@@ -64,7 +64,7 @@ I = `packages/isolate-host/tests`.
 
 | row | waits by the clock for |
 |---|---|
-| R/`fs-io-turn.fault.test`:67, `oversize` | `quiet(300)`: the callback's message, then asserts it came |
+| R/`fs-io-turn.fault.test`:67, `oversize` | `quiet(300)`: the callback's message, then asserts it came; not red in #2232's 80 runs under a CPU quota |
 | R/`fs-io-turn.fault.test`:88, :107 | 200 × 10 ms polls: the dead responder's request in the ring; then `quiet(500)`, nothing came (hide-only) |
 | I/`host-functions-acceptance.test`:768 | 200 × 10 ms: the host function's call, the guest's worker started first |
 | I/`host-functions-acceptance.test`:918, :944, :964 | 500 × 10 ms for a pool worker, then kill it: must land before the guest's own `setTimeout(…, 1500)` call, else the row is another case |

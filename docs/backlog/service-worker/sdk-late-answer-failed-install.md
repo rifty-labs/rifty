@@ -43,7 +43,7 @@ parts it read at the open. The step below does not change this one.
 A `createSandbox` without `toolchain` gets the same warning, though it has no `restart()`; the one at the 30 s names it
 there too, on `main` as well.
 
-## A late answer after a hard reload: the outgoing worker claims the page
+## A late answer after a hard reload: the outgoing worker may claim the page
 
 Same class as #2065. Playwright's Chromium, no-COI SDK, main `c0e637055e`, 2027-01-01: `/no-coi-frontend-build-sw.js`
 (no preview routing) active and controlling, a hard reload (CDP `Page.reload`, `ignoreCache`), then a `/sw.js` held
@@ -54,8 +54,8 @@ not control the page in the 90 s (first run) or 120 s (second) watched (where th
 `working` and `startBin` started (whether its preview loads beside a controller without preview routing: not
 checked). The other 5, and 2 of 2 after an ordinary reload: `/sw.js` controls at once. The
 other way round (a late `/no-coi-frontend-build-sw.js` beside `/sw.js`): held 2 of 2, refused as above. Playwright
-attaches DevTools to service workers, which may keep the outgoing one alive (not checked); a page without DevTools
-would wait for its 30 s idle (Chromium's mechanism: #2065), not measured here. Probe and rows: `reference/late-answer-after-hard-reload/`.
+attaches DevTools to service workers, which may keep the outgoing one alive (not checked); how long a page without
+DevTools would wait was not measured (Chromium's mechanism: #2065). Probe and rows: `reference/late-answer-after-hard-reload/`.
 
 ## Next
 
