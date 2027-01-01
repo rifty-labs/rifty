@@ -19,6 +19,10 @@ package, is torn or is gone, or a file stands in the place of `inner`. The next 
 `npm uninstall <name>` empties the directory, its code too: exit 0, `inner` not named in the output. Only `npm ci` in the probe
 brings it back. npm 11.21.3 leaves what is there. A field more in the same `package.json`, or edited code, removes nothing.
 
+The same **with nothing changed on disk** where that `package.json` is torn in the tarball itself: gone with the second install,
+back with `npm ci`, gone again with the next install (`forms.main.txt`, `says leaf`, `manifest torn`, `none`). In the 11 tarballs of
+the survey below none of 1328 bundled manifests is.
+
 Cause: `removeReplacedPackages` counts what is in the tarball of every package of the tree as coming, and clears a directory
 that holds something else; `installer.ts` does not write `holder` again, since the record says it is finished.
 
@@ -44,17 +48,26 @@ probes: branch `t3/d18-attempt-kept-aside`, efdceea6f0.
 
 | Head | What it did | Where it was worse than `main` |
 |---|---|---|
-| dbda8060ff | passes over all that is in the tarball of a finished package | a package placed on its own over a copy in that tarball gets its new version written over the old one's files |
-| eaf1ae9125 | nothing in the tarball of a finished package counts as coming | a needed package there that `bundleDependencies` does not name, so the lock has it without `inBundle`, goes with the second install; nothing was changed on disk |
+| dbda8060ff | passes over all that is in the tarball of a finished package | a package placed on its own over a copy in that tarball gets its new version written over the old one's files; and a copy the owner does not name in `bundleDependencies` stays in forms where `main` ends as npm |
+| eaf1ae9125 | nothing in the tarball of a finished package counts as coming | a needed package there that `bundleDependencies` does not name, so the lock has it without `inBundle`, goes with the second install; nothing was changed on disk. In a `file:` directory the unnamed copy stays, as with dbda8060ff |
 | 846d9e2413 | passes over what the lock calls `inBundle` in a finished package | the lock calls a package placed on its own `inBundle` too when the project bundles one above it. With the user's link in its place the install writes through it, **over the user's source, exit 0**; with a file or a link to nothing it fails; a file more stays |
 
-`attempts.mts` runs the three shapes, `attempts.main.txt` is `main`: what the next try has to keep. Each head differs from it.
+`attempts.mts` runs the three shapes, `attempts.main.txt` is `main`: what the next try has to keep. Each head differs from it in
+its own shape; dbda8060ff leaves the file more of the third too.
 
 A fourth, 846d9e2413 but not for a package placed on its own, is **not measured** beyond the third shape.
 
 `forms.mts` generates what decides it: what the owner says it bundles, whether it needs the copy, what is on top, whether the
 `package.json` in the tarball is whole, an edit, a `file:` directory, another version, the owner anew, the project bundling the
-owner. `forms.main.txt` is `main`; its last line has the sums. It is not complete: the third shape is not in it.
+owner. `forms.main.txt` is `main`. Run on the heads, against `main` at each step (outputs: the evidence, `D18/record-review/heads/`):
+
+- dbda8060ff: `leaf to another version` with `says nothing` and `leaf` needed has a file more than npm; the unnamed copy is in `says
+  inner` and `says nothing`, `edited` or `manifest torn`.
+- eaf1ae9125: `says inner` with `leaf` needed misses files with `none`; the unnamed copy is in `file: directory`.
+- 846d9e2413: worse in no form. The table is not complete: the third shape is not in it.
+
+The sums in its last line count more than this limit: forms with nothing edited are unlike npm too, such as `says nothing`, `leaf`
+needed, `leaf@2` on top, where npm keeps the copy in the tarball and rifty puts the registry's in its place.
 
 ## Question
 

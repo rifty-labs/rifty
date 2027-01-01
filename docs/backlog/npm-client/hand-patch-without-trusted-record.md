@@ -87,7 +87,7 @@ Apart from this limit, they stay whatever becomes of it. Run on `main` 18887f8d8
 
 ## Worse than this limit: a bundled package in a `file:` directory
 
-The limit above is "the tarball is put back". Here it is not: **files are lost for good**, exit 0, the package not named. `lib` is a
+The limit above is "the tarball is put back". Here it is not: **files are lost until `npm ci`**, exit 0, the package not named. `lib` is a
 `file:` directory with `holder` in its own `node_modules`, `inner` (`package.json`, `index.js`, `lib.js`) bundled in `holder`; no
 trusted record; `npm install`:
 
@@ -100,7 +100,8 @@ trusted record; `npm install`:
 
 The same with the record deleted and with the tree copied in. After an install cut off: by the code, not measured. An undamaged
 tree stays whole. Cause: `installer.ts` has `lacking()` pick the missing files before the cleanup; the cleanup then empties the
-bundled directory, and only the picked ones are written. 846d9e2413 of PR #2325 closed the second row alone.
+bundled directory, and only the picked ones are written. Each head of PR #2325 closed the second row, and of the
+fourth only the loss of `index.js`; the first and the third stayed.
 
 `main` 821a0b47a4, coi and no-coi: `reference/bundled-package-in-file-directory/main.txt`, printed by `probe.mts` beside it. Its
 rows "trusted" and "reopened" are `edited-bundled-package-erased`.

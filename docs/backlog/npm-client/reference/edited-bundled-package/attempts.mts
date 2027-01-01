@@ -1,6 +1,7 @@
 // pnpm exec tsx <this>, from the root of a checkout, TMPDIR set. The shapes in which the three heads of PR #2325 were worse than
 // `main`: what the next try must keep. npm 11.21.3 beside rifty. The third is asked of `install()`: a link of the user's has to
-// stand in the place of a package, and the npm command's fixture makes none.
+// stand in the place of a package, and the npm command's fixture makes none. How npm ends in its last row (exit 1 or 0, with
+// `only-1.1.0.js` or not) differs from run to run; no row of rifty's does.
 const R = process.cwd();
 const { RegistryClient, install } = await import(`${R}/packages/npm-client/src/index.ts`);
 const { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } = await import(

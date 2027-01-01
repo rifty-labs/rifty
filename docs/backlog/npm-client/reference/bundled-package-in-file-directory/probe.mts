@@ -1,6 +1,6 @@
 // pnpm exec tsx <this>, from the root of a checkout, TMPDIR set. `lib` is a `file:` directory with holder@1.0.0 in its own
 // `node_modules`, `inner` bundled in that. Damage to `inner` x state of the record, then `npm install`: npm 11.21.3
-// beside rifty. Prints what is left of `inner`.
+// beside rifty. Prints what is left of `inner`, after the next install too where that differs, and after `npm ci`.
 const R = process.cwd();
 const { npmBesideRifty } = await import(`${R}/tests/integration/fixtures/npm-beside-rifty.ts`);
 const { TAR_TRAILER, buildHeader, concat, gzip, padToBlock } = await import(
@@ -84,9 +84,10 @@ for (const record of ['trusted', 'reopened', 'deleted', 'copied in'])
       const outcome = await project.run('npm install');
       const again = left(await project.run('npm install more'));
       const now = left(outcome);
+      const clean = left(await project.run('npm ci'));
       const named = /inner/.test(outcome.output) ? ', inner named' : '';
       cells.push(
-        `${who}: exit ${outcome.code}${named}, ${now}${again === now ? '' : `; then ${again}`}`,
+        `${who}: exit ${outcome.code}${named}, ${now}${again === now ? '' : `; then ${again}`}; npm ci: ${clean === INNER.join(', ') ? 'all three' : clean}`,
       );
     }
     console.log(`${record} | ${damage} | ${cells.join(' | ')}`);

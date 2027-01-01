@@ -1,24 +1,24 @@
-trusted | none | npm: exit 0, package.json, index.js, lib.js | coi: exit 0, package.json, index.js, lib.js | no-coi: exit 0, package.json, index.js, lib.js
-trusted | a file of holder gone | npm: exit 0, package.json, index.js, lib.js | coi: exit 0, package.json, index.js, lib.js | no-coi: exit 0, package.json, index.js, lib.js
-trusted | inner's package.json gone | npm: exit 0, index.js, lib.js | coi: exit 0, nothing | no-coi: exit 0, nothing
-trusted | inner's package.json edited | npm: exit 0, package.json (edited), index.js, lib.js | coi: exit 0, nothing | no-coi: exit 0, nothing
-trusted | edited, a file of holder gone | npm: exit 0, package.json (edited), index.js, lib.js | coi: exit 0, nothing | no-coi: exit 0, nothing
-trusted | edited, a file of inner gone | npm: exit 0, package.json (edited), lib.js | coi: exit 0, nothing | no-coi: exit 0, nothing
-reopened | none | coi: exit 0, package.json, index.js, lib.js | no-coi: exit 0, package.json, index.js, lib.js
-reopened | a file of holder gone | coi: exit 0, package.json, index.js, lib.js | no-coi: exit 0, package.json, index.js, lib.js
-reopened | inner's package.json gone | coi: exit 0, nothing | no-coi: exit 0, nothing
-reopened | inner's package.json edited | coi: exit 0, nothing | no-coi: exit 0, nothing
-reopened | edited, a file of holder gone | coi: exit 0, nothing | no-coi: exit 0, nothing
-reopened | edited, a file of inner gone | coi: exit 0, nothing | no-coi: exit 0, nothing
-deleted | none | npm: exit 0, package.json, index.js, lib.js | coi: exit 0, package.json, index.js, lib.js | no-coi: exit 0, package.json, index.js, lib.js
-deleted | a file of holder gone | npm: exit 0, package.json, index.js, lib.js | coi: exit 0, package.json, index.js, lib.js | no-coi: exit 0, package.json, index.js, lib.js
-deleted | inner's package.json gone | npm: exit 0, index.js, lib.js | coi: exit 0, package.json | no-coi: exit 0, package.json
-deleted | inner's package.json edited | npm: exit 0, package.json (edited), index.js, lib.js | coi: exit 0, nothing | no-coi: exit 0, nothing
-deleted | edited, a file of holder gone | npm: exit 0, package.json (edited), index.js, lib.js | coi: exit 0, nothing | no-coi: exit 0, nothing
-deleted | edited, a file of inner gone | npm: exit 0, package.json (edited), lib.js | coi: exit 0, index.js; then nothing | no-coi: exit 0, index.js; then nothing
-copied in | none | npm: exit 0, package.json, index.js, lib.js | coi: exit 0, package.json, index.js, lib.js | no-coi: exit 0, package.json, index.js, lib.js
-copied in | a file of holder gone | npm: exit 0, package.json, index.js, lib.js | coi: exit 0, package.json, index.js, lib.js | no-coi: exit 0, package.json, index.js, lib.js
-copied in | inner's package.json gone | npm: exit 0, index.js, lib.js | coi: exit 0, package.json | no-coi: exit 0, package.json
-copied in | inner's package.json edited | npm: exit 0, package.json (edited), index.js, lib.js | coi: exit 0, nothing | no-coi: exit 0, nothing
-copied in | edited, a file of holder gone | npm: exit 0, package.json (edited), index.js, lib.js | coi: exit 0, nothing | no-coi: exit 0, nothing
-copied in | edited, a file of inner gone | npm: exit 0, package.json (edited), lib.js | coi: exit 0, index.js; then nothing | no-coi: exit 0, index.js; then nothing
+trusted | none | npm: exit 0, package.json, index.js, lib.js; npm ci: all three | coi: exit 0, package.json, index.js, lib.js; npm ci: all three | no-coi: exit 0, package.json, index.js, lib.js; npm ci: all three
+trusted | a file of holder gone | npm: exit 0, package.json, index.js, lib.js; npm ci: all three | coi: exit 0, package.json, index.js, lib.js; npm ci: all three | no-coi: exit 0, package.json, index.js, lib.js; npm ci: all three
+trusted | inner's package.json gone | npm: exit 0, index.js, lib.js; npm ci: all three | coi: exit 0, nothing; npm ci: all three | no-coi: exit 0, nothing; npm ci: all three
+trusted | inner's package.json edited | npm: exit 0, package.json (edited), index.js, lib.js; npm ci: all three | coi: exit 0, nothing; npm ci: all three | no-coi: exit 0, nothing; npm ci: all three
+trusted | edited, a file of holder gone | npm: exit 0, package.json (edited), index.js, lib.js; npm ci: all three | coi: exit 0, nothing; npm ci: all three | no-coi: exit 0, nothing; npm ci: all three
+trusted | edited, a file of inner gone | npm: exit 0, package.json (edited), lib.js; npm ci: all three | coi: exit 0, nothing; npm ci: all three | no-coi: exit 0, nothing; npm ci: all three
+reopened | none | coi: exit 0, package.json, index.js, lib.js; npm ci: all three | no-coi: exit 0, package.json, index.js, lib.js; npm ci: all three
+reopened | a file of holder gone | coi: exit 0, package.json, index.js, lib.js; npm ci: all three | no-coi: exit 0, package.json, index.js, lib.js; npm ci: all three
+reopened | inner's package.json gone | coi: exit 0, nothing; npm ci: all three | no-coi: exit 0, nothing; npm ci: all three
+reopened | inner's package.json edited | coi: exit 0, nothing; npm ci: all three | no-coi: exit 0, nothing; npm ci: all three
+reopened | edited, a file of holder gone | coi: exit 0, nothing; npm ci: all three | no-coi: exit 0, nothing; npm ci: all three
+reopened | edited, a file of inner gone | coi: exit 0, nothing; npm ci: all three | no-coi: exit 0, nothing; npm ci: all three
+deleted | none | npm: exit 0, package.json, index.js, lib.js; npm ci: all three | coi: exit 0, package.json, index.js, lib.js; npm ci: all three | no-coi: exit 0, package.json, index.js, lib.js; npm ci: all three
+deleted | a file of holder gone | npm: exit 0, package.json, index.js, lib.js; npm ci: all three | coi: exit 0, package.json, index.js, lib.js; npm ci: all three | no-coi: exit 0, package.json, index.js, lib.js; npm ci: all three
+deleted | inner's package.json gone | npm: exit 0, index.js, lib.js; npm ci: all three | coi: exit 0, package.json; npm ci: all three | no-coi: exit 0, package.json; npm ci: all three
+deleted | inner's package.json edited | npm: exit 0, package.json (edited), index.js, lib.js; npm ci: all three | coi: exit 0, nothing; npm ci: all three | no-coi: exit 0, nothing; npm ci: all three
+deleted | edited, a file of holder gone | npm: exit 0, package.json (edited), index.js, lib.js; npm ci: all three | coi: exit 0, nothing; npm ci: all three | no-coi: exit 0, nothing; npm ci: all three
+deleted | edited, a file of inner gone | npm: exit 0, package.json (edited), lib.js; npm ci: all three | coi: exit 0, index.js; then nothing; npm ci: all three | no-coi: exit 0, index.js; then nothing; npm ci: all three
+copied in | none | npm: exit 0, package.json, index.js, lib.js; npm ci: all three | coi: exit 0, package.json, index.js, lib.js; npm ci: all three | no-coi: exit 0, package.json, index.js, lib.js; npm ci: all three
+copied in | a file of holder gone | npm: exit 0, package.json, index.js, lib.js; npm ci: all three | coi: exit 0, package.json, index.js, lib.js; npm ci: all three | no-coi: exit 0, package.json, index.js, lib.js; npm ci: all three
+copied in | inner's package.json gone | npm: exit 0, index.js, lib.js; npm ci: all three | coi: exit 0, package.json; npm ci: all three | no-coi: exit 0, package.json; npm ci: all three
+copied in | inner's package.json edited | npm: exit 0, package.json (edited), index.js, lib.js; npm ci: all three | coi: exit 0, nothing; npm ci: all three | no-coi: exit 0, nothing; npm ci: all three
+copied in | edited, a file of holder gone | npm: exit 0, package.json (edited), index.js, lib.js; npm ci: all three | coi: exit 0, nothing; npm ci: all three | no-coi: exit 0, nothing; npm ci: all three
+copied in | edited, a file of inner gone | npm: exit 0, package.json (edited), lib.js; npm ci: all three | coi: exit 0, index.js; then nothing; npm ci: all three | no-coi: exit 0, index.js; then nothing; npm ci: all three
