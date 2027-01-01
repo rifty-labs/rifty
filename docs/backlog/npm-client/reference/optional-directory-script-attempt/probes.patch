@@ -1,0 +1,2855 @@
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/README.md b/docs/backlog/npm-client/reference/optional-directory-script-attempt/README.md
+new file mode 100644
+index 0000000000..79d0ed32fc
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/README.md
+@@ -0,0 +1,15 @@
++# Ревью #2327 (D84): свидетельства
++
++Версии: `versions.txt`. Запуск из корня worktree, `export TMPDIR="$(node tools/worktree-tmp/src/cli.mjs)"`, `V=$PWD`-независимо: пути абсолютные.
++Другая сборка: чистое дерево, `git checkout <sha> -- packages/npm-client/src`, прогон, `git checkout HEAD -- packages/npm-client/src`.
++
++- **Порождённая таблица**: `pnpm exec tsx table.mts npm|rifty <out.json> [фильтр формы]`, затем `python3 compare.py <эта папка> head2`. `table-npm.json`, `table-main.json` (821a0b47a4), `table-head.json` (25b74e56c3, без двух форм `bin:`), `table-head2.json` (16a883fedc); итоги `compare.txt`, `compare-head2.txt`.
++- **Optional уже стоит, package.json изменён, установка** (`already*`; и для дефекта main с пакетом из registry):
++  - node: `pnpm exec tsx already.mts <метка> > already-<метка>.jsonl`; эталон npm: `pnpm exec tsx already.mts npm npm`. Все вместе: `already.jsonl`.
++  - браузер (no-COI `toolchain.install` и ensure): `./browser-already.sh <метка>` -> `already-{ensure,nocoi}-<метка>.{json,log}`; сам кладёт и убирает пробные spec-файлы.
++  - метки: `before2316` = 6fbe4324a0, `main` = 821a0b47a4, `head` = 25b74e56c3, `head2` = 16a883fedc.
++- `gyp.mts`, `gyp-main.txt`: `binding.gyp` без `scripts` на main.
++- `midfail.mts`, `midfail.txt`: обрыв установки (голова 25b74e56c3).
++- `mutants.py`, `mutants.txt`: мутанты правок раунда 1. `r1-*.log`: прогоны рядов. `brief-r*.md`: брифы рецензентов.
++
++Раунд 2: `table-head3.json`, `compare-head3.txt` (39d0f3ba95); ось «`d` или его скрипт появляется позже»: `table.mts later`, `later-{main,head3}.json`, `compare-later.py`, `compare-later.txt`; `mutants-r2.txt`, `r2-*.log`, пробы рецензента `r2-opus/`. В `table-main.json` и `table-npm.json` есть все 312 форм.
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/already-ensure.probe.ts b/docs/backlog/npm-client/reference/optional-directory-script-attempt/already-ensure.probe.ts
+new file mode 100644
+index 0000000000..b3ff1c40f8
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/already-ensure.probe.ts
+@@ -0,0 +1,96 @@
++// PROBE (not committed): terminal `npm install` (script ran), package.json gets zz-plain, the project is closed and opened again: ensure.
++import { writeFileSync } from 'node:fs';
++import { expect, test } from '@playwright/test';
++import { registryLockFile } from '../registry-locks/locks.ts';
++import { gotoHarness } from './fixtures.ts';
++import { LOOK, lockWith, serveRegistryBeside } from './zz-followup-shapes.ts';
++const J = (name: string, f: object) => JSON.stringify({ name, version: '1.0.0', ...f });
++const KINDS: Record<string, Record<string, string>> = {
++  directory: {
++    'package.json': J('app', { optionalDependencies: { d: 'file:d' } }),
++    'd/package.json': J('d', { scripts: { postinstall: 'echo d >> "$INIT_CWD/ran"' } }),
++  },
++  registry: { 'package.json': J('app', { optionalDependencies: { 'zz-ok-a': '1.0.0' } }) },
++};
++test('probe', async ({ page }) => {
++  test.setTimeout(240_000);
++  const close = await serveRegistryBeside(page);
++  const lock = registryLockFile('/package-lock.json', 'bu-vite-7.3.6-dev')['/package-lock.json']!;
++  const heard: string[] = [];
++  page.on('console', (m) => {
++    if (/left out|could not be installed|lifecycle/.test(m.text()))
++      heard.push(m.text().slice(0, 160));
++  });
++  const out: Record<string, unknown> = {};
++  try {
++    for (const [kind, files] of Object.entries(KINDS)) {
++      heard.length = 0;
++      await gotoHarness(page);
++      const row: any = await page.evaluate(
++        async ({ kind, files, lock, look }) => {
++          const load = (url: string) => import(/* @vite-ignore */ url);
++          const { openWorkbench, projects } = await load(
++            '/src/browser-unit/workbench-public-entry.ts',
++          );
++          const { workbenchViteHostAssets: assets } = await load(
++            '/src/browser-unit/workbench-vite-host-assets.ts',
++          );
++          const workbench = await openWorkbench({
++            deployment: { ...assets, serviceWorker: { url: '/sw.js', scope: '/' } },
++            packageAcquisition: { registryUrl: '/npm-registry' },
++            storage: { persistence: 'ephemeral' },
++          });
++          try {
++            const definition = projects.vite({
++              id: `already-${kind}`,
++              viteVersion: '7.3.6',
++              files: {
++                '/index.html': 'x',
++                '/package-lock.json': lock,
++                ...Object.fromEntries(Object.entries(files).map(([p, t]) => [`/${p}`, t])),
++              },
++            });
++            let session = await workbench.openProject(definition);
++            const line = async (command: string) => {
++              const terminal = session.terminals.open();
++              let text = '';
++              const detach = terminal.attach((c: string) => void (text += c));
++              const exit = await terminal.run(command).exited;
++              detach();
++              await terminal.close();
++              return `${exit.code}: ${text.replace(/lock=.*/s, '').trim()}`;
++            };
++            const row: Record<string, unknown> = {
++              firstOpen: workbench.health.snapshot().disposition,
++              afterFirstOpen: await line(look),
++            };
++            row.terminal = (await line('npm install')).slice(-160);
++            row.afterTerminal = await line(look);
++            const { bytes, version } = await session.files.readFile('/package.json');
++            const manifest = JSON.parse(new TextDecoder().decode(bytes));
++            manifest.dependencies = { ...manifest.dependencies, 'zz-plain': '1.0.0' };
++            await session.files.writeFile(
++              '/package.json',
++              new TextEncoder().encode(JSON.stringify(manifest)),
++              { expectedVersion: version },
++            );
++            await session.close();
++            session = await workbench.openProject(definition);
++            row.health = workbench.health.snapshot();
++            row.afterReopen = await line(look);
++            return row;
++          } finally {
++            await workbench.close();
++          }
++        },
++        { kind, files, lock: lockWith(lock, files), look: LOOK },
++      );
++      row.devtoolsConsole = [...heard];
++      out[kind] = row;
++    }
++  } finally {
++    writeFileSync(process.env.PROBE_OUT!, JSON.stringify(out, null, 1));
++    close();
++  }
++  expect(Object.keys(out).length).toBe(2);
++});
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/already-no-coi.probe.ts b/docs/backlog/npm-client/reference/optional-directory-script-attempt/already-no-coi.probe.ts
+new file mode 100644
+index 0000000000..9ee93c3294
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/already-no-coi.probe.ts
+@@ -0,0 +1,79 @@
++// PROBE (not committed): `project.run('npm install')` (script ran), package.json gets zz-plain, then `toolchain.install`.
++import { writeFileSync } from 'node:fs';
++import { expect, test } from './fixtures/test.ts';
++import { LOOK, serveRegistry } from './zz-followup-shapes.ts';
++const J = (name: string, f: object) => JSON.stringify({ name, version: '1.0.0', ...f });
++const KINDS: Record<string, Record<string, string>> = {
++  directory: {
++    'package.json': J('app', { optionalDependencies: { d: 'file:d' } }),
++    'd/package.json': J('d', { scripts: { postinstall: 'echo d >> "$INIT_CWD/ran"' } }),
++  },
++  registry: { 'package.json': J('app', { optionalDependencies: { 'zz-ok-a': '1.0.0' } }) },
++};
++test('probe', async ({ page }) => {
++  test.setTimeout(240_000);
++  const close = await serveRegistry(page);
++  let out: Record<string, unknown> = {};
++  try {
++    await page.goto('/no-coi-harness.html');
++    out = await page.evaluate(
++      async ({ workspace, kinds, look }) => {
++        const { createSandbox } = await import(`/@fs${workspace}/packages/rifty/src/index.ts`);
++        const sandbox: any = await createSandbox({
++          requireCrossOriginIsolation: false,
++          serviceWorkerUrl: '/sw.js',
++          toolchain: {
++            registryUrl: '/npm-registry',
++            workerUrl: `/@fs${workspace}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
++          },
++        });
++        const stderr: string[] = [];
++        sandbox.runtime.on((e: any) => {
++          if (e.type === 'stderr') stderr.push(e.chunk ?? '');
++        });
++        const result: Record<string, unknown> = {};
++        try {
++          for (const [kind, files] of Object.entries(kinds)) {
++            const root = `/${kind}`;
++            const row: Record<string, unknown> = {};
++            result[kind] = row;
++            for (const [p, t] of Object.entries(files)) {
++              const f = `${root}/${p}`;
++              await sandbox.fs.mkdir(f.replace(/\/[^/]+$/, ''), { recursive: true });
++              await sandbox.fs.writeFile(f, t);
++            }
++            const run = async (l: string) => {
++              const r = await sandbox.project({ root }).run(l).completion;
++              return `${r.exitCode}: ${`${r.stdout}${r.stderr}`
++                .replace(/lock=.*/s, '')
++                .trim()
++                .slice(-200)}`;
++            };
++            row.terminal = await run('npm install');
++            row.afterTerminal = await run(look);
++            const m = JSON.parse(files['package.json']!);
++            m.dependencies = { 'zz-plain': '1.0.0' };
++            await sandbox.fs.writeFile(`${root}/package.json`, JSON.stringify(m));
++            stderr.length = 0;
++            row.toolchainInstall = await sandbox.toolchain
++              .install({ cwd: root, registryUrl: '/npm-registry' })
++              .then(
++                () => 'resolves',
++                (e: Error) => `REFUSED ${e.message.slice(0, 120)}`,
++              );
++            row.stderr = stderr.map((l) => l.slice(0, 160));
++            row.after = await run(look);
++          }
++        } finally {
++          sandbox.dispose();
++        }
++        return result;
++      },
++      { workspace: process.cwd(), kinds: KINDS, look: LOOK },
++    );
++  } finally {
++    writeFileSync(process.env.PROBE_OUT!, JSON.stringify(out, null, 1));
++    close();
++  }
++  expect(Object.keys(out).length).toBe(2);
++});
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/already.mts b/docs/backlog/npm-client/reference/optional-directory-script-attempt/already.mts
+new file mode 100644
+index 0000000000..861bb5a632
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/already.mts
+@@ -0,0 +1,172 @@
++// From the checkout's root: pnpm exec tsx <this> <label> [npm]. An optional one with a script is there and its script ran; package.json gets
++// another dependency; then an install. {directory, registry package} x {script ran ok} x {who installs next}. One VFS, one session, as the product's.
++const R = process.cwd();
++const [label, withNpm] = process.argv.slice(2);
++if (!process.env.TMPDIR) throw new Error('TMPDIR');
++const at = (p: string) => import(`${R}/packages/${p}`);
++const { RegistryClient, install } = await at('npm-client/src/index.ts');
++const { Shell } = await at('shell/src/index.ts');
++const { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } = await at(
++  'vfs/src/internal/index.ts',
++);
++const { createInstallStampAuthority } = await at('workbench/src/glue/install-stamp-authority.ts');
++const { createTestNpmPackageAcquisitionAuthority } = await at(
++  'workbench/src/glue/npm-shell-command.test-fixture.ts',
++);
++const { createNpmShellCommand } = await at('workbench/src/glue/npm-shell-command.ts');
++const { runNestedShellCommand } = await at('workbench/src/glue/run-nested-shell-command.ts');
++const { createInstallClaimFs } = await at('workbench/src/workers/install-claim-fs.ts');
++const { npmBesideRifty } = await import(`${R}/tests/integration/fixtures/npm-beside-rifty.ts`);
++const heard: string[] = [];
++console.warn = (...a: unknown[]) => void heard.push(a.join(' '));
++const S = (w: string) => ({ scripts: { postinstall: `echo ${w} >> "$INIT_CWD/ran"` } });
++const b = await npmBesideRifty({
++  plain: { '1.0.0': {} },
++  plain2: { '1.0.0': {} },
++  post: { '1.0.0': S('post') },
++});
++const J = (name: string, f: object) => JSON.stringify({ name, version: '1.0.0', ...f });
++const KINDS: Record<string, [string, string]> = {
++  directory: ['d', 'file:d'],
++  registry: ['post', '1.0.0'],
++};
++const filesOf = ([n, s]: [string, string], req: boolean) => ({
++  'package.json': J('app', {
++    dependencies: { plain: '1.0.0', ...(req && { [n]: s }) },
++    ...(!req && { optionalDependencies: { [n]: s } }),
++  }),
++  ...(n === 'd' && { 'd/package.json': J('d', S('d')) }),
++});
++const edited = (t: string) => {
++  const m = JSON.parse(t);
++  m.dependencies.plain2 = '1.0.0';
++  return JSON.stringify(m);
++};
++const runs = (t = '') => t.trim().split('\n').filter(Boolean).length;
++const out = (r: object) => process.stdout.write(`${JSON.stringify({ build: label, ...r })}\n`);
++async function session(files: Record<string, string>) {
++  const m = createMemoryFs();
++  const fileSystem = new LinkResolvingFsSync(m.fsSync);
++  const vfs = new LinkResolvingVfs(m.vfs, fileSystem);
++  for (const [p, t] of Object.entries(files)) {
++    await vfs.mkdir(`/project/${p}`.replace(/\/[^/]+$/, ''), { recursive: true });
++    await vfs.writeFile(`/project/${p}`, t);
++  }
++  const registry = () => new RegistryClient({ baseUrl: b.origin, maxRetries: 0 });
++  const deps = {
++    vfs,
++    runtimeTier: 'coi' as const,
++    registry: registry(),
++    runScript: (_: string, c: string, x: any) =>
++      runNestedShellCommand(new Shell({ cwd: x.cwd, env: x.env, fileSystem }), c, x),
++    packageScripts: {
++      run: async (c: string, x: any) => {
++        const r = await new Shell({ cwd: x.cwd, env: { ...x.env }, fileSystem, shName: 'sh' }).run(
++          c,
++        );
++        return { code: r.exitCode, signal: null, stdout: r.stdout, stderr: r.stderr };
++      },
++      rename: async (f: string, t: string) => fileSystem.renameSync(f, t),
++      remove: (p: string) => vfs.rm(p, { recursive: true, force: true }),
++      toGuestPath: (p: string) => p,
++    },
++  };
++  const { fs: fsSync, claims: claimIo } = createInstallClaimFs(fileSystem);
++  const authority = createTestNpmPackageAcquisitionAuthority(deps, {
++    stamps: createInstallStampAuthority({ vfs, fsSync, claimIo }),
++  });
++  const shell = new Shell({ cwd: '/project', fileSystem });
++  shell.registerCommand(
++    'npm',
++    createNpmShellCommand({ ...deps, packageAcquisitionAuthority: authority }),
++  );
++  const text = (p: string) => vfs.readFileText(`/project/${p}`).catch(() => '');
++  const see = async (n: string) => ({
++    there: await vfs.exists(`/project/node_modules/${n}/package.json`),
++    plain2: await vfs.exists('/project/node_modules/plain2/package.json'),
++    scriptRuns: runs(await text('ran')),
++    record: (await text('node_modules/.package-lock.json')).includes(`"node_modules/${n}"`),
++  });
++  return {
++    vfs,
++    text,
++    see,
++    term: async () => {
++      const r = await shell.run('npm install');
++      await authority.quiesce();
++      return {
++        end: `exit ${r.exitCode}`,
++        said: `${r.stdout}${r.stderr}`.split('\n').filter((l: string) => l.includes('left out')),
++      };
++    },
++    nohost: async (more: object = {}) => {
++      heard.length = 0;
++      const said: string[] = [];
++      const end = await install({
++        vfs,
++        cwd: '/project',
++        registry: registry(),
++        onWarning: (l: string) => void said.push(l),
++        ...more,
++      }).then(
++        () => 'resolves',
++        (e: Error) => `REFUSED ${e.message.slice(0, 90)}`,
++      );
++      return {
++        end,
++        said: [
++          ...said.map((l) => `onWarning: ${l.slice(0, 110)}`),
++          ...heard.map((l) => `console: ${l.slice(0, 110)}`),
++        ],
++      };
++    },
++  };
++}
++try {
++  for (const [kind, k] of Object.entries(KINDS))
++    for (const req of [false, true]) {
++      const files = filesOf(k, req);
++      const base = { kind, asked: req ? 'required' : 'optional' };
++      if (withNpm) {
++        const p = await b.npmProject();
++        await p.write(files);
++        const one = await p.run('npm install');
++        await p.write({ 'package.json': edited(files['package.json']) });
++        const two = await p.run('npm install');
++        const has = (o: any) =>
++          `node_modules/${k[0]}/package.json` in o.installed ||
++          `node_modules/${k[0]}` in o.installed;
++        out({
++          ...base,
++          next: 'npm 11.21.3',
++          end: `exit ${two.code}`,
++          there: has(two),
++          scriptRuns: `${runs(one.own.ran)} -> ${runs(two.own.ran)}`,
++        });
++        continue;
++      }
++      for (const next of ['terminal', 'nohost', 'nohost, keptTree']) {
++        const s = await session(files);
++        await s.term();
++        const before = await s.see(k[0]);
++        await s.vfs.writeFile('/project/package.json', edited(await s.text('package.json')));
++        const r =
++          next === 'terminal'
++            ? await s.term()
++            : await s.nohost(next.endsWith('keptTree') ? { keptTree: true } : {});
++        const after = await s.see(k[0]);
++        out({
++          ...base,
++          next,
++          end: r.end,
++          there: `${before.there} -> ${after.there}`,
++          scriptRuns: `${before.scriptRuns} -> ${after.scriptRuns}`,
++          plain2: after.plain2,
++          record: `${before.record} -> ${after.record}`,
++          said: r.said,
++        });
++      }
++    }
++} finally {
++  await b.close();
++}
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/compare-head3.txt b/docs/backlog/npm-client/reference/optional-directory-script-attempt/compare-head3.txt
+new file mode 100644
+index 0000000000..662b29a870
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/compare-head3.txt
+@@ -0,0 +1,21 @@
++terminal steps 3432 differ from main: 0 []
++WORSE THAN MAIN, groups:
++   76 gone from node_modules: node_modules/post (main refused, tree stayed) | e.g. ('root | postinstall fails | optional post', 'terminal then nohost', 0) | places ['bin: of d alone', 'bin: optional needs-d shares it with a required one', 'chain opt a -> c, d', 'chain opt a -> d', 'd has bundled', 'd has own deps', 'd has the same command', 'd needs scripted', 'dependencies and optionalDependencies', 'opt registry needs-d -> d', 'outside the project', 'registry carrier', 'root', 'two names, both optional', 'workspace member'] | who ['terminal then nohost']
++   50 required missing: a>d | e.g. ('chain opt a -> d | preinstall ok | nothing', 'nohost', 0) | places ['chain opt a -> d'] | who ['nohost']
++   50 required missing: a>d,a>c,a>onlyd | e.g. ('chain opt a -> c, d | preinstall ok | nothing', 'nohost', 0) | places ['chain opt a -> c, d'] | who ['nohost']
++nohost differs from npm: main 1116 -> head 831 of 1560 {('installs', 'npm ok', 'lock same'): 591, ('refused', 'npm ok', 'lock differs'): 240}
++required silently missing 178
++    ('chain opt a -> d | preinstall ok | nothing', 'nohost', 0, ['a>d'], ['what optional a needs is left out: Not implemented: npm-client.lifecycle.preinstall (d has an install script ("preinstall"); --ignore-scripts installs without running it); npm install in the terminal runs the script and keeps the package if it succeeds'])
++    ('chain opt a -> d | preinstall ok | nothing', 'nohost', 1, ['a>d'], ['what optional a needs is left out: Not implemented: npm-client.lifecycle.preinstall (d has an install script ("preinstall"); --ignore-scripts installs without running it); npm install in the terminal runs the script and keeps the package if it succeeds'])
++    ('chain opt a -> d | preinstall ok | nothing', 'nohost', 2, ['a>d'], ['what optional a needs is left out: Not implemented: npm-client.lifecycle.preinstall (d has an install script ("preinstall"); --ignore-scripts installs without running it); npm install in the terminal runs the script and keeps the package if it succeeds'])
++    ('chain opt a -> d | preinstall ok | nothing', 'nohost', 3, ['a>d'], ['what optional a needs is left out: Not implemented: npm-client.lifecycle.preinstall (d has an install script ("preinstall"); --ignore-scripts installs without running it); npm install in the terminal runs the script and keeps the package if it succeeds'])
++    ('chain opt a -> d | preinstall ok | nothing', 'nohost', 4, ['a>d'], ['what optional a needs is left out: Not implemented: npm-client.lifecycle.preinstall (d has an install script ("preinstall"); --ignore-scripts installs without running it); npm install in the terminal runs the script and keeps the package if it succeeds'])
++    ('chain opt a -> d | preinstall fails | nothing', 'nohost', 0, ['a>d'], ['what optional a needs is left out: Not implemented: npm-client.lifecycle.preinstall (d has an install script ("preinstall"); --ignore-scripts installs without running it); npm install in the terminal runs the script and keeps the package if it succeeds'])
++    ('chain opt a -> d | preinstall fails | nothing', 'nohost', 1, ['a>d'], ['what optional a needs is left out: Not implemented: npm-client.lifecycle.preinstall (d has an install script ("preinstall"); --ignore-scripts installs without running it); npm install in the terminal runs the script and keeps the package if it succeeds'])
++    ('chain opt a -> d | preinstall fails | nothing', 'nohost', 2, ['a>d'], ['what optional a needs is left out: Not implemented: npm-client.lifecycle.preinstall (d has an install script ("preinstall"); --ignore-scripts installs without running it); npm install in the terminal runs the script and keeps the package if it succeeds'])
++    ('chain opt a -> d | preinstall fails | nothing', 'nohost', 3, ['a>d'], ['what optional a needs is left out: Not implemented: npm-client.lifecycle.preinstall (d has an install script ("preinstall"); --ignore-scripts installs without running it); npm install in the terminal runs the script and keeps the package if it succeeds'])
++    ('chain opt a -> d | preinstall fails | nothing', 'nohost', 4, ['a>d'], ['what optional a needs is left out: Not implemented: npm-client.lifecycle.preinstall (d has an install script ("preinstall"); --ignore-scripts installs without running it); npm install in the terminal runs the script and keeps the package if it succeeds'])
++    ('chain opt a -> d | preinstall fails | nothing', 'terminal then nohost', 0, ['a>d'], ['what optional a needs is left out: Not implemented: npm-client.lifecycle.preinstall (d has an install script ("preinstall"); --ignore-scripts installs without running it); npm install in the terminal runs the script and keeps the package if it succeeds'])
++    ('chain opt a -> d | preinstall fails | nothing', 'terminal then nohost', 1, ['a>d'], ['what optional a needs is left out: Not implemented: npm-client.lifecycle.preinstall (d has an install script ("preinstall"); --ignore-scripts installs without running it); npm install in the terminal runs the script and keeps the package if it succeeds'])
++optional missing, not named by a line 0
++dangling [] 0
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/compare-later.py b/docs/backlog/npm-client/reference/optional-directory-script-attempt/compare-later.py
+new file mode 100644
+index 0000000000..745e40ddf3
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/compare-later.py
+@@ -0,0 +1,18 @@
++import json,sys,collections
++V,h=sys.argv[1:3]; M,H=[json.load(open(f"{V}/later-{x}.json")) for x in ("main",h)]
++ok=lambda s:s["end"]=="exit 0"; n=0; same=0; lost=collections.Counter(); unsaid=0; better=0; crash=[k for d in (M,H) for k in d if "crash" in d[k]]
++for k in H:
++  for w in H[k]:
++    if not w.endswith("nohost"): continue
++    for m,x in zip(M[k][w],H[k][w]):
++      n+=1; same+=m==x
++      gone=[p for p in m["nm"] if p not in x["nm"]]
++      if gone: lost[(w,tuple(gone),k.split(" | ")[0],k.split(" | ")[2])]+=1
++      if ok(x) and not ok(m): better+=1
++      if ok(m) and not ok(x): lost[("main installs, head refuses",k)]+=1
++      if ok(x):
++        for o in x["missOpt"]+x["missReq"]:
++          a,b=o.split(">")
++          if not any(f"optional {b} is" in s or f"optional {a} needs" in s for s in x["said"]): unsaid+=1; print("unsaid",k,w,o,x["said"][:2])
++print("crashes",crash[:3],"steps",n,"same as main",same,"head installs where main refused",better,"not told",unsaid)
++for a,c in lost.items(): print("WORSE",c,a)
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/compare-later.txt b/docs/backlog/npm-client/reference/optional-directory-script-attempt/compare-later.txt
+new file mode 100644
+index 0000000000..7e75e38aae
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/compare-later.txt
+@@ -0,0 +1,15 @@
++crashes [] steps 2496 same as main 1928 head installs where main refused 568 not told 0
++WORSE 8 ('d later: then nohost', ('node_modules/post',), 'root', 'optional post')
++WORSE 8 ('d later: then nohost', ('node_modules/post',), 'registry carrier', 'optional post')
++WORSE 8 ('d later: then nohost', ('node_modules/post',), 'workspace member', 'optional post')
++WORSE 8 ('d later: then nohost', ('node_modules/post',), 'chain opt a -> d', 'optional post')
++WORSE 8 ('d later: then nohost', ('node_modules/post',), 'opt registry needs-d -> d', 'optional post')
++WORSE 8 ('d later: then nohost', ('node_modules/post',), 'dependencies and optionalDependencies', 'optional post')
++WORSE 8 ('d later: then nohost', ('node_modules/post',), 'two names, both optional', 'optional post')
++WORSE 8 ('d later: then nohost', ('node_modules/post',), 'd has own deps', 'optional post')
++WORSE 8 ('d later: then nohost', ('node_modules/post',), 'd has bundled', 'optional post')
++WORSE 8 ('d later: then nohost', ('node_modules/post',), 'd needs scripted', 'optional post')
++WORSE 8 ('d later: then nohost', ('node_modules/post',), 'd has the same command', 'optional post')
++WORSE 8 ('d later: then nohost', ('node_modules/post',), 'bin: optional needs-d shares it with a required one', 'optional post')
++WORSE 8 ('d later: then nohost', ('node_modules/post',), 'bin: of d alone', 'optional post')
++WORSE 8 ('d later: then nohost', ('node_modules/post',), 'outside the project', 'optional post')
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/compare.py b/docs/backlog/npm-client/reference/optional-directory-script-attempt/compare.py
+new file mode 100644
+index 0000000000..8aef4ac430
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/compare.py
+@@ -0,0 +1,42 @@
++import json,sys,collections
++E=sys.argv[1]
++N,M,H=[json.load(open(f'{E}/table-{x}.json')) for x in ('npm','main',sys.argv[2])]
++ok=lambda s:s['end']=='exit 0'
++C=['install','install again','install plain2','uninstall plain2','ci']
++worse=collections.defaultdict(list); term=0; termdiff=[]
++was=now=0; total=0; difs=collections.Counter(); silentReq=[]; silentOpt=[]; dang=[]
++for k in H:
++  for who in H[k]:
++    for i,(h,m) in enumerate(zip(H[k][who],M[k][who])):
++      if who in('coi','no-coi','terminal first'):
++        term+=1
++        strip=lambda s:{x:y for x,y in s.items() if x!='said'}
++        if strip(h)!=strip(m): termdiff.append((k,who,i))
++        continue
++      r=[]
++      if ok(m) and not ok(h): r.append('main installs, head refuses')
++      lost=[x for x in m['nm'] if x not in h['nm']]
++      if lost: r.append('gone from node_modules: '+','.join(lost)+(' (main refused, tree stayed)' if not ok(m) else ''))
++      if set(h['missReq'])-set(m['missReq']): r.append('required missing: '+','.join(set(h['missReq'])-set(m['missReq'])))
++      if r: worse['; '.join(r)].append((k,who,i))
++      if ok(h) and h['missReq']: silentReq.append((k,who,i,h['missReq'],h['said']))
++      if ok(h):
++        for o in h['missOpt']:
++          n=o.split('>')[1]
++          if who in ('nohost','terminal then nohost') and not any(f'optional {n} ' in s for s in h['said']): silentOpt.append((k,who,i,o,[s[:70] for s in h['said']],m['end'][:30],[s[:60] for s in m['said']]))
++      if h['dangling'] and not m['dangling']: dang.append((k,who,i,h['dangling']))
++      if who=='nohost':
++        n=N[k]['npm'][i]; total+=1
++        d=lambda s:(ok(s)!=ok(n)) or s['nm']!=n['nm'] or s['lock']!=n['lock']
++        was+=d(m); now+=d(h)
++        if d(h): difs[(('refused' if not ok(h) else 'installs'),('npm fails' if not ok(n) else 'npm ok'),'lock same' if h['lock']==n['lock'] else 'lock differs')]+=1
++print('terminal steps',term,'differ from main:',len(termdiff),termdiff[:5])
++print('WORSE THAN MAIN, groups:')
++for g,v in worse.items(): print('  ',len(v),g,'| e.g.',v[0], '| places',sorted({x[0].split(' | ')[0] for x in v}),'| who',sorted({x[1] for x in v}))
++print('nohost differs from npm: main',was,'-> head',now,'of',total,dict(difs))
++print('required silently missing',len(silentReq)); [print('   ',x) for x in silentReq[:12]]
++print('optional missing, not named by a line',len(silentOpt))
++g=collections.defaultdict(list)
++for x in silentOpt: g[(x[0].split(' | ')[0],x[0].split(' | ')[1].split(' ')[0]=='none',x[3],x[5])].append(x)
++for a,v in g.items(): print('   ',len(v),a,v[0][0],v[0][1],v[0][2],v[0][4],'main said',v[0][6])
++print('dangling',dang[:5],len(dang))
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/mutants-r2.txt b/docs/backlog/npm-client/reference/optional-directory-script-attempt/mutants-r2.txt
+new file mode 100644
+index 0000000000..6869ee7682
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/mutants-r2.txt
+@@ -0,0 +1,9 @@
++RED   what stands goes ['Tests  4 failed | 18 passed | 20 skipped (42)']
++RED   only its own place is asked about ['Tests  1 failed | 21 passed | 20 skipped (42)']
++RED   another project tree counts ['Tests  1 failed | 21 passed | 20 skipped (42)']
++RED   a required one goes ['Tests  1 failed | 21 passed | 20 skipped (42)']
++RED   named by the link alone ['Tests  5 failed | 17 passed | 20 skipped (42)']
++RED   a link that goes is told of as staying ['Tests  1 failed | 21 passed | 20 skipped (42)']
++RED   a link that stays is told of as going ['Tests  2 failed | 20 passed | 20 skipped (42)']
++RED   packages that go keep their claim ['Tests  3 failed | 19 passed | 20 skipped (42)']
++RED   links that go are placed ['Tests  13 failed | 9 passed | 20 skipped (42)']
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/mutants.py b/docs/backlog/npm-client/reference/optional-directory-script-attempt/mutants.py
+new file mode 100644
+index 0000000000..9877d0b29f
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/mutants.py
+@@ -0,0 +1,22 @@
++"""Mutants of round 1's fixes, over the parity file's directory rows. From the worktree root, clean tree, TMPDIR set."""
++import subprocess
++B='packages/npm-client/src/'
++S=B+'install-scripts.ts';P=B+'install-packages.ts';I=B+'installer.ts'
++M=[('what stands goes',S,'if (!foreignTree && (await isTaken(vfs, joinPath(cwd, path)))) throw error;',''),
++('only its own place is asked about',S,'if (!foreignTree && (await','if (path === owner && !foreignTree && (await'),
++('another project tree counts',S,'if (!foreignTree && (await','if ((await'),
++('a required one goes',S,'if (!kindsOf(lockfile.packages[installPath]!).optional) throw error;',''),
++('named by the link alone',S,'asked.size > 0 ? asked : [`optional ${name}`]','[`optional ${name}`]'),
++('a link that goes is told of as staying',S,'({ location }) => !own.has(location)','() => true'),
++('a link that stays is told of as going',S,'({ location }) => !own.has(location)','() => false'),
++('packages that go keep their claim',I,'resolved.packages.filter(({ installPath }) => !unrun.has(installPath))','resolved.packages'),
++('links that go are placed',I,'resolved.links.filter(({ relativePath }) => !unrun.has(relativePath))','resolved.links')]
++for t,p,a,b in M:
++    s=open(p).read(); assert s.count(a)==1,(t,s.count(a))
++    open(p,'w').write(s.replace(a,b))
++    try:
++        files=['tests/integration/npm-optional-script-without-host.parity.test.ts','-t','directory|directories|command|tree']
++        if t.startswith('extraneous'): files=['packages/npm-client/src/install-scripts.contract.test.ts']
++        r=subprocess.run(['pnpm','exec','vitest','run',*files],capture_output=True,text=True)
++        print('RED  ' if r.returncode else 'GREEN',t,[l.strip() for l in r.stdout.splitlines() if 'Tests ' in l],flush=True)
++    finally: subprocess.run(['git','checkout','--',p],check=True)
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/r2-opus/p.mts b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r2-opus/p.mts
+new file mode 100644
+index 0000000000..53767f60f9
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r2-opus/p.mts
+@@ -0,0 +1,229 @@
++const R = process.cwd();
++const { RegistryClient, install } = await import(`${R}/packages/npm-client/src/index.ts`);
++const { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } = await import(
++  `${R}/packages/vfs/src/internal/index.ts`
++);
++const { npmBesideRifty } = await import(`${R}/tests/integration/fixtures/npm-beside-rifty.ts`);
++const F = (n: string) => `file:../../${n}`;
++const b = await npmBesideRifty({
++  plain: { '1.0.0': {} },
++  onlya: { '1.0.0': {} },
++  x: { '1.0.0': {} },
++  multi: {
++    '1.0.0': { dependencies: { c: F('c') } },
++    '2.0.0': { dependencies: { c: F('c'), d: F('d') } },
++  },
++  carrier: { '1.0.0': { optionalDependencies: { d: F('d') } } },
++  d: { '1.0.0': {} },
++  p: { '1.0.0': { dependencies: { a: F('a'), d: F('d') } } },
++  zp: { '1.0.0': { dependencies: { a: F('a'), d: F('d') } } },
++  p1: { '1.0.0': { dependencies: { d: F('d'), x: '1.0.0' } } },
++  p2: { '1.0.0': { dependencies: { e: F('e'), x: '1.0.0' } } },
++});
++const J = (name: string, f: object = {}) => JSON.stringify({ name, version: '1.0.0', ...f });
++const S = { scripts: { postinstall: 'echo hi' } };
++const heard: string[] = [];
++console.warn = (...a: any[]) => void heard.push(a.join(' '));
++type Step = {
++  write?: Record<string, string>;
++  links?: Record<string, string>;
++  rm?: string[];
++  opts?: object;
++};
++async function go(title: string, steps: Step[]) {
++  const m = createMemoryFs();
++  const vfs = new LinkResolvingVfs(m.vfs, new LinkResolvingFsSync(m.fsSync));
++  console.log(`\n## ${title}`);
++  for (const s of steps) {
++    for (const r of s.rm ?? []) await vfs.rm(`/w/project/${r}`, { recursive: true, force: true });
++    for (const [p, t] of Object.entries(s.write ?? {})) {
++      const at = `/w/project/${p}`;
++      await vfs.mkdir(at.replace(/\/[^/]+$/, ''), { recursive: true });
++      await vfs.writeFile(at, t);
++    }
++    for (const [p, t] of Object.entries(s.links ?? {})) {
++      const at = `/w/project/${p}`;
++      await vfs.mkdir(at.replace(/\/[^/]+$/, ''), { recursive: true });
++      await vfs.symlink(t, at);
++    }
++    const said: string[] = [];
++    heard.length = 0;
++    const end = await install({
++      vfs,
++      cwd: '/w/project',
++      registry: new RegistryClient({ baseUrl: b.origin, maxRetries: 0 }),
++      onWarning: (l: string) => void said.push(l),
++      ...s.opts,
++    }).then(
++      () => 'ok',
++      (e: Error) => 'REFUSED ' + e.message.slice(0, 110),
++    );
++    const nm: string[] = [];
++    const walk = async (at: string): Promise<void> => {
++      for (const e of await vfs.readdir(`/w/project/${at}`).catch(() => [])) {
++        const q = `${at}${e.name}`;
++        if (e.isSymbolicLink) nm.push(`${q} -> ${await vfs.readlink(`/w/project/${q}`)}`);
++        else if (e.isDirectory) await walk(q + '/');
++        else if (/node_modules\/[^.][^/]*\/package.json$/.test(q))
++          nm.push(q.replace('/package.json', ''));
++      }
++    };
++    await walk('');
++    console.log(
++      ` ${JSON.stringify(s.opts ?? {})} ${end}\n   nm: ${nm.sort().join(', ')}\n   said: ${[...said, ...heard.map((l) => 'console: ' + l)].map((l) => l.slice(0, 90)).join(' | ')}`,
++    );
++  }
++}
++const root = (f: object) => ({ 'package.json': J('app', f) });
++const I = { ignoreScripts: true };
++const dd = { 'd/package.json': J('d', S) };
++await go('A multi 1->2: c (no script) stands', [
++  {
++    write: {
++      ...root({ optionalDependencies: { multi: '1.0.0' } }),
++      'c/package.json': J('c'),
++      ...dd,
++    },
++  },
++  { write: root({ optionalDependencies: { multi: '2.0.0' } }) },
++]);
++await go('A3 dir a stands with c, onlya; gains d', [
++  {
++    write: {
++      ...root({ optionalDependencies: { a: 'file:a' } }),
++      'a/package.json': J('a', { dependencies: { c: 'file:../c', onlya: '1.0.0' } }),
++      'c/package.json': J('c'),
++      ...dd,
++    },
++  },
++  {
++    write: {
++      'a/package.json': J('a', {
++        dependencies: { c: 'file:../c', onlya: '1.0.0', d: 'file:../d' },
++      }),
++    },
++  },
++]);
++await go('B d stands at root by carrier; root asks registry d', [
++  { write: { ...root({ dependencies: { carrier: '1.0.0' } }), ...dd }, opts: I },
++  { write: root({ dependencies: { carrier: '1.0.0', d: '1.0.0' } }) },
++]);
++await go('B2 key renamed d->e', [
++  { write: { ...root({ optionalDependencies: { d: 'file:d' } }), ...dd }, opts: I },
++  { write: root({ optionalDependencies: { e: 'file:d' } }) },
++]);
++await go('B3 second name added', [
++  { write: { ...root({ optionalDependencies: { d: 'file:d' } }), ...dd }, opts: I },
++  { write: root({ optionalDependencies: { d: 'file:d', e: 'file:d' } }) },
++]);
++await go('C absolute link', [
++  { write: { ...root({ optionalDependencies: { d: 'file:d' } }), ...dd }, opts: I },
++  { rm: ['node_modules/d'], links: { 'node_modules/d': '/w/project/d' } },
++]);
++await go('D d is a link to real-d', [
++  {
++    write: { ...root({ optionalDependencies: { d: 'file:d' } }), 'real-d/package.json': J('d', S) },
++    links: { d: 'real-d' },
++    opts: I,
++  },
++  {},
++  {},
++]);
++await go('D2 same, link text to the real place', [
++  {
++    write: { ...root({ optionalDependencies: { d: 'file:d' } }), 'real-d/package.json': J('d', S) },
++    links: { d: 'real-d' },
++    opts: I,
++  },
++  { rm: ['node_modules/d'], links: { 'node_modules/d': '../real-d' } },
++]);
++await go('I file:old -> file:d, both scripted', [
++  {
++    write: {
++      ...root({ optionalDependencies: { d: 'file:old' } }),
++      'old/package.json': J('d', S),
++      ...dd,
++    },
++    opts: I,
++  },
++  { write: root({ optionalDependencies: { d: 'file:d' } }) },
++]);
++await go('I2 registry d -> file:d', [
++  { write: { ...root({ optionalDependencies: { d: '1.0.0' } }), ...dd } },
++  { write: root({ optionalDependencies: { d: 'file:d' } }) },
++]);
++await go('I3 real dir at node_modules/d, no lock', [
++  {
++    write: {
++      ...root({ optionalDependencies: { d: 'file:d' } }),
++      ...dd,
++      'node_modules/d/package.json': J('d', S),
++      'node_modules/d/mine': 'x',
++    },
++  },
++]);
++await go('J ci over standing', [
++  { write: { ...root({ optionalDependencies: { d: 'file:d' } }), ...dd }, opts: I },
++  { opts: { frozenLockfile: true } },
++  { opts: { replacesTree: true } },
++  { opts: { foreignTree: true } },
++]);
++await go('K node_modules is a link', [
++  {
++    write: { ...root({ optionalDependencies: { d: 'file:d' } }), ...dd, 'store/x': '1' },
++    links: { node_modules: 'store', 'store/d': '../d' },
++  },
++]);
++const an = { 'a/package.json': J('a', { dependencies: { d: 'file:../d' } }), ...dd };
++await go('E opt p needs a and d, a needs d', [
++  { write: { ...root({ optionalDependencies: { p: '1.0.0' } }), ...an } },
++  {},
++  { opts: { frozenLockfile: true } },
++]);
++await go('E2 opt zp, and a req..opt at root', [
++  { write: { ...root({ optionalDependencies: { zp: '1.0.0', a: 'file:a' } }), ...an } },
++  {},
++  { opts: { frozenLockfile: true } },
++]);
++await go('E3 a scripted too', [
++  {
++    write: {
++      ...root({ optionalDependencies: { a: 'file:a' } }),
++      'a/package.json': J('a', { ...S, dependencies: { d: 'file:../d' } }),
++      ...dd,
++    },
++  },
++]);
++await go('V p1,p2 share x', [
++  {
++    write: {
++      ...root({ optionalDependencies: { p1: '1.0.0', p2: '1.0.0' } }),
++      ...dd,
++      'e/package.json': J('e', S),
++    },
++  },
++]);
++await go('W member nested w/node_modules/d', [
++  {
++    write: {
++      ...root({ dependencies: { d: '1.0.0' }, workspaces: ['w'] }),
++      'w/package.json': J('w', { optionalDependencies: { d: 'file:../d' } }),
++      ...dd,
++    },
++  },
++  { opts: I },
++  {},
++]);
++await go('X alias-like name differs e: file:d (package name d)', [
++  { write: { ...root({ optionalDependencies: { e: 'file:d' } }), ...dd } },
++]);
++await go('Y peerOptional + cycle a<->d', [
++  {
++    write: {
++      ...root({ optionalDependencies: { a: 'file:a' } }),
++      'a/package.json': J('a', { dependencies: { d: 'file:../d' } }),
++      'd/package.json': J('d', { ...S, dependencies: { a: 'file:../a' } }),
++    },
++  },
++]);
++await b.close();
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/r2-opus/q.mts b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r2-opus/q.mts
+new file mode 100644
+index 0000000000..60afa47c55
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r2-opus/q.mts
+@@ -0,0 +1,151 @@
++const R = process.cwd();
++const { RegistryClient, install } = await import(`${R}/packages/npm-client/src/index.ts`);
++const { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } = await import(
++  `${R}/packages/vfs/src/internal/index.ts`
++);
++const { npmBesideRifty } = await import(`${R}/tests/integration/fixtures/npm-beside-rifty.ts`);
++const F = (n: string) => `file:../../${n}`;
++const { readFileSync } = await import('node:fs');
++const { planShadowSubstitutionsFromLockfile: planOf } = await import(
++  `${R}/packages/npm-client/src/internal/shadow/planner.ts`
++);
++const W = readFileSync(
++  `${R}/tests/integration/fixtures/registry/esbuild-upstream/esbuild-wasm-0.28.2.tgz`,
++);
++const b = await npmBesideRifty(
++  {
++    'esbuild-wasm': { '0.28.2': { bin: { esbuild: 'bin/esbuild' } } },
++    esbuild: {
++      '0.28.2': { bin: { esbuild: 'bin/esbuild' }, scripts: { postinstall: 'node install.js' } },
++    },
++    u: { '1.0.0': { dependencies: { d: F('d'), esbuild: '0.28.2' } } },
++    q: { '1.0.0': { dependencies: { a: F('a'), m: '1.0.0' } } },
++    m: { '1.0.0': { dependencies: { d: F('d') } } },
++    q2: { '1.0.0': { dependencies: { a: F('a'), zz: '1.0.0' } } },
++    zz: { '1.0.0': { dependencies: { d: F('d') } } },
++    plain: { '1.0.0': {} },
++    onlya: { '1.0.0': {} },
++    x: { '1.0.0': {} },
++    multi: {
++      '1.0.0': { dependencies: { c: F('c') } },
++      '2.0.0': { dependencies: { c: F('c'), d: F('d') } },
++    },
++    carrier: { '1.0.0': { optionalDependencies: { d: F('d') } } },
++    d: { '1.0.0': {} },
++    p: { '1.0.0': { dependencies: { a: F('a'), d: F('d') } } },
++    zp: { '1.0.0': { dependencies: { a: F('a'), d: F('d') } } },
++    p1: { '1.0.0': { dependencies: { d: F('d'), x: '1.0.0' } } },
++    p2: { '1.0.0': { dependencies: { e: F('e'), x: '1.0.0' } } },
++  },
++  { 'esbuild-wasm@0.28.2': W },
++);
++const J = (name: string, f: object = {}) => JSON.stringify({ name, version: '1.0.0', ...f });
++const S = { scripts: { postinstall: 'echo hi' } };
++const heard: string[] = [];
++console.warn = (...a: any[]) => void heard.push(a.join(' '));
++type Step = {
++  write?: Record<string, string>;
++  links?: Record<string, string>;
++  rm?: string[];
++  opts?: object;
++};
++async function go(title: string, steps: Step[]) {
++  const m = createMemoryFs();
++  const vfs = new LinkResolvingVfs(m.vfs, new LinkResolvingFsSync(m.fsSync));
++  console.log(`\n## ${title}`);
++  for (const s of steps) {
++    for (const r of s.rm ?? []) await vfs.rm(`/w/project/${r}`, { recursive: true, force: true });
++    for (const [p, t] of Object.entries(s.write ?? {})) {
++      const at = `/w/project/${p}`;
++      await vfs.mkdir(at.replace(/\/[^/]+$/, ''), { recursive: true });
++      await vfs.writeFile(at, t);
++    }
++    for (const [p, t] of Object.entries(s.links ?? {})) {
++      const at = `/w/project/${p}`;
++      await vfs.mkdir(at.replace(/\/[^/]+$/, ''), { recursive: true });
++      await vfs.symlink(t, at);
++    }
++    const said: string[] = [];
++    heard.length = 0;
++    const end = await install({
++      vfs,
++      cwd: '/w/project',
++      registry: new RegistryClient({ baseUrl: b.origin, maxRetries: 0 }),
++      onWarning: (l: string) => void said.push(l),
++      ...s.opts,
++    }).then(
++      () => 'ok',
++      (e: Error) => 'REFUSED ' + e.message.slice(0, 110),
++    );
++    const nm: string[] = [];
++    const walk = async (at: string): Promise<void> => {
++      for (const e of await vfs.readdir(`/w/project/${at}`).catch(() => [])) {
++        const q = `${at}${e.name}`;
++        if (e.isSymbolicLink) nm.push(`${q} -> ${await vfs.readlink(`/w/project/${q}`)}`);
++        else if (e.isDirectory) await walk(q + '/');
++        else if (/node_modules\/[^.][^/]*\/package.json$/.test(q))
++          nm.push(q.replace('/package.json', ''));
++      }
++    };
++    await walk('');
++    const lk = await vfs.readFileText('/w/project/package-lock.json').then(JSON.parse, () => null);
++    const mk =
++      lk &&
++      Object.entries(lk.packages)
++        .filter(([, e]: any) => e.riftyShadowRecipe)
++        .map(([k]) => k);
++    let pl = '';
++    try {
++      pl = lk && String(planOf(lk).substitutions.length);
++    } catch (e: any) {
++      pl = 'THROWS ' + e.message + ' / ' + e.cause?.message;
++    }
++    console.log(
++      `   lock: marks ${mk} trace ${lk?.rifty?.shadowSubstitutions?.applied.length} keys ${lk && Object.keys(lk.packages)} plan ${pl}`,
++    );
++    console.log(
++      ` ${JSON.stringify(s.opts ?? {})} ${end}\n   nm: ${nm.sort().join(', ')}\n   said: ${[...said, ...heard.map((l) => 'console: ' + l)].map((l) => l.slice(0, 90)).join(' | ')}`,
++    );
++  }
++}
++const root = (f: object) => ({ 'package.json': J('app', f) });
++const I = { ignoreScripts: true };
++const dd = { 'd/package.json': J('d', S) };
++const an = { 'a/package.json': J('a', { dependencies: { d: 'file:../d' } }), ...dd };
++await go('L fresh u(optional): d scripted + esbuild', [
++  { write: { ...root({ optionalDependencies: { u: '1.0.0' } }), ...dd } },
++  {},
++  { opts: { frozenLockfile: true } },
++]);
++await go('L2 lock had marks', [
++  { write: { ...root({ optionalDependencies: { u: '1.0.0' } }), ...dd }, opts: I },
++  { rm: ['node_modules'] },
++  {},
++  { opts: { frozenLockfile: true } },
++  { opts: I },
++]);
++await go('L3 esbuild required too', [
++  {
++    write: {
++      ...root({ dependencies: { esbuild: '0.28.2' }, optionalDependencies: { u: '1.0.0' } }),
++      ...dd,
++    },
++  },
++  {},
++]);
++await go('L4 esbuild-wasm required', [
++  {
++    write: {
++      ...root({ dependencies: { 'esbuild-wasm': '0.28.2' }, optionalDependencies: { u: '1.0.0' } }),
++      ...dd,
++    },
++  },
++  {},
++]);
++for (const q of ['q', 'q2'])
++  await go('E4 ' + q, [
++    { write: { ...root({ optionalDependencies: { [q]: '1.0.0' } }), ...an } },
++    {},
++    { opts: { frozenLockfile: true } },
++  ]);
++await b.close();
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/r2-opus/r.mts b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r2-opus/r.mts
+new file mode 100644
+index 0000000000..31cbcd1df6
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r2-opus/r.mts
+@@ -0,0 +1,174 @@
++const R = process.cwd();
++const { RegistryClient, install } = await import(`${R}/packages/npm-client/src/index.ts`);
++const { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } = await import(
++  `${R}/packages/vfs/src/internal/index.ts`
++);
++const { npmBesideRifty } = await import(`${R}/tests/integration/fixtures/npm-beside-rifty.ts`);
++const F = (n: string) => `file:../../${n}`;
++const { readFileSync } = await import('node:fs');
++const { planShadowSubstitutionsFromLockfile: planOf } = await import(
++  `${R}/packages/npm-client/src/internal/shadow/planner.ts`
++);
++const W = readFileSync(
++  `${R}/tests/integration/fixtures/registry/esbuild-upstream/esbuild-wasm-0.28.2.tgz`,
++);
++const b = await npmBesideRifty(
++  {
++    'esbuild-wasm': { '0.28.2': { bin: { esbuild: 'bin/esbuild' } } },
++    esbuild: {
++      '0.28.2': { bin: { esbuild: 'bin/esbuild' }, scripts: { postinstall: 'node install.js' } },
++    },
++    u: { '1.0.0': { dependencies: { d: F('d'), esbuild: '0.28.2' } } },
++    q: { '1.0.0': { dependencies: { a: F('a'), m: '1.0.0' } } },
++    m: { '1.0.0': { dependencies: { d: F('d') } } },
++    q2: { '1.0.0': { dependencies: { a: F('a'), zz: '1.0.0' } } },
++    r1: { '1.0.0': { dependencies: { a: F('a'), m1: '1.0.0' } } },
++    m1: { '1.0.0': { dependencies: { n1: '1.0.0' } } },
++    n1: { '1.0.0': { dependencies: { d: F('d') } } },
++    r2: { '1.0.0': { dependencies: { a: F('a'), n1: '1.0.0' } } },
++    both: { '1.0.0': { dependencies: { c: F('c'), d: F('d') } } },
++    zz: { '1.0.0': { dependencies: { d: F('d') } } },
++    plain: { '1.0.0': {} },
++    onlya: { '1.0.0': {} },
++    x: { '1.0.0': {} },
++    multi: {
++      '1.0.0': { dependencies: { c: F('c') } },
++      '2.0.0': { dependencies: { c: F('c'), d: F('d') } },
++    },
++    carrier: { '1.0.0': { optionalDependencies: { d: F('d') } } },
++    d: { '1.0.0': {} },
++    p: { '1.0.0': { dependencies: { a: F('a'), d: F('d') } } },
++    zp: { '1.0.0': { dependencies: { a: F('a'), d: F('d') } } },
++    p1: { '1.0.0': { dependencies: { d: F('d'), x: '1.0.0' } } },
++    p2: { '1.0.0': { dependencies: { e: F('e'), x: '1.0.0' } } },
++  },
++  { 'esbuild-wasm@0.28.2': W },
++);
++const J = (name: string, f: object = {}) => JSON.stringify({ name, version: '1.0.0', ...f });
++const S = { scripts: { postinstall: 'echo hi' } };
++const heard: string[] = [];
++console.warn = (...a: any[]) => void heard.push(a.join(' '));
++type Step = {
++  write?: Record<string, string>;
++  links?: Record<string, string>;
++  rm?: string[];
++  opts?: object;
++};
++async function go(title: string, steps: Step[]) {
++  const m = createMemoryFs();
++  const vfs = new LinkResolvingVfs(m.vfs, new LinkResolvingFsSync(m.fsSync));
++  console.log(`\n## ${title}`);
++  for (const s of steps) {
++    for (const r of s.rm ?? []) await vfs.rm(`/w/project/${r}`, { recursive: true, force: true });
++    for (const [p, t] of Object.entries(s.write ?? {})) {
++      const at = `/w/project/${p}`;
++      await vfs.mkdir(at.replace(/\/[^/]+$/, ''), { recursive: true });
++      await vfs.writeFile(at, t);
++    }
++    for (const [p, t] of Object.entries(s.links ?? {})) {
++      const at = `/w/project/${p}`;
++      await vfs.mkdir(at.replace(/\/[^/]+$/, ''), { recursive: true });
++      await vfs.symlink(t, at);
++    }
++    const said: string[] = [];
++    heard.length = 0;
++    const end = await install({
++      vfs,
++      cwd: '/w/project',
++      registry: new RegistryClient({ baseUrl: b.origin, maxRetries: 0 }),
++      onWarning: (l: string) => void said.push(l),
++      ...s.opts,
++    }).then(
++      () => 'ok',
++      (e: Error) => 'REFUSED ' + e.message.slice(0, 110),
++    );
++    const nm: string[] = [];
++    const walk = async (at: string): Promise<void> => {
++      for (const e of await vfs.readdir(`/w/project/${at}`).catch(() => [])) {
++        const q = `${at}${e.name}`;
++        if (e.isSymbolicLink) nm.push(`${q} -> ${await vfs.readlink(`/w/project/${q}`)}`);
++        else if (e.isDirectory) await walk(q + '/');
++        else if (/node_modules\/[^.][^/]*\/package.json$/.test(q))
++          nm.push(q.replace('/package.json', ''));
++      }
++    };
++    await walk('');
++    const lk = await vfs.readFileText('/w/project/package-lock.json').then(JSON.parse, () => null);
++    const mk =
++      lk &&
++      Object.entries(lk.packages)
++        .filter(([, e]: any) => e.riftyShadowRecipe)
++        .map(([k]) => k);
++    let pl = '';
++    try {
++      pl = lk && String(planOf(lk).substitutions.length);
++    } catch (e: any) {
++      pl = 'THROWS ' + e.message + ' / ' + e.cause?.message;
++    }
++    console.log(
++      `   lock: marks ${mk} trace ${lk?.rifty?.shadowSubstitutions?.applied.length} keys ${lk && Object.keys(lk.packages)} plan ${pl}`,
++    );
++    console.log(
++      ` ${JSON.stringify(s.opts ?? {})} ${end}\n   nm: ${nm.sort().join(', ')}\n   said: ${[...said, ...heard.map((l) => 'console: ' + l)].map((l) => l.replace(/Not impl.*/, '')).join(' | ')}`,
++    );
++  }
++}
++const root = (f: object) => ({ 'package.json': J('app', f) });
++const I = { ignoreScripts: true };
++const dd = { 'd/package.json': J('d', S) };
++const an = { 'a/package.json': J('a', { dependencies: { d: 'file:../d' } }), ...dd };
++
++for (const q of ['r1', 'r2'])
++  await go('E5 ' + q, [
++    { write: { ...root({ optionalDependencies: { [q]: '1.0.0' } }), ...an } },
++    {},
++    { opts: { frozenLockfile: true } },
++  ]);
++await go('E6 dir a needs registry n1 -> d, and root opt r1', [
++  {
++    write: {
++      ...root({ optionalDependencies: { a: 'file:a', r1: '1.0.0' } }),
++      'a/package.json': J('a', { dependencies: { n1: '1.0.0' } }),
++      ...dd,
++    },
++  },
++  {},
++]);
++await go('S standing optional dir c asked ALSO by root as optional', [
++  {
++    write: { ...root({ optionalDependencies: { c: 'file:c' } }), 'c/package.json': J('c'), ...dd },
++  },
++  { write: root({ optionalDependencies: { c: 'file:c', both: '1.0.0' } }) },
++]);
++await go('S2 standing c, root moves it into d', [
++  { write: { ...root({ optionalDependencies: { c: 'file:c' } }), 'c/package.json': J('c') } },
++  {
++    write: {
++      ...root({ optionalDependencies: { d: 'file:d' } }),
++      'd/package.json': J('d', { ...S, dependencies: { c: 'file:../c' } }),
++    },
++  },
++]);
++await go('S3 standing chain a(no script)->c ; c standing; a gains script+removed link', [
++  {
++    write: {
++      ...root({ optionalDependencies: { a: 'file:a' } }),
++      'a/package.json': J('a', { dependencies: { c: 'file:../c' } }),
++      'c/package.json': J('c'),
++    },
++  },
++  {
++    rm: ['node_modules/a'],
++    write: { 'a/package.json': J('a', { ...S, dependencies: { c: 'file:../c' } }) },
++  },
++]);
++await go('S4 scripted d1 stands, asked with d2 new, d1 required-first order', [
++  { write: { ...root({ optionalDependencies: { d: 'file:d' } }), ...dd }, opts: I },
++  {
++    write: {
++      ...root({ optionalDependencies: { b: 'file:b', d: 'file:d' } }),
++      'b/package.json': J('b', S),
++    },
++  },
++]);
++await b.close();
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/r2-opus/s.mts b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r2-opus/s.mts
+new file mode 100644
+index 0000000000..32c2fd031f
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r2-opus/s.mts
+@@ -0,0 +1,153 @@
++const R = process.cwd();
++const { RegistryClient, install } = await import(`${R}/packages/npm-client/src/index.ts`);
++const { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } = await import(
++  `${R}/packages/vfs/src/internal/index.ts`
++);
++const { npmBesideRifty } = await import(`${R}/tests/integration/fixtures/npm-beside-rifty.ts`);
++const F = (n: string) => `file:../../${n}`;
++const { readFileSync } = await import('node:fs');
++const { planShadowSubstitutionsFromLockfile: planOf } = await import(
++  `${R}/packages/npm-client/src/internal/shadow/planner.ts`
++);
++const W = readFileSync(
++  `${R}/tests/integration/fixtures/registry/esbuild-upstream/esbuild-wasm-0.28.2.tgz`,
++);
++const b = await npmBesideRifty(
++  {
++    'esbuild-wasm': { '0.28.2': { bin: { esbuild: 'bin/esbuild' } } },
++    esbuild: {
++      '0.28.2': { bin: { esbuild: 'bin/esbuild' }, scripts: { postinstall: 'node install.js' } },
++    },
++    u: { '1.0.0': { dependencies: { d: F('d'), esbuild: '0.28.2' } } },
++    q: { '1.0.0': { dependencies: { a: F('a'), m: '1.0.0' } } },
++    m: { '1.0.0': { dependencies: { d: F('d') } } },
++    q2: { '1.0.0': { dependencies: { a: F('a'), zz: '1.0.0' } } },
++    r1: { '1.0.0': { dependencies: { a: F('a'), m1: '1.0.0' } } },
++    m1: { '1.0.0': { dependencies: { n1: '1.0.0' } } },
++    n1: { '1.0.0': { dependencies: { d: F('d') } } },
++    r2: { '1.0.0': { dependencies: { a: F('a'), n1: '1.0.0' } } },
++    both: { '1.0.0': { dependencies: { c: F('c'), d: F('d') } } },
++    k1: { '1.0.0': { dependencies: { a: F('a'), n1: '1.0.0' } } },
++    zz: { '1.0.0': { dependencies: { d: F('d') } } },
++    plain: { '1.0.0': {} },
++    onlya: { '1.0.0': {} },
++    x: { '1.0.0': {}, '2.0.0': {} },
++    multi: {
++      '1.0.0': { dependencies: { c: F('c') } },
++      '2.0.0': { dependencies: { c: F('c'), d: F('d') } },
++    },
++    carrier: { '1.0.0': { optionalDependencies: { d: F('d') } } },
++    d: { '1.0.0': {} },
++    p: { '1.0.0': { dependencies: { a: F('a'), d: F('d') } } },
++    zp: { '1.0.0': { dependencies: { a: F('a'), d: F('d') } } },
++    p1: { '1.0.0': { dependencies: { d: F('d'), x: '1.0.0' } } },
++    p2: { '1.0.0': { dependencies: { e: F('e'), x: '1.0.0' } } },
++  },
++  { 'esbuild-wasm@0.28.2': W },
++);
++const J = (name: string, f: object = {}) => JSON.stringify({ name, version: '1.0.0', ...f });
++const S = { scripts: { postinstall: 'echo hi' } };
++const heard: string[] = [];
++console.warn = (...a: any[]) => void heard.push(a.join(' '));
++type Step = {
++  write?: Record<string, string>;
++  links?: Record<string, string>;
++  rm?: string[];
++  opts?: object;
++};
++async function go(title: string, steps: Step[]) {
++  const m = createMemoryFs();
++  const vfs = new LinkResolvingVfs(m.vfs, new LinkResolvingFsSync(m.fsSync));
++  console.log(`\n## ${title}`);
++  for (const s of steps) {
++    for (const r of s.rm ?? []) await vfs.rm(`/w/project/${r}`, { recursive: true, force: true });
++    for (const [p, t] of Object.entries(s.write ?? {})) {
++      const at = `/w/project/${p}`;
++      await vfs.mkdir(at.replace(/\/[^/]+$/, ''), { recursive: true });
++      await vfs.writeFile(at, t);
++    }
++    for (const [p, t] of Object.entries(s.links ?? {})) {
++      const at = `/w/project/${p}`;
++      await vfs.mkdir(at.replace(/\/[^/]+$/, ''), { recursive: true });
++      await vfs.symlink(t, at);
++    }
++    const said: string[] = [];
++    heard.length = 0;
++    const end = await install({
++      vfs,
++      cwd: '/w/project',
++      registry: new RegistryClient({ baseUrl: b.origin, maxRetries: 0 }),
++      onWarning: (l: string) => void said.push(l),
++      ...s.opts,
++    }).then(
++      () => 'ok',
++      (e: Error) => 'REFUSED ' + e.message.slice(0, 110),
++    );
++    const nm: string[] = [];
++    const walk = async (at: string): Promise<void> => {
++      for (const e of await vfs.readdir(`/w/project/${at}`).catch(() => [])) {
++        const q = `${at}${e.name}`;
++        if (e.isSymbolicLink) nm.push(`${q} -> ${await vfs.readlink(`/w/project/${q}`)}`);
++        else if (e.isDirectory) await walk(q + '/');
++        else if (/node_modules\/[^.][^/]*\/package.json$/.test(q))
++          nm.push(q.replace('/package.json', ''));
++      }
++    };
++    await walk('');
++    const lk = await vfs.readFileText('/w/project/package-lock.json').then(JSON.parse, () => null);
++    const mk =
++      lk &&
++      Object.entries(lk.packages)
++        .filter(([, e]: any) => e.riftyShadowRecipe)
++        .map(([k]) => k);
++    let pl = '';
++    try {
++      pl = lk && String(planOf(lk).substitutions.length);
++    } catch (e: any) {
++      pl = 'THROWS ' + e.message + ' / ' + e.cause?.message;
++    }
++    console.log(
++      `   lock: marks ${mk} trace ${lk?.rifty?.shadowSubstitutions?.applied.length} keys ${lk && Object.keys(lk.packages)} plan ${pl}`,
++    );
++    console.log(
++      ` ${JSON.stringify(s.opts ?? {})} ${end}\n   nm: ${nm.sort().join(', ')}\n   said: ${[...said, ...heard.map((l) => 'console: ' + l)].map((l) => l.replace(/Not impl.*/, '')).join(' | ')}`,
++    );
++  }
++}
++const root = (f: object) => ({ 'package.json': J('app', f) });
++const I = { ignoreScripts: true };
++const dd = { 'd/package.json': J('d', S) };
++const an = { 'a/package.json': J('a', { dependencies: { d: 'file:../d' } }), ...dd };
++
++const a2 = { 'a/package.json': J('a', { dependencies: { n1: '1.0.0' } }), ...dd };
++await go('E7 opt k1 needs n1 and dir a; a needs n1 -> d', [
++  { write: { ...root({ optionalDependencies: { k1: '1.0.0' } }), ...a2 } },
++  {},
++  { opts: { frozenLockfile: true } },
++]);
++await go('P1 refusal after the warning: user link below member', [
++  {
++    write: {
++      ...root({
++        workspaces: ['w'],
++        dependencies: { x: '1.0.0' },
++        optionalDependencies: { d: 'file:d' },
++      }),
++      'w/package.json': J('w', { dependencies: { x: '2.0.0' } }),
++      ...dd,
++      'mine/package.json': J('x'),
++    },
++    links: { 'w/node_modules/x': '../../mine' },
++  },
++]);
++await go('P2 assertPortablePaths refuses', [
++  {
++    write: { ...root({ optionalDependencies: { d: 'file:d' } }), ...dd },
++    opts: {
++      assertPortablePaths() {
++        throw new Error('portable');
++      },
++    },
++  },
++]);
++await b.close();
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-neon/probe.mts b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-neon/probe.mts
+new file mode 100644
+index 0000000000..68b3354807
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-neon/probe.mts
+@@ -0,0 +1,340 @@
++import { posix } from 'node:path';
++const R = process.cwd();
++const { RegistryClient, install } = await import(`${R}/packages/npm-client/src/index.ts`);
++const { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } = await import(
++  `${R}/packages/vfs/src/internal/index.ts`
++);
++const { npmBesideRifty } = await import(`${R}/tests/integration/fixtures/npm-beside-rifty.ts`);
++
++const J = (name: string, f: object = {}) => JSON.stringify({ name, version: '1.0.0', ...f });
++const ran = (ev = 'postinstall') => ({ scripts: { [ev]: `echo ${ev}` } });
++const one = (f: object = {}) => ({ '1.0.0': f });
++
++const PUBLISHED = {
++  plain: one({}),
++  plain2: one({ dependencies: { onlyd: '1.0.0' } }),
++  onlyd: { '1.0.0': {}, '2.0.0': {} },
++  'needs-d': one({ dependencies: { d: 'file:../../d' } }),
++  'needs-d-onlyd': one({ dependencies: { d: 'file:../../d', onlyd: '1.0.0' } }),
++  'r-opt-q': one({ dependencies: { d: 'file:../../d' }, optionalDependencies: { q: '1.0.0' } }),
++  q: one({ dependencies: { a: 'file:../../a' } }),
++  'p-needs-bz': one({ dependencies: { b: 'file:../../b', z: 'file:../../z' } }),
++  p1: one({ dependencies: { b: 'file:../../b', onlyd: '1.0.0' } }),
++  p2: one({ dependencies: { z: 'file:../../z', onlyd: '1.0.0' } }),
++  'x-opt-y': one({ dependencies: { d: 'file:../../d' }, optionalDependencies: { y: '1.0.0' } }),
++  y: one({ dependencies: { d: 'file:../../d' } }),
++};
++
++const beside = await npmBesideRifty(PUBLISHED);
++
++async function makeVfs(files: Record<string, string>, links: Record<string, string> = {}) {
++  const m = createMemoryFs();
++  const vfs = new LinkResolvingVfs(m.vfs, new LinkResolvingFsSync(m.fsSync));
++  for (const [p, t] of Object.entries(files)) {
++    const at = `/project/${p}`;
++    await vfs.mkdir(posix.dirname(at), { recursive: true });
++    await vfs.writeFile(at, t);
++  }
++  for (const [p, target] of Object.entries(links)) {
++    const at = `/project/${p}`;
++    await vfs.mkdir(posix.dirname(at), { recursive: true });
++    await vfs.symlink(target, at);
++  }
++  const dump = async () => {
++    const outFiles: string[] = [];
++    const outLinks: Record<string, string> = {};
++    const walk = async (rel: string): Promise<void> => {
++      for (const e of await vfs.readdir(`/project/${rel}`)) {
++        const p = rel ? `${rel}/${e.name}` : e.name;
++        if (e.isSymbolicLink) outLinks[p] = await vfs.readlink(`/project/${p}`);
++        else if (e.isDirectory) await walk(p);
++        else outFiles.push(p);
++      }
++    };
++    await walk('');
++    return {
++      nm: outFiles.filter((f) => f.includes('node_modules/') && f.endsWith('/package.json')).sort(),
++      links: outLinks,
++    };
++  };
++  return { vfs, dump };
++}
++
++async function runInstall(vfs: any, opts: Record<string, unknown> = {}) {
++  const warnings: string[] = [];
++  const res = await install({
++    vfs,
++    cwd: '/project',
++    registry: new RegistryClient({ baseUrl: beside.origin, maxRetries: 0 }),
++    onWarning: (l: string) => void warnings.push(l),
++    ...opts,
++  }).then(
++    () => ({ ok: true as const }),
++    (e: Error) => ({ ok: false as const, err: e.message }),
++  );
++  return { ...res, warnings };
++}
++
++try {
++  // === 1. Key rename (d -> e) when node_modules/d stands from prior install ===
++  {
++    const { vfs, dump } = await makeVfs({
++      'package.json': J('app', {
++        dependencies: { plain: '1.0.0' },
++        optionalDependencies: { d: 'file:d' },
++      }),
++      'd/package.json': J('d', ran()),
++    });
++    await runInstall(vfs, { ignoreScripts: true });
++    const before = await dump();
++    await vfs.writeFile(
++      '/project/package.json',
++      J('app', { dependencies: { plain: '1.0.0' }, optionalDependencies: { e: 'file:d' } }),
++    );
++    const r = await runInstall(vfs);
++    const after = await dump();
++    console.log('1. key rename d->e:', { beforeLinks: before.links, r, afterLinks: after.links });
++  }
++
++  // === 2. Workspace unhoist: w has opt d hoisted at node_modules/d, then root adds d: file:c ===
++  {
++    const { vfs, dump } = await makeVfs({
++      'package.json': J('app', { workspaces: ['w'], dependencies: { plain: '1.0.0' } }),
++      'w/package.json': J('w', { optionalDependencies: { d: 'file:../d' } }),
++      'd/package.json': J('d', ran()),
++      'c/package.json': J('c', {}),
++    });
++    await runInstall(vfs, { ignoreScripts: true });
++    const before = await dump();
++    await vfs.writeFile(
++      '/project/package.json',
++      J('app', { workspaces: ['w'], dependencies: { plain: '1.0.0', d: 'file:c' } }),
++    );
++    const r = await runInstall(vfs);
++    const after = await dump();
++    console.log('2. workspace unhoist d:', {
++      beforeLinks: before.links,
++      r,
++      afterLinks: after.links,
++    });
++  }
++
++  // === 3. Bundled dep inside optional dir a -> d (fresh install!) ===
++  {
++    const { vfs, dump } = await makeVfs({
++      'package.json': J('app', {
++        dependencies: { plain: '1.0.0' },
++        optionalDependencies: { a: 'file:a' },
++      }),
++      'a/package.json': J('a', {
++        dependencies: { d: 'file:../d', inb: '1.0.0' },
++        bundleDependencies: ['inb'],
++      }),
++      'a/node_modules/inb/package.json': J('inb', {}),
++      'd/package.json': J('d', ran()),
++    });
++    const r = await runInstall(vfs);
++    const after = await dump();
++    console.log('3. bundled dep in opt dir a -> d (fresh install):', { r, after });
++  }
++
++  // === 4. Nested dep inside optional dir a/node_modules/onlyd (root has onlyd@2, a has onlyd@1 + d) ===
++  {
++    const { vfs, dump } = await makeVfs({
++      'package.json': J('app', {
++        dependencies: { onlyd: '2.0.0' },
++        optionalDependencies: { a: 'file:a' },
++      }),
++      'a/package.json': J('a', { dependencies: { d: 'file:../d', onlyd: '1.0.0' } }),
++      'd/package.json': J('d', ran()),
++    });
++    const r1 = await runInstall(vfs);
++    const d1 = await dump();
++    const r2 = await runInstall(vfs);
++    console.log('4. a has nested onlyd@1 + d (fresh then repeat):', { r1, d1, r2 });
++  }
++
++  // === 5. Pre-existing a/node_modules/onlyd (e.g. user ran npm install in a, or leftover) + fresh root install ===
++  {
++    const { vfs, dump } = await makeVfs({
++      'package.json': J('app', {
++        dependencies: { onlyd: '2.0.0' },
++        optionalDependencies: { a: 'file:a' },
++      }),
++      'a/package.json': J('a', { dependencies: { d: 'file:../d', onlyd: '1.0.0' } }),
++      'a/node_modules/onlyd/package.json': J('onlyd', {}),
++      'd/package.json': J('d', ran()),
++    });
++    const r = await runInstall(vfs);
++    console.log('5. pre-existing a/node_modules/onlyd + a -> d:', { r });
++  }
++
++  // === 6. onlyd installed by plain2; remove plain2, add opt needs-d-onlyd -> d (never installed!) ===
++  {
++    const { vfs, dump } = await makeVfs({
++      'package.json': J('app', { dependencies: { plain2: '1.0.0' } }),
++      'd/package.json': J('d', ran()),
++    });
++    await runInstall(vfs);
++    const before = await dump();
++    await vfs.writeFile(
++      '/project/package.json',
++      J('app', {
++        dependencies: { plain: '1.0.0' },
++        optionalDependencies: { 'needs-d-onlyd': '1.0.0' },
++      }),
++    );
++    const r = await runInstall(vfs);
++    console.log('6. remove plain2 (leaves onlyd) + add opt needs-d-onlyd:', {
++      beforeNm: before.nm,
++      r,
++    });
++  }
++
++  // === 7. optionalAskers: a (scripted) -> b (no script) -> d (scripted) ===
++  {
++    const { vfs, dump } = await makeVfs({
++      'package.json': J('app', {
++        dependencies: { plain: '1.0.0' },
++        optionalDependencies: { a: 'file:a' },
++      }),
++      'a/package.json': J('a', { ...ran(), dependencies: { b: 'file:../b' } }),
++      'b/package.json': J('b', { dependencies: { d: 'file:../d' } }),
++      'd/package.json': J('d', ran()),
++    });
++    const r = await runInstall(vfs);
++    const after = await dump();
++    console.log('7. a(script)->b(no)->d(script):', { r, after });
++  }
++
++  // === 8. optionalAskers: r (opt reg) -> d(script) & r --opt--> q -> a(no script) -> d(script) ===
++  {
++    const { vfs, dump } = await makeVfs({
++      'package.json': J('app', {
++        dependencies: { plain: '1.0.0' },
++        optionalDependencies: { 'r-opt-q': '1.0.0' },
++      }),
++      'a/package.json': J('a', { dependencies: { d: 'file:../d' } }),
++      'd/package.json': J('d', ran()),
++    });
++    const r = await runInstall(vfs);
++    const after = await dump();
++    console.log('8. r-opt-q -> d & opt q -> a -> d:', { r, after });
++  }
++
++  // === 9. optionalAskers: x-opt-y -> d & opt y -> d ===
++  {
++    const { vfs, dump } = await makeVfs({
++      'package.json': J('app', {
++        dependencies: { plain: '1.0.0' },
++        optionalDependencies: { 'x-opt-y': '1.0.0' },
++      }),
++      'd/package.json': J('d', ran()),
++    });
++    const r = await runInstall(vfs);
++    const after = await dump();
++    console.log('9. x-opt-y -> d & opt y -> d:', { r, after });
++  }
++
++  // === 10. Two scripted dirs p1->(b,onlyd), p2->(z,onlyd), node_modules/onlyd on disk ===
++  {
++    const { vfs } = await makeVfs({
++      'package.json': J('app', { optionalDependencies: { p1: '1.0.0', p2: '1.0.0' } }),
++      'b/package.json': J('b', ran()),
++      'z/package.json': J('z', ran()),
++      'node_modules/onlyd/package.json': J('onlyd', {}),
++    });
++    const r = await runInstall(vfs);
++    console.log('10. p1->(b,onlyd) p2->(z,onlyd), onlyd on disk:', { r });
++  }
++
++  // === 11. p-needs-bz (opt reg) -> b(script), z(script); node_modules/z on disk ===
++  {
++    const { vfs } = await makeVfs(
++      {
++        'package.json': J('app', { optionalDependencies: { 'p-needs-bz': '1.0.0' } }),
++        'b/package.json': J('b', ran()),
++        'z/package.json': J('z', ran()),
++      },
++      { 'node_modules/z': '../z' },
++    );
++    const r = await runInstall(vfs);
++    console.log('11. p-needs-bz, z on disk:', { r });
++  }
++
++  // === 12. foreignTree without replacesTree ===
++  {
++    const { vfs, dump } = await makeVfs({
++      'package.json': J('app', {
++        dependencies: { plain: '1.0.0' },
++        optionalDependencies: { d: 'file:d' },
++      }),
++      'd/package.json': J('d', ran()),
++    });
++    await runInstall(vfs, { ignoreScripts: true });
++    const r = await runInstall(vfs, { foreignTree: true });
++    const after = await dump();
++    console.log('12. foreignTree without replacesTree:', { r, afterLinks: after.links });
++  }
++
++  // === 13. replacesTree without foreignTree (d on disk) ===
++  {
++    const { vfs, dump } = await makeVfs({
++      'package.json': J('app', {
++        dependencies: { plain: '1.0.0' },
++        optionalDependencies: { d: 'file:d' },
++      }),
++      'd/package.json': J('d', ran()),
++    });
++    await runInstall(vfs, { ignoreScripts: true });
++    const r = await runInstall(vfs, { replacesTree: true });
++    const after = await dump();
++    console.log('13. replacesTree without foreignTree (d on disk):', {
++      r,
++      afterLinks: after.links,
++    });
++  }
++
++  // === 14. npm ci (frozenLockfile) when d is NOT on disk, vs when d IS on disk ===
++  {
++    const { vfs, dump } = await makeVfs({
++      'package.json': J('app', {
++        dependencies: { plain: '1.0.0' },
++        optionalDependencies: { d: 'file:d' },
++      }),
++      'd/package.json': J('d', ran()),
++    });
++    await runInstall(vfs, { ignoreScripts: true });
++    const rWithD = await runInstall(vfs, { frozenLockfile: true });
++    const afterWithD = await dump();
++    await vfs.rm('/project/node_modules/d');
++    const rWithoutD = await runInstall(vfs, { frozenLockfile: true });
++    const afterWithoutD = await dump();
++    console.log('14. npm ci with d vs without d:', {
++      rWithD,
++      afterWithDLinks: afterWithD.links,
++      rWithoutD,
++      afterWithoutD,
++    });
++  }
++
++  // === 15. Optional dir a (scripted) with bundled dep a/node_modules/inb ===
++  {
++    const { vfs, dump } = await makeVfs({
++      'package.json': J('app', {
++        dependencies: { plain: '1.0.0' },
++        optionalDependencies: { a: 'file:a' },
++      }),
++      'a/package.json': J('a', {
++        ...ran(),
++        dependencies: { inb: '1.0.0' },
++        bundleDependencies: ['inb'],
++      }),
++      'a/node_modules/inb/package.json': J('inb', {}),
++    });
++    const r = await runInstall(vfs);
++    console.log('15. scripted opt dir a with bundled a/node_modules/inb:', { r });
++  }
++} finally {
++  await beside.close();
++}
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-opus/p-head.txt b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-opus/p-head.txt
+new file mode 100644
+index 0000000000..746a2ad239
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-opus/p-head.txt
+@@ -0,0 +1,124 @@
++
++## B root d of carrier; project asks registry d
++ {"ignoreScripts":true} ok
++   nm: node_modules/carrier, node_modules/d -> ../d
++   said: 
++   npm exit 0: node_modules/carrier/package.json, node_modules/d
++ {} REFUSED Not implemented: npm-client.lifecycle.postinstall (d has an install script ("postinstall"); --ignore-scripts i
++   nm: node_modules/carrier, node_modules/d -> ../d
++   said: 
++   npm exit 0: node_modules/carrier/package.json, node_modules/d
++
++## B2 key renamed d->e
++ {"ignoreScripts":true} ok
++   nm: node_modules/d -> ../d
++   said: 
++   npm exit 0: node_modules/d
++ {} ok
++   nm: 
++   said: optional e is left out: 
++   npm exit 0: node_modules/e
++
++## B2ci rename, replacesTree
++ {"ignoreScripts":true} ok
++   nm: node_modules/d -> ../d
++   said: 
++ {"replacesTree":true} ok
++   nm: node_modules/d -> ../d
++   said: optional e is left out: 
++
++## M member w d moves from root to w/node_modules
++ {"ignoreScripts":true} ok
++   nm: node_modules/d -> ../d, node_modules/w -> ../w
++   said: 
++   npm exit 0: node_modules/d, node_modules/w
++ {} REFUSED Not implemented: npm-client.lifecycle.postinstall (d has an install script ("postinstall"); --ignore-scripts i
++   nm: node_modules/d -> ../d, node_modules/w -> ../w
++   said: 
++   npm exit 0: node_modules/d, node_modules/w
++
++## M2 back: d in w/node_modules, project drops its own d
++ {"ignoreScripts":true} ok
++   nm: node_modules/d -> ../d, node_modules/w -> ../w
++   said: 
++ {} REFUSED Not implemented: npm-client.lifecycle.postinstall (d has an install script ("postinstall"); --ignore-scripts i
++   nm: node_modules/d -> ../d, node_modules/w -> ../w
++   said: 
++ {} REFUSED Not implemented: npm-client.lifecycle.postinstall (d has an install script ("postinstall"); --ignore-scripts i
++   nm: node_modules/d -> ../d, node_modules/w -> ../w
++   said: 
++
++## U uninstall of d registry
++ {"ignoreScripts":true} ok
++   nm: node_modules/d -> ../d, node_modules/plain, node_modules/w -> ../w
++   said: 
++ {"uninstall":["d"]} REFUSED Not implemented: npm-client.lifecycle.postinstall (d has an install script ("postinstall"); --ignore-scripts i
++   nm: node_modules/d -> ../d, node_modules/plain, node_modules/w -> ../w
++   said: 
++
++## A a has own node_modules/onlya (user npm install in a)
++ {} ok
++   nm: a/node_modules/onlya, a/node_modules/onlya/mine, node_modules/a -> ../a
++   said: what optional a needs is left out: 
++
++## A2 d has own node_modules/onlya
++ {} ok
++   nm: d/node_modules/onlya, d/node_modules/onlya/mine, node_modules/onlya
++   said: optional d is left out: 
++   npm exit 0: node_modules/d, node_modules/onlya/package.json
++ {} ok
++   nm: d/node_modules/onlya, d/node_modules/onlya/mine, node_modules/onlya
++   said: optional d is left out: 
++   npm exit 0: node_modules/d, node_modules/onlya/package.json
++
++## A3 a/onlya: root has other version, twice
++ {} ok
++   nm: node_modules/a -> ../a, node_modules/onlya
++   said: what optional a needs is left out: 
++   npm exit 0: node_modules/a, node_modules/d, node_modules/onlya/package.json
++ {} ok
++   nm: node_modules/a -> ../a, node_modules/onlya
++   said: what optional a needs is left out: 
++   npm exit 0: node_modules/a, node_modules/d, node_modules/onlya/package.json
++ {"frozenLockfile":true} ok
++   nm: node_modules/a -> ../a, node_modules/onlya
++   said: what optional a needs is left out: 
++   npm exit 0: node_modules/a, node_modules/d, node_modules/onlya/package.json
++ {} ok
++   nm: node_modules/a -> ../a, node_modules/onlya
++   said: what optional a needs is left out: 
++   npm exit 0: node_modules/a, node_modules/d, node_modules/onlya/package.json
++
++## F foreign: w/node_modules/d stands
++ {"ignoreScripts":true} ok
++   nm: node_modules/d -> ../d, node_modules/w -> ../w
++   said: 
++ {"foreignTree":true,"replacesTree":true} REFUSED Not implemented: npm-client.lifecycle.postinstall (d has an install script ("postinstall"); --ignore-scripts i
++   nm: node_modules/d -> ../d, node_modules/w -> ../w
++   said: 
++
++## N pc needs d, optional c; c needs d
++ {} ok
++   nm: 
++   said: optional pc is left out:  | what optional c needs is left out: 
++ {} ok
++   nm: 
++   said: optional pc is left out:  | what optional c needs is left out: 
++
++## N2 pz needs d and c; c needs d
++ {} ok
++   nm: 
++   said: optional pz is left out: 
++
++## N3 opt dir a: optional c, needs d; c needs d
++ {} ok
++   nm: node_modules/a -> ../a
++   said: what optional a needs is left out:  | what optional c needs is left out: 
++ {} ok
++   nm: node_modules/a -> ../a
++   said: what optional a needs is left out:  | what optional c needs is left out: 
++
++## O broken rest: dangling node_modules/d
++ {} REFUSED Not implemented: npm-client.lifecycle.postinstall (d has an install script ("postinstall"); --ignore-scripts i
++   nm: node_modules/d -> ../gone
++   said: 
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-opus/p.mts b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-opus/p.mts
+new file mode 100644
+index 0000000000..c6f28f9f83
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-opus/p.mts
+@@ -0,0 +1,236 @@
++const R = process.cwd();
++const { RegistryClient, install } = await import(`${R}/packages/npm-client/src/index.ts`);
++const { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } = await import(
++  `${R}/packages/vfs/src/internal/index.ts`
++);
++const { npmBesideRifty } = await import(`${R}/tests/integration/fixtures/npm-beside-rifty.ts`);
++const F = (n: string) => `file:../../${n}`;
++const b = await npmBesideRifty({
++  plain: { '1.0.0': {} },
++  onlya: { '1.0.0': {}, '2.0.0': {} },
++  d: { '1.0.0': {} },
++  carrier: { '1.0.0': { optionalDependencies: { d: F('d') } } },
++  pc: { '1.0.0': { dependencies: { d: F('d') }, optionalDependencies: { c: F('c') } } },
++  pz: { '1.0.0': { dependencies: { d: F('d'), c: F('c') } } },
++});
++const J = (name: string, f: object = {}) => JSON.stringify({ name, version: '1.0.0', ...f });
++const S = { scripts: { postinstall: 'echo hi' } };
++const heard: string[] = [];
++console.warn = (...a: any[]) => void heard.push(a.join(' '));
++type Step = {
++  write?: Record<string, string>;
++  links?: Record<string, string>;
++  rm?: string[];
++  opts?: object;
++};
++async function go(title: string, steps: Step[], npmToo = false) {
++  const m = createMemoryFs();
++  const vfs = new LinkResolvingVfs(m.vfs, new LinkResolvingFsSync(m.fsSync));
++  console.log(`\n## ${title}`);
++  const np = npmToo ? await b.npmProject() : null;
++  for (const s of steps) {
++    for (const r of s.rm ?? []) await vfs.rm(`/w/project/${r}`, { recursive: true, force: true });
++    for (const [p, t] of Object.entries(s.write ?? {})) {
++      const at = `/w/project/${p}`;
++      await vfs.mkdir(at.replace(/\/[^/]+$/, ''), { recursive: true });
++      await vfs.writeFile(at, t);
++    }
++    for (const [p, t] of Object.entries(s.links ?? {})) {
++      const at = `/w/project/${p}`;
++      await vfs.mkdir(at.replace(/\/[^/]+$/, ''), { recursive: true });
++      await vfs.symlink(t, at);
++    }
++    const said: string[] = [];
++    heard.length = 0;
++    const end = await install({
++      vfs,
++      cwd: '/w/project',
++      registry: new RegistryClient({ baseUrl: b.origin, maxRetries: 0 }),
++      onWarning: (l: string) => void said.push(l),
++      ...s.opts,
++    }).then(
++      () => 'ok',
++      (e: Error) => 'REFUSED ' + e.message.slice(0, 110),
++    );
++    const nm: string[] = [];
++    const walk = async (at: string): Promise<void> => {
++      for (const e of await vfs.readdir(`/w/project/${at}`).catch(() => [])) {
++        const q = `${at}${e.name}`;
++        if (e.isSymbolicLink) nm.push(`${q} -> ${await vfs.readlink(`/w/project/${q}`)}`);
++        else if (e.isDirectory) await walk(q + '/');
++        else if (/node_modules\/[^.][^/]*\/(package.json|mine)$/.test(q))
++          nm.push(q.replace('/package.json', ''));
++      }
++    };
++    await walk('');
++    console.log(
++      ` ${JSON.stringify(s.opts ?? {})} ${end}\n   nm: ${nm.sort().join(', ')}\n   said: ${[...said, ...heard.map((l) => 'console: ' + l)].map((l) => l.replace(/Not impl.*/, '')).join(' | ')}`,
++    );
++    if (np) {
++      await np.write(s.write ?? {});
++      const r = await np.run('npm install');
++      console.log(
++        `   npm exit ${r.code}: ${Object.keys(r.installed)
++          .filter((p) => /node_modules\/[^.\/]+(\/package.json)?$/.test(p))
++          .join(', ')}`,
++      );
++    }
++  }
++}
++const root = (f: object) => ({ 'package.json': J('app', f) });
++const I = { ignoreScripts: true };
++const dd = { 'd/package.json': J('d', S) };
++await go(
++  'B root d of carrier; project asks registry d',
++  [
++    { write: { ...root({ dependencies: { carrier: '1.0.0' } }), ...dd }, opts: I },
++    { write: root({ dependencies: { carrier: '1.0.0', d: '1.0.0' } }) },
++  ],
++  true,
++);
++await go(
++  'B2 key renamed d->e',
++  [
++    { write: { ...root({ optionalDependencies: { d: 'file:d' } }), ...dd }, opts: I },
++    { write: root({ optionalDependencies: { e: 'file:d' } }) },
++  ],
++  true,
++);
++await go('B2ci rename, replacesTree', [
++  { write: { ...root({ optionalDependencies: { d: 'file:d' } }), ...dd }, opts: I },
++  { write: root({ optionalDependencies: { e: 'file:d' } }), opts: { replacesTree: true } },
++]);
++await go(
++  'M member w d moves from root to w/node_modules',
++  [
++    {
++      write: {
++        ...root({ workspaces: ['w'] }),
++        'w/package.json': J('w', { optionalDependencies: { d: 'file:../d' } }),
++        ...dd,
++      },
++      opts: I,
++    },
++    { write: root({ workspaces: ['w'], dependencies: { d: '1.0.0' } }) },
++  ],
++  true,
++);
++await go('M2 back: d in w/node_modules, project drops its own d', [
++  {
++    write: {
++      ...root({ workspaces: ['w'], dependencies: { d: '1.0.0' } }),
++      'w/package.json': J('w', { optionalDependencies: { d: 'file:../d' } }),
++      ...dd,
++    },
++    opts: I,
++  },
++  { write: root({ workspaces: ['w'] }) },
++  { rm: ['package-lock.json'] },
++]);
++await go('U uninstall of d registry', [
++  {
++    write: {
++      ...root({ workspaces: ['w'], dependencies: { d: '1.0.0', plain: '1.0.0' } }),
++      'w/package.json': J('w', { optionalDependencies: { d: 'file:../d' } }),
++      ...dd,
++    },
++    opts: I,
++  },
++  {
++    write: root({ workspaces: ['w'], dependencies: { plain: '1.0.0' } }),
++    opts: { uninstall: ['d'] },
++  },
++]);
++await go('A a has own node_modules/onlya (user npm install in a)', [
++  {
++    write: {
++      ...root({ optionalDependencies: { a: 'file:a' } }),
++      'a/package.json': J('a', { dependencies: { onlya: '1.0.0', d: 'file:../d' } }),
++      'a/node_modules/onlya/package.json': J('onlya'),
++      'a/node_modules/onlya/mine': 'x',
++      ...dd,
++    },
++  },
++]);
++await go(
++  'A2 d has own node_modules/onlya',
++  [
++    {
++      write: {
++        ...root({ optionalDependencies: { d: 'file:d' } }),
++        'd/package.json': J('d', { ...S, dependencies: { onlya: '1.0.0' } }),
++        'd/node_modules/onlya/package.json': J('onlya'),
++        'd/node_modules/onlya/mine': 'x',
++      },
++    },
++    {},
++  ],
++  true,
++);
++await go(
++  'A3 a/onlya: root has other version, twice',
++  [
++    {
++      write: {
++        ...root({ dependencies: { onlya: '2.0.0' }, optionalDependencies: { a: 'file:a' } }),
++        'a/package.json': J('a', { dependencies: { onlya: '1.0.0', d: 'file:../d' } }),
++        ...dd,
++      },
++    },
++    {},
++    { opts: { frozenLockfile: true } },
++    {},
++  ],
++  true,
++);
++await go('F foreign: w/node_modules/d stands', [
++  {
++    write: {
++      ...root({ workspaces: ['w'], dependencies: { d: '1.0.0' } }),
++      'w/package.json': J('w', { optionalDependencies: { d: 'file:../d' } }),
++      ...dd,
++    },
++    opts: I,
++  },
++  { opts: { foreignTree: true, replacesTree: true } },
++]);
++await go('N pc needs d, optional c; c needs d', [
++  {
++    write: {
++      ...root({ optionalDependencies: { pc: '1.0.0' } }),
++      'c/package.json': J('c', { dependencies: { d: 'file:../d' } }),
++      ...dd,
++    },
++  },
++  {},
++]);
++await go('N2 pz needs d and c; c needs d', [
++  {
++    write: {
++      ...root({ optionalDependencies: { pz: '1.0.0' } }),
++      'c/package.json': J('c', { dependencies: { d: 'file:../d' } }),
++      ...dd,
++    },
++  },
++]);
++await go('N3 opt dir a: optional c, needs d; c needs d', [
++  {
++    write: {
++      ...root({ optionalDependencies: { a: 'file:a' } }),
++      'a/package.json': J('a', {
++        dependencies: { d: 'file:../d' },
++        optionalDependencies: { c: 'file:../c' },
++      }),
++      'c/package.json': J('c', { dependencies: { d: 'file:../d' } }),
++      ...dd,
++    },
++  },
++  {},
++]);
++await go('O broken rest: dangling node_modules/d', [
++  {
++    write: { ...root({ optionalDependencies: { d: 'file:d' } }), ...dd },
++    links: { 'node_modules/d': '../gone' },
++  },
++]);
++await b.close();
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-opus/q-head.txt b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-opus/q-head.txt
+new file mode 100644
+index 0000000000..48b726c1a8
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-opus/q-head.txt
+@@ -0,0 +1,83 @@
++
++## M member has d at root; project adds registry d@2
++ {"ignoreScripts":true} ok
++   nm: node_modules/d -> ../d, node_modules/w -> ../w
++   said: 
++   npm exit 0: node_modules/d, node_modules/w
++ {} ok
++   nm: node_modules/d, node_modules/w -> ../w
++   said: optional d is left out: 
++   npm exit 0: node_modules/d/package.json, node_modules/w
++ {} ok
++   nm: node_modules/d, node_modules/w -> ../w
++   said: optional d is left out: 
++   npm exit 0: node_modules/d/package.json, node_modules/w
++
++## M ci-like replacesTree
++ {"ignoreScripts":true} ok
++   nm: node_modules/d -> ../d, node_modules/w -> ../w
++   said: 
++ {"replacesTree":true} ok
++   nm: node_modules/d -> ../d, node_modules/w -> ../w
++   said: optional d is left out: 
++
++## M with update named d
++ {"ignoreScripts":true} ok
++   nm: node_modules/d -> ../d, node_modules/w -> ../w
++   said: 
++ {"updateNames":["d"]} ok
++   nm: node_modules/d, node_modules/w -> ../w
++   said: optional d is left out: 
++
++## B carrier has d at root; project adds registry d@2
++ {"ignoreScripts":true} ok
++   nm: node_modules/carrier, node_modules/d -> ../d
++   said: 
++   npm exit 0: node_modules/carrier/package.json, node_modules/d
++ {} ok
++   nm: node_modules/carrier, node_modules/d
++   said: optional d is left out: 
++   npm exit 0: node_modules/carrier/node_modules/d, node_modules/carrier/package.json, node_modules/d/package.json
++
++## U member d nested, project d@2 goes
++ {"ignoreScripts":true} ok
++   nm: node_modules/d, node_modules/plain, node_modules/w -> ../w, w/node_modules/d -> ../../d
++   said: 
++ {"uninstall":["d"]} REFUSED Not implemented: npm-client.lifecycle.postinstall (d has an install script ("postinstall"); --ignore-scripts i
++   nm: node_modules/d, node_modules/plain, node_modules/w -> ../w, w/node_modules/d -> ../../d
++   said: 
++
++## U2 same, no lock
++ {"ignoreScripts":true} ok
++   nm: node_modules/d, node_modules/plain, node_modules/w -> ../w, w/node_modules/d -> ../../d
++   said: 
++ {} REFUSED Not implemented: npm-client.lifecycle.postinstall (d has an install script ("postinstall"); --ignore-scripts i
++   nm: node_modules/d, node_modules/plain, node_modules/w -> ../w, w/node_modules/d -> ../../d
++   said: 
++
++## F foreign: w/node_modules/d stands
++ {"ignoreScripts":true} ok
++   nm: node_modules/d, node_modules/w -> ../w, w/node_modules/d -> ../../d
++   said: 
++ {"foreignTree":true,"replacesTree":true} ok
++   nm: node_modules/d, node_modules/w -> ../w, w/node_modules/d -> ../../d
++   said: 
++
++## R member drops to a: optional key moves from project to member under other name
++ {"ignoreScripts":true} ok
++   nm: node_modules/d -> ../d, node_modules/w -> ../w
++   said: 
++ {} ok
++   nm: node_modules/w -> ../w
++   said: optional dd is left out: 
++
++## A4 a/node_modules/onlya user copy, root other version
++ {} REFUSED Not implemented: npm-client.lifecycle.postinstall (d has an install script ("postinstall"); --ignore-scripts i
++   nm: a/node_modules/onlya, a/node_modules/onlya/mine
++   said: 
++
++## N3 npm
++ {} ok
++   nm: node_modules/a -> ../a
++   said: what optional a needs is left out:  | what optional c needs is left out: 
++   npm exit 0: node_modules/a
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-opus/q.mts b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-opus/q.mts
+new file mode 100644
+index 0000000000..ad5b33db9b
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-opus/q.mts
+@@ -0,0 +1,192 @@
++const R = process.cwd();
++const { RegistryClient, install } = await import(`${R}/packages/npm-client/src/index.ts`);
++const { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } = await import(
++  `${R}/packages/vfs/src/internal/index.ts`
++);
++const { npmBesideRifty } = await import(`${R}/tests/integration/fixtures/npm-beside-rifty.ts`);
++const F = (n: string) => `file:../../${n}`;
++const b = await npmBesideRifty({
++  plain: { '1.0.0': {} },
++  onlya: { '1.0.0': {}, '2.0.0': {} },
++  d: { '1.0.0': {}, '2.0.0': {} },
++  carrier: { '1.0.0': { optionalDependencies: { d: F('d') } } },
++  pc: { '1.0.0': { dependencies: { d: F('d') }, optionalDependencies: { c: F('c') } } },
++  pz: { '1.0.0': { dependencies: { d: F('d'), c: F('c') } } },
++});
++const J = (name: string, f: object = {}) => JSON.stringify({ name, version: '1.0.0', ...f });
++const S = { scripts: { postinstall: 'echo hi' } };
++const heard: string[] = [];
++console.warn = (...a: any[]) => void heard.push(a.join(' '));
++type Step = {
++  write?: Record<string, string>;
++  links?: Record<string, string>;
++  rm?: string[];
++  opts?: object;
++};
++async function go(title: string, steps: Step[], npmToo = false) {
++  const m = createMemoryFs();
++  const vfs = new LinkResolvingVfs(m.vfs, new LinkResolvingFsSync(m.fsSync));
++  console.log(`\n## ${title}`);
++  const np = npmToo ? await b.npmProject() : null;
++  for (const s of steps) {
++    for (const r of s.rm ?? []) await vfs.rm(`/w/project/${r}`, { recursive: true, force: true });
++    for (const [p, t] of Object.entries(s.write ?? {})) {
++      const at = `/w/project/${p}`;
++      await vfs.mkdir(at.replace(/\/[^/]+$/, ''), { recursive: true });
++      await vfs.writeFile(at, t);
++    }
++    for (const [p, t] of Object.entries(s.links ?? {})) {
++      const at = `/w/project/${p}`;
++      await vfs.mkdir(at.replace(/\/[^/]+$/, ''), { recursive: true });
++      await vfs.symlink(t, at);
++    }
++    const said: string[] = [];
++    heard.length = 0;
++    const end = await install({
++      vfs,
++      cwd: '/w/project',
++      registry: new RegistryClient({ baseUrl: b.origin, maxRetries: 0 }),
++      onWarning: (l: string) => void said.push(l),
++      ...s.opts,
++    }).then(
++      () => 'ok',
++      (e: Error) => 'REFUSED ' + e.message.slice(0, 110),
++    );
++    const nm: string[] = [];
++    const walk = async (at: string): Promise<void> => {
++      for (const e of await vfs.readdir(`/w/project/${at}`).catch(() => [])) {
++        const q = `${at}${e.name}`;
++        if (e.isSymbolicLink) nm.push(`${q} -> ${await vfs.readlink(`/w/project/${q}`)}`);
++        else if (e.isDirectory) await walk(q + '/');
++        else if (/node_modules\/[^.][^/]*\/(package.json|mine)$/.test(q))
++          nm.push(q.replace('/package.json', ''));
++      }
++    };
++    await walk('');
++    console.log(
++      ` ${JSON.stringify(s.opts ?? {})} ${end}\n   nm: ${nm.sort().join(', ')}\n   said: ${[...said, ...heard.map((l) => 'console: ' + l)].map((l) => l.replace(/Not impl.*/, '')).join(' | ')}`,
++    );
++    if (np) {
++      await np.write(s.write ?? {});
++      const r = await np.run('npm install');
++      console.log(
++        `   npm exit ${r.code}: ${Object.keys(r.installed)
++          .filter((p) => /node_modules\/[^.\/]+(\/package.json)?$/.test(p))
++          .join(', ')}`,
++      );
++    }
++  }
++}
++const root = (f: object) => ({ 'package.json': J('app', f) });
++const I = { ignoreScripts: true };
++const dd = { 'd/package.json': J('d', S) };
++
++const w = { 'w/package.json': J('w', { optionalDependencies: { d: 'file:../d' } }) };
++await go(
++  'M member has d at root; project adds registry d@2',
++  [
++    { write: { ...root({ workspaces: ['w'] }), ...w, ...dd }, opts: I },
++    { write: root({ workspaces: ['w'], dependencies: { d: '2.0.0' } }) },
++    {},
++  ],
++  true,
++);
++await go('M ci-like replacesTree', [
++  { write: { ...root({ workspaces: ['w'] }), ...w, ...dd }, opts: I },
++  {
++    write: root({ workspaces: ['w'], dependencies: { d: '2.0.0' } }),
++    opts: { replacesTree: true },
++  },
++]);
++await go('M with update named d', [
++  { write: { ...root({ workspaces: ['w'] }), ...w, ...dd }, opts: I },
++  {
++    write: root({ workspaces: ['w'], dependencies: { d: '2.0.0' } }),
++    opts: { updateNames: ['d'] },
++  },
++]);
++await go(
++  'B carrier has d at root; project adds registry d@2',
++  [
++    { write: { ...root({ dependencies: { carrier: '1.0.0' } }), ...dd }, opts: I },
++    { write: root({ dependencies: { carrier: '1.0.0', d: '2.0.0' } }) },
++  ],
++  true,
++);
++await go('U member d nested, project d@2 goes', [
++  {
++    write: {
++      ...root({ workspaces: ['w'], dependencies: { d: '2.0.0', plain: '1.0.0' } }),
++      ...w,
++      ...dd,
++    },
++    opts: I,
++  },
++  {
++    write: root({ workspaces: ['w'], dependencies: { plain: '1.0.0' } }),
++    opts: { uninstall: ['d'] },
++  },
++]);
++await go('U2 same, no lock', [
++  {
++    write: {
++      ...root({ workspaces: ['w'], dependencies: { d: '2.0.0', plain: '1.0.0' } }),
++      ...w,
++      ...dd,
++    },
++    opts: I,
++  },
++  {
++    rm: ['package-lock.json', 'node_modules/.package-lock.json'],
++    write: root({ workspaces: ['w'], dependencies: { plain: '1.0.0' } }),
++  },
++]);
++await go('F foreign: w/node_modules/d stands', [
++  { write: { ...root({ workspaces: ['w'], dependencies: { d: '2.0.0' } }), ...w, ...dd }, opts: I },
++  { opts: { foreignTree: true, replacesTree: true } },
++]);
++await go('R member drops to a: optional key moves from project to member under other name', [
++  {
++    write: {
++      ...root({ workspaces: ['w'], optionalDependencies: { d: 'file:d' } }),
++      'w/package.json': J('w', {}),
++      ...dd,
++    },
++    opts: I,
++  },
++  {
++    write: {
++      ...root({ workspaces: ['w'] }),
++      'w/package.json': J('w', { optionalDependencies: { dd: 'file:../d' } }),
++    },
++  },
++]);
++await go('A4 a/node_modules/onlya user copy, root other version', [
++  {
++    write: {
++      ...root({ dependencies: { onlya: '2.0.0' }, optionalDependencies: { a: 'file:a' } }),
++      'a/package.json': J('a', { dependencies: { onlya: '1.0.0', d: 'file:../d' } }),
++      'a/node_modules/onlya/package.json': J('onlya'),
++      'a/node_modules/onlya/mine': 'x',
++      ...dd,
++    },
++  },
++]);
++await go(
++  'N3 npm',
++  [
++    {
++      write: {
++        ...root({ optionalDependencies: { a: 'file:a' } }),
++        'a/package.json': J('a', {
++          dependencies: { d: 'file:../d' },
++          optionalDependencies: { c: 'file:../c' },
++        }),
++        'c/package.json': J('c', { dependencies: { d: 'file:../d' } }),
++        'd/package.json': J('d', { scripts: { postinstall: 'exit 3' } }),
++      },
++    },
++  ],
++  true,
++);
++await b.close();
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-opus/r-head.txt b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-opus/r-head.txt
+new file mode 100644
+index 0000000000..8ccd010945
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-opus/r-head.txt
+@@ -0,0 +1,21 @@
++
++## F1 foreign, no lock, w/node_modules/d stands
++ {"ignoreScripts":true} ok
++   nm: node_modules/d, node_modules/w -> ../w, w/node_modules/d -> ../../d
++   said: 
++ {"foreignTree":true,"replacesTree":true} ok
++   nm: node_modules/d, w/node_modules/d -> ../../d
++   said: 
++
++## F2 foreign, no lock, nothing stands
++ {"foreignTree":true,"replacesTree":true} ok
++   nm: node_modules/d
++   said: 
++
++## CI carrier: d at root, lock and package.json now with d@2, npm ci
++ {"ignoreScripts":true} ok
++   nm: node_modules/carrier, node_modules/carrier/node_modules/d -> ../../../d, node_modules/d
++   said: 
++ {"frozenLockfile":true} ok
++   nm: node_modules/carrier, node_modules/d
++   said: optional d is left out: 
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-opus/r.mts b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-opus/r.mts
+new file mode 100644
+index 0000000000..ac69aa705e
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/r3-opus/r.mts
+@@ -0,0 +1,104 @@
++const R = process.cwd();
++const { RegistryClient, install } = await import(`${R}/packages/npm-client/src/index.ts`);
++const { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } = await import(
++  `${R}/packages/vfs/src/internal/index.ts`
++);
++const { npmBesideRifty } = await import(`${R}/tests/integration/fixtures/npm-beside-rifty.ts`);
++const F = (n: string) => `file:../../${n}`;
++const b = await npmBesideRifty({
++  plain: { '1.0.0': {} },
++  onlya: { '1.0.0': {}, '2.0.0': {} },
++  d: { '1.0.0': {}, '2.0.0': {} },
++  carrier: { '1.0.0': { optionalDependencies: { d: F('d') } } },
++  pc: { '1.0.0': { dependencies: { d: F('d') }, optionalDependencies: { c: F('c') } } },
++  pz: { '1.0.0': { dependencies: { d: F('d'), c: F('c') } } },
++});
++const J = (name: string, f: object = {}) => JSON.stringify({ name, version: '1.0.0', ...f });
++const S = { scripts: { postinstall: 'echo hi' } };
++const heard: string[] = [];
++console.warn = (...a: any[]) => void heard.push(a.join(' '));
++type Step = {
++  write?: Record<string, string>;
++  links?: Record<string, string>;
++  rm?: string[];
++  opts?: object;
++};
++async function go(title: string, steps: Step[], npmToo = false) {
++  const m = createMemoryFs();
++  const vfs = new LinkResolvingVfs(m.vfs, new LinkResolvingFsSync(m.fsSync));
++  console.log(`\n## ${title}`);
++  const np = npmToo ? await b.npmProject() : null;
++  for (const s of steps) {
++    for (const r of s.rm ?? []) await vfs.rm(`/w/project/${r}`, { recursive: true, force: true });
++    for (const [p, t] of Object.entries(s.write ?? {})) {
++      const at = `/w/project/${p}`;
++      await vfs.mkdir(at.replace(/\/[^/]+$/, ''), { recursive: true });
++      await vfs.writeFile(at, t);
++    }
++    for (const [p, t] of Object.entries(s.links ?? {})) {
++      const at = `/w/project/${p}`;
++      await vfs.mkdir(at.replace(/\/[^/]+$/, ''), { recursive: true });
++      await vfs.symlink(t, at);
++    }
++    const said: string[] = [];
++    heard.length = 0;
++    const end = await install({
++      vfs,
++      cwd: '/w/project',
++      registry: new RegistryClient({ baseUrl: b.origin, maxRetries: 0 }),
++      onWarning: (l: string) => void said.push(l),
++      ...s.opts,
++    }).then(
++      () => 'ok',
++      (e: Error) => 'REFUSED ' + e.message.slice(0, 110),
++    );
++    const nm: string[] = [];
++    const walk = async (at: string): Promise<void> => {
++      for (const e of await vfs.readdir(`/w/project/${at}`).catch(() => [])) {
++        const q = `${at}${e.name}`;
++        if (e.isSymbolicLink) nm.push(`${q} -> ${await vfs.readlink(`/w/project/${q}`)}`);
++        else if (e.isDirectory) await walk(q + '/');
++        else if (/node_modules\/[^.][^/]*\/(package.json|mine)$/.test(q))
++          nm.push(q.replace('/package.json', ''));
++      }
++    };
++    await walk('');
++    console.log(
++      ` ${JSON.stringify(s.opts ?? {})} ${end}\n   nm: ${nm.sort().join(', ')}\n   said: ${[...said, ...heard.map((l) => 'console: ' + l)].map((l) => l.replace(/Not impl.*/, '')).join(' | ')}`,
++    );
++    if (np) {
++      await np.write(s.write ?? {});
++      const r = await np.run('npm install');
++      console.log(
++        `   npm exit ${r.code}: ${Object.keys(r.installed)
++          .filter((p) => /node_modules\/[^.\/]+(\/package.json)?$/.test(p))
++          .join(', ')}`,
++      );
++    }
++  }
++}
++const root = (f: object) => ({ 'package.json': J('app', f) });
++const I = { ignoreScripts: true };
++const dd = { 'd/package.json': J('d', S) };
++
++const w = { 'w/package.json': J('w', { optionalDependencies: { d: 'file:../d' } }) };
++
++const L = { foreignTree: true, replacesTree: true };
++const FR = { rm: ['node_modules', 'package-lock.json'] };
++await go('F1 foreign, no lock, w/node_modules/d stands', [
++  { write: { ...root({ workspaces: ['w'], dependencies: { d: '2.0.0' } }), ...w, ...dd }, opts: I },
++  { ...FR, opts: L },
++]);
++await go('F2 foreign, no lock, nothing stands', [
++  { write: { ...root({ workspaces: ['w'], dependencies: { d: '2.0.0' } }), ...w, ...dd }, opts: L },
++]);
++await go('CI carrier: d at root, lock and package.json now with d@2, npm ci', [
++  { write: { ...root({ dependencies: { carrier: '1.0.0', d: '2.0.0' } }), ...dd }, opts: I },
++  {
++    rm: ['node_modules'],
++    links: { 'node_modules/d': '../d' },
++    write: { 'node_modules/carrier/package.json': J('carrier') },
++    opts: { frozenLockfile: true },
++  },
++]);
++await b.close();
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/rounds.md b/docs/backlog/npm-client/reference/optional-directory-script-attempt/rounds.md
+new file mode 100644
+index 0000000000..71b791e3cb
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/rounds.md
+@@ -0,0 +1,15 @@
++# #2327: находки по раундам (подтверждённые, итоговая тяжесть моя)
++
++| Раунд | Голова | b/s/n | Should |
++|---|---|---|---|
++| 1 | 25b74e56c3 | 0/2/5 | команда ушедшего в `.bin` ведёт в никуда, обязательный пакет без общей команды; предупреждение называет не того |
++| 2 | 16a883fedc | 0/3/7 | «уже стоит» узко: абсолютная ссылка; чужая ссылка в `w/node_modules/d`; снято стоявшее, что уходит вместе с `d` |
++| 3 | 39d0f3ba95 | 0/1/… | стоявший каталог снят, когда в новом дереве у него другое место или имя (Opus и Neon независимо; запуск: `r3-opus/`) |
++
++Раунд 3, Neon, остальное (пробы `r3-neon/`; сам прогнал только находку о месте и имени, остальное с его слов):
++- `what optional <name> needs` о том, что само ушло: цепочка через каталог без скрипта; ссылка без скрипта, уходящая с пакетом registry (вторую форму назвал и Opus).
++- двухпроходный обход в `optionalAskers` не держит ни один ряд; висячую ссылку в `isTaken` тоже (Opus).
++- отказ на остатке прошлой установки: стоит `onlyd` от удалённого пакета, он же ушёл бы с `d`. На main тоже отказ.
++- `foreignTree` без `replacesTree`: стоявшая ссылка снимается (Workbench так не зовёт).
++- `node_modules/d -> d`: по чтению `ELOOP` вместо отказа по скрипту.
++- при двух каталогах отказ может назвать не тот, что стоит.
+diff --git a/docs/backlog/npm-client/reference/optional-directory-script-attempt/table.mts b/docs/backlog/npm-client/reference/optional-directory-script-attempt/table.mts
+new file mode 100644
+index 0000000000..bf8e675b61
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/optional-directory-script-attempt/table.mts
+@@ -0,0 +1,406 @@
++// From the root of a rifty checkout, TMPDIR set: pnpm exec tsx <this> npm|rifty <out.json>
++// Generated table: {where the directory d is} x {its script} x {what is beside} x {who installs} x {commands in a row}.
++import { writeFileSync } from 'node:fs';
++import { posix } from 'node:path';
++const R = process.cwd();
++if (!process.env.TMPDIR) throw new Error('TMPDIR');
++const [mode, outFile, filter = ''] = process.argv.slice(2);
++const { RegistryClient, install } = await import(`${R}/packages/npm-client/src/index.ts`);
++const { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } = await import(
++  `${R}/packages/vfs/src/internal/index.ts`
++);
++const { npmBesideRifty } = await import(`${R}/tests/integration/fixtures/npm-beside-rifty.ts`);
++type Files = Record<string, string>;
++const one = (f: object) => ({ '1.0.0': f });
++const ran = (who: string, ev = 'postinstall', then = '') => ({
++  scripts: { [ev]: `echo ${who}-${ev} >> "$INIT_CWD/ran"${then}` },
++});
++const J = (name: string, f: object) => JSON.stringify({ name, version: '1.0.0', ...f });
++const D = 'file:../../d';
++const PUBLISHED = {
++  plain: one({}),
++  plain2: one({}),
++  onlyd: one({}),
++  post: one(ran('post')),
++  carrier: one({ optionalDependencies: { d: D } }),
++  'needs-d': one({ dependencies: { d: D } }),
++  'peer-d': one({ peerDependencies: { d: '*' } }),
++  'has-tool': one({ bin: { tool: 'index.js' } }),
++  'bin-needs-d': one({ dependencies: { d: D }, bin: { tool: 'index.js' } }),
++};
++// name -> [package.json fields, other files, fields of d, base dir]
++type Place = { root: any; more?: Files; d?: object; base?: string; dAt?: string };
++const PLACES: Record<string, Place> = {
++  root: { root: { optionalDependencies: { d: 'file:d' } } },
++  'registry carrier': { root: { dependencies: { carrier: '1.0.0' } } },
++  'workspace member': {
++    root: { workspaces: ['w'] },
++    more: { 'w/package.json': J('w', { optionalDependencies: { d: 'file:../d' } }) },
++  },
++  'chain opt a -> d': {
++    root: { optionalDependencies: { a: 'file:a' } },
++    more: { 'a/package.json': J('a', { dependencies: { d: 'file:../d' } }) },
++  },
++  'chain opt a -> c, d': {
++    root: { optionalDependencies: { a: 'file:a' } },
++    more: {
++      'a/package.json': J('a', {
++        dependencies: { c: 'file:../c', d: 'file:../d', onlyd: '1.0.0' },
++      }),
++      'c/package.json': J('c', {}),
++    },
++  },
++  'opt registry needs-d -> d': { root: { optionalDependencies: { 'needs-d': '1.0.0' } } },
++  'root opt + needs-d requires it': {
++    root: { dependencies: { 'needs-d': '1.0.0' }, optionalDependencies: { d: 'file:d' } },
++  },
++  'dependencies and optionalDependencies': {
++    root: { dependencies: { d: 'file:d' }, optionalDependencies: { d: 'file:d' } },
++  },
++  'dev and optional': {
++    root: { devDependencies: { 'needs-d': '1.0.0' }, optionalDependencies: { d: 'file:d' } },
++  },
++  'two names, both optional': { root: { optionalDependencies: { d: 'file:d', e: 'file:d' } } },
++  'two names, one required': {
++    root: { dependencies: { e: 'file:d' }, optionalDependencies: { d: 'file:d' } },
++  },
++  'peer of a required one': {
++    root: { dependencies: { 'peer-d': '1.0.0' }, optionalDependencies: { d: 'file:d' } },
++  },
++  'd has own deps': {
++    root: { optionalDependencies: { d: 'file:d' } },
++    d: { dependencies: { onlyd: '1.0.0', plain: '1.0.0' } },
++  },
++  'd has bundled': {
++    root: { optionalDependencies: { d: 'file:d' } },
++    d: { dependencies: { inb: '1.0.0' }, bundleDependencies: ['inb'] },
++    more: { 'd/node_modules/inb/package.json': J('inb', {}) },
++  },
++  'd needs scripted': {
++    root: { optionalDependencies: { d: 'file:d' } },
++    d: { dependencies: { post: '1.0.0' } },
++  },
++  'd has the same command': {
++    root: { dependencies: { 'has-tool': '1.0.0' }, optionalDependencies: { d: 'file:d' } },
++    d: { bin: { tool: 'x.js' } },
++    more: { 'd/x.js': '#!/usr/bin/env node\n' },
++  },
++  'bin: optional needs-d shares it with a required one': {
++    root: {
++      dependencies: { 'has-tool': '1.0.0' },
++      optionalDependencies: { 'bin-needs-d': '1.0.0' },
++    },
++  },
++  'bin: of d alone': {
++    root: { optionalDependencies: { d: 'file:d' } },
++    d: { bin: { own: 'x.js' } },
++    more: { 'd/x.js': '' },
++  },
++  'outside the project': {
++    root: { optionalDependencies: { d: 'file:../d' } },
++    base: 'app',
++    dAt: 'd',
++  },
++  'd is a workspace member too': {
++    root: { workspaces: ['d'], optionalDependencies: { d: 'file:d' } },
++  },
++  required: { root: { dependencies: { d: 'file:d' } } },
++};
++const SCRIPTS: [string, string, string][] = [
++  ['none', '', ''],
++  ...['preinstall', 'install', 'postinstall', 'prepare'].flatMap(
++    (e) =>
++      [
++        [`${e} ok`, e, ''],
++        [`${e} fails`, e, '; exit 3'],
++      ] as [string, string, string][],
++  ),
++];
++const BESIDE: Record<string, (r: any) => any> = {
++  nothing: (r) => r,
++  'optional post': (r) => ({
++    ...r,
++    optionalDependencies: { ...r.optionalDependencies, post: '1.0.0' },
++  }),
++  'required needs-d': (r) => ({ ...r, dependencies: { ...r.dependencies, 'needs-d': '1.0.0' } }),
++};
++interface Case {
++  id: string;
++  files: Files;
++  base: string;
++}
++const cases: Case[] = [];
++for (const [place, p] of Object.entries(PLACES))
++  for (const [script, ev, then] of SCRIPTS)
++    for (const [beside, add] of Object.entries(BESIDE)) {
++      if (beside !== 'nothing' && ev !== 'postinstall' && ev !== '') continue;
++      if (beside === 'required needs-d' && p.base) continue;
++      const base = p.base ?? '';
++      const at = (f: string) => (base ? `${base}/${f}` : f);
++      const root = add({ ...p.root, dependencies: { plain: '1.0.0', ...p.root.dependencies } });
++      const files: Files = { [at('package.json')]: J('app', root) };
++      for (const [f, t] of Object.entries(p.more ?? {})) files[at(f)] = t;
++      files[`${p.dAt ?? 'd'}/package.json`] = J('d', { ...(ev ? ran('d', ev, then) : {}), ...p.d });
++      const id = `${place} | ${script} | ${beside}`;
++      if (id.includes(filter)) cases.push({ id, files, base });
++    }
++// ---- what is there: required ones missing, optional ones missing, by Node's lookup
++function judge(all: Files, base: string) {
++  const B = base ? `${base}/` : '';
++  const links = Object.fromEntries(
++    Object.entries(all)
++      .filter(([, t]) => t.startsWith('-> '))
++      .map(([p, t]) => [p, posix.join(posix.dirname(p), t.slice(3))]),
++  );
++  const real = (p: string): string => {
++    for (const [l, t] of Object.entries(links))
++      if (p === l || p.startsWith(`${l}/`)) return real(t + p.slice(l.length));
++    return p;
++  };
++  const find = (dir: string, name: string): string | undefined => {
++    for (let d = dir; ; d = posix.dirname(d)) {
++      const at = real(posix.join(d, 'node_modules', name));
++      if (`${at}/package.json` in all) return at;
++      if (d === '.' || d === '') return undefined;
++    }
++  };
++  const missReq = new Set<string>(),
++    missOpt = new Set<string>(),
++    seen = new Set<string>();
++  const walk = (dir: string, who: string) => {
++    if (seen.has(dir)) return;
++    seen.add(dir);
++    const m = JSON.parse(all[posix.join(dir, 'package.json')]!);
++    const opt = m.optionalDependencies ?? {};
++    const req = {
++      ...m.dependencies,
++      ...(who === 'app' ? m.devDependencies : {}),
++      ...m.peerDependencies,
++    };
++    for (const n of Object.keys(req))
++      if (!(n in opt)) {
++        const t = find(dir || '.', n);
++        t === undefined ? missReq.add(`${who}>${n}`) : walk(t, n);
++      }
++    for (const n of Object.keys(opt)) {
++      const t = find(dir || '.', n);
++      t === undefined ? missOpt.add(`${who}>${n}`) : walk(t, n);
++    }
++    for (const w of m.workspaces ?? []) walk(posix.join(dir, w), w);
++  };
++  walk(base || '.', 'app');
++  const nm = Object.keys(all)
++    .filter((p) => /node_modules\/[^.][^/]*(\/package\.json)?$/.test(p) && p.startsWith(B))
++    .map((p) => p.slice(B.length).replace(/\/package\.json$/, '') + (links[p] ? '@' : ''))
++    .sort();
++  const bins = Object.keys(all)
++    .filter((p) => p.includes('/.bin/'))
++    .map((p) => `${p.slice(B.length)}${all[p]}`)
++    .sort();
++  const lock = all[`${B}package-lock.json`];
++  const dangling = Object.entries(links)
++    .filter(([, t]) => !Object.keys(all).some((p) => p === real(t) || p.startsWith(`${real(t)}/`)))
++    .map(([l]) => l);
++  return {
++    nm,
++    bins,
++    ran: (all[`${B}ran`] ?? '').trim(),
++    lock: lock ? Object.keys(JSON.parse(lock).packages).sort() : null,
++    missReq: [...missReq],
++    missOpt: [...missOpt],
++    dangling,
++  };
++}
++const beside = await npmBesideRifty(PUBLISHED);
++const COMMANDS = ['install', 'install', 'install plain2', 'uninstall plain2', 'ci'];
++const out: Record<string, any> = {};
++const consoleLines: string[] = [];
++console.warn = (...a: unknown[]) => void consoleLines.push(a.join(' '));
++const step = (c: Case, end: string, all: Files, said: string[] = []) => ({
++  end,
++  said,
++  ...judge(all, c.base),
++});
++const line = (c: Case, cmd: string) => `${c.base ? `cd ${c.base} && ` : ''}npm ${cmd}`;
++async function npmCase(c: Case) {
++  const p = await beside.npmProject();
++  await p.write(c.files);
++  const steps = [];
++  for (const cmd of COMMANDS) {
++    const r = await p.run(line(c, cmd));
++    steps.push(step(c, `exit ${r.code}`, { ...r.own, ...r.installed }));
++  }
++  return { npm: steps };
++}
++async function memory(files: Files) {
++  const m = createMemoryFs();
++  const vfs = new LinkResolvingVfs(m.vfs, new LinkResolvingFsSync(m.fsSync));
++  for (const [path, t] of Object.entries(files)) {
++    const at = `/project/${path}`;
++    await vfs.mkdir(posix.dirname(at), { recursive: true });
++    if (t.startsWith('-> ')) await vfs.symlink(t.slice(3), at);
++    else await vfs.writeFile(at, t);
++  }
++  const read = async () => {
++    const all: Files = {};
++    const walk = async (at: string): Promise<void> => {
++      for (const e of await vfs.readdir(`/project/${at}`)) {
++        const p = `${at}${e.name}`;
++        if (e.isSymbolicLink) all[p] = `-> ${await vfs.readlink(`/project/${p}`)}`;
++        else if (e.isDirectory) await walk(`${p}/`);
++        else all[p] = await vfs.readFileText(`/project/${p}`);
++      }
++    };
++    await walk('');
++    return all;
++  };
++  return { vfs, read };
++}
++async function nohost(c: Case, files: Files, commands: string[]) {
++  const { vfs, read } = await memory(files);
++  const cwd = c.base ? `/project/${c.base}` : '/project';
++  const steps = [];
++  for (const cmd of commands) {
++    const was = await vfs.readFileText(`${cwd}/package.json`);
++    const m = JSON.parse(was);
++    if (cmd === 'install plain2') m.dependencies.plain2 = '^1.0.0';
++    if (cmd === 'uninstall plain2') delete m.dependencies.plain2;
++    await vfs.writeFile(`${cwd}/package.json`, JSON.stringify(m));
++    const said: string[] = [];
++    consoleLines.length = 0;
++    const end = await install({
++      vfs,
++      cwd,
++      registry: new RegistryClient({ baseUrl: beside.origin, maxRetries: 0 }),
++      onWarning: (l: string) => void said.push(l),
++      ...(cmd === 'ci' && { frozenLockfile: true }),
++      ...(cmd === 'uninstall plain2' && { uninstall: ['plain2'] }),
++    }).then(
++      () => 'exit 0',
++      (e: Error) => `refused ${e.message}`.slice(0, 160),
++    );
++    steps.push(step(c, end, await read(), [...said, ...consoleLines.map((l) => `console: ${l}`)]));
++  }
++  return { steps, files: await read() };
++}
++async function term(c: Case, tier: 'coi' | 'no-coi', files: Files, commands: string[]) {
++  const p = await beside.riftyProject(tier);
++  // links of a tree that was there
++  const plainFiles = Object.fromEntries(
++    Object.entries(files).filter(([, t]) => !t.startsWith('-> ')),
++  );
++  await p.write(plainFiles);
++  const steps = [];
++  let all: Files = {};
++  for (const cmd of commands) {
++    const r = await p.run(line(c, cmd));
++    all = {
++      ...r.own,
++      ...r.installed,
++      ...(r.record
++        ? {
++            [`${c.base ? `${c.base}/` : ''}node_modules/.package-lock.json`]: JSON.stringify(
++              r.record,
++            ),
++          }
++        : {}),
++    };
++    steps.push(
++      step(
++        c,
++        `exit ${r.code}`,
++        all,
++        r.code
++          ? [r.output.slice(-300)]
++          : r.output.split('\n').filter((l) => l.includes('left out')),
++      ),
++    );
++  }
++  return { steps, files: all };
++}
++async function riftyCase(c: Case) {
++  const first = await nohost(c, c.files, COMMANDS);
++  const once = await nohost(c, c.files, ['install']);
++  const coi = await term(c, 'coi', c.files, COMMANDS);
++  const noCoi = await term(c, 'no-coi', c.files, COMMANDS);
++  const made = await term(c, 'coi', c.files, ['install']);
++  const after = await nohost(c, made.files, [
++    'install',
++    'install plain2',
++    'uninstall plain2',
++    'ci',
++  ]);
++  const advised = await term(c, 'coi', once.files, ['install']);
++  const advisedNo = await term(c, 'no-coi', once.files, ['install']);
++  return {
++    nohost: first.steps,
++    coi: coi.steps,
++    'no-coi': noCoi.steps,
++    'terminal first': made.steps,
++    'terminal then nohost': after.steps,
++    'nohost then coi': advised.steps,
++    'nohost then no-coi': advisedNo.steps,
++  };
++}
++/** d, or its script, comes once the terminal has installed the rest. */
++async function laterCase(c: Case) {
++  const edit = (f: (m: any, path: string) => void) =>
++    Object.fromEntries(
++      Object.entries(c.files).map(([p, t]) => {
++        if (!p.endsWith('package.json')) return [p, t];
++        const m = JSON.parse(t);
++        f(m, p);
++        return [p, JSON.stringify(m)];
++      }),
++    );
++  const starts: Record<string, Files> = {
++    'script later': edit((m, p) => {
++      if (/(^|\/)d\/package.json$/.test(p)) delete m.scripts;
++    }),
++    'd later': edit((m) => {
++      for (const k of ['dependencies', 'optionalDependencies'])
++        for (const n of Object.keys(m[k] ?? {}))
++          if (['d', 'e', 'needs-d', 'bin-needs-d', 'carrier'].includes(n)) delete m[k][n];
++    }),
++  };
++  const r: Record<string, any> = {};
++  for (const [name, files] of Object.entries(starts)) {
++    const made = await term(c, 'coi', files, ['install']);
++    const after = await nohost(c, { ...made.files, ...c.files }, [
++      'install',
++      'install',
++      'install plain2',
++      'ci',
++    ]);
++    r[`${name}: terminal`] = made.steps;
++    r[`${name}: then nohost`] = after.steps;
++  }
++  return r;
++}
++try {
++  const queue = [...cases];
++  let done = 0;
++  await Promise.all(
++    Array.from({ length: mode === 'npm' ? 3 : 1 }, async () => {
++      for (let c = queue.shift(); c; c = queue.shift()) {
++        try {
++          out[c.id] =
++            mode === 'npm'
++              ? await npmCase(c)
++              : mode === 'later'
++                ? await laterCase(c)
++                : await riftyCase(c);
++        } catch (e) {
++          out[c.id] = { crash: String((e as Error).stack).slice(0, 600) };
++        }
++        if (++done % 25 === 0) process.stderr.write(`${done}/${cases.length}\n`);
++      }
++    }),
++  );
++} finally {
++  await beside.close();
++}
++writeFileSync(outFile!, JSON.stringify(out, null, 1));
++process.stderr.write(
++  `cases ${cases.length}, crashes ${Object.values(out).filter((v: any) => v.crash).length}\n`,
++);
