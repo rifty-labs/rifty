@@ -322,7 +322,7 @@ export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): 
 
   /**
    * `eval(text)` and `(0, eval)(text)`: the text's own async code is rewritten when it runs; a direct
-   * one's `import()` too, to the helper it sees.
+   * one's `import()` too, to the helper it sees, unless the text is literal: that one is known here.
    */
   function wrapEvalText(node: SiteNode, bound: number, inWith: boolean): void {
     if (evalIn === undefined || (bound & EVAL) !== 0) return;
@@ -333,7 +333,14 @@ export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): 
     if (callee.type !== 'Identifier' || callee.name !== 'eval') return;
     const argument = (node.arguments as SiteNode[])[0];
     if (argument && argument.type !== 'SpreadElement')
-      ArrayPrototypePush(edits, evalWrap(argument, evalIn, direct ? evalImport : undefined));
+      ArrayPrototypePush(
+        edits,
+        evalWrap(
+          argument,
+          evalIn,
+          direct && staticString(argument) === undefined ? evalImport : undefined,
+        ),
+      );
   }
 
   function routeSite(node: SiteNode, bound: number, inWith: boolean): void {

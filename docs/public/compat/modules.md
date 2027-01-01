@@ -177,7 +177,9 @@ call is a `TypeError`. A named import links. Checked: `tests/conformance/builtin
   (`docs/backlog/runtime-js/import-in-function-source-text.md`).
 - A direct `eval` resolves its text's `import()` from the module, the text literal or built at run time
   (make-synchronous 3 given a string; 2026-12-31; parity `modules/eval-composed-text-import`, browser spec
-  `make-synchronous`). A text without `import(` runs as written.
+  `make-synchronous`). A text without `import(` runs as written; around an `eval` of text built at run time, V8's
+  message that quotes a function over 128 characters cuts it sooner, and a column after it in a `new Function` body
+  is 28 more too big.
   ❌ A text with `import(` runs with rifty's name for `import` (`__import`, `__riftyDynamicImport` in CommonJS).
   `const f = eval(t)` with `t = "(function f() { return import('./x.mjs') })"`: `f()` loads, `f.toString()` shows
   the name, and `new Function('return ' + f)()()` or `(0, eval)('(' + f + ')')()` throws `ReferenceError: __import
@@ -189,7 +191,8 @@ call is a `TypeError`. A named import links. Checked: `tests/conformance/builtin
   ❌ The browser's own stays `import()` in the text of: an indirect `eval` (`(0, eval)`, `eval?.()`,
   `globalThis.eval`, an alias), a locally bound one, an `eval` inside another `eval`'s text (`eval("eval(t)")`,
   `eval("(s) => eval(s)")(t)`), one inside a `with` or an `import()` inside a `with` of a text built at run time,
-  `eval(...a)`, `\u0065val(t)`, an `eval` of a CommonJS `node -e`, `-p` or stdin program (text built at run time), the
+  `eval(...a)`, `\u0065val(t)` in a module without another `eval`, an `eval` in a function a passed or nested
+  `Function` built, one while `globalThis.eval` is an accessor, an `eval` of a CommonJS `node -e`, `-p` or stdin program (text built at run time), the
   SDK's `runtime.eval`, and a text acorn does not read (`new.target`, `super()`, `f()++`, an HTML-like comment before
   the parenthesis). It rejects with Chromium's `TypeError` (`Failed to fetch dynamically imported module:
   node:fs`), and a program that waits on nothing else may end with code 0 and no output before that

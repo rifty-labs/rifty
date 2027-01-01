@@ -13,9 +13,11 @@ import { applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 
 const includes = primordials.StringPrototypeIncludes as (text: string, part: string) => boolean;
-/** A call, a comment before the parenthesis too. */
-const importCall = /\bimport\s*[(/]/;
-const { getOwnPropertyDescriptor } = Object;
+const exec = primordials.RegExpPrototypeExec as (pattern: RegExp, text: string) => unknown;
+/** A call, with comments before the parenthesis too. */
+const importCall = /\bimport(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/.*[\n\r\u2028\u2029])*\(/;
+const { getOwnPropertyDescriptor, hasOwn } = Object;
+const realm = globalThis;
 // biome-ignore lint/security/noGlobalEval: the one value whose call by its name is a direct `eval`.
 const realmEval = eval;
 
@@ -27,13 +29,19 @@ asyncContext.e = class {
   }
 };
 
+/** Not a guest's: read without running a getter. */
+function evalIsRealm(): boolean {
+  const own = getOwnPropertyDescriptor(realm, 'eval');
+  return own !== undefined && hasOwn(own, 'value') && own.value === realmEval;
+}
+
 /** Text without `import(…)`, or a replaced `eval`'s, goes as without a helper. */
 function rewriteEvalText(text: string, dynamicImport?: string): string {
   if (
     dynamicImport &&
     includes(text, 'import') &&
-    importCall.test(text) &&
-    getOwnPropertyDescriptor(globalThis, 'eval')?.value === realmEval
+    exec(importCall, text) !== null &&
+    evalIsRealm()
   ) {
     try {
       return rewriteScript(text, false, dynamicImport, undefined, 0, true).source;
