@@ -23,7 +23,8 @@ comes after. COI Worker children (ADR-0666) have a zombie already; B13(a) Stop t
    a no-COI project command, a COI Worker's program, `runBin`, an isolate guest) or a same-realm child
    (`child_process-exec`); both register through `hearsAsProgram`. A host's glue — a terminal job,
    `sh`, built-in commands, npm glue, the SDK, Workbench's pid 1 — has no loop and hears at once, as
-   on main (Linux `sh`: `kill -0` of a killed child succeeds until its `wait`; declared).
+   on main (Linux `sh`: `kill -0` of a killed child succeeds until its `wait`; declared). COI Worker
+   children keep their own zombie (ADR-0666), untouched.
 2. Zombie = the record with `zombie` set (`process-reap.ts`). `kill(pid[, 0])` answer `ok` through
    the existing `terminationRequested` path of `SignalDelivery.one`; `snapshot()`/`list()` omit it:
 
