@@ -7,50 +7,54 @@
 // node $R/table.mjs $TMPDIR/base.json $TMPDIR/tree.json $TMPDIR/npm.json [more npm files]
 // An id: pair / shape / when the optional package fails / command (`W-…`: a required or optional script calls it).
 // Shapes b*: that package bundles one that needs the twin; bfull, bnested: with it; bmissing: without it;
-// bunlisted: without it, and `dependencies` does not name the bundled package.
+// bunlisted: without it, and `dependencies` does not name the bundled package. binner: a required package bundles it,
+// and it fails itself; bvia: the failed package only needs one that bundles; both without the twin.
 import { readFileSync } from 'node:fs';
 
 const [base, tree, ...npms] = process.argv.slice(2).map((file) => JSON.parse(readFileSync(file)));
-const npm = Object.assign({}, ...npms);
+const npm = Object.assign({}, ...npms.map(({ forms }) => forms));
 const ids = Object.keys(npm);
+const steps = ids.flatMap((id) =>
+  npm[id].map((left, i) => ({ id, npm: left, base: base.forms[id][i], tree: tree.forms[id][i] })),
+);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const asNpm = (of, id, key) => npm[id].every((step, i) => same(step[key], of[id][i]?.[key]));
+const isHeld = (bin) => bin !== null && !bin.startsWith('nothing');
+/** Forms with such a step. */
+const count = (test) => new Set(steps.filter(test).map(({ id }) => id));
 const differ = (key) =>
-  [base, tree].map((of) => ids.filter((id) => !asNpm(of, id, key)).length).join(' -> ');
-const KEYS = ['exit', 'bin', 'seen'];
-
-const lost = ids.filter((id) =>
-  tree[id].some(({ exit, top }, i) => {
-    const before = base[id][i];
-    if (exit !== 'ok') return before.exit === 'ok';
-    return before.top.some((name) => !top.includes(name));
-  }),
-);
-const worse = ids.filter((id) => KEYS.some((key) => asNpm(base, id, key) && !asNpm(tree, id, key)));
-const noCommand = ids.filter((id) =>
-  npm[id].some(({ bin }, i) => bin && base[id][i].bin && !tree[id][i].bin),
-);
-const isPureSass = (of, id) =>
-  /^sass\/(?!both|ownerGoes)/.test(id) &&
-  of[id].some(({ bin, top }, i) => {
-    const isAsked = top.some((name) => /^(opt-(?!self)|opt2|mid-)/.test(name));
-    return bin === 'sass' && !isAsked && npm[id][i].bin !== 'sass';
-  });
-const pureSass = [base, tree].map((of) => ids.filter((id) => isPureSass(of, id)));
-const byShape = (list) => {
+  ['base', 'tree'].map((at) => count((s) => !same(s[at][key], s.npm[key])).size).join(' -> ');
+const byShape = (found) => {
   const counts = {};
-  for (const id of list) {
+  for (const id of found) {
     const shape = id.split('/').slice(0, 2).join('/');
     counts[shape] = (counts[shape] ?? 0) + 1;
   }
   return Object.entries(counts)
-    .map(([shape, count]) => `\n     ${shape} ${count}`)
+    .map(([shape, n]) => `\n     ${shape} ${n}`)
     .join('');
 };
 
-console.log(`forms ${ids.length}; rifty at the base -> at the tree
-1. the install fails or a package is gone, not at the base: ${lost.length}${byShape(lost)}
-   equal to npm at the base and not at the tree: ${worse.length}${byShape(worse)}
-   npm and the base leave the command, the tree does not: ${noCommand.length}${byShape(noCommand)}
+const lost = count(
+  (s) =>
+    (s.base.exit === 'ok' && s.tree.exit !== 'ok') ||
+    (s.tree.exit === 'ok' && s.base.top.some((name) => !s.tree.top.includes(name))),
+);
+const worse = count((s) =>
+  ['exit', 'bin', 'seen'].some(
+    (key) => same(s.base[key], s.npm[key]) && !same(s.tree[key], s.npm[key]),
+  ),
+);
+const gone = count((s) => isHeld(s.npm.bin) && isHeld(s.base.bin) && !isHeld(s.tree.bin));
+// Where the project itself asks for `sass` (both, ownerGoes), pure Sass is what it asked for.
+const pure = ['base', 'tree'].map((at) =>
+  count(
+    (s) => /^sass\/(?!both|ownerGoes)/.test(s.id) && s[at].bin === 'sass' && s.npm.bin !== 'sass',
+  ),
+);
+console.log(`${[...new Set([base, tree, ...npms].map(({ of }) => of))].join('; ')}
+forms ${ids.length}, in each every step; rifty at the base -> at the tree
+1. the install fails or a package is gone, not at the base: ${lost.size}${byShape(lost)}
+   equal to npm at the base and not at the tree: ${worse.size}${byShape(worse)}
+   npm and the base have the command, the tree does not: ${gone.size}${byShape(gone)}
 2. not as npm: who holds the command at the end ${differ('bin')}; exit ${differ('exit')}; what a script finds ${differ('seen')}
-3. pure Sass nobody installed asks for, and npm has no such \`sass\`: ${pureSass.map((list) => list.length).join(' -> ')}${byShape(pureSass[1])}`);
+3. pure Sass where npm has another \`sass\` or none: ${pure.map(({ size }) => size).join(' -> ')}${byShape(pure[1])}`);

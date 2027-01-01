@@ -84,6 +84,14 @@ const SYNTHETIC: readonly (readonly [string, string, Fields])[] = [
   ['in-bundle', '1.0.0', {}],
   ['opt-bundles', '1.0.0', { ...BUNDLES, ...needs('in-bundle', '1.0.0'), ...FAILS }],
   [
+    'opt-bundles-sass',
+    '1.0.0',
+    {
+      ...{ ...BUNDLES, bundled: { 'in-bundle': needs('sass', V) } },
+      ...{ ...needs('in-bundle', '1.0.0'), ...FAILS },
+    },
+  ],
+  [
     'bundles-optional',
     '1.0.0',
     {
@@ -402,22 +410,28 @@ it.concurrent.each(HISTORIES)('$name', ROW, async ({ steps }) => {
   }
 });
 
-// TODO(backlog: npm-client/bundled-package-asks-for-a-twin): npm gives it to `rollup`, rifty to the twin.
+const ON_ROLLUP = { rollup: 'rollup' };
+const ON_TWIN = { rollup: WASM };
+const rollup = { rollup: ROLLUP };
+// TODO(backlog: npm-client/bundled-package-asks-for-a-twin): the command stays, but rifty has it on the twin.
 it.concurrent.each([
-  ['the failed optional package bundles it', withOptional('opt-bundles', { rollup: ROLLUP })],
-  ['it fails itself', { dependencies: { rollup: ROLLUP, 'bundles-optional': '1.0.0' } }],
+  ['the failed optional package', withOptional('opt-bundles', rollup), ON_ROLLUP, ON_TWIN],
   [
-    'the failed optional one needs its bundler',
-    withOptional('opt-needs-bundles', { rollup: ROLLUP }),
+    'a required one, and the bundled one fails',
+    { dependencies: { ...rollup, 'bundles-optional': '1.0.0' } },
+    ON_ROLLUP,
+    ON_TWIN,
   ],
+  ['what the failed one needs', withOptional('opt-needs-bundles', rollup), ON_ROLLUP, ON_TWIN],
+  ['the failed optional package, of sass', withOptional('opt-bundles-sass'), {}, SASS],
 ] as const)(
-  'a tarball lacks what its bundled package needs, the command stays: %s',
+  'a package bundled without what it needs, by %s',
   ROW,
-  async (_, step) => {
+  async (_name, step, theirs, ours) => {
     const clients = [await npm(), await rifty()] as const;
     const [oracle, actual] = await Promise.all(clients.map((client) => client.run(step)));
-    expect(oracle, 'npm').toEqual({ rollup: 'rollup' });
-    expect(actual, 'rifty').toEqual({ rollup: WASM });
+    expect(oracle, 'npm').toEqual(theirs);
+    expect(actual, 'rifty').toEqual(ours);
   },
 );
 

@@ -71,7 +71,8 @@ export interface InstallPackages {
   /** Twins nobody but rifty asked for: they bring no commands (their `bin` is in the lock). */
   readonly ownTwins: ReadonlySet<string>;
   /** A twin that only what has since left the tree asked for: an optional package's script failed.
-   * As in npm, an optional peer keeps what is there. */
+   * As in npm, an optional peer keeps what is there. So does a package in another's tarball: npm did not
+   * install the twin for it, and the command it has may be the twin's here. TODO(backlog: npm-client/bundled-package-asks-for-a-twin) */
   isLeftTwin(location: string): boolean;
   /** They stay in the lock and not on disk. */
   readonly dropped: Dropped;
@@ -427,7 +428,8 @@ export async function installPackages(
   }
   const isLeftTwin = (location: string) => {
     const edges = [...(root.inventory.get(location)?.edgesIn ?? [])];
-    return edges.some(isTwinEdge) && edges.every((edge) => isTwinEdge(edge) || edge.from.inert);
+    const isGone = ({ inert, inDepBundle }: ArboristNode) => inert && !inDepBundle;
+    return edges.some(isTwinEdge) && edges.every((edge) => isTwinEdge(edge) || isGone(edge.from));
   };
   return { packages, links, substitutions, ownTwins, isLeftTwin, dropped };
 }

@@ -36,6 +36,8 @@ Where a third package names the claimant as an optional peer, npm keeps the comm
 |---|---|---|
 | c + such a package for `sass` | `sass` | `sass-embedded`; a required package whose script runs `sass` fails the install, npm's passes |
 | `esbuild`, or `aa-tool`, + such a package for `esbuild-wasm`, or `zz-tool`; the optional package fails its script; the second install | `esbuild`, `aa-tool` | `esbuild-wasm`, `zz-tool` |
+| `rollup` + such a package for `@rollup/wasm-node`; the tarball of the optional package fails | `@rollup/wasm-node` | `rollup` |
+| `aa-tool` + such a package for `zz-tool`; the tarball of the optional package fails; the second install | `aa-tool` | `zz-tool` |
 
 Where a claimant went in `preinstall`, npm has the launcher on the survivor while other packages' `install` and
 `postinstall` run, and drops it at the end of the install. rifty chose the holder before the scripts:

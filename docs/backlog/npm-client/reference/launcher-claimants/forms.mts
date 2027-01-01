@@ -139,6 +139,23 @@ for (const { id, P, T, cmd, pv, tv } of PAIRS) {
     await pub(`opt-bunlisted-${w}-${id}`, '1.0.0', { ...bd, ...scriptsOf(w) }, { [IB]: inB });
     await pub(`opt-mid-${w}-${id}`, '1.0.0', { dependencies: { [`mid-${w}-${id}`]: '1.0.0' } });
   }
+  // The package that fails is itself bundled, by a required one; or it only needs one that bundles.
+  const inBundle = { name: 'in-bundle', version: '1.0.0', dependencies: { [T]: tv } };
+  const bundles = { bundleDependencies: ['in-bundle'] };
+  for (const w of WHEN) {
+    const inside = { 'node_modules/in-bundle': { ...inBundle, ...scriptsOf(w) } };
+    const optionalDependencies = { 'in-bundle': '1.0.0' };
+    await pub(`req-binner-${w}-${id}`, '1.0.0', { ...bundles, optionalDependencies }, inside);
+    const dependencies = { [`carrier-${id}`]: '1.0.0' };
+    await pub(`opt-bvia-${w}-${id}`, '1.0.0', { dependencies, ...scriptsOf(w) });
+  }
+  const named = { dependencies: { 'in-bundle': '1.0.0' } };
+  await pub(
+    `carrier-${id}`,
+    '1.0.0',
+    { ...bundles, ...named },
+    { 'node_modules/in-bundle': inBundle },
+  );
   await pub(`opt2-ok-${id}`, '1.0.0', { dependencies: { [T]: tv } });
   await pub(`peer-opt-${id}`, '1.0.0', {
     peerDependencies: { [T]: tv },
@@ -160,6 +177,8 @@ for (const { id, P, T, cmd, pv, tv } of PAIRS) {
         (w: When) => ({ deps: p, optional: o(`opt-${k}-${w}-${id}`) }),
       ]),
     ),
+    binner: (w) => ({ deps: { ...p, ...o(`req-binner-${w}-${id}`) } }),
+    bvia: (w) => ({ deps: p, optional: o(`opt-bvia-${w}-${id}`) }),
     bothGo: (w) => ({ deps: { extra: '1.0.0' }, optional: o(`opt-both-${w}-${id}`) }),
     pOptional: (w) => ({ deps: {}, optional: { ...p, ...o(`opt-${w}-${id}`) } }),
   };
@@ -180,7 +199,10 @@ for (const { id, P, T, cmd, pv, tv } of PAIRS) {
         add(`${shape}/ok-then-${w}`, [make('ok'), s]);
         if (shape === 'need') add(`${shape}/alone-then-${w}`, [{ deps: p }, s]);
       } else
-        add(`${shape}/uninstall-opt`, [s, { deps: s.deps, uninstall: Object.keys(s.optional!) }]);
+        add(`${shape}/uninstall-opt`, [
+          s,
+          { deps: s.deps, uninstall: Object.keys(s.optional ?? {}) },
+        ]);
       if (
         [
           'need',
@@ -191,6 +213,8 @@ for (const { id, P, T, cmd, pv, tv } of PAIRS) {
           'bnested',
           'bmissing',
           'bunlisted',
+          'binner',
+          'bvia',
         ].includes(shape)
       )
         for (const n of ['a-witness', 'witness'])

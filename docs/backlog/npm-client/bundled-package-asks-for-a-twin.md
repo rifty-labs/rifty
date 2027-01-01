@@ -3,41 +3,59 @@ area: npm-client
 status: draft
 title: A package inside a tarball that lacks its own dependency takes a command for rifty's twin
 created: 2027-01-01
-why: an optional package whose tarball bundles a package without that one's dependency on `@rollup/wasm-node` or `sass` changes who holds `.bin/rollup` or `.bin/sass`, silently; npm never installs what is missing there
-sources: [docs/backlog/npm-client/reference/bundled-package-asks-for-a-twin/probe.mts, docs/backlog/npm-client/reference/bundled-package-asks-for-a-twin/probe.out, docs/backlog/npm-client/reference/bundled-package-asks-for-a-twin/probe-main.out]
+why: a tarball that bundles a package without that one's dependency on `sass`, `@rollup/wasm-node` or `esbuild-wasm` changes who holds `.bin/sass`, `.bin/rollup` or `.bin/esbuild`, and no output says so
+sources: [docs/backlog/npm-client/reference/bundled-package-asks-for-a-twin/probe.mts, docs/backlog/npm-client/reference/bundled-package-asks-for-a-twin/probe.out, docs/backlog/npm-client/reference/launcher-claimants/table.out]
 code: [packages/npm-client/src/install-packages.ts, packages/npm-client/src/install-tree.ts]
 ---
 
 ## Context
 
-Found by the review of PR #2324 (audit item D07). npm resolves nothing more once it has unpacked a tarball: a dependency
-a bundled package lacks stays missing. rifty has that dependency in `node_modules` as its twin, so the request of the
-bundled package finds it, and the twin counts as asked for by somebody. npm 11.21.3, Node v24.16.0; main = 821a0b47a4:
+Found by the review of PR #2324 (audit item D07). In the install that unpacks such a tarball npm does not add the missing
+dependency. rifty has it in `node_modules` as its twin: the request of the bundled package leads there, and the twin counts
+as asked for. What `probe.mts` prints, the same over 821a0b47a4 (before D07) and after:
 
-| `in-bundle`, bundled by an optional package, needs the twin | `npm install`, then the same again: npm | main | since D07 |
-|---|---|---|---|
-| its tarball has the twin too (what `npm pack` makes) | `rollup`, `rollup` | the same | the same |
-| it has not; the optional package fails its script | `rollup`, **none** | `@rollup/wasm-node`, twice | **none**, none |
-| it has not; the optional package installs | `rollup`, `@rollup/wasm-node` | `@rollup/wasm-node`, twice | as main |
-| it has not, and `dependencies` does not name `in-bundle`; fails or not | `rollup`, `rollup` | `@rollup/wasm-node`, twice | as main |
+```
+node v24.16.0
+.bin/<command> after `npm install`, and after the same again
+sass-complete-installs         npm sass-embedded, sass-embedded   rifty sass-embedded, sass-embedded
+sass-complete-preinstall       npm sass-embedded, sass-embedded   rifty sass-embedded, sass-embedded
+sass-complete-postinstall      npm sass-embedded, sass-embedded   rifty sass-embedded, sass-embedded
+sass-incomplete-installs       npm sass-embedded, sass            rifty sass, sass
+sass-incomplete-preinstall     npm none, none                     rifty sass, sass
+sass-incomplete-postinstall    npm none, none                     rifty sass, sass
+sass-unnamed-installs          npm sass-embedded, sass-embedded   rifty sass, sass
+sass-unnamed-preinstall        npm sass-embedded, sass-embedded   rifty sass, sass
+sass-unnamed-postinstall       npm sass-embedded, sass-embedded   rifty sass, sass
+rollup-complete-installs       npm rollup, rollup                 rifty rollup, rollup
+rollup-complete-preinstall     npm rollup, rollup                 rifty rollup, rollup
+rollup-complete-postinstall    npm rollup, rollup                 rifty rollup, rollup
+rollup-incomplete-installs     npm rollup, @rollup/wasm-node      rifty @rollup/wasm-node, @rollup/wasm-node
+rollup-incomplete-preinstall   npm rollup, none                   rifty @rollup/wasm-node, @rollup/wasm-node
+rollup-incomplete-postinstall  npm rollup, none                   rifty @rollup/wasm-node, @rollup/wasm-node
+rollup-unnamed-installs        npm rollup, rollup                 rifty @rollup/wasm-node, @rollup/wasm-node
+rollup-unnamed-preinstall      npm rollup, rollup                 rifty @rollup/wasm-node, @rollup/wasm-node
+rollup-unnamed-postinstall     npm rollup, rollup                 rifty @rollup/wasm-node, @rollup/wasm-node
+```
 
-`sass-embedded` with its twin `sass` is the same, but npm has no `.bin/sass` after the first install of the second row
-either, and pure Sass runs in place of the refusal `sass-embedded.cli` in the last two.
+`complete`: the tarball has the dependency too, as `npm pack` makes it. `incomplete`: it has not. `unnamed`: it has not,
+and `dependencies` does not name the bundled package. `installs`: nothing fails; else the script that does.
 
-### A command lost since D07 (accepted)
+Where it is `sass`, pure Sass runs in place of the refusal `sass-embedded.cli`. D07 takes the command of a twin from a failed
+optional package, but not here: `.bin/rollup` would be gone where npm has it. So `sass` stays pure Sass in these forms, as
+before D07 (`bmissing`, `bunlisted`: the tarballs above; `binner`: a required package bundles the one that fails; `bvia`:
+the failed package needs the one that bundles; `reference/launcher-claimants/table.out`, before -> after):
 
-The second row: `.bin/rollup` ran on main and is gone, silently: exit 0, nothing in the output. It takes all three: the
-project has `rollup`, an optional package fails its install script, and that package's tarball bundles a package that needs
-`@rollup/wasm-node` without bringing it. The next `npm install` does not bring the command back; npm's own next install
-takes it away too. Accepted: main was not equal to npm there either (the twin, not `rollup`), and the
-request of a bundled package cannot be left out without telling a dependency's bundle from the project's own
-`bundleDependencies` in what decides the holder before the scripts.
+```
+3. pure Sass where npm has another `sass` or none: 245 -> 164
+     sass/bmissing 41
+     sass/bunlisted 41
+     sass/binner 41
+     sass/bvia 41
+```
 
-### Before D07 too
+Rows: `a package bundled without what it needs, by …` in `tests/integration/npm-twin-launchers.parity.test.ts`.
 
-The last two rows do not need a failure. Installing says nothing of the other holder.
+To leave the requests of bundled packages out before the scripts as well gives npm's holder in more forms, but then a
+script that runs `sass` meets the refusal, and 64 of the 200 generated forms of `sass` with such a tarball, which install today, fail.
 
-Reproduction: `pnpm exec tsx docs/backlog/npm-client/reference/bundled-package-asks-for-a-twin/probe.mts`, `TMPDIR` set
-(`probe.out`; over main `probe-main.out`). The axis is in the generated forms too: `bfull`, `bnested`, `bmissing`,
-`bunlisted` of `docs/backlog/npm-client/reference/launcher-claimants`, where nothing but the
-second row lost a command to D07.
+Reproduction: `pnpm exec tsx docs/backlog/npm-client/reference/bundled-package-asks-for-a-twin/probe.mts`, `TMPDIR` set.
