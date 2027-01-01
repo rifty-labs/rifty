@@ -34,23 +34,24 @@ date and harness; 3.5× the bytes cost ~80× the time, so how the cost scales
 
 Since B16 (2027-01-01) the end frame of a startBin server that ended by
 itself carries the same image, in memory storage only: the same
-`activationSnapshot` a retiring runBin hands over. Measured on Chromium,
-ephemeral, B16 head vs 9240e6397c. The server changes 1 or all of N files
-of 100 B, then `process.exit(0)`. The delta is the head-minus-main median
-of the response-to-`exit` time, 3 runs each; the image does not depend on
-how many files changed:
+`activationSnapshot` a retiring runBin hands over, which the page checks (one
+more copy) as a command's. Measured on Chromium, ephemeral, B16 branch vs
+2227e85790 (main), main twice as control, 4 interleaved rounds of 5, load5
+18-21 on 8 cores. The server changes 1 of N files, then `process.exit(0)`;
+median ms from its last response to the `exit` event, and of a whole
+project command that changes 1 file of the same tree:
 
-| Tree | Image (data + metadata) | Changed 1 | Changed all |
+| Tree | Image data | `exit`, main / main / B16 | Command, main / main / B16 |
 |---|---|---|---|
-| 100 files | 10.7 KB + 9.7 KB | +1 ms | +2 ms |
-| 1 000 | 100.7 KB + 90.7 KB | +14 ms | +10 ms |
-| 10 000 | 1.00 MB + 0.92 MB | +67 ms | +84 ms |
-| 2 000 × 50 KB, 2 runs | 100.0 MB | +148 / +173 ms | — |
+| 1 000 × 100 B | 100 KB | 0 / 0 / 4 | 100 / 97 / 99 |
+| 10 000 × 100 B | 1.0 MB | 0 / 0 / 41 | 134 / 136 / 131 |
+| 2 000 × 50 KB | 100 MB | 0 / 0 / 112 | 190 / 202 / 217 |
 
-On the 100 MB tree, a project command changing 1 file carries the same
-image and takes 262–458 ms in total on main. The JS heap peak (CDP
-`Runtime.getHeapUsage`) does not count the image's ArrayBuffer bytes, so the
-peak is not measured. Evidence: the B16 PR description.
+The image does not depend on how many files changed. The memory peak is not
+measured: the JS heap peak (CDP `Runtime.getHeapUsage`) does not count the
+image's ArrayBuffer bytes. A tree the browser cannot clone for want of memory
+keeps the page's own image, told on `stderr` (1.8 GB in this Chromium, 1.2 GB
+passed, 1 run each).
 
 ## Options or Next
 
