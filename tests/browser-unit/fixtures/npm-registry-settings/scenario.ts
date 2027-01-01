@@ -42,13 +42,14 @@ async function listen(answer: (request: IncomingMessage, response: ServerRespons
 /**
  * `/open/` lets a page read it, `/closed/` does not, `/moved/` sends a tarball to another host,
  * `/host/` and `/port/` all they have to another host and to another port. Each wants a key but the
- * place it sends to. `asked`: `<path> <key>` of all but preflights.
+ * place it sends to; `/keyed/` sends a tarball to another port that wants it too, `/within/` within its
+ * origin. `asked`: `<path> <key>` of all but preflights.
  */
 async function privateRegistry() {
   const asked: string[] = [];
   // Each its own: rifty's cache, as npm's, goes by the integrity.
   const archives: Record<string, Uint8Array> = {};
-  for (const kind of ['open', 'closed', 'moved', 'host', 'port'])
+  for (const kind of ['open', 'closed', 'moved', 'host', 'port', 'keyed', 'within'])
     archives[kind] = await tarball(kind);
   const log = (host: string, { method, url, headers }: IncomingMessage) => {
     if (method !== 'OPTIONS')
@@ -68,13 +69,17 @@ async function privateRegistry() {
     log('other', request);
     allow(response);
     if (request.method === 'OPTIONS') return response.writeHead(204).end();
-    const [, kind, path] = /^\/(moved|host|port)\/(.*)$/.exec(decodeURIComponent(request.url!))!;
+    const [, kind, path] = /^\/(moved|host|port|keyed)\/(.*)$/.exec(
+      decodeURIComponent(request.url!),
+    )!;
+    if (kind === 'keyed' && request.headers.authorization !== `Bearer ${TOKEN}`)
+      return response.writeHead(401).end();
     if (path !== NAME) return response.end(archives[kind!]);
     response.end(await packument(`http://127.0.0.1:${other.port}`, kind!));
   });
   const own = await listen(async (request, response) => {
     log('', request);
-    const [, kind, path] = /^\/(open|closed|moved|host|port)\/(.*)$/.exec(
+    const [, kind, path] = /^\/(open|closed|moved|host|port|keyed|within)\/(.*)$/.exec(
       decodeURIComponent(request.url!),
     )!;
     if (kind !== 'closed') allow(response);
@@ -82,10 +87,12 @@ async function privateRegistry() {
     if (![`Bearer ${TOKEN}`, BASIC].includes(request.headers.authorization ?? ''))
       return response.writeHead(401).end();
     const elsewhere = { host: 'localhost', port: '127.0.0.1' }[kind!];
-    if (elsewhere) {
-      const location = `http://${elsewhere}:${other.port}${request.url}`;
+    if (elsewhere || (kind === 'keyed' && path !== NAME)) {
+      const location = `http://${elsewhere ?? '127.0.0.1'}:${other.port}${request.url}`;
       return response.writeHead(302, { location }).end();
     }
+    if (kind === 'within' && path === 'secret-1.0.0.tgz')
+      return response.writeHead(302, { location: '/within/t.tgz' }).end();
     if (path !== NAME && kind === 'moved')
       return response
         .writeHead(302, { location: `http://localhost:${other.port}/moved/t.tgz` })
@@ -97,7 +104,7 @@ async function privateRegistry() {
     own.close();
     other.close();
   };
-  return { asked, address: `//127.0.0.1:${own.port}`, close };
+  return { asked, address: `//127.0.0.1:${own.port}`, other: other.port, close };
 }
 
 export type Lines = (lines: readonly string[]) => Promise<readonly { exit: number; out: string }[]>;
@@ -107,7 +114,7 @@ export async function playPrivateRegistry(
   page: Page,
   open: (files: Readonly<Record<string, string>>) => Promise<Lines>,
 ): Promise<void> {
-  const { asked, address, close } = await privateRegistry();
+  const { asked, address, other, close } = await privateRegistry();
   const proxied: string[] = [];
   await page.context().route('**/npm-registry/**', (route) => {
     proxied.push(decodeURIComponent(route.request().url()));
@@ -123,6 +130,8 @@ export async function playPrivateRegistry(
     open: npmrc('open'),
     closed: npmrc('closed'),
     moved: npmrc('moved'),
+    keyed: npmrc('keyed'),
+    within: npmrc('within'),
     host: login('host'),
     port: login('port'),
     home: '',
@@ -170,6 +179,28 @@ export async function playPrivateRegistry(
     const moved = await install('moved');
     expect(moved.exit, moved.out).toBe(0);
     expect(moved.asked).toEqual([packument('moved'), archive('moved'), 'other/moved/t.tgz no key']);
+
+    // npm 11.21.3 sends the key to another port of the registry's host and installs
+    // (`npm-registry-settings.parity.test.ts`); Chromium keeps it by the origin (compat ⚠️).
+    const keyed = await install('keyed');
+    expect(keyed.exit, keyed.out).toBe(1);
+    expect(keyed.out).toContain(
+      `: 401: http:${address}/ sends to http://127.0.0.1:${other}/, which gets no key\n`,
+    );
+    expect(keyed.asked).toEqual([
+      packument('keyed'),
+      archive('keyed'),
+      'other/keyed/secret-1.0.0.tgz no key',
+    ]);
+    expect((await lines(['ls -1A keyed']))[0]!.out).toBe('.npmrc\npackage.json\nprint.cjs\n');
+
+    const within = await install('within');
+    expect(within.exit, within.out).toBe(0);
+    expect(within.asked).toEqual([
+      packument('within'),
+      archive('within'),
+      `/within/t.tgz Bearer ${TOKEN}`,
+    ]);
 
     for (const kind of ['host', 'port']) {
       const sent = await install(kind);

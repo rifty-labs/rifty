@@ -457,7 +457,7 @@ await sandbox.destroy();
   (the same bytes again cost a sha256 of them); your buffer is read at the call. The artifact is
   your CI's output, trusted input: no decompression bound beyond Node's own. The decode runs on a
   thread of its own — a `worker_threads` worker of your process per artifact, terminated once it
-  answered (ADR-0572 Corrections 2026-12-24) — so your event loop keeps running; on it stay the
+  answered (ADR-0572 Corrections 2026-12-24, 2027-01-01) — so your event loop keeps running; on it stay the
   artifact's sha256 and copy and the pack's index. The four libraries: your event loop's longest gap
   about 40 ms, the registration about 3.5 s, your process's peak RSS about 620 MiB; two such artifacts at
   once decode side by side (no queue: about 3.6 s for both, their memory adds up, about 1.1 GiB)
@@ -467,13 +467,14 @@ await sandbox.destroy();
   levels (one file under a chain, a tar without directory entries): about 2 s of your event loop (its
   index) of a 4 s registration (2026-12-24, i5-13600KF; watched daily by `scripts/measure-edges.mjs`); the
   same chain with an entry per directory costs the cube of its depth at intake (2 000 levels: 5 s). The
-  thread takes none of your process's command-line options; `NODE_OPTIONS` (its preloads run there too)
-  and V8's flags apply; under `--permission` it needs `--allow-worker`. It holds your process as pending
+  thread takes none of your process's command-line options or `NODE_OPTIONS` (no preload runs there);
+  V8's flags, given either way, apply; under `--permission` it needs `--allow-worker`.
+  It holds your process as pending
   I/O would; `process.exit` ends it. A decode out of heap usually rejects `ERR_WORKER_OUT_OF_MEMORY`,
   your process living on, but V8's fatal OOM in the thread can end your process instead (`SIGABRT`,
   `FATAL ERROR: … JavaScript heap out of memory`): one 40 MiB module of small functions does
   at `--max-old-space-size=20` (`template-decode-thread.test.ts`, «declared ceiling»; ADR-0572
-  Corrections 2027-01-01, backlog `distribution/isolate-host-template-decode-oom-ends-process`). A chain
+  Corrections 2027-01-01, audit I02; backlog `distribution/isolate-host-template-decode-oom-ends-process`). A chain
   costs the square of its depth: its pack holds each entry's whole path, its budget charges each
   entry's depth and path (12 000 levels: a 276 MiB pack, a 6.7 GiB budget); no depth or size
   ceiling is declared (backlog `distribution/isolate-host-template-pack-quadratic-in-depth`). br carries no

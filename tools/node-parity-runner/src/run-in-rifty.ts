@@ -80,6 +80,7 @@ import {
   type PhysicalStdioDeliveryFault,
   type RunInRiftyOptions,
   changesItsRealm,
+  refusedStore,
 } from './run-in-rifty-options.ts';
 import { caseStore } from './run-in-rifty-store.ts';
 import { runInRiftyWorker, tapStdout, tapStdoutText } from './run-stdout.ts';
@@ -1313,14 +1314,8 @@ function validateRunOptions(testCase: ParityCase, options: RunInRiftyOptions): v
       throw new TypeError(`RunInRiftyOptions.${key} requires kind node-cli-eval`);
     }
   }
-  // The namespace is the case realm's store: a physical child has its own, an OPFS case another;
-  // setup is rooted at `/`, above every mount.
-  const plain = testCase.kind === undefined || testCase.kind === 'cjs' || testCase.kind === 'esm';
-  if (options.guestMounts && (options.opfsStore || !plain || testCase.setup)) {
-    throw new TypeError(
-      'RunInRiftyOptions.guestMounts requires kind cjs or esm, no opfsStore, no setup',
-    );
-  }
+  const refused = refusedStore(testCase, options);
+  if (refused !== null) throw new TypeError(refused);
   if (options.physicalStdioDeliveryFault !== undefined && !isPhysicalWorkerCase(testCase)) {
     throw new TypeError(
       'RunInRiftyOptions.physicalStdioDeliveryFault requires a physical Worker case',
@@ -1379,7 +1374,7 @@ export async function runInRiftyInCurrentRealm(
   const evalFsObserver = testCase.kind === 'node-cli-eval' ? new NodeCliEvalVfsObserver() : null;
   const childLocalVfsAudits: NodeCliEvalVfsAudit[] = [];
   const childLocalVfsAuditPids = new Set<number>();
-  const fsMirror = evalFsObserver ?? caseStore(options.opfsStore, options.guestMounts);
+  const fsMirror = evalFsObserver ?? caseStore(options);
   fsMirror.loadFixture(fsFiles);
   writeSetupLinks(testCase.setup?.links, [vfs, '/work'], [fsMirror, '']);
   // Materialize the case cwd: the Node runner mkdirs `<workDir>/<cwd>` before

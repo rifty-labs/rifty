@@ -11,9 +11,9 @@ code: [packages/isolate-host/src/template.ts, packages/isolate-host/tests/templa
 
 ## Context
 
-The user chose (audit I02, relayed by the coordinator): narrow the promise, keep the mechanism. The README §Sandbox template Intake, compat `isolate-host.md` (⚠️) and ADR-0572 Corrections 2027-01-01 (the cause, by reading the source) say a decode out of heap usually rejects and can end the process.
+The user chose (audit I02, relayed by the coordinator): narrow the promise, keep the mechanism. The README §Sandbox template Intake, compat `isolate-host.md` (⚠️) and ADR-0572 Corrections 2027-01-01, audit I02 (the cause, by reading the source) say a decode out of heap usually rejects and can end the process.
 
-`decodeOffThread` (`src/template.ts`) decodes in a `worker_threads` Worker with `execArgv: []` and no `resourceLimits`.
+`decodeOffThread` (`src/template.ts`) decodes in a `worker_threads` Worker with `execArgv: []`, an empty `NODE_OPTIONS` and no `resourceLimits`.
 
 **Measured**, Node 24.16.0, linux-x64, one run at a time. An end = `SIGABRT` with `FATAL ERROR: … JavaScript heap out of memory` (stderr not kept for the one at 12 and one of the 5 at 40); every other run rejected `ERR_WORKER_OUT_OF_MEMORY` unless the table says it registered. Taken by the rows of `packages/isolate-host/tests/template-decode-thread.test.ts` or by a script making the same calls; to repeat: `pnpm exec vitest run <file> -t '<row>'`, its `--max-old-space-size` (L) changed by hand.
 

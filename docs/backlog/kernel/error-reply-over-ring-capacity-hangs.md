@@ -32,7 +32,7 @@ Probe, 2026-12-26, Node v24.16.0. It was an ad-hoc vitest, not committed (Node's
 
 How a program reaches it: the call is ordinary (`statSync`), but the path is not. It must be roughly 0.5–1 MiB and miss on the owner. Node refuses a path long before that with `ENAMETOOLONG`: one name over 255 bytes, or about 4 KiB in total (`/tmp/a/a/…`: 4 000 bytes `ENOENT`, 5 000 `ENAMETOOLONG`). So no program that works under Node depends on such a path; one that builds a path by mistake (a loop, a join of a large string) hangs where Node throws.
 
-Below the window rifty answers `ENOENT` where Node says `ENAMETOOLONG`. `vfs/file-names-over-name-max-accepted` covers creating such names, not this lookup or a whole path over PATH_MAX. Above the window rifty throws `ERINGPAYLOAD` loudly.
+Below the window rifty answers `ENOENT` where Node says `ENAMETOOLONG`. `vfs/file-names-over-name-max-accepted` covers it: such names, their lookup, a whole path over PATH_MAX. Above the window rifty throws `ERINGPAYLOAD` loudly.
 
 The Workbench guest was not run in a browser. Its namespace layer (`ProjectTerminalFsSync`) answers `ENOENT` itself for a path outside its mounts (`project-terminal-namespace.ts:182`). Only a path inside a mount reaches the ring, as the owner's path with its prefix, so the window shifts by that prefix. The client is the same. Errors made larger by anything other than the path were not searched for beyond the fs handlers.
 
