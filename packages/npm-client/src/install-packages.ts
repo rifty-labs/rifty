@@ -178,11 +178,12 @@ const platformOf = ({ package: pkg }: ArboristNode) =>
 /** Why the tree is without what `edge` asks for: its own error, or that of a package it needs. None
  * when it is there, or not for this platform. */
 export function omissionOf(
-  { name, spec, to }: ArboristEdge,
+  { name, spec, to: asked }: ArboristEdge,
   omissions: Omissions,
   seen = new Set<ArboristNode>(),
 ): unknown {
-  if (!to?.version) return omissions.unread.get(aliasOf(spec)?.[0] ?? name);
+  if (!asked?.version && !asked?.isLink) return omissions.unread.get(aliasOf(spec)?.[0] ?? name);
+  const to = asked.isLink ? asked.target : asked; // what a directory needs is the directory's
   const own = omissions.dropped.get(to);
   if (own !== undefined || !to.inert || seen.has(to)) return own;
   const { cpu, os } = platformOf(to);
@@ -221,9 +222,10 @@ export function warnLeftOut(
   onWarning?: (line: string) => void,
 ): void {
   const told = new Set<string>();
-  for (const place of [root, ...placedPackages(root)]) {
-    if (place.inert || isSubstituted(place, policy)) continue;
-    const from = place.isLink ? place.target : place; // a link asks for nothing itself
+  const places = [root, ...placedPackages(root)].filter((node) => !isSubstituted(node, policy));
+  // A link asks for nothing itself, and two may lead to one directory.
+  for (const from of new Set(places.map((node) => (node.isLink ? node.target : node)))) {
+    if (from.inert) continue;
     for (const edge of from.edgesOut.values()) {
       const { name, spec, type, to } = edge;
       if (type !== 'optional' || (to && leftOut.has(to.location))) continue;
@@ -232,7 +234,9 @@ export function warnLeftOut(
       if (error instanceof KeyNotSentError && onWarning)
         told.add(`optional ${error.packageName} is left out: ${error.message}`);
       else if (isInstallScriptRefusal(error) && onWarning)
-        told.add(`optional ${name} is left out: ${error.message}; ${SCRIPTS_RUN_THERE}`);
+        told.add(
+          `${to?.isLink ? `what optional ${name} needs` : `optional ${name}`} is left out: ${error.message}; ${SCRIPTS_RUN_THERE}`,
+        );
       else if (error !== undefined)
         console.warn(
           `optional dependency ${name}@${spec} of ${from.packageName} could not be installed: ${error instanceof Error ? error.message : error}`,
