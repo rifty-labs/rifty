@@ -597,20 +597,23 @@ export class ProcessManager {
     }
   }
 
-  /** `exec` in `pid`, which this realm runs or is: its child `program` stands for it; `stays`: see {@link ProcessRecord}. */
+  /** `exec` in `pid`, which this realm runs or is: its child `program` stands for it from here on. */
   replaced(pid: number, program: number, stays = false): void {
     const record = this.table.get(pid);
-    if (record) Object.assign(record, { replacedBy: program, stays });
-    // The root ledger gives out a group's signal. A `sh` file's Worker is in no table of its own; one
-    // whose place a `timeout` has stays as it is there (backlog: shell/timeout-tells-no-signals).
-    if (record?.upstreamAuthority ?? (!stays && isRealmProcess(pid)))
-      readKernelSyncApi()?.call(PROCESS_REPLACED_RPC, { pid, program, stays });
+    if (record !== undefined) record.replacedBy = program;
+    if (stays) return; // Another (a `timeout`, a nested shell) may live on in the place.
+    if (record !== undefined) record.placeTaken = true;
+    // The root ledger gives out a group's signal. A `sh` file's Worker is in no table of its own.
+    if (record?.upstreamAuthority ?? isRealmProcess(pid))
+      readKernelSyncApi()?.call(PROCESS_REPLACED_RPC, { pid, program });
   }
 
-  [REMOTE_REPLACED](pid: number, word: Partial<ProcessRecord>, by: SyncRpcCallerContext): void {
+  [REMOTE_REPLACED](pid: number, program: number, by: SyncRpcCallerContext): void {
     const record = this.table.get(pid);
-    if (record?.remoteOwnerRoute === by || this.physicalRoutes.get(by) === record)
-      Object.assign(record ?? {}, word);
+    if (record === undefined) return;
+    if (record.remoteOwnerRoute !== by && this.physicalRoutes.get(by) !== record) return;
+    record.replacedBy = program;
+    record.placeTaken = true;
   }
 
   /** The root ledger of a stored project: pids do not repeat those of its earlier sessions. */
@@ -1145,11 +1148,10 @@ export function installProcessFederation(manager: ProcessManager): void {
     return null;
   });
   handlers.register(PROCESS_REPLACED_RPC, (payload, context) => {
-    const word = rpcRecord(payload, ['pid', 'program', 'stays'], PROCESS_REPLACED_RPC);
-    const pid = positivePid(word.pid, 'process.replaced pid');
-    const replacedBy = positivePid(word.program, 'process.replaced program');
+    const { pid, program } = rpcRecord(payload, ['pid', 'program'], PROCESS_REPLACED_RPC);
     const { route } = rpcOwner(context, PROCESS_REPLACED_RPC);
-    manager[REMOTE_REPLACED](pid, { replacedBy, stays: word.stays === true }, route);
+    const sh = positivePid(pid, 'process.replaced pid');
+    manager[REMOTE_REPLACED](sh, positivePid(program, 'process.replaced program'), route);
     return null;
   });
 }

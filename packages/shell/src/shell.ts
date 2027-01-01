@@ -46,7 +46,7 @@ import {
   untouched,
   writerOf,
 } from './fds.ts';
-import { runShellProcess } from './foreground-sh.ts';
+import { markOwnExec, runShellProcess } from './foreground-sh.ts';
 import { interruptible } from './interruptible.ts';
 import { tell } from './job-builtins.ts';
 import { type Job, Jobs, programOf } from './jobs.ts';
@@ -600,7 +600,7 @@ export class Shell {
 
   /** Find and run one command; its status, or its process's exact exit. */
   private async execute(call: Call, scope: Scope, exec = false): Promise<ShellCommandResult> {
-    const { name: cmd, state, fds, final } = call;
+    const { name: cmd, state, fds } = call;
     const args = [...call.args];
     const bash = this.bash;
     // The `exec` child-commands.ts puts before `env` and `timeout` is the one builtin of a program.
@@ -630,8 +630,8 @@ export class Shell {
     const isTTY = stdout?.tty === true;
     const terminal = isTTY ? options.terminal : undefined;
     const { foreground } = options;
-    // The shell itself, not a subshell, a stage or a job of it, nor a function one of them calls.
-    const becomes = (exec || final) && !state.inner && !state.alone && state.top === state;
+    // The shell itself, not a subshell, a stage or a job of it.
+    const becomes = exec && !state.inner && !state.alone;
     let closed = false;
     let lent = false;
     const output = untilClosed(() => closed && !lent);
@@ -667,6 +667,7 @@ export class Shell {
       assertPortablePaths: this.assertPortablePaths,
     };
     this.states.set(ctx, state);
+    if (becomes && state.top === state) markOwnExec(ctx, this);
     const handler = this.resolve(call, exec);
     if (typeof handler === 'number') return exec ? Exit.raise(handler) : handler;
     if (lone) job?.process.runs([cmd, ...args].join(' '));

@@ -25,7 +25,7 @@ import type { ShellProcesses } from './processes.ts';
 import { physicalCwd } from './program-dirs.ts';
 import { type ShLine, fileArgv, parseShInvocation } from './sh-invocation.ts';
 import { openShFile, readShFile } from './sh-open.ts';
-import type { ShellOptions } from './shell.ts';
+import type { Shell as ChildShell, ShellOptions } from './shell.ts';
 import type { CommandContext, ProcessExit, ShellCommand } from './types.ts';
 
 export { ShellCommandLifecycleError } from './lifecycle-error.ts';
@@ -92,11 +92,12 @@ async function runSh(
 ): Promise<ProcessExit> {
   const { fileSystem, externalNpx, assertCommand, processes, writes } = options;
   const fs = fileSystem?.() ?? syncMirror();
-  const { Shell, ownProcesses, start } = await import('./child-shell.ts');
+  const { Shell, isOwnExec, ownProcesses, start } = await import('./child-shell.ts');
   const nodePrograms = options.nodePrograms?.() ?? {};
   const runNode = (args: readonly string[], ctx: CommandContext): Promise<ProcessExit> => {
     const cwd = physicalCwd(fs, ctx.cwd); // getcwd's
-    return start(io, 'node', args, { kind: 'node', argv: args, cwd }, { ...ctx, cwd }, becomes);
+    const found = { kind: 'node', argv: args, cwd } as const;
+    return start(io, 'node', args, found, { ...ctx, cwd }, isOwnExec(ctx, shell), becomes);
   };
   const nodeCommand =
     (entry: string): ShellCommand =>
@@ -104,7 +105,7 @@ async function runSh(
       runNode([entry, ...argv], ctx);
   const npxEntry = nodeProgram(nodePrograms, 'npx');
   const admission = writes?.();
-  const shell = new Shell({
+  const shell: ChildShell = new Shell({
     cwd: physicalCwd(fs, io.cwd), // getcwd's: through a link, git's repository is the target's
     env: { ...io.env },
     uid: options.uid,
@@ -114,7 +115,7 @@ async function runSh(
     assertPortablePaths: admission?.assertPortablePaths,
     // A background job would outlive this sh; the kernel ends sh's tree with it.
     allowBackground: false,
-    processes: { ...ownProcesses(io.pid), ...processes },
+    ...(processes ? { processes: { ...ownProcesses(), ...processes } } : {}),
     // A program is not looked up again, nor read as sh reads its builtins (dash's `echo`).
     ...(command
       ? { program: true }
@@ -131,7 +132,7 @@ async function runSh(
     execBin: (path, argv, ctx) => runNode([path, ...argv], ctx),
     execSh: async (path, argv, ctx) => {
       const args = [path, ...argv];
-      return start(io, 'sh', args, shFile(args, options), ctx, becomes);
+      return start(io, 'sh', args, shFile(args, options), ctx, isOwnExec(ctx, shell), becomes);
     },
   });
   for (const [name, entry] of Object.entries(nodePrograms))
@@ -145,7 +146,8 @@ async function runSh(
           ? shellLookup(ctx.argv0 ?? name, fs, argv, at, options)
           : { kind: 'machine', name };
       if (found.kind === 'refusal') throw found.error;
-      if (found.kind !== 'program') return start(io, name, argv, found, ctx, becomes);
+      if (found.kind !== 'program')
+        return start(io, name, argv, found, ctx, isOwnExec(ctx, shell), becomes);
       const around = shell.around;
       const run: ChildCommandProgram = (child) =>
         found.run({
@@ -156,7 +158,7 @@ async function runSh(
             child.listenInt?.(listener);
           },
         });
-      return start(io, name, argv, { ...found, run }, ctx, becomes);
+      return start(io, name, argv, { ...found, run }, ctx, isOwnExec(ctx, shell), becomes);
     });
   }
   try {

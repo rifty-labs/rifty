@@ -8,7 +8,7 @@ import { ArithmeticError } from './arithmetic.ts';
 import { loginFile } from './bash-login.ts';
 import { expandBraces } from './brace-expand.ts';
 import type { Call, RunnerHost } from './builtin.ts';
-import { runsProgram, startsTimeout } from './command-names.ts';
+import { runsProgram } from './command-names.ts';
 import { exactExit } from './exit-status.ts';
 import { Expansion, type Reading } from './expansion.ts';
 import { type Fd, type Fds, keep, loneInput, loneOutput, pipe, writerOf } from './fds.ts';
@@ -107,8 +107,8 @@ export class Runner {
     main: boolean,
     profiles?: { source: Source; parsed: Parsed }[],
   ): Promise<void> {
-    const last = program.at(-1);
-    if (last?.final && !this.host.bashFile) this.lastProgram = last.stages[0];
+    const last = this.host.bashProgram && !this.host.bashFile && program.at(-1);
+    if (last && last.stages.length === 1 && !last.negate) this.lastProgram = last.stages[0];
     const all = async (): Promise<void> => {
       const { errexit } = state;
       state.errexit = false; // bash's `-e` waits for the profiles
@@ -628,16 +628,17 @@ export class Runner {
           state.call(name, args, assigned, run, this.bash),
         );
       }
+      state.exit = exactExit(whole ? 0 : await this.host.run(callOn(redirected)));
       // Only a final unredirected simple program can take bash's place.
-      const final =
+      if (
+        state.exit.signal &&
         command === this.lastProgram &&
         forks &&
         !command.redirects.length &&
         state.onExit === undefined &&
-        !state.onInt;
-      const call = { ...callOn(redirected), final: final && !startsTimeout(fields) };
-      state.exit = exactExit(whole ? 0 : await this.host.run(call));
-      if (state.exit.signal && final) throw new Exit(state.status, true, state.exit);
+        !state.onInt
+      )
+        throw new Exit(state.status, true, state.exit);
     } finally {
       // So does a call, `eval` and `.`.
       if (redirected !== fds) keep(fds, redirected, changed);

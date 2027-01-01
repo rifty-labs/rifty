@@ -194,9 +194,8 @@ async function startUnder(
     return { code: 127, signal: null };
   }
   const child = await start(startNode, ppid, file, args, found, stdio, terminal);
-  // As `spawnUnder`.
-  if (stdio.replaces)
-    globalProcessManager.replaced(ppid, child.handle.pid, stdio.foreground !== undefined);
+  if (stdio.replaces !== undefined)
+    globalProcessManager.replaced(ppid, child.handle.pid, !stdio.replaces);
   const kill = (): void => {
     // As `spawnUnder`: the line died of a signal its child has too.
     if (!globalProcessManager.signals.isDying(ppid)) child.handle.signal('SIGTERM');

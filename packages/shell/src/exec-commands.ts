@@ -44,7 +44,10 @@ export interface ChildCommandStdio {
   readonly signal?: AbortSignal;
   /** Where a program it starts takes signals sent to its whole tree (`timeout`). */
   readonly foreground?: Pick<ForegroundSignals, 'join'>;
-  /** `exec`: the program stands for this process from its start on, signals and status. */
+  /**
+   * `exec`: a signal to this process is the program's from its start on, and so is its status. `true`: it
+   * has this process's place; `false`: something else may live on in it.
+   */
   readonly replaces?: boolean;
   /** stdout is the terminal (ADR-0619): its size. */
   readonly terminal?: TerminalResizeSource;

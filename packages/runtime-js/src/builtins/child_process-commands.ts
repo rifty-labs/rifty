@@ -46,7 +46,10 @@ export interface ChildCommandStdio extends HostTerminalStdio {
   readonly stdout: ChildCommandOutput;
   readonly stderr: ChildCommandOutput;
   readonly signal?: AbortSignal;
-  /** `exec`: the program stands for this process from its start on, signals and status. */
+  /**
+   * `exec`: a signal to this process is the program's from its start on, and so is its status. `true`: it
+   * has this process's place; `false`: something else may live on in it.
+   */
   readonly replaces?: boolean;
   /** Where a child takes signals sent to its whole tree (the shell's `timeout`). */
   readonly foreground?: {
@@ -345,7 +348,7 @@ export function startHostProcess(
         stderr: { write: (chunk) => io.write('stderr', chunk) },
         signal: io.signal,
         spawn: (child, argv, found, stdio) => {
-          replaced ||= stdio.replaces === true;
+          replaced ||= stdio.replaces !== undefined;
           return spawnChild(own.pid, child, argv, found, stdio, host.childTerminal(stdio));
         },
         programs: MACHINE_PROGRAMS,

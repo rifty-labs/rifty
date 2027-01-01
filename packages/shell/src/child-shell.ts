@@ -8,6 +8,7 @@ import {
   Replaced,
 } from './exec-commands.ts';
 import type { CommandContext, ProcessExit } from './types.ts';
+export { isOwnExec } from './foreground-sh.ts';
 export { Shell, ownProcesses } from './shell.ts';
 export { bashInvocation } from './bash-program.ts';
 
@@ -18,7 +19,7 @@ function shellExit(exit: ChildCommandExit): ProcessExit {
   return exit as ProcessExit;
 }
 
-function stdioOf(ctx: CommandContext, pid: number | undefined): ChildCommandStdio {
+function stdioOf(ctx: CommandContext, own: boolean): ChildCommandStdio {
   return {
     cwd: ctx.cwd,
     env: ctx.env,
@@ -27,8 +28,7 @@ function stdioOf(ctx: CommandContext, pid: number | undefined): ChildCommandStdi
     stderr: ctx.stderr,
     ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
     ...(ctx.foreground === undefined ? {} : { foreground: ctx.foreground }),
-    // Not of a nested `bash -c`, a process beside this one.
-    ...(ctx.replaces && ctx.process?.pid === pid ? { replaces: true } : {}),
+    ...(ctx.replaces ? { replaces: own } : {}),
     ...(ctx.isTTY && ctx.terminal ? { terminal: ctx.terminal } : {}),
     stderrIsTTY: ctx.stderrIsTTY === true,
     outputs: ctx.outputs,
@@ -43,10 +43,12 @@ export async function start(
   argv: readonly string[],
   found: ChildCommandFound,
   ctx: CommandContext,
+  /** `isOwnExec` of the process's own shell. */
+  own: boolean,
   becomes?: (argv: readonly string[]) => boolean,
 ): Promise<ProcessExit> {
   const node = found.kind === 'node' ? found.argv : /(?:^|\/)node$/u.test(name) ? argv : undefined;
   if (ctx.replaces === 'process' && (found.kind === 'sh' || (node && becomes?.(node))))
     throw new Replaced(found, node ?? argv, { cwd: ctx.cwd, env: ctx.env });
-  return shellExit(await io.spawn(name, argv, found, stdioOf(ctx, io.pid)));
+  return shellExit(await io.spawn(name, argv, found, stdioOf(ctx, own)));
 }

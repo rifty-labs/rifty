@@ -105,6 +105,18 @@ export async function runForegroundSh(
   }
 }
 
+const ownExecs = new WeakMap<CommandContext, Shell>();
+/**
+ * `shell` itself, no subshell, stage or function of one, runs this `exec`. Where that shell is the
+ * process, the program has its place for certain. Told by the context the shell made, not by a copy:
+ * what stands between (`env`, `timeout`, `xargs`, a git hook, a nested `bash -c`) makes its own.
+ */
+export const markOwnExec = (ctx: CommandContext, shell: Shell): void => {
+  ownExecs.set(ctx, shell);
+};
+export const isOwnExec = (ctx: CommandContext, shell: Shell): boolean =>
+  ownExecs.get(ctx) === shell;
+
 /** A sh started here has its own PID unless it takes the caller's place. */
 export async function runShellProcess(
   ctx: CommandContext,

@@ -116,13 +116,13 @@ export class SignalDelivery {
   /**
    * The terminal's signal: `root` and its descendants each get it. Ending a process ends its
    * descendants, so one with no listener waits for those that have one, as npm and sh wait for
-   * their child. SIGQUIT waits for none: it is the key for what no longer answers. One that `exec`
-   * replaced is its program, below it, and ends as that does; so does a `timeout` by what it catches.
+   * their child. SIGQUIT waits for none: it is the key for what no longer answers. One whose place
+   * `exec` gave to a program is that program, below it, and ends as that does.
    */
   tree(root: ProcessRecord, signal: SignalName): boolean {
     if (!this.#table.isLive(root)) return false;
     const members = this.#descendants(root)
-      .filter((record) => !record.terminationRequested && !isProgram(record, signal))
+      .filter((record) => !record.terminationRequested && !record.placeTaken)
       .reverse();
     const caught = new Set(members.filter((record) => catches(record, signal)));
     const ends = IGNORED.has(signal) ? [] : members.filter((record) => !caught.has(record));
@@ -177,14 +177,6 @@ export class SignalDelivery {
     ];
     return visit(root);
   }
-}
-
-/** GNU's `timeout` catches these and passes them on; of others it dies alone. */
-const TIMEOUT_CATCHES = new Set<SignalName>(['SIGTERM', 'SIGHUP', 'SIGINT', 'SIGQUIT']);
-
-/** `exec` gave its place away: what the group gets is its program's. */
-function isProgram({ replacedBy, stays }: ProcessRecord, signal: SignalName): boolean {
-  return replacedBy !== undefined && (!stays || TIMEOUT_CATCHES.has(signal));
 }
 
 function catches(record: ProcessRecord, signal: SignalName): boolean {

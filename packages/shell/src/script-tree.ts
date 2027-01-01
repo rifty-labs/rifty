@@ -68,8 +68,7 @@ export interface Source {
   readonly first?: number;
 }
 export type Join = ';' | '&&' | '||';
-/** `final`: of a `bash -c`, the last command: bash gives its own process to a program that is it. */
-export type Program = { join: Join; stages: Command[]; negate?: boolean; final?: true }[];
+export type Program = { join: Join; stages: Command[]; negate?: boolean }[];
 
 /** bash's names of where a command stands; `[0]` of one is the name's own value. */
 export const PLACE = /^(BASH_SOURCE|FUNCNAME|LINENO)(?:\[0\])?$/u;

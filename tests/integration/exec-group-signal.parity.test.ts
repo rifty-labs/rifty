@@ -17,40 +17,38 @@ import { createShellChildCommands } from '../../packages/shell/src/child-command
 import { MemoryFsSync, linkView, setSyncMirror } from '../../packages/vfs/src/internal/index.ts';
 
 /**
- * A signal to the group of `sh -c <line>` and by its pid, in one realm, against live Node + `sh` (B43):
- * what `exec` replaced ends as its program; a `sh` that stays ends by the signal, whatever `exec` ran below it.
+ * A signal to the group of `sh -c <line>` and by its pid, in one realm, against live Node + `sh`
+ * (B43). A shell that is the process runs an `exec` itself: the parent sees the program's end. All
+ * else is as it was: a `sh` that lives on ends by the signal, and what only may have given its
+ * place away is declared with both readings.
  */
 const K = `for (const s of ['SIGINT', 'SIGTERM', 'SIGUSR2']) process.on(s, () => { console.log('k ' + s); process.exit(4); });
 setTimeout(() => process.exit(9), 5000); console.log('UP');`;
 const LAST_STAGE = 'f() { exec node k.cjs; }; echo t | f; echo AFTER';
 const K_LAST = `bash -c 'exec node k.cjs'`;
-/** The program has the place: of a `sh` by `exec`; of a bash, its last simple command has it too. */
+/** Its own `exec`. */
 const GIVEN: readonly (readonly [shell: string, line: string])[] = [
   ['sh', 'exec node k.cjs'],
-  ['sh', 'exec env X=1 node k.cjs'],
+  ['sh', 'X=1 exec node k.cjs 2>err'],
   ['sh', 'f() { exec node k.cjs; }; f; echo AFTER'],
-  ['sh', `exec ${K_LAST}`],
-  ['sh', `exec bash -c 'bash -c "exec node k.cjs"'`],
-  ['bash', 'node k.cjs'],
-  ['bash', `echo b; X=1 ${K_LAST}`],
-  // It catches INT and TERM and passes them on; of USR2 it dies alone.
-  ['sh', 'exec timeout 20 node k.cjs'],
+  ['sh', 'if true; then exec node k.cjs; fi'],
+  ['sh', `exec sh -c 'exec sh -c "exec node k.cjs"'`],
+  ['sh', `trap '' INT; exec node k.cjs`],
+  ['bash', 'exec node k.cjs'],
+  ['sh', 'given.sh'],
 ];
+/** The `sh` lives on. */
 const KEPT: readonly (readonly [shell: string, line: string])[] = [
   ['sh', 'node k.cjs'],
-  ['sh', 'true && node k.cjs'],
-  ['bash', 'true; true && node k.cjs'],
-  ['bash', 'f() { node k.cjs; }; f'],
-  ['bash', 'last.sh'],
   ['sh', LAST_STAGE],
   // The stage is over, its `exec` with it.
   ['sh', 'f() { exec sh -c true; }; echo t | f; echo UP; sleep 2; echo AFTER'],
+  ['sh', '( exec node k.cjs ); echo AFTER'],
   ['sh', `${K_LAST}; echo AFTER`],
   ['sh', `bash -c 'exec sh -c true'; echo UP; sleep 2; echo AFTER`],
-  ['bash', `${K_LAST} 2>err`],
+  ['sh', 'timeout --foreground 20 node k.cjs; echo AFTER'],
 ];
-/** A file's last program is bash's child. */
-const LAST_SH = 'node k.cjs\n';
+const GIVEN_SH = 'exec node k.cjs 2>&1\n';
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGUSR2'] as const;
 
 /** A machine whose `timeout` is not GNU's keeps that under this name. */
@@ -60,12 +58,12 @@ const fs = new MemoryFsSync();
 let riftySpawn: typeof nodeSpawn;
 beforeAll(async () => {
   writeFileSync(join(root, 'k.cjs'), K);
-  writeFileSync(join(root, 'last.sh'), LAST_SH);
+  writeFileSync(join(root, 'given.sh'), GIVEN_SH);
   mkdirSync(join(root, 'bin'));
   if (existsSync(GNU_TIMEOUT)) symlinkSync(GNU_TIMEOUT, join(root, 'bin/timeout'));
   fs.mkdirSync(root, { recursive: true });
   fs.writeFileSync(join(root, 'k.cjs'), new TextEncoder().encode(K));
-  fs.writeFileSync(join(root, 'last.sh'), new TextEncoder().encode(LAST_SH));
+  fs.writeFileSync(join(root, 'given.sh'), new TextEncoder().encode(GIVEN_SH));
   const view = linkView(fs);
   await import('../../packages/runtime-js/src/builtins/index.ts');
   await import('../../packages/runtime-js/src/module-loader/loader.ts');
@@ -104,40 +102,20 @@ function ended(
 type Row = { shell: string; line: string; signal: (typeof SIGNALS)[number]; to: 'group' | 'pid' };
 const each = (rows: readonly (readonly [string, string])[], to: Row['to']): Row[] =>
   rows.flatMap(([shell, line]) => SIGNALS.map((signal) => ({ shell, line, signal, to })));
-const TIMEOUT = 'exec timeout 20 node k.cjs';
-/** Not Node's, as before B43 (compat process.md): what Node and rifty end with. */
-const DECLARED: readonly (Row & { node: string; rifty: string })[] = [
-  // `timeout` does not tell which signals it catches (backlog: shell/timeout-tells-no-signals).
-  {
-    ...{ shell: 'sh', line: TIMEOUT, signal: 'SIGUSR2', to: 'pid' },
-    ...{ node: 'null SIGUSR2', rifty: '4 null' },
-  },
-  // bash waits for its program after an INT it does not catch, rifty's ends at once, `exec` below it or not
-  // (backlog: runtime-js/killed-sh-gaps).
-  ...[
-    LAST_STAGE,
-    'f() { node k.cjs; }; echo t | f; echo AFTER',
-    `${K_LAST}; echo AFTER`,
-    `bash -c 'node k.cjs'; echo AFTER`,
-  ].map((line) => ({
-    ...({ shell: 'bash', line, signal: 'SIGINT', to: 'pid' } as const),
-    ...{ node: '0 null', rifty: 'null SIGINT' },
-  })),
-];
-const declared = (row: Row): boolean =>
-  DECLARED.some(
-    ({ line, signal, to }) => line === row.line && signal === row.signal && to === row.to,
-  );
-const ROWS: Row[] = [
-  ...each(GIVEN, 'group'),
-  ...each(KEPT, 'group').filter(({ shell, signal }) => shell !== 'bash' || signal !== 'SIGINT'),
-  ...each(GIVEN, 'pid').filter((row) => !declared(row)),
-  { shell: 'sh', line: `${K_LAST}; echo AFTER`, signal: 'SIGTERM', to: 'pid' },
-  { shell: 'sh', line: 'exec timeout -s USR2 20 node k.cjs', signal: 'SIGUSR2', to: 'pid' },
-  { shell: 'sh', line: `trap '' INT; exec node k.cjs`, signal: 'SIGUSR2', to: 'pid' },
-  { shell: 'bash', line: 'timeout 20 node k.cjs', signal: 'SIGUSR2', to: 'pid' },
-  { shell: 'bash', line: 'env X=1 timeout 20 node k.cjs', signal: 'SIGUSR2', to: 'pid' },
-];
+/** Not Node's, as before B43 (compat process.md): something may live on between the two. */
+const DECLARED: readonly (Row & { node: string; rifty: string })[] = (
+  [
+    ['sh', 'exec env X=1 node k.cjs', 'SIGTERM', 'group', '4 null', 'null SIGTERM'],
+    ['sh', `exec ${K_LAST}`, 'SIGTERM', 'group', '4 null', 'null SIGTERM'],
+    ['sh', 'exec timeout 20 node k.cjs', 'SIGTERM', 'group', '4 null', 'null SIGTERM'],
+    ['sh', 'exec timeout 20 node k.cjs', 'SIGUSR2', 'pid', 'null SIGUSR2', '4 null'],
+    // bash's last program has its process without `exec`.
+    ['bash', 'node k.cjs', 'SIGTERM', 'group', '4 null', 'null SIGTERM'],
+    // The signal goes to the program of an `exec` that was not this shell's.
+    ['sh', `${K_LAST}; echo AFTER`, 'SIGTERM', 'pid', 'null SIGTERM', '0 null'],
+  ] as const
+).map(([shell, line, signal, to, node, rifty]) => ({ shell, line, signal, to, node, rifty }));
+const ROWS: Row[] = [...each([...GIVEN, ...KEPT], 'group'), ...each(GIVEN, 'pid')];
 const both = ({ shell, line, signal, to }: Row) => {
   const group = to === 'group';
   return Promise.all([

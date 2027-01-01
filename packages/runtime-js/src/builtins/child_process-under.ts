@@ -56,9 +56,8 @@ export function spawnUnder(
     });
   }
   releaseOwnerLoop(child);
-  // Under a `timeout` (`foreground`), that is what stays in the place.
-  if (stdio.replaces && child.pid !== undefined)
-    globalProcessManager.replaced(ppid, child.pid, stdio.foreground !== undefined);
+  if (stdio.replaces !== undefined && child.pid !== undefined)
+    globalProcessManager.replaced(ppid, child.pid, !stdio.replaces);
   if (copied) copyStdin(stdio.stdin as ChildCommandStdinReader, child);
   return new Promise((resolve) => {
     const kill = (): void => {

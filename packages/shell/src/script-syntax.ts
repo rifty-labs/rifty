@@ -286,11 +286,8 @@ class Parser extends WordSyntax {
     this.take();
     return t;
   }
-  /** Where the first of them stands. */
-  private lines(): number | undefined {
-    const { raw, at } = this.peek();
+  private lines(): void {
     while (this.eat('\n')) {}
-    return raw === '\n' ? at : undefined;
   }
   parse(): Program {
     const body = this.list([''], true);
@@ -307,15 +304,11 @@ class Parser extends WordSyntax {
     // The and-or list `&` takes: where it starts, in the body and the source.
     let first = 0;
     let from = this.peek().at;
-    // What it stands after on its line; the newline after the last command.
-    let behind: ';' | '&' | undefined;
-    let newline: number | undefined;
     const expecting = stops[0] === ';;' ? ';;' : stops.at(-1)!;
     while (!stops.includes(this.peek().raw)) {
       const { raw } = this.peek();
       if (join === ';' && (raw === '' || ((empty || body.length > 0) && closes.has(raw))))
         this.unexpected(expecting);
-      newline = undefined;
       const { stages, negate } = this.pipeline();
       body.push({ join, stages, ...(negate ? { negate } : {}) });
       const t = this.peek();
@@ -362,11 +355,9 @@ class Parser extends WordSyntax {
         if (this.dialect === 'bash' && job.length === 1) job[0] = { join, stages };
         const text = this.source.slice(from, t.at).trim();
         body.push({ join: ';', stages: [{ kind: 'background', body: job, text, redirects: [] }] });
-        newline = this.lines();
-        behind = newline === undefined ? '&' : undefined;
-      } else if (t.raw === '\n' || this.eat(';')) {
-        newline = this.lines();
-        behind = newline === undefined ? ';' : undefined;
+        this.lines();
+      } else if (this.eat(';') || this.eat('\n')) {
+        this.lines();
       } else {
         // dash accepts a reserved terminator after a compound command. A trailing
         // redirect requires a separator in if lists, but not before esac.
@@ -380,16 +371,6 @@ class Parser extends WordSyntax {
       from = this.peek().at;
     }
     if (!empty && !body.length) this.unexpected();
-    const last = this.bashProgram && this.depth === 1 && body.at(-1);
-    // As bash 5.3: nothing is left to read after its line, and `a; b && c` keeps the process.
-    if (
-      last &&
-      last.stages.length === 1 &&
-      !last.negate &&
-      (last.join === ';' ? behind !== '&' : !behind) &&
-      (newline === undefined || newline + 1 === this.source.length)
-    )
-      last.final = true;
     this.depth--;
     return body;
   }

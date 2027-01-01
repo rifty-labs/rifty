@@ -296,7 +296,7 @@ describe('ProcessManager.signal', () => {
       expect([sh.exitCode, sh.signalCode]).toEqual([4, null]);
     });
 
-    it('a `timeout` stays beside its program: a signal to the group it does not catch is its end', async () => {
+    it('`stays`: what may live on in the place ends by a signal to the group, as without `exec`', async () => {
       const manager = new ProcessManager();
       const dies = async (signal: SignalName): Promise<boolean> => {
         const parent = manager.spawn('node', catching([signal], []));
@@ -310,7 +310,7 @@ describe('ProcessManager.signal', () => {
         return manager.signals.isDying(timeout.pid);
       };
       expect(await dies('SIGUSR2')).toBe(true);
-      expect(await dies('SIGTERM')).toBe(false);
+      expect(await dies('SIGTERM')).toBe(true);
     });
 
     it('dies alone with the program that `exec` put in its place', async () => {
@@ -525,15 +525,11 @@ describe('ProcessManager.signal', () => {
     const { npm, controls, call, sh, server } = await npmTree();
     await call('process.caught-signals', { pid: server, mask: signalBit('SIGINT') });
     expect(await call('process.replaced', { pid: sh })).toMatchObject({ ok: false });
-    expect(
-      await call('process.replaced', { pid: sh, program: server, stays: false }),
-    ).toMatchObject({
+    expect(await call('process.replaced', { pid: sh, program: server })).toMatchObject({
       ok: true,
     });
     // Its end was faster than the word of it.
-    expect(
-      await call('process.replaced', { pid: 999_999, program: server, stays: false }),
-    ).toMatchObject({
+    expect(await call('process.replaced', { pid: 999_999, program: server })).toMatchObject({
       ok: true,
     });
     expect(npm.signalTree('SIGINT')).toBe(true);
@@ -550,9 +546,7 @@ describe('ProcessManager.signal', () => {
     const { manager, npm, controls, call, sh, server } = await npmTree();
     const other = spawnWorker(manager);
     await call('process.caught-signals', { pid: server, mask: signalBit('SIGINT') });
-    expect(
-      await other.call('process.replaced', { pid: sh, program: server, stays: false }),
-    ).toMatchObject({
+    expect(await other.call('process.replaced', { pid: sh, program: server })).toMatchObject({
       ok: true,
     });
     expect(npm.signalTree('SIGTERM')).toBe(true);
@@ -572,7 +566,6 @@ describe('ProcessManager.signal', () => {
         await again.call('process.replaced', {
           pid: again.sh,
           program: again.server,
-          stays: false,
         }),
       ).toMatchObject({ ok: true });
     expect(again.npm.signalTree('SIGINT')).toBe(true);
@@ -588,9 +581,9 @@ describe('ProcessManager.signal', () => {
     const { manager, npm: sh, sh: between, controls, call, publish, server } = await npmTree();
     await publish(0);
     await call('process.caught-signals', { pid: server, mask: signalBit('SIGINT') });
-    expect(
-      await call('process.replaced', { pid: sh.pid, program: server, stays: false }),
-    ).toMatchObject({ ok: true });
+    expect(await call('process.replaced', { pid: sh.pid, program: server })).toMatchObject({
+      ok: true,
+    });
     expect(manager.signal(sh.pid, 'SIGINT')).toBe('ok');
     const heard = { kind: 'control:signal', signal: 'SIGINT', pid: server };
     await vi.waitFor(() => expect(controls).toEqual([heard]));
@@ -622,9 +615,8 @@ describe('ProcessManager.signal', () => {
       manager.replaced(41, 50, true);
       manager.replaced(42, 51);
       expect(calls).toEqual([
-        ['process.replaced', { pid: 50, program: 51, stays: false }],
-        ['process.replaced', { pid: 50, program: 51, stays: true }],
-        ['process.replaced', { pid: 41, program: 50, stays: false }],
+        ['process.replaced', { pid: 50, program: 51 }],
+        ['process.replaced', { pid: 41, program: 50 }],
       ]);
     } finally {
       for (const key of [KERNEL_SYNC_CALL_KEY, KERNEL_SYNC_BINARY_CALL_KEY])
@@ -646,9 +638,7 @@ describe('ProcessManager.signal', () => {
       heard,
     ]);
     const before = controls.length;
-    expect(
-      await call('process.replaced', { pid: sh, program: server, stays: false }),
-    ).toMatchObject({
+    expect(await call('process.replaced', { pid: sh, program: server })).toMatchObject({
       ok: true,
     });
     // npm's own next one comes after anything the word gave sh.
@@ -661,9 +651,7 @@ describe('ProcessManager.signal', () => {
     const { manager, npm, controls, call, publish, sh, server } = await npmTree();
     await publish(signalBit('SIGINT'));
     await call('process.settle', { pid: server, code: 4, signal: null });
-    expect(
-      await call('process.replaced', { pid: sh, program: server, stays: false }),
-    ).toMatchObject({
+    expect(await call('process.replaced', { pid: sh, program: server })).toMatchObject({
       ok: true,
     });
     // sh ends with its program's status; the key finds it between the two.
@@ -673,9 +661,7 @@ describe('ProcessManager.signal', () => {
     await vi.waitFor(() => expect(controls).toHaveLength(2));
     expect(controls).toEqual([heard, heard]);
     await call('process.settle', { pid: sh, code: 4, signal: null });
-    expect(
-      await call('process.replaced', { pid: sh, program: server, stays: false }),
-    ).toMatchObject({
+    expect(await call('process.replaced', { pid: sh, program: server })).toMatchObject({
       ok: true,
     });
   });
