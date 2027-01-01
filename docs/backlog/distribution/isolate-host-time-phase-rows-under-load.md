@@ -66,7 +66,7 @@ so the boot sits inside it:
 - «accepted output is copied…» (6 s, count at 4.5 s): at 4.7 s the count runs before the flood
   (green under a mutant that keeps a view per frame; PR #474's review saw the wall-clock count); from 6 s red (`stdout` 0).
 
-Closed by PR #NNNN: the three end only at their deadline, now 20 s, as their neighbours' (each row
+Closed by PR #2280: the three end only at their deadline, now 20 s, as their neighbours' (each row
 ~20 s). Each asserts the worker's act: the stall ≥ 2 s from it; the flood's holders counted a loop turn
 after its mark, the call pending (its frame now built once: `f`'s per-frame arrays took a worker at
 3 % CPUQuota 14 s); the settled run's `held` read a loop turn after its frames' mark.
