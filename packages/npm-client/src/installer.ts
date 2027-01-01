@@ -623,6 +623,7 @@ export async function install(
         new Map(links.map(({ relativePath, text }) => [relativePath, text])),
         shadowPlan,
         replacesTree ? new Set(paths) : anew,
+        finished,
         bins.links
           .filter(({ nodeModulesDir, owner }) => finished.has(`${nodeModulesDir}/${owner}`))
           .map(packageBinPath),

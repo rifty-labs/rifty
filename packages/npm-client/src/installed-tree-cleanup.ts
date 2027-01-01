@@ -32,6 +32,8 @@ export async function removeReplacedPackages(
   shadowPlan: ShadowSubstitutionPlan,
   /** Placed anew though name and version are there. */
   anew: ReadonlySet<string>,
+  /** Not written again: as in npm, what came in their tarballs stays as it is, whatever it says. */
+  finished: ReadonlySet<string>,
   /** The commands of unchanged packages: they outlive a new version of the package around them. */
   commands: readonly string[],
   checkpoint: () => void | Promise<void>,
@@ -95,6 +97,8 @@ export async function removeReplacedPackages(
     } else if (!tree.has(path) || (goes && !found.directory)) {
       await take(path);
     } else if (goes) {
+      const owner = bundled.get(path);
+      if (owner !== undefined && finished.has(owner)) continue;
       if (anew.has(path) || !(await holds(vfs, joinPath(cwd, path), incoming.get(path))))
         await clear(path);
       const modules = `${path}/node_modules`;
@@ -245,10 +249,10 @@ function incomingPackages(
   shadowPlan: ShadowSubstitutionPlan,
 ): {
   readonly incoming: ReadonlyMap<string, PackageIdentity | undefined>;
-  readonly bundled: ReadonlySet<string>;
+  readonly bundled: ReadonlyMap<string, string>;
 } {
   const incoming = new Map<string, PackageIdentity | undefined>();
-  const bundled = new Set<string>();
+  const bundled = new Map<string, string>();
   for (const { materialization } of shadowPlan.substitutions)
     incoming.set(materialization.installPath, materialization);
   for (const { relativePath, package: pkg } of installing) {
@@ -262,7 +266,7 @@ function incomingPackages(
       if (nested === undefined) continue;
       const path = `${relativePath}/${nested}`.replace(/\/$/, '');
       incoming.set(path, identity(new TextDecoder().decode(bytes)));
-      if (nested !== '') bundled.add(path);
+      if (nested !== '') bundled.set(path, relativePath);
     }
   }
   return { incoming, bundled };
