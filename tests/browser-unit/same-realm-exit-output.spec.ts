@@ -123,9 +123,6 @@ const rows = {
   'execFile maxBuffer 3, stderr': () => over('long-err'),
   'nested inherit': () => launch('spawn', 'nested-inherit'),
   'nested pipe': () => launch('spawn', 'nested-pipe'),
-  'no such file': () => new Promise((done) => {
-    cp.execFile('node', ['absent.js'], (e, out, err) => done([e.code, out, err.includes("Cannot find module '")]));
-  }),
   'two at once': () => Promise.all([launch('spawn', 'one'), launch('execFile', 'two')]),
   'stdout destroyed': () => new Promise((done) => {
     const c = cp.spawn('node', ['sync.js']);
@@ -319,6 +316,8 @@ const DIVERGE: Record<string, { node: string; rifty: string }> = {
     node: '[null,"SIGABRT","pre","perr"]',
     rifty: '[1,null,"pre","perr"]',
   },
+  // The report arrives, in rifty's words (Node: `Error: Cannot find module '<path>'`).
+  'absent file': { node: '[1,"","Cannot find module"]', rifty: '[1,"","VfsError: ENOENT"]' },
   // Written before `exit()`: Node drops what its pipe has not taken, a length that varies; rifty gives all.
   'exit after 4 MiB': { node: '[0,"in order","cut"]', rifty: '[0,"in order","whole"]' },
   'exit after 3000 writes': { node: '[0,"in order","cut"]', rifty: '[0,"in order","whole"]' },
@@ -368,6 +367,10 @@ const rows = {
   'SIGKILL job': early((c) => job(() => c.kill('SIGKILL'))),
   'abort job': early((c, abort) => job(() => abort.abort())),
   'process.abort': () => ended(cp.spawn('node', ['aborts.js'])),
+  'absent file': () => new Promise((done) => {
+    cp.execFile('node', ['absent.js'], (e, out, err) =>
+      done([e.code, out, /Cannot find module|VfsError: ENOENT/.exec(err)?.[0]]));
+  }),
   'exit after 4 MiB': exits('large', LARGE),
   'exit after 3000 writes': exits('small', SMALL),
   'execFile, exit after 4 MiB': () => new Promise((done) => {
