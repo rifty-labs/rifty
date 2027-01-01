@@ -1783,5 +1783,305 @@
     "stdout": "",
     "stderr": "bash: ./first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
     "status": 126
+  },
+  "slash|crlf|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "slash|crlf|bash -c exec ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "slash|crlf|./slash.sh": {
+    "stdout": "",
+    "stderr": "./slash.sh: ./first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "slash|absent|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "slash|absent|bash -c exec ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "slash|absent|./slash.sh": {
+    "stdout": "",
+    "stderr": "./slash.sh: ./first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "slash|absent, relative|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: ./none: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "slash|absent, relative|bash -c exec ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: ./none: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "slash|absent, relative|./slash.sh": {
+    "stdout": "",
+    "stderr": "./slash.sh: ./first/pick: ./none: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "slash|under a file|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /work/plain/none: bad interpreter: Not a directory\n",
+    "status": 126
+  },
+  "slash|under a file|bash -c exec ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /work/plain/none: bad interpreter: Not a directory\n",
+    "status": 126
+  },
+  "slash|under a file|./slash.sh": {
+    "stdout": "",
+    "stderr": "./slash.sh: ./first/pick: /work/plain/none: bad interpreter: Not a directory\n",
+    "status": 126
+  },
+  "slash|directory|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "slash|directory|bash -c exec ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "slash|directory|./slash.sh": {
+    "stdout": "",
+    "stderr": "./slash.sh: ./first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "slash|directory, relative|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: ./idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "slash|directory, relative|bash -c exec ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: ./idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "slash|directory, relative|./slash.sh": {
+    "stdout": "",
+    "stderr": "./slash.sh: ./first/pick: ./idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "slash|not executable|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /work/plain: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "slash|not executable|bash -c exec ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /work/plain: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "slash|not executable|./slash.sh": {
+    "stdout": "",
+    "stderr": "./slash.sh: ./first/pick: /work/plain: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "slash|a link to nothing|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /work/dangling: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "slash|a link to nothing|bash -c exec ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /work/dangling: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "slash|a link to nothing|./slash.sh": {
+    "stdout": "",
+    "stderr": "./slash.sh: ./first/pick: /work/dangling: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "slash|a link to itself|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /work/loop: bad interpreter: Too many levels of symbolic links\n",
+    "status": 126
+  },
+  "slash|a link to itself|bash -c exec ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /work/loop: bad interpreter: Too many levels of symbolic links\n",
+    "status": 126
+  },
+  "slash|a link to itself|./slash.sh": {
+    "stdout": "",
+    "stderr": "./slash.sh: ./first/pick: /work/loop: bad interpreter: Too many levels of symbolic links\n",
+    "status": 126
+  },
+  "slash|a script whose own is absent|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /work/broken: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "slash|a script whose own is absent|bash -c exec ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /work/broken: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "slash|a script whose own is absent|./slash.sh": {
+    "stdout": "",
+    "stderr": "./slash.sh: ./first/pick: /work/broken: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "slash|empty|bash -c ./first/pick a": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "slash|empty|bash -c exec ./first/pick a": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "slash|empty|./slash.sh": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "slash|env, no program|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "slash|env, no program|bash -c exec ./first/pick a": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "slash|env, no program|./slash.sh": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "typed|crlf|true|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "typed|crlf|false|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /bin/bash^M: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "typed|absent|true|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "typed|absent|false|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "typed|absent, relative|true|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: ./none: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "typed|absent, relative|false|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: ./none: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "typed|under a file|true|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /work/plain/none: bad interpreter: Not a directory\n",
+    "status": 126
+  },
+  "typed|under a file|false|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /work/plain/none: bad interpreter: Not a directory\n",
+    "status": 126
+  },
+  "typed|directory|true|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "typed|directory|false|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /work/idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "typed|directory, relative|true|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: ./idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "typed|directory, relative|false|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: ./idir: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "typed|not executable|true|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /work/plain: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "typed|not executable|false|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /work/plain: bad interpreter: Permission denied\n",
+    "status": 126
+  },
+  "typed|a link to nothing|true|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /work/dangling: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "typed|a link to nothing|false|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /work/dangling: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "typed|a link to itself|true|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /work/loop: bad interpreter: Too many levels of symbolic links\n",
+    "status": 126
+  },
+  "typed|a link to itself|false|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /work/loop: bad interpreter: Too many levels of symbolic links\n",
+    "status": 126
+  },
+  "typed|a script whose own is absent|true|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /work/broken: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "typed|a script whose own is absent|false|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /work/broken: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "typed|empty|true|bash -c ./first/pick a": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "typed|empty|false|bash -c ./first/pick a": {
+    "stdout": "FIRST\n",
+    "stderr": "",
+    "status": 0
+  },
+  "typed|env, no program|true|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
+  },
+  "typed|env, no program|false|bash -c ./first/pick a": {
+    "stdout": "",
+    "stderr": "/usr/bin/env: 'no-such-prog': No such file or directory\n",
+    "status": 127
   }
 }

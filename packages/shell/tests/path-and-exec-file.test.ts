@@ -234,19 +234,21 @@ describe('Shell runs a file by its #! line', () => {
     }
   });
 
-  it('env with a missing program and an absent interpreter exit 127 as dash reports them', async () => {
+  // bash 5.3.9 at a prompt: env's miss 127, its own stop at the absent interpreter 126.
+  it('env with a missing program exits 127, an absent interpreter 126, as bash reports them', async () => {
     const fileSystem = new MemoryFsSync();
     fileSystem.loadFixture({
       '/p/envmiss': '#!/usr/bin/env no-such-prog\n',
       '/p/bad': '#!/no/such/interp\n',
     });
+    for (const file of ['/p/envmiss', '/p/bad']) fileSystem.chmodSync(file, 0o755);
     const shell = new Shell({ cwd: '/p', fileSystem, execBin: recording().execBin });
     expect(await shell.run('./envmiss')).toMatchObject({
       exitCode: 127,
       stderr: "/usr/bin/env: 'no-such-prog': No such file or directory\n",
     });
     expect(await shell.run('./bad')).toMatchObject({
-      exitCode: 127,
+      exitCode: 126,
       stderr: './bad: /no/such/interp: bad interpreter: No such file or directory\n',
     });
   });
@@ -270,15 +272,17 @@ describe('Shell runs a file by its #! line', () => {
   it('as /bin/sh a PATH search goes past a file whose interpreter is absent; the terminal reports it', async () => {
     const fileSystem = new MemoryFsSync();
     fileSystem.loadFixture({ '/first/tool': '#!/absent/interp\n', '/second/tool': NODE_BIN });
+    for (const file of ['/first/tool', '/second/tool']) fileSystem.chmodSync(file, 0o755);
     const env = { PATH: '/first:/second:/usr/local/bin' };
     const sh = recording();
     const binSh = new Shell({ cwd: '/', env, fileSystem, execBin: sh.execBin, binSh: true });
     expect(await binSh.run('tool')).toMatchObject({ exitCode: 0 });
     expect(sh.calls).toEqual(['/second/tool']);
     const terminal = new Shell({ cwd: '/', env, fileSystem, execBin: recording().execBin });
+    // bash 5.3.9: `bash: /first/tool: …`, 126; a prompt's message names no shell.
     expect(await terminal.run('tool')).toMatchObject({
-      exitCode: 127,
-      stderr: 'tool: /absent/interp: bad interpreter: No such file or directory\n',
+      exitCode: 126,
+      stderr: '/first/tool: /absent/interp: bad interpreter: No such file or directory\n',
     });
   });
 });
