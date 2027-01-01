@@ -102,6 +102,16 @@
       "stderr": "",
       "status": 0
     },
+    "[[ ! ! -t x ]]; echo $?; [[ ! ! ! -t x ]]; echo $?; [[ ! ( ! -t x ) ]]; echo $?": {
+      "stdout": "2\n0\n1\n",
+      "stderr": "bash: line 1: [[: x: integer expected\nbash: line 1: [[: x: integer expected\nbash: line 1: [[: x: integer expected\n",
+      "status": 0
+    },
+    "[[ ! ! -t x ]]; echo $?; [[ ! ! ! -t x ]]; echo $?; [[ ! ( ! -t x ) ]]; echo $? file": {
+      "stdout": "2\n0\n1\n",
+      "stderr": "s.sh: line 1: [[: x: integer expected\ns.sh: line 1: [[: x: integer expected\ns.sh: line 1: [[: x: integer expected\n",
+      "status": 0
+    },
     "[[ ! ( -d nope ) ]]; echo $?": {
       "stdout": "0\n",
       "stderr": "",

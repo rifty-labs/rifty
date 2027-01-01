@@ -516,8 +516,11 @@ class Parser extends WordSyntax {
     if (depth > 128) this.gap('nesting', '[[', this.i);
     this.lines();
     let node: Condition;
-    if (this.eat('!')) node = { kind: 'not', test: this.condition(3, depth + 1) };
-    else if (this.eat('(')) {
+    if (this.eat('!')) {
+      const test = this.condition(3, depth + 1);
+      // `! !` is none: the status stays as it is, 2 too.
+      node = test.kind === 'not' ? test.test : { kind: 'not', test };
+    } else if (this.eat('(')) {
       node = { kind: 'group', test: this.condition(0, depth + 1) };
       this.need(')');
       this.ended = this.i;

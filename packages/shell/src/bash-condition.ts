@@ -53,7 +53,7 @@ export async function condition(
     }
   };
   async function run(node: Condition, inverted = false): Promise<number> {
-    if (node.kind === 'not') return Number((await run(node.test, !inverted)) === 0);
+    if (node.kind === 'not') return Number((await run(node.test, true)) === 0);
     if (node.kind === 'group') return run(node.test);
     if (node.kind !== 'test') {
       const status = await run(node.left);

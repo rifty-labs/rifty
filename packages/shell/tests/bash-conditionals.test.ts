@@ -195,6 +195,7 @@ const AS_BASH = [
   '[[ 1/0 -eq 1 || a ]]; echo $?; [[ ! 1/0 -eq 1 ]]; echo $?; [[ 1/0 -eq 1 && a ]]; echo $?',
   '[[ "x y" -eq 1 || b ]]; echo $?; [[ 08 -eq 8 || 1 -eq 1 ]]; echo $?',
   '[[ -t x ]]; echo $?; [[ -t "" ]]; echo $?; [[ ! -t x ]]; echo $?; [[ -t x || a ]]; echo $?',
+  '[[ ! ! -t x ]]; echo $?; [[ ! ! ! -t x ]]; echo $?; [[ ! ( ! -t x ) ]]; echo $?',
   '[[ -t x && a ]]; echo $?; [[ a && -t x ]]; echo $?',
   "p='PPID=2'; [[ $p -eq 2 || a ]]; echo $?; [[ $p -eq 2 ]]; echo $?",
   'set -e; [[ -t x ]]; echo leaked',
