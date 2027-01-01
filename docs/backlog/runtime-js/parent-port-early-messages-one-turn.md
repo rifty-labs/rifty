@@ -58,7 +58,7 @@ back in the second.
 A race on main, more often lost with every form, the one below too: `once()` takes the first of 20,000 messages and
 sets an `unref`ed timer of 5 ms. The thread has nothing else to do and Node ends it. The timer fired (parity runner, the
 last loop of `cost.case.ts` made 12 rounds; not run in Chromium): main 0 of 12, the three forms above 12 of 12,
-`host-timer-own-turn.patch` 6 of 12; on a busier machine main too, 12 of 42. With `close()` instead of `once()`:
+`host-timer-own-turn.patch` 6 of 12; in other runs main too, 12 of 42. With `close()` instead of `once()`:
 `program-timer-index.patch` 12 of 12, the others and main 0 of 12, main in other runs up to 2 of 3.
 
 ## Next
