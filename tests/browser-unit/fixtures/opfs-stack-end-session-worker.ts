@@ -21,10 +21,17 @@ function atHeight(height: number, target: () => void): void {
 atHeight(-1, () => {}); // warm: only the store's code stays not run
 
 async function run(namespace: string) {
+  // A drain that stops says so only by a rejection nobody holds: the first not of the stack ends the wait.
   const unhandled: string[] = [];
+  let stopped = (_: string) => {};
+  const stop = new Promise<string>((resolve) => {
+    stopped = resolve;
+  });
   self.addEventListener('unhandledrejection', (event) => {
     event.preventDefault();
-    unhandled.push(String((event.reason as Error)?.message ?? event.reason));
+    const reason = String((event.reason as Error)?.message ?? event.reason);
+    unhandled.push(reason);
+    if (!reason.includes('call stack')) stopped(`unhandled: ${reason}`);
   });
   const root = await (await navigator.storage.getDirectory()).getDirectoryHandle(namespace, {
     create: true,
@@ -49,14 +56,7 @@ async function run(namespace: string) {
         (error: unknown) => `rejects with ${(error as Error).name}`,
       );
   fs.writeFileSync('/later', bytes);
-  let timer = 0;
-  const flushed = await Promise.race([
-    fs.flush().then(({ total }) => `${total} failures`),
-    new Promise<string>((resolve) => {
-      timer = self.setTimeout(resolve, 1_000, 'no answer in 1 s');
-    }),
-  ]);
-  self.clearTimeout(timer);
+  const flushed = await Promise.race([fs.flush().then(({ total }) => `${total} failures`), stop]);
   fs.closeAll();
   let saved: string[] | string;
   try {

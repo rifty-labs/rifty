@@ -81,8 +81,16 @@ atHeight(-1, () => {}); // warm: only the store's code stays not run
 it('[fault: torn-state] the first call on code not run yet, out of stack at its save: what is written after it is saved', async () => {
   // The save's promise got no executor: `fence()` rejects with a `RangeError`, no other path does. The height
   // depends on the build: each is tried, one frame more at a time, the error caught, until a save is queued.
+  // A drain that stops says so only by a rejection nobody holds: the first not of the stack ends the wait.
   const heard: unknown[] = [];
-  const hear = (error: unknown) => void heard.push(error);
+  let stopped = (_: string) => {};
+  const stop = new Promise<string>((resolve) => {
+    stopped = resolve;
+  });
+  const hear = (error: unknown) => {
+    heard.push(error);
+    if (!String(error).includes('call stack')) stopped(`unhandled: ${String(error)}`);
+  };
   const others = process.listeners('unhandledRejection');
   process.removeAllListeners('unhandledRejection').on('unhandledRejection', hear);
   const files: Files = new Map();
@@ -106,7 +114,7 @@ it('[fault: torn-state] the first call on code not run yet, out of stack at its 
     fs.writeFileSync('/later', bytes);
     const answered = await Promise.race([
       fs.flush().then(({ total }) => `${total} failures`),
-      new Promise((resolve) => setTimeout(resolve, 1_000, 'no answer in 1 s')),
+      stop,
     ]);
     expect(answered).toBe('0 failures');
     fs.closeAll();
