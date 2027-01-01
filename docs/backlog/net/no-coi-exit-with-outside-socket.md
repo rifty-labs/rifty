@@ -5,7 +5,7 @@ title: "no-COI: after `process.exit()` with an outside upgrade socket open the n
 created: 2027-01-01
 why: "`node a.cjs && node b.cjs` without cross-origin isolation, where `a.cjs` calls `process.exit(0)` with an outside `ws` connection open: `b.cjs` does not run, the command ends 1 with `no-coi.nodeAfterLiveExit`; Node runs it"
 user_story: As a developer whose page cannot send COOP/COEP, I want a script that exits with its `ws` connection open to be followed by the next one, but today the command stops there
-sources: ["#2251 review (C34), 2027-01-01: Chromium 148.0.7778.96 against Node v24.16.0; main 5782de5bc8 alike"]
+sources: ["#2251 review (C34), 2027-01-01: Chromium 148.0.7778.96 against Node v24.16.0; main 5782de5bc8 alike with the socket open or `destroy()`ed, refused after `unref()`"]
 code: [packages/workbench/src/workers/no-coi-project-command.ts, packages/net/src/builtins.ts]
 ---
 

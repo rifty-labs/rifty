@@ -40,10 +40,10 @@ Why: the process no longer waits for the server, the Worker ends and the browser
 `close` event, after the server's answer to a Close, tells that all was read.
 
 The callback of a write runs at once, as soon as the message is given to the browser's `WebSocket` (`_write`), before C34
-too; Node's comes once the kernel has the bytes. Put off until the browser has sent them it would save nothing. 4 MiB, a
+too; Node's comes once the kernel has the bytes. Put off until the browser has taken them it would not save 4 MiB. A
 server that reads after 1.5 s: `bufferedAmount` is 0 after 22 to 31 ms, and the message was lost when the Worker ended
-then (one run); `write()` of a `WebSocketStream` settles after 14 ms, lost in 3 of 3. (16 MiB: both after 1.5 s.)
-`WebSocket` has no event for `bufferedAmount`, so it would also take a poll by a timer, a time limit of our own.
+then (one run); `write()` of a `WebSocketStream` settles after 14 ms, lost in 3 of 3. (16 MiB: both after 1.5 s; whether
+that saves it was not measured.) `WebSocket` has no event for `bufferedAmount`, so it would also take a poll by a timer.
 
 Reproduction: the rows of 16 MiB in `websocket-outside-hold-programs.ts` (`lost`; parity
 `http/websocket-outside-hold-faults`, browser-unit `outside-upgrade-socket-hold`): each reds once fixed. The rows of
