@@ -6,6 +6,7 @@ import { spawn as nodeSpawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { SIGNALS, type SignalName, isSignalName } from '@riftydev/io';
 import { afterAll, beforeAll } from 'vitest';
 import { globalProcessManager } from '../../packages/kernel/src/index.ts';
@@ -53,6 +54,8 @@ export interface Row {
   readonly pid?: boolean;
   /** The key when this is printed (default `UP`, a program's). A line that prints none gets none. */
   readonly at?: string;
+  /** What it may print on stderr where that is a race, live too; an answer among them reads as the first. */
+  readonly either?: readonly (readonly string[])[];
   /** The key this much after `at`: for a line whose `echo` prints it. */
   readonly later?: number;
 }
@@ -252,7 +255,9 @@ export async function outcome(row: Row, live: boolean) {
     line: died,
     left,
     stdout: said(out.stdout),
-    stderr: said(out.stderr),
+    stderr: row.either?.some((one) => isDeepStrictEqual(one, said(out.stderr)))
+      ? [...row.either[0]!]
+      : said(out.stderr),
     locks: said((await run('ls -A . .git')).stdout).filter((name) => name.endsWith('.lock')),
   };
 }

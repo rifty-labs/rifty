@@ -333,7 +333,13 @@ const NPX_ROWS: Record<string, Row> = Object.fromEntries(
       ]),
       ...NPX_LINES.map((line): [string, Row] => [
         `npx: ${shell}, ${line}, ${bin}`,
-        { line: over(line), host: 'term', bin },
+        {
+          line: over(line),
+          host: 'term',
+          bin,
+          // The key comes at the first `UP`: the second npx has said its own, or not yet.
+          ...(line === `${NPX} | ${NPX}` && { either: [['UP'], ['UP', 'UP']] }),
+        },
       ]),
     ]),
   ),

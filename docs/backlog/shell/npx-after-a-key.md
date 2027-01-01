@@ -22,7 +22,7 @@ PR #2304 had npx under the same rule and took it out: lines right on main went w
 |---|---|---|
 | `sh -c "trap '' INT; git commit …"`, a bash hook `trap '…; exit 0' INT; npx tool` | `st=0`, the commit is made | `st=1`, no commit |
 | the same over a hook `exec npx tool` | no word | `error: … died of signal 2` |
-| typed `npx tool \| npx tool`, `tool` exits 130 | the second one starts | not started (the status: right with the rule, wrong on main) |
+| typed `npx tool \| npx tool`, `tool` exits 130 | the second one starts (whether it says a word before the key is a race, live) | not started (the status: right with the rule, wrong on main) |
 
 The first two: live the hook's bash hears the key, rifty's is deaf there (`bash-child-after-a-key`), and main was right by
 npx's 0. So: a PR of its own, after that bash is mended. The third: stages run one after another.
