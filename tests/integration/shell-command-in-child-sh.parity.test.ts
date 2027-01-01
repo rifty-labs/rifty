@@ -13,6 +13,11 @@ import type { SignalName } from '@riftydev/io';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { globalProcessManager } from '../../packages/kernel/src/index.ts';
 import { installChildCommandExecutor } from '../../packages/runtime-js/src/internal/index.ts';
+import { syncChildHandler } from '../../packages/runtime-js/src/ipc/exec-sync-handler.ts';
+import {
+  type SyncChildRequest,
+  decodeSyncChildFrame,
+} from '../../packages/runtime-js/src/ipc/sync-child-frame.ts';
 import { createShellChildCommands } from '../../packages/shell/src/child-commands.ts';
 import { Shell } from '../../packages/shell/src/index.ts';
 import type { CommandContext, ProcessExit } from '../../packages/shell/src/types.ts';
@@ -31,12 +36,14 @@ const PROGRAMS: Record<string, string> = {
   h0: LISTEN('process.exit(0)'),
   hdef: '',
   slow: 'setTimeout(() => process.exit(0), 300);',
+  // Outlives a `timeout 1` before it: unheard, it ends with 9 after ten seconds.
+  late: `${LISTEN('process.exit(0)')}\nsetTimeout(() => process.exit(9), 10_000);`,
   count: `let n = 0; for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { n++; });
 process.on('exit', () => console.error('got ' + n));
 setTimeout(() => process.exit(0), 600);`,
 };
 const program = (body: string) =>
-  `${body}\nconst t = setTimeout(() => process.exit(9), 1000);\nconsole.error('UP', process.pid, process.ppid);\n`;
+  `${body}\n${body === PROGRAMS.late ? '' : 'setTimeout(() => process.exit(9), 1000);\n'}console.error('UP', process.pid, process.ppid);\n`;
 
 interface Row {
   /** The line of `sh -c`, of `bash -c` when it starts with `bash:`; `git:` git itself, spawned. */
@@ -44,7 +51,7 @@ interface Row {
   readonly hook?: readonly [name: string, body: string];
   /** None: no signal at all. */
   readonly signal?: SignalName | null;
-  /** `sh`: the line's pid alone; `command`: the hook program's parent (git); `program`: its own. */
+  /** `sh`: the line's pid alone; `command`: the git above the hook's program; `program`: its own. */
   readonly pid?: 'sh' | 'command' | 'program';
   /** What the program's parent is, and that one's parent. */
   readonly tree?: true;
@@ -118,6 +125,64 @@ for (const [shell, line] of [
       hook: BASH_EXEC,
       signal,
     };
+// `timeout` in the line signals what it runs: git dies of it too, whatever its hook makes of it.
+for (const [form, line] of [
+  ['timeout', `timeout 1 ${COMMIT}`],
+  ['timeout --preserve-status', `timeout --preserve-status 1 ${COMMIT}`],
+  ['timeout --preserve-status -s INT', `timeout --preserve-status -s INT 1 ${COMMIT}`],
+] as const)
+  for (const hook of ['pre-commit', 'post-commit'])
+    for (const body of ['exec node late.cjs', 'node late.cjs'])
+      ROWS[`${form} over git commit in a sh, ${hook} \`${body}\``] = {
+        line: PLAIN(line),
+        hook: [hook, `#!/bin/bash\n${body}\n`],
+        signal: null,
+      };
+// git in the place of the sh (`exec`): a signal to the sh's pid is git's, whose trap is gone.
+for (const [shell, line] of [
+  ['sh', `exec ${COMMIT}`],
+  ['sh with an INT trap', `trap 'echo trapped' INT; exec ${COMMIT}`],
+] as const)
+  for (const pid of [undefined, 'sh', 'program'] as const)
+    ROWS[
+      `${shell}, exec git commit, pre-commit bash exec h0, SIGINT${pid ? ` to the ${pid}` : ''}`
+    ] = { line, hook: BASH_EXEC, pid };
+// What git tells of a hook that died: nothing of INT and QUIT, `trap '' INT` or not.
+for (const [shell, wrap] of [
+  ['sh', PLAIN],
+  ["sh under trap '' INT", (cmd: string) => `trap '' INT; ${PLAIN(cmd)}`],
+] as const)
+  for (const signal of ['SIGINT', 'SIGQUIT', 'SIGTERM', 'SIGKILL'] as const)
+    ROWS[`${shell} over git commit, pre-commit bash exec hdef, ${signal} to the program alone`] = {
+      line: wrap(COMMIT),
+      hook: ['pre-commit', '#!/bin/bash\nexec node hdef.cjs\n'],
+      signal,
+      pid: 'program',
+    };
+// A git killed hard: its hook goes on, to its next programs too.
+for (const body of [
+  'exec node slow.cjs',
+  'node slow.cjs; echo hook:$? >&2',
+  'node slow.cjs; node slow.cjs; echo hook:$? >&2',
+])
+  ROWS[`sh over git commit, SIGKILL to git alone, pre-commit \`${body}\``] = {
+    line: PLAIN(COMMIT),
+    hook: ['pre-commit', `#!/bin/bash\n${body}\n`],
+    signal: 'SIGKILL',
+    pid: 'command',
+  };
+// A bash hook's own INT trap.
+for (const [shell, wrap] of [
+  ['sh', PLAIN],
+  ['sh with an INT trap', TRAP],
+] as const)
+  ROWS[`${shell} over git commit, a bash pre-commit with an INT trap of its own over hdef`] = {
+    line: wrap(COMMIT),
+    hook: [
+      'pre-commit',
+      "#!/bin/bash\ntrap 'echo cleaned >&2; exit 1' INT\nnode hdef.cjs\necho rest >&2\n",
+    ],
+  };
 // git as the program itself (`spawn('git', …)`): its pid is git's.
 for (const pid of [undefined, 'sh'] as const)
   ROWS[`git spawned, pre-commit bash exec h0, SIGINT${pid ? ' to its pid' : ''}`] = {
@@ -163,6 +228,12 @@ ROWS["the tree: the hook's program under git, git under the sh"] = {
   signal: null,
   tree: true,
 };
+ROWS["the tree: the hook's program under a git in the place of the sh (`exec`)"] = {
+  line: `exec ${COMMIT}`,
+  hook: BASH_EXEC,
+  signal: null,
+  tree: true,
+};
 // No signal: what the line does, as live.
 for (const [form, line] of [
   ['a line', PLAIN(COMMIT)],
@@ -202,6 +273,23 @@ const DECLARED: Record<string, string> = {
     'ended SIGINT, log: first, said ["UP"]',
   'sh in bash over git commit, pre-commit bash exec hdef, SIGINT to the sh':
     'ended SIGINT, log: first, said ["UP"]',
+  // dash tells of a command killed (`backlog/shell/sh-executor-dash-differences`).
+  'sh over git commit, SIGKILL to git alone, pre-commit `exec node slow.cjs`':
+    'ended 0, st=137, log: first, said ["UP","st=137"]',
+  'sh over git commit, SIGKILL to git alone, pre-commit `node slow.cjs; echo hook:$? >&2`':
+    'ended 0, st=137, log: first, said ["UP","hook:0","st=137"]',
+  'sh over git commit, SIGKILL to git alone, pre-commit `node slow.cjs; node slow.cjs; echo hook:$? >&2`':
+    'ended 0, st=137, log: first, said ["UP","UP","hook:0","st=137"]',
+  // A bash of this realm is no process of the machine's: a hook's own trap hears no signal of the
+  // group (`backlog/shell/bash-child-after-a-key`).
+  'sh over git commit, a bash pre-commit with an INT trap of its own over hdef':
+    'ended SIGINT, log: first, said ["UP"]',
+  'sh with an INT trap over git commit, a bash pre-commit with an INT trap of its own over hdef':
+    'ended 0, log: first, said ["UP","on","rest","trapped"]',
+  // One process more than live: after `exec` the sh's process still hears INT by its trap, so git
+  // has its own there, and dies of the signal as live (the rows of `exec git commit` above).
+  "the tree: the hook's program under a git in the place of the sh (`exec`)":
+    'ended 1, log: first, program\'s parent git, under the sh: true, the sh itself: false, said ["UP"]',
 };
 
 const ENV = {
@@ -222,6 +310,9 @@ beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'child-sh-signal-'));
   await import('../../packages/runtime-js/src/builtins/index.ts');
   await import('../../packages/runtime-js/src/module-loader/loader.ts');
+  // As a host does: a child's parent is this Node, whose own pid the table would reach counting from 2
+  // (a process its own parent).
+  globalProcessManager.startPidsAt(Date.now());
   setSyncMirror(view);
   installChildCommandExecutor(createShellChildCommands({ fileSystem: () => view }));
   rifty = (await import('../../packages/runtime-js/src/builtins/child_process.ts'))
@@ -283,13 +374,15 @@ async function outcome(row: Row, live: boolean): Promise<string> {
         if (!key || sent || !up) return;
         sent = true;
         const sh = child.pid as number;
+        const at = live ? liveRow : riftyRow;
         if (row.tree) {
-          const at = live ? liveRow : riftyRow;
           const parent = at(Number(up[2]));
-          tree = `program's parent ${parent.name}, under the sh: ${parent.ppid === sh}`;
+          tree = `program's parent ${parent.name}, under the sh: ${parent.ppid === sh}, the sh itself: ${Number(up[2]) === sh}`;
         }
         if (signal === null) return;
-        const id = { sh, command: Number(up[2]), program: Number(up[1]) }[row.pid ?? 'sh'];
+        const git = (pid: number): number => (at(pid).name === 'git' ? pid : git(at(pid).ppid));
+        const id =
+          row.pid === 'command' ? git(Number(up[2])) : row.pid === 'program' ? Number(up[1]) : sh;
         if (live) process.kill(row.pid ? id : -id, signal);
         else globalProcessManager.signal(id, signal, !row.pid);
       };
@@ -434,7 +527,49 @@ describe.sequential(
         if (process.env.A33_SHOW) console.log(`ROW ${name}\n  live  ${real}\n  rifty ${rifty}`);
         // parity: none for a declared row — rifty's answer today; red here = fixed, make it parity.
         expect(rifty).toBe(DECLARED[name] ?? real);
+        // git's process ends with it, whatever ended it.
+        expect(globalProcessManager.list().map(({ command }) => command)).toEqual([]);
       });
     }
+
+    // The same tree where the caller blocks (`spawnSync`, `execSync`): its child is started elsewhere.
+    it("the tree of a spawnSync: the hook's program under git, git under the sh", async () => {
+      const cwd = '/sync';
+      const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+      const ask = syncChildHandler();
+      const caller = { callerPid: 1 };
+      const sh = async (line: string): Promise<string> => {
+        const request: SyncChildRequest = {
+          file: 'sh',
+          args: ['-c', line],
+          cwd,
+          env: { PATH: '/usr/bin:/bin', HOME: '/', ...ENV },
+          stdin: 'ignore',
+          inputParts: 0,
+          output: ['pipe', 'pipe'],
+          timeout: 0,
+          maxBuffer: 0,
+          killSignal: 'SIGTERM',
+        };
+        let out = '';
+        for (let payload: SyncChildRequest | null = request; ; payload = null) {
+          const frame = decodeSyncChildFrame((await ask(payload, caller)) as Uint8Array);
+          for (const { bytes } of frame.chunks) out += text(bytes);
+          if (frame.end) return out;
+        }
+      };
+      fs.mkdirSync(cwd, { recursive: true });
+      await sh('git init -q -b main; echo a >a; git add a');
+      const hook = '#!/bin/bash\nexec ps -A -o pid,ppid --no-headers >&2\n';
+      fs.mkdirSync(`${cwd}/.git/hooks`, { recursive: true });
+      fs.writeFileSync(`${cwd}/.git/hooks/pre-commit`, new TextEncoder().encode(hook), 0o755);
+      const said = await sh('git commit -q -m first; true');
+      if (process.env.A33_SHOW) console.log(said);
+      // In the order they started: the host, sh, git, ps.
+      const rows = [...said.matchAll(/^ *(\d+) +(\d+)$/gm)].map(([, pid, ppid]) => ({ pid, ppid }));
+      expect(rows).toHaveLength(4);
+      const [, shell, git, ps] = rows;
+      expect({ git: git!.ppid, ps: ps!.ppid }).toEqual({ git: shell!.pid, ps: git!.pid });
+    });
   },
 );

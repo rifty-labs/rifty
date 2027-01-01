@@ -1180,13 +1180,6 @@
       "stderr": ["UP"],
       "locks": []
     },
-    "npx: trap '' INT, git commit, pre-commit exec npx, hdef": {
-      "line": "0",
-      "left": "log: first",
-      "stdout": ["st=1"],
-      "stderr": ["UP", "error: .git/hooks/pre-commit died of signal 2"],
-      "locks": []
-    },
     "npx: trap '' INT, git commit, pre-commit npx, then more, hdef": {
       "line": "0",
       "left": "log: next",
