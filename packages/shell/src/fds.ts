@@ -116,20 +116,6 @@ export const untilClosed =
     },
   });
 
-const shared = new WeakMap<Writer, Writer>();
-/** A command's own end of `writer`, `closed` with it. What the command starts gets {@link handed}. */
-export function ownEnd(writer: Writer, closed: () => boolean): Writer {
-  const end = untilClosed(closed)(writer);
-  shared.set(end, writer);
-  return end;
-}
-/** `ctx` for a program its command starts: the descriptors themselves, which outlive the command. */
-export function handed(ctx: CommandContext): CommandContext {
-  const stdout = shared.get(ctx.stdout);
-  const stderr = shared.get(ctx.stderr);
-  return stdout || stderr ? { ...ctx, ...(stdout && { stdout }), ...(stderr && { stderr }) } : ctx;
-}
-
 /** A pipe: its bytes are read once the writing side ended. */
 export function pipe(): { readonly input: Fd; readonly output: Fd; bytes(): Uint8Array } {
   const chunks: Uint8Array[] = [];

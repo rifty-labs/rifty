@@ -18,11 +18,9 @@ import {
   DASH_SH_BUILTINS,
   JOB_COMMAND_NAMES,
   SPECIAL,
-  TEST,
   isLineBuiltin,
   isMissingBuiltin,
 } from './command-names.ts';
-import { asProcesses } from './command-process.ts';
 import { type CommandResolution, CommandResolver } from './command-resolver.ts';
 import { syncVfs } from './commands/_sync-vfs.ts';
 import { envCmd } from './commands/env.ts';
@@ -69,7 +67,7 @@ import type { Command, Source } from './script-tree.ts';
 import { runFile } from './sh-file.ts';
 import type { ShLine } from './sh-invocation.ts';
 import type { BinExecutor, ShellOptions } from './shell-options.ts';
-import { Exit, Interrupted, State, endOf, inherited, stateOf, within } from './shell-state.ts';
+import { Exit, Interrupted, State, endOf, inherited } from './shell-state.ts';
 import { intOf, interruptibleCommand } from './traps.ts';
 import type {
   CommandContext,
@@ -111,6 +109,8 @@ export class Shell {
   private readonly start: () => State;
   /** What `exec` redirected in the lines before. */
   private moved: MovedFds = new Map();
+  /** The (sub)shell each command runs in: `cd` moves that one. */
+  private readonly states = new WeakMap<CommandContext, State>();
   private readonly commands: Map<string, ShellCommand> = new Map();
   private readonly customCommands: Map<string, ShellCommand> = new Map();
   private readonly commandResolver: CommandResolver;
@@ -198,10 +198,11 @@ export class Shell {
     const builtins = builtinCommands(
       {
         move: (path, ctx) => {
-          (stateOf(ctx) ?? this.state).move(path, this.bash);
+          const state = this.states.get(ctx) ?? this.state;
+          state.move(path, this.bash);
         },
-        home: (ctx) => ctx.env.HOME ?? stateOf(ctx)?.vars.get('HOME'),
-        previous: (ctx) => ctx.env.OLDPWD ?? stateOf(ctx)?.vars.get('OLDPWD'),
+        home: (ctx) => ctx.env.HOME ?? this.states.get(ctx)?.vars.get('HOME'),
+        previous: (ctx) => ctx.env.OLDPWD ?? this.states.get(ctx)?.vars.get('OLDPWD'),
       },
       this.bash,
       // `which` projects the same live result used by execution and discovery.
@@ -235,7 +236,6 @@ export class Shell {
         'sh',
         shCmd(this.execSh, () => this.activeFileSystem(), runLine),
       );
-    asProcesses(this.commands);
     if (!options.externalNpx)
       this.commands.set('npx', async (args, ctx) => {
         const { npx } = await import('./commands/npx.ts');
@@ -562,7 +562,7 @@ export class Shell {
         shell,
         shell.state,
         line,
-        stateOf(ctx) ?? this.state.leaf,
+        this.states.get(ctx) ?? this.state.leaf,
       );
     } finally {
       await shell.dispose();
@@ -636,7 +636,6 @@ export class Shell {
     let lent = false;
     const output = untilClosed(() => closed && !lent);
     const ctx: CommandContext = {
-      ...within(state),
       cwd: state.cwd,
       argv0: cmd,
       ...(this.bashStart && cmd === 'cd' && { diagnosticPrefix: call.where }),
@@ -667,6 +666,7 @@ export class Shell {
       mutationGuard: this.mutationGuard,
       assertPortablePaths: this.assertPortablePaths,
     };
+    this.states.set(ctx, state);
     const handler = this.resolve(call, exec);
     if (typeof handler === 'number') return exec ? Exit.raise(handler) : handler;
     if (lone) job?.process.runs([cmd, ...args].join(' '));
@@ -791,6 +791,9 @@ export class Shell {
     return runFile(fs, this.execBin, this.execSh, own, cmd, file, args, ctx, npx, diagnostic);
   }
 }
+
+/** Builtins that are programs too: `exec` runs the builtin. */
+const TEST = new Set(['test', '[']);
 
 const searchOn = (path: string | undefined): Record<string, string> =>
   path === undefined ? {} : { PATH: path };
