@@ -182,7 +182,7 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
   const waits =
     headers.expect &&
     (await strict()).awaitContinue(
-      () => !out.begun() && req.listenerCount('continue') > 0,
+      () => !out.begun() && req.listenerCount('continue') + req.listenerCount('information') > 0,
       (error) => out.socket.destroy(error),
     );
   const response = await fetchHttp(out.url, init).finally(() => waits && clearTimeout(waits));
