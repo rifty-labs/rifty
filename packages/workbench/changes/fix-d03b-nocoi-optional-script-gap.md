@@ -1,0 +1,1 @@
+- no-COI: a package's install script that a declared gap ends fails as a script, so an optional package leaves and `npm install`/`npm ci` completes with npm's `node_modules` and lock, where the whole install was rolled back; the command still ends `failed` with the gap once npm has finished.

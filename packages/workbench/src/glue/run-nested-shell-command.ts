@@ -47,6 +47,8 @@ export async function runCapturedShellCommand(
     readonly foreground?: ForegroundSignals;
     readonly process?: CommandProcess;
   },
+  /** A throw that is the script's own end, not the host's: npm gets exit 1 and its output. */
+  scriptFailed?: (error: unknown) => boolean,
 ): Promise<InstallScriptExit> {
   const output = { stdout: '', stderr: '' };
   const keep = (stream: 'stdout' | 'stderr'): CommandContext['stdout'] => {
@@ -85,6 +87,9 @@ export async function runCapturedShellCommand(
         join: (deliver) => programs.join(deliver),
       },
       ...(at.process === undefined ? {} : { process: at.process }),
+    }).catch((error: unknown) => {
+      if (scriptFailed?.(error)) return { code: 1, signal: null };
+      throw error;
     });
     return { ...(key === undefined ? exit : { code: null, signal: key }), ...output };
   } finally {

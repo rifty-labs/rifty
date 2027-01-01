@@ -154,6 +154,17 @@ export async function runNoCoiProjectCommand(
     liveAfterExit = true;
     throw new ShellCommandLifecycleError('A declared gap ended the program', { cause: end });
   };
+  /** A gap ended a package's script: npm sees it fail and goes on; the line ends after npm. Not the
+   * host's failure (settlement, globals): the install fails with that. */
+  const scriptMetGap = (end: unknown): boolean => {
+    if (requiresTermination) return false;
+    const gap = declaredGapCause(end);
+    if (gap === null) return false;
+    terminalGap ??= gap;
+    // Its realm runs no later script of this command (`no-coi.nodeAfterLiveExit`).
+    liveAfterExit = true;
+    return true;
+  };
   const runInPlace = async (
     entry: RunNodeEntryOptions,
     argv: readonly string[],
@@ -317,7 +328,9 @@ export async function runNoCoiProjectCommand(
     if (liveAfterExit)
       throw new NotImplementedError(
         'no-coi.nodeAfterLiveExit',
-        'an earlier node process in this command exited with a request, an import or a top-level await still pending, which this realm cannot end; run this node as its own command, let the earlier one call exit() once its awaits have settled, those of a finally block too, or use cross-origin isolation, where each process has its own realm',
+        terminalGap === null
+          ? 'an earlier node process in this command exited with a request, an import or a top-level await still pending, which this realm cannot end; run this node as its own command, let the earlier one call exit() once its awaits have settled, those of a finally block too, or use cross-origin isolation, where each process has its own realm'
+          : `an earlier node process in this command ended at the gap ${terminalGap.feature}, which leaves this realm unfit for another; run this node as its own command, or use cross-origin isolation, where each process has its own realm`,
       );
     if (lostSlot !== null)
       throw new NotImplementedError(
@@ -417,9 +430,19 @@ export async function runNoCoiProjectCommand(
         ? undefined
         : async (args, context, command) => {
             try {
-              return await install(args, context, command, (line, at) =>
-                runCapturedShellCommand(makeShell(at.cwd, { ...at.env }, 'sh'), line, at),
+              const exit = await install(args, context, command, (line, at) =>
+                runCapturedShellCommand(
+                  makeShell(at.cwd, { ...at.env }, 'sh'),
+                  line,
+                  at,
+                  scriptMetGap,
+                ),
               );
+              if (terminalGap !== null)
+                throw new ShellCommandLifecycleError('A declared gap ended a package script', {
+                  cause: terminalGap,
+                });
+              return exit;
             } catch (error) {
               if ((error as { name?: unknown } | null)?.name === 'SandboxRegistryMissingError')
                 registryFailure = error;
