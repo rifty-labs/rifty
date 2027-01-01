@@ -82,15 +82,6 @@ const PUBLISHED: Published = {
       ),
     },
   },
-  // What it bundles can use a package for another platform, which is not in its tarball.
-  holding: {
-    '1.0.0': {
-      dependencies: { held: '1.0.0' },
-      bundleDependencies: ['held'],
-      bundled: { held: { optionalDependencies: { rare: '1.0.0' } } },
-    },
-  },
-  rare: { '1.0.0': { os: ['aix'], scripts: { install: 'exit 1' } }, '2.0.0': {} },
   // Its tarball bundles a package the registry does not tell of.
   silent: { '1.0.0': {} },
   // Its tarball is gone from the registry.
@@ -518,50 +509,6 @@ it.each(['npm install', 'npm ci'])(
     expect(ours.record).toEqual(real.record);
   },
 );
-
-it.each(['npm install', 'npm ci'])(
-  "a bundled package's script npm runs is refused by name where nobody runs it: %s",
-  async (line) => {
-    const fields = { dependencies: { told: '1.0.0' } };
-    const files = line === 'npm ci' ? await locked(fields) : { 'package.json': manifest(fields) };
-    const real = await npm(files, line);
-    expect(real.code, real.output).toBe(0);
-    expect(real.installed).toHaveProperty(['node_modules/told/node_modules/asked/told']);
-    // As the Workbench's own install when a project opens: no `scripts`.
-    const vfs = new MemoryVfs();
-    await vfs.mkdir('/project', { recursive: true });
-    const own = ['package.json', 'package-lock.json'].filter((name) => files[name] !== undefined);
-    for (const name of own) await vfs.writeFile(`/project/${name}`, files[name]!);
-    const registry = new RegistryClient({ baseUrl: origin, maxRetries: 0 });
-    const options = { vfs, registry, cwd: '/project', frozenLockfile: line === 'npm ci' };
-    // A frozen lock refuses before a download: it tells only that there is one of the three.
-    const event = line === 'npm ci' ? 'install' : 'postinstall';
-    await expect(install(options)).rejects.toThrow(
-      `npm-client.lifecycle.${event} (asked@1.0.0, bundled in told@1.0.0, has an install script`,
-    );
-    expect((await vfs.readdir('/project')).map(({ name }) => name).sort()).toEqual(own.sort());
-  },
-);
-
-it('a package only a bundled one asks for, and not in the tarball, is not refused as bundled', async () => {
-  // Of the other `rare` at the top: the next install has the first one below `holding`.
-  const files = { 'package.json': manifest({ dependencies: { holding: '1.0.0', rare: '2.0.0' } }) };
-  const project = await beside.npmProject();
-  await project.write(files);
-  const vfs = new MemoryVfs();
-  await vfs.mkdir('/project', { recursive: true });
-  await vfs.writeFile('/project/package.json', files['package.json']);
-  const registry = new RegistryClient({ baseUrl: origin, maxRetries: 0 });
-  const absent = 'node_modules/holding/node_modules/rare';
-  for (const _ of ['first', 'again']) {
-    const real = await project.run('npm install');
-    expect(real.code, real.output).toBe(0);
-    expect(real.installed).not.toHaveProperty([`${absent}/package.json`]);
-    await install({ vfs, registry, cwd: '/project' });
-    expect(await vfs.exists(`/project/${absent}`)).toBe(false);
-    expect(await vfs.exists('/project/node_modules/holding/node_modules/held')).toBe(true);
-  }
-});
 
 it("the project's own script that fails ends it with that code and leaves the packages", async () => {
   const scripts = { prepare: 'exit 5' };

@@ -27,8 +27,6 @@ export interface ArboristNode {
   readonly linksIn: ReadonlySet<ArboristNode>;
   /** In a package's tarball; the root's own list does not count. */
   readonly inDepBundle: boolean;
-  /** The topmost node whose tarball it comes in; those of `seen` count as on top. */
-  getBundler(seen: Set<ArboristNode>): ArboristNode | null;
   /** An optional package this platform cannot have, or one that failed: in the lock, not on disk. */
   inert: boolean;
   optional: boolean;

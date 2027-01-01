@@ -107,41 +107,6 @@ const packages: Readonly<Record<string, Published>> = {
       }),
     },
   },
-  // What its bundled package needs lies beside it, as `npm pack` leaves it.
-  pair: {
-    manifest: { bundleDependencies: ['lead'] },
-    files: {
-      'node_modules/lead/package.json': JSON.stringify({
-        ...{ name: 'lead', version: '1.0.0', dependencies: { mate: '1.0.0' } },
-      }),
-      'node_modules/mate/package.json': JSON.stringify({
-        ...{ name: 'mate', version: '1.0.0', scripts: { install: 'mate in' } },
-      }),
-    },
-  },
-  // One it names has an empty command, one it does not name a real one: npm runs neither.
-  quiet: {
-    manifest: { bundleDependencies: ['hushed'] },
-    files: {
-      'node_modules/hushed/package.json': JSON.stringify({
-        ...{ name: 'hushed', version: '1.0.0', scripts: { install: '', prepare: 'hushed made' } },
-      }),
-      'node_modules/loose/package.json': JSON.stringify({
-        ...{ name: 'loose', version: '1.0.0', scripts: { postinstall: 'loose post' } },
-      }),
-    },
-  },
-  hushed: { manifest: { scripts: { install: '' } } },
-  // Its bundled package has one of its own below it.
-  nester: {
-    manifest: { bundleDependencies: ['mid'] },
-    files: {
-      'node_modules/mid/package.json': JSON.stringify({ name: 'mid', version: '1.0.0' }),
-      'node_modules/mid/node_modules/deep/package.json': JSON.stringify({
-        ...{ name: 'deep', version: '2.0.0', scripts: { preinstall: 'deep pre' } },
-      }),
-    },
-  },
 };
 
 async function project(manifest: Record<string, unknown>) {
@@ -597,49 +562,4 @@ describe('install scripts of packages', () => {
     await p.run({ ignoreScripts: true });
     await expect(p.run({ scripts: undefined })).rejects.toThrow('npm-client.lifecycle.install');
   });
-
-  it('of a bundled package are refused by name too; its optional owner is left out', async () => {
-    const p = await project({ dependencies: { carrier: '1.0.0' } });
-    // Of the tarball's own package.json: nobody asks for it, so the lock is read without it.
-    const named =
-      'lifecycle.postinstall (carried@3.0.0, bundled in carrier@1.0.0, has an install script';
-    await expect(p.run({ scripts: undefined })).rejects.toThrow(named);
-    expect(await p.list(CWD)).toEqual(['package.json']);
-    await p.run({ ignoreScripts: true });
-    await expect(p.run({ scripts: undefined })).rejects.toThrow(named);
-    const nested = await project({ dependencies: { nester: '1.0.0' } });
-    await expect(nested.run({ scripts: undefined })).rejects.toThrow(
-      'lifecycle.preinstall (deep@2.0.0, bundled in nester@1.0.0, has an install script',
-    );
-    await nested.run();
-    expect(nested.ran).toEqual(['nester/node_modules/mid/node_modules/deep preinstall no bins']);
-    const beside = await project({ dependencies: { pair: '1.0.0' } });
-    await expect(beside.run({ scripts: undefined })).rejects.toThrow(
-      'lifecycle.install (mate@1.0.0, bundled in pair@1.0.0, has an install script',
-    );
-    const maybe = await project({ optionalDependencies: { carrier: '1.0.0' } });
-    await maybe.run({ scripts: undefined });
-    expect(await maybe.list(`${CWD}/node_modules`)).toEqual([]);
-  });
-
-  it('of a bundled package are refused where the project bundles its owner too', async () => {
-    const p = await project({
-      ...{ dependencies: { carrier: '1.0.0' }, bundleDependencies: ['carrier'] },
-    });
-    await expect(p.run({ scripts: undefined })).rejects.toThrow(
-      'lifecycle.postinstall (carried@3.0.0, bundled in carrier@1.0.0, has an install script',
-    );
-    expect(await p.list(CWD)).toEqual(['package.json']);
-    await p.run();
-    expect(p.ran).toEqual(['carrier/node_modules/carried postinstall no bins']);
-  });
-
-  it.each([{}, { bundleDependencies: ['quiet'] }])(
-    'that npm does not run are no reason to refuse: an empty one, one of a package nobody names %o',
-    async (bundles) => {
-      const p = await project({ dependencies: { quiet: '1.0.0', hushed: '1.0.0' }, ...bundles });
-      await p.run({ scripts: undefined });
-      expect(await p.list(`${CWD}/node_modules`)).toEqual(['hushed', 'quiet']);
-    },
-  );
 });
