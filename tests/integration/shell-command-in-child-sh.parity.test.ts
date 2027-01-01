@@ -144,6 +144,7 @@ for (const [shell, line] of [
   ['sh', `exec ${COMMIT}`],
   ['sh with an INT trap', `trap 'echo trapped' INT; exec ${COMMIT}`],
   ["sh under trap '' INT", `trap '' INT; exec ${COMMIT}`],
+  ['sh that execs a bash first', `exec bash -c 'exec ${COMMIT}'`],
 ] as const)
   for (const pid of [undefined, 'sh', 'program'] as const)
     ROWS[
@@ -241,7 +242,7 @@ for (const [form, line] of [
     signal: null,
     tree: true,
   };
-// Beside git, what the same record changed: a bash file that `exec`s its program: a `bash -c` gives its place to its last command,
+// No git: a program's line goes as on main. A bash file that `exec`s its program: a `bash -c` gives its place to its last command,
 // so the program is the process that was started; any other shell stays above it.
 for (const [form, line] of [
   ['bash -c, its one command', 'bash:./start.sh'],
@@ -275,6 +276,39 @@ ROWS["the tree: the hook's program under a git that is the whole `bash -c`"] = {
   hook: BASH_EXEC,
   signal: null,
   tree: true,
+};
+// A bash of this realm under a sh that traps INT is no process of the machine's: a git in its place is one.
+for (const [form, inner] of [
+  ['its one command', COMMIT],
+  ['its last command', `true && ${COMMIT}`],
+  ['its `exec`', `exec ${COMMIT}`],
+  ['then more', `${COMMIT}; echo in=$?`],
+  ['a bash of its own in it', `bash -c "${COMMIT}"`],
+  ['the `exec` of another bash', `exec bash -c "${COMMIT}"`],
+] as const)
+  for (const pid of [undefined, 'command'] as const)
+    ROWS[
+      `git commit in a bash -c (${form}) under a sh with an INT trap, pre-commit bash exec h0, SIGINT${pid ? ' to git' : ''}`
+    ] = {
+      line: `trap 'echo trapped' INT; bash -c '${inner}'; echo st=$?`,
+      hook: BASH_EXEC,
+      pid,
+    };
+for (const line of [`bash:bash -c '${COMMIT}'`, `bash:true; ${COMMIT}`])
+  ROWS[`${line}, pre-commit bash exec h0, SIGINT to git`] = {
+    line,
+    hook: BASH_EXEC,
+    pid: 'command',
+  };
+// A hook that commits itself goes on past its own git's hard end.
+ROWS['a hook that makes a commit of its own, SIGKILL to the outer git'] = {
+  line: PLAIN(COMMIT),
+  hook: [
+    'pre-commit',
+    '#!/bin/bash\nif [ -n "$INNER" ]; then echo inner-hook >&2; exit 0; fi\nnode slow.cjs\nINNER=1 git commit -q -m inner\necho inner:$? >&2\n',
+  ],
+  signal: 'SIGKILL',
+  pid: 'command',
 };
 // A bash hook that kills itself by its `$$`.
 for (const [form, line] of [
@@ -315,7 +349,7 @@ for (const [form, line] of [
 
 /**
  * Still as on main, each a defect to fix elsewhere: rifty's answer today. Red here = fixed: make it
- * parity. A bash killed by its pid alone ends at once, its child with it; live bash waits for its
+ * parity. A bash killed by INT to its pid alone ends at once; live bash waits for its
  * child, which never got the signal, and goes on (`backlog/runtime-js/killed-sh-gaps`).
  */
 // rifty's sh outlives SIGPIPE and SIGUSR1 (the kernel's default for a listener-less process is Node's),
@@ -348,8 +382,8 @@ const DECLARED: Record<string, string> = {
     'ended 0, log: first, said ["UP","on","rest","trapped"]',
 };
 
-// `backlog/runtime-js/killed-sh-gaps`: to the group, the shell whose place the program took dies of the
-// signal all the same; a bash does not wait for its child; git stops with its dead sh.
+// `backlog/runtime-js/killed-sh-gaps`, as on main. A bash file's `exec` takes the place of the shell
+// above it, whatever that has to do yet; to the group, that shell dies of the signal all the same.
 for (const form of [
   'one command',
   'one command, assigned',
@@ -358,11 +392,24 @@ for (const form of [
 ])
   DECLARED[`a bash file that execs h0 in bash -c, its ${form}, SIGTERM`] =
     'ended SIGTERM, log: first, said ["UP","heard"]';
-for (const form of ['redirected', 'then more'])
-  DECLARED[`a bash file that execs h0 in bash -c, ${form}, SIGINT to its pid`] =
-    'ended SIGINT, log: first, said ["UP"]';
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  for (const form of ['bash -c, redirected', 'bash -c with an INT trap', 'sh -c, its one command'])
+    DECLARED[`a bash file that execs h0 in ${form}, ${signal} to its pid`] =
+      'ended 0, log: first, said ["UP","heard"]';
+  for (const form of ['bash -c, then more', 'sh -c, then more'])
+    DECLARED[`a bash file that execs h0 in ${form}, ${signal} to its pid`] =
+      'ended 0, st=0, log: first, said ["UP","heard","st=0"]';
+}
+// dash's word of a killed command again; a bash goes on after the key (`backlog/shell/bash-child-after-a-key`).
+DECLARED['a hook that makes a commit of its own, SIGKILL to the outer git'] =
+  'ended 0, st=137, log: inner first, said ["UP","inner-hook","inner:0","st=137"]';
+DECLARED[
+  'git commit in a bash -c (then more) under a sh with an INT trap, pre-commit bash exec h0, SIGINT'
+] = 'ended 0, st=0, log: first, said ["UP","heard","in=130","st=0","trapped"]';
+// git stops with its dead sh.
 DECLARED['sh over git commit, pre-commit bash exec slow, SIGTERM to the sh'] =
   'ended SIGTERM, log: first, said ["UP"]';
+// As on main: named by what stood there before.
 DECLARED["the tree: the hook's program under a git that is the whole `bash -c`"] =
   'ended 1, log: first, program\'s parent bash, under the sh: false, the sh itself: true, said ["UP"]';
 // As on main: the process `exec` gave to git is still named `sh` (`backlog/runtime-js/killed-sh-gaps`).
@@ -423,7 +470,8 @@ function riftyRow(pid: number): { name: string; ppid: number } {
 let serial = 0;
 /** What a program above would read of the row, and what it left. */
 async function outcome(row: Row, live: boolean): Promise<string> {
-  const dir = join(root, `${++serial}`);
+  const id = ++serial;
+  const dir = join(root, `${id}`);
   const env = {
     PATH: process.env.PATH ?? '',
     HOME: root,
@@ -442,7 +490,7 @@ async function outcome(row: Row, live: boolean): Promise<string> {
   };
   const signal = row.signal === undefined ? 'SIGINT' : row.signal;
   let tree = '';
-  const run = (file: string, args: readonly string[], key = false, cwd = dir) =>
+  const run = (file: string, args: readonly string[], key = false, cwd = dir, onUp?: () => void) =>
     new Promise<string>((done) => {
       const child = (live ? nodeSpawn : rifty)(file, [...args], { cwd, env, detached: live });
       child.stdin?.end();
@@ -451,6 +499,7 @@ async function outcome(row: Row, live: boolean): Promise<string> {
       const read = (chunk: unknown) => {
         out += chunk;
         const up = /UP (\d+) (\d+)/.exec(out);
+        if (up) onUp?.();
         if (!key || sent || !up) return;
         sent = true;
         const sh = child.pid as number;
@@ -460,7 +509,12 @@ async function outcome(row: Row, live: boolean): Promise<string> {
           tree = `program's parent ${parent.name}, under the sh: ${parent.ppid === sh}, the sh itself: ${Number(up[2]) === sh}`;
         }
         if (signal === null) return;
-        const git = (pid: number): number => (at(pid).name === 'git' ? pid : git(at(pid).ppid));
+        // In the place of the line's own shell rifty's git is still named by that.
+        const git = (pid: number): number => {
+          if (pid === sh || at(pid).name === 'git') return pid;
+          if (pid <= 1) throw new Error(`no git above the hook's program in ${row.line}`);
+          return git(at(pid).ppid);
+        };
         const id =
           row.pid === 'command' ? git(Number(up[2])) : row.pid === 'program' ? Number(up[1]) : sh;
         if (live) process.kill(row.pid ? id : -id, signal);
@@ -472,13 +526,14 @@ async function outcome(row: Row, live: boolean): Promise<string> {
     });
   const sh = (line: string) => run('sh', ['-c', line]);
   /** The terminal's typed line: the Workbench's foreground, the kernel's node joining it. */
-  const term = async (line: string, key = true, cwd = dir): Promise<string> => {
+  const term = async (line: string, key = true, cwd = dir, onUp?: () => void): Promise<string> => {
     const controller = new AbortController();
     const foreground = new ForegroundPrograms(() => controller.abort());
     let out = '';
     let sent = false;
     const read = (chunk: string) => {
       out += chunk;
+      if (/UP \d+ \d+/.test(out)) onUp?.();
       if (!key || sent || !/UP \d+ \d+/.test(out)) return;
       sent = true;
       foreground.send(signal ?? 'SIGINT');
@@ -535,9 +590,9 @@ async function outcome(row: Row, live: boolean): Promise<string> {
   }
   if (row.hook) put(join(dir, '.git/hooks', row.hook[0]), row.hook[1], 0o755);
   if (row.file) put(join(dir, row.file[0]), row.file[1], 0o755);
-  const other = join(root, `${serial}-other`);
+  const other = join(root, `${id}-other`);
   if (row.pair) {
-    put(join(other, 'slow.cjs'), program(PROGRAMS.slow!));
+    put(join(other, 'slow.cjs'), program('setTimeout(() => process.exit(0), 900);'));
     put(join(other, 'a'), 'a\n');
     await run(
       'sh',
@@ -547,11 +602,23 @@ async function outcome(row: Row, live: boolean): Promise<string> {
     );
     put(join(other, '.git/hooks/pre-commit'), '#!/bin/bash\nnode slow.cjs\n', 0o755);
   }
+  // The signal comes while the other's hook runs.
+  let besideUp = (): void => {};
+  const up = new Promise<void>((resolve) => {
+    besideUp = resolve;
+  });
   const beside = !row.pair
     ? Promise.resolve('')
     : row.term && !live
-      ? term('git commit -q -m other; echo st=$?', false, other)
-      : run(row.term ? 'bash' : 'sh', ['-c', 'git commit -q -m other; echo st=$?'], false, other);
+      ? term('git commit -q -m other; echo st=$?', false, other, besideUp)
+      : run(
+          row.term ? 'bash' : 'sh',
+          ['-c', 'git commit -q -m other; echo st=$?'],
+          false,
+          other,
+          besideUp,
+        );
+  if (row.pair) await up;
   const [, how, text] = /^(?:(bash|git):)?(.*)$/s.exec(row.line)!;
   const out =
     row.term && !live
@@ -595,7 +662,7 @@ const { live } = liveReadings<string>(
   join(import.meta.dirname, 'fixtures/shell-command-in-child-sh.json'),
 );
 
-// One at a time: lines at once in one process answered otherwise now and then (A33 review, open).
+// One at a time: after each row the machine's process table is empty.
 describe.sequential(
   "a program's sh over a command that waits for a program, signalled or not",
   () => {

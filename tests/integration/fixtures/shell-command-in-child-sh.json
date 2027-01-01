@@ -182,6 +182,24 @@
     "git spawned, a bash pre-commit that does `kill -KILL $$`": "ended 1, log: first, said [\"error: .git/hooks/pre-commit died of signal 9\"]",
     "git in a sh, a bash pre-commit that does `kill -TERM $$`": "ended 0, st=1, log: first, said [\"error: .git/hooks/pre-commit died of signal 15\",\"st=1\"]",
     "git in a sh, a bash pre-commit that does `kill -KILL $$`": "ended 0, st=1, log: first, said [\"error: .git/hooks/pre-commit died of signal 9\",\"st=1\"]",
-    "sh over git commit, pre-commit bash exec slow, SIGTERM to the sh": "ended SIGTERM, log: second first, said [\"UP\"]"
+    "sh over git commit, pre-commit bash exec slow, SIGTERM to the sh": "ended SIGTERM, log: second first, said [\"UP\"]",
+    "git commit in a bash -c (its one command) under a sh with an INT trap, pre-commit bash exec h0, SIGINT": "ended 0, st=130, log: first, said [\"UP\",\"heard\",\"st=130\",\"trapped\"]",
+    "git commit in a bash -c (its one command) under a sh with an INT trap, pre-commit bash exec h0, SIGINT to git": "ended 0, st=130, log: first, said [\"UP\",\"st=130\"]",
+    "git commit in a bash -c (its last command) under a sh with an INT trap, pre-commit bash exec h0, SIGINT": "ended 0, st=130, log: first, said [\"UP\",\"heard\",\"st=130\",\"trapped\"]",
+    "git commit in a bash -c (its last command) under a sh with an INT trap, pre-commit bash exec h0, SIGINT to git": "ended 0, st=130, log: first, said [\"UP\",\"st=130\"]",
+    "git commit in a bash -c (its `exec`) under a sh with an INT trap, pre-commit bash exec h0, SIGINT": "ended 0, st=130, log: first, said [\"UP\",\"heard\",\"st=130\",\"trapped\"]",
+    "git commit in a bash -c (its `exec`) under a sh with an INT trap, pre-commit bash exec h0, SIGINT to git": "ended 0, st=130, log: first, said [\"UP\",\"st=130\"]",
+    "git commit in a bash -c (then more) under a sh with an INT trap, pre-commit bash exec h0, SIGINT": "ended 0, st=130, log: first, said [\"UP\",\"heard\",\"st=130\",\"trapped\"]",
+    "git commit in a bash -c (then more) under a sh with an INT trap, pre-commit bash exec h0, SIGINT to git": "ended 0, st=0, log: first, said [\"UP\",\"in=130\",\"st=0\"]",
+    "git commit in a bash -c (a bash of its own in it) under a sh with an INT trap, pre-commit bash exec h0, SIGINT": "ended 0, st=130, log: first, said [\"UP\",\"heard\",\"st=130\",\"trapped\"]",
+    "git commit in a bash -c (a bash of its own in it) under a sh with an INT trap, pre-commit bash exec h0, SIGINT to git": "ended 0, st=130, log: first, said [\"UP\",\"st=130\"]",
+    "bash:bash -c 'git commit -q -m second', pre-commit bash exec h0, SIGINT to git": "ended SIGINT, log: first, said [\"UP\"]",
+    "bash:true; git commit -q -m second, pre-commit bash exec h0, SIGINT to git": "ended SIGINT, log: first, said [\"UP\"]",
+    "a hook that makes a commit of its own, SIGKILL to the outer git": "ended 0, st=137, log: inner first, said [\"Killed\",\"UP\",\"inner-hook\",\"inner:0\",\"st=137\"]",
+    "sh that execs a bash first, exec git commit, pre-commit bash exec h0, SIGINT": "ended SIGINT, log: first, said [\"UP\",\"heard\"]",
+    "sh that execs a bash first, exec git commit, pre-commit bash exec h0, SIGINT to the sh": "ended SIGINT, log: first, said [\"UP\"]",
+    "sh that execs a bash first, exec git commit, pre-commit bash exec h0, SIGINT to the program": "ended 0, log: second first, said [\"UP\",\"heard\"]",
+    "git commit in a bash -c (the `exec` of another bash) under a sh with an INT trap, pre-commit bash exec h0, SIGINT": "ended 0, st=130, log: first, said [\"UP\",\"heard\",\"st=130\",\"trapped\"]",
+    "git commit in a bash -c (the `exec` of another bash) under a sh with an INT trap, pre-commit bash exec h0, SIGINT to git": "ended 0, st=130, log: first, said [\"UP\",\"st=130\"]"
   }
 }
