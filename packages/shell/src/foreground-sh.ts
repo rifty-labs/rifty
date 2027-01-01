@@ -105,6 +105,39 @@ export async function runForegroundSh(
   }
 }
 
+/**
+ * A command that waits for a program is of the program's group: a signal the line's foreground gives
+ * the program meanwhile is the command's own end, whatever the program makes of it. The program
+ * loses nothing by that: the command ends (`died`) once it has. `deaf`: started ignoring INT.
+ */
+export async function inGroup<T>(
+  ctx: CommandContext,
+  wait: (ctx: CommandContext) => Promise<T>,
+  deaf = false,
+): Promise<{ readonly result: T; readonly died?: SignalName }> {
+  const { foreground } = ctx;
+  if (!foreground) return { result: await wait(ctx) };
+  let died: SignalName | undefined;
+  const result = await wait({
+    ...ctx,
+    foreground: {
+      outer: foreground.outer,
+      get ending() {
+        return foreground.ending;
+      },
+      join: (deliver) =>
+        foreground.join((sent) => {
+          if (!IGNORED.has(sent) && !(deaf && sent === 'SIGINT')) died ??= sent;
+          deliver(sent);
+        }),
+    },
+  });
+  if (died === undefined) return { result };
+  // The group hears of it as of a program's end: of Ctrl-C a typed line ends too.
+  foreground.join(() => {})(died);
+  return { result, died };
+}
+
 /** A sh started here has its own PID unless it takes the caller's place. */
 export async function runShellProcess(
   ctx: CommandContext,

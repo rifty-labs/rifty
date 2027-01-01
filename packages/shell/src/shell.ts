@@ -46,7 +46,7 @@ import {
   untouched,
   writerOf,
 } from './fds.ts';
-import { runShellProcess } from './foreground-sh.ts';
+import { inGroup, runShellProcess } from './foreground-sh.ts';
 import { interruptible } from './interruptible.ts';
 import { tell } from './job-builtins.ts';
 import { type Job, Jobs, programOf } from './jobs.ts';
@@ -246,7 +246,7 @@ export class Shell {
           (given) => inherited(given, false, () => this.activeFileSystem()),
           (...run) => this.runFile(...run),
           this.assertCommand,
-          { ...this.npxOptions, oneProcess: this.oneProcess, execBin: this.execBin },
+          { ...this.npxOptions, oneProcess: this.oneProcess, execBin: this.execBin, inGroup },
         )(args, ctx);
       });
   }
@@ -660,6 +660,7 @@ export class Shell {
       ...(options.terminalInput && stdin?.tty ? { terminalInput: options.terminalInput } : {}),
       signal,
       foreground: (becomes && foreground?.outer) || foreground,
+      ignoresInt: state.ignoresInt,
       ...process,
       hostRun: options.hostRun,
       fileSystem: this.fileSystem,
@@ -695,9 +696,8 @@ export class Shell {
       if (err instanceof Interrupted || err instanceof Replaced) throw err;
       if (isShellCommandLifecycleFailure(err)) throw err;
       if (signal.aborted && err === signal.reason) throw new Interrupted();
-      // Clean shell diagnostic — never dump a JS stack trace to the terminal.
-      // Commands throw NotImplementedError for unsupported flags/features; its
-      // message ("Not implemented: shell.X.flag (…)") is the right altitude.
+      // Never a JS stack trace on the terminal; a refusal's own words say enough
+      // ("Not implemented: shell.X.flag (…)").
       stderr.write(`${cmd}: ${(err as Error).message}\n`);
       return 1;
     }

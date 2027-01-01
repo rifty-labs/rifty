@@ -13,7 +13,7 @@ import { queuedRepositoryTurn, repositoryTurn } from '../repository-lock.ts';
 import type { CommandContext } from '../types.ts';
 import { renderCheckoutError } from './_git-checkout.ts';
 import { findRepoRoot } from './_git-gitfile.ts';
-import { prePushHook } from './_git-hooks.ts';
+import { Killed, prePushHook } from './_git-hooks.ts';
 import { renderNetworkError } from './_git-merge.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
 import { commandFileSystem } from './_shared.ts';
@@ -330,6 +330,7 @@ export async function doPush(
     if (late[0]) throw late[0];
     return code;
   } catch (raw) {
+    if (raw instanceof Killed) throw raw;
     if (raw instanceof GuardRejected) throw raw.cause;
     if (ctx.signal?.aborted) return 130;
     const error = raw instanceof PushRefusal ? new GitUsageError(`${raw.message}\n`, 128) : raw;
