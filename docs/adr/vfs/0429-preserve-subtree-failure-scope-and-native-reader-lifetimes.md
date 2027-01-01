@@ -43,3 +43,9 @@ No new scheduler or writer. GC remains inside the existing commit/guard lifetime
   per-file reference is GREEN. Reclamation still runs after reader completion.
 - Retrying moving native paths adds possible starvation; skipping reclamation
   indefinitely retains growing garbage. Neither is needed with one settlement set.
+
+## Corrections (active)
+
+- 2027-01-01 — «closeAll waits for admitted reads»: not a replica read still behind ADR-0643 §7's
+  barrier (an op pending at its path or above) — it rejects `EPERM`: backlog
+  `vfs/replica-close-rejects-reads-behind-a-pending-op`.
