@@ -22,9 +22,19 @@ comes after. COI Worker children (ADR-0666) have a zombie already; B13(a) Stop t
    realm with a loop (a table record, or a runtime-js Node process not exiting) and not ending.
    Host glue (pid 1 of Workbench, a kernel test) hears at once, as before.
 2. Zombie = the record with `zombie` set (`process-reap.ts`). `kill(pid[, 0])` answer `ok` through
-   the existing `terminationRequested` path of `SignalDelivery.one`; `snapshot()`/`list()` omit it
-   (their readers — `ps`, SDK process lists, `isAlone`, no-COI `children()` — ask for the living;
-   Linux `ps` shows `<defunct>`).
+   the existing `terminationRequested` path of `SignalDelivery.one`; `snapshot()`/`list()` omit it:
+
+   | reader | a zombie there | Linux |
+   |---|---|---|
+   | `kill(pid[, 0])`, `kill -0`, a second signal | `ok`, nothing runs | same |
+   | `ps`/`pgrep` (`readRootProcessSnapshot`), SDK/react/isolate-host process lists | absent | `<defunct>` until waitpid |
+   | `owner-package-state` `isAlone` | alone | — |
+   | `owner-child-node-executor` parent check | parent gone (a zombie admits no child) | fork from a zombie impossible |
+   | no-COI `children()`/`killChildren` | not listed; its own reap (3 ms) ends it; the command waits via the child's keepalive | parent waits for SIGCHLD |
+   | descendant authority (`process.ts` kill, then snapshot) | `kill` true, reaped now | — |
+   | the parent's loop (ChildProcess keepalive) | held until the reap | held until `'exit'` |
+
+   No code restores processes from a snapshot (`decodeProcessSnapshot` reads the federation's reply).
 3. Reap: a host timer `REAP_AFTER_MS` after the death, then runtime-js's delivery: an I/O completion
    of the parent's loop (`queueIoCompletion`), or at once in an exiting process.
 4. At once (`reapNow`): the host's `ProcessManager.kill` of it (no-COI command end, descendant
@@ -40,21 +50,31 @@ comes after. COI Worker children (ADR-0666) have a zombie already; B13(a) Stop t
 
 ### The number
 
-`REAP_AFTER_MS` is a reading of the OS (time to die), supplied as a constant. Node 24.16.0, Ctrl-C to
-a group: the parent's `'exit'` 0.04–12 ms after its listener, median 2–3 ms; a plain `kill` of an
-idle child: 0.6–0.8 ms (`exit-hook` probe, 20 runs). rifty is deterministic: it gives Node's most
-frequent outcome where that outcome is ordered by more than 3 ms, not Node's tails.
+`REAP_AFTER_MS` is a reading of the OS (time to die), supplied as a constant; no value matches Node on
+every row. Node 24.16.0, `kill` → `'exit'` ×50 (load5 19, not a quiet machine; min / median / p90 ms):
 
-| reap | prototype chain/supervisor/blocker rows vs Node (×20) |
-|---|---|
-| no number (queue order only) | breaks ≥ 2 `setImmediate` before the listener's decision (`flag-imm4`, `forward-imm3`, `reject-imm4`), `ws-three` 0/20 |
-| 1 ms | all as Node; `ws-three` 17/20 (Node 16/20) |
-| 3 ms | all as Node; `ws-three` 20/20 |
-| 10 ms | breaks the far side: 2000-turn chains (`kill` after 2000: `true`, Node `ESRCH`) |
+| child | no quota | CPUQuota 50% | CPUQuota 20% |
+|---|---|---|---|
+| idle | 2.07 / 4.82 / 50.3 | 0.51 / 2.90 / 4.66 | 0.40 / 2.70 / 3.66 |
+| `SIGTERM` listener, `exit(4)` | 2.06 / 8.91 / 52.6 | 0.81 / 2.98 / 4.97 | 2.02 / 3.66 / 5.22 |
 
+Ctrl-C to a group (prototype, 6800 runs): parent's `'exit'` 0.04–12 ms after its listener, median
+2–3 ms. rifty in-process, parity rows of `child-death-event` (Node 20/20 each) and `later` (A killed,
+B 2.5 ms later, 4 turns: Node `a b chain` 44/50):
+
+| reap | 9 gated rows as Node | `later` | side of the error |
+|---|---|---|---|
+| no number (queue order) | prototype: breaks `flag-imm4`, `forward-imm3`, `reject-imm4`; `ws-three` 0/20 | — | earlier |
+| 1 ms | no: `zombie` 3/5 (`'exit'` before one `setImmediate`), `reject-imm4` 4/5 | as Node 5/5 | earlier (dangerous: gone while the program expects it) |
+| 2 ms | 5/5 each | `chain a b` 4/5 | later |
+| 3 ms | 5/5 each | `chain a b` 5/5 | later |
+| 5 ms | 5/5 each | `chain a b` 5/5 | later |
+| 10 ms | prototype: breaks 2000-turn chains (`kill` after 2000 `true`, Node `ESRCH`) | — | later |
+
+3 ms: the gated rows, the prototype's chains, `ws-three` (20/20, Node 16/20) and blocker rows; errs
+only late. `later` stays a declared row (`nodeDeclared`, rifty's `chain a b`).
 Costs: +3 ms to each death of a signal (children killed together: once; one by one, each waited:
-+3 ms each); a parent hears a death later than Node where Node's death is faster than 3 ms and
-something else of the parent is ordered against it within that time.
++3 ms each).
 
 ## Alternatives
 
@@ -74,6 +94,7 @@ something else of the parent is ordered against it within that time.
 - `kill(pid[, 0])` answers a just-killed child until its `'exit'`, as Node; a second signal is taken.
 - Existing expectations changed with Node parity: `process-signals.fault` (2), `child_process-exit-hook` (1).
 - ADR-0347 stands: `ProcessManager.kill` of a zombie is `true` and reaps it now.
+- Declared: `ps` omits a zombie (Linux `<defunct>`); `later` (above).
 - Not covered: a parent whose loop nothing holds (unref'd children) reads a caught signal only if it
   goes on, possibly after the reap; a child started after a kill in-process prints before the
   killed one is heard (Node: a start outlasts a death).

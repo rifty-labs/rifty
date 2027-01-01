@@ -9,6 +9,8 @@
 import type { ParityCase } from '../../src/types.ts';
 
 export default {
+  // backlog/runtime-js/child-lifecycle-gaps.md: a death Node's OS ends in < 3 ms is heard later.
+  nodeDeclared: (node) => node.replace(/^later: .*$/m, 'later: chain a b'),
   cwd: '/project',
   stdin: [],
   drainCapMs: 10_000,
@@ -99,6 +101,24 @@ export default {
         await new Promise((resolve) => setTimeout(resolve, 50));
         said.push('timer50');
       });
+      // later (declared): A killed, B 2.5 ms later, 4 turns. Node mostly hears both before the
+      // turns (44/50: its deaths often take < 2.5 ms); rifty hears each 3 ms after its death.
+      {
+        const said = [];
+        const a = await start('kid.js');
+        const b = await start('kid.js');
+        const closed = Promise.all([ends(a), ends(b)]);
+        a.on('exit', () => said.push('a'));
+        b.on('exit', () => said.push('b'));
+        a.kill();
+        const t = performance.now();
+        while (performance.now() - t < 2.5);
+        b.kill();
+        await imm(4);
+        said.push('chain');
+        await closed;
+        console.log('later:', said.join(' '));
+      }
       // clean: a helper the parent starts and waits for ends after the child's 'exit'.
       await order('kid.js', 'clean', async (child, said) => {
         const helper = spawn('node', ['helper.js']);
