@@ -1,17 +1,19 @@
 /**
- * Worker side of the VFS mirror (ADR-0628): answers the store's metadata calls by looking the path
- * up in the owner's shared index, as the owner's store would (its walk: a miss names the nearest
+ * Worker side of the VFS mirror (ADR-0628): answers the store's metadata calls and file reads by
+ * looking the path up in the owner's shared index, as the owner's store would (its walk: a miss names the nearest
  * entry above it — a link is `ELINK`, a file `ENOTDIR`). Each call is one look: `STATE` on and
  * `VER` the same before and after, or the answer is dropped (one retry, then the owner); template
  * text is kept per generation, only from a look that held. `undefined` = ask the owner.
  */
 import { VfsError, linkAt } from '../errors.ts';
-import type { FsSync } from '../fs-sync.ts';
+import { type FsSync, assertReadRange } from '../fs-sync.ts';
 import type { FsStat } from '../stat-metadata.ts';
 import type { VfsDirent } from '../types.ts';
 import {
   CAP,
   ENTRY_WORDS,
+  E_DATA,
+  E_DATA_LEN,
   E_FIRST,
   E_KIND,
   E_NAME,
@@ -103,7 +105,11 @@ export class ShmMirrorClient {
       } catch {
         result = TORN;
       }
-      if (Atomics.load(view, VER) !== ver) continue;
+      // A read-modify-write, not a load: a later publish may put a file's bytes, plain writes, over
+      // any word read here, and a CPU may finish a read after a closing load; not after this one. A
+      // writer's turn it misses comes after every read of this look, one it sees moved `VER`. Adding
+      // 0 takes no count from the writer.
+      if (Atomics.add(view, VER, 0) !== ver) continue;
       const fresh = this.#fresh as { gen: number; at: number; pieces: string[] } | null;
       if (fresh !== null && result !== TORN) {
         if (fresh.gen !== this.#gen) {
@@ -338,9 +344,46 @@ export class ShmMirrorClient {
       isSymbolicLink: child === KIND_LINK,
     }));
   }
+
+  /** Bytes `[position, position + length)` of the file at `entry`, clamped to its end; a copy. */
+  #bytes(view: Int32Array, entry: number, position: number, length: number): Uint8Array {
+    const at = Atomics.load(view, entry + E_DATA) * 4;
+    const size = Atomics.load(view, entry + E_DATA_LEN);
+    if (at < HEADER_WORDS * 4 || size < 0 || at + size > view.byteLength) throw TORN;
+    const start = Math.min(position, size);
+    const count = Math.min(length, size - start);
+    const out = new Uint8Array(count);
+    out.set(new Uint8Array(this.#buffer, at + start, count));
+    return out;
+  }
+
+  #read(path: string, position: number, length: number): Uint8Array | undefined {
+    const result = this.#lookup(path, (view, found) => ({
+      kind: found.kind,
+      bytes:
+        found.kind === KIND_DIR || found.kind === KIND_LINK
+          ? null
+          : this.#bytes(view, found.entry, position, length),
+    }));
+    if (result === undefined) return undefined;
+    if (!('found' in result)) this.#throw(path, result);
+    const { kind, bytes } = result.found;
+    if (kind === KIND_LINK) throw linkAt(path);
+    if (bytes === null) throw new VfsError('EISDIR', path);
+    return bytes;
+  }
+
+  readFileBytesSync(path: string): Uint8Array | undefined {
+    return this.#read(path, 0, Number.MAX_SAFE_INTEGER);
+  }
+
+  readFileRangeSync(path: string, position: number, length: number): Uint8Array | undefined {
+    assertReadRange(position, length);
+    return this.#read(path, position, length);
+  }
 }
 
-/** The store calls the mirror answers. */
+/** The store calls by path alone the mirror answers; `readFileRangeSync` is the other one. */
 export const MIRRORED_CALLS = [
   'existsSync',
   'statSync',
@@ -349,10 +392,11 @@ export const MIRRORED_CALLS = [
   'readdirSync',
   'readlinkSync',
   'realpathSync',
+  'readFileBytesSync',
 ] as const;
 
 /**
- * `inner` (the RPC view of the owner's store) with its metadata calls answered from the
+ * `inner` (the RPC view of the owner's store) with its metadata calls and file reads answered from the
  * owner's mirror in `buffer` when it can (ADR-0628). Every other method and accessor of `inner`
  * runs on `inner` itself (its `#private` state stays its own); its own enumerable properties stay
  * enumerable. The client lives only here.
@@ -369,6 +413,12 @@ export function mirrorReads<T extends FsSync>(inner: T, buffer: SharedArrayBuffe
     };
     Object.defineProperty(view, call, { value: answer, enumerable: listed(call) === true });
   }
+  Object.defineProperty(view, 'readFileRangeSync', {
+    value: (path: string, position: number, length: number) =>
+      client.readFileRangeSync(path, position, length) ??
+      inner.readFileRangeSync(path, position, length),
+    enumerable: listed('readFileRangeSync') === true,
+  });
   for (let at: object | null = inner; at !== null && at !== Object.prototype; ) {
     for (const key of Reflect.ownKeys(at)) {
       if (key === 'constructor' || Object.hasOwn(view, key)) continue;

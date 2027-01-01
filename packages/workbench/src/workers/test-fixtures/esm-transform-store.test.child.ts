@@ -17,6 +17,8 @@ export interface StoreChildData {
   readonly publicRoot?: string;
   /** Int32 counter: each child's first put waits until `parties` children reached theirs. */
   readonly putBarrier?: { readonly counter: SharedArrayBuffer; readonly parties: number };
+  /** The child stops before its `at`-th put request (from 1) until Int32 `open` is not 0. */
+  readonly putGate?: { readonly open: SharedArrayBuffer; readonly at: number };
 }
 
 /** What a guest sees of one entry: its `report` export, or the error's message and frames. */
@@ -44,9 +46,14 @@ let esmTransformStore: ReturnType<typeof createEsmTransformStoreClient> | undefi
 let served = 0;
 if (data.sab !== undefined) {
   const client = new SyncRpcClient(SabRing.attach(data.sab));
+  const gate = data.putGate;
+  let puts = 0;
   esmTransformStore = createEsmTransformStoreClient({
     call: (method, payload) => client.call(method, payload),
-    callBinary: (method, payload) => client.callBinary(method, payload),
+    callBinary: (method, payload) => {
+      if (++puts === gate?.at) Atomics.wait(new Int32Array(gate.open), 0, 0);
+      return client.callBinary(method, payload);
+    },
     admits: (id) => guestCanWrite(layout, id),
     ...(data.codeId === undefined ? {} : { codeId: data.codeId }),
   });

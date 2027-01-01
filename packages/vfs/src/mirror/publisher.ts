@@ -18,7 +18,10 @@ import {
 import { MirrorWriter } from './writer.ts';
 
 /** What a snapshot reads from the store. */
-export type MirroredStore = Pick<FsSync, 'lstatSync' | 'readdirSync' | 'readlinkSync'>;
+export type MirroredStore = Pick<
+  FsSync,
+  'lstatSync' | 'readdirSync' | 'readlinkSync' | 'readFileBytesSync'
+>;
 
 export interface MirrorLimits {
   /**
@@ -138,6 +141,7 @@ export class ShmMirrorPublisher {
       const kind = kindOf(stat);
       const target = kind === KIND_LINK ? store.readlinkSync(path) : '';
       const inserted = this.#writer.insert(entry, child.name, kind, stat, target);
+      if (kind === KIND_FILE) this.#writer.setBytes(inserted, store.readFileBytesSync(path));
       if (kind === KIND_DIR) this.#insertChildren(inserted, path);
     }
   }
