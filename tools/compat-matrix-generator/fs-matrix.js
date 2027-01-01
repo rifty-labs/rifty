@@ -214,7 +214,7 @@ export const fsMatrix = {
     [
       "Many concurrent reads of the replica's async view (`asyncVfs()` after `initBackend` with storage, in an embedder's own Worker) behind thousands of writes not yet saved",
       '⚠️',
-      "Each read behind a pending write waits for every pending write, at a cost of its own: memory held grows with reads × pending writes. Measured 2027-01-01 (not a promised limit): N writes then N reads, Node v24.16.0 2.8 GB at 4 096, out of memory at 6 000; Chromium 148, a Worker, the tab crashed at 8 000, answered at 6 000. So does `createReadStream` imported from `@riftydev/runtime-js/builtins/fs` there. The Workbench, the playground, a guest's `fs` and `git` of a `Shell` do not read this way. `backlog/vfs/replica-read-barrier-promises-grow-with-pending-ops`",
+      "Each read behind a pending write waits for every pending write, at a cost of its own: memory held grows with reads × pending writes. `createReadStream` imported from `@riftydev/runtime-js/builtins/fs` there reads through the same view. Measured 2027-01-01 (not a promised limit): N writes then N reads, Node v24.16.0 2.8 GB at 4 096, out of memory at 6 000; Chromium 148, a Worker, the tab crashed at 8 000, answered at 6 000. The Workbench, the playground, a guest's `fs` and `git` of a `Shell` do not read this way. `backlog/vfs/replica-read-barrier-promises-grow-with-pending-ops`",
     ],
     [
       'fd write cost per host',

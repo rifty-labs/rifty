@@ -1,4 +1,4 @@
-Measured 2027-01-01, main 93c2a836ff, Node v24.16.0 (Linux x64, a loaded machine: times move, held MB do not), Chromium 148.0.7778.96 (Playwright headless shell).
+Measured 2027-01-01, main 93c2a836ff, Node v24.16.0 (Linux x64, a loaded machine: times move, held MB by under 1), Chromium 148.0.7778.96 (Playwright headless shell).
 Prototypes: the diff applied on that main (git apply), reverted after.
 
 # barrier-promises.mts <N> <batched|interleaved>; N=6000 batched last

@@ -48,8 +48,8 @@ Worker never ends (the case times out). Between 6 000 and 8 000 nothing was run.
 
 Left, both an embedder's own code in a Worker after the public `initBackend` with storage, many reads at once behind
 many pending writes: calls of `asyncVfs()`, and `createReadStream` imported from `@riftydev/runtime-js/builtins/fs`
-(not the guest's: `fs-streams.ts` asks `asyncVfs()`; `reach-guest-stream.mts 256`: 256 streams, 256 barriers; the
-product's own realms pair `SyncMirrorVfs`).
+(not the guest's: `fs-streams.ts` asks `asyncVfs()`; `reach-guest-stream.mts 256`: 256 streams, 256 barriers; no
+product code calls that export).
 
 ## Promised
 
