@@ -109,3 +109,8 @@ and working upstream behavior while still missing unenumerated inputs.
   `docs/public/compat/sass-embedded.md`. The suite holds 1.100.0 and 1.108.2. What a `sass` depends on comes from its own
   manifest; `@parcel/watcher` is left out by name. Before 1.70 `require` gives no compiler
   exports, as the native one; `import { initCompiler }` gives `undefined` there, natively a `SyntaxError`.
+- 2027-01-01 — "CLI and watch execution throw `sass-embedded.cli`" holds for `sass` after an install, not while install
+  scripts run: where an optional package that needs `sass` failed its `preinstall`, `sass` in another package's script is
+  pure Sass (npm: `sass-embedded`), and that install passes, as npm's does. The launcher goes once all scripts ran. Why:
+  a refusal there would fail an install that npm and rifty both complete. Rows:
+  `tests/integration/npm-twin-launchers.parity.test.ts`.

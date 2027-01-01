@@ -25,10 +25,14 @@ v24.16.0, local registry, 3 npm runs per form, identical; rifty at the D07 head,
 | t-fail: `zz-tool` + optional needing `aa-tool`, its preinstall exits 1 | none | none |
 | b: `sass-embedded` + optional needing `sass`, its preinstall exits 1 | none | none (D07) |
 
-Measured in form b only: while another package's `postinstall` runs, npm has the launcher on the survivor
-(`readlink ../.bin/sass` → `../sass-embedded/dist/bin/sass.js`) and drops it at the end of the install.
-rifty's contract row (`installer-sass-embedded-substitution.contract.test.ts`, D07) checks only that this
-launcher is not the pure-Sass one there; the other forms were not observed mid-install.
+While other packages' `install` and `postinstall` run, npm has the launcher on the survivor and drops it at
+the end of the install. rifty chose the holder before the scripts:
+
+| a claimant went in `preinstall` | npm, during the scripts | rifty |
+|---|---|---|
+| b: a twin (`sass`, `@rollup/wasm-node`) | the survivor | the twin, still on disk: the command runs |
+| the optional package itself has the command (`bin: { sass }` beside `sass-embedded`; `rollup` likewise) | the survivor | none: a required package whose script runs the command fails the install, npm's passes |
+| t-fail: the holder went with the optional package, no twin | the survivor | none, the same |
 
 ADR-0633 §Decision, divergences bullet: "When a claimant goes, npm also drops the launcher and links a
 survivor on its next install, the first by path; rifty links at once, and the holder stays if it is among

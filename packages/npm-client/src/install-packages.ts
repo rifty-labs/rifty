@@ -70,8 +70,9 @@ export interface InstallPackages {
   readonly substitutions: readonly AppliedShadowSubstitution[];
   /** Twins nobody but rifty asked for: they bring no commands (their `bin` is in the lock). */
   readonly ownTwins: ReadonlySet<string>;
-  /** The same, asked now: an optional package that failed since may have been its last asker. */
-  isOwnTwin(location: string): boolean;
+  /** A twin that only what has since left the tree asked for: an optional package's script failed.
+   * As in npm, an optional peer keeps what is there. */
+  isLeftTwin(location: string): boolean;
   /** They stay in the lock and not on disk. */
   readonly dropped: Dropped;
 }
@@ -361,15 +362,8 @@ export async function installPackages(
   const links: PlacedLink[] = [];
   const substitutions: AppliedShadowSubstitution[] = [];
   const ownTwins = new Set<string>();
-  const isOwnTwin = (node: ArboristNode) => {
-    const isTwinOf = ({ from }: ArboristEdge) =>
-      twins.get(from.location)?.[node.name] !== undefined;
-    const edges = [...node.edgesIn];
-    return (
-      edges.some(isTwinOf) &&
-      edges.every((edge) => isTwinOf(edge) || edge.type === 'peerOptional' || edge.from.inert)
-    );
-  };
+  const isTwinEdge = ({ from, name }: ArboristEdge) =>
+    twins.get(from.location)?.[name] !== undefined;
   for (const node of kept) {
     if (node.isLink) {
       const { name, version, location, target } = node;
@@ -382,7 +376,10 @@ export async function installPackages(
     const got = unpacked.get(node);
     if (got !== undefined || installed.has(node)) {
       const { name, packageName, version, location } = node;
-      const isOwn = isOwnTwin(node);
+      const edges = [...node.edgesIn];
+      const isOwn =
+        edges.some(isTwinEdge) &&
+        edges.every((edge) => isTwinEdge(edge) || edge.type === 'peerOptional' || edge.from.inert);
       if (isOwn) ownTwins.add(location);
       const bin = normalizePackageBin(packageName, node.package.bin);
       const { files, modes } = got ?? { files: {}, modes: {} };
@@ -428,13 +425,11 @@ export async function installPackages(
       }),
     );
   }
-  return {
-    ...{ packages, links, substitutions, ownTwins, dropped },
-    isOwnTwin: (location) => {
-      const node = root.inventory.get(location);
-      return node !== undefined && isOwnTwin(node);
-    },
+  const isLeftTwin = (location: string) => {
+    const edges = [...(root.inventory.get(location)?.edgesIn ?? [])];
+    return edges.some(isTwinEdge) && edges.every((edge) => isTwinEdge(edge) || edge.from.inert);
   };
+  return { packages, links, substitutions, ownTwins, isLeftTwin, dropped };
 }
 
 /**

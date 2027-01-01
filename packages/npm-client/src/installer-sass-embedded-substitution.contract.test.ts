@@ -1394,8 +1394,8 @@ it('[fault: provenance-lie] the twin asked for by its own name brings its comman
   }
 });
 
-// D07. npm 11.21.3: `witness` reads `../sass-embedded/dist/bin/sass.js`, the launcher is gone after.
-it('[fault: provenance-lie] once the optional package that asked for sass fails, no script runs its command', async () => {
+// D07. npm 11.21.3 has the launcher while scripts run (on `sass-embedded`, whose bin rifty refuses), none after.
+it('[fault: provenance-lie] the command of sass goes with the optional package that asked for it, once all scripts ran', async () => {
   const { entries, dependencies } = await scopeFixture('root');
   const needsSass = { [SASS_SOURCE]: SASS_SOURCE_VERSION };
   const failing = await auxiliaryRegistryEntry('opt-needs-sass', '1.0.0', needsSass, {
@@ -1442,9 +1442,7 @@ it('[fault: provenance-lie] once the optional package that asked for sass fails,
       },
     },
   });
-  // The compat row: the acquired pure-Sass bin never leaks.
-  expect(seen).toHaveLength(1);
-  expect(seen[0]).not.toBe('../sass/sass.js');
+  expect(seen).toEqual(['../sass/sass.js']);
   expect(await held()).toBeNull();
 });
 

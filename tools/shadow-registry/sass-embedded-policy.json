@@ -122,7 +122,7 @@
       "surface": "Sass CLI/bin",
       "kind": "runtime-throw",
       "feature": "sass-embedded.cli",
-      "notes": "The materialized sass bin is a loud gap; the acquired pure-Sass bin never leaks."
+      "notes": "The materialized sass bin is a loud gap. After an install the acquired pure-Sass bin never leaks: `sass` runs pure Sass only where npm has `sass` itself there. While install scripts run, `sass` may be pure Sass."
     },
     {
       "surface": "Watch mode and @parcel/watcher",
