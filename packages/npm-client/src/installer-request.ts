@@ -256,9 +256,10 @@ function unsupportedOverrideTargetSpec(target: string): string | null {
 const ROOT_LIFECYCLE_SCRIPTS = ['preinstall', 'install', 'postinstall', 'prepare'] as const;
 const REGISTRY_TARBALL_LIFECYCLE_SCRIPTS = ['preinstall', 'install', 'postinstall'] as const;
 
-/** The first to run. Published tarballs are already prepared: `prepare` is no install script. */
+/** The first to run. Published tarballs are already prepared: `prepare` is no install script; nor is
+ * an empty command, for npm. */
 export function installScriptOf(scripts: Record<string, string> | undefined): string | undefined {
-  return REGISTRY_TARBALL_LIFECYCLE_SCRIPTS.find((name) => scripts?.[name] !== undefined);
+  return REGISTRY_TARBALL_LIFECYCLE_SCRIPTS.find((name) => scripts?.[name]);
 }
 
 function assertNoLifecycleScripts(

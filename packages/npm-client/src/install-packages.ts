@@ -264,9 +264,10 @@ function refusal(node: ArboristNode, policy: PackagePolicy): unknown {
   }
 }
 
-const bundledIn = (node: ArboristNode): readonly ArboristNode[] =>
+/** By npm's own rule, whoever bundles `owner` itself. */
+const bundledIn = (owner: ArboristNode, node = owner): readonly ArboristNode[] =>
   [...node.children.values()].flatMap((child) =>
-    child.inDepBundle ? [child, ...bundledIn(child)] : [],
+    child.getBundler(new Set([owner])) === owner ? [child, ...bundledIn(owner, child)] : [],
   );
 
 const scriptsOf = (node: ArboristNode) =>
