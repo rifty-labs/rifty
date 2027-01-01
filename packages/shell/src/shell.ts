@@ -623,8 +623,7 @@ export class Shell {
     const lone = this.program || (state === job?.state && state.depth === job.lone);
     const pid = job?.process.pid ?? options.process;
     const process = pid === undefined ? {} : { process: { pid, replace: lone } };
-    const stdin = fds.get(0);
-    const stdout = fds.get(1);
+    const [stdin, stdout] = [fds.get(0), fds.get(1)];
     const stderr = writerOf(fds, 2);
     // A redirected or piped sink is never a TTY (ADR-0089): `ls --color=auto > f` writes no SGR.
     const isTTY = stdout?.tty === true;
