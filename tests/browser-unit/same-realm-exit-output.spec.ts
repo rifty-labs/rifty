@@ -30,7 +30,10 @@ const PROGRAMS: Record<string, string> = {
     "require('fs').writeSync(1, 'pre\\n'); require('fs').writeSync(2, 'perr\\n'); process.exit(0);",
   '64KiB': "process.stdout.write('x'.repeat(65535) + 'y'); process.exit(0);",
   timeout0: `${SAY} setTimeout(() => process.exit(0), 0);`,
+  timer: `setTimeout(() => { ${SAY} process.exit(0); }, 20);`,
   'no-exit': SAY,
+  'one-file':
+    "console.log('o1'); console.error('o2'); console.log('o3'); process.nextTick(() => { console.error('one'); console.log('two'); process.exit(0); });",
   // Its writes keep their order: on main the tick's line came first, and `o3` ahead of `o1`.
   'tick-order': "console.log('o1'); process.nextTick(() => console.log('tick'));",
   'ipc-output':
@@ -57,6 +60,24 @@ const PROGRAMS: Record<string, string> = {
   nested:
     "require('child_process').execFile('node', ['sync.js'], (e, out, err) => { console.log('got ' + out + err); process.exit(0); });",
 };
+// A parent of the same realm whose reader throws, with and without a handler, or exits: that process answers for it.
+const ACTS = {
+  throw: "throw new Error('boom');",
+  handled: "throw new Error('boom');",
+  exit: 'process.exit(6);',
+};
+const READS = ['sync', 'timer'].flatMap((child) =>
+  ['stdout', 'stderr'].flatMap((stream) =>
+    Object.keys(ACTS).map((act) => `reads-${child}-${stream}-${act}`),
+  ),
+);
+for (const name of READS) {
+  const [, child, stream, act] = name.split('-') as [string, string, string, keyof typeof ACTS];
+  const handler =
+    "process.on('uncaughtException', (e) => { console.log('got ' + e.message); process.exit(4); });";
+  PROGRAMS[name] =
+    `${act === 'handled' ? handler : ''} const c = require('child_process').spawn('node', ['${child}.js']); c.${stream}.once('data', () => { ${ACTS[act]} }); c.on('close', () => console.log('got close'));`;
+}
 const EARLY = [
   'sync',
   'write-cb',
@@ -129,6 +150,14 @@ const rows = {
   // One stream each: over on both, the one read first is the OS's choice.
   'execFile maxBuffer 3, stdout': () => over('long-out'),
   'execFile maxBuffer 3, stderr': () => over('long-err'),
+  ...Object.fromEntries(${JSON.stringify(READS)}.map((name) => [name, () => launch('spawn', name)])),
+  'both streams into one file': () => new Promise((done) => {
+    const fs = require('fs'), fd = fs.openSync('both.txt', 'w');
+    cp.spawn('node', ['one-file.js'], { stdio: ['ignore', fd, fd] }).on('close', (code) => {
+      fs.closeSync(fd);
+      done([code, lines(fs.readFileSync('both.txt', 'utf8'))]);
+    });
+  }),
   'nested inherit': () => launch('spawn', 'nested-inherit'),
   'nested pipe': () => launch('spawn', 'nested-pipe'),
   'two at once': () => Promise.all([launch('spawn', 'one'), launch('execFile', 'two')]),
@@ -390,18 +419,28 @@ test('where the end of a same-realm child is known not to be as Node gives it', 
 // One property, backlog `same-realm-child-body-starts-at-spawn` (B50), known and not right: the body of a
 // same-realm child runs right after `spawn`, ahead of its parent's ticks and promise jobs. A child ended before
 // Node would have started the program has run, and what it printed arrives. On `main` it ran in the same cells;
-// its output was lost in 24 of them, which looked like Node's answer.
+// its output was lost in 67 of them, which looked like Node's answer.
 // A row red as `no body`: the body starts later now → B50 is (partly) done: make these rows equal to Node, drop
 // the property from compat `process.md`. Red with another status, signal or error: a regression.
 const HOW = ['kill', 'SIGINT', 'SIGKILL', 'process.kill', 'abort'];
 const WHEN = ['now', 'tick', 'job', 'microtask', 'spawn', 'immediate', 'timeout0', '5ms'];
-const ENDS = [
+const FORMS = [
   ...HOW.flatMap((how) => WHEN.map((when) => `${how} ${when}`)),
   'aborted before',
   'timeout 1',
 ];
-// These two reach the child ahead of its body.
+const ENDS = ['spawn', 'fork', 'execFile'].flatMap((start) =>
+  FORMS.map((form) => `${start}: ${form}`),
+);
+// These two reach the child ahead of its body, on `main` too.
 const NO_BODY = ['process.kill now', 'abort now'];
+// `execFile` lets go of the pipes at its signal's `AbortError`, ahead of the output.
+const LET_GO = ['abort tick', 'abort job', 'abort microtask', 'abort spawn', 'aborted before'];
+const childOf = (row: string): string => {
+  const [start, form] = row.split(': ') as [string, string];
+  if (NO_BODY.includes(form)) return ',,no body';
+  return start === 'execFile' && LET_GO.includes(form) ? ',,body ran' : 'pre,perr,body ran';
+};
 const ENDED = {
   marks:
     "require('fs').writeFileSync(process.argv[2], ''); console.log('pre'); console.error('perr'); setTimeout(() => {}, 1000);",
@@ -417,10 +456,16 @@ const when = {
   spawn: (f, c) => c.on('spawn', f), immediate: (f) => setImmediate(f), timeout0: (f) => setTimeout(f, 0), '5ms': (f) => setTimeout(f, 5),
 };
 const line = (s) => s.split('\\n').filter((l) => l === 'pre' || l === 'perr').join('|');
+const start = {
+  spawn: (mark, options) => cp.spawn('node', ['marks.js', mark], options),
+  fork: (mark, options) => cp.fork('./marks.js', [mark], { ...options, silent: true }),
+  execFile: (mark, options) => cp.execFile('node', ['marks.js', mark], options, () => {}),
+};
 const ask = (row) => new Promise((done) => {
-  const mark = 'mark-' + row.replace(' ', '-'), abort = new AbortController(), [by, at] = row.split(' ');
-  if (row === 'aborted before') abort.abort();
-  const c = cp.spawn('node', ['marks.js', mark], { signal: abort.signal, timeout: row === 'timeout 1' ? 1 : undefined });
+  const [starter, form] = row.split(': '), [by, at] = form.split(' ');
+  const mark = 'mark-' + row.replace(/\\W+/g, '-'), abort = new AbortController();
+  if (form === 'aborted before') abort.abort();
+  const c = start[starter](mark, { signal: abort.signal, timeout: form === 'timeout 1' ? 1 : undefined });
   let out = '', err = '', error = '';
   c.stdout.on('data', (d) => { out += d; });
   c.stderr.on('data', (d) => { err += d; });
@@ -450,13 +495,9 @@ test('a same-realm child its parent ends early has run its body by then, and its
       ]),
     );
   expect(Object.keys(node)).toEqual(ENDS);
-  // Status, signal and `AbortError`: Node's in all 42.
+  // Status, signal and `AbortError`: Node's in all 126.
   expect(part(rifty, 'end')).toEqual(part(node, 'end'));
   expect(part(node, 'child')).toEqual(Object.fromEntries(ENDS.map((row) => [row, ',,no body'])));
   // Where the body has not run, all of it is Node's; elsewhere the body's output is there, whole.
-  expect(part(rifty, 'child')).toEqual(
-    Object.fromEntries(
-      ENDS.map((row) => [row, NO_BODY.includes(row) ? ',,no body' : 'pre,perr,body ran']),
-    ),
-  );
+  expect(part(rifty, 'child')).toEqual(Object.fromEntries(ENDS.map((row) => [row, childOf(row)])));
 });
