@@ -39,6 +39,19 @@ response's `'end'`. Client `http.request`, `CL`: `Content-Length`.
   - the same 40 ms later: 413, `finish`, `cb`, `close`.
   With 100 kB all rows are as Node, but a GET that waited for the only socket (`maxSockets: 1`, destroyed on `'finish'`): Node gives it that
   socket, `ECONNRESET`; rifty one of its own (`net/http-client-socket-reuse`), 200.
+- `pipeline(upload, http.request(…))`, no CL, the server answers 413 and its handler reads nothing. What the callback gets, Node 4
+  runs, rifty 6 (COI and no-COI, no run differs; `reference/pipeline-early-413/`). "Kept": a keep-alive agent and no
+  `Connection: close` in the answer; "not kept": the other three.
+
+  | server | connection | body | Node | rifty |
+  |---|---|---|---|---|
+  | same process | not kept | 1 MB | success | `ERR_STREAM_PREMATURE_CLOSE` |
+  | same process | not kept | 16 MB | `EPIPE` | `ERR_STREAM_PREMATURE_CLOSE` |
+  | same process | kept | 1 MB | success | success |
+  | same process | kept | 16 MB | no call in the 4 s watched | success, behind `finish` |
+  | a child's | any | 1 MB | success | success |
+  | a child's | not kept | 16 MB | `EPIPE`, no 413 | `ERR_STREAM_PREMATURE_CLOSE`, 413 |
+  | a child's | kept | 16 MB | no call in the 4 s (2 runs), success (2) | success, behind `finish` |
 
 A rework of all of it is on branch `t3/http-request-leftovers`, `0357c6f0007b14a83a0c40e6e29ad6005a1ac6fd`, with the parity cases
 `http/request-body-framing` and `http/request-implicit-length`. Not merged: three reviews in a row found regressions in it. Two are
