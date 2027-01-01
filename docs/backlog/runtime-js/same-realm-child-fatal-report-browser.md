@@ -1,7 +1,7 @@
 ---
 area: runtime-js
 status: draft
-title: "In Chromium a same-realm `node` child that ends in its first turn leaves its parent nothing on stdout and stderr"
+title: "In Chromium a same-realm `node` child that exits or throws in its body, or exits in a promise job, leaves its parent nothing on stdout and stderr"
 created: 2027-01-01
 why: a program that prints and calls `process.exit()`, as many CLIs do, ends with status 0 and no output; one that dies of an error, with status 1 and no message
 sources: [tests/browser-unit/same-realm-shebang.spec.ts, PR-2276]
@@ -17,19 +17,30 @@ Found by B09 (2027-01-01) in Chromium (Playwright 1.60.0 headless shell), `spawn
 
 | `f` | Node 24.16.0: status, `out`, `err` | rifty |
 |---|---|---|
-| `console.log('pre'); process.exit(0)` | 0, `pre\n`, `""` | 0, `""`, `""` (20 of 20 runs) |
-| the same, `process.exit(0)` in the callback of `process.stdout.write` or in a promise job | 0, `pre\n`, `""` | 0, `""`, `""` |
-| `console.log('pre'); console.error('perr'); process.exit(2)` | 2, `pre\n`, `perr\n` | 2, `""`, `""` |
-| `console.log('pre'); console.error('perr'); null.f` | 1, `pre\n`, `perr` and the report | 1, `""`, `""` |
+| `SAY process.exit(0)` | 0, `pre\n`, `perr\n` | 0, `""`, `""` |
+| `process.stdout.write('pre\n', () => process.exit(0))` | 0, `pre\n`, `""` | 0, `""`, `""` |
+| `SAY Promise.resolve().then(() => process.exit(0))` | 0, `pre\n`, `perr\n` | 0, `""`, `""` |
+| `SAY (async () => { await null; process.exit(0) })()` | 0, `pre\n`, `perr\n` | 0, `""`, `""` |
+| `SAY process.exit(2)` | 2, `pre\n`, `perr\n` | 2, `""`, `""` |
+| `SAY null.f` | 1, `pre\n`, `perr` and the report | 1, `""`, `""` |
 | `let b = ;` | 1, `""`, the report | 1, `""`, `""` |
-| `console.log('pre'); setTimeout(() => process.exit(0), 5)` | 0, `pre\n`, `""` | as Node |
+| `SAY`, then `process.exit(0)` in `setImmediate`, `setTimeout(…, 0)`, or after `await` of a 5 ms timer; `SAY` alone | 0, `pre\n`, `perr\n` | as Node |
 | `console.log('pre'); setTimeout(() => { throw new Error('late') }, 5)` | 1, `pre\n`, the report | 1, `pre\n`, `Error: late` and its stack |
 
-With `spawn` the parent's `child.stdout` gives `'end'` and `'close'` and no `'data'`; the same after `process.reallyExit(0)`
-and, on stderr, after `process.kill(process.pid, 'SIGKILL')`. A program whose first turn returns loses nothing.
+`SAY` = `console.log('pre'); console.error('perr');`. The status 0 rows: 20 of 20 runs each by `execFile('node', [f])`,
+`spawn('node', [f])` and `fork(f, { silent: true })`; the others: one run, `execFile`. By `spawn` the parent's `child.stdout`
+gives `'end'` and `'close'` and no `'data'`; the same after `process.reallyExit(0)`, and `child.stderr` after
+`process.kill(process.pid, 'SIGKILL')`.
+
+Hosts whose `node` child has a Worker keep the output, 20 of 20 per program (the first, the `await null` and the
+`setTimeout` one) and launcher: Workbench (COI) and the SDK's `createSandbox({ toolchain })` without COI, with a Service Worker.
+
+Where it may go, by reading, not tested: `finish` in `child_process-exec.ts` ends the kernel process at once
+(`a.io.complete`), while `deliverInline` (`node-callback.ts` `runNodeCallback` → `turnMustWait`, `io/src/util/turn.ts`) may put
+the child's writes off to a later turn; `close` in `child_process-child.ts` has pushed the pipes' EOF by then.
 
 The in-process parity runner (Node host, same `execScript`) gives the output and the message line (`parity
-child_process/same-realm-shebang`, rows `bom-sb.js`, `line2-sb.js`). Why Chromium differs: not read. Declared rows:
+child_process/same-realm-shebang`, rows `bom-sb.js`, `line2-sb.js`). Why Chromium differs: not measured. Declared rows:
 `tests/browser-unit/same-realm-shebang.spec.ts` (`declared`: `exit`, `throw`, the two `SyntaxError` files; `sb-exit-timer.js`
 is as Node). The other rows: a probe, the spec's fixture with those files, not kept in the repo. Dedup: `same-realm-child-entry-wrapper` (report head
 and positions on every host), `same-realm-child-async-throw-ownership` (which listener hears a callback's throw),

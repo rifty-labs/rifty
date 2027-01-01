@@ -22,12 +22,14 @@ printing its arguments, `execFile('./sb-missing', ['a'], cb)`:
 | a child on a Worker (`kind: 'child-worker'`; on main too) | `e.code` `ENOENT`, stdout `""` | 0, `ran a` |
 | a same-realm child (PR 2276; on main B09's `SyntaxError`) | `ENOENT`, `""` | 0, `ran function sb-missing a` |
 
-Both rows are `nodeDeclared` in the cases above (red when rifty answers ENOENT). Reach: a bin or script whose `#!`
-names a node at a path this machine lacks (`#!/opt/node/bin/node`); rifty's own node stands at any such path.
+Both rows are `nodeDeclared` in the cases above (red when rifty answers ENOENT). Reach: where the host has a command
+executor (the SDK without `toolchain` has none: every path is ENOENT, compat process.md «Commands other than `node`»),
+a bin or script whose `#!` names a node at a path this machine lacks (`#!/opt/node/bin/node`).
 
 ## Question
 
 Repair route named by the B09 coordinator, undecided: ENOENT when the VFS has no file at the interpreter's path,
-as execve. It changes what runs today wherever a project's `#!` names a host path (`/usr/local/bin/node`); which
-paths the machine provides as its node is the open fork (compat `process.md` «Commands other than `node`» lists
-`/bin/…`, `/usr/bin/…` for `node` by name).
+as execve. Taken as written it stops rifty's own node too: `process.execPath` (`/usr/local/bin/node`) is no file in the
+VFS (`runtime-js/exec-path-is-no-file`; parity row `sb-exec-path` runs by it), nor are `/bin/node`, `/usr/bin/node`. The
+machine's program directories are `program-dirs.ts` `isProgramDir`; whether those paths, and only those, stand for node is
+the open fork. It changes what runs today for a `#!` that names any other (`/opt/node/bin/node`).
