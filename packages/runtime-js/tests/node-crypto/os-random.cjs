@@ -5,13 +5,21 @@
 const assert = require('node:assert');
 const native = process.getBuiltinModule('node:crypto');
 const crypto = require('node:crypto');
+
+let calls = 0;
+process.on('exit', () => {
+  // A throw here leaves the code of process.exit(0) at 0.
+  if (calls !== 1) process.exitCode = 1;
+  assert.strictEqual(calls, 1, 'generateKeyPair called back once');
+});
+
 for (const name of ['createDiffieHellman', 'generateKeyPairSync', 'generateKeyPair'])
   assert.notStrictEqual(crypto[name], native[name]);
 
 // checkPrimeSync has no `safe` option.
 const safe = (p) => native.checkPrimeSync(p) && native.checkPrimeSync((p - 1n) / 2n);
-// 13 is prime and 6 is not; 15 is not and 7 is.
-for (const p of [13n, 15n]) assert(!safe(p), 'not safe');
+// 71 is prime and 35 is not; 15 is not and 7 is.
+for (const p of [71n, 15n]) assert(!safe(p), 'not safe');
 const [alice, other] = [crypto.createDiffieHellman(512), crypto.createDiffieHellman(512)];
 for (const dh of [alice, other]) assert(safe(BigInt(`0x${dh.getPrime('hex')}`)), 'a safe prime');
 assert.notStrictEqual(alice.getPrime('hex'), other.getPrime('hex'));
@@ -37,12 +45,6 @@ assert.notStrictEqual(dsa.publicKey, dsa2.publicKey);
 const signature = native.sign('sha256', Buffer.from('text'), dsa.privateKey);
 assert(native.verify('sha256', Buffer.from('text'), dsa.publicKey, signature));
 
-let calls = 0;
-process.on('exit', () => {
-  // A throw here leaves the code of process.exit(0) at 0.
-  if (calls !== 1) process.exitCode = 1;
-  assert.strictEqual(calls, 1, 'generateKeyPair called back once');
-});
 crypto.generateKeyPair('dsa', size, (error, publicKey, privateKey) => {
   assert.ifError(error);
   for (const [type, key] of Object.entries({ public: publicKey, private: privateKey })) {
