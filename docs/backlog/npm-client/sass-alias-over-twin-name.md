@@ -83,7 +83,8 @@ and the rules for `sass` without it (F0–F11, controls).
   of F12 is then npm's (`MODULE_NOT_FOUND`).
 - (b) `sass-alias-prototype-b.diff`: `NotImplementedError('npm-client.twin-name-taken')` in `installPackages`
   before the attestation. Outcome other than main: 0 — only the error's type and text change, where main already
-  ends 1; a fresh F12 still passes. Landed as is; what is left is (a) and F12e.
+  ends 1; a fresh F12 still passes. Landed after the recipe's own checks, so
+  `lightningcss-wasm` → `lightningcss` keeps `lightningcss.acquisition`; what is left is (a) and F12e.
 - F12e (replacing `sass-embedded` under another name): `recipeAt` / `recipeOf`, the install path check of
   `planner.ts` `materializationFact` (it must end in `node_modules/sass-embedded`), and the bounds of ADR-0344 (the
   facade is materialized as `sass-embedded`). Not measured.

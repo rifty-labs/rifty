@@ -2,7 +2,8 @@
  * `"sass": "npm:sass-embedded@…"` where `sass-embedded` is in the tree too: the twin of `sass-embedded` is not placed,
  * npm takes the alias for it (backlog npm-client/sass-alias-over-twin-name). rifty's `npm install` / `npm ci` refuse by
  * name, as they did before with a raw TypeError: exit 1, the lock as it was, nothing installed; `--silent` prints it, as
- * every refusal of rifty's. Refused the same: another package of the twin's version under the name of a twin. An alias of
+ * every refusal of rifty's. Refused the same: another package of that version under the name `sass`, `esbuild-wasm` →
+ * `npm:esbuild@…`. A refusal the recipe had before comes first (`lightningcss-wasm`). An alias of
  * another version leaves the twin its place. npm 11.21.3 writes the lock rifty starts from. Metadata has the real shape
  * of sass-embedded 1.100.0: two optional fallback packages that depend on `sass`; tarballs are generated.
  */
@@ -15,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { makePackageTarball } from '../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
 import { createTestNpmPackageAcquisitionAuthority } from '../../packages/workbench/src/glue/npm-shell-command.test-fixture.ts';
 import { createNpmShellCommand } from '../../packages/workbench/src/glue/npm-shell-command.ts';
+import lightningcss from '../../tools/shadow-registry/src/fixtures/lightningcss-wasm-1.32.0-registry.json';
 import sass from '../../tools/shadow-registry/src/fixtures/sass-1.100.0-registry.json';
 import { cli, withRegistry } from '../browser-unit/fixtures/npm-express/oracle.ts';
 
@@ -55,6 +57,13 @@ const REGISTRY: Record<string, Record<string, Fields>> = {
   esbuild: { '0.28.0': {} },
   'esbuild-wasm': { '0.28.0': {} },
   lightningcss: { '1.32.0': {} },
+  // What lightningcss-wasm depends on and bundles, without its node entry.
+  'lightningcss-fork': {
+    '1.32.0': {
+      dependencies: lightningcss.dependencies,
+      bundleDependencies: lightningcss.bundleDependencies,
+    },
+  },
   'asks-sass': { '1.0.0': { dependencies: { sass: '^1.99.0' } } },
   'asks-sass-embedded': { '1.0.0': { dependencies: { 'sass-embedded': '1.100.0' } } },
   'has-both': { '1.0.0': { dependencies: { sass: ALIAS, 'sass-embedded': '1.100.0' } } },
@@ -64,15 +73,28 @@ const SE = { 'sass-embedded': '1.100.0' };
 const refusal = (of: string, twin: string, holder: string, version: string, above = '') =>
   `npm: install failed: Not implemented: npm-client.twin-name-taken (${of}@${version} runs on ${twin}@${version}; ${above}node_modules/${twin} is ${holder}@${version} under the name ${twin})`;
 const REFUSED = refusal('sass-embedded', 'sass', 'sass-embedded', '1.100.0');
-/** Its own refusal, older than this one, comes first. */
+/** Of its dependencies, then of its tarball. */
 const LIGHTNINGCSS =
   'npm: install failed: Not implemented: lightningcss.acquisition (shadow recipe rifty.shadow-substitution.lightningcss.wasm.v1 registry dependency projection drifted)';
-/** Where the alias sits; what a fresh install and the commands over npm's lock end with: the refusal, or what is installed as `sass`. */
-const FORMS: readonly Readonly<{ id: string; manifest: Fields; fresh: string; over: string }>[] = [
+const NODE_ENTRY =
+  "npm: install failed: Not implemented: lightningcss.node-entry (lightningcss-fork@1.32.0 has no node entry the lightningcss facade can import and require (exports['.'].node in its package.json))";
+/** What `node_modules/sass` is, and the twin below `sass-embedded`, where it has its own. */
+interface Installed {
+  readonly sass: string;
+  readonly nested: string | undefined;
+}
+const ANOTHER: Installed = { sass: 'sass-embedded@1.100.0', nested: 'sass@1.75.0' };
+/** Where the alias sits; what a fresh install and the commands over npm's lock end with: the refusal, or the packages. */
+const FORMS: readonly Readonly<{
+  id: string;
+  manifest: Fields;
+  fresh: string | Installed;
+  over: string | Installed;
+}>[] = [
   {
     id: 'overrides (F12)',
     manifest: { devDependencies: SE, overrides: { sass: ALIAS } },
-    fresh: 'sass@1.100.0',
+    fresh: { sass: 'sass@1.100.0', nested: undefined },
     over: REFUSED,
   },
   {
@@ -116,8 +138,8 @@ const FORMS: readonly Readonly<{ id: string; manifest: Fields; fresh: string; ov
   {
     id: 'another version of sass-embedded',
     manifest: { dependencies: { 'sass-embedded': '1.75.0', sass: ALIAS } },
-    fresh: 'sass-embedded@1.100.0',
-    over: 'sass-embedded@1.100.0',
+    fresh: ANOTHER,
+    over: ANOTHER,
   },
   {
     id: 'another package under the name sass',
@@ -138,6 +160,14 @@ const FORMS: readonly Readonly<{ id: string; manifest: Fields; fresh: string; ov
     },
     fresh: LIGHTNINGCSS,
     over: LIGHTNINGCSS,
+  },
+  {
+    id: 'lightningcss-wasm → a fork without its node entry',
+    manifest: {
+      dependencies: { lightningcss: '1.32.0', 'lightningcss-wasm': 'npm:lightningcss-fork@1.32.0' },
+    },
+    fresh: NODE_ENTRY,
+    over: NODE_ENTRY,
   },
 ];
 
@@ -219,11 +249,18 @@ async function rifty(
   try {
     const run = await shell.run(line);
     const read = (path: string) => vfs.readFileText(path).catch(() => undefined);
+    const packageAt = async (path: string) => {
+      const text = await read(`${path}/package.json`);
+      if (text === undefined) return undefined;
+      const { name, version } = JSON.parse(text);
+      return `${name}@${version}`;
+    };
     return {
       exit: run.exitCode,
-      said: run.stderr.trim().split('\n').pop(),
+      said: run.stderr.trim(),
       lock: await read('/app/package-lock.json'),
-      sass: await read('/app/node_modules/sass/package.json'),
+      sass: await packageAt('/app/node_modules/sass'),
+      nested: await packageAt('/app/node_modules/sass-embedded/node_modules/sass'),
       modules: await vfs.exists('/app/node_modules'),
     };
   } finally {
@@ -245,15 +282,12 @@ describe.each(['coi', 'no-coi'] as const)(
           ['npm ci --silent', npmLock, over],
         ] as const) {
           const run = await rifty(manifest, lock, line, tier);
-          if (ends.startsWith('npm: '))
+          if (typeof ends === 'string')
             expect({ line, ...run }).toEqual({
-              ...{ line, exit: 1, said: ends, lock, sass: undefined, modules: false },
+              ...{ line, exit: 1, said: ends, lock },
+              ...{ sass: undefined, nested: undefined, modules: false },
             });
-          else {
-            expect(run.exit, `${line}: ${run.said}`).toBe(0);
-            const { name, version } = JSON.parse(run.sass ?? '{}');
-            expect(`${name}@${version}`).toBe(ends);
-          }
+          else expect({ line, ...run }).toMatchObject({ line, exit: 0, ...ends });
         }
       }, 120_000);
   },
