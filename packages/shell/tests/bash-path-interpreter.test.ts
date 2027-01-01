@@ -399,6 +399,59 @@ describe.runIf(process.platform === 'linux')('a PATH hit whose interpreter does 
       await same(`slash|${kind}`, tree, rows, GNU_ENV || !kind.startsWith('env'));
     });
 
+  // `exec` names the file from the cwd, as written: no `..`, `.` or `//` of it is resolved.
+  it('by exec, a name that is no plain path', async () => {
+    const tree: Files = {
+      ...AROUND,
+      'first/pick': [FIRST.absent!, 0o755],
+      deep: { link: 'real/deep' },
+      'real/deep/.keep': ['', 0o644],
+      'real/pick': [FIRST.absent!, 0o755],
+    };
+    const lines = [
+      'exec ./idir/../first/pick',
+      'exec idir/../first/pick',
+      'exec .//first/pick',
+      'exec ././first/pick',
+      'exec deep/../pick',
+      'exec /work/idir/../first/pick',
+      'cd idir; exec ../first/pick',
+      'PATH=./idir/../first:/bin; exec pick',
+    ];
+    await same(
+      'exec, as written',
+      tree,
+      lines.map((line) => ['bash', '-c', line]),
+    );
+  });
+
+  // dash's words are not its: it writes bash's (`command not found`).
+  it.each(['./first/pick a', './first/pick; echo $?'])(
+    'a Shell of `binSh` without a name, a name with a slash: %s',
+    async (line) => {
+      const tree: Files = { ...AROUND, 'first/pick': [FIRST.absent!, 0o755] };
+      const live = host(tree);
+      try {
+        const { stdout, status } = recorded(`binSh|sh -c ${line}`, () =>
+          live.run('sh', ['-c', line]),
+        );
+        const shell = new Shell({
+          cwd: '/work',
+          env: ENV,
+          fileSystem: fileSystem(tree),
+          execBin: async () => {
+            throw new Error('unexpected node');
+          },
+          binSh: true,
+        });
+        const answer = await shell.run(line);
+        expect({ stdout: answer.stdout, status: answer.exitCode }).toEqual({ stdout, status });
+      } finally {
+        live.dispose();
+      }
+    },
+  );
+
   // The terminal is bash at a prompt: it stops where `bash -c` does, with its status and words.
   for (const [kind, text] of Object.entries(FIRST))
     for (const second of [true, false])
