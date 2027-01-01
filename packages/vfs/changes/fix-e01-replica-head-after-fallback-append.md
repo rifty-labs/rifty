@@ -1,0 +1,1 @@
+- OPFS replica: a save whose HEAD lands while a read finds a listed segment damaged or unreadable is reported unsaved; its retry writes the whole tree. Before, `flush()` reported it saved and the project reopened as corrupt, or did not open.
