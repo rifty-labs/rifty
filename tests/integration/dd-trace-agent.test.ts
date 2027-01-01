@@ -38,6 +38,7 @@ const span = (name: string, id: bigint, parent: bigint, meta: Record<string, str
   },
   metrics: { _sampling_priority_v1: 1 },
 });
+type Span = ReturnType<typeof span>;
 // The server's chunk, then the client's with its `tcp.connect` child: the child carries no `_dd.p.tid`.
 const chunks = (server: Record<string, string>, client: Record<string, string>) => [
   [span('web.request', 2n, LOW, { ...server, 'span.kind': 'server' })],
@@ -96,6 +97,14 @@ it.each(bothWays(SPLIT))(
     );
   },
 );
+
+it('the same upper half, another lower, of a child span alone: two traces', async () => {
+  const [server, [client, child]] = ONE as [Span[], [Span, Span]];
+  const trace = [server, [client, { ...child, trace_id: LOW ^ 1n }]];
+  expect(await told([packr.pack(trace)])).toBe(
+    'PUT /v0.4/traces nodejs GET /hello web.request http.request 2',
+  );
+});
 
 it.each([
   ['lost in both chunks', {}, {}],
