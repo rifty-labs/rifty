@@ -1,9 +1,11 @@
+import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import {
   ASKED,
   DECLARED,
   ENDED,
   FAILING,
   type Files,
+  IMAGE,
   KNOWN,
   REFUSED,
   ROWS,
@@ -15,7 +17,7 @@ import {
 /**
  * No COI, a package's install script reaches a declared gap. npm 11.21.3 beside: an optional package
  * goes and the install completes; the command then ends with the structured gap, as any gap does
- * (compat process.md). What the project holds after it is npm's, path by path and byte by byte.
+ * (compat process.md). What the project holds after it is npm's, every file and link, byte by byte.
  */
 import { expect, test } from './fixtures/test.ts';
 
@@ -171,6 +173,32 @@ test('no-COI: an optional package whose install script reaches a gap leaves as w
     .toBeDefined();
 });
 
+test('no-COI: after a gap rifty’s npm runs in a script, what the npm of the image answers is refused', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Chromium transport');
+  test.setTimeout(300_000);
+  const { npm, rifty } = await besideNpm(page, Object.values(IMAGE), {
+    serviceWorker: true,
+    image: buildNpmImage(),
+  });
+  const label = (row: Row) =>
+    `${row.name}\n${JSON.stringify({ npm: npm[row.name], rifty: rifty[row.name] }, null, 2)}`;
+  for (const row of Object.values(IMAGE)) {
+    expect.soft(npm[row.name]!.code, label(row)).toBe(0);
+    expect
+      .soft(rifty[row.name]!.end, label(row))
+      .toMatchObject({ status: 'failed', exitCode: null, error: GAP });
+  }
+  const { ours, theirs } = IMAGE;
+  expect.soft(digest(rifty[ours.name]!.files), label(ours)).toEqual(digest(npm[ours.name]!.files));
+  expect.soft(rifty[theirs.name]!.end.stderr, label(theirs)).toContain('no-coi.nodeAfterLiveExit');
+  const { own, ...installed } = npm[theirs.name]!.files;
+  expect.soft(own, label(theirs)).toBe('own\n');
+  expect.soft(digest(rifty[theirs.name]!.files), label(theirs)).toEqual(digest(installed));
+});
+
 test('no-COI: in an install a program starts a gap is that script’s failure alone', async ({
   page,
   browserName,
@@ -190,6 +218,9 @@ test('no-COI: in an install a program starts a gap is that script’s failure al
     expect.soft(rifty[row.name]!.end, label(row)).toMatchObject({ status: 'exited', exitCode: 0 });
     expect.soft(rifty[row.name]!.end.error, label(row)).toBeUndefined();
   }
+  expect
+    .soft(rifty[STARTED.required.name]!.end.stderr, label(STARTED.required))
+    .toContain('npm error NotImplementedError: Not implemented: worker_threads.Worker');
   for (const row of [STARTED.later, STARTED.required])
     expect.soft(digest(rifty[row.name]!.files), label(row)).toEqual(digest(npm[row.name]!.files));
   // Without a word: npm keeps the package.
@@ -308,6 +339,23 @@ test('no-COI: what else differs from npm after an optional package’s gap, and 
     expect.soft(files['node_modules/plain/package.json'], label(row)).toBeUndefined();
     expect.soft(files['package-lock.json'], label(row)).toBeUndefined();
   }
+
+  // In the project's own script the install stays, either way.
+  for (const [row, end] of [
+    [KNOWN.stopOwnGap, failed],
+    [KNOWN.stopOwnExit, { status: 'cancelled', exitCode: 130 }],
+  ] as const) {
+    expect.soft(rifty[row.name]!.end, label(row)).toMatchObject(end);
+    expect.soft(rifty[row.name]!.stopped, label(row)).toBe(true);
+    expect.soft(digest(rifty[row.name]!.files), label(row)).toEqual(digest(npm[row.name]!.files));
+  }
+
+  // Of a program a gap ends in a pipe nothing is printed, of npm neither.
+  const { piped } = KNOWN;
+  expect.soft(npm[piped.name]!.output, label(piped)).toContain('npm error command failed');
+  expect
+    .soft(rifty[piped.name]!.end, label(piped))
+    .toMatchObject({ ...failed, stdout: '', stderr: '' });
 
   // The npm that met the gap, or lost a package to the refusal, ends the script that ran it: a
   // required package's fails the install, an optional one leaves, the project's own stops there and

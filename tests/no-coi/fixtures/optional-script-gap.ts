@@ -8,6 +8,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { ToolchainSandbox } from '../../../packages/rifty/src/index.ts';
+import { registryUpstream } from '../../../tools/registry/src/registry-mode.ts';
 import { withRegistry } from '../../browser-unit/fixtures/npm-express/oracle.ts';
 import { type Packages, registryOf } from '../../browser-unit/fixtures/npm-two-installers.ts';
 
@@ -444,6 +445,27 @@ export const ASKED = {
   errorInLine: { name: 'Error replaced, no npm', ...lineOf('error') },
 } satisfies Record<string, Row>;
 
+/** With the npm of the image, which is a program of its own. Needs a Service Worker. */
+export const IMAGE = {
+  ours: {
+    name: 'npm of the image: rifty’s own npm after the gap',
+    dependencies: plain,
+    optionalDependencies: one,
+    scripts: {
+      postinstall: 'node "$npm_execpath" run custom && echo own > own',
+      custom: 'echo custom > custom',
+    },
+    line: INSTALL,
+  },
+  theirs: {
+    name: 'npm of the image: what it answers, after the gap',
+    dependencies: plain,
+    optionalDependencies: one,
+    scripts: { postinstall: 'npm --version && echo own > own' },
+    line: INSTALL,
+  },
+} satisfies Record<string, Row>;
+
 const started = {
   files: {
     'run.js':
@@ -482,6 +504,13 @@ export const ENDED: readonly Row[] = Object.keys(THROWN).flatMap((kind) =>
   })),
 );
 
+const ownSleeper = (optional: string) => ({
+  dependencies: plain,
+  optionalDependencies: { [optional]: '1.0.0' },
+  scripts: { postinstall: 'echo asleep > asleep; sleep 3' },
+  line: INSTALL,
+  stopAt: 'asleep',
+});
 /** What else is not npm's: a command and a linked directory (`exit 1` alike), Stop, nested installs, a forgiven gap. */
 export const KNOWN = {
   commandGap: {
@@ -500,6 +529,16 @@ export const KNOWN = {
   localExit: { name: 'a linked directory, exit 1', ...local('exit 1') },
   stopGap: { name: 'Stop after a gap', ...sleeper('gap-install') },
   stopExit: { name: 'Stop after exit 1', ...sleeper('exits') },
+  stopOwnGap: {
+    name: 'Stop in the project’s own script after a gap',
+    ...ownSleeper('gap-install'),
+  },
+  stopOwnExit: { name: 'Stop in the project’s own script after exit 1', ...ownSleeper('exits') },
+  piped: {
+    name: 'a required gap, the install in a pipe',
+    dependencies: { ...plain, ...one },
+    line: `${INSTALL} 2>&1 | cat`,
+  },
   nestedGap: {
     name: 'a required script whose own install met the gap',
     dependencies: { ...plain, 'nest-gap': '1.0.0' },
@@ -646,7 +685,7 @@ async function treeOf(dir: string): Promise<Files> {
 export async function besideNpm(
   page: Page,
   rows: readonly Row[],
-  { serviceWorker = false } = {},
+  { serviceWorker = false, image }: { serviceWorker?: boolean; image?: Buffer } = {},
 ): Promise<{ npm: Record<string, Npm>; rifty: Record<string, Rifty> }> {
   let result: { npm: Record<string, Npm>; rifty: Record<string, Rifty> } | undefined;
   await withRegistry(registryOf(PACKAGES), async (dir, origin) => {
@@ -698,9 +737,10 @@ export async function besideNpm(
       const { pathname, search } = new URL(route.request().url());
       return route.continue({ url: origin + pathname.slice('/npm-registry'.length) + search });
     });
+    if (image) await page.context().route('**/npm.bin', (route) => route.fulfill({ body: image }));
     await page.goto('/no-coi-harness.html');
     const rifty: Record<string, Rifty> = await page.evaluate(
-      async ({ root, rows, locks, serviceWorker }) => {
+      async ({ root, rows, locks, serviceWorker, imageOrigin }) => {
         const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
         const sandbox = (await createSandbox({
           requireCrossOriginIsolation: false,
@@ -708,6 +748,11 @@ export async function besideNpm(
           storage: { persistence: 'ephemeral' },
           toolchain: {
             registryUrl: '/npm-registry',
+            ...(imageOrigin && {
+              npmImageUrl: '/npm.bin',
+              npmImageMode: 'fallback',
+              registryOrigin: imageOrigin,
+            }),
             workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
           },
         })) as ToolchainSandbox;
@@ -771,6 +816,7 @@ export async function besideNpm(
         })),
         locks,
         serviceWorker,
+        imageOrigin: image && new URL(registryUpstream({})).origin,
       },
     );
     result = { npm, rifty };
