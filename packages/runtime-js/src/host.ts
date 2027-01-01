@@ -4,7 +4,7 @@ export type { RuntimeFs } from './host-fs.ts';
 import type { RuntimeEvent } from './runtime-event.ts';
 export type { RuntimeEvent } from './runtime-event.ts';
 import { NotImplementedError, type PageMemory, pageMemoryForWorker } from '@riftydev/io';
-import { applyRecoveryFsOperation, recoveryStart } from './host-fs-recovery.ts';
+import { applyRecoveryFsOperation, detachedRecovery, recoveryStart } from './host-fs-recovery.ts';
 import {
   projectFsOperation,
   validateCommandInput,
@@ -134,6 +134,8 @@ export interface ToolchainRuntimeController extends RuntimeController {
   readonly toolchainCapabilities: readonly NoCoiCapability[];
   snapshotToolchainState(): ToolchainActivationState | null;
   snapshotResidentRequest(): ToolchainStartBinRequest | null;
+  /** Its resident ended by itself and left the page its files (memory storage). */
+  residentFilesTaken(): boolean;
   restoreToolchainState(state: ToolchainActivationState): Promise<void>;
   /** As after `dispose()`, calls reject and refuse; the Worker runs on for `ending` only. */
   close(): void;
@@ -221,10 +223,22 @@ function createRuntimeController(
   let readyAt = 0;
   let activationState: ToolchainActivationState | null = null;
   let residentRequest: ToolchainStartBinRequest | null = null;
+  let residentFilesTaken = false;
   const recordFsOperation = (operation: FsOperation, changed?: FsChange): void => {
     const known = activationState ?? recoveryStart(toolchainBackend);
     activationState = applyRecoveryFsOperation(known, operation, changed);
   };
+
+  /** Of an ended resident, in memory storage. What no restore takes never replaces the page's own. */
+  function takeResidentFiles(state: unknown): void {
+    try {
+      activationState = validateActivationState(state, 'resident recovery state');
+      residentFilesTaken = true;
+    } catch (error) {
+      const chunk = `[rifty] the files it wrote are not kept: ${(error as Error).message}\n`;
+      emit({ type: 'stderr', chunk });
+    }
+  }
 
   function toolchainHandshakeError(message: string): NotImplementedError {
     return new NotImplementedError('sandbox.toolchain.worker', message);
@@ -419,8 +433,7 @@ function createRuntimeController(
         }
         case 'toolchain-terminal': {
           if (!toolchainMode) break;
-          // What its resident wrote, in memory storage; validated as the next realm restores it.
-          if (msg.activationState !== undefined) activationState = msg.activationState;
+          if (msg.activationState !== undefined) takeResidentFiles(msg.activationState);
           terminateToolchainPeer(
             msg.error === undefined
               ? workerTerminatedError('Toolchain Worker closed')
@@ -750,21 +763,9 @@ function createRuntimeController(
       if (toolchainCapabilities === undefined) throw new Error('Toolchain is not ready');
       return toolchainCapabilities;
     },
-    snapshotToolchainState() {
-      return activationState === null
-        ? null
-        : Object.freeze({
-            ...activationState,
-            files: Object.freeze(
-              activationState.files.map((file) =>
-                Object.freeze({ path: file.path, data: new Uint8Array(file.data) }),
-              ),
-            ),
-          });
-    },
-    snapshotResidentRequest() {
-      return residentRequest;
-    },
+    snapshotToolchainState: () => activationState && detachedRecovery(activationState),
+    snapshotResidentRequest: () => residentRequest,
+    residentFilesTaken: () => residentFilesTaken,
     close() {
       rejectPendingCalls(workerTerminatedError('Worker was disposed'));
       closed = true;

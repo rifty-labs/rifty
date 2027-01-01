@@ -14,6 +14,7 @@ import {
   type ToolchainRuntimeController,
   type ToolchainRuntimeOptions,
   type ToolchainSnapshotSource,
+  type ToolchainStartBinRequest,
   captureRuntimeStartupOptions,
   spawnToolchainRuntime,
 } from '@riftydev/runtime-js/internal';
@@ -433,6 +434,21 @@ async function bootToolchainSandbox(
   let residentRequest = current.snapshotResidentRequest();
   /** By itself: only `restart()` starts it again. */
   let residentEnded = false;
+  /** A resident ran in this Worker, and the page has not taken its files: in memory storage nothing
+   * vouches for them. */
+  let residentUnvouched = false;
+  const launchResident = async (input: ToolchainStartBinRequest) => {
+    const target = current;
+    const before = residentUnvouched;
+    residentUnvouched = true;
+    try {
+      return await target.toolchain.startBin(input);
+    } catch (error) {
+      // Refused: its program never ran.
+      if (target.isReady()) residentUnvouched = before;
+      throw error;
+    }
+  };
 
   const attachCurrent = (): void => {
     detachCurrent();
@@ -440,6 +456,7 @@ async function bootToolchainSandbox(
       if (event.type === 'exit' && event.reason !== 'reset') {
         markCrashed(current);
         residentEnded ||= event.reason === 'exited';
+        if (current.residentFilesTaken()) residentUnvouched = false;
         // Nobody vouches for an OPFS Worker that is gone.
         if (pendingWrites > 0 || flushBeforeRestart(current) !== true) unflushedMarker = true;
       }
@@ -551,7 +568,7 @@ async function bootToolchainSandbox(
       if (refusal !== null) throw refusal;
       // Another start in its place, also one that fails.
       if (residentEnded && current.isReady()) residentRequest = null;
-      const resident = await current.toolchain.startBin(input);
+      const resident = await launchResident(input);
       assertLive(); // answered in a disposal's tick: no preview after its teardown
       residentRequest = current.snapshotResidentRequest();
       residentEnded = false;
@@ -567,9 +584,7 @@ async function bootToolchainSandbox(
     writable: false,
   });
 
-  /** In memory storage what a running resident wrote goes with its Worker: nothing vouches for it. */
-  const runningInMemory = () =>
-    residentRequest !== null && !residentEnded && vfs.backend === 'memory';
+  const residentLost = () => residentUnvouched && vfs.backend === 'memory';
   let disposal: Promise<SandboxDisposeReport> | null = null;
   // Once disposed, the disposal alone ends its Worker (it may still be flushing it).
   const letGo = (target: ToolchainRuntimeController) => disposed || target.dispose();
@@ -577,7 +592,7 @@ async function bootToolchainSandbox(
     if (disposal !== null) return disposal;
     disposed = true;
     const target = current;
-    if (pendingWrites > 0 || runningInMemory()) unflushedMarker = true;
+    if (pendingWrites > 0 || residentLost()) unflushedMarker = true;
     // Calls settle and refuse now, as before the wait; the Worker runs on for its flush only.
     target.close();
     const flushed = flushBeforeRestart(target);
@@ -629,7 +644,7 @@ async function bootToolchainSandbox(
       // over by then or not. Read now: none starts past the call (`assertOperable`).
       const flushes = 'stop' in operation || operation.flush;
       if (flushes && commands > 0) unflushedMarker = true;
-      if (runningInMemory()) unflushedMarker = true;
+      if (residentLost()) unflushedMarker = true;
       const flushed = flushes ? flushBeforeRestart(current) : true;
       const landed = flushed === true || (await flushed);
       live();
@@ -655,6 +670,7 @@ async function bootToolchainSandbox(
       closeChildBridge();
 
       current = spawn();
+      residentUnvouched = false;
       attachCurrent();
       const detachStartup = logToolchainStartup(current, logger);
       try {
@@ -680,7 +696,7 @@ async function bootToolchainSandbox(
         // The handshake above re-read the SW's parts: a relaunch refuses where startBin would.
         const refusal = previewRefusal(sw, childBridge?.routesPreview);
         if (refusal !== null) throw refusal;
-        const started = await current.toolchain.startBin(residentRequest);
+        const started = await launchResident(residentRequest);
         live();
         residentRequest = current.snapshotResidentRequest();
         residentEnded = false;

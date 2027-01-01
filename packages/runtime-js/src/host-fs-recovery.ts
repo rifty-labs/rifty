@@ -88,3 +88,15 @@ export function applyRecoveryFsOperation(
     ...(state.times === undefined ? {} : { times: Object.freeze(Object.fromEntries(times)) }),
   });
 }
+
+/** The page's own copy, for the next realm. */
+export function detachedRecovery(state: ToolchainActivationState): ToolchainActivationState {
+  return Object.freeze({
+    ...state,
+    files: Object.freeze(
+      state.files.map((file) =>
+        Object.freeze({ path: file.path, data: new Uint8Array(file.data) }),
+      ),
+    ),
+  });
+}

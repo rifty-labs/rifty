@@ -160,11 +160,12 @@ Candidates:
   asks again, `terminate()` frees the guard, as before. Whatever the page throws from the answer on, the
   old Worker is let go. `close()` returns nothing now: stop and flush are `ending`'s. The whole order of the
   end, and who ends the Worker in each case: ADR-0697, correction 2026-12-29.
-- 2027-01-01 — B16 (coordinator decision). Memory storage: a live resident at the call makes the report of
-  `restart()`, `stopResident()` and `dispose()` `true`. Nothing vouches for what it wrote; the page cannot
-  tell whether it wrote (routes: backlog `no-coi-bin-memory-restart`). A resident that ended by itself hands
-  the page its recovery image in its end frame, as a retiring runBin does (ADR-0601): its files survive, and
-  the report stays `false`.
+- 2027-01-01 — B16 (coordinator decision). Memory storage, one rule for the report of `restart()`,
+  `stopResident()` and `dispose()`: `false` only if no resident's program ran in the Worker, or the page took
+  its files as it ended. Nothing vouches for its writes otherwise, and the page cannot tell whether it wrote
+  (routes: backlog `no-coi-bin-memory-restart`). A resident that ends by itself hands its recovery image over
+  in its end frame, as a retiring runBin does (ADR-0601). The page checks it as a command's result; one no
+  restore takes never replaces the page's own.
 
 ## Consequences
 

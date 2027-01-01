@@ -33,11 +33,12 @@ request, `/app/prog-late.txt`; `await sandbox.stopResident()` returns
 `{unflushedWrites: false, resident: null}`, and both reads fail with ENOENT
 (`VfsError`), as for the retained runBin above after `restart()`. Files the
 host wrote before and during the run stay. Since B16 that `stopResident()`,
-and `restart()` or `dispose()` over a running server, report
-`unflushedWrites: true` (`sandbox.ts` `runningInMemory`; ADR-0377
-2027-01-01). The weak spot: it is `true` also for a server that wrote
-nothing, because the page cannot tell whether it wrote. The files are still
-lost.
+and `restart()` or `dispose()`, report `unflushedWrites: true` unless the
+page took the server's files as it ended (`sandbox.ts` `residentUnvouched`;
+the rule: ADR-0377 2027-01-01; its cells: `sandbox-restart.fault.test.ts`
+"the report after a resident"). The weak spot: it is `true` also for a
+server that wrote nothing, because the page cannot tell whether it wrote.
+The files are still lost.
 
 Why: memory `flushBeforeRestart` answers `true` without asking the Worker
 (no stop is sent), and the Worker is then terminated with no frame. The
@@ -48,11 +49,18 @@ Routes seen, undecided:
 
 | Route | Writes kept | Report, server wrote / wrote nothing | Cost |
 |---|---|---|---|
-| B16 | no | `true` / `true` | the `runningInMemory` check in `replaceWorker` and `disposeSandbox` |
+| B16 | no | `true` / `true` | the `residentLost()` check in `replaceWorker` and `disposeSandbox` |
 | C: the Worker tells the page once that its resident wrote | no | `true` / `false` | a new Worker→page message, plus a hook on the program's writes kept apart from the host's |
 | A: Stop in memory takes the recovery image before terminate | yes | `false` / `false` | a new page→Worker request, a 1 s liveness bound as on OPFS, and a way past the owner's `fs-result`-only filter after a stop (`no-coi-owner-stop.ts`). Image cost as in `no-coi-command-snapshot-transfer` |
 
 Also a limit of this recovery: a restart from memory to disk after a `project.run` may give a file saved at `/workspace` or `/tmp` the time of the image's directory; its bytes stay (#1738).
+
+And another, where storage turns from memory to OPFS within a session: the image is written over what OPFS
+holds, never in its place. Chromium, 2227e85790 (main), OPFS with `/app/gone.txt` and `/app/out/old.txt`, then a
+memory Worker, then OPFS again, 1 run each. A project command that removes `gone.txt`: the file is back. One that
+replaces the directory `out` with a file: `stopResident()` rejects with `ENOTEMPTY`, the next one too. Since B16
+the same two outcomes follow a startBin server that ended by itself (before: its files were lost and
+`stopResident()` passed).
 
 ## Question
 
