@@ -15,6 +15,9 @@
  * never satisfy reuse and are promoted only after a clean durability proof.
  */
 
+import { INSTALL_RECORD_NAME, isInstallRecordPath } from '@riftydev/io/internal/install-record';
+
+export { INSTALL_RECORD_SUFFIX } from '@riftydev/io/internal/install-record';
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
 import type { PersistFailure, PersistFailureReport, Vfs } from '@riftydev/vfs';
 import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
@@ -56,7 +59,7 @@ export function installTreeDir(root: string): string {
   return joinPath(root, 'node_modules');
 }
 
-export const INSTALL_STAMP_BASENAME = '.rifty-install-stamp.json';
+export const INSTALL_STAMP_BASENAME = INSTALL_RECORD_NAME;
 
 export function lockfilePath(root: string): string {
   return joinPath(root, 'package-lock.json');
@@ -164,10 +167,7 @@ export function installStampPath(root: string): string {
 
 /** True for a reserved claim location or anything structurally below it. */
 export function isInstallStampPath(path: string): boolean {
-  if (!isAbsolute(path)) return false;
-  const normalized = normalizePath(path);
-  const suffix = `/node_modules/${INSTALL_STAMP_BASENAME}`;
-  return normalized === suffix || normalized.endsWith(suffix) || normalized.includes(`${suffix}/`);
+  return isAbsolute(path) && isInstallRecordPath(normalizePath(path));
 }
 
 /** Strictly below a node_modules segment; the tree directory itself is excluded. */

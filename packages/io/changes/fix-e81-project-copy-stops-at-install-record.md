@@ -1,0 +1,1 @@
+- `@riftydev/io/internal/install-record` (internal entry): the install record's name and `isInstallRecordPath`, shared by the guest's `fs.cp`, the shell's `cp` and the Workbench.

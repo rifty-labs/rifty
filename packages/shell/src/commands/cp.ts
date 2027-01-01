@@ -1,4 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
+import { isInstallRecordPath } from '@riftydev/io/internal/install-record';
 import type { FsStat, VfsMutationIntent } from '@riftydev/vfs';
 import { VfsError, joinPath } from '@riftydev/vfs/internal';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
@@ -23,6 +24,10 @@ interface Opts {
   verbose: boolean; // -v
   preserve: boolean; // -p: mode (set-id bits too) and atime/mtime; no owners in VFS
 }
+
+/** From an install record's place to another: what a tree's copy leaves out where it is guarded. */
+const recordToRecord = (src: string, dst: string) =>
+  isInstallRecordPath(src) && isInstallRecordPath(dst);
 
 /** A GNU refusal worded by cp itself, not a `strerror`. */
 class CpRefusal extends Error {}
@@ -125,6 +130,7 @@ function copyNode(
   opts: Opts,
   stderr: { write(s: string): void },
   names?: string[],
+  nested = false,
 ): number {
   const { src, dst, st, existing, source, targetDisplay } = node;
   const times = (set: (atime: number, mtime: number) => void): void => {
@@ -164,7 +170,7 @@ function copyNode(
           existing: lstatOrNull(fs, targetPath),
         };
         if (!shouldCopy(fs, child, opts)) continue;
-        if (copyNode(fs, child, opts, stderr) !== 0) exit = 1;
+        if (copyNode(fs, child, opts, stderr, undefined, true) !== 0) exit = 1;
       } catch (error) {
         reportCopyError(error, stderr);
         exit = 1;
@@ -179,7 +185,14 @@ function copyNode(
   }
   const target = existing?.isSymbolicLink ? fs.statSyncOrNull(dst) : existing;
   if (existing && !target) throw new CpRefusal(`not writing through dangling symlink '${dst}'`);
-  fs.copyFileSync(src, dst);
+  try {
+    fs.copyFileSync(src, dst);
+  } catch (error) {
+    // A tree's copy leaves out an install record where its place is guarded (ADR-0261).
+    if (nested && error instanceof VfsError && error.code === 'EPERM' && recordToRecord(src, dst))
+      return 0;
+    throw error;
+  }
   const mode = opts.preserve
     ? st.mode
     : target
@@ -274,11 +287,16 @@ export const cp: ShellCommand = async (args, ctx) => {
       const contents = (item.name === '.' || item.name === '..') && pre.existing?.isDirectory;
       const names = contents && ctx.mutationGuard ? childNames(fs, pre.src) : undefined;
       const intents: VfsMutationIntent[] = names
-        ? names.map((name) => ({
-            kind: 'copy',
-            sourcePath: resolve(pre.src, name),
-            targetPath: resolve(pre.dst, name),
-          }))
+        ? names
+            .map(
+              (name): VfsMutationIntent => ({
+                kind: 'copy',
+                sourcePath: resolve(pre.src, name),
+                targetPath: resolve(pre.dst, name),
+              }),
+            )
+            // The record the walk leaves out is no part of the batch (the guard would refuse it whole).
+            .filter((i) => i.kind !== 'copy' || !recordToRecord(i.sourcePath, i.targetPath))
         : [{ kind: 'copy', sourcePath: pre.src, targetPath: pre.dst }];
       if (names && opts.preserve) {
         if (pre.st.mode !== undefined) intents.push({ kind: 'chmod', path: pre.dst });

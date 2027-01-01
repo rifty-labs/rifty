@@ -1,0 +1,1 @@
+- A copy of an installed project, or of `node_modules` into a place named `node_modules`, holds every entry but the install record (the guest's `fs.cp*` ok, the shell's `cp -r` exit 0), where `fs.cp*` stopped with EPERM leaving a partial copy and `cp -r` exited 1. The record's name now comes from `@riftydev/io`.

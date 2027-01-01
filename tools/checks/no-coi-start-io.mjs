@@ -40,6 +40,7 @@ export const NO_COI_START_IO = Object.freeze([
   'packages/io/src/util/cpu-time.ts',
   'packages/io/src/preview-protocol.ts',
   'packages/io/src/loopback-host.ts',
+  'packages/io/src/install-record-name.ts',
 ]);
 const SPECIFIER = /\b(import|export)\s+(type\s+)?([^;]*?)\s*from\s*['"]@riftydev\/io['"]/gu;
 

@@ -32,17 +32,19 @@ Left:
 
 - the record is seen (`readdir` of `node_modules`);
 - rename *from* it → EPERM (transfer, ADR-0261), so moving every entry leaves it behind. Copy from it is
-  done (E08, ADR-0261 correction 2027-01-01): `fs.cpSync`/`fs.cp`/`fs.promises.cp`/`cp -r` of
-  `node_modules` and `copyFileSync` of the record to a non-record path give Node's tree, the record an
-  ordinary file (`tests/browser-unit/workbench-copy-node-modules.spec.ts`). To any place named
-  `node_modules` (`cp -r node_modules backup/` too):
-  EPERM at the record, `fs.cp*` leaves `.bin` (4 links) copied before it, `cp -r` all but the record,
-  exit 1; Node 24.16.0 and GNU cp copy all (same spec, declared). A copy of an
-  installed project's directory, into a new directory or another project, meets the same refusal, its
-  `node_modules` going with it: `fs.cp*` EPERM with what sorts before the record copied (no package, no
-  `package.json`, no `src`), `cp -r` exit 1 with all but the record; main and E08 alike in all 24 cells
-  (two hosts, three targets, four ways), Node 24.16.0 and GNU cp 9.4 copy all. Counts as printed:
-  `reference/project-copy-stops-at-record/output.txt`, by `probe.spec.ts` beside it;
+  done (ADR-0261 corrections 2027-01-01, 2027-01-02): a copy of `node_modules` or of a whole project, to any
+  place, holds every entry; where the record's copy would land at a record's place (a place named
+  `node_modules`, a project copied anywhere) it is left out, all else copied (`fs.cp*` ok, `cp -r` exit 0).
+  Left of it, each printed by `tests/{browser-unit,no-coi}/*project-copy.spec.ts` (124 cells against
+  Node 24.16.0 and GNU coreutils 9.4, numbers in its first line; the forge probe beside them):
+  - the copy lacks the record its source lists (`ls -a`);
+  - a program's own walk by file (`copyFile`, streams) at a record's place stops there with EPERM, a
+    partial copy left (cells `walk by file stops at the record`);
+  - such a copy put back into a `node_modules` stops with EPERM at the record, now an ordinary file in
+    the copy (forge `L rm node_modules, cp -r backup of project node_modules back`);
+  - the copied project is not installed: opened, or at its next `npm install`, its packages are written
+    anew, a hand edit in them lost (`backlog/npm-client/hand-patch-without-trusted-record`, "the tree is
+    copied in");
 - a removal resolved inside a contents scope (`git rm`) → EPERM;
 - the page's removal of it (HostCommit: a delete the page commits into the VFS) → EPERM. Only a
   program's removal is a revocation: its FIFO slot rewrites the record in place, then that same
