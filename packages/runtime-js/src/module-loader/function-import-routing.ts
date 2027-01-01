@@ -35,6 +35,8 @@ export function routeConstructor<F extends FunctionConstructor>(
   dynamicImport: DynamicImport,
   baseId: string,
   current: () => FunctionConstructor = () => target,
+  /** `import()` in text an `eval` of the constructed function compiles goes there too, not to the engine. */
+  evals = true,
 ): F {
   const routed: F = runtimeProxy(target, {
     apply(_target, self, args) {
@@ -59,7 +61,7 @@ export function routeConstructor<F extends FunctionConstructor>(
       !sources.some((source) => routingToken.test(source) || asyncToken.test(source))
     )
       return compiled;
-    const routed = compileRouted(sources, kind, dynamicImport, baseId);
+    const routed = compileRouted(sources, kind, dynamicImport, baseId, evals);
     if (routed === undefined) return compiled;
     // The engine's function holds what `new.target` and the source text gave it.
     setPrototypeOf(routed, getPrototypeOf(compiled));
@@ -74,6 +76,7 @@ function compileRouted(
   kind: FunctionKind,
   dynamicImport: DynamicImport,
   baseId: string,
+  evals: boolean,
 ): object | undefined {
   const body = sources.length === 0 ? '' : sources[sources.length - 1];
   const text = `${kind} anonymous(${sources.slice(0, -1).join(',')}\n) {\n${body}\n}`;
@@ -94,7 +97,12 @@ function compileRouted(
   }
   let helper = '__riftyDynamicImport';
   for (let n = 1; text.includes(helper); n++) helper = `__riftyDynamicImport${n}`;
-  const edits = collectRoutingEdits(program, { dynamicImport: helper, evalIn: text, sloppy: true });
+  const edits = collectRoutingEdits(program, {
+    dynamicImport: helper,
+    evalImport: evals ? helper : undefined,
+    evalIn: text,
+    sloppy: true,
+  });
   const { wraps } = collectAsyncContextWraps(suspending, text);
   if (edits.length === 0 && wraps.length === 0) return undefined;
   // One line before the text: the body's lines keep the numbers Node gives them.

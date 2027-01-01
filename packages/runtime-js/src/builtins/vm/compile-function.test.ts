@@ -20,6 +20,13 @@ describe('vm.compileFunction', () => {
     );
   });
 
+  it('refuses a body with import() in syntax only the engine knows', () => {
+    // Unread, its `import()` would be the browser's.
+    expect(() => vm.compileFunction("if (0) f()++; return import('node:path')")).toThrow(
+      new NotImplementedError('vm.host.syntax', 'Assigning to rvalue (1:30)'),
+    );
+  });
+
   // A scan of quadratic time takes minutes here: the runner's own timeout.
   it('places a syntax error behind a long string', () => {
     const code = `const png = "${'QUJD'.repeat(125_000)}";\nconst s = "open;\n`;

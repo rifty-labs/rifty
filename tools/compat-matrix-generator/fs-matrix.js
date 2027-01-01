@@ -149,7 +149,7 @@ export const fsMatrix = {
     [
       '`fs.watchFile` / `fs.unwatchFile`',
       '✅',
-      'Poll-based; listener receives the same `Stats` class `statSync` returns (missing target = one zeroed call, Node ENOENT contract); uint32 `interval` validation (`ERR_OUT_OF_RANGE`, 0 valid)',
+      'Poll-based; listener receives the same `Stats` class `statSync` returns (missing target = one zeroed call, Node ENOENT contract); uint32 `interval` validation (`ERR_OUT_OF_RANGE`, 0 valid); the first stat is the base an edit before the first poll is told from (parity `fs/watchfile-edit-before-first-poll`): a no-COI child whose owner gives no answer (busy 30 s) asks once more, and that answer is the base (`no-coi-watchfile-first-stat.spec.ts`); none again throws the transport error `statSync` throws',
     ],
     [
       '`fs.watch` buffer/exotic filename encodings',

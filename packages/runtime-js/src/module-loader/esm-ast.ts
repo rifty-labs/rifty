@@ -19,7 +19,6 @@ import { type SourceHelperNames, createSourceHelperNames } from './cjs-source-re
 import { coverage } from './coverage-edits.ts';
 import { ModuleLoadError } from './errors.ts';
 import {
-  type EsmDeclarationPlan,
   type LinkedExports,
   type TransformHelperNames,
   planEsmDeclarations,
@@ -89,19 +88,8 @@ function createHelperNames(names: SourceHelperNames): TransformHelperNames {
 type TransformEsmOnParsed = (
   program: Program,
   helperNames: SourceHelperNames,
+  helpers: TransformHelperNames,
 ) => readonly EsmEdit[];
-
-function planWithHelperNames(
-  program: Program,
-  source: string,
-  helperNames: SourceHelperNames,
-): { readonly helpers: TransformHelperNames; readonly declarationPlan: EsmDeclarationPlan } {
-  const helpers = createHelperNames(helperNames);
-  const declarationPlan = planEsmDeclarations(program, source, helpers, (base) =>
-    helperNames.unique(base),
-  );
-  return { helpers, declarationPlan };
-}
 
 /**
  * What `transformEsm` decides about a source: everything but the rendered body. Plain data (a
@@ -183,8 +171,11 @@ export function transformEsm(
   }
   // Planned here, not in a helper: a guard or planning throw keeps main's frames.
   const helperNames = createSourceHelperNames(source);
-  const extraEdits = onParsed?.(program, helperNames) ?? [];
-  const { helpers, declarationPlan } = planWithHelperNames(program, source, helperNames);
+  const helpers = createHelperNames(helperNames);
+  const extraEdits = onParsed?.(program, helperNames, helpers) ?? [];
+  const declarationPlan = planEsmDeclarations(program, source, helpers, (base) =>
+    helperNames.unique(base),
+  );
   const references = collectImportReferenceRewrites(
     program,
     source,
