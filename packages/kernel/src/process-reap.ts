@@ -11,6 +11,8 @@ export interface ParentLoop {
   ended(): boolean;
   /** Runs `hear` as an event of its own; returns its cancel. */
   deliver(hear: () => void): () => void;
+  /** Runs `then` one turn of the loop (a `setImmediate`) later; it does not hold the loop. */
+  turn(then: () => void): void;
 }
 
 /**
@@ -18,6 +20,11 @@ export interface ParentLoop {
  * smallest value no gated row sees earlier than Node (ADR-0749). Counted from the death.
  */
 export const REAP_AFTER_MS = 3;
+/**
+ * The floor under it: a parent kept off its CPU past `REAP_AFTER_MS` still makes this many turns of
+ * its loop first. Node's longest gated `setImmediate` chain ahead of the `'exit'`, 4, and one.
+ */
+export const REAP_AFTER_TURNS = 5;
 
 const HOST_SET_TIMEOUT = /* @__PURE__ */ globalThis.setTimeout.bind(globalThis);
 const HOST_CLEAR_TIMEOUT = /* @__PURE__ */ globalThis.clearTimeout.bind(globalThis);
@@ -81,7 +88,17 @@ export function awaitReap(
   const last = dead.at(-1);
   if (!ofSignal && last) last.behind.push(due);
   else {
-    const timer = HOST_SET_TIMEOUT(due, REAP_AFTER_MS);
+    let turns = REAP_AFTER_TURNS;
+    let ripe = false;
+    const turned = (): void => {
+      if (--turns > 0) loop.turn(turned);
+      else if (ripe && dead.includes(zombie)) due();
+    };
+    loop.turn(turned);
+    const timer = HOST_SET_TIMEOUT(() => {
+      ripe = true;
+      if (turns <= 0) due();
+    }, REAP_AFTER_MS);
     cancel = () => HOST_CLEAR_TIMEOUT(timer);
   }
   dead.push(zombie);

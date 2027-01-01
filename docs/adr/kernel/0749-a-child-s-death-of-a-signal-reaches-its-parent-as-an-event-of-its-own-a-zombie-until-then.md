@@ -41,7 +41,8 @@ comes after. COI Worker children (ADR-0666) have a zombie already; B13(a) Stop t
    | the parent's loop (ChildProcess keepalive) | held until the reap | held until `'exit'` |
 
    No code restores processes from a snapshot (`decodeProcessSnapshot` reads the federation's reply).
-3. Reap: a host timer `REAP_AFTER_MS` after the death, then runtime-js's delivery: an I/O completion
+3. Reap: a host timer `REAP_AFTER_MS` after the death and not before `REAP_AFTER_TURNS` turns of the
+   parent's loop counted from it (§The floor), then runtime-js's delivery: an I/O completion
    of the parent's loop (`queueIoCompletion`), or at once in an exiting process.
 4. At once (`reapNow`): the host's `ProcessManager.kill` of it (descendant authority), an ancestor's
    end (`terminateDescendants`), a no-COI command's end (`reapChildren`: pid 1 has no record to end).
@@ -97,6 +98,17 @@ expects); later is the safe one. `later` is declared and in no gate: a race on r
 Cost: +3 ms to each child killed by a signal, against ~1 ms of Node's on a quiet machine; children
 killed together pay it once, one by one and each waited it adds up (20 in a row: +60 ms).
 
+### The floor
+
+A parent kept off its CPU for longer than 3 ms has a ripe timer before its loop has turned once. In-process, before
+the floor, one 8-core host: under `CPUQuota` 50 % `zombie` 1/20 and `reject-imm4` 1/20, under 25 %
+`reject-imm4` 1/12, with no quota at load 15–31 `flag-imm4` 1/20 saw the death before the chain (Node
+under 50 %: 0/12 each): in Node the dying child waits for the same CPU. `REAP_AFTER_TURNS = 5`: the
+longest chain of `setImmediate` Node keeps ahead of the `'exit'` 100/100 in the gate, 4 (`flag-imm4`), and one. It
+runs beside the 3 ms, so a loop that turns adds nothing: `kill` → `'exit'` medians of 3 × 20, without 3.78 /
+3.79 / 3.86 ms, with 3.66 / 3.71 / 3.73. A floor under the time, not in its place: #2160 and #2210 counted
+turns instead of time. `child_process-zombie.fault` reds when a gated `child-death-*` chain is longer than the floor less one.
+
 ## Alternatives
 
 - Reap as the next task / when the parent's jobs end: killed — a second `setImmediate` overtakes it;
@@ -118,7 +130,8 @@ killed together pay it once, one by one and each waited it adds up (20 in a row:
 - ADR-0347 stands: `ProcessManager.kill` of a zombie is `true` and reaps it now.
 - Declared: `ps` omits a zombie (Linux `<defunct>`); `later` (above); a parent busy for 10 ms after the
   kill, from a timer's callback, then 2 `setImmediate`: Node and main `exit imm1 imm2` (20/20, 10/10), rifty
-  `imm1 imm2 exit` (10/10): the host runs the immediates before the timer that is due.
+  `imm1 imm2 exit` (10/10), with the floor too. Not mended by a reap of the ripe ahead of the immediates:
+  `ChildProcess#kill` sends in a microtask, after that work, and the floor asks for the turns.
 - Not covered: a parent whose loop nothing holds (unref'd children) reads a caught signal only if it
   goes on, possibly after the reap; a child started after a kill in-process prints before the
   killed one is heard (Node: a start outlasts a death).

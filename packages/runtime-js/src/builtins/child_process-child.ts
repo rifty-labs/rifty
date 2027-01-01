@@ -52,7 +52,7 @@ import { isActiveProcessExiting, isNodeProcessExiting } from './process-lifecycl
 import { publicNodeProcess } from './process-public.ts';
 import { processStreams } from './process-streams.ts';
 import { riftyProcess } from './process.ts';
-import { queueIoCompletion } from './timers.ts';
+import { queueIoCompletion, queueRequestTurn } from './timers.ts';
 
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 
@@ -291,6 +291,7 @@ export class ChildProcess extends EventEmitter {
           run();
           return () => {};
         },
+        turn: (then) => void queueRequestTurn(then).unref(),
       });
     }
     handle.on('exit', (code, signal) => {

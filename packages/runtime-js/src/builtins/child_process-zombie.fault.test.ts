@@ -1,14 +1,20 @@
 /** ADR-0749: a child killed by a signal is a zombie until its parent, a Node program with a loop, hears it. */
+import { readFileSync, readdirSync } from 'node:fs';
 import {
   type ProcessHandle,
   type ProcessIO,
   globalProcessManager as manager,
 } from '@riftydev/kernel';
-import { REAP_AFTER_MS, heardByLoop, reapChildren } from '@riftydev/kernel/internal';
+import {
+  REAP_AFTER_MS,
+  REAP_AFTER_TURNS,
+  heardByLoop,
+  reapChildren,
+} from '@riftydev/kernel/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import './index.ts';
 import { riftyProcess } from './process.ts';
-import { queueIoCompletion } from './timers.ts';
+import { queueIoCompletion, queueRequestTurn, setImmediate } from './timers.ts';
 
 function untilKilled(io: ProcessIO): Promise<void> {
   return new Promise((resolve) =>
@@ -32,7 +38,11 @@ function childOf(
   run: (io: ProcessIO) => Promise<void> = untilKilled,
 ): ProcessHandle {
   const handle = manager.spawn('node', run, parent.pid);
-  heardByLoop(handle, { ended: () => false, deliver: (hear) => queueIoCompletion(hear) });
+  heardByLoop(handle, {
+    ended: () => false,
+    deliver: (hear) => queueIoCompletion(hear),
+    turn: (then) => void queueRequestTurn(then).unref(),
+  });
   return handle;
 }
 
@@ -132,6 +142,35 @@ describe('a zombie (ADR-0749)', () => {
     // A host timer may count from a clock up to 1 ms behind.
     for (const name of ['first', 'second'])
       expect(age.get(name)).toBeGreaterThanOrEqual(REAP_AFTER_MS - 1);
+  });
+
+  it('is not heard before REAP_AFTER_TURNS turns of the loop, however long each took; no gated chain is longer', async () => {
+    const child = childOf(manager.spawn('node', untilKilled));
+    let turns = 0;
+    const heard = new Promise<number>((resolve) => child.on('exit', () => resolve(turns)));
+    manager.signal(child.pid, 'SIGTERM');
+    const turn = (): void => {
+      turns++;
+      const from = performance.now();
+      while (performance.now() - from < REAP_AFTER_MS + 1);
+      if (turns < 20) setImmediate(turn);
+    };
+    setImmediate(turn);
+    const longest = REAP_AFTER_TURNS - 1;
+    expect(await heard).toBeGreaterThanOrEqual(longest);
+
+    // Node's `'exit'` is behind each of these chains: a longer one here needs a larger floor.
+    const cases = new URL(
+      '../../../../tools/node-parity-runner/cases/child_process/',
+      import.meta.url,
+    );
+    const chains = readdirSync(cases)
+      .filter((name) => name.startsWith('child-death-'))
+      .flatMap((name) => [
+        ...readFileSync(new URL(name, cases), 'utf8').matchAll(/\bimm(?:\(|, )(\d+)\)/g),
+      ])
+      .map(([, length]) => Number(length));
+    expect(Math.max(...chains)).toBe(longest);
   });
 
   it('goes with a parent that has no record to end, and what waits behind it', async () => {
