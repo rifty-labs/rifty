@@ -741,6 +741,20 @@ describe('pids of a stored project', () => {
     expect(manager.spawn('node', untilKilled).pid).toBe(6);
   });
 
+  // TODO(backlog: kernel/host-number-below-a-hand-started-process): the near host's child should live too.
+  it("known gap: a host's number no live process names goes to another's child, and the host's next child ends with it", () => {
+    const withHost = (host: number) => {
+      const manager = new ProcessManager();
+      const task = manager.spawn('task', untilKilled);
+      const below = manager.spawn('node', untilKilled, task.pid);
+      const child = manager.spawn('node', untilKilled, host);
+      below.kill('SIGTERM');
+      return [below.pid, child.pid, child.signalCode];
+    };
+    expect(withHost(4_000_000)).toEqual([3, 4, null]);
+    expect(withHost(3)).toEqual([3, 4, 'SIGTERM']);
+  });
+
   it('stays an int32 above the host pid, before the epoch and past the wrap', () => {
     for (const now of [0, Date.UTC(2025, 0, 1), NOW, NOW + 365 * 7 * DAY, NOW + 365 * 30 * DAY]) {
       const pid = firstPidAt(now);

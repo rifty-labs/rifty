@@ -1,15 +1,20 @@
-// A Node host on public exports alone (B47): `@riftydev/runtime-js/builtins/child_process`, files in
-// `@riftydev/vfs`'s `syncMirror()`, no shell; argv[2] `shim`: `installNodeProcessShim` first (pid 1, ppid 0). A long guest beside
-// `argv[3]` short ones, one after another. One line per event on stdout, `host exits` last.
 import { spawn } from '@riftydev/runtime-js/builtins/child_process';
 import { installNodeProcessShim } from '@riftydev/runtime-js/install-process';
 import { syncMirror } from '@riftydev/vfs';
+// A Node host on public exports alone (B47): `@riftydev/runtime-js/builtins/child_process`, files in
+// `@riftydev/vfs`'s `syncMirror()`, no shell; argv[2] `shim`: `installNodeProcessShim` first (pid 1, ppid 0). A long guest beside
+// `argv[3]` short ones, one after another; argv[4] `near`: the table counts from the host's number - 3
+// (`startPidsAt`, as a stored project's does). One line per event on stdout, `host exits` last.
+import { globalProcessManager } from '../../../../packages/kernel/src/index.ts';
 
 // The OS's stdout: after the shim, `process` is the shim's.
 const { stdout } = process;
 const say = (line: string) => stdout.write(`${line}\n`);
 const shortOnes = Number(process.argv[3]);
 say(`host ${process.pid}`);
+if (process.argv[4] === 'near') {
+  globalProcessManager.startPidsAt(Date.UTC(2026, 0, 1) + (process.pid - 5) * 100);
+}
 const fs = syncMirror();
 fs.mkdirSync('/w', { recursive: true });
 fs.writeFileSync(

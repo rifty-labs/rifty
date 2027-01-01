@@ -1,7 +1,7 @@
 // B47: rifty straight in a Node process. The process table hands out no number its processes have
 // as their parent: the host's OS pid, the parent of the host's children, is skipped. The host runs as
-// a process of its own: its death is the observable (main: exit 1, `RangeError` on stderr). The
-// honest row, a real small pid in a pid namespace: host-pid-namespace.opt-in.test.ts.
+// a process of its own: its death is the observable (main: exit 1, `RangeError` on stderr). On the real
+// pid: host-pid-real.test.ts; a real small one, in a pid namespace: host-pid-namespace.opt-in.test.ts.
 import { describe, expect, it } from 'vitest';
 import { HOST, OS_PID, PUBLIC_HOST, expectLivingTree, runHost } from './fixtures/host-pid/run.ts';
 
