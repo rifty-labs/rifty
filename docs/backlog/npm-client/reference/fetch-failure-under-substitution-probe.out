@@ -1,0 +1,81 @@
+node v24.16.0, npm 11.21.3
+## A lightningcss + opt watcher; watcher+detect-libc fail [D04]
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz failed, reason: socket hang up
+  npm  again, registry whole: exit 0 | node_modules: lightningcss, detect-libc, @parcel/watcher, @parcel/watcher-linux-x64-glibc | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss
+  rifty: exit throw | node_modules: - | lock: -
+          offline detect-libc
+  rifty again, registry whole: exit 0 | node_modules: lightningcss, lightningcss-wasm, detect-libc, @parcel/watcher | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm
+          npm: skipped optional native dependency @parcel/watcher-linux-x64-glibc@2.5.6 (expected — rifty runs JS+WASI only, ADR-0051)
+## B lightningcss + opt watcher; watcher fails
+  npm : exit 0 | node_modules: lightningcss, detect-libc | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss
+  rifty: exit 0 | node_modules: lightningcss, lightningcss-wasm | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm
+          optional dependency @parcel/watcher@2.5.6 of app could not be installed: offline @parcel/watcher
+## C lightningcss + opt watcher; detect-libc fails
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          offline detect-libc
+## D lightningcss + required watcher; watcher+detect-libc fail
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          offline @parcel/watcher
+## E lightningcss + required watcher; detect-libc fails
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          offline detect-libc
+## F lightningcss alone; detect-libc fails
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz failed, reason: socket hang up
+  rifty: exit 0 | node_modules: lightningcss, lightningcss-wasm | lock: detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm
+## G plain + opt watcher; watcher+detect-libc fail
+  npm : exit 0 | node_modules: plain | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, plain
+  rifty: exit 0 | node_modules: plain | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, plain
+          optional dependency @parcel/watcher@2.5.6 of app could not be installed: offline @parcel/watcher
+## H plain + opt watcher; detect-libc fails
+  npm : exit 0 | node_modules: plain | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, plain
+  rifty: exit 0 | node_modules: plain | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, plain
+          optional dependency @parcel/watcher@2.5.6 of app could not be installed: offline detect-libc
+## I plain + opt watcher; watcher fails
+  npm : exit 0 | node_modules: plain | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, plain
+  rifty: exit 0 | node_modules: plain | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, plain
+          optional dependency @parcel/watcher@2.5.6 of app could not be installed: offline @parcel/watcher
+## J lightningcss + opt watcher; nothing fails
+  npm : exit 0 | node_modules: lightningcss, detect-libc, @parcel/watcher, @parcel/watcher-linux-x64-glibc | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss
+  rifty: exit 0 | node_modules: lightningcss, lightningcss-wasm, detect-libc, @parcel/watcher | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm
+          npm: skipped optional native dependency @parcel/watcher-linux-x64-glibc@2.5.6 (expected — rifty runs JS+WASI only, ADR-0051)
+## K lightningcss alone; nothing fails
+  npm : exit 0 | node_modules: lightningcss, detect-libc | lock: detect-libc, lightningcss
+  rifty: exit 0 | node_modules: lightningcss, lightningcss-wasm | lock: detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm
+## L lightningcss + opt zwatch (placed after detect-libc); zwatch+detect-libc fail
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          offline detect-libc
+## M plain + required watcher; detect-libc fails
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          offline detect-libc
+## N lightningcss + opt watcher; watcher+lightningcss-wasm fail
+  npm : exit 0 | node_modules: lightningcss, detect-libc | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss
+  npm  again, registry whole: exit 0 | node_modules: lightningcss, detect-libc, @parcel/watcher, @parcel/watcher-linux-x64-glibc | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss
+  rifty: exit throw | node_modules: - | lock: -
+          offline lightningcss-wasm
+  rifty again, registry whole: exit 0 | node_modules: lightningcss, lightningcss-wasm, detect-libc, @parcel/watcher | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm
+          npm: skipped optional native dependency @parcel/watcher-linux-x64-glibc@2.5.6 (expected — rifty runs JS+WASI only, ADR-0051)
+## O lightningcss alone; lightningcss-wasm fails
+  npm : exit 0 | node_modules: lightningcss, detect-libc | lock: detect-libc, lightningcss
+  rifty: exit throw | node_modules: - | lock: -
+          offline lightningcss-wasm
+## P lightningcss alone; lightningcss fails
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/lightningcss-1.32.0.tgz failed, reason: socket hang up
+  rifty: exit 0 | node_modules: lightningcss, lightningcss-wasm | lock: detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm
+## Q lightningcss + opt watcher; watcher+lightningcss fail
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/lightningcss-1.32.0.tgz failed, reason: socket hang up
+  rifty: exit 0 | node_modules: lightningcss, lightningcss-wasm | lock: @parcel/watcher, @parcel/watcher-linux-x64-glibc, detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm
+          optional dependency @parcel/watcher@2.5.6 of app could not be installed: offline @parcel/watcher
