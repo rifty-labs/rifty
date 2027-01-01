@@ -327,7 +327,7 @@ export function processCommandIo(): ChildCommandIo {
     stdout: { write: (chunk) => void stdout!.write(chunk) },
     stderr: { write: (chunk) => void stderr!.write(chunk) },
     command: (line, parent, end) =>
-      waitingCommand(line, parent ?? pid, end, nodeChildSpawnOptions(cwd, federated)),
+      waitingCommand(line, parent, end, nodeChildSpawnOptions(cwd, federated)),
     spawn: (file, argv, found, stdio) =>
       start(pid, file, argv, found, stdio, host.childTerminal(stdio)),
     programs: MACHINE_PROGRAMS,

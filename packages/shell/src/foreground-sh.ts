@@ -120,8 +120,8 @@ const STOPS = new Set<SignalName>(['SIGSTOP', 'SIGTSTP', 'SIGTTIN', 'SIGTTOU']);
 export async function inGroup<T>(
   ctx: CommandContext,
   wait: (ctx: CommandContext) => Promise<T>,
-  survives: readonly SignalName[] = [],
-  name = ctx.argv0 ?? 'sh',
+  survives: readonly SignalName[],
+  name: string,
 ): Promise<{ readonly result: T; readonly died?: SignalName }> {
   const { foreground, process } = ctx;
   let died: SignalName | undefined;
@@ -129,39 +129,36 @@ export async function inGroup<T>(
     if (!IGNORED.has(sent) && !STOPS.has(sent) && !survives.includes(sent)) died ??= sent;
   };
   // Where the table makes it a process of the machine's (a program's sh): the program under it.
-  const table = ctx.replaces || process?.replace ? undefined : ctx.table;
-  const record = table?.command;
-  if (process && table && record) {
-    const own = record(name, machineOf(process), heard);
-    try {
-      const result = await wait({ ...ctx, process: { pid: own.pid, replace: false } });
-      return died === undefined ? { result } : { result, died };
-    } finally {
-      own.close();
-    }
+  const own =
+    process && !process.replace ? ctx.table?.command?.(name, machineOf(process), heard) : undefined;
+  try {
+    const result = await wait({
+      ...ctx,
+      // A child of the command's process, whole as that may be: it takes no place there.
+      ...(process && {
+        process: own ? { pid: own.pid, replace: false } : { ...process, replace: false },
+      }),
+      // `timeout` signals what it runs here, in a program's sh too.
+      ...(foreground && {
+        foreground: {
+          get ending() {
+            return foreground.ending;
+          },
+          join: (deliver) =>
+            foreground.join((sent) => {
+              heard(sent);
+              deliver(sent);
+            }),
+        },
+      }),
+    });
+    if (died === undefined) return { result };
+    // The group hears of it as of a program's end: of Ctrl-C a typed line ends too.
+    foreground?.join(() => {})(died);
+    return { result, died };
+  } finally {
+    own?.close();
   }
-  // The program is a child of the command's process, whole as it may be: it takes no place there.
-  const own: CommandContext = process?.replace
-    ? { ...ctx, process: { ...process, replace: false } }
-    : ctx;
-  if (!foreground) return { result: await wait(own) };
-  const result = await wait({
-    ...own,
-    foreground: {
-      get ending() {
-        return foreground.ending;
-      },
-      join: (deliver) =>
-        foreground.join((sent) => {
-          heard(sent);
-          deliver(sent);
-        }),
-    },
-  });
-  if (died === undefined) return { result };
-  // The group hears of it as of a program's end: of Ctrl-C a typed line ends too.
-  foreground.join(() => {})(died);
-  return { result, died };
 }
 
 /** A sh started here has its own PID unless it takes the caller's place. */

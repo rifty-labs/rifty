@@ -1,10 +1,11 @@
 import { globalProcessManager } from '@riftydev/kernel';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import { type ChildProcess, releaseOwnerLoop } from './child_process-child.ts';
-import type {
-  ChildCommandExit,
-  ChildCommandStdinReader,
-  ChildCommandStdio,
+import {
+  type ChildCommandExit,
+  type ChildCommandStdinReader,
+  type ChildCommandStdio,
+  parentOf,
 } from './child_process-commands.ts';
 import type { SpawnOptions } from './child_process-exec-file-args.ts';
 import type { ChildTerminal } from './child_process-terminal.ts';
@@ -33,10 +34,11 @@ export function spawnUnder(
   const copied =
     stdio.stdin && !program && !nodeWorkerRouteAvailable() && !isSandboxToolchainRealm();
   // Its stdio is the program's: on the terminal when the program's is (ADR-0619).
+  const parent = parentOf(ppid, stdio);
   let child: ChildProcess;
   try {
     child = withChildParent(
-      stdio.parent ?? ppid,
+      parent,
       () =>
         spawn(file, [...argv], {
           cwd: stdio.cwd,
@@ -57,8 +59,7 @@ export function spawnUnder(
     });
   }
   releaseOwnerLoop(child);
-  if (stdio.replaces && child.pid !== undefined)
-    globalProcessManager.replaced(stdio.parent ?? ppid, child.pid);
+  if (stdio.replaces && child.pid !== undefined) globalProcessManager.replaced(parent, child.pid);
   if (copied) copyStdin(stdio.stdin as ChildCommandStdinReader, child);
   return new Promise((resolve) => {
     const kill = (): void => {

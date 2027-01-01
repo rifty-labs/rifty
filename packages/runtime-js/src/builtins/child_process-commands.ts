@@ -64,10 +64,10 @@ export interface ChildCommandIo extends ChildCommandStdio {
   /** The process the program is. */
   readonly pid?: number;
   readonly listenInt?: (listener: (() => void) | undefined) => void;
-  /** A command of the shell as a process of its own under `parent` (absent: this one) while it waits for a program. */
+  /** A command of the shell as a process of its own under `parent` while it waits for a program. */
   readonly command?: (
     command: string,
-    parent: number | undefined,
+    parent: number,
     end: (signal: SignalName) => void,
   ) => ShellProcess;
   /** Start `file <argv>` as a child of this process, as it found it (`found`: no search again); resolves its exit. */
@@ -86,8 +86,6 @@ export type ChildCommandProgram = (io: ChildCommandIo) => Promise<ChildCommandEx
 /** What {@link ChildCommandIo.command} started: a kernel process until `close`. */
 export interface ShellProcess {
   readonly pid: number;
-  listenInt(listener: (() => void) | undefined): void;
-  runs(command: string): void;
   close(): void;
 }
 
@@ -361,7 +359,7 @@ export function startHostProcess(
         stderr: { write: (chunk) => io.write('stderr', chunk) },
         signal: io.signal,
         command: (line, parent, end) =>
-          waitingCommand(line, parent ?? own.pid, end, nodeChildSpawnOptions(at.cwd, at.federated)),
+          waitingCommand(line, parent, end, nodeChildSpawnOptions(at.cwd, at.federated)),
         spawn: (child, argv, found, stdio) => {
           replaced ||= stdio.replaces === true && (stdio.parent ?? own.pid) === own.pid;
           return spawnChild(own.pid, child, argv, found, stdio, host.childTerminal(stdio));
@@ -383,9 +381,6 @@ export function startHostProcess(
   return handle;
 }
 
-/** Linux's default action for these is none. */
-const LINUX_IGNORED = new Set(['SIGCHLD', 'SIGURG', 'SIGWINCH', 'SIGCONT']);
-
 /**
  * A command of a shell of this realm (git over its hook) while it waits for its program: a
  * process under `parent`, the program under it. A signal to it or its tree is the command's own
@@ -398,15 +393,20 @@ export function waitingCommand(
   options: Parameters<typeof globalProcessManager.spawn>[3],
 ): ShellProcess {
   let settle = (): void => {};
+  let closed = (): void => {};
+  // Killed, it stays until its command has ended: its end would be its program's.
+  const ended = new Promise<void>((resolve) => {
+    closed = resolve;
+  });
   const handle = globalProcessManager.spawn(
     command,
     (io) => {
       settle = () => void io.complete(0);
       io.onSignal((signal) => {
-        if (!LINUX_IGNORED.has(signal)) end(signal);
+        end(signal);
         return true;
       });
-      return new Promise<void>((resolve) => io.signal.addEventListener('abort', () => resolve()));
+      return ended;
     },
     parent,
     // Its program outlives it, as a hook outlives a git killed while waiting for it.
@@ -418,12 +418,17 @@ export function waitingCommand(
   });
   return {
     pid: handle.pid,
-    listenInt: () => {},
-    runs: (line) => {
-      if (handle.kind === 'same-realm') handle.command = line;
+    close: () => {
+      settle();
+      closed();
     },
-    close: () => settle(),
   };
+}
+
+/** The process a child starts under: its command's, or the shell's where that one is dead. */
+export function parentOf(ppid: number, { parent }: ChildCommandStdio): number {
+  const command = parent === undefined ? null : globalProcessManager.get(parent);
+  return command && command.exitCode === null && command.signalCode === null ? command.pid : ppid;
 }
 
 /** {@link startHostProcess} with pipes: its own fd 0 pipe, or the parent's `inherited` one. */
