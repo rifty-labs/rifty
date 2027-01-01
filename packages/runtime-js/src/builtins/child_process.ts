@@ -543,8 +543,10 @@ function spawnViaSameRealm(
     ['stdout', stdout, stdio.stdout],
     ['stderr', stderr, stdio.stderr],
   ] as const) {
-    // At once: both outputs can be one file, in the order the child wrote.
-    handle.on(name, target ? (chunk) => target.write(chunk) : pushInto(source));
+    // At once: both outputs can be one file, in the order the child wrote. Read in a turn of the
+    // parent's, behind its ticks, in the order of its end: the child's end does not drop it (B44).
+    const read = target ? (chunk: unknown) => target.write(chunk) : pushInto(source);
+    handle.on(name, (chunk) => receiver.deliverInline(() => read(chunk)));
     if (target?.hold) source.once('close', target.hold());
   }
   return 0;

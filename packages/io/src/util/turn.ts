@@ -239,10 +239,13 @@ function armDeferred(): void {
   hop(runDeferred);
 }
 
-/** True: ticks still wait, which Node ran before this turn, so `again` runs as a turn behind them. */
-export function turnMustWait(again: Run): boolean {
-  if (!installed() || turns.depth > 0) return false;
-  if (turns.deferred.length === 0 && !ticksWait()) return false;
+/**
+ * True: ticks still wait, which Node ran before this turn, so `again` runs as a turn behind them.
+ * `behind`: the caller's previous one waits so, and `again` must not overtake it, even from a turn.
+ */
+export function turnMustWait(again: Run, behind = false): boolean {
+  if (!installed()) return false;
+  if (!behind && (turns.depth > 0 || (turns.deferred.length === 0 && !ticksWait()))) return false;
   turns.deferred.push(again);
   armDeferred();
   return true;

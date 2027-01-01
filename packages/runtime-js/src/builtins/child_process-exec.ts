@@ -109,11 +109,12 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
   if (a.parent.abortPending) await new primordials.Promise<void>(enqueueMicrotask);
   if (a.io.signal.aborted) return a.stdinPipe.detach();
   let streamsClosed = false;
+  // Into its pipe now, as an OS's: an end in this turn keeps it. Its parent reads it in a turn (`child_process.ts`).
   const writeStdout = (chunk: string | Uint8Array): void => {
-    if (!streamsClosed) a.parent.deliverInline(() => a.io.write('stdout', chunk));
+    if (!streamsClosed) a.io.write('stdout', chunk);
   };
   const writeStderr = (chunk: string | Uint8Array): void => {
-    if (!streamsClosed) a.parent.deliverInline(() => a.io.write('stderr', chunk));
+    if (!streamsClosed) a.io.write('stderr', chunk);
   };
   const closeStreams = (): void => {
     if (streamsClosed) return;
