@@ -46,7 +46,9 @@ shadow substitution acquisition coordinates drifted`, a `TypeError` of `planner.
 - alias in `overrides` (F12, F12b; W1/W2, the `sass-embedded` subtrees of opensubsonic and Interlisp,
   `sass-alias-override-wild-subtrees.json`): `npm install` over npm's lock and `npm ci` on it; a fresh install passes
   only because `overrides.ts` `exemptTwin` puts `sass: "*"` below `sass-embedded`, and then `require('sass')`
-  finds rifty's pure `sass` where npm's is `MODULE_NOT_FOUND` (row "rules naming `sass`" of `package-tooling.md`);
+  finds rifty's pure `sass` where npm's is `MODULE_NOT_FOUND` (row "rules naming `sass`" of `package-tooling.md`). Where a
+  package npm places before `sass-embedded` asks for `sass`, the alias is there first and the fresh install is refused
+  too (the same test);
 - alias in `dependencies` beside `sass-embedded` (F12d), alias alone while a dependency asks for `sass-embedded`
   (F12g), alias under the two fallback packages (F12c): a fresh install, and both commands over npm's lock.
 

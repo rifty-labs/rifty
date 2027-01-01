@@ -401,7 +401,7 @@ export async function installPackages(
     const integrity = source?.integrity ?? twin?.integrity;
     if (!twin || !integrity || !(source || installed.has(twin)))
       throw new TypeError(`${node.location} has no twin in the tree`);
-    // npm takes an alias of the same version for the twin (`"sass": "npm:sass-embedded@…"`): no place is left.
+    // npm takes an alias of the same version for the twin (`"sass": "npm:sass-embedded@…"`) and places none.
     if (twin.packageName !== recipe.acquisition.name)
       throw new NotImplementedError(
         'npm-client.twin-name-taken',
