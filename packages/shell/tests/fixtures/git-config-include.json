@@ -1,0 +1,2260 @@
+{
+ "git": "git version 2.53.0",
+ "cases": {
+  "HEAD on alias -> tgt, [includeIf \"onbranch:alias\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:alias\"]\n\tpath = x\n"
+   }
+  },
+  "HEAD on alias -> tgt, [includeIf \"onbranch:tgt\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:tgt\"]\n\tpath = x\n"
+   }
+  },
+  "HEAD on detached, [includeIf \"onbranch:*\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:*\"]\n\tpath = x\n"
+   }
+  },
+  "HEAD on detached, [includeIf \"onbranch:**\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:**\"]\n\tpath = x\n"
+   }
+  },
+  "HEAD on detached, [includeIf \"onbranch:HEAD\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:HEAD\"]\n\tpath = x\n"
+   }
+  },
+  "HEAD on feat/x, [includeIf \"onbranch:*\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:*\"]\n\tpath = x\n"
+   }
+  },
+  "HEAD on feat/x, [includeIf \"onbranch:**\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:**\"]\n\tpath = x\n"
+   }
+  },
+  "HEAD on feat/x, [includeIf \"onbranch:f[e]at/?\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:f[e]at/?\"]\n\tpath = x\n"
+   }
+  },
+  "HEAD on feat/x, [includeIf \"onbranch:feat*\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:feat*\"]\n\tpath = x\n"
+   }
+  },
+  "HEAD on feat/x, [includeIf \"onbranch:feat/\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:feat/\"]\n\tpath = x\n"
+   }
+  },
+  "HEAD on feat/x, [includeIf \"onbranch:feat/*\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:feat/*\"]\n\tpath = x\n"
+   }
+  },
+  "HEAD on feat/x, [includeIf \"onbranch:feat/x/\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:feat/x/\"]\n\tpath = x\n"
+   }
+  },
+  "HEAD on main, [includeIf \"onbranch:\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:\"]\n\tpath = x\n"
+   }
+  },
+  "HEAD on main, [includeIf \"onbranch:**\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:**\"]\n\tpath = x\n"
+   }
+  },
+  "HEAD on main, [includeIf \"onbranch:Main\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:Main\"]\n\tpath = x\n"
+   }
+  },
+  "HEAD on main, [includeIf \"onbranch:ma*\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:ma*\"]\n\tpath = x\n"
+   }
+  },
+  "HEAD on main, [includeIf \"onbranch:main\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:main\"]\n\tpath = x\n"
+   }
+  },
+  "HEAD on main, [includeIf \"onbranch:main/\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:main/\"]\n\tpath = x\n"
+   }
+  },
+  "HEAD on unborn newb, [includeIf \"onbranch:newb\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:newb\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"GITDIR:**\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"GITDIR:**\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir :**\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir :**\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir/i:**/.GIT\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir/i:**/.GIT\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir/i:@R@/.GIT\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir/i:@R@/.GIT\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir:\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir:\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir:*\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir:*\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir:**\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir:**\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir:**/.GIT\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir:**/.GIT\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir:*/.git\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir:*/.git\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir:./\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir:./\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir:.g?t\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir:.g?t\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir:.git\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir:.git\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir:.git/\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir:.git/\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir:@R@\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir:@R@\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir:@R@/\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir:@R@/\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir:@R@/**\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir:@R@/**\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir:@R@/.GIT\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir:@R@/.GIT\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir:@R@/.git\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir:@R@/.git\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir:[.]git\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir:[.]git\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir:elsewhere/\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir:elsewhere/\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"gitdir:~/\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"gitdir:~/\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[includeIf \\\"gitdir:**\\\"]\\n\\tpath = y\\n[includeIf \\\"hasconfig:remote.*.url:https://e.com/a\\\"]\\n\\tpath = x\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: remote URLs cannot be configured in file directly or indirectly included by includeIf.hasconfig:remote.*.url\n"
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: remote URLs cannot be configured in file directly or indirectly included by includeIf.hasconfig:remote.*.url\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[includeIf \"gitdir:**\"]\n\tpath = y\n[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[includeIf \\\"gitdir:elsewhere/\\\"]\\n\\tpath = y\\n[includeIf \\\"hasconfig:remote.*.url:https://e.com/a\\\"]\\n\\tpath = x\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\ta.v=own\nfile:.git/config\tinclude.path=more\nfile:.git/more\tincludeif.gitdir:elsewhere/.path=y\nfile:.git/more\tincludeif.hasconfig:remote.*.url:https://e.com/a.path=x\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[includeIf \"gitdir:elsewhere/\"]\n\tpath = y\n[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[includeIf \\\"hasconfig:remote.*.url:*e.com*\\\"]\\n\\tpath = x\\n[remote \\\"o\\\"]\\n\\turl = https://e.com/a\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\ta.v=own\nfile:.git/config\tinclude.path=more\nfile:.git/more\tincludeif.hasconfig:remote.*.url:*e.com*.path=x\nfile:.git/more\tremote.o.url=https://e.com/a\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[includeIf \"hasconfig:remote.*.url:*e.com*\"]\n\tpath = x\n[remote \"o\"]\n\turl = https://e.com/a\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[includeIf \\\"hasconfig:remote.*.url:gh:a\\\"]\\n\\tpath = x\\n[url \\\"https://e.com/\\\"]\\n\\tinsteadOf = gh:\\n[remote \\\"o\\\"]\\n\\turl = gh:a\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\ta.v=own\nfile:.git/config\tinclude.path=more\nfile:.git/more\tincludeif.hasconfig:remote.*.url:gh:a.path=x\nfile:.git/x\ta.v=included\nfile:.git/more\turl.https://e.com/.insteadof=gh:\nfile:.git/more\tremote.o.url=gh:a\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[includeIf \"hasconfig:remote.*.url:gh:a\"]\n\tpath = x\n[url \"https://e.com/\"]\n\tinsteadOf = gh:\n[remote \"o\"]\n\turl = gh:a\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[includeIf \\\"hasconfig:remote.*.url:https://E.com/a\\\"]\\n\\tpath = x\\n[remote \\\"o\\\"]\\n\\turl = https://e.com/a\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\ta.v=own\nfile:.git/config\tinclude.path=more\nfile:.git/more\tincludeif.hasconfig:remote.*.url:https://E.com/a.path=x\nfile:.git/more\tremote.o.url=https://e.com/a\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[includeIf \"hasconfig:remote.*.url:https://E.com/a\"]\n\tpath = x\n[remote \"o\"]\n\turl = https://e.com/a\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[includeIf \\\"hasconfig:remote.*.url:https://e.com/**\\\"]\\n\\tpath = x\\n[remote \\\"o\\\"]\\n\\turl = https://e.com/a/b\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\ta.v=own\nfile:.git/config\tinclude.path=more\nfile:.git/more\tincludeif.hasconfig:remote.*.url:https://e.com/**.path=x\nfile:.git/x\ta.v=included\nfile:.git/more\tremote.o.url=https://e.com/a/b\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = x\n[remote \"o\"]\n\turl = https://e.com/a/b\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[includeIf \\\"hasconfig:remote.*.url:https://e.com/*\\\"]\\n\\tpath = x\\n[remote \\\"o\\\"]\\n\\turl = https://e.com/a/b\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\ta.v=own\nfile:.git/config\tinclude.path=more\nfile:.git/more\tincludeif.hasconfig:remote.*.url:https://e.com/*.path=x\nfile:.git/more\tremote.o.url=https://e.com/a/b\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[includeIf \"hasconfig:remote.*.url:https://e.com/*\"]\n\tpath = x\n[remote \"o\"]\n\turl = https://e.com/a/b\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[includeIf \\\"hasconfig:remote.*.url:https://e.com/*\\\"]\\n\\tpath = x\\n[remote \\\"o\\\"]\\n\\turl = https://e.com/a\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\ta.v=own\nfile:.git/config\tinclude.path=more\nfile:.git/more\tincludeif.hasconfig:remote.*.url:https://e.com/*.path=x\nfile:.git/x\ta.v=included\nfile:.git/more\tremote.o.url=https://e.com/a\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[includeIf \"hasconfig:remote.*.url:https://e.com/*\"]\n\tpath = x\n[remote \"o\"]\n\turl = https://e.com/a\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[includeIf \\\"hasconfig:remote.*.url:https://e.com/a\\\"]\\n\\tpath = x\\n[remote \\\"o\\\"]\\n\\tpushurl = https://e.com/a\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\ta.v=own\nfile:.git/config\tinclude.path=more\nfile:.git/more\tincludeif.hasconfig:remote.*.url:https://e.com/a.path=x\nfile:.git/more\tremote.o.pushurl=https://e.com/a\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n[remote \"o\"]\n\tpushurl = https://e.com/a\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[includeIf \\\"hasconfig:remote.*.url:https://e.com/a\\\"]\\n\\tpath = x\\n[remote \\\"o\\\"]\\n\\turl = https://z.com/b\\n\\turl = https://e.com/a\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\ta.v=own\nfile:.git/config\tinclude.path=more\nfile:.git/more\tincludeif.hasconfig:remote.*.url:https://e.com/a.path=x\nfile:.git/x\ta.v=included\nfile:.git/more\tremote.o.url=https://z.com/b\nfile:.git/more\tremote.o.url=https://e.com/a\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n[remote \"o\"]\n\turl = https://z.com/b\n\turl = https://e.com/a\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[includeIf \\\"hasconfig:remote.*.url:https://e.com/a\\\"]\\n\\tpath = x\\n[remote]\\n\\turl = https://e.com/a\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\ta.v=own\nfile:.git/config\tinclude.path=more\nfile:.git/more\tincludeif.hasconfig:remote.*.url:https://e.com/a.path=x\nfile:.git/more\tremote.url=https://e.com/a\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n[remote]\n\turl = https://e.com/a\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[includeIf \\\"hasconfig:remote.*.url:https://e.com/a\\\"]\\n\\tpath = x\\n[url \\\"https://e.com/\\\"]\\n\\tinsteadOf = gh:\\n[remote \\\"o\\\"]\\n\\turl = gh:a\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\ta.v=own\nfile:.git/config\tinclude.path=more\nfile:.git/more\tincludeif.hasconfig:remote.*.url:https://e.com/a.path=x\nfile:.git/more\turl.https://e.com/.insteadof=gh:\nfile:.git/more\tremote.o.url=gh:a\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n[url \"https://e.com/\"]\n\tinsteadOf = gh:\n[remote \"o\"]\n\turl = gh:a\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[includeIf \\\"hasconfig:remote.*.url:https://e.com/a\\\"]\\n\\tpath = y\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: remote URLs cannot be configured in file directly or indirectly included by includeIf.hasconfig:remote.*.url\n"
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: remote URLs cannot be configured in file directly or indirectly included by includeIf.hasconfig:remote.*.url\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = y\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[includeIf \\\"hasconfig:remote.*.url:nothing\\\"]\\n\\tpath = x\\n[includeIf \\\"hasconfig:remote.*.url:nothing\\\"]\\n\\tpath = y\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: remote URLs cannot be configured in file directly or indirectly included by includeIf.hasconfig:remote.*.url\n"
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: remote URLs cannot be configured in file directly or indirectly included by includeIf.hasconfig:remote.*.url\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = x\n[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = y\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[includeIf \\\"hasconfig:remote.*.url:nothing\\\"]\\n\\tpath = y\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: remote URLs cannot be configured in file directly or indirectly included by includeIf.hasconfig:remote.*.url\n"
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: remote URLs cannot be configured in file directly or indirectly included by includeIf.hasconfig:remote.*.url\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = y\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[includeIf \\\"hasconfig:remote.*.url:nothing\\\"]\\n\\tpath = z\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: remote URLs cannot be configured in file directly or indirectly included by includeIf.hasconfig:remote.*.url\n"
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: remote URLs cannot be configured in file directly or indirectly included by includeIf.hasconfig:remote.*.url\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = z\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[includeIf \\\"hasconfig:remote.o.url:https://e.com/a\\\"]\\n\\tpath = x\\n[remote \\\"o\\\"]\\n\\turl = https://e.com/a\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\ta.v=own\nfile:.git/config\tinclude.path=more\nfile:.git/more\tincludeif.hasconfig:remote.o.url:https://e.com/a.path=x\nfile:.git/more\tremote.o.url=https://e.com/a\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[includeIf \"hasconfig:remote.o.url:https://e.com/a\"]\n\tpath = x\n[remote \"o\"]\n\turl = https://e.com/a\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[include]\\n\\tpath = w\\n[remote \\\"o\\\"]\\n\\turl = https://e.com/a\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\ta.v=own\nfile:.git/config\tinclude.path=more\nfile:.git/more\tinclude.path=w\nfile:.git/w\tincludeif.hasconfig:remote.*.url:https://e.com/a.path=x\nfile:.git/x\ta.v=included\nfile:.git/more\tremote.o.url=https://e.com/a\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[include]\n\tpath = w\n[remote \"o\"]\n\turl = https://e.com/a\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[include]\\n\\tpath = y\\n[includeIf \\\"hasconfig:remote.*.url:https://e.com/a\\\"]\\n\\tpath = x\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\ta.v=own\nfile:.git/config\tinclude.path=more\nfile:.git/more\tinclude.path=y\nfile:.git/y\tremote.o.url=https://e.com/a\nfile:.git/more\tincludeif.hasconfig:remote.*.url:https://e.com/a.path=x\nfile:.git/x\ta.v=included\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[include]\n\tpath = y\n[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"hasconfig:remote.*.url:…\"]: \"[remote \\\"o\\\"]\\n\\turl = https://e.com/a\\n[includeIf \\\"hasconfig:remote.*.url:https://e.com/a\\\"]\\n\\tpath = x\\n\"": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\ta.v=own\nfile:.git/config\tinclude.path=more\nfile:.git/more\tremote.o.url=https://e.com/a\nfile:.git/more\tincludeif.hasconfig:remote.*.url:https://e.com/a.path=x\nfile:.git/x\ta.v=included\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/y": "[remote \"o\"]\n\turl = https://e.com/a\n",
+    ".git/z": "[include]\n\tpath = y\n",
+    ".git/w": "[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n",
+    ".git/more": "[remote \"o\"]\n\turl = https://e.com/a\n[includeIf \"hasconfig:remote.*.url:https://e.com/a\"]\n\tpath = x\n"
+   }
+  },
+  "[includeIf \"other:**\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "own\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"other:**\"]\n\tpath = x\n"
+   }
+  },
+  "a cycle stops at the depth git stops at": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "user.name"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/extra\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--list"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/extra\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--local",
+      "user.name"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/extra\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "status",
+      "-s"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/extra\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[include]\n\tpath = extra\n",
+    ".git/extra": "[user]\n\tname = extra\n[include]\n\tpath = config\n"
+   }
+  },
+  "a key only an included file sets: config, and the author of a commit": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "user.name"
+     ],
+     "code": 0,
+     "out": "Inc\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "user.name"
+     ],
+     "code": 0,
+     "out": "Inc\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get",
+      "user.email"
+     ],
+     "code": 0,
+     "out": "file:.git/extra\tinc@example.com\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "user.name"
+     ],
+     "code": 0,
+     "out": "file:.git/extra\tInc\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\tinclude.path=extra\nfile:.git/extra\tuser.name=Inc\nfile:.git/extra\tuser.email=inc@example.com\nfile:.git/extra\ta.only=1\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin",
+      "--null"
+     ],
+     "code": 0,
+     "out": "file:.git/config\u0000core.repositoryformatversion\n0\u0000file:.git/config\u0000core.filemode\ntrue\u0000file:.git/config\u0000core.bare\nfalse\u0000file:.git/config\u0000core.logallrefupdates\ntrue\u0000file:.git/config\u0000include.path\nextra\u0000file:.git/extra\u0000user.name\nInc\u0000file:.git/extra\u0000user.email\ninc@example.com\u0000file:.git/extra\u0000a.only\n1\u0000",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-regexp",
+      "^user\\."
+     ],
+     "code": 0,
+     "out": "user.name Inc\nuser.email inc@example.com\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--local",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\tinclude.path=extra\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "a.only"
+     ],
+     "code": 0,
+     "out": "1\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "two"
+     ],
+     "code": 0,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "log",
+      "-1",
+      "--format=%an <%ae> %cn <%ce>"
+     ],
+     "code": 0,
+     "out": "Inc <inc@example.com> Inc <inc@example.com>\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[include]\n\tpath = extra\n",
+    ".git/extra": "[user]\n\tname = Inc\n\temail = inc@example.com\n[a]\n\tonly = 1\n"
+   }
+  },
+  "a write goes to .git/config; the included file stays as it is": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "user.name",
+      "written"
+     ],
+     "code": 0,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--add",
+      "user.name",
+      "added"
+     ],
+     "code": 0,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "user.name"
+     ],
+     "code": 0,
+     "out": "file:.git/extra\textra\nfile:.git/config\twritten\nfile:.git/config\tadded\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "remote",
+      "add",
+      "other",
+      "/elsewhere"
+     ],
+     "code": 0,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "remote"
+     ],
+     "code": 0,
+     "out": "fork\nother\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\tinclude.path=extra\nfile:.git/extra\tuser.name=extra\nfile:.git/extra\tremote.fork.url=/nowhere\nfile:.git/config\tuser.name=written\nfile:.git/config\tuser.name=added\nfile:.git/config\tremote.other.url=/elsewhere\nfile:.git/config\tremote.other.fetch=+refs/heads/*:refs/remotes/other/*\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[include]\n\tpath = extra\n[user]\n\tname = written\n\tname = added\n[remote \"other\"]\n\turl = /elsewhere\n\tfetch = +refs/heads/*:refs/remotes/other/*\n",
+    ".git/extra": "[user]\n\tname = extra\n[remote \"fork\"]\n\turl = /nowhere\n"
+   }
+  },
+  "an included file stands in place of its directive, nested and by each form of path": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "user.name"
+     ],
+     "code": 0,
+     "out": "abs\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "user.name"
+     ],
+     "code": 0,
+     "out": "first\nextra\ndeep\nabs\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get",
+      "user.email"
+     ],
+     "code": 0,
+     "out": "file:@H@/home\thome@example.com\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "user.name"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tfirst\nfile:.git/extra\textra\nfile:.git/../deep\tdeep\nfile:@R@/abs\tabs\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\tuser.name=first\nfile:.git/config\tinclude.path=extra\nfile:.git/extra\tuser.name=extra\nfile:.git/extra\tinclude.path=../deep\nfile:.git/../deep\tuser.name=deep\nfile:.git/../deep\tuser.email=deep@example.com\nfile:.git/../deep\tinclude.path=missing\nfile:.git/extra\tinclude.path=@R@/abs\nfile:@R@/abs\tuser.name=abs\nfile:@R@/abs\ta.Sub.Sect.x=1\nfile:.git/extra\tinclude.path=~/home\nfile:@H@/home\tuser.email=home@example.com\nfile:.git/extra\ta.only=extra\nfile:.git/config\ta.after=x\nfile:.git/config\ta.after=y\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin",
+      "--null"
+     ],
+     "code": 0,
+     "out": "file:.git/config\u0000core.repositoryformatversion\n0\u0000file:.git/config\u0000core.filemode\ntrue\u0000file:.git/config\u0000core.bare\nfalse\u0000file:.git/config\u0000core.logallrefupdates\ntrue\u0000file:.git/config\u0000user.name\nfirst\u0000file:.git/config\u0000include.path\nextra\u0000file:.git/extra\u0000user.name\nextra\u0000file:.git/extra\u0000include.path\n../deep\u0000file:.git/../deep\u0000user.name\ndeep\u0000file:.git/../deep\u0000user.email\ndeep@example.com\u0000file:.git/../deep\u0000include.path\nmissing\u0000file:.git/extra\u0000include.path\n@R@/abs\u0000file:@R@/abs\u0000user.name\nabs\u0000file:@R@/abs\u0000a.Sub.Sect.x\n1\u0000file:.git/extra\u0000include.path\n~/home\u0000file:@H@/home\u0000user.email\nhome@example.com\u0000file:.git/extra\u0000a.only\nextra\u0000file:.git/config\u0000a.after\nx\u0000file:.git/config\u0000a.after\ny\u0000",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-regexp",
+      "^user\\."
+     ],
+     "code": 0,
+     "out": "user.name first\nuser.name extra\nuser.name deep\nuser.email deep@example.com\nuser.name abs\nuser.email home@example.com\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--local",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\tuser.name=first\nfile:.git/config\tinclude.path=extra\nfile:.git/config\ta.after=x\nfile:.git/config\ta.after=y\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "a.only"
+     ],
+     "code": 0,
+     "out": "extra\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "a.sub.sect.x"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "a.Sub.Sect.x"
+     ],
+     "code": 0,
+     "out": "1\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[user]\n\tname = first\n[include]\n\tpath = extra\n[a]\n\tafter = x\n\tafter = y\n",
+    ".git/extra": "[user]\n\tname = extra\n[include]\n\tpath = ../deep\n\tpath = @R@/abs\n\tpath = ~/home\n[a]\n\tonly = extra\n",
+    "deep": "[user]\n\tname = deep\n\temail = deep@example.com\n[include]\n\tpath = missing\n",
+    "abs": "[user]\n\tname = abs\n[a \"Sub.Sect\"]\n\tx = 1\n"
+   }
+  },
+  "gitdir: a pattern relative to the file it is in, and HOME": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/../.git/x\tx\nfile:.git/../.git/y\ty\nfile:@H@/yes\thome\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[include]\n\tpath = ../top\n\tpath = ~/h\n",
+    "top": "[includeIf \"gitdir:./\"]\n\tpath = .git/x\n[includeIf \"gitdir:./.git\"]\n\tpath = .git/y\n",
+    ".git/x": "[a]\n\tv = x\n",
+    ".git/y": "[a]\n\tv = y\n"
+   }
+  },
+  "gitdir: through a link to the repository, by its own name and by the target": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "link\ntarget\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[includeIf \"gitdir:@L@/\"]\n\tpath = x\n[includeIf \"gitdir:@R@/\"]\n\tpath = y\n",
+    ".git/x": "[a]\n\tv = link\n",
+    ".git/y": "[a]\n\tv = target\n"
+   }
+  },
+  "onbranch: the author of a commit on one branch and on another": {
+   "said": [
+    {
+     "line": [
+      "checkout",
+      "-b",
+      "work/a"
+     ],
+     "code": 0,
+     "out": "",
+     "err": "Switched to a new branch 'work/a'\n"
+    },
+    {
+     "line": [
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "two"
+     ],
+     "code": 0,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "log",
+      "-1",
+      "--format=%an <%ae> %cn <%ce>"
+     ],
+     "code": 0,
+     "out": "Work <work@example.com> Work <work@example.com>\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tcore.logallrefupdates=true\nfile:.git/config\tincludeif.onbranch:work/**.path=work\nfile:.git/work\tuser.name=Work\nfile:.git/work\tuser.email=work@example.com\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[includeIf \"onbranch:work/**\"]\n\tpath = work\n",
+    ".git/work": "[user]\n\tname = Work\n\temail = work@example.com\n"
+   }
+  }
+ }
+}

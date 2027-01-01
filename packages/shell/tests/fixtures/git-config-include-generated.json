@@ -1,0 +1,4247 @@
+{
+ "git": "git version 2.53.0",
+ "cases": {
+  "seed 1": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"gitdir:@R@/\"]\n\tpath = @R@/.git/a\n[k.Old]\n\tV = \"quoted # not a comment\"\n[K \"sub\"]\n\tv = x\\ty\n[includeIf \"onbranch:main\"]\n\tpath = .git/sub/b\n",
+    ".git/a": "[K \"sub\"]\n\tw = last ; comment\n[include]\n\tpath = a\n[k.Old]\n\tv = last ; comment\n",
+    ".git/sub/b": "[includeIf \"onbranch:main\"]\n\tpath = .git/sub/b\n[include]\n\tpath = sub/b\n[remote \"o\"]\n\turl = https://e.com/x\n[k]\n\tv = \n[k \"a\\\"b\"]\n\tV = \n[include]\n\tpath = sub/./b\n",
+    "c": "[includeIf \"gitdir:./\"]\n\tpath = ../../c\n[k]\n\tv = last ; comment\n[k \"a\\\"b\"]\n\tw = \n[include]\n\tpath = ../../c\n",
+    "abs": "[k \"Sub\"]\n\tv = \"quoted # not a comment\"\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = ../c\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = a\n[include]\n\tpath = .git/sub/b\n"
+   }
+  },
+  "seed 10": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tinclude.path=../../c\nfile:.git/config\tk.old.w=\nfile:.git/config\tk.a\"b.v=1\nfile:.git/config\tinclude.path=@R@/abs\nfile:@R@/abs\tincludeif.gitdir:~/.path=sub/b\nfile:@R@/abs\tincludeif.hasconfig:remote.*.url:https://e.com/**.path=nope\nfile:@R@/abs\tincludeif.onbranch:m*.path=sub/b\nfile:@R@/abs\tinclude.path=sub/b\nfile:.git/config\tinclude.path=b\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 0,
+     "out": "file:.git/config\t\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = ../../c\n[k.Old]\n\tw = \n[k \"a\\\"b\"]\n\tv = 1\n[include]\n\tpath = @R@/abs\n[include]\n\tpath = b\n",
+    "c": "[include]\n\tpath = \"su\\b/b\"\n[include]\n\tpath = a # comment\n[k]\n\tw = x\\ty\n[k \"a\\\"b\"]\n\tw = \"quoted # not a comment\"\n",
+    "abs": "[includeIf \"gitdir:~/\"]\n\tpath = \"sub/b\"\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = nope\n[includeIf \"onbranch:m*\"]\n\tpath = sub/b\n[include]\n\tpath = \"sub/b\"\n"
+   }
+  },
+  "seed 11": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/abs\nfrom\n\t@R@/abs\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/abs\nfrom\n\t@R@/abs\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/abs\nfrom\n\t@R@/abs\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/abs\nfrom\n\t@R@/abs\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/abs\nfrom\n\t@R@/abs\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = @R@/abs\n[k.Old]\n\tv = \n[include]\n\tpath = \"sub/b\"\n[include]\n\tpath = ../../c\n[include]\n\tpath = @R@/abs\n[includeIf \"onbranch:main\"]\n\tpath = \"su\\b/b\"\n",
+    ".git/sub/b": "[K \"sub\"]\n\tV = x\\ty\n[k]\n\tw = last ; comment\n[k \"a\\\"b\"]\n\tV = two words\n[k.Old]\n\tV = last ; comment\n[includeIf \"gitdir:@R@/\"]\n\tpath = sub/./b\n[include]\n\tpath = b\n",
+    "c": "[k.Old]\n\tv = last ; comment\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = \"su\\b/b\"\n[include]\n\tpath = a # comment\n",
+    "abs": "[includeIf \"gitdir:.git\"]\n\tpath = @R@/abs\n[include]\n\tpath = @R@/abs\n[includeIf \"gitdir:@R@/\"]\n\tpath = a # comment\n"
+   }
+  },
+  "seed 1133": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/../c\nfrom\n\t@R@/.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/../c\nfrom\n\t@R@/.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/../c\nfrom\n\t@R@/.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/../c\nfrom\n\t@R@/.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/../c\nfrom\n\t@R@/.git/config\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = b\n[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = ../c\n[include]\n\tpath = ~/h\n[K \"sub\"]\n\tv = two words\n[includeIf \"gitdir:.git\"]\n\tpath = @R@/.git/a\n[include]\n\tpath = \"su\\b/b\"\n",
+    ".git/a": "[k \"Sub\"]\n\tw = \"quoted # not a comment\"\n[k.Old]\n\tw = last ; comment\n[includeIf \"gitdir:**\"]\n\tpath = config\n[remote \"o\"]\n\turl = https://e.com/x\n[K \"sub\"]\n\tV = x\\ty\n[include]\n\tpath = ~/h\n",
+    ".git/sub/b": "[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = ../c\n[k]\n\tv = 1\n[remote \"o\"]\n\turl = https://e.com/x\n",
+    "c": "[includeIf \"onbranch:other\"]\n\tpath = nope\n[include]\n\tpath = sub/./b\n",
+    "abs": "[k \"Sub\"]\n\tV = \"quoted # not a comment\"\n"
+   }
+  },
+  "seed 12": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tinclude.path=@R@/.git/a\nfile:@R@/.git/a\tincludeif.onbranch:main.path=~/h\nfile:@R@/.git/a\tk.old.v=1\nfile:@R@/.git/a\tk.a\"b.v=two words\nfile:@R@/.git/a\tk.v=two words\nfile:@R@/.git/a\tinclude.path=.git/sub/b\nfile:.git/config\tincludeif.onbranch:main.path=nope\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 0,
+     "out": "two words\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = @R@/.git/a\n[includeIf \"onbranch:main\"]\n\tpath = nope\n",
+    ".git/a": "[includeIf \"onbranch:main\"]\n\tpath = ~/h\n[k.Old]\n\tV = 1\n[k \"a\\\"b\"]\n\tv = two words\n[k]\n\tv = two words\n[include]\n\tpath = .git/sub/b\n",
+    ".git/sub/b": "[includeIf \"onbranch:other\"]\n\tpath = nope\n[include]\n\tpath = \"sub/b\"\n[k.Old]\n\tw = \n[k \"a\\\"b\"]\n\tV = 1\n[k \"Sub\"]\n\tw = \n",
+    "c": "[K \"sub\"]\n\tv = \n[k \"a\\\"b\"]\n\tw = 1\n[k \"Sub\"]\n\tV = 1\n[include]\n\tpath = a\n",
+    "abs": "[k \"a\\\"b\"]\n\tw = x\\ty\n[K \"sub\"]\n\tV = \"quoted # not a comment\"\n[k.Old]\n\tv = \n[include]\n\tpath = \"su\\b/b\"\n"
+   }
+  },
+  "seed 13": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/sub/b\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/sub/b\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/sub/b\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/sub/b\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/sub/b\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[k]\n\tV = last ; comment\n[includeIf \"foo:bar\"]\n\tpath = ../c\n[include]\n\tpath = sub/./b\n[K \"sub\"]\n\tv = last ; comment\n",
+    ".git/a": "[includeIf \"gitdir:@R@/\"]\n\tpath = \"sub/b\"\n[include]\n\tpath = a # comment\n[K \"sub\"]\n\tV = two words\n[include]\n\tpath = a # comment\n",
+    ".git/sub/b": "[include]\n\tpath = @R@/.git/a\n[k.Old]\n\tw = \"quoted # not a comment\"\n[include]\n\tpath = ../.git/a\n[includeIf \"gitdir:elsewhere/\"]\n\tpath = ../.git/a\n[remote \"o\"]\n\turl = https://e.com/x\n[k \"Sub\"]\n\tw = \"quoted # not a comment\"\n",
+    "c": "[includeIf \"gitdir:~/\"]\n\tpath = \"su\\b/b\"\n"
+   }
+  },
+  "seed 14": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tincludeif.hasconfig:remote.*.url:https://e.com/**.path=su\b/b\nfile:.git/config\tk.Sub.v=x\ty\nfile:.git/config\tk.old.w=quoted # not a comment\nfile:.git/config\tk.a\"b.v=x\ty\nfile:.git/config\tinclude.path=../.git/a\nfile:.git/../.git/a\tinclude.path=su\b/b\nfile:.git/../.git/a\tincludeif.gitdir/i:**/.GIT.path=sub/./b\nfile:.git/../.git/sub/./b\tk.w=last\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 0,
+     "out": "x\ty\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tquoted # not a comment\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = \"su\\b/b\"\n[k \"Sub\"]\n\tV = x\\ty\n[k.Old]\n\tw = \"quoted # not a comment\"\n[k \"a\\\"b\"]\n\tv = x\\ty\n[include]\n\tpath = ../.git/a\n",
+    ".git/a": "[include]\n\tpath = \"su\\b/b\"\n[includeIf \"gitdir/i:**/.GIT\"]\n\tpath = sub/./b\n",
+    ".git/sub/b": "[k]\n\tw = last ; comment\n",
+    "c": "[remote \"o\"]\n\turl = https://e.com/x\n[include]\n\tpath = sub/b\n[include]\n\tpath = \"su\\b/b\"\n[k]\n\tV = 1\n[includeIf \"onbranch:main\"]\n\tpath = @R@/abs\n"
+   }
+  },
+  "seed 15": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tk.old.v=x\ty\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[k.Old]\n\tV = x\\ty\n",
+    ".git/a": "[includeIf \"gitdir:elsewhere/\"]\n\tpath = sub/b\n[include]\n\tpath = @R@/abs\n[include]\n\tpath = ../c\n[remote \"o\"]\n\turl = https://e.com/x\n[include]\n\tpath = @R@/abs\n[k]\n\tv = x\\ty\n",
+    ".git/sub/b": "[include]\n\tpath = b\n[include]\n\tpath = sub/./b\n[K \"sub\"]\n\tv = two words\n[include]\n\tpath = sub/b\n",
+    "c": "[k \"Sub\"]\n\tV = x\\ty\n[k]\n\tV = two words\n[include]\n\tpath = a # comment\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = ../c\n[include]\n\tpath = sub/./b\n",
+    "abs": "[includeIf \"gitdir:**\"]\n\tpath = ../../c\n[remote \"o\"]\n\turl = https://e.com/x\n[include]\n\tpath = ~/h\n"
+   }
+  },
+  "seed 1527": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = config\n[remote \"o\"]\n\turl = https://e.com/x\n[includeIf \"gitdir:@R@/\"]\n\tpath = a\n",
+    ".git/a": "[k.Old]\n\tw = x\\ty\n[include]\n\tpath = nope\n",
+    ".git/sub/b": "[K \"sub\"]\n\tv = two words\n[include]\n\tpath = @R@/abs\n",
+    "c": "[k.Old]\n\tV = \n[k \"a\\\"b\"]\n\tV = x\\ty\n[K \"sub\"]\n\tv = x\\ty\n[k \"Sub\"]\n\tV = \"quoted # not a comment\"\n",
+    "abs": "[k \"a\\\"b\"]\n\tv = \n"
+   }
+  },
+  "seed 16": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tk.a\"b.v=quoted # not a comment\nfile:.git/config\tinclude.path=sub/b\nfile:.git/sub/b\tk.Sub.v=\nfile:.git/sub/b\tincludeif.gitdir:elsewhere/.path=a\nfile:.git/sub/b\tincludeif.gitdir:@R@/.path=@R@/abs\nfile:@R@/abs\tinclude.path=sub/./b\nfile:.git/sub/b\tk.w=quoted # not a comment\nfile:.git/sub/b\tk.v=\nfile:.git/sub/b\tk.Sub.v=x\ty\nfile:.git/config\tk.sub.v=last\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 0,
+     "out": "\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 0,
+     "out": "\nx\ty\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 0,
+     "out": "last\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[k \"a\\\"b\"]\n\tv = \"quoted # not a comment\"\n[include]\n\tpath = \"sub/b\"\n[K \"sub\"]\n\tV = last ; comment\n",
+    ".git/a": "[include]\n\tpath = nope\n[include]\n\tpath = b\n[includeIf \"gitdir:./\"]\n\tpath = ../c\n",
+    ".git/sub/b": "[k \"Sub\"]\n\tv = \n[includeIf \"gitdir:elsewhere/\"]\n\tpath = a\n[includeIf \"gitdir:@R@/\"]\n\tpath = @R@/abs\n[k]\n\tw = \"quoted # not a comment\"\n[k]\n\tV = \n[k \"Sub\"]\n\tV = x\\ty\n",
+    "c": "[k.Old]\n\tV = 1\n",
+    "abs": "[include]\n\tpath = sub/./b\n"
+   }
+  },
+  "seed 17": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tincludeif.gitdir/i:**/.GIT.path=b\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"gitdir/i:**/.GIT\"]\n\tpath = b\n",
+    ".git/a": "[include]\n\tpath = config\n[k.Old]\n\tv = \"quoted # not a comment\"\n[remote \"o\"]\n\turl = https://e.com/x\n[include]\n\tpath = \"su\\b/b\"\n[k \"Sub\"]\n\tV = \"quoted # not a comment\"\n",
+    ".git/sub/b": "[k.Old]\n\tw = last ; comment\n",
+    "c": "[includeIf \"gitdir/i:**/.GIT\"]\n\tpath = ../c\n[remote \"o\"]\n\turl = https://e.com/x\n",
+    "abs": "[includeIf \"gitdir:.git\"]\n\tpath = sub/./b\n"
+   }
+  },
+  "seed 1756": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/../.git/../.git/../.git/../.git/../.git/../.git/a\nfrom\n\t.git/../.git/../.git/../.git/../.git/../.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/../.git/../.git/../.git/../.git/../.git/../.git/a\nfrom\n\t.git/../.git/../.git/../.git/../.git/../.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/../.git/../.git/../.git/../.git/../.git/../.git/a\nfrom\n\t.git/../.git/../.git/../.git/../.git/../.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/../.git/../.git/../.git/../.git/../.git/../.git/a\nfrom\n\t.git/../.git/../.git/../.git/../.git/../.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/../.git/../.git/../.git/../.git/../.git/../.git/a\nfrom\n\t.git/../.git/../.git/../.git/../.git/../.git/config\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = b\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = ../.git/a\n[remote \"o\"]\n\turl = https://e.com/x\n[k \"Sub\"]\n\tv = 1\n",
+    ".git/a": "[include]\n\tpath = config\n[include]\n\tpath = \"su\\b/b\"\n[K \"sub\"]\n\tV = \n[includeIf \"foo:bar\"]\n\tpath = b\n[K \"sub\"]\n\tv = 1\n[K \"sub\"]\n\tv = two words\n",
+    ".git/sub/b": "[k \"a\\\"b\"]\n\tV = two words\n[k \"a\\\"b\"]\n\tv = x\\ty\n[include]\n\tpath = @R@/.git/a\n[includeIf \"gitdir:**\"]\n\tpath = ~/h\n[K \"sub\"]\n\tV = two words\n[K \"sub\"]\n\tw = x\\ty\n",
+    "c": "[includeIf \"foo:bar\"]\n\tpath = \"sub/b\"\n[k \"Sub\"]\n\tw = 1\n[k \"Sub\"]\n\tw = \n[k]\n\tv = two words\n[k]\n\tV = two words\n[K \"sub\"]\n\tw = 1\n",
+    "abs": "[include]\n\tpath = ../c\n[include]\n\tpath = a # comment\n[k]\n\tV = last ; comment\n[k.Old]\n\tV = x\\ty\n"
+   }
+  },
+  "seed 18": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/abs\nfrom\n\t.git/sub/b\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/abs\nfrom\n\t.git/sub/b\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/abs\nfrom\n\t.git/sub/b\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/abs\nfrom\n\t.git/sub/b\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/abs\nfrom\n\t.git/sub/b\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[k.Old]\n\tw = last ; comment\n[include]\n\tpath = \"sub/b\"\n[K \"sub\"]\n\tw = \"quoted # not a comment\"\n[remote \"o\"]\n\turl = https://e.com/x\n[include]\n\tpath = @R@/abs\n",
+    ".git/a": "[k \"a\\\"b\"]\n\tv = \"quoted # not a comment\"\n[include]\n\tpath = a # comment\n[k.Old]\n\tv = 1\n[K \"sub\"]\n\tv = 1\n",
+    ".git/sub/b": "[include]\n\tpath = @R@/abs\n[includeIf \"gitdir:@R@/\"]\n\tpath = b\n[k \"Sub\"]\n\tw = last ; comment\n[include]\n\tpath = b\n[includeIf \"gitdir:@R@/\"]\n\tpath = sub/b\n[includeIf \"gitdir:./\"]\n\tpath = config\n",
+    "c": "[includeIf \"gitdir:.git\"]\n\tpath = config\n[remote \"o\"]\n\turl = https://e.com/x\n",
+    "abs": "[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = a\n"
+   }
+  },
+  "seed 19": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t.git/../c\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t.git/../c\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t.git/../c\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t.git/../c\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t.git/../c\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = ../c\n[k \"Sub\"]\n\tV = \"quoted # not a comment\"\n[include]\n\tpath = b\n[includeIf \"gitdir/i:**/.GIT\"]\n\tpath = config\n[K \"sub\"]\n\tv = \"quoted # not a comment\"\n[include]\n\tpath = @R@/.git/a\n",
+    ".git/a": "[K \"sub\"]\n\tv = 1\n[include]\n\tpath = \"su\\b/b\"\n[include]\n\tpath = nope\n[K \"sub\"]\n\tv = two words\n",
+    ".git/sub/b": "[includeIf \"gitdir:.git\"]\n\tpath = ../.git/a\n[include]\n\tpath = a\n[k \"a\\\"b\"]\n\tw = last ; comment\n[k.Old]\n\tv = x\\ty\n[k \"a\\\"b\"]\n\tw = \"quoted # not a comment\"\n[include]\n\tpath = a\n",
+    "c": "[K \"sub\"]\n\tV = x\\ty\n[k]\n\tw = two words\n[include]\n\tpath = @R@/.git/a\n[includeIf \"gitdir:.git\"]\n\tpath = ../c\n",
+    "abs": "[k.Old]\n\tv = x\\ty\n[include]\n\tpath = @R@/abs\n[include]\n\tpath = ../.git/a\n"
+   }
+  },
+  "seed 2": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tincludeif.onbranch:other.path=@R@/.git/a\nfile:.git/config\tk.Sub.v=quoted # not a comment\nfile:.git/config\tinclude.path=../../c\nfile:.git/config\tk.sub.v=quoted # not a comment\nfile:.git/config\tinclude.path=@R@/abs\nfile:@R@/abs\tk.a\"b.v=two words\nfile:@R@/abs\tk.Sub.v=x\ty\nfile:@R@/abs\tincludeif.gitdir:./.path=sub/b\nfile:@R@/abs\tincludeif.gitdir:.git.path=b\nfile:@R@/abs\tk.old.v=x\ty\nfile:.git/config\tinclude.path=sub/./b\nfile:.git/sub/./b\tk.sub.v=two words\nfile:.git/sub/./b\tk.sub.v=\nfile:.git/sub/./b\tk.a\"b.v=quoted # not a comment\nfile:.git/sub/./b\tinclude.path=sub/./b\nfile:.git/sub/./b\tincludeif.gitdir:.git.path=config\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 0,
+     "out": "quoted # not a comment\nx\ty\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 0,
+     "out": "\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"onbranch:other\"]\n\tpath = @R@/.git/a\n[k \"Sub\"]\n\tV = \"quoted # not a comment\"\n[include]\n\tpath = ../../c\n[K \"sub\"]\n\tV = \"quoted # not a comment\"\n[include]\n\tpath = @R@/abs\n[include]\n\tpath = sub/./b\n",
+    ".git/a": "[K \"sub\"]\n\tv = \"quoted # not a comment\"\n[K \"sub\"]\n\tw = two words\n[includeIf \"gitdir:./\"]\n\tpath = .git/sub/b\n[includeIf \"gitdir:elsewhere/\"]\n\tpath = config\n",
+    ".git/sub/b": "[K \"sub\"]\n\tv = two words\n[K \"sub\"]\n\tv = \n[k \"a\\\"b\"]\n\tV = \"quoted # not a comment\"\n[include]\n\tpath = sub/./b\n[includeIf \"gitdir:.git\"]\n\tpath = config\n",
+    "c": "[includeIf \"gitdir:elsewhere/\"]\n\tpath = nope\n[k.Old]\n\tw = 1\n[k \"Sub\"]\n\tV = two words\n[includeIf \"gitdir:.git\"]\n\tpath = .git/sub/b\n[include]\n\tpath = ~/h\n",
+    "abs": "[k \"a\\\"b\"]\n\tV = two words\n[k \"Sub\"]\n\tv = x\\ty\n[includeIf \"gitdir:./\"]\n\tpath = sub/b\n[includeIf \"gitdir:.git\"]\n\tpath = b\n[k.Old]\n\tV = x\\ty\n"
+   }
+  },
+  "seed 20": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tincludeif.hasconfig:remote.*.url:nothing.path=@R@/.git/a\nfile:.git/config\tk.w=two words\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = @R@/.git/a\n[k]\n\tw = two words\n",
+    ".git/a": "[k \"a\\\"b\"]\n\tV = 1\n",
+    ".git/sub/b": "[include]\n\tpath = @R@/abs\n",
+    "c": "[include]\n\tpath = sub/./b\n[k \"a\\\"b\"]\n\tw = x\\ty\n[includeIf \"gitdir:~/\"]\n\tpath = config\n[K \"sub\"]\n\tw = 1\n[remote \"o\"]\n\turl = https://e.com/x\n",
+    "abs": "[include]\n\tpath = ../../c\n"
+   }
+  },
+  "seed 21": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tinclude.path=.git/sub/b\nfile:.git/config\tk.sub.v=x\ty\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 0,
+     "out": "x\ty\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = .git/sub/b\n[K \"sub\"]\n\tv = x\\ty\n",
+    ".git/a": "[includeIf \"gitdir:**\"]\n\tpath = ../c\n[include]\n\tpath = ~/h\n",
+    ".git/sub/b": "[includeIf \"foo:bar\"]\n\tpath = b\n[include]\n\tpath = @R@/abs\n[k \"a\\\"b\"]\n\tw = last ; comment\n[include]\n\tpath = sub/./b\n",
+    "c": "[k \"a\\\"b\"]\n\tv = \n[k \"a\\\"b\"]\n\tw = 1\n[includeIf \"onbranch:main\"]\n\tpath = config\n[includeIf \"onbranch:main\"]\n\tpath = \"sub/b\"\n[k.Old]\n\tv = \n[include]\n\tpath = ~/h\n"
+   }
+  },
+  "seed 217": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[K \"sub\"]\n\tw = 1\n[includeIf \"onbranch:other\"]\n\tpath = sub/./b\n[include]\n\tpath = ../c\n[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = @R@/.git/a\n[k.Old]\n\tV = last ; comment\n",
+    ".git/a": "[includeIf \"gitdir:.git\"]\n\tpath = @R@/.git/a\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = \"su\\b/b\"\n[remote \"o\"]\n\turl = https://e.com/x\n[includeIf \"foo:bar\"]\n\tpath = sub/./b\n[include]\n\tpath = \"sub/b\"\n",
+    ".git/sub/b": "[includeIf \"onbranch:main\"]\n\tpath = ../.git/a\n[k \"Sub\"]\n\tv = last ; comment\n[includeIf \"gitdir:elsewhere/\"]\n\tpath = \"sub/b\"\n[k]\n\tV = x\\ty\n[k \"a\\\"b\"]\n\tw = 1\n[includeIf \"gitdir:elsewhere/\"]\n\tpath = a # comment\n",
+    "c": "[includeIf \"onbranch:feat/\"]\n\tpath = ../c\n",
+    "abs": "[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = \"su\\b/b\"\n[include]\n\tpath = @R@/.git/a\n[k \"Sub\"]\n\tv = two words\n[k.Old]\n\tw = \"quoted # not a comment\"\n[includeIf \"gitdir:~/\"]\n\tpath = \"sub/b\"\n"
+   }
+  },
+  "seed 22": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tk.sub.w=\nfile:.git/config\tinclude.path=b\nfile:.git/config\tk.old.w=quoted # not a comment\nfile:.git/config\tincludeif.onbranch:m*.path=sub/./b\nfile:.git/config\tinclude.path=../c\nfile:.git/../c\tinclude.path=a\nfile:.git/../c\tk.a\"b.w=1\nfile:.git/../c\tk.a\"b.w=two words\nfile:.git/../c\tinclude.path=.git/sub/b\nfile:.git/../c\tk.Sub.w=two words\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tquoted # not a comment\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[K \"sub\"]\n\tw = \n[include]\n\tpath = b\n[k.Old]\n\tw = \"quoted # not a comment\"\n[includeIf \"onbranch:m*\"]\n\tpath = sub/./b\n[include]\n\tpath = ../c\n",
+    "c": "[include]\n\tpath = a\n[k \"a\\\"b\"]\n\tw = 1\n[k \"a\\\"b\"]\n\tw = two words\n[include]\n\tpath = .git/sub/b\n[k \"Sub\"]\n\tw = two words\n",
+    "abs": "[remote \"o\"]\n\turl = https://e.com/x\n[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = ../c\n[include]\n\tpath = @R@/abs\n"
+   }
+  },
+  "seed 23": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tk.a\"b.v=two words\nfile:.git/config\tinclude.path=sub/./b\nfile:.git/sub/./b\tk.w=last\nfile:.git/sub/./b\tincludeif.onbranch:m*.path=sub/b\nfile:.git/sub/./b\tincludeif.gitdir:elsewhere/.path=@R@/abs\nfile:.git/config\tremote.o.url=https://e.com/x\nfile:.git/config\tinclude.path=@R@/.git/a\nfile:@R@/.git/a\tk.old.v=last\nfile:@R@/.git/a\tk.w=two words\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[k \"a\\\"b\"]\n\tv = two words\n[include]\n\tpath = sub/./b\n[remote \"o\"]\n\turl = https://e.com/x\n[include]\n\tpath = @R@/.git/a\n",
+    ".git/a": "[k.Old]\n\tv = last ; comment\n[k]\n\tw = two words\n",
+    ".git/sub/b": "[k]\n\tw = last ; comment\n[includeIf \"onbranch:m*\"]\n\tpath = \"sub/b\"\n[includeIf \"gitdir:elsewhere/\"]\n\tpath = @R@/abs\n",
+    "c": "[includeIf \"onbranch:m*\"]\n\tpath = \"sub/b\"\n[include]\n\tpath = ~/h\n[include]\n\tpath = @R@/abs\n",
+    "abs": "[k \"a\\\"b\"]\n\tV = last ; comment\n[includeIf \"onbranch:main\"]\n\tpath = @R@/abs\n[includeIf \"gitdir:~/\"]\n\tpath = a\n[include]\n\tpath = sub/./b\n[include]\n\tpath = .git/sub/b\n"
+   }
+  },
+  "seed 24": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[remote \"o\"]\n\turl = https://e.com/x\n[include]\n\tpath = ../../c\n[remote \"o\"]\n\turl = https://e.com/x\n[K \"sub\"]\n\tV = \"quoted # not a comment\"\n[include]\n\tpath = config\n[includeIf \"gitdir:**\"]\n\tpath = ../c\n",
+    ".git/a": "[k]\n\tv = \n[include]\n\tpath = ../../c\n[k]\n\tw = \n[k.Old]\n\tV = \n",
+    ".git/sub/b": "[include]\n\tpath = nope\n[includeIf \"onbranch:main\"]\n\tpath = @R@/abs\n",
+    "c": "[k \"Sub\"]\n\tw = \n[includeIf \"onbranch:m*\"]\n\tpath = \"sub/b\"\n[include]\n\tpath = config\n",
+    "abs": "[remote \"o\"]\n\turl = https://e.com/x\n[includeIf \"gitdir:.git\"]\n\tpath = b\n[k \"a\\\"b\"]\n\tw = \"quoted # not a comment\"\n[include]\n\tpath = ../.git/a\n"
+   }
+  },
+  "seed 25": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/abs\nfrom\n\t@R@/.git/../.git/../.git/../.git/../.git/../.git/../.git/../.git/../.git/../.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/abs\nfrom\n\t@R@/.git/../.git/../.git/../.git/../.git/../.git/../.git/../.git/../.git/../.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/abs\nfrom\n\t@R@/.git/../.git/../.git/../.git/../.git/../.git/../.git/../.git/../.git/../.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/abs\nfrom\n\t@R@/.git/../.git/../.git/../.git/../.git/../.git/../.git/../.git/../.git/../.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/abs\nfrom\n\t@R@/.git/../.git/../.git/../.git/../.git/../.git/../.git/../.git/../.git/../.git/a\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[K \"sub\"]\n\tV = x\\ty\n[include]\n\tpath = @R@/.git/a\n",
+    ".git/a": "[include]\n\tpath = @R@/abs\n[k \"Sub\"]\n\tv = two words\n[include]\n\tpath = ../.git/a\n[include]\n\tpath = sub/./b\n[K \"sub\"]\n\tw = x\\ty\n",
+    ".git/sub/b": "[includeIf \"gitdir:elsewhere/\"]\n\tpath = \"su\\b/b\"\n[k \"Sub\"]\n\tw = last ; comment\n",
+    "c": "[remote \"o\"]\n\turl = https://e.com/x\n",
+    "abs": "[include]\n\tpath = sub/b\n"
+   }
+  },
+  "seed 26": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: remote URLs cannot be configured in file directly or indirectly included by includeIf.hasconfig:remote.*.url\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: remote URLs cannot be configured in file directly or indirectly included by includeIf.hasconfig:remote.*.url\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: remote URLs cannot be configured in file directly or indirectly included by includeIf.hasconfig:remote.*.url\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: remote URLs cannot be configured in file directly or indirectly included by includeIf.hasconfig:remote.*.url\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: remote URLs cannot be configured in file directly or indirectly included by includeIf.hasconfig:remote.*.url\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"foo:bar\"]\n\tpath = sub/b\n[k]\n\tv = 1\n[include]\n\tpath = ../c\n[k]\n\tV = 1\n[includeIf \"gitdir:elsewhere/\"]\n\tpath = \"su\\b/b\"\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = a\n",
+    ".git/a": "[remote \"o\"]\n\turl = https://e.com/x\n",
+    ".git/sub/b": "[includeIf \"gitdir:./\"]\n\tpath = ../.git/a\n[include]\n\tpath = sub/./b\n[include]\n\tpath = ../../c\n[k.Old]\n\tw = x\\ty\n[k \"Sub\"]\n\tw = x\\ty\n",
+    "c": "[k \"a\\\"b\"]\n\tv = \"quoted # not a comment\"\n[includeIf \"onbranch:feat/\"]\n\tpath = \"sub/b\"\n[K \"sub\"]\n\tv = x\\ty\n[include]\n\tpath = ~/h\n",
+    "abs": "[k]\n\tw = two words\n"
+   }
+  },
+  "seed 27": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tremote.o.url=https://e.com/x\nfile:.git/config\tk.old.v=x\ty\nfile:.git/config\tinclude.path=nope\nfile:.git/config\tk.a\"b.v=x\ty\nfile:.git/config\tincludeif.onbranch:feat/.path=~/h\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[remote \"o\"]\n\turl = https://e.com/x\n[k.Old]\n\tV = x\\ty\n[include]\n\tpath = nope\n[k \"a\\\"b\"]\n\tv = x\\ty\n[includeIf \"onbranch:feat/\"]\n\tpath = ~/h\n",
+    ".git/sub/b": "[includeIf \"gitdir:.git\"]\n\tpath = ../c\n[include]\n\tpath = a\n[include]\n\tpath = a # comment\n[include]\n\tpath = ../c\n",
+    "c": "[k \"a\\\"b\"]\n\tv = \"quoted # not a comment\"\n[include]\n\tpath = \"su\\b/b\"\n[include]\n\tpath = sub/./b\n[k \"a\\\"b\"]\n\tw = two words\n",
+    "abs": "[includeIf \"gitdir:./\"]\n\tpath = \"su\\b/b\"\n[includeIf \"gitdir:**\"]\n\tpath = b\n[k]\n\tw = two words\n[k.Old]\n\tV = \n[includeIf \"gitdir:./\"]\n\tpath = .git/sub/b\n[remote \"o\"]\n\turl = https://e.com/x\n"
+   }
+  },
+  "seed 28": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tincludeif.gitdir:@R@/.path=~/h\nfile:.git/config\tincludeif.gitdir:./.path=~/h\nfile:.git/config\tincludeif.gitdir:elsewhere/.path=../.git/a\nfile:.git/config\tinclude.path=../c\nfile:.git/../c\tincludeif.onbranch:main.path=../../c\nfile:.git/../c\tinclude.path=su\b/b\nfile:.git/../c\tremote.o.url=https://e.com/x\nfile:.git/../c\tincludeif.gitdir/i:**/.GIT.path=a\nfile:.git/../c\tinclude.path=a\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"gitdir:@R@/\"]\n\tpath = ~/h\n[includeIf \"gitdir:./\"]\n\tpath = ~/h\n[includeIf \"gitdir:elsewhere/\"]\n\tpath = ../.git/a\n[include]\n\tpath = ../c\n",
+    ".git/sub/b": "[includeIf \"gitdir:.git\"]\n\tpath = ../.git/a\n[k \"a\\\"b\"]\n\tV = 1\n",
+    "c": "[includeIf \"onbranch:main\"]\n\tpath = ../../c\n[include]\n\tpath = \"su\\b/b\"\n[remote \"o\"]\n\turl = https://e.com/x\n[includeIf \"gitdir/i:**/.GIT\"]\n\tpath = a\n[include]\n\tpath = a\n",
+    "abs": "[k \"a\\\"b\"]\n\tV = \"quoted # not a comment\"\n[k.Old]\n\tv = two words\n"
+   }
+  },
+  "seed 289": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[k \"a\\\"b\"]\n\tv = 1\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = config\n[remote \"o\"]\n\turl = https://e.com/x\n[k.Old]\n\tw = \"quoted # not a comment\"\n[include]\n\tpath = \"su\\b/b\"\n[include]\n\tpath = a\n",
+    ".git/a": "[includeIf \"onbranch:other\"]\n\tpath = ../c\n[include]\n\tpath = ../../c\n[includeIf \"foo:bar\"]\n\tpath = @R@/abs\n[include]\n\tpath = a # comment\n[include]\n\tpath = .git/sub/b\n[includeIf \"gitdir:.git\"]\n\tpath = ../../c\n",
+    ".git/sub/b": "[k \"Sub\"]\n\tw = x\\ty\n[k \"a\\\"b\"]\n\tv = x\\ty\n[includeIf \"gitdir:@R@/\"]\n\tpath = \"sub/b\"\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = ../.git/a\n",
+    "c": "[include]\n\tpath = sub/b\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = \"sub/b\"\n[includeIf \"foo:bar\"]\n\tpath = ../.git/a\n[include]\n\tpath = sub/./b\n[includeIf \"gitdir/i:**/.GIT\"]\n\tpath = b\n",
+    "abs": "[remote \"o\"]\n\turl = https://e.com/x\n[K \"sub\"]\n\tV = last ; comment\n[k \"Sub\"]\n\tw = \n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = \"su\\b/b\"\n[remote \"o\"]\n\turl = https://e.com/x\n"
+   }
+  },
+  "seed 29": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tk.old.v=1\nfile:.git/config\tinclude.path=../.git/a\nfile:.git/../.git/a\tincludeif.gitdir:~/.path=nope\nfile:.git/../.git/a\tk.old.v=x\ty\nfile:.git/../.git/a\tk.v=1\nfile:.git/../.git/a\tinclude.path=sub/b\nfile:.git/../.git/sub/b\tk.old.v=last\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 0,
+     "out": "1\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[k.Old]\n\tv = 1\n[include]\n\tpath = ../.git/a\n",
+    ".git/a": "[includeIf \"gitdir:~/\"]\n\tpath = nope\n[k.Old]\n\tV = x\\ty\n[k]\n\tV = 1\n[include]\n\tpath = sub/b\n",
+    ".git/sub/b": "[k.Old]\n\tv = last ; comment\n",
+    "abs": "[includeIf \"gitdir:**\"]\n\tpath = sub/b\n[include]\n\tpath = @R@/abs\n"
+   }
+  },
+  "seed 3": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tincludeif.gitdir:~/.path=nope\nfile:.git/config\tinclude.path=a\nfile:.git/a\tincludeif.onbranch:feat/.path=config\n",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/a\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/a\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/a\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/a\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/a\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"gitdir:~/\"]\n\tpath = nope\n[include]\n\tpath = a\n",
+    ".git/a": "[includeIf \"onbranch:feat/\"]\n\tpath = config\n[remote \"o\"]\n\turl = https://e.com/x\n[includeIf \"onbranch:feat/\"]\n\tpath = \"su\\b/b\"\n[includeIf \"gitdir:elsewhere/\"]\n\tpath = nope\n[K \"sub\"]\n\tv = \"quoted # not a comment\"\n",
+    ".git/sub/b": "[includeIf \"onbranch:other\"]\n\tpath = ../c\n[k.Old]\n\tV = \n[k]\n\tV = last ; comment\n[remote \"o\"]\n\turl = https://e.com/x\n[k]\n\tw = x\\ty\n",
+    "c": "[k \"a\\\"b\"]\n\tV = \"quoted # not a comment\"\n[K \"sub\"]\n\tV = \n",
+    "abs": "[k \"a\\\"b\"]\n\tv = \"quoted # not a comment\"\n[k \"Sub\"]\n\tw = \"quoted # not a comment\"\n[K \"sub\"]\n\tV = last ; comment\n[k \"Sub\"]\n\tw = 1\n[includeIf \"gitdir:elsewhere/\"]\n\tpath = ../../c\n"
+   }
+  },
+  "seed 30": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = nope\n[includeIf \"gitdir:.git\"]\n\tpath = config\n",
+    ".git/a": "[K \"sub\"]\n\tw = last ; comment\n[include]\n\tpath = @R@/.git/a\n[includeIf \"gitdir:./\"]\n\tpath = b\n[k]\n\tv = two words\n[includeIf \"gitdir:.git\"]\n\tpath = config\n",
+    ".git/sub/b": "[include]\n\tpath = a # comment\n",
+    "c": "[include]\n\tpath = @R@/abs\n[includeIf \"onbranch:m*\"]\n\tpath = b\n",
+    "abs": "[includeIf \"gitdir:@R@/\"]\n\tpath = ../.git/a\n[include]\n\tpath = \"sub/b\"\n"
+   }
+  },
+  "seed 31": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@H@/h\nfrom\n\t@H@/h\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@H@/h\nfrom\n\t@H@/h\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@H@/h\nfrom\n\t@H@/h\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@H@/h\nfrom\n\t@H@/h\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@H@/h\nfrom\n\t@H@/h\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = \"su\\b/b\"\n[include]\n\tpath = ../.git/a\n[K \"sub\"]\n\tV = \"quoted # not a comment\"\n[includeIf \"gitdir:elsewhere/\"]\n\tpath = ~/h\n[include]\n\tpath = @R@/abs\n",
+    ".git/a": "[include]\n\tpath = ~/h\n",
+    ".git/sub/b": "[k.Old]\n\tv = last ; comment\n[k]\n\tv = 1\n[k \"a\\\"b\"]\n\tv = x\\ty\n",
+    "c": "[include]\n\tpath = @R@/.git/a\n[includeIf \"gitdir:./\"]\n\tpath = .git/sub/b\n[k \"a\\\"b\"]\n\tV = 1\n[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = @R@/.git/a\n",
+    "abs": "[includeIf \"gitdir:@R@/\"]\n\tpath = .git/sub/b\n[k \"Sub\"]\n\tw = x\\ty\n"
+   }
+  },
+  "seed 32": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"gitdir:**\"]\n\tpath = sub/b\n[k.Old]\n\tV = 1\n[k.Old]\n\tw = last ; comment\n[k \"Sub\"]\n\tV = two words\n[include]\n\tpath = ../c\n[k \"Sub\"]\n\tv = \"quoted # not a comment\"\n",
+    ".git/a": "[include]\n\tpath = a\n[remote \"o\"]\n\turl = https://e.com/x\n[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = ~/h\n",
+    ".git/sub/b": "[includeIf \"gitdir:elsewhere/\"]\n\tpath = ../.git/a\n[include]\n\tpath = ../.git/a\n[include]\n\tpath = @R@/.git/a\n[k \"Sub\"]\n\tV = two words\n",
+    "c": "[K \"sub\"]\n\tV = last ; comment\n[k.Old]\n\tV = x\\ty\n",
+    "abs": "[remote \"o\"]\n\turl = https://e.com/x\n"
+   }
+  },
+  "seed 33": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tincludeif.gitdir:.git.path=@R@/abs\nfile:@R@/abs\tinclude.path=b\nfile:.git/config\tincludeif.gitdir:~/.path=sub/b\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"gitdir:.git\"]\n\tpath = @R@/abs\n[includeIf \"gitdir:~/\"]\n\tpath = sub/b\n",
+    ".git/a": "[include]\n\tpath = a # comment\n[includeIf \"gitdir:**\"]\n\tpath = \"su\\b/b\"\n",
+    "c": "[k \"a\\\"b\"]\n\tv = \n[k \"a\\\"b\"]\n\tv = \"quoted # not a comment\"\n[k \"Sub\"]\n\tv = \n[K \"sub\"]\n\tV = 1\n[includeIf \"gitdir:elsewhere/\"]\n\tpath = ../../c\n[k \"a\\\"b\"]\n\tw = x\\ty\n",
+    "abs": "[include]\n\tpath = b\n"
+   }
+  },
+  "seed 34": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tk.w=x\ty\nfile:.git/config\tinclude.path=a\nfile:.git/a\tk.v=quoted # not a comment\nfile:.git/a\tk.a\"b.v=quoted # not a comment\nfile:.git/a\tk.Sub.w=\nfile:.git/a\tk.w=1\nfile:.git/a\tk.sub.v=last\nfile:.git/a\tk.a\"b.v=x\ty\nfile:.git/config\tk.old.v=two words\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 0,
+     "out": "quoted # not a comment\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 0,
+     "out": "last\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[k]\n\tw = x\\ty\n[include]\n\tpath = a\n[k.Old]\n\tv = two words\n",
+    ".git/a": "[k]\n\tV = \"quoted # not a comment\"\n[k \"a\\\"b\"]\n\tv = \"quoted # not a comment\"\n[k \"Sub\"]\n\tw = \n[k]\n\tw = 1\n[K \"sub\"]\n\tv = last ; comment\n[k \"a\\\"b\"]\n\tV = x\\ty\n",
+    ".git/sub/b": "[include]\n\tpath = \"su\\b/b\"\n[include]\n\tpath = nope\n[remote \"o\"]\n\turl = https://e.com/x\n[includeIf \"onbranch:feat/\"]\n\tpath = .git/sub/b\n[includeIf \"gitdir:~/\"]\n\tpath = .git/sub/b\n",
+    "c": "[remote \"o\"]\n\turl = https://e.com/x\n[includeIf \"gitdir:./\"]\n\tpath = a # comment\n[k \"Sub\"]\n\tw = two words\n",
+    "abs": "[includeIf \"onbranch:m*\"]\n\tpath = sub/b\n"
+   }
+  },
+  "seed 35": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tincludeif.onbranch:main.path=b\nfile:.git/config\tremote.o.url=https://e.com/x\nfile:.git/config\tinclude.path=~/h\nfile:@H@/h\tinclude.path=a\nfile:@H@/h\tincludeif.onbranch:m*.path=config\nfile:@H@/h\tk.Sub.v=last\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 0,
+     "out": "last\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"onbranch:main\"]\n\tpath = b\n[remote \"o\"]\n\turl = https://e.com/x\n[include]\n\tpath = ~/h\n",
+    ".git/a": "[include]\n\tpath = nope\n[remote \"o\"]\n\turl = https://e.com/x\n[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = ../.git/a\n[k \"Sub\"]\n\tv = \"quoted # not a comment\"\n[includeIf \"foo:bar\"]\n\tpath = ../../c\n",
+    "c": "[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = ../.git/a\n[includeIf \"gitdir:**\"]\n\tpath = ../.git/a\n[k.Old]\n\tw = \n[include]\n\tpath = ../../c\n",
+    "abs": "[include]\n\tpath = \"sub/b\"\n[K \"sub\"]\n\tw = x\\ty\n[includeIf \"gitdir:.git\"]\n\tpath = ~/h\n[include]\n\tpath = ~/h\n[k \"Sub\"]\n\tV = \n[k.Old]\n\tV = last ; comment\n"
+   }
+  },
+  "seed 36": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tk.a\"b.v=1\nfile:.git/config\tinclude.path=../.git/a\nfile:.git/../.git/a\tk.w=last\nfile:.git/../.git/a\tinclude.path=.git/sub/b\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[k \"a\\\"b\"]\n\tv = 1\n[include]\n\tpath = ../.git/a\n",
+    ".git/a": "[k]\n\tw = last ; comment\n[include]\n\tpath = .git/sub/b\n",
+    ".git/sub/b": "[include]\n\tpath = @R@/.git/a\n[include]\n\tpath = sub/./b\n[includeIf \"gitdir:.git\"]\n\tpath = b\n[k \"Sub\"]\n\tV = \n[k \"a\\\"b\"]\n\tV = two words\n[K \"sub\"]\n\tw = last ; comment\n",
+    "c": "[k \"Sub\"]\n\tV = \n[include]\n\tpath = sub/b\n",
+    "abs": "[K \"sub\"]\n\tv = two words\n"
+   }
+  },
+  "seed 37": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"gitdir:elsewhere/\"]\n\tpath = b\n[includeIf \"gitdir:@R@/\"]\n\tpath = config\n[includeIf \"onbranch:main\"]\n\tpath = @R@/.git/a\n[includeIf \"gitdir:**\"]\n\tpath = .git/sub/b\n[k \"a\\\"b\"]\n\tV = last ; comment\n[k \"a\\\"b\"]\n\tv = x\\ty\n",
+    ".git/a": "[include]\n\tpath = @R@/.git/a\n",
+    ".git/sub/b": "[k \"Sub\"]\n\tV = x\\ty\n[k \"a\\\"b\"]\n\tw = last ; comment\n[k \"Sub\"]\n\tV = last ; comment\n[k]\n\tV = two words\n[remote \"o\"]\n\turl = https://e.com/x\n",
+    "c": "[k.Old]\n\tv = two words\n[k \"a\\\"b\"]\n\tw = last ; comment\n[includeIf \"gitdir:@R@/\"]\n\tpath = a\n"
+   }
+  },
+  "seed 38": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tk.a\"b.w=quoted # not a comment\nfile:.git/config\tincludeif.onbranch:feat/.path=config\n",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[k \"a\\\"b\"]\n\tw = \"quoted # not a comment\"\n[includeIf \"onbranch:feat/\"]\n\tpath = config\n[includeIf \"onbranch:feat/\"]\n\tpath = .git/sub/b\n[includeIf \"gitdir:./\"]\n\tpath = ~/h\n[includeIf \"gitdir:**\"]\n\tpath = @R@/abs\n[includeIf \"onbranch:feat/\"]\n\tpath = \"sub/b\"\n",
+    ".git/a": "[k \"a\\\"b\"]\n\tw = last ; comment\n[includeIf \"foo:bar\"]\n\tpath = ../.git/a\n[K \"sub\"]\n\tv = last ; comment\n[includeIf \"gitdir:.git\"]\n\tpath = ../.git/a\n",
+    "abs": "[include]\n\tpath = a\n[remote \"o\"]\n\turl = https://e.com/x\n[k]\n\tV = two words\n[K \"sub\"]\n\tw = last ; comment\n"
+   }
+  },
+  "seed 39": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tk.v=\nfile:.git/config\tremote.o.url=https://e.com/x\nfile:.git/config\tk.sub.v=\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 0,
+     "out": "\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 0,
+     "out": "\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[k]\n\tV = \n[remote \"o\"]\n\turl = https://e.com/x\n[K \"sub\"]\n\tv = \n",
+    ".git/a": "[k \"a\\\"b\"]\n\tw = \n[k \"a\\\"b\"]\n\tw = last ; comment\n[k \"a\\\"b\"]\n\tV = \n[include]\n\tpath = @R@/abs\n[include]\n\tpath = ../../c\n",
+    ".git/sub/b": "[k.Old]\n\tV = x\\ty\n[includeIf \"gitdir:elsewhere/\"]\n\tpath = @R@/abs\n[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = sub/b\n",
+    "c": "[include]\n\tpath = config\n[K \"sub\"]\n\tV = last ; comment\n[include]\n\tpath = \"su\\b/b\"\n[include]\n\tpath = b\n[k.Old]\n\tv = 1\n[K \"sub\"]\n\tV = x\\ty\n",
+    "abs": "[includeIf \"gitdir/i:**/.GIT\"]\n\tpath = @R@/abs\n[include]\n\tpath = ~/h\n[include]\n\tpath = a # comment\n[includeIf \"onbranch:main\"]\n\tpath = @R@/.git/a\n[k \"a\\\"b\"]\n\tw = \"quoted # not a comment\"\n[k.Old]\n\tw = two words\n"
+   }
+  },
+  "seed 4": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tk.a\"b.v=two words\nfile:.git/config\tk.Sub.v=1\nfile:.git/config\tk.a\"b.v=x\ty\nfile:.git/config\tremote.o.url=https://e.com/x\nfile:.git/config\tk.a\"b.v=last\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 0,
+     "out": "1\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[k \"a\\\"b\"]\n\tv = two words\n[k \"Sub\"]\n\tV = 1\n[k \"a\\\"b\"]\n\tV = x\\ty\n[remote \"o\"]\n\turl = https://e.com/x\n[k \"a\\\"b\"]\n\tv = last ; comment\n",
+    ".git/sub/b": "[include]\n\tpath = ../.git/a\n[include]\n\tpath = ../.git/a\n[k \"a\\\"b\"]\n\tV = last ; comment\n[k \"a\\\"b\"]\n\tv = x\\ty\n[K \"sub\"]\n\tw = x\\ty\n[k]\n\tv = two words\n",
+    "abs": "[k \"a\\\"b\"]\n\tw = 1\n[k \"a\\\"b\"]\n\tv = x\\ty\n[include]\n\tpath = b\n[include]\n\tpath = \"su\\b/b\"\n[includeIf \"foo:bar\"]\n\tpath = @R@/.git/a\n"
+   }
+  },
+  "seed 40": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tk.a\"b.v=quoted # not a comment\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[k \"a\\\"b\"]\n\tV = \"quoted # not a comment\"\n",
+    ".git/a": "[include]\n\tpath = ~/h\n[k.Old]\n\tV = \n[include]\n\tpath = sub/./b\n",
+    ".git/sub/b": "[includeIf \"gitdir:@R@/\"]\n\tpath = ../c\n[remote \"o\"]\n\turl = https://e.com/x\n",
+    "c": "[k \"a\\\"b\"]\n\tV = \n[include]\n\tpath = \"su\\b/b\"\n[k]\n\tw = x\\ty\n[K \"sub\"]\n\tv = 1\n"
+   }
+  },
+  "seed 41": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tinclude.path=../c\nfile:.git/../c\tk.a\"b.v=last\nfile:.git/../c\tremote.o.url=https://e.com/x\nfile:.git/../c\tk.v=\nfile:.git/../c\tincludeif.onbranch:main.path=../.git/a\nfile:.git/../c\tinclude.path=a\nfile:.git/../c\tincludeif.hasconfig:remote.*.url:nothing.path=../../c\nfile:.git/config\tincludeif.hasconfig:remote.*.url:https://e.com/**.path=b\nfile:.git/config\tinclude.path=a\nfile:.git/a\tk.sub.w=\nfile:.git/a\tk.a\"b.v=two words\nfile:.git/a\tincludeif.onbranch:feat/.path=../../c\nfile:.git/config\tk.sub.w=x\ty\nfile:.git/config\tinclude.path=su\b/b\nfile:.git/config\tincludeif.onbranch:main.path=../c\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 0,
+     "out": "\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = ../c\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = b\n[include]\n\tpath = a # comment\n[K \"sub\"]\n\tw = x\\ty\n[include]\n\tpath = \"su\\b/b\"\n[includeIf \"onbranch:main\"]\n\tpath = ../c\n",
+    ".git/a": "[K \"sub\"]\n\tw = \n[k \"a\\\"b\"]\n\tV = two words\n[includeIf \"onbranch:feat/\"]\n\tpath = ../../c\n",
+    ".git/sub/b": "[includeIf \"onbranch:feat/\"]\n\tpath = sub/./b\n[remote \"o\"]\n\turl = https://e.com/x\n[K \"sub\"]\n\tw = \n[include]\n\tpath = nope\n[k]\n\tv = two words\n",
+    "c": "[k \"a\\\"b\"]\n\tV = last ; comment\n[remote \"o\"]\n\turl = https://e.com/x\n[k]\n\tv = \n[includeIf \"onbranch:main\"]\n\tpath = ../.git/a\n[include]\n\tpath = a # comment\n[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = ../../c\n",
+    "abs": "[includeIf \"foo:bar\"]\n\tpath = sub/b\n[include]\n\tpath = ../../c\n"
+   }
+  },
+  "seed 42": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tincludeif.foo:bar.path=@R@/abs\nfile:.git/config\tk.old.v=two words\nfile:.git/config\tinclude.path=sub/./b\nfile:.git/sub/./b\tk.Sub.v=two words\nfile:.git/sub/./b\tinclude.path=su\b/b\nfile:.git/sub/./b\tinclude.path=../c\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 0,
+     "out": "two words\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"foo:bar\"]\n\tpath = @R@/abs\n[k.Old]\n\tv = two words\n[include]\n\tpath = sub/./b\n",
+    ".git/a": "[include]\n\tpath = @R@/abs\n[includeIf \"gitdir:~/\"]\n\tpath = a\n[k \"a\\\"b\"]\n\tv = last ; comment\n[includeIf \"gitdir:.git\"]\n\tpath = sub/b\n[k \"Sub\"]\n\tv = last ; comment\n",
+    ".git/sub/b": "[k \"Sub\"]\n\tV = two words\n[include]\n\tpath = \"su\\b/b\"\n[include]\n\tpath = ../c\n",
+    "c": "[k \"a\\\"b\"]\n\tw = 1\n",
+    "abs": "[includeIf \"gitdir/i:**/.GIT\"]\n\tpath = a\n[includeIf \"gitdir:./\"]\n\tpath = sub/b\n"
+   }
+  },
+  "seed 427": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/../.git/a\nfrom\n\t.git/../.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/../.git/a\nfrom\n\t.git/../.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/../.git/a\nfrom\n\t.git/../.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/../.git/a\nfrom\n\t.git/../.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/../.git/a\nfrom\n\t.git/../.git/a\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = ../../c\n[include]\n\tpath = ../c\n[include]\n\tpath = ../.git/a\n[include]\n\tpath = ../.git/a\n[include]\n\tpath = ~/h\n[includeIf \"foo:bar\"]\n\tpath = \"sub/b\"\n",
+    ".git/a": "[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = a\n[includeIf \"gitdir:**\"]\n\tpath = a # comment\n[k \"a\\\"b\"]\n\tv = 1\n[k \"a\\\"b\"]\n\tw = two words\n[remote \"o\"]\n\turl = https://e.com/x\n[include]\n\tpath = @R@/abs\n",
+    "c": "[k.Old]\n\tw = last ; comment\n[k \"Sub\"]\n\tV = two words\n",
+    "abs": "[includeIf \"gitdir:./\"]\n\tpath = ../.git/a\n[includeIf \"gitdir:./\"]\n\tpath = @R@/abs\n"
+   }
+  },
+  "seed 43": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tinclude.path=a\nfile:.git/a\tk.sub.v=1\nfile:.git/a\tincludeif.gitdir:./.path=b\nfile:.git/a\tk.sub.w=1\nfile:.git/config\tk.Sub.v=last\nfile:.git/config\tincludeif.onbranch:other.path=../c\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 0,
+     "out": "last\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 0,
+     "out": "1\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = a\n[k \"Sub\"]\n\tV = last ; comment\n[includeIf \"onbranch:other\"]\n\tpath = ../c\n",
+    ".git/a": "[K \"sub\"]\n\tV = 1\n[includeIf \"gitdir:./\"]\n\tpath = b\n[K \"sub\"]\n\tw = 1\n",
+    ".git/sub/b": "[include]\n\tpath = nope\n[includeIf \"gitdir:.git\"]\n\tpath = config\n[includeIf \"gitdir:elsewhere/\"]\n\tpath = a # comment\n[k \"a\\\"b\"]\n\tw = x\\ty\n[K \"sub\"]\n\tV = x\\ty\n",
+    "c": "[includeIf \"onbranch:feat/\"]\n\tpath = @R@/.git/a\n",
+    "abs": "[include]\n\tpath = .git/sub/b\n[include]\n\tpath = ../.git/a\n[k]\n\tV = \"quoted # not a comment\"\n[includeIf \"foo:bar\"]\n\tpath = a\n[k.Old]\n\tV = \n[k.Old]\n\tw = two words\n"
+   }
+  },
+  "seed 44": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tinclude.path=a\nfile:.git/config\tremote.o.url=https://e.com/x\nfile:.git/config\tincludeif.gitdir:~/.path=sub/b\nfile:.git/config\tinclude.path=../c\nfile:.git/config\tinclude.path=sub/b\nfile:.git/sub/b\tinclude.path=.git/sub/b\nfile:.git/sub/b\tk.old.v=\nfile:.git/sub/b\tinclude.path=sub/./b\nfile:.git/sub/b\tk.old.v=quoted # not a comment\nfile:.git/sub/b\tk.v=1\nfile:.git/config\tincludeif.gitdir:~/.path=sub/b\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 0,
+     "out": "1\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = a\n[remote \"o\"]\n\turl = https://e.com/x\n[includeIf \"gitdir:~/\"]\n\tpath = \"sub/b\"\n[include]\n\tpath = ../c\n[include]\n\tpath = sub/b\n[includeIf \"gitdir:~/\"]\n\tpath = \"sub/b\"\n",
+    ".git/sub/b": "[include]\n\tpath = .git/sub/b\n[k.Old]\n\tv = \n[include]\n\tpath = sub/./b\n[k.Old]\n\tv = \"quoted # not a comment\"\n[k]\n\tV = 1\n",
+    "abs": "[k \"Sub\"]\n\tv = two words\n[K \"sub\"]\n\tv = \n[includeIf \"gitdir:@R@/\"]\n\tpath = ../../c\n[K \"sub\"]\n\tw = two words\n[k]\n\tV = 1\n"
+   }
+  },
+  "seed 45": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tincludeif.onbranch:other.path=.git/sub/b\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"onbranch:other\"]\n\tpath = .git/sub/b\n",
+    ".git/a": "[include]\n\tpath = .git/sub/b\n[k]\n\tv = x\\ty\n[include]\n\tpath = a\n[includeIf \"onbranch:feat/\"]\n\tpath = a\n[include]\n\tpath = ../../c\n",
+    ".git/sub/b": "[k \"Sub\"]\n\tV = \"quoted # not a comment\"\n[include]\n\tpath = ../../c\n[k.Old]\n\tw = 1\n[k \"Sub\"]\n\tv = 1\n",
+    "c": "[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = config\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = @R@/abs\n[include]\n\tpath = \"sub/b\"\n",
+    "abs": "[include]\n\tpath = sub/b\n"
+   }
+  },
+  "seed 46": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tk.Sub.w=quoted # not a comment\nfile:.git/config\tk.sub.v=two words\nfile:.git/config\tincludeif.gitdir:@R@/.path=../.git/a\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 0,
+     "out": "two words\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[k \"Sub\"]\n\tw = \"quoted # not a comment\"\n[K \"sub\"]\n\tv = two words\n[includeIf \"gitdir:@R@/\"]\n\tpath = ../.git/a\n",
+    ".git/sub/b": "[k.Old]\n\tv = \"quoted # not a comment\"\n[k \"a\\\"b\"]\n\tv = \"quoted # not a comment\"\n[include]\n\tpath = @R@/abs\n[includeIf \"gitdir:./\"]\n\tpath = ~/h\n[k]\n\tw = \n",
+    "c": "[k \"a\\\"b\"]\n\tw = \n[include]\n\tpath = \"sub/b\"\n[includeIf \"onbranch:other\"]\n\tpath = ../c\n"
+   }
+  },
+  "seed 47": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tk.sub.v=two words\nfile:.git/config\tincludeif.gitdir:~/.path=@R@/abs\nfile:.git/config\tinclude.path=.git/sub/b\nfile:.git/config\tremote.o.url=https://e.com/x\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 0,
+     "out": "two words\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[K \"sub\"]\n\tV = two words\n[includeIf \"gitdir:~/\"]\n\tpath = @R@/abs\n[include]\n\tpath = .git/sub/b\n[remote \"o\"]\n\turl = https://e.com/x\n",
+    ".git/a": "[include]\n\tpath = ~/h\n[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = sub/b\n[k \"a\\\"b\"]\n\tV = x\\ty\n",
+    ".git/sub/b": "[includeIf \"onbranch:m*\"]\n\tpath = nope\n[includeIf \"gitdir/i:**/.GIT\"]\n\tpath = b\n[include]\n\tpath = \"su\\b/b\"\n[include]\n\tpath = ../c\n[include]\n\tpath = @R@/.git/a\n",
+    "c": "[remote \"o\"]\n\turl = https://e.com/x\n[includeIf \"gitdir:@R@/\"]\n\tpath = nope\n",
+    "abs": "[k.Old]\n\tv = x\\ty\n[k]\n\tV = two words\n[include]\n\tpath = nope\n[include]\n\tpath = sub/./b\n[includeIf \"gitdir:.git\"]\n\tpath = \"sub/b\"\n"
+   }
+  },
+  "seed 48": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tremote.o.url=https://e.com/x\nfile:.git/config\tk.Sub.v=quoted # not a comment\nfile:.git/config\tk.v=last\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 0,
+     "out": "last\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 0,
+     "out": "quoted # not a comment\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[remote \"o\"]\n\turl = https://e.com/x\n[k \"Sub\"]\n\tV = \"quoted # not a comment\"\n[k]\n\tV = last ; comment\n",
+    ".git/a": "[include]\n\tpath = nope\n[include]\n\tpath = ../../c\n[k \"a\\\"b\"]\n\tw = x\\ty\n",
+    ".git/sub/b": "[includeIf \"onbranch:other\"]\n\tpath = \"su\\b/b\"\n[includeIf \"onbranch:main\"]\n\tpath = @R@/abs\n[k \"a\\\"b\"]\n\tw = last ; comment\n[k \"a\\\"b\"]\n\tv = 1\n[include]\n\tpath = \"su\\b/b\"\n",
+    "c": "[includeIf \"foo:bar\"]\n\tpath = nope\n[includeIf \"gitdir:@R@/\"]\n\tpath = \"su\\b/b\"\n[include]\n\tpath = .git/sub/b\n[remote \"o\"]\n\turl = https://e.com/x\n",
+    "abs": "[include]\n\tpath = nope\n[includeIf \"onbranch:feat/\"]\n\tpath = b\n"
+   }
+  },
+  "seed 49": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = config\n[k.Old]\n\tw = x\\ty\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = .git/sub/b\n[includeIf \"gitdir:~/\"]\n\tpath = ../../c\n",
+    ".git/a": "[k \"a\\\"b\"]\n\tw = \"quoted # not a comment\"\n[include]\n\tpath = \"sub/b\"\n[include]\n\tpath = ../../c\n[include]\n\tpath = ../.git/a\n[k \"a\\\"b\"]\n\tV = two words\n",
+    "c": "[include]\n\tpath = \"sub/b\"\n[remote \"o\"]\n\turl = https://e.com/x\n[remote \"o\"]\n\turl = https://e.com/x\n[k \"a\\\"b\"]\n\tv = \"quoted # not a comment\"\n[k \"Sub\"]\n\tv = x\\ty\n",
+    "abs": "[includeIf \"foo:bar\"]\n\tpath = ../../c\n[include]\n\tpath = .git/sub/b\n[include]\n\tpath = \"su\\b/b\"\n[includeIf \"gitdir:./\"]\n\tpath = sub/b\n[k \"Sub\"]\n\tv = two words\n"
+   }
+  },
+  "seed 5": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tk.Sub.v=1\nfile:.git/config\tinclude.path=../../c\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 0,
+     "out": "1\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[k \"Sub\"]\n\tv = 1\n[include]\n\tpath = ../../c\n",
+    ".git/sub/b": "[k \"a\\\"b\"]\n\tV = last ; comment\n[k \"a\\\"b\"]\n\tw = x\\ty\n[include]\n\tpath = sub/b\n[include]\n\tpath = @R@/abs\n[remote \"o\"]\n\turl = https://e.com/x\n",
+    "abs": "[includeIf \"gitdir:elsewhere/\"]\n\tpath = sub/./b\n[K \"sub\"]\n\tv = \"quoted # not a comment\"\n[include]\n\tpath = ~/h\n"
+   }
+  },
+  "seed 50": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tinclude.path=a\nfile:.git/a\tremote.o.url=https://e.com/x\nfile:.git/a\tk.old.v=\nfile:.git/a\tinclude.path=../../c\nfile:.git/a\tincludeif.gitdir/i:**/.GIT.path=su\b/b\nfile:.git/config\tincludeif.onbranch:m*.path=config\nfile:.git/config\tk.old.v=two words\nfile:.git/config\tincludeif.gitdir:@R@/.path=sub/b\nfile:.git/sub/b\tinclude.path=sub/b\nfile:.git/sub/b\tinclude.path=config\nfile:.git/sub/b\tk.w=\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = a\n[includeIf \"onbranch:m*\"]\n\tpath = config\n[k.Old]\n\tv = two words\n[includeIf \"gitdir:@R@/\"]\n\tpath = \"sub/b\"\n",
+    ".git/a": "[remote \"o\"]\n\turl = https://e.com/x\n[k.Old]\n\tv = \n[include]\n\tpath = ../../c\n[includeIf \"gitdir/i:**/.GIT\"]\n\tpath = \"su\\b/b\"\n",
+    ".git/sub/b": "[include]\n\tpath = sub/b\n[include]\n\tpath = config\n[k]\n\tw = \n",
+    "c": "[k \"Sub\"]\n\tV = x\\ty\n[include]\n\tpath = config\n[include]\n\tpath = .git/sub/b\n",
+    "abs": "[include]\n\tpath = ../.git/a\n"
+   }
+  },
+  "seed 51": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/config\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = config\n[K \"sub\"]\n\tv = \n[include]\n\tpath = \"su\\b/b\"\n[remote \"o\"]\n\turl = https://e.com/x\n[K \"sub\"]\n\tV = last ; comment\n",
+    ".git/a": "[include]\n\tpath = nope\n[include]\n\tpath = b\n[k.Old]\n\tw = x\\ty\n[k]\n\tv = 1\n[includeIf \"onbranch:feat/\"]\n\tpath = @R@/abs\n[k \"Sub\"]\n\tv = two words\n",
+    ".git/sub/b": "[include]\n\tpath = config\n[includeIf \"gitdir:elsewhere/\"]\n\tpath = config\n",
+    "c": "[k \"Sub\"]\n\tV = 1\n[k \"a\\\"b\"]\n\tV = 1\n[remote \"o\"]\n\turl = https://e.com/x\n[k \"a\\\"b\"]\n\tv = last ; comment\n[K \"sub\"]\n\tw = x\\ty\n",
+    "abs": "[k \"a\\\"b\"]\n\tv = two words\n[includeIf \"onbranch:feat/\"]\n\tpath = nope\n"
+   }
+  },
+  "seed 52": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tinclude.path=~/h\nfile:.git/config\tk.sub.v=two words\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 0,
+     "out": "two words\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = ~/h\n[K \"sub\"]\n\tV = two words\n",
+    ".git/a": "[k.Old]\n\tV = 1\n[k \"Sub\"]\n\tv = 1\n[k]\n\tw = x\\ty\n",
+    ".git/sub/b": "[K \"sub\"]\n\tV = two words\n[include]\n\tpath = b\n[include]\n\tpath = a\n[includeIf \"onbranch:m*\"]\n\tpath = \"su\\b/b\"\n[includeIf \"gitdir:@R@/\"]\n\tpath = ../c\n[k \"a\\\"b\"]\n\tw = \"quoted # not a comment\"\n",
+    "c": "[includeIf \"gitdir:**\"]\n\tpath = ../.git/a\n",
+    "abs": "[K \"sub\"]\n\tw = 1\n[K \"sub\"]\n\tv = x\\ty\n"
+   }
+  },
+  "seed 53": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tincludeif.gitdir:**.path=su\b/b\nfile:.git/config\tk.v=1\nfile:.git/config\tinclude.path=a\nfile:.git/a\tinclude.path=nope\nfile:.git/config\tincludeif.onbranch:other.path=sub/b\nfile:.git/config\tk.a\"b.w=last\nfile:.git/config\tk.sub.w=quoted # not a comment\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 0,
+     "out": "1\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"gitdir:**\"]\n\tpath = \"su\\b/b\"\n[k]\n\tv = 1\n[include]\n\tpath = a\n[includeIf \"onbranch:other\"]\n\tpath = sub/b\n[k \"a\\\"b\"]\n\tw = last ; comment\n[K \"sub\"]\n\tw = \"quoted # not a comment\"\n",
+    ".git/a": "[include]\n\tpath = nope\n",
+    ".git/sub/b": "[K \"sub\"]\n\tV = last ; comment\n[K \"sub\"]\n\tV = x\\ty\n",
+    "abs": "[remote \"o\"]\n\turl = https://e.com/x\n[includeIf \"foo:bar\"]\n\tpath = sub/./b\n[includeIf \"gitdir/i:**/.GIT\"]\n\tpath = @R@/abs\n[include]\n\tpath = ../../c\n[k \"Sub\"]\n\tV = \n[include]\n\tpath = b\n"
+   }
+  },
+  "seed 54": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tincludeif.gitdir/i:**/.GIT.path=su\b/b\nfile:.git/config\tk.w=\nfile:.git/config\tk.sub.v=1\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 0,
+     "out": "1\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"gitdir/i:**/.GIT\"]\n\tpath = \"su\\b/b\"\n[k]\n\tw = \n[K \"sub\"]\n\tv = 1\n",
+    ".git/a": "[remote \"o\"]\n\turl = https://e.com/x\n[k \"Sub\"]\n\tw = \n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = .git/sub/b\n",
+    ".git/sub/b": "[include]\n\tpath = @R@/.git/a\n[includeIf \"gitdir:~/\"]\n\tpath = a\n[k]\n\tv = \n[include]\n\tpath = \"sub/b\"\n[K \"sub\"]\n\tV = two words\n",
+    "c": "[include]\n\tpath = @R@/abs\n[include]\n\tpath = nope\n[includeIf \"gitdir:elsewhere/\"]\n\tpath = sub/b\n[k \"Sub\"]\n\tV = \"quoted # not a comment\"\n[includeIf \"gitdir:**\"]\n\tpath = ../../c\n[include]\n\tpath = a # comment\n",
+    "abs": "[include]\n\tpath = ../../c\n[K \"sub\"]\n\tv = \"quoted # not a comment\"\n[include]\n\tpath = sub/b\n[k.Old]\n\tV = x\\ty\n"
+   }
+  },
+  "seed 55": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tinclude.path=@R@/abs\nfile:@R@/abs\tk.sub.v=x\ty\nfile:@R@/abs\tincludeif.gitdir:@R@/.path=a\nfile:@R@/abs\tk.old.v=quoted # not a comment\nfile:@R@/abs\tincludeif.onbranch:main.path=nope\nfile:.git/config\tinclude.path=nope\nfile:.git/config\tincludeif.gitdir:./.path=sub/b\nfile:.git/config\tinclude.path=../c\nfile:.git/../c\tk.old.w=\nfile:.git/../c\tk.old.v=1\nfile:.git/../c\tk.Sub.v=x\ty\nfile:.git/../c\tincludeif.gitdir:.git.path=a\nfile:.git/../c\tk.Sub.w=two words\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 0,
+     "out": "x\ty\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 0,
+     "out": "file:.git/../c\t\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 0,
+     "out": "x\ty\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = @R@/abs\n[include]\n\tpath = nope\n[includeIf \"gitdir:./\"]\n\tpath = sub/b\n[include]\n\tpath = ../c\n",
+    ".git/a": "[k.Old]\n\tV = 1\n[k \"Sub\"]\n\tw = two words\n[k.Old]\n\tV = x\\ty\n[k.Old]\n\tv = \"quoted # not a comment\"\n[remote \"o\"]\n\turl = https://e.com/x\n[includeIf \"gitdir:**\"]\n\tpath = nope\n",
+    ".git/sub/b": "[k \"a\\\"b\"]\n\tv = 1\n[K \"sub\"]\n\tw = 1\n[include]\n\tpath = a\n[K \"sub\"]\n\tv = \n",
+    "c": "[k.Old]\n\tw = \n[k.Old]\n\tV = 1\n[k \"Sub\"]\n\tv = x\\ty\n[includeIf \"gitdir:.git\"]\n\tpath = a # comment\n[k \"Sub\"]\n\tw = two words\n",
+    "abs": "[K \"sub\"]\n\tV = x\\ty\n[includeIf \"gitdir:@R@/\"]\n\tpath = a\n[k.Old]\n\tV = \"quoted # not a comment\"\n[includeIf \"onbranch:main\"]\n\tpath = nope\n"
+   }
+  },
+  "seed 56": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tinclude.path=../c\nfile:.git/../c\tk.v=last\nfile:.git/../c\tincludeif.hasconfig:remote.*.url:nothing.path=sub/b\nfile:.git/../c\tk.w=\nfile:.git/../c\tinclude.path=sub/./b\nfile:.git/config\tincludeif.onbranch:other.path=../c\nfile:.git/config\tk.old.v=1\nfile:.git/config\tremote.o.url=https://e.com/x\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 0,
+     "out": "last\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = ../c\n[includeIf \"onbranch:other\"]\n\tpath = ../c\n[k.Old]\n\tV = 1\n[remote \"o\"]\n\turl = https://e.com/x\n",
+    ".git/a": "[includeIf \"gitdir/i:**/.GIT\"]\n\tpath = a\n[k \"a\\\"b\"]\n\tv = 1\n[include]\n\tpath = .git/sub/b\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = sub/b\n[includeIf \"gitdir/i:**/.GIT\"]\n\tpath = \"sub/b\"\n[includeIf \"foo:bar\"]\n\tpath = ../.git/a\n",
+    "c": "[k]\n\tv = last ; comment\n[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = sub/b\n[k]\n\tw = \n[include]\n\tpath = sub/./b\n",
+    "abs": "[include]\n\tpath = config\n[k \"a\\\"b\"]\n\tv = \n[include]\n\tpath = .git/sub/b\n[k.Old]\n\tV = two words\n"
+   }
+  },
+  "seed 57": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/a\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/config\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/a\nfrom\n\t.git/config\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"onbranch:m*\"]\n\tpath = nope\n[include]\n\tpath = \"sub/b\"\n[includeIf \"onbranch:main\"]\n\tpath = a\n[include]\n\tpath = @R@/.git/a\n[k]\n\tw = 1\n[include]\n\tpath = b\n",
+    ".git/a": "[k \"a\\\"b\"]\n\tV = \"quoted # not a comment\"\n[k \"Sub\"]\n\tw = \n[includeIf \"gitdir:.git\"]\n\tpath = config\n[includeIf \"gitdir:elsewhere/\"]\n\tpath = ../../c\n[include]\n\tpath = config\n",
+    "c": "[includeIf \"gitdir:**\"]\n\tpath = ../c\n[k.Old]\n\tw = 1\n[include]\n\tpath = nope\n[k \"a\\\"b\"]\n\tw = 1\n",
+    "abs": "[includeIf \"gitdir:@R@/\"]\n\tpath = sub/./b\n[include]\n\tpath = @R@/abs\n[include]\n\tpath = ~/h\n"
+   }
+  },
+  "seed 58": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/../.git/a\nfrom\n\t.git/../.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/../.git/a\nfrom\n\t.git/../.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/../.git/a\nfrom\n\t.git/../.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/../.git/a\nfrom\n\t.git/../.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/../.git/a\nfrom\n\t.git/../.git/a\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"onbranch:main\"]\n\tpath = .git/sub/b\n[include]\n\tpath = ../.git/a\n",
+    ".git/a": "[include]\n\tpath = a # comment\n[K \"sub\"]\n\tv = 1\n[include]\n\tpath = config\n[includeIf \"onbranch:other\"]\n\tpath = @R@/.git/a\n",
+    ".git/sub/b": "[includeIf \"gitdir:./\"]\n\tpath = \"su\\b/b\"\n[k.Old]\n\tv = x\\ty\n[includeIf \"onbranch:main\"]\n\tpath = @R@/abs\n[include]\n\tpath = sub/./b\n",
+    "c": "[remote \"o\"]\n\turl = https://e.com/x\n[include]\n\tpath = a\n[k \"a\\\"b\"]\n\tw = two words\n[k \"a\\\"b\"]\n\tw = \n[k \"a\\\"b\"]\n\tv = \"quoted # not a comment\"\n[includeIf \"gitdir/i:**/.GIT\"]\n\tpath = ../.git/a\n",
+    "abs": "[k]\n\tw = two words\n[includeIf \"onbranch:feat/\"]\n\tpath = \"su\\b/b\"\n[include]\n\tpath = ../../c\n"
+   }
+  },
+  "seed 59": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tinclude.path=~/h\nfile:@H@/h\tincludeif.gitdir:~/.path=sub/b\nfile:@H@/h\tk.Sub.w=last\nfile:.git/config\tinclude.path=sub/b\nfile:.git/sub/b\tk.old.v=x\ty\nfile:.git/sub/b\tincludeif.onbranch:other.path=@R@/.git/a\nfile:.git/sub/b\tk.a\"b.v=quoted # not a comment\nfile:.git/sub/b\tk.sub.w=quoted # not a comment\nfile:.git/sub/b\tinclude.path=~/h\nfile:@H@/h\tincludeif.gitdir:~/.path=sub/b\nfile:@H@/h\tk.Sub.w=last\nfile:.git/config\tk.sub.v=x\ty\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 0,
+     "out": "x\ty\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = ~/h\n[include]\n\tpath = sub/b\n[K \"sub\"]\n\tv = x\\ty\n",
+    ".git/a": "[k]\n\tv = \"quoted # not a comment\"\n[includeIf \"foo:bar\"]\n\tpath = \"sub/b\"\n[K \"sub\"]\n\tw = two words\n[include]\n\tpath = ~/h\n[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = nope\n[k]\n\tw = \n",
+    ".git/sub/b": "[k.Old]\n\tv = x\\ty\n[includeIf \"onbranch:other\"]\n\tpath = @R@/.git/a\n[k \"a\\\"b\"]\n\tV = \"quoted # not a comment\"\n[K \"sub\"]\n\tw = \"quoted # not a comment\"\n[include]\n\tpath = ~/h\n",
+    "c": "[includeIf \"onbranch:feat/\"]\n\tpath = ../.git/a\n[k.Old]\n\tw = \n[k]\n\tw = x\\ty\n[includeIf \"onbranch:m*\"]\n\tpath = .git/sub/b\n[k \"Sub\"]\n\tw = two words\n"
+   }
+  },
+  "seed 6": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tincludeif.onbranch:m*.path=sub/b\nfile:.git/config\tk.v=quoted # not a comment\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 0,
+     "out": "quoted # not a comment\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"onbranch:m*\"]\n\tpath = sub/b\n[k]\n\tv = \"quoted # not a comment\"\n",
+    ".git/a": "[k \"a\\\"b\"]\n\tw = 1\n[include]\n\tpath = nope\n[includeIf \"gitdir:@R@/\"]\n\tpath = .git/sub/b\n[include]\n\tpath = nope\n[k]\n\tV = \"quoted # not a comment\"\n[include]\n\tpath = a\n",
+    "c": "[K \"sub\"]\n\tv = \"quoted # not a comment\"\n[includeIf \"gitdir:./\"]\n\tpath = ../../c\n[k \"Sub\"]\n\tw = 1\n[includeIf \"gitdir:@R@/\"]\n\tpath = @R@/.git/a\n",
+    "abs": "[includeIf \"gitdir/i:**/.GIT\"]\n\tpath = ~/h\n[include]\n\tpath = ../.git/a\n[include]\n\tpath = sub/b\n"
+   }
+  },
+  "seed 60": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = ../../c\n[k.Old]\n\tv = last ; comment\n[include]\n\tpath = ../.git/a\n[k \"a\\\"b\"]\n\tv = \"quoted # not a comment\"\n[includeIf \"foo:bar\"]\n\tpath = @R@/.git/a\n[include]\n\tpath = config\n",
+    ".git/a": "[k.Old]\n\tv = \n[include]\n\tpath = @R@/.git/a\n",
+    ".git/sub/b": "[include]\n\tpath = \"sub/b\"\n",
+    "abs": "[k \"Sub\"]\n\tw = \n[k \"a\\\"b\"]\n\tv = 1\n[includeIf \"gitdir/i:**/.GIT\"]\n\tpath = a\n"
+   }
+  },
+  "seed 7": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tinclude.path=@R@/.git/a\nfile:@R@/.git/a\tincludeif.onbranch:main.path=nope\nfile:@R@/.git/a\tincludeif.gitdir:./.path=sub/b\nfile:@R@/.git/a\tk.old.v=last\nfile:.git/config\tinclude.path=su\b/b\nfile:.git/config\tinclude.path=a\nfile:.git/a\tincludeif.onbranch:main.path=nope\nfile:.git/a\tincludeif.gitdir:./.path=sub/b\nfile:.git/a\tk.old.v=last\nfile:.git/config\tincludeif.gitdir:**.path=sub/./b\nfile:.git/sub/./b\tk.Sub.v=1\nfile:.git/sub/./b\tincludeif.onbranch:m*.path=sub/b\nfile:.git/sub/./b\tinclude.path=nope\nfile:.git/config\tinclude.path=../.git/a\nfile:.git/../.git/a\tincludeif.onbranch:main.path=nope\nfile:.git/../.git/a\tincludeif.gitdir:./.path=sub/b\nfile:.git/../.git/a\tk.old.v=last\nfile:.git/config\tk.sub.v=last\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 0,
+     "out": "1\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 0,
+     "out": "last\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = @R@/.git/a\n[include]\n\tpath = \"su\\b/b\"\n[include]\n\tpath = a\n[includeIf \"gitdir:**\"]\n\tpath = sub/./b\n[include]\n\tpath = ../.git/a\n[K \"sub\"]\n\tv = last ; comment\n",
+    ".git/a": "[includeIf \"onbranch:main\"]\n\tpath = nope\n[includeIf \"gitdir:./\"]\n\tpath = \"sub/b\"\n[k.Old]\n\tv = last ; comment\n",
+    ".git/sub/b": "[k \"Sub\"]\n\tv = 1\n[includeIf \"onbranch:m*\"]\n\tpath = \"sub/b\"\n[include]\n\tpath = nope\n",
+    "c": "[k]\n\tw = 1\n[k]\n\tv = \n",
+    "abs": "[K \"sub\"]\n\tv = x\\ty\n[include]\n\tpath = \"sub/b\"\n[include]\n\tpath = sub/b\n[k.Old]\n\tw = 1\n"
+   }
+  },
+  "seed 760": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/../c\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/../c\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/../c\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/../c\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/a\nfrom\n\t@R@/.git/../c\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[k]\n\tv = \n[k \"a\\\"b\"]\n\tV = x\\ty\n[k \"a\\\"b\"]\n\tw = two words\n[include]\n\tpath = @R@/.git/a\n",
+    ".git/a": "[k \"a\\\"b\"]\n\tV = \n[include]\n\tpath = ../c\n[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = config\n[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = @R@/.git/a\n[includeIf \"onbranch:main\"]\n\tpath = sub/./b\n[include]\n\tpath = .git/sub/b\n",
+    ".git/sub/b": "[k]\n\tV = last ; comment\n[include]\n\tpath = b\n[include]\n\tpath = \"su\\b/b\"\n[k \"a\\\"b\"]\n\tV = x\\ty\n[includeIf \"onbranch:m*\"]\n\tpath = sub/./b\n",
+    "c": "[K \"sub\"]\n\tv = two words\n[includeIf \"gitdir:**\"]\n\tpath = sub/./b\n[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = @R@/.git/a\n[remote \"o\"]\n\turl = https://e.com/x\n"
+   }
+  },
+  "seed 798": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/sub/./b\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/sub/./b\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/sub/./b\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/sub/./b\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t@R@/.git/sub/./b\nfrom\n\t@R@/.git/a\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = sub/b\n",
+    ".git/a": "[k]\n\tw = \n[k \"a\\\"b\"]\n\tV = \"quoted # not a comment\"\n[include]\n\tpath = sub/./b\n[k.Old]\n\tV = two words\n",
+    ".git/sub/b": "[includeIf \"gitdir:**\"]\n\tpath = @R@/.git/a\n[k.Old]\n\tV = \"quoted # not a comment\"\n[remote \"o\"]\n\turl = https://e.com/x\n",
+    "c": "[includeIf \"gitdir:~/\"]\n\tpath = a # comment\n[k \"a\\\"b\"]\n\tV = \"quoted # not a comment\"\n[includeIf \"gitdir:**\"]\n\tpath = ../../c\n[includeIf \"gitdir:@R@/\"]\n\tpath = b\n[k \"Sub\"]\n\tv = two words\n",
+    "abs": "[include]\n\tpath = a\n[include]\n\tpath = config\n[k.Old]\n\tw = x\\ty\n[includeIf \"foo:bar\"]\n\tpath = .git/sub/b\n[includeIf \"gitdir:elsewhere/\"]\n\tpath = b\n"
+   }
+  },
+  "seed 8": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/a\nfrom\n\t.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/a\nfrom\n\t.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/a\nfrom\n\t.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/a\nfrom\n\t.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/a\nfrom\n\t.git/a\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = a # comment\n[includeIf \"hasconfig:remote.*.url:nothing\"]\n\tpath = a # comment\n[include]\n\tpath = \"su\\b/b\"\n[include]\n\tpath = a # comment\n[includeIf \"onbranch:other\"]\n\tpath = sub/b\n",
+    ".git/a": "[includeIf \"gitdir:@R@/\"]\n\tpath = a # comment\n",
+    "c": "[k \"Sub\"]\n\tV = 1\n"
+   }
+  },
+  "seed 807": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/a\nfrom\n\t.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/a\nfrom\n\t.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/a\nfrom\n\t.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/a\nfrom\n\t.git/a\nThis might be due to circular includes.\n"
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "fatal: exceeded maximum include depth (10) while including\n\t.git/a\nfrom\n\t.git/a\nThis might be due to circular includes.\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[include]\n\tpath = ~/h\n[include]\n\tpath = a\n[K \"sub\"]\n\tw = x\\ty\n[include]\n\tpath = .git/sub/b\n",
+    ".git/a": "[K \"sub\"]\n\tw = 1\n[includeIf \"hasconfig:remote.*.url:https://e.com/**\"]\n\tpath = a\n[includeIf \"gitdir:.git\"]\n\tpath = a\n[remote \"o\"]\n\turl = https://e.com/x\n",
+    ".git/sub/b": "[k \"a\\\"b\"]\n\tw = x\\ty\n[k]\n\tV = 1\n[include]\n\tpath = a\n",
+    "c": "[k.Old]\n\tw = \n[k]\n\tV = last ; comment\n[k \"Sub\"]\n\tV = two words\n[include]\n\tpath = ../../c\n",
+    "abs": "[includeIf \"gitdir:.git\"]\n\tpath = @R@/.git/a\n[includeIf \"gitdir:~/\"]\n\tpath = ../c\n"
+   }
+  },
+  "seed 9": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "--list",
+      "--show-origin"
+     ],
+     "code": 0,
+     "out": "file:.git/config\tcore.repositoryformatversion=0\nfile:.git/config\tcore.filemode=true\nfile:.git/config\tcore.bare=false\nfile:.git/config\tk.old.v=\nfile:.git/config\tinclude.path=su\b/b\nfile:.git/config\tk.a\"b.v=last\nfile:.git/config\tincludeif.gitdir:@R@/.path=su\b/b\nfile:.git/config\tinclude.path=.git/sub/b\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get-all",
+      "k.Sub.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "k.old.w"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--get",
+      "k.sub.V"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n[k.Old]\n\tV = \n[include]\n\tpath = \"su\\b/b\"\n[k \"a\\\"b\"]\n\tV = last ; comment\n[includeIf \"gitdir:@R@/\"]\n\tpath = \"su\\b/b\"\n[include]\n\tpath = .git/sub/b\n",
+    ".git/a": "[k]\n\tv = x\\ty\n[K \"sub\"]\n\tw = \"quoted # not a comment\"\n[include]\n\tpath = \"sub/b\"\n[includeIf \"gitdir:./\"]\n\tpath = b\n",
+    ".git/sub/b": "[k]\n\tV = \"quoted # not a comment\"\n[include]\n\tpath = a\n[k \"Sub\"]\n\tv = two words\n",
+    "c": "[include]\n\tpath = ../../c\n[k.Old]\n\tv = 1\n[k]\n\tV = two words\n[includeIf \"gitdir:./\"]\n\tpath = ../.git/a\n[includeIf \"gitdir:@R@/\"]\n\tpath = .git/sub/b\n",
+    "abs": "[k]\n\tV = 1\n[k.Old]\n\tw = \"quoted # not a comment\"\n[includeIf \"foo:bar\"]\n\tpath = config\n"
+   }
+  }
+ }
+}

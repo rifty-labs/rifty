@@ -1,6 +1,6 @@
 /** `[include]` read through the library alone: no HOME, no PWD; what it costs a config without one. */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
@@ -8,42 +8,55 @@ import type { GitFs } from '../src/fs-adapter.ts';
 import { makeGit } from '../src/git.ts';
 import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
-/** `.git/config` after git's own lines, beside git 2.53 without HOME. */
-async function both(config: string, files: Record<string, string> = {}) {
-  const host = mkdtempSync(join(tmpdir(), 'rifty-include-'));
-  const env = { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: host };
-  spawnSync('git', ['init', '-q', host], { env });
+const VERSION = 'git version 2.53.0';
+const LIVE = spawnSync('git', ['--version'], { encoding: 'utf8' }).stdout.trim() === VERSION;
+/** What git 2.53 answered, where the host has another (CI: 2.56). */
+const TAKEN: Record<string, { code: number; out: string; err: string }> = {
+  tilde: {
+    code: 128,
+    out: '',
+    err: "error: could not expand include path '~/h'\nfatal: bad config line 9 in file .git/config\n",
+  },
+  gitdir: { code: 0, out: 'own\n', err: '' },
+};
+
+/** `.git/config` after rifty's own lines, beside git 2.53 without HOME. */
+async function both(name: string, config: string, files: Record<string, string> = {}) {
   const vfs = memoryVfs();
   await vfs.mkdir('/r', { recursive: true });
   const g = makeGit({ fs: gitFsOf(vfs), dir: '/r' });
   await g.init();
-  const own = readFileSync(join(host, '.git/config'), 'utf8');
-  for (const [path, text] of Object.entries({ ...files, '.git/config': own + config })) {
-    writeFileSync(join(host, path), text);
-    await vfs.writeFile(`/r/${path}`, text);
-  }
-  const git = spawnSync('git', ['config', 'a.v'], { cwd: host, env, encoding: 'utf8' });
-  rmSync(host, { recursive: true });
+  const own = new TextDecoder().decode(await vfs.readFile('/r/.git/config'));
+  const all = { ...files, '.git/config': own + config };
+  for (const [path, text] of Object.entries(all)) await vfs.writeFile(`/r/${path}`, text);
   const rifty = await g.getConfig('a.v').then(
     (value) => ({ value }),
     (error: Error) => ({ error: error.message }),
   );
-  return { git: { code: git.status, out: git.stdout, err: git.stderr }, rifty };
+  if (!LIVE) return { git: TAKEN[name], rifty };
+  const host = mkdtempSync(join(tmpdir(), 'rifty-include-'));
+  const env = { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: host };
+  mkdirSync(join(host, '.git/objects'), { recursive: true });
+  mkdirSync(join(host, '.git/refs'));
+  writeFileSync(join(host, '.git/HEAD'), 'ref: refs/heads/main\n');
+  for (const [path, text] of Object.entries(all)) writeFileSync(join(host, path), text);
+  const git = spawnSync('git', ['config', 'a.v'], { cwd: host, env, encoding: 'utf8' });
+  rmSync(host, { recursive: true });
+  const answer = { code: git.status, out: git.stdout, err: git.stderr };
+  expect(answer, `the record of ${name}`).toEqual(TAKEN[name]);
+  return { git: answer, rifty };
 }
 
 it('without HOME `~/` in a path is a bad line, as in git', async () => {
-  const { git, rifty } = await both('[include]\n\tpath = ~/h\n[a]\n\tv = own\n');
-  expect(git).toMatchObject({ code: 128, out: '' });
-  expect(git.err).toContain("could not expand include path '~/h'");
-  const line = /bad config line \d+ in file \.git\/config/.exec(git.err)?.[0];
+  const { git, rifty } = await both('tilde', '[include]\n\tpath = ~/h\n[a]\n\tv = own\n');
+  const line = /bad config line \d+ in file \.git\/config/.exec(git?.err ?? '')?.[0];
   expect(line).toBeDefined();
   expect(rifty).toEqual({ error: expect.stringContaining(line as string) });
 });
 
 it('without HOME `gitdir:~/` matches nothing, as in git', async () => {
-  const { git, rifty } = await both('[includeIf "gitdir:~/"]\n\tpath = x\n[a]\n\tv = own\n', {
-    '.git/x': '[a]\n\tv = included\n',
-  });
+  const config = '[includeIf "gitdir:~/"]\n\tpath = x\n[a]\n\tv = own\n';
+  const { git, rifty } = await both('gitdir', config, { '.git/x': '[a]\n\tv = included\n' });
   expect(git).toEqual({ code: 0, out: 'own\n', err: '' });
   expect(rifty).toEqual({ value: 'own' });
 });
