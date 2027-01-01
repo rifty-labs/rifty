@@ -15,6 +15,8 @@ const FORMS: Record<string, string> = {
     "queueMicrotask(() => { throw { get message() { throw new Error('getter'); } }; });",
   rejection: "Promise.reject(new Error('boom'));",
   'rejection null': 'Promise.reject(null);',
+  'rejection handled in its task':
+    "const p = Promise.reject(new Error('boom')); queueMicrotask(() => p.catch(() => {}));",
   'rejection heard':
     "process.on('unhandledRejection', (e) => console.log('root got ' + e.message)); Promise.reject(new Error('r1'));",
   'timer exit': 'setTimeout(() => process.exit(3), 0);',
@@ -25,7 +27,7 @@ const FORMS: Record<string, string> = {
 
 const c: ParityCase = {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 13,
+  expectedPhysicalWorkers: 14,
   code: `
     const cp = require('node:child_process');
     const forms = ${JSON.stringify(FORMS)};
