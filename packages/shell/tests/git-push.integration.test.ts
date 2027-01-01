@@ -295,6 +295,26 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
     },
     [p(), ['config', 'extensions.worktreeConfig', 'false'], ONE, p()],
   ],
+  'branch.<name>.pushRemote in a file [include] names, beside the push lines of origin': [
+    (r, up) => {
+      r.git('remote', 'add', 'fork', up.dir).git('config', 'push.default', 'current');
+      r.git('config', 'remote.origin.push', 'refs/heads/main:refs/heads/live');
+      r.git('config', 'include.path', 'extra');
+      r.write('.git/extra', '[branch "main"]\n\tpushRemote = fork\n');
+    },
+    [p(), p('-u'), ['config', 'include.path', 'none'], ONE, p()],
+  ],
+  'remote.pushDefault in a file [includeIf "gitdir:…"] names': [
+    (r, up) => {
+      r.git('remote', 'add', 'fork', up.dir).git('config', 'push.default', 'current');
+      r.git('config', 'remote.origin.push', 'refs/heads/main:refs/heads/live');
+      r.git('config', 'includeIf.gitdir:.git.path', 'extra');
+      r.git('config', 'includeIf.gitdir:elsewhere/.path', 'other');
+      r.write('.git/extra', '[remote]\n\tpushDefault = fork\n');
+      r.write('.git/other', '[remote]\n\tpushDefault = origin\n');
+    },
+    [p()],
+  ],
   'extensions.worktreeConfig without core.repositoryformatversion, which git does not go by': [
     (r, up) => {
       r.git('remote', 'add', 'fork', up.dir).git('config', 'push.default', 'current');
