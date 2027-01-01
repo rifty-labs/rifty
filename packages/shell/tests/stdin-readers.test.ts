@@ -1,53 +1,44 @@
 /**
  * Every shell command that reads stdin, against GNU on CI's userland (B42): a host reader that
  * reuses its buffer, gives a slice of a shared one or a view of a longer one, at every read size;
- * and stdin from a pipe, a here-doc, `<`. Answers recorded (`fixtures/stdin-readers/`, `capture.sh`):
- * GNU in ubuntu 24.04, git on the recording host; a machine with the recording's programs answers
- * them again; `RIFTY_CAPTURE=gnu` (`git`) records that set anew.
+ * and stdin from a pipe, a here-doc, `<`. Answers recorded (`fixtures/stdin-readers/`, `capture.sh`,
+ * `_bash-program-oracle.ts`): GNU in ubuntu 24.04, git on the recording host; a machine with the
+ * recording's programs answers them again.
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { afterAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { Shell, type StdinReader } from '../src/index.ts';
+import { recordedAnswers } from './_bash-program-oracle.ts';
 
 /** Status, stdout (latin1; a long one by length and digest), stderr. */
 type Answer = readonly [number, string, string];
-interface Recording {
-  readonly programs: Record<'gnu' | 'git', string>;
-  readonly rows: Record<string, Answer>;
-}
-const fixture = new URL('../fixtures/stdin-readers/linux.json', import.meta.url);
-const recording = JSON.parse(readFileSync(fixture, 'utf8')) as Recording;
 const version = (line: string) =>
   spawnSync('/bin/sh', ['-c', line], { encoding: 'utf8' }).stdout?.trim() ?? '';
-const programs = {
-  gnu: version(
-    'bash -c \'echo "bash $BASH_VERSION"\'; for p in cat wc head tail sort uniq sed grep xargs timeout; do $p --version | head -n 1; done',
-  ),
-  git: version('git --version'),
+/** Whether this machine's programs are the recording's. */
+const same = {
+  gnu:
+    version(
+      'bash -c \'echo "bash $BASH_VERSION"\'; for p in cat wc head tail sort uniq sed grep xargs timeout; do $p --version | head -n 1; done',
+    ) ===
+    [
+      'bash 5.2.21(1)-release',
+      ...['cat', 'wc', 'head', 'tail', 'sort', 'uniq'].map((p) => `${p} (GNU coreutils) 9.4`),
+      'sed (GNU sed) 4.9',
+      'grep (GNU grep) 3.11',
+      'xargs (GNU findutils) 4.9.0',
+      'timeout (GNU coreutils) 9.4',
+    ].join('\n'),
+  git: version('git --version') === 'git version 2.53.0',
 };
-const capture = process.env.RIFTY_CAPTURE as keyof typeof programs | undefined;
-afterAll(() => {
-  if (!capture) return;
-  const now = { ...recording, programs: { ...recording.programs, [capture]: programs[capture] } };
-  writeFileSync(fixture, `${JSON.stringify(now, null, 2)}\n`);
-});
-
-/** The recorded answer; where this machine has the recording's programs, theirs now too. */
-function recorded(set: keyof typeof programs, key: string, now: () => Answer): Answer {
-  if (capture === set || programs[set] === recording.programs[set]) {
-    const answer = now();
-    if (capture === set) (recording.rows as Record<string, Answer>)[key] = answer;
-    expect.soft(answer, `the recorded answer: ${key}`).toEqual(recording.rows[key]);
-  }
-  const row = recording.rows[key];
-  if (!row) throw new Error(`no recorded answer: ${key}`);
-  return row;
-}
+const recorded = recordedAnswers<Answer>(
+  new URL('../fixtures/stdin-readers/linux.json', import.meta.url),
+  true,
+);
 
 const enc = new TextEncoder();
 const shown = (bytes: Uint8Array): string =>
@@ -188,8 +179,10 @@ describe.each(Object.entries(INPUTS))('input: %s', (name, input) => {
     for (const [kind, shape] of Object.entries(KINDS)) {
       const shaped = shape(line, input);
       if (shaped === null) continue;
-      const expected = recorded('gnu', JSON.stringify([kind, name, line]), () =>
-        theirs(shaped, input),
+      const expected = recorded(
+        JSON.stringify([kind, name, line]),
+        () => theirs(shaped, input),
+        same.gnu,
       );
       if (kind !== 'reader') {
         got[kind] = await ours(shaped, input);
@@ -236,8 +229,10 @@ const GIT: ReadonlyArray<readonly [string, string, string]> = [
 describe.each(GIT)('%s, input: %s', (line, name, input) => {
   it('as git at every read size, from every reader', async () => {
     const env = { ...IDENTITY, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
-    const expected = recorded('git', JSON.stringify(['reader', name, line]), () =>
-      theirs(line, input, env),
+    const expected = recorded(
+      JSON.stringify(['reader', name, line]),
+      () => theirs(line, input, env),
+      same.git,
     );
     const got: Record<string, Answer> = {};
     const want: Record<string, Answer> = {};
