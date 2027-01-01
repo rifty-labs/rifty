@@ -27,7 +27,13 @@ for (const end of ['restart', 'dispose'])
         async ({ root, end, kase, lock }) => {
           const link = kase.startsWith('link');
           const id = `${end}-${kase}`;
-          const events: { kind: string; detail: unknown; at: number; afterStop: boolean }[] = [];
+          const events: {
+            worker: string;
+            kind: string;
+            detail: unknown;
+            at: number;
+            afterStop: boolean;
+          }[] = [];
           let inflight!: () => void;
           const flying = new Promise<void>((r) => {
             inflight = r;
@@ -98,7 +104,7 @@ for (const end of ['restart', 'dispose'])
           });
           const out = { first, ended: await ended, install: await install };
           await new Promise((r) => setTimeout(r, 1500));
-          if (end === 'restart') sandbox.dispose();
+          if (end === 'restart') await sandbox.dispose();
           // What the next opening reads.
           const again = await open(
             `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
@@ -116,9 +122,27 @@ for (const end of ['restart', 'dispose'])
       );
       console.log(`E02 ${end} ${kase}\n${JSON.stringify({ ...result, consoled }, null, 1)}`);
       expect(result.first).toBe('inflight');
-      const of = (kind: string) =>
+      // The stopped Worker's; `restart()` opened another.
+      const own = result.events.filter((e) => e.worker === result.events[0]?.worker);
+      const of = (kind: string) => own.filter((e) => e.kind === kind).map((e) => e.detail);
+      const all = (kind: string) =>
         result.events.filter((e) => e.kind === kind).map((e) => e.detail);
-      if (kase.startsWith('link')) expect(of('barrier')).toContain('/real/lock.json: waits');
+      if (kase.startsWith('link')) {
+        // At the barrier before the stop, still there at the close: no answer before it.
+        expect(own).toContainEqual(
+          expect.objectContaining({
+            kind: 'barrier',
+            detail: '/real/lock.json: waits',
+            afterStop: false,
+          }),
+        );
+        const closed = own.findIndex((e) => e.kind === 'closeAll');
+        expect(closed).toBeGreaterThan(-1);
+        expect(own.slice(0, closed).map((e) => e.kind)).not.toContain('native read');
+      }
+      if (kase === 'link+pending') expect(of('native read')).toEqual([]);
+      // The pending op is saved; the installer's text only where its write came before the stop.
+      expect(result.target).toMatch(kase.startsWith('link') ? /^2 bytes {}/ : /^726 bytes /);
       if (kase.startsWith('link') && kase.includes('later')) {
         expect(of('native read')).toEqual(['/p/package-lock.json EPERM OPFS replica is closed']);
         expect(of('installer writeFile')).toEqual([
@@ -130,12 +154,11 @@ for (const end of ['restart', 'dispose'])
       expect(result.ended).toContain('resolved {"unflushedWrites":false');
       expect(result.rejections).toEqual([]);
       expect(consoled.filter((line) => !line.startsWith('debug: [vite]'))).toEqual([]);
-      // Past the stop: file answers and, by design, the ports' end (ADR-0706).
-      for (const post of of('post')) expect(post).toMatch(/^{"type":"(fs-result|toolchain-ports)"/);
-      expect(of('error')).toEqual(
+      for (const post of of('post')) expect(post).toContain('{"type":"fs-result"');
+      expect(all('error')).toEqual(
         kase.includes('leak') ? ['Uncaught Error: e02 control leak'] : [],
       );
-      expect(of('unhandledrejection')).toEqual(
+      expect(all('unhandledrejection')).toEqual(
         kase.includes('leak') ? ['Error: e02 control leak'] : [],
       );
     });

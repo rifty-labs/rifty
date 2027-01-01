@@ -9,9 +9,17 @@ declare const self: DedicatedWorkerGlobalScope;
 const params = new URL(import.meta.url).searchParams;
 const log = new BroadcastChannel(`e02:${params.get('id')}`);
 const t0 = performance.now();
+/** `restart()` opens the next one by the same URL. */
+const worker = crypto.randomUUID();
 let stopAt = -1;
 const say = (kind: string, detail: unknown) =>
-  log.postMessage({ kind, detail, at: Math.round(performance.now() - t0), afterStop: stopAt >= 0 });
+  log.postMessage({
+    worker,
+    kind,
+    detail,
+    at: Math.round(performance.now() - t0),
+    afterStop: stopAt >= 0,
+  });
 const realPost = self.postMessage.bind(self);
 self.postMessage = ((m: unknown, t?: Transferable[]) => {
   if (stopAt >= 0) say('post', JSON.stringify(m)?.slice(0, 300));
