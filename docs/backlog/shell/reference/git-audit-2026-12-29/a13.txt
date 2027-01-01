@@ -1,0 +1,7 @@
+# git version 2.53.0, Node v24.16.0
+shell stash: 0 | list "stash@{0}: WIP on main: c2a814e base\n"
+ [in the window] B pushed "8377ad7c8084079f175055cf4d7c9c61b3413c0a" | B's list ["WIP on main: c2a814e base","WIP on main: c2a814e base"]
+A drop: ok | window hit: true
+stash list after: "" | refs/stash there: false | logs/refs/stash there: false
+g on disk: "base\n" (B stashed "second stash")
+log -1 of B's stash: 0 "8377ad7c8084079f175055cf4d7c9c61b3413c0a WIP on main: c2a814e base\n"

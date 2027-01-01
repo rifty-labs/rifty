@@ -4,8 +4,8 @@ status: draft
 title: "git answers the verbs and flags simple-git and lint-staged call"
 created: 2026-12-23
 why: some answers are wrong with status 0, and a tool trusts them; `hash-object`, `cat-file`, `update-index` and others are missing, and a hook's `$(…)` check on one can pass
-sources: [docs/backlog/shell/reference/child-git-npm-evidence.md]
-code: [packages/shell/src/commands/git.ts, packages/shell/src/commands/_git-verbs.ts]
+sources: [docs/backlog/shell/reference/child-git-npm-evidence.md, "audit 2026-12-29 A17", docs/backlog/shell/reference/git-audit-2026-12-29/a17.mts]
+code: [packages/shell/src/commands/git.ts, packages/shell/src/commands/_git-verbs.ts, packages/shell/src/commands/_git-settings.ts]
 ---
 
 ## Context
@@ -50,3 +50,12 @@ Names too many, none too few (#1853 review, git 2.53 and 2.56.1): a tracked dire
 with the same files, `ls-files -m` and `-d` list `d/e` and `d/f`, git neither. `diff.relative=true` is not read: from `pkg`
 `diff --name-only` gives `pkg/other.js` and `root.js`, git `other.js`. An edited file under `--assume-unchanged` is in
 `git diff`, not in git's.
+
+`GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=core.autocrlf`, `GIT_CONFIG_VALUE_0=input` in the environment, `core.hooksPath=.custom`
+in the repository: `git config --local core.hooksPath` and `status` exit 128 (`Not implemented: git.c.core.autocrlf`), git
+2.53.0 answers `.custom` and runs. With `core.autocrlf=false` or `user.name=X` there: `.custom`. rifty's git refuses by name; the audit counts it silent, the
+installer catching the error.
+simple-git-hooks 2.14.0 is not run under it (not checked): the audit reads that it catches the error, installs in
+`.git/hooks` and removes an unlisted `pre-push` there; compat `config` says the same of another refusal of that call.
+Audit 2026-12-29 A17, S4. `reference/git-audit-2026-12-29/a17.mts`, output `a17.txt`. Where: `commandSettings`,
+`packages/shell/src/commands/_git-settings.ts`; `-c core.autocrlf` other than `false`: `shell/git-autocrlf`.

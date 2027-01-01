@@ -4,7 +4,7 @@ status: draft
 title: git branch refuses the forms that unset an upstream, copy, filter by merge or sort
 created: 2026-12-24
 why: nothing in rifty removes an upstream; a person cleaning up branches types `--merged`
-sources: [host git 2.53.0 beside rifty, packages/shell/tests/git-branch.integration.test.ts]
+sources: [host git 2.53.0 beside rifty, packages/shell/tests/git-branch.integration.test.ts, "audit 2026-12-29 A05", docs/backlog/shell/reference/git-audit-2026-12-29/a05.mts]
 code: [packages/shell/src/commands/_git-branch.ts, packages/git/src/branch.ts, packages/git/src/switch-ref.ts]
 ---
 
@@ -77,6 +77,15 @@ Smaller differences, same table:
 | `-f`, `checkout -B` on a branch that is a symbolic ref | the branch it names moves | it becomes an ordinary branch, the one it names stays |
 | a branch in the way of a new one | `cannot lock ref` is said over a loose branch, not over a packed one | always said |
 | a new upstream for a branch that `-M` left with two (`branch.<x>.remote`, `.merge`) | warns and leaves them | replaces the last of each, no warning |
+
+`-d side` where `side` is not merged to HEAD and `refs/remotes/origin/side` holds it, with both fetch lines
+`refs/heads/side:refs/remotes/origin/side` and `^refs/heads/side`: git 2.53.0 refuses (`the branch 'side' is not fully
+merged`, exit 1); rifty takes `origin/side` for it, warns `deleting branch 'side' that
+has been merged to 'refs/remotes/origin/side', but not yet merged to HEAD`, deletes, exit 0. Loud: the warning and
+`Deleted branch side (was <sha>)` are printed, the commits stay under `origin/side`. With `+refs/heads/*:refs/remotes/origin/*`
+beside `^refs/heads/side`, and without the `^` line, git deletes as rifty does. Audit 2026-12-29 A05, S4.
+`reference/git-audit-2026-12-29/a05.mts`, output `a05.txt`. Where: `upstreamOf`, `packages/git/src/branch.ts`. The same fetch lines in `status`:
+`shell/git-status-other-forms`.
 
 ## Left from `git checkout` (PR #1417)
 
