@@ -1,4 +1,4 @@
-// tsx probe.mts <shared|worker|kill>: a case that ends with a live same-realm Node child, then the cases after it.
+// tsx probe.mts <shared|worker|kill>: a case with a same-realm Node child, then the cases after it.
 // worker: the first case carries patchesSharedRealm. kill: as the first case ends, SIGKILL what it left alive.
 import { globalProcessManager } from '../../../../../packages/kernel/src/index.ts';
 import { runInRifty } from '../../../../../tools/node-parity-runner/src/run-in-rifty.ts';
