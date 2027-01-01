@@ -864,6 +864,7 @@ const EXEC_ROWS: readonly {
     argv: ['node', `p-${name}.cjs`],
     key: { key: CTRL_C, signal: 'SIGINT' as const },
   })),
+  { line: 'node sync.cjs', argv: ['node', 'sync.cjs'], key: { key: CTRL_C, signal: 'SIGINT' } },
   // Not `no-exec` and `npm-exec`: an `sh` or npm with no listener ends at once of it and ends its
   // children with it (compat process.md, «the end of any other process … ends its descendants too»).
   ...['exec', 'exec-plain', 'exec-exec'].map((name) => ({

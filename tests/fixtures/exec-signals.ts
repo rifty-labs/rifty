@@ -55,6 +55,10 @@ export const BY_PID = ['old-pid', 'during', 'shell-kill'] as const;
 export const files: Readonly<Record<string, string>> = {
   ...Object.fromEntries(Object.entries(cases).map(([name, source]) => [`p-${name}.cjs`, source])),
   [`p-${SH_FILE_TIMEOUT}.cjs`]: parent('sh', ['timed.sh']),
+  /** Its parent sleeps in a synchronous call, which tells the program's end too. */
+  'sync.cjs': `${EACH} process.on(s, () => {});
+const { status, signal } = require('node:child_process').spawnSync('sh', ['-c', 'exec node k.cjs'], { stdio: 'inherit' });
+console.log('sh ' + status + ' ' + signal);`,
   'timed.sh': 'exec timeout --foreground 20 node k.cjs\n',
   'timed-usr2.sh': 'exec timeout --foreground 20 node usr2.cjs\n',
   'usr2.cjs': `process.on('SIGUSR2', () => { console.log('usr2'); process.exit(4); });
