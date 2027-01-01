@@ -126,7 +126,11 @@ it('is loopback where Node connects to loopback, and reads the address Node read
   expect(hosts.filter((_, i) => node[i]?.address === undefined)).toEqual([]);
 });
 
+// IDNA leaves a name with `%` as it is: a URL's parser would decode it.
+const NO_NAME = ['%6C\uff4fcalhost', '\uff11\uff12\uff17%2E0.0.1', '%6cocalhost\u3002'];
+
 it('is no number, nor loopback, where Node finds none', () => {
+  expect(NO_NAME.filter(isLoopbackHost)).toEqual([]);
   expect(NO_NUMBER.filter((host) => inetAton(host) !== undefined || isLoopbackHost(host))).toEqual(
     [],
   );
