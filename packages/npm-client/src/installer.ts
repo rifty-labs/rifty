@@ -541,6 +541,7 @@ export async function install(
             !isPatched(pkg.registryName ?? pkg.name, pkg.version),
         ),
         lockfile,
+        tree.filled,
       )
     : [];
   // Not of a tree that has been replaced.

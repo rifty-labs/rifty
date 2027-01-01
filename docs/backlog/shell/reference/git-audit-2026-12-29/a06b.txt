@@ -1,0 +1,4 @@
+# git version 2.53.0, Node v24.16.0
+clone: 0
+fetch origin main: 0 | merge FETCH_HEAD: 0 "Fast-forward" | HEAD moved: true | a = "server moved on\n" | MERGE_HEAD there: true
+server moved again, pull: 0 "" | a = "server again\n" | MERGE_HEAD there: true

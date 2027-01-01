@@ -1,0 +1,53 @@
+# git version 2.53.0, Node v24.16.0, main 4622f9a03d
+
+== git stash pop --index | staged b | DIFF
+ git   1 status " M b\n" stash kept true a "base\n" "error: Your local changes to the following files would be overwritten by merge: /   b / Index was not unstashed."
+ rifty 0 status "MM a\nM  b\n" stash kept false a "staged\nworking\n" ""
+
+== git stash pop --index | unstaged b | SAME
+ git   0 status "MM a\n M b\n" stash kept false a "staged\nworking\n" ""
+ rifty 0 status "MM a\n M b\n" stash kept false a "staged\nworking\n" ""
+
+== git stash pop --index | nothing | SAME
+ git   0 status "MM a\n" stash kept false a "staged\nworking\n" ""
+ rifty 0 status "MM a\n" stash kept false a "staged\nworking\n" ""
+
+== git stash pop | staged b | SAME
+ git   0 status " M a\nM  b\n" stash kept false a "staged\nworking\n" ""
+ rifty 0 status " M a\nM  b\n" stash kept false a "staged\nworking\n" ""
+
+== git stash pop | unstaged b | SAME
+ git   0 status " M a\n M b\n" stash kept false a "staged\nworking\n" ""
+ rifty 0 status " M a\n M b\n" stash kept false a "staged\nworking\n" ""
+
+== git stash pop | nothing | SAME
+ git   0 status " M a\n" stash kept false a "staged\nworking\n" ""
+ rifty 0 status " M a\n" stash kept false a "staged\nworking\n" ""
+
+== git stash apply --index | staged b | DIFF
+ git   1 status " M b\n" stash kept true a "base\n" "error: Your local changes to the following files would be overwritten by merge: /   b / Index was not unstashed."
+ rifty 0 status "MM a\nM  b\n" stash kept true a "staged\nworking\n" ""
+
+== git stash apply --index | unstaged b | SAME
+ git   0 status "MM a\n M b\n" stash kept true a "staged\nworking\n" ""
+ rifty 0 status "MM a\n M b\n" stash kept true a "staged\nworking\n" ""
+
+== git stash apply --index | nothing | SAME
+ git   0 status "MM a\n" stash kept true a "staged\nworking\n" ""
+ rifty 0 status "MM a\n" stash kept true a "staged\nworking\n" ""
+
+== git stash apply | staged b | SAME
+ git   0 status " M a\nM  b\n" stash kept true a "staged\nworking\n" ""
+ rifty 0 status " M a\nM  b\n" stash kept true a "staged\nworking\n" ""
+
+== git stash apply | unstaged b | SAME
+ git   0 status " M a\n M b\n" stash kept true a "staged\nworking\n" ""
+ rifty 0 status " M a\n M b\n" stash kept true a "staged\nworking\n" ""
+
+== git stash apply | nothing | SAME
+ git   0 status " M a\n" stash kept true a "staged\nworking\n" ""
+ rifty 0 status " M a\n" stash kept true a "staged\nworking\n" ""
+
+== echo e > a; git add a; git stash; echo z > b; git add b; git stash apply --index
+ git   1 status " M b\n" "error: Your local changes to the following files would be overwritten by merge:\n  b\nIndex was not unstashed."
+ rifty 0 status "M  a\nM  b\n" ""

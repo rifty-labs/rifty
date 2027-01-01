@@ -246,7 +246,10 @@ export class NodeProcessExit {
     return this.#terminate(status, { cause: error });
   }
 
+  /** A direct eval's: reported here, to fd 2 as Node's, past a corked stream. */
   completeFatal(cause: unknown): never {
+    // Not `#print`: an `exit()` whose `-p` print threw has its terminal already.
+    this.#host.writeStderr(this.#report(cause));
     this.#exiting = true;
     const code = this.fatalStatus ?? 1;
     return this.#terminate(toUint8ExitCode(code), { cause }, true, false);
@@ -568,7 +571,7 @@ export function terminateFatal(error: unknown, target?: unknown): RiftyProcessEx
   return active === null ? null : catchExitSignal(() => active.exit.fatal(error));
 }
 
-/** Complete an already-reported fatal (direct eval) without hitting the competing-exit guard. */
+/** Report and complete a direct eval's fatal without hitting the competing-exit guard. */
 export function completeNodeProcessFatal(
   process: unknown,
   cause: unknown,

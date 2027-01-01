@@ -1,0 +1,7 @@
+# git version 2.53.0, Node v24.16.0, main 4622f9a03d
+git show stash@{0}:f | git 0 "2\n" | rifty 128 "" "fatal: Not implemented: git.revspec.reflog (unsupported reflog revspec: stash@{0})"
+git show stash:f | git 0 "2\n" | rifty 0 "2\n" ""
+git checkout -q -b x | git 0 "" | rifty 128 "" "Not implemented: git.checkout.q"
+git checkout -q main | git 0 "" | rifty 128 "" "Not implemented: git.checkout.q"
+git checkout -q -- f | git 0 "" | rifty 128 "" "Not implemented: git.checkout.q"
+git rm -q g | git 0 "" | rifty 128 "" "Not implemented: git.rm.q"

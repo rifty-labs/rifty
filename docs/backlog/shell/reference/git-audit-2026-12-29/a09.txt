@@ -1,0 +1,44 @@
+# git version 2.53.0, Node v24.16.0
+status -s: git "T  f\n" | rifty ""
+
+== rm f (f -> target staged, f held "target")
+ git   1 "error: the following file has changes staged in the index:\n    f\n(use --cached to keep the file, or -f to force removal)\n"
+   index: "100644 3c884332f71cb5598b7dbd245e9c13be1b39bb49 0\ta\n100644 10256701ff2a3ca4d3fd9d7b2eff1ba0e676daaf 0\tb\n120000 1de565933b05f74c75ff9a6520af5f9f8a5a2f1d 0\tf\n" files: {"a":"a base\n","b":"b base\n","f":"-> target"}
+ rifty 0 "rm 'f'\n"
+   index: "100644 3c884332f71cb5598b7dbd245e9c13be1b39bb49 0\ta\n100644 10256701ff2a3ca4d3fd9d7b2eff1ba0e676daaf 0\tb\n" files: {"a":"a base\n","b":"b base\n"}
+
+== control: rm f (f -> other staged)
+ git   1 "error: the following file has changes staged in the index:\n    f\n(use --cached to keep the file, or -f to force removal)\n"
+   index: "100644 3c884332f71cb5598b7dbd245e9c13be1b39bb49 0\ta\n100644 10256701ff2a3ca4d3fd9d7b2eff1ba0e676daaf 0\tb\n120000 27fa34919ae70aa0d7eaccdfbf393cfc440e7d25 0\tf\n" files: {"a":"a base\n","b":"b base\n","f":"-> other"}
+ rifty 1 "error: the following file has changes staged in the index:\n    f\n(use --cached to keep the file, or -f to force removal)\n"
+   index: "100644 3c884332f71cb5598b7dbd245e9c13be1b39bb49 0\ta\n100644 10256701ff2a3ca4d3fd9d7b2eff1ba0e676daaf 0\tb\n120000 27fa34919ae70aa0d7eaccdfbf393cfc440e7d25 0\tf\n" files: {"a":"a base\n","b":"b base\n","f":"-> other"}
+
+== add -A after f became a link to "target"
+ git   0 ""
+   index: "100644 3c884332f71cb5598b7dbd245e9c13be1b39bb49 0\ta\n100644 10256701ff2a3ca4d3fd9d7b2eff1ba0e676daaf 0\tb\n120000 1de565933b05f74c75ff9a6520af5f9f8a5a2f1d 0\tf\n" files: {"a":"a base\n","b":"b base\n","f":"-> target"}
+ rifty 0 ""
+   index: "100644 3c884332f71cb5598b7dbd245e9c13be1b39bb49 0\ta\n100644 10256701ff2a3ca4d3fd9d7b2eff1ba0e676daaf 0\tb\n100644 1de565933b05f74c75ff9a6520af5f9f8a5a2f1d 0\tf\n" files: {"a":"a base\n","b":"b base\n","f":"-> target"}
+
+== rm f (f held -> target, a file "target" staged)
+ git   1 "error: the following file has changes staged in the index:\n    f\n(use --cached to keep the file, or -f to force removal)\n"
+   index: "100644 3c884332f71cb5598b7dbd245e9c13be1b39bb49 0\ta\n100644 10256701ff2a3ca4d3fd9d7b2eff1ba0e676daaf 0\tb\n100644 1de565933b05f74c75ff9a6520af5f9f8a5a2f1d 0\tf\n" files: {"a":"a base\n","b":"b base\n","f":"target"}
+ rifty 0 "rm 'f'\n"
+   index: "100644 3c884332f71cb5598b7dbd245e9c13be1b39bb49 0\ta\n100644 10256701ff2a3ca4d3fd9d7b2eff1ba0e676daaf 0\tb\n" files: {"a":"a base\n","b":"b base\n"}
+
+== rm --cached s (submodule staged, none in HEAD)
+ git   1 "error: the following file has staged content different from both the\nfile and the HEAD:\n    s\n(use -f to force removal)\n"
+   index: "100644 3c884332f71cb5598b7dbd245e9c13be1b39bb49 0\ta\n100644 10256701ff2a3ca4d3fd9d7b2eff1ba0e676daaf 0\tb\n160000 2222222222222222222222222222222222222222 0\ts\n" files: {"a":"a base\n","b":"b base\n","s/x":"x\n"}
+ rifty 0 "rm 's'\n"
+   index: "100644 3c884332f71cb5598b7dbd245e9c13be1b39bb49 0\ta\n100644 10256701ff2a3ca4d3fd9d7b2eff1ba0e676daaf 0\tb\n" files: {"a":"a base\n","b":"b base\n","s/x":"x\n"}
+
+== rm --cached s (submodule staged at another commit)
+ git   1 "error: the following file has staged content different from both the\nfile and the HEAD:\n    s\n(use -f to force removal)\n"
+   index: "100644 3c884332f71cb5598b7dbd245e9c13be1b39bb49 0\ta\n100644 10256701ff2a3ca4d3fd9d7b2eff1ba0e676daaf 0\tb\n160000 2222222222222222222222222222222222222222 0\ts\n" files: {"a":"a base\n","b":"b base\n","s/x":"x\n"}
+ rifty 0 "rm 's'\n"
+   index: "100644 3c884332f71cb5598b7dbd245e9c13be1b39bb49 0\ta\n100644 10256701ff2a3ca4d3fd9d7b2eff1ba0e676daaf 0\tb\n" files: {"a":"a base\n","b":"b base\n","s/x":"x\n"}
+
+== control: rm --cached s (submodule as in HEAD)
+ git   0 "rm 's'\n"
+   index: "100644 3c884332f71cb5598b7dbd245e9c13be1b39bb49 0\ta\n100644 10256701ff2a3ca4d3fd9d7b2eff1ba0e676daaf 0\tb\n" files: {"a":"a base\n","b":"b base\n","s/x":"x\n"}
+ rifty 0 "rm 's'\n"
+   index: "100644 3c884332f71cb5598b7dbd245e9c13be1b39bb49 0\ta\n100644 10256701ff2a3ca4d3fd9d7b2eff1ba0e676daaf 0\tb\n" files: {"a":"a base\n","b":"b base\n","s/x":"x\n"}

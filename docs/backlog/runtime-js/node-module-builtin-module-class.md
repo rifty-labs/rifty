@@ -34,8 +34,8 @@ Node v24.16.0 readings (`runCase`/plain `node`, 2026-12-20 and 2026-12-27):
    `filename` getter changes its answer, on a `#` request: Node reads it three times, rifty twice.
 6. The main program under a replaced `_findPath`: Node asks it for the main's file (`(path, null, true)`)
    before it chooses between the loaders, so an answer `alt.mjs` starts that file in place of
-   `main.mjs`; rifty asks it for a CommonJS main only. A `Module.runMain` a `-r` preload put in place
-   starts behind the `--import` modules (Node: ahead of them).
+   `main.mjs`; rifty asks it for a CommonJS main only. A `Module.runMain` a `-r` preload put in place,
+   beside `--import`: `replaced-run-main-under-import`.
 7. A replaced `prototype.load` that loads nothing: Node leaves `module.loaded` `false` and `paths`
    absent; rifty's record has `true` and the paths. A replaced `_load` finds the module of an
    `import` in `Module._cache` already (Node); in rifty it is there once loaded. `module.exports` a
