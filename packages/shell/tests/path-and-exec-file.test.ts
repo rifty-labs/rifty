@@ -279,7 +279,7 @@ describe('Shell runs a file by its #! line', () => {
     expect(await binSh.run('tool')).toMatchObject({ exitCode: 0 });
     expect(sh.calls).toEqual(['/second/tool']);
     const terminal = new Shell({ cwd: '/', env, fileSystem, execBin: recording().execBin });
-    // bash 5.3.9: `bash: /first/tool: …`, 126; a prompt's message names no shell.
+    // bash 5.3.9: `bash: /first/tool: …`, 126; rifty's terminal leaves out `bash: `.
     expect(await terminal.run('tool')).toMatchObject({
       exitCode: 126,
       stderr: '/first/tool: /absent/interp: bad interpreter: No such file or directory\n',

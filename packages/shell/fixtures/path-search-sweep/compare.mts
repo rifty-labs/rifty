@@ -3,7 +3,7 @@
  * <pr.json> [--text]`. Per caller: rows where the base answers as the real tools, where the PR does,
  * where the base does and the PR not (exit 1 if any), where the PR mended, and the PR's other wrong
  * rows (quiet: exit 0 without stderr). An answer is its status and stdout; `--text` adds stderr
- * (at the terminal without bash's `bash: `, which a prompt's message lacks).
+ * (at the terminal without bash's `bash: `, which rifty's leaves out).
  * Families: `b39` — a first `pick` with its bit whose interpreter does not start; others are
  * declared gaps (`nox`: a file without its execute bit runs; `nest`: a script as interpreter;
  * `dir`: a directory as a second's interpreter; `loop`: a second linked to itself).

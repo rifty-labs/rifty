@@ -212,17 +212,16 @@ export function* rows(): Generator<Row> {
             via: 'child',
             line: '',
           };
-        for (const q of ['run', 'exec', 'command -v', 'which', 'env', 'status'])
-          if (q !== 'exec')
-            yield {
-              key: `${label}|binSh, no shName|${q}`,
-              tree,
-              cwd: '/work',
-              argv: ['sh', '-c', LINE[q]!],
-              env,
-              via: 'binSh',
-              line: LINE[q]!,
-            };
+        for (const q of ['run', 'command -v', 'which', 'env', 'status'])
+          yield {
+            key: `${label}|binSh, no shName|${q}`,
+            tree,
+            cwd: '/work',
+            argv: ['sh', '-c', LINE[q]!],
+            env,
+            via: 'binSh',
+            line: LINE[q]!,
+          };
         if (second === 'ok')
           for (const [who, go, extra] of [
             ['npm run cd', 'cd sub; pick a', {}],

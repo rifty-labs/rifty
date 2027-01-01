@@ -70,8 +70,8 @@ export async function runFile(
   args: string[],
   ctx: CommandContext,
   externalNpx: boolean,
-  /** `name`: the bash (`$0`; a terminal's too) that starts it; `exec`: by its `exec`. */
-  diagnostic?: { where: string; name?: string; exec?: boolean },
+  /** `bash`: a bash (the terminal too) starts it; `exec`: by its `exec`. */
+  diagnostic?: { where: string; bash: boolean; exec: boolean },
 ): Promise<ShellCommandResult> {
   const { path } = file;
   const noExecutor = () => {
@@ -120,13 +120,14 @@ export async function runFile(
       ctx.stderr.write(envMissMessage(started.program, started.denied));
       return started.denied ? 126 : 127;
     case 'no-interpreter':
-      if (diagnostic?.name !== undefined) {
-        // bash (a prompt's too, without `bash: `): what it reads, without the line; the file as named,
-        // by `exec` in full.
+      if (diagnostic?.bash) {
+        // What bash reads, without the line (the terminal leaves out bash's `bash: `); the file as
+        // named, by `exec` after the cwd, `..` and all.
         const reader = diagnostic.where.replace(/line \d+: $/u, '');
         const { spelled } = file;
         const full = diagnostic.exec && !spelled.startsWith('/');
-        const named = full ? joinPath(ctx.cwd, spelled) : spelled;
+        const cwd = ctx.cwd === '/' ? '' : ctx.cwd;
+        const named = full ? `${cwd}/${spelled.replace(/^\.\//u, '')}` : spelled;
         const shown = started.interpreter.replace(/\r$/u, '^M');
         const why = interpreterError(fs, ctx.cwd, started.interpreter);
         ctx.stderr.write(`${reader}${named}: ${shown}: bad interpreter: ${why}\n`);

@@ -16,7 +16,7 @@ node packages/shell/fixtures/path-search-sweep/compare.mts "$out" "$out/base.jso
 
 - `capture.sh`: GNU bash 5.3.9 (the project's, ADR-0093), node 24.16.0 and its npm 11.21.3; the
   rest as CI's runner (image `ubuntu24/20261129.29`, its software list): dash 0.5.12-6ubuntu5,
-  coreutils 9.4-3ubuntu6.3 (`env`, `timeout`, `xargs`), findutils 4.9.0-5build1, debianutils
+  coreutils 9.4-3ubuntu6.3 (`env`, `timeout`), findutils 4.9.0-5build1 (`xargs`), debianutils
   5.17build1 `which` (Ubuntu 24.04's; the list names none) — the pinned `ubuntu:24.04` has these.
   Git hooks by the host's git. A host's own `env`/`timeout` may be other (uutils): not a reference.
 - `compare.mts` exits 1 where the base answers as the real tools and the PR not; its table goes in

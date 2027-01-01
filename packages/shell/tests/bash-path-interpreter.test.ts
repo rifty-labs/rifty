@@ -121,7 +121,7 @@ function terminal(tree: Files) {
   };
 }
 
-/** bash's answer at a prompt: `bash -c` names itself and the line, a prompt does not. */
+/** As rifty's terminal words it: no line, as bash's prompt, and no `bash: `, which bash's prints. */
 const typed = (answer: Result): Result => ({
   ...answer,
   stderr: answer.stderr.replace(/^bash: (line \d+: )?/gmu, ''),
@@ -452,7 +452,7 @@ describe.runIf(process.platform === 'linux')('a PATH hit whose interpreter does 
     },
   );
 
-  // The terminal is bash at a prompt: it stops where `bash -c` does, with its status and words.
+  // The terminal stops where `bash -c` does, with its status and words (`typed`).
   for (const [kind, text] of Object.entries(FIRST))
     for (const second of [true, false])
       it(`typed in the terminal: first pick: ${kind}; a second pick on PATH: ${second}`, async () => {
