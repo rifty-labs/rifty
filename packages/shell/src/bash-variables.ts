@@ -3,7 +3,8 @@ import { dateNow } from '@riftydev/io/internal';
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 
 /** Those this shell does not keep, a value given to them or not. */
-const KEPT = /^(?:BASHPID|BASH_SUBSHELL|EPOCHREALTIME|LINENO|PIPESTATUS|PPID|SRANDOM)$/u;
+const KEPT =
+  /^(?:BASHPID|BASH_(?:ARGC|ARGV|LINENO|MONOSECONDS|SUBSHELL|VERSINFO)|EPOCHREALTIME|GROUPS|LINENO|PIPESTATUS|PPID|SRANDOM)$/u;
 /** Those bash starts with, a line's own from then on; `UID` where the host names no account. */
 const GIVEN = /^(?:COLUMNS|E?UID|LINES|OPTIND|SHLVL)$/u;
 

@@ -19,6 +19,10 @@ import {
 } from './script-tree.ts';
 import { type State, Unassignable } from './shell-state.ts';
 
+/** What bash escapes in a pattern of `[[ … ]]`: `set -x` shows it so. */
+const CONDITION_QUOTES = /[!#%()*\-.:=?[\]^|\\]/gu;
+export const BASH_ASSIGNMENT = /^[a-zA-Z_]\w*\+?=/u;
+
 /** Where a word stands. */
 export interface Reading {
   readonly state: State;
@@ -116,9 +120,13 @@ export class Expansion {
     return matches(subject, this.pattern(pieces, from.state), { dash: !this.bash });
   }
 
-  /** The right of `[[ x == … ]]`: a pattern, its quoted parts literal. */
-  async conditionGlob(word: Word, from: Reading): Promise<string> {
-    return this.pattern(await this.read(word, from), from.state);
+  /** An operand of `[[ … ]]`, as text and as a pattern with its quoted parts literal. */
+  async operandOf(word: Word, from: Reading): Promise<Field> {
+    const assigns = BASH_ASSIGNMENT.test(word.raw);
+    const pieces = await this.read(word, from);
+    const fields = this.expand(pieces, from.state, false, assigns, CONDITION_QUOTES);
+    const all = (part: keyof Field) => fields.map((field) => field[part]).join('');
+    return { value: all('value'), pattern: all('pattern') };
   }
 
   /** The value of an expression; what is wrong with it throws `ArithmeticError`. */
@@ -382,7 +390,14 @@ export class Expansion {
   }
 
   /** Quoted text stays whole, unquoted expansions split on `IFS`. */
-  private expand(pieces: readonly Piece[], state: State, split: boolean, assigns = false): Field[] {
+  private expand(
+    pieces: readonly Piece[],
+    state: State,
+    split: boolean,
+    assigns = false,
+    /** The characters of a quoted text that its pattern escapes. */
+    quotes = /[^/]/gsu,
+  ): Field[] {
     const fields: Field[] = [];
     let value = '';
     let pattern = '';
@@ -397,7 +412,7 @@ export class Expansion {
     };
     const quoted = (text: string): void => {
       value += text;
-      pattern += text.replace(/[^/]/gsu, '\\$&');
+      pattern += text.replace(quotes, '\\$&');
     };
     const plain = (text: string): void => {
       value += text;

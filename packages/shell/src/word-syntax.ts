@@ -69,7 +69,7 @@ const OPERATOR = /^(?::?[-=?+]|##?|%%?|:|\/\/?|\^\^?|,,?|[@~])$/u;
 
 /** What is read as one text: a here-document's body, `$((…))`, or the operand of `${x…}`. */
 interface Inside {
-  /** `pattern`: the right of `[[ … == … ]]`, whose `(…)` after `?*+@!` and `[…]` are its own. */
+  /** `pattern`: the right of `[[ … == … ]]`, whose `(…)` after `?*+@!` is its own. */
   readonly kind: 'body' | 'arithmetic' | 'operand' | 'pattern';
   /** Double-quoted from its start. */
   readonly quoted: boolean;
@@ -152,7 +152,8 @@ export abstract class WordSyntax {
     const escapes = `\\\`$${plain ? '' : '"'}${inside?.kind === 'operand' ? '}' : ''}`;
     const sums = inside?.kind === 'arithmetic';
     const pattern = inside?.kind === 'pattern';
-    let bracket = false;
+    /** Past an unquoted `?*+@!` of a pattern: a `(` here opens its group. */
+    let group = -1;
     let inner = false;
     /** bash: past a `'` of `"${x-'…'}"`, itself a character that hides `}` up to the next one. */
     let hidden = -1;
@@ -171,9 +172,7 @@ export abstract class WordSyntax {
       if (!inside) return !inner && boundary.test(this.char);
       if (pattern && !inner && /[<>]/u.test(this.char) && this.source[this.i + 1] === '(')
         this.gap('process', this.source.slice(this.i, this.i + 2), this.i);
-      if (pattern && bracket && this.char === ')') return false;
-      if (pattern && this.char === '(' && /[?*+@!]/u.test(this.source[this.i - 1] ?? ''))
-        return false;
+      if (this.char === '(' && this.i === group) return false;
       return (
         !inner &&
         hidden < 0 &&
@@ -245,8 +244,8 @@ export abstract class WordSyntax {
         if (part) parts.push(part);
         else literal(c, double);
       } else {
-        if (pattern && !inner && (c === '[' || c === ']')) bracket = c === '[';
-        if ((sums || (pattern && !bracket)) && !inner) level += c === '(' ? 1 : c === ')' ? -1 : 0;
+        if (pattern && !inner && /[?*+@!]/u.test(c)) group = this.i;
+        if ((sums || pattern) && !inner) level += c === '(' ? 1 : c === ')' ? -1 : 0;
         literal(c, double);
       }
     }
@@ -274,12 +273,12 @@ export abstract class WordSyntax {
   }
 
   /** No arrays: `a[0]` in an expression bash reads. `start`: of what the refusal names. */
-  protected noElement(expression: Word, start: number): Word {
-    if (this.bashProgram) {
+  protected noElement(expression: Word, start: number, typed = false): Word {
+    if (this.bashProgram || typed) {
       for (const part of expression.parts)
         if (part.kind === 'literal')
           for (const [name] of part.text.matchAll(/\b[a-zA-Z_]\w*/gu))
-            this.special(name, name, start);
+            this.special(name, name, start, typed);
     }
     const element = (part: Part): boolean =>
       part.kind === 'literal' && /[a-zA-Z_]\w*\[/u.test(part.text);
@@ -301,10 +300,12 @@ export abstract class WordSyntax {
     return { kind: 'parameter', name, quoted, bare };
   }
 
-  /** Special parameters without a value here. */
-  protected special(name: string, what: string, at: number): void {
-    if (this.bashProgram) checkBashVariable(name, this.bashProgram);
-    if (this.bashProgram && name === 'BASH_VERSINFO') this.gap('array', what, at);
+  /** Special parameters without a value here. `typed`: a terminal's line refuses them by name too. */
+  protected special(name: string, what: string, at: number, typed = false): void {
+    if (this.bashProgram || typed) {
+      checkBashVariable(name, this.bashProgram);
+      if (name === 'BASH_VERSINFO') this.gap('array', what, at);
+    }
     if (name === '-') this.gap('special', what, at);
   }
 

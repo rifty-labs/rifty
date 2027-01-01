@@ -7,10 +7,33 @@ import { matches } from './pattern.ts';
 type Positions = Set<number>;
 type Step = (starts: Positions) => Positions;
 
-export function conditionalPattern(text: string, pattern: string): boolean {
-  if (!/[?*+@!]\(/u.test(pattern)) return matches(text, pattern, { dash: false });
+/** The alternatives of the group whose text starts at `from`, and where its `)` is; none: unclosed. */
+function alternatives(pattern: string, from: number): { list: string[]; end: number } | undefined {
+  const list: string[] = [];
+  let level = 0;
+  let start = from;
+  for (let i = from; i < pattern.length; i++) {
+    const c = pattern[i]!;
+    if (c === '\\') i++;
+    else if (c === '[') {
+      const end = findClassEnd(pattern, i);
+      // bash: an open bracket hides the group's `)`.
+      if (end < 0) return;
+      i = end;
+    } else if (c === '(') level++;
+    else if (c === ')' && level-- === 0)
+      return { list: [...list, pattern.slice(start, i)], end: i };
+    else if (c === '|' && level === 0) {
+      list.push(pattern.slice(start, i));
+      start = i + 1;
+    }
+  }
+  return;
+}
+
+export function conditionalPattern(text: string, whole: string): boolean {
+  if (!/[?*+@!]\(/u.test(whole)) return matches(text, whole, { dash: false });
   const chars = [...text];
-  let i = 0;
   const suffix = (start: number) => {
     const out: Positions = new Set();
     for (let j = start; j <= chars.length; j++) out.add(j);
@@ -44,22 +67,22 @@ export function conditionalPattern(text: string, pattern: string): boolean {
       return out;
     };
   };
-  function sequence(depth: number): Step {
+  function sequence(pattern: string, depth: number): Step {
     if (depth > 128) throw new NotImplementedError('shell.nesting', 'extended glob');
     const steps: Step[] = [];
-    while (i < pattern.length && !(depth && '|)'.includes(pattern[i]!))) {
+    for (let i = 0; i < pattern.length; ) {
       const start = i;
       const c = pattern[i++]!;
       if ('?*+@!'.includes(c) && pattern[i] === '(') {
-        const choices: Step[] = [];
-        do {
-          i++;
-          choices.push(sequence(depth + 1));
-        } while (pattern[i] === '|');
-        if (pattern[i] !== ')')
-          throw new NotImplementedError('shell.pattern', 'unclosed extended glob');
-        i++;
-        steps.push(group(c, choices));
+        const found = alternatives(pattern, i + 1);
+        if (!found) throw new NotImplementedError('shell.pattern', 'unclosed extended glob');
+        steps.push(
+          group(
+            c,
+            found.list.map((choice) => sequence(choice, depth + 1)),
+          ),
+        );
+        i = found.end + 1;
       } else if (c === '*') {
         steps.push((starts) => {
           let first = chars.length + 1;
@@ -83,5 +106,5 @@ export function conditionalPattern(text: string, pattern: string): boolean {
     }
     return (starts) => steps.reduce((positions, step) => step(positions), starts);
   }
-  return sequence(0)(new Set([0])).has(chars.length);
+  return sequence(whole, 0)(new Set([0])).has(chars.length);
 }

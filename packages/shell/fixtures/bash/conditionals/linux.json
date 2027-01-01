@@ -72,6 +72,16 @@
       "stderr": "",
       "status": 0
     },
+    "[[\n\n1/0 -eq 1 ]]": {
+      "stdout": "",
+      "stderr": "bash: line 3: [[: 1/0: division by 0 (error token is \"0\")\n",
+      "status": 1
+    },
+    "[[\n\n1/0 -eq 1 ]] file": {
+      "stdout": "",
+      "stderr": "s.sh: line 3: [[: 1/0: division by 0 (error token is \"0\")\n",
+      "status": 1
+    },
     "[[\n-d .\n]] && echo nl2": {
       "stdout": "nl2\n",
       "stderr": "",
@@ -172,6 +182,26 @@
       "stderr": "",
       "status": 0
     },
+    "[[ \"(a)x\" == @((a)x|y) ]]; echo $?; [[ \"a(b)c\" == @(a(b)c|d) ]]; echo $?": {
+      "stdout": "0\n0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ \"(a)x\" == @((a)x|y) ]]; echo $?; [[ \"a(b)c\" == @(a(b)c|d) ]]; echo $? file": {
+      "stdout": "0\n0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ \"[a\" == [@(a|b) ]]; echo $?; [[ \"a b\" == @(a b|c) ]]; echo $?": {
+      "stdout": "0\n0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ \"[a\" == [@(a|b) ]]; echo $?; [[ \"a b\" == @(a b|c) ]]; echo $? file": {
+      "stdout": "0\n0\n",
+      "stderr": "",
+      "status": 0
+    },
     "[[ \"a b\" == a\\ b ]] && echo spaceesc": {
       "stdout": "spaceesc\n",
       "stderr": "",
@@ -200,6 +230,16 @@
     "[[ \"a]\" == a] ]] && echo br file": {
       "stdout": "br\n",
       "stderr": "",
+      "status": 0
+    },
+    "[[ \"x y\" -eq 1 || b ]]; echo $?; [[ 08 -eq 8 || 1 -eq 1 ]]; echo $?": {
+      "stdout": "0\n0\n",
+      "stderr": "bash: line 1: [[: x y: arithmetic syntax error in expression (error token is \"y\")\nbash: line 1: [[: 08: value too great for base (error token is \"08\")\n",
+      "status": 0
+    },
+    "[[ \"x y\" -eq 1 || b ]]; echo $?; [[ 08 -eq 8 || 1 -eq 1 ]]; echo $? file": {
+      "stdout": "0\n0\n",
+      "stderr": "s.sh: line 1: [[: x y: arithmetic syntax error in expression (error token is \"y\")\ns.sh: line 1: [[: 08: value too great for base (error token is \"08\")\n",
       "status": 0
     },
     "[[ $((1+1)) == 2 ]] && echo ar": {
@@ -232,6 +272,16 @@
       "stderr": "",
       "status": 0
     },
+    "[[ $LINENO -eq 2 &&\n$LINENO -eq 2 ]]; echo $? $LINENO": {
+      "stdout": "0 2\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ $LINENO -eq 2 &&\n$LINENO -eq 2 ]]; echo $? $LINENO file": {
+      "stdout": "0 2\n",
+      "stderr": "",
+      "status": 0
+    },
     "[[ $OSTYPE == linux* ]] && echo linux": {
       "stdout": "linux\n",
       "stderr": "",
@@ -261,6 +311,66 @@
       "stdout": "unset-eq\n",
       "stderr": "",
       "status": 0
+    },
+    "[[ '#a' == #a ]]; echo $?": {
+      "stdout": "",
+      "stderr": "bash: -c: line 1: unexpected argument `newline' to conditional binary operator\nbash: -c: line 1: syntax error near `$?'\nbash: -c: line 1: `[[ '#a' == #a ]]; echo $?'\n",
+      "status": 2
+    },
+    "[[ '#a' == #a ]]; echo $? file": {
+      "stdout": "",
+      "stderr": "s.sh: line 1: unexpected argument `newline' to conditional binary operator\ns.sh: line 1: syntax error near `$?'\ns.sh: line 1: `[[ '#a' == #a ]]; echo $?'\n",
+      "status": 2
+    },
+    "[[ '+(' == [+(]* ]]; echo $?": {
+      "stdout": "",
+      "stderr": "bash: -c: line 1: unexpected EOF while looking for matching `)'\nbash: -c: line 2: unexpected argument to conditional binary operator\n",
+      "status": 2
+    },
+    "[[ '+(' == [+(]* ]]; echo $? file": {
+      "stdout": "",
+      "stderr": "s.sh: line 1: unexpected EOF while looking for matching `)'\ns.sh: line 2: unexpected argument to conditional binary operator\n",
+      "status": 2
+    },
+    "[[ '@(a)' == \\@(a) ]]; echo $?": {
+      "stdout": "",
+      "stderr": "bash: -c: line 1: syntax error in conditional expression: unexpected token `('\nbash: -c: line 1: syntax error near `\\@(a'\nbash: -c: line 1: `[[ '@(a)' == \\@(a) ]]; echo $?'\n",
+      "status": 2
+    },
+    "[[ '@(a)' == \\@(a) ]]; echo $? file": {
+      "stdout": "",
+      "stderr": "s.sh: line 1: syntax error in conditional expression: unexpected token `('\ns.sh: line 1: syntax error near `\\@(a'\ns.sh: line 1: `[[ '@(a)' == \\@(a) ]]; echo $?'\n",
+      "status": 2
+    },
+    "[[ 'a)b' == *[)]* ]]; echo $?": {
+      "stdout": "",
+      "stderr": "bash: -c: line 1: syntax error in conditional expression: unexpected token `)'\nbash: -c: line 1: syntax error near `*[)]'\nbash: -c: line 1: `[[ 'a)b' == *[)]* ]]; echo $?'\n",
+      "status": 2
+    },
+    "[[ 'a)b' == *[)]* ]]; echo $? file": {
+      "stdout": "",
+      "stderr": "s.sh: line 1: syntax error in conditional expression: unexpected token `)'\ns.sh: line 1: syntax error near `*[)]'\ns.sh: line 1: `[[ 'a)b' == *[)]* ]]; echo $?'\n",
+      "status": 2
+    },
+    "[[ (\n-t x\n)\n]]": {
+      "stdout": "",
+      "stderr": "bash: line 3: [[: x: integer expected\n",
+      "status": 2
+    },
+    "[[ (\n-t x\n)\n]] file": {
+      "stdout": "",
+      "stderr": "s.sh: line 3: [[: x: integer expected\n",
+      "status": 2
+    },
+    "[[ (\na\n) ]]; echo $?": {
+      "stdout": "",
+      "stderr": "bash: -c: line 2: unexpected token `newline', conditional binary operator expected\nbash: -c: line 1: expected `)'\nbash: -c: line 2: syntax error near `a'\nbash: -c: line 2: `a'\n",
+      "status": 2
+    },
+    "[[ (\na\n) ]]; echo $? file": {
+      "stdout": "",
+      "stderr": "s.sh: line 2: unexpected token `newline', conditional binary operator expected\ns.sh: line 1: expected `)'\ns.sh: line 2: syntax error near `a'\ns.sh: line 2: `a'\n",
+      "status": 2
     },
     "[[ ( -d nope || -f file ) && -d . ]]; echo $?": {
       "stdout": "0\n",
@@ -522,6 +632,16 @@
       "stderr": "",
       "status": 0
     },
+    "[[ -n ]] ]]; echo $?": {
+      "stdout": "",
+      "stderr": "bash: -c: line 1: unexpected argument `]]' to conditional unary operator\nbash: -c: line 1: syntax error near `]]'\nbash: -c: line 1: `[[ -n ]] ]]; echo $?'\n",
+      "status": 2
+    },
+    "[[ -n ]] ]]; echo $? file": {
+      "stdout": "",
+      "stderr": "s.sh: line 1: unexpected argument `]]' to conditional unary operator\ns.sh: line 1: syntax error near `]]'\ns.sh: line 1: `[[ -n ]] ]]; echo $?'\n",
+      "status": 2
+    },
     "[[ -n x ]]; echo $?; [[ -z x ]]; echo $?; [[ -n \"\" ]]; echo $?": {
       "stdout": "0\n1\n1\n",
       "stderr": "",
@@ -612,6 +732,26 @@
       "stderr": "",
       "status": 0
     },
+    "[[ -t x && a ]]; echo $?; [[ a && -t x ]]; echo $?": {
+      "stdout": "2\n2\n",
+      "stderr": "bash: line 1: [[: x: integer expected\nbash: line 1: [[: x: integer expected\n",
+      "status": 0
+    },
+    "[[ -t x && a ]]; echo $?; [[ a && -t x ]]; echo $? file": {
+      "stdout": "2\n2\n",
+      "stderr": "s.sh: line 1: [[: x: integer expected\ns.sh: line 1: [[: x: integer expected\n",
+      "status": 0
+    },
+    "[[ -t x ]]; echo $?; [[ -t \"\" ]]; echo $?; [[ ! -t x ]]; echo $?; [[ -t x || a ]]; echo $?": {
+      "stdout": "2\n2\n0\n0\n",
+      "stderr": "bash: line 1: [[: x: integer expected\nbash: line 1: [[: : integer expected\nbash: line 1: [[: x: integer expected\nbash: line 1: [[: x: integer expected\n",
+      "status": 0
+    },
+    "[[ -t x ]]; echo $?; [[ -t \"\" ]]; echo $?; [[ ! -t x ]]; echo $?; [[ -t x || a ]]; echo $? file": {
+      "stdout": "2\n2\n0\n0\n",
+      "stderr": "s.sh: line 1: [[: x: integer expected\ns.sh: line 1: [[: : integer expected\ns.sh: line 1: [[: x: integer expected\ns.sh: line 1: [[: x: integer expected\n",
+      "status": 0
+    },
     "[[ -v \"?\" ]]; echo $?; [[ -v - ]]; echo $?": {
       "stdout": "1\n1\n",
       "stderr": "",
@@ -652,6 +792,16 @@
       "stderr": "",
       "status": 0
     },
+    "[[ -v BASH_VERSINFO ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ -v BASH_VERSINFO ]]; echo $? file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
     "[[ -v HOME ]] && echo home; [[ -v NOPE ]]; echo $?": {
       "stdout": "home\n1\n",
       "stderr": "",
@@ -659,6 +809,36 @@
     },
     "[[ -v HOME ]] && echo home; [[ -v NOPE ]]; echo $? file": {
       "stdout": "home\n1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ -v PATH-x ]]; echo $?; [[ -v PPID-x ]]; echo $?": {
+      "stdout": "1\n1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ -v PATH-x ]]; echo $?; [[ -v PPID-x ]]; echo $? file": {
+      "stdout": "1\n1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ -v PPID ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ -v PPID ]]; echo $? file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ -v x[0] ]]; echo $?": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ -v x[0] ]]; echo $? file": {
+      "stdout": "1\n",
       "stderr": "",
       "status": 0
     },
@@ -702,6 +882,16 @@
       "stderr": "",
       "status": 0
     },
+    "[[ 1 -eq PPID ]]; echo $?": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ 1 -eq PPID ]]; echo $? file": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
     "[[ 1+1 -eq 2 ]] && echo arith": {
       "stdout": "arith\n",
       "stderr": "",
@@ -720,6 +910,16 @@
     "[[ 1/0 -eq 1 ]]; echo $? file": {
       "stdout": "1\n",
       "stderr": "s.sh: line 1: [[: 1/0: division by 0 (error token is \"0\")\n",
+      "status": 0
+    },
+    "[[ 1/0 -eq 1 || a ]]; echo $?; [[ ! 1/0 -eq 1 ]]; echo $?; [[ 1/0 -eq 1 && a ]]; echo $?": {
+      "stdout": "0\n0\n1\n",
+      "stderr": "bash: line 1: [[: 1/0: division by 0 (error token is \"0\")\nbash: line 1: [[: 1/0: division by 0 (error token is \"0\")\nbash: line 1: [[: 1/0: division by 0 (error token is \"0\")\n",
+      "status": 0
+    },
+    "[[ 1/0 -eq 1 || a ]]; echo $?; [[ ! 1/0 -eq 1 ]]; echo $?; [[ 1/0 -eq 1 && a ]]; echo $? file": {
+      "stdout": "0\n0\n1\n",
+      "stderr": "s.sh: line 1: [[: 1/0: division by 0 (error token is \"0\")\ns.sh: line 1: [[: 1/0: division by 0 (error token is \"0\")\ns.sh: line 1: [[: 1/0: division by 0 (error token is \"0\")\n",
       "status": 0
     },
     "[[ 10 -lt 9 ]]; echo $?; [[ 10 < 9 ]]; echo $?": {
@@ -749,6 +949,16 @@
     },
     "[[ 9223372036854775807 -gt 0 ]] && echo big file": {
       "stdout": "big\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ BASH_VERSINFO -eq 0 ]]; echo $?": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ BASH_VERSINFO -eq 0 ]]; echo $? file": {
+      "stdout": "1\n",
       "stderr": "",
       "status": 0
     },
@@ -782,6 +992,26 @@
       "stderr": "",
       "status": 0
     },
+    "[[ a\n&& b ]]; echo $?": {
+      "stdout": "",
+      "stderr": "bash: -c: line 1: unexpected token `newline', conditional binary operator expected\nbash: -c: line 1: syntax error near `a'\nbash: -c: line 1: `[[ a'\n",
+      "status": 2
+    },
+    "[[ a\n&& b ]]; echo $? file": {
+      "stdout": "",
+      "stderr": "s.sh: line 1: unexpected token `newline', conditional binary operator expected\ns.sh: line 1: syntax error near `a'\ns.sh: line 1: `[[ a'\n",
+      "status": 2
+    },
+    "[[ a\n]]; echo $?": {
+      "stdout": "",
+      "stderr": "bash: -c: line 1: unexpected token `newline', conditional binary operator expected\nbash: -c: line 1: syntax error near `a'\nbash: -c: line 1: `[[ a'\n",
+      "status": 2
+    },
+    "[[ a\n]]; echo $? file": {
+      "stdout": "",
+      "stderr": "s.sh: line 1: unexpected token `newline', conditional binary operator expected\ns.sh: line 1: syntax error near `a'\ns.sh: line 1: `[[ a'\n",
+      "status": 2
+    },
     "[[ a != b ]] && echo ne": {
       "stdout": "ne\n",
       "stderr": "",
@@ -790,6 +1020,16 @@
     "[[ a != b ]] && echo ne file": {
       "stdout": "ne\n",
       "stderr": "",
+      "status": 0
+    },
+    "[[ a &&\n-t x ]]; echo $?": {
+      "stdout": "2\n",
+      "stderr": "bash: line 2: [[: x: integer expected\n",
+      "status": 0
+    },
+    "[[ a &&\n-t x ]]; echo $? file": {
+      "stdout": "2\n",
+      "stderr": "s.sh: line 2: [[: x: integer expected\n",
       "status": 0
     },
     "[[ a && ]]": {
@@ -810,6 +1050,16 @@
     "[[ a -foo b ]] file": {
       "stdout": "",
       "stderr": "s.sh: line 1: unexpected token `-foo', conditional binary operator expected\ns.sh: line 1: syntax error near `-foo'\ns.sh: line 1: `[[ a -foo b ]]'\n",
+      "status": 2
+    },
+    "[[ a 2> b ]]; echo $?": {
+      "stdout": "",
+      "stderr": "bash: -c: line 1: unexpected token `2', conditional binary operator expected\nbash: -c: line 1: syntax error near `2>'\nbash: -c: line 1: `[[ a 2> b ]]; echo $?'\n",
+      "status": 2
+    },
+    "[[ a 2> b ]]; echo $? file": {
+      "stdout": "",
+      "stderr": "s.sh: line 1: unexpected token `2', conditional binary operator expected\ns.sh: line 1: syntax error near `2>'\ns.sh: line 1: `[[ a 2> b ]]; echo $?'\n",
       "status": 2
     },
     "[[ a < b ]] && echo lt; [[ b > a ]] && echo gt; [[ B < a ]] && echo Blt": {
@@ -842,12 +1092,32 @@
       "stderr": "",
       "status": 0
     },
+    "[[ a == *!(a) ]]; echo $?; [[ a == *@(b|) ]]; echo $?": {
+      "stdout": "1\n1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ a == *!(a) ]]; echo $?; [[ a == *@(b|) ]]; echo $? file": {
+      "stdout": "1\n1\n",
+      "stderr": "",
+      "status": 0
+    },
     "[[ a == @(\"a\"|b) ]]; echo $?; [[ \"*\" == @(\\*) ]]; echo $?; [[ x == @(\\*) ]]; echo $?": {
       "stdout": "0\n0\n1\n",
       "stderr": "",
       "status": 0
     },
     "[[ a == @(\"a\"|b) ]]; echo $?; [[ \"*\" == @(\\*) ]]; echo $?; [[ x == @(\\*) ]]; echo $? file": {
+      "stdout": "0\n0\n1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ a == @(a|(b)) ]]; echo $?; [[ \"(b)\" == @(a|(b)) ]]; echo $?; [[ \"a)\" == @(a|(b)) ]]; echo $?": {
+      "stdout": "0\n0\n1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ a == @(a|(b)) ]]; echo $?; [[ \"(b)\" == @(a|(b)) ]]; echo $?; [[ \"a)\" == @(a|(b)) ]]; echo $? file": {
       "stdout": "0\n0\n1\n",
       "stderr": "",
       "status": 0
@@ -889,6 +1159,16 @@
     },
     "[[ a == [ ]]; echo $? file": {
       "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ a == \\\n a ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ a == \\\n a ]]; echo $? file": {
+      "stdout": "0\n",
       "stderr": "",
       "status": 0
     },
@@ -1162,6 +1442,16 @@
       "stderr": "",
       "status": 0
     },
+    "[[ c == c*!(a)b ]]; echo $?; [[ '' == *!() ]]; echo $?": {
+      "stdout": "0\n0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ c == c*!(a)b ]]; echo $?; [[ '' == *!() ]]; echo $? file": {
+      "stdout": "0\n0\n",
+      "stderr": "",
+      "status": 0
+    },
     "[[ file -ef file ]]; echo $?; [[ file -ef . ]]; echo $?": {
       "stdout": "0\n1\n",
       "stderr": "",
@@ -1222,6 +1512,16 @@
       "stderr": "side\n",
       "status": 0
     },
+    "[[ x < ]] ]]; echo $?": {
+      "stdout": "",
+      "stderr": "bash: -c: line 1: unexpected argument `]]' to conditional binary operator\nbash: -c: line 1: syntax error near `]]'\nbash: -c: line 1: `[[ x < ]] ]]; echo $?'\n",
+      "status": 2
+    },
+    "[[ x < ]] ]]; echo $? file": {
+      "stdout": "",
+      "stderr": "s.sh: line 1: unexpected argument `]]' to conditional binary operator\ns.sh: line 1: syntax error near `]]'\ns.sh: line 1: `[[ x < ]] ]]; echo $?'\n",
+      "status": 2
+    },
     "[[ x == !(y) ]] && echo ext4; [[ y == !(y) ]]; echo $?": {
       "stdout": "ext4\n1\n",
       "stderr": "",
@@ -1240,6 +1540,16 @@
     "[[ x == @(x ]]; echo $? file": {
       "stdout": "",
       "stderr": "s.sh: line 1: unexpected EOF while looking for matching `)'\ns.sh: line 2: unexpected argument to conditional binary operator\n",
+      "status": 2
+    },
+    "[[ x == ]] ]]; echo $?": {
+      "stdout": "",
+      "stderr": "bash: -c: line 1: unexpected argument `]]' to conditional binary operator\nbash: -c: line 1: syntax error near `]]'\nbash: -c: line 1: `[[ x == ]] ]]; echo $?'\n",
+      "status": 2
+    },
+    "[[ x == ]] ]]; echo $? file": {
+      "stdout": "",
+      "stderr": "s.sh: line 1: unexpected argument `]]' to conditional binary operator\ns.sh: line 1: syntax error near `]]'\ns.sh: line 1: `[[ x == ]] ]]; echo $?'\n",
       "status": 2
     },
     "[[ x == ~ ]]; echo $?": {
@@ -1269,6 +1579,36 @@
     },
     "[[ x || $(echo side >&2) ]]; echo $? file": {
       "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ x=a:~/b == x=a:$HOME/b ]]; echo $?; [[ --p=~ == --p=$HOME ]]; echo $?": {
+      "stdout": "0\n1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ x=a:~/b == x=a:$HOME/b ]]; echo $?; [[ --p=~ == --p=$HOME ]]; echo $? file": {
+      "stdout": "0\n1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ x=~ == x=$HOME ]]; echo $?; [[ x=$HOME == x=~ ]]; echo $?; [[ a:~ == a:$HOME ]]; echo $?": {
+      "stdout": "0\n0\n1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ x=~ == x=$HOME ]]; echo $?; [[ x=$HOME == x=~ ]]; echo $?; [[ a:~ == a:$HOME ]]; echo $? file": {
+      "stdout": "0\n0\n1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ x[0] -eq 1 ]]; echo $?": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ x[0] -eq 1 ]]; echo $? file": {
+      "stdout": "1\n",
       "stderr": "",
       "status": 0
     },
@@ -1502,26 +1842,6 @@
       "stderr": "",
       "status": 0
     },
-    "echo a; [[ -v \"x[\" ]]; echo $?": {
-      "stdout": "a\n1\n",
-      "stderr": "",
-      "status": 0
-    },
-    "echo a; [[ -v \"x[\" ]]; echo $? file": {
-      "stdout": "a\n1\n",
-      "stderr": "",
-      "status": 0
-    },
-    "echo bad > made; if false; then [[ a =~ (a) ]]; fi": {
-      "stdout": "",
-      "stderr": "",
-      "status": 0
-    },
-    "echo bad > made; if false; then [[ a =~ (a) ]]; fi file": {
-      "stdout": "",
-      "stderr": "",
-      "status": 0
-    },
     "echo before; [[ ( ]]": {
       "stdout": "",
       "stderr": "bash: -c: line 1: expected `)'\nbash: -c: line 1: syntax error near `]]'\nbash: -c: line 1: `echo before; [[ ( ]]'\n",
@@ -1572,6 +1892,31 @@
       "stderr": "",
       "status": 0
     },
+    "for o in privileged emacs hashall history; do [[ -o $o ]]; echo $?; [ -o $o ]; echo $?; done": {
+      "stdout": "1\n1\n1\n1\n0\n0\n1\n1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "for o in privileged emacs hashall history; do [[ -o $o ]]; echo $?; [ -o $o ]; echo $?; done SHELLOPTS=privileged:emacs": {
+      "stdout": "0\n0\n0\n0\n0\n0\n1\n1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "for o in privileged emacs hashall history; do [[ -o $o ]]; echo $?; [ -o $o ]; echo $?; done file SHELLOPTS=privileged:emacs": {
+      "stdout": "0\n0\n0\n0\n0\n0\n1\n1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "i=1; [[ -v x[$i] ]]; [[ -v 'x[1]' ]]; echo $?": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "i=1; [[ -v x[$i] ]]; [[ -v 'x[1]' ]]; echo $? file": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
     "if [[ -d . ]] then echo x; fi": {
       "stdout": "x\n",
       "stderr": "",
@@ -1589,6 +1934,16 @@
     },
     "if [[ -d . ]]; then echo yes; else echo no; fi file": {
       "stdout": "yes\n",
+      "stderr": "",
+      "status": 0
+    },
+    "if false; then [[ a =~ (a) ]]; fi": {
+      "stdout": "",
+      "stderr": "",
+      "status": 0
+    },
+    "if false; then [[ a =~ (a) ]]; fi file": {
+      "stdout": "",
       "stderr": "",
       "status": 0
     },
@@ -1622,6 +1977,16 @@
       "stderr": "",
       "status": 0
     },
+    "p='@(a|[)])'; [[ ')' == $p ]]; echo $?; p='@([|]|b)'; [[ '|' == $p ]]; echo $?": {
+      "stdout": "0\n0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "p='@(a|[)])'; [[ ')' == $p ]]; echo $?; p='@([|]|b)'; [[ '|' == $p ]]; echo $? file": {
+      "stdout": "0\n0\n",
+      "stderr": "",
+      "status": 0
+    },
     "p='@(x'; [[ '@(x' == $p ]]; echo $?": {
       "stdout": "0\n",
       "stderr": "",
@@ -1629,6 +1994,26 @@
     },
     "p='@(x'; [[ '@(x' == $p ]]; echo $? file": {
       "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "p='PPID=2'; [[ $p -eq 2 || a ]]; echo $?; [[ $p -eq 2 ]]; echo $?": {
+      "stdout": "0\n1\n",
+      "stderr": "bash: line 1: PPID: readonly variable\nbash: line 1: PPID: readonly variable\n",
+      "status": 0
+    },
+    "p='PPID=2'; [[ $p -eq 2 || a ]]; echo $?; [[ $p -eq 2 ]]; echo $? file": {
+      "stdout": "0\n1\n",
+      "stderr": "s.sh: line 1: PPID: readonly variable\ns.sh: line 1: PPID: readonly variable\n",
+      "status": 0
+    },
+    "p='x[0]'; [[ -v $p ]]; echo $?": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "p='x[0]'; [[ -v $p ]]; echo $? file": {
+      "stdout": "1\n",
       "stderr": "",
       "status": 0
     },
@@ -1652,12 +2037,52 @@
       "stderr": "",
       "status": 0
     },
+    "p=BASH_LOADABLES_PATH; [[ -v \"$p\" ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "p=BASH_LOADABLES_PATH; [[ -v \"$p\" ]]; echo $? file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "p=BASH_MONOSECONDS; [[ -v \"$p\" ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "p=BASH_MONOSECONDS; [[ -v \"$p\" ]]; echo $? file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
     "p=BASH_VERSINFO; [[ -v $p ]]; echo $?": {
       "stdout": "0\n",
       "stderr": "",
       "status": 0
     },
     "p=BASH_VERSINFO; [[ -v $p ]]; echo $? file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "p=BASH_VERSINFO; [[ p -eq 0 ]]; echo $?": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "p=BASH_VERSINFO; [[ p -eq 0 ]]; echo $? file": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "p=COMP_WORDBREAKS; [[ -v \"$p\" ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "p=COMP_WORDBREAKS; [[ -v \"$p\" ]]; echo $? file": {
       "stdout": "0\n",
       "stderr": "",
       "status": 0
@@ -1672,12 +2097,42 @@
       "stderr": "",
       "status": 0
     },
+    "p=GROUPS; [[ $p -eq 0 ]]; echo $?": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "p=GROUPS; [[ $p -eq 0 ]]; echo $? file": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "p=HISTCMD; [[ -v \"$p\" ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "p=HISTCMD; [[ -v \"$p\" ]]; echo $? file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
     "p=HOSTNAME; [[ -v \"$p\" ]]; echo $?": {
       "stdout": "0\n",
       "stderr": "",
       "status": 0
     },
     "p=HOSTNAME; [[ -v \"$p\" ]]; echo $? file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "p=OPTERR; [[ -v \"$p\" ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "p=OPTERR; [[ -v \"$p\" ]]; echo $? file": {
       "stdout": "0\n",
       "stderr": "",
       "status": 0
@@ -1712,12 +2167,32 @@
       "stderr": "",
       "status": 0
     },
+    "p=SHELL; [[ -v \"$p\" ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "p=SHELL; [[ -v \"$p\" ]]; echo $? file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
     "p=SHELLOPTS; [[ -v \"$p\" ]]; echo $?": {
       "stdout": "0\n",
       "stderr": "",
       "status": 0
     },
     "p=SHELLOPTS; [[ -v \"$p\" ]]; echo $? file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "p=TERM; [[ -v \"$p\" ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "p=TERM; [[ -v \"$p\" ]]; echo $? file": {
       "stdout": "0\n",
       "stderr": "",
       "status": 0
@@ -1771,6 +2246,16 @@
       "stdout": "or\nkept\n",
       "stderr": "",
       "status": 0
+    },
+    "set -e; [[ -t x ]]; echo leaked": {
+      "stdout": "",
+      "stderr": "bash: line 1: [[: x: integer expected\n",
+      "status": 2
+    },
+    "set -e; [[ -t x ]]; echo leaked file": {
+      "stdout": "",
+      "stderr": "s.sh: line 1: [[: x: integer expected\n",
+      "status": 2
     },
     "set -e; [[ no = yes ]]; echo leaked": {
       "stdout": "",
@@ -1852,6 +2337,16 @@
       "stderr": "",
       "status": 0
     },
+    "set -x; [[ ! ( a ) ]]; [[ ! ( ! a ) ]]; [[ ! ! a ]]; [[ ! ( a && \"\" ) ]]": {
+      "stdout": "",
+      "stderr": "+ [[ -n a ]]\n+ [[ ! -n a ]]\n+ [[ -n a ]]\n+ [[ -n a ]]\n+ [[ -n '' ]]\n",
+      "status": 0
+    },
+    "set -x; [[ ! ( a ) ]]; [[ ! ( ! a ) ]]; [[ ! ! a ]]; [[ ! ( a && \"\" ) ]] file": {
+      "stdout": "",
+      "stderr": "+ [[ -n a ]]\n+ [[ ! -n a ]]\n+ [[ -n a ]]\n+ [[ -n a ]]\n+ [[ -n '' ]]\n",
+      "status": 0
+    },
     "set -x; [[ \"${a:-x}\" == x* && ! -v nope ]] && echo yes": {
       "stdout": "yes\n",
       "stderr": "+ [[ x == x* ]]\n+ [[ ! -v nope ]]\n+ echo yes\n",
@@ -1900,6 +2395,26 @@
     "set -x; [[ a == \"*\" ]] file": {
       "stdout": "",
       "stderr": "+ [[ a == \\* ]]\n",
+      "status": 1
+    },
+    "set -x; [[ a == '!\"#$%&()*+,-./:;<=>?@[]^_{|}~' ]]": {
+      "stdout": "",
+      "stderr": "+ [[ a == \\!\"\\#$\\%&\\(\\)\\*+,\\-\\./\\:;<\\=>\\?@\\[\\]\\^_{\\|}~ ]]\n",
+      "status": 1
+    },
+    "set -x; [[ a == '!\"#$%&()*+,-./:;<=>?@[]^_{|}~' ]] file": {
+      "stdout": "",
+      "stderr": "+ [[ a == \\!\"\\#$\\%&\\(\\)\\*+,\\-\\./\\:;<\\=>\\?@\\[\\]\\^_{\\|}~ ]]\n",
+      "status": 1
+    },
+    "set -x; p='\\a\\('; [[ a == $p ]]; [[ a == \"$p\" ]]": {
+      "stdout": "",
+      "stderr": "+ p='\\a\\('\n+ [[ a == \\a\\( ]]\n+ [[ a == \\\\a\\\\\\( ]]\n",
+      "status": 1
+    },
+    "set -x; p='\\a\\('; [[ a == $p ]]; [[ a == \"$p\" ]] file": {
+      "stdout": "",
+      "stderr": "+ p='\\a\\('\n+ [[ a == \\a\\( ]]\n+ [[ a == \\\\a\\\\\\( ]]\n",
       "status": 1
     },
     "set -x; x=\"a b\"; [[ $x == \"a b\" ]]": {
@@ -2022,6 +2537,16 @@
       "stderr": "",
       "status": 0
     },
+    "x='@(a|b)'; [[ a == $x ]]; echo $?; [[ a == \"$x\" ]]; echo $?; [[ '@(a|b)' == \"$x\" ]]; echo $?": {
+      "stdout": "0\n1\n0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "x='@(a|b)'; [[ a == $x ]]; echo $?; [[ a == \"$x\" ]]; echo $?; [[ '@(a|b)' == \"$x\" ]]; echo $? file": {
+      "stdout": "0\n1\n0\n",
+      "stderr": "",
+      "status": 0
+    },
     "x=(a); [[ -v \"x[0]\" ]]; echo $?": {
       "stdout": "0\n",
       "stderr": "",
@@ -2081,16 +2606,6 @@
       "stdout": "set-empty\n",
       "stderr": "",
       "status": 0
-    },
-    "x=@(a|b); [[ a == $x ]]; echo $?; [[ a == \"$x\" ]]; echo $?": {
-      "stdout": "",
-      "stderr": "bash: -c: line 1: syntax error near unexpected token `('\nbash: -c: line 1: `x=@(a|b); [[ a == $x ]]; echo $?; [[ a == \"$x\" ]]; echo $?'\n",
-      "status": 2
-    },
-    "x=@(a|b); [[ a == $x ]]; echo $?; [[ a == \"$x\" ]]; echo $? file": {
-      "stdout": "",
-      "stderr": "s.sh: line 1: syntax error near unexpected token `('\ns.sh: line 1: `x=@(a|b); [[ a == $x ]]; echo $?; [[ a == \"$x\" ]]; echo $?'\n",
-      "status": 2
     },
     "x=[[; echo $x": {
       "stdout": "[[\n",

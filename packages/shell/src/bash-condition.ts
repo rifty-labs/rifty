@@ -1,13 +1,13 @@
 /** [[ … ]] expands only reached operands. Its right word can be a glob or arithmetic. */
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { ArithmeticError } from './arithmetic.ts';
-import { unknownBashVariable } from './bash-program.ts';
+import { optionOn, unknownBashVariable } from './bash-program.ts';
 import { TestError } from './bash-test.ts';
-import { type Flag, SET_NAMES } from './builtin-options.ts';
 import type { RunnerHost } from './builtin.ts';
 import { conditionalPattern } from './conditional-pattern.ts';
 import type { Expansion, Reading } from './expansion.ts';
 import type { Condition } from './script-tree.ts';
+import { Unassignable } from './shell-state.ts';
 import { type TestContext, binary, unary } from './test-expression.ts';
 import type { Xtrace } from './xtrace.ts';
 
@@ -30,10 +30,7 @@ export async function condition(
     cwd: state.cwd,
     program: (path) => host.program(path),
     terminal: (fd) => fds.get(fd)?.tty === true,
-    option: (name) =>
-      SET_NAMES.has(name)
-        ? state[name as Flag]
-        : ['braceexpand', 'hashall', 'interactive-comments'].includes(name),
+    option: (name) => optionOn(name, state, state.bash),
     variable: (name) => {
       const value = expand.value(name, from);
       // A name bash keeps itself answers as its literal spelling does: refused, never unset.
@@ -43,44 +40,46 @@ export async function condition(
       return value !== undefined;
     },
   };
-  async function run(node: Condition, inverted = false): Promise<number> {
-    if (node.kind === 'not') {
-      const status = await run(node.test, !inverted);
-      return status === 2 ? 2 : 1 - status;
+  /** What is wrong in one test is told, and is that test's status alone. */
+  const answer = (holds: () => boolean): number => {
+    try {
+      return Number(!holds());
+    } catch (error) {
+      if (error instanceof Unassignable) report(error.message);
+      else if (error instanceof ArithmeticError || error instanceof TestError)
+        report(`[[: ${error.message}`);
+      else throw error;
+      return error instanceof TestError ? 2 : 1;
     }
+  };
+  async function run(node: Condition, inverted = false): Promise<number> {
+    if (node.kind === 'not') return Number((await run(node.test, !inverted)) === 0);
+    if (node.kind === 'group') return run(node.test);
     if (node.kind !== 'test') {
       const status = await run(node.left);
-      return status === (node.kind === 'and' ? 0 : 1) ? run(node.right) : status;
+      return (status === 0) === (node.kind === 'and') ? run(node.right) : status;
     }
     const { op, operand, right } = node;
-    const left = await expand.text(operand, from);
+    const { value: left } = await expand.operandOf(operand, from);
     const tell = (...parts: string[]) =>
       trace.line(`[[ ${inverted ? '! ' : ''}${parts.map((p) => p || "''").join(' ')} ]]`, from);
     if (!right) {
       if (state.xtrace) await tell(op, left);
       // bash: no variable has another name (`@`, `#`, `a-`); an element is refused as by `test`.
       if (op === '-v' && !/^(?:\w+|[a-zA-Z_]\w*\[.*)$/su.test(left)) return 1;
-      return Number(!unary(op, left, context));
+      return answer(() => unary(op, left, context));
     }
+    const { value, pattern } = await expand.operandOf(right, from);
     if (op === '=' || op === '==' || op === '!=') {
-      const pattern = await expand.conditionGlob(right, from);
-      if (state.xtrace) await tell(left, op, pattern.replace(/\\([^*?[\]\\])/gu, '$1'));
+      if (state.xtrace) await tell(left, op, pattern);
       return Number(conditionalPattern(left, pattern) === (op === '!='));
     }
-    const other = await expand.text(right, from);
-    if (state.xtrace) await tell(left, op, other);
-    if (/^-(eq|ne|lt|le|gt|ge)$/u.test(op)) {
-      const a = expand.integer(left, from);
-      const b = expand.integer(other, from);
-      return Number(!binary(String(a), op, String(b), context));
-    }
-    return Number(!binary(left, op, other, context));
+    if (state.xtrace) await tell(left, op, value);
+    return answer(() => {
+      if (!/^-(eq|ne|lt|le|gt|ge)$/u.test(op)) return binary(left, op, value, context);
+      const [a, b] = [expand.integer(left, from), expand.integer(value, from)];
+      return binary(String(a), op, String(b), context);
+    });
   }
-  try {
-    return await run(test);
-  } catch (error) {
-    if (!(error instanceof ArithmeticError || error instanceof TestError)) throw error;
-    report(`[[: ${error.message}`);
-    return 1;
-  }
+  return run(test);
 }

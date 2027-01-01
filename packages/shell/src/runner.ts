@@ -11,7 +11,7 @@ import { expandBraces } from './brace-expand.ts';
 import type { Call, RunnerHost } from './builtin.ts';
 import { runsProgram } from './command-names.ts';
 import { exactExit } from './exit-status.ts';
-import { Expansion, type Reading } from './expansion.ts';
+import { BASH_ASSIGNMENT, Expansion, type Reading } from './expansion.ts';
 import { type Fd, type Fds, keep, loneInput, loneOutput, pipe, writerOf } from './fds.ts';
 import { RedirectFailed, Redirects } from './redirects.ts';
 import {
@@ -794,4 +794,3 @@ export class Runner {
 const reason = ({ message }: { readonly message: string }): string =>
   message.replace(/^shell: /u, '');
 const ASSIGNMENT = /^[a-zA-Z_]\w*=/u;
-const BASH_ASSIGNMENT = /^[a-zA-Z_]\w*\+?=/u;

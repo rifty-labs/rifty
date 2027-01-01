@@ -49,6 +49,14 @@ export const shellopts = (
   { shellopts: kept }: BashStart,
 ): string => [...kept, ...[...SET_NAMES].filter((name) => on[name as Flag])].sort().join(':');
 
+/** `-o name` of `test` and `[[`; `bash`: none at a terminal. */
+export const optionOn = (
+  name: string,
+  on: Readonly<Record<Flag, boolean>>,
+  bash?: BashStart,
+): boolean =>
+  SET_NAMES.has(name) ? on[name as Flag] : (bash?.shellopts ?? SET_START).includes(name);
+
 /** bash's `extract_colon_unit`: a leading `:` is an empty name and the separator after it. */
 function colonUnits(value: string): string[] {
   const units: string[] = [];
@@ -216,12 +224,16 @@ export interface BashRead {
   readonly known: Set<string>;
 }
 
+/** `$NAME` of these reads as empty where rifty or its environment has none. */
+const held =
+  /^(?:BASH|BASH_(?:LOADABLES_PATH|MONOSECONDS|VERSION)|COMP_WORDBREAKS|HISTCMD|OPTERR|OPTIND|SHELL|SHLVL|TERM)$/u;
 /** bash always holds it; unset here, rifty lacks its value. */
 export const unknownBashVariable = (name: string): boolean =>
-  dynamic.test(name) || initial.test(name);
+  dynamic.test(name) || initial.test(name) || held.test(name);
 
-export function checkBashVariable(name: string, { known }: BashRead): void {
-  if (dynamic.test(name) || (initial.test(name) && !known.has(name)))
+/** Without `read` (a terminal's line) a name its session may hold passes. */
+export function checkBashVariable(name: string, read?: BashRead): void {
+  if (dynamic.test(name) || (read && initial.test(name) && !read.known.has(name)))
     throw new NotImplementedError('shell.special-parameter', name);
 }
 

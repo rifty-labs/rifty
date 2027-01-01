@@ -6,4 +6,6 @@
 ### Changed
 
 - `test -R` answers false (no nameref can exist here) and `test -N` on a missing file answers false, as bash. `-N` on an existing file is still refused.
+- `[ -o name ]` answers for the options bash starts with (`hashall`, `braceexpand` …) and for those `SHELLOPTS` names, as bash.
+- An expression that reads `GROUPS`, `BASH_VERSINFO`, `BASH_MONOSECONDS`, `BASH_LINENO`, `BASH_ARGC` or `BASH_ARGV` is refused by name (`shell.special-parameter`) where it counted as 0.
 - The hint of the `select` / `time` refusal (`shell.compound-command`) now names only `select and time`.

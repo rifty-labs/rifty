@@ -44,6 +44,7 @@ export interface Branch {
 export type Condition =
   | { kind: 'and' | 'or'; left: Condition; right: Condition }
   | { kind: 'not'; test: Condition }
+  | { kind: 'group'; test: Condition }
   | { kind: 'test'; op: string; operand: Word; right?: Word };
 export type Command = { redirects: Redirect[] } & (
   | { kind: 'simple'; assignments: Word[]; words: Word[] }

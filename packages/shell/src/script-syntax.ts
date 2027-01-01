@@ -144,7 +144,8 @@ class Parser extends WordSyntax {
     throw new ScriptSyntaxError(`shell: syntax error near unexpected token \`${token}'`, line);
   }
 
-  private lex(): Token {
+  /** To the next token: blanks, continuations and a comment. */
+  private blanks(): void {
     while (this.char) {
       if (this.char === ' ' || this.char === '\t') this.i++;
       else if (this.source.startsWith('\\\n', this.i)) this.continuations();
@@ -153,6 +154,10 @@ class Parser extends WordSyntax {
         this.i = end < 0 ? this.source.length : end;
       } else break;
     }
+  }
+
+  private lex(): Token {
+    this.blanks();
     const at = this.i;
     if (!this.char) return { at, raw: '' };
     // dash only consumes a single digit as an fd. 01>out retains the word 01.
@@ -401,8 +406,9 @@ class Parser extends WordSyntax {
     if (COMPOUND[this.dialect].has(t.raw)) this.gap('compound', t.raw, t.at);
     if (this.dialect === 'bash' && this.eat('[[')) {
       const test = this.condition();
+      const at = this.ended;
       this.need(']]');
-      return { kind: 'condition', test, at: t.at, redirects: this.redirects() };
+      return { kind: 'condition', test, at, redirects: this.redirects() };
     }
     if (this.eat('if')) {
       const branches: Branch[] = [];
@@ -498,6 +504,13 @@ class Parser extends WordSyntax {
     return { kind: 'simple', words, assignments, redirects };
   }
 
+  /** Where the last condition read ended: bash counts the line of a whole `[[ … ]]` there. */
+  private ended = 0;
+  /** An operand of `[[ … ]]`: `]]` is none. */
+  private operand(): Word {
+    if (this.peek().raw === ']]') this.unexpected();
+    return this.readWord();
+  }
   /** `[[ … ]]` has its own precedence; `=~` is refused. */
   private condition(min = 0, depth = 0): Condition {
     if (depth > 128) this.gap('nesting', '[[', this.i);
@@ -505,31 +518,16 @@ class Parser extends WordSyntax {
     let node: Condition;
     if (this.eat('!')) node = { kind: 'not', test: this.condition(3, depth + 1) };
     else if (this.eat('(')) {
-      node = this.condition(0, depth + 1);
+      node = { kind: 'group', test: this.condition(0, depth + 1) };
       this.need(')');
+      this.ended = this.i;
     } else {
-      const first = this.readWord();
-      if (first.raw === ']]') this.unexpected('', first);
-      if (UNARY.bash.has(first.raw)) {
-        const operand = this.readWord();
-        if (first.raw === '-v') {
-          const name = /^\w+/u.exec(literalText(operand) ?? '')?.[0];
-          if (name) this.special(name, `-v ${name}`, operand.at);
-        }
-        node = { kind: 'test', op: first.raw, operand };
-      } else {
-        const { raw: op, at } = this.peek();
-        if (op === '=~') this.gap('regex', op, at);
-        if (BINARY.bash.has(op)) {
-          this.take();
-          let right: Word;
-          if (['==', '!=', '='].includes(op)) {
-            while (/[ \t]/u.test(this.char)) this.i++;
-            right = this.word({ kind: 'pattern', quoted: false, stops: ' \t\n;()|&<>' });
-            if (!right.raw) this.unexpected();
-          } else right = this.readWord();
-          node = { kind: 'test', op, operand: first, right };
-        } else node = { kind: 'test', op: '-n', operand: first };
+      node = this.primary();
+      this.ended = this.i;
+      // Only a whole test can end its line.
+      if (node.op === '') {
+        node = { ...node, op: '-n' };
+        if (!['&&', '||', ')', ']]'].includes(this.peek().raw)) this.unexpected();
       }
     }
     for (;;) {
@@ -543,7 +541,41 @@ class Parser extends WordSyntax {
         left: node,
         right: this.condition(precedence, depth + 1),
       };
+      this.ended = this.i;
     }
+  }
+  /** One test; `op` is '' for a word alone. */
+  private primary(): Extract<Condition, { kind: 'test' }> {
+    const first = this.operand();
+    if (UNARY.bash.has(first.raw)) {
+      const operand = this.operand();
+      if (first.raw === '-v') {
+        const [head] = operand.parts;
+        if (head?.kind === 'literal' && /^[a-zA-Z_]\w*\[/u.test(head.text))
+          this.gap('array', `-v ${operand.raw}`, operand.at);
+        const name = literalText(operand) ?? '';
+        if (/^\w+$/u.test(name)) this.special(name, `-v ${name}`, operand.at, true);
+      }
+      return { kind: 'test', op: first.raw, operand };
+    }
+    const next = this.peek();
+    const op = next.raw;
+    if (op === '=~') this.gap('regex', op, next.at);
+    // `a 2> b`: a redirect's.
+    if (!BINARY.bash.has(op) || ('fd' in next && next.fd !== undefined))
+      return { kind: 'test', op: '', operand: first };
+    this.take();
+    if (!['==', '!=', '='].includes(op)) {
+      const right = this.operand();
+      if (/^-(?:eq|ne|lt|le|gt|ge)$/u.test(op))
+        for (const side of [first, right]) this.noElement(side, first.at, true);
+      return { kind: 'test', op, operand: first, right };
+    }
+    this.blanks();
+    const right = this.word({ kind: 'pattern', quoted: false, stops: ' \t\n;()|&<>' });
+    if (!right.raw) this.unexpected();
+    if (right.raw === ']]') this.unexpected('', right);
+    return { kind: 'test', op, operand: first, right };
   }
 
   private casePattern(): Word {

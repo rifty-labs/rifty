@@ -53,8 +53,12 @@ const answer = (line: string, mode: Mode, env: Record<string, string> = {}): Row
 
 type Thrown = { readonly name: string; readonly feature?: string; readonly message?: string };
 type Rifty = Row | { readonly thrown: Thrown };
-async function rifty(line: string, mode: Mode, env: Record<string, string> = {}): Promise<Rifty> {
-  const fileSystem = new MemoryFsSync();
+async function rifty(
+  line: string,
+  mode: Mode,
+  env: Record<string, string> = {},
+  fileSystem = new MemoryFsSync(),
+): Promise<Rifty> {
   fileSystem.loadFixture({ '/work/file': '', ...(mode === 'file' ? { '/work/s.sh': line } : {}) });
   const sh = new Shell({ cwd: '/work', fileSystem, env: { ...ENV, ...env } });
   const typed =
@@ -187,6 +191,23 @@ const AS_BASH = [
   'set -- a "b c"; [[ $@ == "a b c" ]] && echo at; [[ $* == "a b c" ]] && echo st',
   'set -- a b; [[ $# -eq 2 ]] && echo two',
   '[[ -n $1 ]]; echo $?',
+  // One test's error is its own status: the rest goes on
+  '[[ 1/0 -eq 1 || a ]]; echo $?; [[ ! 1/0 -eq 1 ]]; echo $?; [[ 1/0 -eq 1 && a ]]; echo $?',
+  '[[ "x y" -eq 1 || b ]]; echo $?; [[ 08 -eq 8 || 1 -eq 1 ]]; echo $?',
+  '[[ -t x ]]; echo $?; [[ -t "" ]]; echo $?; [[ ! -t x ]]; echo $?; [[ -t x || a ]]; echo $?',
+  '[[ -t x && a ]]; echo $?; [[ a && -t x ]]; echo $?',
+  "p='PPID=2'; [[ $p -eq 2 || a ]]; echo $?; [[ $p -eq 2 ]]; echo $?",
+  'set -e; [[ -t x ]]; echo leaked',
+  // The line of an error, and `$LINENO`: where the whole condition ends
+  '[[ a &&\n-t x ]]; echo $?',
+  '[[ (\n-t x\n)\n]]',
+  '[[\n\n1/0 -eq 1 ]]',
+  '[[ $LINENO -eq 2 &&\n$LINENO -eq 2 ]]; echo $? $LINENO',
+  // `~` after the `=` of what reads as an assignment
+  '[[ x=~ == x=$HOME ]]; echo $?; [[ x=$HOME == x=~ ]]; echo $?; [[ a:~ == a:$HOME ]]; echo $?',
+  '[[ x=a:~/b == x=a:$HOME/b ]]; echo $?; [[ --p=~ == --p=$HOME ]]; echo $?',
+  '[[ a == \\\n a ]]; echo $?',
+  '[[ -v PATH-x ]]; echo $?; [[ -v PPID-x ]]; echo $?',
   // Patterns: globs, classes, quoting, extended globs
   '[[ abc == a* ]] && echo 1; [[ abc == a? ]]; echo $?',
   '[[ abc == "a*" ]]; echo $?; [[ "a*" == "a*" ]] && echo lit',
@@ -219,7 +240,11 @@ const AS_BASH = [
   '[[ a == @(a|b\\)) ]]; echo $?; [[ "a)" == @(a\\)) ]]; echo $?',
   '[[ a == @("a"|b) ]]; echo $?; [[ "*" == @(\\*) ]]; echo $?; [[ x == @(\\*) ]]; echo $?',
   "p='+(a|b)'; [[ ab == $p ]]; echo $?; p='!(a)'; [[ b == $p ]]; echo $?",
-  'x=@(a|b); [[ a == $x ]]; echo $?; [[ a == "$x" ]]; echo $?',
+  '[[ a == @(a|(b)) ]]; echo $?; [[ "(b)" == @(a|(b)) ]]; echo $?; [[ "a)" == @(a|(b)) ]]; echo $?',
+  '[[ "(a)x" == @((a)x|y) ]]; echo $?; [[ "a(b)c" == @(a(b)c|d) ]]; echo $?',
+  "p='@(a|[)])'; [[ ')' == $p ]]; echo $?; p='@([|]|b)'; [[ '|' == $p ]]; echo $?",
+  'x=\'@(a|b)\'; [[ a == $x ]]; echo $?; [[ a == "$x" ]]; echo $?; [[ \'@(a|b)\' == "$x" ]]; echo $?',
+  '[[ "[a" == [@(a|b) ]]; echo $?; [[ "a b" == @(a b|c) ]]; echo $?',
   '[[ abc == *B* ]]; echo $?',
   '[[ $x == "" ]] && echo unset-eq',
   '[[ "a b" == a\\ b ]] && echo spaceesc',
@@ -261,6 +286,9 @@ const AS_BASH = [
   'set -x; [[ a < b ]]',
   'set -x; x="a b"; [[ $x == "a b" ]]',
   'set -x; [[ 1 -eq 1 ]]',
+  'set -x; [[ ! ( a ) ]]; [[ ! ( ! a ) ]]; [[ ! ! a ]]; [[ ! ( a && "" ) ]]',
+  `set -x; [[ a == '!"#$%&()*+,-./:;<=>?@[]^_{|}~' ]]`,
+  'set -x; p=\'\\a\\(\'; [[ a == $p ]]; [[ a == "$p" ]]',
   'set -o pipefail; [[ -d nope ]] | :; echo $?',
 ];
 /** The terminal never exits: its EXIT trap waits for that. */
@@ -273,20 +301,33 @@ const AS_BASH_UTF8 = [
   '[[ ñé == +(?) ]]; echo $?',
 ];
 
-/** Refused by name; each answer of bash's recorded beside. */
-const REFUSED: readonly (readonly [line: string, feature: string])[] = [
-  ['[[ -N file ]]; echo $?', 'shell.test'],
-  ['echo a; [[ -v "x[" ]]; echo $?', 'shell.test'],
-  ['x=(a); [[ -v "x[0]" ]]; echo $?', 'shell.array'],
+type Refusal = readonly [line: string, feature: string];
+/** Refused by name before the line's first command. */
+const REFUSED: readonly Refusal[] = [
   ['[[ a =~ a ]] && echo match', 'shell.conditional-regex'],
-  ['echo bad > made; if false; then [[ a =~ (a) ]]; fi', 'shell.conditional-regex'],
+  ['if false; then [[ a =~ (a) ]]; fi', 'shell.conditional-regex'],
+  ['x=(a); [[ -v "x[0]" ]]; echo $?', 'shell.array'],
+  ['[[ -v x[0] ]]; echo $?', 'shell.array'],
+  ["i=1; [[ -v x[$i] ]]; [[ -v 'x[1]' ]]; echo $?", 'shell.array'],
+  ['[[ x[0] -eq 1 ]]; echo $?', 'shell.array'],
+  ['[[ -v BASH_VERSINFO ]]; echo $?', 'shell.array'],
+  ['[[ BASH_VERSINFO -eq 0 ]]; echo $?', 'shell.array'],
+  ['[[ -v PPID ]]; echo $?', 'shell.special-parameter'],
+  ['[[ 1 -eq PPID ]]; echo $?', 'shell.special-parameter'],
+];
+/** Known only when it is reached. */
+const REACHED: readonly Refusal[] = [
+  ['[[ -N file ]]; echo $?', 'shell.test'],
+  ["p='x[0]'; [[ -v $p ]]; echo $?", 'shell.test'],
   ["p='@(x'; [[ '@(x' == $p ]]; echo $?", 'shell.pattern'],
   ["p='*(a'; [[ aa == $p ]]; echo $?", 'shell.pattern'],
-  // Computed names bash keeps: refused as the literal spelling is, never "unset".
-  ...['PPID', 'UID', 'EUID', 'HOSTNAME', 'BASHPID', 'PIPESTATUS', 'SHELLOPTS', 'BASHOPTS'].map(
-    (name) => [`p=${name}; [[ -v "$p" ]]; echo $?`, 'shell.special-parameter'] as const,
-  ),
+  // Computed names bash keeps: refused as the literal spelling is, never "unset", never 0.
+  ...'PPID UID EUID HOSTNAME BASHPID PIPESTATUS SHELLOPTS BASHOPTS TERM SHELL OPTERR HISTCMD COMP_WORDBREAKS BASH_MONOSECONDS BASH_LOADABLES_PATH'
+    .split(' ')
+    .map((name) => [`p=${name}; [[ -v "$p" ]]; echo $?`, 'shell.special-parameter'] as const),
   ['p=BASH_VERSINFO; [[ -v $p ]]; echo $?', 'shell.array'],
+  ['p=GROUPS; [[ $p -eq 0 ]]; echo $?', 'shell.special-parameter'],
+  ['p=BASH_VERSINFO; [[ p -eq 0 ]]; echo $?', 'shell.special-parameter'],
 ];
 
 /** bash's syntax error, status 2 and nothing run, in rifty's general words: compat «Bash [[ … ]]». */
@@ -303,6 +344,19 @@ const SYNTAX = [
   '[[ x == @(x ]]; echo $?',
   '[[ a == a|b ]]; echo $?',
   '[[ a == (a) ]]; echo $?',
+  // `]]` is no operand, a word alone does not end its line, `#` starts a comment, `2>` is a redirect
+  '[[ -n ]] ]]; echo $?',
+  '[[ x == ]] ]]; echo $?',
+  '[[ x < ]] ]]; echo $?',
+  '[[ a\n]]; echo $?',
+  '[[ a\n&& b ]]; echo $?',
+  '[[ (\na\n) ]]; echo $?',
+  "[[ '#a' == #a ]]; echo $?",
+  '[[ a 2> b ]]; echo $?',
+  // A group opens at an unquoted `?*+@!` only; `[` hides no parenthesis
+  "[[ '@(a)' == \\@(a) ]]; echo $?",
+  "[[ 'a)b' == *[)]* ]]; echo $?",
+  "[[ '+(' == [+(]* ]]; echo $?",
 ];
 
 /** Without a UTF-8 locale bash matches bytes, rifty characters (so does its `case`): compat. */
@@ -312,6 +366,15 @@ const C_LOCALE: readonly (readonly [line: string, rifty: string])[] = [
   ['[[ é == [[:alpha:]] ]]; echo $?', '0\n'],
   ['[[ Ä == [[:upper:]] ]]; echo $?', '0\n'],
   ['case é in ?) echo one;; ??) echo two;; esac', 'one\n'],
+];
+
+/**
+ * bash 5.3.9's own slip where a `*` stands right before a group: the group is not tried on the empty
+ * rest of the text, and `*!(…)` at the text's end is a match whatever follows.
+ */
+const STAR_NOT: readonly (readonly [line: string, rifty: string])[] = [
+  ["[[ c == c*!(a)b ]]; echo $?; [[ '' == *!() ]]; echo $?", '1\n1\n'],
+  ['[[ a == *!(a) ]]; echo $?; [[ a == *@(b|) ]]; echo $?', '0\n0\n'],
 ];
 
 describe(`[[ … ]] and OSTYPE as ${reference.named}`, () => {
@@ -328,29 +391,57 @@ describe(`[[ … ]] and OSTYPE as ${reference.named}`, () => {
       same(await rifty(line, mode, env), answer(line, mode, env), mode);
     });
 
-    it.each(REFUSED)(`${mode}: %s is refused by name (%s)`, async (line, feature) => {
-      expect(answer(line, mode).status).toBe(0);
-      const got = await rifty(line, mode);
+    it(`${mode}: -o answers for the options SHELLOPTS names`, async () => {
+      const env = { SHELLOPTS: 'privileged:emacs' };
+      const line =
+        'for o in privileged emacs hashall history; do [[ -o $o ]]; echo $?; [ -o $o ]; echo $?; done';
+      // A terminal is the shell itself: it inherits no options.
+      if (mode !== 'line') same(await rifty(line, mode, env), answer(line, mode, env), mode);
+      else same(await rifty(line, mode), answer(line, mode), mode);
+    });
+
+    /** At the terminal a refusal is thrown, in a program it is told. */
+    const refused = (got: Rifty, feature: string): void => {
+      expect('thrown' in got).toBe(mode === 'line');
       if ('thrown' in got)
         expect(got.thrown).toMatchObject({ name: 'NotImplementedError', feature });
       else {
         expect(got.stderr).toContain(`Not implemented: ${feature} `);
         expect(got.status).toBe(1);
       }
+    };
+    it.each(REFUSED)(`${mode}: %s is refused by name (%s), nothing run`, async (line, feature) => {
+      expect(answer(line, mode).status).toBe(0);
+      const fileSystem = new MemoryFsSync();
+      const got = await rifty(`echo ran; echo ran > made; ${line}`, mode, {}, fileSystem);
+      refused(got, feature);
+      if (!('thrown' in got)) expect(got.stdout).toBe('');
+      expect(fileSystem.existsSync('/work/made')).toBe(false);
+    });
+    it.each(REACHED)(`${mode}: %s is refused by name (%s)`, async (line, feature) => {
+      expect(answer(line, mode).status).toBe(0);
+      refused(await rifty(line, mode), feature);
     });
 
     it.each(SYNTAX)(`${mode}: %s is a syntax error in rifty's words`, async (line) => {
       const bash = answer(line, mode);
       expect([bash.status, bash.stdout]).toEqual([2, '']);
       const got = await rifty(line, mode);
-      if ('thrown' in got) expect(got.thrown.name).toBe('SyntaxError');
-      else {
+      expect('thrown' in got).toBe(mode === 'line');
+      const words = /syntax error(?: near unexpected token|: unexpected end of file)/u;
+      if ('thrown' in got) {
+        expect(got.thrown.name).toBe('SyntaxError');
+        expect(got.thrown.message).toMatch(words);
+      } else {
         expect([got.status, got.stdout]).toEqual([2, '']);
-        expect(got.stderr).toMatch(
-          /syntax error(?: near unexpected token|: unexpected end of file)/u,
-        );
+        expect(got.stderr).toMatch(words);
         expect(got.stderr).not.toBe(bash.stderr);
       }
+    });
+
+    it.each(STAR_NOT)(`${mode}: %s (declared)`, async (line, own) => {
+      expect(answer(line, mode).stdout).toBe(own === '0\n0\n' ? '1\n1\n' : '0\n0\n');
+      expect(await rifty(line, mode)).toMatchObject({ stdout: own, status: 0 });
     });
 
     it.each(C_LOCALE)(`${mode}, C locale: %s (declared)`, async (line, own) => {
@@ -361,14 +452,15 @@ describe(`[[ … ]] and OSTYPE as ${reference.named}`, () => {
   }
 });
 
-it('a refused [[ … =~ … ]] stops the line before its first command', async () => {
-  const fileSystem = new MemoryFsSync();
-  const sh = new Shell({ cwd: '/work', fileSystem, env: ENV });
-  fileSystem.mkdirSync('/work', { recursive: true });
-  const { stderr } = await sh.run("bash -c 'echo bad > made; [[ a =~ a ]]'");
-  expect(stderr).toContain('Not implemented: shell.conditional-regex');
-  expect(fileSystem.existsSync('/work/made')).toBe(false);
-});
+it.each(['BASH', 'BASH_VERSION', 'OPTIND', 'SHLVL'])(
+  'a terminal refuses -v %s: bash holds it, rifty does not there',
+  async (name) => {
+    const sh = new Shell({ fileSystem: new MemoryFsSync(), env: ENV });
+    await expect(sh.run(`[[ -v ${name} ]]`)).rejects.toMatchObject({
+      feature: 'shell.special-parameter',
+    });
+  },
+);
 
 it('sh: [[ is a command name, as dash', async () => {
   const sh = new Shell({ fileSystem: new MemoryFsSync(), env: ENV, shName: 'sh' });
