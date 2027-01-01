@@ -158,7 +158,7 @@ describe.each(['bash', 'sh'] as const)('%s', (shell) => {
       const line = form.replaceAll('%', () => command) + AFTER;
       expect({ line, ...(await rifty(shell, line)) }).toEqual({
         line,
-        ...(await readings.live(`${shell}: ${line}`, () => live(shell, line))),
+        ...(await readings.expected(`${shell}: ${line}`, () => live(shell, line))),
       });
     }
   });

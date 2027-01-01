@@ -46,7 +46,7 @@ import {
   untouched,
   writerOf,
 } from './fds.ts';
-import { inGroup, runShellProcess } from './foreground-sh.ts';
+import { runShellProcess } from './foreground-sh.ts';
 import { interruptible } from './interruptible.ts';
 import { tell } from './job-builtins.ts';
 import { type Job, Jobs, programOf } from './jobs.ts';
@@ -246,7 +246,7 @@ export class Shell {
           (given) => inherited(given, false, () => this.activeFileSystem()),
           (...run) => this.runFile(...run),
           this.assertCommand,
-          { ...this.npxOptions, oneProcess: this.oneProcess, execBin: this.execBin, inGroup },
+          { ...this.npxOptions, oneProcess: this.oneProcess, execBin: this.execBin },
         )(args, ctx);
       });
   }

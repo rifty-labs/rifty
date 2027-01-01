@@ -28,4 +28,5 @@ two rows above in place of today's right ones: a hook `node h.cjs; git status` w
 The same order for xargs: GNU's inherits an ignored INT (`trap '' INT` over `printf next | xargs git commit -m`: git 2.53
 commits, here xargs dies of the key, no commit). Letting it (tried in PR #2304) made the commit of `sh -c "trap '' INT; git
 commit …"` over a hook `git diff --cached --name-only | xargs node h.cjs`, `h` exits 0 of the key: live makes none.
+It holds up `npx-after-a-key` too.
 Related: `missing-posix-builtins` (a script line of the built-in npm, a stopped no-COI command).

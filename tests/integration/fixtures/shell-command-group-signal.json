@@ -23,6 +23,13 @@
       "stderr": ["UP"],
       "locks": []
     },
+    "term: git commit, pre-commit bash exec h0, no key": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=1"],
+      "stderr": ["UP"],
+      "locks": []
+    },
     "term: git commit, pre-commit bash exec h130": {
       "line": "130",
       "left": "log: first",
@@ -455,6 +462,729 @@
       "left": "log: first",
       "stdout": ["t", "st=123"],
       "stderr": ["UP", "UP"],
+      "locks": []
+    },
+    "npx: typed, git commit, pre-commit a trap of its own over npx, h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP", "caught"],
+      "locks": []
+    },
+    "npx: typed, git commit, pre-commit npx || exit 1, h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, git commit, pre-commit exec npx, h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, git commit, pre-commit npx, then more, h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, npx --no-install tool, h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, npx --no-install tool | npx --no-install tool, h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, npx --no-install tool && echo on, h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, npx --no-install tool 2>&1 | cat, h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": ["UP"],
+      "stderr": [],
+      "locks": []
+    },
+    "npx: typed, git commit, pre-commit a trap of its own over npx, h130": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP", "caught"],
+      "locks": []
+    },
+    "npx: typed, git commit, pre-commit npx || exit 1, h130": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, git commit, pre-commit exec npx, h130": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, git commit, pre-commit npx, then more, h130": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, npx --no-install tool, h130": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, npx --no-install tool | npx --no-install tool, h130": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, npx --no-install tool && echo on, h130": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, npx --no-install tool 2>&1 | cat, h130": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": ["UP"],
+      "stderr": [],
+      "locks": []
+    },
+    "npx: typed, git commit, pre-commit a trap of its own over npx, hdef": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP", "caught"],
+      "locks": []
+    },
+    "npx: typed, git commit, pre-commit npx || exit 1, hdef": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, git commit, pre-commit exec npx, hdef": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, git commit, pre-commit npx, then more, hdef": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, npx --no-install tool, hdef": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, npx --no-install tool | npx --no-install tool, hdef": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, npx --no-install tool && echo on, hdef": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, npx --no-install tool 2>&1 | cat, hdef": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": ["UP"],
+      "stderr": [],
+      "locks": []
+    },
+    "npx: INT trap, git commit, pre-commit a trap of its own over npx, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP", "caught"],
+      "locks": []
+    },
+    "npx: INT trap, git commit, pre-commit npx || exit 1, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, git commit, pre-commit exec npx, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, git commit, pre-commit npx, then more, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, npx --no-install tool, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, npx --no-install tool | npx --no-install tool, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, npx --no-install tool && echo on, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, npx --no-install tool 2>&1 | cat, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["UP", "t", "st=130"],
+      "stderr": [],
+      "locks": []
+    },
+    "npx: INT trap, git commit, pre-commit a trap of its own over npx, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP", "caught"],
+      "locks": []
+    },
+    "npx: INT trap, git commit, pre-commit npx || exit 1, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, git commit, pre-commit exec npx, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, git commit, pre-commit npx, then more, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, npx --no-install tool, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, npx --no-install tool | npx --no-install tool, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, npx --no-install tool && echo on, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, npx --no-install tool 2>&1 | cat, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["UP", "t", "st=130"],
+      "stderr": [],
+      "locks": []
+    },
+    "npx: INT trap, git commit, pre-commit a trap of its own over npx, hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP", "caught"],
+      "locks": []
+    },
+    "npx: INT trap, git commit, pre-commit npx || exit 1, hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, git commit, pre-commit exec npx, hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, git commit, pre-commit npx, then more, hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, npx --no-install tool, hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, npx --no-install tool | npx --no-install tool, hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, npx --no-install tool && echo on, hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, npx --no-install tool 2>&1 | cat, hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["UP", "t", "st=130"],
+      "stderr": [],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit a trap of its own over npx, h0": {
+      "line": "0",
+      "left": "log: next",
+      "stdout": ["st=0"],
+      "stderr": ["UP", "caught"],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit npx || exit 1, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=1"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit exec npx, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=1"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit npx, then more, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=1"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, npx --no-install tool, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, npx --no-install tool | npx --no-install tool, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, npx --no-install tool && echo on, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, npx --no-install tool 2>&1 | cat, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["UP", "st=0"],
+      "stderr": [],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit a trap of its own over npx, h130": {
+      "line": "0",
+      "left": "log: next",
+      "stdout": ["st=0"],
+      "stderr": ["UP", "caught"],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit npx || exit 1, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=1"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit exec npx, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=1"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit npx, then more, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=1"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, npx --no-install tool, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, npx --no-install tool | npx --no-install tool, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, npx --no-install tool && echo on, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, npx --no-install tool 2>&1 | cat, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["UP", "st=0"],
+      "stderr": [],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit a trap of its own over npx, hdef": {
+      "line": "0",
+      "left": "log: next",
+      "stdout": ["st=0"],
+      "stderr": ["UP", "caught"],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit npx || exit 1, hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=1"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit exec npx, hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=1"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit npx, then more, hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=1"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, npx --no-install tool, hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, npx --no-install tool | npx --no-install tool, hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, npx --no-install tool && echo on, hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, npx --no-install tool 2>&1 | cat, hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["UP", "st=0"],
+      "stderr": [],
+      "locks": []
+    }
+  },
+  "differs": {
+    "term: npx, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=0"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: npx, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: npx, says": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=0"],
+      "stderr": ["UP", "cleaning", "cleaned"],
+      "locks": []
+    },
+    "term: npx && …, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["on"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with INT trap over npx, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=0"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with trap '' INT over npx, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=0"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with INT trap over env npx, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=0"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh whose exec is npx, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=0"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: timeout --foreground --preserve-status over npx, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, npx --no-install tool, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=0"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, npx --no-install tool | npx --no-install tool, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=9"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, npx --no-install tool && echo on, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["on", "st=0"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, npx --no-install tool, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, npx --no-install tool | npx --no-install tool, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=9"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: typed, npx --no-install tool && echo on, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, npx --no-install tool, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=0"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: INT trap, npx --no-install tool && echo on, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "on", "st=0"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit a trap of its own over npx, h0": {
+      "line": "0",
+      "left": "log: next",
+      "stdout": ["st=0"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit npx || exit 1, h0": {
+      "line": "0",
+      "left": "log: next",
+      "stdout": ["st=0"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit exec npx, h0": {
+      "line": "0",
+      "left": "log: next",
+      "stdout": ["st=0"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit npx, then more, h0": {
+      "line": "0",
+      "left": "log: next",
+      "stdout": ["st=0"],
+      "stderr": ["UP", "rest"],
+      "locks": []
+    },
+    "npx: trap '' INT, npx --no-install tool, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=0"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, npx --no-install tool | npx --no-install tool, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=9"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, npx --no-install tool && echo on, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["on", "st=0"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit a trap of its own over npx, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=1"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit npx, then more, h130": {
+      "line": "0",
+      "left": "log: next",
+      "stdout": ["st=0"],
+      "stderr": ["UP", "rest"],
+      "locks": []
+    },
+    "npx: trap '' INT, npx --no-install tool | npx --no-install tool, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=9"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit a trap of its own over npx, hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=1"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit exec npx, hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=1"],
+      "stderr": ["UP", "error: .git/hooks/pre-commit died of signal 2"],
+      "locks": []
+    },
+    "npx: trap '' INT, git commit, pre-commit npx, then more, hdef": {
+      "line": "0",
+      "left": "log: next",
+      "stdout": ["st=0"],
+      "stderr": ["UP", "rest"],
+      "locks": []
+    },
+    "npx: trap '' INT, npx --no-install tool | npx --no-install tool, hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=9"],
+      "stderr": ["UP"],
       "locks": []
     }
   }

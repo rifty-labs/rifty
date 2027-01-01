@@ -11,7 +11,6 @@ import {
 } from '@riftydev/vfs/internal';
 import type { CommandResolution } from '../command-resolver.ts';
 import type { Admitted } from '../executable-file.ts';
-import type { inGroup } from '../foreground-sh.ts';
 import type { ShellOptions } from '../shell.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from '../types.ts';
 
@@ -25,9 +24,7 @@ export type NpxContext = (
   noInstall: boolean,
 ) => Promise<Started | number | string>;
 
-type NpxOptions = Pick<ShellOptions, 'npxPackages' | 'npxContext' | 'oneProcess' | 'execBin'> & {
-  readonly inGroup: typeof inGroup;
-};
+type NpxOptions = Pick<ShellOptions, 'npxPackages' | 'npxContext' | 'oneProcess' | 'execBin'>;
 
 type Started = Pick<CommandContext, 'cwd' | 'env'>;
 
@@ -117,7 +114,7 @@ export function npx(
   asSh: (given: Started) => Started,
   run: RunFile,
   assertCommand: ShellOptions['assertCommand'],
-  { npxPackages: packages, npxContext, oneProcess, execBin, inGroup }: NpxOptions,
+  { npxPackages: packages, npxContext, oneProcess, execBin }: NpxOptions,
 ): ShellCommand {
   /** What this project has no program for: npm's own npx where the host has it. */
   const other = (feature: string, args: string[], ctx: CommandContext) => {
@@ -185,13 +182,9 @@ export function npx(
     return started(file.path, async (script) => {
       // npm's sh starts it: by its `#!` line, node options included.
       const own = { ...ctx, cwd: script.cwd, env: asSh(script).env };
-      const start = (own: CommandContext) =>
-        execBin && startsNativeNode(fileSystem(), file.path, own)
-          ? execBin(file.path, argv, own)
-          : run(bin, file, argv, own);
-      // A node: it lives through these two, and takes back an INT its parent ignored.
-      const { result: exit, died } = await inGroup(own, start, ['SIGPIPE', 'SIGUSR1']);
-      if (died) return { code: null, signal: died };
+      const exit = await (execBin && startsNativeNode(fileSystem(), file.path, own)
+        ? execBin(file.path, argv, own)
+        : run(bin, file, argv, own));
       // Ctrl-C ends npx itself, whatever the program it runs made of it.
       return oneProcess && ctx.signal?.aborted ? { code: null, signal: 'SIGINT' } : exit;
     });

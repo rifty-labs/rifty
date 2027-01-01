@@ -6,15 +6,14 @@
  * - `differs`: where rifty answers otherwise, and did on main 77e867be0e (backlog item
  *   `signals-that-end-a-command`). It only shrinks; `RECORD_LIVE=rifty` writes it anew.
  */
-import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { NotImplementedError, SIGNALS, type SignalName, signalName } from '@riftydev/io';
-import { afterAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { RECORD, liveReadings } from './live-readings.ts';
 import { type Row, outcome, signalWorld } from './shell-signal-world.ts';
 
 const FIXTURE = join(import.meta.dirname, 'fixtures/shell-command-signals.json');
-const { recorded, live } = liveReadings<string>(FIXTURE);
+const { recorded, live, declare } = liveReadings<string>(FIXTURE);
 const differs = recorded.differs ?? {};
 
 const COMMANDS = {
@@ -68,10 +67,13 @@ const rows = (live: boolean): Record<string, Row> =>
       ),
   );
 
+/** How it ended and the last commit; a named refusal by its name, whatever status came of it. */
 const reading = async (row: Row, live: boolean): Promise<string> => {
   try {
-    const { line, left } = await outcome(row, live);
-    return `${line}, ${left.replace('log: ', '')}`;
+    const { line, left, stderr } = await outcome(row, live);
+    const refused = stderr.find((text) => text.includes('Not implemented: '));
+    if (refused) return refused;
+    return `${line}, ${left.replace('log: ', '')}${stderr.includes('UP') ? '' : ', not started'}`;
   } catch (error) {
     if (live || !(error instanceof NotImplementedError)) throw error;
     return error.message;
@@ -87,24 +89,16 @@ describe.runIf(RECORD === 'live')('record', () => {
 });
 
 describe.runIf(RECORD === 'rifty')('record', () => {
-  const read: Record<string, string> = {};
-  afterAll(() => {
-    const own = Object.keys(recorded.live).filter((key) => read[key] !== recorded.live[key]);
-    const next = { ...recorded, differs: Object.fromEntries(own.map((key) => [key, read[key]])) };
-    writeFileSync(FIXTURE, `${JSON.stringify(next, null, 2)}\n`);
-  });
-  it.each(Object.entries(rows(false)))('%s', async (key, row) => {
-    read[key] = await reading(row, false);
+  it.concurrent.each(Object.entries(rows(false)))('%s', async (key, row) => {
+    declare(key, await reading(row, false));
   });
 });
 
 describe.skipIf(RECORD)('each signal', () => {
-  // One at a time: of lines run at once in this one realm a few answered otherwise, not each run (143 for a
-  // job's 129, an empty `git log`); why is not known.
   it('has its live reading', () => {
     expect(Object.keys(recorded.live)).toEqual(Object.keys(rows(false)));
   });
-  it.each(Object.entries(rows(false)))('%s', async (key, row) => {
+  it.concurrent.each(Object.entries(rows(false)))('%s', async (key, row) => {
     expect(await reading(row, false)).toBe(differs[key] ?? recorded.live[key]);
   });
 });

@@ -1,7 +1,7 @@
 /**
  * A command of the shell that is a program elsewhere (`git`, `xargs`, `sleep`) dies of its line's
- * foreground signal, whatever the programs under it make of it (A33). Each row runs twice, live and
- * in rifty, and the two must agree: the status a shell reads, the commit or push made, what was
+ * foreground signal, whatever the programs under it make of it (A33). Each row runs in rifty and
+ * live, or by the record of that (live-readings.ts), and the two must agree: the status a shell reads, the commit or push made, what was
  * printed (the programs under a dead command too), the lock files left in `.git`.
  *
  * Live: bash and dash, git, GNU coreutils (`gnutimeout` where the distribution names it so) and
@@ -14,7 +14,7 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { gitHttpBackendAvailable } from '../../packages/shell/tests/_git-http-server.ts';
-import { liveReadings } from './live-readings.ts';
+import { RECORD, liveReadings } from './live-readings.ts';
 import { type Outcome, type Row, outcome, signalWorld } from './shell-signal-world.ts';
 
 const BASH_EXEC = (p: string) => `#!/bin/bash\nexec node ${p}.cjs\n`;
@@ -49,6 +49,12 @@ const ROWS: Record<string, Row> = {
     host: 'term',
     hook: ['pre-commit', BASH_EXEC('h0')],
     signal: 'SIGTERM',
+  },
+  'term: git commit, pre-commit bash exec h0, no key': {
+    line: ST(COMMIT),
+    host: 'term',
+    hook: ['pre-commit', BASH_EXEC('h0')],
+    at: 'none',
   },
   'term: git commit, pre-commit bash exec h130': {
     line: ST(COMMIT),
@@ -180,7 +186,7 @@ const ROWS: Record<string, Row> = {
     host: 'term',
     hook: ['pre-commit', `${IGNORES}exit 1\n`],
   },
-  // npx waits for its program, and dies of the key as git does.
+  // npx waits for its program, and live dies of the key as git does.
   'term: npx, h0': { line: ST(NPX), host: 'term', bin: 'h0' },
   'term: npx, h130': { line: ST(NPX), host: 'term', bin: 'h130' },
   'term: npx, hdef': { line: ST(NPX), host: 'term', bin: 'hdef' },
@@ -309,17 +315,67 @@ const ROWS: Record<string, Row> = {
   },
 };
 
+/** npx alone and in a git hook, under each shell, over a program that ends each way. */
+const NPX_HOOKS = {
+  'a trap of its own over npx': `#!/bin/bash\ntrap 'echo caught >&2; exit 0' INT\n${NPX}\n`,
+  'npx || exit 1': `#!/bin/bash\n${NPX} || exit 1\n`,
+  'exec npx': `#!/bin/bash\nexec ${NPX}\n`,
+  'npx, then more': `#!/bin/bash\n${NPX}\necho rest >&2\n`,
+};
+const NPX_LINES = [NPX, `${NPX} | ${NPX}`, `${NPX} && echo on`, `${NPX} 2>&1 | cat`];
+const SHELLS = { typed: ST, 'INT trap': TRAPPED, "trap '' INT": DEAF };
+const NPX_ROWS: Record<string, Row> = Object.fromEntries(
+  Object.entries(SHELLS).flatMap(([shell, over]) =>
+    (['h0', 'h130', 'hdef'] as const).flatMap((bin): [string, Row][] => [
+      ...Object.entries(NPX_HOOKS).map(([hook, body]): [string, Row] => [
+        `npx: ${shell}, git commit, pre-commit ${hook}, ${bin}`,
+        { line: over(COMMIT), host: 'term', hook: ['pre-commit', body], bin },
+      ]),
+      ...NPX_LINES.map((line): [string, Row] => [
+        `npx: ${shell}, ${line}, ${bin}`,
+        {
+          line: over(line),
+          host: 'term',
+          bin,
+          // The key comes at the first `UP`: the second npx has said its own, or not yet.
+          ...(line === `${NPX} | ${NPX}` && { either: [['UP'], ['UP', 'UP']] }),
+        },
+      ]),
+    ]),
+  ),
+);
+
 signalWorld();
 
-const { live } = liveReadings<Outcome>(
+/** The declared others: npx, which answers by its program's status (backlog `npx-after-a-key`). */
+const { recorded, expected, declare } = liveReadings<Outcome>(
   join(import.meta.dirname, 'fixtures/shell-command-group-signal.json'),
 );
 
 describe('a command of the shell dies of its foreground signal', () => {
-  for (const [name, row] of Object.entries(ROWS)) {
+  for (const [name, row] of Object.entries({ ...ROWS, ...NPX_ROWS })) {
     const push = row.hook?.[0] === 'pre-push';
     it.skipIf(push && !gitHttpBackendAvailable())(name, async () => {
-      expect(await outcome(row, false)).toEqual(await live(name, () => outcome(row, true)));
+      if (RECORD === 'live') return void (await expected(name, () => outcome(row, true)));
+      const answer = await outcome(row, false);
+      if (RECORD === 'rifty') declare(name, answer);
+      else expect(answer).toEqual(await expected(name, () => outcome(row, true)));
     });
   }
+
+  it('answers otherwise for npx alone', () => {
+    const others = Object.keys(recorded.differs ?? {});
+    expect(others.filter((name) => !name.includes('npx'))).toEqual([]);
+  });
+
+  // Two terminals of one page: each its own shell, one process.
+  it.skipIf(RECORD).each(['term: git commit, pre-commit bash exec h0', 'term: npx, h0'])(
+    'a key of one shell is not the other’s: %s',
+    async (name) => {
+      const names = [name, `${name}, no key`];
+      const both = await Promise.all(names.map((of) => outcome(ROWS[of]!, false)));
+      for (const [i, of] of names.entries())
+        expect(both[i]).toEqual(await expected(of, () => outcome(ROWS[of]!, true)));
+    },
+  );
 });

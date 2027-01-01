@@ -63,7 +63,7 @@ fallback image's `workspaces-update=false` setting. Clean npm 11.21.3 omits it.
 The setting protects rifty's install (compat, npm commands beside rifty's install).
 
 Without COI the rule "Ctrl-C ends npx itself" stands twice, in `commands/npx.ts` and in the `execBin` of
-`no-coi-project-command.ts`: the second goes with the work on Stop's exit status there (task B13). `timeout -p 1
-npx <bin>` gives 143 in both modes, as npm (PR #2304; before, 130 without COI).
+`no-coi-project-command.ts`: the second goes with the work on Stop's exit status there (task B13). Both take
+the signal of `timeout -p 1 npx <bin>` for Ctrl-C: 130, npm 143.
 
 No match for the signal case in backlog titles, code links, traps or declined concepts.
