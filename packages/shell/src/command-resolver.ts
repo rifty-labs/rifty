@@ -168,13 +168,10 @@ export class CommandResolver {
     { bash = false, program = false, standard = false } = {},
   ): CommandResolution {
     const dash = program || this.binSh;
-    if (dash) {
-      const builtin = DASH_BUILTIN_NAMES.has(name) ? this.registered.get(name) : undefined;
-      if (builtin) return { kind: 'registered', command: builtin };
-    } else {
-      const command = name === 'bash' ? undefined : this.registered.get(name);
-      if (command) return { kind: 'registered', command };
-    }
+    // A program knows no builtin (`/usr/bin/which cd`: 1), `/bin/sh` only its own; bash is a file.
+    const skip = program || name === 'bash' || (dash && !DASH_BUILTIN_NAMES.has(name));
+    const own = skip ? undefined : this.registered.get(name);
+    if (own) return { kind: 'registered', command: own };
     if (name.includes('/')) return this.resolveDirect(name, cwd);
     const fs = this.fileSystem();
     let first: CommandResolution | undefined;
