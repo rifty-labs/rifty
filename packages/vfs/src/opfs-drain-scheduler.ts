@@ -468,28 +468,28 @@ export class OpfsDrainScheduler {
   /** Bounded reporting barrier over every op enqueued so far — the flush()
    * contract (never rejects; timed-out lanes release reporting only). */
   reportingBarrier(): Promise<void> {
-    return this.barrier((op, done) => {
-      if (op.reportingSettled) done();
-      else op.onReported.push(done);
-    });
+    return this.barrier((op) => (op.reportingSettled ? null : op.onReported));
   }
 
-  /** Waits for each op enqueued before the call; `wait` runs after the turn that admits them. */
-  private barrier(wait: (op: ScheduledOp, done: () => void) => void): Promise<void> {
+  /** Waits for the ops enqueued before the call, in the list `of` names for each (null: no wait), once the turn
+   * that admits them has run. Answers as late as a combinator of their promises would. */
+  private barrier(of: (op: ScheduledOp) => { push(done: () => void): number } | null) {
     this.hurry();
+    if (this.pending.size === 0) return TURN.then(() => undefined);
     const through = this.sequence;
     return TURN.then(() => {
       const ops = [...this.pending.values()].filter((op) => op.operation.sequence <= through);
-      if (ops.length === 0) return;
+      const lists = ops.map(of).filter((list) => list !== null);
+      let left = lists.length;
+      if (left === 0) return;
       return new HostPromise<void>((resolve) => {
-        let left = ops.length;
-        const done = () => {
-          left -= 1;
-          if (left === 0) resolve();
-        };
-        for (const op of ops) wait(op, done);
+        for (const list of lists)
+          list.push(() => {
+            left -= 1;
+            if (left === 0) resolve();
+          });
       });
-    }).then(() => undefined); // answers as late as a combinator of promises would
+    }).then(() => undefined);
   }
 
   /** Observes flush progress over the CURRENT pending watermark (ADR-0359).
@@ -515,7 +515,7 @@ export class OpfsDrainScheduler {
    * fence): resolves only when each has settled at the OPFS surface —
    * cap-queued and past-report-timeout ops included. Never rejects. */
   settledBarrier(): Promise<void> {
-    return this.barrier((op, done) => op.onSettled.push(done));
+    return this.barrier((op) => op.onSettled);
   }
 
   /** Paired native mutations await their own real result, not a later ledger snapshot. */

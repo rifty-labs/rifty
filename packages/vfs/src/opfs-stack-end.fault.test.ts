@@ -974,7 +974,7 @@ it('near the end of the stack a barrier starts nothing there: its batch is a mic
       answer = other.syncFile('/x');
     });
   });
-  expect(made).toEqual(new Array(7).fill('PROMISE'));
+  expect(made).toEqual(new Array(4).fill('PROMISE'));
   await answer;
 });
 

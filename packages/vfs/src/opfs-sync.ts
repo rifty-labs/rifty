@@ -486,13 +486,12 @@ export class OpfsFsSync implements FsSync {
       for (const failed of this.ledger.failures.keys()) if (at(failed)) throw eio();
       return undefined;
     }
-    // Both barriers at the call: the ops before it, not the writes after. Nothing here can reject in the call (E07).
-    const landed = this.fence();
-    const reported = this.scheduler.reportingBarrier().then(() => this.ledger.report());
-    return landed
-      .then(() => reported)
-      .then((report) => {
-        if (report.anyFailure?.(at)) throw eio();
+    // A barrier at the call: the ops before it, not the writes after. Reporting is over before it is. By `then`
+    // alone, nothing in the call can reject (E07); the second as late as the answer of both barriers together.
+    return this.fence()
+      .then(() => undefined)
+      .then(() => {
+        if (this.ledger.report().anyFailure?.(at)) throw eio();
       });
   }
 
