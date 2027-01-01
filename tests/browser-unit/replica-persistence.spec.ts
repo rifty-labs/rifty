@@ -477,6 +477,8 @@ test('an unrelated in-flight append cannot clear a detected native corruption re
   }, workerModuleUrl);
   expect(result).toEqual({
     rejected: true,
+    // HEAD landed beside the damage: the batch is not reported saved.
+    first: 1,
     clean: 0,
     issue: undefined,
     a: 'repaired',
