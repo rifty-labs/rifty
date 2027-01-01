@@ -24,6 +24,7 @@ import type { NodeProcessContextSnapshot } from './process-context.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { nodeProcessWorkerIpc } from './process.ts';
 import { outputsOf } from './stdio-fd-source.ts';
+import { nameTimer } from './timers.ts';
 import type { WorkerErrorWire } from './worker-error-serdes.ts';
 import { nodeCloneError } from './worker_threads-clone-error.ts';
 import { type WorkerPort, createWorkerPort } from './worker_threads-port.ts';
@@ -205,7 +206,7 @@ export function kernelThreadPort(
       throw new NotImplementedError(surface, 'kernel worker_threads IPC is closed');
     }
   });
-  const waiting: Envelope[] = [];
+  const waiting: (Envelope | undefined)[] = [];
   let closed = false;
   const heard = (): boolean =>
     port.listenerCount('message') > 0 || typeof port.onmessage === 'function';
@@ -213,18 +214,23 @@ export function kernelThreadPort(
     portLinks()?.adopt(ports, portMessageCodec);
     deliver(port, message);
   };
+  /** The first that waits: a `shift()` of a long queue moves all the rest. */
+  let first = 0;
   let turns = 0;
   const deliverWaiting = (): void => {
     turns--;
-    if (waiting.length > 0 && heard()) give(waiting.shift() as Envelope);
+    const next = waiting[first];
+    if (next === undefined || !heard()) return;
+    waiting[first++] = undefined;
+    if (first === waiting.length) first = waiting.length = 0;
+    give(next);
   };
   // A turn for each, as the ones that come later have; a macrotask: Rolldown's `wasi-worker.mjs` listens at
   // its top and sets the handler on its last line. TODO(backlog: runtime-js/ipc-backlog-flush-entry-resolution)
-  // Unreferenced: the port holds the thread, not what waits.
   const armTurns = (): void => {
-    for (; turns < waiting.length; turns++) {
+    for (; turns < waiting.length - first; turns++) {
       const turn = setTimeout(() => runInFrame(null, deliverWaiting, undefined, []), 0);
-      (turn as { unref?(): void }).unref?.();
+      nameTimer(turn, undefined); // not a `Timeout` of the program's
     }
   };
   referenceParentPort(port, armTurns);
@@ -232,8 +238,8 @@ export function kernelThreadPort(
   const { close } = port;
   port.close = () => {
     closed = true;
-    for (const [, ports] of waiting) if (ports) portLinks()?.drop(ports);
-    waiting.length = 0;
+    for (const envelope of waiting) if (envelope?.[1]) portLinks()?.drop(envelope[1]);
+    first = waiting.length = 0;
     close();
   };
   ipc.onMessage((envelope) => {

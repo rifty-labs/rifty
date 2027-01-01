@@ -15,6 +15,12 @@ port.on('message', (m) => { log(m); if (m === 'c') port.close(); else throw new 
   context: `const store = new (require('node:async_hooks').AsyncLocalStorage)();
 process.on('uncaughtException', () => {});
 port.on('message', (m) => { log(m, store.getStore()); store.enterWith(m); if (m === 'c') port.close(); else throw new Error(m); });`,
+  // The turns are rifty's: no context of the one who listens, no resource of the program's, no method it replaced.
+  registered: `const store = new (require('node:async_hooks').AsyncLocalStorage)();
+store.run('listens', () => port.on('message', (m) => { log(m, store.getStore()); if (m === 'c') port.close(); }));`,
+  resources: `port.on('message', (m) => { log(m, process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length); if (m === 'c') port.close(); });`,
+  replaced: `Object.getPrototypeOf(setTimeout(() => {})).unref = () => { throw new Error('replaced'); };
+port.on('message', (m) => { log(m); if (m === 'c') port.close(); });`,
   fatal: `port.on('message', (m) => { log(m); throw new Error(m); });`,
   onmessage: `port.onmessage = (e) => { log(e.data); Promise.resolve().then(() => { log('microtask', e.data); if (e.data === 'c') port.close(); }); };`,
 };
