@@ -12,6 +12,8 @@ const ROWS = `{
   call: () => eval(text)(),
   text: () => eval(text).toString(),
   'built from its text': () => new Function('return ' + eval(text))()(),
+  // Nested: the inner text stays the engine's, as an indirect eval's.
+  nested: () => eval("const inner = \\"import('./dep.mjs')\\"; eval(inner)"),
   // Loaded before F18: the engine knows a \`data:\` URL.
   'data: call': () => eval(dataText)(),
   'data: built from its text': () => new Function('return ' + eval(dataText))()(),
@@ -22,7 +24,7 @@ const RUN = `async () => {
   const out = {};
   for (const name in rows) {
     try { const value = await rows[name](); out[name] = value.default ?? value; }
-    catch (error) { out[name] = String(error); }
+    catch (error) { out[name] = error.code ?? String(error); }
   }
   return out;
 }`;
@@ -59,11 +61,12 @@ function inRifty(): Promise<unknown> {
   return (main as { run(): Promise<unknown> }).run();
 }
 
-it("a function a direct eval's text makes shows rifty's name for import()", async () => {
+it("a direct eval's text: rifty's name for import() in a function it makes, a nested eval's import()", async () => {
   const node = {
     call: 'dep',
     text: TEXT.slice(1, -1),
     'built from its text': 'dep',
+    nested: 'dep',
     'data: call': 1,
     'data: built from its text': 1,
     'data: an indirect eval of its text': 1,
@@ -75,6 +78,8 @@ it("a function a direct eval's text makes shows rifty's name for import()", asyn
       ...node,
       text: node.text.replace('import', name),
       'built from its text': error,
+      // The engine's own answer, here Node's under vitest; a browser's is its `TypeError`.
+      nested: 'ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING',
       'data: built from its text': error,
       'data: an indirect eval of its text': error,
     };

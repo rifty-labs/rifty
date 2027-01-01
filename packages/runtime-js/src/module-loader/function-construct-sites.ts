@@ -196,17 +196,19 @@ function bodyBits(list: readonly SiteNode[], sloppy: boolean): number {
 export interface RoutingHelpers {
   /** Renames routed `Function` sites to this (same length: later columns stay). */
   readonly functionConstructor?: string;
-  /** Renames `import(…)`, and without `evalImport` the one in a direct `eval`'s literal text. */
+  /** Renames `import(…)`, and rewrites a direct `eval` of literal text holding one. */
   readonly dynamicImport?: string | undefined;
-  /** What `import()` in text a direct `eval` compiles calls. */
+  /** What `import()` in text a direct `eval` compiles calls; not in a `with`: its object names there. */
   readonly evalImport?: string | undefined;
+  /** The source is such a text: its `import(…)` outside a `with` is renamed, no nested `eval`'s. */
+  readonly evalText?: boolean;
   /** The source, to rewrite what its `eval` calls compile (`evalWrap`). */
-  readonly evalIn?: string;
+  readonly evalIn?: string | undefined;
   readonly sloppy: boolean;
 }
 
 export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): EsmEdit[] {
-  const { functionConstructor, dynamicImport, evalImport, evalIn, sloppy } = helpers;
+  const { functionConstructor, dynamicImport, evalImport, evalText, evalIn, sloppy } = helpers;
   let edits: EsmEdit[] = [];
   let evalMayDeclareFunction = false;
   walk(program, 0, false);
@@ -273,7 +275,7 @@ export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): 
         innerWith = true;
         break;
       case 'ImportExpression':
-        if (dynamicImport !== undefined)
+        if (dynamicImport !== undefined && !(evalText && inWith))
           ArrayPrototypePush(edits, {
             start: node.start,
             end: node.start + 'import'.length,
@@ -281,8 +283,7 @@ export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): 
           });
         break;
       case 'CallExpression':
-        // With `evalImport` a literal text too is rewritten when it runs: only then is `eval` known.
-        if (dynamicImport !== undefined && evalImport === undefined) {
+        if (dynamicImport !== undefined && !evalText) {
           const edit = rewriteDirectEvalImportCallArgument(
             node,
             dynamicImport,
@@ -290,7 +291,7 @@ export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): 
           );
           if (edit !== null) ArrayPrototypePush(edits, edit);
         }
-        wrapEvalText(node, bound);
+        wrapEvalText(node, bound, inWith);
         if (sloppy && mayDeclareFunction(node)) evalMayDeclareFunction = true;
         routeSite(node, bound, inWith);
         break;
@@ -323,10 +324,10 @@ export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): 
    * `eval(text)` and `(0, eval)(text)`: the text's own async code is rewritten when it runs; a direct
    * one's `import()` too, to the helper it sees.
    */
-  function wrapEvalText(node: SiteNode, bound: number): void {
+  function wrapEvalText(node: SiteNode, bound: number, inWith: boolean): void {
     if (evalIn === undefined || (bound & EVAL) !== 0) return;
     let callee = node.callee as SiteNode;
-    const direct = callee.type === 'Identifier' && node.optional !== true;
+    const direct = callee.type === 'Identifier' && node.optional !== true && !inWith;
     if (callee.type === 'SequenceExpression')
       callee = (callee.expressions as SiteNode[]).at(-1) as SiteNode;
     if (callee.type !== 'Identifier' || callee.name !== 'eval') return;
@@ -355,9 +356,8 @@ function evalWrap(argument: SiteNode, source: string, dynamicImport?: string): E
   // A comma operand stays one argument.
   const [open, close] =
     argument.type === 'SequenceExpression' ? [`/*${mark}*/(`, `)/*${mark}*/`] : ['', ''];
-  // Read before the argument, as the call reads its callee.
-  const callee = dynamicImport === undefined ? '' : `eval,"${dynamicImport}",`;
-  return { start, end, open: `new(${mark}.e)(${callee}${open}`, close: `${close}).ª` };
+  const helper = dynamicImport === undefined ? '' : `,"${dynamicImport}",()=>eval`;
+  return { start, end, open: `new(${mark}.e)(${open}`, close: `${close}${helper}).ª` };
 }
 
 /** A direct `eval` (a local one too) whose literal text names `Function`: it may declare one. */

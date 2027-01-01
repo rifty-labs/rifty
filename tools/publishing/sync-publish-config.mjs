@@ -147,8 +147,6 @@ const SPEC = {
     sideEffects: [
       './src/worker-entry.ts',
       './src/ipc/install-process.ts',
-      // Installs `asyncContext.e`.
-      './src/module-loader/script-rewrite.ts',
       './dist/index.js',
       './dist/worker.js',
       './dist/install-process.js',

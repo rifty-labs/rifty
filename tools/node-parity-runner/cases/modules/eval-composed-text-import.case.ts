@@ -20,9 +20,6 @@ ${exported} [
   ['relative', () => evaluate("import('./dep.mjs')").then((m) => m.default)],
   ['package', () => evaluate("import('twice')").then((m) => m.default(21))],
   ['composed', () => ((token) => eval('im' + token + "('./dep.mjs')"))('port').then((m) => m.default)],
-  ['nested', () => evaluate("const t = \\"import('./dep.mjs')\\"; eval(t)").then((m) => m.default)],
-  ['nested, the outer text without the word', () => evaluate('(s) => eval(s)')("import('./dep.mjs')").then((m) => m.default)],
-  ['nested, composed', () => evaluate("eval('im' + \\"port('./dep.mjs')\\")").then((m) => m.default)],
   ['nested value', () => ((x) => eval("var n = 1; eval('x + n')"))(4)],
   ['a replaced eval', () => replaced((text) => 'given ' + text, () => evaluate("import('./dep.mjs')"))],
   ['a replaced eval, nested', () => { const run = evaluate('(s) => eval(s)'); return replaced((text) => 'given ' + text, () => run("import('./dep.mjs')")); }],
@@ -33,8 +30,13 @@ ${exported} [
   ['eval in a function built in place', () => new Function('t', 'return eval(t)')("import('./dep.mjs')").then((m) => m.default)],
   ['a replaced eval, nested literal', () => { const run = evaluate("() => eval(\\"import('./dep.mjs')\\")"); return replaced((text) => 'given ' + text, run); }],
   ['the argument deletes eval', () => replaced(eval, () => eval((delete globalThis.eval, '1 + 1')))],
-  ['the argument replaces eval', () => replaced(eval, () => eval(((globalThis.eval = () => 'given'), "import('./dep.mjs')"))).then((m) => m.default)],
-  ['the argument puts the real eval back', () => { const real = eval; return replaced((text) => 'given ' + text, () => eval(((globalThis.eval = real), "import('./dep.mjs')"))); }],
+  // No \`import(\`: nothing of rifty's in the text, and \`eval\` read once.
+  ['own names beside a nested eval', () => { const ª = 7; return evaluate("eval('1 + 1')") + ª; }],
+  ['a getter named eval', () => { const real = eval; let reads = 0; Object.defineProperty(globalThis, 'eval', { get: () => (reads++, real), configurable: true }); try { eval('1'); return reads; } finally { Object.defineProperty(globalThis, 'eval', { value: real, writable: true, configurable: true }); } }],
+  ['the last match', () => { /(z)/.exec('z'); evaluate("eval('1'); 'import'"); return RegExp.$1; }],
+  ['a column after a nested eval', () => { try { evaluate("eval('1'); null.x"); } catch (e) { return /<anonymous>:\\d+:\\d+/.exec(e.stack)[0]; } }],
+  ['text of a function made by a text', () => String(evaluate('(x) => eval(x)'))],
+  ['a class over a function made by a text', () => { try { return class extends evaluate('(x) => eval(x)') {}; } catch (e) { return e.message; } }],
   ['text of a function that calls eval', () => String(function (t, a) { return [eval(t), eval(t, "a").b, eval((a, t)), eval('1')]; })],
   ['in a function', () => evaluate("(async () => (await import('./dep.mjs')).default)")()],
   ['missing', () => evaluate("import('./nope.mjs')").catch((e) => e.code)],
@@ -48,7 +50,11 @@ ${exported} [
 
 /** An `eval` only a CommonJS module can bind where the rewrite does not see it. */
 const SLOPPY = `
+const everything = (own) => new Proxy(own, { has: () => true, get: (o, k) => (k === Symbol.unscopables ? undefined : o[k]) });
 module.exports.push(
+  ['a nested eval in a with', () => { const box = everything({ eval, a: 5 }); return eval("with (box) { eval('a + 1') }"); }],
+  ['import() in a with', () => { const box = everything({}); const text = "with (box) { import('node:path') }"; return eval(text).then((m) => typeof m.join); }],
+  ['a getter eval of a with object', () => { let reads = 0; const real = eval; with ({ get eval() { reads++; return real; } }) { eval('1'); } return reads; }],
   ['eval of a with object', () => { const text = "import('./dep.mjs')"; with ({ eval: (t) => 'given ' + t }) return eval(text); }],
   ['eval a text declares', () => { eval("var eval = (t) => 'given ' + t"); const text = "import('./dep.mjs')"; return eval(text); }],
 );

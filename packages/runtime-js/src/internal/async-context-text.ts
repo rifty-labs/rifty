@@ -6,7 +6,8 @@ import { coverage } from '../module-loader/coverage-edits.ts';
  */
 const RECOVER = 'ªc\\.r';
 const GUARD = 'ªg\\d+=ªc\\.k';
-const DONE = '(?:,ªc(?:,1)?)?\\)\\??\\.ª(?:\\/\\*ª\\*\\/;)?';
+// `,"__import",()=>eval`: what a direct `eval` gives for its text's `import()`.
+const DONE = '(?:,ªc(?:,1)?|,"[\\w$]+",\\(\\)=>eval)?\\)\\??\\.ª(?:\\/\\*ª\\*\\/;)?';
 const TEXT = ',"(?:[^"\\\\]|\\\\.)*",ªc(?:,1)?\\)';
 const TELL = 'catch\\(ªe\\)\\{throw ªc\\.t\\(ªe\\)\\}';
 const LEAVE = '\\}catch\\(ªe\\)\\{throw ªc?\\.o\\(ªe\\)\\}(?:finally\\{ªc\\.x\\})?';
@@ -16,8 +17,7 @@ const INSERTED = new RegExp(
   [
     ' new\\(ª\\.w\\)\\(void 0,ªc,1\\)\\.ª',
     ' (?:new\\(ª\\.[wq]\\)|ª\\.i)\\((?:\\/\\*ª\\*\\/\\()?',
-    // `eval,"__import",`: what a direct `eval` gives for its text's `import()`.
-    '(?:\\(\\/\\*ª\\*\\/0,)?new\\(ª\\??\\.[ae]\\)\\((?:eval,"[\\w$]+",)?(?:\\/\\*ª\\*\\/\\()?',
+    '(?:\\(\\/\\*ª\\*\\/0,)?new\\(ª\\??\\.[ae]\\)\\((?:\\/\\*ª\\*\\/\\()?',
     `\\)\\/\\*ª\\*\\/(?:${DONE}|${TEXT})`,
     `\\/\\*ª\\*\\/${DONE}`,
     TEXT,

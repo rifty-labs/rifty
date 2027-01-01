@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: "`import()` in text an indirect `eval` compiles loads the module Node loads"
 created: 2026-12-23
-why: "rifty rewrites the text of a direct `eval`, literal or built at run time; the text of `(0, eval)(…)`, `eval?.(…)`, `globalThis.eval(…)`, an aliased or a locally bound `eval`, and the SDK's `runtime.eval` code, compiles as written, so its `import()` is the engine's and fails with the engine's error where Node loads the module"
+why: "rifty rewrites the text of a direct `eval` a module calls, literal or built at run time; the text of `(0, eval)(…)`, `eval?.(…)`, `globalThis.eval(…)`, an aliased or a locally bound `eval`, an `eval` inside another's text, and the SDK's `runtime.eval` code, compiles as written, so its `import()` is the engine's and fails with the engine's error where Node loads the module"
 sources: [ADR-0641, docs/public/compat/modules.md, tools/node-parity-runner/cases/modules/runtime-built-import-scopes.case.ts]
 code: [packages/runtime-js/src/module-loader/direct-eval-import.ts, packages/runtime-js/src/module-loader/function-construct-sites.ts]
 ---
@@ -22,8 +22,12 @@ before the rejection: the engine's request holds no process.
 
 Until ADR-0641 a module whose literal text showed such a call was refused at load; composed text
 never was. A direct `eval`'s text, composed too, goes through the loader since 2026-12-31 (F18); a
-replaced `eval` gets the text as written (a module's own literal text in an ES module: with rifty's name). Left out: `eval(...a)`, `\u0065val(t)` in a module without
-another `eval`, and a text acorn does not read there (`new.target`, `super()`, `f()++`, `import <!-- …`).
+replaced `eval` gets the text as written. Left out: `eval(...a)`, `\u0065val(t)` in a module without
+another `eval`, a composed text of a CommonJS `node -e` program, anything inside a `with` (its object
+names there), and a text acorn does not read (`new.target`, `super()`, `f()++`, `import <!-- …`).
+
+An `eval` inside another's text: routing it means rewriting every text that says `eval`, `import()` or
+not. Tried in #2260 and taken out: 2.9 µs a call, error columns, `with (proxy)`, `RegExp.$1`.
 
 ## The function such a text makes shows rifty's name
 

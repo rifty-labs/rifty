@@ -13,33 +13,30 @@ import { applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
 
 const includes = primordials.StringPrototypeIncludes as (text: string, part: string) => boolean;
-/** May hold `import(…)`, a comment before the parenthesis too, or an `eval` whose text may. */
-const evalTextToken = /\bimport\s*[(/]|\beval\b/;
+/** A call, a comment before the parenthesis too. */
+const importCall = /\bimport\s*[(/]/;
 // biome-ignore lint/security/noGlobalEval: the one value whose call by its name is a direct `eval`.
 const realmEval = eval;
 
-/** `(text)`; a direct `eval` gives `(eval, helper, text)`: a replaced one's text gets no `import()` helper. */
 asyncContext.e = class {
   ª: unknown;
-  constructor(...given: [text: unknown] | [callee: unknown, dynamicImport: string, text: unknown]) {
-    const text = given.length === 3 ? given[2] : given[0];
-    const dynamicImport = given.length === 3 && given[0] === realmEval ? given[1] : undefined;
-    this.ª = typeof text === 'string' ? rewriteEvalText(text, dynamicImport) : text;
+  /** A direct `eval` gives the `import()` helper it sees, and how to read what `eval` is there. */
+  constructor(text: unknown, dynamicImport?: string, callee?: () => unknown) {
+    this.ª = typeof text === 'string' ? rewriteEvalText(text, dynamicImport, callee) : text;
   }
 };
 
-function rewriteEvalText(text: string, dynamicImport: string | undefined): string {
-  // `includes` first: every direct `eval` of a module asks.
-  const asks =
-    dynamicImport !== undefined &&
-    (includes(text, 'import') || includes(text, 'eval')) &&
-    evalTextToken.test(text);
-  if (!asks) return rewriteScript(text).source;
-  try {
-    return rewriteScript(text, false, dynamicImport, undefined, 0, dynamicImport).source;
-  } catch {
-    return text; // the engine reports it
+/** Text without `import(…)`, or a replaced `eval`'s, goes as without a helper. */
+function rewriteEvalText(text: string, dynamicImport?: string, callee?: () => unknown): string {
+  if (dynamicImport && includes(text, 'import') && importCall.test(text)) {
+    try {
+      if (callee?.() === realmEval)
+        return rewriteScript(text, false, dynamicImport, undefined, 0, true).source;
+    } catch {
+      // The argument deleted `eval`, or acorn does not read the text.
+    }
   }
+  return rewriteScript(text).source;
 }
 
 interface RewrittenScript {
@@ -61,8 +58,8 @@ export function rewriteScript(
   filename?: string,
   /** `source` is a function: its body starts here, 3 characters before the end its last. */
   head = 0,
-  /** What `import()` in text its direct `eval`s compile calls. */
-  evalImport?: string,
+  /** `source` is a direct `eval`'s: only its own `import()` calls `dynamicImport`. */
+  evalText = false,
 ): RewrittenScript {
   const counters =
     filename === undefined ? undefined : coverage.edits?.(source, filename, false, head);
@@ -71,7 +68,7 @@ export function rewriteScript(
     : { body: source, columnShifts: [] };
   const unchanged = { source: counted, shifts, mark: counters && markOf(source) };
   const imports = dynamicImport && /\bimport\b/.test(source);
-  if (!imports && evalImport === undefined && !asyncToken.test(source)) return unchanged;
+  if (!imports && !asyncToken.test(source)) return unchanged;
   let parsed: ReturnType<typeof parseNotingAsync>;
   try {
     parsed = parseNotingAsync(source, {
@@ -89,10 +86,10 @@ export function rewriteScript(
   const evals = inContext
     ? []
     : collectRoutingEdits(parsed.program, {
-        evalIn: source,
+        evalIn: evalText && !asyncToken.test(source) ? undefined : source,
         sloppy: true,
         dynamicImport,
-        evalImport,
+        evalText,
       });
   if (wraps.length === 0 && evals.length === 0) return unchanged;
   const { body, columnShifts } = applyEdits(

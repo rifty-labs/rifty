@@ -1,1 +1,1 @@
-- `import()` in text a direct `eval` builds at run time loads the module Node loads, resolved from the calling module (`make-synchronous` 3 given a string); it was the browser's `import()` and failed. A direct `eval` in that text too.
+- `import()` in text a direct `eval` builds at run time loads the module Node loads, resolved from the calling module (`make-synchronous` 3 given a string); it was the browser's `import()` and failed.

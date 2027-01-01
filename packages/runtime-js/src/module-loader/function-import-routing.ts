@@ -10,8 +10,6 @@ import {
 import { ModuleLoadError } from './errors.ts';
 import { applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
-// Installs what an `eval` of a constructed function calls (`asyncContext.e`).
-import './script-rewrite.ts';
 
 export type DynamicImport = (specifier: unknown) => Promise<Record<string, unknown>>;
 type Compile = (args: readonly string[]) => unknown;

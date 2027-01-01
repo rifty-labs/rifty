@@ -174,7 +174,8 @@ function cjsEdits(
   }
   const routing = collectRoutingEdits(program, {
     dynamicImport,
-    evalImport: dynamicImport,
+    // A script's helper is a global: `node -e "eval('1')"` would show it.
+    evalImport: functionConstructor && dynamicImport,
     functionConstructor,
     evalIn: source,
     sloppy: true,

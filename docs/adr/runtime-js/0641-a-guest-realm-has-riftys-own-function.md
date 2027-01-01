@@ -45,7 +45,7 @@ No static refusal is left. `import()` in text an indirect or a composed `eval` c
 checked at run time (a replaced `eval` makes every direct `eval` indirect); no program is known to
 need it, so nothing refuses it: it is the engine's `import()` (`backlog/runtime-js/eval-text-import`).
 2026-12-31: one does, make-synchronous 3 (`code => eval(code)`): a direct `eval`'s text, composed too,
-is rewritten when it runs with the module's `import()` (#2260); indirect forms stay the engine's.
+is rewritten when it runs with the module's `import()` (#2260); indirect and nested forms stay the engine's.
 
 ## Alternatives
 
