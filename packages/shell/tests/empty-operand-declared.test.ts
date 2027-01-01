@@ -119,6 +119,8 @@ const CELLS = [
   'cd "$UNSET" && pwd',
   'cd ""; echo "$? $PWD ${OLDPWD-unset}"',
   'cd d; cd ""; echo "$? $PWD $OLDPWD"',
+  'cd "" d; echo "$? $PWD"',
+  'HOME=; cd; echo "$? $PWD"',
   // dash's `cd ""` stays put and sets OLDPWD.
   `sh -c 'cd ""; echo "$? $PWD \${OLDPWD-unset}"'`,
   `sh -c 'cd d; cd ""; echo "$? $PWD $OLDPWD"'`,

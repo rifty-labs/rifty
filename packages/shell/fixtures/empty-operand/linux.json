@@ -53,6 +53,12 @@
       "stderr": ": No such file or directory\n",
       "tree": "d/ d/g=\"g\" f=\"f\" l@f"
     },
+    "HOME=; cd; echo \"$? $PWD\"": {
+      "exit": 0,
+      "stdout": "0 /t\n",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
     "X=1 > \"\"": {
       "exit": 1,
       "stdout": "",
@@ -99,6 +105,12 @@
       "exit": 1,
       "stdout": "",
       "stderr": "cd: null directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cd \"\" d; echo \"$? $PWD\"": {
+      "exit": 0,
+      "stdout": "2 /t\n",
+      "stderr": "cd: too many arguments\n",
       "tree": "d/ d/g=\"g\" f=\"f\" l@f"
     },
     "cd \"\"; echo \"$? $PWD ${OLDPWD-unset}\"": {
