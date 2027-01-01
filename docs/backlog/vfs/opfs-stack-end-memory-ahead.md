@@ -19,14 +19,14 @@ rewritten scheduler (near the end of the stack the drain starts nothing in the c
 
 Counts: Node v24.16.0, the realm's own clock, one call at each of 61 heights × 17 one-slot steps (1 037 trials) above the
 end of the stack, a fresh mount each; `main` → with the accounting. Over 32 cases (calls, both layouts, first calls of a process and after
-200): silent losses 1 988 → 261 positions, after the offer 0 of them; before the offer 255 → 261.
+200): silent losses 1 966 → 261 positions, after the offer 0 of them; before the offer 249 → 261.
 
 1. **A throw before the offer is not counted.** Every mutation of `OpfsFsSync` changes memory first (`content`,
    `index`, `times`, `attachChild`/`detachChild`), then offers the op. Unreported, first calls of a process: replica
-   `rmSync` 69 → 51, `renameSync` of a file 87 → 34, overwriting 103 → 30; per-file `rmSync` 112 → 27, `renameSync` of
-   a file 96 → 34, overwriting 130 → 31. After 200 calls: replica `mkdirSync` 83 → 8, per-file `writeFileSync` 57 → 1,
+   `rmSync` 69 → 49, `renameSync` of a file 87 → 34, overwriting 103 → 30; per-file `rmSync` 111 → 27, `renameSync` of
+   a file 96 → 34, overwriting 130 → 31. After 200 calls: replica `mkdirSync` 84 → 8,
    the other calls 0. One case of the 32 has more than `main`: replica `chmodSync` on cold code after `mkdirSync`,
-   38 → 43 (in vitest `main` counts 38 or 44 from run to run, this 43–45); in other orders 71–74 → 43–45. Held as
+   38 → 43 (in vitest `main` counts 38 or 44 from run to run, this 43–45; 38–40 and 43–46 by the frame size of the sweep); in other orders 71–74 → 43–47. Held as
    declared by `opfs-stack-end-before-offer-declared.test.ts`, red once it is gone. Where: the table below.
 2. **The drain stops, `flush()` never settles.** Per-file, `enqueue` and `activate` store, then call what may throw: most often
    the watchdog's `setTimeout`. Per call: 39–78 → 9–14 trials; in a Chromium Worker on native OPFS 62 → 0
@@ -46,6 +46,10 @@ end of the stack, a fresh mount each; `main` → with the accounting. Over 32 ca
    the next read.
 6. **A barrier at the end of the stack that arms anew the reporting promise** of an op a timeout had released (read, not seen; both): if
    its executor does not fit, `flush()` answers before the disk does, with the timeout's failure in its report.
+7. **Worse than `main` in theory, not seen at a real end of the stack** (0 of 7 806 throws in `enqueue`; only with the throw
+   injected): a replica op is ready before it is stored, and if `pending.set` itself throws in between, a barrier admits an op no
+   barrier waits for. `flush()` names it and its landing ends the failure, but `fence()`, `idle` and `release()` answer during the
+   commit: a second owner that mounts then can lose what it wrote. On `main` that op is lost silently.
 
 Any line of `enqueue` may be the one that does not fit; positions of 2 too rare to judge, and the one where `flush()` answers
 before the disk does, are counted in `packages/vfs/src/opfs-stack-end-barrier.fault.test.ts` (0 seen).
