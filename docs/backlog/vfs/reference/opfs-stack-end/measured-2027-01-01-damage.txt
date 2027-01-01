@@ -1,19 +1,19 @@
 # main c0e637055e's packages/vfs/src -> t3/e07-oneline-kept-aside b1b9b12a6a's. Node v24.16.0, linux x64, 2027-01-01, a loaded host; every clock manual.
 ## stall-masks-damage.mjs 1 900
 stays 13 /b/f3,/b/p1 main no answer, head named, named | skipped s534 | control named/named same true
-lost 102 /b/p2 main no answer, head clean, not named | skipped s535,7 | control clean/clean same true
-stays 170 /c main no answer, head named, named | skipped s535 | control named/named same true
-stays 315 /c,/c/p1,/c/p0,/c/f0 main no answer, head named, named | skipped s535 | control no answer/no answer same true
+lost 102 /b/p2 main no answer, head clean, not named | skipped s534,7 | control clean/clean same true
+stays 170 /c main no answer, head named, named | skipped s534 | control named/named same true
+stays 315 /c,/c/p1,/c/p0,/c/f0 main no answer, head named, named | skipped s534 | control no answer/no answer same true
 lost 350 /a/f3 main no answer, head clean, not named | skipped s534 | control clean/clean same true
 stays 404 /b/f1 main no answer, head named, named | skipped s534 | control named/named same true
-stays 648 /b,/b/f0,/b/f3,/b/p1 main no answer, head clean, not named | skipped s535 | control clean/clean same true
+stays 648 /b,/b/f0,/b/f3,/b/p1 main no answer, head clean, not named | skipped s534 | control clean/clean same true
 stays 740 /a/p0,/a/p1,/b/f3,/b/p0,/b/p1 main no answer, head named, named | skipped s534 | control named/named same true
 stays 782 /c,/b/f3 main no answer, head clean, not named | skipped s534 | control clean/clean same true
 stays 830 /b/p3 main no answer, head named, named | skipped s534 | control named/named same true
-stays 849 /p2 main no answer, head named, named | skipped s535 | control named/named same true
-stays 869 /c main no answer, head named, named | skipped s535 | control named/named same true
+stays 849 /p2 main no answer, head named, named | skipped s534 | control named/named same true
+stays 869 /c main no answer, head named, named | skipped s534 | control named/named same true
 stays 872 /b/p2 main no answer, head named, named | skipped s534 | control named/named same true
-stays 894 /p1 main no answer, head named, named | skipped s535 | control named/named same true
+stays 894 /p1 main no answer, head named, named | skipped s534 | control named/named same true
 ## seeds 1..900: broken 0
     2 KIND lost
     2 KIND stays, a path not named
@@ -24,6 +24,27 @@ stays 894 /p1 main no answer, head named, named | skipped s535 | control named/n
    11 stays: control both sides the same, both lose it so too
     1 stays: control both sides the same, neither loses it so
   419 with such an op
+## stall-masks-damage.mjs why
+seed 102, the attempt: unlisted after some call: /p9 /b /b/p2 /c
+  whole program: flush() clean, ops without executor 2, /b/p2 NOT as in memory
+  without calls 6,7: flush() clean, ops without executor 1, /b/p2 as in memory
+  /b/p2 on the disk of main: file 420  {"atime":1000000,"mtime":1000001} 8; batches of main with it: 1
+  /b/p2 on the disk of the attempt: absent
+seed 350, the attempt: unlisted after some call: /p9
+  batch started in call 56, flush, 330 frames: 7 ops, capture RangeError, rejects with RangeError at OpfsFsSync.persistReplicaBatch (opfs-sync.ts:698), ops named by a failure: 0
+  whole program: flush() clean, ops without executor 1, /a/f3 NOT as in memory
+  without calls 56: flush() clean, ops without executor 1, /a/f3 as in memory
+  /a/f3 on the disk of main: file 420  {"atime":1000000,"mtime":1000000} 200; batches of main with it: 0
+  /a/f3 on the disk of the attempt: file 420  {"atime":1000000,"mtime":1000002} 25
+seed 648, the attempt: unlisted after some call: /p9
+  batch started in call 55, flush, 530 frames: 3 ops, capture RangeError, rejects with RangeError at OpfsFsSync.persistReplicaBatch (opfs-sync.ts:698), ops named by a failure: 0
+  whole program: flush() clean, ops without executor 1, /b NOT as in memory, /b/f0 NOT as in memory, /b/f3 NOT as in memory, /b/p1 NOT as in memory
+  without calls 55: flush() clean, ops without executor 1, /b as in memory, /b/f0 as in memory, /b/f3 as in memory, /b/p1 as in memory
+seed 782, the attempt: unlisted after some call: none
+  batch started in call 28, fence, 533 frames: 6 ops, capture RangeError, rejects with RangeError at OpfsFsSync.persistReplicaBatch (opfs-sync.ts:698), ops named by a failure: 0
+  batch started in call 48, flush, 71 frames: 10 ops, capture RangeError, rejects with RangeError at OpfsFsSync.persistReplicaBatch (opfs-sync.ts:698), ops named by a failure: 0
+  whole program: flush() clean, ops without executor 1, /c NOT as in memory, /b/f3 NOT as in memory
+  without calls 28,48: flush() clean, ops without executor 1, /c as in memory, /b/f3 as in memory
 ## disk-programs.mjs of t3/e07-oneline-kept-aside, run 1 (run 2: the same lines)
   seed 4130 calls empty, first flush: /p7
   seed 4130 calls empty, end flush: /p7
@@ -202,4 +223,42 @@ stays 894 /p1 main no answer, head named, named | skipped s535 | control named/n
    13 head, 0 failures; main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError
     1 head, another named; main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError
     1 head, another named; main had stopped, its first flush(): clean; NOT EACH of these calls threw a RangeError
+    2 head, 0 failures; main had stopped, its first flush(): clean; NOT EACH of these calls threw a RangeError
+## disk-programs.mjs of t3/e07-oneline-kept-aside on another machine (Node v24.16.0, linux x64), one run: all four, main -> attempt
+ 1440 programs
+  223 with a window op: main
+  223 with a window op: head
+ 1217 no window op, all the same
+    0 content on the disk of main, not saved by head
+  219 content on the disk of head, not saved by main
+  247 flush() does not answer at the end: main
+  187 flush() 0 failures, a change lost: main
+   20 flush() names a failure, another change lost: main
+   28 flush() does not answer at the end: head
+  240 flush() 0 failures, a change lost: head
+   36 flush() names a failure, another change lost: head
+    0 flush() does not answer: head, and main answers
+    0 of those of head, a path that main did save
+    0 of those of head, content that main has saved and head not
+    1 a removed file never on the disk of main; on that of head, its removal refused and named: first flush
+    1 a removed file never on the disk of main; on that of head, its removal refused and named: end flush
+  199 head, 0 failures: only changes of the calls that threw
+   19 head, 0 failures; main had stopped, its first flush(): clean; each of these calls threw a RangeError
+   14 main, another named: only changes of the calls that threw
+   28 head, another named: only changes of the calls that threw
+   20 head, another named; main silent of the same
+   10 head, another named; main had stopped, its first flush(): no answer; each of these calls threw a RangeError
+  166 main, 0 failures: only changes of the calls that threw
+  187 head, 0 failures; main silent of the same
+   21 head, 0 failures; main had stopped, its first flush(): no answer; each of these calls threw a RangeError
+    5 head, another named; main had stopped, its first flush(): named; each of these calls threw a RangeError
+   21 main, 0 failures: a change that the drain had taken
+   24 main, no window op: a call returned, its change is lost, flush() does not say so
+   41 head, 0 failures: a change that the drain had taken
+   24 head, no window op: a call returned, its change is lost, flush() does not say so
+    6 main, another named: a change that the drain had taken
+    8 head, another named: a change that the drain had taken
+   14 head, with window op: a call returned, its change is lost, flush() does not say so
+   11 head, 0 failures; main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError
+    1 head, another named; main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError
     2 head, 0 failures; main had stopped, its first flush(): clean; NOT EACH of these calls threw a RangeError

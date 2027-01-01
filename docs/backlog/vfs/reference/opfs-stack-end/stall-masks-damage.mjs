@@ -4,6 +4,8 @@
 // TREE=<checkout> node --predictable --no-warnings --experimental-transform-types stall-masks-damage.mjs one <seed>        one program, a line of JSON
 //   lost:  on the disk of `main` and equal to its memory, not so on that of the attempt (seed 102)
 //   stays: on the disk of the attempt, gone from its memory by a call that returned, not on the disk of `main` (seed 782)
+// BASE=<main> TREE=<attempt> node stall-masks-damage.mjs why      what lost the paths of the four seeds whose `flush()` says 0 failures: the tree after
+//   each call (`unlisted`: in `index`, not in the list of its directory), the batches that failed, and the program again without the calls named
 // Each found one with its control: the same program without the calls that made an op without its executor (SKIP; `main` stops on such an op).
 import { execFile } from 'node:child_process';
 import { registerHooks } from 'node:module';
@@ -74,6 +76,47 @@ async function program(seed) {
   Object.assign(globalThis, { setTimeout: host.setTimeout, clearTimeout: host.clearTimeout });
   const x = await replica(mod, pass, timers, files);
   const fs = x.fs;
+  const unlisted = new Set();
+  const batches = [];
+  let current = '';
+  if (process.env.TRACE) {
+    const { scheduler } = fs;
+    const { batch } = scheduler;
+    const capture = fs.captureReplicaRecords;
+    let thrown;
+    fs.captureReplicaRecords = function (own, carried) {
+      try {
+        return capture.call(this, own, carried);
+      } catch (error) {
+        thrown = error;
+        throw error;
+      }
+    };
+    scheduler.batch = (ops) => {
+      const b = { in: current, ops: ops.map((o) => `${o.op} ${o.paths.join(' > ')}`) };
+      batches.push(b);
+      thrown = undefined;
+      const done = batch(ops);
+      b.capture = thrown?.name;
+      done.then(
+        () => {
+          b.ok = true;
+        },
+        (error) => {
+          b.error = `${error.name} at ${/at (\S+ \(|).*\/(\S+?:\d+)/.exec(error.stack)?.slice(1).join('')})`;
+          b.named = ops.filter((o) => o.paths.some((q) => fs.ledger.failures.has(q))).length;
+        },
+      );
+      return done;
+    };
+  }
+  const check = () => {
+    for (const q of fs.index.keys()) {
+      const cut = q.lastIndexOf('/');
+      const list = fs.index.get(q.slice(0, cut) || '/')?.children;
+      if (q !== '/' && !list?.has(q.slice(cut + 1))) unlisted.add(q);
+    }
+  };
   const _base = 380 + Math.floor(r() * 60);
   const mode = r();
   const refuse = mode < 0.3;
@@ -197,6 +240,7 @@ async function program(seed) {
         other = err.code ?? err.name;
       }
     };
+    current = `call ${n}, ${name}, ${free ? 'the stack free' : `${h} frames`}`;
     let err;
     if (free) {
       try {
@@ -205,6 +249,8 @@ async function program(seed) {
         err = e;
       }
     } else err = near(h, [], run);
+    current = 'a turn of its own';
+    if (process.env.TRACE) check();
     const a = x.inMemory();
     const ch = [...new Set([...mem.keys(), ...a.keys()])].filter((z) => mem.get(z) !== a.get(z));
     mem = a;
@@ -295,6 +341,7 @@ async function program(seed) {
       lt,
       first,
       end,
+      ...(process.env.TRACE ? { unlisted: [...unlisted], batches } : {}),
       fence: !fence ? 'no answer' : (fence.rejects ?? 'resolves'),
     }),
   );
@@ -396,15 +443,7 @@ async function all(from, count) {
         `main ${m.end.flush}, head ${h.end.flush}${silentOf(h, ps).length ? ', not named' : ', named'} | skipped ${skip.join()} | control ${cm.end.flush}/${ch.end.flush} same ${same}`,
       );
     };
-    if (L.length)
-      say(
-        'lost',
-        L,
-        (x) =>
-          L.some(
-            (p) => x.end.lost.some((l) => l.p === p) && !x.end.disk.some((e) => path(e) === p),
-          ) || L.some((p) => x.end.lost.some((l) => l.p === p)),
-      );
+    if (L.length) say('lost', L, (x) => L.some((p) => x.end.lost.some((l) => l.p === p)));
     if (S.length)
       say(
         'stays',
@@ -419,6 +458,47 @@ async function all(from, count) {
   console.log(`## ${`seeds ${from}..${from + count - 1}`}: broken ${broken}`);
   for (const [k, n] of Object.entries(c).sort()) console.log(String(n).padStart(5), k);
 }
-if (process.argv[2] === 'one') await program(Number(process.argv[3]));
+async function why() {
+  const run = promisify(execFile);
+  const flags = ['--predictable', '--no-warnings', '--experimental-transform-types'];
+  const at = async (tree, seed, skip) => {
+    const env = { ...process.env, TREE: tree, SKIP: skip, TRACE: '1' };
+    const args = [...flags, fileURLToPath(import.meta.url), 'one', seed];
+    return JSON.parse((await run(process.execPath, args, { env, maxBuffer: 1 << 27 })).stdout);
+  };
+  const on = (x, p) =>
+    x.end.disk.find((e) => e.startsWith(`${p}=`))?.slice(p.length + 1) ?? 'absent';
+  for (const [seed, skip, paths] of [
+    ['102', '6,7', ['/b/p2']],
+    ['350', '56', ['/a/f3']],
+    ['648', '55', ['/b', '/b/f0', '/b/f3', '/b/p1']],
+    ['782', '28,48', ['/c', '/b/f3']],
+  ]) {
+    const m = await at(process.env.BASE, seed, '');
+    const h = await at(TREE, seed, '');
+    const less = await at(TREE, seed, skip);
+    console.log(
+      `seed ${seed}, the attempt: unlisted after some call: ${h.unlisted.join(' ') || 'none'}`,
+    );
+    for (const b of h.batches.filter((x) => !x.ok))
+      console.log(
+        `  batch started in ${b.in}: ${b.ops.length} ops, capture ${b.capture ?? 'ends'}, rejects with ${b.error}, ops named by a failure: ${b.named}`,
+      );
+    const say = (x) =>
+      `flush() ${x.end.flush}, ops without executor ${x.windows}, ${paths.map((p) => `${p} ${x.end.lost.some((l) => l.p === p) ? 'NOT as in memory' : 'as in memory'}`).join(', ')}`;
+    console.log(`  whole program: ${say(h)}`);
+    console.log(`  without calls ${skip}: ${say(less)}`);
+    if (seed === '102' || seed === '350')
+      for (const p of paths) {
+        const wrote = m.batches.filter((b) => !b.error);
+        console.log(
+          `  ${p} on the disk of main: ${on(m, p)}; batches of main with it: ${wrote.filter((b) => b.ops.some((o) => o.split(' ').includes(p))).length}`,
+        );
+        console.log(`  ${p} on the disk of the attempt: ${on(h, p)}`);
+      }
+  }
+}
+if (process.argv[2] === 'why') await why();
+else if (process.argv[2] === 'one') await program(Number(process.argv[3]));
 else await all(Number(process.argv[2]), Number(process.argv[3]));
 process.exit(0);
