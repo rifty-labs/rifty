@@ -83,7 +83,7 @@ const IGNORES =
   "#!/bin/bash\ntouch hook.lock\ntrap '' INT\nnode h0.cjs\ntrap - INT\nrm -f hook.lock\necho released >&2\n";
 
 const ROWS: Record<string, Row> = {
-  // Wrong on main: the command lived on and read its hook's status.
+  // The command lived on and read its hook's status, as main does.
   'term: git commit, pre-commit bash exec h0': {
     line: ST(COMMIT),
     host: 'term',
@@ -286,7 +286,7 @@ const ROWS: Record<string, Row> = {
     bin: 'h0',
     at: 'none',
   },
-  // Right on main, and stays so.
+  // On main the line's status, the commit and the push are right too.
   'term: xargs git commit, pre-commit bash exec h0': {
     line: ST('printf next | xargs git commit -q -m'),
     host: 'term',
