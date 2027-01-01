@@ -1,0 +1,75 @@
+---
+area: net
+status: draft
+title: A preview program that declares a browser global's name at its top breaks the WebSocket bridge
+created: 2027-01-01
+why: the bridge's script reads the browser's globals by name, when a socket is made and in the text it puts before a `blob:` Worker's program; a program's own top-level `const URL` or `class EventTarget` is what it then reads
+user_story: As a developer of a page or a Worker with a `const URL = 'ws://…'` at its top, I want its WebSocket to open in the preview as on localhost, but today it throws, ends with 1006 or hears nothing
+epic: fault-honest-sw-preview
+sources: ["audit 2026-12-29, C09 (S4)", "#2252, closed without a merge"]
+code: [packages/net/src/ws/browser-client-script.ts]
+---
+
+## Context
+
+Compat ⚠️ row "WebSocket of a page in the preview" names it. Measured on main `5dcae5351a`, Chromium (Playwright
+1.60), 2027-01-01, by a generated sweep: every name of the global and its prototypes × `var N`, `var N = <the
+browser's>`, `function`, `const`, `let`, `class`, then a socket that sends a `Blob` and `hi`, hears both and closes.
+Beside each, the same program without rifty. Of 14 010 rows (single names):
+
+| realm | names | rows | broken without rifty | work on main | fail on main |
+|---|---|---|---|---|---|
+| page | 1240 | 7440 | 38 | 7344 | 58 |
+| classic Worker | 381 | 2286 | 24 | 2180 | 82 |
+| `SharedWorker` | 333 | 1998 | 22 | 1897 | 79 |
+| module Worker | 381 | 2286 | 22 | 2254 | 10 |
+
+What fails on main (c/l/k/f = `const`, `let`, `class`, `function`):
+
+| what happens | page | classic Worker, `SharedWorker` |
+|---|---|---|
+| stops before its first line, `ReferenceError` | | `Object` c l k, `globalThis` c k (a module Worker too) |
+| `TypeError` from the prefix | | `Object` f (a module Worker: also `var`) |
+| the browser's own socket, no word | | `URL`, `Math` c l k f; `EventTarget`, `BroadcastChannel`, `RegExp` c l k; `globalThis` f; `importScripts` in any way |
+| `new WebSocket` throws | `Object`, `Array`, `Math`, `Promise`, `BroadcastChannel` c l k f; `String` c l k; `URL`, `AbortController` c l; `origin` f | `Array`, `String`, `Promise` c l k f; `AbortController` c l; `BroadcastChannel`, `origin` f |
+| a handler or `send` throws (in a `SharedWorker` nothing is seen) | `ArrayBuffer`, `TextEncoder`, `Event`, `MessageEvent` c l k f; `CloseEvent` k f | the same; `clearTimeout` by any `var`; in a classic Worker `EventTarget` f, `setTimeout` by any `var` |
+| ends with 1006 | `navigator` c l k f | `navigator` c l k f and an empty `var`; an empty `var origin` |
+| silent | `URL` k f | |
+| asks for another path, `/undefined` (by the code) | `String` f | |
+| only behind a `Blob` that is sent | `Blob` k f, `structuredClone` c l k f | the same, and an empty `var structuredClone` |
+
+## Why #2252 did not close it
+
+Branch `t3/fix-c09-worker-ws-bridge-shadowed-globals`, `c443fbbfa1`: `install` takes each global once, as a property of
+the global object (`var { URL, … } = this`), and the Worker's prefix names nothing. Three rounds of review each found
+what worked on main and not there (7, 3, 1):
+
+- The class has no list. Each round checked the names known by then.
+- A Worker inherits `navigator`, `origin`, `location`, `self`, `setTimeout`, `clearTimeout`, `structuredClone` and
+  `importScripts` from `WorkerGlobalScope.prototype`. A program's `var` of one is an own property, `undefined` until its
+  line runs: taken at the start, it is empty for good. main reads it later and works (`var origin = location.origin`).
+- Names break in pairs: with `var origin` mended by `location.origin`, `var origin` beside `var location` is left.
+- A classic Worker's top-level `function URL() {}` replaces the browser's before any line of the prefix, in the same
+  script. A word in the console was added for it: it threw beside a `function console`, and named 27 of Firefox's own
+  functions on each page, whose text is `{\n    [native code]\n}`.
+- The program as a second script behind the bridge is further from the browser: another `SyntaxError` text, stack and
+  `filename`.
+- Size: main 13 415 characters, its budget 13 500 (`tests/integration/websocket-bridge-minified.test.ts`), the branch
+  13 866 under the 13 900 granted to it.
+
+The sweep on the branch (same rows, and each pair of the names the script reads, `var`/`var =`/`function`: 15 507):
+of the 229 single names that fail on main 172 work, 40 fail as on main, 17 otherwise, and none that works on main fails.
+Of the pairs 967 work that did not, 4146 fail as on main, 674 otherwise, and 6 work on main alone: `var origin = <the
+browser's>` beside a `var` or `function location`, classic and `SharedWorker`, 1006.
+
+A start for the next try, measured, not reviewed: "what was taken, or if it is empty what main would read"
+(`navigator || scope.navigator`, as the branch does; for `origin` `new URL(!opaque && (origin || scope.origin) || baseUrl())`).
++11 characters, 13 877; in the same sweep no row works on main and not there.
+
+The sweep (scripts, TSV): `fixes-3/evidence/C09/review/sweep-generated/` of the fixes' manager, not in the repo.
+
+## Next
+
+RED first: `tests/browser-unit/preview-shadowed-globals.spec.ts` of the branch. A fix is proven by the generated sweep, names
+taken from the global itself and pairs of those the script reads, with no row that works on main and not on it; not by a
+list of names.
