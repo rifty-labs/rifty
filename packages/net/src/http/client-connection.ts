@@ -12,6 +12,7 @@ import {
   nodeInternals,
   resistingOnceOptions,
 } from '@riftydev/io';
+import { asyncContext, bindFrame } from '@riftydev/io/internal';
 import type { PortHead } from '../port-exchange.ts';
 import { invalidArgType } from './client-headers.ts';
 import type { ClientRequest } from './client-request.ts';
@@ -351,28 +352,25 @@ type WriteCallback = (err?: Error) => void;
 export class SocketWrites {
   #held: WriteCallback[] | null = [];
   #socket: ClientSocket | null = null;
-  /** Taken by the socket, not told yet. */
+  /** With the socket, not told yet: each in its `write()`'s async context. */
   readonly #going: WriteCallback[] = [];
 
   get held(): number {
     return this.#held?.length ?? 0;
   }
 
-  /** `last`: the `end()`'s. */
-  add(callback: WriteCallback, last = false): void {
+  /** `uncorked`: an `end()`'s, whose bytes and those before them the socket took at once (`afterWriteTick`). */
+  add(callback: WriteCallback, uncorked = false): void {
     // With nothing waiting, what a `'connect'` listener writes is its caller's own.
     if (this.#socket && !this.held && connected.has(this.#socket)) this.#held = null;
     if (this.#held) this.#held.push(callback);
-    else if (!last) {
-      this.#going.push(callback);
-      // In order: unless an `end()` told it, it heads the list.
-      deferTask(() => {
-        if (this.#going[0] === callback) this.#going.shift()!();
-      });
-    } else {
-      // `end()` uncorks the socket: its bytes and those before them go at once, told a tick later (`afterWriteTick`).
+    else if (uncorked) {
       for (const told of this.#going.splice(0)) deferTick(told);
       deferTick(callback);
+    } else {
+      this.#going.push(asyncContext.active ? bindFrame(callback) : callback);
+      // Tasks run in their order: each tells its own, or finds that an `end()` has.
+      deferTask(() => this.#going.shift()?.());
     }
   }
 

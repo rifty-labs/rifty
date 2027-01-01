@@ -82,6 +82,9 @@ import { carriesBytes } from './their-socket.ts';
 type WriteCallback = (err?: Error | null) => void;
 type Chunk = Uint8Array | string;
 
+/** A body any kernel's socket takes at once, as `OutgoingMessage`'s mark; Linux takes up to 4 MiB. */
+const TAKEN_AT_ONCE = 64 * 1024;
+
 export class ClientRequest extends EventEmitter {
   readonly method: string;
   /** Agents may rewrite the target until headers are rendered. */
@@ -141,6 +144,8 @@ export class ClientRequest extends EventEmitter {
   /** `#own` goes over the platform's socket to a host outside: fetch owns that connection. */
   #outside = false;
   #sent = false;
+  /** Body bytes the program sent, also those a closed body stream dropped. */
+  #sentBytes = 0;
   /** Its response's events run in the async context the request was made in, whoever ends it. */
   #frame = asyncContext.c;
   readonly #writes = new SocketWrites();
@@ -442,6 +447,7 @@ export class ClientRequest extends EventEmitter {
     if (this.destroyed) return false;
     this.#held.release(this.#pass);
     this.#body.needDrain ||= full;
+    this.#sentBytes += bytes.byteLength;
     const ok = this.#body.write(bytes);
     this.#send(told);
     this.#startDispatch();
@@ -502,7 +508,10 @@ export class ClientRequest extends EventEmitter {
     if (this.#wire === null) this.#length = bytes?.byteLength ?? 0;
     this.#renderHeaders();
     const left = this.#held.end(this.#pass, bytes);
-    if (!left && bytes !== undefined && !this.destroyed) this.#body.write(bytes);
+    if (!left && bytes !== undefined && !this.destroyed) {
+      this.#sentBytes += bytes.byteLength;
+      this.#body.write(bytes);
+    }
     if (finishCb) this.once('finish', finishCb as () => void);
     this.#body.close();
     // `onFinish`: 'finish' with the socket's write completion, unless the socket errored.
@@ -511,7 +520,8 @@ export class ClientRequest extends EventEmitter {
     };
     // `_http_outgoing.js:1117`: nothing is left to write, so the socket's end does not matter.
     if (idle) deferTick(finish);
-    else this.#send(finish, true);
+    // After the answer's end, with the whole body taken: Node tells it ahead of what the program does next.
+    else this.#send(finish, this._ended && this.#sentBytes < TAKEN_AT_ONCE);
     this.finished = true;
     this.#startDispatch();
     return this;
@@ -527,14 +537,14 @@ export class ClientRequest extends EventEmitter {
   }
 
   /** `_http_outgoing.js` `_writeRaw`: to the socket, or buffered until it is assigned. */
-  #send(callback: Told, last = false): void {
+  #send(callback: Told, uncorked = false): void {
     this.#sent = true;
     const socket = this.socket;
     // The socket was destroyed: the data goes nowhere.
     if (socket?.destroyed) return;
     if (socket && socket._httpMessage === this && socket.writable) {
       this.#flushOutput();
-      if (callback) this.#writes.add(callback, last);
+      if (callback) this.#writes.add(callback, uncorked);
       return;
     }
     this.outputData.push({ callback });
