@@ -22,6 +22,7 @@ import {
   SHELL_RUN_PROGRAM_NAMES,
 } from './command-names.ts';
 import {
+  DEFAULT_PATH,
   deniedBash,
   executable,
   lacksInterpreter,
@@ -88,6 +89,8 @@ export class CommandResolver {
     env: Readonly<Record<string, string>> = {},
     /** Programs only: `exec`. */
     exec = false,
+    /** `command -p`: no upward `.bin`. */
+    standard = false,
   ): CommandResolution {
     if (this.binSh) return this.resolveBinSh(name, cwd, env, exec);
     // bash is a file on PATH: a project's own may come first, and `$BASH` is the one found.
@@ -97,7 +100,7 @@ export class CommandResolver {
     if (name.includes('/')) return this.resolveDirect(name, cwd);
     const found = this.resolvePath(name, cwd, env);
     if (found !== null) return found;
-    return this.resolveBin(name, cwd);
+    return standard ? { kind: 'miss', reason: 'bare' } : this.resolveBin(name, cwd);
   }
 
   /** A registered command that is also a program file (`cat`, `echo`, `node`, `ps`); not `cd`, `help`. */
@@ -147,6 +150,68 @@ export class CommandResolver {
       } else if (reached.code === 'ELOOP') reason = 'loop';
     }
     return denied ?? { kind: 'miss', reason };
+  }
+
+  /**
+   * What `which` and `command -v` name: by the file's mode, not whether it starts — the first regular
+   * file on `PATH` with its execute bit (debianutils `which`, dash), a bash's `command -v` else the
+   * first file; the terminal's upward `.bin` after `PATH`, not for `command -p` (`standard`).
+   */
+  locate(
+    name: string,
+    cwd: string,
+    env: Readonly<Record<string, string>>,
+    /** `program`: `which` run as a program (`/bin/sh`'s registry, dash's default `PATH`). */
+    { bash = false, program = false, standard = false } = {},
+  ): CommandResolution {
+    const dash = program || this.binSh;
+    if (dash) {
+      const builtin = DASH_BUILTIN_NAMES.has(name) ? this.registered.get(name) : undefined;
+      if (builtin) return { kind: 'registered', command: builtin };
+    } else {
+      const command = name === 'bash' ? undefined : this.registered.get(name);
+      if (command) return { kind: 'registered', command };
+    }
+    if (name.includes('/')) return this.resolveDirect(name, cwd);
+    const fs = this.fileSystem();
+    let first: CommandResolution | undefined;
+    const found = (
+      path: string,
+      spelled: string,
+      source: 'path' | 'bin',
+      stat: { mode?: number },
+    ) => {
+      const file = { kind: 'file', path, spelled, source } as const;
+      if (executable(stat)) return file;
+      first ??= file;
+      return undefined;
+    };
+    const path = program ? (env.PATH ?? DEFAULT_PATH) : env.PATH;
+    if (path !== undefined || dash)
+      for (const spelled of spellings(name, path ?? '')) {
+        const reached = reach(fs, cwd, spelled);
+        if (reached.kind === 'file') {
+          const file = found(reached.path, spelled, 'path', reached.stat ?? {});
+          if (file) return file;
+        } else if (reached.kind === 'missing' && reached.path) {
+          const dir = programDirName(reached.path) ?? '';
+          const program =
+            name === 'bash' && !dash
+              ? dir === 'bash' && this.registered.get(name)
+              : this.program(dir);
+          if (program) return { kind: 'registered', command: program, spelled };
+        }
+      }
+    for (let dir = normalizePath(cwd); !dash && !standard && name !== ''; dir = parentPath(dir)) {
+      const candidate = joinPath(dir, 'node_modules', '.bin', name);
+      const stat = fs.statSyncOrNull(candidate);
+      const file = stat?.isFile ? found(candidate, candidate, 'bin', stat) : undefined;
+      if (file) return file;
+      if (dir === '/') break;
+    }
+    // A bash process among `/bin/sh`'s (`bash -c`) is bash; a nameless `binSh` shell is dash.
+    const lax = bash && (!this.binSh || this.bash);
+    return (lax && first) || { kind: 'miss', reason: 'bare' };
   }
 
   /** POSIX `PATH` search; `null` when `PATH` is unset or holds no such file. */
