@@ -1,7 +1,7 @@
 /**
  * How many microtasks after the call a handle's `writeFile` that writes nothing settles: Node's
- * `writeFile` returns `writeFileHandle`'s promise, which loops over a view itself. Zero bytes, an
- * empty iterable, an aborted signal; through the handle and through `fs.promises.writeFile(handle)`.
+ * `writeFile` returns `writeFileHandle`'s promise, which loops over a view itself and awaits nothing
+ * for a zero-length item. Zero bytes, an empty iterable, one of empty items, an aborted signal; through the handle and through `fs.promises.writeFile(handle)`.
  */
 import type { ParityCase } from '../../src/types.ts';
 
@@ -14,6 +14,9 @@ const c: ParityCase = {
       'empty string': () => [''],
       'empty buffer': () => [Buffer.alloc(0)],
       'empty array': () => [[]],
+      'empty item': () => [['']],
+      'empty items': () => [['', Buffer.alloc(0), '']],
+      'empty items, async': () => [(async function* () { yield ''; yield Buffer.alloc(0); })()],
       'aborted string': () => ['x', { signal: AbortSignal.abort() }],
       'aborted array': () => [['x'], { signal: AbortSignal.abort() }],
     };
