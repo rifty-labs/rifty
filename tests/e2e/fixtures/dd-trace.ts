@@ -2,10 +2,13 @@
  * dd-trace 6.32.0: starts with a program (it reads `process.config`), and finds a request's client among
  * the addresses proxies wrote (`net.BlockList`). hot-shots 19.0.0, a StatsD client, sends its metrics
  * where no agent listens (`node:dgram`); `ends.cjs` ends with a socket still open, `order.cjs` hears of the
- * refused datagram before its immediates. `sent.cjs`: an agent it forks gets the one trace of
+ * refused datagram before its immediates. `sent.cjs`: an agent it forks decodes the one trace of
  * a request, its client's span and its server's. `import.mjs`: `net` alone loads no `node-sockets.js`.
  * What they print is Node v24.16.0's (`no-coi/no-coi-dd-trace.spec.ts` runs both).
  */
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
 export const DD_TRACE_LOCK = 'e2e-dd-trace';
 
 export const DD_TRACE_FILES: Readonly<Record<string, string>> = {
@@ -43,19 +46,37 @@ console.log(from('::ffff:172.16.0.1, 1.1.1.1'), from('169.254.10.1'));
 console.log(tracer.trace('work', (span) => { span.setTag('user', 5); return 'traced'; }));
 process.exit(0);
 `,
-  'agent.cjs': String.raw`let traces = '';
+  // msgpackr's decoder, the tests' own: the `e2e-dd-trace` lock's tree has none.
+  'msgpackr.cjs': readFileSync(
+    createRequire(import.meta.url).resolve('msgpackr/unpack-no-eval'),
+    'utf8',
+  ),
+  // dd-trace's body: chunks of spans; a trace id's upper half is `_dd.p.tid` of a chunk's first span.
+  'agent.cjs': String.raw`const unpackr = new (require('./msgpackr.cjs').Unpackr)({ useRecords: false, mapsAsObjects: true, int64AsType: 'bigint' });
+const spans = [];
 require('http').createServer((req, res) => {
   const parts = [];
   req.on('data', (part) => parts.push(part)).on('end', () => {
     res.setHeader('Content-Type', 'application/json');
     res.end('{"rate_by_service":{}}');
     if (!req.url.endsWith('/traces')) return;
-    traces += Buffer.concat(parts).toString('latin1');
-    const spans = ['web.request', 'http.request'].filter((name) => traces.includes(name));
-    if (spans.length < 2) return;
-    const ids = new Set(traces.match(/trace_id\xcf[^]{8}/g));
-    const asked = ['GET', '/hello'].filter((text) => traces.includes(text));
-    process.send([req.method, req.url, req.headers['datadog-meta-lang'], ...asked, ...spans, ids.size].join(' '));
+    try {
+      for (const chunk of unpackr.unpack(Buffer.concat(parts))) {
+        // None: a 64-bit id, its upper half 0.
+        const high = chunk[0].meta['_dd.p.tid'] ?? '0'.repeat(16);
+        for (const { name, trace_id, meta } of chunk) {
+          const url = meta['http.url'];
+          spans.push({ name, id: high + BigInt(trace_id).toString(16).padStart(16, '0'), said: [meta['http.method'], url && new URL(url).pathname] });
+        }
+      }
+    } catch (error) {
+      return process.send([req.method, req.url, 'undecodable:', error.message].join(' '));
+    }
+    const names = ['web.request', 'http.request'].filter((name) => spans.some((span) => span.name === name));
+    if (names.length < 2) return;
+    const ids = new Set(spans.map((span) => span.id));
+    const asked = ['GET', '/hello'].filter((text) => spans.some((span) => span.said.includes(text)));
+    process.send([req.method, req.url, req.headers['datadog-meta-lang'], ...asked, ...names, ids.size].join(' '));
   });
 }).listen(0, function () { process.send(this.address().port); });
 process.on('disconnect', () => process.exit());
