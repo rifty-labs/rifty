@@ -80,6 +80,11 @@ killed, B 2.5 ms later, 4 `setImmediate`: Node `a b chain` 44/50); load5 21–24
 Chromium, no-COI project command, ×20 (`zombie`, `reject-imm4` / `later`): 3 ms — as Node 20/20 each /
 `chain a b` 17/20; 2 ms — 20/20 each / 18/20; main — both red 20/20 / `a b chain` 20/20.
 
+Node's own answer on a row that races the death against the parent's turns is declared as its majority
+(`nodeDeclared`; 100 runs, load 9: `forward-imm3` 3/100 and `reject-imm4` 8/100 saw the death earlier,
+the other chain rows and `child-death-order` 100/100): a live comparison would red the gate on Node's
+minority; no non-blocking parity lane exists to run them live. `zombie` stays live.
+
 Seen earlier than Node is the dangerous side (a program finds gone what it just killed and still
 expects); later is the safe one. `later` is a declared row (`nodeDeclared`: rifty's `chain a b`).
 Cost: +3 ms to each child killed by a signal, against ~1 ms of Node's on a quiet machine; children

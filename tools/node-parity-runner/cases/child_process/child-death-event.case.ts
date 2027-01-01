@@ -8,9 +8,29 @@
  */
 import type { ParityCase } from '../../src/types.ts';
 
+/**
+ * Where a row is a race of the child's death against the parent's turns, Node's answer is declared:
+ * its majority (Node 24.16.0, 100 runs, load 9, `author-V/node-100.txt`); `zombie` stays live.
+ * Node's minority: `forward-imm3` 3/100, `reject-imm4` 8/100 — the death seen earlier; the rest 100/100.
+ * `later` is rifty's own (backlog/runtime-js/child-lifecycle-gaps.md): Node `a b chain` 87/100.
+ */
+const DECLARED: Record<string, string> = {
+  micro1000: 'chain 1000; exit null true flag true',
+  tick1000: 'chain 1000; exit null true flag true',
+  'flag-imm4': 'chain 4; exit null true flag true',
+  imm1: 'chain 1; exit null true flag true',
+  'forward-imm3': 'forward true; exit null true flag false',
+  'reject-imm4': 'rejected x; exit null true flag false',
+  timer50: 'exit null true flag false; timer50',
+  clean: 'exit null true flag false; helper closed',
+  later: 'chain a b',
+};
+
 export default {
-  // backlog/runtime-js/child-lifecycle-gaps.md: a death Node's OS ends in < 3 ms is heard later.
-  nodeDeclared: (node) => node.replace(/^later: .*$/m, 'later: chain a b'),
+  nodeDeclared: (node) =>
+    node.replace(/^([\w-]+): .*$/gm, (line, row: string) =>
+      row in DECLARED ? `${row}: ${DECLARED[row]}` : line,
+    ),
   cwd: '/project',
   stdin: [],
   drainCapMs: 10_000,
