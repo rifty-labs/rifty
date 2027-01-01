@@ -6,16 +6,16 @@
  * a `flush()` that still waits once the disk has answered, or no such position at all: the gap is closed, take this
  * file away and the case off the backlog.
  *
- * Measured 2027-01-01, Node v24.16.0, this file in vitest, two runs, at 100 / 200 / 400 (the build and the code's tier move
+ * Measured 2027-01-01, Node v24.16.0, this file in vitest, three runs on `main`, four here, at 100 / 200 / 400 (the build and the code's tier move
  * them: with plain Node the replica has more of them than `main`, see the backlog):
  * | | `main` 30df356868 | with the accounting |
  * |---|---|---|
- * | per-file `renameSync` of a file | 47 / 26 / 27 | 5–7 / 19–20 / 18 |
- * | per-file `renameSync` of a directory | 26 / 27 / 37 | 19 / 18 / 29 |
- * | replica `rmSync` of a file | 103 / 104 / 104 | 15 / 13 / 17 |
- * | replica `rmSync` of a directory | 93 / 97 / 94–97 | 22–77 / 21–79 / 21–86 |
- * | replica `renameSync` of a file | 94–96 / 94–97 / 94–97 | 21–86 / 21–86 / 21–86 |
- * Once the disk answered: 28 / 0 / 0 for the first on `main`, 0 elsewhere.
+ * | per-file `renameSync` of a file | 47–52 / 26–28 / 27 | 5–8 / 18–20 / 18–19 |
+ * | per-file `renameSync` of a directory | 26 / 27 / 37–39 | 19 / 18–19 / 29–32 |
+ * | replica `rmSync` of a file | 103 / 104 / 104 | 13–15 / 13 / 17 |
+ * | replica `rmSync` of a directory | 93 / 97 / 94–97 | 19–77 / 21–79 / 20–86 |
+ * | replica `renameSync` of a file | 94–96 / 94–97 / 94–97 | 20–86 / 19–86 / 19–86 |
+ * Once the disk answered: 28–33 / 0 / 0 for the first on `main`, 0 elsewhere.
  */
 import { afterEach, expect, it, vi } from 'vitest';
 import type { DrainTimers } from './opfs-drain-scheduler.ts';
@@ -166,16 +166,14 @@ async function replica(): Promise<Subject> {
   return { fs, free: disk.free };
 }
 
-/** Whether `flush()` answers: at once while the disk is stuck, for it has nothing to wait for but the disk; within a
- * second of the host's (a hang guard) once the disk answers, whose commit takes digests of the host's threads. */
-async function answers(fs: OpfsFsSync, guard: number): Promise<boolean> {
+/** Whether `flush()` answers within `turns` of the loop. While the disk is stuck it has nothing to wait for but the disk:
+ * a few do. Once the disk answers, its commit takes digests of the host's threads: far more than they ever need. */
+async function answers(fs: OpfsFsSync, turns: number): Promise<boolean> {
   let done = false;
-  const flushed = fs.flush().then(() => {
+  void fs.flush().then(() => {
     done = true;
   });
-  for (let n = 0; n < 20 && !done; n += 1) await turn();
-  if (!done && guard > 0)
-    await Promise.race([flushed, new Promise((resolve) => setTimeout(resolve, guard))]);
+  for (let n = 0; n < turns && !done; n += 1) await turn();
   return done;
 }
 
@@ -204,9 +202,9 @@ async function sweep(make: () => Promise<Subject>, call: (fs: OpfsFsSync) => voi
           ...slots,
         ),
       );
-      if (!(await answers(fs, 0))) stuck += 1;
+      if (!(await answers(fs, 20))) stuck += 1;
       await free();
-      if (!(await answers(fs, 1_000))) after += 1;
+      if (!(await answers(fs, 50_000))) after += 1;
     }
   return { stuck, after };
 }
