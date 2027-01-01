@@ -58,6 +58,8 @@ const words = String.raw`
       + 1; },
     member: () => { const ªmport = { metal: 1, other: 2 }; return ªmport.other + ªmport . metal; },
     escaped: () => { const ªunction\u0061 = 1, \u{61}ªunction = 2; return ªunction\u0061 + \u{61}ªunction; },
+    // A text without the mark is left alone: the tails of the words stay.
+    tails: () => { const unction = 1, o = { mport: (x) => x + unction }; return o.mport(1) + o . mport (2); },
   };
 `;
 /** What the text of these shows is rifty's; what they do is Node's. */
