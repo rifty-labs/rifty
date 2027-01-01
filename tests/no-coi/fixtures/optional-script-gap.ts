@@ -5,7 +5,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { ToolchainSandbox } from '../../../packages/rifty/src/index.ts';
 import { withRegistry } from '../../browser-unit/fixtures/npm-express/oracle.ts';
@@ -30,6 +30,10 @@ const gap = (scripts: Record<string, string>, script = GAP) => ({
   fields: { scripts },
   files: { 'gap.js': script, 'ok.js': OK },
 });
+
+/** An install beside the project's own, with `name` optional. */
+const nestedInstall = (name: string) =>
+  `cd "$INIT_CWD" && mkdir nested && cd nested && echo '{"name":"nested","optionalDependencies":{"${name}":"1.0.0"}}' > package.json && npm install --no-audit --no-fund`;
 
 export const PACKAGES: Packages = {
   'plain@1.0.0': {
@@ -79,6 +83,25 @@ export const PACKAGES: Packages = {
     },
     files: {},
   },
+  // `plain`'s command too; the last by name, so the launcher is `plain`'s.
+  'zz-command@1.0.0': {
+    fields: { bin: { plain: 'gap.js' }, scripts: { install: 'node gap.js' } },
+    files: { 'gap.js': GAP },
+  },
+  'zz-command-exit@1.0.0': {
+    fields: { bin: { plain: 'ok.js' }, scripts: { install: 'exit 1' } },
+    files: { 'ok.js': OK },
+  },
+  'exits@1.0.0': { fields: { scripts: { install: 'exit 1' } }, files: {} },
+  // Its own install drops an optional package: nothing after that in its line.
+  'nest-gap@1.0.0': {
+    fields: { scripts: { install: nestedInstall('gap-install') } },
+    files: {},
+  },
+  'sleeper@1.0.0': {
+    fields: { scripts: { postinstall: 'echo asleep > "$INIT_CWD/asleep"; sleep 3' } },
+    files: {},
+  },
   // Host failures, not the script's (Node: exit 0). The realm cannot give `__dirname` back.
   'unrestorable@1.0.0': {
     fields: {
@@ -122,6 +145,10 @@ export interface Row {
   readonly line: string;
   /** npm's lock, made first with `--package-lock-only`, is written to both. */
   readonly lock?: true;
+  /** More files of the project. */
+  readonly files?: Readonly<Record<string, string>>;
+  /** rifty: Stop once this file is there. */
+  readonly stopAt?: string;
   /** No script runs: rifty ends with npm's code. */
   readonly scriptless?: true;
 }
@@ -282,6 +309,12 @@ export const FAILING: readonly Row[] = [
     dependencies: { ...plain, 'shell-gap': '1.0.0' },
     line: `${INSTALL} || echo recovered > recovered`,
   },
+  {
+    name: 'a line the shell refuses, after a gap',
+    dependencies: plain,
+    optionalDependencies: { ...one, 'shell-gap': '1.0.0' },
+    line: INSTALL,
+  },
   // The installer's own failure after a gap: the line ends all the same.
   {
     name: 'no lock after the gap',
@@ -290,6 +323,53 @@ export const FAILING: readonly Row[] = [
     line: `${INSTALL} ; echo after > after`,
   },
 ];
+
+const local = (install: string) => ({
+  dependencies: plain,
+  optionalDependencies: { local: 'file:libs/local' },
+  files: {
+    'libs/local/package.json': `${JSON.stringify({ name: 'local', version: '1.0.0', scripts: { install } })}\n`,
+    'libs/local/gap.js': GAP,
+  },
+  line: INSTALL,
+});
+const sleeper = (optional: string) => ({
+  dependencies: { ...plain, sleeper: '1.0.0' },
+  optionalDependencies: { [optional]: '1.0.0' },
+  line: INSTALL,
+  stopAt: 'asleep',
+});
+/** What differs from npm for a reason of its own; beside a gap, the same where a script just fails. */
+export const KNOWN = {
+  commandGap: {
+    name: 'a command two packages have, a gap',
+    dependencies: plain,
+    optionalDependencies: { 'zz-command': '1.0.0' },
+    line: INSTALL,
+  },
+  commandExit: {
+    name: 'a command two packages have, exit 1',
+    dependencies: plain,
+    optionalDependencies: { 'zz-command-exit': '1.0.0' },
+    line: INSTALL,
+  },
+  localGap: { name: 'a linked directory, a gap', ...local('node gap.js') },
+  localExit: { name: 'a linked directory, exit 1', ...local('exit 1') },
+  stopGap: { name: 'Stop after a gap', ...sleeper('gap-install') },
+  stopExit: { name: 'Stop after exit 1', ...sleeper('exits') },
+  nestedGap: {
+    name: 'a required script whose own install met the gap',
+    dependencies: { ...plain, 'nest-gap': '1.0.0' },
+    line: INSTALL,
+  },
+  ownCut: {
+    name: 'the project’s own script whose install lost an optional package',
+    dependencies: plain,
+    optionalDependencies: one,
+    scripts: { postinstall: `${nestedInstall('scripted')} && echo own > "$INIT_CWD/own"` },
+    line: INSTALL,
+  },
+} satisfies Record<string, Row>;
 
 /** The host could not run an optional package's script: the install fails, as on main. */
 export const FAULTS: readonly Row[] = [
@@ -321,6 +401,7 @@ export function projectFiles(row: Row): Record<string, string> {
       null,
       2,
     )}\n`,
+    ...row.files,
     'gap.js': GAP.replace('${process.env.INIT_CWD}', '.').replace(
       '${process.env.npm_package_name}-${process.env.npm_lifecycle_event}',
       'line',
@@ -401,8 +482,10 @@ export async function besideNpm(
     for (const [index, row] of rows.entries()) {
       const cwd = join(dir, `row${index}`);
       await mkdir(cwd);
-      for (const [path, text] of Object.entries(projectFiles(row)))
+      for (const [path, text] of Object.entries(projectFiles(row))) {
+        await mkdir(dirname(join(cwd, path)), { recursive: true });
         await writeFile(join(cwd, path), text);
+      }
       if (row.lock) {
         const { code, output } = await sh(cwd, 'npm install --package-lock-only --ignore-scripts');
         if (code !== 0) throw new Error(output);
@@ -430,14 +513,31 @@ export async function besideNpm(
         })) as ToolchainSandbox;
         const out: Record<string, unknown> = {};
         try {
-          for (const [index, { name, files, line }] of rows.entries()) {
+          for (const [index, { name, files, line, stopAt }] of rows.entries()) {
             const project = sandbox.project({ root: `/row${index}` });
             for (const [path, text] of Object.entries({
               ...files,
               ...(locks[name] === undefined ? {} : { 'package-lock.json': locks[name] }),
-            }))
+            })) {
+              const parent = path.slice(0, Math.max(0, path.lastIndexOf('/')));
+              if (parent) await project.fs.mkdir(parent, { recursive: true });
               await project.fs.writeFile(path, text);
-            const end = await project.run(line).completion;
+            }
+            const run = project.run(line);
+            let isOver = false;
+            void run.completion.then(() => {
+              isOver = true;
+            });
+            while (stopAt !== undefined && !isOver) {
+              const entries = await project.fs.readdir('.');
+              const isThere = entries.some(({ name }: { name: string }) => name === stopAt);
+              if (isThere) {
+                await run.stop();
+                break;
+              }
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            const end = await run.completion;
             const tree: Record<string, string | null> = {};
             const walk = async (at: string): Promise<void> => {
               for (const entry of await project.fs.readdir(at || '.')) {
@@ -459,7 +559,12 @@ export async function besideNpm(
       },
       {
         root: process.cwd(),
-        rows: rows.map((row) => ({ name: row.name, line: row.line, files: projectFiles(row) })),
+        rows: rows.map((row) => ({
+          name: row.name,
+          line: row.line,
+          files: projectFiles(row),
+          stopAt: row.stopAt,
+        })),
         locks,
       },
     );
