@@ -109,6 +109,13 @@ export function runsProgram(words: readonly string[]): boolean {
     MISSING_BASH_BUILTIN_NAMES.has(name)
   );
 }
+/** They start a `timeout`, by `env` or not: it passes signals on, and which it catches it does not tell. */
+export function startsTimeout(words: readonly string[]): boolean {
+  let at = 0;
+  while (/^(?:command|(?:.*\/)?env|-.*|\w+=.*)$/su.test(words[at] ?? ''))
+    at += /^-[uC]$/u.test(words[at]!) ? 2 : 1;
+  return /^(?:.*\/)?timeout$/u.test(words[at] ?? '');
+}
 export const isMissingBuiltin = (name: string, bash: boolean): boolean =>
   MISSING_BUILTIN_NAMES.has(name) || (bash && MISSING_BASH_BUILTIN_NAMES.has(name));
 

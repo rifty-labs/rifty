@@ -129,6 +129,8 @@ const ROWS: Row[] = [
   { shell: 'sh', line: `${K_LAST}; echo AFTER`, signal: 'SIGTERM', to: 'pid' },
   { shell: 'sh', line: 'exec timeout -s USR2 20 node k.cjs', signal: 'SIGUSR2', to: 'pid' },
   { shell: 'sh', line: `trap '' INT; exec node k.cjs`, signal: 'SIGUSR2', to: 'pid' },
+  { shell: 'bash', line: 'timeout 20 node k.cjs', signal: 'SIGUSR2', to: 'pid' },
+  { shell: 'bash', line: 'env X=1 timeout 20 node k.cjs', signal: 'SIGUSR2', to: 'pid' },
 ];
 const both = ({ shell, line, signal, to }: Row) => {
   const group = to === 'group';

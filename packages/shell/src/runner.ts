@@ -8,7 +8,7 @@ import { ArithmeticError } from './arithmetic.ts';
 import { loginFile } from './bash-login.ts';
 import { expandBraces } from './brace-expand.ts';
 import type { Call, RunnerHost } from './builtin.ts';
-import { runsProgram } from './command-names.ts';
+import { runsProgram, startsTimeout } from './command-names.ts';
 import { exactExit } from './exit-status.ts';
 import { Expansion, type Reading } from './expansion.ts';
 import { type Fd, type Fds, keep, loneInput, loneOutput, pipe, writerOf } from './fds.ts';
@@ -635,7 +635,7 @@ export class Runner {
         !command.redirects.length &&
         state.onExit === undefined &&
         !state.onInt;
-      const call = { ...callOn(redirected), final };
+      const call = { ...callOn(redirected), final: final && !startsTimeout(fields) };
       state.exit = exactExit(whole ? 0 : await this.host.run(call));
       if (state.exit.signal && final) throw new Exit(state.status, true, state.exit);
     } finally {

@@ -21,6 +21,7 @@ review of B43 (PR #2247), which leaves these rows as they were unless the table 
 | a file `start.sh` with `exec timeout --foreground 20 node k.cjs`, COI, Ctrl-C | `4 null` | `null SIGINT` |
 | `exec timeout --foreground -k 0.05 3 node x.cjs`, x exits 7 after 300 ms of a `SIGTERM`, `SIGTERM` to the group | `137 null` | `7 null` (`main`: `null SIGTERM`) |
 | `exec timeout -s USR2 3 node y.cjs`, y exits 4 on `SIGCONT`, else 7 after 400 ms of a `SIGTERM`, `SIGTERM` to the group | `4 null`: `timeout` sends `SIGCONT` too | `7 null` (`main`: `null SIGTERM`) |
+| `bash -c 'timeout 20 node k.cjs'`, `SIGTERM` by pid | `4 null` | `null SIGTERM`: bash does not give a `timeout` its place here (`startsTimeout`), or `SIGUSR2` would reach k |
 | `trap '' INT; exec node k.cjs`, `SIGUSR2` to the group | `4 null` | `null SIGUSR2`: the ignored INT looks like a `timeout` |
 
 ## What is known
