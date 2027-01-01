@@ -4,8 +4,8 @@ status: draft
 title: rarer forms of git fetch, pull, clone and remote that answer otherwise than git
 created: 2026-12-24
 why: each fails aloud or leaves refs git deletes; the ordinary forms are done
-sources: [host git 2.53.0 and 2.56.1 beside rifty, review of PR 1490]
-code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src/merge.ts]
+sources: [host git 2.53.0 and 2.56.1 beside rifty, review of PR 1490, "audit 2026-12-29 A26", docs/backlog/shell/reference/git-audit-2026-12-29-b/a26.mts]
+code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src/merge.ts, packages/git/src/shallow.ts]
 ---
 
 ## Context
@@ -63,3 +63,17 @@ code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src
 | `git init` where `.git/config` is empty | writes `[core]` | leaves it empty |
 
 `planFetch` decides what is asked for.
+
+Ids in capitals (audit 2026-12-29 A26, S4, silent): `clone --depth 1` of 3 commits over `git http-backend`, the id in
+`.git/shallow` upper-cased by hand. Three `fetch --deepen=50` in a row: 0 each, `.git/shallow` and the one commit stay,
+`rev-parse --is-shallow-repository` `true`. Git 2.53.0, same steps from `file://`: the whole history after one. Id as
+written (control): rifty too. `getCommitsThatAddFiles` of `@changesets/git` 4.0.2 repeats `fetch --deepen=50` while
+the commit has no parent and the repository is shallow, with no bound: read in its `dist/index.mjs` (the version
+`tests/registry-locks/nocoi-changesets` locks). `changeset version` (CLI 3.2.0 on host Node, its `git` rifty's) was still
+fetching when cut after 10 s; exit 0 with the id as written, and with host git: `changesets.mts`, `changesets.txt`
+beside `reference/git-audit-2026-12-29-b/a26.mts`, output `a26.txt`. Where: `packages/git/src/shallow.ts` (ids read in any case),
+isomorphic-git's `_fetch` (the server's `unshallow` id is taken out of those of the file as written).
+
+14 forms of `.git/shallow`, `rows-deepen.mts`, output `rows-deepen.txt`, same folder. One capital: as all. CRLF, a space or
+a tab after the id: git deepens, rifty 128, `Could not find <id>…`. An empty file: git 1, `Could not read <id>`, rifty 0.
+No newline at the end, a line twice, an id that is not here, an empty line or a space before the id (128): as git.

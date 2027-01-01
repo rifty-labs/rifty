@@ -1,0 +1,57 @@
+# git version 2.53.0, Node v24.16.0, main 4622f9a03d
+# @changesets/cli 3.2.0, git 4.0.2
+
+== A27 diff.renames=copies
+ git = host : changeset status --since=main: exit 0
+   | Packages to be bumped:
+   | - patch
+   |   - lib-a
+
+== A27 diff.renames=true
+ git = host : changeset status --since=main: exit 0
+   | Packages to be bumped:
+   | - patch
+   |   - lib-a
+
+== A28 only the gitlink packages/a/sub changed on topic
+ git = host : changeset status --since=main: exit 1
+   | Some packages have been changed but no changesets were found. Run changeset add to resolve this error.
+   | If this change doesn't need a release, run changeset add --empty.
+   | 🦋 Exited with code 1
+
+== A26 .git/shallow in capitals
+ git = host : changeset version: exit 0
+   | All files have been updated. Review them and commit at your leisure
+
+== A26 .git/shallow as written (control)
+ git = host : changeset version: exit 0
+   | All files have been updated. Review them and commit at your leisure
+
+== A27 diff.renames=copies
+ git = rifty: changeset status --since=main: exit 0
+   | Packages to be bumped:
+   git diff --name-only --diff-filter=d --no-relative 5f3b470 -> 128 "" "Not implemented: git.diff.copies\n"
+   git diff --name-only --no-relative 5f3b470 -> 0 ".changeset/calm-pens.md\npackage.json\n" ""
+
+== A27 diff.renames=true
+ git = rifty: changeset status --since=main: exit 0
+   | Packages to be bumped:
+   | - patch
+   |   - lib-a
+   git diff --name-only --diff-filter=d --no-relative 2d2e565 -> 0 ".changeset/calm-pens.md\npackage.json\n" ""
+   git diff --name-only --no-relative 2d2e565 -> 0 ".changeset/calm-pens.md\npackage.json\n" ""
+
+== A28 only the gitlink packages/a/sub changed on topic
+ git = rifty: changeset status --since=main: exit 0
+   | Packages to be bumped:
+   git diff --name-only --diff-filter=d --no-relative a0cd371 -> 0 "" ""
+   git diff --name-only --no-relative a0cd371 -> 0 "" ""
+
+== A26 .git/shallow in capitals
+ git = rifty: changeset version: still running, cut
+   git fetch --deepen=50 -> 0 "" "": more than once, all the same true
+
+== A26 .git/shallow as written (control)
+ git = rifty: changeset version: exit 0
+   | All files have been updated. Review them and commit at your leisure
+   git fetch --deepen=50 -> 0 "" "": once, all the same true
