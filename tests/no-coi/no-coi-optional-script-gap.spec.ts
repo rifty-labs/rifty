@@ -211,6 +211,7 @@ test('no-COI: in an install a program starts a gap is that script’s failure al
   for (const [row, code] of [
     [STARTED.passes, 0],
     [STARTED.later, 0],
+    [STARTED.byRun, 0],
     [STARTED.required, 1],
   ] as const) {
     expect.soft(npm[row.name]!.output, label(row)).toContain(`npm ended ${code}\n`);
@@ -221,7 +222,8 @@ test('no-COI: in an install a program starts a gap is that script’s failure al
   expect
     .soft(rifty[STARTED.required.name]!.end.stderr, label(STARTED.required))
     .toContain('npm error NotImplementedError: Not implemented: worker_threads.Worker');
-  for (const row of [STARTED.later, STARTED.required])
+  expect.soft(rifty[STARTED.byRun.name]!.files.on, label(STARTED.byRun)).toBe('on\n');
+  for (const row of [STARTED.later, STARTED.byRun, STARTED.required])
     expect.soft(digest(rifty[row.name]!.files), label(row)).toEqual(digest(npm[row.name]!.files));
   // Without a word: npm keeps the package.
   const { passes } = STARTED;
@@ -350,12 +352,15 @@ test('no-COI: what else differs from npm after an optional package’s gap, and 
     expect.soft(digest(rifty[row.name]!.files), label(row)).toEqual(digest(npm[row.name]!.files));
   }
 
-  // Of a program a gap ends in a pipe nothing is printed, of npm neither.
+  // What a program a gap ends wrote into a pipe is lost, of npm too; the rest is printed.
   const { piped } = KNOWN;
   expect.soft(npm[piped.name]!.output, label(piped)).toContain('npm error command failed');
   expect
     .soft(rifty[piped.name]!.end, label(piped))
     .toMatchObject({ ...failed, stdout: '', stderr: '' });
+  const { pipedOut } = KNOWN;
+  expect.soft(rifty[pipedOut.name]!.end, label(pipedOut)).toMatchObject({ ...failed, stdout: '' });
+  expect.soft(rifty[pipedOut.name]!.end.stderr, label(pipedOut)).toContain(GAP.feature);
 
   // The npm that met the gap, or lost a package to the refusal, ends the script that ran it: a
   // required package's fails the install, an optional one leaves, the project's own stops there and

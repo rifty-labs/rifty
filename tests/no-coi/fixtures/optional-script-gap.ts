@@ -487,6 +487,17 @@ export const STARTED = {
     optionalDependencies: one,
     ...started,
   },
+  byRun: {
+    name: 'started by a program: by npm run',
+    dependencies: plain,
+    optionalDependencies: one,
+    scripts: { setup: `${INSTALL} && echo on > on` },
+    files: {
+      'run.js':
+        "require('node:child_process').spawn('npm', ['run', 'setup'], { stdio: 'inherit' }).on('close', (code) => console.log('npm ended', code));\n",
+    },
+    line: 'node run.js',
+  },
   required: {
     name: 'started by a program: required',
     dependencies: { ...plain, ...one },
@@ -538,6 +549,11 @@ export const KNOWN = {
     name: 'a required gap, the install in a pipe',
     dependencies: { ...plain, ...one },
     line: `${INSTALL} 2>&1 | cat`,
+  },
+  pipedOut: {
+    name: 'a required gap, stdout alone in a pipe',
+    dependencies: { ...plain, ...one },
+    line: `${INSTALL} | cat`,
   },
   nestedGap: {
     name: 'a required script whose own install met the gap',
