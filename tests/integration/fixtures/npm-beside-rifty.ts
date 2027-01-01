@@ -58,6 +58,8 @@ export type Run = (files: Files, line: string) => Promise<Outcome>;
 /** One that stays from command to command. */
 export interface Project {
   write(files: Files): Promise<void>;
+  /** A link at `path`, `text` what it says. */
+  link(text: string, path: string): Promise<void>;
   run(line: string): Promise<Outcome>;
   /** When `path` and all below it were written. */
   date(path: string, at: Date): Promise<void>;
@@ -204,7 +206,11 @@ export async function npmBesideRifty(
       for (const below of ['', ...(await readdir(top, { recursive: true }))])
         await utimes(join(top, below), at, at);
     };
-    return { write, run, date, keep };
+    const link = async (text: string, path: string) => {
+      await mkdir(dirname(join(cwd, path)), { recursive: true });
+      await symlink(text, join(cwd, path));
+    };
+    return { write, link, run, date, keep };
   };
   const npmAsking =
     (urls: string[]): Run =>
@@ -230,11 +236,12 @@ export async function npmBesideRifty(
           await vfs.writeFile(`/project/${path}`, text);
         }
       };
-      await write(stored.files);
-      for (const [path, text] of Object.entries(stored.links)) {
+      const link = async (text: string, path: string) => {
         await vfs.mkdir(dirname(`/project/${path}`), { recursive: true });
         await vfs.symlink(text, `/project/${path}`);
-      }
+      };
+      await write(stored.files);
+      for (const [path, text] of Object.entries(stored.links)) await link(text, path);
       const deps = {
         vfs,
         runtimeTier,
@@ -315,11 +322,12 @@ export async function npmBesideRifty(
           for (const { name } of await vfs.readdir(top)) await date(`${path}/${name}`, at);
         await vfs.utimes(top, +at, +at);
       };
-      return { write, read, run, date };
+      return { write, link, read, run, date };
     };
     let session = await open();
     return {
       write: (files) => session.write(files),
+      link: (text, path) => session.link(text, path),
       run: (line) => session.run(line),
       date: (path, at) => session.date(path, at),
       async reopen() {
