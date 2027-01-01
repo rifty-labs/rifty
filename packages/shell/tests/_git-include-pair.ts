@@ -78,6 +78,7 @@ export interface Case {
   files?: Record<string, string>;
   lines: readonly string[][];
   cwd?: string;
+  /** `@R@`, `@H@` and `@L@` as in `files`. */
   env?: Record<string, string | undefined>;
   /** From `@L@`, a link to the repository, with PWD that names it. */
   viaLink?: boolean;
@@ -120,7 +121,14 @@ export async function both({
   const [guestAt, hostAt] = viaLink
     ? [join('/l', cwd), join(link, cwd)]
     : [join('/r', cwd), join(host, cwd)];
-  const given = { ...ENV, HOME: '/home/u', PWD: guestAt, ...env };
+  const envOf = (r: string, h: string, l: string) =>
+    Object.fromEntries(
+      Object.entries(env).map(([key, value]) => [
+        key,
+        value?.replaceAll('@R@', r).replaceAll('@H@', h).replaceAll('@L@', l),
+      ]),
+    );
+  const given = { ...ENV, HOME: '/home/u', PWD: guestAt, ...envOf('/r', '/home/u', '/l') };
   const shell = new Shell({
     cwd: guestAt,
     env: Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined)) as Record<
@@ -139,7 +147,12 @@ export async function both({
   const said: Record<'git' | 'rifty', Said[]> = { git: [], rifty: [] };
   for (const line of lines) {
     if (LIVE) {
-      const run = native(hostAt, line, { ...CLEAN, HOME: home, PWD: hostAt, ...env });
+      const run = native(hostAt, line, {
+        ...CLEAN,
+        HOME: home,
+        PWD: hostAt,
+        ...envOf(host, home, link),
+      });
       const [out, err] = [plain(run.out, host, home, link), plain(run.err, host, home, link)];
       said.git.push({ line, code: run.code, out, err });
     }
@@ -160,6 +173,7 @@ export async function both({
   // A case whose lines changed differs from its record in them: take it again.
   const git = taken ?? { said: said.git, files: kept(host, host, home, link) };
   if (RECORDING && record) record.cases[name] = git;
+  else if (record?.cases[name]) expect(git, `the record of ${name}`).toEqual(record.cases[name]);
   const pair = { git, rifty: { said: said.rifty, files: kept(back, '/r', '/home/u', '/l') } };
   rmSync(dir, { recursive: true, force: true });
   return pair;

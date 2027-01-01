@@ -127,6 +127,10 @@ it.each(seeds)('seed %i', async (seed) => {
     );
     expect(rifty.said, tree).toEqual(mine);
     expect(
+      git.said.filter(({ code, line }) => paged(line) && code !== 128),
+      tree,
+    ).toEqual([]);
+    expect(
       rifty.said.filter(({ line }) => !paged(line)),
       tree,
     ).toEqual(git.said.filter(({ line }) => !paged(line)));

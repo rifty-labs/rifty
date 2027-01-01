@@ -127,3 +127,18 @@ it('the second pass for remote urls runs at the first hasconfig: alone', async (
   // Once: config, y; y and x twice to gather; x, y, x. Twice would be 13.
   expect(await reads(`${has}${has}`)).toEqual(['x', 9]);
 });
+
+it('an included file of the worktree is read as it is: no line ends of `core.autocrlf`, no index', async () => {
+  const vfs = memoryVfs();
+  await vfs.mkdir('/r', { recursive: true });
+  const calls: string[] = [];
+  const g = makeGit({ fs: counted(gitFsOf(vfs), calls), dir: '/r' });
+  await g.init();
+  await g.setConfig('core.autocrlf', 'true');
+  await g.setConfig('include.path', '../inc');
+  await vfs.writeFile('/r/inc', '[a]\r\n\tv = inc\r\n');
+  calls.length = 0;
+  expect(await g.getConfig('a.v')).toBe('inc');
+  expect((await g.listConfig('all'))?.at(-1)?.value).toBe('inc');
+  expect(calls.filter((call) => /index|attributes/.test(call))).toEqual([]);
+});
