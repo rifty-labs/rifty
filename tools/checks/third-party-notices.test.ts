@@ -187,6 +187,71 @@ describe('check:third-party-notices', () => {
     });
   });
 
+  // esbuild helpers as `pnpm build:libs` emits them: workbench dist/assets/chunk-H6JXTHHA.js (minified,
+  // a file of helpers alone, empty input list) and eddy dist/chunk-F3BIY4WU.js (the helper lead).
+  const minified = `var __create=Object.create;var __defProp=Object.defineProperty;var __getOwnPropDesc=Object.getOwnPropertyDescriptor;var __getOwnPropNames=Object.getOwnPropertyNames;var __getProtoOf=Object.getPrototypeOf;var __hasOwnProp=Object.prototype.hasOwnProperty;var __commonJS=(cb,mod)=>function __require(){return mod||(0,cb[__getOwnPropNames(cb)[0]])((mod={exports:{}}).exports,mod),mod.exports};var __copyProps=(to,from,except,desc)=>{if(from&&typeof from==="object"||typeof from==="function"){for(let key of __getOwnPropNames(from))if(!__hasOwnProp.call(to,key)&&key!==except)__defProp(to,key,{get:()=>from[key],enumerable:!(desc=__getOwnPropDesc(from,key))||desc.enumerable})}return to};var __toESM=(mod,isNodeMode,target)=>(target=mod!=null?__create(__getProtoOf(mod)):{},__copyProps(isNodeMode||!mod||!mod.__esModule?__defProp(target,"default",{value:mod,enumerable:true}):target,mod));export{__commonJS,__toESM};\n${LINK}\n`;
+  const lead = `var __create = Object.create;
+var __defProp = Object.defineProperty;
+var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getProtoOf = Object.getPrototypeOf;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __commonJS = (cb, mod) => function __require() {
+  return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+};
+var __copyProps = (to, from, except, desc) => {
+  if (from && typeof from === "object" || typeof from === "function") {
+    for (let key of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key) && key !== except)
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+  }
+  return to;
+};
+var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+  // If the importer is in node compatibility mode or this is not an ESM
+  // file that has been converted to a CommonJS file using a Babel-
+  // compatible transform (i.e. "__esModule" has not been set), then set
+  // "default" to the CommonJS "module.exports" for node compatibility.
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  mod
+));
+`;
+  const emptyList = (text: string) =>
+    built({ ...inputs, 'dist/b.js': [] }, { ...files(), 'dist/b.js': text })().violations;
+
+  it.each([
+    ['one helper', 'var __defProp = Object.defineProperty;\n'],
+    ['one helper, same line', 'var __defProp=Object.defineProperty;'],
+    ['the helper lead', lead],
+    ['a file of helpers alone', minified],
+  ])('esbuild helpers alone (%s) and an empty input list → green', (_, helpers) => {
+    expect(emptyList(helpers)).toEqual([]);
+    expect(emptyList(`${helpers}export { __toESM };\n`)).toEqual([]);
+  });
+
+  it.each([
+    'export function join(a, b) { return a + "/" + b; }',
+    'function join(a, b) { return a + "/" + b; }',
+    'const secret = "x";',
+    'let secret = "x";',
+    'class Secret {}',
+    'console.log("secret");',
+    'export const secret = "x";',
+    'export default "secret";',
+    '(() => { globalThis.secret = "x"; })();',
+    'var require_dep = __commonJS({ "dep.js"(exports) { exports.x = 1; } });',
+    'var __secret = "x"; console.log(__secret);',
+  ])('code behind esbuild helpers and an empty input list: %j → red', (code) => {
+    const red = ['@riftydev/pkg dist/b.js: has code and an empty input list'];
+    for (const helpers of [
+      'var __defProp = Object.defineProperty;\n',
+      'var __defProp=Object.defineProperty;',
+      lead,
+      minified,
+    ])
+      expect(emptyList(`${helpers}${code}`)).toEqual(red);
+  });
+
   it('a source map that holds a file stating it → red, its tabs escaped', () => {
     const f: Record<string, string> = files();
     const sourcesContent = ['// SPDX-License-Identifier:\tMIT AND\tLGPL-2.1-only\n'];
