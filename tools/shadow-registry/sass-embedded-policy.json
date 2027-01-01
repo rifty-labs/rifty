@@ -133,7 +133,7 @@
     {
       "surface": "Under an `npm:` alias of another name (`\"sass\": \"npm:sass-embedded@…\"`)",
       "kind": "not-replaced",
-      "notes": "Not replaced: what the alias installs is the real `sass-embedded`, whose compiler is not there. Alone, it installs as npm's, `package-lock.json` too, but it throws on `require` or on compile, or ends the program; its CLI is missing or fails, and without COI may end 0 with no output. Where `sass-embedded` is in the tree too, `npm install` / `npm ci` may end 1, refused where the alias holds the place of the `sass` that `sass-embedded` runs on (`NotImplementedError('npm-client.twin-name-taken')`), or put rifty's `sass` in the alias's place. Each version in each mode: `backlog/npm-client/reference/sass-alias-runtime-table.md`; each place of the alias: `backlog/npm-client/reference/sass-alias-table.md`; `backlog/npm-client/sass-alias-over-twin-name`."
+      "notes": "Not replaced: what the alias installs is the real `sass-embedded`. Alone, its install ends 0 with npm's `package-lock.json`, but it throws on `require` or on compile, or ends the program; its CLI may be missing or fail, and without COI may end 0 with no output. Where `sass-embedded` is in the tree too, `npm install` / `npm ci` may end 1 with `NotImplementedError('npm-client.twin-name-taken')`, or `require('sass')` may find rifty's `sass`. Measured under the name `sass`: `backlog/npm-client/reference/sass-alias-runtime-table.md`; places of the alias: `backlog/npm-client/reference/sass-alias-table.md`; `backlog/npm-client/sass-alias-over-twin-name`."
     },
     {
       "surface": "TypeScript declaration surface",
