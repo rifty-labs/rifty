@@ -155,14 +155,36 @@ export function copyleftTags(text) {
     .map(({ 0: tag, index }) => `${text.slice(0, index).split('\n').length}: ${tag.trim()}`);
 }
 
-/** What a file with no input may be: re-exports of other files, esbuild's own helpers. */
+/**
+ * Split at `;` outside brackets; null if unbalanced. No string lexing: esbuild's helpers hold no
+ * bracket in a string, so the first statement after them starts its own part; a wrong split is red.
+ */
+function statements(code) {
+  const out = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i];
+    if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c) && --depth < 0) return null;
+    else if (c === ';' && depth === 0) {
+      out.push(code.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  return depth ? null : [...out, code.slice(start).trim()].filter(Boolean);
+}
+
+/**
+ * What a file with no input may be: re-exports of other files, esbuild's own helpers — each its own
+ * top-level `var __x = …;`. Any other statement, or text that does not split into statements, is code.
+ */
 function hasCode(js) {
   const code = js
     .replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gmu, '')
     .replace(/(?:import|export)\s*(?:[\w$*{},\s]*?from\s*)?["'][^"']+["'];?/gu, '')
-    .replace(/export\s*\{[^}]*\};?/gu, '')
-    .trim();
-  return code !== '' && !code.split(/;\s*(?=var )/u).every((line) => /^var __\w+\s*=/u.test(line));
+    .replace(/export\s*\{[^}]*\};?/gu, '');
+  return !statements(code)?.every((s) => /^var __\w+\s*=/u.test(s));
 }
 
 /**
