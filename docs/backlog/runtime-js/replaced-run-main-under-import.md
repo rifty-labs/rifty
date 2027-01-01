@@ -3,32 +3,32 @@ area: runtime-js
 status: draft
 title: "A `Module.runMain` a `-r` module replaced is called behind the `--import` modules, with the file found in place of the main as written"
 created: 2027-01-01
-why: "Node calls the replacement with the main as written; only its own `runMain`, if called, looks for the main and runs the `--import` modules. rifty does both first: 22 of 48 rows differ from Node on main"
+why: "Node calls the replacement first, with the main as written; rifty looks for the main and runs the `--import` modules before it. 22 of 48 rows differ from Node"
 sources: [PR-2266, docs/public/compat/modules.md]
 code: [packages/runtime-js/src/builtins/node-entry.ts, packages/runtime-js/src/module-loader/loader.ts, packages/runtime-js/src/module-loader/main-routing.ts]
 ---
 
 ## Context
 
-PR #2266 review, 2027-01-01, Node v24.16.0. Rows, probe, a sketch of a repair: `reference/replaced-run-main-under-import/`.
+PR #2266 review, 2027-01-01, Node v24.16.0 against main `92dbdeac68`. Known cases, not a full list. Rows, probe, a sketch of a
+repair: `reference/replaced-run-main-under-import/`.
 
-`r.cjs`: `require('node:module').runMain = (main) => console.log('replaced', main)`; `quiet.mjs`: `export {}`.
-`node -r ./r.cjs --import ./quiet.mjs <dir>`:
+`r.cjs`: `require('node:module').runMain = (main) => console.log('replaced', main)`; `pre.mjs` prints `pre`.
 
-| `<dir>/package.json` | Node | main `92dbdeac68` | PR #2266 |
-| --- | --- | --- | --- |
-| `{` (`bad`) | `replaced <cwd>/bad`, 0 | as Node | `ERR_INVALID_PACKAGE_CONFIG`, 1; the replacement is not called |
-| `{"main":"./sub/app.js"}`, `sub/package.json` is `{` (`nested`) | `replaced <cwd>/nested`, 0 | as Node | `replaced <cwd>/nested/sub/app.js`, 0 |
-| `{"main":"./app.js"}` (`good`) | `replaced <cwd>/good`, 0 | `replaced <cwd>/good/app.js`, 0 | as main |
+| | Node | rifty |
+| --- | --- | --- |
+| `node -r ./r.cjs --import ./pre.mjs f.js` | `replaced <cwd>/f.js` | `pre`, `replaced <cwd>/f.js` |
+| the same, `good`, a directory whose `main` is `./app.js` | `replaced <cwd>/good` | `pre`, `replaced <cwd>/good/app.js` |
+| a `runMain` that prints its argument and calls Node's, `good` | `<cwd>/good`, `pre`, the program | `pre`, `<cwd>/good/app.js`, the program |
+| a `runMain` that calls `Module._load`, `f.js` | the program | `pre`, the program |
 
-1. **Worse than main since PR #2266: `bad` (loud) and `nested` (silent, the argument only).** `nested` now differs as `good` did
-   already. Declared in `cases/modules/directory-entry-package-config.case.ts` (`nodeDeclared`): a repair reds it. With a preload
-   that prints, main differed from Node on both too (item 2).
-2. **On main: the `--import` modules run first**, whether or not the replacement calls Node's `runMain`. Node: behind the
-   replacement's own code, or not at all where it calls nothing or `Module._load`.
+- Of the 22 rows, 6 are `bad` and `nested` under a wrapper: the error differs too (`directory-main-before-preloads`).
+- A replaced `Module._findPath` is not asked when the main is looked for ahead of the `--import` modules: one that always gives
+  `false` leaves Node with `ERR_UNSUPPORTED_DIR_IMPORT` for `good`, rifty with `MODULE_NOT_FOUND` for `good/a.js`
+  (`reference/directory-main-before-preloads/replaced.txt`). Other forms: `node-module-builtin-module-class`, item 6.
 
-A `.bin` launcher's target is right on this route, since the search makes it absolute; a repair that drops the search has to keep
-that (`bin-launcher-target-cwd` is the same loss without `--import`).
+A `.bin` launcher's target is right on this route, as the search makes it absolute; a repair that drops the search has to keep that
+(`bin-launcher-target-cwd` has the launchers that go wrong).
 
 Owner: runtime-js node entry. Trigger: next change of `findMain` or of the `--import` order, or a report of a tool that replaces
 `Module.runMain` beside `--import`. Compat: ⚠️ `modules.md` row `node:module`.

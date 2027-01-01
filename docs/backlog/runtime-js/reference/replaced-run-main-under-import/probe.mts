@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs';
-// usage: tsx probe-runmain.mts <checkout> <out.json> : a `-r` module replaces Module.runMain, by kind, with --import
+// usage: tsx probe.mts <rifty tree> <out.json> : a `-r` module replaces Module.runMain, by kind, with --import
 import { pathToFileURL } from 'node:url';
 const [root, out] = process.argv.slice(2);
 const { runCase } = await import(
