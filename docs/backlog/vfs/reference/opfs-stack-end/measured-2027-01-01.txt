@@ -1,0 +1,481 @@
+Node v24.16.0, linux x64, 2027-01-01. Commands: `opfs-drain-enqueue-out-of-stack-never-settles.md`. Shared machine: load moves the tiers, so a count by some.
+
+## stands.mjs ordinary, main 30df356868, the base of the attempt: first of 1 runs, then the sums of all
+files    mkdir         1 {"threw":384,"waits":41,"silent":101,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    mkdir       200 {"threw":344,"waits":45,"silent":91,"before":9,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    overwrite     1 {"threw":394,"waits":35,"silent":144,"before":23,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    overwrite   200 {"threw":342,"waits":47,"silent":65,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir     1 {"threw":443,"waits":67,"silent":19,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir   200 {"threw":400,"waits":37,"silent":31,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamefile    1 {"threw":443,"waits":67,"silent":93,"before":34,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamefile  200 {"threw":400,"waits":37,"silent":80,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmfile        1 {"threw":425,"waits":70,"silent":117,"before":27,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmfile      200 {"threw":384,"waits":41,"silent":82,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmtree        1 {"threw":427,"waits":60,"silent":72,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmtree      200 {"threw":385,"waits":40,"silent":30,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    write         1 {"threw":393,"waits":36,"silent":77,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    write       200 {"threw":344,"waits":43,"silent":61,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  chmod         1 {"threw":390,"waits":0,"silent":83,"before":42,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  chmod       200 {"threw":338,"waits":0,"silent":74,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  mkdir         1 {"threw":433,"waits":0,"silent":102,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  mkdir       200 {"threw":363,"waits":0,"silent":87,"before":8,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  overwrite     1 {"threw":457,"waits":0,"silent":157,"before":30,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  overwrite   200 {"threw":359,"waits":0,"silent":63,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamedir     1 {"threw":465,"waits":0,"silent":2,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamedir   200 {"threw":413,"waits":0,"silent":29,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamefile    1 {"threw":464,"waits":0,"silent":88,"before":34,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamefile  200 {"threw":413,"waits":0,"silent":78,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmfile        1 {"threw":445,"waits":0,"silent":79,"before":27,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmfile      200 {"threw":397,"waits":0,"silent":70,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmtree        1 {"threw":447,"waits":0,"silent":38,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmtree      200 {"threw":398,"waits":0,"silent":17,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink       1 {"threw":442,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink     200 {"threw":338,"waits":0,"silent":38,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  utimes        1 {"threw":393,"waits":0,"silent":40,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  utimes      200 {"threw":348,"waits":0,"silent":71,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  write         1 {"threw":455,"waits":0,"silent":83,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  write       200 {"threw":364,"waits":0,"silent":57,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+ordinary: 34 cases of 1037, sum {"threw":13630,"waits":666,"silent":2319,"before":234,"waitsStuck":0,"silentStuck":0,"uncaught":0} (main-30df356868)
+
+## stands.mjs ordinary, main 2d2a9d4be3: first of 3 runs, then the sums of all
+files    mkdir         1 {"threw":382,"waits":39,"silent":94,"before":10,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    mkdir       200 {"threw":348,"waits":42,"silent":66,"before":2,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    overwrite     1 {"threw":394,"waits":35,"silent":144,"before":23,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    overwrite   200 {"threw":342,"waits":47,"silent":65,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir     1 {"threw":410,"waits":19,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir   200 {"threw":368,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamefile    1 {"threw":410,"waits":72,"silent":26,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamefile  200 {"threw":368,"waits":42,"silent":14,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmfile        1 {"threw":423,"waits":71,"silent":84,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmfile      200 {"threw":382,"waits":42,"silent":49,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmtree        1 {"threw":425,"waits":71,"silent":30,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmtree      200 {"threw":383,"waits":28,"silent":10,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    write         1 {"threw":393,"waits":36,"silent":77,"before":1,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    write       200 {"threw":340,"waits":42,"silent":47,"before":2,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  chmod         1 {"threw":390,"waits":0,"silent":83,"before":42,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  chmod       200 {"threw":338,"waits":0,"silent":74,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  mkdir         1 {"threw":451,"waits":0,"silent":102,"before":9,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  mkdir       200 {"threw":368,"waits":0,"silent":62,"before":4,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  overwrite     1 {"threw":457,"waits":0,"silent":157,"before":30,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  overwrite   200 {"threw":359,"waits":0,"silent":63,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamedir     1 {"threw":428,"waits":0,"silent":20,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamedir   200 {"threw":386,"waits":0,"silent":11,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamefile    1 {"threw":428,"waits":0,"silent":20,"before":1,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamefile  200 {"threw":386,"waits":0,"silent":11,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmfile        1 {"threw":440,"waits":0,"silent":47,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmfile      200 {"threw":395,"waits":0,"silent":36,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmtree        1 {"threw":445,"waits":0,"silent":8,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmtree      200 {"threw":396,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink       1 {"threw":442,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink     200 {"threw":336,"waits":0,"silent":38,"before":17,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  utimes        1 {"threw":394,"waits":0,"silent":40,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  utimes      200 {"threw":348,"waits":0,"silent":71,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  write         1 {"threw":455,"waits":0,"silent":80,"before":9,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  write       200 {"threw":361,"waits":0,"silent":44,"before":2,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+ordinary: 34 cases of 1037, sum {"threw":13371,"waits":586,"silent":1673,"before":152,"waitsStuck":0,"silentStuck":0,"uncaught":0} (main-2d2a9d4be3)
+ordinary: 34 cases of 1037, sum {"threw":13368,"waits":586,"silent":1671,"before":148,"waitsStuck":0,"silentStuck":0,"uncaught":0} (main-2d2a9d4be3)
+ordinary: 34 cases of 1037, sum {"threw":13369,"waits":586,"silent":1672,"before":155,"waitsStuck":0,"silentStuck":0,"uncaught":0} (main-2d2a9d4be3)
+ordinary: 34 cases of 1037, sum {"threw":13407,"waits":580,"silent":1668,"before":152,"waitsStuck":0,"silentStuck":0,"uncaught":0} (main-2d2a9d4be3, the checkout of this record)
+
+## stands.mjs ordinary, attempt c5d1486f02: first of 3 runs, then the sums of all
+files    mkdir         1 {"threw":385,"waits":8,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    mkdir       200 {"threw":353,"waits":10,"silent":4,"before":4,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    overwrite     1 {"threw":396,"waits":7,"silent":23,"before":23,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    overwrite   200 {"threw":353,"waits":10,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir     1 {"threw":445,"waits":16,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir   200 {"threw":399,"waits":8,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamefile    1 {"threw":445,"waits":16,"silent":34,"before":34,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamefile  200 {"threw":399,"waits":8,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmfile        1 {"threw":426,"waits":15,"silent":27,"before":27,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmfile      200 {"threw":385,"waits":8,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmtree        1 {"threw":429,"waits":16,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmtree      200 {"threw":386,"waits":7,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    write         1 {"threw":394,"waits":7,"silent":1,"before":1,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    write       200 {"threw":359,"waits":10,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  chmod         1 {"threw":401,"waits":0,"silent":46,"before":46,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  chmod       200 {"threw":351,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  mkdir         1 {"threw":434,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  mkdir       200 {"threw":372,"waits":0,"silent":4,"before":4,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  overwrite     1 {"threw":459,"waits":0,"silent":30,"before":30,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  overwrite   200 {"threw":372,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamedir     1 {"threw":465,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamedir   200 {"threw":413,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamefile    1 {"threw":465,"waits":0,"silent":34,"before":34,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamefile  200 {"threw":413,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmfile        1 {"threw":446,"waits":0,"silent":27,"before":27,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmfile      200 {"threw":397,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmtree        1 {"threw":448,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmtree      200 {"threw":398,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink       1 {"threw":442,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink     200 {"threw":351,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  utimes        1 {"threw":408,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  utimes      200 {"threw":363,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  write         1 {"threw":457,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  write       200 {"threw":378,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+ordinary: 34 cases of 1037, sum {"threw":13787,"waits":146,"silent":230,"before":230,"waitsStuck":0,"silentStuck":0,"uncaught":0} (attempt-c5d1486f02)
+ordinary: 34 cases of 1037, sum {"threw":13786,"waits":143,"silent":230,"before":230,"waitsStuck":0,"silentStuck":0,"uncaught":0} (attempt-c5d1486f02)
+ordinary: 34 cases of 1037, sum {"threw":13786,"waits":143,"silent":229,"before":229,"waitsStuck":0,"silentStuck":0,"uncaught":0} (attempt-c5d1486f02)
+
+## stands.mjs stuck-files, main 30df356868, the base of the attempt: first of 3 runs, then the sums of all
+files    mkdir         1 {"threw":388,"waits":30,"silent":97,"before":0,"waitsStuck":48,"silentStuck":97,"uncaught":0}
+files    mkdir       200 {"threw":402,"waits":34,"silent":88,"before":9,"waitsStuck":106,"silentStuck":88,"uncaught":0}
+files    overwrite     1 {"threw":355,"waits":34,"silent":60,"before":0,"waitsStuck":53,"silentStuck":60,"uncaught":0}
+files    overwrite   200 {"threw":399,"waits":34,"silent":63,"before":0,"waitsStuck":106,"silentStuck":63,"uncaught":0}
+files    renamedir     1 {"threw":404,"waits":28,"silent":8,"before":0,"waitsStuck":43,"silentStuck":8,"uncaught":0}
+files    renamedir   200 {"threw":476,"waits":28,"silent":29,"before":0,"waitsStuck":115,"silentStuck":29,"uncaught":0}
+files    renamefile    1 {"threw":404,"waits":28,"silent":78,"before":34,"waitsStuck":43,"silentStuck":78,"uncaught":0}
+files    renamefile  200 {"threw":476,"waits":28,"silent":78,"before":0,"waitsStuck":115,"silentStuck":78,"uncaught":0}
+files    rmfile        1 {"threw":388,"waits":34,"silent":70,"before":27,"waitsStuck":48,"silentStuck":70,"uncaught":0}
+files    rmfile      200 {"threw":451,"waits":34,"silent":70,"before":0,"waitsStuck":111,"silentStuck":70,"uncaught":0}
+files    rmtree        1 {"threw":390,"waits":34,"silent":29,"before":0,"waitsStuck":47,"silentStuck":29,"uncaught":0}
+files    rmtree      200 {"threw":454,"waits":34,"silent":17,"before":0,"waitsStuck":112,"silentStuck":17,"uncaught":0}
+files    write         1 {"threw":349,"waits":34,"silent":56,"before":0,"waitsStuck":52,"silentStuck":56,"uncaught":0}
+files    write       200 {"threw":404,"waits":34,"silent":57,"before":0,"waitsStuck":107,"silentStuck":57,"uncaught":0}
+stuck-files: 14 cases of 1037, sum {"threw":5740,"waits":448,"silent":800,"before":70,"waitsStuck":1106,"silentStuck":800,"uncaught":0} (main-30df356868)
+stuck-files: 14 cases of 1037, sum {"threw":5719,"waits":421,"silent":850,"before":70,"waitsStuck":1037,"silentStuck":850,"uncaught":0} (main-30df356868)
+stuck-files: 14 cases of 1037, sum {"threw":5743,"waits":448,"silent":803,"before":70,"waitsStuck":1109,"silentStuck":803,"uncaught":0} (main-30df356868)
+
+## stands.mjs stuck-files, main 2d2a9d4be3: first of 3 runs, then the sums of all
+files    mkdir         1 {"threw":386,"waits":29,"silent":92,"before":17,"waitsStuck":45,"silentStuck":92,"uncaught":0}
+files    mkdir       200 {"threw":408,"waits":34,"silent":62,"before":2,"waitsStuck":106,"silentStuck":62,"uncaught":0}
+files    overwrite     1 {"threw":351,"waits":34,"silent":64,"before":0,"waitsStuck":53,"silentStuck":64,"uncaught":0}
+files    overwrite   200 {"threw":399,"waits":34,"silent":63,"before":0,"waitsStuck":106,"silentStuck":63,"uncaught":0}
+files    renamedir     1 {"threw":386,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir   200 {"threw":428,"waits":0,"silent":0,"before":0,"waitsStuck":60,"silentStuck":0,"uncaught":0}
+files    renamefile    1 {"threw":376,"waits":34,"silent":11,"before":0,"waitsStuck":53,"silentStuck":11,"uncaught":0}
+files    renamefile  200 {"threw":431,"waits":34,"silent":11,"before":0,"waitsStuck":108,"silentStuck":11,"uncaught":0}
+files    rmfile        1 {"threw":386,"waits":34,"silent":36,"before":0,"waitsStuck":50,"silentStuck":36,"uncaught":0}
+files    rmfile      200 {"threw":445,"waits":34,"silent":36,"before":0,"waitsStuck":109,"silentStuck":36,"uncaught":0}
+files    rmtree        1 {"threw":388,"waits":32,"silent":0,"before":0,"waitsStuck":47,"silentStuck":0,"uncaught":0}
+files    rmtree      200 {"threw":448,"waits":21,"silent":0,"before":0,"waitsStuck":97,"silentStuck":0,"uncaught":0}
+files    write         1 {"threw":347,"waits":33,"silent":44,"before":2,"waitsStuck":52,"silentStuck":44,"uncaught":0}
+files    write       200 {"threw":401,"waits":34,"silent":44,"before":2,"waitsStuck":106,"silentStuck":44,"uncaught":0}
+stuck-files: 14 cases of 1037, sum {"threw":5580,"waits":387,"silent":463,"before":23,"waitsStuck":992,"silentStuck":463,"uncaught":0} (main-2d2a9d4be3)
+stuck-files: 14 cases of 1037, sum {"threw":5554,"waits":387,"silent":477,"before":23,"waitsStuck":952,"silentStuck":477,"uncaught":0} (main-2d2a9d4be3)
+stuck-files: 14 cases of 1037, sum {"threw":5572,"waits":387,"silent":457,"before":34,"waitsStuck":987,"silentStuck":457,"uncaught":0} (main-2d2a9d4be3)
+
+## stands.mjs stuck-files, attempt c5d1486f02: first of 3 runs, then the sums of all
+files    mkdir         1 {"threw":389,"waits":0,"silent":0,"before":0,"waitsStuck":18,"silentStuck":0,"uncaught":0}
+files    mkdir       200 {"threw":407,"waits":0,"silent":4,"before":4,"waitsStuck":64,"silentStuck":4,"uncaught":0}
+files    overwrite     1 {"threw":371,"waits":0,"silent":0,"before":0,"waitsStuck":20,"silentStuck":0,"uncaught":0}
+files    overwrite   200 {"threw":408,"waits":0,"silent":0,"before":0,"waitsStuck":65,"silentStuck":0,"uncaught":0}
+files    renamedir     1 {"threw":408,"waits":0,"silent":0,"before":0,"waitsStuck":17,"silentStuck":0,"uncaught":0}
+files    renamedir   200 {"threw":470,"waits":0,"silent":0,"before":0,"waitsStuck":78,"silentStuck":0,"uncaught":0}
+files    renamefile    1 {"threw":408,"waits":0,"silent":34,"before":34,"waitsStuck":17,"silentStuck":34,"uncaught":0}
+files    renamefile  200 {"threw":470,"waits":0,"silent":0,"before":0,"waitsStuck":78,"silentStuck":0,"uncaught":0}
+files    rmfile        1 {"threw":392,"waits":0,"silent":27,"before":27,"waitsStuck":16,"silentStuck":27,"uncaught":0}
+files    rmfile      200 {"threw":442,"waits":0,"silent":0,"before":0,"waitsStuck":64,"silentStuck":0,"uncaught":0}
+files    rmtree        1 {"threw":394,"waits":0,"silent":0,"before":0,"waitsStuck":15,"silentStuck":0,"uncaught":0}
+files    rmtree      200 {"threw":445,"waits":0,"silent":0,"before":0,"waitsStuck":65,"silentStuck":0,"uncaught":0}
+files    write         1 {"threw":365,"waits":0,"silent":0,"before":0,"waitsStuck":18,"silentStuck":0,"uncaught":0}
+files    write       200 {"threw":414,"waits":0,"silent":0,"before":0,"waitsStuck":67,"silentStuck":0,"uncaught":0}
+stuck-files: 14 cases of 1037, sum {"threw":5783,"waits":0,"silent":65,"before":65,"waitsStuck":602,"silentStuck":65,"uncaught":0} (attempt-c5d1486f02)
+stuck-files: 14 cases of 1037, sum {"threw":5791,"waits":0,"silent":65,"before":65,"waitsStuck":605,"silentStuck":65,"uncaught":0} (attempt-c5d1486f02)
+stuck-files: 14 cases of 1037, sum {"threw":5794,"waits":0,"silent":65,"before":65,"waitsStuck":604,"silentStuck":65,"uncaught":0} (attempt-c5d1486f02)
+
+## stands.mjs stuck-replica, main 30df356868, the base of the attempt: first of 3 runs, then the sums of all
+replica  chmod         1 {"threw":280,"waits":0,"silent":74,"before":42,"waitsStuck":8,"silentStuck":74,"uncaught":0}
+replica  chmod       200 {"threw":274,"waits":0,"silent":74,"before":0,"waitsStuck":2,"silentStuck":74,"uncaught":0}
+replica  mkdir         1 {"threw":348,"waits":0,"silent":93,"before":0,"waitsStuck":8,"silentStuck":93,"uncaught":0}
+replica  mkdir       200 {"threw":294,"waits":0,"silent":52,"before":0,"waitsStuck":3,"silentStuck":52,"uncaught":0}
+replica  overwrite     1 {"threw":342,"waits":0,"silent":95,"before":0,"waitsStuck":10,"silentStuck":95,"uncaught":0}
+replica  overwrite   200 {"threw":295,"waits":0,"silent":63,"before":0,"waitsStuck":2,"silentStuck":63,"uncaught":0}
+replica  renamedir     1 {"threw":411,"waits":0,"silent":2,"before":0,"waitsStuck":39,"silentStuck":4,"uncaught":0}
+replica  renamedir   200 {"threw":363,"waits":0,"silent":29,"before":0,"waitsStuck":2,"silentStuck":29,"uncaught":0}
+replica  renamefile    1 {"threw":411,"waits":0,"silent":87,"before":34,"waitsStuck":39,"silentStuck":89,"uncaught":0}
+replica  renamefile  200 {"threw":363,"waits":0,"silent":78,"before":0,"waitsStuck":2,"silentStuck":78,"uncaught":0}
+replica  rmfile        1 {"threw":394,"waits":0,"silent":79,"before":27,"waitsStuck":43,"silentStuck":81,"uncaught":0}
+replica  rmfile      200 {"threw":342,"waits":0,"silent":70,"before":0,"waitsStuck":2,"silentStuck":70,"uncaught":0}
+replica  rmtree        1 {"threw":396,"waits":0,"silent":39,"before":0,"waitsStuck":42,"silentStuck":40,"uncaught":0}
+replica  rmtree      200 {"threw":344,"waits":0,"silent":17,"before":0,"waitsStuck":2,"silentStuck":17,"uncaught":0}
+replica  symlink       1 {"threw":442,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink     200 {"threw":274,"waits":0,"silent":38,"before":0,"waitsStuck":2,"silentStuck":38,"uncaught":0}
+replica  utimes        1 {"threw":291,"waits":0,"silent":28,"before":0,"waitsStuck":10,"silentStuck":28,"uncaught":0}
+replica  utimes      200 {"threw":283,"waits":0,"silent":71,"before":0,"waitsStuck":2,"silentStuck":71,"uncaught":0}
+replica  write         1 {"threw":313,"waits":0,"silent":58,"before":0,"waitsStuck":9,"silentStuck":58,"uncaught":0}
+replica  write       200 {"threw":299,"waits":0,"silent":57,"before":0,"waitsStuck":2,"silentStuck":57,"uncaught":0}
+stuck-replica: 20 cases of 1037, sum {"threw":6759,"waits":0,"silent":1104,"before":103,"waitsStuck":229,"silentStuck":1111,"uncaught":0} (main-30df356868)
+stuck-replica: 20 cases of 1037, sum {"threw":6759,"waits":0,"silent":1103,"before":103,"waitsStuck":229,"silentStuck":1111,"uncaught":0} (main-30df356868)
+stuck-replica: 20 cases of 1037, sum {"threw":6765,"waits":0,"silent":1139,"before":112,"waitsStuck":230,"silentStuck":1147,"uncaught":0} (main-30df356868)
+
+## stands.mjs stuck-replica, main 2d2a9d4be3: first of 3 runs, then the sums of all
+replica  chmod         1 {"threw":280,"waits":0,"silent":74,"before":42,"waitsStuck":8,"silentStuck":74,"uncaught":0}
+replica  chmod       200 {"threw":276,"waits":0,"silent":74,"before":0,"waitsStuck":4,"silentStuck":74,"uncaught":0}
+replica  mkdir         1 {"threw":357,"waits":0,"silent":91,"before":9,"waitsStuck":9,"silentStuck":91,"uncaught":0}
+replica  mkdir       200 {"threw":297,"waits":0,"silent":56,"before":15,"waitsStuck":1,"silentStuck":56,"uncaught":0}
+replica  overwrite     1 {"threw":342,"waits":0,"silent":112,"before":0,"waitsStuck":10,"silentStuck":112,"uncaught":0}
+replica  overwrite   200 {"threw":295,"waits":0,"silent":63,"before":0,"waitsStuck":2,"silentStuck":63,"uncaught":0}
+replica  renamedir     1 {"threw":383,"waits":0,"silent":20,"before":0,"waitsStuck":49,"silentStuck":22,"uncaught":0}
+replica  renamedir   200 {"threw":325,"waits":0,"silent":11,"before":0,"waitsStuck":2,"silentStuck":11,"uncaught":0}
+replica  renamefile    1 {"threw":383,"waits":0,"silent":20,"before":0,"waitsStuck":49,"silentStuck":22,"uncaught":0}
+replica  renamefile  200 {"threw":325,"waits":0,"silent":11,"before":0,"waitsStuck":2,"silentStuck":11,"uncaught":0}
+replica  rmfile        1 {"threw":393,"waits":0,"silent":47,"before":0,"waitsStuck":45,"silentStuck":48,"uncaught":0}
+replica  rmfile      200 {"threw":338,"waits":0,"silent":36,"before":0,"waitsStuck":2,"silentStuck":36,"uncaught":0}
+replica  rmtree        1 {"threw":395,"waits":0,"silent":8,"before":0,"waitsStuck":45,"silentStuck":9,"uncaught":0}
+replica  rmtree      200 {"threw":351,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink       1 {"threw":442,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink     200 {"threw":273,"waits":0,"silent":38,"before":17,"waitsStuck":3,"silentStuck":38,"uncaught":0}
+replica  utimes        1 {"threw":291,"waits":0,"silent":28,"before":0,"waitsStuck":10,"silentStuck":28,"uncaught":0}
+replica  utimes      200 {"threw":283,"waits":0,"silent":71,"before":0,"waitsStuck":2,"silentStuck":71,"uncaught":0}
+replica  write         1 {"threw":310,"waits":0,"silent":41,"before":2,"waitsStuck":10,"silentStuck":41,"uncaught":0}
+replica  write       200 {"threw":296,"waits":0,"silent":44,"before":2,"waitsStuck":1,"silentStuck":44,"uncaught":0}
+stuck-replica: 20 cases of 1037, sum {"threw":6635,"waits":0,"silent":845,"before":87,"waitsStuck":254,"silentStuck":851,"uncaught":0} (main-2d2a9d4be3)
+stuck-replica: 20 cases of 1037, sum {"threw":6639,"waits":0,"silent":844,"before":86,"waitsStuck":258,"silentStuck":850,"uncaught":0} (main-2d2a9d4be3)
+stuck-replica: 20 cases of 1037, sum {"threw":6632,"waits":0,"silent":845,"before":87,"waitsStuck":250,"silentStuck":851,"uncaught":0} (main-2d2a9d4be3)
+
+## stands.mjs stuck-replica, attempt c5d1486f02: first of 3 runs, then the sums of all
+replica  chmod         1 {"threw":295,"waits":0,"silent":46,"before":46,"waitsStuck":8,"silentStuck":46,"uncaught":0}
+replica  chmod       200 {"threw":313,"waits":0,"silent":0,"before":0,"waitsStuck":26,"silentStuck":0,"uncaught":0}
+replica  mkdir         1 {"threw":348,"waits":0,"silent":0,"before":0,"waitsStuck":6,"silentStuck":0,"uncaught":0}
+replica  mkdir       200 {"threw":332,"waits":0,"silent":4,"before":4,"waitsStuck":24,"silentStuck":4,"uncaught":0}
+replica  overwrite     1 {"threw":351,"waits":0,"silent":0,"before":0,"waitsStuck":5,"silentStuck":0,"uncaught":0}
+replica  overwrite   200 {"threw":332,"waits":0,"silent":0,"before":0,"waitsStuck":24,"silentStuck":0,"uncaught":0}
+replica  renamedir     1 {"threw":433,"waits":0,"silent":0,"before":0,"waitsStuck":59,"silentStuck":0,"uncaught":0}
+replica  renamedir   200 {"threw":385,"waits":0,"silent":0,"before":0,"waitsStuck":22,"silentStuck":0,"uncaught":0}
+replica  renamefile    1 {"threw":433,"waits":0,"silent":34,"before":34,"waitsStuck":59,"silentStuck":34,"uncaught":0}
+replica  renamefile  200 {"threw":385,"waits":0,"silent":0,"before":0,"waitsStuck":22,"silentStuck":0,"uncaught":0}
+replica  rmfile        1 {"threw":414,"waits":0,"silent":27,"before":27,"waitsStuck":61,"silentStuck":27,"uncaught":0}
+replica  rmfile      200 {"threw":366,"waits":0,"silent":0,"before":0,"waitsStuck":24,"silentStuck":0,"uncaught":0}
+replica  rmtree        1 {"threw":416,"waits":0,"silent":0,"before":0,"waitsStuck":60,"silentStuck":0,"uncaught":0}
+replica  rmtree      200 {"threw":368,"waits":0,"silent":0,"before":0,"waitsStuck":24,"silentStuck":0,"uncaught":0}
+replica  symlink       1 {"threw":442,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink     200 {"threw":313,"waits":0,"silent":0,"before":0,"waitsStuck":26,"silentStuck":0,"uncaught":0}
+replica  utimes        1 {"threw":304,"waits":0,"silent":0,"before":0,"waitsStuck":7,"silentStuck":0,"uncaught":0}
+replica  utimes      200 {"threw":323,"waits":0,"silent":0,"before":0,"waitsStuck":26,"silentStuck":0,"uncaught":0}
+replica  write         1 {"threw":327,"waits":0,"silent":0,"before":0,"waitsStuck":8,"silentStuck":0,"uncaught":0}
+replica  write       200 {"threw":338,"waits":0,"silent":0,"before":0,"waitsStuck":25,"silentStuck":0,"uncaught":0}
+stuck-replica: 20 cases of 1037, sum {"threw":7218,"waits":0,"silent":111,"before":111,"waitsStuck":516,"silentStuck":111,"uncaught":0} (attempt-c5d1486f02)
+stuck-replica: 20 cases of 1037, sum {"threw":7215,"waits":0,"silent":107,"before":107,"waitsStuck":519,"silentStuck":107,"uncaught":0} (attempt-c5d1486f02)
+stuck-replica: 20 cases of 1037, sum {"threw":7216,"waits":0,"silent":106,"before":106,"waitsStuck":520,"silentStuck":106,"uncaught":0} (attempt-c5d1486f02)
+
+## the other stands
+### main 30df356868, the base of the attempt: released-by-another-call.mjs
+0 of 748: a clean flush() for a write not saved; 123 threw in the report (main-30df356868)
+### main 30df356868, the base of the attempt: patched-then.mjs
+files: 2 calls of the program's then; returned; flush(): 0 failures 
+replica: 0 calls of the program's then; returned; flush(): 0 failures 
+main-30df356868
+### main 30df356868, the base of the attempt: rm-root.mjs
+files {"threw":364,"silentAtOnce":87,"namedInPart":0,"silentAfterTheNextWrite":87,"waits":33}
+replica {"threw":254,"silentAtOnce":45,"namedInPart":0,"silentAfterTheNextWrite":45,"waits":0}
+main-30df356868
+### main 2d2a9d4be3: released-by-another-call.mjs
+0 of 748: a clean flush() for a write not saved; 123 threw in the report (main-2d2a9d4be3)
+### main 2d2a9d4be3: patched-then.mjs
+files: 2 calls of the program's then; returned; flush(): 0 failures
+replica: 0 calls of the program's then; returned; flush(): 0 failures
+main-2d2a9d4be3
+### main 2d2a9d4be3: rm-root.mjs
+files {"threw":361,"silentAtOnce":40,"namedInPart":0,"silentAfterTheNextWrite":40,"waits":32}
+replica {"threw":254,"silentAtOnce":0,"namedInPart":0,"silentAfterTheNextWrite":0,"waits":0}
+main-2d2a9d4be3
+### main 2d2a9d4be3: stands.mjs ordinary replica mkdir,chmod 1
+{"state":"ordinary","layout":"replica","name":"mkdir","warm":1,"threw":451,"waits":0,"silent":102,"before":9,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+{"state":"ordinary","layout":"replica","name":"chmod","warm":1,"threw":299,"waits":0,"silent":49,"before":41,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+### main 2d2a9d4be3: stands.mjs ordinary replica mkdir,chmod 1
+{"state":"ordinary","layout":"replica","name":"mkdir","warm":1,"threw":451,"waits":0,"silent":102,"before":9,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+{"state":"ordinary","layout":"replica","name":"chmod","warm":1,"threw":299,"waits":0,"silent":49,"before":41,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+### main 2d2a9d4be3: stands.mjs ordinary replica mkdir,chmod 1
+{"state":"ordinary","layout":"replica","name":"mkdir","warm":1,"threw":451,"waits":0,"silent":102,"before":9,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+{"state":"ordinary","layout":"replica","name":"chmod","warm":1,"threw":299,"waits":0,"silent":49,"before":41,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+### attempt at aacc93c0b1: released-by-another-call.mjs
+29 of 748: a clean flush() for a write not saved; 160 threw in the report (attempt-aacc93c0b1)
+### attempt at aacc93c0b1: patched-then.mjs
+files: 738 calls of the program's then; threw RangeError; flush(): 1 failures /
+replica: 738 calls of the program's then; threw RangeError; flush(): 1 failures /
+attempt-aacc93c0b1
+### attempt at aacc93c0b1: rm-root.mjs
+files {"threw":365,"silentAtOnce":1,"namedInPart":120,"silentAfterTheNextWrite":1,"waits":0}
+replica {"threw":267,"silentAtOnce":0,"namedInPart":58,"silentAfterTheNextWrite":58,"waits":0}
+attempt-aacc93c0b1
+### attempt at aacc93c0b1: stands.mjs ordinary replica mkdir,chmod 1
+{"state":"ordinary","layout":"replica","name":"mkdir","warm":1,"threw":434,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+{"state":"ordinary","layout":"replica","name":"chmod","warm":1,"threw":314,"waits":0,"silent":43,"before":43,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+### attempt at aacc93c0b1: stands.mjs ordinary replica mkdir,chmod 1
+{"state":"ordinary","layout":"replica","name":"mkdir","warm":1,"threw":435,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+{"state":"ordinary","layout":"replica","name":"chmod","warm":1,"threw":314,"waits":0,"silent":44,"before":44,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+### attempt at aacc93c0b1: stands.mjs ordinary replica mkdir,chmod 1
+{"state":"ordinary","layout":"replica","name":"mkdir","warm":1,"threw":437,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+{"state":"ordinary","layout":"replica","name":"chmod","warm":1,"threw":314,"waits":0,"silent":43,"before":43,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+### attempt c5d1486f02: released-by-another-call.mjs
+0 of 748: a clean flush() for a write not saved; 142 threw in the report (attempt-c5d1486f02)
+### attempt c5d1486f02: patched-then.mjs
+files: 738 calls of the program's then; threw RangeError; flush(): 1 failures /
+replica: 738 calls of the program's then; threw RangeError; flush(): 1 failures /
+attempt-c5d1486f02
+### attempt c5d1486f02: rm-root.mjs
+files {"threw":365,"silentAtOnce":0,"namedInPart":121,"silentAfterTheNextWrite":0,"waits":0}
+replica {"threw":267,"silentAtOnce":0,"namedInPart":58,"silentAfterTheNextWrite":58,"waits":0}
+attempt-c5d1486f02
+### attempt c5d1486f02: stands.mjs ordinary replica mkdir,chmod 1
+{"state":"ordinary","layout":"replica","name":"mkdir","warm":1,"threw":435,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+{"state":"ordinary","layout":"replica","name":"chmod","warm":1,"threw":314,"waits":0,"silent":43,"before":43,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+### attempt c5d1486f02: stands.mjs ordinary replica mkdir,chmod 1
+{"state":"ordinary","layout":"replica","name":"mkdir","warm":1,"threw":434,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+{"state":"ordinary","layout":"replica","name":"chmod","warm":1,"threw":314,"waits":0,"silent":43,"before":43,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+### attempt c5d1486f02: stands.mjs ordinary replica mkdir,chmod 1
+{"state":"ordinary","layout":"replica","name":"mkdir","warm":1,"threw":435,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+{"state":"ordinary","layout":"replica","name":"chmod","warm":1,"threw":314,"waits":0,"silent":43,"before":43,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+### attempt, last variant 776c3aa9c2: released-by-another-call.mjs
+0 of 748: a clean flush() for a write not saved; 142 threw in the report (attempt-776c3aa9c2)
+### attempt, last variant 776c3aa9c2: patched-then.mjs
+files: 2 calls of the program's then; returned; flush(): 0 failures
+replica: 0 calls of the program's then; returned; flush(): 0 failures
+attempt-776c3aa9c2
+### attempt, last variant 776c3aa9c2: rm-root.mjs
+files {"threw":365,"silentAtOnce":0,"namedInPart":121,"silentAfterTheNextWrite":0,"waits":0}
+replica {"threw":267,"silentAtOnce":0,"namedInPart":58,"silentAfterTheNextWrite":58,"waits":0}
+attempt-776c3aa9c2
+### attempt, last variant 776c3aa9c2: stands.mjs ordinary replica mkdir,chmod 1
+{"state":"ordinary","layout":"replica","name":"mkdir","warm":1,"threw":439,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+{"state":"ordinary","layout":"replica","name":"chmod","warm":1,"threw":314,"waits":0,"silent":43,"before":43,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+### attempt, last variant 776c3aa9c2: stands.mjs ordinary replica mkdir,chmod 1
+{"state":"ordinary","layout":"replica","name":"mkdir","warm":1,"threw":439,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+{"state":"ordinary","layout":"replica","name":"chmod","warm":1,"threw":314,"waits":0,"silent":43,"before":43,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+### attempt, last variant 776c3aa9c2: stands.mjs ordinary replica mkdir,chmod 1
+{"state":"ordinary","layout":"replica","name":"mkdir","warm":1,"threw":439,"waits":0,"silent":0,"before":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+{"state":"ordinary","layout":"replica","name":"chmod","warm":1,"threw":314,"waits":0,"silent":43,"before":43,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+
+## drain-stops.mjs, two runs each: main 2d2a9d4be3, main 30df356868, attempt c5d1486f02
+532 frames: writeFileSync('/x') throws RangeError; /x readable: true
+flush(): resolves, 0 failures
+fence(): rejects with RangeError
+writeFileSync('/later'), flush(): not settled in 1 500 ms
+opened again: / /x
+unhandled: RangeError: Maximum call stack size exceeded | TypeError: op.settleOp is not a function (main-now)
+
+532 frames: writeFileSync('/x') throws RangeError; /x readable: true
+flush(): resolves, 0 failures
+fence(): rejects with RangeError
+writeFileSync('/later'), flush(): not settled in 1 500 ms
+opened again: / /x
+unhandled: RangeError: Maximum call stack size exceeded | TypeError: op.settleOp is not a function (main-now)
+
+532 frames: writeFileSync('/x') throws RangeError; /x readable: true
+flush(): resolves, 0 failures
+fence(): rejects with RangeError
+writeFileSync('/later'), flush(): not settled in 1 500 ms
+opened again: / /x
+unhandled: RangeError: Maximum call stack size exceeded | TypeError: op.settleOp is not a function (main)
+
+532 frames: writeFileSync('/x') throws RangeError; /x readable: true
+flush(): resolves, 0 failures
+fence(): rejects with RangeError
+writeFileSync('/later'), flush(): not settled in 1 500 ms
+opened again: / /x
+unhandled: RangeError: Maximum call stack size exceeded | TypeError: op.settleOp is not a function (main)
+
+no such op up to 536 frames
+unhandled:  (h8)
+
+no such op up to 536 frames
+unhandled:  (h8)
+
+
+## built-ins.mjs, BASE = main 30df356868; HEALTHY=1: the disk refuses nothing
+### main 30df356868, the base of the attempt: built-ins.mjs files 200 HEALTHY=
+files: 200 of 200 programs say the same on both; main-30df356868 -> main-30df356868
+### attempt c5d1486f02: built-ins.mjs files 200 HEALTHY=
+files: 200 of 200 programs say the same on both; main-30df356868 -> attempt-c5d1486f02
+  in  Promise.prototype.catch: 562 -> 3262
+  in  Promise.prototype.then: 11910 -> 14610
+  out Array.prototype.Symbol(Symbol.iterator): 8904 -> 10754
+  out Array.prototype.at: 0 -> 142
+  out Array.prototype.map: 1022 -> 1701
+  out Promise.prototype.catch: 325 -> 391
+  out Promise.prototype.then: 3339 -> 3405
+  out WeakSet.prototype.add: 0 -> 679
+  out WeakSet.prototype.has: 0 -> 1358
+### attempt, last variant 776c3aa9c2: built-ins.mjs files 200 HEALTHY=
+files: 200 of 200 programs say the same on both; main-30df356868 -> attempt-776c3aa9c2
+  out Array.prototype.Symbol(Symbol.iterator): 8904 -> 10754
+  out Array.prototype.at: 0 -> 142
+  out Array.prototype.map: 1022 -> 1701
+  out WeakSet.prototype.add: 0 -> 679
+  out WeakSet.prototype.has: 0 -> 1358
+### main 30df356868, the base of the attempt: built-ins.mjs files 200 HEALTHY=1
+files: 200 of 200 programs say the same on both; main-30df356868 -> main-30df356868
+### attempt c5d1486f02: built-ins.mjs files 200 HEALTHY=1
+files: 200 of 200 programs say the same on both; main-30df356868 -> attempt-c5d1486f02
+  in  Promise.prototype.catch: 560 -> 3260
+  in  Promise.prototype.then: 11917 -> 14617
+  out Promise.prototype.catch: 404 -> 470
+  out Promise.prototype.then: 3416 -> 3482
+### attempt, last variant 776c3aa9c2: built-ins.mjs files 200 HEALTHY=1
+files: 200 of 200 programs say the same on both; main-30df356868 -> attempt-776c3aa9c2
+### main 30df356868, the base of the attempt: built-ins.mjs replica 200 HEALTHY=
+replica: 200 of 200 programs say the same on both; main-30df356868 -> main-30df356868
+### attempt c5d1486f02: built-ins.mjs replica 200 HEALTHY=
+replica: 200 of 200 programs say the same on both; main-30df356868 -> attempt-c5d1486f02
+  in  Array.prototype.Symbol(Symbol.iterator): 26103 -> 26989
+  in  Array.prototype.at: 617 -> 0
+  in  Array.prototype.push: 9155 -> 9203
+  in  Map.prototype.get: 46975 -> 47500
+  in  Promise.prototype.catch: 87 -> 3221
+  in  Promise.prototype.then: 9662 -> 12796
+  in  Set.prototype.Symbol(Symbol.iterator): 3750 -> 4483
+  in  Set.prototype.add: 11634 -> 11682
+  out Array.prototype.Symbol(Symbol.iterator): 26897 -> 27181
+  out Array.prototype.at: 409 -> 496
+  out Array.prototype.map: 7866 -> 8114
+  out Array.prototype.push: 17584 -> 17600
+  out Map.prototype.get: 21015 -> 21187
+  out Math.max: 1164 -> 1647
+  out Promise.prototype.catch: 193 -> 301
+  out Promise.prototype.then: 4082 -> 4190
+  out Set.prototype.Symbol(Symbol.iterator): 6892 -> 7345
+  out Set.prototype.add: 7560 -> 7576
+  out WeakSet.prototype.add: 0 -> 248
+  out WeakSet.prototype.has: 0 -> 496
+### attempt, last variant 776c3aa9c2: built-ins.mjs replica 200 HEALTHY=
+replica: 200 of 200 programs say the same on both; main-30df356868 -> attempt-776c3aa9c2
+  in  Array.prototype.Symbol(Symbol.iterator): 26103 -> 26989
+  in  Array.prototype.at: 617 -> 0
+  in  Array.prototype.push: 9155 -> 9203
+  in  Map.prototype.get: 46975 -> 47500
+  in  Set.prototype.Symbol(Symbol.iterator): 3750 -> 4483
+  in  Set.prototype.add: 11634 -> 11682
+  out Array.prototype.Symbol(Symbol.iterator): 26897 -> 27181
+  out Array.prototype.at: 409 -> 496
+  out Array.prototype.map: 7866 -> 8114
+  out Array.prototype.push: 17584 -> 17600
+  out Map.prototype.get: 21015 -> 21187
+  out Math.max: 1164 -> 1647
+  out Set.prototype.Symbol(Symbol.iterator): 6892 -> 7345
+  out Set.prototype.add: 7560 -> 7576
+  out WeakSet.prototype.add: 0 -> 248
+  out WeakSet.prototype.has: 0 -> 496
+### main 30df356868, the base of the attempt: built-ins.mjs replica 200 HEALTHY=1
+replica: 200 of 200 programs say the same on both; main-30df356868 -> main-30df356868
+### attempt c5d1486f02: built-ins.mjs replica 200 HEALTHY=1
+replica: 200 of 200 programs say the same on both; main-30df356868 -> attempt-c5d1486f02
+  in  Array.prototype.Symbol(Symbol.iterator): 24072 -> 24693
+  in  Array.prototype.at: 608 -> 0
+  in  Array.prototype.push: 8631 -> 8655
+  in  Map.prototype.get: 44417 -> 44775
+  in  Promise.prototype.catch: 27 -> 3159
+  in  Promise.prototype.then: 9179 -> 12311
+  in  Set.prototype.Symbol(Symbol.iterator): 3705 -> 4384
+  in  Set.prototype.add: 9453 -> 9477
+  out Array.prototype.Symbol(Symbol.iterator): 26399 -> 26692
+  out Array.prototype.at: 443 -> 0
+  out Array.prototype.push: 15868 -> 15880
+  out Map.prototype.get: 19461 -> 19630
+  out Promise.prototype.catch: 173 -> 285
+  out Promise.prototype.then: 4131 -> 4243
+  out Set.prototype.Symbol(Symbol.iterator): 7109 -> 7585
+  out Set.prototype.add: 7387 -> 7399
+### attempt, last variant 776c3aa9c2: built-ins.mjs replica 200 HEALTHY=1
+replica: 200 of 200 programs say the same on both; main-30df356868 -> attempt-776c3aa9c2
+  in  Array.prototype.Symbol(Symbol.iterator): 24072 -> 24693
+  in  Array.prototype.at: 608 -> 0
+  in  Array.prototype.push: 8631 -> 8655
+  in  Map.prototype.get: 44417 -> 44775
+  in  Set.prototype.Symbol(Symbol.iterator): 3705 -> 4384
+  in  Set.prototype.add: 9453 -> 9477
+  out Array.prototype.Symbol(Symbol.iterator): 26399 -> 26692
+  out Array.prototype.at: 443 -> 0
+  out Array.prototype.push: 15868 -> 15880
+  out Map.prototype.get: 19461 -> 19630
+  out Set.prototype.Symbol(Symbol.iterator): 7109 -> 7585
+  out Set.prototype.add: 7387 -> 7399
