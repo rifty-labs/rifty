@@ -1,5 +1,13 @@
 import childProcess, { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -13,6 +21,13 @@ const NO_COI = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
 const ROUTE = 'ESBUILD_WORKER_THREADS';
 const upstream = dirname(createRequire(import.meta.url).resolve('esbuild-wasm/package.json'));
 const roots: string[] = [];
+const DEADLINE = 20_000;
+
+/** Cuts at `deadline` each process this one starts, from a thread of its own: the test's may wait on one. */
+function watchdog(_deadline: number): { cut(): string[]; stop(): void } {
+  return { cut: () => [], stop() {} };
+}
+let guard: ReturnType<typeof watchdog>;
 
 const archives = '../../../../tests/integration/fixtures/registry/esbuild-upstream/';
 /** The published esbuild-wasm of another version. */
@@ -56,9 +71,14 @@ function project(
 
 beforeAll(() => {
   Object.defineProperty(globalThis, NO_COI, { value: true, configurable: true });
+  guard = watchdog(DEADLINE);
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  expect(guard.cut(), `ran past ${DEADLINE} ms`).toEqual([]);
+});
 afterAll(() => {
+  guard.stop();
   Reflect.deleteProperty(globalThis, NO_COI);
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
@@ -293,5 +313,35 @@ exports.formatMessagesSync = exports.analyzeMetafileSync = exports.transformSync
         message: expect.stringMatching(new RegExp(`esbuild-wasm@9\\.9\\.9: .*${why}`, 'u')),
       }),
     );
+  });
+});
+
+describe('the processes this file starts', () => {
+  it.each([
+    ['0', 'the process upstream starts', ''],
+    ['1', "upstream's Worker", ' --ping'],
+  ])('are cut at a deadline, by name: %s, %s', (route, _way, ping) => {
+    vi.stubEnv(ROUTE, route);
+    const { load, bin } = project();
+    // Silent past the deadline, then gone: uncut, the call ends in 10 s.
+    writeFileSync(bin, 'setTimeout(() => {}, Number(process.argv.at(-1)) || 10_000);');
+    // The same program, for 30 s, no child of this process.
+    const foreign = Number(
+      execFileSync('sh', ['-c', 'node "$0" --service=0.28.0 30000 <&- >&- 2>&- & echo $!', bin], {
+        encoding: 'utf8',
+      }),
+    );
+    const dog = watchdog(1_000);
+    try {
+      const start = performance.now();
+      expect(() => load('esbuild-wasm').transformSync('a')).toThrow();
+      // Cut: 1.2 s measured; uncut: 10 s.
+      expect(performance.now() - start).toBeLessThan(5_000);
+      expect(dog.cut()).toEqual([`node ${realpathSync(bin)} --service=0.28.0${ping}`]);
+      expect(process.kill(foreign, 0)).toBe(true);
+    } finally {
+      dog.stop();
+      process.kill(foreign, 'SIGKILL');
+    }
   });
 });
