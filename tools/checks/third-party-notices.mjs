@@ -157,8 +157,7 @@ export function copyleftTags(text) {
 
 /**
  * Split at `separator` outside brackets; null if unbalanced. No string lexing: esbuild's helpers hold
- * no bracket in a string, so the first statement after them starts its own part. Unseen: code between
- * two `var __x` strings that hold a bracket pair.
+ * no bracket in a string, so the first statement after them starts its own part.
  */
 function split(code, separator) {
   const out = [];
@@ -179,6 +178,7 @@ function split(code, separator) {
 /**
  * What a file with no input may be: re-exports of other files, esbuild's own helpers — top-level
  * `var __x = …;`, or several merged by minifySyntax. Any other statement or name, or unbalanced text, is code.
+ * TODO(backlog: toolchain-build/notices-gate-code-inside-helper-form-unseen): code in that form passes.
  */
 function hasCode(js) {
   const code = js
