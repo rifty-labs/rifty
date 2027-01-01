@@ -78,25 +78,32 @@ const told = async (bodies: readonly Uint8Array[]) => {
 
 const expected = DD_TRACE_RUNS.find(([line]) => line === 'node sent.cjs')?.[1].split('\n')[1];
 
-it.each([
-  ['one upload', [ONE]],
-  ['two uploads', ONE.map((chunk) => [chunk])],
-])('one full trace id of both spans, %s: the line the specs expect', async (_, bodies) => {
+const SPLIT = chunks(tid(TID), tid(TID.replace('7', '8')));
+const bothWays = (trace: typeof ONE) => [
+  { put: 'one upload', bodies: [trace] },
+  { put: 'two uploads', bodies: trace.map((chunk) => [chunk]) },
+];
+
+it.each(bothWays(ONE))('one full trace id, $put: the line the specs expect', async ({ bodies }) => {
   expect(await told(bodies.map((body) => packr.pack(body)))).toBe(expected);
 });
 
-it('the same lower half, another upper: two traces', async () => {
-  const split = chunks(tid(TID), tid(TID.replace('7', '8')));
-  expect(await told([packr.pack(split)])).toBe(
-    'PUT /v0.4/traces nodejs GET /hello web.request http.request 2',
-  );
-});
+it.each(bothWays(SPLIT))(
+  'the same lower half, another upper, $put: two traces',
+  async ({ bodies }) => {
+    expect(await told(bodies.map((body) => packr.pack(body)))).toBe(
+      'PUT /v0.4/traces nodejs GET /hello web.request http.request 2',
+    );
+  },
+);
 
 it.each([
-  ['lost', {}],
-  ['not 16 hex digits', tid('zz')],
-])('the upper half %s in every chunk: named, not counted', async (_, upper) => {
-  expect(await told([packr.pack(chunks(upper, upper))])).toMatch(
+  ['lost in both chunks', {}, {}],
+  ['lost in one chunk', tid(TID), {}],
+  ['not hex', tid('z'.repeat(16)), tid('z'.repeat(16))],
+  ['cut to 8 digits', tid(TID.slice(0, 8)), tid(TID.slice(0, 8))],
+])('the upper half %s: named, not counted', async (_, server, client) => {
+  expect(await told([packr.pack(chunks(server, client))])).toMatch(
     /^PUT \/v0\.4\/traces undecodable: _dd\.p\.tid /u,
   );
 });
