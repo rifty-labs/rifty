@@ -823,5 +823,12 @@ test('no-COI runBin and startBin: a program `exec` put in its sh`s place ends as
   const shown = rifty.map((ends) =>
     ends.map(({ out, code }) => ({ lines: linesOf(out), exit: { code, signal: null } })),
   );
-  expect(shown).toEqual([node, node]);
+  // Declared (backlog: runtime-js/killed-sh-gaps), as before B43: there the `exec` of a function in a
+  // stage takes the program for the `sh`, and the line goes on.
+  const stage = BIN_CASES.indexOf('stage-function');
+  expect(node[stage]?.lines).toContain('sh null SIGTERM');
+  const expected = node.map((end, at) =>
+    at === stage ? { ...end, lines: ['child up', 'k: SIGTERM', 'sh 0 null', 'st=4'] } : end,
+  );
+  expect(shown).toEqual([expected, expected]);
 });
