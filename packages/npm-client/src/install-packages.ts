@@ -362,7 +362,8 @@ export async function installPackages(
   const substitutions: AppliedShadowSubstitution[] = [];
   const ownTwins = new Set<string>();
   const isOwnTwin = (node: ArboristNode) => {
-    const isTwinOf = ({ from }: ArboristEdge) => twins.get(from.location)?.[node.name] !== undefined;
+    const isTwinOf = ({ from }: ArboristEdge) =>
+      twins.get(from.location)?.[node.name] !== undefined;
     const edges = [...node.edgesIn];
     return (
       edges.some(isTwinOf) &&
