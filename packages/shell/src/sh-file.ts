@@ -70,7 +70,7 @@ export async function runFile(
   args: string[],
   ctx: CommandContext,
   externalNpx: boolean,
-  /** `name`: the bash process (`$0`) that starts it; `exec`: by its `exec`. */
+  /** `name`: the bash (`$0`; a terminal's too) that starts it; `exec`: by its `exec`. */
   diagnostic?: { where: string; name?: string; exec?: boolean },
 ): Promise<ShellCommandResult> {
   const { path } = file;
@@ -120,8 +120,9 @@ export async function runFile(
       ctx.stderr.write(envMissMessage(started.program, started.denied));
       return started.denied ? 126 : 127;
     case 'no-interpreter':
-      if (diagnostic?.name !== undefined && !cmd.includes('/')) {
-        // bash at a PATH hit: what it reads, without the line; the file found, by `exec` in full.
+      if (diagnostic?.name !== undefined) {
+        // bash (a prompt's too, without `bash: `): what it reads, without the line; the file as named,
+        // by `exec` in full.
         const reader = diagnostic.where.replace(/line \d+: $/u, '');
         const { spelled } = file;
         const full = diagnostic.exec && !spelled.startsWith('/');
@@ -132,9 +133,8 @@ export async function runFile(
         return 126;
       }
       if (started.interpreter.endsWith('\r')) {
-        const prefix = diagnostic?.name ? `${diagnostic.name}: ` : '';
         ctx.stderr.write(
-          `${prefix}${cmd}: ${started.interpreter.slice(0, -1)}^M: bad interpreter: No such file or directory\n`,
+          `${cmd}: ${started.interpreter.slice(0, -1)}^M: bad interpreter: No such file or directory\n`,
         );
         return 126;
       }

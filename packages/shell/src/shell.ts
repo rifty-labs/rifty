@@ -769,7 +769,7 @@ export class Shell {
       );
     }
     // A VFS program is a handler as any (SIGINT, redirects); its path is a normalized absolute.
-    const diagnostic = { where: call.where, name: this.bashStart ? this.name : undefined, exec };
+    const diagnostic = { where: call.where, name: this.bash ? this.name : undefined, exec };
     return (args, ctx) => this.runFile(cmd, found, args, ctx, diagnostic);
   }
 
