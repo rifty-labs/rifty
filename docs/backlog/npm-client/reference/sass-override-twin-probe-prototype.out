@@ -56,6 +56,13 @@ F8 intermediate key: {"dependencies":{"sass-embedded":"1.100.0"},"overrides":{"s
   rifty no-coi: npm install ok, lock sass=1.99.0 sass-embedded/sass=1.100.0, require MODULE_NOT_FOUND; host npm ci on that lock ok
   rifty no-coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=1.99.0 sass-embedded/sass=1.100.0), require MODULE_NOT_FOUND; npm ci ok
 
+F8b top-level pin + intermediate key: {"dependencies":{"sass-embedded":"1.100.0"},"overrides":{"sass":"1.99.0","sass-embedded":{"sass-embedded-all-unknown":{"sass":"1.99.0"},"sass-embedded-unknown-all":{"sass":"1.99.0"}}}}
+  npm: install ok, lock sass=1.99.0; npm ci ok; require MODULE_NOT_FOUND
+  rifty coi: npm install ok, lock sass=1.99.0 sass-embedded/sass=1.100.0, require MODULE_NOT_FOUND; host npm ci on that lock ok
+  rifty coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=1.99.0 sass-embedded/sass=1.100.0), require MODULE_NOT_FOUND; npm ci ok
+  rifty no-coi: npm install ok, lock sass=1.99.0 sass-embedded/sass=1.100.0, require MODULE_NOT_FOUND; host npm ci on that lock ok
+  rifty no-coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=1.99.0 sass-embedded/sass=1.100.0), require MODULE_NOT_FOUND; npm ci ok
+
 F9 nested pin, sass-embedded through a dependency: {"dependencies":{"asks-sass-embedded":"1.0.0"},"overrides":{"sass-embedded":{"sass":"1.99.0"}}}
   npm: install ok, lock sass=1.99.0; npm ci ok; require MODULE_NOT_FOUND
   rifty coi: npm install ok, lock sass=1.99.0 sass-embedded/sass=1.100.0, require MODULE_NOT_FOUND; host npm ci on that lock ok
@@ -91,6 +98,27 @@ F12b alias sass → sass-embedded, dependencies: {"dependencies":{"sass-embedded
   rifty no-coi: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock -, require MODULE_NOT_FOUND; host npm ci on that lock -
   rifty no-coi: over npm's lock: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock unchanged, require MODULE_NOT_FOUND; npm ci exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted)
 
+F12c alias under the intermediate keys: {"devDependencies":{"sass-embedded":"1.100.0"},"overrides":{"sass-embedded":{"sass-embedded-all-unknown":{"sass":"npm:sass-embedded@1.100.0"},"sass-embedded-unknown-all":{"sass":"npm:sass-embedded@1.100.0"}}}}
+  npm: install ok, lock sass=sass-embedded@1.100.0; npm ci ok; require MODULE_NOT_FOUND
+  rifty coi: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock -, require MODULE_NOT_FOUND; host npm ci on that lock -
+  rifty coi: over npm's lock: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock unchanged, require MODULE_NOT_FOUND; npm ci exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted)
+  rifty no-coi: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock -, require MODULE_NOT_FOUND; host npm ci on that lock -
+  rifty no-coi: over npm's lock: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock unchanged, require MODULE_NOT_FOUND; npm ci exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted)
+
+F12d no overrides: alias in dependencies beside sass-embedded: {"dependencies":{"sass-embedded":"1.100.0","sass":"npm:sass-embedded@1.100.0"}}
+  npm: install ok, lock sass=sass-embedded@1.100.0; npm ci ok; require sass-embedded@1.100.0
+  rifty coi: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock -, require MODULE_NOT_FOUND; host npm ci on that lock -
+  rifty coi: over npm's lock: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock unchanged, require MODULE_NOT_FOUND; npm ci exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted)
+  rifty no-coi: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock -, require MODULE_NOT_FOUND; host npm ci on that lock -
+  rifty no-coi: over npm's lock: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock unchanged, require MODULE_NOT_FOUND; npm ci exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted)
+
+F12e no overrides: alias in dependencies alone: {"dependencies":{"sass":"npm:sass-embedded@1.100.0"}}
+  npm: install ok, lock sass=sass-embedded@1.100.0; npm ci ok; require sass-embedded@1.100.0
+  rifty coi: npm install ok, lock sass=sass-embedded@1.100.0, require sass-embedded@1.100.0; host npm ci on that lock ok
+  rifty coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=sass-embedded@1.100.0), require sass-embedded@1.100.0; npm ci ok
+  rifty no-coi: npm install ok, lock sass=sass-embedded@1.100.0, require sass-embedded@1.100.0; host npm ci on that lock ok
+  rifty no-coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=sass-embedded@1.100.0), require sass-embedded@1.100.0; npm ci ok
+
 W1 opensubsonic/opensubsonic.github.io@916f080486: alias, devDependencies, sass-embedded 1.106.1: {"devDependencies":{"sass-embedded":"1.106.1"},"overrides":{"sass":"npm:sass-embedded@1.106.1"}}
   npm: install ok, lock sass=sass-embedded@1.106.1; npm ci ok; require MODULE_NOT_FOUND
   rifty coi: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock -, require MODULE_NOT_FOUND; host npm ci on that lock -
@@ -110,9 +138,9 @@ Output of rifty's `npm install` over npm's lock where it dropped npm's entries o
 F12 coi, npm install over npm's lock, exit 1
 --- stdout
 npm: installing all from package.json…
-npm: + immutable@5.1.5
 npm: + sass@1.100.0
 npm: + sass-embedded-all-unknown@1.100.0
+npm: + immutable@5.1.5
 --- stderr
 npm: install failed: shadow substitution acquisition coordinates drifted
 
@@ -120,9 +148,9 @@ npm: install failed: shadow substitution acquisition coordinates drifted
 F12 no-coi, npm install over npm's lock, exit 1
 --- stdout
 npm: installing all from package.json…
-npm: + immutable@5.1.5
 npm: + sass@1.100.0
 npm: + sass-embedded-all-unknown@1.100.0
+npm: + immutable@5.1.5
 --- stderr
 npm: install failed: shadow substitution acquisition coordinates drifted
 
@@ -147,6 +175,46 @@ npm: + sass-embedded-all-unknown@1.100.0
 npm: install failed: shadow substitution acquisition coordinates drifted
 
 
+F12c coi, npm install over npm's lock, exit 1
+--- stdout
+npm: installing all from package.json…
+npm: + immutable@5.1.5
+npm: + sass@1.100.0
+npm: + sass-embedded-all-unknown@1.100.0
+--- stderr
+npm: install failed: shadow substitution acquisition coordinates drifted
+
+
+F12c no-coi, npm install over npm's lock, exit 1
+--- stdout
+npm: installing all from package.json…
+npm: + immutable@5.1.5
+npm: + sass-embedded-all-unknown@1.100.0
+npm: + sass@1.100.0
+--- stderr
+npm: install failed: shadow substitution acquisition coordinates drifted
+
+
+F12d coi, npm install over npm's lock, exit 1
+--- stdout
+npm: installing all from package.json…
+npm: + immutable@5.1.5
+npm: + sass@1.100.0
+npm: + sass-embedded-all-unknown@1.100.0
+--- stderr
+npm: install failed: shadow substitution acquisition coordinates drifted
+
+
+F12d no-coi, npm install over npm's lock, exit 1
+--- stdout
+npm: installing all from package.json…
+npm: + sass@1.100.0
+npm: + immutable@5.1.5
+npm: + sass-embedded-all-unknown@1.100.0
+--- stderr
+npm: install failed: shadow substitution acquisition coordinates drifted
+
+
 W1 coi, npm install over npm's lock, exit 1
 --- stdout
 npm: installing all from package.json…
@@ -160,8 +228,8 @@ npm: + sass-embedded-all-unknown@1.106.1
 npm: + supports-color@8.1.1
 npm: + sync-child-process@1.1.1
 npm: + sync-message-port@1.2.0
-npm: + tslib@2.9.1
 npm: + varint@6.0.0
+npm: + tslib@2.9.1
 --- stderr
 npm: install failed: shadow substitution acquisition coordinates drifted
 
@@ -179,8 +247,8 @@ npm: + sass-embedded-all-unknown@1.106.1
 npm: + supports-color@8.1.1
 npm: + sync-child-process@1.1.1
 npm: + sync-message-port@1.2.0
-npm: + tslib@2.9.1
 npm: + varint@6.0.0
+npm: + tslib@2.9.1
 --- stderr
 npm: install failed: shadow substitution acquisition coordinates drifted
 
@@ -190,14 +258,14 @@ W2 coi, npm install over npm's lock, exit 1
 npm: installing all from package.json…
 npm: + @bufbuild/protobuf@2.16.0
 npm: + colorjs.io@0.7.1
-npm: + has-flag@4.0.0
 npm: + immutable@5.1.9
+npm: + has-flag@4.0.0
 npm: + rxjs@7.8.2
 npm: + sass@1.105.0
 npm: + sass-embedded-all-unknown@1.105.0
 npm: + supports-color@8.1.1
-npm: + sync-child-process@1.1.0
 npm: + sync-message-port@1.2.0
+npm: + sync-child-process@1.1.0
 npm: + tslib@2.8.1
 npm: + varint@6.0.0
 --- stderr
@@ -215,8 +283,8 @@ npm: + rxjs@7.8.2
 npm: + sass@1.105.0
 npm: + sass-embedded-all-unknown@1.105.0
 npm: + supports-color@8.1.1
-npm: + sync-child-process@1.1.0
 npm: + sync-message-port@1.2.0
+npm: + sync-child-process@1.1.0
 npm: + tslib@2.8.1
 npm: + varint@6.0.0
 --- stderr

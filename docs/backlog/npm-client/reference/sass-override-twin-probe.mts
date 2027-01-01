@@ -3,7 +3,7 @@
 // Metadata of sass-embedded 1.100.0 has its real shape: optional `sass-embedded-all-unknown` (cpu !x64 …) and
 // `sass-embedded-unknown-all` (os !linux …), each depending on `sass`. W1/W2: the sass-embedded subtree of two
 // public projects' committed locks (sass-alias-override-wild-subtrees.json). Tarballs are generated: what
-// `require('sass')` finds is read from node_modules/sass/package.json, not run.
+// `require('sass')` finds is read from node_modules/sass/package.json, not run. F8b, F12c–F12e: added in review.
 // Run from the repo root, TMPDIR set (docs/process/rules/temp-files.md):
 //   node_modules/.bin/tsx docs/backlog/npm-client/reference/sass-override-twin-probe.mts
 // Output of 2027-01-01 on main 821a0b47a4: sass-override-twin-probe.out; with
@@ -134,6 +134,16 @@ const FORMS: Form[] = [
       },
     },
   }),
+  synthetic('F8b', 'top-level pin + intermediate key', {
+    dependencies: SE,
+    overrides: {
+      sass: P,
+      'sass-embedded': {
+        'sass-embedded-all-unknown': { sass: P },
+        'sass-embedded-unknown-all': { sass: P },
+      },
+    },
+  }),
   synthetic('F9', 'nested pin, sass-embedded through a dependency', {
     dependencies: { 'asks-sass-embedded': '1.0.0' },
     overrides: { 'sass-embedded': { sass: P } },
@@ -154,6 +164,19 @@ const FORMS: Form[] = [
     dependencies: SE,
     overrides: { sass: ALIAS },
   }),
+  synthetic('F12c', 'alias under the intermediate keys', {
+    devDependencies: SE,
+    overrides: {
+      'sass-embedded': {
+        'sass-embedded-all-unknown': { sass: ALIAS },
+        'sass-embedded-unknown-all': { sass: ALIAS },
+      },
+    },
+  }),
+  synthetic('F12d', 'no overrides: alias in dependencies beside sass-embedded', {
+    dependencies: { ...SE, sass: ALIAS },
+  }),
+  synthetic('F12e', 'no overrides: alias in dependencies alone', { dependencies: { sass: ALIAS } }),
   ...wild.projects.map(
     (project: { id: string; source: string; version: string; packages: Registry }): Form => ({
       id: project.id,
@@ -309,7 +332,7 @@ async function rifty(manifest: string, tier: Tier, lock: string | undefined, com
 const outcome = (run: { exit: number; stderr: string }) =>
   run.exit === 0
     ? 'ok'
-    : `exit ${run.exit} (${run.stderr
+    : `exit ${run.exit} (${/^npm error code EUSAGE$/m.test(run.stderr) ? 'EUSAGE: ' : ''}${run.stderr
         .trim()
         .split('\n')
         .pop()

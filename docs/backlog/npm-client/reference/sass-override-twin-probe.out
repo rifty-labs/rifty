@@ -3,16 +3,16 @@ npm 11.21.3, Node v24.16.0 — sass entries of the lock; require = what require(
 F1 nested pin: {"dependencies":{"sass-embedded":"1.100.0"},"overrides":{"sass-embedded":{"sass":"1.99.0"}}}
   npm: install ok, lock sass=1.99.0; npm ci ok; require MODULE_NOT_FOUND
   rifty coi: npm install ok, lock sass=1.100.0, require sass@1.100.0; host npm ci on that lock exit 1 (Missing: sass@1.99.0 from lock file)
-  rifty coi: over npm's lock: npm install ok, lock rewritten, npm's entries dropped: sass=1.99.0 → sass=1.100.0, require sass@1.100.0; npm ci exit 1 (Invalid: lock file's sass@1.99.0 does not satisfy sass@1.100.0)
+  rifty coi: over npm's lock: npm install ok, lock rewritten, npm's entries dropped: sass=1.99.0 → sass=1.100.0, require sass@1.100.0; npm ci exit 1 (EUSAGE: Invalid: lock file's sass@1.99.0 does not satisfy sass@1.100.0)
   rifty no-coi: npm install ok, lock sass=1.100.0, require sass@1.100.0; host npm ci on that lock exit 1 (Missing: sass@1.99.0 from lock file)
-  rifty no-coi: over npm's lock: npm install ok, lock rewritten, npm's entries dropped: sass=1.99.0 → sass=1.100.0, require sass@1.100.0; npm ci exit 1 (Invalid: lock file's sass@1.99.0 does not satisfy sass@1.100.0)
+  rifty no-coi: over npm's lock: npm install ok, lock rewritten, npm's entries dropped: sass=1.99.0 → sass=1.100.0, require sass@1.100.0; npm ci exit 1 (EUSAGE: Invalid: lock file's sass@1.99.0 does not satisfy sass@1.100.0)
 
 F2 top-level pin: {"dependencies":{"sass-embedded":"1.100.0"},"overrides":{"sass":"1.99.0"}}
   npm: install ok, lock sass=1.99.0; npm ci ok; require MODULE_NOT_FOUND
   rifty coi: npm install ok, lock sass=1.100.0, require sass@1.100.0; host npm ci on that lock exit 1 (Missing: sass@1.99.0 from lock file)
-  rifty coi: over npm's lock: npm install ok, lock rewritten, npm's entries dropped: sass=1.99.0 → sass=1.100.0, require sass@1.100.0; npm ci exit 1 (Invalid: lock file's sass@1.99.0 does not satisfy sass@1.100.0)
+  rifty coi: over npm's lock: npm install ok, lock rewritten, npm's entries dropped: sass=1.99.0 → sass=1.100.0, require sass@1.100.0; npm ci exit 1 (EUSAGE: Invalid: lock file's sass@1.99.0 does not satisfy sass@1.100.0)
   rifty no-coi: npm install ok, lock sass=1.100.0, require sass@1.100.0; host npm ci on that lock exit 1 (Missing: sass@1.99.0 from lock file)
-  rifty no-coi: over npm's lock: npm install ok, lock rewritten, npm's entries dropped: sass=1.99.0 → sass=1.100.0, require sass@1.100.0; npm ci exit 1 (Invalid: lock file's sass@1.99.0 does not satisfy sass@1.100.0)
+  rifty no-coi: over npm's lock: npm install ok, lock rewritten, npm's entries dropped: sass=1.99.0 → sass=1.100.0, require sass@1.100.0; npm ci exit 1 (EUSAGE: Invalid: lock file's sass@1.99.0 does not satisfy sass@1.100.0)
 
 F3 pin under another parent: {"dependencies":{"sass-embedded":"1.100.0","other-parent":"1.0.0"},"overrides":{"other-parent":{"sass":"1.99.0"}}}
   npm: install ok, lock sass=1.99.0 sass-embedded-all-unknown/sass=1.100.0 sass-embedded-unknown-all/sass=1.100.0; npm ci ok; require sass@1.99.0
@@ -24,9 +24,9 @@ F3 pin under another parent: {"dependencies":{"sass-embedded":"1.100.0","other-p
 F4 nested pin + sass 1.99.0 in deps: {"dependencies":{"sass-embedded":"1.100.0","sass":"1.99.0"},"overrides":{"sass-embedded":{"sass":"1.99.0"}}}
   npm: install ok, lock sass=1.99.0; npm ci ok; require sass@1.99.0
   rifty coi: npm install ok, lock sass=1.99.0 sass-embedded-all-unknown/sass=1.100.0 sass-embedded-unknown-all/sass=1.100.0 sass-embedded/sass=1.100.0, require sass@1.99.0; host npm ci on that lock ok
-  rifty coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=1.99.0 sass-embedded-all-unknown/sass=1.100.0 sass-embedded-unknown-all/sass=1.100.0 sass-embedded/sass=1.100.0), require sass@1.99.0; npm ci exit 1 (Missing: sass@1.100.0 from lock file)
+  rifty coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=1.99.0 sass-embedded-all-unknown/sass=1.100.0 sass-embedded-unknown-all/sass=1.100.0 sass-embedded/sass=1.100.0), require sass@1.99.0; npm ci exit 1 (EUSAGE: Missing: sass@1.100.0 from lock file)
   rifty no-coi: npm install ok, lock sass=1.99.0 sass-embedded-all-unknown/sass=1.100.0 sass-embedded-unknown-all/sass=1.100.0 sass-embedded/sass=1.100.0, require sass@1.99.0; host npm ci on that lock ok
-  rifty no-coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=1.99.0 sass-embedded-all-unknown/sass=1.100.0 sass-embedded-unknown-all/sass=1.100.0 sass-embedded/sass=1.100.0), require sass@1.99.0; npm ci exit 1 (Missing: sass@1.100.0 from lock file)
+  rifty no-coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=1.99.0 sass-embedded-all-unknown/sass=1.100.0 sass-embedded-unknown-all/sass=1.100.0 sass-embedded/sass=1.100.0), require sass@1.99.0; npm ci exit 1 (EUSAGE: Missing: sass@1.100.0 from lock file)
 
 F5 nested pin + sass ^1.90.0 in deps: {"dependencies":{"sass-embedded":"1.100.0","sass":"^1.90.0"},"overrides":{"sass-embedded":{"sass":"1.99.0"}}}
   npm: install ok, lock sass=1.100.0 sass-embedded-all-unknown/sass=1.99.0 sass-embedded-unknown-all/sass=1.99.0; npm ci ok; require sass@1.100.0
@@ -38,18 +38,25 @@ F5 nested pin + sass ^1.90.0 in deps: {"dependencies":{"sass-embedded":"1.100.0"
 F6 $sass + sass 1.99.0 in deps: {"dependencies":{"sass-embedded":"1.100.0","sass":"1.99.0"},"overrides":{"sass":"$sass"}}
   npm: install ok, lock sass=1.99.0; npm ci ok; require sass@1.99.0
   rifty coi: npm install ok, lock sass=1.99.0 sass-embedded-all-unknown/sass=1.100.0 sass-embedded-unknown-all/sass=1.100.0 sass-embedded/sass=1.100.0, require sass@1.99.0; host npm ci on that lock ok
-  rifty coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=1.99.0 sass-embedded-all-unknown/sass=1.100.0 sass-embedded-unknown-all/sass=1.100.0 sass-embedded/sass=1.100.0), require sass@1.99.0; npm ci exit 1 (Missing: sass@1.100.0 from lock file)
+  rifty coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=1.99.0 sass-embedded-all-unknown/sass=1.100.0 sass-embedded-unknown-all/sass=1.100.0 sass-embedded/sass=1.100.0), require sass@1.99.0; npm ci exit 1 (EUSAGE: Missing: sass@1.100.0 from lock file)
   rifty no-coi: npm install ok, lock sass=1.99.0 sass-embedded-all-unknown/sass=1.100.0 sass-embedded-unknown-all/sass=1.100.0 sass-embedded/sass=1.100.0, require sass@1.99.0; host npm ci on that lock ok
-  rifty no-coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=1.99.0 sass-embedded-all-unknown/sass=1.100.0 sass-embedded-unknown-all/sass=1.100.0 sass-embedded/sass=1.100.0), require sass@1.99.0; npm ci exit 1 (Missing: sass@1.100.0 from lock file)
+  rifty no-coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=1.99.0 sass-embedded-all-unknown/sass=1.100.0 sass-embedded-unknown-all/sass=1.100.0 sass-embedded/sass=1.100.0), require sass@1.99.0; npm ci exit 1 (EUSAGE: Missing: sass@1.100.0 from lock file)
 
 F7 nested $sass + sass 1.99.0 in deps: {"dependencies":{"sass-embedded":"1.100.0","sass":"1.99.0"},"overrides":{"sass-embedded":{"sass":"$sass"}}}
   npm: install ok, lock sass=1.99.0; npm ci ok; require sass@1.99.0
   rifty coi: npm install ok, lock sass=1.99.0 sass-embedded-all-unknown/sass=1.100.0 sass-embedded-unknown-all/sass=1.100.0 sass-embedded/sass=1.100.0, require sass@1.99.0; host npm ci on that lock ok
-  rifty coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=1.99.0 sass-embedded-all-unknown/sass=1.100.0 sass-embedded-unknown-all/sass=1.100.0 sass-embedded/sass=1.100.0), require sass@1.99.0; npm ci exit 1 (Missing: sass@1.100.0 from lock file)
+  rifty coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=1.99.0 sass-embedded-all-unknown/sass=1.100.0 sass-embedded-unknown-all/sass=1.100.0 sass-embedded/sass=1.100.0), require sass@1.99.0; npm ci exit 1 (EUSAGE: Missing: sass@1.100.0 from lock file)
   rifty no-coi: npm install ok, lock sass=1.99.0 sass-embedded-all-unknown/sass=1.100.0 sass-embedded-unknown-all/sass=1.100.0 sass-embedded/sass=1.100.0, require sass@1.99.0; host npm ci on that lock ok
-  rifty no-coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=1.99.0 sass-embedded-all-unknown/sass=1.100.0 sass-embedded-unknown-all/sass=1.100.0 sass-embedded/sass=1.100.0), require sass@1.99.0; npm ci exit 1 (Missing: sass@1.100.0 from lock file)
+  rifty no-coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=1.99.0 sass-embedded-all-unknown/sass=1.100.0 sass-embedded-unknown-all/sass=1.100.0 sass-embedded/sass=1.100.0), require sass@1.99.0; npm ci exit 1 (EUSAGE: Missing: sass@1.100.0 from lock file)
 
 F8 intermediate key: {"dependencies":{"sass-embedded":"1.100.0"},"overrides":{"sass-embedded":{"sass-embedded-all-unknown":{"sass":"1.99.0"},"sass-embedded-unknown-all":{"sass":"1.99.0"}}}}
+  npm: install ok, lock sass=1.99.0; npm ci ok; require MODULE_NOT_FOUND
+  rifty coi: npm install ok, lock sass=1.99.0 sass-embedded/sass=1.100.0, require MODULE_NOT_FOUND; host npm ci on that lock ok
+  rifty coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=1.99.0 sass-embedded/sass=1.100.0), require MODULE_NOT_FOUND; npm ci ok
+  rifty no-coi: npm install ok, lock sass=1.99.0 sass-embedded/sass=1.100.0, require MODULE_NOT_FOUND; host npm ci on that lock ok
+  rifty no-coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=1.99.0 sass-embedded/sass=1.100.0), require MODULE_NOT_FOUND; npm ci ok
+
+F8b top-level pin + intermediate key: {"dependencies":{"sass-embedded":"1.100.0"},"overrides":{"sass":"1.99.0","sass-embedded":{"sass-embedded-all-unknown":{"sass":"1.99.0"},"sass-embedded-unknown-all":{"sass":"1.99.0"}}}}
   npm: install ok, lock sass=1.99.0; npm ci ok; require MODULE_NOT_FOUND
   rifty coi: npm install ok, lock sass=1.99.0 sass-embedded/sass=1.100.0, require MODULE_NOT_FOUND; host npm ci on that lock ok
   rifty coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=1.99.0 sass-embedded/sass=1.100.0), require MODULE_NOT_FOUND; npm ci ok
@@ -59,16 +66,16 @@ F8 intermediate key: {"dependencies":{"sass-embedded":"1.100.0"},"overrides":{"s
 F9 nested pin, sass-embedded through a dependency: {"dependencies":{"asks-sass-embedded":"1.0.0"},"overrides":{"sass-embedded":{"sass":"1.99.0"}}}
   npm: install ok, lock sass=1.99.0; npm ci ok; require MODULE_NOT_FOUND
   rifty coi: npm install ok, lock sass=1.100.0, require sass@1.100.0; host npm ci on that lock exit 1 (Missing: sass@1.99.0 from lock file)
-  rifty coi: over npm's lock: npm install ok, lock rewritten, npm's entries dropped: sass=1.99.0 → sass=1.100.0, require sass@1.100.0; npm ci exit 1 (Invalid: lock file's sass@1.99.0 does not satisfy sass@1.100.0)
+  rifty coi: over npm's lock: npm install ok, lock rewritten, npm's entries dropped: sass=1.99.0 → sass=1.100.0, require sass@1.100.0; npm ci exit 1 (EUSAGE: Invalid: lock file's sass@1.99.0 does not satisfy sass@1.100.0)
   rifty no-coi: npm install ok, lock sass=1.100.0, require sass@1.100.0; host npm ci on that lock exit 1 (Missing: sass@1.99.0 from lock file)
-  rifty no-coi: over npm's lock: npm install ok, lock rewritten, npm's entries dropped: sass=1.99.0 → sass=1.100.0, require sass@1.100.0; npm ci exit 1 (Invalid: lock file's sass@1.99.0 does not satisfy sass@1.100.0)
+  rifty no-coi: over npm's lock: npm install ok, lock rewritten, npm's entries dropped: sass=1.99.0 → sass=1.100.0, require sass@1.100.0; npm ci exit 1 (EUSAGE: Invalid: lock file's sass@1.99.0 does not satisfy sass@1.100.0)
 
 F10 nested pin under sass-embedded@1.100.0: {"dependencies":{"sass-embedded":"1.100.0"},"overrides":{"sass-embedded@1.100.0":{"sass":"1.99.0"}}}
   npm: install ok, lock sass=1.99.0; npm ci ok; require MODULE_NOT_FOUND
   rifty coi: npm install ok, lock sass=1.100.0, require sass@1.100.0; host npm ci on that lock exit 1 (Missing: sass@1.99.0 from lock file)
-  rifty coi: over npm's lock: npm install ok, lock rewritten, npm's entries dropped: sass=1.99.0 → sass=1.100.0, require sass@1.100.0; npm ci exit 1 (Invalid: lock file's sass@1.99.0 does not satisfy sass@1.100.0)
+  rifty coi: over npm's lock: npm install ok, lock rewritten, npm's entries dropped: sass=1.99.0 → sass=1.100.0, require sass@1.100.0; npm ci exit 1 (EUSAGE: Invalid: lock file's sass@1.99.0 does not satisfy sass@1.100.0)
   rifty no-coi: npm install ok, lock sass=1.100.0, require sass@1.100.0; host npm ci on that lock exit 1 (Missing: sass@1.99.0 from lock file)
-  rifty no-coi: over npm's lock: npm install ok, lock rewritten, npm's entries dropped: sass=1.99.0 → sass=1.100.0, require sass@1.100.0; npm ci exit 1 (Invalid: lock file's sass@1.99.0 does not satisfy sass@1.100.0)
+  rifty no-coi: over npm's lock: npm install ok, lock rewritten, npm's entries dropped: sass=1.99.0 → sass=1.100.0, require sass@1.100.0; npm ci exit 1 (EUSAGE: Invalid: lock file's sass@1.99.0 does not satisfy sass@1.100.0)
 
 F11 nested pin + another sass consumer: {"dependencies":{"sass-embedded":"1.100.0","other-parent":"1.0.0"},"overrides":{"sass-embedded":{"sass":"1.99.0"}}}
   npm: install ok, lock sass=1.100.0 sass-embedded-all-unknown/sass=1.99.0 sass-embedded-unknown-all/sass=1.99.0; npm ci ok; require sass@1.100.0
@@ -90,6 +97,27 @@ F12b alias sass → sass-embedded, dependencies: {"dependencies":{"sass-embedded
   rifty coi: over npm's lock: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock unchanged, require MODULE_NOT_FOUND; npm ci exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted)
   rifty no-coi: npm install ok, lock sass=1.100.0, require sass@1.100.0; host npm ci on that lock ok
   rifty no-coi: over npm's lock: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock unchanged, require MODULE_NOT_FOUND; npm ci exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted)
+
+F12c alias under the intermediate keys: {"devDependencies":{"sass-embedded":"1.100.0"},"overrides":{"sass-embedded":{"sass-embedded-all-unknown":{"sass":"npm:sass-embedded@1.100.0"},"sass-embedded-unknown-all":{"sass":"npm:sass-embedded@1.100.0"}}}}
+  npm: install ok, lock sass=sass-embedded@1.100.0; npm ci ok; require MODULE_NOT_FOUND
+  rifty coi: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock -, require MODULE_NOT_FOUND; host npm ci on that lock -
+  rifty coi: over npm's lock: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock unchanged, require MODULE_NOT_FOUND; npm ci exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted)
+  rifty no-coi: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock -, require MODULE_NOT_FOUND; host npm ci on that lock -
+  rifty no-coi: over npm's lock: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock unchanged, require MODULE_NOT_FOUND; npm ci exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted)
+
+F12d no overrides: alias in dependencies beside sass-embedded: {"dependencies":{"sass-embedded":"1.100.0","sass":"npm:sass-embedded@1.100.0"}}
+  npm: install ok, lock sass=sass-embedded@1.100.0; npm ci ok; require sass-embedded@1.100.0
+  rifty coi: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock -, require MODULE_NOT_FOUND; host npm ci on that lock -
+  rifty coi: over npm's lock: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock unchanged, require MODULE_NOT_FOUND; npm ci exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted)
+  rifty no-coi: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock -, require MODULE_NOT_FOUND; host npm ci on that lock -
+  rifty no-coi: over npm's lock: npm install exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted), lock unchanged, require MODULE_NOT_FOUND; npm ci exit 1 (npm: install failed: shadow substitution acquisition coordinates drifted)
+
+F12e no overrides: alias in dependencies alone: {"dependencies":{"sass":"npm:sass-embedded@1.100.0"}}
+  npm: install ok, lock sass=sass-embedded@1.100.0; npm ci ok; require sass-embedded@1.100.0
+  rifty coi: npm install ok, lock sass=sass-embedded@1.100.0, require sass-embedded@1.100.0; host npm ci on that lock ok
+  rifty coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=sass-embedded@1.100.0), require sass-embedded@1.100.0; npm ci ok
+  rifty no-coi: npm install ok, lock sass=sass-embedded@1.100.0, require sass-embedded@1.100.0; host npm ci on that lock ok
+  rifty no-coi: over npm's lock: npm install ok, lock rewritten, npm's sass entries kept (sass=sass-embedded@1.100.0), require sass-embedded@1.100.0; npm ci ok
 
 W1 opensubsonic/opensubsonic.github.io@916f080486: alias, devDependencies, sass-embedded 1.106.1: {"devDependencies":{"sass-embedded":"1.106.1"},"overrides":{"sass":"npm:sass-embedded@1.106.1"}}
   npm: install ok, lock sass=sass-embedded@1.106.1; npm ci ok; require MODULE_NOT_FOUND
@@ -116,7 +144,7 @@ npm: + source-map-js@1.2.1
 npm: + sass@1.100.0
 npm: sass-embedded@1.100.0 → sass@1.100.0 (substituted from shadow registry, ADR-0051)
 npm: sass-embedded@1.100.0 materialized from shadow registry (rifty.shadow-substitution.sass-embedded.v2)
-npm: installed 4 package(s) in 23ms
+npm: installed 4 package(s) in 31ms
 --- stderr
 
 
@@ -129,7 +157,7 @@ npm: + source-map-js@1.2.1
 npm: + sass@1.100.0
 npm: sass-embedded@1.100.0 → sass@1.100.0 (substituted from shadow registry, ADR-0051)
 npm: sass-embedded@1.100.0 materialized from shadow registry (rifty.shadow-substitution.sass-embedded.v2)
-npm: installed 4 package(s) in 16ms
+npm: installed 4 package(s) in 24ms
 --- stderr
 
 
@@ -138,11 +166,11 @@ F2 coi, npm install over npm's lock, exit 0
 npm: installing all from package.json…
 npm: + chokidar@5.0.0
 npm: + immutable@5.1.5
-npm: + sass@1.100.0
 npm: + source-map-js@1.2.1
+npm: + sass@1.100.0
 npm: sass-embedded@1.100.0 → sass@1.100.0 (substituted from shadow registry, ADR-0051)
 npm: sass-embedded@1.100.0 materialized from shadow registry (rifty.shadow-substitution.sass-embedded.v2)
-npm: installed 4 package(s) in 19ms
+npm: installed 4 package(s) in 17ms
 --- stderr
 
 
@@ -155,7 +183,7 @@ npm: + source-map-js@1.2.1
 npm: + sass@1.100.0
 npm: sass-embedded@1.100.0 → sass@1.100.0 (substituted from shadow registry, ADR-0051)
 npm: sass-embedded@1.100.0 materialized from shadow registry (rifty.shadow-substitution.sass-embedded.v2)
-npm: installed 4 package(s) in 14ms
+npm: installed 4 package(s) in 22ms
 --- stderr
 
 
@@ -169,7 +197,7 @@ npm: + sass@1.100.0
 npm: + source-map-js@1.2.1
 npm: sass-embedded@1.100.0 → sass@1.100.0 (substituted from shadow registry, ADR-0051)
 npm: sass-embedded@1.100.0 materialized from shadow registry (rifty.shadow-substitution.sass-embedded.v2)
-npm: installed 5 package(s) in 12ms
+npm: installed 5 package(s) in 25ms
 --- stderr
 
 
@@ -177,13 +205,13 @@ F5 no-coi, npm install over npm's lock, exit 0
 --- stdout
 npm: installing all from package.json…
 npm: + @parcel/watcher@2.4.1
-npm: + immutable@5.1.5
 npm: + chokidar@5.0.0
+npm: + immutable@5.1.5
 npm: + sass@1.100.0
 npm: + source-map-js@1.2.1
 npm: sass-embedded@1.100.0 → sass@1.100.0 (substituted from shadow registry, ADR-0051)
 npm: sass-embedded@1.100.0 materialized from shadow registry (rifty.shadow-substitution.sass-embedded.v2)
-npm: installed 5 package(s) in 10ms
+npm: installed 5 package(s) in 15ms
 --- stderr
 
 
@@ -191,13 +219,13 @@ F9 coi, npm install over npm's lock, exit 0
 --- stdout
 npm: installing all from package.json…
 npm: + asks-sass-embedded@1.0.0
+npm: + immutable@5.1.5
 npm: + chokidar@5.0.0
 npm: + source-map-js@1.2.1
-npm: + immutable@5.1.5
 npm: + sass@1.100.0
 npm: sass-embedded@1.100.0 → sass@1.100.0 (substituted from shadow registry, ADR-0051)
 npm: sass-embedded@1.100.0 materialized from shadow registry (rifty.shadow-substitution.sass-embedded.v2)
-npm: installed 5 package(s) in 25ms
+npm: installed 5 package(s) in 12ms
 --- stderr
 
 
@@ -206,12 +234,12 @@ F9 no-coi, npm install over npm's lock, exit 0
 npm: installing all from package.json…
 npm: + asks-sass-embedded@1.0.0
 npm: + chokidar@5.0.0
-npm: + source-map-js@1.2.1
 npm: + immutable@5.1.5
+npm: + source-map-js@1.2.1
 npm: + sass@1.100.0
 npm: sass-embedded@1.100.0 → sass@1.100.0 (substituted from shadow registry, ADR-0051)
 npm: sass-embedded@1.100.0 materialized from shadow registry (rifty.shadow-substitution.sass-embedded.v2)
-npm: installed 5 package(s) in 16ms
+npm: installed 5 package(s) in 24ms
 --- stderr
 
 
@@ -220,11 +248,11 @@ F10 coi, npm install over npm's lock, exit 0
 npm: installing all from package.json…
 npm: + chokidar@5.0.0
 npm: + immutable@5.1.5
-npm: + sass@1.100.0
 npm: + source-map-js@1.2.1
+npm: + sass@1.100.0
 npm: sass-embedded@1.100.0 → sass@1.100.0 (substituted from shadow registry, ADR-0051)
 npm: sass-embedded@1.100.0 materialized from shadow registry (rifty.shadow-substitution.sass-embedded.v2)
-npm: installed 4 package(s) in 11ms
+npm: installed 4 package(s) in 29ms
 --- stderr
 
 
@@ -233,8 +261,8 @@ F10 no-coi, npm install over npm's lock, exit 0
 npm: installing all from package.json…
 npm: + chokidar@5.0.0
 npm: + immutable@5.1.5
-npm: + sass@1.100.0
 npm: + source-map-js@1.2.1
+npm: + sass@1.100.0
 npm: sass-embedded@1.100.0 → sass@1.100.0 (substituted from shadow registry, ADR-0051)
 npm: sass-embedded@1.100.0 materialized from shadow registry (rifty.shadow-substitution.sass-embedded.v2)
 npm: installed 4 package(s) in 11ms
@@ -247,8 +275,8 @@ npm: installing all from package.json…
 npm: + @parcel/watcher@2.4.1
 npm: + immutable@5.1.5
 npm: + chokidar@5.0.0
-npm: + sass@1.100.0
 npm: + other-parent@1.0.0
+npm: + sass@1.100.0
 npm: + source-map-js@1.2.1
 npm: sass-embedded@1.100.0 → sass@1.100.0 (substituted from shadow registry, ADR-0051)
 npm: sass-embedded@1.100.0 materialized from shadow registry (rifty.shadow-substitution.sass-embedded.v2)
@@ -262,9 +290,9 @@ npm: installing all from package.json…
 npm: + @parcel/watcher@2.4.1
 npm: + chokidar@5.0.0
 npm: + immutable@5.1.5
-npm: + source-map-js@1.2.1
-npm: + sass@1.100.0
 npm: + other-parent@1.0.0
+npm: + sass@1.100.0
+npm: + source-map-js@1.2.1
 npm: sass-embedded@1.100.0 → sass@1.100.0 (substituted from shadow registry, ADR-0051)
 npm: sass-embedded@1.100.0 materialized from shadow registry (rifty.shadow-substitution.sass-embedded.v2)
 npm: installed 6 package(s) in 11ms
@@ -275,8 +303,8 @@ F12 coi, npm install over npm's lock, exit 1
 --- stdout
 npm: installing all from package.json…
 npm: + immutable@5.1.5
-npm: + sass-embedded-all-unknown@1.100.0
 npm: + sass@1.100.0
+npm: + sass-embedded-all-unknown@1.100.0
 --- stderr
 npm: install failed: shadow substitution acquisition coordinates drifted
 
@@ -284,8 +312,8 @@ npm: install failed: shadow substitution acquisition coordinates drifted
 F12 no-coi, npm install over npm's lock, exit 1
 --- stdout
 npm: installing all from package.json…
-npm: + sass@1.100.0
 npm: + immutable@5.1.5
+npm: + sass@1.100.0
 npm: + sass-embedded-all-unknown@1.100.0
 --- stderr
 npm: install failed: shadow substitution acquisition coordinates drifted
@@ -294,8 +322,8 @@ npm: install failed: shadow substitution acquisition coordinates drifted
 F12b coi, npm install over npm's lock, exit 1
 --- stdout
 npm: installing all from package.json…
-npm: + sass@1.100.0
 npm: + immutable@5.1.5
+npm: + sass@1.100.0
 npm: + sass-embedded-all-unknown@1.100.0
 --- stderr
 npm: install failed: shadow substitution acquisition coordinates drifted
@@ -304,8 +332,48 @@ npm: install failed: shadow substitution acquisition coordinates drifted
 F12b no-coi, npm install over npm's lock, exit 1
 --- stdout
 npm: installing all from package.json…
-npm: + sass@1.100.0
 npm: + immutable@5.1.5
+npm: + sass@1.100.0
+npm: + sass-embedded-all-unknown@1.100.0
+--- stderr
+npm: install failed: shadow substitution acquisition coordinates drifted
+
+
+F12c coi, npm install over npm's lock, exit 1
+--- stdout
+npm: installing all from package.json…
+npm: + immutable@5.1.5
+npm: + sass@1.100.0
+npm: + sass-embedded-all-unknown@1.100.0
+--- stderr
+npm: install failed: shadow substitution acquisition coordinates drifted
+
+
+F12c no-coi, npm install over npm's lock, exit 1
+--- stdout
+npm: installing all from package.json…
+npm: + immutable@5.1.5
+npm: + sass@1.100.0
+npm: + sass-embedded-all-unknown@1.100.0
+--- stderr
+npm: install failed: shadow substitution acquisition coordinates drifted
+
+
+F12d coi, npm install over npm's lock, exit 1
+--- stdout
+npm: installing all from package.json…
+npm: + immutable@5.1.5
+npm: + sass@1.100.0
+npm: + sass-embedded-all-unknown@1.100.0
+--- stderr
+npm: install failed: shadow substitution acquisition coordinates drifted
+
+
+F12d no-coi, npm install over npm's lock, exit 1
+--- stdout
+npm: installing all from package.json…
+npm: + immutable@5.1.5
+npm: + sass@1.100.0
 npm: + sass-embedded-all-unknown@1.100.0
 --- stderr
 npm: install failed: shadow substitution acquisition coordinates drifted
@@ -320,8 +388,8 @@ npm: + has-flag@4.0.0
 npm: + immutable@5.2.0
 npm: + rxjs@7.8.2
 npm: + sass@1.106.1
-npm: + sass-embedded-all-unknown@1.106.1
 npm: + supports-color@8.1.1
+npm: + sass-embedded-all-unknown@1.106.1
 npm: + sync-child-process@1.1.1
 npm: + sync-message-port@1.2.0
 npm: + tslib@2.9.1
@@ -334,11 +402,11 @@ W1 no-coi, npm install over npm's lock, exit 1
 --- stdout
 npm: installing all from package.json…
 npm: + @bufbuild/protobuf@2.17.0
+npm: + colorjs.io@0.7.1
 npm: + has-flag@4.0.0
 npm: + immutable@5.2.0
-npm: + colorjs.io@0.7.1
-npm: + sass@1.106.1
 npm: + rxjs@7.8.2
+npm: + sass@1.106.1
 npm: + sass-embedded-all-unknown@1.106.1
 npm: + supports-color@8.1.1
 npm: + sync-child-process@1.1.1
@@ -356,10 +424,10 @@ npm: + @bufbuild/protobuf@2.16.0
 npm: + colorjs.io@0.7.1
 npm: + has-flag@4.0.0
 npm: + immutable@5.1.9
-npm: + sass@1.105.0
 npm: + rxjs@7.8.2
-npm: + supports-color@8.1.1
+npm: + sass@1.105.0
 npm: + sass-embedded-all-unknown@1.105.0
+npm: + supports-color@8.1.1
 npm: + sync-child-process@1.1.0
 npm: + sync-message-port@1.2.0
 npm: + tslib@2.8.1
@@ -377,11 +445,11 @@ npm: + has-flag@4.0.0
 npm: + immutable@5.1.9
 npm: + rxjs@7.8.2
 npm: + sass@1.105.0
-npm: + supports-color@8.1.1
 npm: + sass-embedded-all-unknown@1.105.0
+npm: + supports-color@8.1.1
 npm: + sync-child-process@1.1.0
-npm: + sync-message-port@1.2.0
 npm: + tslib@2.8.1
+npm: + sync-message-port@1.2.0
 npm: + varint@6.0.0
 --- stderr
 npm: install failed: shadow substitution acquisition coordinates drifted

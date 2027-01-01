@@ -26,16 +26,16 @@ dialect (documented divergence), or become a named loud gap? Cases:
    accepted form `$ms` works, and `{"ms": {".": "2.0.0"}}` is refused as in npm.
 4. the name of rifty's twin — `{"sass": "1.99.0"}` beside `sass-embedded`, nested
    `{"sass-embedded": {"sass": "1.99.0"}}` alike (audit D16): rifty exempts the twin (its version is the
-   replaced package's), and with it every `sass` below `sass-embedded`, those of `sass-embedded-all-unknown`
-   and `-unknown-all` too. Measured against npm 11.21.3 on 11 forms (`reference/sass-override-twin-evidence.md`):
-   the host's `npm ci` refuses rifty's lock (`Missing: sass@1.99.0 from lock file`); rifty's `npm install` over
-   npm's lock drops npm's `sass@1.99.0` and ends 0 without a word; rifty's `npm ci` refuses npm's lock (`EUSAGE`);
-   workaround: the rule under the two fallback packages. Seen in 0 of 219 manifests here and, of 292 public
-   `package.json` with `sass-embedded` and `overrides` (best match, not random), F1 0, top-level `sass` 3 (1 `$sass`,
-   2 the alias of `backlog/npm-client/sass-alias-over-twin-name`). Not a dialect choice: a defect with a known
-   price — the decision point is `exemptTwin`, but the names below `sass-embedded` come from its manifest, which
-   `withNpmOverrides` lacks (or an edge spec of rifty's own; evidence §Cost). Fixing it alone makes the alias
-   worse (fresh install then fails too). `esbuild-wasm`, `@rollup/wasm-node`, `bcryptjs` and `lightningcss-wasm`
+   replaced package's), and with it the `sass` of `sass-embedded-all-unknown` and `-unknown-all`. Measured against
+   npm 11.21.3 on forms F1–F11 (`reference/sass-override-twin-evidence.md`): in 6 the host's `npm ci` refuses
+   rifty's lock (`Missing: sass@1.99.0 from lock file`) and rifty's `npm install` over npm's lock drops npm's
+   `sass@1.99.0`, ending 0 without a word; in 7 rifty's `npm ci` refuses npm's lock (`EUSAGE`); workaround (F8):
+   the rule under the two fallback packages. Seen in 0 of 219 manifests here and, of 292 public `package.json`
+   holding the words `sass-embedded` and `overrides` (first 300 by best match, not a random sample; 2027-01-01),
+   F1 0, top-level `sass` 3 (1 `$sass`, 2 the alias of `backlog/npm-client/sass-alias-over-twin-name`). Not a
+   dialect choice: a defect, cost of a fix not measured — the decision point is `exemptTwin`, but the names below
+   `sass-embedded` come from its manifest, which `withNpmOverrides` lacks (an edge spec of rifty's own is an
+   untested idea; evidence §Cost). On the prototype the alias gets worse (fresh install then fails too). `esbuild-wasm`, `@rollup/wasm-node`, `bcryptjs` and `lightningcss-wasm`
    have no such second edge.
 5. `npm uninstall zdep` where a rule says `$zdep`: npm keeps the tree it had, and its own `npm ci` then
    refuses that lock; rifty gives at once the tree npm's next `npm install` makes (PR #2013 review).
