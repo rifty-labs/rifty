@@ -1,0 +1,104 @@
+diff --git a/tests/integration/exec-in-git-hook.parity.test.ts b/tests/integration/exec-in-git-hook.parity.test.ts
+index 9bd403ba28..d032c1516c 100644
+--- a/tests/integration/exec-in-git-hook.parity.test.ts
++++ b/tests/integration/exec-in-git-hook.parity.test.ts
+@@ -77,8 +77,18 @@ function run(spawn: Spawn, cwd: string, args: readonly string[], key = false, fi
+   );
+ }
+ 
+-/** What is left: how git ended, whether the hook heard the key, the commits here and there. */
+-async function after(spawn: Spawn, dir: string, hook: string, shebang: string, trapped = false) {
++/** The real git's answer under a shell that catches the key. */
++const TRAPPED = { end: '0 null', heard: true, trapped: true, commits: ['first'], pushed: '' };
++
++/** What is left: how git ended, whether the hook heard the key and the shell ran its trap, the commits here and there. */
++async function after(
++  spawn: Spawn,
++  dir: string,
++  hook: string,
++  shebang: string,
++  trapped = false,
++  line = 'exec node h.cjs',
++) {
+   const put = (path: string, text: string, mode = 0o644): void => {
+     if (spawn === nodeSpawn) {
+       mkdirSync(dirname(path), { recursive: true });
+@@ -107,17 +117,18 @@ async function after(spawn: Spawn, dir: string, hook: string, shebang: string, t
+   await git('remote', 'add', 'origin', url);
+   put(join(dir, 'a'), 'b\n');
+   await git('add', 'a');
+-  put(join(dir, '.git/hooks', hook), `${shebang}\nexec node h.cjs\n`, 0o755);
++  put(join(dir, '.git/hooks', hook), `${shebang}\n${line}\n`, 0o755);
+   const args =
+     hook === 'pre-push' ? ['push', '-q', 'origin', 'main'] : ['commit', '-q', '-m', 'second'];
+   // A shell that catches the key lives on above its git.
+-  const line = `trap 'echo trapped' INT; git ${args.join(' ')}; echo on`;
++  const catching = `trap 'echo trapped' INT; git ${args.join(' ')}; echo on`;
+   const { out, end } = trapped
+-    ? await run(spawn, dir, ['-c', line], true, 'sh')
++    ? await run(spawn, dir, ['-c', catching], true, 'sh')
+     : await run(spawn, dir, args, true);
+   return {
+     end,
+     heard: out.includes('hook heard'),
++    trapped: out.includes('trapped'),
+     commits: (await git('log', '--format=%s')).split('\n'),
+     pushed: host('-C', bare, 'for-each-ref'),
+   };
+@@ -130,7 +141,7 @@ it.each(
+ )('Ctrl-C while a %s of %s runs: nothing is written', async (hook, shebang) => {
+   const dir = join(root, `${hook}-${shebang.replace(/\W+/gu, '-')}`);
+   const real = await after(nodeSpawn, dir, hook, shebang);
+-  expect(real).toEqual({ end: 'null SIGINT', heard: true, commits: ['first'], pushed: '' });
++  expect(real).toEqual({ ...TRAPPED, end: 'null SIGINT', trapped: false });
+   expect(await after(riftySpawn, dir, hook, shebang)).toEqual(real);
+ });
+ 
+@@ -139,7 +150,7 @@ it.each(['pre-commit', 'commit-msg', 'pre-push'])(
+   async (hook) => {
+     const dir = join(root, `trapped-${hook}`);
+     const real = await after(nodeSpawn, dir, hook, '#!/bin/sh', true);
+-    expect(real).toEqual({ end: '0 null', heard: true, commits: ['first'], pushed: '' });
++    expect(real).toEqual(TRAPPED);
+     expect(await after(riftySpawn, dir, hook, '#!/bin/sh', true)).toEqual(real);
+   },
+ );
+@@ -163,7 +174,7 @@ it.each(['GIT_DIR', 'GIT_CONFIG_COUNT', '~/.gitconfig', 'the working directory']
+     try {
+       const dir = `${foreign}-push`;
+       const real = await after(nodeSpawn, dir, 'pre-push', '#!/bin/sh');
+-      expect(real).toEqual({ end: 'null SIGINT', heard: true, commits: ['first'], pushed: '' });
++      expect(real).toEqual({ ...TRAPPED, end: 'null SIGINT', trapped: false });
+       expect(await after(riftySpawn, dir, 'pre-push', '#!/bin/sh')).toEqual(real);
+     } finally {
+       process.chdir(cwd);
+@@ -171,3 +182,29 @@ it.each(['GIT_DIR', 'GIT_CONFIG_COUNT', '~/.gitconfig', 'the working directory']
+     }
+   },
+ );
++
++it.each(
++  ['pre-commit', 'commit-msg', 'pre-push'].flatMap((hook) =>
++    ['#!/bin/bash', '#!/usr/bin/env bash'].flatMap((shebang) =>
++      ['exec node h.cjs', 'node h.cjs'].map((line) => [hook, shebang, line] as const),
++    ),
++  ),
++)(
++  'declared, a defect (red = fixed, make it parity): a %s of %s, `%s`, under a sh that catches Ctrl-C does not stop git',
++  async (hook, shebang, line) => {
++    const dir = join(root, `trapped-${hook}-${`${shebang}-${line}`.replace(/\W+/gu, '-')}`);
++    const real = await after(nodeSpawn, dir, hook, shebang, true, line);
++    expect(real).toEqual(TRAPPED);
++    const rifty = await after(riftySpawn, dir, hook, shebang, true, line);
++    // parity: none (declared, compat git.md): the real git writes nothing, and the `sh` runs its
++    // trap. Red here = fixed: expect `real` of rifty too, and take the declaration out of git.md
++    // (its generator) and the backlog.
++    expect({ ...rifty, pushed: rifty.pushed.replace(/^\S+ /u, '') }).toEqual({
++      ...TRAPPED,
++      trapped: !line.startsWith('exec'),
++      ...(hook === 'pre-push'
++        ? { pushed: 'commit\trefs/heads/main' }
++        : { commits: ['second', 'first'] }),
++    });
++  },
++);

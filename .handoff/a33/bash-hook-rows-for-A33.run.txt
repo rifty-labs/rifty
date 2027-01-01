@@ -1,0 +1,29 @@
+ ✓ Ctrl-C while a pre-commit of #!/bin/bash runs: nothing is written 1888ms
+ ✓ Ctrl-C while a pre-commit of #!/bin/sh runs: nothing is written 150ms
+ ✓ Ctrl-C while a pre-commit of #!/usr/bin/env bash runs: nothing is written 144ms
+ ✓ Ctrl-C while a commit-msg of #!/bin/bash runs: nothing is written 128ms
+ ✓ Ctrl-C while a commit-msg of #!/bin/sh runs: nothing is written 131ms
+ ✓ Ctrl-C while a commit-msg of #!/usr/bin/env bash runs: nothing is written 126ms
+ ✓ Ctrl-C while a pre-push of #!/bin/bash runs: nothing is written 163ms
+ ✓ Ctrl-C while a pre-push of #!/bin/sh runs: nothing is written 135ms
+ ✓ Ctrl-C while a pre-push of #!/usr/bin/env bash runs: nothing is written 141ms
+ ✓ Ctrl-C while a pre-commit of #!/bin/sh runs under a sh that catches it: nothing is written 134ms
+ ✓ Ctrl-C while a commit-msg of #!/bin/sh runs under a sh that catches it: nothing is written 135ms
+ ✓ Ctrl-C while a pre-push of #!/bin/sh runs under a sh that catches it: nothing is written 136ms
+ ✓ no git here reads what the runner has in GIT_DIR 134ms
+ ✓ no git here reads what the runner has in GIT_CONFIG_COUNT 145ms
+ ✓ no git here reads what the runner has in ~/.gitconfig 143ms
+ ✓ no git here reads what the runner has in the working directory 136ms
+ ✓ declared, a defect (red = fixed, make it parity): a pre-commit of #!/bin/bash, `exec node h.cjs`, under a sh that catches Ctrl-C does not stop git 128ms
+ ✓ declared, a defect (red = fixed, make it parity): a pre-commit of #!/bin/bash, `node h.cjs`, under a sh that catches Ctrl-C does not stop git 132ms
+ ✓ declared, a defect (red = fixed, make it parity): a pre-commit of #!/usr/bin/env bash, `exec node h.cjs`, under a sh that catches Ctrl-C does not stop git 139ms
+ ✓ declared, a defect (red = fixed, make it parity): a pre-commit of #!/usr/bin/env bash, `node h.cjs`, under a sh that catches Ctrl-C does not stop git 129ms
+ ✓ declared, a defect (red = fixed, make it parity): a commit-msg of #!/bin/bash, `exec node h.cjs`, under a sh that catches Ctrl-C does not stop git 132ms
+ ✓ declared, a defect (red = fixed, make it parity): a commit-msg of #!/bin/bash, `node h.cjs`, under a sh that catches Ctrl-C does not stop git 142ms
+ ✓ declared, a defect (red = fixed, make it parity): a commit-msg of #!/usr/bin/env bash, `exec node h.cjs`, under a sh that catches Ctrl-C does not stop git 130ms
+ ✓ declared, a defect (red = fixed, make it parity): a commit-msg of #!/usr/bin/env bash, `node h.cjs`, under a sh that catches Ctrl-C does not stop git 139ms
+ ✓ declared, a defect (red = fixed, make it parity): a pre-push of #!/bin/bash, `exec node h.cjs`, under a sh that catches Ctrl-C does not stop git 172ms
+ ✓ declared, a defect (red = fixed, make it parity): a pre-push of #!/bin/bash, `node h.cjs`, under a sh that catches Ctrl-C does not stop git 167ms
+ ✓ declared, a defect (red = fixed, make it parity): a pre-push of #!/usr/bin/env bash, `exec node h.cjs`, under a sh that catches Ctrl-C does not stop git 162ms
+ ✓ declared, a defect (red = fixed, make it parity): a pre-push of #!/usr/bin/env bash, `node h.cjs`, under a sh that catches Ctrl-C does not stop git 171ms
+      Tests  28 passed (28)
