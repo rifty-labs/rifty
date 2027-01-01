@@ -1,7 +1,7 @@
 import type { FsSync, VfsMutationIntent, VfsPathPreflight } from '@riftydev/vfs';
 import { VfsError, basename, dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView, walkPath } from '@riftydev/vfs/internal';
-import { InstallClaimGuard } from '../workers/install-claim-guard.ts';
+import { InstallClaimGuard, claimIngressPaths } from '../workers/install-claim-guard.ts';
 import { type MaybeSync, chain, later } from '../workers/maybe-sync.ts';
 import type { OwnerVfsAuthority } from '../workers/owner-vfs-authority.ts';
 import type {
@@ -395,7 +395,7 @@ export function assertPortableVfsMutationIntents(
   assertPaths: (paths: readonly string[]) => void,
   intents: readonly VfsMutationIntent[],
 ): void {
-  assertPaths(intents.filter(({ kind }) => kind !== 'chmod').flatMap(vfsMutationIntentPaths));
+  assertPaths(intents.filter(({ kind }) => kind !== 'chmod').flatMap(claimIngressPaths));
 }
 
 /** The claims `intents` remove themselves, where they are (links walked): the FIFO head revokes them. */

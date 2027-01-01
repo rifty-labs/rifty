@@ -46,7 +46,11 @@ async function riftyCopies(page: Page, into: string) {
         );
         const target = into === '' ? `${base}/shell` : `${base}/shell/${into}`;
         const exit = Number(
-          (await run(`mkdir -p ${base}/shell; cp -r node_modules ${target}; echo $?`)).trim(),
+          (
+            await run(
+              `mkdir -p ${target.slice(0, target.lastIndexOf('/'))}; cp -r node_modules ${target}; echo $?`,
+            )
+          ).trim(),
         );
         const held = JSON.parse(await run(`node copy.cjs ${base} '' ${target}`));
         return { shape, copies: { program, shell: { exit, held } } };
@@ -73,4 +77,42 @@ test('copying installed node_modules elsewhere copies every entry, the install r
   });
   expect(node.shell.exit).toBe(0);
   expect(copies).toEqual(node);
+});
+
+// Declared (ADR-0261 correction 2027-01-01, compat package-tooling): a copy whose target holds the
+// record's place (another `node_modules`) is refused at the record. Node's `fs.cp*` walk stops there,
+// leaving what it copied before it (`.bin`); `cp -r` copies the rest and exits 1. Node copies all.
+test('copying installed node_modules into another node_modules stops at the install record, declared', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const { shape, copies } = await riftyCopies(page, 'node_modules');
+  const node = nodeCopies(shape, 'node_modules');
+  expect(node.program).toMatchObject({ cpSync: 'ok', cp: 'ok', promisesCp: 'ok' });
+  expect(node.shell).toEqual({ exit: 0, held: { missing: [], extra: [], record: true } });
+  const refused = { code: 'EPERM', syscall: 'copyfile' };
+  const program = node.program as Record<string, { missing: string[]; extra: string[] }>;
+  const source = shape.entries.map(([name, kind, target]) =>
+    kind === 'dir' ? `${name}/` : kind === 'link' ? `${name} -> ${target}` : name,
+  );
+  const partial = (copy: { extra: string[] }) => ({
+    missing: source.filter((name) => name !== '.bin/').sort(),
+    extra: copy.extra,
+    record: 'absent',
+  });
+  expect(copies).toEqual({
+    program: {
+      cpSync: refused,
+      cpSyncCopy: partial(program.cpSyncCopy!),
+      copyFileSync: true,
+      cp: refused,
+      cpCopy: partial(program.cpCopy!),
+      promisesCp: refused,
+      promisesCpCopy: partial(program.promisesCpCopy!),
+    },
+    shell: {
+      exit: 1,
+      held: { missing: ['.rifty-install-stamp.json'], extra: [], record: 'absent' },
+    },
+  });
 });
