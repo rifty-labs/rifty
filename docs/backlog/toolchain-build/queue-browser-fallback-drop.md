@@ -31,10 +31,10 @@ takes a `pull_request` run by `head_sha`, workflow path and event; the run's bas
 `ci.yml:11` has no `edited`: a retarget runs nothing and the head's green `CI gate` stays (#1887,
 #1878, #1885 were enqueued with no PR run after their retarget; before #1943, when the ready mark ran
 nothing either). A stacked PR green on its ready mark against base B, retargeted to `main` with no
-push: its candidate skips the browser lanes on that run. The lanes saw head ⊕ B, the candidate is head ⊕ `main`; a change in B that is in
-neither is gone from the landed tree, and a break only a browser lane sees reds `main`'s push run
-(`docs/process/rules/flake-incidents.md` §A red on `main`). A red probe on the head newer than that
-run changes nothing: the green `pull_request` run still wins.
+push: its candidate skips the browser lanes on that run. The lanes saw head ⊕ B, the candidate is
+head ⊕ `main`; a change in B that is in neither is gone from the landed tree, and a break only a
+browser lane sees reds `main`'s push run (`docs/process/rules/flake-incidents.md` §A red on `main`).
+A red probe on the head newer than that run changes nothing: the green `pull_request` run still wins.
 `node docs/backlog/toolchain-build/reference/queue-browser-fallback-drop/head-proof.mjs` →
 `reference/queue-browser-fallback-drop/head-proof-93c2a836.txt`.
 
@@ -43,22 +43,22 @@ between two PRs green apart, reaches `main` … The probe tests the head, not it
 `main`.»): on a `main`-based PR a revert landed after its ready run removes a change the same way.
 The difference: here the removed change is B's, landed by no PR in the queue.
 
-Cases of the condition: 0 in three days and 15 PRs, not in a month. It can arise only since #1943
-landed (2026-12-28T22:51Z): before it `headProof` did not exist, a candidate rested on a probe at
-most, and no PR run had browser lanes since the queue (#588, 2026-12-06). Of the PRs merged since, 15 were
-retargeted onto `main`, 7 with a candidate of their own, each after a PR run that followed the
-retarget; 2 of the other 8 (#1936, #2020) had no such run, and the run before it had its browser lanes
-skipped.
+The condition can arise only since #1943 landed: it brought `headProof`; before it a candidate rested
+on a probe at most. The month's counts say how often PRs are retargeted, only the last two lines bear
+on the condition. December 2026, `node
+docs/backlog/toolchain-build/reference/queue-browser-fallback-drop/recount.mjs 2026-12` (per PR:
+`reference/queue-browser-fallback-drop/recount-2026-12.txt`):
 
-How often PRs are retargeted, all of December 2026 (the condition does not apply before #1943; `node
-docs/backlog/toolchain-build/reference/queue-browser-fallback-drop/recount.mjs 2026-12` →
-`reference/queue-browser-fallback-drop/recount-2026-12.txt`): 875 PRs merged, 91 with a base change,
-89 retargeted onto `main` (25 by GitHub, its old base merged and deleted); 21 with no PR run at the
-merged head after the retarget — 19 over an old base landed by the retarget, 2 (#1897, #1907) whose
-old base landed after it and before the candidate was created (`git merge-base --is-ancestor`), both
-candidates resting on a probe. The usual order is a retarget, then the ready mark (12 of the 15 since
-#1943, 1 s to 5 h later): a new full run against `main`. Open stacked PRs on 2027-01-01: 12 (`gh pr
-list --state open --limit 300 --json baseRefName --jq '[.[]|select(.baseRefName!="main")]|length'`).
+```text
+merged 875, base changed 91, retargeted onto main 89 (25 by GitHub)
+no PR run at the merged head after the retarget: 21; old base landed before the retarget 19, after it and before the candidate 2 (#1907, #1897)
+merged since #1943 landed (2026-12-28T22:51:50Z): 15; with a candidate of their own 7; no PR run after the retarget 2 (#2020, #1936)
+cases of the condition (a PR run before the retarget with every browser lane green): 0 of 15
+```
+
+A ready mark after the retarget runs every lane against `main`. Open stacked PRs on 2027-01-01: 12
+(`gh pr list --state open --limit 300 --json baseRefName --jq
+'[.[]|select(.baseRefName!="main")]|length'`).
 
 No single source for a run's base: `github.event.pull_request.base.sha` exists in the run and in its
 logs only (`BASE_SHA:` in `Change scope` and `lint-and-typecheck`, the checkout's `Merge … into …`),

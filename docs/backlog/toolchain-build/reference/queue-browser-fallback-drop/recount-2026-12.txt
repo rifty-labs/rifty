@@ -88,5 +88,6 @@ merged 875, base changed 91, retargeted onto main 89 (25 by GitHub)
 #1937 | merged 2026-12-29T00:20:35Z | retarget 2026-12-28T22:29:06Z from t3/mail-between-programs | old base landed 2026-12-28T22:27:50Z (before retarget) | PR runs at head before/after retarget 0/1 | browser lanes before - | no candidate
 #1936 | merged 2026-12-29T07:21:59Z | retarget 2026-12-29T00:20:35Z by GitHub from t3/http-family | old base landed 2026-12-29T00:20:35Z (before retarget) | PR runs at head before/after retarget 1/0 | browser lanes before skipped | no candidate
 #1889 | merged 2026-12-29T07:21:58Z | retarget 2026-12-29T01:54:59Z from t3/preview-blank-windows | old base landed never | PR runs at head before/after retarget 0/2 | browser lanes before - | no candidate
-no PR run at the merged head after the retarget: 21
-a PR run before the retarget with every browser lane green: 0
+no PR run at the merged head after the retarget: 21; old base landed before the retarget 19, after it and before the candidate 2 (#1907, #1897)
+merged since #1943 landed (2026-12-28T22:51:50Z): 15; with a candidate of their own 7; no PR run after the retarget 2 (#2020, #1936)
+cases of the condition (a PR run before the retarget with every browser lane green): 0 of 15

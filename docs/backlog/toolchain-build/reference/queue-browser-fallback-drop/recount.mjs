@@ -1,7 +1,8 @@
 // PRs merged in a month that were retargeted onto `main`, by hand or by GitHub (a deleted base
 // branch): whether the old base had landed before the retarget, whether a PR run followed it at the
 // merged head, whether a PR run before it had the browser lanes green (the condition), what the
-// queue candidate did with its own. Read-only `gh api`, 8 at a time. `node <this file> [YYYY-MM]`
+// queue candidate did with its own; then the same over the PRs merged since the condition became
+// possible. The item quotes these lines. Read-only `gh api`, 8 at a time. `node <this file> [YYYY-MM]`
 // (default 2026-12), about a minute.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -9,6 +10,8 @@ import { promisify } from 'node:util';
 const REPO = 'rifty-labs/rifty';
 const R = `repos/${REPO}`;
 const month = process.argv[2] ?? '2026-12';
+/** The PR that brought `headProof`: no case of the condition before it landed. */
+const MECHANISM = 1943;
 const BROWSER = [
   'e2e-chromium',
   'e2e-deploy',
@@ -85,8 +88,6 @@ const browserOf = async (id) => {
 const runsAt = async (sha, event) =>
   (await gh(`${R}/actions/workflows/ci.yml/runs?head_sha=${sha}&event=${event}&per_page=100`))
     .workflow_runs;
-let noRun = 0;
-let green = 0;
 const rows = await pool(onMain, async (p) => {
   const rt = p.timelineItems.nodes.at(-1);
   const pr = await gh(`${R}/pulls/${p.number}`);
@@ -98,9 +99,7 @@ const rows = await pool(onMain, async (p) => {
   const first = base && Date.parse(base) <= Date.parse(rt.createdAt) + (rt.auto ? 5000 : 0);
   const mg = (await runsAt(pr.merge_commit_sha, 'merge_group'))[0];
   const after = runs.length - before.length;
-  if (after === 0) noRun++;
-  if (lanes.includes('success')) green++;
-  return [
+  const text = [
     `#${p.number}`,
     `merged ${p.mergedAt}`,
     `retarget ${rt.createdAt}${rt.auto ? ' by GitHub' : ''} from ${rt.from}`,
@@ -111,7 +110,21 @@ const rows = await pool(onMain, async (p) => {
       ? `candidate ${mg.id} created ${mg.created_at} browser=${await browserOf(mg.id)}`
       : 'no candidate',
   ].join(' | ');
+  const late = !first && base && mg && base < mg.created_at;
+  const { number, mergedAt } = p;
+  return { number, mergedAt, text, first, late, mg, after, green: lanes.includes('success') };
 });
-console.log(rows.join('\n'));
-console.log(`no PR run at the merged head after the retarget: ${noRun}`);
-console.log(`a PR run before the retarget with every browser lane green: ${green}`);
+console.log(rows.map((r) => r.text).join('\n'));
+const list = (l) => `${l.length}${l.length ? ` (${l.map((r) => `#${r.number}`).join(', ')})` : ''}`;
+const noRun = rows.filter((r) => r.after === 0);
+console.log(
+  `no PR run at the merged head after the retarget: ${noRun.length}; old base landed before the retarget ${noRun.filter((r) => r.first).length}, after it and before the candidate ${list(noRun.filter((r) => r.late))}`,
+);
+const since = (await gh(`${R}/pulls/${MECHANISM}`)).merged_at;
+const possible = rows.filter((r) => r.mergedAt > since);
+console.log(
+  `merged since #${MECHANISM} landed (${since}): ${possible.length}; with a candidate of their own ${possible.filter((r) => r.mg).length}; no PR run after the retarget ${list(possible.filter((r) => r.after === 0))}`,
+);
+console.log(
+  `cases of the condition (a PR run before the retarget with every browser lane green): ${list(possible.filter((r) => r.green))} of ${possible.length}`,
+);
