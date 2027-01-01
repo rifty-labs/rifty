@@ -32,7 +32,10 @@ const post = ran('postinstall');
 const empty = { scripts: { install: '' } };
 const late = { scripts: { preinstall: '', ...post.scripts } };
 const one = (fields: Fields) => ({ '1.0.0': fields });
-/** Bundles `a` and asks for it. */
+/** Bundles `b` and asks for it; the registry's `b` has no script. */
+const ownerOfB = (b: Fields) =>
+  one({ dependencies: { b: '1.0.0' }, bundleDependencies: ['b'], bundled: { b } });
+/** Bundles `a` and asks for it; the registry's `a` has a `postinstall`. */
 const owner = (a: Fields, more: Fields = {}) =>
   one({
     ...{ dependencies: { a: '1.0.0' }, bundleDependencies: ['a'], bundled: { a } },
@@ -84,6 +87,9 @@ const published = {
   }),
   rare: { '1.0.0': { os: ['aix'], ...ran('install') }, '2.0.0': {} },
   'needs-o': one({ dependencies: { o: '1.0.0' } }),
+  ...{ b: one({}), p: ownerOfB(post), 'p-empty': ownerOfB(empty) },
+  'needs-p': one({ dependencies: { p: '1.0.0' } }),
+  'o-named-alone': one({ bundleDependencies: ['alone'], bundled: { alone: post } }),
 };
 /** The registry has `known`, without scripts, and no `alone`. */
 const unnamed = (name: string) =>
@@ -127,6 +133,9 @@ const forms: Record<string, Form> = {
   'bundled, the owner in `devDependencies`': { fields: { devDependencies: { o: '1.0.0' } } },
   'bundled, nobody asks for it': { fields: needs('o-unasked') },
   'inside a bundled one, nobody asks for it': { fields: needs('o-unasked-deep') },
+  'inside a bundled one, nobody asks for it, not in the registry': {
+    fields: needs('o-unasked-alone'),
+  },
   'bundled, the owner is optional': { fields: { optionalDependencies: { o: '1.0.0' } } },
   'bundled, optional to its owner': { fields: needs('o-optional') },
   'bundled, optional to its owner, the script fails': { fields: needs('o-fails') },
@@ -143,9 +152,16 @@ const forms: Record<string, Form> = {
   },
   'the project bundles the owner': { fields: bundling(needs('o'), 'o') },
   'the project bundles what needs the owner': { fields: bundling(needs('needs-o'), 'needs-o') },
+  'the project bundles the owner, no script in the registry': { fields: bundling(needs('p'), 'p') },
+  'the project bundles what needs the owner, no script in the registry': {
+    fields: bundling(needs('needs-p'), 'needs-p'),
+  },
   'the project bundles a package of its own tarball': { fields: bundling(needs('own'), 'own') },
   'the project bundles the owner, `"install": ""`': {
     fields: bundling(needs('o-empty'), 'o-empty'),
+  },
+  'the project bundles the owner, `"install": ""`, no script in the registry': {
+    fields: bundling(needs('p-empty'), 'p-empty'),
   },
   'the project bundles the owner, not named in it, not in the registry': {
     fields: bundling(needs('o-alone'), 'o-alone'),
@@ -156,6 +172,9 @@ const forms: Record<string, Form> = {
   'the project bundles the owner, nobody asks for it': {
     fields: bundling(needs('o-unasked'), 'o-unasked'),
   },
+  'the project bundles the owner, nobody asks for it, not in the registry': {
+    fields: bundling(needs('o-named-alone'), 'o-named-alone'),
+  },
   'the project bundles the owner, inside a bundled one, nobody asks, the registry has it': {
     fields: bundling(needs('o-unasked-deep'), 'o-unasked-deep'),
   },
@@ -164,6 +183,9 @@ const forms: Record<string, Form> = {
   },
   'the project bundles the owner, which is optional': {
     fields: bundling({ optionalDependencies: { o: '1.0.0' } }, 'o'),
+  },
+  'the project bundles the owner, which is optional, no script in the registry': {
+    fields: bundling({ optionalDependencies: { p: '1.0.0' } }, 'p'),
   },
 };
 const manifest = (fields: Fields) => JSON.stringify({ name: 'app', version: '1.0.0', ...fields });
