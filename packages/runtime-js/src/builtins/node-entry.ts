@@ -458,11 +458,11 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   if (opts.kind === 'worker-eval' && options.inputType === 'module')
     (process as { argv: string[] }).argv.splice(1, 1);
   try {
-    const runMainReplaced = requirePreloads();
+    requirePreloads();
     // Found before the `--import` modules run (Node).
     if (opts.kind !== 'worker-eval') {
       if (options.check) checked = readChecked(loader, opts.vfs, opts.entryPath);
-      else main = findMain(loader, opts.vfs, opts.entryPath, opts.bin === true, runMainReplaced);
+      else main = findMain(loader, opts.vfs, opts.entryPath, opts.bin === true);
     }
   } catch (error) {
     return entryFailed(error, 'uncaughtException');
@@ -547,18 +547,11 @@ async function runNodeEvalModule(
   });
 }
 
-/**
- * ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. No load of
- * `node:module` (ADR-0623). True: one replaced `Module.runMain`.
- */
-function requirePreloads(): boolean {
+/** ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. No load of `node:module` (ADR-0623). */
+function requirePreloads(): void {
   startCpuTime();
   const { preloads } = nodeStartupOptions();
-  if (preloads.length === 0) return false;
-  const tables = getBuiltinModule('module') as ModuleTables;
-  const { runMain } = tables;
-  tables._preloadModules(preloads);
-  return tables.runMain !== runMain;
+  if (preloads.length > 0) (getBuiltinModule('module') as ModuleTables)._preloadModules(preloads);
 }
 
 /** The `--import` modules ran. False: one failed and the program handled it; nothing runs after it. */
@@ -617,17 +610,8 @@ interface NodeMain {
   readonly launched: boolean;
 }
 
-/**
- * The program's file, or its launcher's target. With `--import`, Node's `resolveMainPath`; a
- * replaced `Module.runMain` gets the main as written.
- */
-function findMain(
-  loader: ModuleLoader,
-  vfs: FsSync,
-  entryPath: string,
-  bin: boolean,
-  runMainReplaced: boolean,
-): NodeMain {
+/** The program's file, or its launcher's target. With `--import`, Node's `resolveMainPath`. */
+function findMain(loader: ModuleLoader, vfs: FsSync, entryPath: string, bin: boolean): NodeMain {
   let specifier = entryPath;
   const launched = bin && !binIsNodeLink(linkView(vfs), entryPath);
   if (launched) {
@@ -641,7 +625,7 @@ function findMain(
     }
     specifier = target;
   }
-  if (nodeStartupOptions().imports.length > 0 && !runMainReplaced) {
+  if (nodeStartupOptions().imports.length > 0) {
     try {
       // The path alone: the file and its scope are read after the preloads.
       const at = { fromFile: entryPath, esm: false, main: true };
