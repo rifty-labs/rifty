@@ -35,7 +35,7 @@ programs that read neither `Blob` nor `globalThis` themselves, as the sweep's do
 | `new WebSocket` throws | `Object`, `Array`, `Math`, `Promise`, `BroadcastChannel` c l k f; `String` c l k; `URL`, `AbortController` c l; `origin` f | `Array`, `String`, `Promise` c l k f; `AbortController` c l; `BroadcastChannel`, `origin` f |
 | a handler or `send` throws (in a `SharedWorker` nothing is seen) | `ArrayBuffer`, `TextEncoder`, `Event`, `MessageEvent` c l k f; `CloseEvent` k f | the same; `clearTimeout` by any `var`; `EventTarget` f and `setTimeout` by any `var` (in a `SharedWorker` the echo still comes) |
 | `new WebSocket` throws: `Invalid URL`* | `var origin = { x, y }`, `'left'` | the same |
-| ends with 1006 | `navigator` c l k f; `var origin` of another site* | the same; `var navigator` empty or an object of its own*; an empty `var origin` |
+| ends with 1006 | `navigator` c l k f; `var origin` of another site* | the same; `var navigator` empty or an object of its own*; `var origin` empty or `0`* (on a page both work) |
 | each `send` throws (in a `SharedWorker` nothing is seen)* | `Blob` c | `Blob` c |
 | asks for another path, `/undefined` (by the code; the sweep's server answers any) | `String` f | |
 | only at a `Blob` that is sent, or behind it | `Blob` k f, `structuredClone` c l k f | the same, and an empty `var structuredClone` |
@@ -43,8 +43,17 @@ programs that read neither `Blob` nor `globalThis` themselves, as the sweep's do
 The two other rows of a module Worker, `Blob` k f, are no matter of names: the bridge passes an object it is given as it
 is, the browser sends `[object Object]`.
 
-On a page a name that holds the browser's value (`const URL = window.URL`) does no harm*; in a Worker it does*: the prefix
-runs before the line that gives the value.
+The sweep's `var` is empty or holds the browser's value. With a value of the program's own (`var N = 1`, `var URL =
+'ws://…'`, 47 more programs) it breaks as `const` does on a page, there and in a classic Worker and a `SharedWorker`: `URL`,
+`String`, `Object`, `Array`, `Math`, `Promise`, `BroadcastChannel`, `AbortController`, `Event`, `MessageEvent`, `ArrayBuffer`,
+`TextEncoder`, `Blob`. `let N = 1` breaks as `const` does.
+
+A name that holds the browser's value does no harm on a page (`const URL = window.URL`*), nor does a `var navigator` or
+`var origin` in a Worker. In a classic Worker and a `SharedWorker` `const URL = self.URL`* does, in those and a module Worker
+`const Object = self.Object`*: rifty's script reads them before the line that gives the value.
+
+By the code, not seen by the sweep: a `class` or `function AbortController` throws behind the `close` event, and its
+channels stay open; in a classic Worker a `function RegExp` breaks a socket to another port.
 
 ## Why #2252 did not close it
 
