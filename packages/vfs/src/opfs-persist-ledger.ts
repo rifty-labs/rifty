@@ -189,8 +189,10 @@ export class PersistLedger {
   }
 
   recordOperation(operation: PersistOperation, err: unknown, provisional = false): void {
+    // `record` without its frame: a report near the end of the stack has no room for one more (E07).
+    if (!provisional) this.failures;
     for (const path of operation.paths) {
-      this.record(path, operation.op, err, operation.sequence, provisional);
+      this.#record(path, operation.op, err, operation.sequence, provisional);
     }
   }
 
