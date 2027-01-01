@@ -576,10 +576,12 @@ const BELOW_NPM = [
     { signal: 'INT', line: '12 npm run -s x', heard: true },
     { signal: 'HUP', line: '12 npm run -s x', heard: false },
     { signal: 'QUIT', line: '12 npm run -s x', heard: false },
+    { signal: 'HUP', line: '12 npm run -s by-exec', heard: false },
   ],
   [
     { signal: 'TERM', line: '25 node start.cjs x', heard: false },
     { signal: 'INT', line: '25 node start.cjs x', heard: false },
+    { signal: 'QUIT', line: '12 npm run -s by-exec', heard: false },
   ],
   [
     { signal: 'TERM', line: '25 node start.cjs by-exec', heard: true },
@@ -597,7 +599,7 @@ test('no-COI timeout: what a program below npm hears, against Node', async ({ co
     }),
     '.npmrc': 'update-notifier=false\naudit=false\nfund=false\nprogress=false\n',
     'k.cjs': `${each} process.on(s, () => { console.log('k: ' + s); process.exit(4); });
-setInterval(() => {}, 1000); console.log('up');`,
+setTimeout(() => process.exit(9), 60e3); console.log('up');`,
     'start.cjs': `${each} process.on(s, () => {});
 require('node:child_process').spawn('npm', ['run', '-s', process.argv[2]], { stdio: 'inherit' });`,
   };

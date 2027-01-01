@@ -24,14 +24,15 @@ Repro, Node read live, rifty's reading declared: «declared: after `exec` …» 
 timeout, declared: …» in `tests/no-coi/no-coi-stop.spec.ts`. By pid it is right (`child_process/sh-exec-signal`).
 Not measured: the hosts with no root process table (`runBin`, a resident process, isolate-host).
 
-`SignalDelivery.tree` takes the `sh` that `exec` replaced for a process of its own, with no listener, and ends it.
+`SignalDelivery.tree` takes the `sh` that `exec` replaced, and `env`, for a process of its own, with no listener, and ends it. #2247
+left `env` as it is.
 
 ## Why it waits
 
 PR #2247 (closed, not merged; branch `t3/fix-b43-signal-tree-replaced-by`) told the parent the program's status, and was stopped
 after four review rounds. `git` and `xargs` run inside a living shell are no processes here: a signal to the group does not end them,
 as it ends the real ones. On `main` the wrong answer, «the child died of the signal», is what stops them. Once the child
-tells its true status, they go on:
+tells its true status, they go on. With a `#!/bin/sh` hook:
 
 ```
 sh -c 'trap "echo t" INT; git commit -q -m next; echo st=$?'
@@ -40,6 +41,9 @@ sh -c 'trap "echo t" INT; git commit -q -m next; echo st=$?'
 
 git 2.53.0: `st=130`, no commit. `main` 2d2a9d4be3: `st=1`, no commit. #2247 at 27f221bd3c: `st=0`, **the commit is made**.
 `tests/integration/exec-in-git-hook.parity.test.ts` holds that nothing is committed or pushed there.
+
+With a `#!/bin/bash` or `#!/usr/bin/env bash` hook `main` does so already, under the same line: `pre-commit` and `commit-msg` let the
+commit be made, `pre-push` the branch be pushed (e4198557a5, 2027-01-01; git 2.43.0: neither). No row pins that: its fix brings one.
 
 So this waits for the commands of a shell to die of a signal to the group. That is decided together with what Stop of a no-COI project
 command delivers to the children of its program: today nothing (`packages/workbench/src/workers/no-coi-project-command.ts`).

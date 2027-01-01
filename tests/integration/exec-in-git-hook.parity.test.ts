@@ -22,6 +22,10 @@ const ENV = {
   ...{ GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@b.c' },
   ...{ GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@b.c' },
 };
+const CGI = [
+  ...['GIT_PROJECT_ROOT', 'GIT_HTTP_EXPORT_ALL', 'GIT_PROTOCOL', 'PATH_INFO', 'QUERY_STRING'],
+  ...['REQUEST_METHOD', 'CONTENT_TYPE', 'CONTENT_LENGTH'],
+];
 type Spawn = typeof nodeSpawn;
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'rifty-exec-hook-')));
@@ -32,7 +36,10 @@ let server: Awaited<ReturnType<typeof startGitServer>>;
 let riftySpawn: Spawn;
 beforeAll(async () => {
   mkdirSync(served);
-  server = await startGitServer(served, (env) => gitHttpBackend({ ...env, ...ENV }));
+  // Of the runner's environment nothing: its git configuration and repository are not the test's.
+  server = await startGitServer(served, (env) =>
+    gitHttpBackend({ ...Object.fromEntries(CGI.map((name) => [name, env[name]])), ...ENV }),
+  );
   await import('../../packages/runtime-js/src/builtins/index.ts');
   await import('../../packages/runtime-js/src/module-loader/loader.ts');
   setSyncMirror(view);
@@ -97,7 +104,7 @@ async function after(spawn: Spawn, dir: string, hook: string, shebang: string, t
   await git('remote', 'add', 'origin', url);
   put(join(dir, 'a'), 'b\n');
   await git('add', 'a');
-  put(join(dir, '.git/hooks', hook), `${shebang}\nexec node ${join(dir, 'h.cjs')}\n`, 0o755);
+  put(join(dir, '.git/hooks', hook), `${shebang}\nexec node h.cjs\n`, 0o755);
   const args =
     hook === 'pre-push' ? ['push', '-q', 'origin', 'main'] : ['commit', '-q', '-m', 'second'];
   // A shell that catches the key lives on above its git.
