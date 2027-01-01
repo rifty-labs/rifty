@@ -101,8 +101,7 @@ trusted record; `npm install`:
 
 The same with the record deleted and with the tree copied in. After an install cut off: by the code, not measured. An undamaged
 tree stays whole. Cause: `installer.ts` has `lacking()` pick the missing files before the cleanup; the cleanup then empties the
-bundled directory, and only the picked ones are written. Each head of PR #2325 closed the second row, and of the
-fourth only the loss of `index.js`; the first and the third stayed.
+bundled directory, and only the picked ones are written.
 
 `main` 821a0b47a4, coi and no-coi: `reference/bundled-package-in-file-directory/main.txt`, printed by `probe.mts` beside it. Its
 rows "trusted" and "reopened" are `edited-bundled-package-erased`.
