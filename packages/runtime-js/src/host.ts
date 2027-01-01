@@ -4,7 +4,12 @@ export type { RuntimeFs } from './host-fs.ts';
 import type { RuntimeEvent } from './runtime-event.ts';
 export type { RuntimeEvent } from './runtime-event.ts';
 import { NotImplementedError, type PageMemory, pageMemoryForWorker } from '@riftydev/io';
-import { applyRecoveryFsOperation, detachedRecovery, recoveryStart } from './host-fs-recovery.ts';
+import {
+  applyRecoveryFsOperation,
+  detachedRecovery,
+  filesNotKept,
+  recoveryStart,
+} from './host-fs-recovery.ts';
 import {
   projectFsOperation,
   validateCommandInput,
@@ -235,8 +240,7 @@ function createRuntimeController(
       activationState = validateActivationState(state, 'resident recovery state');
       residentFilesTaken = true;
     } catch (error) {
-      const chunk = `[rifty] the files it wrote are not kept: ${(error as Error).message}\n`;
-      emit({ type: 'stderr', chunk });
+      emit({ type: 'stderr', chunk: filesNotKept(error) });
     }
   }
 

@@ -100,3 +100,7 @@ export function detachedRecovery(state: ToolchainActivationState): ToolchainActi
     ),
   });
 }
+
+/** On `stderr`, as its Worker tells one it cannot read or clone. */
+export const filesNotKept = (error: unknown): string =>
+  `[rifty] the files it wrote are not kept: ${(error as Error).message}\n`;
