@@ -21,8 +21,8 @@ end of the program, `ws.send(data, () => ws.terminate())` (`ws` 8); one run per 
 | 4 MiB, 8 MiB | all | **none** |
 | 16 MiB | **none** (`ws.send`: all) | **none** |
 
-It is counted in all that the server has not read, not per message; about 2 MiB is where the loss begins, more may arrive. A server that reads after 1 s, `destroy()` in the
-callback of the last write:
+It is counted in all that the server has not read, not per message; about 2 MiB is where the loss begins, more may
+arrive. A server that reads after 1 s, `destroy()` in the callback of the last write:
 
 | written | the server got |
 |---|---|
@@ -36,15 +36,18 @@ Node: all in every cell; its process waits for a write the kernel has not taken,
 once it has. rifty before #2251: all too, as the process waited for the server to close the socket. A slower network than
 this machine's own was not measured: the limit may be lower there.
 
-Why: rifty calls back as soon as it gave the message to the browser's `WebSocket`, then the Worker ends and the browser
-drops what it has not sent. What does not tell that it is sent (4 MiB, a server that reads after 1.5 s):
-`bufferedAmount` is 0 after 31 ms and the message is lost all the same; `write()` of a `WebSocketStream` settles after
-14 ms, lost in 3 of 3. So a callback put off until then would save nothing, and `WebSocket` has no event for it: it
-would take a poll by a timer. Only the `close` event, after the server's answer to a Close, tells that all was read.
+Why: the process no longer waits for the server, the Worker ends and the browser drops what it has not sent. Only the
+`close` event, after the server's answer to a Close, tells that all was read.
+
+The callback of a write runs at once, as soon as the message is given to the browser's `WebSocket` (`_write`), before C34
+too; Node's comes once the kernel has the bytes. Put off until the browser has sent them it would save nothing. 4 MiB, a
+server that reads after 1.5 s: `bufferedAmount` is 0 after 22 to 31 ms, and the message was lost when the Worker ended
+then (one run); `write()` of a `WebSocketStream` settles after 14 ms, lost in 3 of 3. (16 MiB: both after 1.5 s.)
+`WebSocket` has no event for `bufferedAmount`, so it would also take a poll by a timer, a time limit of our own.
 
 Reproduction: the rows of 16 MiB in `websocket-outside-hold-programs.ts` (`lost`; parity
 `http/websocket-outside-hold-faults`, browser-unit `outside-upgrade-socket-hold`): each reds once fixed. The rows of
-64 KiB guard that a small last message arrives.
+64 KiB guard that a small last message arrives. The loss counted over several messages is not pinned by a test.
 
 ## Next
 
