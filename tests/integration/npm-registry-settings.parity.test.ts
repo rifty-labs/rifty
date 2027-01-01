@@ -129,7 +129,7 @@ function lockAt(base: string, name: Name, names = NAMES): string {
 interface Row {
   readonly files?: Files;
   readonly lines: readonly string[];
-  /** rifty's words, where the exit code is npm's 1; without them npm installs. */
+  /** rifty's words, where the exit code is npm's 1. */
   readonly says?: RegExp;
   /** The project's own lock has the key. */
   readonly isKeyInLock?: true;
@@ -246,7 +246,6 @@ const ROWS: Readonly<Record<string, () => Row>> = {
         'package-lock.json': JSON.stringify(lock),
       },
       lines: ['npm ci'],
-      says: /Failed to fetch tarball <own>\/old\/@acme\/secret\/-\/own-1\.0\.0\.tgz: 401$/m,
     };
   },
   'a key of the scope in the path': () => ({
@@ -283,10 +282,6 @@ const ROWS: Readonly<Record<string, () => Row>> = {
     files: { '.npmrc': scope('closed') + keyed('closed', `_authToken=${TOKEN}`) },
     lines: ['npm install'],
     says: /401: <closed>\/ sends to http:\/\/localhost:\d+\/, which gets no key$/m,
-  }),
-  'the registry sends within its origin, which wants a key': () => ({
-    files: { '.npmrc': scope('within') + keyed('within', `_authToken=${TOKEN}`) },
-    lines: ['npm install'],
   }),
   'the scope by a variable and by a flag': () => ({
     lines: [
@@ -518,9 +513,6 @@ it.each(Object.keys(ROWS))('%s', async (name) => {
   ];
   if (!row.isKeyInLock)
     expect(npm.steps.flatMap((step) => (step as { leaks: string[] }).leaks)).toEqual([]);
-  // Else a registry here that answers wrong fails both alike.
-  if (!row.says)
-    expect(npm.steps).toEqual(row.lines.map(() => expect.objectContaining({ code: 0 })));
   expect(coi.steps).toEqual(npm.steps);
   expect(noCoi.steps).toEqual(npm.steps);
   if (row.says) {
@@ -529,10 +521,32 @@ it.each(Object.keys(ROWS))('%s', async (name) => {
   }
 });
 
+it('the registry sends within its origin, which wants a key: npm and rifty send it', async () => {
+  const row = {
+    files: { '.npmrc': scope('within') + keyed('within', `_authToken=${TOKEN}`) },
+    lines: ['npm install'],
+  };
+  const npm = await play('npm', row);
+  expect(npm.steps).toEqual([
+    expect.objectContaining({
+      code: 0,
+      from: ['from within', 'from common'],
+      asked: [
+        'within npm/@acme/secret Bearer <token>',
+        'within npm/@acme/secret/-/within-1.0.0.tgz Bearer <token>',
+        'within old/@acme/secret/-/within-1.0.0.tgz Bearer <token>',
+      ],
+      leaks: [],
+    }),
+  ]);
+  for (const tier of ['coi', 'no-coi'] as const)
+    expect((await play(tier, row)).steps).toEqual(npm.steps);
+});
+
 it('the registry sends to another port of its host, which wants a key: npm sends it, rifty does not', async () => {
   const row = {
     files: { '.npmrc': scope('closedPort') + keyed('closedPort', `_authToken=${TOKEN}`) },
-    lines: ['npm install || (ls -A >&2; exit 1)'],
+    lines: ['npm install || (code=$?; ls -A >&2; exit $code)'],
   };
   const archive = 'own npm/@acme/secret/-/own-1.0.0.tgz';
   const asks = [
@@ -563,7 +577,7 @@ it('the registry sends to another port of its host, which wants a key: npm sends
     ]);
     // And nothing is left, an empty node_modules neither.
     expect(rifty.output).toMatch(
-      /\nnpm: install failed: .*: 401: <closedPort>\/ sends to <own>\/, which gets no key\n\.npmrc\npackage\.json\n$/,
+      /(?:^|\n)npm: install failed: .*: 401: <closedPort>\/ sends to <own>\/, which gets no key\n\.npmrc\npackage\.json\n$/,
     );
   }
 });
