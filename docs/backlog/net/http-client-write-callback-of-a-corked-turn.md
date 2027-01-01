@@ -1,11 +1,11 @@
 ---
 area: net
 status: draft
-title: "node:http client: the async context of a write ended in the same turn, and setImmediate before the connection"
+title: "node:http client: a write is told done by a loop task, not as Node's corked socket tells it: later, in another async context"
 created: 2026-12-28
-why: "a tracer that reads AsyncLocalStorage in a request's write callback, or a program that waits for the connection with setImmediate, sees another order or store than on Node"
-sources: [tools/node-parity-runner/cases/http/client-end-async-context.case.ts]
-code: [packages/net/src/http/client-request.ts, packages/net/src/http/agent.ts]
+why: "a tracer that reads AsyncLocalStorage in a request's write callback, a program that waits for the connection with setImmediate, or one that writes once more behind its end() sees another order, another store or an error Node does not give"
+sources: [tools/node-parity-runner/cases/http/client-end-async-context.case.ts, tests/browser-unit/http-early-answer-keep-alive.fault.spec.ts, docs/public/compat/http.md]
+code: [packages/net/src/http/client-request.ts, packages/net/src/http/client-connection.ts, packages/net/src/http/agent.ts]
 ---
 
 ## Context
@@ -17,7 +17,28 @@ code: [packages/net/src/http/client-request.ts, packages/net/src/http/agent.ts]
 - `write('x')`, then `setImmediate(() => S.run('ender', () => req.end()))` beside the request: Node has connected
   before that immediate, `'finish'` runs in `ender`. rifty connects a timer later: the request's store.
 
+2026-12-31, Chromium (a tick and a task are one on the Node host), a connected socket; `tick` and `job` are the
+program's own, queued behind the calls:
+
+| program | Node | rifty |
+|---|---|---|
+| `write('a', cb)`; ticks 1, 2, 3, each queued by the one before | `tick 1, cb, tick 2, tick 3, job` | `tick 1, tick 2, tick 3, cb, job` |
+| `write('a', cb); end(endcb)` | `cb, finish, endcb, tick, job` | `tick, cb, finish, endcb, job` |
+| keep-alive agent, the server's answer over, then `end()` and a late `write('z')` in a tick; 64 KiB to about 4 MiB of body sent in all | `finish`, the late write silent | `ERR_STREAM_WRITE_AFTER_END` |
+
+The last row with less than 64 KiB is as Node (C33, PR #2257): there, and nowhere else, `end()` and the writes before it
+are told by a tick. Tried in that PR and dropped: a tick for every `end()` on a connected socket. It brought ordinary
+requests to Node's order and broke three programs that were as Node:
+
+| program | Node, rifty before and now | every `end()` told by a tick |
+|---|---|---|
+| `write(cb)` in one `AsyncLocalStorage` store, `end()` in another from `process.nextTick` | `cb` in the store of `write()` | in that of `end()` |
+| `write('a')` without a callback or `flushHeaders()` before the connection, `end()` in the socket's `'connect'` | `tick, finish` | `finish, tick` |
+| the late write above, 5 MB or more of body: the kernel has not taken it | `ERR_STREAM_WRITE_AFTER_END` | silent |
+
 ## Question
 
-Whether one end of the cork (`_http_outgoing.js` `connectionCorkNT`) is worth having for the first; the second
-is the phase in which a local connection completes (`runtime-js/loop-phase-of-current-turn`).
+Whether the socket's own state is worth having: the cork and its end (`_http_outgoing.js` `connectionCorkNT`), that the
+connection still writes what was sent before it, and how much the socket took at once (`net/http-client-write-accounting`:
+fetch does not tell). All three or none: with one missing a program above breaks. The `setImmediate` row is the phase in
+which a local connection completes (`runtime-js/loop-phase-of-current-turn`).
