@@ -1088,9 +1088,10 @@ test('memory-backend restart restores the installed tree before resident relaunc
         workerCount: Reflect.get(globalThis, '__riftyWorkerCount'),
       };
     });
+    // In memory what the running Vite wrote goes with its Worker: nothing vouches for it (ADR-0377 2027-01-01).
     expect(report).toEqual({
       restarted: {
-        unflushedWrites: false,
+        unflushedWrites: true,
         resident: { port: 5174, previewUrl: '/preview/5174/' },
       },
       backend: 'memory',
@@ -1146,7 +1147,7 @@ test('memory-backend restart restores the installed tree before resident relaunc
     });
     expect(secondRestart).toEqual({
       report: {
-        unflushedWrites: false,
+        unflushedWrites: true,
         resident: { port: 5174, previewUrl: '/preview/5174/' },
       },
       workerCount: 3,

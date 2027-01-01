@@ -74,13 +74,17 @@ it.each([
   }
 });
 
-it.each([
+const needy = { 'dir/package.json': JSON.stringify({ name: 'dir', ...needs['1.0.0'] }) };
+const directory = { 'dir/package.json': JSON.stringify({ name: 'dir', ...wants['1.0.0'] }) };
+it.each<[string, object, object, string, Files?]>([
   ['its tarball', { '@acme/archive': '1.0.0' }, {}, '@acme/archive'],
   ['two packages want it', {}, { wants: '1.0.0', 'wants-too': '1.0.0' }, '@acme/s404'],
   ['an optional package needs it', { needs: '1.0.0' }, {}, '@acme/s404'],
   ['under another name', { other: 'npm:@acme/s404@1.0.0' }, {}, '@acme/s404'],
-])('one warning: %s', async (_name, optional, required, left) => {
-  const files = project(optional, KEY, required);
+  ['a directory wants it', {}, { dir: 'file:dir' }, '@acme/s404', directory],
+  ['an optional directory needs it', { dir: 'file:dir' }, {}, '@acme/s404', needy],
+])('one warning: %s', async (_name, optional, required, left, others = {}) => {
+  const files = { ...project(optional, KEY, required), ...others };
   expect(await beside.npm(files, `npm install ${ERRORS_ONLY}`)).toMatchObject({
     code: 0,
     output: '',
@@ -171,6 +175,21 @@ it.each([
     expect(output).toMatch(/^npm: install failed: .* 404: the key of npm's settings for .*\n$/);
     expect(own['package.json']).toBe(files['package.json']);
     expect(own).not.toHaveProperty(['package-lock.json']);
+  }
+});
+
+it('an optional directory asked for by its path is refused when what it needs is', async () => {
+  const files = { ...project({ dir: 'file:dir' }, KEY), ...needy };
+  const line = `npm install ./dir ${ERRORS_ONLY}`;
+  const npm = await beside.npm(files, line);
+  expect(npm.code).toBe(0);
+  expect(npm.installed).toHaveProperty(['node_modules/@acme/s404/package.json']);
+  for (const tier of rifty) {
+    const { code, output, own, installed } = await beside.riftyOn(tier)(files, line);
+    expect(code).toBe(1);
+    expect(output).toMatch(/^npm: install failed: .* 404: the key of npm's settings for .*\n$/);
+    expect(own['package.json']).toBe(files['package.json']);
+    expect(installed).toEqual({});
   }
 });
 

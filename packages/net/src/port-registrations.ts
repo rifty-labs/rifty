@@ -154,6 +154,9 @@ export function loopTurn(run: () => void, later: (run: () => void, ms: number) =
   later(turn, 0);
 }
 
+/** The ends of the sockets upgraded to servers outside: each closes its own, `unref()`ed too. */
+export const outsideSockets = new Set<() => void>();
+
 /** `http` clients' sockets that carry a request (a server's has its `LoopHandle`); `timed`: a timer holds the loop for it. */
 export const clientConnections = new Set<{ readonly timed: boolean }>();
 

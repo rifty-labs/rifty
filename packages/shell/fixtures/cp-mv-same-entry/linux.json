@@ -1,0 +1,2594 @@
+{
+  "recorded": {
+    "bash": "GNU bash, version 5.3.9(1)-release (x86_64-pc-linux-gnu)",
+    "git": "git version 2.53.0",
+    "find": "find (GNU findutils) 4.9.0",
+    "grep": "grep (GNU grep) 3.11",
+    "which": "debianutils 5.17build1",
+    "basename": "basename (GNU coreutils) 9.4",
+    "cat": "cat (GNU coreutils) 9.4",
+    "cp": "cp (GNU coreutils) 9.4",
+    "dirname": "dirname (GNU coreutils) 9.4",
+    "env": "env (GNU coreutils) 9.4",
+    "head": "head (GNU coreutils) 9.4",
+    "ln": "ln (GNU coreutils) 9.4",
+    "ls": "ls (GNU coreutils) 9.4",
+    "mkdir": "mkdir (GNU coreutils) 9.4",
+    "mv": "mv (GNU coreutils) 9.4",
+    "realpath": "realpath (GNU coreutils) 9.4",
+    "rm": "rm (GNU coreutils) 9.4",
+    "tail": "tail (GNU coreutils) 9.4",
+    "touch": "touch (GNU coreutils) 9.4",
+    "wc": "wc (GNU coreutils) 9.4"
+  },
+  "rows": {
+    "cd e/a && mv ../../a f .. {\"p\":[\"l\",\"e/a\"],\"e\":[\"d\",493],\"e/a\":[\"d\",493],\"e/f\":[\"f\",\"keep\",420],\"a\":[\"d\",493],\"a/f\":[\"f\",\"new\",420],\"h\":[\"f\",\"H\",420],\"dest\":[\"d\",493]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot stat 'f': No such file or directory\n",
+      "tree": "dest[755]/ e[755]/ e/a[755]/ e/a/f[644]=\"new\" e/f[644]=\"keep\" h[644]=\"H\" p@e/a"
+    },
+    "cd ld && cp -r lf .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'lf' and './lf' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cd p && cp -r . . {\"a\":[\"d\",493],\"a/b\":[\"d\",493],\"a/b/f\":[\"f\",\"F\",420],\"a/q\":[\"d\",493],\"a/q/b\":[\"d\",493],\"a/q/b/f\":[\"f\",\"keep\",420],\"a/e\":[\"d\",493],\"p\":[\"l\",\"a/b\"]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: '.' and './.' are the same file\n",
+      "tree": "a[755]/ a/b[755]/ a/b/f[644]=\"F\" a/e[755]/ a/q[755]/ a/q/b[755]/ a/q/b/f[644]=\"keep\" p@a/b"
+    },
+    "cd p && cp -r . ../q {\"a\":[\"d\",493],\"a/b\":[\"d\",493],\"a/b/f\":[\"f\",\"F\",420],\"a/q\":[\"d\",493],\"a/q/b\":[\"d\",493],\"a/q/b/f\":[\"f\",\"keep\",420],\"a/e\":[\"d\",493],\"p\":[\"l\",\"a/b\"]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a[755]/ a/b[755]/ a/b/f[644]=\"F\" a/e[755]/ a/q[755]/ a/q/b[755]/ a/q/b/f[644]=\"keep\" a/q/f[644]=\"F\" p@a/b"
+    },
+    "cd p && cp -r ./l .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: './l' and './l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cd p && cp -r l .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and './l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cd p && cp -r l . && echo copied": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and './l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cd p && cp -r l p": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'p/l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cd p && cp -r l p/l": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cd p && cp -r p/l . && pwd": {
+      "exit": 0,
+      "stdout": "/t/p\n",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cd p && cp -r q/p f p/ {\"D\":[\"d\",493],\"D/f\":[\"f\",\"Df\",420],\"f\":[\"f\",\"f\",416],\"p\":[\"l\",\".\"],\"q\":[\"d\",493],\"q/p\":[\"l\",\"D\"]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'p/f' are the same file\n",
+      "tree": "D[755]/ D/f[644]=\"Df\" f[640]=\"f\" p@D q[755]/ q/p@D"
+    },
+    "cd p && cp -rn l .": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cd p && mv -n . ../e {\"a\":[\"d\",493],\"a/b\":[\"d\",493],\"a/b/f\":[\"f\",\"F\",420],\"a/q\":[\"d\",493],\"a/q/b\":[\"d\",493],\"a/q/b/f\":[\"f\",\"keep\",420],\"a/e\":[\"d\",493],\"p\":[\"l\",\"a/b\"]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: not replacing '../e/.'\n",
+      "tree": "a[755]/ a/b[755]/ a/b/f[644]=\"F\" a/e[755]/ a/q[755]/ a/q/b[755]/ a/q/b/f[644]=\"keep\" p@a/b"
+    },
+    "cd p && mv . .. {\"a\":[\"d\",493],\"a/b\":[\"d\",493],\"a/b/f\":[\"f\",\"F\",420],\"a/q\":[\"d\",493],\"a/q/b\":[\"d\",493],\"a/q/b/f\":[\"f\",\"keep\",420],\"a/e\":[\"d\",493],\"p\":[\"l\",\"a/b\"]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move '.' to '../.': Device or resource busy\n",
+      "tree": "a[755]/ a/b[755]/ a/b/f[644]=\"F\" a/e[755]/ a/q[755]/ a/q/b[755]/ a/q/b/f[644]=\"keep\" p@a/b"
+    },
+    "cd p && mv . ../e {\"a\":[\"d\",493],\"a/b\":[\"d\",493],\"a/b/f\":[\"f\",\"F\",420],\"a/q\":[\"d\",493],\"a/q/b\":[\"d\",493],\"a/q/b/f\":[\"f\",\"keep\",420],\"a/e\":[\"d\",493],\"p\":[\"l\",\"a/b\"]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move '.' to '../e/.': Device or resource busy\n",
+      "tree": "a[755]/ a/b[755]/ a/b/f[644]=\"F\" a/e[755]/ a/q[755]/ a/q/b[755]/ a/q/b/f[644]=\"keep\" p@a/b"
+    },
+    "cd p && mv ../../a .. {\"p\":[\"l\",\"e/a\"],\"e\":[\"d\",493],\"e/a\":[\"d\",493],\"e/f\":[\"f\",\"keep\",420],\"a\":[\"d\",493],\"a/f\":[\"f\",\"new\",420],\"h\":[\"f\",\"H\",420],\"dest\":[\"d\",493]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "dest[755]/ e[755]/ e/a[755]/ e/a/f[644]=\"new\" e/f[644]=\"keep\" h[644]=\"H\" p@e/a"
+    },
+    "cd p && mv ../../a ../f .. {\"p\":[\"l\",\"e/a\"],\"e\":[\"d\",493],\"e/a\":[\"d\",493],\"e/f\":[\"f\",\"keep\",420],\"a\":[\"d\",493],\"a/f\":[\"f\",\"new\",420],\"h\":[\"f\",\"H\",420],\"dest\":[\"d\",493]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: '../f' and '../f' are the same file\n",
+      "tree": "dest[755]/ e[755]/ e/a[755]/ e/a/f[644]=\"new\" e/f[644]=\"keep\" h[644]=\"H\" p@e/a"
+    },
+    "cd p && mv ../../a ./f ../../h .. {\"p\":[\"l\",\"e/a\"],\"e\":[\"d\",493],\"e/a\":[\"d\",493],\"e/f\":[\"f\",\"keep\",420],\"a\":[\"d\",493],\"a/f\":[\"f\",\"new\",420],\"h\":[\"f\",\"H\",420],\"dest\":[\"d\",493]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot stat './f': No such file or directory\n",
+      "tree": "dest[755]/ e[755]/ e/a[755]/ e/a/f[644]=\"new\" e/f[644]=\"keep\" e/h[644]=\"H\" p@e/a"
+    },
+    "cd p && mv ../../a f .. {\"p\":[\"l\",\"e/a\"],\"e\":[\"d\",493],\"e/a\":[\"d\",493],\"e/f\":[\"f\",\"keep\",420],\"a\":[\"d\",493],\"a/f\":[\"f\",\"new\",420],\"h\":[\"f\",\"H\",420],\"dest\":[\"d\",493]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot stat 'f': No such file or directory\n",
+      "tree": "dest[755]/ e[755]/ e/a[755]/ e/a/f[644]=\"new\" e/f[644]=\"keep\" h[644]=\"H\" p@e/a"
+    },
+    "cd p && mv ../../e ../../dest {\"p\":[\"l\",\"e/a\"],\"e\":[\"d\",493],\"e/a\":[\"d\",493],\"e/f\":[\"f\",\"keep\",420],\"a\":[\"d\",493],\"a/f\":[\"f\",\"new\",420],\"h\":[\"f\",\"H\",420],\"dest\":[\"d\",493],\"e/a/f\":[\"f\",\"F\",420]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a[755]/ a/f[644]=\"new\" dest[755]/ dest/e[755]/ dest/e/a[755]/ dest/e/a/f[644]=\"F\" dest/e/f[644]=\"keep\" h[644]=\"H\" p@e/a"
+    },
+    "cd p && mv ../../e f ../../dest {\"p\":[\"l\",\"e/a\"],\"e\":[\"d\",493],\"e/a\":[\"d\",493],\"e/f\":[\"f\",\"keep\",420],\"a\":[\"d\",493],\"a/f\":[\"f\",\"new\",420],\"h\":[\"f\",\"H\",420],\"dest\":[\"d\",493],\"e/a/f\":[\"f\",\"F\",420]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a[755]/ a/f[644]=\"new\" dest[755]/ dest/e[755]/ dest/e/a[755]/ dest/e/f[644]=\"keep\" dest/f[644]=\"F\" h[644]=\"H\" p@e/a"
+    },
+    "cd p && mv ../a ../../dest {\"p\":[\"l\",\"e/a\"],\"e\":[\"d\",493],\"e/a\":[\"d\",493],\"e/f\":[\"f\",\"keep\",420],\"a\":[\"d\",493],\"a/f\":[\"f\",\"new\",420],\"h\":[\"f\",\"H\",420],\"dest\":[\"d\",493],\"e/a/f\":[\"f\",\"F\",420]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a[755]/ a/f[644]=\"new\" dest[755]/ dest/a[755]/ dest/a/f[644]=\"F\" e[755]/ e/f[644]=\"keep\" h[644]=\"H\" p@e/a"
+    },
+    "cd p && mv ../a f ../../dest {\"p\":[\"l\",\"e/a\"],\"e\":[\"d\",493],\"e/a\":[\"d\",493],\"e/f\":[\"f\",\"keep\",420],\"a\":[\"d\",493],\"a/f\":[\"f\",\"new\",420],\"h\":[\"f\",\"H\",420],\"dest\":[\"d\",493],\"e/a/f\":[\"f\",\"F\",420]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a[755]/ a/f[644]=\"new\" dest[755]/ dest/a[755]/ dest/f[644]=\"F\" e[755]/ e/f[644]=\"keep\" h[644]=\"H\" p@e/a"
+    },
+    "cd p && mv q/p f . {\"D\":[\"d\",493],\"D/f\":[\"f\",\"Df\",420],\"f\":[\"f\",\"f\",416],\"p\":[\"l\",\".\"],\"q\":[\"d\",493],\"q/p\":[\"l\",\"D\"]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'f' and './f' are the same file\n",
+      "tree": "D[755]/ D/f[644]=\"Df\" f[640]=\"f\" p@D q[755]/"
+    },
+    "cd p && mv q/p f p/ {\"D\":[\"d\",493],\"D/f\":[\"f\",\"Df\",420],\"f\":[\"f\",\"f\",416],\"p\":[\"l\",\".\"],\"q\":[\"d\",493],\"q/p\":[\"l\",\"D\"]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'f' and 'p/f' are the same file\n",
+      "tree": "D[755]/ D/f[644]=\"Df\" f[640]=\"f\" p@D q[755]/"
+    },
+    "cp -- f f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -R d d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'd', into itself, 'd/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/d[750]/ d/d/a[644]=\"da\" d/d/lf@../f d/d/sub[755]/ d/d/sub/x[644]=\"x\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -R d d/sub": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'd', into itself, 'd/sub/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/d[750]/ d/sub/d/sub[755]/ d/sub/d/sub/x[644]=\"x\" d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -R dangling dangling": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'dangling' and 'dangling' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -R f f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -R l l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -T f f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -T f l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -T l f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -T l l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -a d d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'd', into itself, 'd/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/d[750]/ d/d/a[644]=\"da\" d/d/lf@../f d/d/sub[755]/ d/d/sub/x[644]=\"x\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -a f f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -a f l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -a l f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -a l l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -f f f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -f f l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -f l f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -f l l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -n d/a f d/": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/f[640]=\"f\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -n f dangling": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\ncp: not writing through dangling symlink 'dangling'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -n f f": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -n f l": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -n l f": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -n l l2": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -p d/a ld/a": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd/a' and 'ld/a' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -p f f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -p f l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -p l f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -p l l2": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'l2' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r -- d d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'd', into itself, 'd/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/d[750]/ d/d/a[644]=\"da\" d/d/lf@../f d/d/sub[755]/ d/d/sub/x[644]=\"x\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r -- l l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r -T d d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd' and 'd' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r . .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: '.' and './.' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r . d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, '.', into itself, 'd/.'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/d[750]/ d/d/a[644]=\"da\" d/d/lf@../f d/d/sub[755]/ d/d/sub/x[644]=\"x\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r . d/new": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, '.', into itself, 'd/new'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/new[755]/ d/new/d[750]/ d/new/d/a[644]=\"da\" d/new/d/lf@../f d/new/d/sub[755]/ d/new/d/sub/x[644]=\"x\" d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r ./l p/./l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: './l' and 'p/./l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd' and './d' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d ../t/d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'd', into itself, '../t/d/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/d[750]/ d/d/a[644]=\"da\" d/d/lf@../f d/d/sub[755]/ d/d/sub/x[644]=\"x\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d ./d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'd', into itself, './d/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/d[750]/ d/d/a[644]=\"da\" d/d/lf@../f d/d/sub[755]/ d/d/sub/x[644]=\"x\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d alias/ {\"d\":[\"d\",488],\"d/a\":[\"f\",\"A\",420],\"d/z\":[\"f\",\"Z\",420],\"e\":[\"d\",493],\"e/d\":[\"d\",493],\"e/d/a\":[\"l\",\"../../d/a\"],\"alias\":[\"l\",\"e\"]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd/a' and 'alias/d/a' are the same file\n",
+      "tree": "alias@e d[750]/ d/a[644]=\"A\" d/z[644]=\"Z\" e[755]/ e/d[755]/ e/d/a@../../d/a e/d/z[644]=\"Z\""
+    },
+    "cp -r d d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'd', into itself, 'd/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/d[750]/ d/d/a[644]=\"da\" d/d/lf@../f d/d/sub[755]/ d/d/sub/x[644]=\"x\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d d/": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'd', into itself, 'd/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/d[750]/ d/d/a[644]=\"da\" d/d/lf@../f d/d/sub[755]/ d/d/sub/x[644]=\"x\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d d/sub": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'd', into itself, 'd/sub/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/d[750]/ d/sub/d/sub[755]/ d/sub/d/sub/x[644]=\"x\" d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d d/sub/new": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'd', into itself, 'd/sub/new'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/new[750]/ d/sub/new/sub[755]/ d/sub/new/sub/x[644]=\"x\" d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"A\",420],\"d/z\":[\"f\",\"Z\",420],\"e\":[\"d\",493],\"e/d\":[\"d\",493],\"e/d/a\":[\"d\",493]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot overwrite directory 'e/d/a' with non-directory\n",
+      "tree": "d[750]/ d/a[644]=\"A\" d/z[644]=\"Z\" e[755]/ e/d[755]/ e/d/a[755]/ e/d/z[644]=\"Z\""
+    },
+    "cp -r d e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"A\",420],\"d/z\":[\"f\",\"Z\",420],\"e\":[\"d\",493],\"e/d\":[\"d\",493],\"e/d/a\":[\"l\",\"../../d/a\"],\"alias\":[\"l\",\"e\"]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd/a' and 'e/d/a' are the same file\n",
+      "tree": "alias@e d[750]/ d/a[644]=\"A\" d/z[644]=\"Z\" e[755]/ e/d[755]/ e/d/a@../../d/a e/d/z[644]=\"Z\""
+    },
+    "cp -r d e {\"d\":[\"d\",488],\"d/l\":[\"l\",\"../e/d/l\"],\"d/z\":[\"f\",\"Z\",420],\"e\":[\"d\",493],\"e/d\":[\"d\",493],\"e/d/l\":[\"f\",\"keep\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd/l' and 'e/d/l' are the same file\n",
+      "tree": "d[750]/ d/l@../e/d/l d/z[644]=\"Z\" e[755]/ e/d[755]/ e/d/l[644]=\"keep\" e/d/z[644]=\"Z\""
+    },
+    "cp -r d f d/sub": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'd', into itself, 'd/sub/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/d[750]/ d/sub/d/sub[755]/ d/sub/d/sub/x[644]=\"x\" d/sub/f[640]=\"f\" d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d ld": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'd', into itself, 'ld/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/d[750]/ d/d/a[644]=\"da\" d/d/lf@../f d/d/sub[755]/ d/d/sub/x[644]=\"x\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d lsub": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'd', into itself, 'lsub/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/d[750]/ d/sub/d/sub[755]/ d/sub/d/sub/x[644]=\"x\" d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d lsub/new": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: will not create hard link 'lsub/new/sub/new' to directory 'lsub/new'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/new[750]/ d/sub/new/a[644]=\"da\" d/sub/new/lf@../f d/sub/new/sub[755]/ d/sub/new/sub/x[644]=\"x\" d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d p/d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'd', into itself, 'p/d/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/d[750]/ d/d/a[644]=\"da\" d/d/lf@../f d/d/sub[755]/ d/d/sub/x[644]=\"x\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d pparent jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r d pparent/ jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r d pself jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd' and 'pself/d' are the same file\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r d pself/ jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd' and 'pself/d' are the same file\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r d psib jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/d[750]/ workspace/sibdir/d/a[644]=\"da\" workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r d psib/ jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/d[750]/ workspace/sibdir/d/a[644]=\"da\" workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r d x/../new {\"a\":[\"d\",493],\"a/b\":[\"d\",493],\"x\":[\"l\",\"a/b\"],\"a/d\":[\"d\",493],\"a/d/z\":[\"f\",\"physical\",420],\"d\":[\"d\",493],\"d/a\":[\"f\",\"A\",420],\"d/z\":[\"f\",\"lexical\",420],\"new\":[\"d\",493],\"new/a\":[\"d\",493],\"new/z\":[\"f\",\"keep\",420],\"e\":[\"d\",493]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a[755]/ a/b[755]/ a/d[755]/ a/d/z[644]=\"physical\" a/new[755]/ a/new/a[644]=\"A\" a/new/z[644]=\"lexical\" d[755]/ d/a[644]=\"A\" d/z[644]=\"lexical\" e[755]/ new[755]/ new/a[755]/ new/z[644]=\"keep\" x@a/b"
+    },
+    "cp -r d/ d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'd/', into itself, 'd/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/d[750]/ d/d/a[644]=\"da\" d/d/lf@../f d/d/sub[755]/ d/d/sub/x[644]=\"x\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d/ d/sub": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'd/', into itself, 'd/sub/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/d[750]/ d/sub/d/sub[755]/ d/sub/d/sub/x[644]=\"x\" d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d/ dest/ {\"d\":[\"d\",488],\"d/g\":[\"f\",\"G\",420],\"f\":[\"f\",\"F\",416],\"ld\":[\"l\",\"d\"],\"p\":[\"l\",\".\"],\"dest\":[\"d\",493]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/g[644]=\"G\" dest[755]/ dest/d[750]/ dest/d/g[644]=\"G\" f[640]=\"F\" ld@d p@."
+    },
+    "cp -r d/. d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd/.' and 'd/.' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d/. d/.": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd/.' and 'd/./.' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d/a ld/a": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd/a' and 'ld/a' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d/lf f d/": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd/lf' and 'd/lf' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/f[640]=\"f\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d/lf ld": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd/lf' and 'ld/lf' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d/lf ld/": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd/lf' and 'ld/lf' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d/lf ld/lf": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d/lf p/d/lf": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd/lf' and 'p/d/lf' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d/lf p/ld": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd/lf' and 'p/ld/lf' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d/lf p/ld/lf": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r d/sub/.. d/sub": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'd/sub/..', into itself, 'd/sub/.'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/sub[755]/ d/sub/sub/x[644]=\"x\" d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r dangling .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'dangling' and './dangling' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r dangling ./dangling": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'dangling' and './dangling' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r dangling dangling": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'dangling' and 'dangling' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r dangling p/dangling": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r e/s f g e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'e/s' and 'e/s' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\" f[640]=\"f\" g[644]=\"g\""
+    },
+    "cp -r f e/s g e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'e/s' and 'e/s' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\" f[640]=\"f\" g[644]=\"g\""
+    },
+    "cp -r f f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r f g e/s e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'e/s' and 'e/s' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\" f[640]=\"f\" g[644]=\"g\""
+    },
+    "cp -r f g nope e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat 'nope': No such file or directory\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\" f[640]=\"f\" g[644]=\"g\""
+    },
+    "cp -r f l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r f l3": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'l3' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r f ld/ dest/ {\"d\":[\"d\",488],\"d/g\":[\"f\",\"G\",420],\"f\":[\"f\",\"F\",416],\"ld\":[\"l\",\"d\"],\"p\":[\"l\",\".\"],\"dest\":[\"d\",493]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/g[644]=\"G\" dest[755]/ dest/f[640]=\"F\" dest/ld[750]/ dest/ld/g[644]=\"G\" f[640]=\"F\" ld@d p@."
+    },
+    "cp -r f nope g e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat 'nope': No such file or directory\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\" f[640]=\"f\" g[644]=\"g\""
+    },
+    "cp -r f pparent jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "f[640]=\"f\" sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r f pparent/ jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "f[640]=\"f\" sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r f pself jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'pself/f' are the same file\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r f pself/ jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'pself/f' are the same file\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r f psib jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/f[640]=\"f\" workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r f psib/ jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/f[640]=\"f\" workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r g d/a d/": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd/a' and 'd/a' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/g[644]=\"g\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r l .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and './l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r l ../t/l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and '../t/l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r l ./l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and './l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r l f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r l f .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and './l' are the same file\ncp: 'f' and './f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r l l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r l l2": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r l p": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'p/l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r l p/": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'p/l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r l p/l": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r l p/p/l": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r l*/ dest/ {\"d\":[\"d\",488],\"d/g\":[\"f\",\"G\",420],\"f\":[\"f\",\"F\",416],\"ld\":[\"l\",\"d\"],\"p\":[\"l\",\".\"],\"dest\":[\"d\",493],\"dest/ld\":[\"f\",\"KEEP\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot overwrite non-directory 'dest/ld' with directory 'ld/'\n",
+      "tree": "d[750]/ d/g[644]=\"G\" dest[755]/ dest/ld[644]=\"KEEP\" f[640]=\"F\" ld@d p@."
+    },
+    "cp -r l*/ dest/ {\"d\":[\"d\",488],\"d/g\":[\"f\",\"G\",420],\"f\":[\"f\",\"F\",416],\"ld\":[\"l\",\"d\"],\"p\":[\"l\",\".\"],\"dest\":[\"d\",493]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/g[644]=\"G\" dest[755]/ dest/ld[750]/ dest/ld/g[644]=\"G\" f[640]=\"F\" ld@d p@."
+    },
+    "cp -r l3 f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l3' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r ld .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'ld' and './ld' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r ld d": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/ld@d d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r ld d/sub": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/ld@d d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r ld ld": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/ld@d d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r ld lsub": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/ld@d d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r ld/ . {\"d\":[\"d\",488],\"d/g\":[\"f\",\"G\",420],\"f\":[\"f\",\"F\",416],\"ld\":[\"l\",\"d\"],\"p\":[\"l\",\".\"],\"dest\":[\"d\",493]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'ld/' and './ld' are the same file\n",
+      "tree": "d[750]/ d/g[644]=\"G\" dest[755]/ f[640]=\"F\" ld@d p@."
+    },
+    "cp -r ld/ f {\"d\":[\"d\",488],\"d/g\":[\"f\",\"G\",420],\"f\":[\"f\",\"F\",416],\"ld\":[\"l\",\"d\"],\"p\":[\"l\",\".\"],\"dest\":[\"d\",493]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot overwrite non-directory 'f' with directory 'ld/'\n",
+      "tree": "d[750]/ d/g[644]=\"G\" dest[755]/ f[640]=\"F\" ld@d p@."
+    },
+    "cp -r ld/./lf d/": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'ld/./lf' and 'd/lf' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r ld/lf d": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r ld/lf ld": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r ld/lf p/d/lf": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r ld/lf p/ld": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r ld/lf p/ld/lf": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'ld/lf' and 'p/ld/lf' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r loop f": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f@loop g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r loop loop": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'loop' and 'loop' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r nope f g e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat 'nope': No such file or directory\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\" f[640]=\"f\" g[644]=\"g\""
+    },
+    "cp -r p/. a/q/ {\"a\":[\"d\",493],\"a/b\":[\"d\",493],\"a/b/f\":[\"f\",\"F\",420],\"a/q\":[\"d\",493],\"a/q/b\":[\"d\",493],\"a/q/b/f\":[\"f\",\"keep\",420],\"a/e\":[\"d\",493],\"p\":[\"l\",\"a/b\"]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a[755]/ a/b[755]/ a/b/f[644]=\"F\" a/e[755]/ a/q[755]/ a/q/b[755]/ a/q/b/f[644]=\"keep\" a/q/f[644]=\"F\" p@a/b"
+    },
+    "cp -r p/. f {\"d\":[\"d\",488],\"d/g\":[\"f\",\"G\",420],\"f\":[\"f\",\"F\",416],\"ld\":[\"l\",\"d\"],\"p\":[\"l\",\".\"],\"dest\":[\"d\",493]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot overwrite non-directory 'f' with directory 'p/.'\n",
+      "tree": "d[750]/ d/g[644]=\"G\" dest[755]/ f[640]=\"F\" ld@d p@."
+    },
+    "cp -r p/./l l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'p/./l' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r p//l l": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r p/l .": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r p/l l": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r p/l p": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r p/l p/./l": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r p/l p/l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'p/l' and 'p/l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r p/l p/p": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r p/l p/p/l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'p/l' and 'p/p/l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -r pparent d jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/d/pparent@.. workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r pparent f jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f@.. workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r pparent q/pself jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@.. workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r pparent/ d jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'pparent/', into itself, 'd/pparent'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/d/pparent[755]/ workspace/d/pparent/sib[755]/ workspace/d/pparent/sib/s[644]=\"s\" workspace/d/pparent/workspace[755]/ workspace/d/pparent/workspace/d[750]/ workspace/d/pparent/workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r pparent/ f jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot overwrite non-directory 'f' with directory 'pparent/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r pparent/ q/pself jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot overwrite non-directory 'q/pself' with directory 'pparent/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r pself d jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/d/pself@. workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r pself f jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f@. workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r pself q/pself jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@. workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r pself/ d jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'pself/', into itself, 'd/pself'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/d/pself[755]/ workspace/d/pself/d[750]/ workspace/d/pself/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r pself/ f jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot overwrite non-directory 'f' with directory 'pself/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r pself/ q/pself jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot overwrite non-directory 'q/pself' with directory 'pself/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r psib d jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/d/psib@sibdir workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r psib f jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f@sibdir workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r psib q/pself jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r psib/ d jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/d/psib[755]/ workspace/d/psib/x[644]=\"sx\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r psib/ f jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot overwrite non-directory 'f' with directory 'psib/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r psib/ q/pself jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot overwrite non-directory 'q/pself' with directory 'psib/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r q/p ./p {\"D\":[\"d\",493],\"D/f\":[\"f\",\"Df\",420],\"f\":[\"f\",\"f\",416],\"p\":[\"l\",\".\"],\"q\":[\"d\",493],\"q/p\":[\"l\",\"D\"]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "D[755]/ D/f[644]=\"Df\" f[640]=\"f\" p@D q[755]/ q/p@D"
+    },
+    "cp -r q/p f p {\"D\":[\"d\",493],\"D/f\":[\"f\",\"Df\",420],\"f\":[\"f\",\"f\",416],\"p\":[\"l\",\".\"],\"q\":[\"d\",493],\"q/p\":[\"l\",\"D\"]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'p/f' are the same file\n",
+      "tree": "D[755]/ D/f[644]=\"Df\" f[640]=\"f\" p@D q[755]/ q/p@D"
+    },
+    "cp -r q/p p {\"D\":[\"d\",493],\"D/f\":[\"f\",\"Df\",420],\"f\":[\"f\",\"f\",416],\"p\":[\"l\",\".\"],\"q\":[\"d\",493],\"q/p\":[\"l\",\"D\"]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "D[755]/ D/f[644]=\"Df\" f[640]=\"f\" p@D q[755]/ q/p@D"
+    },
+    "cp -r q/p p/ {\"D\":[\"d\",493],\"D/f\":[\"f\",\"Df\",420],\"f\":[\"f\",\"f\",416],\"p\":[\"l\",\".\"],\"q\":[\"d\",493],\"q/p\":[\"l\",\"D\"]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "D[755]/ D/f[644]=\"Df\" f[640]=\"f\" p@D q[755]/ q/p@D"
+    },
+    "cp -r q/p p/p {\"D\":[\"d\",493],\"D/f\":[\"f\",\"Df\",420],\"f\":[\"f\",\"f\",416],\"p\":[\"l\",\".\"],\"q\":[\"d\",493],\"q/p\":[\"l\",\"D\"]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "D[755]/ D/f[644]=\"Df\" f[640]=\"f\" p@D q[755]/ q/p@D"
+    },
+    "cp -r q/pself pparent jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "pself@sibdir sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r q/pself pparent/ jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "pself@sibdir sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r q/pself pself jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@sibdir workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r q/pself pself/ jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@sibdir workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r q/pself psib jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/pself@sibdir workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r q/pself psib/ jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/pself@sibdir workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp -r src1/d dest/d/x dest {\"src1\":[\"d\",493],\"dest\":[\"d\",493],\"a\":[\"d\",493],\"b\":[\"d\",493],\"src1/d\":[\"l\",\"../b\"],\"dest/d\":[\"l\",\"../a\"],\"a/x\":[\"f\",\"A\",420],\"b/x\":[\"f\",\"B\",420],\"dest/x\":[\"l\",\"../a/x\"]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a[755]/ a/x[644]=\"B\" b[755]/ b/x[644]=\"B\" dest[755]/ dest/d@../b dest/x@../a/x src1[755]/ src1/d@../b"
+    },
+    "cp -r x/../d e/ {\"a\":[\"d\",493],\"a/b\":[\"d\",493],\"x\":[\"l\",\"a/b\"],\"a/d\":[\"d\",493],\"a/d/z\":[\"f\",\"physical\",420],\"d\":[\"d\",493],\"d/a\":[\"f\",\"A\",420],\"d/z\":[\"f\",\"lexical\",420],\"new\":[\"d\",493],\"new/a\":[\"d\",493],\"new/z\":[\"f\",\"keep\",420],\"e\":[\"d\",493]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a[755]/ a/b[755]/ a/d[755]/ a/d/z[644]=\"physical\" d[755]/ d/a[644]=\"A\" d/z[644]=\"lexical\" e[755]/ e/d[755]/ e/d/z[644]=\"physical\" new[755]/ new/a[755]/ new/z[644]=\"keep\" x@a/b"
+    },
+    "cp -rn d .": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rn d D {\"D\":[\"d\",493],\"D/f\":[\"f\",\"old\",384],\"D/l\":[\"l\",\"../g\"],\"D/d\":[\"d\",493],\"D/d/a\":[\"f\",\"old-a\",420],\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"d/b\":[\"f\",\"db\",420],\"e\":[\"d\",493],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420],\"l\":[\"l\",\"f\"],\"ld\":[\"l\",\"d\"],\"d/sub\":[\"d\",493],\"d/sub/g\":[\"f\",\"new\",420],\"d/sub/h\":[\"f\",\"H\",420],\"D/d/sub\":[\"d\",493],\"D/d/sub/g\":[\"l\",\"../../../g\"]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n",
+      "tree": "D[755]/ D/d[755]/ D/d/a[644]=\"old-a\" D/d/b[644]=\"db\" D/d/sub[755]/ D/d/sub/g@../../../g D/d/sub/h[644]=\"H\" D/f[600]=\"old\" D/l@../g d[750]/ d/a[644]=\"da\" d/b[644]=\"db\" d/sub[755]/ d/sub/g[644]=\"new\" d/sub/h[644]=\"H\" e[755]/ f[640]=\"f\" g[644]=\"g\" l@f ld@d"
+    },
+    "cp -rn d d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\ncp: cannot copy a directory, 'd', into itself, 'd/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/d[750]/ d/d/a[644]=\"da\" d/d/lf@../f d/d/sub[755]/ d/d/sub/x[644]=\"x\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rn d d/sub": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\ncp: cannot copy a directory, 'd', into itself, 'd/sub/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/d[750]/ d/sub/d/sub[755]/ d/sub/d/sub/x[644]=\"x\" d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rn d f {\"D\":[\"d\",493],\"D/f\":[\"f\",\"old\",384],\"D/l\":[\"l\",\"../g\"],\"D/d\":[\"d\",493],\"D/d/a\":[\"f\",\"old-a\",420],\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"d/b\":[\"f\",\"db\",420],\"e\":[\"d\",493],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420],\"l\":[\"l\",\"f\"],\"ld\":[\"l\",\"d\"],\"d/sub\":[\"d\",493],\"d/sub/g\":[\"f\",\"new\",420],\"d/sub/h\":[\"f\",\"H\",420],\"D/d/sub\":[\"d\",493],\"D/d/sub/g\":[\"l\",\"../../../g\"]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\ncp: cannot overwrite non-directory 'f' with directory 'd'\n",
+      "tree": "D[755]/ D/d[755]/ D/d/a[644]=\"old-a\" D/d/sub[755]/ D/d/sub/g@../../../g D/f[600]=\"old\" D/l@../g d[750]/ d/a[644]=\"da\" d/b[644]=\"db\" d/sub[755]/ d/sub/g[644]=\"new\" d/sub/h[644]=\"H\" e[755]/ f[640]=\"f\" g[644]=\"g\" l@f ld@d"
+    },
+    "cp -rn d/. D/d/ {\"D\":[\"d\",493],\"D/f\":[\"f\",\"old\",384],\"D/l\":[\"l\",\"../g\"],\"D/d\":[\"d\",493],\"D/d/a\":[\"f\",\"old-a\",420],\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"d/b\":[\"f\",\"db\",420],\"e\":[\"d\",493],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420],\"l\":[\"l\",\"f\"],\"ld\":[\"l\",\"d\"],\"d/sub\":[\"d\",493],\"d/sub/g\":[\"f\",\"new\",420],\"d/sub/h\":[\"f\",\"H\",420],\"D/d/sub\":[\"d\",493],\"D/d/sub/g\":[\"l\",\"../../../g\"]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n",
+      "tree": "D[755]/ D/d[755]/ D/d/a[644]=\"old-a\" D/d/b[644]=\"db\" D/d/sub[755]/ D/d/sub/g@../../../g D/d/sub/h[644]=\"H\" D/f[600]=\"old\" D/l@../g d[750]/ d/a[644]=\"da\" d/b[644]=\"db\" d/sub[755]/ d/sub/g[644]=\"new\" d/sub/h[644]=\"H\" e[755]/ f[640]=\"f\" g[644]=\"g\" l@f ld@d"
+    },
+    "cp -rn dangling dangling": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rn f dangling": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\ncp: not writing through dangling symlink 'dangling'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rn f l": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rn l .": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rn l dangling": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rn l f": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rn l l": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rn l l2": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rp d .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd' and './d' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rp d d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'd', into itself, 'd/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/d[750]/ d/d/a[644]=\"da\" d/d/lf@../f d/d/sub[755]/ d/d/sub/x[644]=\"x\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rp d d/sub": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot copy a directory, 'd', into itself, 'd/sub/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/d[750]/ d/sub/d/sub[755]/ d/sub/d/sub/x[644]=\"x\" d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rp d e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"A\",420],\"d/z\":[\"f\",\"Z\",420],\"e\":[\"d\",493],\"e/d\":[\"d\",493],\"e/d/a\":[\"l\",\"../../d/a\"],\"alias\":[\"l\",\"e\"]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd/a' and 'e/d/a' are the same file\n",
+      "tree": "alias@e d[750]/ d/a[644]=\"A\" d/z[644]=\"Z\" e[755]/ e/d[750]/ e/d/a@../../d/a e/d/z[644]=\"Z\""
+    },
+    "cp -rp dangling dangling": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'dangling' and 'dangling' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rp f l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rp l .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and './l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rp l f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rp l l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rp l l2": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rp q/p p {\"D\":[\"d\",493],\"D/f\":[\"f\",\"Df\",420],\"f\":[\"f\",\"f\",416],\"p\":[\"l\",\".\"],\"q\":[\"d\",493],\"q/p\":[\"l\",\"D\"]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "D[755]/ D/f[644]=\"Df\" f[640]=\"f\" p@D q[755]/ q/p@D"
+    },
+    "cp -rv d d": {
+      "exit": 1,
+      "stdout": "'d' -> 'd/d'\n'd/sub' -> 'd/d/sub'\n'd/sub/x' -> 'd/d/sub/x'\n'd/a' -> 'd/d/a'\n'd/lf' -> 'd/d/lf'\n",
+      "stderr": "cp: cannot copy a directory, 'd', into itself, 'd/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/d[750]/ d/d/a[644]=\"da\" d/d/lf@../f d/d/sub[755]/ d/d/sub/x[644]=\"x\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rv d d/sub": {
+      "exit": 1,
+      "stdout": "'d' -> 'd/sub/d'\n'd/sub' -> 'd/sub/d/sub'\n'd/sub/x' -> 'd/sub/d/sub/x'\n",
+      "stderr": "cp: cannot copy a directory, 'd', into itself, 'd/sub/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/d[750]/ d/sub/d/sub[755]/ d/sub/d/sub/x[644]=\"x\" d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rv dangling dangling": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'dangling' and 'dangling' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rv l .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and './l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rv l l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rv l l2": {
+      "exit": 0,
+      "stdout": "removed 'l2'\n'l' -> 'l2'\n",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -rv l p/l": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -v f f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -v f l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -v l f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp -v l l2": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'l2' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp D/f f e {\"D\":[\"d\",493],\"D/f\":[\"f\",\"old\",384],\"D/l\":[\"l\",\"../g\"],\"D/d\":[\"d\",493],\"D/d/a\":[\"f\",\"old-a\",420],\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"d/b\":[\"f\",\"db\",420],\"e\":[\"d\",493],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420],\"l\":[\"l\",\"f\"],\"ld\":[\"l\",\"d\"]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: will not overwrite just-created 'e/f' with 'f'\n",
+      "tree": "D[755]/ D/d[755]/ D/d/a[644]=\"old-a\" D/f[600]=\"old\" D/l@../g d[750]/ d/a[644]=\"da\" d/b[644]=\"db\" e[755]/ e/f[600]=\"old\" f[640]=\"f\" g[644]=\"g\" l@f ld@d"
+    },
+    "cp d d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'd'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp d f g e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'd'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\" f[640]=\"f\" g[644]=\"g\""
+    },
+    "cp d pparent jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'd'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp d pparent/ jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'd'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp d pself jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'd'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp d pself/ jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'd'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp d psib jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'd'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp d psib/ jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'd'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp d/a f d/": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd/a' and 'd/a' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/f[640]=\"f\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp d/a ld/a": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd/a' and 'ld/a' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp d/a ld/a e {\"D\":[\"d\",493],\"D/f\":[\"f\",\"old\",384],\"D/l\":[\"l\",\"../g\"],\"D/d\":[\"d\",493],\"D/d/a\":[\"f\",\"old-a\",420],\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"d/b\":[\"f\",\"db\",420],\"e\":[\"d\",493],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420],\"l\":[\"l\",\"f\"],\"ld\":[\"l\",\"d\"]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: will not overwrite just-created 'e/a' with 'ld/a'\n",
+      "tree": "D[755]/ D/d[755]/ D/d/a[644]=\"old-a\" D/f[600]=\"old\" D/l@../g d[750]/ d/a[644]=\"da\" d/b[644]=\"db\" e[755]/ e/a[644]=\"da\" f[640]=\"f\" g[644]=\"g\" l@f ld@d"
+    },
+    "cp dangling .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat 'dangling': No such file or directory\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp dangling dangling": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat 'dangling': No such file or directory\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp e/s f g e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'e/s' and 'e/s' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\" f[640]=\"f\" g[644]=\"g\""
+    },
+    "cp f .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and './f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp f ../t/f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and '../t/f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp f ./f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and './f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp f d g e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'd'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\" f[640]=\"f\" g[644]=\"g\""
+    },
+    "cp f d/../f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'd/../f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp f d/a d/": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd/a' and 'd/a' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/f[640]=\"f\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp f d/f d/ {\"d\":[\"d\",493],\"f\":[\"f\",\"F\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'd/f' and 'd/f' are the same file\n",
+      "tree": "d[755]/ d/f[644]=\"F\" f[644]=\"F\""
+    },
+    "cp f e/s g e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'e/s' and 'e/s' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\" f[640]=\"f\" g[644]=\"g\""
+    },
+    "cp f f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp f f/": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat 'f/': Not a directory\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp f g d e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'd'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\" f[640]=\"f\" g[644]=\"g\""
+    },
+    "cp f g e/s e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'e/s' and 'e/s' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\" f[640]=\"f\" g[644]=\"g\""
+    },
+    "cp f g nope e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat 'nope': No such file or directory\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\" f[640]=\"f\" g[644]=\"g\""
+    },
+    "cp f l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp f nope g e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat 'nope': No such file or directory\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\" f[640]=\"f\" g[644]=\"g\""
+    },
+    "cp f p/f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'p/f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp f pparent jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "f[640]=\"f\" sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp f pparent/ jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "f[640]=\"f\" sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp f pself jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'pself/f' are the same file\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp f pself/ jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'f' and 'pself/f' are the same file\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp f psib jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/f[640]=\"f\" workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp f psib/ jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/f[640]=\"f\" workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp f/ f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat 'f/': Not a directory\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp l .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and './l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp l ../t/l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and '../t/l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp l ./l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and './l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp l f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp l l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp l l2": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'l2' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp l p/l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: 'l' and 'p/l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "cp l*/ dest/ {\"d\":[\"d\",488],\"d/g\":[\"f\",\"G\",420],\"f\":[\"f\",\"F\",416],\"ld\":[\"l\",\"d\"],\"p\":[\"l\",\".\"],\"dest\":[\"d\",493]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'ld/'\n",
+      "tree": "d[750]/ d/g[644]=\"G\" dest[755]/ f[640]=\"F\" ld@d p@."
+    },
+    "cp nope f g e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat 'nope': No such file or directory\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\" f[640]=\"f\" g[644]=\"g\""
+    },
+    "cp pparent d jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'pparent'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp pparent f jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'pparent'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp pparent q/pself jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'pparent'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp pparent/ d jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'pparent/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp pparent/ f jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'pparent/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp pparent/ q/pself jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'pparent/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp pself d jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'pself'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp pself f jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'pself'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp pself q/pself jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'pself'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp pself/ d jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'pself/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp pself/ f jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'pself/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp pself/ q/pself jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'pself/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp psib d jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'psib'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp psib f jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'psib'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp psib q/pself jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'psib'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp psib/ d jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'psib/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp psib/ f jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'psib/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp psib/ q/pself jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: -r not specified; omitting directory 'psib/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp q/pself pparent jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat 'q/pself': No such file or directory\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp q/pself pparent/ jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat 'q/pself': No such file or directory\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp q/pself pself jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat 'q/pself': No such file or directory\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp q/pself pself/ jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat 'q/pself': No such file or directory\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp q/pself psib jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat 'q/pself': No such file or directory\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "cp q/pself psib/ jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat 'q/pself': No such file or directory\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "env cp -r l*/ dest/ {\"d\":[\"d\",488],\"d/g\":[\"f\",\"G\",420],\"f\":[\"f\",\"F\",416],\"ld\":[\"l\",\"d\"],\"p\":[\"l\",\".\"],\"dest\":[\"d\",493]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/g[644]=\"G\" dest[755]/ dest/ld[750]/ dest/ld/g[644]=\"G\" f[640]=\"F\" ld@d p@."
+    },
+    "env mv l*/ dest/ {\"d\":[\"d\",488],\"d/g\":[\"f\",\"G\",420],\"f\":[\"f\",\"F\",416],\"ld\":[\"l\",\"d\"],\"p\":[\"l\",\".\"],\"dest\":[\"d\",493]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'ld/' to 'dest/ld': Not a directory\n",
+      "tree": "d[750]/ d/g[644]=\"G\" dest[755]/ f[640]=\"F\" ld@d p@."
+    },
+    "ln f h": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" h[640]=\"f\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -- f f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'f' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -T d d/sub": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'd' to a subdirectory of itself, 'd/sub'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -T f f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'f' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -f f f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'f' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -n d d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'd' to a subdirectory of itself, 'd/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -n d d/sub": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'd' to a subdirectory of itself, 'd/sub/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -n d/a f d/": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: not replacing 'd/a'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/f[640]=\"f\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -n dangling dangling": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: not replacing 'dangling'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -n f dangling": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: not replacing 'dangling'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -n f f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: not replacing 'f'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -n f l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: not replacing 'l'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -n l f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: not replacing 'f'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -n l l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: not replacing 'l'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -n l l2": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: not replacing 'l2'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -v d d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'd' to a subdirectory of itself, 'd/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -v d d/sub": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'd' to a subdirectory of itself, 'd/sub/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -v dangling dangling": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'dangling' and 'dangling' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -v f f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'f' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -v f l": {
+      "exit": 0,
+      "stdout": "renamed 'f' -> 'l'\n",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope g[644]=\"g\" l[640]=\"f\" l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -v l f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'l' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -v l l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'l' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv -v l l2": {
+      "exit": 0,
+      "stdout": "renamed 'l' -> 'l2'\n",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv . .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: '.' and './.' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv D/f f e {\"D\":[\"d\",493],\"D/f\":[\"f\",\"old\",384],\"D/l\":[\"l\",\"../g\"],\"D/d\":[\"d\",493],\"D/d/a\":[\"f\",\"old-a\",420],\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"d/b\":[\"f\",\"db\",420],\"e\":[\"d\",493],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420],\"l\":[\"l\",\"f\"],\"ld\":[\"l\",\"d\"]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: will not overwrite just-created 'e/f' with 'f'\n",
+      "tree": "D[755]/ D/d[755]/ D/d/a[644]=\"old-a\" D/l@../g d[750]/ d/a[644]=\"da\" d/b[644]=\"db\" e[755]/ e/f[600]=\"old\" f[640]=\"f\" g[644]=\"g\" l@f ld@d"
+    },
+    "mv D/l l e {\"D\":[\"d\",493],\"D/f\":[\"f\",\"old\",384],\"D/l\":[\"l\",\"../g\"],\"D/d\":[\"d\",493],\"D/d/a\":[\"f\",\"old-a\",420],\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"d/b\":[\"f\",\"db\",420],\"e\":[\"d\",493],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420],\"l\":[\"l\",\"f\"],\"ld\":[\"l\",\"d\"]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: will not overwrite just-created 'e/l' with 'l'\n",
+      "tree": "D[755]/ D/d[755]/ D/d/a[644]=\"old-a\" D/f[600]=\"old\" d[750]/ d/a[644]=\"da\" d/b[644]=\"db\" e[755]/ e/l@../g f[640]=\"f\" g[644]=\"g\" l@f ld@d"
+    },
+    "mv a a/x d/ {\"a\":[\"d\",493],\"a/x\":[\"f\",\"X\",420],\"d\":[\"d\",493]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot stat 'a/x': No such file or directory\n",
+      "tree": "d[755]/ d/a[755]/ d/a/x[644]=\"X\""
+    },
+    "mv a/b/.. a/e {\"a\":[\"d\",493],\"a/b\":[\"d\",493],\"a/b/f\":[\"f\",\"F\",420],\"a/q\":[\"d\",493],\"a/q/b\":[\"d\",493],\"a/q/b/f\":[\"f\",\"keep\",420],\"a/e\":[\"d\",493],\"p\":[\"l\",\"a/b\"]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'a/b/..' and 'a/e/..' are the same file\n",
+      "tree": "a[755]/ a/b[755]/ a/b/f[644]=\"F\" a/e[755]/ a/q[755]/ a/q/b[755]/ a/q/b/f[644]=\"keep\" p@a/b"
+    },
+    "mv d .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'd' and './d' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv d ../t/d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'd' to a subdirectory of itself, '../t/d/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv d ./d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'd' to a subdirectory of itself, './d/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv d d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'd' to a subdirectory of itself, 'd/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv d d/": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'd' to a subdirectory of itself, 'd/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv d d/sub": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'd' to a subdirectory of itself, 'd/sub/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv d d/sub/new": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'd' to a subdirectory of itself, 'd/sub/new'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv d f d/sub": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'd' to a subdirectory of itself, 'd/sub/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/f[640]=\"f\" d/sub/x[644]=\"x\" dangling@nope g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv d ld": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'd' to a subdirectory of itself, 'ld/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv d lsub": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'd' to a subdirectory of itself, 'lsub/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv d lsub/new": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'd' to a subdirectory of itself, 'lsub/new'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv d p/d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'd' to a subdirectory of itself, 'p/d/d'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv d pparent jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv d pparent/ jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv d pself jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'd' and 'pself/d' are the same file\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv d pself/ jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'd' and 'pself/d' are the same file\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv d psib jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/d[750]/ workspace/sibdir/d/a[644]=\"da\" workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv d psib/ jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/d[750]/ workspace/sibdir/d/a[644]=\"da\" workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv d/ dest/ {\"d\":[\"d\",488],\"d/g\":[\"f\",\"G\",420],\"f\":[\"f\",\"F\",416],\"ld\":[\"l\",\"d\"],\"p\":[\"l\",\".\"],\"dest\":[\"d\",493]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "dest[755]/ dest/d[750]/ dest/d/g[644]=\"G\" f[640]=\"F\" ld@d p@."
+    },
+    "mv d/a f d/": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'd/a' and 'd/a' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/f[640]=\"f\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv d/a ld/a": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'd/a' and 'ld/a' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv dangling .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'dangling' and './dangling' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv dangling ./dangling": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'dangling' and './dangling' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv dangling dangling": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'dangling' and 'dangling' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv e f g e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'e' to a subdirectory of itself, 'e/e'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\""
+    },
+    "mv e/s f g e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'e/s' and 'e/s' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\""
+    },
+    "mv f .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'f' and './f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv f ../t/f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'f' and '../t/f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv f ./f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'f' and './f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv f d/../f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'f' and 'd/../f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv f d/a d/": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'd/a' and 'd/a' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/f[640]=\"f\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv f e g e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'e' to a subdirectory of itself, 'e/e'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\""
+    },
+    "mv f e/s g e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'e/s' and 'e/s' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\""
+    },
+    "mv f f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'f' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv f f/": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot stat 'f/': Not a directory\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv f g e e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'e' to a subdirectory of itself, 'e/e'\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\""
+    },
+    "mv f g e/s e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'e/s' and 'e/s' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\""
+    },
+    "mv f g nope e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot stat 'nope': No such file or directory\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\""
+    },
+    "mv f l": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope g[644]=\"g\" l[640]=\"f\" l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv f ld/ dest/ {\"d\":[\"d\",488],\"d/g\":[\"f\",\"G\",420],\"f\":[\"f\",\"F\",416],\"ld\":[\"l\",\"d\"],\"p\":[\"l\",\".\"],\"dest\":[\"d\",493]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'ld/' to 'dest/ld': Not a directory\n",
+      "tree": "d[750]/ d/g[644]=\"G\" dest[755]/ dest/f[640]=\"F\" ld@d p@."
+    },
+    "mv f nope g e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot stat 'nope': No such file or directory\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\""
+    },
+    "mv f p/f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'f' and 'p/f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv f pparent jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "f[640]=\"f\" sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv f pparent/ jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "f[640]=\"f\" sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv f pself jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'f' and 'pself/f' are the same file\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv f pself/ jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'f' and 'pself/f' are the same file\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv f psib jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/f[640]=\"f\" workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv f psib/ jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/f[640]=\"f\" workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv f/ f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot stat 'f/': Not a directory\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv g d/a d/": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'd/a' and 'd/a' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/g[644]=\"g\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv l .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'l' and './l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv l ../t/l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'l' and '../t/l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv l ./l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'l' and './l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv l f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'l' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv l l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'l' and 'l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv l l2": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv l p/l": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'l' and 'p/l' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv l*/ dest/ {\"d\":[\"d\",488],\"d/g\":[\"f\",\"G\",420],\"f\":[\"f\",\"F\",416],\"ld\":[\"l\",\"d\"],\"p\":[\"l\",\".\"],\"dest\":[\"d\",493],\"dest/ld\":[\"f\",\"KEEP\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot overwrite non-directory 'dest/ld' with directory 'ld/'\n",
+      "tree": "d[750]/ d/g[644]=\"G\" dest[755]/ dest/ld[644]=\"KEEP\" f[640]=\"F\" ld@d p@."
+    },
+    "mv l*/ dest/ {\"d\":[\"d\",488],\"d/g\":[\"f\",\"G\",420],\"f\":[\"f\",\"F\",416],\"ld\":[\"l\",\"d\"],\"p\":[\"l\",\".\"],\"dest\":[\"d\",493]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'ld/' to 'dest/ld': Not a directory\n",
+      "tree": "d[750]/ d/g[644]=\"G\" dest[755]/ f[640]=\"F\" ld@d p@."
+    },
+    "mv l3 f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'l3' and 'f' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv ld .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'ld' and './ld' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv ld d": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/ld@d d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l loop@loop lsub@d/sub p@."
+    },
+    "mv ld d/sub": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/ld@d d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l loop@loop lsub@d/sub p@."
+    },
+    "mv ld ld": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/ld@d d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l loop@loop lsub@d/sub p@."
+    },
+    "mv ld lsub": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/ld@d d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l loop@loop lsub@d/sub p@."
+    },
+    "mv ld/ . {\"d\":[\"d\",488],\"d/g\":[\"f\",\"G\",420],\"f\":[\"f\",\"F\",416],\"ld\":[\"l\",\"d\"],\"p\":[\"l\",\".\"],\"dest\":[\"d\",493]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot overwrite non-directory './ld' with directory 'ld/'\n",
+      "tree": "d[750]/ d/g[644]=\"G\" dest[755]/ f[640]=\"F\" ld@d p@."
+    },
+    "mv ld/ f {\"d\":[\"d\",488],\"d/g\":[\"f\",\"G\",420],\"f\":[\"f\",\"F\",416],\"ld\":[\"l\",\"d\"],\"p\":[\"l\",\".\"],\"dest\":[\"d\",493]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot overwrite non-directory 'f' with directory 'ld/'\n",
+      "tree": "d[750]/ d/g[644]=\"G\" dest[755]/ f[640]=\"F\" ld@d p@."
+    },
+    "mv loop f": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f@loop g[644]=\"g\" l@f l2@f l3@l ld@d lsub@d/sub p@."
+    },
+    "mv loop loop": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'loop' and 'loop' are the same file\n",
+      "tree": "d[750]/ d/a[644]=\"da\" d/lf@../f d/sub[755]/ d/sub/x[644]=\"x\" dangling@nope f[640]=\"f\" g[644]=\"g\" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@."
+    },
+    "mv nope f g e {\"d\":[\"d\",488],\"d/a\":[\"f\",\"da\",420],\"e\":[\"d\",493],\"e/s\":[\"f\",\"same\",420],\"f\":[\"f\",\"f\",416],\"g\":[\"f\",\"g\",420]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot stat 'nope': No such file or directory\n",
+      "tree": "d[750]/ d/a[644]=\"da\" e[755]/ e/f[640]=\"f\" e/g[644]=\"g\" e/s[644]=\"same\""
+    },
+    "mv p/. a/e {\"a\":[\"d\",493],\"a/b\":[\"d\",493],\"a/b/f\":[\"f\",\"F\",420],\"a/q\":[\"d\",493],\"a/q/b\":[\"d\",493],\"a/q/b/f\":[\"f\",\"keep\",420],\"a/e\":[\"d\",493],\"p\":[\"l\",\"a/b\"]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'p/.' to 'a/e/.': Device or resource busy\n",
+      "tree": "a[755]/ a/b[755]/ a/b/f[644]=\"F\" a/e[755]/ a/q[755]/ a/q/b[755]/ a/q/b/f[644]=\"keep\" p@a/b"
+    },
+    "mv p/. f {\"d\":[\"d\",488],\"d/g\":[\"f\",\"G\",420],\"f\":[\"f\",\"F\",416],\"ld\":[\"l\",\"d\"],\"p\":[\"l\",\".\"],\"dest\":[\"d\",493]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot overwrite non-directory 'f' with directory 'p/.'\n",
+      "tree": "d[750]/ d/g[644]=\"G\" dest[755]/ f[640]=\"F\" ld@d p@."
+    },
+    "mv pparent d jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/d/pparent@.. workspace/f[640]=\"f\" workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv pparent f jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv pparent q/pself jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@.. workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv pparent/ d jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'pparent/' to 'd/pparent': Not a directory\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv pparent/ f jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot overwrite non-directory 'f' with directory 'pparent/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv pparent/ q/pself jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot overwrite non-directory 'q/pself' with directory 'pparent/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv pself d jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/d/pself@. workspace/f[640]=\"f\" workspace/pparent@.. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv pself f jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f@. workspace/pparent@.. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv pself q/pself jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@. workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv pself/ d jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'pself/' to 'd/pself': Not a directory\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv pself/ f jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot overwrite non-directory 'f' with directory 'pself/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv pself/ q/pself jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot overwrite non-directory 'q/pself' with directory 'pself/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv psib d jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/d/psib@sibdir workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv psib f jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f@sibdir workspace/pparent@.. workspace/pself@. workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv psib q/pself jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv psib/ d jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'psib/' to 'd/psib': Not a directory\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv psib/ f jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot overwrite non-directory 'f' with directory 'psib/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv psib/ q/pself jail": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot overwrite non-directory 'q/pself' with directory 'psib/'\n",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/pself@sibdir workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv q/p f p {\"D\":[\"d\",493],\"D/f\":[\"f\",\"Df\",420],\"f\":[\"f\",\"f\",416],\"p\":[\"l\",\".\"],\"q\":[\"d\",493],\"q/p\":[\"l\",\"D\"]}": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: 'f' and 'p/f' are the same file\n",
+      "tree": "D[755]/ D/f[644]=\"Df\" f[640]=\"f\" p@D q[755]/"
+    },
+    "mv q/pself pparent jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "pself@sibdir sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv q/pself pparent/ jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "pself@sibdir sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv q/pself pself jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@sibdir workspace/psib@sibdir workspace/q[755]/ workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv q/pself pself/ jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@sibdir workspace/psib@sibdir workspace/q[755]/ workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv q/pself psib jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/pself@sibdir workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv q/pself psib/ jail": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "sib[755]/ sib/s[644]=\"s\" workspace[755]/ workspace/d[750]/ workspace/d/a[644]=\"da\" workspace/f[640]=\"f\" workspace/pparent@.. workspace/pself@. workspace/psib@sibdir workspace/q[755]/ workspace/q/psib@../sib workspace/sibdir[755]/ workspace/sibdir/pself@sibdir workspace/sibdir/x[644]=\"sx\""
+    },
+    "mv src1/d dest/d/x dest {\"src1\":[\"d\",493],\"dest\":[\"d\",493],\"a\":[\"d\",493],\"b\":[\"d\",493],\"src1/d\":[\"l\",\"../b\"],\"dest/d\":[\"l\",\"../a\"],\"a/x\":[\"f\",\"A\",420],\"b/x\":[\"f\",\"B\",420]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a[755]/ a/x[644]=\"A\" b[755]/ dest[755]/ dest/d@../b dest/x[644]=\"B\" src1[755]/"
+    },
+    "mv src1/d dest/d/x dest {\"src1\":[\"d\",493],\"dest\":[\"d\",493],\"b\":[\"d\",493],\"src1/d\":[\"l\",\"../b\"],\"dest/d\":[\"l\",\".\"],\"b/x\":[\"f\",\"B\",420],\"dest/x\":[\"f\",\"A\",420]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "b[755]/ dest[755]/ dest/d@../b dest/x[644]=\"B\" src1[755]/"
+    },
+    "mv src1/d p/dest/d/x dest {\"src1\":[\"d\",493],\"dest\":[\"d\",493],\"a\":[\"d\",493],\"b\":[\"d\",493],\"p\":[\"l\",\".\"],\"src1/d\":[\"l\",\"../b\"],\"dest/d\":[\"l\",\"../a\"],\"a/x\":[\"f\",\"A\",420],\"b/x\":[\"f\",\"B\",420]}": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "a[755]/ a/x[644]=\"A\" b[755]/ dest[755]/ dest/d@../b dest/x[644]=\"B\" p@. src1[755]/"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "node": "v24.16.0",
+  "npm": "11.21.3",
+  "packages": [
+    {
+      "name": "ws",
+      "version": "7.5.16",
+      "file": "ws-7.5.16",
+      "tarball": "https://registry.npmjs.org/ws/-/ws-7.5.16.tgz",
+      "integrity": "sha512-8CbXTtQSYrAg8TnuSFQ6ZDRN/hNd5hgzFIaB5M+qintUkMQdDJZ0tfKFUP7J4ZMpv4QKhSohzr+DJvxOJx75PQ==",
+      "bytes": 30490
+    },
+    {
+      "name": "ws",
+      "version": "8.23.4",
+      "file": "ws-8.23.4",
+      "tarball": "https://registry.npmjs.org/ws/-/ws-8.23.4.tgz",
+      "integrity": "sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==",
+      "bytes": 36752
+    }
+  ]
+}

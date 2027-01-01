@@ -1,0 +1,14 @@
+{
+  "versions": {
+    "node": "24.16.0",
+    "coreutils": "9.4"
+  },
+  "answers": {
+    "exec, SIGINT": "child RD\nchild heard SIGINT\nended 4 null\n",
+    "env, SIGINT": "child RD\nchild heard SIGINT\nended 4 null\n",
+    "exec, SIGQUIT": "child RD\nchild heard SIGQUIT\nended 4 null\n",
+    "exec, timeout": "child RD\nchild heard SIGTERM\nended 4 null\n",
+    "env, timeout": "child RD\nchild heard SIGTERM\nended 4 null\n",
+    "exec, timeout -s QUIT": "child RD\nchild heard SIGQUIT\nended 4 null\n"
+  }
+}

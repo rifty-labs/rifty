@@ -1,7 +1,7 @@
 import type { FsSync, VfsMutationIntent, VfsPathPreflight } from '@riftydev/vfs';
 import { VfsError, basename, dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView, walkPath } from '@riftydev/vfs/internal';
-import { InstallClaimGuard } from '../workers/install-claim-guard.ts';
+import { InstallClaimGuard, claimIngressPaths } from '../workers/install-claim-guard.ts';
 import { type MaybeSync, chain, later } from '../workers/maybe-sync.ts';
 import type { OwnerVfsAuthority } from '../workers/owner-vfs-authority.ts';
 import type {
@@ -381,7 +381,7 @@ function mutationPaths(intent: VfsMutationIntent): readonly string[] {
   return intent.kind === 'copy' ? [intent.targetPath] : [intent.sourcePath, intent.targetPath];
 }
 
-/** Exact endpoints a host namespace policy must validate before a batch applies. */
+/** Every path `intent` names, a copy's source too. */
 export function vfsMutationIntentPaths(intent: VfsMutationIntent): readonly string[] {
   if ('path' in intent) return [intent.path];
   return [intent.sourcePath, intent.targetPath];
@@ -395,7 +395,7 @@ export function assertPortableVfsMutationIntents(
   assertPaths: (paths: readonly string[]) => void,
   intents: readonly VfsMutationIntent[],
 ): void {
-  assertPaths(intents.filter(({ kind }) => kind !== 'chmod').flatMap(vfsMutationIntentPaths));
+  assertPaths(intents.filter(({ kind }) => kind !== 'chmod').flatMap(claimIngressPaths));
 }
 
 /** The claims `intents` remove themselves, where they are (links walked): the FIFO head revokes them. */

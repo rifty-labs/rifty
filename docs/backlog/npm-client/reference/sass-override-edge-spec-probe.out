@@ -1,0 +1,6 @@
+overrides {"sass-embedded":{"sass@0.0.0-twin":"*","sass":"1.99.0"}}
+npm install --package-lock-only exit 0 
+  node_modules/sass 1.100.0 
+  node_modules/sass-embedded 1.100.0 {"sass":"1.100.0 || 0.0.0-twin"}
+  node_modules/sass-embedded-all-unknown 1.100.0 {"sass":"1.100.0"}
+  node_modules/sass-embedded-all-unknown/node_modules/sass 1.99.0 

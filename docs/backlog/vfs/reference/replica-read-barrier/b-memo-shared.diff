@@ -1,0 +1,43 @@
+diff --git a/packages/vfs/src/opfs-drain-scheduler.ts b/packages/vfs/src/opfs-drain-scheduler.ts
+index 262b56d94d..f9642c38f1 100644
+--- a/packages/vfs/src/opfs-drain-scheduler.ts
++++ b/packages/vfs/src/opfs-drain-scheduler.ts
+@@ -136,6 +136,8 @@ interface ScheduledOp {
+   pendingDeps: number;
+   readonly dependents: Set<ScheduledOp>;
+   reporting: Promise<void>;
++  /** The `reporting` the last barrier awaits (E03 prototype). */
++  covered: Promise<void> | null;
+   reportingSettled: boolean;
+   settleReporting: () => void;
+   readonly settled: Promise<
+@@ -337,6 +339,7 @@ export class OpfsDrainScheduler {
+       pendingDeps: 0,
+       dependents: new Set(),
+       reporting: HostPromise.resolve(),
++      covered: null,
+       reportingSettled: true,
+       settleReporting: () => {},
+       settled,
+@@ -458,10 +461,19 @@ export class OpfsDrainScheduler {
+    * contract (never rejects; timed-out lanes release reporting only). */
+   reportingBarrier(): Promise<void> {
+     this.hurry();
++    let same = this.lastBarrier !== null;
++    for (const op of this.pending.values()) if (op.covered !== op.reporting) same = false;
++    if (same && this.lastBarrier) return this.lastBarrier;
+     const barriers: Promise<void>[] = [];
+-    for (const op of this.pending.values()) barriers.push(op.reporting);
+-    return HostPromise.allSettled(barriers).then(() => undefined);
++    for (const op of this.pending.values()) {
++      op.covered = op.reporting;
++      barriers.push(op.reporting);
++    }
++    this.lastBarrier = HostPromise.allSettled(barriers).then(() => undefined);
++    return this.lastBarrier;
+   }
++  /** E03 prototype: the last barrier, reused while no op is added or re-armed since. */
++  private lastBarrier: Promise<void> | null = null;
+ 
+   /** Observes flush progress over the CURRENT pending watermark (ADR-0359).
+    * `onProgress` fires synchronously per settle (an op, or a replica batch)
