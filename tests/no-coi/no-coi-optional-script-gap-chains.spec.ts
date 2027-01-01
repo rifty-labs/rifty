@@ -5,7 +5,7 @@ import { type Files, type Rifty, besideNpm, digest } from './fixtures/optional-s
 /**
  * No COI, the commands after an install whose script met a gap, beside npm 11.21.3: no later command may end
  * 0 over a tree that is not npm's, and where a gap undoes the install (a package in another's tarball, a
- * linked directory) a red command leaves the project as it found it.
+ * linked directory: neither has an archive of its own) a red command leaves the project as it found it.
  *
  * The rows here are a few of each form. All of them, and against main (one command ends loud there and
  * silent here, or main's tree is npm's and ours is not), about 7 min a side:
@@ -24,6 +24,8 @@ const STAMP = 'node_modules/.rifty-install-stamp.json';
 const held = (files: Files) =>
   digest(Object.fromEntries(Object.entries(files).filter(([path]) => !path.startsWith('ran-'))));
 const isGreen = ({ end }: Rifty) => end.status === 'exited' && end.exitCode === 0;
+/** rifty's own record of the install, without its count of writes. */
+const stamp = ({ files }: Rifty) => files[STAMP]?.replace(/"epoch":\s*"[^"]*",?/, '');
 /** What the caller gets; the time an install took left out. */
 const told = ({ end: { status, exitCode, stdout, stderr, error } }: Rifty) => ({
   ...{ status, exitCode, stderr, error },
@@ -83,7 +85,7 @@ for (const [name, rows] of groups)
       const label = `${row.name}\n${JSON.stringify({ npm: { ...theirs, files: Object.keys(theirs.files) }, rifty: { ...ours.end, files: Object.keys(ours.files) } }, null, 2)}`;
       const isNpms = JSON.stringify(held(ours.files)) === JSON.stringify(held(theirs.files));
       // An install a program started says nothing of a gap, as on main.
-      if (isGreen(ours) && !byProgram)
+      if (isGreen(ours) && !byProgram && !row.upgradeUndone)
         expect.soft(held(ours.files), label).toEqual(held(theirs.files));
       // `npm ci` empties node_modules first, as npm's.
       if (row.undone && ours.end.status === 'failed' && !row.line.startsWith('npm ci'))
@@ -97,7 +99,7 @@ for (const [name, rows] of groups)
         .toBe(false);
       if (!row.undone) continue;
       expect.soft(digest(ours.files), `as main: ${label}`).toEqual(digest(before.files));
-      expect.soft(ours.files[STAMP], `as main: ${label}`).toEqual(before.files[STAMP]);
+      expect.soft(stamp(ours), `as main: ${label}`).toEqual(stamp(before));
       expect.soft(told(ours), `as main: ${label}`).toEqual(told(before));
     }
   });

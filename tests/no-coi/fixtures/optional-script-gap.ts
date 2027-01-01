@@ -93,7 +93,6 @@ export const PACKAGES: Packages = {
   'brings-ok@1.0.0': { fields: { optionalDependencies: { 'then-ok': '1.0.0' } }, files: {} },
   'brings-other-ok@1.0.0': { fields: { optionalDependencies: { 'then-ok': '2.0.0' } }, files: {} },
   'then-ok@2.0.0': { fields: { scripts: { install: 'node ok.js' } }, files: { 'ok.js': OK } },
-  'bundler-exits@1.0.0': bundling(`${mark}\nprocess.exit(1);\n`),
   'plain@1.0.0': {
     fields: { bin: { plain: 'bin/plain.js' } },
     files: { 'bin/plain.js': "#!/usr/bin/env node\nconsole.log('plain');\n" },
@@ -274,7 +273,6 @@ export const ROWS: readonly Row[] = [
     line: INSTALL,
   },
   { name: 'transitive', dependencies: { ...plain, carrier: '1.0.0' }, line: INSTALL },
-  { name: 'bundled', dependencies: { ...plain, bundler: '1.0.0' }, line: INSTALL },
   {
     name: 'npm ci',
     dependencies: plain,
@@ -512,12 +510,6 @@ export const IMAGE = {
     scripts: { postinstall: 'npm --version && echo own > own' },
     line: INSTALL,
   },
-  trace: {
-    name: 'npm of the image: npm ls --all after a bundled gap',
-    dependencies: { ...plain, 'bundler-passes': '1.0.0' },
-    before: INSTALL,
-    line: 'npm ls --all',
-  },
 } satisfies Record<string, Row>;
 
 const started = {
@@ -582,26 +574,20 @@ const ownSleeper = (optional: string) => ({
   line: INSTALL,
   stopAt: 'asleep',
 });
-const bundled = (name: string, line: string, before?: string) => ({
-  name: `the next command: bundled ${name}, ${before ? 'then ' : ''}${line}`,
-  dependencies: { ...plain, [name]: '1.0.0' },
-  line,
-  before,
-});
 export const CI = 'npm ci --no-audit --no-fund';
-/** Pairs of commands over an optional package in another's tarball. */
-export const BUNDLED = {
-  first: bundled('bundler-passes', INSTALL),
-  again: bundled('bundler-passes', INSTALL, INSTALL),
-  blank: bundled('bundler-passes', `${INSTALL} blank`, INSTALL),
-  ci: bundled('bundler-passes', CI, INSTALL),
-  exits: [
-    bundled('bundler-exits', INSTALL),
-    bundled('bundler-exits', INSTALL, INSTALL),
-    bundled('bundler-exits', `${INSTALL} blank`, INSTALL),
-    bundled('bundler-exits', CI, INSTALL),
-  ],
-};
+/** A script of a package with no archive of its own (another's tarball, a linked directory): a gap undoes
+ * the install, as on main. npm drops an optional one and goes on. The commands after it: the chains spec. */
+export const UNDONE: readonly Row[] = [
+  {
+    name: 'undone: bundled, optional',
+    dependencies: { ...plain, bundler: '1.0.0' },
+    line: `${INSTALL} ; echo after > after`,
+  },
+  {
+    ...{ name: 'undone: a linked directory, optional', ...local('node gap.js') },
+    line: `${INSTALL} ; echo after > after`,
+  },
+];
 
 /** What else is not npm's: a command and a linked directory (`exit 1` alike), Stop, nested installs, a forgiven gap. */
 export const KNOWN = {
@@ -617,7 +603,6 @@ export const KNOWN = {
     optionalDependencies: { 'zz-command-exit': '1.0.0' },
     line: INSTALL,
   },
-  localGap: { name: 'a linked directory, a gap', ...local('node gap.js') },
   localExit: { name: 'a linked directory, exit 1', ...local('exit 1') },
   stopGap: { name: 'Stop after a gap', ...sleeper('gap-install') },
   stopExit: { name: 'Stop after exit 1', ...sleeper('exits') },

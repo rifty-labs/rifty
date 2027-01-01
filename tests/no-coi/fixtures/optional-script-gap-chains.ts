@@ -21,6 +21,8 @@ interface Form {
   readonly gaps: string;
   /** No archive of its own (a package in another's, a linked directory): a gap undoes the install. */
   readonly undone?: true;
+  /** A package with an archive of its own has a gap too. */
+  readonly beside?: true;
   /** What brings the gap in, after an install without one. */
   readonly grow?: string;
 }
@@ -79,6 +81,7 @@ export const FORMS: Readonly<Record<string, Form>> = {
     asks: { dependencies: { 'bundler-ok': '1.0.0' }, optionalDependencies: gap },
     gaps: 'gap-install',
     undone: true,
+    beside: true,
   },
   'bundled required, optional owner, own': {
     asks: { optionalDependencies: { 'bundler-requires-passes': '1.0.0' } },
@@ -89,6 +92,7 @@ export const FORMS: Readonly<Record<string, Form>> = {
     asks: { optionalDependencies: { ...gap, 'bundler-requires-ok': '1.0.0' } },
     gaps: 'gap-install',
     undone: true,
+    beside: true,
   },
   'two bundled, own': {
     asks: { dependencies: { 'bundler-passes': '1.0.0', 'bundler-second': '1.0.0' } },
@@ -99,6 +103,7 @@ export const FORMS: Readonly<Record<string, Form>> = {
     asks: { dependencies: { 'bundler-passes': '1.0.0' }, optionalDependencies: gap },
     gaps: 'bundler-passes gap-install',
     undone: true,
+    beside: true,
   },
   'bundled, a version with the gap': {
     asks: { dependencies: { 'bundler-grows': '1.0.0' } },
@@ -115,11 +120,13 @@ export const FORMS: Readonly<Record<string, Form>> = {
     asks: { optionalDependencies: { ...gap, ...link }, files: local(OK) },
     gaps: 'gap-install',
     undone: true,
+    beside: true,
   },
   'optional, own, and directory, own': {
     asks: { optionalDependencies: { ...gap, ...link }, files: local(GAP_NODE_PASSES) },
     gaps: 'gap-install local',
     undone: true,
+    beside: true,
   },
 };
 
@@ -155,20 +162,23 @@ const NEXT: Readonly<Record<string, (gaps: string) => readonly string[]>> = {
 };
 
 export interface Chain extends Row {
-  readonly form: string;
+  /** The last command, when red, undoes its install: a gap of a package with no archive of its own. */
   readonly undone: boolean;
+  /** Its red upgrade undone, a later install is green at the version before. */
+  readonly upgradeUndone: boolean;
 }
 export function chains(first: First, forms: readonly string[], nexts = Object.keys(NEXT)): Chain[] {
   return forms.flatMap((form) => {
-    const { asks, gaps, undone = false, grow } = FORMS[form]!;
+    const { asks, gaps, undone = false, beside, grow } = FORMS[form]!;
     return nexts.map((next): Chain => {
       const lines = [FIRST_LINE[first], ...(grow ? [grow] : []), ...NEXT[next]!(gaps)];
       return {
         ...asks,
         ...FIRST[first],
         name: `${form} | ${first} | ${next}`,
-        form,
-        undone,
+        // By a program every script ran: what is left to meet a gap is the one with its own archive.
+        undone: undone && !(beside && first === 'program'),
+        upgradeUndone: undone && grow !== undefined,
         dependencies: { ...base, ...asks.dependencies },
         files: { ...asks.files, ...('files' in FIRST[first] ? FIRST.program.files : {}) },
         before: lines.slice(0, -1),

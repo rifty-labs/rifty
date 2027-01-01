@@ -450,7 +450,9 @@ export async function runNoCoiProjectCommand(
                   makeShell(at.cwd, { ...at.env }, 'sh'),
                   line,
                   at,
-                  scriptMetGap,
+                  // `null`: it has no archive of its own (in another's tarball, a linked directory). npm runs
+                  // nothing of it again over the tree such a failure leaves: the gap undoes the install.
+                  at.env.npm_package_resolved === 'null' ? undefined : scriptMetGap,
                 ),
               );
             } catch (error) {
