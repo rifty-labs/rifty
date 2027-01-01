@@ -3,7 +3,8 @@
  * fed uploads shaped as dd-trace 6.32.0's `PUT /v0.4/traces` on Node 24.16.0: a msgpack array of chunks,
  * each an array of spans; the 128-bit trace id is `meta['_dd.p.tid']` of a chunk's first span (upper half,
  * hex) and every span's `trace_id` (uint64, lower half). Its line says "1" only for one full id of both
- * spans, and names an upload it cannot decode.
+ * spans, and names an upload it cannot decode or a chunk without the upper half. One flush sends both
+ * chunks in one upload, two flushes in two.
  */
 import { fork } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -38,15 +39,15 @@ const span = (name: string, id: bigint, parent: bigint, meta: Record<string, str
   metrics: { _sampling_priority_v1: 1 },
 });
 // The server's chunk, then the client's with its `tcp.connect` child: the child carries no `_dd.p.tid`.
-const uploads = (server: string, client: string) => [
-  packr.pack([[span('web.request', 2n, LOW, { '_dd.p.tid': server, 'span.kind': 'server' })]]),
-  packr.pack([
-    [
-      span('http.request', LOW, 0n, { '_dd.p.tid': client, 'span.kind': 'client' }),
-      { ...span('tcp.connect', 3n, LOW, {}), meta: { component: 'net' } },
-    ],
-  ]),
+const chunks = (server: Record<string, string>, client: Record<string, string>) => [
+  [span('web.request', 2n, LOW, { ...server, 'span.kind': 'server' })],
+  [
+    span('http.request', LOW, 0n, { ...client, 'span.kind': 'client' }),
+    { ...span('tcp.connect', 3n, LOW, {}), meta: { component: 'net' } },
+  ],
 ];
+const tid = (value: string) => ({ '_dd.p.tid': value });
+const ONE = chunks(tid(TID), tid(TID));
 
 const told = async (bodies: readonly Uint8Array[]) => {
   const cwd = await mkdtemp(join(tmpdir(), 'rifty-dd-agent-'));
@@ -77,19 +78,31 @@ const told = async (bodies: readonly Uint8Array[]) => {
 
 const expected = DD_TRACE_RUNS.find(([line]) => line === 'node sent.cjs')?.[1].split('\n')[1];
 
-it('one full trace id of both spans: the line the specs expect', async () => {
-  expect(await told(uploads(TID, TID))).toBe(expected);
+it.each([
+  ['one upload', [ONE]],
+  ['two uploads', ONE.map((chunk) => [chunk])],
+])('one full trace id of both spans, %s: the line the specs expect', async (_, bodies) => {
+  expect(await told(bodies.map((body) => packr.pack(body)))).toBe(expected);
 });
 
 it('the same lower half, another upper: two traces', async () => {
-  expect(await told(uploads(TID, TID.replace('7', '8')))).toBe(
+  const split = chunks(tid(TID), tid(TID.replace('7', '8')));
+  expect(await told([packr.pack(split)])).toBe(
     'PUT /v0.4/traces nodejs GET /hello web.request http.request 2',
   );
 });
 
+it.each([
+  ['lost', {}],
+  ['not 16 hex digits', tid('zz')],
+])('the upper half %s in every chunk: named, not counted', async (_, upper) => {
+  expect(await told([packr.pack(chunks(upper, upper))])).toMatch(
+    /^PUT \/v0\.4\/traces undecodable: _dd\.p\.tid /u,
+  );
+});
+
 it('an upload cut by its last byte: named, not counted', async () => {
-  const [server, client] = uploads(TID, TID) as [Uint8Array, Uint8Array];
-  expect(await told([server, client.subarray(0, -1)])).toMatch(
+  expect(await told([packr.pack(ONE).subarray(0, -1)])).toMatch(
     /^PUT \/v0\.4\/traces undecodable: /u,
   );
 });
