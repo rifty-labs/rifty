@@ -388,3 +388,71 @@ test('after OPFS refuses the install the next run retries once', async ({ page }
     await host.evaluate((h) => h.close());
   }
 });
+
+test('ensure at open leaves out an optional directory with a script of its own, and installs the rest', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await gotoHarness(page);
+  const vite = JSON.parse(
+    registryLockFile('/package-lock.json', 'bu-vite-7.3.6-dev')['/package-lock.json']!,
+  );
+  const optionalDependencies = { d: 'file:d' };
+  const lock = {
+    ...vite,
+    packages: {
+      '': { ...vite.packages[''], optionalDependencies },
+      d: { name: 'd', version: '1.0.0', hasInstallScript: true },
+      'node_modules/d': { resolved: 'd', link: true, optional: true },
+      ...Object.fromEntries(Object.entries(vite.packages).filter(([path]) => path !== '')),
+    },
+  };
+  const seen = await page.evaluate(
+    async ({ files }) => {
+      const load = (url: string) => import(/* @vite-ignore */ url);
+      const { openWorkbench, projects }: typeof import('../../packages/workbench/src/index.ts') =
+        await load('/src/browser-unit/workbench-public-entry.ts');
+      const { workbenchViteHostAssets: assets } = await load(
+        '/src/browser-unit/workbench-vite-host-assets.ts',
+      );
+      const workbench = await openWorkbench({
+        deployment: { ...assets, serviceWorker: { url: '/sw.js', scope: '/' } },
+        packageAcquisition: { registryUrl: '/npm-registry' },
+        storage: { persistence: 'ephemeral' },
+      });
+      try {
+        const session = await workbench.openProject(
+          projects.vite({ id: 'optional-directory', viteVersion: '7.3.6', files }),
+        );
+        const has = (path: string) => session.files.readFile(path).then(Boolean, () => false);
+        return {
+          health: workbench.health.snapshot(),
+          vite: await has('/node_modules/vite/package.json'),
+          d: await has('/node_modules/d/package.json'),
+          ran: await has('/d/ran'),
+        };
+      } finally {
+        await workbench.close();
+      }
+    },
+    {
+      files: {
+        '/index.html': '<h1>installed</h1>',
+        '/package.json': JSON.stringify({ optionalDependencies }),
+        '/package-lock.json': JSON.stringify(lock),
+        '/d/package.json': JSON.stringify({
+          name: 'd',
+          version: '1.0.0',
+          scripts: { postinstall: 'echo ran > ran' },
+        }),
+      },
+    },
+  );
+  // npm 11.21.3 runs the script; nobody runs it here (`tests/integration/npm-optional-script-without-host.parity.test.ts`).
+  expect(seen).toEqual({
+    health: { disposition: 'healthy', issues: [] },
+    vite: true,
+    d: false,
+    ran: false,
+  });
+});

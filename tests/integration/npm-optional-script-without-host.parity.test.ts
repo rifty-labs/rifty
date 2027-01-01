@@ -2,7 +2,7 @@
  * `toolchain.install`, an embedder): npm 11.21.3 installs it and runs the script; rifty leaves it out and says so. */
 import { RegistryClient, install } from '@riftydev/npm-client';
 import { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } from '@riftydev/vfs/internal';
-import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type NpmBesideRifty, npmBesideRifty } from './fixtures/npm-beside-rifty.ts';
 
 /** Tells it ran in the project's own directory. */
@@ -30,6 +30,9 @@ beforeAll(async () => {
       '99.0.0': { optionalDependencies: { '@rollup/rollup-none': '1.0.0' }, ...ran('postinstall') },
     },
     fails: one(ran('postinstall', '; exit 3')),
+    plain: one({}),
+    // From node_modules/carrier: the project's directory d.
+    carrier: one({ optionalDependencies: { d: 'file:../../d' } }),
   });
 });
 afterAll(() => beside?.close());
@@ -70,15 +73,17 @@ async function withoutHost(
   const consoleWarnings = warn.mock.calls.map((args) => args.join(' '));
   warn.mockRestore();
   const files: Record<string, string> = {};
+  const links: Record<string, string> = {};
   const walk = async (at: string): Promise<void> => {
     for (const { name, isDirectory, isSymbolicLink } of await vfs.readdir(`/project/${at}`)) {
       if (isDirectory) await walk(`${at}${name}/`);
       else if (!isSymbolicLink)
         files[`${at}${name}`] = await vfs.readFileText(`/project/${at}${name}`);
+      else links[`${at}${name}`] = await vfs.readlink(`/project/${at}${name}`);
     }
   };
   await walk('');
-  return { outcome, warnings, consoleWarnings, files };
+  return { outcome, warnings, consoleWarnings, files, links };
 }
 
 const refusal = (id: string, event: string) =>
@@ -300,4 +305,87 @@ it.each([
     const there = `node_modules/${name}/package.json` in ours.installed;
     expect(there).toBe(`node_modules/${name}/package.json` in npm.installed);
   }
+});
+
+/** The project's directory `d`, with a script of its own. */
+const directory = (then = '') => ({
+  'd/package.json': JSON.stringify({ name: 'd', version: '1.0.0', ...ran('postinstall', then) }),
+});
+const directoryOf = (name: string, fields: object) => ({
+  [`${name}/package.json`]: JSON.stringify({ name, version: '1.0.0', ...fields }),
+});
+const plain = { plain: '1.0.0' };
+const DIRECTORY_FORMS: [string, object, Record<string, string>][] = [
+  ['optional to the project', { dependencies: plain, optionalDependencies: { d: 'file:d' } }, {}],
+  ['optional to a registry package', { dependencies: { ...plain, carrier: '1.0.0' } }, {}],
+  [
+    'optional to a workspace member',
+    { dependencies: plain, workspaces: ['w'] },
+    directoryOf('w', { optionalDependencies: { d: 'file:../d' } }),
+  ],
+  [
+    'needed by an optional directory',
+    { dependencies: plain, optionalDependencies: { a: 'file:a' } },
+    directoryOf('a', { dependencies: { d: 'file:../d' } }),
+  ],
+];
+const lockKeys = (text: string | undefined) =>
+  Object.keys(JSON.parse(text ?? '{"packages":{}}').packages).sort();
+
+describe.each([
+  ['succeeds', ''],
+  ['fails', '; exit 3'],
+])('an optional directory whose own script %s', (outcome, then) => {
+  it.each(DIRECTORY_FORMS)(
+    '%s: left out with a warning, the rest installed',
+    async (_t, fields, more) => {
+      const packageJson = manifest(fields);
+      const others = { ...more, ...directory(then) };
+      const npm = await beside.npm({ 'package.json': packageJson, ...others }, 'npm install');
+      expect(npm.code).toBe(0);
+      expect(npm.own.ran).toBe('postinstall\n');
+      expect(npm.installed).toHaveProperty(['node_modules/plain/package.json']);
+      expect('node_modules/d' in npm.installed).toBe(outcome === 'succeeds');
+
+      const ours = await withoutHost(packageJson, { others });
+      expect(ours.outcome).toBe('resolves');
+      expect(ours.files).toHaveProperty(['node_modules/plain/package.json']);
+      expect(ours.links).not.toHaveProperty(['node_modules/d']);
+      expect(ours.files).not.toHaveProperty(['ran']);
+      expect(ours.warnings).toEqual([leftOut('d', 'postinstall', 'd')]);
+      expect(ours.consoleWarnings).toEqual([]);
+      // npm's lock keeps it, as after a script that failed.
+      expect(lockKeys(ours.files['package-lock.json'])).toEqual(
+        lockKeys(npm.own['package-lock.json']),
+      );
+
+      // Where scripts run, `npm install` does as npm does.
+      const terminal = await beside.riftyProject('coi');
+      await terminal.write(ours.files);
+      const again = await terminal.run('npm install');
+      expect(again.code).toBe(0);
+      expect(again.own.ran).toBe('postinstall\n');
+      expect('node_modules/d' in again.installed).toBe(outcome === 'succeeds');
+    },
+  );
+});
+
+it('a required directory with a script is refused by name, as before', async () => {
+  const packageJson = manifest({ dependencies: { ...plain, d: 'file:d' } });
+  const ours = await withoutHost(packageJson, { others: directory() });
+  expect(ours.outcome).toBe(refusal('d', 'postinstall'));
+  expect(ours.warnings).toEqual([]);
+  expect(ours.files).not.toHaveProperty(['node_modules/plain/package.json']);
+});
+
+it('an optional package and an optional directory, both with scripts: both left out, each told', async () => {
+  const packageJson = manifest({ optionalDependencies: { post: '1.0.0', d: 'file:d' } });
+  const ours = await withoutHost(packageJson, { others: directory() });
+  expect(ours.outcome).toBe('resolves');
+  expect([...ours.warnings].sort()).toEqual([
+    leftOut('d', 'postinstall', 'd'),
+    leftOut('post', 'postinstall'),
+  ]);
+  expect(ours.links).not.toHaveProperty(['node_modules/d']);
+  expect(ours.files).not.toHaveProperty(['node_modules/post/package.json']);
 });

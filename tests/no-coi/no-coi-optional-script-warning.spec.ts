@@ -1,11 +1,13 @@
 /**
  * No-COI `toolchain.install` runs no scripts: an optional package with an install script, which npm 11.21.3 installs and
  * runs, is left out, and the embedder hears of it once on the sandbox's `stderr`, with the way out
- * (`tests/integration/npm-optional-script-without-host.parity.test.ts` has npm's side).
+ * (`tests/integration/npm-optional-script-without-host.parity.test.ts` has npm's side). So is an optional directory
+ * with a script of its own.
  */
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { gzipSync } from 'node:zlib';
+import type { Page } from '@playwright/test';
 import {
   TAR_TRAILER,
   buildHeader,
@@ -19,6 +21,7 @@ const UPSTREAM = 'https://registry.npmjs.org';
 const PACKAGES: Record<string, object> = {
   scripted: { scripts: { postinstall: 'echo ran > "$INIT_CWD/ran"' } },
   'asks-scripted': { optionalDependencies: { scripted: '1.0.0' } },
+  plain: {},
 };
 const published = Object.entries(PACKAGES).map(([name, fields]) => {
   const manifest = { name, version: '1.0.0', ...fields };
@@ -31,9 +34,12 @@ const published = Object.entries(PACKAGES).map(([name, fields]) => {
   return { name, path, tarball, entry };
 });
 
-test('an optional package left out for its script: one line on stderr, with the way out', async ({
-  page,
-}) => {
+/** No-COI `toolchain.install` of `files` in /p; what the sandbox's stderr said and what is there. */
+async function installWithoutHost(
+  page: Page,
+  files: Record<string, string>,
+  paths: readonly string[],
+) {
   const server = createServer((request, response) => {
     const path = decodeURIComponent(request.url ?? '/');
     request.resume();
@@ -54,8 +60,8 @@ test('an optional package left out for its script: one line on stderr, with the 
   });
   try {
     await page.goto('/no-coi-harness.html');
-    const seen = await page.evaluate(
-      async ({ workspace }) => {
+    return await page.evaluate(
+      async ({ workspace, files, paths }) => {
         const { createSandbox } = await import(`/@fs${workspace}/packages/rifty/src/index.ts`);
         const sandbox = (await createSandbox({
           requireCrossOriginIsolation: false,
@@ -69,47 +75,84 @@ test('an optional package left out for its script: one line on stderr, with the 
           if (event.type === 'stderr') stderr.push(event.chunk ?? '');
         });
         try {
-          const manifest = {
-            name: 'app',
-            version: '1.0.0',
-            dependencies: { 'asks-scripted': '1.0.0' },
-          };
-          await sandbox.fs.writeFile('/p/package.json', JSON.stringify(manifest));
+          for (const [path, text] of Object.entries(files)) {
+            await sandbox.fs.mkdir(`/p/${path}`.replace(/\/[^/]+$/, ''), { recursive: true });
+            await sandbox.fs.writeFile(`/p/${path}`, text);
+          }
           const installed = await sandbox.toolchain
             .install({ cwd: '/p', registryUrl: '/npm-registry' })
             .then(
               () => 'resolves',
               (error: Error) => error.message,
             );
-          const has = (path: string) =>
-            sandbox.fs.readFile(path, 'utf8').then(Boolean, () => false);
-          return {
-            installed,
-            stderr,
-            asker: await has('/p/node_modules/asks-scripted/package.json'),
-            scripted: await has('/p/node_modules/scripted/package.json'),
-            lock: await sandbox.fs.readFile('/p/package-lock.json', 'utf8'),
-          };
+          const there: Record<string, boolean> = {};
+          for (const path of paths)
+            there[path] = await sandbox.fs
+              .readFile(`/p/${path}`, 'utf8')
+              .then(Boolean, () => false);
+          const lock = await sandbox.fs.readFile('/p/package-lock.json', 'utf8').catch(() => '{}');
+          return { installed, stderr, there, lock };
         } finally {
           sandbox.dispose();
         }
       },
-      { workspace: process.cwd().replaceAll('\\', '/') },
+      { workspace: process.cwd().replaceAll('\\', '/'), files, paths },
     );
-    expect(seen.installed).toBe('resolves');
-    expect(seen.stderr.filter((line) => line.includes('scripted@'))).toEqual([
-      'npm warn optional scripted is left out: Not implemented: npm-client.lifecycle.postinstall (scripted@1.0.0 has an install script ("postinstall"); --ignore-scripts installs without running it); npm install in the terminal runs the script and keeps the package if it succeeds\n',
-    ]);
-    expect({ asker: seen.asker, scripted: seen.scripted }).toEqual({
-      asker: true,
-      scripted: false,
-    });
-    // As npm's lock.
-    expect(JSON.parse(seen.lock).packages['node_modules/scripted']).toMatchObject({
-      optional: true,
-      hasInstallScript: true,
-    });
   } finally {
     server.close();
   }
+}
+
+test('an optional package left out for its script: one line on stderr, with the way out', async ({
+  page,
+}) => {
+  const manifest = { name: 'app', version: '1.0.0', dependencies: { 'asks-scripted': '1.0.0' } };
+  const seen = await installWithoutHost(page, { 'package.json': JSON.stringify(manifest) }, [
+    'node_modules/asks-scripted/package.json',
+    'node_modules/scripted/package.json',
+  ]);
+  expect(seen.installed).toBe('resolves');
+  expect(seen.stderr.filter((line) => line.includes('scripted@'))).toEqual([
+    'npm warn optional scripted is left out: Not implemented: npm-client.lifecycle.postinstall (scripted@1.0.0 has an install script ("postinstall"); --ignore-scripts installs without running it); npm install in the terminal runs the script and keeps the package if it succeeds\n',
+  ]);
+  expect(seen.there).toEqual({
+    'node_modules/asks-scripted/package.json': true,
+    'node_modules/scripted/package.json': false,
+  });
+  // As npm's lock.
+  expect(JSON.parse(seen.lock).packages['node_modules/scripted']).toMatchObject({
+    optional: true,
+    hasInstallScript: true,
+  });
+});
+
+test('an optional directory with a script of its own: left out, one line, the rest installed', async ({
+  page,
+}) => {
+  const manifest = {
+    name: 'app',
+    version: '1.0.0',
+    dependencies: { plain: '1.0.0' },
+    optionalDependencies: { d: 'file:d' },
+  };
+  const own = { name: 'd', version: '1.0.0', scripts: { postinstall: 'echo ran > ran' } };
+  const files = { 'package.json': JSON.stringify(manifest), 'd/package.json': JSON.stringify(own) };
+  const seen = await installWithoutHost(page, files, [
+    'node_modules/plain/package.json',
+    'node_modules/d/package.json',
+    'd/ran',
+  ]);
+  expect(seen.installed).toBe('resolves');
+  expect(seen.stderr).toEqual([
+    'npm warn optional d is left out: Not implemented: npm-client.lifecycle.postinstall (d has an install script ("postinstall"); --ignore-scripts installs without running it); npm install in the terminal runs the script and keeps the package if it succeeds\n',
+  ]);
+  expect(seen.there).toEqual({
+    'node_modules/plain/package.json': true,
+    'node_modules/d/package.json': false,
+    'd/ran': false,
+  });
+  // As npm's lock after a script that failed (`tests/integration/npm-optional-script-without-host.parity.test.ts`).
+  expect(Object.keys(JSON.parse(seen.lock).packages)).toEqual(
+    expect.arrayContaining(['d', 'node_modules/d', 'node_modules/plain']),
+  );
 });
