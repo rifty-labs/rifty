@@ -163,7 +163,7 @@ it.each<[string, string, string[], Record<string, string>?]>([
     member,
   ],
   [
-    'an optional directory needs it: the directory stays, as where the script fails in npm',
+    'an optional directory needs it',
     manifest({ optionalDependencies: { needy: 'file:packages/needy' } }),
     [
       leftOut('needy', 'postinstall', 'post@1.0.0').replace(
@@ -191,16 +191,20 @@ it('by the lock, which has no name of the script: npm names the group `install`'
   expect(ours.warnings).toEqual([leftOut('post', 'install')]);
 });
 
-it('two links to one directory: a line each on the console, not two', async () => {
-  const packageJson = manifest({ dependencies: { m: 'file:packages/m', self: 'file:.' } });
+it('two links to one directory, or to the project: one line on the console', async () => {
+  const packageJson = manifest({
+    dependencies: { m: 'file:packages/m', self: 'file:.' },
+    optionalDependencies: { nowhere: '1.0.0' },
+  });
   const others = {
     'packages/m/package.json': JSON.stringify({ optionalDependencies: { aix: '1.0.0' } }),
   };
   const again = packageJson.replace('"m":', '"m2":"file:packages/m","m":');
   const ours = await withoutHost(again, { others });
   expect(ours.outcome).toBe('resolves');
-  expect(ours.consoleWarnings).toEqual([
+  expect([...ours.consoleWarnings].sort()).toEqual([
     'npm: skipped optional dependency aix@1.0.0 (os: ["aix"])',
+    expect.stringMatching(/^optional dependency nowhere@1\.0\.0 of app .*404$/),
   ]);
 });
 

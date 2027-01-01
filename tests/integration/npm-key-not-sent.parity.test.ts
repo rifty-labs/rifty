@@ -178,6 +178,21 @@ it.each([
   }
 });
 
+it('an optional directory asked for by its path is refused when what it needs is', async () => {
+  const files = { ...project({ dir: 'file:dir' }, KEY), ...needy };
+  const line = `npm install ./dir ${ERRORS_ONLY}`;
+  const npm = await beside.npm(files, line);
+  expect(npm.code).toBe(0);
+  expect(npm.installed).toHaveProperty(['node_modules/@acme/s404/package.json']);
+  for (const tier of rifty) {
+    const { code, output, own, installed } = await beside.riftyOn(tier)(files, line);
+    expect(code).toBe(1);
+    expect(output).toMatch(/^npm: install failed: .* 404: the key of npm's settings for .*\n$/);
+    expect(own['package.json']).toBe(files['package.json']);
+    expect(installed).toEqual({});
+  }
+});
+
 it('another version of the one asked for by its name is left out', async () => {
   const files = project({}, KEY, { 'wants-plain': '1.0.0' });
   const line = `npm install plain@1.0.0 ${ERRORS_ONLY}`;

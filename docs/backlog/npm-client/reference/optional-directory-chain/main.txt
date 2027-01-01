@@ -1,0 +1,6 @@
+a -> post | npm: exit 0, post there, script ran | rifty, nobody runs scripts: resolves, post absent, onWarning 0, console 0
+a -> b -> post | npm: exit 0, post there, script ran | rifty, nobody runs scripts: resolves, post absent, onWarning 0, console 0
+a <-> b -> post | npm: exit 0, post there, script ran | rifty, nobody runs scripts: resolves, post absent, onWarning 0, console 0
+a -> @acme/secret, key | npm: exit 0, there, 0 warnings | rifty, terminal: exit 0, absent, 0 warnings
+a -> b -> @acme/secret, key | npm: exit 0, there, 0 warnings | rifty, terminal: exit 0, absent, 0 warnings
+a <-> b -> @acme/secret, key | npm: exit 0, there, 0 warnings | rifty, terminal: exit 0, absent, 0 warnings
