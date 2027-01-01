@@ -27,7 +27,9 @@ import {
 } from './opfs-drain-scheduler.ts';
 import { assertNotCrswapReserved } from './opfs-errors.ts';
 import {
+  type FileMove,
   assertMissWalk,
+  byDepth,
   dirEntry,
   entryImage,
   fileEntry,
@@ -35,6 +37,7 @@ import {
   imageEntry,
   linkChild,
   linkEntry,
+  subtreePaths,
   uncountChild,
   unlinkChild,
 } from './opfs-index-entry.ts';
@@ -81,6 +84,9 @@ export class OpfsFsSync implements FsSync {
 
   private readonly root: FileSystemDirectoryHandle;
   private readonly replica: ReplicaPersistence | undefined;
+  /** Only while no change of `index` and `children` is under way or was cut short ({@link relink}): then each
+   * indexed path is among its parent's children. Never in the per-file layout ({@link openSync}). */
+  private linked: boolean;
   /**
    * Synchronous file-content cache (ADR-0072). `readFileBytesSync` /
    * `writeFileSync` operate on this map so they never need a mid-call async
@@ -144,6 +150,7 @@ export class OpfsFsSync implements FsSync {
     }
     this.root = root;
     this.replica = options.replica;
+    this.linked = options.replica !== undefined;
     if (this.replica && !paired) throw new TypeError('Replica requires its paired native surface');
     this.asyncSurface = paired ?? null;
     this.scheduler = new OpfsDrainScheduler(
@@ -171,7 +178,7 @@ export class OpfsFsSync implements FsSync {
         this.times.set(entry.path, { atime: entry.atime, mtime: entry.mtime });
       if (entry.kind === 'file') this.content.set(entry.path, entry.bytes);
     }
-    for (const path of this.index.keys()) linkChild(this.index, path);
+    for (const path of this.index.keys()) if (!linkChild(this.index, path)) this.linked = false;
   }
 
   /** Worker-only mount/index/preload; paired surface owns write-through (ADR-0072/0402). */
@@ -268,16 +275,11 @@ export class OpfsFsSync implements FsSync {
     const existing = this.handles.get(normalized);
     if (existing) return existing;
     const parent = await this.resolveParent(normalized);
-    // `normalized` = normalizeAbsolute(path) (#10) — basenameNormalized skips the
-    // redundant normalize pass.
     const file = await parent.getFileHandle(basenameNormalized(normalized), { create });
     const handle = await file.createSyncAccessHandle();
     this.handles.set(normalized, handle);
     // Pre-warm also indexes a brand-new path (e.g. `openSync(p, create=true)`).
-    if (!this.index.has(normalized)) {
-      this.index.set(normalized, fileEntry(handle.getSize()));
-      this.attachChild(normalized);
-    }
+    if (!this.index.has(normalized)) this.add(normalized, fileEntry(handle.getSize()));
     return handle;
   }
 
@@ -313,6 +315,23 @@ export class OpfsFsSync implements FsSync {
     this.times.set(path, { atime: this.times.get(path)?.atime ?? now, mtime: now });
   }
 
+  /** The one way `index` and `children` change once a replica is open. One that throws (out of stack) leaves {@link linked} false for good. */
+  private relink(change: () => void): void {
+    const { linked } = this;
+    this.linked = false;
+    change();
+    this.linked = linked;
+  }
+
+  /** `path` is new: its entry, its own times (`stamp`), then its parent's list. */
+  private add(path: string, entry: IndexEntry, stamp?: () => void): void {
+    this.relink(() => {
+      this.index.set(path, entry);
+      stamp?.();
+      this.attachChild(path);
+    });
+  }
+
   /** `path` is a new entry of its parent, whose mtime it changes. */
   private attachChild(path: string): void {
     linkChild(this.index, path);
@@ -323,6 +342,15 @@ export class OpfsFsSync implements FsSync {
   private detachChild(path: string): void {
     unlinkChild(this.index, path);
     this.stampDirectory(dirnameNormalized(path));
+  }
+
+  private dropHandle(path: string): void {
+    try {
+      this.handles.get(path)?.close();
+    } catch {
+      // Closing a stale handle is best-effort.
+    }
+    this.handles.delete(path);
   }
 
   /** Remove a cached subtree and release any native prewarm handles. */
@@ -337,21 +365,12 @@ export class OpfsFsSync implements FsSync {
       }
     }
     uncountChild(this.index, path);
-    const handle = this.handles.get(path);
-    if (handle) {
-      try {
-        handle.close();
-      } catch {
-        // Closing a stale handle is best-effort.
-      }
-      this.handles.delete(path);
-    }
+    this.dropHandle(path);
     if (entry.kind === 'link') this.links--;
     unlinkEntry(entry, this.content.get(path), this.timesOf(path));
     this.index.delete(path);
     this.times.delete(path);
-    // Drop cached content (ADR-0072) so a re-created path can't read stale
-    // bytes from a prior incarnation.
+    // Or a path made again reads the bytes of the one before it (ADR-0072).
     this.content.delete(path);
   }
 
@@ -561,8 +580,7 @@ export class OpfsFsSync implements FsSync {
       previous.size = bytes.byteLength;
       previous.metadata.ctime = now;
     } else {
-      this.index.set(normalized, fileEntry(bytes.byteLength, mode, now));
-      this.attachChild(normalized);
+      this.add(normalized, fileEntry(bytes.byteLength, mode, now));
     }
     this.enqueueWriteThrough(normalized, bytes);
   }
@@ -806,11 +824,11 @@ export class OpfsFsSync implements FsSync {
     if (parentEntry.kind === 'link') throw linkAt(parent);
     if (parentEntry.kind !== 'dir') throw new VfsError('ENOTDIR', path);
     if (normalized === '/' || this.index.has(normalized)) throw new VfsError('EEXIST', path);
-    this.index.set(normalized, linkEntry(target));
-    this.links++;
-    const now = VFS_P.DateNow();
-    this.times.set(normalized, { atime: now, mtime: now });
-    this.attachChild(normalized);
+    this.add(normalized, linkEntry(target), () => {
+      this.links++;
+      const now = VFS_P.DateNow();
+      this.times.set(normalized, { atime: now, mtime: now });
+    });
     this.scheduler.enqueue('write', [normalized]);
   }
 
@@ -912,9 +930,7 @@ export class OpfsFsSync implements FsSync {
         // Missing parent still names the TARGET (same rule as ENOTDIR above).
         throw new VfsError('ENOENT', path);
       }
-      this.index.set(cumulative, dirEntry(options.mode));
-      this.stampDirectory(cumulative);
-      this.attachChild(cumulative);
+      this.add(cumulative, dirEntry(options.mode), () => this.stampDirectory(cumulative));
     }
     // Mirror is source of truth for sync callers; OPFS catches up best-effort.
     this.persistMkdirAsync(normalized, recursive);
@@ -934,9 +950,9 @@ export class OpfsFsSync implements FsSync {
         const rootEntry = this.index.get('/');
         if (rootEntry?.children) {
           const names = [...rootEntry.children];
-          for (const name of names) {
-            this.removeSubtree(`/${name}`);
-          }
+          this.relink(() => {
+            for (const name of names) this.removeSubtree(`/${name}`);
+          });
           rootEntry.sortedDirents = null; // subtree removed — invalidate root cache
           this.stampDirectory('/');
           for (const name of names) {
@@ -959,8 +975,10 @@ export class OpfsFsSync implements FsSync {
       // Match Node `fs.rmSync` ENOTEMPTY message — single code across backends.
       throw new VfsError('ENOTEMPTY', path, `ENOTEMPTY: directory not empty, rmdir '${path}'`);
     }
-    this.detachChild(normalized);
-    this.removeSubtree(normalized);
+    this.relink(() => {
+      this.detachChild(normalized);
+      this.removeSubtree(normalized);
+    });
     this.persistRmAsync(normalized, recursive);
   }
 
@@ -1058,65 +1076,52 @@ export class OpfsFsSync implements FsSync {
       if (dstEntry.kind === 'dir' && dstEntry.children && dstEntry.children.size > 0) {
         throw new VfsError('ENOTEMPTY', dst);
       }
-      // File overwrite or empty-dir replace: drop the dst subtree from all maps.
-      this.detachChild(d);
-      this.removeSubtree(d);
     }
-    // Snapshot the src subtree paths BEFORE mutating, then re-key index /
-    // content / times across each — preserving the entry objects so the
-    // `times` mtime survives (the ADR-0090 win). Open handles point at the
-    // OLD on-disk file (which the async persist removes), so close+drop them;
-    // a fresh handle opens lazily on next access.
-    const moved = [...this.index.keys()]
-      .filter((p) => p === s || p.startsWith(`${s}/`))
-      .sort((a, b) => segments(a).length - segments(b).length || a.localeCompare(b));
-    this.detachChild(s);
+    // Snapshot the src subtree paths BEFORE mutating, then re-key index / content / times: the same
+    // entry objects, mtime kept (ADR-0090). Open handles are of the OLD file on disk: closed below.
+    const moved = subtreePaths(this.index, s, this.linked);
     const dirCreates = new Set<string>();
     // A link moves only in the replica (the per-file tree has none): its new path is imaged.
     const linkMoves = new Set<string>();
-    const fileMoves: Array<{
-      readonly oldPath: string;
-      readonly newPath: string;
-      readonly bytes?: Uint8Array;
-    }> = [];
-    for (const oldP of moved) {
-      const newP = d + oldP.slice(s.length);
-      const entry = this.index.get(oldP);
-      if (entry) {
-        this.index.set(newP, entry);
-        this.index.delete(oldP);
-        entry.path &&= newP;
-        if (entry.kind === 'dir') dirCreates.add(newP);
-        if (entry.kind === 'link') linkMoves.add(newP);
+    const fileMoves: FileMove[] = [];
+    this.relink(() => {
+      // File overwrite or empty-dir replace: drop the dst subtree from all maps.
+      if (dstEntry) {
+        this.detachChild(d);
+        this.removeSubtree(d);
       }
-      const bytes = this.content.get(oldP);
-      if (bytes !== undefined) {
-        this.content.set(newP, bytes);
-        this.content.delete(oldP);
-      }
-      if (entry?.kind === 'file') {
-        fileMoves.push({
-          oldPath: oldP,
-          newPath: newP,
-          ...(bytes !== undefined && !this.replica ? { bytes: new Uint8Array(bytes) } : {}),
-        });
-      }
-      const t = this.times.get(oldP);
-      if (t !== undefined) {
-        this.times.set(newP, t);
-        this.times.delete(oldP);
-      }
-      const h = this.handles.get(oldP);
-      if (h !== undefined) {
-        try {
-          h.close();
-        } catch {
-          // Closing a stale handle is best-effort.
+      this.detachChild(s);
+      for (const oldP of moved) {
+        const newP = d + oldP.slice(s.length);
+        const entry = this.index.get(oldP);
+        if (entry) {
+          this.index.set(newP, entry);
+          this.index.delete(oldP);
+          entry.path &&= newP;
+          if (entry.kind === 'dir') dirCreates.add(newP);
+          if (entry.kind === 'link') linkMoves.add(newP);
         }
-        this.handles.delete(oldP);
+        const bytes = this.content.get(oldP);
+        if (bytes !== undefined) {
+          this.content.set(newP, bytes);
+          this.content.delete(oldP);
+        }
+        if (entry?.kind === 'file') {
+          fileMoves.push({
+            oldPath: oldP,
+            newPath: newP,
+            ...(bytes !== undefined && !this.replica ? { bytes: new Uint8Array(bytes) } : {}),
+          });
+        }
+        const t = this.times.get(oldP);
+        if (t !== undefined) {
+          this.times.set(newP, t);
+          this.times.delete(oldP);
+        }
+        this.dropHandle(oldP);
       }
-    }
-    this.attachChild(d);
+      this.attachChild(d);
+    });
     this.persistRenameAsync(s, dirCreates, fileMoves, linkMoves);
   }
 
@@ -1124,11 +1129,7 @@ export class OpfsFsSync implements FsSync {
   private persistRenameAsync(
     srcRoot: string,
     dirCreates: ReadonlySet<string>,
-    fileMoves: ReadonlyArray<{
-      readonly oldPath: string;
-      readonly newPath: string;
-      readonly bytes?: Uint8Array;
-    }>,
+    fileMoves: readonly FileMove[],
     linkMoves: ReadonlySet<string>,
   ): void {
     const surface = this.asyncSurface;
@@ -1141,10 +1142,7 @@ export class OpfsFsSync implements FsSync {
       async (operation) => {
         try {
           if (fileMoves.length > 0 && !surface) return;
-          const orderedDirs = [...dirCreates].sort(
-            (a, b) => segments(a).length - segments(b).length || a.localeCompare(b),
-          );
-          for (const dir of orderedDirs) {
+          for (const dir of [...dirCreates].sort(byDepth)) {
             await this.persistDirectoryPath(dir, true);
             this.ledger.heal(dir, operation.sequence, true);
             this.ledger.healAncestors(dir, operation.sequence);

@@ -321,21 +321,92 @@ export type CommittedReplicaEntry = Pick<ReplicaImage, 'path' | 'atime' | 'mtime
     | { readonly kind: 'link'; readonly target: string }
   );
 
+/**
+ * The committed entries, and beside them the paths in each directory: a removed directory costs its
+ * contents. Both change only in {@link put} and {@link remove}.
+ */
+export class ReplicaEntries {
+  readonly #byPath: Map<string, CommittedReplicaEntry>;
+  /** By directory; `null`: read from `#byPath` when a directory is next removed. */
+  #children: Map<string, Set<string>> | null;
+
+  constructor(
+    byPath: Map<string, CommittedReplicaEntry>,
+    children: Map<string, Set<string>> | null = null,
+  ) {
+    this.#byPath = byPath;
+    this.#children = children;
+  }
+
+  /** A copy to apply a commit to. It takes `#children` over, as only one of the two can be right about
+   * them: if the commit does not land, the copy is dropped, and the next removal of a directory here
+   * reads them from `#byPath` again. */
+  next(): ReplicaEntries {
+    const next = new ReplicaEntries(new Map(this.#byPath), this.#children);
+    this.#children = null;
+    return next;
+  }
+
+  get(path: string): CommittedReplicaEntry | undefined {
+    return this.#byPath.get(path);
+  }
+
+  keys(): IterableIterator<string> {
+    return this.#byPath.keys();
+  }
+
+  values(): IterableIterator<CommittedReplicaEntry> {
+    return this.#byPath.values();
+  }
+
+  /** The parent is a directory here: nothing is below a file, a link or an absent path. */
+  put(entry: CommittedReplicaEntry): void {
+    if (this.#children && !this.#byPath.has(entry.path)) addChild(this.#children, entry.path);
+    this.#byPath.set(entry.path, entry);
+  }
+
+  /** `path` and all below it, removed; the root itself stays. */
+  remove(path: string): readonly string[] {
+    const kind = this.#byPath.get(path)?.kind;
+    if (kind === undefined) return [];
+    const removed = [path];
+    if (kind === 'dir') {
+      this.#children ??= childrenByDirectory(this.#byPath.keys());
+      for (const directory of removed) {
+        for (const child of this.#children.get(directory) ?? []) removed.push(child);
+        this.#children.delete(directory);
+      }
+    }
+    if (path === '/') removed.shift();
+    else this.#children?.get(dirnameNormalized(path))?.delete(path);
+    for (const gone of removed) this.#byPath.delete(gone);
+    return removed;
+  }
+}
+
+function addChild(children: Map<string, Set<string>>, path: string): void {
+  if (path === '/') return;
+  const parent = dirnameNormalized(path);
+  const siblings = children.get(parent);
+  if (siblings) siblings.add(path);
+  else children.set(parent, new Set([path]));
+}
+
+function childrenByDirectory(paths: Iterable<string>): Map<string, Set<string>> {
+  const children = new Map<string, Set<string>>();
+  for (const path of paths) addChild(children, path);
+  return children;
+}
+
 /** Apply ordered images/tombstones; never retain a second live content cache. */
 export function applyReplicaRecords(
-  entries: Map<string, CommittedReplicaEntry>,
+  entries: ReplicaEntries,
   records: readonly { record: ReplicaRecord; location: ReplicaLocation | null }[],
   content?: Map<string, ReplicaImage>,
 ): void {
   for (const { record, location } of records) {
     if (record.kind === 'delete') {
-      const prefix = record.path === '/' ? '/' : `${record.path}/`;
-      for (const path of entries.keys()) {
-        if (path !== '/' && (path === record.path || path.startsWith(prefix))) {
-          entries.delete(path);
-          content?.delete(path);
-        }
-      }
+      for (const path of entries.remove(record.path)) content?.delete(path);
       continue;
     }
     const parent = record.path === '/' ? null : entries.get(dirnameNormalized(record.path));
@@ -344,7 +415,7 @@ export function applyReplicaRecords(
     if (previous && previous.kind !== record.kind)
       corrupt(`Kind replacement without deletion at ${record.path}`);
     if (record.path === '/' && record.kind !== 'dir') corrupt('Replica root is not a directory');
-    entries.set(record.path, {
+    entries.put({
       path: record.path,
       atime: record.atime,
       mtime: record.mtime,
@@ -357,8 +428,9 @@ export function applyReplicaRecords(
   }
 }
 
-export function emptyReplicaEntries(): Map<string, CommittedReplicaEntry> {
-  return new Map([
-    ['/', { kind: 'dir', path: '/', atime: 0, mtime: 0, mode: 0o755, location: null }],
-  ]);
+export function emptyReplicaEntries(): ReplicaEntries {
+  return new ReplicaEntries(
+    new Map([['/', { kind: 'dir', path: '/', atime: 0, mtime: 0, mode: 0o755, location: null }]]),
+    new Map(),
+  );
 }
