@@ -627,15 +627,10 @@ function findMain(loader: ModuleLoader, vfs: FsSync, entryPath: string, bin: boo
   }
   if (nodeStartupOptions().imports.length > 0) {
     try {
-      // The path alone: the file and its scope are read after the preloads.
       const at = { fromFile: entryPath, esm: false, main: true };
-      const found = loader.resolver.resolvePath(specifier, at);
-      if (found.kind === 'file') specifier = loader.resolver.realFile(found.path);
-    } catch (error) {
-      // A directory's broken package.json ends the start here. The rest its import reports, after the
-      // preloads.
-      const broken = (error as { code?: unknown } | null)?.code === 'ERR_INVALID_PACKAGE_CONFIG';
-      if (broken || error instanceof SyntaxError) throw error;
+      specifier = loader.resolver.resolve(specifier, at).id;
+    } catch {
+      // Its import reports it, after the preloads.
     }
   }
   return { specifier, from: entryPath, launched };
