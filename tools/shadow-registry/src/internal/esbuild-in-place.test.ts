@@ -422,7 +422,11 @@ describe('the processes this file starts', () => {
   }
   it('are cut by the poll after one that throws, and the throw is named', async () => {
     // First a child whose pid `process.kill` refuses by itself, no signal sent; then the real ones.
-    fakePs(`echo "${2 ** 40} ${process.pid} S no pid"`, `PATH='${process.env.PATH}' exec ps "$@"`);
+    // Cut to 32 bits it is past Linux's largest, 2 ** 22: `2 ** 40` alone would be 0, our own group.
+    fakePs(
+      `echo "${2 ** 40 + 2 ** 22 + 1} ${process.pid} S no pid"`,
+      `PATH='${process.env.PATH}' exec ps "$@"`,
+    );
     const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20_000)']);
     const dog = watchdog(1_000);
     try {
