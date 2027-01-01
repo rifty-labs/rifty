@@ -15,6 +15,7 @@ import {
   RegistryClient,
   type VersionManifest,
 } from './registry.ts';
+import { VfsTarballCache } from './tarball-cache.ts';
 
 /**
  * napi-rs packages publish a WebAssembly build of their native code and declare it in the `napi`
@@ -512,6 +513,24 @@ describe('the WebAssembly binding a napi-rs package declares and does not list',
       expect(asked).toEqual({ shared: '', lone: 'https://fake.test/lone@1.0.0' });
     },
   );
+
+  it('asks with no URL of an optional package neither the lock nor the registry has one for', async () => {
+    const app = await project({ optionalDependencies: { lone: '1.0.0' } });
+    const tarballCache = new VfsTarballCache(app.vfs);
+    await app.run({ ignoreScripts: true, tarballCache });
+    const lock = await app.lock();
+    Reflect.deleteProperty(lock.packages['node_modules/lone']!, 'resolved');
+    await app.vfs.writeFile(LOCK, JSON.stringify(lock));
+    await app.vfs.rm(`${CWD}/node_modules`, { recursive: true });
+    app.registry.keyless.add('lone');
+    const asked: unknown[] = [];
+    const scripts = {
+      denies: ({ resolved }: object & { resolved?: string }) => asked.push(resolved),
+    };
+    await app.run({ scripts: scripts as never, tarballCache });
+    expect(await app.has('lone')).toBe(true);
+    expect(asked).toEqual(['']);
+  });
 
   it('goes with an optional package whose own script fails, and is not told of', async () => {
     const app = await project({ optionalDependencies: { failing: '1.0.0' } });

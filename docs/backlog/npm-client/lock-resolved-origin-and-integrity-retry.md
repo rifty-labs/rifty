@@ -44,6 +44,7 @@ Observed 2026-12-07 (CI-throughput, shadow-pin cold-cache fetch PR; facts, from 
     (replace-registry-host default).
   - On an integrity mismatch or a non-tarball body it GETs twice, then fails `EINTEGRITY`,
     with the cache empty. Rifty GETs once, then `EINTEGRITY`, on both paths.
+- **Next step: leave a lock without `resolved` as it is.** `npm install` writes the URLs into it (`install-tree.ts` `fillBareEntries`), npm 11.21.3 does not, so `allowScripts` answers otherwise from the next install on. Rows: `declared: npm ci after npm install` of `tests/integration/npm-allow-scripts-identity.parity.test.ts`. Price: `installer-lockfile.test.ts` "makes good no resolved" expects the URL, and each install asks the registry for it again.
 
 ## Question
 
