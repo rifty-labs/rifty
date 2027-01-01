@@ -27,8 +27,11 @@ import { afterDueTimers, queueIoCompletion, setTimeout } from './timers.ts';
 const programs: WeakRef<{ readonly pid: number }>[] = [];
 setReapDelivery({
   hears(pid) {
-    const process = programs.findLast((ref) => ref.deref()?.pid === pid)?.deref();
-    return process !== undefined && !isNodeProcessExiting(process);
+    for (let at = programs.length - 1; at >= 0; at--) {
+      const process = programs[at]?.deref();
+      if (process?.pid === pid) return !isNodeProcessExiting(process);
+    }
+    return false;
   },
   // A stopped loop takes none.
   deliver(reap) {
