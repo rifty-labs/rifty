@@ -2139,5 +2139,75 @@
     "stdout": "",
     "stderr": "bash: /work/first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
     "status": 126
+  },
+  "an entry with a slash|bash -c PATH=first/:/bin; pick": {
+    "stdout": "",
+    "stderr": "bash: first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "an entry with a slash|bash -c PATH=first/:/bin; exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "an entry with a slash|bash -c PATH=first//:/bin; pick": {
+    "stdout": "",
+    "stderr": "bash: first//pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "an entry with a slash|bash -c PATH=first//:/bin; exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/first//pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "an entry with a slash|bash -c PATH=./first/:/bin; pick": {
+    "stdout": "",
+    "stderr": "bash: ./first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "an entry with a slash|bash -c PATH=./first/:/bin; exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "an entry with a slash|bash -c PATH=/work/first/:/bin; pick": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "an entry with a slash|bash -c PATH=/work/first/:/bin; exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "an entry with a slash|bash -c PATH=:/bin; pick": {
+    "stdout": "",
+    "stderr": "bash: ./pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "an entry with a slash|bash -c PATH=:/bin; exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "an entry with a slash|bash -c PATH=./:/bin; pick": {
+    "stdout": "",
+    "stderr": "bash: ./pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "an entry with a slash|bash -c PATH=./:/bin; exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "an entry with a slash|bash -c PATH=/work/:/bin; pick": {
+    "stdout": "",
+    "stderr": "bash: /work/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
+  },
+  "an entry with a slash|bash -c PATH=/work/:/bin; exec pick": {
+    "stdout": "",
+    "stderr": "bash: /work/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
   }
 }

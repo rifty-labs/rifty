@@ -426,6 +426,23 @@ describe.runIf(process.platform === 'linux')('a PATH hit whose interpreter does 
     );
   });
 
+  // bash puts no second `/` after an entry that ends with one, and reads an empty one as `.`.
+  it('found by an entry of PATH that is empty or ends with a slash', async () => {
+    const tree: Files = {
+      ...AROUND,
+      'first/pick': [FIRST.absent!, 0o755],
+      pick: [FIRST.absent!, 0o755],
+    };
+    const lines = ['first/', 'first//', './first/', '/work/first/', '', './', '/work/'].flatMap(
+      (entry) => ['pick', 'exec pick'].map((line) => `PATH=${entry}:/bin; ${line}`),
+    );
+    await same(
+      'an entry with a slash',
+      tree,
+      lines.map((line) => ['bash', '-c', line]),
+    );
+  });
+
   // Its words are not dash's: status and stdout.
   it.each(['./first/pick a', './first/pick; echo $?'])(
     'a Shell of `binSh` without a name, a name with a slash: %s',
