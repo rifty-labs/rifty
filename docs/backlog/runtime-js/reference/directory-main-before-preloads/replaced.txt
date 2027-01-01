@@ -1,0 +1,182 @@
+-r ./rmalt.cjs --import ./pre.mjs bad
+  node: [0,"pre\nalt\n"]
+  main: as node
+  1a90ff6ba4: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+-r ./rmalt.cjs --import ./pre.mjs token
+  node: [0,"pre\nalt\n"]
+  main: as node
+  1a90ff6ba4: [1,"","SyntaxError: Unexpected token '}', \"{\"a\":tru}\" is not valid JSON"]
+-r ./rmalt.cjs --import ./pre.mjs nested
+  node: [0,"pre\nalt\n"]
+  main: as node
+  1a90ff6ba4: as node
+-r ./rmalt.cjs --import ./pre.mjs good
+  node: [0,"pre\nalt\n"]
+  main: as node
+  1a90ff6ba4: as node
+-r ./rmalt.cjs --import ./pre.mjs absent.js
+  node: [0,"pre\nalt\n"]
+  main: as node
+  1a90ff6ba4: as node
+-r ./rmassign.cjs --import ./pre.mjs bad
+  node: [0,"pre\nalt\n"]
+  main: as node
+  1a90ff6ba4: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+-r ./rmassign.cjs --import ./pre.mjs token
+  node: [0,"pre\nalt\n"]
+  main: as node
+  1a90ff6ba4: [1,"","SyntaxError: Unexpected token '}', \"{\"a\":tru}\" is not valid JSON"]
+-r ./rmassign.cjs --import ./pre.mjs nested
+  node: [0,"pre\nalt\n"]
+  main: as node
+  1a90ff6ba4: as node
+-r ./rmassign.cjs --import ./pre.mjs good
+  node: [0,"pre\nalt\n"]
+  main: as node
+  1a90ff6ba4: as node
+-r ./rmassign.cjs --import ./pre.mjs absent.js
+  node: [0,"pre\nalt\n"]
+  main: as node
+  1a90ff6ba4: as node
+-r ./fpcatch.cjs --import ./pre.mjs bad
+  node: [1,"pre\n","Error: Directory import '<cwd>/bad' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  main: as node
+  1a90ff6ba4: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+-r ./fpcatch.cjs --import ./pre.mjs token
+  node: [1,"pre\n","Error: Directory import '<cwd>/token' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  main: as node
+  1a90ff6ba4: [1,"","SyntaxError: Unexpected token '}', \"{\"a\":tru}\" is not valid JSON"]
+-r ./fpcatch.cjs --import ./pre.mjs nested
+  node: [1,"pre\n","Error: Invalid package config <cwd>/nested/s/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/nested' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./fpcatch.cjs --import ./pre.mjs good
+  node: [0,"pre\ngood\n"]
+  main: as node
+  1a90ff6ba4: as node
+-r ./fpcatch.cjs --import ./pre.mjs absent.js
+  node: [1,"pre\n","Error: Cannot find module '<cwd>/absent.js' imported from <cwd>/","  code: 'ERR_MODULE_NOT_FOUND',"]
+  main: as node
+  1a90ff6ba4: as node
+-r ./fpfalse.cjs --import ./pre.mjs bad
+  node: [1,"pre\n","Error: Directory import '<cwd>/bad' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  main: as node
+  1a90ff6ba4: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+-r ./fpfalse.cjs --import ./pre.mjs token
+  node: [1,"pre\n","Error: Directory import '<cwd>/token' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  main: as node
+  1a90ff6ba4: [1,"","SyntaxError: Unexpected token '}', \"{\"a\":tru}\" is not valid JSON"]
+-r ./fpfalse.cjs --import ./pre.mjs nested
+  node: [1,"pre\n","Error: Directory import '<cwd>/nested' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  main: as node
+  1a90ff6ba4: [1,"pre\n","Error: Invalid package config <cwd>/nested/s/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+-r ./fpfalse.cjs --import ./pre.mjs good
+  node: [1,"pre\n","Error: Directory import '<cwd>/good' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  main: [1,"pre\n","Error: Cannot find module '<cwd>/good/a.js'","  code: 'MODULE_NOT_FOUND',"]
+  1a90ff6ba4: [1,"pre\n","Error: Cannot find module '<cwd>/good/a.js'","  code: 'MODULE_NOT_FOUND',"]
+-r ./fpfalse.cjs --import ./pre.mjs absent.js
+  node: [1,"pre\n","Error: Cannot find module '<cwd>/absent.js' imported from <cwd>/","  code: 'ERR_MODULE_NOT_FOUND',"]
+  main: as node
+  1a90ff6ba4: as node
+-r ./fpwrap.cjs --import ./pre.mjs bad
+  node: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/bad' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./fpwrap.cjs --import ./pre.mjs token
+  node: [1,"","SyntaxError: Unexpected token '}', \"{\"a\":tru}\" is not valid JSON"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/token' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./fpwrap.cjs --import ./pre.mjs nested
+  node: [1,"pre\n","Error: Invalid package config <cwd>/nested/s/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/nested' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./fpwrap.cjs --import ./pre.mjs good
+  node: [0,"pre\ngood\n"]
+  main: as node
+  1a90ff6ba4: as node
+-r ./fpwrap.cjs --import ./pre.mjs absent.js
+  node: [1,"pre\n","Error: Cannot find module '<cwd>/absent.js' imported from <cwd>/","  code: 'ERR_MODULE_NOT_FOUND',"]
+  main: as node
+  1a90ff6ba4: as node
+-r ./rfwrap.cjs --import ./pre.mjs bad
+  node: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/bad' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./rfwrap.cjs --import ./pre.mjs token
+  node: [1,"","SyntaxError: Unexpected token '}', \"{\"a\":tru}\" is not valid JSON"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/token' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./rfwrap.cjs --import ./pre.mjs nested
+  node: [1,"pre\n","Error: Invalid package config <cwd>/nested/s/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/nested' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./rfwrap.cjs --import ./pre.mjs good
+  node: [0,"pre\ngood\n"]
+  main: as node
+  1a90ff6ba4: as node
+-r ./rfwrap.cjs --import ./pre.mjs absent.js
+  node: [1,"pre\n","Error: Cannot find module '<cwd>/absent.js' imported from <cwd>/","  code: 'ERR_MODULE_NOT_FOUND',"]
+  main: as node
+  1a90ff6ba4: as node
+-r ./ldwrap.cjs --import ./pre.mjs bad
+  node: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/bad' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./ldwrap.cjs --import ./pre.mjs token
+  node: [1,"","SyntaxError: Unexpected token '}', \"{\"a\":tru}\" is not valid JSON"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/token' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./ldwrap.cjs --import ./pre.mjs nested
+  node: [1,"pre\n","Error: Invalid package config <cwd>/nested/s/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/nested' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./ldwrap.cjs --import ./pre.mjs good
+  node: [0,"pre\ngood\n"]
+  main: as node
+  1a90ff6ba4: as node
+-r ./ldwrap.cjs --import ./pre.mjs absent.js
+  node: [1,"pre\n","Error: Cannot find module '<cwd>/absent.js' imported from <cwd>/","  code: 'ERR_MODULE_NOT_FOUND',"]
+  main: as node
+  1a90ff6ba4: as node
+-r ./nosyntax.cjs --import ./pre.mjs bad
+  node: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/bad' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./nosyntax.cjs --import ./pre.mjs token
+  node: [1,"","SyntaxError: Unexpected token '}', \"{\"a\":tru}\" is not valid JSON"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/token' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: [1,"","TypeError: Right-hand side of 'instanceof' is not an object"]
+-r ./nosyntax.cjs --import ./pre.mjs nested
+  node: [1,"pre\n","Error: Invalid package config <cwd>/nested/s/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/nested' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./nosyntax.cjs --import ./pre.mjs good
+  node: [0,"pre\ngood\n"]
+  main: as node
+  1a90ff6ba4: as node
+-r ./nosyntax.cjs --import ./pre.mjs absent.js
+  node: [1,"pre\n","Error: Cannot find module '<cwd>/absent.js' imported from <cwd>/","  code: 'ERR_MODULE_NOT_FOUND',"]
+  main: as node
+  1a90ff6ba4: [1,"","TypeError: Right-hand side of 'instanceof' is not an object"]
+-r ./anyerr.cjs --import ./pre.mjs bad
+  node: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/bad' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./anyerr.cjs --import ./pre.mjs token
+  node: [1,"","SyntaxError: Unexpected token '}', \"{\"a\":tru}\" is not valid JSON"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/token' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./anyerr.cjs --import ./pre.mjs nested
+  node: [1,"pre\n","Error: Invalid package config <cwd>/nested/s/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/nested' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./anyerr.cjs --import ./pre.mjs good
+  node: [0,"pre\ngood\n"]
+  main: as node
+  1a90ff6ba4: as node
+-r ./anyerr.cjs --import ./pre.mjs absent.js
+  node: [1,"pre\n","Error: Cannot find module '<cwd>/absent.js' imported from <cwd>/","  code: 'ERR_MODULE_NOT_FOUND',"]
+  main: as node
+  1a90ff6ba4: [1,"","Error: Cannot find module '<cwd>/absent.js'","  code: 'MODULE_NOT_FOUND',"]
+main: as node 28 of 45, better than main 0, worse 0
+1a90ff6ba4: as node 32 of 45, better than main 15, worse 11

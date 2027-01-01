@@ -1,0 +1,48 @@
+diff --git a/packages/npm-client/src/install-packages.ts b/packages/npm-client/src/install-packages.ts
+index 119caa19e2..c0586c4132 100644
+--- a/packages/npm-client/src/install-packages.ts
++++ b/packages/npm-client/src/install-packages.ts
+@@ -301,6 +301,26 @@ export interface DownloadFacts {
+   isInstalled(node: ArboristNode): Promise<boolean>;
+ }
+ 
++/** Who goes with `node` when no required chain of rifty's tree reaches it; undefined: required. */
++function optionalHere(
++  root: ArboristNode,
++  node: ArboristNode,
++  twins: InstallTree['twins'],
++  policy: PackagePolicy,
++): ReadonlySet<ArboristNode> | undefined {
++  const needs = (from: ArboristNode, name: string) =>
++    !from.inert && (!isSubstituted(from, policy) || twins.get(from.location)?.[name] !== undefined);
++  const gone = new Set([node]);
++  for (const one of gone)
++    for (const { from, name, type } of one.edgesIn) {
++      if (type === 'optional' || type === 'peerOptional') continue;
++      if (from !== root && !needs(from, name)) continue;
++      if (from === root) return undefined;
++      gone.add(from);
++    }
++  return gone;
++}
++
+ export async function installPackages(
+   { root, twins, lockfile, leaveOut: leaveOutReplaced }: InstallTree,
+   refused: Dropped,
+@@ -331,6 +351,16 @@ export async function installPackages(
+         ({ from }) => twins.get(from.location)?.[node.name] && !isSubstituted(from, policy),
+       )?.from;
+       if (patched) throw companionError(`${patched.name}@${patched.version}`, node, error);
++      if (!node.optional) {
++        const gone = optionalHere(root, node, twins, policy);
++        if (gone) {
++          for (const n of gone) {
++            n.inert = true;
++            if (!dropped.has(n)) dropped.set(n, error);
++          }
++          continue;
++        }
++      }
+       leaveOut(
+         node,
+         owner ? twinDownloadError(owner, originOf(node), hasRegistry, error) : error,

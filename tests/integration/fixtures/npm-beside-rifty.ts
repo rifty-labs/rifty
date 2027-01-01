@@ -98,11 +98,12 @@ export interface NpmBesideRifty {
 }
 
 /** `archives`, by `name@version`, are served as they are; null: the tarball is gone. `needsKey`: the
- * paths that need a key, and what they answer without one. */
+ * paths that need a key, and what they answer without one. `archivePath`: where a tarball is served. */
 export async function npmBesideRifty(
   published: Published,
   archives: Readonly<Record<string, Uint8Array | null>> = {},
   needsKey: Readonly<Record<string, number>> = {},
+  archivePath = (name: string, version: string) => `${name}/-/${version}.tgz`,
 ): Promise<NpmBesideRifty> {
   const tarballs = new Map<string, Uint8Array>();
   const packuments = new Map<string, object>();
@@ -125,7 +126,7 @@ export async function npmBesideRifty(
       const manifest = { name, version, ...fields };
       const archive = archives[`${name}@${version}`];
       const bytes = archive ?? (await tarballOf(manifest));
-      const path = `${name}/-/${version}.tgz`;
+      const path = archivePath(name, version);
       if (archive !== null) tarballs.set(path, bytes);
       const integrity = await computeIntegrity(bytes);
       versions[version] = {
