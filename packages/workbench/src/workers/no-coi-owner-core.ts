@@ -416,8 +416,10 @@ async function startInstalledBin(
     );
     residentPort = started.port;
     // Its Worker ends with it, as a process does: the port and every open answer go with the realm.
+    // In memory storage its files go to the page with the end, as a retiring runBin's.
+    const image = () => activationSnapshot(activationCwd ?? input.cwd, activationBindings);
     started.exited.then(
-      (exitCode) => closeToolchainWorker({ exitCode }),
+      (exitCode) => closeToolchainWorker({ exitCode }, runtimeBackend === 'memory' ? image : null),
       (error: unknown) =>
         hostQueueMicrotask(() => {
           throw error;

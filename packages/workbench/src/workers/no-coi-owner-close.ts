@@ -1,5 +1,8 @@
 /// <reference lib="webworker" />
-import type { SerializedRuntimeError } from '@riftydev/runtime-js/internal';
+import type {
+  SerializedRuntimeError,
+  ToolchainActivationState,
+} from '@riftydev/runtime-js/internal';
 import { ownerStopped } from './no-coi-owner-stop.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -8,15 +11,26 @@ declare const self: DedicatedWorkerGlobalScope;
 export function installToolchainCloseSignal(send: (message: unknown) => void) {
   const nativeClose = self.close.bind(self);
   let signalled = false;
-  const close = (end: { error?: SerializedRuntimeError; exitCode?: number } = {}): void => {
+  /** With the files the page keeps for the next realm; one it cannot read or clone is told on `stderr`. */
+  const sentWith = (frame: object, image: () => ToolchainActivationState): boolean => {
+    try {
+      send({ ...frame, activationState: image() });
+      return true;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      send({ type: 'stderr', chunk: `[rifty] the files it wrote are not kept: ${reason}\n` });
+      return false;
+    }
+  };
+  const close = (
+    end: { error?: SerializedRuntimeError; exitCode?: number } = {},
+    image: (() => ToolchainActivationState) | null = null,
+  ): void => {
     if (ownerStopped()) return; // its program's end there (`exited`: its port went) awaits the flush
     if (!signalled) {
       signalled = true;
-      send({
-        type: 'toolchain-terminal',
-        reason: 'closed',
-        ...end,
-      });
+      const frame = { type: 'toolchain-terminal', reason: 'closed', ...end };
+      if (image === null || !sentWith(frame, image)) send(frame);
     }
     nativeClose();
   };

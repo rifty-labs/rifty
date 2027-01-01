@@ -419,6 +419,8 @@ function createRuntimeController(
         }
         case 'toolchain-terminal': {
           if (!toolchainMode) break;
+          // What its resident wrote, in memory storage; validated as the next realm restores it.
+          if (msg.activationState !== undefined) activationState = msg.activationState;
           terminateToolchainPeer(
             msg.error === undefined
               ? workerTerminatedError('Toolchain Worker closed')
