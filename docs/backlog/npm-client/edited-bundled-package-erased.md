@@ -1,0 +1,71 @@
+---
+area: npm-client
+status: draft
+title: "`npm install` removes a bundled package whose `package.json` changed on disk, and does not put it back"
+created: 2027-01-01
+why: exit 0 and no word, the next `npm install` does not put the package back, `npm ci` does; the program finds another version above it, or nothing
+user_story: As a developer whose dependency bundles a package that I or an install script changed, I want the next `npm install` to leave it as npm does, but today its directory is emptied without a word
+sources: [docs/backlog/npm-client/reference/edited-bundled-package/erased.mts, docs/backlog/npm-client/reference/edited-bundled-package/forms.mts, docs/backlog/npm-client/reference/edited-bundled-package/attempts.mts, docs/public/compat/package-tooling.md, "PR #2325"]
+code: [packages/npm-client/src/installed-tree-cleanup.ts, packages/npm-client/src/installer.ts]
+---
+
+## Context
+
+Audit D18, S4: a declared limit (compat "`npm install` over an existing `node_modules`"). Here rifty **trusts** its record of the
+tree; without a trusted one it is `hand-patch-without-trusted-record`, another cause.
+
+`inner` is bundled in `holder`, `holder` does not change. On disk the `package.json` of `inner` names another version or another
+package, is torn or is gone, or a file stands in the place of `inner`. The next `npm install`, with a name or without, or
+`npm uninstall <name>` empties the directory, its code too: exit 0. Only `npm ci` in the probe
+brings it back. npm 11.21.3 leaves what is there. A field more in the same `package.json`, or edited code, removes nothing.
+
+The same **with nothing changed on disk** where that `package.json` is torn in the tarball itself: gone with the second install,
+back with `npm ci`, gone again with the next install (`erased.main.txt`, `nothing changed`; after `npm ci`: `forms.main.txt`, `says leaf`, `manifest torn`, `none`). In 11 tarballs, of the
+6 packages of the survey below that bundle any and of 5 known ones, none of 1328 bundled manifests is (`D18/survey/tarballs.out`).
+
+Cause: `removeReplacedPackages` counts what is in the tarball of every package of the tree as coming, and clears what does not
+have the name and version the tarball's `package.json` has; one that cannot be read matches nothing, itself neither; `installer.ts` does not write `holder` again, since the record says it is finished.
+
+Each command and each outcome, coi and no-coi, `main` 821a0b47a4, Node v24.16.0, npm 11.21.3, a local registry:
+`reference/edited-bundled-package/erased.main.txt`, printed by `erased.mts` beside it.
+
+## Ways to it
+
+- **By hand**: an edit of that `package.json`.
+- **An install script** that changes `version` there (`name` was changed by hand only). Whose script does not matter: of the package around it, of the
+  bundled package itself, of a neighbour (same probe, a synthetic package). Nobody touches anything, and the second
+  `npm install` empties the directory.
+- **Seen in live packages: none.** Of the 2476 packages of the audit's survey 6 bundle any, 3 of them have an install script (printed by
+  `manifests.mjs` and `tarballs.mjs` of its evidence, `D18/survey/`, not in the repository). Read, with those of the packages they bundle: `snyk@1.1310.0`, `@oracle/suitecloud-cli@4.1.1`, `@salesforce/cli@2.162.7`; 0 of 3
+  change a bundled `package.json`.
+- **Not looked at**: packages outside the survey, the scripts of projects. `patch-package@8.0.1` leaves out `^package\.json$` by
+  default when it makes a patch (`dist/index.js:68`); whether that covers a nested package was not run.
+
+## Three tries, none merged
+
+PR #2325, closed: each head was worse than `main` in a shape the tables of its round did not have. The heads, the variants and the
+probes: branch `t3/d18-attempt-kept-aside`, efdceea6f0.
+
+| Head | What it did | Where it was worse than `main` |
+|---|---|---|
+| dbda8060ff | passes over each directory that is in the tarball of a finished package; a file or a link in its place still goes | a package placed on its own over a copy in that tarball gets its new version written over the old one's files; and a copy the owner does not name in `bundleDependencies` stays in forms where `main` ends as npm |
+| eaf1ae9125 | nothing in the tarball of a finished package counts as coming | a needed package there that `bundleDependencies` does not name, though it names another, so the lock has it without `inBundle`, goes with the second install; nothing was changed on disk |
+| 846d9e2413 | `if (isInTarball(next, path) && finished.has(bundled.get(path) ?? '')) continue;` before `if (found.link)` | `placed on its own over a copy in a tarball, inBundle in the lock since the project bundles a package above`: with the user's link in its place the install writes through it, **over the user's source**; with a file or a link to nothing it fails; a file more stays |
+
+`attempts.mts` runs the three shapes, `attempts.main.txt` is `main`: what the next try has to keep. Each head differs from it in
+its own shape; dbda8060ff leaves the file more of the third too.
+
+A fourth, 846d9e2413 but not for a package placed on its own, is **not measured** beyond the third shape.
+
+`forms.mts` generates what decides it: what the owner says it bundles, whether it needs the copy, what is on top, whether the
+`package.json` in the tarball is whole, an edit, a `file:` directory, another version, the owner anew, the project bundling the
+owner. `forms.main.txt` is `main`. Run on the heads, against `main` at each step (the evidence, `D18/record-review/heads/compare.out`):
+
+- dbda8060ff: `changed 123 worse at some step 62`
+- eaf1ae9125: `changed 121 worse at some step 54`
+- 846d9e2413: `changed 27 worse at some step 0`. The table is not complete: the third shape is not in it.
+
+## Question
+
+Worth a fourth try, when no live package is known to need it? If so, first the list of all that decides whether the cleanup
+touches a directory inside an installed package, and who writes it afterwards.
