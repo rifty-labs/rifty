@@ -205,7 +205,7 @@ export class Shell {
         previous: (ctx) => ctx.env.OLDPWD ?? this.states.get(ctx)?.vars.get('OLDPWD'),
       },
       this.bash,
-      // `which` projects the same live result used by execution and discovery.
+      // `which`: the live search by the file's mode (`CommandResolver.locate`), not by execution's.
       (n, ctx) =>
         options.program
           ? this.commandResolver.locate(n, ctx.cwd, ctx.env, { program: true })
