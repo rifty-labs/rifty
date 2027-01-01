@@ -15,6 +15,12 @@ const c: ParityCase = {
     const GET = 'GET /a HTTP/1.1\\r\\n' + HOST + '\\r\\n';
     const text = (bytes) => bytes.replace(/Date: [^\\r]*/g, 'Date: D').replace(/(.)\\1{99,}/g, (all, one) => one + '*' + all.length);
     const show = (error) => error instanceof Error ? error.code + ' ' + error.message : '';
+    /** A step: writes \`bytes\`, then waits until the client has read \`last\`, or its end. */
+    const until = (bytes, last) => ({ client }) => new Promise((ok) => {
+      let read = '';
+      client.on('data', (d) => (read += d.toString('latin1')).endsWith(last) && ok()).once('end', ok);
+      client.write(bytes, 'latin1');
+    });
     /** Bytes go to a server one step at a time; \`listens\`: it has a port, so it keeps a list. */
     async function run(name, steps, { options = {}, on = {}, listens, app, end, set } = {}) {
       const log = [];
@@ -51,11 +57,13 @@ const c: ParityCase = {
     const post = (head, body = '') => 'POST /p HTTP/1.1\\r\\n' + HOST + head + '\\r\\n' + body;
     const upgrade = 'GET /ws HTTP/1.1\\r\\n' + HOST + 'Connection: Upgrade\\r\\nUpgrade: x\\r\\n\\r\\nhead';
     (async () => {
-      const hold = setInterval(() => {}, 1000);
+      // An event that never comes: this row's red with the lines so far, not a silent browser page. Past drainCapMs.
+      const hold = setTimeout(() => { console.log('hung'); process.exit(1); }, 25_000);
       await run('a request', GET);
       await run('two, one after the other', [GET, GET]);
       await run('three at once', GET + GET.replace('/a', '/b') + GET.replace('/a', '/c'));
-      await run('answered in another order', GET + GET.replace('/a', '/b') + GET.replace('/a', '/c'), { app: (req, res) => setTimeout(() => res.end(req.url), { '/a': 8, '/b': 4, '/c': 1 }[req.url]) });
+      // The client ends once it has the last answer: /a's 8 ms, armed after the parse, raced its 10 ms step (#2258).
+      await run('answered in another order', until(GET + GET.replace('/a', '/b') + GET.replace('/a', '/c'), '/c'), { app: (req, res) => setTimeout(() => res.end(req.url), { '/a': 8, '/b': 4, '/c': 1 }[req.url]) });
       await run('split at each byte', [...GET].map((c) => ({ client }) => void client.write(c)));
       await run('a body by its length', post('Content-Length: 4\\r\\n', 'body'));
       await run('a body in pieces', [post('Content-Length: 4\\r\\n'), 'bo', 'dy']);
@@ -120,7 +128,7 @@ const c: ParityCase = {
       try { socket.setEncoding('utf8'); } catch (e) { console.log(e.code); }
       console.log(server.listeners('connection').map((f) => f.name), http._connectionListener?.name, http._connectionListener?.length, http._connectionListener === server.listeners('connection')[0]);
       try { http.createServer().emit('connection', {}); } catch (e) { console.log(e.name, e.message); }
-      clearInterval(hold);
+      clearTimeout(hold);
     })();
   `,
 };
