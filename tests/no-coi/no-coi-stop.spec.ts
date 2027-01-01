@@ -4,6 +4,19 @@ import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
+import {
+  LINES,
+  REPLACED,
+  rows as groupRows,
+} from '../fixtures/real-tools/exec-under-group-signal.ts';
+import { reference } from '../fixtures/real-tools/index.ts';
+import {
+  FILES,
+  GROUPS,
+  answer,
+  rows as npmRows,
+} from '../fixtures/real-tools/npm-under-timeout.ts';
 import { registryLock } from '../registry-locks/locks.ts';
 import { expect, test } from './fixtures/test.ts';
 
@@ -561,4 +574,107 @@ export default { plugins: [{ name: 'gen', configureServer() { fs.appendFileSync(
     second: stopped,
     generated: 'export {};export {};',
   });
+});
+
+/** A program below npm does not hear these here; it ends with npm (compat shell.md). */
+const UNHEARD: readonly string[] = [
+  'timeout -s HUP 12 npm run -s x',
+  'timeout -s QUIT 12 npm run -s x',
+  'timeout -s HUP 12 npm run -s by-exec',
+  'timeout -s QUIT 12 npm run -s by-exec',
+  'timeout -s TERM 25 node start.cjs x',
+  'timeout -s INT 25 node start.cjs x',
+];
+
+test('no-COI timeout: what a program below npm hears, against Node', async ({ context }) => {
+  test.setTimeout(240_000);
+  const real = reference('npm-under-timeout', npmRows);
+  await context.route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
+  const onRifty = async (run: readonly string[]) => {
+    const page = await context.newPage();
+    await page.goto('/no-coi-harness.html');
+    return page.evaluate(
+      async ({ root, files, run }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { persistence: 'ephemeral' },
+          toolchain: {
+            npmImageUrl: '/assets/npm.bin',
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        try {
+          const project = sandbox.project({ root: '/app' });
+          for (const [name, source] of Object.entries(files))
+            await project.fs.writeFile(name, source);
+          const ends = [];
+          for (const line of run) {
+            const { exitCode, stdout } = await project.run(line).completion;
+            ends.push({ exitCode, stdout });
+          }
+          return ends as { exitCode: number | null; stdout: string }[];
+        } finally {
+          sandbox.dispose();
+        }
+      },
+      { root, files: FILES, run },
+    );
+  };
+  await Promise.all(
+    GROUPS.map(async (run) => {
+      const [node, rifty] = await Promise.all([Promise.all(run.map(real)), onRifty(run)]);
+      for (const [at, line] of run.entries()) {
+        const { exitCode, stdout } = rifty[at] as (typeof rifty)[number];
+        expect
+          .soft(answer(exitCode, stdout), line)
+          .toBe(UNHEARD.includes(line) ? '124 | up' : node[at]);
+        expect.soft(node[at], `Node: ${line}`).toContain('k: SIG');
+      }
+    }),
+  );
+});
+
+test('no-COI timeout, declared: after `exec` the parent sees the signal, not the status of the program', async ({
+  page,
+}) => {
+  const real = reference('exec-under-group-signal', groupRows);
+  const cases = [
+    { name: 'exec, timeout', signal: 'SIGTERM', heard: true },
+    { name: 'env, timeout', signal: 'SIGTERM', heard: true },
+    // SIGQUIT ends it before its listener runs.
+    { name: 'exec, timeout -s QUIT', signal: 'SIGQUIT', heard: false },
+  ] as const;
+  const node = await Promise.all(cases.map(({ name }) => real(name)));
+  await page.goto('/no-coi-harness.html');
+  const rifty = await page.evaluate(
+    async ({ root, program, run }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        const project = sandbox.project({ root: '/app' });
+        await project.fs.writeFile('replaced.cjs', program);
+        const outs: string[] = [];
+        for (const line of run) outs.push((await project.run(line).completion).stdout);
+        return outs;
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, program: REPLACED, run: cases.map(({ name }) => LINES[name].line) },
+  );
+  for (const [at, { name, signal, heard }] of cases.entries()) {
+    const said = `child heard ${signal}\n`;
+    expect(node[at], `Node: ${name}`).toBe(`child RD\n${said}ended 4 null\n`);
+    // parity: none (declared, compat process.md): Node ends it with 4
+    expect(rifty[at], name).toBe(`child RD\n${heard ? said : ''}ended null ${signal}\n`);
+  }
 });
