@@ -23,6 +23,9 @@ export interface InstallScriptPackage {
   readonly version: string;
   /** Inside another package's tarball. */
   readonly bundled: boolean;
+  /** The lock's archive URL: npm's `allowScripts` names the package by the name and version in it.
+   * Absent: bundled, a link, or a lock without it. */
+  readonly resolved?: string;
   readonly scripts: Readonly<Partial<Record<InstallScriptEvent, string>>>;
 }
 
@@ -94,10 +97,12 @@ export function scriptedPackages(
       const manifest = manifestIn(files, `${dir}package.json`);
       const scripts = installScriptsOf(manifest, Object.hasOwn(files, `${dir}binding.gyp`));
       if (Object.keys(scripts).length === 0) return;
+      const resolved = bundled ? undefined : locked[relativePath]?.resolved;
       found.push({
         name: bundled ? String(manifest.name) : (pkg.registryName ?? pkg.name),
         version: bundled ? String(manifest.version) : pkg.version,
         bundled,
+        ...(resolved === undefined ? {} : { resolved }),
         scripts,
         installPath: `${relativePath}/${dir}`.slice(0, -1),
         owner: relativePath,

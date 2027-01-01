@@ -3,7 +3,13 @@
  * (`<name>/-/<name>-<version>.tgz`), not by the registry's version: where the URL does not carry it
  * (GitHub Packages), a version's `false` blocks and a version's `true` does not allow.
  */
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { archiveIdentity } from '../../packages/workbench/src/glue/npm-install-scripts.ts';
+import { extractNpm } from '../browser-unit/fixtures/npm-express/oracle.ts';
 import { type NpmBesideRifty, type Outcome, npmBesideRifty } from './fixtures/npm-beside-rifty.ts';
 
 /** Each at 1.0.0, with an install script; served where its URL says. */
@@ -100,4 +106,51 @@ describe.each([
   it.each(policies)('%s', ROW, async (policy) => {
     await asNpm(name, POLICIES[policy]!(name));
   });
+});
+
+it("reads an archive URL as npm's version-from-tgz.js", async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'rifty-npm-tgz-'));
+  try {
+    extractNpm(dir);
+    const fromTgz = createRequire(import.meta.url)(
+      join(dir, 'package/node_modules/@npmcli/arborist/lib/version-from-tgz.js'),
+    ) as (name: string, url: string) => unknown;
+    const urls = [
+      'https://r.example/demo/-/demo-1.0.0.tgz',
+      'http://r.example/demo/-/demo-1.0.0.tgz',
+      'https://r.example/demo-js/-/demo-js-1.2.3.tgz',
+      'https://r.example/@s/demo/-/demo-1.0.0.tgz',
+      'https://r.example/@s%2fdemo/-/demo-1.0.0.tgz',
+      'https://r.example/@s%2Fdemo/-/demo-1.0.0.tgz',
+      'https://r.example/s/demo/-/demo-1.0.0.tgz',
+      'https://r.example/demo/-/1.0.0.tgz',
+      'https://r.example/@s/demo/-/1.0.0.tgz',
+      'https://r.example/demo/-/demo-2.0.0.tgz',
+      'https://r.example/demo/-/other-1.0.0.tgz',
+      'https://npm.pkg.github.com/download/@s/demo/1.0.0/0a1b2c3d4e5f',
+      'https://r.example/demo/-/demo-1.0.0.tgz?token=x',
+      'https://r.example/demo/-/demo-1.0.0.tgz#x',
+      'https://r.example/demo/-/demo-1.0.0.tgz/',
+      'https://r.example/demo/-/demo-1.0.0.tar.gz',
+      'https://r.example/demo/-/demo-1.0.0.TGZ',
+      'https://r.example/mirror/npm/demo/-/demo-1.0.0.tgz',
+      'https://r.example/a/-/b/demo/-/demo-1.0.0.tgz',
+      'https://r.example/demo/-/sub/demo-1.0.0.tgz',
+      'https://r.example/demo/-/demo-1.0.0-beta.1.tgz',
+      'https://r.example/demo/-/demo-1.0.0+build.5.tgz',
+      'https://r.example/demo/-/demo-v1.0.0.tgz',
+      'https://r.example/demo/-/demo-01.0.0.tgz',
+      'https://r.example/demo/-/demo-1.0.tgz',
+      'https://r.example/d%20o/-/d%20o-1.0.0.tgz',
+      'https://r.example/-1.0.0.tgz',
+      'https://r.example/-/-1.0.0.tgz',
+      'file:///x/demo-1.0.0.tgz',
+      'file:///x/-1.0.0.tgz',
+    ];
+    expect(urls.map((url) => [url, archiveIdentity(url)])).toEqual(
+      urls.map((url) => [url, fromTgz('', url)]),
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
