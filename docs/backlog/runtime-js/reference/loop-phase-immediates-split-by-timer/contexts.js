@@ -7,7 +7,19 @@ const turn = (done) => (delay) => {
   setTimeout(() => done(log.join()), 60);
   for (const from = Date.now(); Date.now() - from < 20; );
 };
-const from = { main: (run) => run(), 'a timer': (run) => setTimeout(run, 1), 'an immediate': (run) => setImmediate(run), 'an fs callback': (run) => fs.stat('.', run) };
-const only = (name, delay) => new Promise((ok) => from[name](() => turn(ok)(delay))).then((order) => console.log(`${name}, ${delay}: ${order}`));
+const from = {
+  main: (run) => run(),
+  'a timer': (run) => setTimeout(run, 1),
+  'an immediate': (run) => setImmediate(run),
+  'an fs callback': (run) => fs.stat('.', run),
+};
+const only = (name, delay) =>
+  new Promise((ok) => from[name](() => turn(ok)(delay))).then((order) =>
+    console.log(`${name}, ${delay}: ${order}`),
+  );
 // `main` is first, so its first row is the main module's own turn.
-(async () => { for (const delay of [5, 0]) for (const name of Object.keys(from)) if (name !== 'main' || delay === 5) await only(name, delay); })();
+(async () => {
+  for (const delay of [5, 0])
+    for (const name of Object.keys(from))
+      if (name !== 'main' || delay === 5) await only(name, delay);
+})();

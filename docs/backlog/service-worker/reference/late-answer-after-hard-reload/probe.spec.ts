@@ -1,7 +1,7 @@
 import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures/test.ts';
+import { test } from './fixtures/test.ts';
 
 /**
  * A `register()` answered after its 30 s (C30): the sandbox takes the registration it answers with, never
@@ -131,7 +131,7 @@ const preview = (page: Page, name: string) =>
     return { hmr, started };
   }, name);
 
-const warned = (page: Page, name: string) =>
+const _warned = (page: Page, name: string) =>
   page.evaluate((name) => (globalThis as Opened).warned[name], name);
 
 /** Its state follows the answer: the row no longer names the silence. */
@@ -147,10 +147,11 @@ const answered = (page: Page, name: string) =>
 const silent = (script: string) =>
   `${script} did not answer its registration as a service worker within 30000ms: no preview and no child processes until it does; children then need a restart()`;
 /** Its `logger` at the 30 s, and at a late answer that leaves it without preview. */
-const SILENCE = (script: string) => `[rifty] service worker registration failed: ${silent(script)}`;
-const NO_PREVIEW =
+const _SILENCE = (script: string) =>
+  `[rifty] service worker registration failed: ${silent(script)}`;
+const _NO_PREVIEW =
   '[rifty] the service worker that answered late does not route previews: this sandbox has no preview; a restart() reads the service worker again';
-const REFUSED = {
+const _REFUSED = {
   hmr: {
     feature: 'toolchain.dev-hmr',
     status: 'throwing',
@@ -167,12 +168,20 @@ test('probe: hard reload, late answer, takeover time', async ({ context, baseURL
     const page = await context.newPage();
     try {
       await page.goto(`${site.url}/no-coi-harness.html`);
-      await page.evaluate((earlier) => navigator.serviceWorker.register(earlier, { scope: '/', type: 'module' }), earlier);
+      await page.evaluate(
+        (earlier) => navigator.serviceWorker.register(earlier, { scope: '/', type: 'module' }),
+        earlier,
+      );
       await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated');
       const session = await context.newCDPSession(page);
-      await Promise.all([page.waitForEvent('load'), session.send('Page.reload', { ignoreCache: hard })]);
+      await Promise.all([
+        page.waitForEvent('load'),
+        session.send('Page.reload', { ignoreCache: hard }),
+      ]);
       await session.detach();
-      const controlledAtStart = await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? null);
+      const controlledAtStart = await page.evaluate(
+        () => navigator.serviceWorker.controller?.scriptURL ?? null,
+      );
       await recordRegistrations(page);
       const swError = await open(page, 'sandbox', script);
       const t0 = Date.now();
@@ -181,16 +190,28 @@ test('probe: hard reload, late answer, takeover time', async ({ context, baseURL
       const tAnswered = Date.now() - t0;
       const timeline = await page.evaluate(async (script) => {
         const from = performance.now();
-        const name = (w: ServiceWorker | null | undefined) => w && `${new URL(w.scriptURL).pathname}:${w.state}`;
+        const name = (w: ServiceWorker | null | undefined) =>
+          w && `${new URL(w.scriptURL).pathname}:${w.state}`;
         const seen: string[] = [];
         let last = '';
         let controls = -1;
         while (performance.now() - from < 120_000) {
           const r = await navigator.serviceWorker.getRegistration('/');
           const c = navigator.serviceWorker.controller;
-          const now = JSON.stringify({ c: c && new URL(c.scriptURL).pathname, i: name(r?.installing), w: name(r?.waiting), a: name(r?.active) });
-          if (now !== last) { seen.push(`${Math.round(performance.now() - from)} ${now}`); last = now; }
-          if (c !== null && new URL(c.scriptURL).pathname === script) { controls = Math.round(performance.now() - from); break; }
+          const now = JSON.stringify({
+            c: c && new URL(c.scriptURL).pathname,
+            i: name(r?.installing),
+            w: name(r?.waiting),
+            a: name(r?.active),
+          });
+          if (now !== last) {
+            seen.push(`${Math.round(performance.now() - from)} ${now}`);
+            last = now;
+          }
+          if (c !== null && new URL(c.scriptURL).pathname === script) {
+            controls = Math.round(performance.now() - from);
+            break;
+          }
           await new Promise((r) => setTimeout(r, 100));
         }
         return { controls, seen };
@@ -199,7 +220,18 @@ test('probe: hard reload, late answer, takeover time', async ({ context, baseURL
       const seen = timeline.seen;
       const told = await preview(page, 'sandbox');
       await page.evaluate(() => (globalThis as Opened).opened.sandbox?.dispose());
-      return { script, earlier, hard, controlledAtStart: controlledAtStart && new URL(controlledAtStart).pathname, swError: swError !== null, tAnsweredMs: tAnswered, controlsAfterAnsweredMs: until, seen, hmr: told.hmr.status, started: told.started === 'started' ? 'started' : 'refused' };
+      return {
+        script,
+        earlier,
+        hard,
+        controlledAtStart: controlledAtStart && new URL(controlledAtStart).pathname,
+        swError: swError !== null,
+        tAnsweredMs: tAnswered,
+        controlsAfterAnsweredMs: until,
+        seen,
+        hmr: told.hmr.status,
+        started: told.started === 'started' ? 'started' : 'refused',
+      };
     } finally {
       await page.close();
       site.close();
@@ -210,5 +242,5 @@ test('probe: hard reload, late answer, takeover time', async ({ context, baseURL
     run('/sw.js', SET_SW, false),
     run(SET_SW, '/sw.js', true),
   ]);
-  for (const row of rows) console.log('ROW ' + JSON.stringify(row));
+  for (const row of rows) console.log(`ROW ${JSON.stringify(row)}`);
 });

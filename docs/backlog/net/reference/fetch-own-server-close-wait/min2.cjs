@@ -8,14 +8,14 @@ const local = http.createServer((req, res) => {
   res.end('ok');
 });
 local.listen(0, async () => {
-  const base = 'http://localhost:' + local.address().port;
+  const base = `http://localhost:${local.address().port}`;
   const c = new AbortController();
-  const hang = fetch(base + '/hang', { signal: c.signal }).catch((e) => e.name);
+  const hang = fetch(`${base}/hang`, { signal: c.signal }).catch((e) => e.name);
   await new Promise((r) => setTimeout(r, 50));
-  await (await fetch(base + '/whole')).text();
+  await (await fetch(`${base}/whole`)).text();
   c.abort();
   console.log('hang', await hang);
-  if (process.env.ROW === 'then') await (await fetch(base + '/whole')).text();
+  if (process.env.ROW === 'then') await (await fetch(`${base}/whole`)).text();
   at('end');
   local.close(() => at('closed'));
 });
