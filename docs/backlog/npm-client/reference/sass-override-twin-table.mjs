@@ -18,14 +18,14 @@ const read = (name) =>
         const fresh = own(
           'npm install (.*), lock (.*), require (.*); host npm ci on that lock (.*)',
         );
-        const over = own("over npm's lock: npm install (.*), lock (.*), require .*; npm ci (.*)");
+        const over = own("over npm's lock: npm install (.*), lock (.*), require (.*); npm ci (.*)");
         if (!fresh || !over) throw new Error(`${id} ${name}: unread`);
         return [...fresh.slice(1), ...over.slice(1)];
       };
       const [coi, noCoi] = [tier('coi'), tier('no-coi')];
       if (!npmLock || JSON.stringify(coi) !== JSON.stringify(noCoi))
         throw new Error(`${id}: unread, or COI and no-COI differ`);
-      const [install, lock, require, hostCi, over, fate, ci] = coi;
+      const [install, lock, require, hostCi, over, fate, , ci] = coi;
       const differs = of(/^ {2}differs: lock entries (.*); node_modules npm: /m)[0] ?? '-';
       const rules = JSON.parse(manifest).overrides;
       const dropped = fate.includes('dropped');
@@ -54,7 +54,7 @@ const prototype = new Map(
 const cell = (text) => text.replaceAll('|', '\\|');
 const row = (cells) => `| ${cells.map(cell).join(' | ')} |`;
 const over = (form) =>
-  form.over === 'ok' ? `ok, npm's entries ${form.dropped ? 'dropped' : 'kept'}` : form.over;
+  form.over === 'ok' ? `ok, npm's sass entries ${form.dropped ? 'dropped' : 'kept'}` : form.over;
 const table = (head, rows) => [row(head), row(head.map(() => '---')), ...rows.map(row)].join('\n');
 
 console.log(`# \`sass\` beside \`sass-embedded\`: forms, npm 11.21.3 against rifty
@@ -64,9 +64,14 @@ Printed by \`sass-override-twin-table.mjs\` from \`sass-override-twin-probe.out\
 
 ## Counts
 `);
+/** No `sass-embedded` beside the alias. */
+const control = (form) => {
+  const { dependencies, devDependencies } = JSON.parse(form.manifest);
+  return alias(form) && !{ ...dependencies, ...devDependencies }['sass-embedded'];
+};
 const alias = (form) => form.manifest.includes('npm:sass-embedded@');
 const plain = main.filter((form) => form.rules && !alias(form));
-const aliases = main.filter(alias);
+const aliases = main.filter((form) => alias(form) && !control(form));
 const refused = (text) => text.startsWith('exit');
 const count = (forms, pick) => `${forms.filter(pick).length} of ${forms.length}`;
 console.log(`Rules for \`sass\`, no alias:
@@ -75,7 +80,7 @@ console.log(`Rules for \`sass\`, no alias:
 - rifty's \`npm ci\` refuses npm's lock: ${count(plain, (f) => refused(f.ci))}
 - rifty's \`npm install\` over npm's lock drops npm's \`sass\` entries and ends 0: ${count(plain, (f) => f.over === 'ok' && f.dropped)}
 
-The alias \`sass\` → \`npm:sass-embedded@…\`:
+The alias \`sass\` → \`npm:sass-embedded@…\` beside \`sass-embedded\` (the control row is not counted):
 - rifty's fresh \`npm install\` fails: ${count(aliases, (f) => refused(f.install))}
 - rifty's \`npm install\` over npm's lock fails: ${count(aliases, (f) => refused(f.over))}
 - rifty's \`npm ci\` on npm's lock fails: ${count(aliases, (f) => refused(f.ci))}
@@ -94,7 +99,7 @@ console.log(
       "rifty: `npm ci` on npm's lock",
     ],
     main.map((f) => [
-      `${f.id} ${f.title}`,
+      `${f.id} ${f.title}${control(f) ? ' (control: no sass-embedded beside)' : ''}`,
       `\`${f.manifest}\``,
       f.npmLock,
       f.install,
