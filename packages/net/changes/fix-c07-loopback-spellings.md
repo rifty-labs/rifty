@@ -1,0 +1,1 @@
+- `net.connect`, `tls.connect` and `https.request` to a server of the project by `127.1`, `0x7f.1`, `2130706433`, `0` or a full-width `localhost` reach it, as in Node; they went to the page's `fetch` of the user's machine. A host that is no address and no name to Node but a URL makes loopback (`127.0.0.1.`, `%6Cocalhost`) fails with Node's `ENOTFOUND` instead of going there.

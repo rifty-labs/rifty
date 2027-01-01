@@ -4,6 +4,7 @@ import {
   NO_OWN_TLS,
   NotImplementedError,
   isLoopbackHost,
+  isLoopbackUrl,
   loadBuiltin,
 } from '@riftydev/io';
 import { isIP, isIPv4 } from '@riftydev/io/internal';
@@ -99,9 +100,40 @@ export function connectOptions(args: unknown[], tls: boolean): Options {
   return { ...base, ...(options as Options) };
 }
 
+/** The URL the page would fetch for `host`, if it has one. */
+function urlOf(host: string, scheme: string, port: unknown): URL | undefined {
+  const target = `${scheme}//${host.includes(':') ? `[${host}]` : host}:${Number(port)}`;
+  return !/[\s\\/?#@[\]]/.test(host) && URL.canParse(target) ? new URL(target) : undefined;
+}
+
+/**
+ * Neither an address nor a name to Node (`127.0.0.1.`, `%6Cocalhost`), yet its URL names loopback: the page's
+ * `fetch` would reach the user's machine (ADR-0676 §1). Node's resolver finds no such host.
+ */
+const nowhere = (host: string, url: URL | undefined): boolean =>
+  url !== undefined && isLoopbackUrl(url) && !isLoopbackHost(host);
+
+/** The `dnsException` of the lookup of `hostname`. */
+const notFound =
+  (hostname: string): AskLookup =>
+  (socket, _found, failed) => {
+    const error = Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), {
+      errno: -3008,
+      code: 'ENOTFOUND',
+      syscall: 'getaddrinfo',
+      hostname,
+    });
+    socket.emit('lookup', error, undefined, undefined, hostname);
+    if (socket.connecting) responseTick(() => failed(error));
+  };
+
 /** `tls.connect` to a program of the project, or over a stream of this one's: not the page's TLS. */
-export const ownTls = ({ socket, path, host }: Options): boolean =>
-  Boolean(socket || path) || isLoopbackHost(String(host || 'localhost'));
+export const ownTls = ({ socket, path, host, port }: Options): boolean => {
+  const name = String(host || 'localhost');
+  return (
+    Boolean(socket || path) || isLoopbackHost(name) || nowhere(name, urlOf(name, 'https:', port))
+  );
+};
 
 /** Whom the options name; what a browser cannot do for them refuses here, before anything opens. */
 export function peerOf(options: Options, tls: boolean, unread?: string): Peer | Program {
@@ -133,14 +165,15 @@ export function peerOf(options: Options, tls: boolean, unread?: string): Peer | 
     );
   const host = String(options.host || 'localhost');
   const port = Number(options.port);
-  const authority = host.includes(':') ? `[${host}]` : host;
-  const target = `${scheme}//${authority}:${port}`;
-  const url = !/[\s\\/?#@[\]]/.test(host) && URL.canParse(target) ? new URL(target) : undefined;
-  const kind = isLoopbackHost(host)
-    ? 'loopback'
-    : url && isRegistryOrigin(url.origin)
-      ? 'registry'
-      : 'outside';
+  const url = urlOf(host, scheme, port);
+  const unknown = nowhere(host, url);
+  // Not the page's to ask: it fails as Node's lookup does.
+  const kind =
+    isLoopbackHost(host) || unknown
+      ? 'loopback'
+      : url && isRegistryOrigin(url.origin)
+        ? 'registry'
+        : 'outside';
   const checked =
     tls &&
     (loadBuiltin('process')?.env as Options | undefined)?.NODE_TLS_REJECT_UNAUTHORIZED === '0'
@@ -158,7 +191,7 @@ export function peerOf(options: Options, tls: boolean, unread?: string): Peer | 
   if (!url) throw new ConnectRefusal(name, `no host is named ${host}`);
   const asks = kind === 'loopback' && !tls && options.lookup && !isIP(host);
   const asked = askedAddress(host, options.family);
-  const ask = asks ? askLookup(host, options) : undefined;
+  const ask = unknown ? notFound(host) : asks ? askLookup(host, options) : undefined;
   return { kind, tls, url, port, asked, ask };
 }
 
