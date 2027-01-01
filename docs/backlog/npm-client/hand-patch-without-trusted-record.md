@@ -81,22 +81,23 @@ run at 18887f8d88, with the branch's tests or a probe.
 
 Apart from this limit, they stay whatever becomes of it. Run on `main` 18887f8d88.
 
-- A bundled package whose `package.json` was changed, the record trusted, is removed: `edited-bundled-package-erased`.
+- A bundled package whose `package.json` names another version or is torn, the record trusted, is removed: `edited-bundled-package-erased`.
 - A link of the user in the place of a package's file is written through: `install-writes-through-link-in-package`.
 - In the `node_modules` of a `file:` directory an install cut off loses a mode, or a file of a bundled package, for good (the table).
 
 ## Worse than this limit: a bundled package in a `file:` directory
 
-The limit above is "the tarball is put back". Here it is not: **files are lost until `npm ci`**, exit 0, the package not named. `lib` is a
+The limit above is "the tarball is put back". Here it is not: **files are lost, and the next `npm install` does not bring
+them back** (`npm ci` does), exit 0, the package not named. `lib` is a
 `file:` directory with `holder` in its own `node_modules`, `inner` (`package.json`, `index.js`, `lib.js`) bundled in `holder`; no
 trusted record; `npm install`:
 
 | On disk | npm 11.21.3 leaves | rifty leaves |
 |---|---|---|
 | `inner/package.json` gone | `index.js`, `lib.js` | `package.json` |
-| `inner/package.json` edited | all three, the edit too | nothing |
-| edited, and a file of `holder` gone | all three, the edit too | nothing |
-| edited, and `inner/index.js` gone | `package.json`, `lib.js` | `index.js`, and after the next install nothing |
+| `inner/package.json` edited, or torn | all three, as they were | nothing |
+| edited, and a file of `holder` gone | all three, as they were | nothing |
+| edited, and `inner/index.js` gone | `package.json`, as it was, `lib.js` | `index.js`, and after the next install nothing |
 
 The same with the record deleted and with the tree copied in. After an install cut off: by the code, not measured. An undamaged
 tree stays whole. Cause: `installer.ts` has `lacking()` pick the missing files before the cleanup; the cleanup then empties the

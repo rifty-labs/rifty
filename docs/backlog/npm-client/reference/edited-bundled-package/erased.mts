@@ -1,6 +1,7 @@
 // pnpm exec tsx <this>, from the root of a checkout, TMPDIR set. `inner` is bundled in `holder`, which does not change. First:
-// `inner` changed by hand on disk. Then: changed by an install script, nothing by hand. npm 11.21.3 beside rifty; what is
-// left of `inner` after each command, each of three in turn the first after the change, and whether its output names `inner`.
+// `inner` changed by hand on disk, and nothing changed but its `package.json` torn in the tarball; each of three commands in turn
+// the first after that. Then: changed by an install script, nothing by hand, and `npm install`. npm 11.21.3 beside rifty; what is
+// left of `inner` after each command, and whether the first one's output names `inner` outside the lines of `npm warn`.
 const R = process.cwd();
 const { npmBesideRifty } = await import(`${R}/tests/integration/fixtures/npm-beside-rifty.ts`);
 const { TAR_TRAILER, buildHeader, concat, gzip, padToBlock } = await import(
@@ -12,11 +13,11 @@ const HOLDER = 'node_modules/holder';
 const AT = `${HOLDER}/node_modules/inner`;
 const needs = { dependencies: { inner: '1.0.0' }, bundleDependencies: ['inner'] };
 
-async function open(holder: object, inner: object, neighbour: object) {
+async function open(holder: object, inner: object, neighbour: object, torn?: string) {
   const files = {
     'package.json': json({ name: 'holder', version: '1.0.0', ...needs, ...holder }),
     'index.js': '1',
-    'node_modules/inner/package.json': json({ name: 'inner', version: '1.0.0', ...inner }),
+    'node_modules/inner/package.json': torn ?? json({ name: 'inner', version: '1.0.0', ...inner }),
     'node_modules/inner/index.js': '1',
   };
   const parts = Object.entries(files).flatMap(([path, text]) => {
@@ -92,6 +93,12 @@ await Promise.all(
   }),
 );
 await byHand.close();
+
+const tornThere = await open({}, {}, {}, '{"name":');
+await Promise.all(
+  FIRST.map((first) => show(tornThere, 'nothing changed | torn in the tarball', {}, [], first)),
+);
+await tornThere.close();
 
 for (const [what, text] of [
   ['another version', json({ name: 'inner', version: '1.0.1' })],

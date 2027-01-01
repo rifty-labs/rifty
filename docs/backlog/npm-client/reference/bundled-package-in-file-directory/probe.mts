@@ -28,20 +28,23 @@ const beside = await npmBesideRifty(
 const HOLDER = 'lib/node_modules/holder';
 const AT = `${HOLDER}/node_modules/inner`;
 const edited = { [`${AT}/package.json`]: json({ name: 'inner', version: '9.9.9' }) };
+const TORN = '{"name":';
 const DAMAGE: [string, Files, string[]][] = [
   ['none', {}, []],
   ['a file of holder gone', {}, [`${HOLDER}/index.js`]],
   ["inner's package.json gone", {}, [`${AT}/package.json`]],
   ["inner's package.json edited", edited, []],
+  ["inner's package.json torn", { [`${AT}/package.json`]: TORN }, []],
   ['edited, a file of holder gone', edited, [`${HOLDER}/index.js`]],
   ['edited, a file of inner gone', edited, [`${AT}/index.js`]],
 ];
 const open = (who: string) => (who === 'npm' ? beside.npmProject() : beside.riftyProject(who));
 const left = ({ own, installed }: { own: Files; installed: Files }) => {
   const all = { ...own, ...installed };
-  const files = INNER.filter((file) => `${AT}/${file}` in all).map((file) =>
-    all[`${AT}/${file}`]!.includes('9.9.9') ? `${file} (edited)` : file,
-  );
+  const files = INNER.filter((file) => `${AT}/${file}` in all).map((file) => {
+    const text = all[`${AT}/${file}`]!;
+    return text.includes('9.9.9') ? `${file} (edited)` : text === TORN ? `${file} (torn)` : file;
+  });
   return files.join(', ') || 'nothing';
 };
 

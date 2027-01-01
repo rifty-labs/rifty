@@ -4,11 +4,11 @@
 2, needed, in the tarball, not named in bundleDependencies, nothing changed | npm | exit 0, index.js + package.json 1.0.0, inBundle in the lock: false
 2, needed, in the tarball, not named in bundleDependencies, nothing changed | coi | exit 0, index.js + package.json 1.0.0, inBundle in the lock: false
 2, needed, in the tarball, not named in bundleDependencies, nothing changed | no-coi | exit 0, index.js + package.json 1.0.0, inBundle in the lock: false
-3, placed on its own, inBundle in the lock since the project bundles a package above; in its place: a link to mine/ | npm | exit 0, the link, mine/index.js whole
-3, placed on its own, inBundle in the lock since the project bundles a package above; in its place: a link to mine/ | rifty, install() | resolves, index.js + only-1.1.0.js + package.json 1.1.0, mine/index.js whole
-3, placed on its own, inBundle in the lock since the project bundles a package above; in its place: a link to nothing | npm | exit 0, index.js + only-1.1.0.js + package.json 1.0.0, mine/index.js whole
-3, placed on its own, inBundle in the lock since the project bundles a package above; in its place: a link to nothing | rifty, install() | resolves, index.js + only-1.1.0.js + package.json 1.1.0, mine/index.js whole
-3, placed on its own, inBundle in the lock since the project bundles a package above; in its place: a file | npm | exit 0, index.js + only-1.1.0.js + package.json 1.0.0, mine/index.js whole
-3, placed on its own, inBundle in the lock since the project bundles a package above; in its place: a file | rifty, install() | resolves, index.js + only-1.1.0.js + package.json 1.1.0, mine/index.js whole
-3, placed on its own, inBundle in the lock since the project bundles a package above; in its place: edited, a file more | npm | exit 1, index.js + package.json 1.0.0, mine/index.js whole
-3, placed on its own, inBundle in the lock since the project bundles a package above; in its place: edited, a file more | rifty, install() | resolves, index.js + only-1.1.0.js + package.json 1.1.0, mine/index.js whole
+3, placed on its own over a copy in a tarball, inBundle in the lock since the project bundles a package above; in its place: a link to mine/ | npm | exit 0, the link, mine/index.js whole
+3, placed on its own over a copy in a tarball, inBundle in the lock since the project bundles a package above; in its place: a link to mine/ | rifty, install() | resolves, index.js + only-1.1.0.js + package.json 1.1.0, mine/index.js whole
+3, placed on its own over a copy in a tarball, inBundle in the lock since the project bundles a package above; in its place: a link to nothing | npm | exit 0, index.js + only-1.1.0.js + package.json 1.0.0, mine/index.js whole
+3, placed on its own over a copy in a tarball, inBundle in the lock since the project bundles a package above; in its place: a link to nothing | rifty, install() | resolves, index.js + only-1.1.0.js + package.json 1.1.0, mine/index.js whole
+3, placed on its own over a copy in a tarball, inBundle in the lock since the project bundles a package above; in its place: a file | npm | exit 0, index.js + only-1.1.0.js + package.json 1.0.0, mine/index.js whole
+3, placed on its own over a copy in a tarball, inBundle in the lock since the project bundles a package above; in its place: a file | rifty, install() | resolves, index.js + only-1.1.0.js + package.json 1.1.0, mine/index.js whole
+3, placed on its own over a copy in a tarball, inBundle in the lock since the project bundles a package above; in its place: edited, a file more | npm | exit 0, index.js + only-1.1.0.js + package.json 1.0.0, mine/index.js whole
+3, placed on its own over a copy in a tarball, inBundle in the lock since the project bundles a package above; in its place: edited, a file more | rifty, install() | resolves, index.js + only-1.1.0.js + package.json 1.1.0, mine/index.js whole

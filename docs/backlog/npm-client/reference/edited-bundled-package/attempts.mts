@@ -127,7 +127,7 @@ const links = { 'a link to mine/': TEXT, 'a link to nothing': '../nothing' } as 
 const extra = { [`${AT}/package.json`]: named('leaf', '9.9.9'), [`${AT}/more.txt`]: '' };
 const say = (what: string, who: string, end: string, files: Files) =>
   console.log(
-    `3, placed on its own, inBundle in the lock since the project bundles a package above; in its place: ${what} | ${who} | ${end}, ${below(files, AT)}, mine/index.js ${files['mine/index.js'] === MINE ? 'whole' : 'OVERWRITTEN'}`,
+    `3, placed on its own over a copy in a tarball, inBundle in the lock since the project bundles a package above; in its place: ${what} | ${who} | ${end}, ${below(files, AT)}, mine/index.js ${files['mine/index.js'] === MINE ? 'whole' : 'OVERWRITTEN'}`,
   );
 for (const what of WHAT) {
   const npm = await beside.npmProject();
