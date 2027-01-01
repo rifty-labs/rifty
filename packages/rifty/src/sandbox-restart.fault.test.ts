@@ -737,6 +737,54 @@ describe('[fault: peer-death] the report after a resident, by storage, by how it
     await expect(sandbox.dispose()).resolves.toEqual({ unflushedWrites: false });
   });
 
+  /** Two calls in one tick: how each ends is its own. */
+  const both = async (first: typeof START) => {
+    BoundaryWorker.backend = 'memory';
+    const sandbox = await prepared('never');
+    worker(0).sent.length = 0;
+    const calls = [first, START].map((input) =>
+      sandbox.toolchain.startBin(input).then(
+        () => 'started',
+        (error: Error) => error.name,
+      ),
+    );
+    await idle();
+    return { sandbox, calls };
+  };
+  const refuseAll = () => {
+    for (const message of worker(0).sent.splice(0))
+      if (message.type === 'toolchain')
+        worker(0).emit({
+          type: 'toolchain-result',
+          result: {
+            id: message.request.id,
+            ok: false,
+            error: { name: 'SandboxToolchainBusyError', message: 'busy' },
+          },
+        } as never);
+  };
+  it('memory: a startBin the page refuses leaves the report of the one beside it', async () => {
+    const { sandbox, calls } = await both({ ...START, port: 0 });
+    answerToolchain(0);
+    expect(await Promise.all(calls)).toEqual([expect.stringMatching(/Error$/), 'started']);
+    await expect(sandbox.dispose()).resolves.toEqual({ unflushedWrites: true });
+  });
+  it('memory: two startBin the Worker refuses leave nothing to vouch for', async () => {
+    const { sandbox, calls } = await both(START);
+    refuseAll();
+    expect(await Promise.all(calls)).toEqual(Array(2).fill('SandboxToolchainBusyError'));
+    await expect(sandbox.dispose()).resolves.toEqual({ unflushedWrites: false });
+  });
+  it('memory: a second startBin under way as the files are taken leaves their report', async () => {
+    BoundaryWorker.backend = 'memory';
+    const sandbox = await prepared('listens');
+    const second = sandbox.toolchain.startBin(START);
+    await idle();
+    exited(image());
+    await expect(second).rejects.toMatchObject({ name: 'WorkerTerminated' });
+    await expect(sandbox.dispose()).resolves.toEqual({ unflushedWrites: false });
+  });
+
   it('memory: a startBin refused before its program ran leaves nothing to vouch for', async () => {
     BoundaryWorker.backend = 'memory';
     const sandbox = await prepared('sent');

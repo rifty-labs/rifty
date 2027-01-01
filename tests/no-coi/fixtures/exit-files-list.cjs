@@ -22,10 +22,13 @@ const walk = (dir) => {
       walk(path);
     } else {
       const data = fs.readFileSync(path);
+      const kept = name.endsWith('-stat.txt')
+        ? ` ${(stat.mode & 0o777).toString(8)} ${stat.atimeMs} ${stat.mtimeMs}`
+        : '';
       tree[path] =
         data.length > 64
           ? `${data.length} ${createHash('sha1').update(data).digest('hex')}`
-          : data.toString();
+          : data.toString() + kept;
     }
   }
 };

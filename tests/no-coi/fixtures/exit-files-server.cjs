@@ -15,6 +15,9 @@ fs.symlinkSync(`${name}-new.txt`, `${name}-link`);
 fs.writeFileSync(`${name}-big.bin`, Buffer.alloc(8 << 20, 7));
 fs.mkdirSync(`${name}-many`, { recursive: true });
 for (let at = 0; at < 200; at++) fs.writeFileSync(`${name}-many/${at}.txt`, String(at));
+fs.writeFileSync(`${name}-stat.txt`, 'stat');
+fs.chmodSync(`${name}-stat.txt`, 0o640);
+fs.utimesSync(`${name}-stat.txt`, 1000, 2000);
 process.on('exit', (code) => fs.writeFileSync(`${name}-exit.txt`, `exit ${code}`));
 
 const ends = {
