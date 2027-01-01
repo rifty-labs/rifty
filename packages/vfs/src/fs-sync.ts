@@ -33,6 +33,12 @@ export function replicaRetry(store: FsSync): ReplicaRetry | undefined {
 export interface FsSync {
   /** `open(2)` of an entry that exists, a directory too: the file itself (ADR-0645). Follows. @throws `ENOENT`. */
   openFileSync(path: string): OpenFile;
+  /**
+   * `false`: no mode outlives a reload here (the OPFS per-file layout, compat fs.md), so `which` and
+   * `command -v` read no execute bit; absent: modes are kept. Goes when that layout stores modes
+   * (`backlog/vfs/opfs-files-layout-modes-links`).
+   */
+  readonly modesKept?: boolean;
   existsSync(path: string): boolean;
   readFileBytesSync(path: string): Uint8Array;
   /**

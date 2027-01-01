@@ -167,6 +167,11 @@ export class CommandResolver {
     /** `program`: `which` run as a program (`/bin/sh`'s registry, dash's default `PATH`). */
     { bash = false, program = false, standard = false } = {},
   ): CommandResolution {
+    // A store whose modes do not outlive a reload (`FsSync.modesKept`): execution's search, as before.
+    if (this.fileSystem().modesKept === false)
+      return program
+        ? this.resolveProgram(name, cwd, { PATH: DEFAULT_PATH, ...env })
+        : this.resolve(name, cwd, env, { standard });
     const dash = program || this.binSh;
     // A program knows no builtin (`/usr/bin/which cd`: 1), `/bin/sh` only its own; bash is a file.
     const skip = program || name === 'bash' || (dash && !DASH_BUILTIN_NAMES.has(name));

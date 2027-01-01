@@ -80,6 +80,7 @@ export interface LinkRealm {
 export interface LinkViewOptions {
   /** The namespace of the links under a store directory, or `null`: the store's own. */
   readonly realm?: (directory: string) => LinkRealm | null;
+  readonly modesKept?: boolean; // the installer's (`installOpfsFs`): FsSync.modesKept
 }
 
 /** One mount of a realm's namespace over a store directory (a Workbench guest mount, ADR-0531). */
@@ -152,6 +153,7 @@ export class LinkResolvingFsSync implements FsSync {
   /** The store's own `loadFixture` (an editor save), when it has one. */
   readonly loadFixture?: (files: Fixtures) => void;
   readonly #realm: LinkViewOptions['realm'];
+  readonly modesKept?: boolean;
 
   constructor(
     readonly store: FsSync & { loadFixture?(files: Fixtures): void },
@@ -160,6 +162,7 @@ export class LinkResolvingFsSync implements FsSync {
     if (typeof store.loadFixture === 'function')
       this.loadFixture = (files) => store.loadFixture?.(files);
     this.#realm = options.realm;
+    this.modesKept = options.modesKept;
   }
 
   /**
