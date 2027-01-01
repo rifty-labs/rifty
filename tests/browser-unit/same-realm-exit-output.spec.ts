@@ -24,6 +24,8 @@ const PROGRAMS: Record<string, string> = {
   'throw-in-tick': `${SAY} process.nextTick(() => { throw new Error('boom'); });`,
   'exit-in-handler': `process.on('uncaughtException', () => process.exit(7)); ${SAY} throw new Error('boom');`,
   'kill-self': `${SAY} process.kill(process.pid, 'SIGKILL');`,
+  'kill-term': `${SAY} process.kill(process.pid);`,
+  'really-exit': `${SAY} process.reallyExit(5);`,
   'write-sync':
     "require('fs').writeSync(1, 'pre\\n'); require('fs').writeSync(2, 'perr\\n'); process.exit(0);",
   '64KiB': "process.stdout.write('x'.repeat(65535) + 'y'); process.exit(0);",
@@ -36,6 +38,16 @@ const PROGRAMS: Record<string, string> = {
   // Node's documented default `maxBuffer`, 1024 * 1024: one byte over, and exactly it.
   'over-max': "process.stdout.write('x'.repeat(1024 * 1024) + 'y', () => process.exit(0));",
   'at-max': "process.stdout.write('x'.repeat(1024 * 1024 - 1) + 'y', () => process.exit(0));",
+  // Ends by itself: all of it reaches the parent in Node too.
+  'over-max-no-exit': "process.stdout.write('x'.repeat(4 * 1024 * 1024));",
+  'long-out': "process.stdout.write('12345'); process.exit(0);",
+  'long-err': "process.stderr.write('12345'); process.exit(0);",
+  'tick-exit':
+    "console.log('o1'); process.nextTick(() => { console.log('o2'); process.exit(0); });",
+  'nested-inherit':
+    "console.log('p1'); require('child_process').spawn('node', ['tick-exit.js'], { stdio: 'inherit' }).on('close', () => console.log('p2'));",
+  'nested-pipe':
+    "console.log('p1'); const c = require('child_process').spawn('node', ['tick-exit.js']); c.stdout.pipe(process.stdout, { end: false }); c.on('close', () => console.log('p2'));",
   loop: "console.log('pre'); setInterval(() => process.stdout.write('x'), 1);",
   one: "console.log('one'); process.exit(0);",
   two: "console.log('two'); process.exit(0);",
@@ -58,6 +70,8 @@ const EARLY = [
   'throw-in-tick',
   'exit-in-handler',
   'kill-self',
+  'kill-term',
+  'really-exit',
   'write-sync',
   '64KiB',
   'nested',
@@ -66,7 +80,7 @@ const EARLY = [
 const PARENT = `
 const cp = require('child_process');
 // Known lines: an error report's own lines differ by host (same-realm-child-entry-wrapper).
-const lines = (s) => s.split('\\n').filter((l) => /^(pre|perr|in-exit|late|Error: boom|one|two|o1|o2|o3|tick|got .*)$/.test(l)).join('|');
+const lines = (s) => s.split('\\n').filter((l) => /^(pre|perr|in-exit|late|Error: boom|one|two|o1|o2|o3|p1|p2|tick|got .*)$/.test(l)).join('|');
 const text = (s) => (s.length > 64 ? s.length + ':' + s.slice(-2) : lines(s));
 const launch = (how, name, opts = {}) => new Promise((done) => {
   const f = name + '.js';
@@ -81,6 +95,10 @@ const launch = (how, name, opts = {}) => new Promise((done) => {
   c.on('exit', () => { exited = true; });
   // 'exit' and both ends ahead of 'close'; their order among them is the OS's.
   c.on('close', (code, signal) => done([code, signal, text(out), lines(err), exited && ends === 2]));
+});
+const over = (name) => new Promise((done) => {
+  const c = cp.execFile('node', [name + '.js'], { maxBuffer: 3 }, (e, out, err) =>
+    done([e.name, e.code, e.message, e.cmd, Object.keys(e).sort(), out, err, c.killed]));
 });
 const rows = {
   ...Object.fromEntries(${JSON.stringify(EARLY)}.flatMap((name) => ['execFile', 'spawn', 'fork'].map((how) => [how + ' ' + name, () => launch(how, name)]))),
@@ -99,7 +117,15 @@ const rows = {
   'spawn ends-first': () => launch('spawn', 'ends-first'),
   'execFile over-max': () => launch('execFile', 'over-max'),
   'execFile at-max': () => launch('execFile', 'at-max'),
-  'execFile maxBuffer 3': () => launch('execFile', 'sync', { maxBuffer: 3 }),
+  'execFile over-max-no-exit': () => launch('execFile', 'over-max-no-exit'),
+  // One stream each: over on both, the one read first is the OS's choice.
+  'execFile maxBuffer 3, stdout': () => over('long-out'),
+  'execFile maxBuffer 3, stderr': () => over('long-err'),
+  'nested inherit': () => launch('spawn', 'nested-inherit'),
+  'nested pipe': () => launch('spawn', 'nested-pipe'),
+  'no such file': () => new Promise((done) => {
+    cp.execFile('node', ['absent.js'], (e, out, err) => done([e.code, out, err.includes("Cannot find module '")]));
+  }),
   'two at once': () => Promise.all([launch('spawn', 'one'), launch('execFile', 'two')]),
   'stdout destroyed': () => new Promise((done) => {
     const c = cp.spawn('node', ['sync.js']);
@@ -273,4 +299,94 @@ test('what a parent gives a same-realm child that has printed reaches it whole',
   const { node, rifty } = await bothSides(page, READERS, INPUT_PARENT);
   expect(Object.keys(node)).toHaveLength(120);
   expect(rifty).toEqual(node);
+});
+
+// Known divergences, each with Node's answer beside rifty's: none is «right as it is».
+// A row red on rifty's side: it became Node's → move it to PROGRAMS, drop it from compat `process.md` and,
+// for an early end, from backlog `child-lifecycle-gaps`; it became a third answer → a regression.
+// Red on Node's side: the row's premise is gone, measure again.
+const DIVERGE: Record<string, { node: string; rifty: string }> = {
+  // The parent ends the child at once. Its body has run by then, at `spawn`; Node has not started the program.
+  ...Object.fromEntries(
+    ['kill now', 'kill tick', 'kill job', 'kill spawn-event', 'abort job'].map((row) => [
+      row,
+      { node: '[null,"SIGTERM","",""]', rifty: `[null,"SIGTERM","pre","perr"]` },
+    ]),
+  ),
+  'SIGKILL job': { node: '[null,"SIGKILL","",""]', rifty: `[null,"SIGKILL","pre","perr"]` },
+  // B45: the signal. Its output arrives.
+  'process.abort': {
+    node: '[null,"SIGABRT","pre","perr"]',
+    rifty: '[1,null,"pre","perr"]',
+  },
+  // Written before `exit()`: Node drops what its pipe has not taken, a length that varies; rifty gives all.
+  'exit after 4 MiB': { node: '[0,"in order","cut"]', rifty: '[0,"in order","whole"]' },
+  'exit after 3000 writes': { node: '[0,"in order","cut"]', rifty: '[0,"in order","whole"]' },
+  // So what Node cut below the default `maxBuffer` is over it here, as `over-max-no-exit` is in both.
+  'execFile, exit after 4 MiB': {
+    node: '[null,"in order","cut"]',
+    rifty: '["ERR_CHILD_PROCESS_STDIO_MAXBUFFER","in order","cut"]',
+  },
+};
+const DIVERGING = {
+  waits: `${SAY} setTimeout(() => {}, 1000);`,
+  aborts: `${SAY} process.abort();`,
+  large: "process.stdout.write('x'.repeat(4 * 1024 * 1024)); process.exit(0);",
+  small: "for (let i = 0; i < 3000; i++) process.stdout.write(i + '\\n'); process.exit(0);",
+};
+const DIVERGE_PARENT = `
+const cp = require('child_process');
+const line = (s) => s.split('\\n').filter((l) => l === 'pre' || l === 'perr').join('|');
+const ended = (c) => new Promise((done) => {
+  let out = '', err = '';
+  c.stdout.on('data', (d) => { out += d; });
+  c.stderr.on('data', (d) => { err += d; });
+  c.on('error', () => {});
+  c.on('close', (code, signal) => done([code, signal, line(out), line(err)]));
+});
+const early = (end) => () => {
+  const abort = new AbortController();
+  const c = cp.spawn('node', ['waits.js'], { signal: abort.signal });
+  const answer = ended(c);
+  end(c, abort);
+  return answer;
+};
+const job = (run) => Promise.resolve().then(run);
+const LARGE = 'x'.repeat(4 * 1024 * 1024), SMALL = Array.from({ length: 3000 }, (_, i) => i + '\\n').join('');
+const part = (got, whole) => [whole.startsWith(got) && got !== '' ? 'in order' : 'broken', got.length === whole.length ? 'whole' : 'cut'];
+const exits = (name, whole) => () => new Promise((done) => {
+  const c = cp.spawn('node', [name + '.js']);
+  let out = '';
+  c.stdout.on('data', (d) => { out += d; });
+  c.on('close', (code) => done([code, ...part(out, whole)]));
+});
+const rows = {
+  'kill now': early((c) => c.kill()),
+  'kill tick': early((c) => process.nextTick(() => c.kill())),
+  'kill job': early((c) => job(() => c.kill())),
+  'kill spawn-event': early((c) => c.on('spawn', () => c.kill())),
+  'SIGKILL job': early((c) => job(() => c.kill('SIGKILL'))),
+  'abort job': early((c, abort) => job(() => abort.abort())),
+  'process.abort': () => ended(cp.spawn('node', ['aborts.js'])),
+  'exit after 4 MiB': exits('large', LARGE),
+  'exit after 3000 writes': exits('small', SMALL),
+  'execFile, exit after 4 MiB': () => new Promise((done) => {
+    cp.execFile('node', ['large.js'], (e, out) => done([e && e.code, ...part(out, LARGE)]));
+  }),
+};
+(async () => {
+  for (const [row, run] of Object.entries(rows)) console.log('ROW ' + JSON.stringify([row, JSON.stringify(await run())]));
+  console.log('END');
+})();
+`;
+
+test('where the output of a same-realm child that ends early is known not to be as Node gives it', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const { node, rifty } = await bothSides(page, DIVERGING, DIVERGE_PARENT);
+  const side = (name: 'node' | 'rifty') =>
+    Object.fromEntries(Object.entries(DIVERGE).map(([row, answer]) => [row, answer[name]]));
+  expect(node).toEqual(side('node'));
+  expect(rifty).toEqual(side('rifty'));
 });

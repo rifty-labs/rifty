@@ -31,6 +31,11 @@ same program, stdin `/dev/null`, rifty in-process (parity runner, seeded process
 In-process, Node 24.16.0 vs PR #1046 (2026-12-23), signals to a same-realm child:
 
 - `child.kill('SIGTERM')` in the turn of the `spawn`: the child's main script still runs first. Node ends it before.
+  The body of a same-realm child runs at `spawn`; Node's program starts later. Chromium, SDK without `toolchain`, 2027-01-01, 20 of 20 runs per
+  side, a child that prints `pre` and `perr` and waits: `kill()` right after `spawn`, in `process.nextTick`, in a promise job, in the `'spawn'` event;
+  `kill('SIGKILL')` and the `signal` option's `abort()` in a promise job. Node: no output. rifty: `pre` and `perr` (until B44 they were lost, which
+  looked like Node's answer; `kill()` in `setImmediate` gave them before too). Status, signal and `AbortError` are Node's. Done when these six rows of
+  browser-unit `same-realm-exit-output`, pinned there as divergences, answer as Node.
 - `process.kill(child.pid)`, then `process.kill(child.pid, 0)` in the same turn: `ESRCH`. Node: `true` until `'exit'`.
 - A caught signal with only a `setImmediate` left can go unheard.
 - `process.on('SIGKILL', …)` in the child is accepted. Node throws `uv_signal_start EINVAL`.
