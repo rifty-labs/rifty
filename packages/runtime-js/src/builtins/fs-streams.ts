@@ -42,7 +42,7 @@ import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { validatedPath } from './fs-arguments.ts';
 import { toNodeFsError } from './fs-errors.ts';
-import { type ParsedOpenFlags, openPreflight, parseOpenFlags } from './fs-fd-sync.ts';
+import { type ParsedOpenFlags, openFile, openPreflight, parseOpenFlags } from './fs-fd-sync.ts';
 import { resolvePath } from './fs-path.ts';
 import { parseWriteFlags } from './fs-stream-flags.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
@@ -604,8 +604,8 @@ class FileWriteStream extends EventEmitter {
     this.openTurn = true;
     try {
       // open(2) as openSync: links, a slashed name, O_EXCL on any entry; creates/truncates.
-      openPreflight(this.path, this.flags, masked(parseFileMode(this.mode, 'mode', 0o666)));
-      this.file = syncMirror().openFileSync(resolvePath(this.path));
+      const mode = masked(parseFileMode(this.mode, 'mode', 0o666));
+      this.file = openFile(this.path, this.flags, mode);
       this.unflushedAt = 0;
       this.opened = true;
       buffered = this.preOpen ?? [];

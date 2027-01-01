@@ -1,8 +1,9 @@
 import { signalChildDirectory } from '../../../tools/node-parity-runner/cases/fs/signal-child-directory-program.ts';
-import { OTHER_PROCESS } from '../../browser-unit/fixtures/open-file-programs.ts';
+import { OPEN_RACES, OTHER_PROCESS } from '../../browser-unit/fixtures/open-file-programs.ts';
 
 export const childProcessFiles: Readonly<Record<string, string>> = {
   'open-file.cjs': OTHER_PROCESS,
+  'open-races.cjs': OPEN_RACES,
   'parent.cjs': `
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');

@@ -17,8 +17,8 @@
  * two-step check is kept as an honest safety net for a genuinely-down server.
  *
  * Warm-up budget + hook assembly live in preview-panel-core.ts (ADR-0077: the
- * probe deadline spans a Real Vite npm install; per-probe abort caps a hung
- * cross-realm bridge fetch).
+ * probe deadline spans a Real Vite npm install; a per-probe cap keeps a hung
+ * cross-realm bridge fetch from holding up the next).
  *
  * Manual Reload reuses the warm-up/remount path. File edits are refreshed by the
  * iframe's own HMR client (ADR-0126), not by parent snapshot updates.

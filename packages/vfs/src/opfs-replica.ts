@@ -155,8 +155,8 @@ export async function createReplicaPair(
     options.onAdmission,
   );
   const now = Date.now();
-  // `dirs` are only in the live tree, under what was restored: each opening makes them again until a
-  // mutation at one saves it.
+  // `dirs`, top-level ones, are only in the live tree, under what was restored: each opening makes them
+  // again until a mutation at one saves it.
   const initialImage = [
     ...(options.dirs ?? []).map(
       (path) => ({ kind: 'dir', path, atime: now, mtime: now, mode: 0o755 }) as const,
