@@ -7,7 +7,8 @@
  */
 import { assertGuestAlive, atGuestDeath, createChildOutput } from '@riftydev/kernel/internal';
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, type Readable } from '@riftydev/io';
+import { bindFrame } from '@riftydev/io/internal';
 import { type ProcessHandle, type ProcessIO, globalProcessManager } from '@riftydev/kernel';
 import { kernelWorkers } from '../internal/group-hooks.ts';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
@@ -88,7 +89,6 @@ import {
   resolveWorkerStdio,
   snapshotChildEnvironment,
 } from './child_process-worker.ts';
-import { pushInto } from './node-callback.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { publicNodeProcess } from './process-public.ts';
@@ -472,6 +472,9 @@ function validateSerialization(value: unknown): NodeIpcSerialization {
   );
 }
 
+/** In the frame of now. What a listener throws is the parent's: `deliverOutput` gives it to that process. */
+const into = (stream: Readable) => bindFrame((chunk: unknown) => stream.push(chunk));
+
 function spawnViaSameRealm(
   launch: ChildLaunch,
   command: string,
@@ -519,8 +522,8 @@ function spawnViaSameRealm(
         ownHandle,
         inboundIpc: child.inboundIpc,
         parentConnected: () => child.connected,
-        stdoutPush: pushInto(stdout),
-        stderrPush: pushInto(stderr),
+        stdoutPush: into(stdout),
+        stderrPush: into(stderr),
         stdinPipe,
         outputs: childOutputs(terminal),
         federated: parent.federated,
@@ -543,9 +546,9 @@ function spawnViaSameRealm(
     ['stdout', stdout, stdio.stdout],
     ['stderr', stderr, stdio.stderr],
   ] as const) {
-    // At once: both outputs can be one file, in the order the child wrote. Read in a turn of the
-    // parent's, behind its ticks, in the order of its end: the child's end does not drop it (B44).
-    const read = target ? (chunk: unknown) => target.write(chunk) : pushInto(source);
+    // Read in a turn of the parent's, behind its ticks, ahead of the child's end, which does not drop it
+    // (B44). One order for both: they can be one file.
+    const read = target ? (chunk: unknown) => target.write(chunk) : into(source);
     handle.on(name, (chunk) => receiver.deliverOutput(() => read(chunk)));
     if (target?.hold) source.once('close', target.hold());
   }
