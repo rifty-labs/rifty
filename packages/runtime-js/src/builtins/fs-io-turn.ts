@@ -25,7 +25,7 @@ import { clearImmediate, queueIoCompletion, queueRequestTurn } from './timers.ts
 // Load-time intrinsics: a program's replacement reaches no call (`fs/no-signal-altered-globals`).
 const PromisePrimordial = Promise;
 export const { apply } = Reflect;
-const { add: setAdd, delete: setDelete } = Set.prototype;
+const { add: setAdd, delete: setDelete, has: setHas } = Set.prototype;
 /** Node's name for a request (`process.getActiveResourcesInfo()`). */
 const FS_REQUEST = 'FSReqCallback';
 
@@ -123,13 +123,17 @@ export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Pro
 /**
  * The rest of a request whose operation answered with a promise (a store's drain, on timers that hold
  * no loop: ADR-0643), called in that operation. As a request still in Node's pool it holds its
- * process's loop, and the process end drops it: nothing settles after.
+ * process's loop, and the process end drops it: nothing settles after. `ownTurn`: its outcome settles
+ * in a completion turn of its own, as `ioTurn`'s — requests one drain answers end one by one, and an end
+ * in one's callback drops the others (B05); without it, in the store's own job.
  */
-export function stillInFlight<T>(later: Promise<T>): Promise<T> {
+export function stillInFlight<T>(later: Promise<T>, ownTurn = false): Promise<T> {
   const owner = sameRealmCallbacks();
   const inFlight = inFlightIo(owner);
   const rest = new PromisePrimordial<T>((resolve, reject) => {
+    let cancelCompletion: (() => void) | null = null;
     const release = (): boolean => {
+      cancelCompletion?.();
       if (!apply(setDelete, inFlight, [release])) return false;
       if (owner) owner.wake();
       else unref(FS_REQUEST);
@@ -137,9 +141,20 @@ export function stillInFlight<T>(later: Promise<T>): Promise<T> {
     };
     apply(setAdd, inFlight, [release]); // a child's loop counts this set
     if (!owner) ref(FS_REQUEST);
+    const settle = (step: () => void): void => {
+      if (!ownTurn) {
+        if (release()) step();
+        return;
+      }
+      if (!apply(setHas, inFlight, [release])) return;
+      cancelCompletion = queueIoCompletion(() => {
+        cancelCompletion = null;
+        if (release()) step();
+      }, FS_REQUEST);
+    };
     later.then(
-      (value) => release() && resolve(value),
-      (error: unknown) => release() && reject(error),
+      (value) => settle(() => resolve(value)),
+      (error: unknown) => settle(() => reject(error)),
     );
   });
   rest.catch(() => {}); // the settling turn hears it, maybe after it failed

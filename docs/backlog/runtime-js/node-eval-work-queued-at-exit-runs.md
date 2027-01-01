@@ -21,8 +21,8 @@ Measured 2026-11-22 (PR #416), `node -e` v24.16.0 runs none of it. Who dispatche
 - rifty: a timer ripe before the drain's first tick, a timer an `'exit'` listener arms. (`setImmediate` and fs
   callbacks no longer: since PR #468 a process already ending runs no queued immediate and the process end
   settles no fs request — no-COI `no-coi-process-exit-status.spec.ts` rows `immediate`/`fs-callback` = Node.)
-  Dispatch points left: `KeepaliveTimerHandle` (`fireTimeout`, `shouldRunInterval`) and `fs-streams.ts`'s
-  `queueMicrotask` — shared with kernel children. A queued
+  Dispatch points left: `KeepaliveTimerHandle` (`fireTimeout`, `shouldRunInterval`) — shared with kernel
+  children (`fs-streams.ts`'s `queueMicrotask`: gone, `deferPool` since d1b821c31b; 2027-01-01 below). A queued
   `nextTick` after an exit in `nextTick` already does not run.
 - Checked dead end for one point: settling `awaitDrain` at once (`tick()` without the macrotask hop) when a
   terminal already exists stops the isolate host's ripe timers but breaks no-COI `setImmediate` ordering
@@ -92,7 +92,7 @@ the parent on the frame); the isolate (one thread; above), `-p` with a promise v
 callback runs nothing once the process is ending (`isActiveProcessExiting()`: `exit()`, a fatal; Node's
 `listOnTimeout`), so a timer due beside `exit()` or armed by an `'exit'` listener runs nothing on every host:
 no-COI rows `ripe-timer`/`exit-listener-timer` = Node, isolate corpus `throw-in-timer-queued-exit-zero`, sandbox
-`a timer due beside an exit() never runs`. Left here: V8 microtasks (above) and `fs-streams.ts`'s `queueMicrotask`.
+`a timer due beside an exit() never runs`. Left here: V8 microtasks (above).
 
 2026-12-24 (ADR-0666): a kernel child with children or threads blocks in `exit()` like any other; the
 unwinding path of such a realm (#614, #763) is gone with the Workers it held. `-p` with a promise value
@@ -110,6 +110,15 @@ listener (a `MessagePort`'s too) Node runs the tick before `'exit'`, the job nev
 
 2026-12-27 (ADR-0691 review): a no-COI `startBin` server. After `process.exit()` in a request a `finally` and a promise job
 of an `'exit'` listener still write files, which are saved; their output is dropped. Node 24.16.0 writes neither.
+
+2027-01-01 (B05, `t3/fix-b05-fsync-callback-after-exit`): an fsync a store answers later (`stillInFlight`:
+fsync/fdatasync/`FileHandle.sync` on OPFS `files` — the SDK runtime Worker without `storage` — or on `replica`
+after a failed save) settled in the drain's microtask, so one drain answering two let the second callback run
+and write after an `exit()` or fatal error in the first. It now settles in a completion turn of its own, which
+the end drops (`fs-late-answer-exit.fault.test.ts`, browser-unit `fs-late-answer-exit.spec.ts`, no-COI
+`no-coi-persistence.fault.spec.ts`). `statfs` keeps the estimate's job: `statfs-late-answer-after-exit`.
+`fs-streams.ts`: two writes before the open, `exit()` in the first callback — Node 24.16.0 `cb 1; exit 3`, file
+`ab`, no second callback (20/20); rifty in process the same.
 
 ## Challenge
 

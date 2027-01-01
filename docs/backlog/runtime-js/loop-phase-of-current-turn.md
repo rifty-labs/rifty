@@ -237,6 +237,25 @@ no `end()` Node lets through.
 throws; `'uncaughtException'` hears it, a second immediate waits. Node: heard, second immediate, tick, job.
 Chromium, both hosts: heard, tick, job, second immediate.
 
+### A throw in an fs callback: the handler's ticks against the next completion
+
+2027-01-01, B05 (`t3/fix-b05-fsync-callback-after-exit`). Two `fs.fsync` on one fd; the first callback throws,
+an `'uncaughtException'` listener queues a tick, a promise job, an immediate (and a 0 ms timer, left out: it
+races the immediate in both). Node 24.16.0, 30 runs: `after:tick | after:job | after:imm | cb 2` 20, `cb 2 |
+after:tick | after:job | after:imm` 10 — the second callback comes before the handler's ticks (its completion in
+the same poll) or after the immediate, never between. rifty, every store (in-process Memory and replica, COI
+kernel child, OPFS `files` since B05): `after:tick | after:job | cb 2 | after:imm`. The program (`log` =
+`fs.writeSync(1, s + '\n')`):
+
+```js
+const fd = fs.openSync('g', 'w'); let n = 0;
+process.on('uncaughtException', (e) => { log('uncaught ' + e.message);
+  setImmediate(() => log('after:imm')); process.nextTick(() => log('after:tick'));
+  Promise.resolve().then(() => log('after:job')); });
+const cb = () => { const i = ++n; log('cb ' + i); if (i === 1) throw new Error('boom'); };
+fs.fsync(fd, cb); fs.fsync(fd, cb); fs.write(fd, 'x', () => log('write'));
+```
+
 ### Stdin and an immediate pause
 
 Work on #814, 2026-12-16. Start a data listener with `abc` ready and
