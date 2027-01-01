@@ -25,4 +25,7 @@ It holds up another gap. Under `trap '' INT` git 2.53 gives INT back to a commit
 its program: `#!/bin/bash`, `trap 'echo caught; exit 1' INT; node h.cjs` runs the trap there, so `sh -c "trap '' INT; git
 commit …"` makes no commit; rifty's bash stays deaf and the commit is made. Letting it hear (tried in PR #2304) put the
 two rows above in place of today's right ones: a hook `node h.cjs; git status` was cut, its commit lost.
+The same order for xargs: GNU's inherits an ignored INT (`trap '' INT` over `printf next | xargs git commit -m`: git 2.53
+commits, here xargs dies of the key, no commit). Letting it (tried in PR #2304) made the commit of `sh -c "trap '' INT; git
+commit …"` over a hook `git diff --cached --name-only | xargs node h.cjs`, `h` exits 0 of the key: live makes none.
 Related: `missing-posix-builtins` (a script line of the built-in npm, a stopped no-COI command).
