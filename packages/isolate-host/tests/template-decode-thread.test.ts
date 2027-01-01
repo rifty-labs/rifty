@@ -6,7 +6,6 @@
  * `createSandbox`, the thread out of heap or failing before it decodes, the process ending mid-decode,
  * what else the thread posts: a preload's, `--watch`'s).
  */
-import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -334,14 +333,15 @@ console.log(JSON.stringify(await registerTemplate(new Uint8Array(${JSON.stringif
 });
 
 describe('what else the decode thread posts is not its answer', () => {
-  /** A consumer registering `ONE`: its one stdout line is the identity or `{ rejected }`. */
-  const registering = (name: string): string => {
+  /** A consumer registering `ONE`: its one stdout line is the identity or `{ rejected }`; then `after`. */
+  const registering = (name: string, after = ''): string => {
     const file = join(work, `${name}.mjs`);
     writeFileSync(
       file,
       `const { registerTemplate } = await import(${JSON.stringify(DIST)});
 const r = await registerTemplate(new Uint8Array(${JSON.stringify([...ONE])})).then((v) => v, (e) => ({ rejected: e.message }));
-console.log(JSON.stringify(r));`,
+console.log(JSON.stringify(r));
+${after}`,
     );
     return file;
   };
@@ -363,7 +363,7 @@ console.log(JSON.stringify(r));`,
     return { id, version };
   };
 
-  for (const message of ["'ready'", '1'])
+  for (const message of ["'ready'", '1', 'null'])
     it(`a preload posting ${message}: the registration is the decode's, the process lives`, async () => {
       const r = await withPreload(`primitive-${message.length}`, message);
       expect(r).toMatchObject({ status: 0, signal: null, stderr: '' });
@@ -382,26 +382,13 @@ console.log(JSON.stringify(r));`,
     });
 
   it("under `node --watch` (its loader posts `watch:import` from the thread): the decode's", async () => {
-    // `--watch` never ends on its own (it waits for a change): its child's first line, then the group killed.
-    const child = spawn(process.execPath, ['--watch', registering('watch')], {
+    // `--watch` never ends on its own (it waits for a change): its child ends it, its line written.
+    const r = await nodeRun(['--watch', registering('watch', 'process.kill(process.ppid);')], {
       env: { PATH: process.env.PATH ?? '' },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: true,
+      stdin: 'ignore',
+      timeout: 30_000,
     });
-    let stderr = '';
-    child.stderr.setEncoding('utf8').on('data', (s: string) => {
-      stderr += s;
-    });
-    let line = '';
-    try {
-      for await (const chunk of child.stdout.setEncoding('utf8')) {
-        line += chunk as string;
-        if (line.includes('\n')) break;
-      }
-    } finally {
-      if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
-    }
-    expect(stderr).toBe('');
-    expect(JSON.parse(line.slice(0, line.indexOf('\n')))).toEqual(await identity());
+    expect(r.stderr).toBe('');
+    expect(JSON.parse(r.stdout.slice(0, r.stdout.indexOf('\n')))).toEqual(await identity());
   });
 });
