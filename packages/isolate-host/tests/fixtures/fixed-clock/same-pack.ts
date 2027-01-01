@@ -1,7 +1,8 @@
 /**
  * Under `clock.mjs`, on this thread and the decode threads: the artifacts given (files) registered
- * all at once by the package at argv 2, each on its decode thread, then each decoded synchronously on this thread; prints per artifact whether the two agree
- * (identity, budget, the pack byte for byte). Run by plain `node` (type stripping).
+ * all at once by the package at argv 2, each on its decode thread, then each decoded synchronously
+ * on this thread; prints per artifact whether the two agree (identity, budget, the pack byte for
+ * byte). Run by plain `node` (type stripping).
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
