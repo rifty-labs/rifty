@@ -260,6 +260,44 @@ describe('faults', () => {
     },
   );
 
+  it(
+    'declared ceiling: a module not smaller than the heap ends the process (40 MiB at 20 MiB)',
+    LONG,
+    async () => {
+      // The thread's loader analysis compiles the module's whole text in one V8 call, past Node's
+      // 16 MiB grace before its stop lands: V8's fatal OOM, every thread. This module: fatal at 20,
+      // 24, 40 MiB, rejected at 44–64 (Node 24.16.0: ADR-0572 Corrections 2027-01-01); 20 is 2.2x
+      // under 44. Red = the ceiling gone: lift compat isolate-host.md's row, the README's clause, backlog
+      // `distribution/isolate-host-template-decode-oom-ends-process`.
+      let text = '';
+      for (let k = 0; text.length < 40 * 2 ** 20; k++)
+        text += `exports.f${k} = function (a) { return a + ${k} + 'x${k}'; };\n`;
+      const file = join(work, 'big-module.tgz');
+      writeFileSync(file, smallArtifact({ 'big/index.js': text }, 'big'));
+      const script = join(work, 'big-module.mjs');
+      // The small template first: this process and a decode thread live at this heap.
+      writeFileSync(
+        script,
+        `const { registerTemplate } = await import(${JSON.stringify(DIST)});
+const { readFileSync } = await import('node:fs');
+const outcome = (bytes) => registerTemplate(bytes).then(({ id }) => ({ id }), (e) => ({ code: e.code }));
+console.log(JSON.stringify(await outcome(new Uint8Array(${JSON.stringify([...ONE])}))));
+console.log(JSON.stringify(await outcome(readFileSync(${JSON.stringify(file)}))));`,
+      );
+      const r = await nodeRun(['--max-old-space-size=20', script], {
+        env: { PATH: process.env.PATH ?? '' },
+        stdin: 'ignore',
+        timeout: 120_000,
+      });
+      expect({ status: r.status, signal: r.signal, stdout: r.stdout }).toEqual({
+        status: null,
+        signal: 'SIGABRT',
+        stdout: '{"id":"one"}\n',
+      });
+      expect(r.stderr).toContain('FATAL ERROR: Reached heap limit');
+    },
+  );
+
   it('the decode thread failing before it decodes: both calls reject with its error, the stack bare', async () => {
     // A `NODE_OPTIONS` preload runs in the decode thread too: there `process.chdir` throws.
     const file = join(work, 'thread-throws.mjs');
