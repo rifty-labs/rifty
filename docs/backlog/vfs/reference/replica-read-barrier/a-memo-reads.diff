@@ -1,0 +1,59 @@
+diff --git a/packages/vfs/src/opfs-drain-scheduler.ts b/packages/vfs/src/opfs-drain-scheduler.ts
+index 262b56d94d..cfb826591d 100644
+--- a/packages/vfs/src/opfs-drain-scheduler.ts
++++ b/packages/vfs/src/opfs-drain-scheduler.ts
+@@ -136,6 +136,8 @@ interface ScheduledOp {
+   pendingDeps: number;
+   readonly dependents: Set<ScheduledOp>;
+   reporting: Promise<void>;
++  /** The `reporting` the reads' last barrier awaits (E03 prototype). */
++  covered: Promise<void> | null;
+   reportingSettled: boolean;
+   settleReporting: () => void;
+   readonly settled: Promise<
+@@ -337,6 +339,7 @@ export class OpfsDrainScheduler {
+       pendingDeps: 0,
+       dependents: new Set(),
+       reporting: HostPromise.resolve(),
++      covered: null,
+       reportingSettled: true,
+       settleReporting: () => {},
+       settled,
+@@ -463,6 +466,24 @@ export class OpfsDrainScheduler {
+     return HostPromise.allSettled(barriers).then(() => undefined);
+   }
+ 
++  /** E03 prototype: reads reuse their last barrier while no op is added or re-armed since. */
++  private lastRead: Promise<void> | null = null;
++  readBarrier(): Promise<void> {
++    this.hurry();
++    let same = this.lastRead !== null;
++    const barriers: Promise<void>[] = [];
++    for (const op of this.pending.values()) {
++      if (op.covered !== op.reporting) {
++        same = false;
++        op.covered = op.reporting;
++      }
++      barriers.push(op.reporting);
++    }
++    if (same && this.lastRead) return this.lastRead;
++    this.lastRead = HostPromise.allSettled(barriers).then(() => undefined);
++    return this.lastRead;
++  }
++
+   /** Observes flush progress over the CURRENT pending watermark (ADR-0359).
+    * `onProgress` fires synchronously per settle (an op, or a replica batch)
+    * in which watermark ops REALLY settled successfully; the observer unregisters itself once every watermark op has
+diff --git a/packages/vfs/src/opfs-sync.ts b/packages/vfs/src/opfs-sync.ts
+index abcbcd2e67..80d01eeb60 100644
+--- a/packages/vfs/src/opfs-sync.ts
++++ b/packages/vfs/src/opfs-sync.ts
+@@ -714,7 +714,7 @@ export class OpfsFsSync implements FsSync {
+ 
+   /** A replica read sees the writes before it that can change its answer (ADR-0643 §7). */
+   readBarrier(path: string, children: boolean): Promise<void> | undefined {
+-    if (this.scheduler.hasPendingFor(path, children)) return this.scheduler.reportingBarrier();
++    if (this.scheduler.hasPendingFor(path, children)) return this.scheduler.readBarrier();
+   }
+ 
+   /** Bounded reporting, never real-settle release; full ledger, sampled report. */
