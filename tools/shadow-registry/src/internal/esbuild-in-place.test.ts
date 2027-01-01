@@ -31,33 +31,34 @@ const roots: string[] = [];
 const DEADLINE = 42_000;
 
 // This process's live children (a zombie ran its course), from `ps`: each older than `deadline`
-// named, then killed. A `ps` that fails is named too, and asked again.
+// named, then killed. Whatever a poll throws is named too, and the next one comes: a dead watchdog
+// is the silent hang again.
 const WATCHDOG = `
 const { workerData: { deadline, patience, port } } = require('node:worker_threads');
 const { spawnSync } = require('node:child_process');
 const seen = new Map();
 setInterval(() => {
-  const ps = spawnSync('ps', ['-ww', '-A', '-o', 'pid=,ppid=,stat=,args='], {
-    encoding: 'utf8',
-    timeout: patience,
-    killSignal: 'SIGKILL', // it catches SIGTERM
-    maxBuffer: Infinity,
-  });
-  if (ps.status !== 0) return port.postMessage('ps: ' + (ps.error ?? ps.stderr));
-  const now = performance.now();
-  for (const line of ps.stdout.split('\\n')) {
-    const [, pid, ppid, stat, args] = /^ *(\\d+) +(\\d+) +(\\S+) +(.*)$/.exec(line) ?? [];
-    if (Number(ppid) !== process.pid || Number(pid) === ps.pid || stat?.startsWith('Z')) continue;
-    const since = seen.get(pid + args) ?? now;
-    seen.set(pid + args, since);
-    if (now - since < deadline) continue;
-    seen.set(pid + args, Infinity);
-    port.postMessage(args);
-    try {
+  try {
+    const ps = spawnSync('ps', ['-ww', '-A', '-o', 'pid=,ppid=,stat=,args='], {
+      encoding: 'utf8',
+      timeout: patience,
+      killSignal: 'SIGKILL', // it catches SIGTERM
+      maxBuffer: Infinity,
+    });
+    if (ps.status !== 0) throw ps.error ?? new Error(ps.stderr);
+    const now = performance.now();
+    for (const line of ps.stdout.split('\\n')) {
+      const [, pid, ppid, stat, args] = /^ *(\\d+) +(\\d+) +(\\S+) +(.*)$/.exec(line) ?? [];
+      if (Number(ppid) !== process.pid || Number(pid) === ps.pid || stat?.startsWith('Z')) continue;
+      const since = seen.get(pid + args) ?? now;
+      seen.set(pid + args, since);
+      if (now - since < deadline) continue;
+      seen.set(pid + args, Infinity);
+      port.postMessage(args);
       process.kill(Number(pid), 'SIGKILL');
-    } catch (error) {
-      if (error.code !== 'ESRCH') throw error; // ended meanwhile
     }
+  } catch (error) {
+    port.postMessage('watchdog: ' + error);
   }
 }, deadline / 10);
 `;
