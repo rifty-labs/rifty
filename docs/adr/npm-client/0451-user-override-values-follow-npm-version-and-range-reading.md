@@ -128,3 +128,8 @@ Version/range interpretation and rifty replacement extensions remain active.
 package.json's order (npm takes the first rule that fits); decisions 1, 2, 4–6 are for strings of the top level only.
 A nested rule for a twin's name leaves rifty's own edge to the twin alone, as one of the top level does. An install with
 nested rules does not ask Eddy, whose request carries strings.
+
+2027-01-01 — as shipped, "rifty's own edge" is every edge to `sass` below `sass-embedded`: each rule keyed
+`sass-embedded` (any depth, any range) gets `sass: "*"` in place of the project's, and one is added at the top
+level. npm applies the project's rule to `sass-embedded-all-unknown`'s and `sass-embedded-unknown-all`'s `sass`
+too; the locks differ (`backlog/npm-client/overrides-rifty-dialect-vs-npm` case 4).
