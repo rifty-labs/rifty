@@ -31,6 +31,7 @@
       "tools/shadow-registry/src/fixtures/sass-1.100.0-contract.json",
       "tools/shadow-registry/src/fixtures/sass-embedded-1.100.0-contract.json",
       "tests/browser-unit/fixtures/real-tree-manifest.json",
+      "packages/shell/tests/fixtures/git-config-include*.json",
       "tests/browser-unit/fixtures/lightningcss-parity/src/**",
       "tests/browser-unit/fixtures/vite-css-build/src/**",
       "tests/browser-unit/fixtures/vite-tailwind/**",

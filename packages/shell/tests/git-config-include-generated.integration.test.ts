@@ -103,7 +103,7 @@ const seeds = [
 ];
 it.each(seeds)('seed %i', async (seed) => {
   const { files, branch } = generate(seed);
-  const { ['.git/config']: own = '', ...rest } = files;
+  const { '.git/config': own = '', ...rest } = files;
   // The repository's own lines first, as git's init wrote them.
   const head = '[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n';
   const setup = (r: Repo) => {
