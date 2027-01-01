@@ -2,7 +2,7 @@
  * The dead is heard behind its parent's own signal (ADR-0749 §6): a Ctrl-C to the group (`timeout`),
  * and a child killed with the parent's own SIGINT from a callback of nested timers (HTML clamps them).
  * A race of the death against the listener's dispatch in Node: its answer is declared, its majority
- * (the listener first, 100/100; Node 24.16.0, load 9, `author-V/node-100.txt`).
+ * (the listener first, 100/100; Node 24.16.0, load 9).
  */
 import type { ParityCase } from '../../src/types.ts';
 

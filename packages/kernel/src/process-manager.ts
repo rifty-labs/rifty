@@ -287,6 +287,8 @@ export class ProcessManager {
         outcomePublished || manager.isEnding(ppid) ? undefined : laterLoop(handle, ofSignal);
       if (loop === undefined) hear();
       else {
+        // Nothing of it runs: what its code still writes or is sent goes nowhere.
+        for (const emitter of [parentToChild, childToParent]) retireEventEmitterListeners(emitter);
         record.zombie = awaitReap(ppid, loop, ofSignal, hear);
         throwCollectedErrors(`Process PID ${String(pid)} death failed`, errors.splice(0));
       }

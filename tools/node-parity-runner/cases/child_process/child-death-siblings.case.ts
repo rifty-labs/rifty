@@ -18,7 +18,7 @@ const PAIR = `
     await closed;
   };`;
 const HEAD = `
-  const { spawn } = require('node:child_process');
+  const { fork, spawn } = require('node:child_process');
   const start = (file) => new Promise((resolve) => {
     const child = spawn('node', [file]);
     child.stdout.once('data', () => resolve(child));
@@ -32,6 +32,7 @@ export default {
   setup: {
     files: {
       'project/kid.js': `process.stdout.write('up'); setInterval(() => {}, 1000);`,
+      'project/quit.js': 'process.exit(0);',
       'project/helper.js': `process.stdout.write('up'); process.stdin.once('data', () => process.exit(0));`,
       'project/parent.js': `${HEAD}${PAIR}
         (async () => { const said = []; await pair(said); process.stdout.write(said.join(' ')); })();`,
@@ -81,6 +82,64 @@ export default {
         order.push('immediate ' + probe(kid.pid));
         await closed;
         console.log('helper:', order[0]);
+      }
+
+      // Killed; then a sibling ends by itself; then a third is killed, all before the loop turns.
+      {
+        const [a, helper, b] = [await start('kid.js'), await start('helper.js'), await start('kid.js')];
+        const order = [];
+        for (const [name, child] of [['a', a], ['helper', helper], ['b', b]])
+          child.on('exit', () => order.push(name));
+        const closed = Promise.all([a, helper, b].map(ends));
+        process.kill(a.pid);
+        await immediate();
+        helper.stdin.write('go');
+        await new Promise((resolve) => helper.stdout.once('end', resolve));
+        await null;
+        process.kill(b.pid);
+        await closed;
+        console.log('between:', order.join(' '));
+      }
+
+      // A fork's pid answers until its 'exit', its channel ends first; a sibling's end is behind it.
+      {
+        const kid = fork('kid.js', { silent: true });
+        await new Promise((resolve) => kid.stdout.once('data', resolve));
+        const sibling = spawn('node', ['quit.js']);
+        const order = [];
+        kid.on('disconnect', () => order.push('disconnect ' + probe(kid.pid)));
+        kid.on('exit', () => order.push('exit ' + probe(kid.pid)));
+        sibling.on('exit', () => order.push('sibling ' + kid.signalCode));
+        const closed = Promise.all([ends(kid), ends(sibling)]);
+        process.kill(kid.pid);
+        await closed;
+        console.log('fork:', order.join('; '));
+      }
+
+      // The pid answers in every turn up to the 'exit'.
+      for (const begin of [() => spawn('node', ['kid.js']), () => fork('kid.js', { silent: true })]) {
+        const kid = begin();
+        await new Promise((resolve) => kid.stdout.once('data', resolve));
+        const closed = ends(kid);
+        let heard = false;
+        kid.on('exit', () => (heard = true));
+        process.kill(kid.pid);
+        let gone = 0;
+        while (!heard) {
+          if (probe(kid.pid) !== true) gone++;
+          await immediate();
+        }
+        console.log('turns with no process and no exit:', gone);
+        await closed;
+      }
+
+      // Started while the program has no global process.
+      {
+        const own = globalThis.process;
+        globalThis.process = undefined;
+        const child = spawn('node', ['--version']);
+        globalThis.process = own;
+        console.log('no process:', await ends(child));
       }
     })();
   `,

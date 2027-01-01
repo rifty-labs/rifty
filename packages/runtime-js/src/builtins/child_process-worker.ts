@@ -138,6 +138,11 @@ function inheritable(reader: ChildCommandStdinReader): ReadableSource {
   return { [INHERIT_STDIN]: hook, on() {} } as ReadableSource;
 }
 
+/** The child started now is a host program's (a `sh`'s, npm's), not one of the program that runs. */
+export function startsUnderHost(): boolean {
+  return spawnParentPid !== null;
+}
+
 /**
  * Run `start` with `pid` (on `terminal`, if any) as the parent of the children it spawns; their
  * inherited fd 0 is `stdin`.

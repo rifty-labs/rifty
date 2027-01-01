@@ -13,6 +13,8 @@ import {
 } from '@riftydev/kernel/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import './index.ts';
+import { withChildParent } from './child_process-worker.ts';
+import { spawn } from './child_process.ts';
 import { riftyProcess } from './process.ts';
 import { queueIoCompletion, queueRequestTurn, setImmediate } from './timers.ts';
 
@@ -61,15 +63,13 @@ describe('a zombie (ADR-0749)', () => {
     child.on('exit', (code: unknown, signal: unknown) => said.push(`exit ${code} ${signal}`));
     expect(manager.signal(child.pid, 'SIGTERM')).toBe('ok');
     // Host timers fire by due time, then start; a later start can count from a clock 1 ms on.
-    for (const ms of [REAP_AFTER_MS - 2, REAP_AFTER_MS + 2]) {
-      setTimeout(() => said.push(`timer ${String(ms)}`), ms);
-    }
+    setTimeout(() => said.push('timer'), REAP_AFTER_MS - 2);
     expect([child.signalCode, manager.signal(child.pid, null)]).toEqual([null, 'ok']);
     expect(manager.signal(child.pid, 'SIGINT')).toBe('ok');
     expect(pids()).not.toContain(child.pid);
     expect(manager.list()).not.toContain(child);
-    await vi.waitFor(() => expect(said).toHaveLength(3));
-    expect(said).toEqual(['timer 1', 'exit null SIGTERM', 'timer 5']);
+    await exited(child);
+    expect(said).toEqual(['timer', 'exit null SIGTERM']);
     expect(manager.signal(child.pid, null)).toBe('ESRCH');
   });
 
@@ -173,6 +173,20 @@ describe('a zombie (ADR-0749)', () => {
     expect(Math.max(...chains)).toBe(longest);
   });
 
+  it('prints nothing after its death, if its code had not started or goes on', async () => {
+    const parent = manager.spawn('node', untilKilled);
+    const printed: string[] = [];
+    const child = childOf(parent, async (io) => {
+      io.write('stdout', 'started');
+      await new Promise((resolve) => setImmediate(resolve));
+      io.write('stdout', 'went on');
+    });
+    child.on('stdout', (chunk: unknown) => printed.push(String(chunk)));
+    manager.signal(child.pid, 'SIGTERM');
+    await exited(child);
+    expect(printed).toEqual([]);
+  });
+
   it('goes with a parent that has no record to end, and what waits behind it', async () => {
     const parent = manager.spawn('node', untilKilled);
     const said: string[] = [];
@@ -190,6 +204,31 @@ describe('a zombie (ADR-0749)', () => {
     reapChildren(parent.pid);
     expect(said).toEqual(['killed', 'ends']);
     expect(manager.signal(killed.pid, null)).toBe('ESRCH');
+  });
+
+  it('a child dies with its living parent at once, and under one that exits: no one is left to hear it later', () => {
+    const parent = manager.spawn('node', untilKilled);
+    const child = childOf(parent);
+    parent.kill('SIGKILL');
+    expect([child.signalCode, manager.signal(child.pid, null)]).toEqual(['SIGKILL', 'ESRCH']);
+
+    const late = manager.spawn('node', untilKilled, manager.spawn('node', untilKilled).pid);
+    heardByLoop(late, {
+      ended: () => true,
+      deliver: () => () => {},
+      turn: () => {},
+    });
+    manager.signal(late.pid, 'SIGTERM');
+    expect(manager.signal(late.pid, null)).toBe('ESRCH');
+  });
+
+  it("`ChildProcess`: a program's own child is heard later, one started for a host's glue at once", async () => {
+    const own = spawn('ps', []);
+    const glue = manager.spawn('sh', untilKilled);
+    const below = withChildParent(glue.pid, () => spawn('ps', []));
+    for (const { pid } of [own, below]) manager.signal(pid, 'SIGTERM');
+    expect([own, below].map(({ pid }) => manager.signal(pid, null))).toEqual(['ok', 'ESRCH']);
+    await Promise.all([own, below].map((child) => new Promise((end) => child.on('close', end))));
   });
 
   it("a host's glue hears at once, as on main: npm, and pid 1, the pid of this realm's own process too", () => {

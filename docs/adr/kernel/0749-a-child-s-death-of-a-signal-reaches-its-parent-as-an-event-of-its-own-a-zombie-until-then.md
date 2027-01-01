@@ -33,7 +33,7 @@ comes after. COI Worker children (ADR-0666) have a zombie already; B13(a) Stop t
    | reader | a zombie there | Linux |
    |---|---|---|
    | `kill(pid[, 0])`, `kill -0`, a second signal | `ok`, nothing runs | same |
-   | `ps`/`pgrep` (`readRootProcessSnapshot`), SDK/react/isolate-host process lists | absent | `<defunct>` until waitpid |
+   | `ps`/`pgrep` (`readRootProcessSnapshot`), SDK/react/isolate-host process lists | absent; in the root's table of a COI tree listed until its reap: the root learns of an end at the reap (read, not measured) | `<defunct>` until waitpid |
    | `owner-package-state` `isAlone` | alone | — |
    | `owner-child-node-executor` parent check | parent gone (a zombie admits no child) | fork from a zombie impossible |
    | no-COI `children()`/`killChildren` | not listed; `killChildren` reaps them (`reapChildren`), else an `exit()` after a kill left the loop held and the realm written off | gone with the parent |
@@ -43,7 +43,7 @@ comes after. COI Worker children (ADR-0666) have a zombie already; B13(a) Stop t
    No code restores processes from a snapshot (`decodeProcessSnapshot` reads the federation's reply).
 3. Reap: a host timer `REAP_AFTER_MS` after the death and not before `REAP_AFTER_TURNS` turns of the
    parent's loop counted from it (§The floor), then runtime-js's delivery: an I/O completion
-   of the parent's loop (`queueIoCompletion`), or at once in an exiting process.
+   of the parent's loop (`queueIoCompletion`).
 4. At once (`reapNow`): the host's `ProcessManager.kill` of it (descendant authority), an ancestor's
    end (`terminateDescendants`), a no-COI command's end (`reapChildren`: pid 1 has no record to end).
 5. Siblings: each death is an event of its own, `REAP_AFTER_MS` after it, in the order of the deaths;
@@ -53,7 +53,8 @@ comes after. COI Worker children (ADR-0666) have a zombie already; B13(a) Stop t
    2.9 ms after it, or together with a helper's end, as gone before one `setImmediate` (Node: alive),
    and ran two `'exit'` with no tick between. Two killed in one turn: Node's order is a race (younger
    killed first: spawn order 35/50; first and third of three: `three one` 41/50).
-   A zombie's guest `'exit'` is not deferred again (it is no longer inside the sender's call).
+   What its code writes after the death goes nowhere. A fork's channel ends first, an event before the `'exit'`, its
+   pid answering. A zombie's guest `'exit'` is not deferred again (it is no longer inside the sender's call).
 6. The dead is heard behind the parent's own signal by host-timer order, no ledger: a parent's
    caught signal is dispatched synchronously (`ProcessSignals.receive`, loop held) or by a host
    timer 0 (same-realm `catchSignal`) armed in the same task before the death

@@ -40,7 +40,7 @@ import {
 } from '../internal/node-ipc-serialization.ts';
 import { WorkerReference } from '../internal/worker-reference.ts';
 import type { SameRealmParent } from './child_process-owner.ts';
-import type { resolveWorkerStdio } from './child_process-worker.ts';
+import { type resolveWorkerStdio, startsUnderHost } from './child_process-worker.ts';
 import { enqueueTick } from './next-tick.ts';
 import {
   readActiveNodeProcess,
@@ -48,7 +48,7 @@ import {
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
 import { deliverableSignal, unknownSignal } from './process-kill.ts';
-import { isActiveProcessExiting, isNodeProcessExiting } from './process-lifecycle-events.ts';
+import { isNodeProcessExiting } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { processStreams } from './process-streams.ts';
 import { riftyProcess } from './process.ts';
@@ -252,7 +252,7 @@ export class ChildProcess extends EventEmitter {
     // Public fork events follow accepted messages. Nested events also wait
     // for recursive termination to abort a dying ancestor.
     const terminal = (run: () => void, deferEvent = false): void => {
-      const defer = deferEvent || (receiver && (owner || ipc !== null));
+      const defer = deferEvent || (!ownEvent && receiver && (owner || ipc !== null));
       // Cleanup always runs, even when the parent dies before the queued turn.
       if (receiver?.retired()) receiver.run(run);
       else if (defer) {
@@ -261,9 +261,11 @@ export class ChildProcess extends EventEmitter {
     };
     // The end of the channel and the exit are loop events of their own, in this order: a same-realm
     // child ends inside the turn that sent its last messages, a killed one inside `kill()`.
+    let channelRead = ipc === null;
+    let ownEvent = false;
     const behindChannel = (run: () => void, deferEvent = false): void => {
       const report = () => terminal(run, deferEvent);
-      if (ipc === null) {
+      if (channelRead) {
         report();
         return;
       }
@@ -275,21 +277,26 @@ export class ChildProcess extends EventEmitter {
       if (parentEnded()) end();
       else hostSetTimeout(() => enterTurn(end), 0);
     };
-    let ownEvent = false;
     // A program's own child: its death is an event of the program's loop (ADR-0749). One started for
     // a host's glue (a job of the terminal, a `sh`) is not its own.
-    if (handle.kind === 'same-realm' && this.#isOwn(handle)) {
+    if (handle.kind === 'same-realm' && !startsUnderHost()) {
       heardByLoop(handle, {
         ended: parentEnded,
-        deliver(hear) {
+        deliver: (hear) => {
           const run = (): void => {
             ownEvent = true;
             hear();
           };
-          // A stopped loop takes none.
-          if (!isActiveProcessExiting()) return queueIoCompletion(run);
-          run();
-          return () => {};
+          if (channelRead) return queueIoCompletion(run);
+          // The end of its channel first: its pid answers until the exit.
+          let cancel = queueIoCompletion(() =>
+            enterTurn(() => {
+              channelRead = true;
+              this.finishIpc();
+              cancel = queueIoCompletion(run);
+            }),
+          );
+          return () => cancel();
         },
         turn: (then) => void queueRequestTurn(then).unref(),
       });

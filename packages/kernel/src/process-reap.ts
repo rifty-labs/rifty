@@ -35,12 +35,14 @@ export interface Zombie {
 }
 
 interface Waiting extends Zombie {
-  /** The ends that come behind it. */
-  readonly behind: (() => void)[];
+  readonly loop: ParentLoop;
+  /** Its time has come: heard once those ahead are. */
+  ripe: boolean;
+  cancel(): void;
 }
 
 const loops = /* @__PURE__ */ new WeakMap<ProcessHandle, ParentLoop>();
-/** A parent's zombies, the longest dead first. */
+/** A parent's zombies in the order of their deaths, in which it hears them. */
 const zombies = /* @__PURE__ */ new Map<number, Waiting[]>();
 
 /** `child`'s parent is a program with this loop: without one, a host's glue, it hears at once. */
@@ -57,6 +59,13 @@ export function laterLoop(child: ProcessHandle, ofSignal: boolean): ParentLoop |
   return loop && !loop.ended() && (ofSignal || zombies.has(child.ppid)) ? loop : undefined;
 }
 
+function hearFirst(dead: readonly Waiting[]): void {
+  const first = dead[0];
+  if (!first?.ripe) return;
+  first.ripe = false; // On its way.
+  first.cancel = first.loop.deliver(first.reapNow);
+}
+
 /** `hear`: the child's `'exit'`, `'close'`, the end of its pid. */
 export function awaitReap(
   ppid: number,
@@ -66,42 +75,36 @@ export function awaitReap(
 ): Zombie {
   const dead = zombies.get(ppid) ?? [];
   zombies.set(ppid, dead);
-  let cancel = (): void => {};
-  const due = (): void => {
-    cancel = loop.deliver(zombie.reapNow);
-  };
   const zombie: Waiting = {
-    behind: [],
+    loop,
+    ripe: !ofSignal,
+    cancel() {},
     reapNow() {
       const at = dead.indexOf(zombie);
       if (at < 0) return;
-      cancel();
+      zombie.cancel();
       dead.splice(at, 1);
       if (dead.length === 0) zombies.delete(ppid);
       try {
         hear();
       } finally {
-        for (const next of zombie.behind) next();
+        hearFirst(dead);
       }
     },
   };
-  const last = dead.at(-1);
-  if (!ofSignal && last) last.behind.push(due);
-  else {
-    let turns = REAP_AFTER_TURNS;
-    let ripe = false;
-    const turned = (): void => {
-      if (--turns > 0) loop.turn(turned);
-      else if (ripe && dead.includes(zombie)) due();
-    };
-    loop.turn(turned);
-    const timer = HOST_SET_TIMEOUT(() => {
-      ripe = true;
-      if (turns <= 0) due();
-    }, REAP_AFTER_MS);
-    cancel = () => HOST_CLEAR_TIMEOUT(timer);
-  }
   dead.push(zombie);
+  if (ofSignal) {
+    let waits = 2;
+    const ripen = (): void => {
+      if (--waits > 0 || !dead.includes(zombie)) return;
+      zombie.ripe = true;
+      hearFirst(dead);
+    };
+    const turn = (left: number): void => (left === 0 ? ripen() : loop.turn(() => turn(left - 1)));
+    turn(REAP_AFTER_TURNS);
+    const timer = HOST_SET_TIMEOUT(ripen, REAP_AFTER_MS);
+    zombie.cancel = () => HOST_CLEAR_TIMEOUT(timer);
+  }
   return zombie;
 }
 
