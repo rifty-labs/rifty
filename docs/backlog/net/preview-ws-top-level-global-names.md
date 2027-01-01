@@ -6,7 +6,7 @@ created: 2027-01-01
 why: the bridge's script reads the browser's globals by name, when a socket is made and in the text it puts before a `blob:` Worker's program; a program's own top-level `const URL` or `class EventTarget` is what it then reads
 user_story: As a developer of a page or a Worker with a `const URL = 'ws://…'` at its top, I want its WebSocket to open in the preview as on localhost, but today it throws, ends with 1006 or hears nothing
 epic: fault-honest-sw-preview
-sources: ["audit 2026-12-29, C09 (S4)", "#2252, closed without a merge"]
+sources: ["audit 2026-12-29, C09 (S4)", "#2252, not merged"]
 code: [packages/net/src/ws/browser-client-script.ts]
 ---
 
@@ -24,25 +24,33 @@ Beside each, the same program without rifty. Of 14 010 rows (single names):
 | `SharedWorker` | 333 | 1998 | 22 | 1897 | 79 |
 | module Worker | 381 | 2286 | 22 | 2254 | 10 |
 
-What fails on main (c/l/k/f = `const`, `let`, `class`, `function`):
+What fails on main (c/l/k/f = `const`, `let`, `class`, `function`; `const N = 1`, `let N;`). Rows with * are of 27 more
+programs that read neither `Blob` nor `globalThis` themselves, as the sweep's does:
 
 | what happens | page | classic Worker, `SharedWorker` |
 |---|---|---|
-| stops before its first line, `ReferenceError` | | `Object` c l k, `globalThis` c k (a module Worker too) |
-| `TypeError` from the prefix | | `Object` f (a module Worker: also `var`) |
-| the browser's own socket, no word | | `URL`, `Math` c l k f; `EventTarget`, `BroadcastChannel`, `RegExp` c l k; `globalThis` f; `importScripts` in any way |
+| stops before its first line, `ReferenceError` | | `Object` c l k, `globalThis` c l* k (a module Worker too) |
+| `TypeError` from the prefix | | `Object` f (a module Worker: also `var`, and a `var globalThis`*) |
+| the browser's own socket, no word | `URL` k f | `URL`, `Math` c l k f; `EventTarget`, `BroadcastChannel`, `RegExp` c l k; `globalThis` f; `importScripts` in any way |
 | `new WebSocket` throws | `Object`, `Array`, `Math`, `Promise`, `BroadcastChannel` c l k f; `String` c l k; `URL`, `AbortController` c l; `origin` f | `Array`, `String`, `Promise` c l k f; `AbortController` c l; `BroadcastChannel`, `origin` f |
-| a handler or `send` throws (in a `SharedWorker` nothing is seen) | `ArrayBuffer`, `TextEncoder`, `Event`, `MessageEvent` c l k f; `CloseEvent` k f | the same; `clearTimeout` by any `var`; in a classic Worker `EventTarget` f, `setTimeout` by any `var` |
-| ends with 1006 | `navigator` c l k f | `navigator` c l k f and an empty `var`; an empty `var origin` |
-| silent | `URL` k f | |
-| asks for another path, `/undefined` (by the code) | `String` f | |
-| only behind a `Blob` that is sent | `Blob` k f, `structuredClone` c l k f | the same, and an empty `var structuredClone` |
+| a handler or `send` throws (in a `SharedWorker` nothing is seen) | `ArrayBuffer`, `TextEncoder`, `Event`, `MessageEvent` c l k f; `CloseEvent` k f | the same; `clearTimeout` by any `var`; `EventTarget` f and `setTimeout` by any `var` (in a `SharedWorker` the echo still comes) |
+| `new WebSocket` throws: `Invalid URL`* | `var origin = { x, y }`, `'left'` | the same |
+| ends with 1006 | `navigator` c l k f; `var origin` of another site* | the same; `var navigator` empty or an object of its own*; an empty `var origin` |
+| each `send` throws (in a `SharedWorker` nothing is seen)* | `Blob` c | `Blob` c |
+| asks for another path, `/undefined` (by the code; the sweep's server answers any) | `String` f | |
+| only at a `Blob` that is sent, or behind it | `Blob` k f, `structuredClone` c l k f | the same, and an empty `var structuredClone` |
+
+The two other rows of a module Worker, `Blob` k f, are no matter of names: the bridge passes an object it is given as it
+is, the browser sends `[object Object]`.
+
+On a page a name that holds the browser's value (`const URL = window.URL`) does no harm*; in a Worker it does*: the prefix
+runs before the line that gives the value.
 
 ## Why #2252 did not close it
 
 Branch `t3/fix-c09-worker-ws-bridge-shadowed-globals`, `c443fbbfa1`: `install` takes each global once, as a property of
 the global object (`var { URL, … } = this`), and the Worker's prefix names nothing. Three rounds of review each found
-what worked on main and not there (7, 3, 1):
+what works on main and not there (5, 2, 1):
 
 - The class has no list. Each round checked the names known by then.
 - A Worker inherits `navigator`, `origin`, `location`, `self`, `setTimeout`, `clearTimeout`, `structuredClone` and
