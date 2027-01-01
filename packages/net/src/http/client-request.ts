@@ -16,6 +16,7 @@ import {
   rootStreamTick,
 } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
+import { headerIn } from '../port-exchange.ts';
 import { startRequest } from './agent-connect.ts';
 import type { AgentInstance as Agent } from './agent.ts';
 import {
@@ -82,7 +83,7 @@ import { carriesBytes } from './their-socket.ts';
 type WriteCallback = (err?: Error | null) => void;
 type Chunk = Uint8Array | string;
 
-/** A body any kernel's socket takes at once, as `OutgoingMessage`'s mark; Linux takes up to 4 MiB. */
+/** Of body in all: a socket's buffer has room for it (Linux: for 4 MiB). */
 const TAKEN_AT_ONCE = 64 * 1024;
 
 export class ClientRequest extends EventEmitter {
@@ -146,6 +147,10 @@ export class ClientRequest extends EventEmitter {
   #sent = false;
   /** Body bytes the program sent, also those a closed body stream dropped. */
   #sentBytes = 0;
+  /** It wrote since the answer came: those writes may still be on their way. */
+  #wroteOn = false;
+  /** The answer says that its connection stays, and its own length (`llhttp_should_keep_alive`). */
+  #stays = false;
   /** Its response's events run in the async context the request was made in, whoever ends it. */
   #frame = asyncContext.c;
   readonly #writes = new SocketWrites();
@@ -448,6 +453,7 @@ export class ClientRequest extends EventEmitter {
     this.#held.release(this.#pass);
     this.#body.needDrain ||= full;
     this.#sentBytes += bytes.byteLength;
+    this.#wroteOn ||= this.res !== null;
     const ok = this.#body.write(bytes);
     this.#send(told);
     this.#startDispatch();
@@ -520,11 +526,19 @@ export class ClientRequest extends EventEmitter {
     };
     // `_http_outgoing.js:1117`: nothing is left to write, so the socket's end does not matter.
     if (idle) deferTick(finish);
-    // After the answer's end, with the whole body taken: Node tells it ahead of what the program does next.
-    else this.#send(finish, this._ended && this.#sentBytes < TAKEN_AT_ONCE);
+    else this.#send(finish, this.#toldByTick());
     this.finished = true;
     this.#startDispatch();
     return this;
+  }
+
+  /**
+   * When Node itself tells an `end()` by a tick and lets the request go (`_http_client.js` `requestOnFinish` →
+   * `responseKeepAlive`): the answer is over and its connection stays, and the socket, uncorked by this `end()`
+   * (`_http_outgoing.js:1094`), takes all there is in one write at once.
+   */
+  #toldByTick(): boolean {
+    return this._ended && this.#stays && !this.#wroteOn && this.#sentBytes < TAKEN_AT_ONCE;
   }
 
   /** Node `write_`'s refusal: the callback, then `'error'` unless the request is destroyed. */
@@ -537,14 +551,14 @@ export class ClientRequest extends EventEmitter {
   }
 
   /** `_http_outgoing.js` `_writeRaw`: to the socket, or buffered until it is assigned. */
-  #send(callback: Told, uncorked = false): void {
+  #send(callback: Told, taken = false): void {
     this.#sent = true;
     const socket = this.socket;
     // The socket was destroyed: the data goes nowhere.
     if (socket?.destroyed) return;
     if (socket && socket._httpMessage === this && socket.writable) {
       this.#flushOutput();
-      if (callback) this.#writes.add(callback, uncorked);
+      if (callback) this.#writes.add(callback, taken);
       return;
     }
     this.outputData.push({ callback });
@@ -726,6 +740,11 @@ export class ClientRequest extends EventEmitter {
       broken: () => deferTick(() => socket.peerEnded()),
     });
     socket.activity();
+    const says = (name: string) => headerIn(result.response.headers, name);
+    const coding = says('transfer-encoding');
+    const framed =
+      coding === null ? says('content-length') !== null : /(?:^|,)\s*chunked\s*$/i.test(coding);
+    this.#stays = framed && /(?:^|,)\s*keep-alive\s*(?:,|$)/i.test(says('connection') ?? '');
     parserOnIncomingClient(socket, res, keepsAlive(this.method, this.#wire ?? [], result.response));
   }
 }

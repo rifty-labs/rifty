@@ -17,28 +17,38 @@ code: [packages/net/src/http/client-request.ts, packages/net/src/http/client-con
 - `write('x')`, then `setImmediate(() => S.run('ender', () => req.end()))` beside the request: Node has connected
   before that immediate, `'finish'` runs in `ender`. rifty connects a timer later: the request's store.
 
-2026-12-31, Chromium (a tick and a task are one on the Node host), a connected socket; `tick` and `job` are the
+2027-01-01, Chromium (a tick and a task are one on the Node host), a connected socket; `tick` and `job` are the
 program's own, queued behind the calls:
 
 | program | Node | rifty |
 |---|---|---|
 | `write('a', cb)`; ticks 1, 2, 3, each queued by the one before | `tick 1, cb, tick 2, tick 3, job` | `tick 1, tick 2, tick 3, cb, job` |
-| `write('a', cb); end(endcb)` | `cb, finish, endcb, tick, job` | `tick, cb, finish, endcb, job` |
-| keep-alive agent, the server's answer over, then `end()` and a late `write('z')` in a tick; 64 KiB to about 4 MiB of body sent in all | `finish`, the late write silent | `ERR_STREAM_WRITE_AFTER_END` |
+| an ordinary request: `write('a', cb); end(endcb)` | `cb, finish, endcb, tick, job` | `tick, cb, finish, endcb, job` |
 
-The last row with less than 64 KiB is as Node (C33, PR #2257): there, and nowhere else, `end()` and the writes before it
-are told by a tick. Tried in that PR and dropped: a tick for every `end()` on a connected socket. It brought ordinary
-requests to Node's order and broke three programs that were as Node:
+A keep-alive agent, the server's answer over while the request is not: `end()`, then a late `write('z')` in a tick. Node
+tells `'finish'` a tick after `end()` and the late write is silent. rifty does where all there is left is that `end()`, the
+request sent less than 64 KiB of body in all, and the answer says `Connection: keep-alive` and its length (C33,
+`ClientRequest` `#toldByTick`). Node is silent in these too, rifty gives `ERR_STREAM_WRITE_AFTER_END`:
 
-| program | Node, rifty before and now | every `end()` told by a tick |
+- `write('b'); end()` in the answer's `'end'`, as any write since the answer came;
+- 64 KiB of body or more; from about 4 MiB that the server has not read Node gives the error too;
+- a `net.Server`'s own answer that is kept alive without a `Connection` header;
+- a `204` or `304` that gives no length.
+
+Tried for C33 and dropped (branch history of PR #2257): a tick for every `end()` on a connected socket, then one for every
+`end()` after the answer. Each brought more rows to Node and broke programs that were as Node:
+
+| program | Node, rifty | told by a tick |
 |---|---|---|
-| `write(cb)` in one `AsyncLocalStorage` store, `end()` in another from `process.nextTick` | `cb` in the store of `write()` | in that of `end()` |
+| `write(cb)` in one `AsyncLocalStorage` store or outside a domain, `end()` in another from `process.nextTick` | `cb` in the context of `write()` | in that of `end()` |
 | `write('a')` without a callback or `flushHeaders()` before the connection, `end()` in the socket's `'connect'` | `tick, finish` | `finish, tick` |
 | the late write above, 5 MB or more of body: the kernel has not taken it | `ERR_STREAM_WRITE_AFTER_END` | silent |
+| the same after 256 `write()`s in chunks or 1025 with a `Content-Length` in the turn: one `writev` takes 1024 buffers | `ERR_STREAM_WRITE_AFTER_END` | silent |
+| the same, the answer ended by its connection (no length, HTTP/1.0) | `ERR_STREAM_WRITE_AFTER_END` | silent |
 
 ## Question
 
 Whether the socket's own state is worth having: the cork and its end (`_http_outgoing.js` `connectionCorkNT`), that the
 connection still writes what was sent before it, and how much the socket took at once (`net/http-client-write-accounting`:
-fetch does not tell). All three or none: with one missing a program above breaks. The `setImmediate` row is the phase in
+fetch does not tell). All or none: with one missing a program above breaks. The `setImmediate` row is the phase in
 which a local connection completes (`runtime-js/loop-phase-of-current-turn`).
