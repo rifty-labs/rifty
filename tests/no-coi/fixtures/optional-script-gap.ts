@@ -37,6 +37,15 @@ const THROWN = {
 };
 const thrower = (value: string) =>
   `const { stringify } = JSON;\nJSON.stringify = (of, ...rest) => { if (of?.lockfileVersion) throw ${value}; return stringify(of, ...rest); };`;
+/** Built-ins by which rifty knows the line's end and the gap. */
+const REPLACED = {
+  instance:
+    'Object.defineProperty(Error, Symbol.hasInstance, { configurable: true, value(error) { return this === Error && Error.isError(error); } });',
+  error: 'globalThis.Error = class extends Error {};',
+};
+/** Runs `code` as rifty's installer writes a lock: after the gap. */
+const atLock = (code: string) =>
+  `const { stringify } = JSON;\nJSON.stringify = (of, ...rest) => { if (of?.lockfileVersion) { ${code} } return stringify(of, ...rest); };`;
 /** Node and rifty: exit 0. */
 const OK = `${mark}\n`;
 
@@ -73,6 +82,13 @@ export const PACKAGES: Packages = {
       gap({ install: 'node gap.js' }, `${thrower(value)}\n${GAP}`),
     ]),
   ),
+  'blank@1.0.0': { fields: {}, files: {} },
+  // A binding the realm cannot give back, and the gap.
+  'gap-unrestorable@1.0.0': gap({
+    install: `node -e "Object.defineProperty(globalThis, '__dirname', { configurable: false }); require('./gap.js')"`,
+  }),
+  'instance-gap@1.0.0': gap({ install: 'node gap.js' }, `${atLock(REPLACED.instance)}\n${GAP}`),
+  'error-gap@1.0.0': gap({ install: 'node gap.js' }, `${atLock(REPLACED.error)}\n${GAP}`),
   'redact-gap@1.0.0': gap({ install: 'node gap.js' }, `${redact}\n${GAP}`),
   'redact-exit@1.0.0': gap({ install: 'node gap.js' }, `${redact}\nprocess.exit(1);\n`),
   // A required package whose script runs after the optional ones' `install`.
@@ -246,6 +262,26 @@ export const ROWS: readonly Row[] = [
     line: INSTALL,
   },
   {
+    name: 'npm uninstall',
+    dependencies: { ...plain, blank: '1.0.0' },
+    optionalDependencies: one,
+    line: 'npm uninstall blank --no-audit --no-fund',
+  },
+  {
+    name: 'npm install <package>',
+    dependencies: plain,
+    optionalDependencies: one,
+    line: `${INSTALL} blank`,
+  },
+  // Without the gap this binding fails the install (the fault spec).
+  {
+    name: 'a gap beside a global that cannot go back',
+    dependencies: plain,
+    optionalDependencies: { 'gap-unrestorable': '1.0.0' },
+    scripts: { postinstall: 'echo own > own' },
+    line: INSTALL,
+  },
+  {
     name: '--ignore-scripts',
     dependencies: plain,
     optionalDependencies: one,
@@ -377,6 +413,30 @@ const sleeper = (optional: string) => ({
   line: INSTALL,
   stopAt: 'asleep',
 });
+const lineOf = (kind: keyof typeof REPLACED) => ({
+  files: {
+    'a.js': `${REPLACED[kind]}\nnew (require('node:worker_threads').Worker)('./w.js', { execArgv: ['--invalid-option'] });\n`,
+  },
+  line: 'node a.js || echo after > after',
+});
+/** A program replaced what rifty asks; each beside the same in a line without npm, where main is alike. */
+export const ASKED = {
+  instance: {
+    name: 'Error[Symbol.hasInstance] replaced after the gap',
+    dependencies: plain,
+    optionalDependencies: { 'instance-gap': '1.0.0' },
+    line: `${INSTALL} || echo after > after`,
+  },
+  instanceInLine: { name: 'Error[Symbol.hasInstance] replaced, no npm', ...lineOf('instance') },
+  error: {
+    name: 'Error replaced after the gap',
+    dependencies: plain,
+    optionalDependencies: { 'error-gap': '1.0.0' },
+    line: `${INSTALL} || echo after > after`,
+  },
+  errorInLine: { name: 'Error replaced, no npm', ...lineOf('error') },
+} satisfies Record<string, Row>;
+
 const started = {
   files: {
     'run.js':

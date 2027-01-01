@@ -1,4 +1,5 @@
 import {
+  ASKED,
   DECLARED,
   ENDED,
   FAILING,
@@ -200,6 +201,38 @@ test('no-COI: in an install a program starts a gap is that script’s failure al
     .soft(rifty[passes.name]!.files['node_modules/plain/package.json'], label(passes))
     .toBeDefined();
   expect.soft(rifty[passes.name]!.end.stderr, label(passes)).toBe('');
+});
+
+// Declared (compat process.md, shared realm). Red: rifty no longer asks what a program may replace.
+// Then expect `GAP` and no `after` in all four, and drop the compat words and
+// docs/backlog/shell/line-end-known-by-replaceable-built-ins.md.
+test('no-COI: a program that replaces what rifty asks hides the line’s end or the gap', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Chromium transport');
+  test.setTimeout(300_000);
+  const { npm, rifty } = await besideNpm(page, Object.values(ASKED));
+  const label = (row: Row) =>
+    `${row.name}\n${JSON.stringify({ npm: npm[row.name], rifty: rifty[row.name] }, null, 2)}`;
+  for (const row of [ASKED.instance, ASKED.instanceInLine]) {
+    expect
+      .soft(rifty[row.name]!.end, label(row))
+      .toMatchObject({ status: 'failed', exitCode: null, error: GAP });
+    expect.soft(rifty[row.name]!.files.after, label(row)).toBe('after\n');
+  }
+  for (const row of [ASKED.error, ASKED.errorInLine]) {
+    const { end, files } = rifty[row.name]!;
+    expect
+      .soft(end, label(row))
+      .toMatchObject({ status: 'failed', exitCode: null, error: { name: 'Error' } });
+    expect.soft(end.error!.feature, label(row)).toBeUndefined();
+    expect.soft(files.after, label(row)).toBeUndefined();
+  }
+  for (const row of [ASKED.instance, ASKED.error]) {
+    expect.soft(npm[row.name]!.code, label(row)).toBe(0);
+    expect.soft(npm[row.name]!.files.after, label(row)).toBeUndefined();
+  }
 });
 
 test('no-COI: after a gap the line ends whatever the installer throws', async ({
