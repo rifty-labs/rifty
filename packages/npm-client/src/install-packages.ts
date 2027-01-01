@@ -264,10 +264,12 @@ function refusal(node: ArboristNode, policy: PackagePolicy): unknown {
   }
 }
 
-/** By npm's own rule, whoever bundles `owner` itself. */
+/** By npm's own rule, whoever bundles `owner` itself. What has a tarball of its own is not in this one. */
 const bundledIn = (owner: ArboristNode, node = owner): readonly ArboristNode[] =>
   [...node.children.values()].flatMap((child) =>
-    child.getBundler(new Set([owner])) === owner ? [child, ...bundledIn(owner, child)] : [],
+    !child.resolved && child.getBundler(new Set([owner])) === owner
+      ? [child, ...bundledIn(owner, child)]
+      : [],
   );
 
 const scriptsOf = (node: ArboristNode) =>

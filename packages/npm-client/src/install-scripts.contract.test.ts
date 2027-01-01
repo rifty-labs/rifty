@@ -107,6 +107,18 @@ const packages: Readonly<Record<string, Published>> = {
       }),
     },
   },
+  // What its bundled package needs lies beside it, as `npm pack` leaves it.
+  pair: {
+    manifest: { bundleDependencies: ['lead'] },
+    files: {
+      'node_modules/lead/package.json': JSON.stringify({
+        ...{ name: 'lead', version: '1.0.0', dependencies: { mate: '1.0.0' } },
+      }),
+      'node_modules/mate/package.json': JSON.stringify({
+        ...{ name: 'mate', version: '1.0.0', scripts: { install: 'mate in' } },
+      }),
+    },
+  },
   // One it names has an empty command, one it does not name a real one: npm runs neither.
   quiet: {
     manifest: { bundleDependencies: ['hushed'] },
@@ -601,6 +613,10 @@ describe('install scripts of packages', () => {
     );
     await nested.run();
     expect(nested.ran).toEqual(['nester/node_modules/mid/node_modules/deep preinstall no bins']);
+    const beside = await project({ dependencies: { pair: '1.0.0' } });
+    await expect(beside.run({ scripts: undefined })).rejects.toThrow(
+      'lifecycle.install (mate@1.0.0, bundled in pair@1.0.0, has an install script',
+    );
     const maybe = await project({ optionalDependencies: { carrier: '1.0.0' } });
     await maybe.run({ scripts: undefined });
     expect(await maybe.list(`${CWD}/node_modules`)).toEqual([]);
