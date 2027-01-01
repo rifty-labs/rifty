@@ -37,8 +37,8 @@ come before the verb ends: in practice a large tree.
 | `git rm -r big` | no file removed | all removed and staged |
 | `git commit -a` | no commit, the index as it was | the same; the objects are written |
 
-In a pipeline the key goes to the programs alone, and a command beside them does not hear it:
-`sleep 3 | node h.cjs` waits for the `sleep`, `(sleep 1.5; echo next) | git commit -q -F - | node h.cjs` commits.
+While a hook runs the key does end git (`inGroup`, `foreground-sh.ts`): the hook ends, git makes no
+commit and sends nothing.
 
 Trap: `stash`, `checkout` and `mv` print `fatal: This operation was aborted` when their filesystem
 starts to refuse; git prints nothing.

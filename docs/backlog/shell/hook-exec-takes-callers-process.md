@@ -29,5 +29,5 @@ from then on. The review of PR #2247 (B43) named one path for `spawn('git', …)
 from git's context but keeps `process.replace`, so the hook's bash takes git's process as its own. Here git is
 not alone on its line, and the reading is the same.
 
-A33's change (a command of the shell dies of its foreground signal) reads these rows the same: no
+A33's rule (git dies of the signal the line's foreground gave its hook) leaves these rows as they are: no
 foreground signal is involved.

@@ -64,6 +64,7 @@ The setting protects rifty's install (compat, npm commands beside rifty's instal
 
 Without COI the rule "Ctrl-C ends npx itself" stands twice, in `commands/npx.ts` and in the `execBin` of
 `no-coi-project-command.ts`: the second goes with the work on Stop's exit status there (task B13). Both take
-the signal of `timeout -p 1 npx <bin>` for Ctrl-C: 130, npm 143.
+the signal of `timeout -p 1 npx <bin>` for Ctrl-C: 130, npm 143. In the terminal local `npx` ends by the signal its
+program got, 143 there (PR #2304); not measured again without COI.
 
 No match for the signal case in backlog titles, code links, traps or declined concepts.

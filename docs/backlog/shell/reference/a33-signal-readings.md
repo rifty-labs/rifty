@@ -65,3 +65,21 @@ pre-merge-commit bash-exec h0 direct live: 3/3 exit=SIGINT sh-exit=SIGINT log:ot
 pre-merge-commit bash-exec h0 direct rifty: 3/3 exit=0 sh-exit=0 log:Merge branch 'side' HOOK-NOT-RUN
 pre-merge-commit bash-exec h0 term rifty: 3/3 st=0 sh-exit=0 log:Merge branch 'side' HOOK-NOT-RUN
 ```
+
+## A bash under a line (2027-01-01)
+
+SIGINT to the group at `UP`, main 77e867be0e, `term`. `EXIT`: `trap 'echo bye >&2; rm -f lk' EXIT; touch lk; node h.cjs`;
+`goes on`: `node h.cjs; echo rest:$? >&2`. `file`: `bash ./x; echo st=$?`, `hook`: a `pre-commit` of `git commit -q -m next; echo st=$?`.
+
+```
+bash file EXIT h0       live: UP bye st=0    lk removed   rifty: UP, 130   lk stays
+bash file EXIT hdef     live: UP bye, SIGINT lk removed   rifty: UP, 130   lk stays
+bash file goes on h0    live: UP rest:0 st=0              rifty: UP, 130
+bash file goes on hdef  live: UP, SIGINT                  rifty: UP, 130
+bash hook EXIT h0       live: UP bye, SIGINT lk removed   rifty: UP, 130   lk stays
+bash hook EXIT hdef     live: UP bye, SIGINT lk removed   rifty: UP, 130   lk stays
+bash hook goes on h0    live: UP rest:0, SIGINT           rifty: UP, 130
+bash hook goes on hdef  live: UP, SIGINT                  rifty: UP, 130
+```
+
+The same eight with `sh` (dash 0.5.12): `UP`, SIGINT, no trap, `lk` stays, in both.
