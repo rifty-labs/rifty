@@ -7,15 +7,17 @@
  * 26.04: coreutils 9.7 / uutils 0.10 — traps shell-oracle-local-reds).
  *
  * Re-record: `RIFTY_RECORD_GNU=1` records the rows whose tools are the versions below and keeps the
- * rest as recorded. Bash/coreutils rows: CI's userland with bash 5.3.9 (glibc <= 2.39) as its bash:
+ * rest as recorded; a row kept from another version than below is dropped. Bash/coreutils rows: CI's
+ * userland with bash 5.3.9 (glibc <= 2.39) as its bash:
  *   docker run --rm --network none --user "$(id -u):$(id -g)" -e RIFTY_RECORD_GNU=1 -e HOME=/tmp \
  *     -v "$PWD:$PWD" -w "$PWD" -v "$(dirname "$(dirname "$(command -v node)")"):/node:ro" \
  *     -v /path/to/bash-5.3.9:/usr/bin/bash:ro ubuntu:24.04 \
  *     /node/bin/node node_modules/vitest/vitest.mjs run packages/shell/tests/<file> -t '^(?!git |.* git )'
- * git rows: the same `vitest run` with `RIFTY_RECORD_GNU=1` on a host with bash 5.3.9 and git 2.53.0.
+ * git rows: the same `vitest run` without `-t`, on a host with bash 5.3.9 and git 2.53.0.
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { afterAll, expect } from 'vitest';
 
 const COREUTILS = [
@@ -74,7 +76,11 @@ export interface GnuReference<Row> {
   readonly named: string;
 }
 
-export function gnuRecorded<Row>(fixture: string): GnuReference<Row> {
+/** `stable`: the part of a row the tools answer the same on every run (default: all of it). */
+export function gnuRecorded<Row>(
+  fixture: string,
+  stable: (row: Row) => unknown = (row) => row,
+): GnuReference<Row> {
   const file = new URL(`../fixtures/${fixture}/linux.json`, import.meta.url);
   const host = new Map<string, string>();
   const hostVersion = (tool: string): string => {
@@ -82,7 +88,12 @@ export function gnuRecorded<Row>(fixture: string): GnuReference<Row> {
     return host.get(tool)!;
   };
   const recording = JSON.parse(readFileSync(file, 'utf8')) as Recording<Row>;
-  const rows: Record<string, Row> = { ...recording.rows };
+  // Recording: a row taken from another version never stays under the new versions.
+  const rows: Record<string, Row> = Object.fromEntries(
+    Object.entries(recording.rows).filter(([key]) =>
+      toolsOf(key).every((tool) => recording.recorded[tool] === VERSIONS[tool]),
+    ),
+  );
   const recordingMode = process.env.RIFTY_RECORD_GNU === '1';
   if (recordingMode) {
     afterAll(() => {
@@ -95,7 +106,11 @@ export function gnuRecorded<Row>(fixture: string): GnuReference<Row> {
     const tools = toolsOf(command);
     if (recordingMode) {
       // Another version never records: the row keeps what it had.
-      if (tools.every((tool) => hostVersion(tool) === VERSIONS[tool])) rows[key] = live();
+      if (tools.every((tool) => hostVersion(tool) === VERSIONS[tool])) {
+        const got = live();
+        const had = rows[key];
+        if (had === undefined || !isDeepStrictEqual(stable(got), stable(had))) rows[key] = got;
+      }
       if (rows[key] === undefined) throw new Error(`${key}: no host of the recorded versions yet`);
       return rows[key];
     }
@@ -103,7 +118,7 @@ export function gnuRecorded<Row>(fixture: string): GnuReference<Row> {
     if (recorded === undefined) throw new Error(`${key}: not recorded in ${file.pathname}`);
     if (!tools.every((tool) => hostVersion(tool) === recording.recorded[tool])) return recorded;
     const got = live();
-    expect(got, `live row equals the recording: ${key}`).toEqual(recorded);
+    expect(stable(got), `live row equals the recording: ${key}`).toEqual(stable(recorded));
     return got;
   };
   const named = recordingMode ? VERSIONS : recording.recorded;
