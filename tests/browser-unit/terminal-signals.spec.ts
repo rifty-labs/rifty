@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { type Page, expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
+import { REPLACED, replacedOnNode } from '../fixtures/exec-under-group-signal.ts';
 import { outsideOrigin } from '../outside-origin.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import {
@@ -814,3 +815,19 @@ for (const npm of ['rifty’s', 'the original'] as const)
       await closeOwner(page);
     }
   });
+
+test('declared: after `exec` the parent sees the key, not the status of the program', async ({
+  page,
+}) => {
+  const node = await replacedOnNode(['node', 'replaced.cjs'], true);
+  expect(lines(node)).toEqual(['child RD', 'sh ended 4 null']);
+  await boot(page, 'terminal-signals-exec');
+  try {
+    await writeOwnerFile(page, '/scratch/replaced.cjs', REPLACED);
+    const run = await execLineKeys(page, 'node replaced.cjs', [{ after: 'child RD', key: CTRL_C }]);
+    // parity: none (declared, compat process.md): Node ends it with 4
+    expect(lines(run.out)).toEqual(['^C', 'child RD', 'sh ended null SIGINT']);
+  } finally {
+    await closeOwner(page);
+  }
+});
