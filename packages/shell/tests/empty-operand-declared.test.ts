@@ -1,7 +1,7 @@
 /**
  * The empty operand names nothing (path_resolution(7): `ENOENT`), in every shell command and
  * construct that takes a path: each cell against GNU bash 5.3.9 / coreutils 9.4 / grep 3.11 /
- * findutils 4.9.0 / git 2.53.0 as recorded (`fixtures/empty-operand/linux.json`; live where the
+ * findutils 4.9.0 / git 2.53.0 (`sh -c`: dash 0.5.12) as recorded (`fixtures/empty-operand/linux.json`; live where the
  * row's tools are those versions, `_gnu-recorded.ts`; bash in a temp dir, `LC_ALL=C`): exit status,
  * stdout, stderr, the tree after.
  * GNU's own per-command answers stay theirs (`rm -f ""` 0, `wc` its zero-length check, `cd ""`

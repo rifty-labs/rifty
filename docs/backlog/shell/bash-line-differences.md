@@ -23,7 +23,7 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   `differs-spaced-subscript`.
 - **`cd` reads no `CDPATH`** (`bash-program.md`): `sh -c 'CDPATH=sub; cd ""'` goes to `sub` in dash 0.5.12
   and stays put in rifty; bash 5.3 refuses `""` either way (`null directory`), as rifty.
-- **`cd -P ""` in `sh`** (`-LP` too): `can't cd to `, 2; dash 0.5.12 stays, 0, with a physical `PWD`, and sets `OLDPWD`.
+- **`cd -P ""` in `sh`** (`-LP`, `HOME=; cd -P` too): `can't cd to `, 2; dash 0.5.12 stays, 0, with a physical `PWD`, and sets `OLDPWD`.
 - **A syntax error in `eval`'s or `.`'s text**: none of its lines run; bash runs those before it.
 - **`. file x`** gives the file's `$1`… back after it, also where the file did `set -- …` (bash keeps
   the file's then).

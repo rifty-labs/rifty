@@ -1,5 +1,5 @@
 /**
- * Reference rows of real bash/coreutils/grep/findutils/git, recorded with their versions
+ * Reference rows of real bash/dash/coreutils/grep/findutils/git, recorded with their versions
  * (`fixtures/<name>/linux.json`): the version the project names (bash 5.3.9, ADR-0093; git 2.53,
  * compat/git.md), else CI's (ubuntu-24.04 runner image 20261129.29: coreutils 9.4, findutils 4.9.0,
  * grep 3.11, dash 0.5.12). A row runs live where every tool it names prints the recorded version, and then
