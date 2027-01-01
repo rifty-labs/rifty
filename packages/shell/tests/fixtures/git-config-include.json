@@ -2255,6 +2255,40 @@
     ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[includeIf \"onbranch:work/**\"]\n\tpath = work\n",
     ".git/work": "[user]\n\tname = Work\n\temail = work@example.com\n"
    }
+  },
+  "status and branch -vv name an upstream a file [include] names": {
+   "said": [
+    {
+     "line": [
+      "status",
+      "-sb"
+     ],
+     "code": 0,
+     "out": "## main\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "status"
+     ],
+     "code": 0,
+     "out": "On branch main\nnothing to commit, working tree clean\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "branch",
+      "-vv"
+     ],
+     "code": 0,
+     "out": "* main ca10d3c one\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[remote \"origin\"]\n\turl = /nowhere\n[include]\n\tpath = extra\n",
+    ".git/extra": "[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n"
+   }
   }
  }
 }

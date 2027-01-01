@@ -24,8 +24,6 @@ code: [packages/shell/src/commands/_git-status.ts]
 - A file replaced by a link: git ` T a`, `typechange:`, rifty ` M a`, `modified:`. Where the file held just the link's
   target (`printf target > f`, `ln -s target f`), rifty shows nothing, and `git add -A` leaves it; `git diff` lists it.
 - `status --long -z`: git refuses with 128, rifty prints the long text.
-- A branch whose upstream stands in a file `.git/config` includes: git names the upstream, rifty says
-  nothing of it (`git branch -vv` refuses).
 - An upstream git itself does not write, a short `branch.x.merge` (`dev`): rifty says gone. A local upstream
   `up` beside `refs/remotes/up/HEAD`: git `up`, rifty `heads/up` (`git branch -vv` is right there).
 - `fetch = ^refs/heads/x` beside an exact `+refs/heads/x:…`: git names no upstream, rifty does.

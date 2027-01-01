@@ -256,3 +256,16 @@ it.each([
   });
   expect(rifty).toEqual(git);
 });
+
+it('status and branch -vv name an upstream a file [include] names', async () => {
+  const { git, rifty } = await both({
+    setup: (r) =>
+      r
+        .git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+        .git('config', 'remote.origin.url', '/nowhere')
+        .git('config', 'include.path', 'extra'),
+    files: { '.git/extra': '[branch "main"]\n\tremote = origin\n\tmerge = refs/heads/main\n' },
+    lines: [['status', '-sb'], ['status'], ['branch', '-vv']],
+  });
+  expect(rifty).toEqual(git);
+});
