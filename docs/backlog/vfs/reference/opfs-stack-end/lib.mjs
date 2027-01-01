@@ -1,4 +1,4 @@
-// What the stands of `opfs-stack-end-loses-writes.md` share. TREE=<a checkout> runs them on its sources; default: this one.
+// What the stands of `docs/backlog/vfs/opfs-drain-enqueue-out-of-stack-never-settles.md` share. TREE=<a checkout> runs them on its sources; default: this one.
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 

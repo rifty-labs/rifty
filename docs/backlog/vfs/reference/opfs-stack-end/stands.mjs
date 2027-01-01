@@ -1,9 +1,13 @@
-// A sync fs call at each of 61 heights × 17 one-slot steps (1 037) above the end of the stack, a fresh store each, in three states:
+// A sync fs call near the end of the stack, 1 037 trials: 61 heights × 17 one-slot steps, a fresh store each. Trials, not distances: a frame may
+// be shorter than 17 slots, and steps of two heights then meet. In three states:
 //   ordinary: an idle drain, the realm's own clock;
 //   stuck-files: per-file, sixteen writes hold every lane, all past their report bound;
 //   stuck-replica: the batch in flight is past its bound.
 // node --no-warnings --experimental-transform-types stands.mjs <state>                      all cases, a process each, and the sums
 // node --no-warnings --experimental-transform-types stands.mjs <state> <layout> <calls> <n>  some calls, in this order, after n runs of each
+// `n` runs at the bottom of the stack come first, 1 and 200; the trials themselves go on warming the code.
+// silent: a change in memory, not on the disk, in no failure of flush(); before: of those, the drain was not asked; returned: of those, the call
+// threw nothing; waits: flush() does not answer.
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
@@ -62,11 +66,17 @@ async function make(store) {
   return { ...subject, free };
 }
 
-/** The real clock of an idle drain: a flush that answers does in some turns; one that does not gets a tenth of a second too. */
+/** The real clock of an idle drain: a flush that answers does in some turns; one that does not gets a tenth of a second too.
+ * By turns, not by a timer: one that ran out of stack inside Node may leave its timers dead. */
 const settled = async (fs) => {
   const report = await answer(fs.flush());
   if (report || state !== 'ordinary') return report;
-  return Promise.race([fs.flush(), new Promise((resolve) => setTimeout(resolve, 100))]);
+  let late;
+  fs.flush().then((given) => {
+    late = given;
+  });
+  for (const end = performance.now() + 100; performance.now() < end && !late; ) await turns(1);
+  return late;
 };
 
 async function cases() {
@@ -93,7 +103,15 @@ async function cases() {
       await free();
       await answer(fs.flush());
     }
-    const count = { threw: 0, waits: 0, silent: 0, before: 0, waitsStuck: 0, silentStuck: 0 };
+    const count = {
+      threw: 0,
+      waits: 0,
+      silent: 0,
+      before: 0,
+      returned: 0,
+      waitsStuck: 0,
+      silentStuck: 0,
+    };
     for (let height = 1; height < 62; height += 1)
       for (const slots of SLOTS) {
         const subject = await make(store);
@@ -116,6 +134,7 @@ async function cases() {
         else if ((await unnamed(subject, report)).length > 0) {
           count.silent += 1;
           if (!offered) count.before += 1;
+          if (error === undefined) count.returned += 1;
         }
       }
     console.log(JSON.stringify({ state, layout, name, warm: Number(warm), ...count, uncaught }));

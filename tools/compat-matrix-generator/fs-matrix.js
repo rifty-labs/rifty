@@ -207,9 +207,9 @@ export const fsMatrix = {
       "Checked, then dropped: the call answers before the bytes are durable (Node: after `fsync`); a store nothing persists has nothing to wait for. A stream's `flush` calls `fsync` (row above). Owner: `backlog/runtime-js/fs-write-file-flush-ignored`",
     ],
     [
-      'A program that goes on writing after a `RangeError` at the end of its stack, in the realm that owns an OPFS store (by the code: the SDK without isolation)',
+      'A sync call near the end of the stack, in the realm that owns an OPFS store (by the code: the SDK without isolation)',
       '⚠️',
-      'It may lose a change silently, or stop the saving: a sync call that ran out of stack can leave its change in memory and not on the disk while `flush()` reports 0 failures, or nothing after it is saved until the storage is opened again. `backlog/vfs/opfs-drain-enqueue-out-of-stack-never-settles`',
+      'May lose its change silently, or stop the saving: whether it throws `RangeError` or returns, its change can be in memory and not on the disk while `flush()` reports 0 failures, or nothing after it is saved until the storage is opened again. `backlog/vfs/opfs-drain-enqueue-out-of-stack-never-settles`',
     ],
     [
       'fd write cost per host',
