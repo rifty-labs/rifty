@@ -1,0 +1,1 @@
+- Docs: compat says that `npm install` may remove a bundled package whose `package.json` was changed on disk, where npm keeps it (`docs/backlog/npm-client/edited-bundled-package-erased.md`).
