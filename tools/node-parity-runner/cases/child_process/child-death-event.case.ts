@@ -1,0 +1,109 @@
+/**
+ * A child killed by a signal dies now; its parent hears it later, as Node's SIGCHLD read by a later
+ * poll (ADR-0749). Until its `'exit'` the pid is a zombie: `kill` answers as for a live one. Its
+ * `'exit'` comes after any microtask and `nextTick` chain of the sender (by construction in Node)
+ * and after a few `setImmediate` turns; a 50 ms timer, a helper's start, come after it.
+ * Lines only Node's real time orders (timers 0/1 ms, chains of thousands of turns) stay out.
+ */
+import type { ParityCase } from '../../src/types.ts';
+
+export default {
+  cwd: '/project',
+  stdin: [],
+  drainCapMs: 10_000,
+  setup: {
+    files: {
+      'project/kid.js': `process.stdout.write('up'); setInterval(() => {}, 1000);`,
+      'project/helper.js': `process.stdout.write('helped');`,
+    },
+  },
+  code: `
+    const { spawn } = require('node:child_process');
+    const probe = (send) => { try { return send(); } catch (error) { return error.code; } };
+    const imm = (n) => new Promise((resolve) => {
+      const step = (left) => (left === 0 ? resolve() : setImmediate(() => step(left - 1)));
+      step(n);
+    });
+    const tick = (n) => new Promise((resolve) => {
+      const step = (left) => (left === 0 ? resolve() : process.nextTick(() => step(left - 1)));
+      step(n);
+    });
+    const micro = async (n) => { for (let i = 0; i < n; i++) await null; };
+    const start = (file) => new Promise((resolve) => {
+      const child = spawn('node', [file]);
+      child.stdout.once('data', () => resolve(child));
+    });
+    const ends = (child) => new Promise((resolve) => child.on('close', resolve));
+
+    // (a) A zombie until its 'exit': kill answers, in the same turn and after it.
+    const zombie = async () => {
+      const child = await start('kid.js');
+      const said = [];
+      const closed = ends(child);
+      child.on('exit', (code, signal) =>
+        said.push('exit ' + code + ' ' + signal, 'in exit ' + probe(() => process.kill(child.pid, 0))));
+      said.push('kill ' + process.kill(child.pid));
+      said.push('probe ' + probe(() => process.kill(child.pid, 0)));
+      said.push('again ' + probe(() => process.kill(child.pid)));
+      said.push('codes ' + child.exitCode + ' ' + child.signalCode);
+      await null;
+      said.push('await ' + probe(() => process.kill(child.pid, 0)));
+      await tick(1);
+      said.push('tick ' + probe(() => process.kill(child.pid, 0)));
+      await imm(1);
+      said.push('immediate ' + probe(() => process.kill(child.pid, 0)));
+      await closed;
+      said.push('closed ' + probe(() => process.kill(child.pid, 0)));
+      console.log('zombie:', said.join('; '));
+    };
+
+    // (b) Where its 'exit' lands among the sender's own work.
+    const order = async (file, label, work) => {
+      const child = await start(file);
+      const said = [];
+      let flag = false;
+      const closed = ends(child);
+      // A signal forwarded to a zombie may be the one it dies of: only the code is Node's.
+      child.on('exit', (code, signal) => said.push('exit ' + code + ' ' + (signal !== null) + ' flag ' + flag));
+      child.kill();
+      await work(child, said, () => { flag = true; });
+      await closed;
+      console.log(label + ':', said.join('; '));
+    };
+    const chain = (run, n) => async (child, said, setFlag) => {
+      await run(n);
+      setFlag();
+      said.push('chain ' + n);
+    };
+
+    (async () => {
+      await zombie();
+      await order('kid.js', 'micro1000', chain(micro, 1000));
+      await order('kid.js', 'tick1000', chain(tick, 1000));
+      // flag-imm4: a supervisor's flag set after 4 turns is up by the child's 'exit'.
+      await order('kid.js', 'flag-imm4', chain(imm, 4));
+      await order('kid.js', 'imm1', chain(imm, 1));
+      // forward-imm3: a signal forwarded by pid after 3 turns reaches a zombie: true.
+      await order('kid.js', 'forward-imm3', async (child, said) => {
+        await imm(3);
+        said.push('forward ' + probe(() => process.kill(child.pid, 'SIGINT')));
+      });
+      // reject-imm4: a rejection after 4 turns lands ahead of the child's 'exit'.
+      await order('kid.js', 'reject-imm4', async (child, said) => {
+        const failed = imm(4).then(() => { throw new Error('x'); });
+        await failed.catch((error) => said.push('rejected ' + error.message));
+      });
+      // timer50: the child's 'exit' comes before a 50 ms timer.
+      await order('kid.js', 'timer50', async (child, said) => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        said.push('timer50');
+      });
+      // clean: a helper the parent starts and waits for ends after the child's 'exit'.
+      await order('kid.js', 'clean', async (child, said) => {
+        const helper = spawn('node', ['helper.js']);
+        await ends(helper);
+        said.push('helper closed');
+      });
+    })();
+  `,
+} satisfies ParityCase;
