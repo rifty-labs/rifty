@@ -1,0 +1,378 @@
+/**
+ * `[[ … ]]` and `OSTYPE` against bash 5.3.9, recorded (`fixtures/bash/conditionals/linux.json`, live
+ * where the host's bash is that version: `_gnu-recorded.ts`). Each row runs three ways: typed at the
+ * terminal, `bash -c`, a bash file. Refused and declared rows are pinned both ways: a fix reds them.
+ */
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { describe, expect, it } from 'vitest';
+import { Shell } from '../src/index.ts';
+import { gnuRecorded } from './_gnu-recorded.ts';
+
+interface Row {
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly status: number | null;
+}
+type Mode = 'line' | 'bash' | 'file';
+const MODES: readonly Mode[] = ['line', 'bash', 'file'];
+const ENV = { PATH: '/usr/bin:/bin', HOME: '/home/web', LC_ALL: 'C' };
+const UTF8 = { LC_ALL: 'C.UTF-8' };
+
+const reference = gnuRecorded<Row>('bash/conditionals');
+
+/** bash's answer to `line` run as `bash -c` or as the file `s.sh`, in a directory holding `file`. */
+function bash(line: string, mode: Mode, env: Record<string, string>): Row {
+  const cwd = mkdtempSync(join(tmpdir(), 'bash-conditionals-'));
+  try {
+    writeFileSync(join(cwd, 'file'), '');
+    if (mode === 'file') writeFileSync(join(cwd, 's.sh'), line);
+    const args = mode === 'file' ? ['s.sh'] : ['-c', line];
+    const r = spawnSync('bash', args, {
+      argv0: 'bash',
+      cwd,
+      env: { ...ENV, ...env },
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    return { stdout: r.stdout, stderr: r.stderr, status: r.status };
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+const context = (mode: Mode, env: Record<string, string>): string =>
+  [mode === 'file' ? 'file' : '', ...Object.entries(env).map(([k, v]) => `${k}=${v}`)]
+    .filter(Boolean)
+    .join(' ');
+const answer = (line: string, mode: Mode, env: Record<string, string> = {}): Row =>
+  reference.row(line, () => bash(line, mode === 'line' ? 'bash' : mode, env), context(mode, env));
+
+type Thrown = { readonly name: string; readonly feature?: string; readonly message?: string };
+type Rifty = Row | { readonly thrown: Thrown };
+async function rifty(line: string, mode: Mode, env: Record<string, string> = {}): Promise<Rifty> {
+  const fileSystem = new MemoryFsSync();
+  fileSystem.loadFixture({ '/work/file': '', ...(mode === 'file' ? { '/work/s.sh': line } : {}) });
+  const sh = new Shell({ cwd: '/work', fileSystem, env: { ...ENV, ...env } });
+  const typed =
+    mode === 'line'
+      ? line
+      : mode === 'file'
+        ? 'bash s.sh'
+        : `bash -c '${line.replaceAll("'", "'\\''")}'`;
+  try {
+    const { stdout, stderr, exitCode } = await sh.run(typed);
+    return { stdout, stderr, status: exitCode };
+  } catch (error) {
+    const { name, feature, message } = error as Thrown;
+    return { thrown: { name, feature, message } };
+  }
+}
+
+/** As bash: the same answer; at the terminal a syntax error is thrown, in bash's words. */
+function same(got: Rifty, bash: Row, mode: Mode): void {
+  if (!('thrown' in got)) return void expect(plain(got, mode)).toEqual(plain(bash, mode));
+  expect([mode, got.thrown.name, bash.status]).toEqual(['line', 'SyntaxError', 2]);
+  expect(bash.stderr).toContain(got.thrown.message!.replace(/^shell: /u, ''));
+}
+
+/** A terminal names no line: `bash: x` for `bash -c`'s `bash: line 1: x` (fixture's plainStderr). */
+const plain = (row: Row, mode: Mode): Row =>
+  mode === 'line'
+    ? { ...row, stderr: row.stderr.replace(/^bash: (?:-c: )?(?:line \d+: )?/gmu, '') }
+    : row;
+
+const AS_BASH = [
+  // Operators, grouping, short circuit
+  '[[ -d . ]] && echo d',
+  '[[ -f file ]] && echo f; [[ -e nope ]]; echo $?',
+  '[[ -n x ]]; echo $?; [[ -z x ]]; echo $?; [[ -n "" ]]; echo $?',
+  '[[ x ]]; echo $?; [[ "" ]]; echo $?',
+  'x=; [[ $x ]]; echo $?; [[ -z $x ]]; echo $?',
+  'x="a b"; [[ $x == "a b" ]] && echo eq',
+  'x="a b"; [[ -n $x ]] && echo nosplit',
+  '[[ a < b ]] && echo lt; [[ b > a ]] && echo gt; [[ B < a ]] && echo Blt',
+  '[[ 10 -lt 9 ]]; echo $?; [[ 10 < 9 ]]; echo $?',
+  '[[ 1+1 -eq 2 ]] && echo arith',
+  'x=3; [[ x -eq 3 ]] && echo name; [[ $x*2 -eq 6 ]] && echo mul',
+  '[[ 010 -eq 8 ]] && echo octal; [[ 0x10 -eq 16 ]] && echo hex',
+  '[[ abc -eq 0 ]]; echo $?',
+  '[[ 1/0 -eq 1 ]]; echo $?',
+  '[[ ! -e nope ]] && echo notexists',
+  '[[ ! ! -d . ]] && echo dbl',
+  '[[ -d . && -f file ]] && echo both',
+  '[[ -d nope || -f file ]] && echo either',
+  '[[ -d nope || -f nope && -d . ]]; echo $?',
+  '[[ ( -d nope || -f file ) && -d . ]]; echo $?',
+  '[[ ! ( -d nope ) ]]; echo $?',
+  '[[ ! -d nope && -d . ]]; echo $?',
+  '[[ x && $(echo side >&2) ]]; echo $?',
+  '[[ "" && $(echo side >&2) ]]; echo $?',
+  '[[ x || $(echo side >&2) ]]; echo $?',
+  '[[ -o errexit ]]; echo $?; set -e; [[ -o errexit ]]; echo $?',
+  '[[ -o nounset ]]; echo $?; [[ -o pipefail ]]; echo $?; [[ -o braceexpand ]]; echo $?',
+  '[[ -o nosuch ]]; echo $?',
+  '[[ -o monitor ]]; echo $?; [[ -o emacs ]]; echo $?; [[ -o posix ]]; echo $?',
+  '[[ -o history ]]; echo $?; [[ -o privileged ]]; echo $?; [[ -o hashall ]]; echo $?',
+  'set -f; [[ -o noglob ]]; echo $?; set -a; [[ -o allexport ]]; echo $?',
+  '[[ -v HOME ]] && echo home; [[ -v NOPE ]]; echo $?',
+  'x=; [[ -v x ]] && echo set-empty',
+  'unset x; [[ -v x ]]; echo $?',
+  'x=1; [[ -v x ]] && [[ ! -v y ]] && echo vv',
+  '[[ -v 1 ]]; echo $?; set -- a; [[ -v 1 ]]; echo $?',
+  '[[ -v 0 ]]; echo $?; [[ -v 1a ]]; echo $?; [[ -v a- ]]; echo $?; [[ -v "" ]]; echo $?',
+  '[[ -v @ ]]; echo $?; [[ -v "#" ]]; echo $?; set -- a; [[ -v "*" ]]; echo $?',
+  '[[ -v "?" ]]; echo $?; [[ -v - ]]; echo $?',
+  'p=OSTYPE; [[ -v $p ]]; echo $?; p=HOME; [[ -v "$p" ]]; echo $?',
+  '[[ -t 0 ]]; echo $?; [[ -t 1 ]]; echo $?',
+  '[[ -s file ]]; echo $?; echo x > g; [[ -s g ]]; echo $?',
+  '[[ file -nt nope ]]; echo $?; [[ nope -ot file ]]; echo $?',
+  '[[ file -ef file ]]; echo $?; [[ file -ef . ]]; echo $?',
+  '[[ -r file && -w file ]] && echo rw',
+  '[[ -x file ]]; echo $?',
+  '[[ -h file ]]; echo $?; [[ -L file ]]; echo $?',
+  '[[ -a file ]] && echo a',
+  '[[ -e /dev/null ]]; echo $?; [[ -c /dev/null ]]; echo $?',
+  // -R: nothing here is a nameref (declare -n and local -n are refused); -N on no file
+  '[[ -R x ]]; echo $?; x=1; [[ -R x ]]; echo $?; [[ -R "" ]]; echo $?',
+  'test -R x; echo $?; [ -R HOME ]; echo $?',
+  '[[ -N nope ]]; echo $?; test -N nope; echo $?',
+  // As a command among others
+  'if [[ -d . ]]; then echo yes; else echo no; fi',
+  'while [[ $i != xxx ]]; do i+=x; done; echo $i',
+  'until [[ ${#i} -ge 3 ]]; do i+=y; done; echo $i',
+  'f() { [[ $1 == a ]]; }; f a && echo A; f b || echo B',
+  '[[ -d . ]] | { read -r x; echo "[$x]"; }; echo $?',
+  '[[ -d . ]] > out; echo $?; read -r x < out; echo "[$x]"',
+  '! [[ -d . ]]; echo $?',
+  '[[ -d . ]]&&echo tight',
+  '[[ -d .\n]] && echo nl',
+  '[[\n-d .\n]] && echo nl2',
+  '[[ -d . &&\n-f file ]] && echo cont',
+  'x=[[; echo $x',
+  'echo [[ x ]]',
+  'echo [[; echo "[["',
+  '[[ -d . ]] && { echo grp; }',
+  '( [[ -d . ]] && echo sub )',
+  'x=$( [[ -d . ]] && echo inside ); echo $x',
+  'case x in x) [[ -d . ]] && echo incase;; esac',
+  'for i in 1 2; do [[ $i == 2 ]] && echo two; done',
+  'eval "[[ -d . ]]" && echo ev',
+  'if [[ -d . ]] then echo x; fi',
+  '[[ -d . ]] ; [[ -f nope ]] ; echo $?',
+  // Operands as bash expands them
+  '[[ $undefined == "" ]] && echo empty',
+  '[[ ~ == $HOME ]] && echo tilde',
+  '[[ ~/x == $HOME/x ]] && echo tildepath',
+  'x=*; [[ $x == "*" ]] && echo star',
+  '[[ * == "*" ]] && echo noglob',
+  ': > a.js; [[ -f *.js ]]; echo $?',
+  '[[ $(echo a b) == "a b" ]] && echo sub',
+  '[[ `echo x` == x ]] && echo bq',
+  '[[ $((1+1)) == 2 ]] && echo ar',
+  '[[ {a,b} == "{a,b}" ]] && echo nobrace',
+  'a=1; [[ $a -eq 1 ]] && [[ $a == 1 ]] && echo twice',
+  '[[ 2 -gt 1 ]] && [[ 1 -ge 1 ]] && [[ 1 -le 1 ]] && [[ 1 -ne 2 ]] && echo numops',
+  '[[ -5 -lt 3 ]] && echo neg',
+  '[[ " 3 " -eq 3 ]] && echo spaced',
+  '[[ 9223372036854775807 -gt 0 ]] && echo big',
+  'x=yes; [[ $x = y* ]] && echo single-eq',
+  '[[ a != b ]] && echo ne',
+  '[[ -z "$(true)" ]] && echo emptysub',
+  'IFS=:; x="a:b"; [[ $x == a:b ]] && echo ifs',
+  '[[ "$*" == "" ]] && echo star-empty',
+  'set -- a "b c"; [[ $@ == "a b c" ]] && echo at; [[ $* == "a b c" ]] && echo st',
+  'set -- a b; [[ $# -eq 2 ]] && echo two',
+  '[[ -n $1 ]]; echo $?',
+  // Patterns: globs, classes, quoting, extended globs
+  '[[ abc == a* ]] && echo 1; [[ abc == a? ]]; echo $?',
+  '[[ abc == "a*" ]]; echo $?; [[ "a*" == "a*" ]] && echo lit',
+  'p="a*"; [[ abc == $p ]] && echo glob; [[ abc == "$p" ]]; echo $?',
+  "[[ abc == 'a'* ]] && echo q1; [[ abc == a'*' ]]; echo $?",
+  '[[ ab == [!x]b ]] && echo neg; [[ ab == [^x]b ]] && echo neg2',
+  '[[ "a]" == a] ]] && echo br',
+  '[[ a == [ ]]; echo $?',
+  '[[ "a\\b" == a\\\\b ]] && echo bs',
+  'b="a\\\\b"; [[ "a\\b" == $b ]]; echo $?',
+  '[[ a.b == a\\.b ]] && echo esc',
+  '[[ abcbcd == a+(b|c)@(d|e) ]] && echo ext1',
+  '[[ abc != !(a*) ]] && echo ext2',
+  '[[ foobar == @(bar|foo)?(x)*(ba|r) ]] && echo ext3',
+  '[[ x == !(y) ]] && echo ext4; [[ y == !(y) ]]; echo $?',
+  '[[ "" == *(a) ]] && echo ext5',
+  '[[ aaa == +(a) ]] && echo ext6; [[ "" == +(a) ]]; echo $?',
+  '[[ ab == ?(a)b ]] && echo ext7; [[ b == ?(a)b ]] && echo ext8',
+  '[[ abab == *(ab) ]] && echo ext9',
+  '[[ foo.js == *.@(js|ts) ]] && echo ext10',
+  '[[ foo.jsx == *.@(js|ts) ]]; echo $?',
+  '[[ a == @(a|) ]] && echo ext11',
+  '[[ ab == !(*b) ]]; echo $?',
+  '[[ abc == @(a|ab)c ]] && echo ext12',
+  '[[ ab == @(a)@(b) ]]; echo $?; [[ abc == *@(b)* ]]; echo $?',
+  '[[ "" == !() ]]; echo $?; [[ a == !() ]]; echo $?',
+  '[[ abc == a!(x)c ]]; echo $?; [[ axc == a!(x)c ]]; echo $?',
+  '[[ a.b == !(*.*) ]]; echo $?; [[ x == +(!(y)) ]]; echo $?',
+  '[[ abab == +(a|ab|b) ]]; echo $?',
+  '[[ a == @(a|b\\)) ]]; echo $?; [[ "a)" == @(a\\)) ]]; echo $?',
+  '[[ a == @("a"|b) ]]; echo $?; [[ "*" == @(\\*) ]]; echo $?; [[ x == @(\\*) ]]; echo $?',
+  "p='+(a|b)'; [[ ab == $p ]]; echo $?; p='!(a)'; [[ b == $p ]]; echo $?",
+  'x=@(a|b); [[ a == $x ]]; echo $?; [[ a == "$x" ]]; echo $?',
+  '[[ abc == *B* ]]; echo $?',
+  '[[ $x == "" ]] && echo unset-eq',
+  '[[ "a b" == a\\ b ]] && echo spaceesc',
+  '[[ ab == a"b" ]] && echo quotedpart',
+  'x="[ab]"; [[ a == $x ]] && echo var-class; [[ a == "$x" ]]; echo $?',
+  '[[ a == * ]] && echo any',
+  '[[ .hidden == * ]] && echo dot',
+  '[[ a/b == a*b ]] && echo slash',
+  '[[ --x == --* ]] && echo dashes',
+  '[[ abc == a*c && abd != a*c ]] && echo both',
+  'for f in a.js b.ts c.md; do [[ $f == *.@(js|ts) ]] && echo $f; done',
+  '[[ $HOME == /* ]] && echo abs',
+  '[[ x == ~ ]]; echo $?',
+  '[[ a == @(a|b|c|d|e|f|g|h) ]] && echo many',
+  '[[ aaaaaaaaaaaaaaaaaaaaaaaaaaaaab == *(a|aa)c ]]; echo $?',
+  '[[ ab == [a-]b ]] && echo r1',
+  '[[ ] == [\\]] ]] && echo r2',
+  // OSTYPE
+  'echo $OSTYPE',
+  '[[ $OSTYPE == linux* ]] && echo linux',
+  'case $OSTYPE in linux*) echo L;; darwin*) echo D;; esac',
+  'OSTYPE=x; echo $OSTYPE',
+  'unset OSTYPE; echo "[$OSTYPE]"',
+  'sh -c \'echo "[${OSTYPE-unset}]"\'',
+  'bash -c "echo \\$OSTYPE"',
+  'echo ${#OSTYPE}',
+  // set -e, -u, -x, pipefail
+  'set -e; [[ no = yes ]]; echo leaked',
+  'set -e; if [[ -f missing ]]; then echo missing; fi; echo kept',
+  'set -e; [[ -f missing ]] || echo or; echo kept',
+  'set -e; ! [[ -d . ]]; echo kept',
+  'set -e; f() { [[ $1 ]]; }; f ""; echo leaked',
+  'set -u; [[ -v nope ]]; echo $?',
+  'set -u; [[ $nope == x ]]; echo $?',
+  'set -u; [[ -n ${nope-} ]]; echo $?',
+  'set -x; [[ "${a:-x}" == x* && ! -v nope ]] && echo yes',
+  'set -x; [[ a == "*" ]]',
+  'set -x; [[ -d . ]]',
+  'set -x; [[ a < b ]]',
+  'set -x; x="a b"; [[ $x == "a b" ]]',
+  'set -x; [[ 1 -eq 1 ]]',
+  'set -o pipefail; [[ -d nope ]] | :; echo $?',
+];
+/** The terminal never exits: its EXIT trap waits for that. */
+const NOT_TYPED = ['trap "[[ -d . ]] && echo trapped" EXIT; :'];
+const AS_BASH_UTF8 = [
+  '[[ é == ? ]]; echo $?',
+  '[[ é == ?? ]]; echo $?',
+  '[[ é == [[:alpha:]] ]]; echo $?',
+  '[[ Ä == [[:upper:]] ]]; echo $?',
+  '[[ ñé == +(?) ]]; echo $?',
+];
+
+/** Refused by name; each answer of bash's recorded beside. */
+const REFUSED: readonly (readonly [line: string, feature: string])[] = [
+  ['[[ -N file ]]; echo $?', 'shell.test'],
+  ['echo a; [[ -v "x[" ]]; echo $?', 'shell.test'],
+  ['x=(a); [[ -v "x[0]" ]]; echo $?', 'shell.array'],
+  ['[[ a =~ a ]] && echo match', 'shell.conditional-regex'],
+  ['echo bad > made; if false; then [[ a =~ (a) ]]; fi', 'shell.conditional-regex'],
+  ["p='@(x'; [[ '@(x' == $p ]]; echo $?", 'shell.pattern'],
+  ["p='*(a'; [[ aa == $p ]]; echo $?", 'shell.pattern'],
+  // Computed names bash keeps: refused as the literal spelling is, never "unset".
+  ...['PPID', 'UID', 'EUID', 'HOSTNAME', 'BASHPID', 'PIPESTATUS', 'SHELLOPTS', 'BASHOPTS'].map(
+    (name) => [`p=${name}; [[ -v "$p" ]]; echo $?`, 'shell.special-parameter'] as const,
+  ),
+  ['p=BASH_VERSINFO; [[ -v $p ]]; echo $?', 'shell.array'],
+];
+
+/** bash's syntax error, status 2 and nothing run, in rifty's general words: compat «Bash [[ … ]]». */
+const SYNTAX = [
+  '[[ ]]',
+  '[[ -d ]]',
+  '[[ a b ]]',
+  '[[ a == ]]',
+  '[[ ( a ]]',
+  '[[ -d . ]',
+  '[[ a -foo b ]]',
+  '[[ a && ]]',
+  'echo before; [[ ( ]]',
+  '[[ x == @(x ]]; echo $?',
+  '[[ a == a|b ]]; echo $?',
+  '[[ a == (a) ]]; echo $?',
+];
+
+/** Without a UTF-8 locale bash matches bytes, rifty characters (so does its `case`): compat. */
+const C_LOCALE: readonly (readonly [line: string, rifty: string])[] = [
+  ['[[ é == ? ]]; echo $?', '0\n'],
+  ['[[ é == ?? ]]; echo $?', '1\n'],
+  ['[[ é == [[:alpha:]] ]]; echo $?', '0\n'],
+  ['[[ Ä == [[:upper:]] ]]; echo $?', '0\n'],
+  ['case é in ?) echo one;; ??) echo two;; esac', 'one\n'],
+];
+
+describe(`[[ … ]] and OSTYPE as ${reference.named}`, () => {
+  for (const mode of MODES) {
+    it.each(mode === 'line' ? AS_BASH : [...AS_BASH, ...NOT_TYPED])(`${mode}: %s`, async (line) => {
+      same(await rifty(line, mode), answer(line, mode), mode);
+    });
+    it.each(AS_BASH_UTF8)(`${mode}, C.UTF-8: %s`, async (line) => {
+      same(await rifty(line, mode, UTF8), answer(line, mode, UTF8), mode);
+    });
+    it(`${mode}: an inherited OSTYPE stays`, async () => {
+      const env = { OSTYPE: 'custom' };
+      const line = 'echo $OSTYPE; sh -c \'echo "[${OSTYPE-unset}]"\'';
+      same(await rifty(line, mode, env), answer(line, mode, env), mode);
+    });
+
+    it.each(REFUSED)(`${mode}: %s is refused by name (%s)`, async (line, feature) => {
+      expect(answer(line, mode).status).toBe(0);
+      const got = await rifty(line, mode);
+      if ('thrown' in got)
+        expect(got.thrown).toMatchObject({ name: 'NotImplementedError', feature });
+      else {
+        expect(got.stderr).toContain(`Not implemented: ${feature} `);
+        expect(got.status).toBe(1);
+      }
+    });
+
+    it.each(SYNTAX)(`${mode}: %s is a syntax error in rifty's words`, async (line) => {
+      const bash = answer(line, mode);
+      expect([bash.status, bash.stdout]).toEqual([2, '']);
+      const got = await rifty(line, mode);
+      if ('thrown' in got) expect(got.thrown.name).toBe('SyntaxError');
+      else {
+        expect([got.status, got.stdout]).toEqual([2, '']);
+        expect(got.stderr).toMatch(
+          /syntax error(?: near unexpected token|: unexpected end of file)/u,
+        );
+        expect(got.stderr).not.toBe(bash.stderr);
+      }
+    });
+
+    it.each(C_LOCALE)(`${mode}, C locale: %s (declared)`, async (line, own) => {
+      const bash = answer(line, mode);
+      expect(bash.stdout).not.toBe(own);
+      expect(await rifty(line, mode)).toMatchObject({ stdout: own, status: 0 });
+    });
+  }
+});
+
+it('a refused [[ … =~ … ]] stops the line before its first command', async () => {
+  const fileSystem = new MemoryFsSync();
+  const sh = new Shell({ cwd: '/work', fileSystem, env: ENV });
+  fileSystem.mkdirSync('/work', { recursive: true });
+  const { stderr } = await sh.run("bash -c 'echo bad > made; [[ a =~ a ]]'");
+  expect(stderr).toContain('Not implemented: shell.conditional-regex');
+  expect(fileSystem.existsSync('/work/made')).toBe(false);
+});
+
+it('sh: [[ is a command name, as dash', async () => {
+  const sh = new Shell({ fileSystem: new MemoryFsSync(), env: ENV, shName: 'sh' });
+  const { stdout, stderr, exitCode } = await sh.run('[[ -d . ]]; echo $?');
+  expect({ stdout, exitCode }).toEqual({ stdout: '127\n', exitCode: 0 });
+  expect(stderr).toContain('[[: not found');
+});
