@@ -525,6 +525,228 @@ describe('replacements of the two kinds do not overlap (OPFS)', () => {
   });
 });
 
+/** One rule: `false` only where something vouches for what the resident wrote, or none ran. */
+describe('[fault: peer-death] the report after a resident, by storage, by how it is, by call', () => {
+  const START = { cwd: '/app', binPath: '/app/node_modules/.bin/tool', args: [], port: 5193 };
+  const HOST = '/app/host.txt';
+  const PROG = '/app/prog.txt';
+  const image = (wrong: Record<string, unknown> = {}) => ({
+    cwd: '/app',
+    bindings: [],
+    vfsBackend: 'memory',
+    files: [{ path: PROG, data: new Uint8Array([1]) }],
+    directories: ['/app'],
+    times: { [PROG]: [1, 1] },
+    ...wrong,
+  });
+  const exited = (activationState?: unknown) =>
+    worker(0).emit({
+      type: 'toolchain-terminal',
+      reason: 'closed',
+      exitCode: 0,
+      ...(activationState === undefined ? {} : { activationState }),
+    } as never);
+  const nothing = () => {};
+  const states: Record<
+    string,
+    { start: 'never' | 'sent' | 'listens'; then(): void; memory: boolean; opfs?: boolean }
+  > = {
+    'never started': { start: 'never', then: nothing, memory: false, opfs: false },
+    // OPFS: the launch owns the Worker, its stop is refused.
+    launching: { start: 'sent', then: nothing, memory: true, opfs: true },
+    'ended before it listened': {
+      start: 'sent',
+      then: () =>
+        worker(0).emit({
+          type: 'toolchain-terminal',
+          reason: 'closed',
+          error: { name: 'SandboxResidentExitError', message: 'exited' },
+        } as never),
+      memory: true,
+      opfs: true,
+    },
+    running: { start: 'listens', then: nothing, memory: true, opfs: false },
+    'ended, its files taken': {
+      start: 'listens',
+      then: () => exited(BoundaryWorker.backend === 'memory' ? image() : undefined),
+      memory: false,
+      opfs: true,
+    },
+    'ended, no files came': { start: 'listens', then: () => exited(), memory: true, opfs: true },
+    'ended, a time no restore takes': {
+      start: 'listens',
+      then: () => exited(image({ times: { [PROG]: [Number.NaN, 1] } })),
+      memory: true,
+    },
+    'ended, a link over a file': {
+      start: 'listens',
+      then: () => exited(image({ links: [{ path: PROG, target: 'x' }] })),
+      memory: true,
+    },
+    crashed: {
+      start: 'listens',
+      then: () => worker(0).emit({ type: 'toolchain-terminal', reason: 'closed' }),
+      memory: true,
+      opfs: true,
+    },
+  };
+
+  beforeEach(() => {
+    const controller = {
+      postMessage(message: { type: string }, transfer?: [MessagePort]) {
+        if (message.type === SW_PING) transfer?.[0].postMessage('read');
+      },
+    };
+    const serviceWorker = Object.assign(new EventTarget(), {
+      controller,
+      getRegistration: async () => undefined,
+    });
+    vi.stubGlobal('navigator', { serviceWorker });
+  });
+
+  const answerToolchain = (index: number): void => {
+    for (const message of worker(index).sent.splice(0)) {
+      if (message.type !== 'toolchain') continue;
+      const { id, op } = message.request;
+      if (op === 'restore') restoredFiles = message.request.input.files.map(({ path }) => path);
+      worker(index).emit({
+        type: 'toolchain-result',
+        result: { id, ok: true, ...(op === 'start-bin' ? { value: { port: 5193 } } : {}) },
+      } as never);
+    }
+  };
+  let restoredFiles: string[] = [];
+  const prepared = async (start: 'never' | 'sent' | 'listens') => {
+    restoredFiles = [];
+    const sandbox = await open();
+    const write = sandbox.fs.writeFile(HOST, 'host');
+    await idle();
+    worker(0).answer('writeFile', {
+      ok: true,
+      changed: { at: [HOST], times: {} },
+    } as never);
+    await write;
+    if (start === 'never') return sandbox;
+    void sandbox.toolchain.startBin(START).catch(() => {});
+    await idle();
+    if (start === 'listens') answerToolchain(0);
+    await idle();
+    return sandbox;
+  };
+  /** The old Worker's answers on OPFS, the new one's readiness and answers, till the call settles. */
+  const settle = async <T>(call: Promise<T>, launching: boolean): Promise<T> => {
+    let over = false;
+    const done = call.finally(() => {
+      over = true;
+    });
+    let opened = false;
+    const answered = new Set<string>();
+    while (!over) {
+      await idle();
+      for (const op of ['stop', 'flush'])
+        if (worker(0).fsOps().includes(op) && !answered.has(op)) {
+          answered.add(op);
+          if (op === 'stop') worker(0).answer(op, launching ? BUSY : STOPPED);
+          else worker(0).answer(op, FLUSHED);
+        }
+      if (BoundaryWorker.instances.length < 2) continue;
+      if (!opened) worker(1).ready();
+      opened = true;
+      answerToolchain(1);
+    }
+    return await done;
+  };
+  const calls = {
+    'stopResident()': (sandbox: ToolchainSandbox) => sandbox.stopResident(),
+    'restart()': (sandbox: ToolchainSandbox) => sandbox.restart({ preview: { src: '' } }),
+    'dispose()': (sandbox: ToolchainSandbox) => sandbox.dispose(),
+  };
+
+  for (const backend of ['memory', 'opfs'] as const)
+    for (const [state, { start, then, ...unflushed }] of Object.entries(states)) {
+      if (unflushed[backend] === undefined) continue; // OPFS: the end frame carries no files
+      for (const [name, call] of Object.entries(calls))
+        it(`${backend}: ${state}: ${name}`, async () => {
+          BoundaryWorker.backend = backend;
+          const sandbox = await prepared(start);
+          then();
+          await idle(); // a start that failed is told to its caller first
+          const report = await settle<{ unflushedWrites: boolean }>(
+            call(sandbox),
+            state === 'launching',
+          );
+          expect(report.unflushedWrites).toBe(unflushed[backend]);
+          if (backend === 'memory' && name !== 'dispose()') {
+            // One the page cannot restore never takes the place of its own.
+            expect(restoredFiles).toEqual(state === 'ended, its files taken' ? [PROG] : [HOST]);
+            // The loss is told once.
+            if (name === 'stopResident()') {
+              const again = sandbox.stopResident();
+              await idle();
+              worker(2).ready();
+              await idle();
+              answerToolchain(2);
+              await expect(again).resolves.toEqual({ unflushedWrites: false, resident: null });
+            }
+          }
+          sandbox.dispose();
+        });
+    }
+
+  it('memory: files no restore takes are told on stderr, before the exit', async () => {
+    BoundaryWorker.backend = 'memory';
+    const sandbox = await prepared('listens');
+    const seen: unknown[] = [];
+    sandbox.runtime.on((event) => seen.push(event));
+    exited(image({ times: { [PROG]: [Number.NaN, 1] } }));
+    expect(seen).toEqual([
+      {
+        type: 'stderr',
+        chunk:
+          '[rifty] the files it wrote are not kept: resident recovery state times of /app/prog.txt must be two finite numbers\n',
+      },
+      { type: 'exit', reason: 'exited', exitCode: 0 },
+    ]);
+    sandbox.dispose();
+  });
+
+  it('memory: a second startBin refused beside a running server leaves its report', async () => {
+    BoundaryWorker.backend = 'memory';
+    const sandbox = await prepared('listens');
+    const second = sandbox.toolchain.startBin(START);
+    await idle();
+    const sent = worker(0).sent.findLast((m) => m.type === 'toolchain');
+    if (sent?.type !== 'toolchain') throw new Error('no start-bin request');
+    worker(0).emit({
+      type: 'toolchain-result',
+      result: {
+        id: sent.request.id,
+        ok: false,
+        error: { name: 'SandboxResidentToolBusyError', message: 'busy' },
+      },
+    } as never);
+    await expect(second).rejects.toMatchObject({ name: 'SandboxResidentToolBusyError' });
+    await expect(sandbox.dispose()).resolves.toEqual({ unflushedWrites: true });
+  });
+
+  it('memory: a startBin refused before its program ran leaves nothing to vouch for', async () => {
+    BoundaryWorker.backend = 'memory';
+    const sandbox = await prepared('sent');
+    const sent = worker(0).sent.findLast((m) => m.type === 'toolchain');
+    if (sent?.type !== 'toolchain') throw new Error('no start-bin request');
+    worker(0).emit({
+      type: 'toolchain-result',
+      result: {
+        id: sent.request.id,
+        ok: false,
+        error: { name: 'SandboxToolchainBusyError', message: 'busy' },
+      },
+    } as never);
+    await idle();
+    await expect(sandbox.dispose()).resolves.toEqual({ unflushedWrites: false });
+  });
+});
+
 describe('a start whose port the Service Worker has not read yet', () => {
   let unread: MessagePort[];
   beforeEach(() => {
