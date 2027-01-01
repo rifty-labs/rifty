@@ -159,6 +159,7 @@ const head = {
   main: (r: Repo) => r,
   'feat/x': (r: Repo) => r.git('checkout', '-qb', 'feat/x'),
   detached: (r: Repo) => r.git('checkout', '-q', '--detach'),
+  'a\u3000b': (r: Repo) => r.git('checkout', '-qb', 'a\u3000b'),
   'unborn newb': (r: Repo) => r.git('symbolic-ref', 'HEAD', 'refs/heads/newb'),
   'alias -> tgt': (r: Repo) =>
     r
@@ -185,6 +186,7 @@ it.each<[keyof typeof head, string]>([
   ['detached', 'onbranch:*'],
   ['detached', 'onbranch:**'],
   ['detached', 'onbranch:HEAD'],
+  ['a\u3000b', 'onbranch:a\u3000b'],
   ['unborn newb', 'onbranch:newb'],
   ['alias -> tgt', 'onbranch:tgt'],
   ['alias -> tgt', 'onbranch:alias'],
@@ -374,19 +376,31 @@ const PLACES: Record<string, Omit<Case, 'lines'>> = {
     },
     files: { '.git/x': V('by its name'), '.git/y': V('by the target') },
   },
+  'gitdir:./ in a file above a .git that is a link': {
+    setup: (r) => {
+      own(r, '../cond').write('deep/cond', IF('gitdir:./real')).write('deep/x', V('included'));
+      renameSync(join(r.dir, '.git'), join(r.dir, 'deep/real'));
+      symlinkSync('deep/real', join(r.dir, '.git'));
+    },
+  },
 };
 it.each(Object.keys(PLACES))('%s', async (name) => {
   const { git, rifty } = await both({ ...PLACES[name], lines: ASKED });
   expect(named(rifty)).toEqual(named(git));
 });
 
-it.each(['~someone/x', '%(prefix)/x'])('a path %s is refused by name', async (path) => {
-  const { rifty } = await both({ setup: (r) => own(r, path), lines: [['config', 'a.v']] });
-  const { code, err } = rifty.said[0] as Said;
-  expect([code, err]).toEqual([
-    128,
-    expect.stringContaining('Not implemented: git.config.include.'),
-  ]);
+it.each([
+  ['include.path', '~someone/x'],
+  ['include.path', '%(prefix)/x'],
+  ['includeIf.gitdir:~someone/.path', 'x'],
+  ['includeIf.gitdir:%(prefix)/.path', 'x'],
+])('%s = %s is refused by name', async (key, path) => {
+  const { rifty } = await both({ setup: (r) => r.git('config', key, path), lines: ASKED });
+  for (const { code, err } of rifty.said)
+    expect([code, err]).toEqual([
+      128,
+      expect.stringContaining('Not implemented: git.config.include.'),
+    ]);
 });
 
 it('--show-origin quotes the name of a file as git does', async () => {

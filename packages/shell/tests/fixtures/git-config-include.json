@@ -104,6 +104,35 @@
     ".git/cond": "[includeIf \"onbranch:tgt\"]\n\tpath = x\n"
    }
   },
+  "HEAD on a　b, [includeIf \"onbranch:a　b\"]": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/x\tincluded\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = cond\n",
+    ".git/x": "[a]\n\tv = included\n",
+    ".git/cond": "[includeIf \"onbranch:a　b\"]\n\tpath = x\n"
+   }
+  },
   "HEAD on detached, [includeIf \"onbranch:*\"]": {
    "said": [
     {
@@ -2189,22 +2218,6 @@
     ".git/extra": "[user]\n\tname = Inc\n\temail = inc@example.com\n[a]\n\tonly = 1\n"
    }
   },
-  "a path %(prefix)/x is refused by name": {
-   "said": [
-    {
-     "line": [
-      "config",
-      "a.v"
-     ],
-     "code": 0,
-     "out": "own\n",
-     "err": ""
-    }
-   ],
-   "files": {
-    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = %(prefix)/x\n"
-   }
-  },
   "a path through a file": {
    "said": [
     {
@@ -2276,22 +2289,6 @@
    "files": {
     ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = more\n",
     ".git/more": "[include]\n\tpath\n"
-   }
-  },
-  "a path ~someone/x is refused by name": {
-   "said": [
-    {
-     "line": [
-      "config",
-      "a.v"
-     ],
-     "code": 128,
-     "out": "",
-     "err": "error: could not expand include path '~someone/x'\nfatal: bad config line 9 in file .git/config\n"
-    }
-   ],
-   "files": {
-    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = ~someone/x\n"
    }
   },
   "a write goes to .git/config; the included file stays as it is": {
@@ -2699,6 +2696,42 @@
     ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n"
    }
   },
+  "gitdir:./ in a file above a .git that is a link": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "included\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 0,
+     "out": "file:.git/config\town\nfile:.git/../x\tincluded\n",
+     "err": ""
+    },
+    {
+     "line": [
+      "status",
+      "-s"
+     ],
+     "code": 0,
+     "out": "?? deep/\n",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[include]\n\tpath = ../cond\n"
+   }
+  },
   "gitdir:./ in a file behind a link": {
    "said": [
     {
@@ -2920,6 +2953,150 @@
     ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[a]\n\tv = own\n[extensions]\n\tworktreeConfig = true\n[includeIf \"hasconfig:remote.*.url:u\"]\n\tpath = x\n",
     ".git/config.worktree": "[remote \"o\"]\n\turl = u\n",
     ".git/x": "[a]\n\tv = included\n"
+   }
+  },
+  "include.path = %(prefix)/x is refused by name": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "status",
+      "-s"
+     ],
+     "code": 0,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[include]\n\tpath = %(prefix)/x\n"
+   }
+  },
+  "include.path = ~someone/x is refused by name": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "error: could not expand include path '~someone/x'\nfatal: bad config line 7 in file .git/config\n"
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "error: could not expand include path '~someone/x'\nfatal: bad config line 7 in file .git/config\n"
+    },
+    {
+     "line": [
+      "status",
+      "-s"
+     ],
+     "code": 128,
+     "out": "",
+     "err": "error: could not expand include path '~someone/x'\nfatal: bad config line 7 in file .git/config\n"
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[include]\n\tpath = ~someone/x\n"
+   }
+  },
+  "includeIf.gitdir:%(prefix)/.path = x is refused by name": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "status",
+      "-s"
+     ],
+     "code": 0,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[includeIf \"gitdir:%(prefix)/\"]\n\tpath = x\n"
+   }
+  },
+  "includeIf.gitdir:~someone/.path = x is refused by name": {
+   "said": [
+    {
+     "line": [
+      "config",
+      "a.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "config",
+      "--show-origin",
+      "--get-all",
+      "a.v"
+     ],
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    {
+     "line": [
+      "status",
+      "-s"
+     ],
+     "code": 0,
+     "out": "",
+     "err": ""
+    }
+   ],
+   "files": {
+    ".git/config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[includeIf \"gitdir:~someone/\"]\n\tpath = x\n"
    }
   },
   "onbranch: the author of a commit on one branch and on another": {
