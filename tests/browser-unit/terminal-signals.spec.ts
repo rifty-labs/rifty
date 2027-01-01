@@ -798,6 +798,35 @@ for (const npm of ['rifty’s', 'the original'] as const)
         const end = await execLine(page, 'kill %1; wait; rm up.txt; ps');
         expect.soft(end.out, row).not.toMatch(/ (node|npm|sh)\n/u);
       }
+      // By `exec` the script is its program; npm 11.21.3 installs nothing even when that ends with 0.
+      for (const [name, status, said] of [
+        ['exec-zero', 1, ['npm error process terminated', 'npm error signal SIGINT']],
+        [
+          ...(['exec-four', 4] as const),
+          [
+            'npm error code 4',
+            'npm error path /home/project/node_modules/exec-four',
+            'npm error command failed',
+            'npm error command sh -c exec node listens.cjs',
+            'npm error bye',
+          ],
+        ],
+      ] as const) {
+        await writeOwnerFile(page, '/scratch/package.json', manifest);
+        const line = `node job.cjs & npm install ${name}@1.0.0; echo "st=$?"; ls node_modules/${name}`;
+        const run = await execLineKeys(page, line, [{ after: 'UP', key: CTRL_C }]);
+        const out = run.out.replace(UNSEEN, '').replaceAll('\r', '').replace(/\^C/u, '');
+        const errors = out
+          .split('\n')
+          .filter((each) => /^npm error (?!A complete log)/u.test(each));
+        expect.soft(errors, out).toEqual(said);
+        expect.soft(out, name).toContain(`st=${status}\n`);
+        expect.soft(out, name).toContain('No such file or directory');
+        expect.soft(await readOwnerFile(page, '/scratch/package.json'), name).toMatchObject({
+          text: manifest,
+        });
+        await execLine(page, 'kill %1; wait; rm up.txt');
+      }
       // The install a script line or a program started: the line ends by the key, as in bash.
       await writeOwnerFile(
         page,

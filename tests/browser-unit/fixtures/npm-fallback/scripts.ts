@@ -194,6 +194,19 @@ setTimeout(() => { say('own end'); process.exit(0); }, 1500);
       'listens.cjs': `process.on('SIGINT', () => { console.log('bye'); process.exit(0); });\n${WAIT}`,
     },
   },
+  // The same by `exec`: npm sees the program's own end.
+  'exec-zero': {
+    manifest: { scripts: { postinstall: 'exec node listens.cjs' } },
+    files: {
+      'listens.cjs': `process.on('SIGINT', () => { console.log('bye'); process.exit(0); });\n${WAIT}`,
+    },
+  },
+  'exec-four': {
+    manifest: { scripts: { postinstall: 'exec node listens.cjs' } },
+    files: {
+      'listens.cjs': `process.on('SIGINT', () => { console.log('bye'); process.exit(4); });\n${WAIT}`,
+    },
+  },
   sleeps: {
     manifest: {
       scripts: { postinstall: 'echo > "$npm_config_local_prefix/up.txt"; sleep 60; echo no' },

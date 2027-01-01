@@ -1,2 +1,1 @@
-- `exec` in a function that runs as a pipeline's stage, and in a nested `bash -c`, no longer stands for the `sh` above it: a signal to that `sh` ends it, as in Node, and is not its program's.
-- The last program of `bash -c` has bash's own process, as in bash 5.3, without `exec`: `spawn('bash', ['-c', 'node server.js'])`, the server catching the signal and exiting 4, is `4 null`, by pid and by the group; it was `null SIGTERM`. A `timeout` there is as before. Which command is the last follows bash: not `a; b && c`, not one with a blank line after it.
+- Tells its host which `exec` is the shell's own, for the status of a program that a signal to the group reaches (see `@riftydev/kernel`).

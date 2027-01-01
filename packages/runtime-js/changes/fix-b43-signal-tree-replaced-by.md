@@ -1,1 +1,1 @@
-- A `timeout` in the place of a `sh` ends by a signal to the group it does not catch (`SIGUSR2`), as GNU's; by `SIGTERM`, `SIGINT`, `SIGHUP` and `SIGQUIT` to the group it ends as its program does.
+- `ChildCommandStdio.replaces`: `true` only for a program that has the process's place for certain, `false` where a signal by pid is its but something else may live on.
