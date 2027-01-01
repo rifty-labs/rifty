@@ -41,6 +41,8 @@ const ROWS: readonly (readonly [string, string])[] = [
   ['production=true', 'npm run e'],
   ['production=true', NPX],
   ['only=prod', 'npm run e'],
+  ['only=production', 'npm run e'],
+  ['only[]=prod', 'npm run e'],
   ['omit[]=peer\nomit[]=dev', 'npm run e'],
   ['', 'npm_config_omit=dev npm run e'],
   ['', npx('npm_config_omit=dev ')],
@@ -52,6 +54,8 @@ const ROWS: readonly (readonly [string, string])[] = [
   ['production=true', 'npm run e --production=false'],
   ['production=true', 'npm_config_include=dev npm run e'],
   ['omit=dev', 'npm_config_include=dev npm install'],
+  // `include` is that of the source above, not both.
+  ['include=dev', 'npm_config_include=optional npm run e --omit=dev'],
   // Over the caller's.
   ['omit=dev', 'NODE_ENV=development npm run e'],
   ['omit=dev', 'NODE_ENV= npm run e'],
@@ -70,6 +74,7 @@ const CONTROLS: readonly (readonly [string, string])[] = [
   ['omit=optional', 'npm run e'],
   ['omit=dev\ninclude=dev', 'npm run e'],
   ['production=true\nalso=dev', 'npm run e'],
+  ['omit=dev\nproduction=false', 'NODE_ENV=development npm run e'],
   ['', 'NODE_ENV=development npm run e --include=dev'],
   ['', 'NODE_ENV=production npm run e'],
   ['', 'NODE_ENV=production npm run e --include=dev'],
@@ -90,7 +95,7 @@ const cells = [...ROWS, ...CONTROLS].map(([rc, line]) => ({
 }));
 
 it('the rows are npm’s', () => {
-  expect(cells).toHaveLength(40);
+  expect(cells).toHaveLength(44);
 });
 
 it.concurrent.each(cells)('$cell', { timeout: 60_000 }, async ({ rc, line, files }) => {
@@ -104,4 +109,23 @@ it.concurrent.each(cells)('$cell', { timeout: 60_000 }, async ({ rc, line, files
   );
   for (const runtimeTier of ['coi', 'no-coi'] as const)
     expect(of(await both.riftyOn(runtimeTier)(files, line)), runtimeTier).toBe(npm);
+});
+
+/** Values npm itself throws on, whatever the command; rifty's npm works, and leaves `NODE_ENV`. */
+const SHAPES = [
+  ...['omit=true', 'include=true', '[omit]', '[include]', '[only]', '[also]'],
+  ...['only[]=prod\n[only.0]', 'also[]=dev\n[also.1]', 'only[]=x\n[only.toString]'],
+];
+it.concurrent.each(SHAPES)('%j', { timeout: 60_000 }, async (rc) => {
+  const files = { ...FILES, '.npmrc': `${rc}\n` };
+  // npm throws before it has a directory for its logs.
+  const logs = 'mkdir -p "${npm_config_logs_dir:-logs}"; ';
+  expect((await both.npm(files, `${logs}npm run e`)).code).toBe(1);
+  for (const runtimeTier of ['coi', 'no-coi'] as const) {
+    const rifty = both.riftyOn(runtimeTier);
+    const { code, own } = await rifty(files, 'NODE_ENV=development npm run e');
+    expect(`${code}: ${own.seen}`, runtimeTier).toBe('0: run development\n');
+    expect((await rifty(files, 'npm --version')).code, runtimeTier).toBe(0);
+    if (/only|also/.test(rc)) expect((await rifty(files, 'npm install')).code, runtimeTier).toBe(0);
+  }
 });

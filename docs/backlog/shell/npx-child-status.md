@@ -35,8 +35,12 @@ Measured against the same npm at 6785da32db, local `npx` in both modes:
   `COLOR=1`. rifty does neither, nor under `npm run`.
 - `production=true` or `only=prod`, `include=dev` and a `scope` without its `@`: npm
   works `omit` out twice and sets `NODE_ENV=production`; rifty does not, nor under
-  `npm run`. `omit=true`, `include=true`, a section `[omit]` or `[only]` in an .npmrc:
-  npm exits 1, rifty runs the program.
+  `npm run`. Under `npm install` (`npm_config_audit` unset) the scripts miss it with
+  `production=true` or `=0`, `include=dev` and such a `scope`, with `production=true`,
+  `include=dev` and `location=user` too.
+- `omit=true`, `include=true`, a section `[omit]`, `[include]`, `[only]` or `[also]` in
+  an .npmrc, `only[]=` or `also[]=` beside a section `[only.0]`: npm exits 1, rifty
+  runs the program.
 - A member's own .npmrc: no `ignoring workspace config` warning. An invalid
   `registry` or `_auth`: exit 1 as npm, in rifty's words (`npx: …`).
 
