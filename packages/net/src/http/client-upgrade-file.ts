@@ -7,6 +7,7 @@ import type * as io from '@riftydev/io';
 import type * as internal from '@riftydev/io/internal';
 import type * as webClasses from '@riftydev/io/internal/web-classes';
 import type * as realmLife from '../cross-realm/realm-life.ts';
+import type * as registrations from '../port-registrations.ts';
 import type * as registry from '../registry.ts';
 import type * as channel from '../ws/channel.ts';
 import type { WsMessage } from '../ws/in-process.ts';
@@ -37,6 +38,7 @@ export interface UpgradeBindings {
   readonly holdRealm: typeof realmLife.holdRealm;
   readonly onRealmDeath: typeof realmLife.onRealmDeath;
   readonly LoopHandle: typeof registry.LoopHandle;
+  readonly outsideSockets: typeof registrations.outsideSockets;
   readonly channelNameFor: typeof channel.channelNameFor;
   readonly portChannelNameFor: typeof channel.portChannelNameFor;
   readonly connResetException: typeof connection.connResetException;
@@ -79,6 +81,7 @@ export function clientUpgrades({
   holdRealm,
   onRealmDeath,
   LoopHandle,
+  outsideSockets,
   channelNameFor,
   portChannelNameFor,
   connResetException,
@@ -299,8 +302,6 @@ export function clientUpgrades({
     const cid = `http-native-ws-${dateNow().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     let opened = false;
     let closed = false;
-    /** Its `end()` before a Close: the server's answer is its FIN, no frame. */
-    let shut = false;
     const native = new WebSocket(wsUrl, [...protocols]);
     native.binaryType = 'arraybuffer';
 
@@ -337,15 +338,12 @@ export function clientUpgrades({
       cid,
       handle,
       sendBridgeFrame: sendNative,
-      shutdown: () => {
-        shut = true;
-        sendNative({ type: 'close', cid, from: 'client' });
-      },
     });
 
     const cleanup = (): void => {
       if (closed) return;
       closed = true;
+      outsideSockets.delete(cleanup);
       handle?.end();
       native.removeEventListener('open', onOpen);
       native.removeEventListener('message', onMessage);
@@ -386,8 +384,7 @@ export function clientUpgrades({
         onError();
         return;
       }
-      if (shut) WebSocketClientSocket.receiveClose(socket, 1006);
-      else WebSocketClientSocket.receiveClose(socket, event.code, event.reason);
+      WebSocketClientSocket.receiveClose(socket, event.code, event.reason);
       cleanup();
     };
 
@@ -406,6 +403,7 @@ export function clientUpgrades({
     native.addEventListener('close', onClose);
     native.addEventListener('error', onError);
     socket.once('close', cleanup);
+    outsideSockets.add(cleanup);
     return { socket, cleanup };
   }
 

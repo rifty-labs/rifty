@@ -11,6 +11,7 @@ import type { AddressInfo } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import type { Duplex } from 'node:stream';
 import { http } from '@riftydev/net';
+import { openProgramNet } from '@riftydev/net/internal/builtins';
 import { installHostAsyncKeepalive } from '@riftydev/runtime-js';
 import { activeRefs, ref, unref } from '@riftydev/runtime-js/internal';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
@@ -18,6 +19,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 interface Peer {
   readonly _socket: Duplex;
   close(code: number, reason: string): void;
+  send(data: string): void;
   terminate(): void;
 }
 interface Wss {
@@ -169,19 +171,25 @@ it('destroy() while the server holds the handshake: no ref left', async () => {
   side.destroy();
 });
 
-it('end() twice: held until the server answers, then no ref left', async () => {
+// The platform's `WebSocket` has no FIN (backlog net/outside-upgrade-socket-hold): Node's would end it.
+it('end() twice: held, what the server sends on is read, until the server closes it', async () => {
   const { socket, peer, before } = await open();
   const gone = closing(peer._socket);
   let closes = 0;
+  let read = '';
   socket.on('close', () => closes++);
-  // Its Close read once the hold is seen.
-  peer._socket.pause();
-  socket.resume().end();
+  socket.on('data', (data: Buffer) => {
+    read += data.toString('latin1');
+  });
+  const closed = closing(socket);
+  socket.end();
   socket.end();
   expect(await refs()).toBe(before + 1);
-  peer._socket.resume();
-  await closing(socket);
+  peer.send('still');
+  peer.close(1000, 'bye');
+  await closed;
   await gone;
+  expect(read).toContain('still');
   expect(closes).toBe(1);
   expect(await refs()).toBe(before);
 });
@@ -209,5 +217,41 @@ it('the server gone without a Close: no ref left', async () => {
   peer.terminate();
   await Promise.all([closed, gone]);
   socket.ref();
+  expect(await refs()).toBe(before);
+});
+
+// no-COI: the next program runs in the same realm, whose count a ref left behind would hold.
+it('its program ended, the server reads nothing: no ref left, nothing more told', async () => {
+  const program = openProgramNet();
+  const { socket, peer, before } = await open();
+  let told = 0;
+  socket.on('data', () => told++);
+  socket.on('close', () => told++);
+  peer._socket.pause();
+  peer.send('late');
+  // No request left open: the realm is the next program's.
+  expect(program.end()).toBe(false);
+  expect(await refs()).toBe(before);
+  const gone = closing(peer._socket);
+  peer._socket.resume();
+  await gone;
+  expect(await refs()).toBe(before);
+  expect(told).toBe(0);
+});
+
+it('one open before a program is not that one’s: it holds and hears on past its end', async () => {
+  const { socket, peer, before } = await open();
+  const program = openProgramNet();
+  const own = await open();
+  const gone = closing(own.peer._socket);
+  expect(program.end()).toBe(false);
+  await gone;
+  expect(await refs()).toBe(before + 1);
+  const heard = once(socket, 'data');
+  peer.send('on');
+  expect(String((await heard)[0]).slice(-2)).toBe('on');
+  const closed = closing(socket);
+  socket.destroy();
+  await closed;
   expect(await refs()).toBe(before);
 });

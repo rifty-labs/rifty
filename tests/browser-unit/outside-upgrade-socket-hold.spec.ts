@@ -81,6 +81,8 @@ test('an outside upgraded socket holds the process until unref(), end() or destr
       } finally {
         release();
       }
+      const { sends } = node[name] ?? {};
+      if (sends) expect.soft(await server.received(), `Node, ${name}`).toBe(sends.bytes);
     }
     expect(rows(oracles.get('upgrade, unref()')?.stdout ?? '')).toEqual(['H|upgraded']);
     expect(rows(oracles.get('ws@8 terminate(), the server reads nothing')?.stdout ?? '')).toEqual([
@@ -116,6 +118,8 @@ test('an outside upgraded socket holds the process until unref(), end() or destr
         } finally {
           release();
         }
+        const { sends } = guest[name] ?? {};
+        if (sends) expect.soft(await server.received(), name).toBe(sends.lost ?? sends.bytes);
       }
     } finally {
       await closeOwner(page);

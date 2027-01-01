@@ -185,11 +185,14 @@ function hostSocket(
         if (to) keepaliveRef('TCPSocketWrap');
         else keepaliveUnref('TCPSocketWrap');
       };
-      const closed = closeAtDeath(this);
       const end = (): void => {
         toggle(false);
         ended = true;
       };
+      const closed = atGuestDeath(() => {
+        this.close();
+        end(); // a server that reads nothing sends no `close`
+      });
       this.hold = { ref: () => toggle(true), unref: () => toggle(false), end };
       const gone = (): void => {
         closed();

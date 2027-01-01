@@ -39,13 +39,16 @@ afterAll(async () => {
   await new Promise<void>((resolve) => http.close(() => resolve()));
 });
 
-async function heldRun(run: () => Promise<string>): Promise<string> {
+/** The program's output and the bytes its server read of its messages. */
+async function heldRun(run: () => Promise<string>): Promise<{ out: string; bytes: number }> {
   const release = server.hold();
+  let out: string;
   try {
-    return await run();
+    out = await run();
   } finally {
     release();
   }
+  return { out, bytes: await server.received() };
 }
 
 const trees = (tree: 'v7' | 'v8') =>
@@ -55,7 +58,7 @@ describe('an outside upgraded socket holds the process as Node’s, faults aroun
   // Those three are `websocket-outside-hold.test.ts`'s on this host.
   for (const name of holdNames.slice(3)) {
     it(name, async () => {
-      const { code, ws, declared } = holdPrograms(to)[name] as HoldProgram;
+      const { code, ws, declared, sends } = holdPrograms(to)[name] as HoldProgram;
       const program: ParityCase = {
         kind: 'http',
         patchesSharedRealm: true,
@@ -64,8 +67,12 @@ describe('an outside upgraded socket holds the process as Node’s, faults aroun
         ...(ws === undefined ? {} : { setup: { files: trees(ws) } }),
       };
       const node = await heldRun(() => runInNode(program));
-      expect(node).toMatch(/^H\|/);
-      expect(await heldRun(() => runInRifty(program))).toBe(declared?.(node) ?? node);
+      expect(node.out).toMatch(/^H\|/);
+      const rifty = await heldRun(() => runInRifty(program));
+      expect(rifty.out).toBe(declared?.(node.out) ?? node.out);
+      if (sends === undefined) return;
+      expect(node.bytes).toBe(sends.bytes);
+      expect(rifty.bytes).toBe(sends.lost ?? sends.bytes);
     }, 30_000);
   }
 });

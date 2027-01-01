@@ -1,0 +1,42 @@
+---
+area: net
+status: draft
+title: "A large write right before `destroy()` or `unref()` of an outside upgrade socket is silently lost when the server reads slowly"
+created: 2027-01-01
+why: "a program that sends 4 MiB or more to a server outside and at once `destroy()`s its upgrade socket (`ws.terminate()` in the callback of `send`) or `unref()`s it and ends: with a server that starts to read 100 ms later nothing arrives, no error; Node delivers all"
+user_story: As a developer whose CLI sends a report over an outside `ws` connection and cuts it off once `send` called back, I want the report to arrive, but today a large one to a slow server vanishes without a word
+sources: ["#2251 review (C34), 2027-01-01: Chromium 148.0.7778.96, COI Workbench, against Node v24.16.0 and main 5782de5bc8", "owner's decision in that review: declared, no time limit added"]
+code: [packages/net/src/http/upgrade-socket.ts, packages/net/src/http/client-upgrade-file.ts, packages/runtime-js/src/builtins/host-async-keepalive.ts, tools/node-parity-runner/cases/http/websocket-outside-hold-programs.ts]
+---
+
+## Context
+
+One message, then the cut; the npm `ws` server on the same machine reads nothing for a while after the handshake. Bytes
+it got in rifty, the same for `socket.write(data, () => socket.destroy())`, `socket.write(data); socket.unref()` and the
+end of the program, `ws.send(data, () => ws.terminate())` (`ws` 8); one run per cell:
+
+| message | reads at once | reads after 100 ms, 1 s, 5 s |
+|---|---|---|
+| 64 KiB, 256 KiB, 1 MiB, 2 MiB | all | all |
+| 4 MiB, 8 MiB | all | **none** |
+| 16 MiB | **none** (`ws.send`: all) | **none** |
+
+Node: all in every cell; its process waits for a write the kernel has not taken, `unref()`ed or not, and calls back
+once it has. rifty before #2251: all too, as the process waited for the server to close the socket. A slower network than
+this machine's own was not measured: the limit may be lower there.
+
+Why: rifty calls back as soon as it gave the message to the browser's `WebSocket`, then the Worker ends and the browser
+drops what it has not sent. What does not tell that it is sent (4 MiB, a server that reads after 1.5 s):
+`bufferedAmount` is 0 after 31 ms and the message is lost all the same; `write()` of a `WebSocketStream` settles after
+14 ms, lost in 3 of 3. So a callback put off until then would save nothing, and `WebSocket` has no event for it: it
+would take a poll by a timer. Only the `close` event, after the server's answer to a Close, tells that all was read.
+
+Reproduction: the rows of 16 MiB in `websocket-outside-hold-programs.ts` (`lost`; parity
+`http/websocket-outside-hold-faults`, browser-unit `outside-upgrade-socket-hold`): each reds once fixed. The rows of
+64 KiB guard that a small last message arrives.
+
+## Next
+
+After `destroy()` with a message sent, hold the process until the browser's `close`, N seconds at most. Its price: a
+time limit Node has not, and a `terminate()` of a dead connection ends the process N seconds late (C34, what #2251
+fixed). `unref()` needs the same at the program's end.

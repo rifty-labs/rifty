@@ -146,7 +146,11 @@ const rows = (to: To): Record<string, { code: string; declared?: (node: string) 
   'upgrade, open': { code: upgrade(to, '/', '') },
   'upgrade, unref() then ref()': { code: upgrade(to, '/', 'socket.unref();\n  socket.ref();') },
   'upgrade, unref()': { code: upgrade(to, '/', 'socket.unref();') },
-  'upgrade, end()': { code: upgrade(to, '/', "socket.removeAllListeners('data').resume().end();") },
+  'upgrade, end()': {
+    code: upgrade(to, '/', "socket.removeAllListeners('data').resume().end();"),
+    // backlog net/outside-upgrade-socket-hold: the browser's WebSocket stays open.
+    declared: (node) => node.replace('H|close\n', 'H|held\nH|close\n'),
+  },
   'upgrade, destroy(), the server does not answer': {
     code: upgrade(to, '/mute', 'socket.destroy();'),
   },

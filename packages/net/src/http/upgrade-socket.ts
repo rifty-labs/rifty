@@ -50,8 +50,6 @@ export interface WebSocketClientSocketOptions {
   readonly handle?: SocketHold;
   readonly maxPayload?: number;
   readonly sendBridgeFrame: (frame: WebSocketBridgeFrame) => void;
-  /** The client's FIN before any Close: what its connection has of one (the host's `WebSocket` closes). */
-  readonly shutdown?: () => void;
 }
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -77,7 +75,6 @@ interface Bridge {
   readonly send: (frame: WebSocketBridgeFrame) => void;
   readonly maxPayload: number;
   readonly handle: SocketHold | undefined;
-  readonly shutdown: (() => void) | undefined;
   closeSent: boolean;
   fragments: FragmentedMessage | null;
 }
@@ -100,9 +97,9 @@ abstract class UpgradeSocket extends Duplex {
     // Prime the readable side. A flowing ws receiver needs synchronous push.
     this.read(0);
     this.#side = side;
-    const { cid, handle, sendBridgeFrame: send, shutdown } = opts;
+    const { cid, handle, sendBridgeFrame: send } = opts;
     const maxPayload = normaliseMaxPayload(opts.maxPayload);
-    this.#bridge = { cid, send, maxPayload, handle, shutdown, closeSent: false, fragments: null };
+    this.#bridge = { cid, send, maxPayload, handle, closeSent: false, fragments: null };
   }
 
   setTimeout(timeout: number, cb?: () => void): this {
@@ -140,7 +137,6 @@ abstract class UpgradeSocket extends Duplex {
         if (this.destroyed || this._readableState.ended) return;
         if (this.#closeFrameReceived) peerEOF(this);
         else if (this.#side === 'server') this.destroy();
-        else if (!this.#bridge.closeSent) this.#bridge.shutdown?.();
       });
     });
   }
