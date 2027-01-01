@@ -3,7 +3,7 @@ area: net
 status: draft
 title: "dgram: rare ways to call bind that listen, where bind is refused"
 created: 2027-01-01
-why: "`bind({ port: 0, exclusive: true }, null)`, `bind` on a Proxy of the socket and `bind(other._handle)` say `'listening'`, and no other program's datagram comes; no application is known to do any of them"
+why: "`bind({ port: 0, exclusive: true }, null)`, `bind({ port: 0, exclusive: true })` on a Proxy of the socket and `bind(other._handle)` say `'listening'`, and no other program's datagram comes; no application is known to do any of them"
 sources: [docs/backlog/net/reference/dgram-implicit-bind/program.cjs, "PR #2273, 2027-01-01", "PR #1891, review finding 2"]
 code: [packages/runtime-js/src/builtins/node-sockets/sockets.ts, packages/runtime-js/src/builtins/node-sockets/udp.ts, tools/publishing/node-sockets/vendor/lib/dgram.js]
 ---
@@ -24,7 +24,8 @@ noted there. Ways known to lead past it, found by review, not a full list:
 3. **A handle**: `bind(other._handle)` (deprecated, DEP0112), or any object with a `recvStart` method. Node takes
    it over and never comes to `UDP.#bind`.
 4. **A `lookup` of the socket that throws and calls back later.** The wrapper of `bind` takes its note back when
-   Node's `bind` throws, but that one is still under way. Listens on the same ports as way 2, on a plain socket.
+   Node's `bind` throws, but that one is still under way. On a plain socket, under the same
+   condition as way 2: port 0 (or none) with `exclusive` or `reusePort`.
 
 `reference/dgram-implicit-bind/`: `program.cjs` in Node v24.16.0 (`node.txt`) and in rifty at `b80710ec33`
 (`rifty.txt`), by `run.mts`, 2027-01-01. In each way both say `'listening'`. In rifty a callback given to `bind`

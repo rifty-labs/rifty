@@ -32,6 +32,8 @@ bind(other._handle, cb), a datagram of this program: 'listening', the other's po
 bind({ recvStart() {}, close() {} }): 'listening'
 # a lookup that throws and calls back
 bind(implicit): throws Error lookup, 'listening'
+bind({ exclusive: true }): throws Error lookup, 'listening'
+bind({ port: 41234, exclusive: true }): throws Error lookup, 'error' NotImplementedError Not implemented: dgram.Socket.bind (rifty has no UDP)
 bind(0): throws Error lookup, 'error' NotImplementedError Not implemented: dgram.Socket.bind (rifty has no UDP)
 reusePort, bind(0): throws Error lookup, 'listening'
 # the program's own bind under send and connect

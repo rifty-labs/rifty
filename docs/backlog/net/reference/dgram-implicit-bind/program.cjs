@@ -123,6 +123,12 @@ const sent = (say) => (error, size) => say(`send: ${told(error, size)}`);
       ...options,
     });
   await row('bind(implicit)', (s) => s.bind(implicit()), throwing());
+  await row('bind({ exclusive: true })', (s) => s.bind({ exclusive: true }), throwing());
+  await row(
+    'bind({ port: 41234, exclusive: true })',
+    (s) => s.bind({ port: 41234, exclusive: true }),
+    throwing(),
+  );
   await row('bind(0)', (s) => s.bind(0), throwing());
   await row('reusePort, bind(0)', (s) => s.bind(0), throwing({ reusePort: true }));
 

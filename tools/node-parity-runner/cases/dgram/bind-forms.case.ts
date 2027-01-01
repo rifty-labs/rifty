@@ -2,7 +2,7 @@ import type { ParityCase } from '../../src/types.ts';
 
 const REFUSED = 'error NotImplementedError Not implemented: dgram.Socket.bind (rifty has no UDP)';
 
-/** rifty's known hole: what passes for the bind `send` and `connect` make (backlog `net/dgram-implicit-bind`). */
+/** Of the forms below, those that listen in rifty: they pass for the bind `send` and `connect` make. */
 const LISTENS = [
   '(implicit, null)',
   '(implicit, null, null)',
@@ -11,8 +11,9 @@ const LISTENS = [
 ];
 
 /**
- * Every form of `socket.bind(...)`: what Node takes for no callback, what it throws at the call. Where Node
- * listens, no one could send here: rifty refuses by name (backlog `net/udp-between-programs`), but for `LISTENS`.
+ * 34 forms of `bind` on a plain socket: what Node takes for no callback, what it throws at the call. Where Node
+ * listens, no one could send here: rifty refuses these by name (backlog `net/udp-between-programs`), but for
+ * `LISTENS`. Other calls that listen: backlog `net/dgram-implicit-bind`.
  */
 const c: ParityCase = {
   stdin: [],
