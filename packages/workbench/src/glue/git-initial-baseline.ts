@@ -5,7 +5,7 @@ import {
   requireSupportedStatusEntries,
 } from '@riftydev/git';
 import type { FsSync } from '@riftydev/vfs';
-import { projectGit } from './project-git.ts';
+import { projectGit, projectHome } from './project-git.ts';
 
 const INITIAL_COMMIT_MESSAGE = 'Initial commit';
 const GENERATED_BASELINE_FILE = 'package-lock.json';
@@ -104,6 +104,8 @@ async function generatedBaselineBlobOid(
  */
 export async function ensureStarterInitialCommit(fs: FsSync, root: string): Promise<string | null> {
   // The sync adapter: git sees links (120000) and the x bit (100755), ADR-0596.
+  // The terminal makes it at its first use; git stops at `gitdir:~/` where its parent is not there.
+  fs.mkdirSync(projectHome(root), { recursive: true });
   const g = projectGit(fs, root);
   if (!fs.existsSync(`${root}/.git/HEAD`)) await g.init();
   if ((await headCommitOid(g)) !== null) return null;
