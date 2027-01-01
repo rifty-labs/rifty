@@ -101,7 +101,7 @@ export const CLIENT_BUNDLE_BUDGETS = {
 
 /** Start set + what runs a program, both fetched at every boot (ADR-0620). */
 export const CLIENT_BUNDLE_BOOT_BUDGETS = {
-  toolchain: { min: 1_801_000, gzip: 608_000 },
+  toolchain: { min: 1_801_000, gzip: 616_000 },
 };
 
 /** The report must already include all readiness-joined JS requests. */

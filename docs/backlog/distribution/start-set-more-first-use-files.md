@@ -104,3 +104,5 @@ Gone 2026-12-29: the option table, `--check`, `FileHandle` (−7.4 together), th
 Node: `spawnSync`/`execSync`/`execFileSync` 1 558 (2 000 with #2040; after the synchronous children without COI). With a price: `readline` 13 477
 (a request at Vite's first start), `wasi` 6 225 (each rolldown thread of Vite 8). Not to defer: `serialization: 'advanced'`
 (a Worker's fatal error), `fs.watch`, sha512, the lexer, `fatal-report`.
+
+2027-01-01, cap 608 000 → 616 000 B gzip. Waits for the owner's decision, it changes behavior: #2117 frees 7 229 B gzip of start set + runner (another manager's estimate, not measured here: on its merge with main `8d12a8fedf` 1 769 224/607 900 → 1 749 013/600 671), but the first `url.parse`/`format`/`resolve` reads `node-members.js` and throws, naming it, without it (read in its diff); the first child in its parent's thread `import()`s a chunk, a request, and without it ends with 1 (its description; not run here).
