@@ -1,9 +1,9 @@
 ---
 area: net
 status: draft
-title: "A large write right before `destroy()` or `unref()` of an outside upgrade socket is silently lost when the server reads slowly"
+title: "What is written right before `destroy()` or `unref()` of an outside upgrade socket is silently lost past about 2 MiB when the server reads slowly"
 created: 2027-01-01
-why: "a program that sends 4 MiB or more to a server outside and at once `destroy()`s its upgrade socket (`ws.terminate()` in the callback of `send`) or `unref()`s it and ends: with a server that starts to read 100 ms later nothing arrives, no error; Node delivers all"
+why: "a program that sends more than about 2 MiB, in one message or in many, to a server outside and at once `destroy()`s its upgrade socket (`ws.terminate()` in the callback of `send`) or `unref()`s it and ends: with a server that starts to read 100 ms later the rest does not arrive, no error; Node delivers all"
 user_story: As a developer whose CLI sends a report over an outside `ws` connection and cuts it off once `send` called back, I want the report to arrive, but today a large one to a slow server vanishes without a word
 sources: ["#2251 review (C34), 2027-01-01: Chromium 148.0.7778.96, COI Workbench, against Node v24.16.0 and main 5782de5bc8", "owner's decision in that review: declared, no time limit added"]
 code: [packages/net/src/http/upgrade-socket.ts, packages/net/src/http/client-upgrade-file.ts, packages/runtime-js/src/builtins/host-async-keepalive.ts, tools/node-parity-runner/cases/http/websocket-outside-hold-programs.ts]
@@ -20,6 +20,17 @@ end of the program, `ws.send(data, () => ws.terminate())` (`ws` 8); one run per 
 | 64 KiB, 256 KiB, 1 MiB, 2 MiB | all | all |
 | 4 MiB, 8 MiB | all | **none** |
 | 16 MiB | **none** (`ws.send`: all) | **none** |
+
+The limit is of all that the server has not read, not of one message. A server that reads after 1 s, `destroy()` in the
+callback of the last write:
+
+| written | the server got |
+|---|---|
+| 512 × 4 KiB | all |
+| 2 × 2 MiB | 2097152 of 4194304 |
+| 4 × 2 MiB | 2097152 of 8388608 |
+| 8 × 2 MiB | 4194304 of 16777216 |
+| 2048 × 4 KiB (`unref()` too) | 4358144 of 8388608 |
 
 Node: all in every cell; its process waits for a write the kernel has not taken, `unref()`ed or not, and calls back
 once it has. rifty before #2251: all too, as the process waited for the server to close the socket. A slower network than
