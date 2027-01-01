@@ -23,6 +23,20 @@ const lockDir = "require('node:fs').mkdirSync(`${process.env.INIT_CWD}/package-l
 /** A global npm's own code calls, replaced: here both run in one realm. */
 const redact =
   "const { stringify } = JSON;\nJSON.stringify = (value, _, space) => stringify(value, (key, item) => (key === 'resolved' ? '[redacted]' : item), space);";
+/** What rifty's installer then meets in `JSON.stringify` of a lock (npm is a process of its own). */
+const THROWN = {
+  error: "new Error('print failed')",
+  null: 'null',
+  undefined: 'undefined',
+  string: "'print failed'",
+  object: '{}',
+  getter: "{ get message() { throw new Error('read') } }",
+  symbol: "Symbol('print failed')",
+  proxy:
+    "new Proxy(new Error('print failed'), { get() { throw new Error('read') }, getPrototypeOf() { throw new Error('read') } })",
+};
+const thrower = (value: string) =>
+  `const { stringify } = JSON;\nJSON.stringify = (of, ...rest) => { if (of?.lockfileVersion) throw ${value}; return stringify(of, ...rest); };`;
 /** Node and rifty: exit 0. */
 const OK = `${mark}\n`;
 
@@ -53,6 +67,12 @@ export const PACKAGES: Packages = {
   'shell-gap@1.0.0': { fields: { scripts: { install: 'echo one & wait' } }, files: {} },
   // Then rifty's installer cannot write the lock, nor can npm.
   'gap-lock@1.0.0': gap({ install: 'node gap.js' }, `${lockDir}\n${GAP}`),
+  ...Object.fromEntries(
+    Object.entries(THROWN).map(([kind, value]) => [
+      `throws-${kind}@1.0.0`,
+      gap({ install: 'node gap.js' }, `${thrower(value)}\n${GAP}`),
+    ]),
+  ),
   'redact-gap@1.0.0': gap({ install: 'node gap.js' }, `${redact}\n${GAP}`),
   'redact-exit@1.0.0': gap({ install: 'node gap.js' }, `${redact}\nprocess.exit(1);\n`),
   // A required package whose script runs after the optional ones' `install`.
@@ -347,6 +367,16 @@ const sleeper = (optional: string) => ({
   line: INSTALL,
   stopAt: 'asleep',
 });
+/** The installer fails after the gap, whatever it throws: the line ends there, as on main. */
+export const ENDED: readonly Row[] = Object.keys(THROWN).flatMap((kind) =>
+  [';', '||'].map((then) => ({
+    name: `the installer throws after a gap: ${kind} ${then}`,
+    dependencies: plain,
+    optionalDependencies: { [`throws-${kind}`]: '1.0.0' },
+    line: `${INSTALL} ${then} echo after > after`,
+  })),
+);
+
 /** What else is not npm's: a command and a linked directory (`exit 1` alike), Stop, nested installs, a forgiven gap. */
 export const KNOWN = {
   commandGap: {

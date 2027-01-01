@@ -1,5 +1,6 @@
 import {
   DECLARED,
+  ENDED,
   FAILING,
   type Files,
   KNOWN,
@@ -166,6 +167,26 @@ test('no-COI: an optional package whose install script reaches a gap leaves as w
   expect
     .soft(rifty[lockless.name]!.files['node_modules/plain/package.json'], label(lockless))
     .toBeDefined();
+});
+
+test('no-COI: after a gap the line ends whatever the installer throws', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Chromium transport');
+  test.setTimeout(300_000);
+  const { npm, rifty } = await besideNpm(page, ENDED);
+  for (const row of ENDED) {
+    const label = `${row.name}\n${JSON.stringify({ npm: npm[row.name], rifty: rifty[row.name] }, null, 2)}`;
+    const { end, files } = rifty[row.name]!;
+    expect.soft(npm[row.name]!.code, label).toBe(0);
+    expect.soft(end, label).toMatchObject({ status: 'failed', exitCode: null, error: GAP });
+    expect.soft(end.stderr, label).toMatch(/^npm: ./);
+    expect.soft(files.after, label).toBeUndefined();
+    // The installer did get there: the tree is in place, its lock is what failed.
+    expect.soft(files['node_modules/plain/package.json'], label).toBeDefined();
+    expect.soft(files['package-lock.json'], label).toBeUndefined();
+  }
 });
 
 test('no-COI: what else differs from npm after an optional package’s gap, and without one', async ({
