@@ -1,6 +1,8 @@
 // What a no-COI command shares one realm with: the embedder's page (in Node another process), and the jobs of a program
 // that has ended (in Node gone with it). A `declared` row pins what differs, a defect: red = it is gone, or another one. As Node
 // (the row's comment, or its live Node)? Expect that, and take the case out of compat process.md / test.md and the backlog.
+// A row pins the statuses, the file, the Worker, the answer and the server it compares, nothing else. "What runs a Node
+// program did not load (not within the sandbox's startupTimeoutMs)" is no such red: the program never ran, a slow machine.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -104,7 +106,11 @@ function run(page: Page, given: Run) {
           server = await asks('finish');
         }
         if (stops) await done;
-        const { exitCode, worker } = await (stops ? command.stop() : command.completion);
+        const { exitCode, worker, status, error } = await (stops
+          ? command.stop()
+          : command.completion);
+        // No outcome of a program: it did not run.
+        if (status === 'failed') throw new Error(`the command failed: ${error?.message}`);
         if (opens === 'before' && worker === 'retained' && over)
           throw new Error('the answer ended before it was asked to');
         if (opens) server ??= await asks('finish');
