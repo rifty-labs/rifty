@@ -75,30 +75,38 @@ program is evaluated in the Worker that holds the store (`runtime-worker-boot.ts
 own stack; the SDK's `storage` is OPFS by default where the browser has it (`packages/rifty/README.md`). A guest of the isolated Workbench
 calls over RPC, from the owner's own shallow stack.
 
-### A write no longer stops the replica's drain; a `flush()`, `fence()` or end of a `hold()` there still may (PR #2313)
+### The stop by a write near the end is gone on the replica; by a `flush()`, `fence()` or end of a `hold()` there it is left (PR #2313)
 
 `settle`: `op.settleOp?.(…)`. The replica's op without its executor ends: its batch is let go, the ops after it are settled, the next batch
 starts. Its `settled` stays rejected with the `RangeError`, as on `main`: whoever waits for it hears that (`fence()`, `persistMutation`, and
 `closeAll()`, whose writer's guard then stays held) until the op ends; on `main` it never does. Per-file such an op does not get as far as
 `settle`, on `main` nor with it: it stays queued, holds no lane, is not on the disk (`$S/untested.mjs files`: 2 of 2 positions, both trees). Rows:
-`packages/vfs/src/opfs-drain-stack-end.fault.test.ts`, `packages/vfs/src/opfs-drain-stack-end-programs.fault.test.ts` (random programs),
-`tests/browser-unit/opfs-stack-end-session.spec.ts` (native OPFS in a Chromium Worker): red on `c0e637055e`, green with it.
+`packages/vfs/src/opfs-drain-stack-end.fault.test.ts`, `packages/vfs/src/opfs-drain-stack-end-programs.fault.test.ts` (random programs, and the
+three of "A call that returned" below), `tests/browser-unit/opfs-stack-end-session.spec.ts` (native OPFS in a Chromium Worker): red on `c0e637055e`, green with it.
 
 **What of a program is on the disk** (`BASE=<main> TREE=<with it> node --no-warnings docs/backlog/vfs/reference/opfs-stack-end/disk-programs.mjs`; the
 replica, cold code, 360 random programs near the end of the stack × 4: an empty disk or one with an image, sync calls only or `flush()`, `fence()`
-and the end of a `hold()` there too; 1 440 pairs, 225 with an op without its executor). The session goes on; the change of a call that threw near
-the end of the stack is still lost, and `flush()` does not say so: on `main`, in the programs where that is new, `flush()` did not answer at all.
+and the end of a `hold()` there too; 1 440 pairs, 224 with an op without its executor; three runs, and three of `main` against itself). A session
+that stopped goes on in most; what a call near the end loses is still lost, and `flush()` does not say so, where on `main` the last `flush()` did
+not answer.
 
 | | `main` `c0e637055e` | with it |
 |---|---|---|
-| content on the disk of this side, not saved by the other, of 1 440 | **0** | 223 |
-| the 1 215 without such an op: calls, reports, disk | - | all the same |
-| `flush()` never answers again, sync calls only / with `flush()`, `fence()`, `hold()` there, of 720 each | 90 / 160 | **0** / 27, each of them on `main` too |
-| `flush()` says 0 failures, a change is lost, of 1 440 | 186 | 239; every path of them is off the disk of `main` too |
-| of those: only changes of calls that threw / a batch that a `flush()`, `fence()` or `hold()` near the end led | 163 / 23 | 198 / 41 |
+| content that this side has saved and the other not, of 1 440, each of three runs | **0** | 222–223 |
+| the same, `main` against itself | 1, 1, 0 | - |
+| the 1 216 without such an op: calls, reports, disk | - | the same but seed 2028, in two runs of three |
+| `flush()` never answers again, sync calls only / with `flush()`, `fence()`, `hold()` there, of 720 each | 89 / 158 | **0** / 24–25 |
+| `flush()` says 0 failures, a change is lost, of 1 440 | 187 | 247 |
+| of those: only changes of calls that threw / a change the drain had taken, its batch led by a `flush()`, `fence()`, `hold()` near the end | 164 / 23 | 206 / 41 |
+| `flush()` names a failure and not another change lost | 22 | 37 |
+| of those, by the same two causes | 18 / 4 | 30 / 7 |
 
-One program of the 1 440 (seed 4130) has on `main` a removed file off the disk and with it the file still there: on `main` nothing at all is on the
-disk, the drain had stopped; with it eight files are, and `flush()` names the removal the disk refused.
+Of the 247 and the 37 with it, the same program on `main`: silent of the same changes 187 and 22, its session stopped 60 and 15, named or saved one of
+them 0. No content on the disk of `main` is missing with it in any of them.
+
+Seed 2028 (no such op) differs between two runs of one tree: in most its last `flush()` does not answer, on both; `main` was seen to answer in some.
+It is the one pair that differs, `main` against itself too. Seed 4130: a removed file is off the disk of `main` and on the disk with it. It never
+was on that of `main`, whose session stopped after the first batch; with it the file was saved, then the disk refused its removal, and `flush()` names it.
 
 The batch that a `flush()` near the end leads (`$S/flush-near-end.mjs <window|plain>`, two writes, then `flush()` at every third height of 699):
 neither its capture nor the record of its failure fits, so `flush()` says 0 failures and both writes are off the disk until the next batch. Heights
@@ -131,13 +139,37 @@ each (`hold` ten). Sums: `reference/opfs-stack-end/measured-2027-01-01-settle.tx
 | two in one batch (`two`) | the drain stops | both end, all saved |
 | `resetReporting` without its executor, `settleOp` there (`reporting`), 1 position | `flush()` 0 failures, `fence()` resolves, all saved | the same |
 | `closeAll()` at once after a window op (`close`) | the writer's guard held | the same |
-| the end of a `hold()` out of stack, cold, 699 heights (`hold`): the held write not saved 150 ms later, no other call / not after a write and `flush()` | 546 / 2 (6 runs) | 546 / 2; 547 in 2 of 10 runs, both beside the other stands (a 150 ms wait of the host's clock), 0 of 6 alone; the same 546 heights as `main` |
+| the end of a `hold()` out of stack, cold, 699 heights (`hold`): the held write not saved 150 ms later, no other call / not after a write and `flush()` | 546 / 2 (6 runs); 546 / 2–3 (3 more) | 546 / 2, 547 in 2 of 10 runs beside the other stands (a 150 ms wait of the host's clock); 546 / 2–3 in 10 of 10 more, one at a time |
 | the replica's gather timer armed out of stack, 1 037 trials (`untested2.mjs gather`): queued and not admitted when due / the call's own change lost | 0 / 43 | 0 / 43 |
 | per-file, one store, calls out of stack until sixteen leave a lane held (`untested2.mjs lanes`) | 431 calls; then `/later` not saved, `flush()` no answer in 200 ms | the same |
 
 Left, as on `main`: the call's own change may be lost silently; `fence()` over such an op rejects with a `RangeError`; `flush()` may answer before
-the disk; a `flush()`, `fence()` or end of a `hold()` itself near the end may stop the replica's drain (27 of 720 programs above) or lose its batch
-silently (41 of those 720); per-file, a call that leaves its lane held (`flush()` waits) — after sixteen, nothing is saved until the storage is opened again.
+the disk; a `flush()`, `fence()` or end of a `hold()` itself near the end may stop the replica's drain (24–25 of the 720 programs above), or lose its
+batch silently (next section); per-file, a call that leaves its lane held (`flush()` waits) — after sixteen, nothing is saved until the storage is
+opened again.
+
+### A call that returned, its change off the disk, and `flush()` does not say so
+
+The program's own `flush()`, `fence()` or end of a `hold()` near the end of the stack leads the batch: neither the capture nor the record of the
+failure fits. The calls in that batch had returned; the program may hear no error at all. By the same command (the lines "a call returned"), of the
+720 programs with such calls, the same in three runs; of the 720 without them none:
+
+| | `main` `c0e637055e` | PR #2313 |
+|---|---|---|
+| no op without its executor | 25 | 25 |
+| with one | 0: its session had stopped | 16 |
+
+Three of the 16 (`TREE=<checkout> node --predictable --no-warnings --experimental-transform-types <ref>/disk-programs.mjs <seed> barriers empty`), rows with the
+divergence marked, not expected, in `opfs-drain-stack-end-programs.fault.test.ts`:
+
+| seed | the call, frames above the end | after it |
+|---|---|---|
+| 3005 | `chmod` of `/p1`, 570 | four of `flush()`, `fence()` at 29–413, all returned; `flush()` names six others, not `/p1` |
+| 4067 | `rename` of `/p8` to `/r43`, 535: itself the op without its executor | `flush()` at 538 returned; neither path is named |
+| 4003 | `write` of `/p10`, 535 | end of a `hold()` at 538, `fence()` at 541 returned; `flush()` says 0 failures |
+
+An idea for its design, not tried: mark the op in flight before the call, while there is stack; a `flush()` that finds the count not zero names what
+was not confirmed.
 
 ### An attempt, kept aside
 

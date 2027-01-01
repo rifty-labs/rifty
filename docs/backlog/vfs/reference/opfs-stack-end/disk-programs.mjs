@@ -4,7 +4,7 @@
 //   calls: 60 calls (write, mkdir, rm, rename, chmod) at random heights; barriers: flush(), fence() and the end of a hold() among them, at such
 //   heights too. In 3 programs of 10 the disk refuses for a while. image: the disk holds an image already (by another copy of the code). A manual clock.
 // Then, the stack free: flush, `/later`, flush. saved: memory and disk agree on the path; lost: they do not, `named` by a failure or silent; why: which
-// call lost it: `window op` (its save's promise got no executor), `own` (the drain never took the change of that call), `queued and lost` (it did).
+// call lost it: `own` (the drain never took the change of that call), `queued and lost` (it did), `window op` (it did; its save's promise got no executor).
 import { execFile } from 'node:child_process';
 import { registerHooks } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +21,12 @@ registerHooks({
 
 const text = (x) => JSON.stringify(x);
 const content = (saved) => saved.filter((entry) => !entry.endsWith('=absent'));
+const whose = (silent) =>
+  silent.some((l) => !l.why.startsWith('own'))
+    ? 'a change that the drain had taken'
+    : silent.every((l) => l.why.endsWith('threw'))
+      ? 'only changes of the calls that threw'
+      : 'a change of a call that returned';
 async function all() {
   const run = promisify(execFile);
   const flags = [
@@ -58,13 +64,12 @@ async function all() {
           add(c, 'programs');
           add(c, 'with a window op: main', Number(main.window > 0));
           add(c, 'with a window op: head', Number(head.window > 0));
-          if (!main.window && !head.window)
-            add(
-              c,
-              text([main.trace, main.first, main.end]) === text([head.trace, head.first, head.end])
-                ? 'no window op, all the same'
-                : 'no window op, DIFFERENT',
-            );
+          if (!main.window && !head.window) {
+            const same =
+              text([main.trace, main.first, main.end]) === text([head.trace, head.first, head.end]);
+            add(c, same ? 'no window op, all the same' : 'no window op, DIFFERENT');
+            if (!same) console.log(`  seed ${seed} ${kind} ${disk}: DIFFERENT, no window op`);
+          }
           const gone = ['first', 'end'].flatMap((w) =>
             main[w].saved
               .filter((entry) => !head[w].saved.includes(entry))
@@ -75,18 +80,18 @@ async function all() {
             'content on the disk of main, not saved by head',
             Number(gone.some(([, entry]) => !entry.endsWith('=absent'))),
           );
-          // A path gone from memory, never on the disk of main (nothing is): head has it stale.
+          // A path gone from memory and not on the disk of main, that head still has: was its removal saved there, or the file never?
           for (const [w, entry] of gone)
-            if (entry.endsWith('=absent') && w === 'end') {
+            if (entry.endsWith('=absent')) {
               const path = entry.slice(0, -7);
-              const lost = head.end.lost.find((l) => l.p === path);
+              const lost = head[w].lost.find((l) => l.p === path);
               add(
                 c,
-                content(main.end.saved).length === 0 && lost?.named
-                  ? "main's disk empty; head has the removed file stale, the removal named by flush()"
-                  : 'removal on the disk of main, not of head',
+                !main.everOnDisk.includes(path) && lost?.named
+                  ? `a removed file never on the disk of main; on that of head, its removal refused and named: ${w} flush`
+                  : `removal on the disk of main, not of head: ${w} flush`,
               );
-              console.log(`  seed ${seed} ${kind} ${disk}: ${path}`);
+              console.log(`  seed ${seed} ${kind} ${disk}, ${w} flush: ${path}`);
             }
           add(
             c,
@@ -102,19 +107,56 @@ async function all() {
               `flush() does not answer at the end: ${side}`,
               Number(x.end.flush === 'no answer'),
             );
-            const silent = x.end.flush === 'clean' ? x.end.lost.filter((l) => !l.named) : [];
-            add(c, `clean flush(), a change lost: ${side}`, Number(silent.length > 0));
+            // Of an answer, a failure or none: what is lost and not named in it.
+            const silent = ['clean', 'named'].includes(x.end.flush)
+              ? x.end.lost.filter((l) => !l.named)
+              : [];
+            add(
+              c,
+              `flush() 0 failures, a change lost: ${side}`,
+              Number(silent.length > 0 && x.end.flush === 'clean'),
+            );
+            add(
+              c,
+              `flush() names a failure, another change lost: ${side}`,
+              Number(silent.length > 0 && x.end.flush === 'named'),
+            );
             if (silent.length > 0)
               add(
                 why,
-                `${side}, ${silent.some((l) => !l.why.startsWith('own')) ? 'a batch that a flush(), fence() or hold() led' : 'only changes of the calls that threw'}`,
+                `${side}, ${x.end.flush === 'clean' ? '0 failures' : 'another named'}: ${whose(silent)}`,
               );
-            if (side === 'head')
+            if (silent.some((l) => !l.threw))
+              add(
+                why,
+                `${side}, ${x.window > 0 ? 'with' : 'no'} window op: a call returned, its change is lost, flush() does not say so`,
+              );
+            if (side === 'head' && silent.length > 0) {
               add(
                 c,
-                'of those, a path that main did save',
+                'of those of head, a path that main did save',
                 Number(silent.some((l) => !main.end.lost.some((m) => m.p === l.p))),
               );
+              add(
+                c,
+                'of those of head, content that main has saved and head not',
+                Number(content(main.end.saved).some((entry) => !head.end.saved.includes(entry))),
+              );
+              // The same program on main: silent of the same change, or stopped, or it named or saved one of them.
+              const there = (l) => main.end.lost.find((m) => m.p === l.p);
+              const quiet = silent.filter((l) => !l.threw);
+              const on =
+                main.end.flush === 'no answer'
+                  ? `main had stopped, its first flush(): ${main.first.flush}; ${quiet.length > 0 ? 'NOT EACH of these calls threw a RangeError' : 'each of these calls threw a RangeError'}`
+                  : silent.every((l) => there(l) && !there(l).named)
+                    ? 'main silent of the same'
+                    : 'main NAMED OR SAVED one of them';
+              add(why, `head, ${x.end.flush === 'clean' ? '0 failures' : 'another named'}; ${on}`);
+              if (on.includes('NOT EACH') || on.includes('NAMED OR'))
+                console.log(
+                  `  seed ${seed} ${kind} ${disk}, flush() ${x.end.flush}, ${on}: ${text(quiet.length > 0 ? quiet : silent)}`,
+                );
+            }
           }
           add(
             c,
@@ -181,6 +223,7 @@ async function program(seed, kind, disk0) {
   const refuse = r() < 0.3;
   const base = 380 + Math.floor(r() * 60);
   const calls = [];
+  const snaps = [new Map(files)]; // the disk after each call
   const releases = [];
   let memory = x.inMemory();
   let window = 0;
@@ -250,6 +293,7 @@ async function program(seed, kind, disk0) {
       win,
     });
     if (r() < 0.2) await tick(40);
+    snaps.push(new Map(files));
   }
   refusing = false;
   const ans = async (p) => {
@@ -288,12 +332,12 @@ async function program(seed, kind, disk0) {
         // who lost it: the op without its settle; a call near the end whose change the drain never took; anything else
         const why = !by
           ? 'no call'
-          : by.win
-            ? 'window op'
-            : by.asked === 0 || by.held < by.asked
-              ? `own: ${by.name} ${by.threw ? 'threw' : 'returned'}`
+          : by.asked === 0 || by.held < by.asked
+            ? `own: ${by.name} ${by.threw ? 'threw' : 'returned'}`
+            : by.win
+              ? 'window op'
               : 'queued and lost';
-        lost.push({ p, named: isNamed(p), why, n: by?.n });
+        lost.push({ p, named: isNamed(p), why, n: by?.n, threw: by?.threw });
       }
     return {
       flush: !g ? 'no answer' : g.rejects ? 'rejects' : g.total ? 'named' : 'clean',
@@ -309,6 +353,13 @@ async function program(seed, kind, disk0) {
     laterThrew = e.name;
   }
   const end = await look();
+  const ever = new Set();
+  for (const [n, snap] of snaps.entries()) {
+    const before = snaps[n - 1];
+    if (before?.size === snap.size && [...snap].every(([k, v]) => before.get(k) === v)) continue;
+    const then = await replica(await load(TREE, '?copy=run'), async () => {}, undefined, snap);
+    for (const path of then.inMemory().keys()) ever.add(path);
+  }
   console.log(
     JSON.stringify({
       seed,
@@ -324,6 +375,7 @@ async function program(seed, kind, disk0) {
       laterThrew,
       first,
       end,
+      everOnDisk: [...ever].sort(),
     }),
   );
 }

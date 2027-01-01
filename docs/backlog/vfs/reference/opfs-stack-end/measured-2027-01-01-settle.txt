@@ -2518,8 +2518,9 @@ replica: 400 of 400 programs say the same on both
 {"tree":"head","mode":"lanes","trials":431,"threw":430,"held":16,"flushed":"no answer","later":false}
 {"tree":"main","mode":"gather","trials":1037,"threw":272,"queued":765,"dead":0,"bLost":43,"cLost":0}
 {"tree":"head","mode":"gather","trials":1037,"threw":272,"queued":765,"dead":0,"bLost":43,"cLost":0}
-## disk-programs.mjs, all
-  seed 4130 calls empty: /p7
+## disk-programs.mjs, main -> head, run 1
+  seed 4130 calls empty, first flush: /p7
+  seed 4130 calls empty, end flush: /p7
 ## calls, empty
   360 programs
    45 with a window op: main
@@ -2528,46 +2529,101 @@ replica: 400 of 400 programs say the same on both
     0 content on the disk of main, not saved by head
    45 content on the disk of head, not saved by main
    45 flush() does not answer at the end: main
-   18 clean flush(), a change lost: main
+   18 flush() 0 failures, a change lost: main
+    4 flush() names a failure, another change lost: main
     0 flush() does not answer at the end: head
-   18 clean flush(), a change lost: head
-    0 of those, a path that main did save
+   20 flush() 0 failures, a change lost: head
+    5 flush() names a failure, another change lost: head
     0 flush() does not answer: head, and main answers
-    1 main's disk empty; head has the removed file stale, the removal named by flush()
-   18 main, only changes of the calls that threw
-   18 head, only changes of the calls that threw
+    0 of those of head, a path that main did save
+    0 of those of head, content that main has saved and head not
+    1 a removed file never on the disk of main; on that of head, its removal refused and named: first flush
+    1 a removed file never on the disk of main; on that of head, its removal refused and named: end flush
+   18 main, 0 failures: only changes of the calls that threw
+   20 head, 0 failures: only changes of the calls that threw
+   18 head, 0 failures; main silent of the same
+    5 head, another named: only changes of the calls that threw
+    1 head, another named; main had stopped, its first flush(): no answer; each of these calls threw a RangeError
+    4 main, another named: only changes of the calls that threw
+    4 head, another named; main silent of the same
+    2 head, 0 failures; main had stopped, its first flush(): clean; each of these calls threw a RangeError
 ## calls, image
   360 programs
-   45 with a window op: main
-   45 with a window op: head
-  315 no window op, all the same
+   44 with a window op: main
+   44 with a window op: head
+  316 no window op, all the same
     0 content on the disk of main, not saved by head
-   45 content on the disk of head, not saved by main
-   45 flush() does not answer at the end: main
-   80 clean flush(), a change lost: main
+   44 content on the disk of head, not saved by main
+   44 flush() does not answer at the end: main
+   81 flush() 0 failures, a change lost: main
+    6 flush() names a failure, another change lost: main
     0 flush() does not answer at the end: head
-   95 clean flush(), a change lost: head
-    0 of those, a path that main did save
+   97 flush() 0 failures, a change lost: head
+   13 flush() names a failure, another change lost: head
     0 flush() does not answer: head, and main answers
-   80 main, only changes of the calls that threw
-   95 head, only changes of the calls that threw
+    0 of those of head, a path that main did save
+    0 of those of head, content that main has saved and head not
+   81 main, 0 failures: only changes of the calls that threw
+   97 head, 0 failures: only changes of the calls that threw
+   81 head, 0 failures; main silent of the same
+    9 head, 0 failures; main had stopped, its first flush(): no answer; each of these calls threw a RangeError
+   13 head, another named: only changes of the calls that threw
+    4 head, another named; main had stopped, its first flush(): named; each of these calls threw a RangeError
+    7 head, 0 failures; main had stopped, its first flush(): clean; each of these calls threw a RangeError
+    3 head, another named; main had stopped, its first flush(): no answer; each of these calls threw a RangeError
+    6 main, another named: only changes of the calls that threw
+    6 head, another named; main silent of the same
+  seed 1047 barriers empty, flush() clean, main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError: [{"p":"/p9","named":false,"why":"queued and lost","n":44,"threw":false}]
+  seed 2028 barriers empty: DIFFERENT, no window op
+  seed 3005 barriers empty, flush() named, main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError: [{"p":"/p1","named":false,"why":"queued and lost","n":44,"threw":false}]
+  seed 4003 barriers empty, flush() clean, main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError: [{"p":"/p10","named":false,"why":"queued and lost","n":41,"threw":false}]
+  seed 4067 barriers empty, flush() named, main had stopped, its first flush(): clean; NOT EACH of these calls threw a RangeError: [{"p":"/r43","named":false,"why":"window op","n":43,"threw":false},{"p":"/p8","named":false,"why":"window op","n":43,"threw":false}]
 ## barriers, empty
   360 programs
    72 with a window op: main
    72 with a window op: head
-  288 no window op, all the same
+  287 no window op, all the same
     0 content on the disk of main, not saved by head
-   71 content on the disk of head, not saved by main
-   85 flush() does not answer at the end: main
-    8 clean flush(), a change lost: main
-   14 flush() does not answer at the end: head
-   11 clean flush(), a change lost: head
-    0 of those, a path that main did save
+   72 content on the disk of head, not saved by main
+   84 flush() does not answer at the end: main
+    8 flush() 0 failures, a change lost: main
+    4 flush() names a failure, another change lost: main
+   12 flush() does not answer at the end: head
+   11 flush() 0 failures, a change lost: head
+    6 flush() names a failure, another change lost: head
     0 flush() does not answer: head, and main answers
-    5 main, a batch that a flush(), fence() or hold() led
-    7 head, a batch that a flush(), fence() or hold() led
-    3 main, only changes of the calls that threw
-    4 head, only changes of the calls that threw
+    0 of those of head, a path that main did save
+    0 of those of head, content that main has saved and head not
+    1 no window op, DIFFERENT
+    5 main, 0 failures: a change that the drain had taken
+    6 main, no window op: a call returned, its change is lost, flush() does not say so
+    7 head, 0 failures: a change that the drain had taken
+    6 head, no window op: a call returned, its change is lost, flush() does not say so
+    8 head, 0 failures; main silent of the same
+    2 main, another named: a change that the drain had taken
+    4 head, another named: a change that the drain had taken
+    4 head, another named; main silent of the same
+    4 head, with window op: a call returned, its change is lost, flush() does not say so
+    2 head, 0 failures; main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError
+    3 main, 0 failures: only changes of the calls that threw
+    4 head, 0 failures: only changes of the calls that threw
+    1 head, another named; main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError
+    1 head, 0 failures; main had stopped, its first flush(): no answer; each of these calls threw a RangeError
+    2 main, another named: only changes of the calls that threw
+    2 head, another named: only changes of the calls that threw
+    1 head, another named; main had stopped, its first flush(): clean; NOT EACH of these calls threw a RangeError
+  seed 1022 barriers image, flush() clean, main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError: [{"p":"/p0","named":false,"why":"window op","n":1,"threw":false},{"p":"/p3","named":false,"why":"window op","n":45,"threw":false},{"p":"/p5","named":false,"why":"window op","n":46,"threw":false},{"p":"/p7","named":false,"why":"queued and lost","n":53,"threw":false},{"p":"/p6","named":false,"why":"queued and lost","n":51,"threw":false}]
+  seed 1039 barriers image, flush() clean, main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError: [{"p":"/p0","named":false,"why":"queued and lost","n":58,"threw":false},{"p":"/p1","named":false,"why":"queued and lost","n":57,"threw":false},{"p":"/p4","named":false,"why":"queued and lost","n":53,"threw":false},{"p":"/p5","named":false,"why":"queued and lost","n":51,"threw":false},{"p":"/d43","named":false,"why":"queued and lost","n":43,"threw":false},{"p":"/p9","named":false,"why":"queued and lost","n":44,"threw":false},{"p":"/p11","named":false,"why":"queued and lost","n":55,"threw":false},{"p":"/d46","named":false,"why":"queued and lost","n":46,"threw":false},{"p":"/d48","named":false,"why":"queued and lost","n":48,"threw":false},{"p":"/d50","named":false,"why":"queued and lost","n":50,"threw":false},{"p":"/p7","named":false,"why":"queued and lost","n":54,"threw":false}]
+  seed 1037 barriers image, flush() clean, main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError: [{"p":"/p2","named":false,"why":"window op","n":47,"threw":false},{"p":"/p5","named":false,"why":"queued and lost","n":55,"threw":false},{"p":"/r43","named":false,"why":"window op","n":43,"threw":false},{"p":"/d46","named":false,"why":"window op","n":46,"threw":false},{"p":"/p8","named":false,"why":"window op","n":53,"threw":false},{"p":"/p11","named":false,"why":"queued and lost","n":54,"threw":false},{"p":"/p1","named":false,"why":"window op","n":43,"threw":false}]
+  seed 2012 barriers image, flush() clean, main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError: [{"p":"/r42","named":false,"why":"window op","n":42,"threw":false},{"p":"/p0","named":false,"why":"window op","n":42,"threw":false}]
+  seed 2027 barriers image, flush() clean, main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError: [{"p":"/p0","named":false,"why":"window op","n":11,"threw":false},{"p":"/p3","named":false,"why":"queued and lost","n":47,"threw":false},{"p":"/p4","named":false,"why":"window op","n":41,"threw":false},{"p":"/p5","named":false,"why":"window op","n":14,"threw":false},{"p":"/p8","named":false,"why":"queued and lost","n":44,"threw":false}]
+  seed 3056 barriers image, flush() clean, main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError: [{"p":"/p1","named":false,"why":"queued and lost","n":47,"threw":false},{"p":"/p4","named":false,"why":"queued and lost","n":43,"threw":false},{"p":"/p8","named":false,"why":"queued and lost","n":45,"threw":false},{"p":"/r42","named":false,"why":"window op","n":42,"threw":false},{"p":"/p7","named":false,"why":"queued and lost","n":52,"threw":false},{"p":"/r53","named":false,"why":"queued and lost","n":53,"threw":false},{"p":"/p3","named":false,"why":"window op","n":42,"threw":false}]
+  seed 4003 barriers image, flush() clean, main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError: [{"p":"/p10","named":false,"why":"queued and lost","n":41,"threw":false}]
+  seed 4018 barriers image, flush() clean, main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError: [{"p":"/p2","named":false,"why":"queued and lost","n":40,"threw":false}]
+  seed 4059 barriers image, flush() clean, main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError: [{"p":"/p2","named":false,"why":"queued and lost","n":53,"threw":false},{"p":"/p5","named":false,"why":"queued and lost","n":44,"threw":false},{"p":"/p9","named":false,"why":"queued and lost","n":52,"threw":false},{"p":"/p11","named":false,"why":"queued and lost","n":54,"threw":false}]
+  seed 4067 barriers image, flush() clean, main had stopped, its first flush(): clean; NOT EACH of these calls threw a RangeError: [{"p":"/r43","named":false,"why":"window op","n":43,"threw":false},{"p":"/p8","named":false,"why":"window op","n":43,"threw":false}]
+  seed 4083 barriers image, flush() clean, main had stopped, its first flush(): clean; NOT EACH of these calls threw a RangeError: [{"p":"/p1","named":false,"why":"window op","n":46,"threw":false},{"p":"/p4","named":false,"why":"window op","n":44,"threw":false}]
+  seed 4157 barriers image, flush() clean, main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError: [{"p":"/p4","named":false,"why":"queued and lost","n":47,"threw":false},{"p":"/p9","named":false,"why":"queued and lost","n":43,"threw":false},{"p":"/r52","named":false,"why":"queued and lost","n":52,"threw":false},{"p":"/p8","named":false,"why":"queued and lost","n":56,"threw":false},{"p":"/p1","named":false,"why":"queued and lost","n":41,"threw":false},{"p":"/p5","named":false,"why":"queued and lost","n":52,"threw":false}]
 ## barriers, image
   360 programs
    63 with a window op: main
@@ -2575,34 +2631,254 @@ replica: 400 of 400 programs say the same on both
   297 no window op, all the same
     0 content on the disk of main, not saved by head
    62 content on the disk of head, not saved by main
-   75 flush() does not answer at the end: main
-   80 clean flush(), a change lost: main
-   13 flush() does not answer at the end: head
-  115 clean flush(), a change lost: head
-    0 of those, a path that main did save
+   74 flush() does not answer at the end: main
+   80 flush() 0 failures, a change lost: main
+    8 flush() names a failure, another change lost: main
+   12 flush() does not answer at the end: head
+  119 flush() 0 failures, a change lost: head
+   13 flush() names a failure, another change lost: head
     0 flush() does not answer: head, and main answers
-   62 main, only changes of the calls that threw
-   81 head, only changes of the calls that threw
-   18 main, a batch that a flush(), fence() or hold() led
-   34 head, a batch that a flush(), fence() or hold() led
+    0 of those of head, a path that main did save
+    0 of those of head, content that main has saved and head not
+   62 main, 0 failures: only changes of the calls that threw
+   85 head, 0 failures: only changes of the calls that threw
+   80 head, 0 failures; main silent of the same
+    2 main, another named: a change that the drain had taken
+   19 main, no window op: a call returned, its change is lost, flush() does not say so
+    3 head, another named: a change that the drain had taken
+   19 head, no window op: a call returned, its change is lost, flush() does not say so
+    8 head, another named; main silent of the same
+   18 main, 0 failures: a change that the drain had taken
+   34 head, 0 failures: a change that the drain had taken
+   10 head, another named: only changes of the calls that threw
+    5 head, another named; main had stopped, its first flush(): no answer; each of these calls threw a RangeError
+    6 main, another named: only changes of the calls that threw
+   12 head, with window op: a call returned, its change is lost, flush() does not say so
+   10 head, 0 failures; main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError
+   13 head, 0 failures; main had stopped, its first flush(): clean; each of these calls threw a RangeError
+   14 head, 0 failures; main had stopped, its first flush(): no answer; each of these calls threw a RangeError
+    2 head, 0 failures; main had stopped, its first flush(): clean; NOT EACH of these calls threw a RangeError
 ## all four, base-main -> head
  1440 programs
-  225 with a window op: main
-  225 with a window op: head
+  224 with a window op: main
+  224 with a window op: head
  1215 no window op, all the same
     0 content on the disk of main, not saved by head
   223 content on the disk of head, not saved by main
-  250 flush() does not answer at the end: main
-  186 clean flush(), a change lost: main
-   27 flush() does not answer at the end: head
-  239 clean flush(), a change lost: head
-    0 of those, a path that main did save
+  247 flush() does not answer at the end: main
+  187 flush() 0 failures, a change lost: main
+   22 flush() names a failure, another change lost: main
+   24 flush() does not answer at the end: head
+  247 flush() 0 failures, a change lost: head
+   37 flush() names a failure, another change lost: head
     0 flush() does not answer: head, and main answers
-    1 main's disk empty; head has the removed file stale, the removal named by flush()
-  163 main, only changes of the calls that threw
-  198 head, only changes of the calls that threw
-   23 main, a batch that a flush(), fence() or hold() led
-   41 head, a batch that a flush(), fence() or hold() led
+    0 of those of head, a path that main did save
+    0 of those of head, content that main has saved and head not
+    1 a removed file never on the disk of main; on that of head, its removal refused and named: first flush
+    1 a removed file never on the disk of main; on that of head, its removal refused and named: end flush
+  164 main, 0 failures: only changes of the calls that threw
+  206 head, 0 failures: only changes of the calls that threw
+  187 head, 0 failures; main silent of the same
+   30 head, another named: only changes of the calls that threw
+    9 head, another named; main had stopped, its first flush(): no answer; each of these calls threw a RangeError
+   18 main, another named: only changes of the calls that threw
+   22 head, another named; main silent of the same
+   22 head, 0 failures; main had stopped, its first flush(): clean; each of these calls threw a RangeError
+   24 head, 0 failures; main had stopped, its first flush(): no answer; each of these calls threw a RangeError
+    4 head, another named; main had stopped, its first flush(): named; each of these calls threw a RangeError
+    1 no window op, DIFFERENT
+   23 main, 0 failures: a change that the drain had taken
+   25 main, no window op: a call returned, its change is lost, flush() does not say so
+   41 head, 0 failures: a change that the drain had taken
+   25 head, no window op: a call returned, its change is lost, flush() does not say so
+    4 main, another named: a change that the drain had taken
+    7 head, another named: a change that the drain had taken
+   16 head, with window op: a call returned, its change is lost, flush() does not say so
+   12 head, 0 failures; main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError
+    1 head, another named; main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError
+    1 head, another named; main had stopped, its first flush(): clean; NOT EACH of these calls threw a RangeError
+    2 head, 0 failures; main had stopped, its first flush(): clean; NOT EACH of these calls threw a RangeError
+## disk-programs.mjs, main -> head, run 2, sums
+  seed 4130 calls empty, first flush: /p7
+  seed 4130 calls empty, end flush: /p7
+## all four, base-main -> head
+ 1440 programs
+  224 with a window op: main
+  224 with a window op: head
+ 1216 no window op, all the same
+    0 content on the disk of main, not saved by head
+  222 content on the disk of head, not saved by main
+  247 flush() does not answer at the end: main
+  187 flush() 0 failures, a change lost: main
+   22 flush() names a failure, another change lost: main
+   25 flush() does not answer at the end: head
+  247 flush() 0 failures, a change lost: head
+   37 flush() names a failure, another change lost: head
+    0 flush() does not answer: head, and main answers
+    0 of those of head, a path that main did save
+    0 of those of head, content that main has saved and head not
+    1 a removed file never on the disk of main; on that of head, its removal refused and named: first flush
+    1 a removed file never on the disk of main; on that of head, its removal refused and named: end flush
+  164 main, 0 failures: only changes of the calls that threw
+  206 head, 0 failures: only changes of the calls that threw
+  187 head, 0 failures; main silent of the same
+   30 head, another named: only changes of the calls that threw
+    9 head, another named; main had stopped, its first flush(): no answer; each of these calls threw a RangeError
+   18 main, another named: only changes of the calls that threw
+   22 head, another named; main silent of the same
+   22 head, 0 failures; main had stopped, its first flush(): clean; each of these calls threw a RangeError
+   24 head, 0 failures; main had stopped, its first flush(): no answer; each of these calls threw a RangeError
+    4 head, another named; main had stopped, its first flush(): named; each of these calls threw a RangeError
+   23 main, 0 failures: a change that the drain had taken
+   25 main, no window op: a call returned, its change is lost, flush() does not say so
+   41 head, 0 failures: a change that the drain had taken
+   25 head, no window op: a call returned, its change is lost, flush() does not say so
+    4 main, another named: a change that the drain had taken
+    7 head, another named: a change that the drain had taken
+   16 head, with window op: a call returned, its change is lost, flush() does not say so
+   12 head, 0 failures; main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError
+    1 head, another named; main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError
+    1 head, another named; main had stopped, its first flush(): clean; NOT EACH of these calls threw a RangeError
+    2 head, 0 failures; main had stopped, its first flush(): clean; NOT EACH of these calls threw a RangeError
+## disk-programs.mjs, main -> head, run 3, sums
+  seed 4130 calls empty, first flush: /p7
+  seed 4130 calls empty, end flush: /p7
+  seed 2028 barriers empty: DIFFERENT, no window op
+## all four, base-main -> head
+ 1440 programs
+  224 with a window op: main
+  224 with a window op: head
+ 1215 no window op, all the same
+    0 content on the disk of main, not saved by head
+  223 content on the disk of head, not saved by main
+  247 flush() does not answer at the end: main
+  187 flush() 0 failures, a change lost: main
+   22 flush() names a failure, another change lost: main
+   24 flush() does not answer at the end: head
+  247 flush() 0 failures, a change lost: head
+   37 flush() names a failure, another change lost: head
+    0 flush() does not answer: head, and main answers
+    0 of those of head, a path that main did save
+    0 of those of head, content that main has saved and head not
+    1 a removed file never on the disk of main; on that of head, its removal refused and named: first flush
+    1 a removed file never on the disk of main; on that of head, its removal refused and named: end flush
+  164 main, 0 failures: only changes of the calls that threw
+  206 head, 0 failures: only changes of the calls that threw
+  187 head, 0 failures; main silent of the same
+   30 head, another named: only changes of the calls that threw
+    9 head, another named; main had stopped, its first flush(): no answer; each of these calls threw a RangeError
+   18 main, another named: only changes of the calls that threw
+   22 head, another named; main silent of the same
+   22 head, 0 failures; main had stopped, its first flush(): clean; each of these calls threw a RangeError
+   24 head, 0 failures; main had stopped, its first flush(): no answer; each of these calls threw a RangeError
+    4 head, another named; main had stopped, its first flush(): named; each of these calls threw a RangeError
+    1 no window op, DIFFERENT
+   23 main, 0 failures: a change that the drain had taken
+   25 main, no window op: a call returned, its change is lost, flush() does not say so
+   41 head, 0 failures: a change that the drain had taken
+   25 head, no window op: a call returned, its change is lost, flush() does not say so
+    4 main, another named: a change that the drain had taken
+    7 head, another named: a change that the drain had taken
+   16 head, with window op: a call returned, its change is lost, flush() does not say so
+   12 head, 0 failures; main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError
+    1 head, another named; main had stopped, its first flush(): no answer; NOT EACH of these calls threw a RangeError
+    1 head, another named; main had stopped, its first flush(): clean; NOT EACH of these calls threw a RangeError
+    2 head, 0 failures; main had stopped, its first flush(): clean; NOT EACH of these calls threw a RangeError
+## disk-programs.mjs, main -> main, run 1, sums
+  seed 2028 barriers empty: DIFFERENT, no window op
+  seed 2028 barriers empty, end flush: /p3
+## all four, base-main -> base-main
+ 1440 programs
+  224 with a window op: main
+  224 with a window op: head
+ 1215 no window op, all the same
+    1 content on the disk of main, not saved by head
+    0 content on the disk of head, not saved by main
+  246 flush() does not answer at the end: main
+  187 flush() 0 failures, a change lost: main
+   22 flush() names a failure, another change lost: main
+  247 flush() does not answer at the end: head
+  187 flush() 0 failures, a change lost: head
+   22 flush() names a failure, another change lost: head
+    1 flush() does not answer: head, and main answers
+    0 of those of head, a path that main did save
+    0 of those of head, content that main has saved and head not
+  164 main, 0 failures: only changes of the calls that threw
+  164 head, 0 failures: only changes of the calls that threw
+  187 head, 0 failures; main silent of the same
+   18 main, another named: only changes of the calls that threw
+   18 head, another named: only changes of the calls that threw
+   22 head, another named; main silent of the same
+    1 no window op, DIFFERENT
+    1 removal on the disk of main, not of head: end flush
+   23 main, 0 failures: a change that the drain had taken
+   25 main, no window op: a call returned, its change is lost, flush() does not say so
+   23 head, 0 failures: a change that the drain had taken
+   25 head, no window op: a call returned, its change is lost, flush() does not say so
+    4 main, another named: a change that the drain had taken
+    4 head, another named: a change that the drain had taken
+## disk-programs.mjs, main -> main, run 2, sums
+  seed 2028 barriers empty: DIFFERENT, no window op
+  seed 2028 barriers empty, end flush: /p3
+## all four, base-main -> base-main
+ 1440 programs
+  224 with a window op: main
+  224 with a window op: head
+ 1215 no window op, all the same
+    1 content on the disk of main, not saved by head
+    0 content on the disk of head, not saved by main
+  246 flush() does not answer at the end: main
+  187 flush() 0 failures, a change lost: main
+   22 flush() names a failure, another change lost: main
+  247 flush() does not answer at the end: head
+  187 flush() 0 failures, a change lost: head
+   22 flush() names a failure, another change lost: head
+    1 flush() does not answer: head, and main answers
+    0 of those of head, a path that main did save
+    0 of those of head, content that main has saved and head not
+  164 main, 0 failures: only changes of the calls that threw
+  164 head, 0 failures: only changes of the calls that threw
+  187 head, 0 failures; main silent of the same
+   18 main, another named: only changes of the calls that threw
+   18 head, another named: only changes of the calls that threw
+   22 head, another named; main silent of the same
+    1 no window op, DIFFERENT
+    1 removal on the disk of main, not of head: end flush
+    4 main, another named: a change that the drain had taken
+   25 main, no window op: a call returned, its change is lost, flush() does not say so
+    4 head, another named: a change that the drain had taken
+   25 head, no window op: a call returned, its change is lost, flush() does not say so
+   23 main, 0 failures: a change that the drain had taken
+   23 head, 0 failures: a change that the drain had taken
+## disk-programs.mjs, main -> main, run 3, sums
+## all four, base-main -> base-main
+ 1440 programs
+  224 with a window op: main
+  224 with a window op: head
+ 1216 no window op, all the same
+    0 content on the disk of main, not saved by head
+    0 content on the disk of head, not saved by main
+  247 flush() does not answer at the end: main
+  187 flush() 0 failures, a change lost: main
+   22 flush() names a failure, another change lost: main
+  247 flush() does not answer at the end: head
+  187 flush() 0 failures, a change lost: head
+   22 flush() names a failure, another change lost: head
+    0 flush() does not answer: head, and main answers
+    0 of those of head, a path that main did save
+    0 of those of head, content that main has saved and head not
+  164 main, 0 failures: only changes of the calls that threw
+  164 head, 0 failures: only changes of the calls that threw
+  187 head, 0 failures; main silent of the same
+   18 main, another named: only changes of the calls that threw
+   18 head, another named: only changes of the calls that threw
+   22 head, another named; main silent of the same
+   23 main, 0 failures: a change that the drain had taken
+   25 main, no window op: a call returned, its change is lost, flush() does not say so
+   23 head, 0 failures: a change that the drain had taken
+   25 head, no window op: a call returned, its change is lost, flush() does not say so
+    4 main, another named: a change that the drain had taken
+    4 head, another named: a change that the drain had taken
 ## flush-near-end.mjs, window and plain, main and head
 ## base-main window
   56x no window []
@@ -2631,3 +2907,17 @@ replica: 400 of 400 programs say the same on both
 {"h":532,"threw":"RangeError","ops":1,"pendingAfter":1,"active":0,"x":false}
 {"h":533,"threw":"RangeError","ops":1,"pendingAfter":1,"active":0,"x":false}
 {"tree":"head","mode":"files","trials":699,"threw":542,"heldLost":0,"dead":0,"found":2,"heard":[]}
+## untested.mjs hold, one at a time, other threads on the host (load: one minute, before the run)
+head 1 load 20.08 {"tree":"head","mode":"hold","trials":699,"threw":521,"heldLost":546,"dead":2,"found":0,"heard":[]}
+main 1 load 5.52 {"tree":"base-main","mode":"hold","trials":699,"threw":521,"heldLost":546,"dead":2,"found":0,"heard":[]}
+head 2 load 9.91 {"tree":"head","mode":"hold","trials":699,"threw":521,"heldLost":546,"dead":2,"found":0,"heard":[]}
+main 2 load 9.50 {"tree":"base-main","mode":"hold","trials":699,"threw":521,"heldLost":546,"dead":2,"found":0,"heard":[]}
+head 3 load 5.32 {"tree":"head","mode":"hold","trials":699,"threw":521,"heldLost":546,"dead":2,"found":0,"heard":[]}
+main 3 load 13.97 {"tree":"base-main","mode":"hold","trials":699,"threw":521,"heldLost":546,"dead":3,"found":0,"heard":[]}
+head 4 load 11.54 {"tree":"head","mode":"hold","trials":699,"threw":521,"heldLost":546,"dead":3,"found":0,"heard":[]}
+head 5 load 28.30 {"tree":"head","mode":"hold","trials":699,"threw":521,"heldLost":546,"dead":2,"found":0,"heard":[]}
+head 6 load 16.96 {"tree":"head","mode":"hold","trials":699,"threw":521,"heldLost":546,"dead":2,"found":0,"heard":[]}
+head 7 load 23.35 {"tree":"head","mode":"hold","trials":699,"threw":521,"heldLost":546,"dead":2,"found":0,"heard":[]}
+head 8 load 7.68 {"tree":"head","mode":"hold","trials":699,"threw":521,"heldLost":546,"dead":2,"found":0,"heard":[]}
+head 9 load 22.15 {"tree":"head","mode":"hold","trials":699,"threw":521,"heldLost":546,"dead":3,"found":0,"heard":[]}
+head 10 load 41.01 {"tree":"head","mode":"hold","trials":699,"threw":521,"heldLost":546,"dead":2,"found":0,"heard":[]}
