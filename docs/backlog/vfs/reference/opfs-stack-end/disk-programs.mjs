@@ -218,7 +218,14 @@ async function program(seed, kind, disk0) {
   const pass = async () => {
     if (refusing) throw new DOMException('refused', 'QuotaExceededError');
   };
-  const x = await replica(await load(TREE, '?copy=run'), pass, timers, files);
+  // The store takes the host's clock when it loads (a refused write waits for room by it): the same manual one.
+  const host = { setTimeout, clearTimeout, now: performance.now };
+  Object.assign(globalThis, { setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout });
+  performance.now = timers.now;
+  const store = await load(TREE, '?copy=run');
+  performance.now = host.now;
+  Object.assign(globalThis, { setTimeout: host.setTimeout, clearTimeout: host.clearTimeout });
+  const x = await replica(store, pass, timers, files);
   const { fs } = x;
   const refuse = r() < 0.3;
   const base = 380 + Math.floor(r() * 60);
@@ -296,6 +303,7 @@ async function program(seed, kind, disk0) {
     snaps.push(new Map(files));
   }
   refusing = false;
+  // Past the second that a refused write waits for room.
   const ans = async (p) => {
     let v;
     p.then(
@@ -306,7 +314,7 @@ async function program(seed, kind, disk0) {
         v = { rejects: e.name };
       },
     );
-    for (let n = 0; n < 8 && !v; n++) await tick(60);
+    for (let n = 0; n < 30 && !v; n++) await tick(60);
     return v;
   };
   const look = async () => {
