@@ -1,0 +1,12 @@
+  ✗ repro.case.ts
+    diff (- node / + rifty):
+      - entered: a , b , c 
+      + entered: a , b a, c b
+      - unreferenced: 
+      + unreferenced: written abc
+      - unreferencedHeardLate: 
+      + unreferencedHeardLate: written abc
+      - closed: written abc
+      + closed: written a
+      - closedHeardLate: written abc
+      + closedHeardLate: written a

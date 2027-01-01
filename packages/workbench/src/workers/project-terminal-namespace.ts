@@ -1,5 +1,11 @@
-import { type ReadFileHeadSource, readFileHeadReplyOf } from '@riftydev/runtime-js/internal';
-import { type CommandContext, ShellCommandLifecycleError } from '@riftydev/shell/child-commands';
+import {
+  type FsOpenForWrite,
+  type ReadFileHeadSource,
+  type WriteOpener,
+  openForWrite,
+  readFileHeadReplyOf,
+} from '@riftydev/runtime-js/internal';
+import type { CommandContext } from '@riftydev/shell/child-commands';
 import type {
   FsStat,
   FsSync,
@@ -24,51 +30,16 @@ import {
   type GuestMount,
   type GuestResolution,
   guestPrivateRoot,
-  guestText,
   ownerToGuestPath,
   projectReserved,
   resolveGuestPath,
 } from './guest-layout.ts';
+import { guestMessage, rethrowNamespaceError } from './guest-namespace-errors.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
 
 type MountResolution = Extract<GuestResolution, { kind: 'mount' }>;
 
-function guestMessage(layout: GuestLayout, message: string): string {
-  return guestText(layout, message) || '/';
-}
-
-function namespaceError(layout: GuestLayout, error: unknown): unknown {
-  if (error instanceof AggregateError) {
-    return new AggregateError(
-      error.errors.map((entry) => namespaceError(layout, entry)),
-      guestMessage(layout, error.message),
-      { cause: error },
-    );
-  }
-  if (error instanceof ShellCommandLifecycleError) {
-    return new ShellCommandLifecycleError(guestMessage(layout, error.message), { cause: error });
-  }
-  if (error instanceof VfsError) {
-    // An open file with no name left has no path in its errors.
-    const path = (error.path && ownerToGuestPath(layout, error.path)) ?? error.path;
-    return new VfsError(error.code, path, guestMessage(layout, error.message), { cause: error });
-  }
-  if (error instanceof Error) {
-    const translated = new Error(guestMessage(layout, error.message), { cause: error });
-    translated.name = error.name;
-    const details = error as Error & { readonly code?: unknown; readonly path?: unknown };
-    if (typeof details.code === 'string') Object.assign(translated, { code: details.code });
-    if (typeof details.path === 'string') {
-      Object.assign(translated, { path: guestMessage(layout, details.path) });
-    }
-    return translated;
-  }
-  return typeof error === 'string' ? guestMessage(layout, error) : error;
-}
-
-function rethrowNamespaceError(layout: GuestLayout, error: unknown): never {
-  throw namespaceError(layout, error);
-}
+const isReadOnly = ({ area }: GuestMount): boolean => area === 'twin' || area === 'system';
 
 const projectMount = (layout: GuestLayout): GuestMount =>
   layout.mounts.find((mount) => mount.area === 'project') as GuestMount;
@@ -107,7 +78,7 @@ function assertNotReserved(resolved: GuestResolution, guestPath: string): void {
  * naming its guest path; the realm's view over this one follows it (an absolute target is a
  * guest path, so a link may cross mounts).
  */
-export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
+export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource, WriteOpener {
   // The guest cannot remove a mount point. Its backing directory lives outside
   // the project tree and outlasts this view, unlike a colliding project entry.
   private readonly ensuredPrivateMounts = new Set<string>();
@@ -133,10 +104,7 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
     const guest = normalizePath(path);
     const resolved = resolveGuestPath(this.layout, guest);
     assertNotReserved(resolved, guest);
-    if (
-      resolved.kind === 'mount' &&
-      (resolved.mount.area === 'twin' || resolved.mount.area === 'system')
-    ) {
+    if (resolved.kind === 'mount' && isReadOnly(resolved.mount)) {
       if (write) throw new VfsError('EROFS', guest);
       return resolved;
     }
@@ -208,17 +176,32 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
       const resolved = this.resolve(guest);
       if (resolved.kind === 'absent') throw new VfsError('ENOENT', guest);
       if (resolved.kind === 'virtual') return shownDirectory(this, guest);
-      const readonly = resolved.mount.area === 'twin' || resolved.mount.area === 'system';
-      return layeredFile(this.inner.openFileSync(resolved.owner), {
-        path: (owner) => ownerToGuestPath(this.layout, owner),
-        call: (run) => this.run(run),
-        // Judged at the open: a read-only file is never renamed out, and the path is an exchange in a guest.
-        ...(readonly && {
-          change: () => {
-            throw new VfsError('EROFS', guest);
-          },
-        }),
-      });
+      const file = this.inner.openFileSync(resolved.owner);
+      return this.shown(file, isReadOnly(resolved.mount) ? guest : undefined);
+    });
+  }
+
+  /** One exchange of the inner store's; `null`: it is no remote one, or no writable mount shows `path`. */
+  openForWriteSync(path: string, write: FsOpenForWrite): OpenFile | null {
+    return this.run(() => {
+      const guest = normalizePath(path);
+      const at = resolveGuestPath(this.layout, guest);
+      if (at.kind !== 'mount' || isReadOnly(at.mount)) return null;
+      if (at.mount.area === 'project' && projectReserved(at.mount, guest)) return null;
+      const file = openForWrite(this.inner, this.existing(guest).owner, write);
+      return file && this.shown(file);
+    });
+  }
+
+  /** `readOnly`: judged at the open — its file is never renamed out, and the path is an exchange in a guest. */
+  private shown(file: OpenFile, readOnly?: string): OpenFile {
+    const change = (): never => {
+      throw new VfsError('EROFS', readOnly as string);
+    };
+    return layeredFile(file, {
+      path: (owner) => ownerToGuestPath(this.layout, owner),
+      call: (run) => this.run(run),
+      ...(readOnly !== undefined && { change }),
     });
   }
 
