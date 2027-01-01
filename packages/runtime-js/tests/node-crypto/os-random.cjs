@@ -1,12 +1,14 @@
 // The product's prime searches on the OS's own random numbers, at sizes that end soon: `node-suite.test.ts`
-// runs Node's 1024- and 2048-bit files over recorded ones. The native module judges each result.
+// runs Node's 1024- and 2048-bit files over recorded ones. The native module judges primes and
+// signatures; key state and details are asserted as those files do.
 'use strict';
 const assert = require('node:assert');
 const native = process.getBuiltinModule('node:crypto');
 const crypto = require('node:crypto');
 assert.notStrictEqual(crypto.createDiffieHellman, native.createDiffieHellman);
 
-const safe = (p) => native.checkPrimeSync(p, { safe: true });
+// checkPrimeSync has no `safe` option.
+const safe = (p) => native.checkPrimeSync(p) && native.checkPrimeSync((p - 1n) / 2n);
 // An ordinary prime: p ≡ 7 (mod 12), so (p − 1) / 2 is odd and a multiple of 3.
 assert(!safe(native.generatePrimeSync(512, { bigint: true, add: 12n, rem: 7n })), 'not safe');
 const [alice, other] = [crypto.createDiffieHellman(512), crypto.createDiffieHellman(512)];
@@ -15,10 +17,14 @@ assert.notStrictEqual(alice.getPrime('hex'), other.getPrime('hex'));
 const bob = native.createDiffieHellman(alice.getPrime(), alice.getGenerator());
 const [a, b] = [alice.generateKeys(), bob.generateKeys()];
 assert.strictEqual(alice.computeSecret(b, null, 'hex'), bob.computeSecret(a, null, 'hex'));
+// Both keys there: generateKeys() keeps them.
+const privateKey = alice.getPrivateKey();
+assert.deepStrictEqual(alice.generateKeys(), a);
+assert.deepStrictEqual(alice.getPrivateKey(), privateKey);
 
+const size = { modulusLength: 1024, divisorLength: 160 };
 const pem = {
-  modulusLength: 1024,
-  divisorLength: 160,
+  ...size,
   publicKeyEncoding: { type: 'spki', format: 'pem' },
   privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
 };
@@ -29,3 +35,15 @@ const [dsa, dsa2] = [
 assert.notStrictEqual(dsa.publicKey, dsa2.publicKey);
 const signature = native.sign('sha256', Buffer.from('text'), dsa.privateKey);
 assert(native.verify('sha256', Buffer.from('text'), dsa.publicKey, signature));
+
+let generated = false;
+crypto.generateKeyPair('dsa', size, (error, publicKey, privateKey) => {
+  assert.ifError(error);
+  for (const [type, key] of Object.entries({ public: publicKey, private: privateKey })) {
+    assert.strictEqual(key.type, type);
+    assert.strictEqual(key.asymmetricKeyType, 'dsa');
+    assert.deepStrictEqual(key.asymmetricKeyDetails, size);
+  }
+  generated = true;
+});
+process.on('exit', () => assert(generated, 'generateKeyPair called back'));
