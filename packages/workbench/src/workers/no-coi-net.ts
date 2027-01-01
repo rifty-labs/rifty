@@ -3,12 +3,19 @@
  * reaches of it, handed in by the program module's list as a value (ADR-0622). A list without it
  * has no registry route, no resident bin and no port to wait for.
  */
+import { adoptPage } from '@riftydev/io/internal';
 import { installHttpRegistry, listPorts, onRegistryChange } from '@riftydev/net';
-import { openProgramNet, realmHeld, stopServing } from '@riftydev/net/internal/builtins';
+import {
+  adoptPageHolds,
+  openProgramNet,
+  realmHeld,
+  stopServing,
+} from '@riftydev/net/internal/builtins';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
   type RunNodeEntryOptions,
   type ToolchainRequest,
+  adoptPageTimers,
   installConsole,
   noCoiChildPorts,
   readNodeProcessTerminal,
@@ -54,6 +61,10 @@ async function startBin(
     saveWrites(limit: Promise<never>): Promise<void>;
   },
 ) {
+  // The embedder's evals are part of this process (README §startBin), those from before it too.
+  adoptPage();
+  adoptPageTimers();
+  adoptPageHolds();
   // What the bin prints until it listens or fails; the error carries it.
   let printed: { stdout: string; stderr: string } | null = { stdout: '', stderr: '' };
   // `main().catch(print)` catches rifty's `exit()` signal: Node's process is gone, prints nothing.

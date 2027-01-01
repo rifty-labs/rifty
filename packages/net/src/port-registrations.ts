@@ -78,7 +78,11 @@ export const keptConnections = new Set<KeptConnection>();
 
 const holds = new Set<{ hasRef(): boolean; readonly kind?: string }>();
 /** Made for the no-COI page (ADR-0748): they hold no program, and no program's end is theirs. */
-const pageHolds = new WeakSet<object>();
+let pageHolds = new WeakSet<object>();
+/** A resident bin's process takes the page in (`adoptPage`): its connections and servers hold it. */
+export function adoptPageHolds(): void {
+  pageHolds = new WeakSet();
+}
 /** Whether the work under way is the page's: the realm's net tells (this file is in a page's bundle too). */
 let pageWork = (): boolean => false;
 export function tellPageWork(is: () => boolean): void {
@@ -145,6 +149,13 @@ export function holdLoop(
 
 /** Of a request from another process: ends the hold its bridge has on this one before the answer is out. */
 export const bridgeHold = new WeakMap<PortRequest, () => void>();
+
+/** The page's connections open now. */
+export function pageConnections(): ReadonlySet<unknown> {
+  const open = new Set<unknown>();
+  for (const hold of holds) if (pageHolds.has(hold)) open.add(hold);
+  return open;
+}
 
 /** Handlers of the open ports, and holds, `unref()`ed too, as `portsHoldLoop` takes those of an earlier program. */
 export function openHandles(): readonly unknown[] {

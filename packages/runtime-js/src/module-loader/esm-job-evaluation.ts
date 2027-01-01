@@ -1,3 +1,4 @@
+import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import { dirname } from '@riftydev/vfs/internal';
 import { HostFunction } from '../internal/host-function.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
@@ -232,7 +233,7 @@ export function evaluateSyncJob(
       publishImportNamespace(job, dependency.specifier, namespace);
     }
     resolveOpaqueStarExports(job, prepared, importNamespaces);
-    invokeSyncFactory(job, prepared);
+    invokeSyncFactory(job, prepared, deps);
     return finishEvaluation(job);
   } catch (error) {
     failEvaluation(job, error);
@@ -424,6 +425,12 @@ export function instantiateAsyncGraph(root: EsmJob, deps: EsmLoaderDeps): void {
   for (const job of jobs) instantiateAsyncJob(job, deps);
 }
 
+/** A module's body as its program's, where the call is in no frame. */
+const owned = <T>({ owner }: EsmLoaderDeps, body: () => T): T =>
+  owner === null || asyncContext.c !== null
+    ? body()
+    : (runInFrame(owner, body, undefined, []) as T);
+
 function invokeAsyncFactory(
   job: EsmJob,
   prepared: PreparedEsm,
@@ -438,10 +445,11 @@ function invokeAsyncFactory(
   if (directFactory || prepared.transformed.hasTopLevelAwait) {
     const run = async () => {
       if (directFactory) {
-        await directFactory(...factoryArguments(job, prepared, deps, importNamespaces))();
+        const body = directFactory(...factoryArguments(job, prepared, deps, importNamespaces));
+        await owned(deps, body);
         return;
       }
-      const result = await (iterator as EsmEvaluationIterator).next();
+      const result = await owned(deps, () => (iterator as EsmEvaluationIterator).next());
       if (!result.done) throw new Error(`Unexpected extra ESM yield: ${prepared.resolved.id}`);
     };
     return run().finally(() => {
@@ -449,16 +457,16 @@ function invokeAsyncFactory(
     });
   }
   try {
-    invokeSyncFactory(job, prepared);
+    invokeSyncFactory(job, prepared, deps);
   } finally {
     job.generatorStepActive = false;
   }
 }
 
-function invokeSyncFactory(job: EsmJob, prepared: PreparedEsm): void {
+function invokeSyncFactory(job: EsmJob, prepared: PreparedEsm, deps: EsmLoaderDeps): void {
   const iterator = job.evaluationIterator;
   if (!iterator) throw new Error(`Missing synchronous ESM iterator: ${prepared.resolved.id}`);
-  const result = withActiveEvaluation(job, () => iterator.next());
+  const result = withActiveEvaluation(job, () => owned(deps, () => iterator.next()));
   if (result instanceof Promise) {
     throw new Error(`Internal: synchronous ESM iterator suspended for ${prepared.resolved.id}`);
   }

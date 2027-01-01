@@ -1,6 +1,7 @@
 /** `process.nextTick`'s queue, one per realm. */
 import {
   asyncContext,
+  cutWork,
   enqueueMicrotask,
   installTickQueue,
   pageWork,
@@ -38,8 +39,10 @@ function runTicks(): void {
     const item = nextTickQueue[drainHead++] as Tick;
     // Queued before its process ended, in a realm that outlives it: Node's is gone with it.
     // The no-COI page's goes on: it is no process's that ends (ADR-0748).
-    if (item.owner && readNodeProcessTerminal(item.owner) !== null && !pageWork(item.frame))
+    if (item.owner && readNodeProcessTerminal(item.owner) !== null && !pageWork(item.frame)) {
+      cutWork(item.frame);
       continue;
+    }
     running = item;
     const { domains } = asyncContext;
     if (domains) domains.run(item.frame, item.fn, undefined, item.args);
@@ -110,7 +113,7 @@ export function enqueueTick(
 ): void {
   if (typeof fn !== 'function') throw invalidCallback(fn);
   // Node `task_queues.js`: nothing is queued once the process is exiting (`_exiting`).
-  if (owner._exiting && !pageWork()) return;
+  if (owner._exiting && !pageWork()) return void cutWork();
   const frame = asyncContext.c;
   nextTickQueue.push(
     invoke

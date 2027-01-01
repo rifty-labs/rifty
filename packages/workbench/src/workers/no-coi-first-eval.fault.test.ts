@@ -2,9 +2,12 @@
  * The page's first `runtime.eval` turns the async frames on (ADR-0748 §2). The fault: it comes while a command
  * runs, and the command's promises, generators and timers begun before it go on after it. In Node nothing of the
  * command hears of the page. A realm has one first eval, so this file has one.
+ * Before it a session runs as on a build without owners: nothing but that eval turns frames on.
  */
 import { spawnSync } from 'node:child_process';
 import { setTimeout as hostTimeout } from 'node:timers';
+import { asyncContext } from '@riftydev/io/internal';
+import { dispatchToPort } from '@riftydev/net';
 import { openProgramNet } from '@riftydev/net/internal/builtins';
 import { MemoryFsSync, setSyncMirror } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
@@ -41,7 +44,24 @@ it('a command the first eval of the page comes upon goes on as in Node', async (
   const encode = (text: string) => new TextEncoder().encode(text);
   fs.mkdirSync('/project', { recursive: true });
   setSyncMirror(fs);
-  const { runtime } = install(list);
+  /** The slots `activateAsyncContext` wraps, as the engine and the host made them. */
+  const generator = Object.getPrototypeOf(async function* () {}).prototype;
+  const slots = () => [
+    Promise.prototype.then,
+    ...(['resolve', 'reject', 'all', 'race', 'any', 'try'] as const).map(
+      (name) => (Promise as unknown as Record<string, unknown>)[name],
+    ),
+    ...['next', 'return', 'throw'].map((name) => generator[name]),
+  ];
+  const [, ...engine] = slots();
+  const { runtime, runBin } = install(list);
+  // `then` a Node host's realm wraps for its ticks as it installs, without frames.
+  const [installed] = slots();
+  const off = (after: string) => {
+    expect(asyncContext.active, after).toBe(false);
+    expect(slots(), after).toEqual([installed, ...engine]);
+  };
+  off('the install');
   const evaluate = (code: string) => runtime.evaluate({ id: 1, code }, () => {});
   const run = (source: string, onOutput: (chunk: string) => void) => {
     fs.writeFileSync('/project/main.cjs', encode(source));
@@ -51,7 +71,43 @@ it('a command the first eval of the page comes upon goes on as in Node', async (
       { fs, flush: async () => 'memory', effects: () => 'unknown', openProgramNet, onOutput },
     );
   };
-  const engineThen = Promise.prototype.then;
+  // An ordinary session of an embedder that never evaluates: commands, a server asked from outside, a bin.
+  // In no frame either: what a command does carries no owner where there is no page to tell it from.
+  const frames: unknown[] = [];
+  (globalThis as { noteFrame?: () => void }).noteFrame = () => frames.push(asyncContext.c);
+  expect(
+    (await run("noteFrame(); setTimeout(noteFrame); process.on('exit', noteFrame);", () => {}))
+      .exitCode,
+  ).toBe(0);
+  expect(frames).toEqual([null, null, null]);
+  off('a command');
+  let port = '';
+  const serves = run(
+    `require('node:http').createServer(function (q, s) { s.end('ok', () => this.close()); }).listen(0, function () { console.log('port ' + this.address().port); });`,
+    (chunk) => {
+      port ||= /port (\d+)/.exec(chunk)?.[1] ?? '';
+    },
+  );
+  await expect.poll(() => port).not.toBe('');
+  const answer = await dispatchToPort(Number(port), new Request(`http://localhost:${port}/`));
+  expect(await answer.text()).toBe('ok');
+  off('a request from outside');
+  expect((await serves).exitCode).toBe(0);
+  fs.mkdirSync('/project/node_modules/.bin', { recursive: true });
+  fs.writeFileSync('/project/bin.mjs', encode('setTimeout(() => {}, 1);'));
+  const binPath = '/project/node_modules/.bin/waits';
+  fs.writeFileSync(binPath, encode("#!/usr/bin/env node\nimport('../../bin.mjs');\n"));
+  const bin = { binPath, args: [], cwd: '/project' };
+  expect(
+    await runBin(
+      bin as never,
+      list.net,
+      undefined,
+      async () => {},
+      () => {},
+    ),
+  ).toBe(0);
+  off('a bin');
   let stdout = '';
   let up = (): void => {};
   const started = new Promise<void>((done) => {
@@ -62,9 +118,10 @@ it('a command the first eval of the page comes upon goes on as in Node', async (
     if (chunk.includes('up')) up();
   });
   await started;
-  expect(Promise.prototype.then).toBe(engineThen); // a command beside no page runs as without one
+  off('a command under way');
   // The first throws: the page is there all the same.
   expect((await evaluate("throw new Error('the page')")).ok).toBe(false);
+  expect(asyncContext.active).toBe(true);
   const state: { beats: number } = { beats: 0 };
   (globalThis as { pageState?: object }).pageState = state;
   await evaluate(

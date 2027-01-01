@@ -1,7 +1,9 @@
 /** The event loop's poll phase: callbacks of a host event, told as Node's loop polls. */
 import { browserGlobals, loopTurns, primordials, setPollEnd } from '@riftydev/io';
 import {
+  asyncContext,
   closeTurn,
+  cutWork,
   keptSetImmediate,
   openTurn,
   pageWork,
@@ -31,11 +33,12 @@ export function pollCallbackQueue(
   }
   return (run, holds = true) => {
     if (holds) keepaliveRef();
-    const page = pageWork(); // the task has no frame
+    const frame = asyncContext.c; // the task has none
     postTask(
       () => {
         if (holds) keepaliveUnref();
-        if ((!page && isActiveProcessExiting()) || turnMustWait(run)) return;
+        if (isActiveProcessExiting() && !pageWork(frame)) return cutWork(frame);
+        if (turnMustWait(run)) return;
         const turn = openTurn();
         let returned = false;
         try {

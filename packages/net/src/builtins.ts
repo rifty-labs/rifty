@@ -10,7 +10,7 @@ import {
   registerHttpTls,
   registerNetHandles,
 } from '@riftydev/io';
-import { pageWork } from '@riftydev/io/internal';
+import { pageWork, wasCut } from '@riftydev/io/internal';
 import { claimedHandlers, dropClaims, releasePort } from './cross-realm/port-claim.ts';
 import { holdRealm, leaveRealm } from './cross-realm/realm-life.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
@@ -25,7 +25,13 @@ import { Socket, replaced } from './http/socket.ts';
 import { theirSocket } from './http/their-socket.ts';
 import https, { exchangeHttps } from './https.ts';
 import net, { type Server, inheritServer } from './net.ts';
-import { handleNames, registrations, startProgram, tellPageWork } from './port-registrations.ts';
+import {
+  handleNames,
+  pageConnections,
+  registrations,
+  startProgram,
+  tellPageWork,
+} from './port-registrations.ts';
 import {
   type PortRegistrationOwner,
   bindPortRegistrationOwner,
@@ -185,17 +191,25 @@ export function createNetBuiltinOverrides(
   ]);
 }
 
+export { adoptPageHolds } from './port-registrations.ts';
+
 /**
  * The servers and connections one program opens in a realm that runs several, one after another.
  * What the realm had open or was binding before it is not the program's.
  */
 export function openProgramNet(): { holdLoop(): boolean; end(): boolean; die(): void } {
   const before = new Set([...openHandles(), ...claimedHandlers()]);
+  const pages = pageConnections();
   startProgram(before);
   return {
     holdLoop: () => portsHoldLoop(before),
     /** Closes its ports, those being bound too, and paths. `true`: a request is still open, only the realm's end stops it. */
-    end: () => endNet(before) || openHandles().some((handle) => !before.has(handle)),
+    end: () =>
+      endNet(before) ||
+      openHandles().some((handle) => !before.has(handle)) ||
+      // The page began an answer meanwhile, and work nobody knows the owner of ended with the program: it
+      // may have been that answer's, which would never end (ADR-0748 §3). As before owners: the realm goes.
+      (wasCut() && [...pageConnections()].some((connection) => !pages.has(connection))),
     die: refusePorts,
   };
 }

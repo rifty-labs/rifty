@@ -10,6 +10,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import {
   asyncContext,
+  cutWork,
   queueMicrotask,
   runTurn,
   turnEvents,
@@ -373,7 +374,7 @@ export function installMessagePortSync(
     const native = (event: Event): unknown => {
       // The listener before it called `exit()`. Not `addEventListener`'s: rifty's own ports
       // work on while the process ends (its children's output).
-      if (!web && isActiveProcessExiting()) return undefined;
+      if (!web && isActiveProcessExiting()) return cutWork();
       if (once) remove(port, type, listener, capture);
       const value = !web && event instanceof NativeMessageEvent ? event.data : event;
       return typeof listener === 'function'

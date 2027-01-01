@@ -3,7 +3,14 @@
  * listeners before any terminal path. Another bundle reaches the state via the `Symbol.for` slot.
  */
 import { primordials, setProcessEndingProbe } from '@riftydev/io';
-import { closeTurn, notePromise, openTurn, pageWork } from '@riftydev/io/internal';
+import {
+  asyncContext,
+  closeTurn,
+  enterProgram,
+  notePromise,
+  openTurn,
+  pageWork,
+} from '@riftydev/io/internal';
 import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
 import { defineData } from '../internal/primordial-error.ts';
 import { callNoting, keepThrow } from '../internal/throw-place.ts';
@@ -145,6 +152,7 @@ export class NodeProcessExit {
     const wasExiting = this.#exiting;
     this.#exiting = true;
     if (this.#claimNodeExiting()) {
+      const frame = enterProgram();
       try {
         this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
       } catch (error) {
@@ -154,6 +162,8 @@ export class NodeProcessExit {
           this.#exitThrew = { error };
         }
         throw error;
+      } finally {
+        asyncContext.c = frame;
       }
     }
     const ended = this.#reallyExits;
@@ -178,10 +188,12 @@ export class NodeProcessExit {
     // A turn: a tick a listener queues (`_exiting` cleared) runs before the realm ends.
     const turn = openTurn();
     let returned = false;
+    const frame = enterProgram();
     try {
       this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
       returned = true;
     } finally {
+      asyncContext.c = frame;
       closeTurn(turn, returned);
     }
     completeSubmittedIo(this.#host.process);
@@ -204,7 +216,12 @@ export class NodeProcessExit {
       if (claimed) {
         this.#host.writeExitCode(1);
         completeSubmittedIo(this.#host.process);
-        this.#host.process.emit('exit', 1);
+        const frame = enterProgram();
+        try {
+          this.#host.process.emit('exit', 1);
+        } finally {
+          asyncContext.c = frame;
+        }
       }
     } catch {} // Node: "Nothing to be done about it at this point."
     if (claimed) completeSubmittedIo(this.#host.process);
@@ -400,7 +417,12 @@ export function emitProcessBeforeExit(): boolean {
   const active = lifecycleTarget(undefined);
   if (active === null || isGuestDead()) return false;
   const { exitCode } = active.process as { exitCode?: unknown };
-  return active.process.emit('beforeExit', (exitCode as number) | 0) === true;
+  const frame = enterProgram();
+  try {
+    return active.process.emit('beforeExit', (exitCode as number) | 0) === true;
+  } finally {
+    asyncContext.c = frame;
+  }
 }
 
 /** Drain-only host's natural exit: `'exit'` behind `_exiting`, no terminal yet. */

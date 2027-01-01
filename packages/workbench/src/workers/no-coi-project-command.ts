@@ -25,7 +25,6 @@ import {
   onNodeProcessEnd,
   openCommandHttp,
   openCommandStdio,
-  runNodeEntry,
   setDefaultProcessOutputSink,
   takeUnhandledRejection,
 } from '@riftydev/runtime-js/internal';
@@ -50,6 +49,7 @@ import {
 } from '../glue/run-nested-shell-command.ts';
 import { shellProcesses } from '../glue/shell-processes.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
+import { runCommandEntry } from './command-entry.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { type NoCoiInvocationScope, openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import type { NoCoiNet } from './no-coi-net.ts';
@@ -223,7 +223,7 @@ export async function runNoCoiProjectCommand(
           });
           const evaluate = async (): Promise<void> => {
             try {
-              await runNodeEntry(entry);
+              await runCommandEntry(entry);
               resolve();
             } catch (error) {
               reject(error);

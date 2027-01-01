@@ -19,7 +19,7 @@
 import { readBuiltinUncached } from './builtin-registry.ts';
 import { primordials } from './primordials/node-primordials.ts';
 import { asyncContext, bindFrame } from './util/async-context.ts';
-import { pageWork } from './util/async-owner.ts';
+import { cutWork, pageWork } from './util/async-owner.ts';
 import { queuePending, queueTick, queueTurn } from './util/turn.ts';
 
 type Run = () => void;
@@ -70,11 +70,15 @@ export function loopStopped(owner?: unknown): boolean {
 
 function defer(queue: (run: Run) => void, run: Run, refused: boolean, inCall?: Run): void {
   if (!refused || typeof run !== 'function') queue(asyncContext.active ? bindFrame(run) : run);
-  else inCall?.();
+  else {
+    cutWork();
+    inCall?.();
+  }
 }
 
 function admit(run: Run, refused: boolean): void {
   if (!refused) run();
+  else cutWork();
 }
 
 export const deferTick = (run: Run): void => defer(queueTick, run, tickRefused());

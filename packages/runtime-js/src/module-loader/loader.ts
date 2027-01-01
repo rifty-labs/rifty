@@ -1,5 +1,5 @@
 import { createHttpBuiltins } from '@riftydev/io';
-import { closeTurn, openTurn, runTurn } from '@riftydev/io/internal';
+import { bareFrame, closeTurn, openTurn, runTurn } from '@riftydev/io/internal';
 import type { FsSync } from '@riftydev/vfs';
 import { joinPath, linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
@@ -404,6 +404,7 @@ function createModuleLoaderCore(
   };
 
   const deps = {
+    owner: bareFrame(),
     registry,
     resolver,
     childGlobal,

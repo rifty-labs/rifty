@@ -10,6 +10,8 @@ export interface PreparedEsmTransform {
 }
 
 export interface EsmLoaderDeps {
+  /** The program's owner (ADR-0748): its modules are evaluated after awaits of the loader's, in no frame. */
+  readonly owner: object | null;
   readonly childGlobal?: object | undefined;
   /** Node `import.meta.main`: whether `id` is the process's entry module. */
   isNodeMain?(id: string): boolean;

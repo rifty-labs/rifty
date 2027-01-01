@@ -449,3 +449,108 @@ const watcher = require('node:fs').watch('/project/watched', () => { console.log
   await evaluate('globalThis.pageWatcher.close(); void 0');
   expect(stdout).toBe('up\nsaw\n');
 }, 10_000);
+
+it.each(['q', 's'] as const)(
+  "what the page does as a client leaves (%s.on('close')) holds no command",
+  async (side) => {
+    await evaluate(`const server = require('node:http').createServer((q, s) => { s.write('head'); ${side}.on('close', () => { globalThis.pageHeard = true; globalThis.pageBeat = setInterval(() => {}, 50); }); });
+await new Promise((listening) => server.listen(0, listening)); globalThis.pageHeard = false; globalThis.pagePort = server.address().port; void 0`);
+    const page = globalThis as unknown as { pagePort: number; pageHeard: boolean };
+    const beside = command(false);
+    await beside.started;
+    const client = new AbortController();
+    const url = `http://localhost:${page.pagePort}/`;
+    const answer = await dispatchToPort(page.pagePort, new Request(url, { signal: client.signal }));
+    const reader = (answer.body as ReadableStream<Uint8Array>).getReader();
+    await reader.read();
+    client.abort();
+    await reader.cancel().catch(() => {});
+    await expect.poll(() => page.pageHeard).toBe(true);
+    expect(await beside.finish()).toMatchObject({ exitCode: 0, retire: false, early: true });
+    await evaluate('clearInterval(globalThis.pageBeat); void 0');
+  },
+  10_000,
+);
+
+// Numbers are the realm's, as with one process: each side clears by number its own timers, fired ones too.
+it('a command and the page that keep their timers by number clear none of the other', async () => {
+  await evaluate(`const pending = {}; globalThis.pageAnswers = { asked: 0, ok: 0 };
+globalThis.pageLater = (ms, run) => { const timer = setTimeout(() => { delete pending[timer]; run(); }, ms); pending[timer] = true; return Number(timer); };
+let last; globalThis.pageDebounce = setInterval(() => { clearTimeout(last); last = Number(setTimeout(() => {}, 5)); }, 20);
+const server = require('node:http').createServer((q, s) => { pageAnswers.asked++; pageLater(200, () => { pageAnswers.ok++; s.end('ok'); }); });
+await new Promise((listening) => server.listen(0, listening)); globalThis.pagePort = server.address().port; void 0`);
+  const page = globalThis as unknown as { pagePort: number };
+  let stdout = '';
+  let up = (): void => {};
+  const started = new Promise<void>((done) => {
+    up = done;
+  });
+  const ran = run(
+    `let last, fired = 0; const own = []; for (let n = 0; n < 40; n++) own.push(Number(setTimeout(() => { fired++; }, 600)));
+console.log('up'); let n = 0;
+const every = setInterval(() => { clearInterval(last); last = Number(setTimeout(() => {}, 5)); if (++n === 30) { clearInterval(every); setTimeout(() => console.log('fired ' + fired), 200); } }, 20);`,
+    (chunk) => {
+      stdout += chunk;
+      if (chunk.includes('up')) up();
+    },
+  );
+  await started;
+  const answers: Promise<string>[] = [];
+  const lost = Symbol('lost');
+  for (let n = 0; n < 25; n++) {
+    const url = `http://localhost:${page.pagePort}/`;
+    answers.push(dispatchToPort(page.pagePort, new Request(url)).then((answer) => answer.text()));
+    await later(20);
+  }
+  const seen = await Promise.all(
+    answers.map((answer) => Promise.race([answer, later(2000).then(() => lost)])),
+  );
+  expect(seen.filter((answer) => answer !== 'ok')).toEqual([]);
+  expect((await ran).exitCode).toBe(0);
+  await evaluate('clearInterval(globalThis.pageDebounce); void 0');
+  expect(stdout).toBe('up\nfired 40\n');
+}, 10_000);
+
+it("a page's Timeout is the one object it was: ref, unref, refresh, its number, close", async () => {
+  const state: { fired: string[]; numbers?: number[]; refs?: boolean[] } = { fired: [] };
+  (globalThis as { pageState?: object }).pageState = state;
+  await evaluate(`const state = globalThis.pageState; const say = (name) => () => state.fired.push(name);
+const kept = setTimeout(say('refreshed'), 40); const closed = setTimeout(say('NO closed'), 30); const every = setInterval(say('NO interval'), 30);
+const immediate = setImmediate(say('NO immediate')); setImmediate(say('immediate'));
+state.refs = [kept.hasRef(), kept.unref().hasRef(), kept.ref().hasRef()]; state.numbers = [+kept, +closed, Number(every)];
+clearImmediate(immediate); closed.close(); clearInterval(String(+every)); setTimeout(() => kept.refresh(), 20); void 0`);
+  const beside = command(false);
+  await beside.started;
+  expect(await beside.finish()).toMatchObject({ exitCode: 0, retire: false, early: true });
+  await expect.poll(() => state.fired.join()).toBe('immediate,refreshed');
+  await later(50);
+  expect(state.fired.join()).toBe('immediate,refreshed');
+  expect(state.refs).toEqual([true, false, true]);
+  expect(new Set(state.numbers).size).toBe(3);
+});
+
+// Of another process in Node: no command's end takes off what the page put on, and its answers go on through it.
+it('what the page puts over Promise.prototype.then during a command stays after it, and answers through it', async () => {
+  await evaluate(`const server = require('node:http').createServer((q, s) => { let n = 0; const step = () => Promise.resolve().then(() => { s.write('x'); if (++n === 6) s.end('|'); else setTimeout(step, 40); }); step(); });
+await new Promise((listening) => server.listen(0, listening)); globalThis.pagePort = server.address().port; void 0`);
+  const page = globalThis as unknown as { pagePort: number; pageThens: number };
+  const { then } = Promise.prototype;
+  const beside = command(false);
+  await beside.started;
+  await evaluate(`globalThis.pageThens = 0; const { then } = Promise.prototype;
+Promise.prototype.then = function (...args) { globalThis.pageThens++; return Reflect.apply(then, this, args); }; void 0`);
+  const patched = Promise.prototype.then;
+  const url = `http://localhost:${page.pagePort}/`;
+  const answer = dispatchToPort(page.pagePort, new Request(url)).then((got) => got.text());
+  expect(await beside.finish()).toMatchObject({ exitCode: 0, retire: false, early: true });
+  const kept = Promise.prototype.then === patched;
+  const before = page.pageThens;
+  const text = await answer;
+  const after = page.pageThens;
+  Promise.prototype.then = then;
+  expect({ kept, text, through: after > before }).toEqual({
+    kept: true,
+    text: 'xxxxxx|',
+    through: true,
+  });
+});

@@ -64,6 +64,8 @@ export class ServerSocket extends Duplex implements MessageSocket {
   #expired = false;
   readonly #reply: Reply;
   /** Held: undici's Request, if it is one, owns the controller its signal follows. */
+  /** No store of a program's, whoever ends the connection; its server's owner (ADR-0748). */
+  readonly #bare = bareFrame();
   readonly #request: PortRequest;
   readonly #answered: () => void;
   #req: IncomingMessage | undefined;
@@ -98,7 +100,7 @@ export class ServerSocket extends Duplex implements MessageSocket {
     this.#reply = new Reply(request.method, this.writableHighWaterMark, {
       // Told by `end()` in its own async context if that brought the last byte, else in none.
       whole: () => {
-        runInFrame(bareFrame(), deferTick, undefined, [answered]);
+        runInFrame(this.#bare, deferTick, undefined, [answered]);
         // Written past the response, whose end would close it: closed as by a client that left.
         if (!this._httpMessage?._headerSent) afterLeaving(() => ServerSocket.release(this));
       },
@@ -244,7 +246,7 @@ export class ServerSocket extends Duplex implements MessageSocket {
       else responseTick(() => deferTick(() => deferTick(closed)));
     };
     // In no request's async context, whoever ended the connection (Node).
-    runInFrame(bareFrame(), over, undefined, []);
+    runInFrame(this.#bare, over, undefined, []);
   }
 
   /** `net.Socket.destroySoon` */

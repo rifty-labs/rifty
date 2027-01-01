@@ -5,6 +5,7 @@ import {
   asyncContext,
   bindFrame,
   closeTurn,
+  cutWork,
   inspect,
   installedProxyIdentity,
   keepTimers,
@@ -194,6 +195,7 @@ let arming: (timer: Timeout) => Arming;
 let fire: (timer: Timeout) => void;
 let destroy: (timer: Timeout, cleared?: boolean) => void;
 let disposeSince: (timer: Timeout, boundary: number) => void;
+let hold: (timer: Timeout) => void;
 let onDispose: (timer: Timeout, dispose: () => void) => () => void;
 /** @internal `process.getActiveResourcesInfo()` names a timer of rifty's own so. */
 export let nameTimer: (handle: unknown, kind: string | undefined) => void;
@@ -341,8 +343,12 @@ class Timeout {
         delete disposers[id];
       };
     };
+    hold = (timer) => {
+      if (timer.#held) timer.#count(1);
+    };
     disposeSince = (timer, boundary) => {
       if (timer.#id >= boundary) {
+        if (timer.#raw != null) cutWork(frameOf(timer));
         timer.#owner = { id: boundary, retired: true };
         timer.#disarm();
       }
@@ -361,7 +367,9 @@ class Timeout {
       const scope = timer.#scope;
       if (scope.page || !isActiveProcessExiting()) return false;
       const since = scope.boundary?.id ?? scope.retiredSince;
-      return since === undefined || timer.#id >= since;
+      if (since !== undefined && timer.#id < since) return false;
+      cutWork(frameOf(timer));
+      return true;
     };
     // Keep the host frame anonymous in a callback's stack.
     fire = createDispatch();
@@ -489,7 +497,16 @@ let pageTimers: Scope | undefined;
 /** Whose timers the work under way arms: the page's (ADR-0748), else the realm's as before. */
 const armedHere = (): Scope => {
   if (!pageWork()) return root;
-  pageTimers ??= createTimerScope(undefined, true);
+  if (pageTimers === undefined) {
+    pageTimers = createTimerScope(undefined, true);
+    // One count of numbers a realm: a program clears by number a timer long fired, and it is nobody else's.
+    Object.defineProperty(pageTimers, 'nextId', {
+      get: () => root.nextId,
+      set: (id: number) => {
+        root.nextId = id;
+      },
+    });
+  }
   return pageTimers;
 };
 // Methods, as the scope's: a bundler renames a function that shares its name with another (`setTimeout2`).
@@ -606,7 +623,7 @@ function runImmediateTurn(id: number): void {
   immediates.delete(id);
   holdLoop(item, false);
   // A dying process runs no later task (a host turn can come before its terminal lands).
-  if (isActiveProcessExiting() && !item.scope.page) return;
+  if (isActiveProcessExiting() && !item.scope.page) return void cutWork(item.frame);
   runImmediate(item);
 }
 
@@ -640,6 +657,15 @@ function queueImmediate(
 
 export function setImmediate(fn: Callback, ...args: unknown[]): ImmediateHandle {
   return queueImmediate(fn, args, armedHere(), 'Immediate');
+}
+
+/** @internal What the page has armed holds the process from now on: a resident bin's (`adoptPage`). */
+export function adoptPageTimers(): void {
+  if (!pageTimers?.page) return;
+  pageTimers.page = false;
+  primordials.SetPrototypeForEach(pageTimers.armed, hold);
+  for (const item of immediates.values())
+    if (item.scope === pageTimers && item.refed) keepaliveRef(item.kind);
 }
 
 /** @internal The turn a request of Node's thread pool stands for: `kind` as `ref()`'s. */

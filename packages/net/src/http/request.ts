@@ -196,6 +196,7 @@ async function pipeBodyStream(
   const reader = body.getReader();
   // The message's events run in the async context it was made in.
   const frame = asyncContext.c;
+  const bare = bareFrame();
   /** A listener's throw is the program's uncaught error, not this pump's; the message ends there. */
   const deliver = (chunk: Uint8Array | null): boolean => {
     try {
@@ -316,7 +317,7 @@ async function pipeBodyStream(
         if (failure !== null) target.destroy(failure);
       };
       // A server hears of a lost connection in no store.
-      runInFrame(hooks.request ? bareFrame() : frame, fail, undefined, []);
+      runInFrame(hooks.request ? bare : frame, fail, undefined, []);
     }
   } finally {
     hooks.request?.signal.removeEventListener('abort', onClose);

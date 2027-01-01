@@ -201,14 +201,13 @@ import { NodeProcess } from './src/builtins/process.ts';
 import { captureNodeProcessGlobals } from './src/internal/node-process-globals.ts';
 asyncLocalStorage(); asyncContext.evals = true;
 void globalThis.FormData; // Node's own lazy getter locks a symbol of undici's
-const { queueMicrotask } = globalThis;
 const restore = captureNodeProcessGlobals(false, new NodeProcess());
-${locks}; globalThis.queueMicrotask = () => {};
+${locks};
 const { retire } = restore();
-Promise.resolve(globalThis.queueMicrotask === queueMicrotask).then((back) => process.stdout.write(JSON.stringify({ retire, back })));`;
+process.stdout.write(JSON.stringify({ retire }));`;
   const child = spawnSync(TSX, ['--input-type=module', '--eval', code], {
     cwd: fileURLToPath(new URL('../..', import.meta.url)),
     encoding: 'utf8',
   });
-  expect(child.stdout, child.stderr).toBe(JSON.stringify({ retire: false, back: true }));
+  expect(child.stdout, child.stderr).toBe(JSON.stringify({ retire: false }));
 });

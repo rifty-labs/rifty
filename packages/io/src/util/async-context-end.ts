@@ -27,8 +27,8 @@ const WRAPPED: readonly { readonly target: object; readonly name: string }[] = [
 ];
 
 /**
- * For a realm whose next program is another process: what puts its slots back as they are now, and ends the
- * `AsyncLocalStorage` this one turns on. `false`: one cannot go back, the realm has to go.
+ * For a realm whose next program is another process: what ends this one's `AsyncLocalStorage` and puts its slots
+ * back as they are now. `false`: one cannot go back, the realm has to go.
  */
 export function captureAsyncContext(): () => boolean {
   const { active, blind } = cell;
@@ -39,7 +39,10 @@ export function captureAsyncContext(): () => boolean {
     if (slot) setPrototypeOf(slot, null); // read back beside what the program put on `Object.prototype`
     defineProperty(slots, i, { __proto__: null, value: slot } as PropertyDescriptor);
   }
-  const putBack = (): boolean => {
+  return () => {
+    cell.blind = blind;
+    if (active || !cell.active || cell.evals) return true;
+    cell.active = false;
     let back = true;
     for (let i = 0; i < WRAPPED.length; i++) {
       const { target, name } = WRAPPED[i] as (typeof WRAPPED)[number];
@@ -49,17 +52,5 @@ export function captureAsyncContext(): () => boolean {
         back;
     }
     return back;
-  };
-  return () => {
-    cell.blind = blind;
-    // On before it (the no-COI page's, ADR-0748): what it put over the wrappers ends with it. A slot it locked
-    // stays as it left it: the wrappers stay too, so the realm need not go, and the page's servers with it.
-    if (active) {
-      putBack();
-      return true;
-    }
-    if (!cell.active || cell.evals) return true;
-    cell.active = false;
-    return putBack();
   };
 }

@@ -1,5 +1,5 @@
 import { primordials, realmRecord } from '@riftydev/io';
-import { pageWork } from '@riftydev/io/internal';
+import { currentOwner, cutWork, pageOwner } from '@riftydev/io/internal';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 
 // A load-time intrinsic: a program's replacement reaches no call.
@@ -33,9 +33,13 @@ export function inFlightIo(owner?: SameRealmCallbacks): Set<EndStep> {
 
 /** The no-COI page's: no process's end is theirs (ADR-0748). */
 const pages = new WeakSet<EndStep>();
+/** Of no known owner. */
+const unknown = new WeakSet<EndStep>();
 export function submitIo(inFlight: Set<EndStep>, step: EndStep): void {
   primordials.ReflectApply(setAdd, inFlight, [step]);
-  if (pageWork()) pages.add(step);
+  const owner = currentOwner();
+  if (owner === pageOwner) pages.add(step);
+  else if (owner === undefined) unknown.add(step);
 }
 
 /**
@@ -66,6 +70,7 @@ export function captureSubmittedIo(): () => void {
 
 /** One request's failure ends neither the others nor the process end it runs in. */
 function endOne(end: EndStep, drop?: true): void {
+  if (unknown.has(end)) cutWork(null);
   try {
     end(drop);
   } catch {}

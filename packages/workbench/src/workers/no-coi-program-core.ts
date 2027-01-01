@@ -6,7 +6,7 @@
  * does nothing: `install` does, after opening.
  */
 import { type BuiltinGroup, registerBuiltins } from '@riftydev/io';
-import { asyncLocalStorage, pageOwner, runOwnedBy } from '@riftydev/io/internal';
+import { asyncLocalStorage, pageApart, pageOwner, runInFrame } from '@riftydev/io/internal';
 import { assertGuestAlive, guestDied } from '@riftydev/kernel/internal';
 import {
   resetNodeProcessExit,
@@ -30,7 +30,6 @@ import {
   markSharedRealm,
   onNodeProcessEnd,
   openCommandStdio,
-  runNodeEntry,
   takeUnhandledRejection,
   untilNoIoRequest,
 } from '@riftydev/runtime-js/internal';
@@ -42,6 +41,7 @@ import {
 } from '@riftydev/runtime-js/internal/runtime-worker';
 import type { FsSync } from '@riftydev/vfs';
 import { setSyncMirror, syncMirror, syncStore } from '@riftydev/vfs/internal';
+import { runCommandEntry } from './command-entry.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import type { NoCoiNet } from './no-coi-net.ts';
@@ -159,8 +159,19 @@ export function install(list: NoCoiOwnerProgramList) {
     // ADR-0748: the embedder's code, and what it schedules, is the page's. Frames from its first on: before it
     // there is no work of the page, and a program pays for none. Node's frame class too: an `AsyncResource`.
     evaluate: (request, post) => {
-      asyncLocalStorage();
-      return runOwnedBy(pageOwner, () => program.evaluate(request, post));
+      if (!pageApart()) return program.evaluate(request, post); // the resident bin's (README §startBin)
+      try {
+        asyncLocalStorage();
+      } catch {
+        // A program froze `Promise` before: its slots stay unwrapped, the page's frames reach no further than an `await`.
+        asyncLocalStorage();
+      }
+      return runInFrame(
+        pageOwner,
+        () => program.evaluate(request, post),
+        undefined,
+        [],
+      ) as ReturnType<typeof program.evaluate>;
     },
   };
   const stopServing = () => list.net?.stopServing();
@@ -232,7 +243,7 @@ async function runBin(
       onNodeProcessEnd(riftyProcess, resolve);
       const evaluate = async (): Promise<void> => {
         try {
-          await runNodeEntry({
+          await runCommandEntry({
             vfs: syncMirror(),
             entryPath: input.binPath,
             cwd: input.cwd,

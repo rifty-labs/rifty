@@ -174,6 +174,5 @@ makes of two, becomes a declaration each.
   the same, `await` +7 %, the generator loop +24 % (13 ns a step). `no-coi-shared-realm.spec.ts`.
 - 2026-12-31 — §5: on no-COI with a toolchain the page's first `runtime.eval` turns frames on too, not only the first
   `AsyncLocalStorage`; from then the page and every command beside it pay: `then` +0.10 µs, `queueMicrotask`
-  +0.22 µs a call (Node), not measured in Chromium for that case (ADR-0748 §Cost). At a program's end
-  `captureAsyncContext` then puts back what it put over the wrappers; a slot it locked costs no Worker.
+  +0.22 µs a call (Node), not measured in Chromium for that case (ADR-0748 §Cost).
   §3: `runtime.eval`'s text is rewritten too. ADR-0748.
