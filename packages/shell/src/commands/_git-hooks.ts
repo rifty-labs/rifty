@@ -109,8 +109,6 @@ export async function prePushHook(
   };
 }
 
-const QUIET: ReadonlySet<string> = new Set(['SIGINT', 'SIGQUIT', 'SIGPIPE']);
-
 /** git died of a signal: no verb tells of it or goes on. */
 export class Killed extends Error {
   constructor(readonly signal: SignalName) {
@@ -179,8 +177,9 @@ async function runHook(
     );
   const { result, died } = await inGroup(io, start, ctx.ignoresInt ? ['SIGINT'] : [], 'git');
   if (died) throw new Killed(died);
-  // git's `wait_or_whine`: a hook that dies of INT, QUIT or PIPE is told of by no one.
-  if (typeof result !== 'number' && result.signal && !QUIET.has(result.signal))
-    ctx.stderr.write(`error: ${spelled} died of signal ${SIGNALS[result.signal]}\n`);
+  // git 2.53 tells of a hook that died of INT only where git itself ignores INT (`trap '' INT`).
+  const signal = typeof result === 'number' ? null : result.signal;
+  if (signal && (signal !== 'SIGINT' || ctx.ignoresInt))
+    ctx.stderr.write(`error: ${spelled} died of signal ${SIGNALS[signal]}\n`);
   return shellCommandExitCode(result) === 0;
 }
