@@ -121,7 +121,8 @@ Who asks whether a process is ending, or holds it, and for whose work:
 | io deferrals, streams' ticks (`tickRefused`, `loopStopped`: `deferral.ts`) | the work's owner | translated |
 | timers, immediates (`timers.ts`) | the owner that armed them | by scope: a host turn has no frame |
 | requests of Node's pool: `fs`, `zlib`, `crypto`, `dns` (`queueRequestTurn`, `queueIoCompletion`, `fs-io-submitted.ts`) | the asker | translated: turn, hold, the join at the end |
-| posted turns (`timers-poll.ts`: `fs.watch`, UDP) | the owner at the queueing | translated |
+| posted turns (`timers-poll.ts`: `fs.watch`, UDP) | the owner at the queueing | translated (by the code, not run) |
+| messages of an upgraded socket (`http/server.ts` `serveUpgrades`) | the server's owner | translated |
 | `endSockets` (`registerSocketEnd`) | the socket's owner | translated; path servers not (`no-coi-page-owner-rest`) |
 | `fs.watch`, `fs.watchFile`: one poll a process | the watcher's owner | translated |
 | the network's hold (`holdHostIo`, `holdNetwork`) | the asker | translated; a page's request to a server of the realm not (`no-coi-page-owner-rest`) |
@@ -136,11 +137,21 @@ No second cell, no table of ended owners beside `guestDied`, no registry of serv
 ## Consequences
 
 - B12: the page's server answers under its timers (at once, after `await`, in request events; `setInterval`,
-  `res.setTimeout`) and its own timers hold no command; its end and Stop leave them, the Worker stays
-  (`no-coi-stop.spec.ts` against Node, `no-coi-page-beside.fault.test.ts`).
+  `setImmediate`, `res.setTimeout`), ticks, streams, files and an outward `fetch`, and its own work holds no
+  command; a command's end and Stop leave it, no answer is lost, the Worker stays (`no-coi-stop.spec.ts` against
+  Node, `no-coi-page-answers.spec.ts`: 50 commands beside each, `no-coi-page-beside.fault.test.ts`).
 - `AsyncLocalStorage` keeps its store after an `await` in `runtime.eval`'s text, and in what it schedules.
 - (-) Frames in `runtime.eval` text with a suspension: columns of the rewritten text (as `eval`/`Function`).
-@@DIVERGE@@
+- (-) A command after the page's first `runtime.eval` runs with frames on, so it has what ADR-0636 gives a program
+  that reads `AsyncLocalStorage`, and no more of it (`no-coi-page-answers.spec.ts`): an error through `Promise.all`,
+  `any`, `race`, `allSettled` loses `at async Promise.all (index 0)` and the frames above; stacks of promise
+  reactions and microtasks end in frames of rifty's; `return(thenable)` of an async generator goes on a job
+  earlier; `Promise.resolve` and a reaction read a `then` getter twice.
+- (-) The engine's slots (`then`, `resolve`, `reject`, `all`, `race`, `any`, `try`, async generator methods) are a
+  `Proxy` of the engine's function once frames are on, COI too: name, length, `[native code]` as Node's, the text
+  without the name (`function () { [native code] }`; before, rifty's source). Of the `Proxy` itself: one frame
+  more (`Object.apply`) in a stack through an async generator's method, and a property a program sets on such a
+  function stays on the engine's own.
 - (-) Unknown stays B12: page work the frame does not reach, and holds kept by other counters
   (`backlog/runtime-js/no-coi-page-owner-rest`; compat process.md "The page's work beside a no-COI command").
 - Follow-ups: B18 (an ended owner's work; replaces the boundary, `isActiveProcessExiting`, the resident owner),

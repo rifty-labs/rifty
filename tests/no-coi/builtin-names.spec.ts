@@ -53,7 +53,7 @@ test("every builtin of a program links Node's names", async ({ page }) => {
 // A bundler renames a function that shares its name with another of the Worker.
 test("the timers' functions have Node's names and lengths", async ({ page }) => {
   const source = `for (const name of ['setTimeout', 'setInterval', 'setImmediate', 'clearTimeout', 'clearInterval', 'clearImmediate'])
-  console.log(globalThis[name].name, globalThis[name].length, globalThis[name] === require('timers')[name]);`;
+  console.log([globalThis[name].name, globalThis[name].length, globalThis[name] === require('timers')[name]].join(' '));`;
   const node = spawnSync(process.execPath, ['-e', source], { encoding: 'utf8' });
   await page.goto('/no-coi-harness.html');
   const stdout = await page.evaluate(

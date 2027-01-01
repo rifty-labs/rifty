@@ -1,5 +1,6 @@
 // B12: a command that ends beside the page's server takes none of its answers with it (ADR-0748). In Node the
 // page is another process, so every request gets its whole answer, whatever the command did meanwhile.
+import { spawnSync } from 'node:child_process';
 import { expect, test } from './fixtures/test.ts';
 
 const COMMANDS = 50;
@@ -228,3 +229,64 @@ for (const how of ['is stopped', 'exits'] as const)
     );
     expect(seen).toEqual({ exitCode: how === 'exits' ? 3 : 130, worker: 'replaced' });
   });
+
+/** What ADR-0636 §5 costs a program with async frames on, told apart from Node's by its output. */
+const FRAMES = `const out = {}; const jobs = [];
+const deep = async () => { await null; throw new Error('deep'); };
+const outer = async () => { await Promise.all([1, deep()]); };
+outer().catch((error) => { out.stack = error.stack.split('\\n').map((line) => line.trim().split(' (/')[0]); });
+let reads = 0; Promise.resolve({ get then() { reads++; return undefined; } }).then(() => { out.reads = reads; });
+async function* numbers() { yield 1; }
+const one = numbers(); one.next(); one.return({ then(done) { jobs.push('thenable'); done(5); } }).then(() => jobs.push('returned'));
+let job = Promise.resolve(); for (let n = 0; n < 6; n++) job = job.then(() => jobs.push(n));
+setTimeout(() => { out.jobs = jobs.join(); console.log(JSON.stringify(out)); }, 20);`;
+
+test('no-COI: a command beside the page differs from Node where one that reads AsyncLocalStorage does; beside no page it does not', async ({
+  page,
+}) => {
+  const node = spawnSync(process.execPath, ['-e', FRAMES], { encoding: 'utf8' }).stdout;
+  await page.goto('/no-coi-harness.html');
+  const seen = await page.evaluate(
+    async ({ root, FRAMES }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const run = async (source: string, evaluated: boolean): Promise<string> => {
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          skipServiceWorker: true,
+          storage: { persistence: 'ephemeral' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        try {
+          if (evaluated) await sandbox.runtime.eval('void 0');
+          await sandbox.fs.writeFile('/app/main.cjs', source);
+          return (await sandbox.project({ root: '/app' }).run('node main.cjs').completion).stdout;
+        } finally {
+          sandbox.dispose();
+        }
+      };
+      return {
+        alone: await run(FRAMES, false),
+        beside: await run(FRAMES, true),
+        reads: await run(`new (require('node:async_hooks').AsyncLocalStorage)(); ${FRAMES}`, false),
+      };
+    },
+    { root: process.cwd().replaceAll('\\', '/'), FRAMES },
+  );
+  const text = (line: string) =>
+    JSON.parse(line) as { stack: string[]; reads: number; jobs: string };
+  expect(text(seen.alone)).toEqual({ ...text(node), stack: text(seen.alone).stack });
+  expect(text(seen.alone).stack).toContainEqual(
+    expect.stringContaining('at async Promise.all (index 1)'),
+  );
+  expect(text(node).stack).toContainEqual(
+    expect.stringContaining('at async Promise.all (index 1)'),
+  );
+  expect(seen.beside).toBe(seen.reads);
+  expect(text(seen.beside)).toEqual({
+    stack: ['Error: deep', 'at deep'],
+    reads: 2,
+    jobs: 'thenable,0,returned,1,2,3,4,5',
+  });
+});
