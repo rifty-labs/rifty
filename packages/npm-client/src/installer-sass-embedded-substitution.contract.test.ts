@@ -1,9 +1,12 @@
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { promisify } from 'node:util';
 import {
   builtinRecipeById,
   builtinShadowSubstitutionCatalog,
 } from '@riftydev/shadow-registry/internal';
 import { MemoryVfs } from '@riftydev/vfs';
+import { createMemoryFs } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DenyAllRegistry,
@@ -27,6 +30,7 @@ import {
 import { triggerPackument } from './_test-fixtures/trigger-packument.mjs';
 import { closureHashOf } from './closure-hash.ts';
 import { EDDY_BUNDLE_FORMAT, bundleLockfile, packEddyBundle } from './eddy-bundle.ts';
+import type { InstallScript } from './install-scripts.ts';
 import { type InstallOptions, type InstallResult, install } from './installer.ts';
 import { shadowSubstitutionPlanForInstallResult } from './internal/shadow/install-result.ts';
 import type { Lockfile } from './linker.ts';
@@ -1388,6 +1392,60 @@ it('[fault: provenance-lie] the twin asked for by its own name brings its comman
     expect(await vfs.readlink(`${ROOT}/${fixture.binPath}`)).toContain('../sass/sass.js');
     expect(lockfile.packages[fixture.sourcePath]?.bin).toEqual({ sass: 'sass.js' });
   }
+});
+
+// D07. npm 11.21.3: `witness` reads `../sass-embedded/dist/bin/sass.js`, the launcher is gone after.
+it('[fault: provenance-lie] once the optional package that asked for sass fails, no script runs its command', async () => {
+  const { entries, dependencies } = await scopeFixture('root');
+  const needsSass = { [SASS_SOURCE]: SASS_SOURCE_VERSION };
+  const failing = await auxiliaryRegistryEntry('opt-needs-sass', '1.0.0', needsSass, {
+    scripts: { preinstall: 'false' },
+  });
+  const witness = await auxiliaryRegistryEntry(
+    'witness',
+    '1.0.0',
+    {},
+    {
+      scripts: { postinstall: 'readlink ../.bin/sass' },
+    },
+  );
+  const { vfs, fsSync } = createMemoryFs();
+  await vfs.mkdir(ROOT, { recursive: true });
+  const manifest = { dependencies: { ...dependencies, witness: '1.0.0' } };
+  const optionalDependencies = { 'opt-needs-sass': '1.0.0' };
+  await vfs.writeFile(
+    `${ROOT}/package.json`,
+    JSON.stringify({ ...manifest, optionalDependencies }),
+  );
+  const bin = `${ROOT}/node_modules/.bin`;
+  const seen: (string | null)[] = [];
+  const held = async () =>
+    (await vfs.readdir(bin).catch(() => [])).some(({ name }) => name === 'sass')
+      ? await vfs.readlink(`${bin}/sass`)
+      : null;
+  await install({
+    ...{ vfs, cwd: ROOT, registry: new SassFixtureRegistry([...entries, failing, witness]) },
+    ...{ tarballCache: new LedgerTarballCache(), onSubstitution: () => {} },
+    scripts: {
+      rename: async (from, to) => fsSync.renameSync(from, to),
+      remove: (path) => vfs.rm(path, { recursive: true, force: true }),
+      async run({ command }: InstallScript) {
+        // The workbench's shell reads the tree the install writes; the host's cannot.
+        if (command === 'readlink ../.bin/sass') {
+          seen.push(await held());
+          return { code: 0, signal: null, stdout: '', stderr: '' };
+        }
+        return promisify(execFile)('/bin/sh', ['-c', command]).then(
+          ({ stdout, stderr }) => ({ code: 0, signal: null, stdout, stderr }),
+          ({ code, signal, stdout, stderr }) => ({ code, signal, stdout, stderr }),
+        );
+      },
+    },
+  });
+  // The compat row: the acquired pure-Sass bin never leaks.
+  expect(seen).toHaveLength(1);
+  expect(seen[0]).not.toBe('../sass/sass.js');
+  expect(await held()).toBeNull();
 });
 
 describe('sass-embedded facade/bin VFS fault publication', () => {

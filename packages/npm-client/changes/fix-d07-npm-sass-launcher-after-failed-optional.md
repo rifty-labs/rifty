@@ -1,0 +1,1 @@
+- `npm install` / `npm ci`: when an optional package that asked for `sass` beside `sass-embedded` fails its install script, no `node_modules/.bin/sass` remains, as with npm. Before, the launcher ran the pure-Sass CLI of the twin rifty keeps for `sass-embedded`, which the compat matrix promises never leaks.

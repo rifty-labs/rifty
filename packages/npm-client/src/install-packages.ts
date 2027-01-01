@@ -66,6 +66,8 @@ export interface InstallPackages {
   readonly substitutions: readonly AppliedShadowSubstitution[];
   /** Twins nobody but rifty asked for: they bring no commands (their `bin` is in the lock). */
   readonly ownTwins: ReadonlySet<string>;
+  /** The same, asked now: an optional package that failed since may have been its last asker. */
+  isOwnTwin(location: string): boolean;
   /** They stay in the lock and not on disk. */
   readonly dropped: Dropped;
 }
@@ -345,6 +347,14 @@ export async function installPackages(
   const links: PlacedLink[] = [];
   const substitutions: AppliedShadowSubstitution[] = [];
   const ownTwins = new Set<string>();
+  const isOwnTwin = (node: ArboristNode) => {
+    const isTwinOf = ({ from }: ArboristEdge) => twins.get(from.location)?.[node.name] !== undefined;
+    const edges = [...node.edgesIn];
+    return (
+      edges.some(isTwinOf) &&
+      edges.every((edge) => isTwinOf(edge) || edge.type === 'peerOptional' || edge.from.inert)
+    );
+  };
   for (const node of kept) {
     if (node.isLink) {
       const { name, version, location, target } = node;
@@ -357,11 +367,7 @@ export async function installPackages(
     const got = unpacked.get(node);
     if (got !== undefined || installed.has(node)) {
       const { name, packageName, version, location } = node;
-      const isTwinOf = ({ from }: ArboristEdge) => twins.get(from.location)?.[name] !== undefined;
-      const edges = [...node.edgesIn];
-      const isOwn =
-        edges.some(isTwinOf) &&
-        edges.every((edge) => isTwinOf(edge) || edge.type === 'peerOptional' || edge.from.inert);
+      const isOwn = isOwnTwin(node);
       if (isOwn) ownTwins.add(location);
       const bin = normalizePackageBin(packageName, node.package.bin);
       const { files, modes } = got ?? { files: {}, modes: {} };
@@ -407,7 +413,13 @@ export async function installPackages(
       }),
     );
   }
-  return { packages, links, substitutions, ownTwins, dropped };
+  return {
+    ...{ packages, links, substitutions, ownTwins, dropped },
+    isOwnTwin: (location) => {
+      const node = root.inventory.get(location);
+      return node !== undefined && isOwnTwin(node);
+    },
+  };
 }
 
 /**
