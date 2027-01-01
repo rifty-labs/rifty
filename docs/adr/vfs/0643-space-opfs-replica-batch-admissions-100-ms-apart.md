@@ -279,5 +279,6 @@ microtask flags) schedule events, not persistence: nothing to reuse.
   letting the Worker go (ADR-0377 correction 2026-12-27); past those bounds, on a failed write, a busy
   owned op or a crash it reopens without them, reported `unflushedWrites`; a closed page, unreported.
 - 2027-01-01 — Proof «`beforeClose`: reads started before `closeAll()` in the same turn complete»:
-  the row covers nothing pending only. With an op pending at the path or above (§7 barrier) the reads
-  reject `EPERM` `OPFS replica is closed`: backlog `vfs/replica-close-rejects-reads-behind-a-pending-op`.
+  the row proves only a read by a direct path with nothing pending. Behind a §7 barrier, and through a
+  link even with nothing pending, the read rejects `EPERM` `OPFS replica is closed`: backlog
+  `vfs/replica-close-rejects-reads-behind-a-pending-op`.

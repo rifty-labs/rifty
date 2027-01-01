@@ -46,6 +46,6 @@ No new scheduler or writer. GC remains inside the existing commit/guard lifetime
 
 ## Corrections (active)
 
-- 2027-01-01 — «closeAll waits for admitted reads»: not a replica read still behind ADR-0643 §7's
-  barrier (an op pending at its path or above) — it rejects `EPERM`: backlog
-  `vfs/replica-close-rejects-reads-behind-a-pending-op`.
+- 2027-01-01 — «closeAll waits for admitted reads»: not for a replica read still behind ADR-0643 §7's
+  barrier, nor for one through a link, whose step to the target comes after the close: both reject
+  `EPERM`: backlog `vfs/replica-close-rejects-reads-behind-a-pending-op`.
