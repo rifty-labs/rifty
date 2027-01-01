@@ -13,7 +13,8 @@ import { withChildParent } from './child_process-worker.ts';
 import { ownForwardedStdin } from './process-stdin-inherit.ts';
 
 /**
- * `file <argv>` started by a host program as its own child (`ppid`): fd 0 the program's own,
+ * `file <argv>` started by a host program (`ppid`) as its own child, or under `stdio.parent` (its
+ * command waiting for it): fd 0 the program's own,
  * inherited (read on the child's demand, the rest stays for the program's next command), fds 1/2
  * piped into the program's.
  */
@@ -35,7 +36,7 @@ export function spawnUnder(
   let child: ChildProcess;
   try {
     child = withChildParent(
-      ppid,
+      stdio.parent ?? ppid,
       () =>
         spawn(file, [...argv], {
           cwd: stdio.cwd,
@@ -56,7 +57,8 @@ export function spawnUnder(
     });
   }
   releaseOwnerLoop(child);
-  if (stdio.replaces && child.pid !== undefined) globalProcessManager.replaced(ppid, child.pid);
+  if (stdio.replaces && child.pid !== undefined)
+    globalProcessManager.replaced(stdio.parent ?? ppid, child.pid);
   if (copied) copyStdin(stdio.stdin as ChildCommandStdinReader, child);
   return new Promise((resolve) => {
     const kill = (): void => {

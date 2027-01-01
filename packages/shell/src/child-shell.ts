@@ -7,6 +7,7 @@ import {
   type ChildCommandStdio,
   Replaced,
 } from './exec-commands.ts';
+import { machineOf } from './processes.ts';
 import type { CommandContext, ProcessExit } from './types.ts';
 export { Shell, ownProcesses } from './shell.ts';
 export { bashInvocation } from './bash-program.ts';
@@ -47,5 +48,10 @@ export async function start(
   const node = found.kind === 'node' ? found.argv : /(?:^|\/)node$/u.test(name) ? argv : undefined;
   if (ctx.replaces === 'process' && (found.kind === 'sh' || (node && becomes?.(node))))
     throw new Replaced(found, node ?? argv, { cwd: ctx.cwd, env: ctx.env });
-  return shellExit(await io.spawn(name, argv, found, stdioOf(ctx)));
+  const stdio = stdioOf(ctx);
+  if (!io.command || !ctx.process) return shellExit(await io.spawn(name, argv, found, stdio));
+  // Under the machine's process it runs in; an `exec` of a shell that is none takes no place there.
+  const parent = machineOf(ctx.process);
+  const replaces = stdio.replaces === true && ctx.process.machine === undefined;
+  return shellExit(await io.spawn(name, argv, found, { ...stdio, parent, replaces }));
 }

@@ -72,6 +72,10 @@ function regularFile(fs: FsSync, path: string): boolean {
   }
 }
 
+/** The `PATH` of a search, where the shell has one. */
+export const searchOn = (path: string | undefined): Record<string, string> =>
+  path === undefined ? {} : { PATH: path };
+
 export class CommandResolver {
   constructor(
     private readonly registered: ReadonlyMap<string, ShellCommand>,

@@ -21,7 +21,7 @@ import {
   isLineBuiltin,
   isMissingBuiltin,
 } from './command-names.ts';
-import { type CommandResolution, CommandResolver } from './command-resolver.ts';
+import { type CommandResolution, CommandResolver, searchOn } from './command-resolver.ts';
 import { syncVfs } from './commands/_sync-vfs.ts';
 import { envCmd } from './commands/env.ts';
 import { findCmd } from './commands/find.ts';
@@ -53,7 +53,7 @@ import { type Job, Jobs, programOf } from './jobs.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { isShellCommandLifecycleFailure } from './lifecycle-error.ts';
 import { lineBuiltin } from './line-builtins.ts';
-import { type JobProcess, type ShellProcesses, ownProcesses } from './processes.ts';
+import { type JobProcess, type ShellProcesses, commandProcess, ownProcesses } from './processes.ts';
 import { programDirName } from './program-dirs.ts';
 import { Runner } from './runner.ts';
 import {
@@ -621,8 +621,7 @@ export class Shell {
     const { options, signal, job } = scope;
     // A program of a function, `eval` or a sourced file: not the last thing its process does.
     const lone = this.program || (state === job?.state && state.depth === job.lone);
-    const pid = job?.process.pid ?? options.process;
-    const process = pid === undefined ? {} : { process: { pid, replace: lone } };
+    const process = commandProcess(job?.process.pid ?? options.process, lone, options.machine);
     const stdin = fds.get(0);
     const stdout = fds.get(1);
     const stderr = writerOf(fds, 2);
@@ -662,6 +661,7 @@ export class Shell {
       foreground: (becomes && foreground?.outer) || foreground,
       ignoresInt: state.ignoresInt,
       ...process,
+      table: this.processes,
       hostRun: options.hostRun,
       fileSystem: this.fileSystem,
       mutationGuard: this.mutationGuard,
@@ -794,6 +794,3 @@ export class Shell {
 
 /** Builtins that are programs too: `exec` runs the builtin. */
 const TEST = new Set(['test', '[']);
-
-const searchOn = (path: string | undefined): Record<string, string> =>
-  path === undefined ? {} : { PATH: path };

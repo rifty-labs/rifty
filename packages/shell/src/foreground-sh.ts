@@ -1,7 +1,7 @@
 /** What the terminal's shell runs in its own realm. */
 import { SIGNALS, type SignalName } from '@riftydev/io';
 import { eitherSignal } from './abort-race.ts';
-import { IGNORED, type ShellProcesses } from './processes.ts';
+import { IGNORED, type ShellProcesses, machineOf } from './processes.ts';
 import type { State } from './shell-state.ts';
 import type { Shell } from './shell.ts';
 import type { CommandContext, ForegroundSignals, ProcessExit, RunOptions } from './types.ts';
@@ -23,6 +23,7 @@ type ShScope = Pick<
 > &
   Pick<RunOptions, 'listenInt'> & {
     readonly process?: number;
+    readonly machine?: number;
     readonly awaitAbortSettlement: true;
   };
 
@@ -49,6 +50,7 @@ export async function runForegroundSh(
     terminal: ctx.terminal,
     ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
     ...(ctx.process ? { process: ctx.process.pid } : {}),
+    ...(ctx.process?.machine !== undefined && { machine: ctx.process.machine }),
     hostRun: ctx.hostRun,
     awaitAbortSettlement: true,
   };
@@ -110,18 +112,35 @@ const STOPS = new Set<SignalName>(['SIGSTOP', 'SIGTSTP', 'SIGTTIN', 'SIGTTOU']);
 
 /**
  * A command that waits for a program is of the program's group: a signal the line's foreground gives
- * the program meanwhile is the command's own end, whatever the program makes of it. The program
- * loses nothing by that: the command ends (`died`) once it has. `survives`: what else does not end it
- * (each signal: `shell-command-signals.parity.test.ts`).
+ * the program meanwhile, or the machine gives the command's process, is the command's own end,
+ * whatever the program makes of it. The program loses nothing by that: the command ends (`died`) once
+ * it has. `survives`: what else does not end it (each signal: `shell-command-signals.parity.test.ts`);
+ * `name`: the command's, as `ps` shows it.
  */
 export async function inGroup<T>(
   ctx: CommandContext,
   wait: (ctx: CommandContext) => Promise<T>,
   survives: readonly SignalName[] = [],
+  name = ctx.argv0 ?? 'sh',
 ): Promise<{ readonly result: T; readonly died?: SignalName }> {
-  const { foreground } = ctx;
-  if (!foreground) return { result: await wait(ctx) };
+  const { foreground, process } = ctx;
   let died: SignalName | undefined;
+  const heard = (sent: SignalName): void => {
+    if (!IGNORED.has(sent) && !STOPS.has(sent) && !survives.includes(sent)) died ??= sent;
+  };
+  // Where the table makes it a process of the machine's (a program's sh): the program under it.
+  const table = ctx.replaces || process?.replace ? undefined : ctx.table;
+  const record = table?.command;
+  if (process && table && record) {
+    const own = record(name, machineOf(process), heard);
+    try {
+      const result = await wait({ ...ctx, process: { pid: own.pid, replace: false } });
+      return died === undefined ? { result } : { result, died };
+    } finally {
+      own.close();
+    }
+  }
+  if (!foreground) return { result: await wait(ctx) };
   const result = await wait({
     ...ctx,
     foreground: {
@@ -130,7 +149,7 @@ export async function inGroup<T>(
       },
       join: (deliver) =>
         foreground.join((sent) => {
-          if (!IGNORED.has(sent) && !STOPS.has(sent) && !survives.includes(sent)) died ??= sent;
+          heard(sent);
           deliver(sent);
         }),
     },
@@ -168,6 +187,7 @@ export async function runShellProcess(
           onOutput: (bytes, stream) => (stream === 'stdout' ? ctx.stdout : ctx.stderr).write(bytes),
           ...scope,
           ...(own && { process: own.pid }),
+          ...(own && ctx.process && { machine: machineOf(ctx.process) }),
         });
         return result.exit;
       },

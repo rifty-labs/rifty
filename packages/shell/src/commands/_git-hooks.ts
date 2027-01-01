@@ -175,7 +175,7 @@ async function runHook(
       io,
       !programs.shell('npx'),
     );
-  const { result, died } = await inGroup(io, start, ctx.ignoresInt ? ['SIGINT'] : []);
+  const { result, died } = await inGroup(io, start, ctx.ignoresInt ? ['SIGINT'] : [], 'git');
   if (died) throw new Killed(died);
   if (typeof result !== 'number' && result.signal)
     ctx.stderr.write(`error: ${spelled} died of signal ${SIGNALS[result.signal]}\n`);
