@@ -44,7 +44,9 @@ Residuals:
    (`GetModuleNamespace`), rifty at every link (`LinkedExportGraph.tableOf`),
    and `#resolve` reads the table first. The other way round, loud: an
    `import * as` of ABC and, in a later module of the same first link,
-   `import { x }` → Node C's `x`, rifty `SyntaxError`.
+   `import { x }` → Node C's `x`, rifty `SyntaxError`. Silent too: in a
+   circle of `export *`, after a namespace of one member, a name of another
+   that V8 had not filled by then.
    Two tries, PR #2294, not merged: a mark "namespace made" that the table
    needs for a star name. Both refused programs Node and main run:
    - `b32cf15284`, mark on the job, set after the link: a namespace made by an
@@ -52,10 +54,11 @@ Residuals:
      `require()` had read; a namespace made after a refusal (the failed link
      had dropped the tables);
    - `5158fb8511`, mark in the registry, set as each `import * as` module is
-     checked and where `import()` / `require()` answer: loads at once.
+     checked, as an `import()` links (before it evaluates) and as `require()`
+     answers: loads at once.
      `await Promise.all([import('./K.mjs'), import('./ABC.mjs')])`, K asking
      for `x`, ABC linked before: Node and main 3, the try `SyntaxError`; so
-     too `import('./K.mjs')` then `require('./ABC.mjs')`. The mark also
+     too `import('./K.mjs')`, not awaited, then `require('./ABC.mjs')`. The mark also
      outlived a failed link where Node had made no namespace (a failed cycle,
      an `import()` not done yet): `x` ran where Node and main refuse.
    A mark does not mend it: the answer depends on the order of link steps of
@@ -63,16 +66,16 @@ Residuals:
    microtasks later, after the neighbour made the namespace; with an
    `import * as` module as the neighbour Node refuses K, and runs a module
    that imports K. Needs Node's order there first.
-   Cost: asking the stars for every name took 1000 importers of a linked
-   2000-star barrel from 0.2 s to 1.3 s; a table that remembers the names
-   disputed further down, and asks the stars for those alone, costs as main
-   (in `5158fb8511`).
-   Back only with random graphs against live Node that also load at once, not
-   in turn alone (the second try: 0 of 26405 loads broken in turn, 117 at
-   once): generator, programs, numbers in
+   Cost: asking the stars for every name makes 1000 importers of a linked
+   2000-star barrel several times slower (`b32cf15284`); a table that
+   remembers the names disputed further down, and asks the stars for those
+   alone, costs about as main (`5158fb8511`).
+   Back only with random graphs against live Node that also load at once
+   (`--at-once`), and with `--deep`, not in turn alone: the second try broke
+   0 of 26405 loads in turn, 119 at once. Generator, programs, numbers:
    `reference/esm-star-conflict-order/README.md`.
 4. Repeat import after a link error: Node import path rethrows the cached
-   error; rifty retries (ADR-0348 D1 "link failures remain retryable"). An
+   error, until another graph has linked the module; rifty retries (ADR-0348 D1 "link failures remain retryable"). An
    ADR-0348 question, not this item's to flip silently. By `require()` (live
    Node v24.16.0, main `6547174043`): `A`, `B` `export const x`, `T`
    `export *` of both, `K` `import { x } from './T.mjs'`; `require('./K.mjs')`

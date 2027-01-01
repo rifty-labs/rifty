@@ -20,6 +20,9 @@ const FILES = {
   missing: "import { nope } from './A.mjs';",
   ringNs: "import './ringMissing.mjs'; import * as ns from './ABC.mjs';",
   ringMissing: "import './ringNs.mjs'; import { nope } from './A.mjs';",
+  ringA: "export * from './AB.mjs'; export * from './ringC.mjs';",
+  ringC: "export * from './ringA.mjs'; export * from './C.mjs';",
+  ringK: "import { x } from './ringA.mjs'; export default x;",
   throws: "export * from './ABC.mjs'; throw new RangeError('boom');",
 };
 
@@ -36,6 +39,9 @@ const PROGRAMS = [
   ['the asking module first', 'side nsLast'],
   ['try 1: import() after a refused require()', '!waits waits ABC K'],
   ['try 1: a namespace after a refusal', 'side K ABC K2'],
+  ['a refused module, linked since by another graph', 'side K ABC overK K'],
+  ['a refused module again', 'side K ABC K'],
+  ['a circle of export *, a namespace of the other member', 'ringC ringK'],
   ['try 2: loads at once', 'side K+ABC'],
   ['try 2: loads at once', 'side overK+ABC'],
   ['try 2: loads at once', 'side K+!ABC'],

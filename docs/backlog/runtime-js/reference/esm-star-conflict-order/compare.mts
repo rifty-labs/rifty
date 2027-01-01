@@ -118,14 +118,12 @@ else {
         if (told[i] !== main?.[at]?.[i]) return;
         counts.mainAsNode++;
         if (told[i] === here[at]?.[i]) return;
-        // Node keeps a module's link error, rifty links it again (residual 4).
+        // Node answers with the link error it kept, rifty links the module again (residual 4).
         const file = load.replace('!', '');
         const failed = loads
           .slice(0, i)
-          .some(
-            (each, j) => each.replace('!', '') === file && /Error|^ERR_/.test(told[j] as string),
-          );
-        if (failed) return counts.repeated++;
+          .some((each, j) => each.replace('!', '') === file && told[j] === 'SyntaxError');
+        if (failed && /Error|^ERR_/.test(told[i] as string)) return counts.repeated++;
         counts.broken++;
         console.log(
           `${name} [${steps.join(' ')}] load ${i + 1}, ${load}: Node and main ${told[i]}, here ${here[at]?.[i]}`,
