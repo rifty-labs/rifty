@@ -677,6 +677,17 @@ it('random scripts of refused retries: what is not on the disk is named, and a r
         }
       return paths;
     };
+    // The state asked about: a root still failed, its children made and saved since.
+    fs.mkdirSync('/d');
+    fs.writeFileSync('/d/x', Uint8Array.of(1));
+    await fs.flush();
+    full = true;
+    if (r.int(2) === 0) {
+      fs.rmSync('/d', { recursive: true });
+      fs.mkdirSync('/d');
+    } else fs.renameSync('/d', '/g');
+    await named();
+    full = false;
     for (let step = 0; step < 25; step++) {
       const path = r.pick(PATHS);
       const roll = r.int(10);
@@ -711,7 +722,7 @@ it('random scripts of refused retries: what is not on the disk is named, and a r
   }
   expect(reached.unsaved).toBeGreaterThan(100);
   expect(reached.refusedRetries).toBeGreaterThan(50);
-  expect(reached.savedUnderRoot).toBeGreaterThan(5);
+  expect(reached.savedUnderRoot).toBeGreaterThan(100);
 }, 60_000);
 
 const MODES: readonly Mode[] = ['commit-k', 'two-in-a-row', 'by-size', 'then-room'];

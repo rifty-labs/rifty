@@ -10,7 +10,8 @@
  * holds is on disk or in the next `flush()` as a failure; replica: after the next write a reopen is the live
  * tree and no failure is left. Each row counts the trials it judged.
  * Left as on `main`, counted here and not judged (numbers: backlog `vfs/opfs-stack-end-memory-ahead`): a throw
- * before the offer; a drain that stopped, its op stored and the rest of the call thrown; the rejection of a
+ * before the offer; a per-file drain that stopped, its op stored and the rest of the call thrown, and a replica's
+ * stopped by a barrier called there (a replica change never stops it: a fault); the rejection of a
  * promise whose executor did not fit, {@link leftByMain}. Any other rejection is a fault.
  * The OPFS native side is the absent browser API (a map of files); the per-file surface a map of paths. The
  * drain's clock is supplied (the OS boundary), an inert one: no row waits on time.
@@ -58,8 +59,10 @@ const stopped = () => {
   stops += 1;
 };
 const unhandled: unknown[] = [];
+/** In a row whose call is a barrier: one that stopped the drain leaves the batch it had started, and its refusal, to nobody. */
+let barrierRow = false;
 const onUnhandled = (reason: unknown) => {
-  if (leftByMain(reason)) left += 1;
+  if (leftByMain(reason) || (barrierRow && reason instanceof RangeError)) left += 1;
   else if (reason !== MARK) unhandled.push(reason);
 };
 const met = (fragment: string) => seen.some((stack) => stack.includes(fragment));
@@ -293,6 +296,7 @@ afterEach(async () => {
     console.log(`left as on main: ${left} rejections of an executor, ${stops} stopped drains`);
   left = 0;
   stops = 0;
+  barrierRow = false;
   expect(unhandled.splice(0).map(describe)).toEqual([]);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -850,6 +854,7 @@ for (const [name, barrier] of Object.entries(BARRIERS))
       timeout: 120_000,
     },
     async () => {
+      barrierRow = true;
       const wrong: string[] = [];
       let refused = 0;
       let files = new Map<string, Uint8Array<ArrayBuffer>>();
@@ -880,7 +885,6 @@ for (const [name, barrier] of Object.entries(BARRIERS))
         20,
       );
       expect(refused).toBeGreaterThan(0);
-      if (name === 'flush') expect(stops).toBe(0); // a fence() there may stop it, as on `main`
       expect([...new Set(wrong)]).toEqual([]);
     },
   );

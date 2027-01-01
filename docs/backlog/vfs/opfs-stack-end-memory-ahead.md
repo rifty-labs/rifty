@@ -28,9 +28,9 @@ end of the stack, a fresh mount each; `main` → with the accounting. Over 32 ca
    the other calls 0. One case of the 32 has more than `main`: replica `chmodSync` on cold code after `mkdirSync`,
    38 → 43 (in vitest `main` counts 38 or 44 from run to run, this 43–45); in other orders 71–74 → 43–45. Held as
    declared by `opfs-stack-end-before-offer-declared.test.ts`, red once it is gone. Where: the table below.
-2. **The drain stops, `flush()` never settles.** `enqueue` and `activate` store, then call what may throw: most often
-   the watchdog's `setTimeout`. Per-file, per call: 39–78 → 9–14 trials; in a Chromium Worker on native OPFS 62 → 0
-   of some 700 writes that threw. A replica barrier called there: `fence()` 1 of 1 173 on both.
+2. **The drain stops, `flush()` never settles.** Per-file, `enqueue` and `activate` store, then call what may throw: most often
+   the watchdog's `setTimeout`. Per call: 39–78 → 9–14 trials; in a Chromium Worker on native OPFS 62 → 0
+   of some 700 writes that threw. A replica barrier called there, `flush()` or `fence()`, stops it at 0–2 of 1 173 on both.
 3. **A rejection nobody handles**, when the executor of a promise the drain makes did not fit: the op is not stored, its
    loss is reported, and the promise gets a handler where it was made. In Chromium, per-file, none is left (`main` 3–4
    per sweep, without that handler 8–11); they go to the host page's console, a program in a plain sandbox does not
@@ -41,9 +41,6 @@ end of the stack, a fresh mount each; `main` → with the accounting. Over 32 ca
 5. **The first read of a loss, near the end of the stack**: `isPersistenceClean`, or `syncFile` of a store with a loss,
    throws `RangeError` if `#settleLost` never ran before (it compiles there, some 40 KB). Loud, and the loss is kept for
    the next read.
-6. **A barrier at the end of the stack that arms anew the reporting promise** of an op a timeout had released: not
-   checked. If its executor does not fit, `flush()` answers before the disk does (`resetReporting` from `admitBatch`,
-   `activate`; a new op without one is refused).
 
 To see 2 and 3: `packages/vfs/src/opfs-stack-end.fault.test.ts` prints both counts per row; the row of the `files` layout
 in `tests/browser-unit/opfs-stack-end.spec.ts` prints `stopped` and `left`.

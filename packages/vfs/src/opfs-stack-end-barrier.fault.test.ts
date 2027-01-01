@@ -82,3 +82,65 @@ it('a drain that took an op at any distance from the end of the stack holds a ba
   expect(taken).toBeGreaterThan(0);
   expect(early).toEqual([]);
 });
+
+it('replica: an enqueue that threw at any distance from the end of the stack stops neither a barrier nor the batch of the next op', async () => {
+  const wrong: string[] = [];
+  let threw = 0;
+  const turns = async (done: () => boolean) => {
+    for (let turn = 0; turn < 5 && !done(); turn += 1)
+      await new Promise((resolve) => setImmediate(resolve));
+    return done();
+  };
+  for (const warm of [1, 20, 400, 3000, 1, 400]) {
+    const make = () => {
+      const saved: string[] = [];
+      const drain = new OpfsDrainScheduler(
+        { onTimeout: () => {} },
+        undefined,
+        async (ops) => void saved.push(...ops.flatMap(({ paths }) => paths)),
+        INERT,
+      );
+      return { drain, saved };
+    };
+    for (let index = 0; index < warm; index += 1) make().drain.enqueue('rm', ['/a/b/c']);
+    atHeight(-1, () => {});
+    for (const slots of SLOTS) through(() => {}, ...slots);
+    for (let height = 1; height < 40; height += 1)
+      for (const slots of SLOTS) {
+        for (const then of ['a barrier', 'the next op']) {
+          const { drain, saved } = make();
+          let error: unknown;
+          atHeight(height, () =>
+            through(
+              () => {
+                try {
+                  drain.enqueue('rm', ['/a/b/c']);
+                } catch (thrown) {
+                  error = thrown;
+                }
+              },
+              ...slots,
+            ),
+          );
+          if (error === undefined) continue;
+          threw += 1;
+          let settled = false;
+          if (then === 'a barrier')
+            void drain.reportingBarrier().then(() => {
+              settled = true;
+            });
+          else drain.enqueue('write', ['/after']);
+          if (!(await turns(() => settled || saved.includes('/after'))))
+            wrong.push(
+              `${then} waits for ever; warm ${warm}, height ${height}: ${String(
+                (error as Error).stack,
+              )
+                .split('\n')[1]
+                ?.trim()}`,
+            );
+        }
+      }
+  }
+  expect(threw).toBeGreaterThan(0);
+  expect([...new Set(wrong)]).toEqual([]);
+});

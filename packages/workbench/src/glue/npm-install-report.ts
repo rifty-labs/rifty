@@ -1,7 +1,7 @@
 /** What a finished or failed `npm install` tells the terminal. */
 import type { PersistFailureReport } from '@riftydev/vfs';
 import type { InstallStampPromotionResult } from './install-stamp-authority.ts';
-import { installStampPath, isStampedTreeDamage } from './install-stamp.ts';
+import { installStampPath, isStampedTreeDamage, reportHasFailure } from './install-stamp.ts';
 import { reportAsNpm } from './npm-install-scripts.ts';
 import { type NpmOutput, isNpmFailure, npmLog } from './npm-log.ts';
 
@@ -27,7 +27,10 @@ export function installNotKeptReason(
       if (!report) return notDurable('node_modules failed to persist');
       const example =
         report.failures.find((failure) => isStampedTreeDamage(failure.path, root)) ??
-        report.failures.find(({ path, op }) => path === '/' && op !== 'mkdir'); // its own mode, times
+        // One that answers for every path; else `/` failed alone, its own mode or times.
+        (reportHasFailure(report, () => false)
+          ? report.failures.find(({ path }) => path === '/')
+          : undefined);
       return notDurable(
         persistFailureLine({ failures: example ? [example] : [], total: report.total }),
       );

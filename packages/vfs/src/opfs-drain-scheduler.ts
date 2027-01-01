@@ -359,6 +359,7 @@ export class OpfsDrainScheduler {
     if (op.settleReporting === noop) throw new RangeError('Maximum call stack size exceeded');
     // Before the op is stored: an op left there by a throw (E07) would never settle.
     const deps = this.batch ? null : this.collectDependencies(op);
+    if (!deps) this.ready.push(op); // and ready first: the next barrier admits it
     this.pending.set(operation.sequence, op);
     if (!deps) {
       for (const path of operation.paths) {
@@ -366,7 +367,6 @@ export class OpfsDrainScheduler {
         const parent = dirnameNormalized(path);
         if (parent !== '/') this.lastChildIn.set(parent, op); // replica reads (hasPendingFor)
       }
-      this.ready.push(op);
       for (const path of operation.paths) this.countGathered(path);
       const root = operation.paths[0]; // a rename's source, an rm's path
       if ((operation.op === 'rename' || operation.op === 'rm') && root !== undefined) {
@@ -384,11 +384,11 @@ export class OpfsDrainScheduler {
       // Never admitted inside the caller's mutation: due ops wait for main's microtask.
       if (this.gatherWait() > 0) this.armGather();
       else if (!this.batchScheduled) {
-        this.batchScheduled = true;
         queueMicrotask(() => {
           this.batchScheduled = false;
           this.admit();
         });
+        this.batchScheduled = true; // once it is: the call may not fit (E07)
       }
       return;
     }
