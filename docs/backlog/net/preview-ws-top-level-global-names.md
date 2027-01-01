@@ -35,10 +35,13 @@ programs that read neither `Blob` nor `globalThis` themselves, as the sweep's do
 | `new WebSocket` throws | `Object`, `Array`, `Math`, `Promise`, `BroadcastChannel` c l k f; `String` c l k; `URL`, `AbortController` c l; `origin` f | `Array`, `String`, `Promise` c l k f; `AbortController` c l; `BroadcastChannel`, `origin` f |
 | a handler or `send` throws (in a `SharedWorker` nothing is seen) | `ArrayBuffer`, `TextEncoder`, `Event`, `MessageEvent` c l k f; `CloseEvent` k f | the same; `clearTimeout` by any `var`; `EventTarget` f and `setTimeout` by any `var` (in a `SharedWorker` the echo still comes) |
 | `new WebSocket` throws: `Invalid URL`* | `var origin = { x, y }`, `'left'` | the same |
-| ends with 1006 | `navigator` c l k f; `var origin` of another site* | the same; `var navigator` empty or an object of its own*; `var origin` empty or `0`* (on a page both work) |
+| ends with 1006 | `navigator` c l k f; `var origin` of another site* | the same; `var navigator` empty or of any other value*; `var origin` empty or `0`* (on a page both work) |
 | each `send` throws (in a `SharedWorker` nothing is seen)* | `Blob` c | `Blob` c |
-| asks for another path, `/undefined` (by the code; the sweep's server answers any) | `String` f | |
-| only at a `Blob` that is sent, or behind it | `Blob` k f, `structuredClone` c l k f | the same, and an empty `var structuredClone` |
+| asks the page's own server for `undefined` beside the page, whatever the address (by the code; the sweep's server answers any) | `String` f | |
+| at a `Blob` that is sent, or behind it | `Blob` k f, `structuredClone` c l k f | the same, and an empty `var structuredClone` |
+
+By the code, a `class` or `function Blob` is also what a binary message comes in, without its data; with an empty `let Blob`
+it comes as an `ArrayBuffer`.
 
 The two other rows of a module Worker, `Blob` k f, are no matter of names: the bridge passes an object it is given as it
 is, the browser sends `[object Object]`.
@@ -46,14 +49,15 @@ is, the browser sends `[object Object]`.
 The sweep's `var` is empty or holds the browser's value. With a value of the program's own (`var N = 1`, `var URL =
 'ws://…'`, 47 more programs) it breaks as `const` does on a page, there and in a classic Worker and a `SharedWorker`: `URL`,
 `String`, `Object`, `Array`, `Math`, `Promise`, `BroadcastChannel`, `AbortController`, `Event`, `MessageEvent`, `ArrayBuffer`,
-`TextEncoder`, `Blob`. `let N = 1` breaks as `const` does.
+`TextEncoder`, `Blob`; by the code `structuredClone` too, behind a `Blob`. `let N = 1` breaks as `const` does.
 
 A name that holds the browser's value does no harm on a page (`const URL = window.URL`*), nor does a `var navigator` or
 `var origin` in a Worker. In a classic Worker and a `SharedWorker` `const URL = self.URL`* does, in those and a module Worker
 `const Object = self.Object`*: rifty's script reads them before the line that gives the value.
 
 By the code, not seen by the sweep: a `class` or `function AbortController` throws behind the `close` event, and its
-channels stay open; in a classic Worker a `function RegExp` breaks a socket to another port.
+channels stay open; in a classic Worker and a `SharedWorker` a `function
+RegExp` breaks a socket to any other host or port.
 
 ## Why #2252 did not close it
 
@@ -74,7 +78,8 @@ what works on main and not there (5, 2, 1):
 - Size: main 13 415 characters, its budget 13 500 (`tests/integration/websocket-bridge-minified.test.ts`), the branch
   13 866 under the 13 900 granted to it.
 
-The sweep on the branch (same rows, and each pair of the names the script reads, `var`/`var =`/`function`: 15 507):
+The sweep on the branch (same rows, and each pair of the names the script reads, `var`/`var =`/`function`, in a
+classic Worker and a `SharedWorker`: 15 507):
 of the 229 single names that fail on main 172 work, 40 fail as on main, 17 otherwise, and none that works on main fails.
 Of the pairs 967 work that did not, 4146 fail as on main, 674 otherwise, and 6 work on main alone: `var origin = <the
 browser's>` beside a `var` or `function location`, classic and `SharedWorker`, 1006.
