@@ -34,7 +34,7 @@ Node and npm: `node a.js` exits 1 and `after` is written; `npm install` exits 0 
   the original, a `Proxy` of `Error`, a wrapper with `Error`'s prototype: the line ends, `feature` is there.
 - With rifty's errors denied a package's own `node x.js || true` is forgiven too, the gap or the later refusal: it stays, unbuilt.
 - With rifty's errors denied npm's report of a required package is lost too: `npm: command failed: …` stands for it, without the gap's
-  words; the command's end has the gap.
+  words; the command's end has the gap, with `() => false` in its message alone.
 - Answering true to every `instanceof` (`() => true`), before the gap: a later optional package whose line the shell refuses
   (`echo one & wait`) leaves, where the install has to fail by name; not traced (PR #2279, on main the gap undoes that install).
 - `declaredGapCause` beside them asks neither: `isNativeError` and the saved `isPrototypeOf`.
