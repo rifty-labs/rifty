@@ -33,6 +33,7 @@ import { cli, withRegistry } from '../browser-unit/fixtures/npm-express/oracle.t
 const ROW = { timeout: 120_000 };
 type Fields = Readonly<Record<string, unknown>>;
 const ROLLUP = '4.30.0';
+const ESBUILD = '0.28.0';
 const FAILS = { scripts: { preinstall: 'false' } };
 /** Their tarballs answer 500. */
 const OFFLINE = new Set(['opt-offline-needs-sass', 'opt-offline-needs-aa-tool']);
@@ -70,6 +71,9 @@ const SYNTHETIC: readonly (readonly [string, string, Fields])[] = [
   ['rollup', ROLLUP, { bin: { rollup: 'dist/bin/rollup' } }],
   ['@rollup/wasm-node', ROLLUP, { bin: { rollup: 'dist/bin/rollup' } }],
   ['opt-needs-wasm-node', '1.0.0', { dependencies: { '@rollup/wasm-node': ROLLUP }, ...FAILS }],
+  ['esbuild', ESBUILD, { bin: { esbuild: 'bin/esbuild' } }],
+  ['esbuild-wasm', ESBUILD, { bin: { esbuild: 'bin/esbuild' } }],
+  ['opt-needs-esbuild-wasm', '1.0.0', { dependencies: { 'esbuild-wasm': ESBUILD }, ...FAILS }],
   ['runs-rollup', '1.0.0', { scripts: { postinstall: 'test -e ../.bin/rollup' } }],
   ['runs-sass', '1.0.0', { scripts: { postinstall: 'test -e ../.bin/sass' } }],
   [
@@ -171,7 +175,7 @@ interface Client {
   run(step: Step): Promise<Launchers>;
 }
 
-const COMMANDS = ['sass', 'tool', 'rollup'];
+const COMMANDS = ['sass', 'tool', 'rollup', 'esbuild'];
 const ownerIn = (target: string) => /\.\.\/((?:@[^/]+\/)?[^/]+)\//u.exec(target)?.[1] ?? target;
 const manifestOf = ({ dependencies, optionalDependencies = {} }: Step) =>
   JSON.stringify({ name: 'app', version: '1.0.0', dependencies, optionalDependencies });
@@ -209,10 +213,9 @@ async function rifty(): Promise<Client> {
       // The host's shell does not see the tree in memory.
       const [, launcher] = /^test -e (.+)$/.exec(command) ?? [];
       if (launcher) {
-        const isThere = await vfs.readlink(join(path, launcher)).then(
-          () => true,
-          () => false,
-        );
+        const at = join(path, launcher);
+        const target = await vfs.readlink(at).catch(() => null);
+        const isThere = target !== null && (await vfs.exists(join(at, '..', target)));
         return { code: isThere ? 0 : 1, signal: null, stdout: '', stderr: '' };
       }
       const shell = promisify(execFile)('/bin/sh', ['-c', command], {
@@ -336,6 +339,13 @@ const HISTORIES: readonly {
     steps: [[withOptional('opt-needs-wasm-node', { rollup: ROLLUP, 'runs-rollup': '1.0.0' }), {}]],
   },
   {
+    name: 'esbuild, then an optional package that needs esbuild-wasm fails its preinstall',
+    steps: [
+      [{ dependencies: { esbuild: ESBUILD } }, { esbuild: 'esbuild' }],
+      [withOptional('opt-needs-esbuild-wasm', { esbuild: ESBUILD }), {}],
+    ],
+  },
+  {
     name: 'a package npm leaves with nobody asking for it, beside one with a script',
     steps: [
       [
@@ -361,6 +371,12 @@ it.concurrent.each(HISTORIES)('$name', ROW, async ({ steps }) => {
 it.concurrent.each([
   ['a tarball fails', withOptional('opt-offline-needs-sass'), SASS_EMBEDDED, []],
   ['tool: a tarball fails', withOptional('opt-offline-needs-aa-tool', zz), { tool: 'zz-tool' }, []],
+  [
+    'esbuild: the holder survives',
+    withOptional('opt-needs-esbuild-wasm', { esbuild: ESBUILD }),
+    { esbuild: 'esbuild' },
+    [],
+  ],
   ['tool: the holder survives', withOptional('opt-needs-zz-tool', aa), { tool: 'aa-tool' }, []],
   ['the optional package removed', a, SASS_EMBEDDED, [d]],
 ] as const)(

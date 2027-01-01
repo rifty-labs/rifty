@@ -1,0 +1,9 @@
+base 821a0b47a4; npm 11.21.3; node v24.16.0
+forms 2850; rifty at the base -> at the tree
+1. the install fails or a package is gone, not at the base: 0
+   equal to npm at the base and not at the tree: 0
+   npm and the base leave the command, the tree does not: 30
+     rollup/bmissing 30
+2. not as npm: who holds the command at the end 1000 -> 799; exit 100 -> 100; what a script finds 116 -> 116
+3. pure Sass nobody installed asks for, and npm has no such `sass`: 141 -> 30
+     sass/bunlisted 30

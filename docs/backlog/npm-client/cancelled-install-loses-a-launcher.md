@@ -18,7 +18,8 @@ rifty, Node v24.16.0:
 | cancelled | npm | rifty |
 |---|---|---|
 | in another package's script | `zz-tool` | `zz-tool` |
-| after the scripts, before the lock | none | none |
+| the same, the optional package failed in `postinstall` | `aa-tool` | `zz-tool` |
+| after the scripts, before the lock | none | **none** |
 | the same, the optional package failed in `postinstall` | none | `zz-tool` |
 
 The cancelled install is rejected with the reason of the cancel in every row; nothing says that the command is gone.
@@ -26,9 +27,10 @@ The cancelled install is rejected with the reason of the cancel in every row; no
 next install ends without a launcher, in both (`launcher-of-a-failed-optional-claimant`).
 
 npm does not undo an install past its scripts ("the install completed and can't be safely recovered at this point",
-arborist `reify.js`): without the launcher its tree is that of the finished install. rifty promises more there: "where
-some ran, the tree goes back" (`installer.ts`), the row `of an install cancelled just before its lock leave everything
-as it was` (`install-scripts.contract.test.ts`). The launcher of a claimant that went in `preinstall` is removed past
+arborist `reify.js`): without the launcher its tree is that of the finished install, so rifty is no worse
+than npm in the bold cell. What breaks there is rifty's own promise: "where some ran, the tree goes back"
+(`installer.ts`), the row `of an install cancelled just before its lock leave everything as it was`
+(`install-scripts.contract.test.ts`). The launcher of a claimant that went in `preinstall` is removed past
 `changes`, which alone knows what to put back; one that went later was moved aside when it was linked, and comes back.
 
 Reproduction: `pnpm exec tsx docs/backlog/npm-client/reference/cancelled-install-loses-a-launcher/probe.mts`, `TMPDIR` set.

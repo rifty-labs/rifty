@@ -1,0 +1,20 @@
+node v24.16.0
+.bin/<command> after `npm install`, and after the same again
+sass-complete-installs         npm sass-embedded, sass-embedded   rifty sass-embedded, sass-embedded
+sass-complete-preinstall       npm sass-embedded, sass-embedded   rifty sass-embedded, sass-embedded
+sass-complete-postinstall      npm sass-embedded, sass-embedded   rifty sass-embedded, sass-embedded
+sass-incomplete-installs       npm sass-embedded, sass            rifty sass, sass
+sass-incomplete-preinstall     npm none, none                     rifty none, none
+sass-incomplete-postinstall    npm none, none                     rifty none, none
+sass-unnamed-installs          npm sass-embedded, sass-embedded   rifty sass, sass
+sass-unnamed-preinstall        npm sass-embedded, sass-embedded   rifty sass, sass
+sass-unnamed-postinstall       npm sass-embedded, sass-embedded   rifty sass, sass
+rollup-complete-installs       npm rollup, rollup                 rifty rollup, rollup
+rollup-complete-preinstall     npm rollup, rollup                 rifty rollup, rollup
+rollup-complete-postinstall    npm rollup, rollup                 rifty rollup, rollup
+rollup-incomplete-installs     npm rollup, @rollup/wasm-node      rifty @rollup/wasm-node, @rollup/wasm-node
+rollup-incomplete-preinstall   npm rollup, none                   rifty none, none
+rollup-incomplete-postinstall  npm rollup, none                   rifty none, none
+rollup-unnamed-installs        npm rollup, rollup                 rifty @rollup/wasm-node, @rollup/wasm-node
+rollup-unnamed-preinstall      npm rollup, rollup                 rifty @rollup/wasm-node, @rollup/wasm-node
+rollup-unnamed-postinstall     npm rollup, rollup                 rifty @rollup/wasm-node, @rollup/wasm-node
