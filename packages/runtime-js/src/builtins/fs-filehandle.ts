@@ -143,11 +143,17 @@ export const open = openForStreams();
 export async function writeItems(
   path: string,
   items: AsyncIterable<unknown>,
-  { flag, mode, late }: { flag: string; mode?: number; late(): object },
+  {
+    flag,
+    mode,
+    late,
+  }: { flag: string; mode?: number; late(): { signal: unknown; encoding: unknown } },
 ): Promise<void> {
   const handle = await open(path, flag, mode);
   try {
-    await fileHandles().writeFile(handle, items, late());
+    // Read once the file is open and checked again by no one: Node's `writeFileHandle` arguments.
+    const { signal, encoding } = late();
+    await fileHandles().writeFileHandle(handle, items, signal, encoding);
   } finally {
     await handle.close();
   }
