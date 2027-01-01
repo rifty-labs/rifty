@@ -100,8 +100,6 @@ const hold = <T extends object>(handle: T, server?: PortHandler, request?: objec
   holds.add(handle as never);
   return handle;
 };
-/** A program's: none of the page's. */
-const programHolds = () => [...holds].filter((handle) => !pageHolds.has(handle));
 /** What the realm had open before its present program. */
 let earlier: ReadonlySet<unknown> | undefined;
 
@@ -150,7 +148,9 @@ export const bridgeHold = new WeakMap<PortRequest, () => void>();
 
 /** Handlers of the open ports, and holds, `unref()`ed too, as `portsHoldLoop` takes those of an earlier program. */
 export function openHandles(): readonly unknown[] {
-  return [...[...registrations.values()].map(({ handler }) => handler), ...programHolds()];
+  const open: unknown[] = [...registrations.values()].map(({ handler }) => handler);
+  for (const hold of holds) if (!pageHolds.has(hold)) open.push(hold);
+  return open;
 }
 
 /**
@@ -158,7 +158,8 @@ export function openHandles(): readonly unknown[] {
  * `before`: what the realm had open when the program started is not the program's.
  */
 export function portsHoldLoop(before?: ReadonlySet<unknown>): boolean {
-  for (const hold of programHolds()) if (!before?.has(hold) && hold.hasRef()) return true;
+  for (const hold of holds)
+    if (!pageHolds.has(hold) && !before?.has(hold) && hold.hasRef()) return true;
   for (const { handler, holdsLoop } of registrations.values())
     if (!before?.has(handler) && (holdsLoop?.() ?? true)) return true;
   return false;
@@ -193,8 +194,8 @@ export const clientConnections = new Set<{ readonly timed: boolean }>();
  */
 export function handleNames(): string[] {
   const names: string[] = [];
-  for (const hold of programHolds())
-    if (!earlier?.has(hold) && hold.hasRef() && hold.kind !== '')
+  for (const hold of holds)
+    if (!pageHolds.has(hold) && !earlier?.has(hold) && hold.hasRef() && hold.kind !== '')
       names.push(hold.kind ?? 'TCPSocketWrap');
   for (const { timed } of clientConnections) {
     names.push('TCPSocketWrap');
