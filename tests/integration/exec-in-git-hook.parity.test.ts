@@ -15,13 +15,14 @@ import { MemoryFsSync, linkView, setSyncMirror } from '../../packages/vfs/src/in
  */
 const HOOK = `process.on('SIGINT', () => { console.error('hook heard'); process.exit(0); });
 setTimeout(() => process.exit(9), 5000); console.error('UP');`;
-const ENV = {
+/** Made at each start, so that the rows on what the runner has see it. */
+const env = (): Record<string, string> => ({
   PATH: process.env.PATH ?? '',
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_NOSYSTEM: '1',
   ...{ GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@b.c' },
   ...{ GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@b.c' },
-};
+});
 const CGI = [
   ...['GIT_PROJECT_ROOT', 'GIT_HTTP_EXPORT_ALL', 'GIT_PROTOCOL', 'PATH_INFO', 'QUERY_STRING'],
   ...['REQUEST_METHOD', 'CONTENT_TYPE', 'CONTENT_LENGTH'],
@@ -37,10 +38,10 @@ let riftySpawn: Spawn;
 beforeAll(async () => {
   mkdirSync(served);
   // Of the runner nothing: its git configuration and the repository it runs in are not the test's.
-  server = await startGitServer(served, (env) => ({
+  server = await startGitServer(served, (asked) => ({
     cgi: nodeSpawn('git', ['http-backend'], {
       cwd: served,
-      env: { ...Object.fromEntries(CGI.map((name) => [name, env[name]])), ...ENV },
+      env: { ...Object.fromEntries(CGI.map((name) => [name, asked[name]])), ...env() },
     }),
   }));
   await import('../../packages/runtime-js/src/builtins/index.ts');
@@ -55,10 +56,10 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 const host = (...args: string[]): string =>
-  execFileSync('git', args, { env: ENV, encoding: 'utf8' }).trim();
+  execFileSync('git', args, { env: env(), encoding: 'utf8' }).trim();
 
 function run(spawn: Spawn, cwd: string, args: readonly string[], key = false, file = 'git') {
-  const child = spawn(file, args, { cwd, env: ENV, detached: spawn === nodeSpawn });
+  const child = spawn(file, args, { cwd, env: env(), detached: spawn === nodeSpawn });
   child.stdin.end();
   let out = '';
   let sent = false;
@@ -144,7 +145,8 @@ it.each(['pre-commit', 'commit-msg', 'pre-push'])(
   },
 );
 
-// Where git looks for a configuration or a repository; a push asks the git server too.
+// Where git looks for a configuration or a repository; a push asks the git server too. No row for
+// /etc/gitconfig, which GIT_CONFIG_NOSYSTEM shuts out: a test cannot write there.
 it.each(['GIT_DIR', 'GIT_CONFIG_COUNT', '~/.gitconfig', 'the working directory'])(
   'no git here reads what the runner has in %s',
   async (source) => {
