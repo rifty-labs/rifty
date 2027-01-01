@@ -1,5 +1,6 @@
-import childProcess, { execFileSync } from 'node:child_process';
+import childProcess, { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import {
   cpSync,
   mkdirSync,
@@ -411,25 +412,48 @@ describe('the processes this file starts', () => {
     }
   });
 
-  // No process can have these pids: past Linux's largest, 2 ** 22.
-  const ended = (pid: number, name: string) => `echo "${2 ** 22 + pid} ${process.pid} S ${name}"`;
-  it.each([
-    ['a child that ended before the kill', [ended(1, 'one'), ended(2, 'two')], ['one', 'two']],
-    [
-      'a `ps` that hangs, deaf to SIGTERM as the real one',
-      // Once, for 25 s: uncut, past the 20 s below.
-      [
-        'if [ ! -e "$0.hung" ]; then : > "$0.hung"; trap "" TERM; exec /bin/sleep 25; fi',
-        ended(1, 'one'),
-      ],
-      ['ps: Error: spawnSync ps ETIMEDOUT', 'one'],
-    ],
-    ['a `ps` that fails', ['echo broken >&2', 'exit 3'], ['ps: broken\n', 'ps: broken\n']],
-  ])('are watched on after %s', async (_name, script, names) => {
+  /** Puts a `ps` of `script` first in the `PATH` of the watchdogs started next. */
+  function fakePs(...script: string[]): void {
     const bin = mkdtempSync(join(tmpdir(), 'esbuild-in-place-ps-'));
     roots.push(bin);
     writeFileSync(join(bin, 'ps'), ['#!/bin/sh', ...script, ''].join('\n'), { mode: 0o755 });
     vi.stubEnv('PATH', bin);
+  }
+  it('are cut by the poll after one that throws, and the throw is named', async () => {
+    // First a child whose pid `process.kill` refuses by itself, no signal sent; then the real ones.
+    fakePs(`echo "${2 ** 40} ${process.pid} S no pid"`, `PATH='${process.env.PATH}' exec ps "$@"`);
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20_000)']);
+    const dog = watchdog(1_000);
+    try {
+      expect(await once(child, 'exit')).toEqual([null, 'SIGKILL']);
+      expect(dog.cut()).toEqual([
+        'no pid',
+        expect.stringMatching(/^watchdog: TypeError/u),
+        child.spawnargs.join(' '),
+      ]);
+    } finally {
+      dog.stop();
+      child.kill('SIGKILL');
+    }
+  });
+  it.each([
+    [
+      'hangs, deaf to SIGTERM',
+      // Once, for 25 s: uncut, past the 20 s below. Then a pid no process can have: past Linux's
+      // largest, 2 ** 22.
+      [
+        'if [ ! -e "$0.hung" ]; then : > "$0.hung"; trap "" TERM; exec /bin/sleep 25; fi',
+        `echo "${2 ** 22 + 1} ${process.pid} S ended"`,
+      ],
+      ['watchdog: Error: spawnSync ps ETIMEDOUT', 'ended'],
+    ],
+    [
+      'fails',
+      ['echo broken >&2', 'exit 3'],
+      ['watchdog: Error: broken\n', 'watchdog: Error: broken\n'],
+    ],
+  ])('are watched on after a `ps` that %s', async (_name, script, names) => {
+    fakePs(...script);
     const dog = watchdog(100, 2_000);
     const cut: string[] = [];
     try {
