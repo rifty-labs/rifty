@@ -17,16 +17,16 @@ makes it. Found in the review of PR #2261 (B42), the same on main 30df356868 and
    there by reference. Probe: `spawnUnder` with the real `SameRealmStdinPipe`, a stand-in for the spawn, the
    child reading 30 ms late; of 200000 bytes, 4096 or 65536 a read, all come, some of them wrong from one
    buffer that the source overwrites whole once its input ended, none from new buffers; 1000 and 65536 bytes
-   are right from both. No user path found: the sources
-   seen there (`StdinQueue`, `SyncChildInput`, an inherited fd 0) hand out bytes of their own.
+   are right from both. No user path found: the sources seen there (`StdinQueue`, `SyncChildInput`, an
+   inherited fd 0) hand out bytes of their own.
 2. Two commands at once on one source: `exec 3<&0; sed -n p <&3 & sed -n p; wait`, the same with
-   `xargs -n1 echo <&3 & cat` and `cat -n <&3 & cat -n`, a host's reader of 96 characters, 8 a read. From one
+   `xargs -n1 echo <&3 & cat` and `cat -n <&3 & cat -n`, a host's reader of 48 characters, 8 a read. From one
    buffer lines are lost and doubled in 20 runs of 20, `cat -n` too, which copies: the next read starts
    before the first reader has its bytes. From new buffers 0 of 20.
 3. `readByShell` (`traps.ts`) under `. /dev/stdin`: a key that comes in the turn a read answers runs the INT
    trap while the chunk is held. `trap 'read x; echo trap:$x' INT; . /dev/stdin`, a line a read: from one
-   buffer the held line is run as the one the trap read, 5 runs of 5; from new buffers it is right, and from
-   both with the key 3 to 5 microtasks later.
+   buffer the held line is run as the one the trap read, 5 runs of 5 with the key 0 or 2 microtasks after
+   the read's call; from new buffers it is right, and from both with the key 3 to 5 after.
 
 Right from one buffer: the copy loop of an inherited stdin in `child_process-worker.ts` (400000 bytes into
 the kernel's port writer, which copies), `makeStdinReader` and the kernel's `WorkerInput` (84 runs).
