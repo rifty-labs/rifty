@@ -32,7 +32,26 @@ Same loss for a server still running: Chromium, ephemeral, 9240e6397c,
 request, `/app/prog-late.txt`; `await sandbox.stopResident()` returns
 `{unflushedWrites: false, resident: null}`, and both reads fail with ENOENT
 (`VfsError`), as for the retained runBin above after `restart()`. Files the
-host wrote before and during the run stay.
+host wrote before and during the run stay. Since B16 that `stopResident()`,
+and `restart()` or `dispose()` over a running server, report
+`unflushedWrites: true` (`sandbox.ts` `runningInMemory`; ADR-0377
+2027-01-01). The weak spot: it is `true` also for a server that wrote
+nothing, because the page cannot tell whether it wrote. The files are still
+lost.
+
+Why: memory `flushBeforeRestart` answers `true` without asking the Worker,
+which is then terminated with no frame. The resident's writes are not
+counted (`no-coi-project-fs.ts` `effects()` counts only commands). Past
+`stop` the owner passes only `fs-result` to the page
+(`no-coi-owner-stop.ts`).
+
+Routes seen, undecided:
+
+| Route | Writes kept | Report, server wrote / wrote nothing | Cost |
+|---|---|---|---|
+| B16 (main since) | no | `true` / `true` | one line in `replaceWorker` |
+| C: the Worker tells the page once that its resident wrote | no | `true` / `false` | a new Worker→page message, plus a hook on the program's writes kept apart from the host's |
+| A: Stop in memory takes the recovery image before terminate | yes | `false` / `false` | a new page→Worker request, a 1 s liveness bound as on OPFS, and a way past the `fs-result`-only filter. Image size is as in `perf/no-coi-recovery-image-whole-tree` |
 
 Also a limit of this recovery: a restart from memory to disk after a `project.run` may give a file saved at `/workspace` or `/tmp` the time of the image's directory; its bytes stay (#1738).
 
@@ -40,3 +59,4 @@ Also a limit of this recovery: a restart from memory to disk after a `project.ru
 
 Which bin effects should survive memory restart, including files created
 before a resident starts listening? Revisit when defining SDK bin recovery.
+For a running server's Stop: C (exact report) or A (writes kept)?

@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const { createHash } = require('node:crypto');
 
-const own = new Set(['node_modules', 'serve.cjs', 'list.cjs', 'command.cjs']);
+const own = new Set(['node_modules', 'serve.cjs', 'quiet.cjs', 'list.cjs', 'command.cjs']);
 const tree = {};
 const walk = (dir) => {
   for (const name of fs.readdirSync(dir).sort()) {

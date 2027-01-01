@@ -237,8 +237,10 @@ to the next one: a bin that ended is started by `restart()` alone, and no more o
 them within 10 s, else `stderr` tells. In memory storage its Worker hands them to the page as it ends, with every
 other file it holds (as a retiring `runBin`; `stderr` tells `[rifty] the files it wrote are not kept` if that fails), and
 `restart()` or `stopResident()` starts the next Worker over them (`tests/no-coi/no-coi-resident-exit-files.spec.ts`).
-They go with the page, and with a Worker that crashed (`error`); what a bin that still runs wrote goes with
-`stopResident()` (backlog `no-coi-bin-memory-restart`).
+They go with the page, and with a Worker that crashed (`error`). What a bin that still runs wrote goes with
+`stopResident()`, `restart()` or `dispose()`, and they report `unflushedWrites: true`. The page cannot tell whether
+it wrote anything, so nothing vouches for it; a server that ended by itself reports `false`, as does a call with no
+resident. A retained `runBin`'s files also go with `restart()`, reported `false` (backlog `no-coi-bin-memory-restart`).
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
@@ -761,7 +763,7 @@ crashed or ended with its bin (`exit` with `reason: 'error'` or `'exited'`, also
 listener): neither waits for the last two, both replace it at once (a project command whose program
 holds the Worker's thread, a synchronous loop, answers nothing: the 1 s bound). Memory storage
 (`ephemeral`, or the `preferred` fallback) has nothing to wait for: both replace the Worker at once, as
-before. A `sandbox.fs` write or `runtime.writeFile` sent before the call lands within the bounds, unless
+before, and a resident bin still running makes `unflushedWrites` `true` (above). A `sandbox.fs` write or `runtime.writeFile` sent before the call lands within the bounds, unless
 refused as busy when it arrived (then it never applied); past them `unflushedWrites` is `true` (a
 pending `sandbox.fs` call rejects with `WorkerTerminated`). Code still running at the call (an `eval`
 awaiting a timer, `runBin`, `toolchain.install`/`open`/`applySnapshot`, a resident bin, the one

@@ -567,6 +567,9 @@ async function bootToolchainSandbox(
     writable: false,
   });
 
+  /** In memory storage what a running resident wrote goes with its Worker: nothing vouches for it. */
+  const runningInMemory = () =>
+    residentRequest !== null && !residentEnded && vfs.backend === 'memory';
   let disposal: Promise<SandboxDisposeReport> | null = null;
   // Once disposed, the disposal alone ends its Worker (it may still be flushing it).
   const letGo = (target: ToolchainRuntimeController) => disposed || target.dispose();
@@ -574,7 +577,7 @@ async function bootToolchainSandbox(
     if (disposal !== null) return disposal;
     disposed = true;
     const target = current;
-    if (pendingWrites > 0) unflushedMarker = true;
+    if (pendingWrites > 0 || runningInMemory()) unflushedMarker = true;
     // Calls settle and refuse now, as before the wait; the Worker runs on for its flush only.
     target.close();
     const flushed = flushBeforeRestart(target);
@@ -626,6 +629,7 @@ async function bootToolchainSandbox(
       // over by then or not. Read now: none starts past the call (`assertOperable`).
       const flushes = 'stop' in operation || operation.flush;
       if (flushes && commands > 0) unflushedMarker = true;
+      if (runningInMemory()) unflushedMarker = true;
       const flushed = flushes ? flushBeforeRestart(current) : true;
       const landed = flushed === true || (await flushed);
       live();

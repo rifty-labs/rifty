@@ -17,7 +17,7 @@ const BEFORE = { 'pre.txt': 'pre', 'over.txt': 'host', 'gone.txt': 'gone' };
 
 type Step =
   | readonly ['start', string]
-  | readonly ['host' | 'settle' | 'restart' | 'command' | 'close' | 'list']
+  | readonly ['host' | 'settle' | 'restart' | 'command' | 'close' | 'list' | 'dispose']
   | readonly ['end', 'exit' | 'throw' | 'close' | 'writing'];
 
 const program = (url: URL) => fileURLToPath(url);
@@ -106,7 +106,8 @@ async function inRifty(page: Page, plan: readonly Step[], storage?: 'ephemeral')
               await new Promise((resolve) => setTimeout(resolve, 50));
           };
           if (step === 'start') {
-            const bin = { cwd: '/app', binPath: '/app/node_modules/.bin/serve', port };
+            const binPath = `/app/node_modules/.bin/${arg === 'quiet' ? 'quiet' : 'serve'}`;
+            const bin = { cwd: '/app', binPath, port };
             ({ previewUrl } = await sandbox.toolchain.startBin({ ...bin, args: [`${port}`, arg] }));
           } else if (step === 'host') await sandbox.fs.writeFile('/app/host.txt', 'host');
           else if (step === 'end') {
@@ -122,7 +123,8 @@ async function inRifty(page: Page, plan: readonly Step[], storage?: 'ephemeral')
           else if (step === 'restart') {
             const { unflushedWrites, resident } = await sandbox.restart({ preview: { src: '' } });
             reports.push({ unflushedWrites, resident: resident !== null });
-          } else if (step === 'command') await run('node command.cjs');
+          } else if (step === 'dispose') reports.push(await sandbox.dispose());
+          else if (step === 'command') await run('node command.cjs');
           else if (step === 'list') lists.push(JSON.parse(await run('node list.cjs')));
         }
         return { lists, exits, reports, frames };
@@ -139,6 +141,10 @@ async function inRifty(page: Page, plan: readonly Step[], storage?: 'ephemeral')
         ...Object.fromEntries(Object.entries(BEFORE).map(([name, text]) => [`/app/${name}`, text])),
         '/app/node_modules/.bin/serve': "#!/usr/bin/env node\nimport('../../serve.cjs');\n",
         '/app/serve.cjs': readFileSync(SERVER, 'utf8'),
+        // A server that writes nothing.
+        '/app/node_modules/.bin/quiet': "#!/usr/bin/env node\nimport('../../quiet.cjs');\n",
+        '/app/quiet.cjs':
+          "require('node:http').createServer((req, res) => res.end('up')).listen(+process.argv[2]);",
         '/app/list.cjs': readFileSync(LIST, 'utf8'),
         '/app/command.cjs': readFileSync(COMMAND, 'utf8'),
       },
@@ -248,4 +254,54 @@ test('[fault: peer-death] no-COI memory storage: a Worker gone before its progra
   expect(rifty.exits).toEqual([{ type: 'exit', reason: 'error' }]);
   expect(rifty.frames).toEqual([['reason', 'type']]);
   expect(rifty.lists).toEqual([BEFORE]);
+});
+
+// Stop of a server still running: its Worker goes without an end frame, so nothing vouches for what the
+// server wrote in memory storage, whether it wrote or not (the page cannot tell).
+const unvouched = { unflushedWrites: true, resident: null };
+for (const name of ['one', 'quiet'])
+  test(`no-COI memory storage: stopResident() of a running server reports its writes unflushed: ${name}`, async ({
+    page,
+  }) => {
+    const rifty = await inRifty(page, [['start', name], ['settle']], 'ephemeral');
+    expect(rifty.reports).toEqual([unvouched]);
+    expect(rifty.frames).toEqual([]);
+  });
+
+test('no-COI memory storage: restart() of a running server reports its writes unflushed', async ({
+  page,
+}) => {
+  const rifty = await inRifty(page, [['start', 'one'], ['restart']], 'ephemeral');
+  expect(rifty.reports).toEqual([{ unflushedWrites: true, resident: true }]);
+});
+
+test('no-COI memory storage: with no server, stopResident() and restart() report as before', async ({
+  page,
+}) => {
+  const rifty = await inRifty(page, [['settle'], ['restart']], 'ephemeral');
+  expect(rifty.reports).toEqual([settled, { unflushedWrites: false, resident: false }]);
+});
+
+test('no-COI OPFS storage: stopResident() of a running server keeps its files, reported flushed', async ({
+  page,
+}) => {
+  const plan: Step[] = [['start', 'one'], ['settle'], ['list']];
+  const rifty = await inRifty(page, plan);
+  expect(rifty.reports).toEqual([settled]);
+  // Node's tree of a server that started and was stopped: what it wrote as it started.
+  const node = await inNode([['start', 'one'], ['list']], 5248);
+  expect(rifty.lists).toEqual(node.lists);
+});
+
+test("no-COI memory storage: dispose() reports a running server's writes unflushed, an ended one's not", async ({
+  page,
+}) => {
+  const running = await inRifty(page, [['start', 'one'], ['dispose']], 'ephemeral');
+  const ended = await inRifty(page, [['start', 'one'], ['end', 'exit'], ['dispose']], 'ephemeral');
+  const none = await inRifty(page, [['dispose']], 'ephemeral');
+  expect([running, ended, none].map(({ reports }) => reports)).toEqual([
+    [{ unflushedWrites: true }],
+    [{ unflushedWrites: false }],
+    [{ unflushedWrites: false }],
+  ]);
 });
