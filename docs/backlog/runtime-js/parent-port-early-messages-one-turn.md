@@ -12,8 +12,9 @@ code: [packages/runtime-js/src/builtins/process.ts, packages/runtime-js/src/buil
 
 A thread in a kernel Worker keeps what its parent sends in `#workerIpcBacklog` (`process.ts`) until something
 reaches `parentPort`; then one `setTimeout` gives all of it out. Node gives each message a turn. Seen where an
-`--import` preload waits (a timer, top-level `await`) or the program first takes `worker_threads` after a wait of its own. Known cases, not a full list; `a`, `b`, `c` sent right after `new Worker`, Node v24.16.0
-against `b80710ec33`, parity runner, 2027-01-01 (`reference/parent-port-early-messages/repro.case.ts`, its output `repro-main.txt`):
+`--import` preload waits (a timer, top-level `await`) or the program first takes `worker_threads` after a wait
+of its own. Known cases, not a full list; `a`, `b`, `c` sent right after `new Worker`, Node v24.16.0 against `b80710ec33`,
+parity runner, 2027-01-01 (`reference/parent-port-early-messages/repro.case.ts`, its output `repro-main.txt`):
 
 | the thread's handler | Node | rifty |
 |---|---|---|
@@ -27,7 +28,8 @@ handler (Node: the tick first).
 
 Where:
 - COI, a kernel Worker: as above. Parity `worker_threads/parent-port-preload-wait` and node-file
-  `worker-early-messages` declare it; both red when it is fixed, and when one of the programs that are as Node's changes.
+  `worker-early-messages` (rifty's exact output) declare it: red when it is fixed, the first also when one of its
+  programs that are as Node's now changes.
 - The SDK without a kernel Worker, a thread in its parent's realm (`flushSameRealmMessages`): the same without any
   preload (`same-realm.case.ts`).
 - no-COI: `Worker` is refused by name (read, not run).
