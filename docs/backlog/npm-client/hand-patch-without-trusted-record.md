@@ -29,6 +29,10 @@ dependency's install script fails (exit 6 in both).
 | the record is deleted | kept | **lost** |
 | the tree is copied in, record too | kept | **lost** |
 | the lock and the record are deleted | kept | **lost** |
+| the tree was installed when a Workbench opened the project: no record until the first `npm install` in the terminal | kept | **lost** |
+
+The last row: no other dependency added, COI, `main` d6488c5f3f, 2027-01-01, `reference/hand-patch-after-open/main.txt`, printed by
+`probe.spec.ts` and `npm.mts` beside it. After that `npm install` the record is there, and the same edit stays at the next one.
 
 An install cut off leaves the same: it takes the record away before its first change. So does one cancelled while it
 writes, unless an install script was to run: then the tree and the record are put back, and the edit stays, as after a

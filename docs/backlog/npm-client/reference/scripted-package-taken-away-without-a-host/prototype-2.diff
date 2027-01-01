@@ -1,0 +1,57 @@
+diff --git a/packages/npm-client/src/installer.ts b/packages/npm-client/src/installer.ts
+index ae9c640ff0..640cf6d4d5 100644
+--- a/packages/npm-client/src/installer.ts
++++ b/packages/npm-client/src/installer.ts
+@@ -51,7 +51,12 @@ import {
+   settlePackageBins,
+ } from './installer-bin-claims.ts';
+ import { readExistingLockfile, writeLockfileIfChanged } from './installer-lockfile-reader.ts';
+-import { installScriptRefusal, isForEddy, normalizeInstallArgs } from './installer-request.ts';
++import {
++  installScriptRefusal,
++  isForEddy,
++  isInstallScriptRefusal,
++  normalizeInstallArgs,
++} from './installer-request.ts';
+ import type { ArboristNode } from './internal/arborist/arborist-types.ts';
+ import { recordShadowSubstitutionPlanForInstallResult } from './internal/shadow/install-result.ts';
+ import {
+@@ -518,6 +523,38 @@ export async function install(
+       ...locked.flatMap(([path, { link }]) => (link ? [[path, undefined] as const] : [])),
+     ]),
+   );
++  // Prototype 2: with something left out for its script, nothing that stands may go.
++  const unrunError = scripts
++    ? undefined
++    : [...resolved.dropped.values()].find((error) => isInstallScriptRefusal(error));
++  if (unrunError !== undefined) {
++    const dry = await treeRemover(opts.vfs, opts.cwd, [before, recorded, lockfile], undefined);
++    const taken: string[] = [];
++    if (replacesTree) {
++      if ((await opts.vfs.readdir(joinPath(opts.cwd, 'node_modules')).catch(() => [])).length > 0)
++        taken.push('node_modules');
++    } else
++      await removeReplacedPackages(
++        opts.vfs,
++        opts.cwd,
++        {
++          ...Object.fromEntries((opts.uninstall ?? []).map((name) => [`node_modules/${name}`, {}])),
++          ...recorded?.packages,
++          ...before?.packages,
++          ...lockfile.packages,
++        },
++        { ...lockfile, packages: installedEntries(lockfile, new Set(paths)) },
++        preparedPackages,
++        new Map(links.map(({ relativePath, text }) => [relativePath, text])),
++        shadowPlan,
++        new Set(),
++        [],
++        () => {},
++        dry,
++        async (path) => void taken.push(path),
++      );
++    if (taken.length > 0 && opts.foreignTree !== true) throw unrunError;
++  }
+   throwIfAborted(opts.signal);
+   opts.beforeLink?.();
+   const remover = await treeRemover(
