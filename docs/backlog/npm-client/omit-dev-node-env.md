@@ -32,7 +32,7 @@ script's. A setting is a line of the project's `.npmrc` unless it says otherwise
 | `omit=true`, `[only]`, or `only[]=prod` beside `[only.0]` | exit 1 |
 
 With `omit=dev` npm gives `production` also under `npm test`, `start`, `stop`, `restart` and `npx` of a local program;
-under `npm install` when `npm_config_include=dev` puts the packages back. Under `npm install`, `npm_config_audit` unset,
+under `npm install` with `npm_config_include=dev` (`omit=dev` alone rifty refuses there). Under `npm install`, `npm_config_audit` unset,
 the three of the `scope=foo` row give `production` with `location=user` in place of the `scope` too; `production=true`
 under `npm run` does not.
 
@@ -49,8 +49,8 @@ run it is in the file.
 ## Tried
 
 Kept on the branch `t3/d12-kept-aside` (79ac2143ca), not merged: `buildOmitList` restated in rifty's code over the settings
-npm's loader has read. Four review rounds; each version gave the audit's cases npm's `NODE_ENV`, and each of the last three
-had an input where it was worse than `main`:
+npm's loader has read. Four review rounds; each version gave the audit's cases npm's `NODE_ENV`. Inputs the last three
+were stopped by:
 
 | Version | Input | npm | `main` | the attempt |
 |---|---|---|---|---|
