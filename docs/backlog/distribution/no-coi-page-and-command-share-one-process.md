@@ -1,11 +1,11 @@
 ---
 area: distribution
 status: draft
-title: "No-COI: an answer of the page's server, or the page's `SIGINT` listener, and a project command change each other's end"
+title: "No-COI: an answer of the page's server and a project command change each other's end; the page's `SIGINT` listener changes the command's"
 created: 2027-01-01
 why: "`sandbox.runtime.eval` and a project command run in one Worker (ADR-0418); beside an open answer of the page's server a command can fail to end, or its end can take the server or leave the answer open with no error"
 user_story: "As an embedder whose page serves from `runtime.eval`, I want to run a project command while a client reads a long answer, but today the command can wait for that answer, and Stop can replace the Worker with my server in it"
-sources: [docs/adr/distribution/0418-no-coi-project-files-and-invocation-commands.md, docs/public/compat/process.md, tests/no-coi/no-coi-shared-with-page.spec.ts]
+sources: [docs/adr/distribution/0418-no-coi-project-files-and-invocation-commands.md, docs/public/compat/process.md, tests/no-coi/no-coi-shared-with-page.spec.ts, docs/backlog/distribution/reference/no-coi-page-and-command-matrix.probe.ts, docs/backlog/distribution/reference/no-coi-page-and-command-stop-moment.probe.ts]
 code: [packages/net/src/builtins.ts, packages/net/src/port-registrations.ts, packages/runtime-js/src/builtins/timers.ts, packages/workbench/src/workers/no-coi-project-command.ts, packages/runtime-js/src/internal/node-process-globals.ts]
 ---
 
@@ -15,85 +15,64 @@ code: [packages/net/src/builtins.ts, packages/net/src/port-registrations.ts, pac
   that server at the command's end, or wait for the rest of the answer with no error.
 - A `SIGINT` listener of the page changes the exit status of a stopped `node main.cjs`.
 
-Measured: Chromium, no-COI SDK, memory storage, main 93c2a836ff, 2027-01-01. "Row": in `tests/no-coi/no-coi-shared-with-page.spec.ts`;
-"no row": a probe of that day, up to five browser contexts at once. The page's code, by `runtime.eval`, with `ANSWER` from the tables:
+Chromium, main 93c2a836ff, Node v24.16.0, 2027-01-01. A cell is a name in a program, which holds the page's code, the command,
+the moment of its end and what "open" means: `reference/no-coi-page-and-command-matrix.probe.ts` (matrix, 3 of 3 a cell) and
+`reference/no-coi-page-and-command-stop-moment.probe.ts` (stop moment, 15 runs a cell). The cases with a row in
+`tests/no-coi/no-coi-shared-with-page.spec.ts` are the table of compat process.md "No-COI project command: the page beside it, jobs
+after its end"; the cells below are probes, no rows.
 
-```js
-const net = require('node:net'); const peers = []; const answers = []; let asked = false;
-const echo = net.createServer((c) => peers.push(c)).listen(0);
-require('node:http').createServer((q, s) => {
-  if (q.url.endsWith('/finish')) { asked = true; for (const c of peers) c.write('x'); for (const a of answers) a.end('|'); return void s.end('serves'); }
-  ANSWER
-}).listen(4592);
-```
+**The page's server is asked once the command runs** (matrix).
 
-The ends of `node main.cjs`, unless a line says another: its own, `console.log('up'); setTimeout(() => {}, 200)`; or `console.log('up');
-setInterval(() => {}, 1000)` and, 200 ms after `up`, a Stop, `process.exit(3)`, a throw, a throw in `process.nextTick`. Statuses:
-0; 130; 3; 1; 1. Node v24.16.0, the server and the command as two processes: these statuses (the throw in a tick: not run), the
-answer whole and the server alive after its own end, `SIGINT`, `exit(3)` and a throw (1 run each of every `ANSWER` that has a row).
-The other `ANSWER`s: not run in Node.
+| Cell | Observed |
+|---|---|
+| `beside/setTimeout-1500/own` | exit 0, Worker retained, answer whole, server 200 serves, kept.txt kept |
+| `beside/setTimeout-1500/exit` | exit 3, Worker replaced, answer cut, server 503, kept.txt kept |
+| `beside/setTimeout-1500/throw` | exit 1, Worker replaced, answer cut, server 503, kept.txt kept |
+| `beside/setTimeout-1500/stop` | exit 130, Worker replaced, answer cut, server 503, kept.txt kept |
+| `beside/setTimeout-1500/tick` | exit 1, Worker replaced, answer cut, server 503, kept.txt kept |
+| `beside/never-ends/own` | held 6 s, then a Stop: exit 130, Worker replaced, answer cut, server 503 |
 
-**The request comes once `up` is printed.** `ANSWER` is `s.write('head'); answers.push(s);`.
+**The answer is open before the command** (matrix). Exit 0 of `own`, 130 of `stop`, 3 of `exit`, 1 of `throw` and `tick` in each.
 
-| End of the command | Observed | Runs | |
-|---|---|---|---|
-| its last timer fires once the answer is open | runs on for 100 more answers of the server; once asked to finish, exit 0 | 3 of 3 | row |
-| `setTimeout` of 100 ms, no request to finish | runs on for the 6 s watched; then a Stop: 130, Worker replaced | 3 of 3 | no row |
-| once the answer is open: Stop; `exit(3)`; a throw | Worker replaced, the answer cut, the next request 503 | 3 of 3 each | row |
-| 200 ms after the answer's head: Stop; 200 ms after `up`: `exit(3)`; a throw; a throw in a tick. `s.end()` comes by itself after 1.5 s; the command wrote `kept.txt` first | the same; `kept.txt` is there | 3 of 3 each | no row |
+| Cells | `own`: the answer, the command's time | `stop`, `exit`, `throw`, `tick`, each |
+|---|---|---|
+| `before/setInterval` | whole, 3131–3206 ms | Worker replaced, cut, 503 |
+| `before/setTimeout` | whole, 3014–3018 ms | Worker replaced, cut, 503 |
+| `before/MessagePort` | whole, 3016–3021 ms | Worker replaced, cut, 503 |
+| `before/fs.watch` | whole, 3131–3147 ms | Worker replaced, cut, 503 |
+| `before/fetch` | whole, 3038–3059 ms | Worker replaced, cut, 503 |
+| `before/http.get` | whole, 3024–3026 ms | Worker replaced, cut, 503 |
+| `before/child` | whole, 3331–3643 ms | Worker replaced, cut, 503 |
+| `before/WebAssembly.compile-chain` | whole, 3012–3015 ms | Worker replaced, cut, 503 |
+| `before/setTimeout-chain` | whole, 3062–3132 ms | open |
+| `before/setImmediate-chain` | whole, 3015–3017 ms | open |
+| `before/net-socket` | open, 304–367 ms | open |
+| `before/web-stream` | whole, 293–377 ms | whole |
+| `before/unref-setTimeout` | whole, 301–327 ms | whole |
+| `before/next-request` | whole, 300–334 ms | whole |
 
-**The answer is open before the command.** "Open": still open after the request to finish and 100 more answers of the server
-(rows), or 1.5 s (no row).
+**By the moment of the end** (stop moment). "Replaced": the Worker, with the answer cut. `stop-N`: N ms after the page heard the command's first output.
 
-| `ANSWER`, after `s.write('head');` | End of the command | Observed | Runs | |
-|---|---|---|---|---|
-| `const go = () => (asked ? s.end() : setTimeout(go, 50)); go();` | Stop; `exit(3)`; a throw | open, the server answers | 15 of 15 each | row |
-| the same | a throw in a tick | the same | 15 of 15 | no row |
-| `const go = () => (asked ? s.end() : setImmediate(go)); go();` | Stop; `exit(3)`; a throw | the same | 15 of 15 each | row |
-| the same | a throw in a tick | the same | 15 of 15 | no row |
-| `net.connect(echo.address().port)`, its `'data'`: `s.end()` | its own; Stop; `exit(3)`; a throw | the same | 15 of 15 each | row |
-| the same | a throw in a tick | the same | 15 of 15 | no row |
-| `setInterval` of 50 ms, `unref`'d: `if (asked) s.end()` | Stop; `exit(3)`; a throw | whole | 15 of 15 each | row |
-| the same | its own; a throw in a tick | whole | 15 of 15 each | no row |
+| Cells | `stop-0` | `stop-1` | `stop-5` | `stop-20` | `stop-200` | `exit` | `throw` | `tick` | `own` |
+|---|---|---|---|---|---|---|---|---|---|
+| `setTimeout-chain` | open 1, replaced 14 | open 3, replaced 12 | open 3, replaced 12 | open 6, replaced 9 | open 15 | open 15 | open 15 | open 15 | — |
+| `setImmediate-chain` | replaced 15 | open 10, replaced 5 | open 13, replaced 2 | open 15 | open 15 | open 15 | open 15 | open 15 | — |
+| `net-socket` | open 15 | open 15 | open 15 | open 15 | open 15 | open 15 | open 15 | open 15 | open 15 |
+| `unref-setInterval` | whole 15 | whole 15 | whole 15 | whole 15 | whole 15 | whole 15 | whole 15 | whole 15 | whole 15 |
 
-The same, for an answer that ends by itself after about 900 ms, with no request to finish; its own end is `setTimeout(() => {}, 100)`; no rows.
-The server is the same with `/alive` in place of `/finish`. "Waits": exit 0, 910–1244 ms after the command's start, the answer whole.
-"Does not wait": exit 0, 291–470 ms after it, the answer whole. "Replaced": the Worker is replaced, the answer cut, the next request 503.
-"Open": still open 10 s after the command's end.
+Node, the server and the command as two processes (stop moment, cells `node/`, 1 run each): the answer whole and the server alive
+in each of the 50.
 
-| `ANSWER`, after `s.write('head');` | Its own end | Stop; `exit(3)`; a throw; a throw in a tick | Runs |
-|---|---|---|---|
-| `setInterval` of 100 ms, the ninth ends it | waits | replaced | 3 of 3 each |
-| `setTimeout(() => s.end(), 900)` | waits | replaced | 3 of 3 each |
-| `port1.onmessage` of a `MessageChannel`: `port1.close(); s.end()`; the message from an `unref`'d timer | waits | replaced | 3 of 3 each |
-| `fs.watch` of a file: `w.close(); s.end()`; the file written from an `unref`'d timer | waits | replaced | 3 of 3 each |
-| `fetch`, and `http.get`, to a second server of the page that answers from an `unref`'d timer | waits | replaced | 3 of 3 each |
-| `spawn('node', ['-e', 'setTimeout(() => {}, 900)'])`, its `'exit'`: `s.end()` | waits | replaced | 3 of 3 each |
-| `WebAssembly.compile(bytes).then(go)` again and again for 900 ms | waits | replaced | 3 of 3 each |
-| `setTimeout(go, 100)`, eight times | waits | open | 1 of 1 each |
-| `setImmediate(go)` again and again for 900 ms | waits | open | 1 of 1 each |
-| `reader.read()` of a `ReadableStream` filled from an `unref`'d timer | does not wait | whole | 3 of 3 each |
-| `setTimeout(() => s.end(), 900).unref()` | does not wait | whole | 3 of 3 each |
-| `open = s;`, and the handler of the next request: `open.end()` | does not wait | whole | 3 of 3 each |
+**The page's listener, and a Stop** (matrix): the exit status. Node, a command with no listener: `SIGINT` in both.
 
-**A Stop at another moment**, so long after the page heard `up`, no rows, 15 runs a cell: open / the Worker replaced and the answer cut.
-
-| | 0 ms | 1 ms | 5 ms | 20 ms | 200 ms |
-|---|---|---|---|---|---|
-| `setTimeout(go, 50)` | 0 / 15 | 2 / 13 | 3 / 12 | 1 / 14 | 15 / 0 |
-| `setImmediate(go)` | 0 / 15 | 11 / 4 | 15 / 0 | 15 / 0 | 15 / 0 |
-| the `net` socket | 15 / 0 | 15 / 0 | 15 / 0 | 15 / 0 | 15 / 0 |
-
-**The page's listener, and a Stop** (no row: 200 ms after `up`). Node v24.16.0, a command with no listener: `SIGINT`, 130.
-
-| The page's code | The command | Observed | Runs | |
-|---|---|---|---|---|
-| `process.on('SIGINT', () => { process.exitCode = 9; })` | a 20 ms interval that clears itself once `process.exitCode` is 9 | 9 | 3 of 3 | row |
-| the same | a 1 s interval | `null`, Worker replaced | 3 of 3 | row |
-| the same; `once` in place of `on` | `setTimeout` of 600 ms; a 1 s interval | 9; `null`, Worker replaced | 3 of 3 each | no row |
-| `process.on('SIGINT', () => {})` | the same two | 0; `null`, Worker replaced | 3 of 3 each | no row |
-| `process.on('SIGINT', () => process.exit(7))` | the same two | 7; 7 | 3 of 3 each | no row |
-| `process.on('SIGTERM', () => { process.exitCode = 9; })` | the same two | 130; 130 | 3 of 3 each | no row |
+| Cells | `ends-in-600-ms` | `runs-on` |
+|---|---|---|
+| `sigint/none` | 130, Worker retained | 130, Worker retained |
+| `sigint/on-exitCode-9` | 9, Worker retained | null, Worker replaced |
+| `sigint/once-exitCode-9` | 9, Worker retained | null, Worker replaced |
+| `sigint/on-empty` | 0, Worker retained | null, Worker replaced |
+| `sigint/on-exit-7` | 7, Worker retained | 7, Worker retained |
+| `sigint/on-SIGTERM` | 130, Worker retained | 130, Worker retained |
 
 Closed without a merge: #2157, #2226, #2160.
 
@@ -105,5 +84,5 @@ Where to start: `openProgramNet` and `endNet` (`packages/net/src/builtins.ts`), 
 
 ## Question
 
-What tells, at a command's end, whether a resource is the command's or the page's? RED first: the rows above, with Node's
-value. May a command start without the page's `process` listeners? For `runBin`: `distribution/no-coi-run-bin-in-its-own-worker`.
+What tells, at a command's end, whether a resource is the command's or the page's? RED first: the `declared` rows of the
+spec, with Node's value. May a command start without the page's `process` listeners? For `runBin`: `distribution/no-coi-run-bin-in-its-own-worker`.

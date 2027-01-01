@@ -111,23 +111,24 @@ listener (a `MessagePort`'s too) Node runs the tick before `'exit'`, the job nev
 2026-12-27 (ADR-0691 review): a no-COI `startBin` server. After `process.exit()` in a request a `finally` and a promise job
 of an `'exit'` listener still write files, which are saved; their output is dropped. Node 24.16.0 writes neither.
 
-2027-01-01: a `node main.cjs` that has ended can overwrite a project file, with no message. Chromium, no-COI SDK, memory storage,
-main 93c2a836ff; Node v24.16.0. Before each, `data.json` is `original`;
-`W` = `require('node:fs').writeFileSync('data.json', 'changed')`. "Row": in `tests/no-coi/no-coi-shared-with-page.spec.ts`.
+2027-01-01: a `node main.cjs` that has ended can overwrite a project file, with no message. Chromium, no-COI SDK, main 93c2a836ff,
+Node v24.16.0, 3 of 3 each: exit status, `data.json` after it (`original` before). The programs, by name:
+`docs/backlog/distribution/reference/no-coi-page-and-command-matrix.probe.ts`. "Row": also in
+`tests/no-coi/no-coi-shared-with-page.spec.ts`.
 
-| `node main.cjs` | Observed | Runs | Node | |
-|---|---|---|---|---|
-| `require('node:test')('writes', () => W); throw new Error('load failed')` | 7, `changed` | 3 of 3 | 7, `original` | row |
-| `main.mjs`: `import test from 'node:test'; import { writeFileSync } from 'node:fs'; test('writes', () => writeFileSync('data.json', 'changed')); throw new Error('load failed')` | 7, `changed` | 3 of 3 | 7, `original` | row |
-| the same and `; await null` behind the throw | not run | | 1, `changed` | no row |
-| `require('node:test')('writes', () => W); require('./missing.js')` | 7, `changed` | 3 of 3 | 7, `original` | row |
-| the same with `require('./dep.js')`, `dep.js` is `module.exports = ;` | 7, `changed` | 1 of 1 | 7, `original` | no row |
-| `require('node:test')('writes', () => W); process.exit(3)` | 3, `changed` | 3 of 3 | 3, `original` | row |
-| `Promise.resolve().then(() => W); throw new Error('load failed')` | 1, `changed` | 3 of 3 | 1, `original` | row |
-| `Promise.resolve().then(() => W); process.exit(3)` | 3, `changed` | 3 of 3 | 3, `original` | row |
-| `setTimeout(() => { Promise.resolve().then(() => W); process.exit(3) }, 5)` | 3, `changed` | 3 of 3 | 3, `original` | no row |
-| `setTimeout(() => { Promise.resolve().then(() => W); throw new Error('x') }, 5)` | 1, `changed` | 3 of 3 | 1, `original` | no row |
-| `process.on('exit', () => { Promise.resolve().then(() => W) }); Promise.resolve().then(() => process.exit(3))` | 3, `changed` | 3 of 3 | 3, `original` | no row |
+| Cell | Observed | Node | |
+|---|---|---|---|
+| `writes/test-throw` | 7, changed | 7, original | row |
+| `writes/test-throw-module` | 7, changed | 7, original | row |
+| `writes/test-throw-module-await-behind` | 1, changed | 1, changed | no row |
+| `writes/test-missing-module` | 7, changed | 7, original | row |
+| `writes/test-broken-module` | 7, changed | 7, original | no row |
+| `writes/test-exit` | 3, changed | 3, original | row |
+| `writes/job-throw` | 1, changed | 1, original | row |
+| `writes/job-exit` | 3, changed | 3, original | row |
+| `writes/job-exit-in-timer` | 3, changed | 3, original | no row |
+| `writes/job-throw-in-timer` | 1, changed | 1, original | no row |
+| `writes/job-of-exit-listener` | 3, changed | 3, original | no row |
 
 #2172 (closed, not merged) made `assertGuestAlive` throw from the command's terminal on. Chromium, no-COI, memory storage,
 2026-12-31, load 20–40, #2172 at 253faa2074 against its merge base 646d7f41be. `exit.js`: `process.exit(3)` in a 20 ms timer;
@@ -138,18 +139,19 @@ main 93c2a836ff; Node v24.16.0. Before each, `data.json` is `original`;
 | a server whose handler writes a file with no `try`; one client, 50 ms between requests | 15 of each | 0 failures, Worker never replaced | Worker replaced at the 4th `exit.js`: 502, then 503 to the end |
 | writes a file at each `MessagePort` message, no pause | 10 of each | 0 writes lost | lost: `exit.js` 3365, `throw.js` 2061, `sync.js` 10, `natural.js` 0 |
 
-A program that writes again when its write fails, `process.exit(0)` its last line; `w` is `() => fs.writeFileSync(F, 'x')`, `F` holds
-`original`. "Never ends": until a Stop, which replaced the Worker; `runtime.eval`, file reads and the page's server did not answer.
+A program that writes again when its write fails, by name in the same file. "Never ends": until a Stop, which replaced the Worker;
+`runtime.eval`, file reads and the page's server did not answer. `Base` and `#2172` are of 2026-12-31 (the file was `data.txt`,
+the text it wrote `x`).
 
-| Program | Base | #2172 | Main 93c2a836ff, 2027-01-01, 1 run | Node |
+| Cell | Base | #2172 | Main 93c2a836ff, 2027-01-01, 3 of 3 | Node |
 |---|---|---|---|---|
-| `Promise.resolve().then(() => { for (;;) { try { w(); return } catch {} } })` | 0, `x` | never ends | 0, `x` | 0, `original` |
-| `(async () => { await null; for (;;) { try { w(); return } catch { await null } } })()` | 0, `x` | never ends | 0, `x` | 0, `original` |
-| `const save = () => Promise.resolve().then(w).catch(save); save()` | 0, `x` | never ends | 0, `x` | 0, `original` |
-| `const save = () => fs.promises.writeFile(F, 'x').catch(save); Promise.resolve().then(save)` | 0, `original` | ends, 0 | 0, `original` | 0, `original` |
-| `const save = () => { try { w() } catch { process.nextTick(save) } }; Promise.resolve().then(save)` | 0, `x` | ends, 0 | 0, `x` | 0, `original` |
-| `const save = () => { try { w() } catch { setTimeout(save, 10) } }; Promise.resolve().then(save)` | 0, `x` | ends, 0 | 0, `x` | 0, `original` |
-| `(async () => { await null; for (let i = 0; i < 3; i++) { try { w(); return } catch { await null } } })()` | 0, `x` | ends, 0 | 0, `x` | 0, `original` |
+| `writes/again-loop` | 0, changed | never ends | 0, changed | 0, original |
+| `writes/again-await-loop` | 0, changed | never ends | 0, changed | 0, original |
+| `writes/again-catch` | 0, changed | never ends | 0, changed | 0, original |
+| `writes/again-fs-promises` | 0, original | ends, 0 | 0, original | 0, original |
+| `writes/again-nextTick` | 0, changed | ends, 0 | 0, changed | 0, original |
+| `writes/again-timer` | 0, changed | ends, 0 | 0, changed | 0, original |
+| `writes/again-three-times` | 0, changed | ends, 0 | 0, changed | 0, original |
 
 Acceptance for the next attempt: both rows of the page's table and the seven programs.
 

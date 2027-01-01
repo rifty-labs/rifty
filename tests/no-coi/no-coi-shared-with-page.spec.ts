@@ -150,6 +150,7 @@ const forced = (when: (last: string) => string) =>
     ['a throw', when("throw new Error('x');"), 1],
   ] as const;
 
+// Node's value only from a whole repair: a command that ends with the answer open may still cost the Worker (red too).
 test("declared, no-COI: an answer of the page's server holds the command it was begun beside", async ({
   page,
 }) => {
@@ -226,7 +227,9 @@ for (const [name, file, source, exitCode] of [
   });
 
 const GOES_ON_BY = {
+  // Node's value only from a whole repair: a chain that merely lives on costs the Worker (red too).
   'a chain of timers': TIMERS,
+  // The same.
   'a chain of immediates':
     "s.write('head'); const go = () => (asked ? s.end('|') : setImmediate(go)); go();",
   "a socket's data":
