@@ -5,12 +5,13 @@
 const assert = require('node:assert');
 const native = process.getBuiltinModule('node:crypto');
 const crypto = require('node:crypto');
-assert.notStrictEqual(crypto.createDiffieHellman, native.createDiffieHellman);
+for (const name of ['createDiffieHellman', 'generateKeyPairSync', 'generateKeyPair'])
+  assert.notStrictEqual(crypto[name], native[name]);
 
 // checkPrimeSync has no `safe` option.
 const safe = (p) => native.checkPrimeSync(p) && native.checkPrimeSync((p - 1n) / 2n);
-// An ordinary prime: p ≡ 7 (mod 12), so (p − 1) / 2 is odd and a multiple of 3.
-assert(!safe(native.generatePrimeSync(512, { bigint: true, add: 12n, rem: 7n })), 'not safe');
+// 13 is prime and 6 is not; 15 is not and 7 is.
+for (const p of [13n, 15n]) assert(!safe(p), 'not safe');
 const [alice, other] = [crypto.createDiffieHellman(512), crypto.createDiffieHellman(512)];
 for (const dh of [alice, other]) assert(safe(BigInt(`0x${dh.getPrime('hex')}`)), 'a safe prime');
 assert.notStrictEqual(alice.getPrime('hex'), other.getPrime('hex'));
@@ -46,4 +47,8 @@ crypto.generateKeyPair('dsa', size, (error, publicKey, privateKey) => {
   }
   generated = true;
 });
-process.on('exit', () => assert(generated, 'generateKeyPair called back'));
+process.on('exit', () => {
+  // A throw here leaves the code of process.exit(0) at 0.
+  if (!generated) process.exitCode = 1;
+  assert(generated, 'generateKeyPair called back');
+});
