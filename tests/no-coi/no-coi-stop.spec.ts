@@ -760,3 +760,68 @@ test('no-COI timeout: a program `exec` put in its sh`s place ends as that progra
       .toEqual({ lines: unheard ? lines.filter((each) => !heard.includes(each)) : lines, exit });
   }
 });
+
+/** A bin's own children, in Workers of theirs: the same programs under `timeout`, all at once. */
+const BIN_CASES = ['exec', 'exec-plain', 'exec-exec', 'no-exec', 'stage-function', 'sh-file'];
+const TIMED_BIN = (then: string) => `const { spawn } = require('node:child_process');
+Promise.all(${JSON.stringify(BIN_CASES)}.map((name) => new Promise((done) => {
+  const c = spawn('timeout', ['-s', 'TERM', '3', 'node', 'p-' + name + '.cjs'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let out = ''; c.stdout.on('data', (d) => { out += d; }); c.on('close', (code) => done({ out, code }));
+}))).then((ends) => { require('node:fs').writeFileSync('ends.json', JSON.stringify(ends)); ${then} });`;
+
+test('no-COI runBin and startBin: a program `exec` put in its sh`s place ends as in Node', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const node = await limited(BIN_CASES, 6, (name) =>
+    execOnNode(['timeout', '-s', 'TERM', '3', 'node', `p-${name}.cjs`]),
+  );
+  await page.goto('/no-coi-harness.html');
+  const rifty = await page.evaluate(
+    async ({ root, files }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const ends = [];
+      for (const start of ['runBin', 'startBin'] as const) {
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { persistence: 'ephemeral' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        try {
+          for (const [name, source] of Object.entries(files))
+            await sandbox.fs.writeFile(`/app/${name}`, source);
+          const binPath = `/app/node_modules/.bin/${start}`;
+          await sandbox.fs.writeFile(
+            binPath,
+            `#!/usr/bin/env node\nimport('../../${start}.cjs');\n`,
+          );
+          // startBin answers once the bin listens: after the last child's end.
+          const bin = { cwd: '/app', binPath, args: [] };
+          if (start === 'runBin') await sandbox.toolchain.runBin(bin);
+          else await sandbox.toolchain.startBin({ ...bin, port: 5733 });
+          ends.push(JSON.parse(await sandbox.fs.readFile('/app/ends.json', 'utf8')));
+        } finally {
+          sandbox.dispose();
+        }
+      }
+      return ends as { out: string; code: number | null }[][];
+    },
+    {
+      root,
+      files: {
+        ...execFiles,
+        'runBin.cjs': TIMED_BIN('process.exit(0);'),
+        'startBin.cjs': TIMED_BIN(
+          `require('node:http').createServer((q, r) => r.end('ok')).listen(5733);`,
+        ),
+      },
+    },
+  );
+  const shown = rifty.map((ends) =>
+    ends.map(({ out, code }) => ({ lines: linesOf(out), exit: { code, signal: null } })),
+  );
+  expect(shown).toEqual([node, node]);
+});
