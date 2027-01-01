@@ -4,7 +4,7 @@ status: draft
 title: Where rifty's override escape-hatch dialect collides with npm (non-`latest` dist-tags, `@scope/pkg`, `EOVERRIDE`), which reading wins?
 created: 2026-09-24
 why: ADR-0451 keeps bare words as replacement package names and applies overrides to root direct dependencies; npm reads the same manifests as a dist-tag / directory, or refuses with `EOVERRIDE` — an npm-authored manifest installs something else in rifty
-sources: [docs/adr/npm-client/0451-user-override-values-follow-npm-version-and-range-reading.md, docs/backlog/npm-client/reference/overrides-bare-version-spec-evidence.md, docs/backlog/npm-client/reference/overrides-bare-version-spec-probe-output.json, docs/public/compat/package-tooling.md, docs/public/compat/incompatible-packages.md, docs/backlog/npm-client/reference/sass-override-twin-evidence.md, docs/backlog/npm-client/reference/sass-override-twin-probe.mts, docs/backlog/npm-client/reference/sass-override-frequency.mjs]
+sources: [docs/adr/npm-client/0451-user-override-values-follow-npm-version-and-range-reading.md, docs/backlog/npm-client/reference/overrides-bare-version-spec-evidence.md, docs/backlog/npm-client/reference/overrides-bare-version-spec-probe-output.json, docs/public/compat/package-tooling.md, docs/public/compat/incompatible-packages.md, docs/backlog/npm-client/reference/sass-override-twin-evidence.md, docs/backlog/npm-client/reference/sass-override-twin-probe.mts, docs/backlog/npm-client/reference/sass-override-twin-table.md, docs/backlog/npm-client/reference/sass-override-frequency.mjs]
 code: [packages/npm-client/src/overrides.ts, packages/npm-client/src/installer-request.ts]
 ---
 
@@ -27,7 +27,7 @@ dialect (documented divergence), or become a named loud gap? Cases:
 4. the name of rifty's twin — `{"sass": "1.99.0"}` beside `sass-embedded`, nested
    `{"sass-embedded": {"sass": "1.99.0"}}` alike (audit D16): rifty exempts the twin (its version is the
    replaced package's), and with it the `sass` of `sass-embedded-all-unknown` and `-unknown-all`. Measured against
-   npm 11.21.3 on forms F1–F11 (`reference/sass-override-twin-evidence.md`): in 6 the host's `npm ci` refuses
+   npm 11.21.3 on 12 forms (`reference/sass-override-twin-table.md`, counts printed there): in 6 the host's `npm ci` refuses
    rifty's lock (`Missing: sass@1.99.0 from lock file`) and rifty's `npm install` over npm's lock drops npm's
    `sass@1.99.0`, ending 0 without a word; in 7 rifty's `npm ci` refuses npm's lock (`EUSAGE`); workaround (F8):
    the rule under the two fallback packages. Seen in 0 of 219 manifests here and, of 292 public `package.json`

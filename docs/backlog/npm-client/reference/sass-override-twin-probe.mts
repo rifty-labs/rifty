@@ -3,7 +3,7 @@
 // Metadata of sass-embedded 1.100.0 has its real shape: optional `sass-embedded-all-unknown` (cpu !x64 …) and
 // `sass-embedded-unknown-all` (os !linux …), each depending on `sass`. W1/W2: the sass-embedded subtree of two
 // public projects' committed locks (sass-alias-override-wild-subtrees.json). Tarballs are generated: what
-// `require('sass')` finds is read from node_modules/sass/package.json, not run. F8b, F12c–F12e, F0 and the
+// `require('sass')` finds is read from node_modules/sass/package.json, not run. F8b, F12c–F12e, F0, F0b and the
 // `differs` line (COI's fresh install: whole lock entries and node_modules, integrity / resolved aside): added in review.
 // Run from the repo root, TMPDIR set (docs/process/rules/temp-files.md):
 //   node_modules/.bin/tsx docs/backlog/npm-client/reference/sass-override-twin-probe.mts
@@ -113,6 +113,7 @@ const synthetic = (id: string, title: string, manifest: Fields): Form => ({
 });
 const FORMS: Form[] = [
   synthetic('F0', 'no overrides', { dependencies: SE }),
+  synthetic('F0b', 'no overrides, sass 1.99.0 in deps', { dependencies: { ...SE, sass: P } }),
   synthetic('F1', 'nested pin', { dependencies: SE, overrides: { 'sass-embedded': { sass: P } } }),
   synthetic('F2', 'top-level pin', { dependencies: SE, overrides: { sass: P } }),
   synthetic('F3', 'pin under another parent', {
