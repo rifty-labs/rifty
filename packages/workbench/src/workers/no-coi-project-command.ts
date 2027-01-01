@@ -127,6 +127,18 @@ function serializeError(error: unknown): SerializedRuntimeError {
   };
 }
 
+/** npm's own failure after a gap; the gap itself is told by the command's end. */
+function reportAfterGap(error: unknown, { stderr }: CommandContext): void {
+  let message = 'the install failed after the gap';
+  try {
+    if (error instanceof ShellCommandLifecycleError) return;
+    message = `${(error as Error).message}`;
+  } catch {
+    // What it threw cannot be read.
+  }
+  stderr.write(`npm: ${message}\n`);
+}
+
 /** One invocation owns the existing Shell, Node handler, event loop and checked persistence. */
 export async function runNoCoiProjectCommand(
   input: ToolchainCommandInput,
@@ -454,19 +466,27 @@ export async function runNoCoiProjectCommand(
       if (route.by === 'original' && hooks.npmImage) return runNpmFile(NPM_CLI, args, ctx);
       const before = gapEnds;
       let exit: ShellCommandResult = 1;
+      let thrown: { readonly error: unknown } | undefined;
       try {
         exit = await ownNpm(args, ctx);
       } catch (error) {
-        if (gapEnds === before || error instanceof ShellCommandLifecycleError) throw error;
-        if (!ctx.signal?.aborted) ctx.stderr.write(`npm: ${(error as Error).message}\n`);
+        thrown = { error };
+      }
+      if (gapEnds === before) {
+        if (thrown) throw thrown.error;
+        return exit;
       }
       // npm has gone to its end, the project's own scripts too; the line that ran it goes no further.
       // An npm whose programs all ran returns, after the gap as well.
-      if (gapEnds !== before)
+      try {
+        // The gap's program may have replaced what npm called: reading what that threw may throw.
+        if (thrown && !ctx.signal?.aborted) reportAfterGap(thrown.error, ctx);
+      } finally {
+        // biome-ignore lint/correctness/noUnsafeFinally: nothing the report meets lets the line go on.
         throw new ShellCommandLifecycleError('A declared gap ended a package script', {
           cause: terminalGap,
         });
-      return exit;
+      }
     };
     if (!hooks.externalNpm) shell.registerCommand('npm', npm);
     shell.registerCommand('node', async (args, ctx) => {
