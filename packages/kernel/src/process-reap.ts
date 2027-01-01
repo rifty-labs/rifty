@@ -13,8 +13,8 @@ interface ReapDelivery {
 }
 
 /**
- * Time a process takes to die, a reading of the OS in Node: 0.04–12 ms from a Ctrl-C to its parent's
- * `'exit'`, median 2–3 ms (Node 24.16.0, load 17–42). Counted from the death.
+ * Stands for the time a process takes to die, an OS reading in Node (~1 ms on a quiet machine): the
+ * smallest value no gated row sees earlier than Node (ADR-0749). Counted from the death.
  */
 export const REAP_AFTER_MS = 3;
 

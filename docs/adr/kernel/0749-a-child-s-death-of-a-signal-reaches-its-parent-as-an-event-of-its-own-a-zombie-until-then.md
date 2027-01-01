@@ -11,7 +11,7 @@ Date: 2027-01
 Same-realm and no-COI children: death, the parent's `'exit'` and the end of the pid were one
 synchronous `settle` inside `kill()`. `process.kill(pid, 0)` right after a kill was `ESRCH`, the
 `'exit'` ran among the sender's microtasks (parity `child_process/child-death-event`, red on main).
-Node: the child dies in the OS's time, SIGCHLD is read by a later poll; microtask and `nextTick`
+Node: the child dies in the OS's time (~1 ms on a quiet machine), SIGCHLD is read by a later poll; microtask and `nextTick`
 chains of any depth come first (by construction), so do a few `setImmediate` turns; a 50 ms timer
 comes after. COI Worker children (ADR-0666) have a zombie already; B13(a) Stop to children needs one.
 
@@ -50,31 +50,33 @@ comes after. COI Worker children (ADR-0666) have a zombie already; B13(a) Stop t
 
 ### The number
 
-`REAP_AFTER_MS` is a reading of the OS (time to die), supplied as a constant; no value matches Node on
-every row. Node 24.16.0, `kill` → `'exit'` ×50 (load5 19, not a quiet machine; min / median / p90 ms):
+`REAP_AFTER_MS` stands for a reading of the OS (time to die), supplied as a constant. It is the
+smallest value with no death seen earlier than Node on a gated row, not Node's median; no value
+matches Node on every row. Node 24.16.0, `kill` → `'exit'` (min / median / p90 / max ms):
 
-| child | no quota | CPUQuota 50% | CPUQuota 20% |
+| machine | child | runs | result |
 |---|---|---|---|
-| idle | 2.07 / 4.82 / 50.3 | 0.51 / 2.90 / 4.66 | 0.40 / 2.70 / 3.66 |
-| `SIGTERM` listener, `exit(4)` | 2.06 / 8.91 / 52.6 | 0.81 / 2.98 / 4.97 | 2.02 / 3.66 / 5.22 |
+| WSL2, 20 cores, CPU 7–18 %, load 4.2–4.5 | idle | 3 × 50 | medians 0.90 / 0.60 / 0.63, p90 1.7–2.1, max 3.89; < 3 ms 149/150 |
+| same | `SIGTERM` listener, `exit(4)` | 3 × 50 | medians 1.57 / 1.53 / 1.31, p90 1.7–2.9, max 5.85; < 3 ms 144/150 |
+| shared host, load5 19 | idle: no quota / CPUQuota 50 % / 20 % | 50 each | 2.07/4.82/50.3/76.6 · 0.51/2.90/4.66/6.67 · 0.40/2.70/3.66/63.0 |
+| same | listener: no quota / 50 % / 20 % | 50 each | 2.06/8.91/52.6/57.4 · 0.81/2.98/4.97/6.57 · 2.02/3.66/5.22/61.8 |
 
-Ctrl-C to a group (prototype, 6800 runs): parent's `'exit'` 0.04–12 ms after its listener, median
-2–3 ms. rifty in-process, parity rows of `child-death-event` (Node 20/20 each) and `later` (A killed,
-B 2.5 ms later, 4 turns: Node `a b chain` 44/50):
+rifty in-process, the 9 gated rows of parity `child-death-event` (Node 20/20 each) and `later` (A
+killed, B 2.5 ms later, 4 `setImmediate`: Node `a b chain` 44/50); load5 21–24:
 
-| reap | 9 gated rows as Node | `later` | side of the error |
+| reap | gated rows: death seen earlier than Node | `later` | side of the error |
 |---|---|---|---|
-| no number (queue order) | prototype: breaks `flag-imm4`, `forward-imm3`, `reject-imm4`; `ws-three` 0/20 | — | earlier |
-| 1 ms | no: `zombie` 3/5 (`'exit'` before one `setImmediate`), `reject-imm4` 4/5 | as Node 5/5 | earlier (dangerous: gone while the program expects it) |
-| 2 ms | 5/5 each | `chain a b` 4/5 | later |
-| 3 ms | 5/5 each | `chain a b` 5/5 | later |
-| 5 ms | 5/5 each | `chain a b` 5/5 | later |
-| 10 ms | prototype: breaks 2000-turn chains (`kill` after 2000 `true`, Node `ESRCH`) | — | later |
+| no number (queue order) | prototype: `flag-imm4`, `forward-imm3`, `reject-imm4`; `ws-three` 0/20 | — | earlier |
+| 1 ms | 3 of 45 (×5): `zombie` 2, `reject-imm4` 1 | as Node 5/5 | earlier |
+| 2 ms | 3 of 180 (×20): `zombie` 3 (`'exit'` before one `setImmediate`) | `chain a b` 19/20 | earlier |
+| 3 ms | 0 of 180 (×20) | `chain a b` 20/20 | later |
+| 5 ms | 0 of 45 (×5) | `chain a b` 5/5 | later |
+| 10 ms | prototype: 2000-turn chains (`kill` after 2000 `true`, Node `ESRCH`) | — | later |
 
-3 ms: the gated rows, the prototype's chains, `ws-three` (20/20, Node 16/20) and blocker rows; errs
-only late. `later` stays a declared row (`nodeDeclared`, rifty's `chain a b`).
-Costs: +3 ms to each death of a signal (children killed together: once; one by one, each waited:
-+3 ms each).
+Seen earlier than Node is the dangerous side (a program finds gone what it just killed and still
+expects); later is the safe one. `later` is a declared row (`nodeDeclared`: rifty's `chain a b`).
+Cost: +3 ms to each child killed by a signal, against ~1 ms of Node's on a quiet machine; children
+killed together pay it once, one by one and each waited it adds up (20 in a row: +60 ms).
 
 ## Alternatives
 
