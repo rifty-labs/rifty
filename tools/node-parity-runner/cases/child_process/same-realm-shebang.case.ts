@@ -29,6 +29,14 @@ const FILES: Record<string, string> = {
 };
 
 const c: ParityCase = {
+  // Declared (Node's side): any absolute `…/node` runs with node, present or not (compat shell.md
+  // «Running a file»; backlog shell/shebang-node-interpreter-not-checked). Worker route on main:
+  // parity child_process/shebang-absent-node-interpreter.
+  nodeDeclared: (stdout) =>
+    stdout.replace(
+      'execFile ./sb-missing -> ENOENT ""',
+      'execFile ./sb-missing -> 0 "ran function sb-missing a\\n"',
+    ),
   patchesSharedRealm: true,
   cwd: '/project',
   stdin: [],
@@ -65,7 +73,8 @@ const c: ParityCase = {
       runs.push(['execFile node ' + name, (done) => cp.execFile('node', [name, 'a'], callback(done))]);
     // An interpreter by its absolute path: where this machine has it (execPath, not a fixed /usr/bin/node).
     fs.writeFileSync('sb-exec-path', '#!' + process.execPath + '\\n' + ${JSON.stringify(BODY)}, { mode: 0o755 });
-    for (const file of ['sb-noext', 'sb.js', 'sb-exec-path'])
+    fs.writeFileSync('sb-missing', '#!/no/such/dir/node\\n' + ${JSON.stringify(BODY)}, { mode: 0o755 });
+    for (const file of ['sb-noext', 'sb.js', 'sb-exec-path', 'sb-missing'])
       runs.push(['execFile ./' + file, (done) => cp.execFile('./' + file, ['a'], callback(done))]);
     runs.push(
       ['spawn node sb.cjs', (done) => streamed(cp.spawn('node', ['sb.cjs', 'a']), done)],
