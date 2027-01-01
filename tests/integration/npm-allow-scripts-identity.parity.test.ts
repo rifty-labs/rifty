@@ -19,6 +19,10 @@ const SERVED: Readonly<Record<string, (version: string) => string>> = {
   '@s/scoped': (version) => `@s/scoped/-/${version}.tgz`,
   // The URL names another version than the registry's.
   moved: () => 'moved/-/moved-2.0.0.tgz',
+  // Another name.
+  renamed: (version) => `other/-/other-${version}.tgz`,
+  // A version and no name.
+  nameless: (version) => `nameless/-${version}.tgz`,
 };
 
 let both: NpmBesideRifty;
@@ -42,18 +46,27 @@ const seen = (name: string, { code, output, installed }: Outcome) => ({
   said: output.split('\n').filter((line) => line.startsWith('npm warn install-scripts')),
 });
 
-/** What npm does with the policy, and that rifty does the same. */
-async function asNpm(name: string, allowScripts: object | undefined) {
-  const project = {
+/** What npm does with the policy, and that rifty does the same. `lockOf`: from a lock made of npm's. */
+async function asNpm(
+  name: string,
+  allowScripts: object | undefined,
+  line = 'npm install',
+  lockOf?: (npms: string) => string,
+) {
+  const project: Record<string, string> = {
     'package.json': JSON.stringify({
       ...{ name: 'app', version: '1.0.0', dependencies: { [name]: '1.0.0' } },
       ...(allowScripts && { allowScripts }),
     }),
   };
-  const npm = seen(name, await both.npm(project, 'npm install'));
+  if (lockOf) {
+    const { own } = await both.npm(project, 'npm install --package-lock-only');
+    project['package-lock.json'] = lockOf(own['package-lock.json']!);
+  }
+  const npm = seen(name, await both.npm(project, line));
   expect(npm.code).toBe(0);
   for (const tier of TIERS)
-    expect(seen(name, await both.riftyOn(tier)(project, 'npm install')), tier).toEqual(npm);
+    expect(seen(name, await both.riftyOn(tier)(project, line)), tier).toEqual(npm);
   return npm;
 }
 
@@ -76,6 +89,19 @@ it(
     expect(npm.said).toContain(
       'npm warn install-scripts   moved@2.0.0 (install: echo built > MARKER)',
     );
+  },
+);
+
+it(
+  "the registry's name refused, of an archive named for another: the script runs",
+  ROW,
+  async () => {
+    const npm = await asNpm('renamed', { renamed: false });
+    expect(npm.ran).toBe(true);
+    expect(npm.said).toContain(
+      'npm warn install-scripts   other@1.0.0 (install: echo built > MARKER)',
+    );
+    expect((await asNpm('renamed', { other: false })).ran).toBe(false);
   },
 );
 
@@ -102,11 +128,33 @@ describe.each([
   ['bare', 'version.tgz', OF_ALL.slice(0, -1)],
   ['@s/scoped', 'a scoped version.tgz', FEW],
   ['moved', 'name-2.0.0.tgz of 1.0.0', FEW.filter((policy) => policy !== 'the version refused')],
+  ['nameless', '-version.tgz', [...FEW, 'the name allowed', 'the name refused']],
 ])('%s, archive %s', (name, _, policies) => {
   it.each(policies)('%s', ROW, async (policy) => {
     await asNpm(name, POLICIES[policy]!(name));
   });
 });
+
+// npm's omit-lockfile-registry-resolved writes such a lock.
+describe.each(['npm ci', 'npm install'])('%s, a lock without archive URLs', (line) => {
+  it.each([...FEW, 'the name allowed', 'the name allowed, another version refused'])(
+    '%s',
+    ROW,
+    async (policy) => {
+      await asNpm('std', POLICIES[policy]!('std'), line, (npms) =>
+        JSON.stringify(JSON.parse(npms, (key, value) => (key === 'resolved' ? undefined : value))),
+      );
+    },
+  );
+});
+
+it.each(['another version refused', 'the version allowed'])(
+  "npm ci, npm's lock of an archive without the version: %s",
+  ROW,
+  async (policy) => {
+    await asNpm('bare', POLICIES[policy]!('bare'), 'npm ci', (npms) => npms);
+  },
+);
 
 it("reads an archive URL as npm's version-from-tgz.js", async () => {
   const dir = await mkdtemp(join(tmpdir(), 'rifty-npm-tgz-'));
