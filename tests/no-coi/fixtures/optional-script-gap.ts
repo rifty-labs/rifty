@@ -18,7 +18,7 @@ const mark =
 /** Node: `ERR_WORKER_INVALID_EXEC_ARGV`, exit 1. */
 const GAP = `${mark}\nnew (require('node:worker_threads').Worker)('./w.js', { execArgv: ['--invalid-option'] });\n`;
 /** Node: the Worker runs, exit 0. */
-const GAP_NODE_PASSES = `${mark}\nnew (require('node:worker_threads').Worker)('process.exit(0)', { eval: true });\n`;
+export const GAP_NODE_PASSES = `${mark}\nnew (require('node:worker_threads').Worker)('process.exit(0)', { eval: true });\n`;
 /** A directory where the lock goes. */
 const lockDir = "require('node:fs').mkdirSync(`${process.env.INIT_CWD}/package-lock.json`);";
 /** A global npm's own code calls, replaced: here both run in one realm. */
@@ -48,7 +48,7 @@ const REPLACED = {
 const atLock = (code: string) =>
   `const { stringify } = JSON;\nJSON.stringify = (of, ...rest) => { if (of?.lockfileVersion) { ${code} } return stringify(of, ...rest); };`;
 /** Node and rifty: exit 0. */
-const OK = `${mark}\n`;
+export const OK = `${mark}\n`;
 
 const gap = (scripts: Record<string, string>, script = GAP) => ({
   fields: { scripts },
@@ -59,10 +59,10 @@ const gap = (scripts: Record<string, string>, script = GAP) => ({
 const nestedInstall = (name: string, kind = 'optionalDependencies') =>
   `cd "$INIT_CWD" && mkdir nested && cd nested && echo '{"name":"nested","${kind}":{"${name}":"1.0.0"}}' > package.json && npm install --no-audit --no-fund`;
 
-/** A required package with an optional one in its tarball. */
-const bundling = (script: string) => ({
+/** A package with another in its tarball, optional to it. */
+const bundling = (script: string, kind = 'optionalDependencies') => ({
   fields: {
-    optionalDependencies: { 'gap-bundled': '1.0.0' },
+    [kind]: { 'gap-bundled': '1.0.0' },
     bundleDependencies: ['gap-bundled'],
   },
   files: {
@@ -77,6 +77,22 @@ const bundling = (script: string) => ({
 
 export const PACKAGES: Packages = {
   'bundler-passes@1.0.0': bundling(GAP_NODE_PASSES),
+  'bundler-ok@1.0.0': bundling(OK),
+  'bundler-requires-passes@1.0.0': bundling(GAP_NODE_PASSES, 'dependencies'),
+  'bundler-requires-ok@1.0.0': bundling(OK, 'dependencies'),
+  'bundler-second@1.0.0': bundling(GAP_NODE_PASSES),
+  'bundler-grows@1.0.0': bundling(OK),
+  'bundler-grows@2.0.0': bundling(GAP_NODE_PASSES),
+  'grows@1.0.0': gap({ install: 'node gap.js' }, OK),
+  'grows@2.0.0': gap({ install: 'node gap.js' }, GAP_NODE_PASSES),
+  'brings-passes@1.0.0': {
+    fields: { optionalDependencies: { 'gap-node-passes': '1.0.0' } },
+    files: {},
+  },
+  'needs-passes@1.0.0': { fields: { dependencies: { 'gap-node-passes': '1.0.0' } }, files: {} },
+  'brings-ok@1.0.0': { fields: { optionalDependencies: { 'then-ok': '1.0.0' } }, files: {} },
+  'brings-other-ok@1.0.0': { fields: { optionalDependencies: { 'then-ok': '2.0.0' } }, files: {} },
+  'then-ok@2.0.0': { fields: { scripts: { install: 'node ok.js' } }, files: { 'ok.js': OK } },
   'bundler-exits@1.0.0': bundling(`${mark}\nprocess.exit(1);\n`),
   'plain@1.0.0': {
     fields: { bin: { plain: 'bin/plain.js' } },
@@ -102,6 +118,7 @@ export const PACKAGES: Packages = {
     ]),
   ),
   'blank@1.0.0': { fields: {}, files: {} },
+  'other@1.0.0': { fields: {}, files: {} },
   // A binding the realm cannot give back, and the gap.
   'gap-unrestorable@1.0.0': gap({
     install: `node -e "Object.defineProperty(globalThis, '__dirname', { configurable: false }); require('./gap.js')"`,
@@ -215,8 +232,10 @@ export interface Row {
   readonly line: string;
   /** npm's lock, made first with `--package-lock-only`, is written to both. */
   readonly lock?: true;
-  /** A command of its own before `line`. */
-  readonly before?: string;
+  /** Commands of their own before `line`. */
+  readonly before?: string | readonly string[];
+  /** Keep what the project holds just before `line`: `Rifty.earlier`. */
+  readonly keepEarlier?: true;
   /** More files of the project. */
   readonly files?: Readonly<Record<string, string>>;
   /** rifty: Stop once this file is there. */
@@ -225,7 +244,7 @@ export interface Row {
   readonly scriptless?: true;
 }
 
-const INSTALL = 'npm install --no-audit --no-fund';
+export const INSTALL = 'npm install --no-audit --no-fund';
 const one = { 'gap-install': '1.0.0' };
 const plain = { plain: '1.0.0' };
 export const ROWS: readonly Row[] = [
@@ -569,7 +588,7 @@ const bundled = (name: string, line: string, before?: string) => ({
   line,
   before,
 });
-const CI = 'npm ci --no-audit --no-fund';
+export const CI = 'npm ci --no-audit --no-fund';
 /** Pairs of commands over an optional package in another's tarball. */
 export const BUNDLED = {
   first: bundled('bundler-passes', INSTALL),
@@ -788,6 +807,8 @@ export interface Rifty {
   readonly files: Files;
   /** Stop was sent before the command ended. */
   readonly stopped: boolean;
+  /** Before the last command, where the row asked (`keepEarlier`). */
+  readonly earlier?: Files;
 }
 
 async function treeOf(dir: string): Promise<Files> {
@@ -853,7 +874,7 @@ export async function besideNpm(
         if (code !== 0) throw new Error(output);
         locks[row.name] = await readFile(join(cwd, 'package-lock.json'), 'utf8');
       }
-      if (row.before) await sh(cwd, row.before);
+      for (const line of [row.before ?? []].flat()) await sh(cwd, line);
       const { code, output } = await sh(cwd, row.line);
       npm[row.name] = { code, output, files: await treeOf(cwd) };
     }
@@ -882,7 +903,8 @@ export async function besideNpm(
         })) as ToolchainSandbox;
         const out: Record<string, unknown> = {};
         try {
-          for (const [index, { name, files, line, before, stopAt }] of rows.entries()) {
+          for (const [index, row] of rows.entries()) {
+            const { name, files, line, before, stopAt } = row;
             const project = sandbox.project({ root: `/row${index}` });
             for (const [path, text] of Object.entries({
               ...files,
@@ -892,7 +914,25 @@ export async function besideNpm(
               if (parent) await project.fs.mkdir(parent, { recursive: true });
               await project.fs.writeFile(path, text);
             }
-            if (before) await project.run(before).completion;
+            const treeOf = async (): Promise<Record<string, string | null>> => {
+              const tree: Record<string, string | null> = {};
+              const walk = async (at: string): Promise<void> => {
+                for (const entry of await project.fs.readdir(at || '.')) {
+                  const path = at ? `${at}/${entry.name}` : entry.name;
+                  if (entry.isDirectory) await walk(path);
+                  else
+                    tree[path] = !entry.isSymbolicLink
+                      ? await project.fs.readFile(path, 'utf8')
+                      : path.includes('.bin/')
+                        ? `-> ${await project.fs.readFile(path, 'utf8')}`
+                        : null;
+                }
+              };
+              await walk('');
+              return tree;
+            };
+            for (const one of [before ?? []].flat()) await project.run(one).completion;
+            const earlier = row.keepEarlier && (await treeOf());
             const run = project.run(line);
             let isOver = false;
             let stopped = false;
@@ -910,21 +950,7 @@ export async function besideNpm(
               await new Promise((resolve) => setTimeout(resolve, 20));
             }
             const end = await run.completion;
-            const tree: Record<string, string | null> = {};
-            const walk = async (at: string): Promise<void> => {
-              for (const entry of await project.fs.readdir(at || '.')) {
-                const path = at ? `${at}/${entry.name}` : entry.name;
-                if (entry.isDirectory) await walk(path);
-                else
-                  tree[path] = !entry.isSymbolicLink
-                    ? await project.fs.readFile(path, 'utf8')
-                    : path.includes('.bin/')
-                      ? `-> ${await project.fs.readFile(path, 'utf8')}`
-                      : null;
-              }
-            };
-            await walk('');
-            out[name] = { end, files: tree, stopped };
+            out[name] = { end, files: await treeOf(), stopped, ...(earlier && { earlier }) };
           }
           return out as Record<string, Rifty>;
         } finally {
@@ -937,6 +963,7 @@ export async function besideNpm(
           name: row.name,
           line: row.line,
           before: row.before,
+          keepEarlier: row.keepEarlier,
           files: projectFiles(row),
           stopAt: row.stopAt,
         })),
