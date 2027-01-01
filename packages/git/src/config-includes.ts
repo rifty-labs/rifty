@@ -146,7 +146,7 @@ async function holds(read: Read, pass: Pass, from: ConfigSource, condition: stri
 }
 
 /** Where the file a directive names is, and the name git prints for it. */
-async function target(read: Read, from: ConfigSource, value: string, line: number) {
+async function includedPath(read: Read, from: ConfigSource, value: string, line: number) {
   const path = await interpolated(read.fs, value, false);
   if (path === undefined) throw badLine(line, from.file);
   if (isAbsolute(path)) return { file: path, path };
@@ -168,7 +168,7 @@ async function walk(read: Read, from: ConfigSource, depth: number, pass: Pass, f
   for (const { section, condition, value, end, line } of includeItems(from.text, from.file)) {
     if (condition !== undefined && !(await holds(read, pass, from, condition))) continue;
     if (value === undefined) throw badLine(line, from.file);
-    const { file, path } = await target(read, from, value, line);
+    const { file, path } = await includedPath(read, from, value, line);
     const text = await read.load(path).catch((error: unknown): boolean => {
       if ((error as { code?: unknown }).code === 'EISDIR') return true;
       return absentOnProbe(error);
