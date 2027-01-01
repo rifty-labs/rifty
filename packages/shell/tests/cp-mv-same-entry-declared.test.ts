@@ -12,6 +12,7 @@
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -282,7 +283,7 @@ const CELLS = [
   'mv -n d/a f d/',
   'mv d f d/sub',
 
-  // Hard links: shell has no `ln` builtin today (exit 127)
+  'ln -s f h',
   'ln f h',
 ] as const;
 
@@ -316,7 +317,6 @@ const CP_INTO_SUBTREE =
 const VFS_PATH_WALK =
   'trailing slash on a file (`f/`) is a path-walk rule (backlog vfs/one-path-walk-for-consumers)';
 const UNIMPLEMENTED_FLAG = 'unimplemented flag throws loud NotImplementedError (compat ceiling)';
-const NO_LN = 'shell has no `ln` builtin and VFS has no hard links (exit 127)';
 
 const TREE_D_F =
   'd[750]/ d/a[644]="da" d/f[640]="f" d/lf@../f d/sub[755]/ d/sub/x[644]="x" dangling@nope f[640]="f" g[644]="g" l@f l2@f l3@l ld@d loop@loop lsub@d/sub p@.';
@@ -606,8 +606,10 @@ const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
     row: failed('mv: Not implemented: shell.mv.-T (flag -T not implemented)\n'),
   },
 
-  // Hard links: no `ln` command in rifty shell
-  'ln f h': { why: NO_LN, row: failed('ln: command not found\n', 127) },
+  'ln f h': {
+    why: 'VFS has no hard links (compat shell.ln.hard-link)',
+    row: failed('ln: Not implemented: shell.ln.hard-link\n'),
+  },
 };
 
 const enc = new TextEncoder();
@@ -668,7 +670,12 @@ function linux(command: string): Row {
     symlinkSync('d/sub', join(dir, 'lsub'));
     symlinkSync('.', join(dir, 'p'));
 
-    const got = spawnSync('bash', ['-c', command], {
+    // Ubuntu ships uutils ln alongside GNU ln.
+    const line =
+      command.startsWith('ln ') && existsSync('/usr/bin/gnuln')
+        ? `exec -a ln /usr/bin/gnuln ${command.slice(3)}`
+        : command;
+    const got = spawnSync('/bin/bash', ['-c', line], {
       cwd: dir,
       env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' },
       encoding: 'utf8',
@@ -1275,9 +1282,8 @@ describe('recursive copyNode: child same-entry and kind-mismatch errors do not a
 });
 
 describe('intent-equals-mutated property: every mutated entry is covered by declared intents', () => {
-  it('holds for every cp/mv cell in the table (zero undeclared mutations)', async () => {
+  it('holds for every cp/mv/ln cell in the table (zero undeclared mutations)', async () => {
     for (const command of CELLS) {
-      if (command.startsWith('ln ')) continue;
       const fs = seedTree();
       const { undeclaredMutations } = await runWithIntentCoverage(command, fs);
       expect(undeclaredMutations, command).toEqual([]);

@@ -22,7 +22,7 @@ export type ReadOption =
       readonly word: number;
       readonly error?: undefined;
     }
-  | { readonly error: string };
+  | { readonly error: string; readonly unknownOption?: string };
 
 /** The line GNU tools print under a usage error. */
 export const tryHelp = (cmd: string): string => `Try '${cmd} --help' for more information.`;
@@ -35,7 +35,8 @@ export function* getopt(
   operands: string[],
 ): Generator<ReadOption> {
   const usage = table.usage === undefined ? '' : `${table.usage}\n`;
-  const fail = (what: string): ReadOption => ({
+  const fail = (what: string, unknownOption?: string): ReadOption => ({
+    unknownOption,
     error: `${cmd}: ${what}\n${usage}${tryHelp(cmd)}`,
   });
   for (let i = 0; i < args.length; i++) {
@@ -57,7 +58,7 @@ export function* getopt(
       const typed = eq === -1 ? arg.slice(2) : arg.slice(2, eq);
       const near = Object.keys(table.long).filter((name) => name.startsWith(typed));
       const found = near.includes(typed) ? [typed] : near;
-      if (found.length === 0) return yield fail(`unrecognized option '${arg}'`);
+      if (found.length === 0) return yield fail(`unrecognized option '${arg}'`, `--${typed}`);
       // Names of one option (`--quiet`, `--silent`) are no ambiguity.
       if (new Set(found.map((name) => table.long[name])).size > 1) {
         const others = found.filter((name) => table.long[name] !== table.long[found[0]!]);
@@ -83,7 +84,7 @@ export function* getopt(
     for (let k = 0; k < letters.length; k++) {
       const name = letters[k]!;
       const at = name === ':' ? -1 : table.short.indexOf(name);
-      if (at === -1) return yield fail(`invalid option -- '${name}'`);
+      if (at === -1) return yield fail(`invalid option -- '${name}'`, `-${name}`);
       if (table.short[at + 1] !== ':') {
         yield { name, value: '', word: i };
         continue;

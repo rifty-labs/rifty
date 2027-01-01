@@ -597,6 +597,7 @@ test('concurrent terminals share cold npm discovery with a custom project root',
     for (const result of completions)
       expect(result?.items).toEqual([
         { value: 'npm ', display: 'npm' },
+        { value: 'nproc ', display: 'nproc' },
         { value: 'npx ', display: 'npx' },
       ]);
     expect(await execLine(page, 'which npm')).toEqual({ exit: 0, out: '/usr/local/bin/npm\n' });
@@ -804,7 +805,9 @@ test('Stop withdraws a command queued behind cold completion in the same termina
       return { stopped, completed, output };
     }, sealedWorkbenchFixtureUrl);
     expect(result.stopped).toMatch(/abort/i);
-    expect(result.completed).toMatchObject({ items: [{ display: 'npm' }, { display: 'npx' }] });
+    expect(result.completed).toMatchObject({
+      items: [{ display: 'npm' }, { display: 'nproc' }, { display: 'npx' }],
+    });
     expect(result.output).toBe('/usr/local/bin/npm\n');
     expect(requests).toBe(1);
   } finally {

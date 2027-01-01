@@ -186,11 +186,19 @@ describe('Shell — builtins', () => {
     expect(r.stderr).toBe('gxxp: command not found\n');
   });
 
+  it('dispatches cut and reports its own usage without suggesting cat', async () => {
+    expect(await new Shell().run('cut')).toMatchObject({
+      exitCode: 1,
+      stdout: '',
+      stderr:
+        "cut: you must specify a list of bytes, characters, or fields\nTry 'cut --help' for more information.\n",
+    });
+  });
+
   it('suppresses the fuzzy suggestion for denylisted external tools', async () => {
     const sh = new Shell();
-    // Each of these is edit-distance ≤ threshold to a builtin (cut→cat, tree→true,
-    // cls→ls) and would otherwise produce a confidently-wrong Run.
-    for (const tool of ['cut', 'tree', 'cls']) {
+    // One edit away from true and ls.
+    for (const tool of ['tree', 'cls']) {
       const r = await sh.run(tool);
       expect(r.exitCode).toBe(127);
       expect(r.stderr).toContain(`${tool}: command not found`);
