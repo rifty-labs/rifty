@@ -31,8 +31,8 @@ Mechanism (read, not traced): `packageMutationImpactForPath` classifies a write 
 itself as `'tree'`, which revokes package-tree readiness; the throw is in
 `package-acquisition-authority.ts`. Its code comment names destroying/moving the tree or an ancestor
 (ADR-0261: ancestor delete/reset revokes claims; ADR-0307: writes strictly inside the tree neither demote
-nor revoke), but it also fires on *creating* an absent tree. Over a tree that is there a call that cannot
-replace it (`mkdir -p`, `utimes`, npm's no-op `npm install`) keeps the record (2027-01-01,
+nor revoke), but it also fires on *creating* an absent tree. Over a tree that is there a call that surely leaves
+it there (`mkdir -p`, `utimes`, npm's no-op `npm install`) keeps the record (2027-01-01,
 `directoryOutcome`, `tests/browser-unit/fixtures/tree-calls.ts`). Readiness publication: ADR-0309.
 
 Inferred, not probed: `tar.x` into a fresh `node_modules` and npm/pnpm/yarn run as guests hit the same

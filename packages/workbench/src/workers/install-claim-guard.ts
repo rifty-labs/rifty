@@ -1,5 +1,12 @@
 import type { FsSync, VfsMutationIntent, VfsPathPreflight } from '@riftydev/vfs';
-import { VfsError, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
+import {
+  VfsError,
+  basename,
+  dirname,
+  isAbsolute,
+  joinPath,
+  normalizePath,
+} from '@riftydev/vfs/internal';
 import type { InstallStampClaimIo } from '../glue/install-stamp-authority.ts';
 import { installStampPath, isInstallStampPath } from '../glue/install-stamp.ts';
 import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
@@ -40,38 +47,42 @@ export function claimIngressPaths(intent: VfsMutationIntent): readonly string[] 
   return intent.kind === 'copy' ? [intent.targetPath] : [intent.sourcePath, intent.targetPath];
 }
 
-/**
- * What the fs does to a directory that is at an intent's target: only `replaces` can remove or replace
- * it, and only then does a call revoke the claims in it. `noop`: it stays, at most its times or entries below it change (`mkdir` without
- * `recursive` answers EEXIST; `copyFile` onto it EISDIR, `cp` copies into it). The install record is
- * not counted: Node's tree has none. `null`: no directory there, or a move into itself.
- */
-export type DirectoryOutcome = 'replaces' | 'noop' | 'EEXIST' | 'EISDIR' | 'ENOTEMPTY';
+/** What the fs does with a directory at a call's target, where it leaves that directory there. */
+export type DirectoryOutcome = 'noop' | 'EEXIST' | 'EISDIR' | 'ENOTEMPTY';
 
+/**
+ * The one rule (E80): a call revokes no claim only where the fs's outcome is known without applying
+ * it and the directory at its target surely stays as it is; every other cell is `null`: it revokes,
+ * as before. A copy of a directory is such a cell: it may write a package.json below its target, or
+ * through a link there. The record is not counted: Node's tree has none.
+ */
 export function directoryOutcome(fs: FsSync, intent: VfsMutationIntent): DirectoryOutcome | null {
   const at = 'path' in intent ? intent.path : intent.targetPath;
-  if (!lstatOrNull(fs, at)?.isDirectory) return null;
+  const isDirectory = (path: string) => lstatOrNull(fs, path)?.isDirectory === true;
+  if (!isDirectory(at)) return null;
   switch (intent.kind) {
-    case 'write':
-      return 'EISDIR';
-    case 'symlink':
-      return 'EEXIST';
     case 'mkdir':
     case 'utimes':
     case 'chmod':
-    case 'copy':
       return 'noop';
-    case 'rm':
-    case 'replace':
-    case 'replace-contents':
-      return 'replaces';
-    case 'rename': {
-      if (intent.sourcePath === at) return 'noop';
+    case 'symlink':
+      return 'EEXIST';
+    case 'write':
+      // `crossMount`: a directory moved or copied there. Above a tree the other side is not named.
+      return !intent.crossMount && basename(at) === 'node_modules' ? 'EISDIR' : null;
+    case 'copy':
+      return isDirectory(intent.sourcePath) ? null : 'noop';
+    case 'rename':
+      // In rename(2)'s order; a source that is not there is the fs's to answer.
+      if (intent.sourcePath === at || lstatOrNull(fs, intent.sourcePath) === null) return 'noop';
       if (contains(intent.sourcePath, at)) return null;
-      if (!lstatOrNull(fs, intent.sourcePath)?.isDirectory) return 'EISDIR';
-      const held = fs.readdirSync(at).some(({ name }) => !isInstallStampPath(joinPath(at, name)));
-      return held ? 'ENOTEMPTY' : 'replaces';
-    }
+      if (contains(at, intent.sourcePath)) return 'ENOTEMPTY';
+      if (!isDirectory(intent.sourcePath)) return 'EISDIR';
+      return fs.readdirSync(at).some(({ name }) => !isInstallStampPath(joinPath(at, name)))
+        ? 'ENOTEMPTY'
+        : null;
+    default:
+      return null;
   }
 }
 

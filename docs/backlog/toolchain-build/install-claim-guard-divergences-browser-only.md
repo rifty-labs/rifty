@@ -40,4 +40,4 @@ What the guard intercepts and whether a browser row compares it with Node today:
 | owner `cpSync` of a tree (`copyPlan`) | from | record skipped; no production caller copies a tree by it (Save and project copies: `copyManagedTree`, the claim by its capability) | none |
 | `rename` from, to | at | EPERM | none |
 | `rename` of a tree holding a record away | over | passes, revokes | none |
-| `rename`/`cp` onto a `node_modules` holding one | over | ENOTEMPTY / EPERM, the record kept (COI `rmdir` of it drops it: `backlog/npm-client/rmdir-of-tree-drops-record`) | none |
+| `rename`/`cp` onto a `node_modules` holding one | over | ENOTEMPTY / EPERM, the record kept (`fs.cp*`; what COI still drops: `backlog/npm-client/refused-call-at-tree-drops-record`) | `{browser-unit,no-coi}/*tree-calls-keep-record.spec.ts` |

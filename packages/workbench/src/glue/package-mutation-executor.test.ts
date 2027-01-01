@@ -1068,6 +1068,31 @@ describe('physical install stamp discovery', () => {
     ]);
   });
 
+  // The first move empties the place of the second: what that one meets is not known beforehand.
+  it('revokes the claims of every move of a batch, whatever its target holds before it', () => {
+    const { fsSync } = createMemoryFs();
+    for (const root of ['/old', '/new'])
+      fsSync.loadFixture({
+        [installStampPath(root)]: JSON.stringify(
+          createInstallStamp(root, PACKAGE_JSON, { slug: root, packages: 1 }),
+        ),
+        [`${root}/node_modules/pkg/index.js`]: 'code',
+      });
+    expect(
+      discoverPackageMutationTransitions(
+        fsSync,
+        [],
+        [
+          { kind: 'rename', sourcePath: '/old/node_modules', targetPath: '/away' },
+          { kind: 'rename', sourcePath: '/new/node_modules', targetPath: '/old/node_modules' },
+        ],
+      ),
+    ).toEqual([
+      { mode: 'revoke', root: '/new' },
+      { mode: 'revoke', root: '/old' },
+    ]);
+  });
+
   // As rename(2), a directory onto one that holds entries is ENOTEMPTY: nothing moves.
   it('moves no nested claim for a rename of a directory onto an ancestor that holds entries', () => {
     const { fsSync } = createMemoryFs();

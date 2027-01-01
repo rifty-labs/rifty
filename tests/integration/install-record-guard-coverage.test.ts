@@ -61,7 +61,12 @@ const mine = <T>(cases: readonly T[]) => cases.filter((_, i) => i % count === in
 const LIMIT = full ? 1_200_000 : 60_000;
 function report(what: string, n: Numbers) {
   const line = `${what}: ${n.cases} cases; worse ${n.worse.length}; forged ${n.forged.length}; inside node_modules only ${n.inside.length}; record lost where Node changes nothing ${n.lostBefore.length} → ${n.lost.length}`;
-  if (full) console.log([line, ...n.lost.map((l) => `  lost: ${l}`)].join('\n'));
+  if (full)
+    console.log(
+      [line, ...n.inside.map((l) => `  inside: ${l}`), ...n.lost.map((l) => `  lost: ${l}`)].join(
+        '\n',
+      ),
+    );
   return { worse: n.worse, forged: n.forged };
 }
 

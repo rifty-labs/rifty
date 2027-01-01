@@ -64,6 +64,7 @@ function seed(make: Maker, copies: boolean) {
     ['nowhere', 'dang'],
     ['.', 'self'],
     ['../sub', 'node_modules/ws'],
+    ['../package.json', 'node_modules/manifest'],
   ] as const)
     make.link(target, `${P}/${path}`);
   if (!copies) return;
@@ -72,6 +73,11 @@ function seed(make: Maker, copies: boolean) {
     for (const version of ['1', '2']) {
       for (const root of ['sub', 'solo']) tree(make, `${base}/v${version}/${root}`, version);
       tree(make, `${base}/v${version}/nm/node_modules/foo`, version);
+      // Copied onto the link of that name: written through it.
+      make.file(
+        `${base}/v${version}/nm/node_modules/manifest`,
+        version === '1' ? PACKAGE_JSON : OTHER,
+      );
     }
 }
 
@@ -208,7 +214,8 @@ export interface FsCall {
   readonly paths: readonly string[];
   readonly intent: VfsMutationIntent;
   readonly rifty: (fs: FsSync) => void;
-  readonly node: (at: (path: string) => string) => void;
+  /** None for the store's own `cp`, which is no `fs` call of Node's. */
+  readonly node?: (at: (path: string) => string) => void;
 }
 const BOTH = { recursive: true } as const;
 /** `T` by each one-path mutator. The no-recursive `rm` is the store's: `rmdir` of a directory. */
@@ -271,11 +278,11 @@ const TWO: readonly (readonly [
   'rename' | 'copy',
   string,
   (fs: FsSync, from: string, to: string) => void,
-  (from: string, to: string) => void,
+  ((from: string, to: string) => void)?,
 ])[] = [
   ['rename', 'rename', (fs, a, b) => fs.renameSync(a, b), (a, b) => nfs.renameSync(a, b)],
   ['copy', 'copyFile', (fs, a, b) => fs.copyFileSync(a, b), (a, b) => nfs.copyFileSync(a, b)],
-  ['copy', 'cp', (fs, a, b) => fs.cpSync(a, b, BOTH), (a, b) => nfs.cpSync(a, b, BOTH)],
+  ['copy', 'cp', (fs, a, b) => fs.cpSync(a, b, BOTH)],
 ];
 /** Every place a directory, a link to one, a file, nothing is; `slice` = enough for each rule. */
 const SLICE = [
@@ -345,7 +352,7 @@ export function fsCalls(full: boolean): FsCall[] {
           paths: [from, to],
           intent: { kind, sourcePath: from, targetPath: to },
           rifty: (fs) => rifty(fs, from, to),
-          node: (at) => node(at(from), at(to)),
+          ...(node && { node: (at: (path: string) => string) => node(at(from), at(to)) }),
         }),
       ),
     ),
@@ -404,7 +411,11 @@ const codeOf = async (run: () => unknown): Promise<string> => {
 };
 
 /** Node over the same files: its answer, and which roots' package.json or tree it changed. */
-export async function onNode(call: FsCall): Promise<{ code: string; touched: boolean[] }> {
+export async function onNode(
+  call: FsCall,
+): Promise<{ code: string; touched: boolean[] } | undefined> {
+  const { node } = call;
+  if (!node) return undefined;
   const base = nfs.mkdtempSync(join(tmpdir(), 'install-record-sweep-'));
   const at = (path: string) => base + path;
   try {
@@ -428,7 +439,7 @@ export async function onNode(call: FsCall): Promise<{ code: string; touched: boo
       readlink: (path) => nfs.readlinkSync(at(path)),
     };
     const before = trees(reader);
-    const code = await codeOf(() => call.node(at));
+    const code = await codeOf(() => node(at));
     const after = trees(reader);
     return { code, touched: before.map((tree, i) => tree !== after[i]) };
   } finally {
@@ -481,7 +492,7 @@ export async function runShellPlan(plan: readonly string[]): Promise<Outcome> {
 
 export interface Numbers {
   cases: number;
-  /** Node's answer before, another now; an exit code that changed; a record lost that was kept. */
+  /** Node's answer before, another now (none of Node's: any change); a record lost that was kept. */
   worse: string[];
   /** Trusted now and not before, over a tree or package.json that changed, package.json among it. */
   forged: string[];

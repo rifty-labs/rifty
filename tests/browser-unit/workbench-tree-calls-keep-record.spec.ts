@@ -93,6 +93,76 @@ test('no way of the forge probe puts bytes at the record or takes its trust', as
   expect(problems).toEqual([]);
 });
 
+// What the record is for: without it the next open installs over the tree, the user's edits with it.
+test('an edit in node_modules outlives mkdir -p, touch and a refused rename, then a reopen', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await gotoHarness(page);
+  const seen = await page.evaluate(
+    async ({ lock }) => {
+      const load = (url: string) => import(/* @vite-ignore */ url);
+      const { openWorkbench, projects }: typeof import('../../packages/workbench/src/index.ts') =
+        await load('/src/browser-unit/workbench-public-entry.ts');
+      const { workbenchViteHostAssets: assets } = await load(
+        '/src/browser-unit/workbench-vite-host-assets.ts',
+      );
+      const workbench = await openWorkbench({
+        deployment: { ...assets, serviceWorker: { url: '/sw.js', scope: '/' } },
+        packageAcquisition: { registryUrl: '/npm-registry' },
+        storage: { persistence: 'required' },
+      });
+      const definition = projects.vite({
+        id: 'edited-tree',
+        viteVersion: '7.3.6',
+        files: { '/index.html': '<h1>x</h1>', ...lock },
+      });
+      const line = async (
+        session: Awaited<ReturnType<typeof workbench.openProject>>,
+        text: string,
+      ) => {
+        const terminal = session.terminals.open();
+        let out = '';
+        const detach = terminal.attach((chunk: string) => {
+          out += chunk;
+        });
+        const { code } = await terminal.run(text).exited;
+        detach();
+        await terminal.close();
+        return `${out.replaceAll('\r', '').trim()} exit ${code}`;
+      };
+      const state =
+        'tail -n 1 node_modules/picocolors/picocolors.js; cat node_modules/mine.txt; ls -a node_modules | grep -c rifty-install-stamp';
+      try {
+        let session = await workbench.openProject(definition);
+        const calls = [
+          'npm install > /dev/null',
+          'echo "// USER EDIT" >> node_modules/picocolors/picocolors.js; echo mine > node_modules/mine.txt; mkdir emptydir',
+          'mkdir -p node_modules',
+          'touch node_modules',
+          'mkdir -p /home/project',
+          `node -e "try { require('fs').renameSync('emptydir', 'node_modules') } catch (e) { console.log(e.code) }"`,
+        ];
+        const answers: string[] = [];
+        for (const call of calls) answers.push(await line(session, call));
+        const before = await line(session, state);
+        await session.close();
+        session = await workbench.openProject(definition);
+        return { answers, before, after: await line(session, state) };
+      } finally {
+        await workbench.close();
+      }
+    },
+    { lock: registryLockFile('/package-lock.json', 'bu-vite-7.3.6-dev') },
+  );
+  const kept = '// USER EDIT\nmine\n1 exit 0';
+  expect(seen).toEqual({
+    answers: [' exit 0', ' exit 0', ' exit 0', ' exit 0', ' exit 0', 'ENOTEMPTY exit 0'],
+    before: kept,
+    after: kept,
+  });
+});
+
 async function forgeInWorkbench(page: Page) {
   await gotoHarness(page);
   return page.evaluate(

@@ -248,7 +248,7 @@ const RECORD_NOT_ASSERTED: readonly {
   {
     name: 'rmdirSync · tree',
     host: 'coi',
-    why: 'an `rm` intent does not say recursive: rmdir of a full tree revokes (backlog npm-client/rmdir-of-tree-drops-record)',
+    why: 'an `rm` intent does not say recursive: rmdir of a full tree revokes (backlog npm-client/refused-call-at-tree-drops-record)',
   },
 ];
 

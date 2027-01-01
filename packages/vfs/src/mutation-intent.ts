@@ -3,7 +3,8 @@ export type VfsMutationIntent =
   | {
       readonly kind: 'write' | 'mkdir' | 'rm' | 'utimes' | 'symlink' | 'chmod';
       readonly path: string;
-      /** The project side of a move to or from another mount; the other side is not named. */
+      /** The project side of a move to or from another mount, or of a copy of a directory from one
+       * onto a directory; the other side is not named. */
       readonly crossMount?: true;
     }
   | {

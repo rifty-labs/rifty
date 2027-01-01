@@ -532,8 +532,11 @@ export function discoverPackageMutationTransitions(
   const intents = requested
     .map((intent) => physicalIntent(fs, intent))
     .filter((intent): intent is VfsMutationIntent => intent !== null)
-    // A directory the call cannot replace keeps its claim, as Node keeps its tree.
-    .filter((intent) => (directoryOutcome(fs, intent) ?? 'replaces') === 'replaces');
+    // A rename beside other intents may meet what they left: its outcome is not known yet.
+    .filter(
+      (intent, _, { length }) =>
+        (intent.kind === 'rename' && length > 1) || directoryOutcome(fs, intent) === null,
+    );
   for (const intent of intents) {
     for (const path of mutationPaths(intent)) addPathDerivedStampRoots(path, candidateRoots);
     for (const path of mutationScanPaths(intent)) scanStampRoots(fs, path, candidateRoots);
