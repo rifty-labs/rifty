@@ -17,9 +17,11 @@ import {
   FS_METHODS,
   FS_RPC_CHUNK,
   type FsFdRequest,
+  type FsOpenForWrite,
   type FsOpenReply,
   type FsStatShape,
   type ReadFileHeadSource,
+  type WriteOpener,
   decodeReadFileHead,
   encodeFsPathRequest,
   encodeFsReadRangeRequest,
@@ -68,7 +70,7 @@ function restoreTransportVfsError(error: unknown): unknown {
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
-export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
+export class SyncRpcFsSync implements FsSync, ReadFileHeadSource, WriteOpener {
   constructor(
     private readonly call: SyncCall,
     private readonly callBinary: SyncBinaryCall,
@@ -103,9 +105,22 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
   private readonly closed: number[] = [];
 
   openFileSync(path: string): OpenFile {
-    // As many as fit one request, whatever the path.
-    const closed = this.closed.splice(0, 10_000);
-    const { id, ino } = this.callFs(FS_METHODS.open, { path, closed }) as FsOpenReply;
+    const closed = this.takeClosed();
+    return this.opened(this.callFs(FS_METHODS.open, { path, closed }) as FsOpenReply);
+  }
+
+  openForWriteSync(path: string, write: FsOpenForWrite): OpenFile | null {
+    const request = { path, closed: this.takeClosed(), write };
+    const reply = this.callFs(FS_METHODS.openForWrite, request) as FsOpenReply | null;
+    return reply && this.opened(reply);
+  }
+
+  /** As many as fit one request, whatever the path. */
+  private takeClosed(): number[] {
+    return this.closed.splice(0, 10_000);
+  }
+
+  private opened({ id, ino }: FsOpenReply): OpenFile {
     const key = String(id);
     const fd = (request: DistributiveOmit<FsFdRequest, 'id'>) =>
       this.callFs(FS_METHODS.fd, { ...request, id });
