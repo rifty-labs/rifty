@@ -590,28 +590,16 @@ function carriedThen(then: Callback): Callback {
 
 const asyncGenerator = getPrototypeOf(async function* () {}).prototype as Record<string, Callback>;
 const wrappers = new primordials.SafeWeakMap<object, true>();
-const NativeProxy: ProxyConstructor = Proxy;
 
 /** The first `AsyncLocalStorage`: from here promise reactions and generators keep the frame. */
 export function activateAsyncContext(): void {
   if (cell.active) return;
   cell.active = true;
   const define = (target: object, name: string, value: object): void => {
-    const slot = (target as Record<string, object>)[name];
     // Locked in place by a program before this one: it serves until the realm goes.
-    if (wrappers.has(slot as object)) return;
-    // What it wraps shows through (name, length, the engine's `[native code]`), as Node's own: frames are on
-    // before any program on no-COI (ADR-0748). The global's is a function of Node's own there.
-    const shown =
-      typeof slot === 'function' && target !== holder
-        ? new NativeProxy(slot, {
-            __proto__: null,
-            apply: (_: unknown, self: unknown, args: unknown[]) =>
-              apply(value as Callback, self, args),
-          } as ProxyHandler<object>)
-        : value;
-    wrappers.set(shown, true);
-    defineProperty(target, name, { __proto__: null, value: shown } as PropertyDescriptor);
+    if (wrappers.has((target as Record<string, object>)[name] as object)) return;
+    wrappers.set(value, true);
+    defineProperty(target, name, { __proto__: null, value } as PropertyDescriptor);
   };
   warm();
   // The program's own `then`, `resolve` and `queueMicrotask`, if it replaced them before.

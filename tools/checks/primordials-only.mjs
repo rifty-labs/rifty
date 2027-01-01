@@ -37,7 +37,7 @@ export const FILES = {
   'packages/io/src/node-event-target-symbols.ts': [],
   'packages/io/src/events/bindings.ts': [],
   'packages/io/src/internals/bindings.ts': ['captureHost'],
-  'packages/io/src/util/async-context.ts': ['holder', 'NativeProxy'],
+  'packages/io/src/util/async-context.ts': ['holder'],
   'packages/io/src/util/async-context-end.ts': ['WRAPPED'],
   'packages/io/src/util/async-owner.ts': ['SLOT', 'NAME', 'mapGet', 'mapForEach'],
   'packages/io/src/util/async-context-rejections.ts': ['enqueueMicrotask'],

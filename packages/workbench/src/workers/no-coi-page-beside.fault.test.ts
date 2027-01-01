@@ -422,3 +422,30 @@ globalThis.pageBound = require('node:async_hooks').AsyncResource.bind(() => setT
   },
   10_000,
 );
+
+it('fs.watch of a directory the page begins to watch during a command holds that command', async () => {
+  fs.mkdirSync('/project/watched', { recursive: true });
+  let stdout = '';
+  let up = (): void => {};
+  const started = new Promise<void>((done) => {
+    up = done;
+  });
+  const ran = run(
+    `console.log('up'); const until = setInterval(() => { if (!require('node:fs').existsSync('/project/watches')) return; clearInterval(until);
+const watcher = require('node:fs').watch('/project/watched', () => { console.log('saw'); watcher.close(); }); }, 5);`,
+    (chunk) => {
+      stdout += chunk;
+      if (chunk.includes('up')) up();
+    },
+  );
+  await started;
+  await evaluate(
+    "globalThis.pageWatcher = process.getBuiltinModule('node:fs').watch('/project/watched', () => {}); void 0",
+  );
+  fs.writeFileSync('/project/watches', encode(''));
+  await later(200);
+  fs.writeFileSync('/project/watched/file', encode('x'));
+  expect((await ran).exitCode).toBe(0);
+  await evaluate('globalThis.pageWatcher.close(); void 0');
+  expect(stdout).toBe('up\nsaw\n');
+}, 10_000);

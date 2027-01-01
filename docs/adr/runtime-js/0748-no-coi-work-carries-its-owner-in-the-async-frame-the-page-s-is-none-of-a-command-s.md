@@ -93,9 +93,9 @@ Series, branch against `main` (medians; all pairs where given):
 - What F does beyond step 1 at every turn or request: (1) a copy of the holds at each `portsHoldLoop`,
   `handleNames`, `openHandles` — called by `awaitDrain` at every turn — removed in this PR (the set is walked
   as on `main`); (2) `currentOwner()` in `armedHere()` at each timer and immediate; (3) `pageWork()` at each hold;
-  (4) the `Proxy` trap at a JS call of `then`, `resolve` and the rest.
-- Not done: native `toString` by one `Proxy` over `Function.prototype.toString` (plain wrappers, a `WeakMap`
-  of rifty's own): no measure shows the `Proxy` costs.
+  (4) the `Proxy` trap at a JS call of `then`, `resolve` and the rest: gone with it.
+- The `Proxy` over the engine's slots that the series F measure is gone: it kept `[native code]` for programs
+  beside no page, and those have the engine's own slots now.
 
 ## Class-kill sweep (fault-classes.md)
 
@@ -146,12 +146,7 @@ No second cell, no table of ended owners beside `guestDied`, no registry of serv
   that reads `AsyncLocalStorage`, and no more of it (`no-coi-page-answers.spec.ts`): an error through `Promise.all`,
   `any`, `race`, `allSettled` loses `at async Promise.all (index 0)` and the frames above; stacks of promise
   reactions and microtasks end in frames of rifty's; `return(thenable)` of an async generator goes on a job
-  earlier; `Promise.resolve` and a reaction read a `then` getter twice.
-- (-) The engine's slots (`then`, `resolve`, `reject`, `all`, `race`, `any`, `try`, async generator methods) are a
-  `Proxy` of the engine's function once frames are on, COI too: name, length, `[native code]` as Node's, the text
-  without the name (`function () { [native code] }`; before, rifty's source). Of the `Proxy` itself: one frame
-  more (`Object.apply`) in a stack through an async generator's method, and a property a program sets on such a
-  function stays on the engine's own.
+  earlier; `Promise.resolve` and a reaction read a `then` getter twice; the slots' text is rifty's, not `[native code]`.
 - (-) Unknown stays B12: page work the frame does not reach, and holds kept by other counters
   (`backlog/runtime-js/no-coi-page-owner-rest`; compat process.md "The page's work beside a no-COI command").
 - Follow-ups: B18 (an ended owner's work; replaces the boundary, `isActiveProcessExiting`, the resident owner),
