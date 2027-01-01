@@ -13,7 +13,8 @@ node_modules/.bin/tsx $here/compare.mts 201 202 203 204 {301..312} --main <insta
 Run them in the tree of a fix (copy this folder there if it lacks it). `--deep` puts the dispute further down, `--count` is
 programs a seed (300). `broken`, listed, and exit 1: a load Node and main answer alike and this tree does not. `repeated`, only
 counted: the same, but Node refused the module in an earlier step and answers with the error it kept, where the tree links it again
-(residual 4); a mark left by a failed link would look the same there. Node runs twice; a load it answers in two ways is `unsteady` and not compared (none so far).
+(residual 4). A fix that wrongly keeps state of a failed link could hide in this count. Node runs twice; a load it answers in two
+ways is `unsteady` and not compared (none so far).
 
 | | `broken`, in turn | `broken`, at once | `repeated` | as Node (main 23793 / 23650) |
 |---|---|---|---|---|
