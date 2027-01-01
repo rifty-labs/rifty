@@ -1,19 +1,17 @@
 /**
  * The dead is heard behind its parent's own signal (ADR-0749 §6): a Ctrl-C to the group (`timeout`),
  * and a child killed with the parent's own SIGINT from a callback of nested timers (HTML clamps them).
- * Node: the listener first, 20/20; the flag its 4 turns set is up at the child's 'exit', 19–20/20.
+ * Node: the listener first, 20/20.
  */
 import type { ParityCase } from '../../src/types.ts';
 
 const P = `const { spawn } = require('node:child_process');
 const mode = process.argv[2];
-const imm = (n, f) => (n === 0 ? f() : setImmediate(() => imm(n - 1, f)));
 const said = [];
-let flag = false;
 const kid = spawn('node', ['kid.js']);
-kid.on('exit', () => said.push('exit flag ' + flag));
+kid.on('exit', () => said.push('exit'));
 kid.on('close', () => process.stdout.write(mode + ': ' + said.join('; ') + '\\n', () => process.exit(0)));
-process.on('SIGINT', () => { if (!said.includes('int')) said.push('int'); imm(4, () => { flag = true; }); });
+process.on('SIGINT', () => { if (!said.includes('int')) said.push('int'); });
 kid.stdout.once('data', () => {
   if (mode === 'group') { process.stdout.write('ready\\n'); return; }
   const nest = (n) => (n === 0 ? act() : setTimeout(() => nest(n - 1), 0));

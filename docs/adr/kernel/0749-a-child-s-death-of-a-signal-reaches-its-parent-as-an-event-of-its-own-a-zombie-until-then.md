@@ -18,9 +18,12 @@ comes after. COI Worker children (ADR-0666) have a zombie already; B13(a) Stop t
 ## Decision
 
 1. `settle` splits: death now (descendants, `abort`), reap later (codes, `'exit'`/`'close'`,
-   retire). Deferred only for a death of a signal (`terminate`) whose parent is a program of this
-   realm with a loop (a table record, or a runtime-js Node process not exiting) and not ending.
-   Host glue (pid 1 of Workbench, a kernel test) hears at once, as before.
+   retire). Deferred only for a death of a signal (`terminate`) whose parent is a Node program of
+   this realm with a loop, not ending: a runtime-js process (`ProcessSignals`: the sandbox's program,
+   a no-COI project command, a COI Worker's program, `runBin`, an isolate guest) or a same-realm child
+   (`child_process-exec`); both register through `hearsAsProgram`. A host's glue — a terminal job,
+   `sh`, built-in commands, npm glue, the SDK, Workbench's pid 1 — has no loop and hears at once, as
+   on main (Linux `sh`: `kill -0` of a killed child succeeds until its `wait`; declared).
 2. Zombie = the record with `zombie` set (`process-reap.ts`). `kill(pid[, 0])` answer `ok` through
    the existing `terminationRequested` path of `SignalDelivery.one`; `snapshot()`/`list()` omit it:
 
@@ -89,15 +92,15 @@ killed together pay it once, one by one and each waited it adds up (20 in a row:
   host-timer order (6); its count outlives a dropped dispatch (a loop that ends unread, a cleared
   timer), and the no-COI `riftyProcess` pid is reused across commands: one stuck count holds every
   later command's reaps.
-- Zombies for children of pid 1 too (prototype): killed — host glue has no loop to order against;
-  kernel tests of the host's tree keep their synchronous contract.
+- Zombies for children of any table record (pid 1, shell jobs, `sh`): killed — host glue has no loop
+  to order against; the terminal's and kernel's tests of the host's tree keep their synchronous contract.
 - Differs from ADR-0445's killed "late rejection by a fixed delay": that delay guessed an order the
   browser's queue holds; here Node's order is real time, and the constant stands for an OS reading.
 
 ## Consequences
 
 - `kill(pid[, 0])` answers a just-killed child until its `'exit'`, as Node; a second signal is taken.
-- Existing expectations changed with Node parity: `process-signals.fault` (2), `child_process-exit-hook` (1).
+- Existing expectations changed with Node parity: `child_process-exit-hook` (1); kernel's untouched.
 - ADR-0347 stands: `ProcessManager.kill` of a zombie is `true` and reaps it now.
 - Declared: `ps` omits a zombie (Linux `<defunct>`); `later` (above).
 - Not covered: a parent whose loop nothing holds (unref'd children) reads a caught signal only if it

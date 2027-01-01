@@ -25,6 +25,10 @@ import { afterDueTimers, queueIoCompletion, setTimeout } from './timers.ts';
 
 /** This realm's Node processes, the latest last: a child's death reaches one as an I/O completion (ADR-0749). */
 const programs: WeakRef<{ readonly pid: number }>[] = [];
+/** A Node process with a loop: it hears its children's deaths later (ADR-0749). */
+export function hearsAsProgram(process: { readonly pid: number }): void {
+  programs.push(new WeakRef(process));
+}
 setReapDelivery({
   hears(pid) {
     for (let at = programs.length - 1; at >= 0; at--) {
@@ -189,7 +193,7 @@ export class ProcessSignals {
 
   constructor(host: ProcessSignalsHost) {
     this.#host = host;
-    programs.push(new WeakRef(host.process));
+    hearsAsProgram(host.process);
     this.kill = createKill({
       ownPid: () => (host.isThread() ? null : host.process.pid),
       raise: (signal) => this.#raise(signal),

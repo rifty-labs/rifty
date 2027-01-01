@@ -248,10 +248,9 @@ export class ProcessManager {
       } catch (error) {
         errors.push(error);
       }
-      // Dead of a signal: a zombie until its parent, a living program, hears it (ADR-0749).
-      const program = manager.table.has(ppid) || hearsLater(ppid);
+      // Dead of a signal: a zombie until its parent, a Node program with a loop, hears it (ADR-0749).
       const parentHears =
-        program && !manager.isEnding(ppid) && !(isRealmProcess(ppid) && isGuestDead());
+        hearsLater(ppid) && !manager.isEnding(ppid) && !(isRealmProcess(ppid) && isGuestDead());
       if (ofSignal && !outcomePublished && parentHears) {
         record.zombie = awaitReap(record, () => {
           record.zombie = undefined;

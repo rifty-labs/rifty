@@ -5,7 +5,7 @@ export { WorkerInput } from '../worker-stdin.ts';
 export { getKernelHandlers } from '../ipc/kernel-dispatcher.ts';
 export type { SyncRpcHandlers } from '../ipc/sync-handlers.ts';
 export { isIgnoredByDefault, signalBit } from '../process-signals.ts';
-export { isReapingZombie, setReapDelivery } from '../process-reap.ts';
+export { REAP_AFTER_MS, isReapingZombie, setReapDelivery } from '../process-reap.ts';
 export { assertGuestAlive, atGuestDeath, guestDied, isGuestDead } from '../shared-globals.ts';
 /** ADR-0628: the VFS mirrors a realm's spawns inherit (Workbench owner and guests). */
 export { borrowWorkerInput } from '../worker-stdin-rpc.ts';

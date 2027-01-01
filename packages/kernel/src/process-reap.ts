@@ -6,7 +6,7 @@
 
 /** How a realm's programs hear their children's deaths. */
 interface ReapDelivery {
-  /** `pid` is a program of this realm with a loop, not ending: a host's glue hears at once. */
+  /** `pid` is a Node program of this realm with a loop, not ending: a host's glue hears at once. */
   hears(pid: number): boolean;
   /** Runs a due reap; returns its cancel. */
   deliver(reap: () => void): () => void;

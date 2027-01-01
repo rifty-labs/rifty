@@ -57,7 +57,7 @@ import {
 import { coerceExitCode } from './process-exit-code.ts';
 import { ownHrtime } from './process-hrtime.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
-import { catches, createKill, emitSignal } from './process-kill.ts';
+import { catches, createKill, emitSignal, hearsAsProgram } from './process-kill.ts';
 import {
   NodeProcessExit,
   attachNodeProcessExit,
@@ -304,6 +304,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         return life.exit(args.length > 0, args[0]);
       },
     });
+    hearsAsProgram(childProcess);
     let status: number | undefined;
     const setStatus = (value: unknown) => {
       status = value == null ? undefined : coerceExitCode(value);
