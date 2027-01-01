@@ -4,7 +4,7 @@ status: draft
 title: "Messages a thread got before its program reached parentPort come in one turn"
 created: 2027-01-01
 why: "a thread whose `--import` preload waits gets the messages that came meanwhile all in one turn: what its handler changes after an `await` comes too late for the next one, and a throw in the first loses the rest and hangs the thread"
-sources: [docs/backlog/runtime-js/reference/parent-port-early-messages/repro.case.ts, "PR #2272, 2027-01-01", "PR #1590, review finding 1"]
+sources: [docs/backlog/runtime-js/reference/parent-port-early-messages/repro.case.ts, "PR #2272, 2027-01-01", "audit of 2026-12-29, finding 1 on PR #1590"]
 code: [packages/runtime-js/src/builtins/process.ts, packages/runtime-js/src/builtins/worker_threads-kernel.ts, packages/runtime-js/src/builtins/worker_threads.ts]
 ---
 
@@ -52,18 +52,21 @@ each form, 2027-01-01, a shared machine: `repro-*.txt`, `cost-*.txt` (parity run
 | `program-timer-index.patch`: the same timer, unnamed, the queue read by index | the domain as above; the array of a queue that is never empty grows: 3000 messages, 4 at a time, length 3000, on main 4. 100,000 messages 70 ms |
 
 A timer of the program's brings the program's things with it: async context, domain, a hold on the thread, `unref`,
-a name in `process.getActiveResourcesInfo()`. Each was taken off and the next one showed.
+a name in `process.getActiveResourcesInfo()`. Not all were taken off: the domain stayed in both forms, the hold came
+back in the second.
 
-Every form, the one below too: `once()` takes the first of 20,000 messages and sets an `unref`ed timer of 5 ms. The
-thread has nothing else to do; Node and main end it, with each form the timer fires, 3 of 3 (parity runner; not run in
-Chromium). With `close()` instead of `once()` it fired 3 of 3 with `program-timer-index.patch`, 1 of 3 on main.
+A race on main, more often lost with every form, the one below too: `once()` takes the first of 20,000 messages and
+sets an `unref`ed timer of 5 ms. The thread has nothing else to do and Node ends it. The timer fired (parity runner, the
+last loop of `cost.case.ts` made 12 rounds; not run in Chromium): main 0 of 12, the three forms above 12 of 12,
+`host-timer-own-turn.patch` 6 of 12; on a busier machine main too, 12 of 42. With `close()` instead of `once()`:
+`program-timer-index.patch` 12 of 12, the others and main 0 of 12, main in other runs up to 2 of 3.
 
 ## Next
 
 Try `host-timer-own-turn.patch` first: the host's timer, `enterTurn` + `runInFrame(null)` around the message,
 nothing given once the process is ending, the queue read by index and cut when half is read. Run: in `repro.case.ts` only
 the two differences "beside it" are left; order in Chromium as Node's; 100,000 messages 48 ms; the array's length 6;
-parity `worker_threads/` the same but for the case that declares this. Not checked: the `once()` above is
-open, other cases and unit tests, a throw or a domain in Chromium, a review.
+parity `worker_threads/` the same but for the case that declares this. Open: the `once()`
+above. Not checked: other cases and unit tests, a throw or a domain in Chromium, a review.
 
 `runtime-js/ipc-backlog-flush-entry-resolution` is about the same timers: a handler set after an `await`.

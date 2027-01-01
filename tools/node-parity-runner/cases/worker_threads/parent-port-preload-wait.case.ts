@@ -11,7 +11,7 @@ port.on('message', async (m) => { log(state, m); await Promise.resolve(); state 
   microtask: `port.on('message', (m) => { log(m); Promise.resolve().then(() => { log('microtask', m); if (m === 'c') port.close(); }); });`,
   tick: `port.on('message', (m) => { log(m); process.nextTick(() => { log('tick', m); if (m === 'c') port.close(); }); });`,
   onmessage: `port.onmessage = (e) => { log(e.data); Promise.resolve().then(() => { log('microtask', e.data); if (e.data === 'c') port.close(); }); };`,
-  // As Node's: what a turn of rifty's own must not bring to the program, seen in the forms of a fix.
+  // As Node's: what a turn of rifty's own must not bring to the program; `domain` and `replaced` seen in forms of a fix.
   registered: `const store = new (require('node:async_hooks').AsyncLocalStorage)();
 store.run('listens', () => port.on('message', (m) => { log(m, store.getStore()); if (m === 'c') port.close(); }));`,
   domain: `const domain = require('node:domain').create();
