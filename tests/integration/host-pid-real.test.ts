@@ -3,9 +3,9 @@
 //
 // It runs in the machine's pid namespace, where a virtual number is some real process's too. So
 // `no-real-signal.mjs` stubs `process.kill`, `_kill`, `_debugProcess` and `ChildProcess.kill` in the host: a
-// call sends nothing and is a line on stderr, red. Safe while rifty's sources have no other way to a real
-// signal: they import no value of `node:child_process`, and this host starts no thread (a thread has a
-// `process` of its own). rifty makes no such call: on main 40d2bcfe0f, in a pid namespace of its own, no
+// call sends nothing and is a line on stderr, red. Safe while the packages this host loads
+// (runtime-js and its rifty dependencies) have no other way to a real signal: they import no value of
+// `node:child_process`, and the host starts no thread (a thread has a `process` of its own). rifty makes no such call: on main 40d2bcfe0f, in a pid namespace of its own, no
 // witness process and not the host got a signal.
 // Red with `real signal: …`: rifty signals a real process by a virtual number. Fix that first, and try it
 // only under `unshare -rpm --fork --kill-child --mount-proc`.
@@ -22,8 +22,7 @@ afterEach(() => {
 });
 
 it("public export, the host's real pid: the table skips it, the long guest lives on", async () => {
-  const noSignal = './tests/integration/fixtures/host-pid/no-real-signal.mjs';
-  const args = ['--import', noSignal, '--import', 'tsx', PUBLIC_HOST, 'near', '5'];
+  const args = ['--import', 'tsx', PUBLIC_HOST, 'near', '5'];
   const child = spawn(process.execPath, args, {
     cwd: fileURLToPath(new URL('../..', import.meta.url)),
     stdio: ['ignore', 'pipe', 'pipe'],

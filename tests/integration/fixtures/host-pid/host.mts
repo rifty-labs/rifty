@@ -1,6 +1,7 @@
 // A bare Node host, no handler of anything (B47). Beside `siblings` idle children, a guest starts a
 // server through `sh` `launches` times and stops each with `kill()`, as a supervisor. argv:
 // launches, siblings. One line per event on stdout; `host exits` last, unless the host dies first.
+import './no-real-signal.mjs';
 import { installChildCommandExecutor } from '../../../../packages/runtime-js/src/internal/index.ts';
 import { createShellChildCommands } from '../../../../packages/shell/src/child-commands.ts';
 import {

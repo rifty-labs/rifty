@@ -1,4 +1,4 @@
-// Preload of the host process: these four calls send no real signal, to any pid, its own too; each is named
+// First import of both hosts: these four calls send no real signal, to any pid, its own too; each is named
 // on stderr. This thread only; what else could send one: host-pid-real.test.ts.
 import { ChildProcess } from 'node:child_process';
 import { writeSync } from 'node:fs';

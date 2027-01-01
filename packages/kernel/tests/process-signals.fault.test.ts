@@ -741,8 +741,8 @@ describe('pids of a stored project', () => {
     expect(manager.spawn('node', untilKilled).pid).toBe(6);
   });
 
-  // TODO(backlog: kernel/host-number-below-a-hand-started-process): the near host's child should live too.
-  it("known gap: a host's number no live process names goes to another's child, and the host's next child ends with it", () => {
+  // TODO(backlog: kernel/host-number-while-no-child-of-it-lives): the near host's child should live too.
+  it('known gap: while no child of a host lives, its number goes to another process, and its next child ends with that', () => {
     const withHost = (host: number) => {
       const manager = new ProcessManager();
       const task = manager.spawn('task', untilKilled);

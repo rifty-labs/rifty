@@ -7,13 +7,14 @@ export const HOST = 'tests/integration/fixtures/host-pid/host.mts';
 export const PUBLIC_HOST = 'tests/integration/fixtures/host-pid/public-host.mts';
 export const OS_PID = './tests/integration/fixtures/host-pid/os-pid.mjs';
 
-/** `host.mts`'s lines, stderr and status. */
+/** A host's lines, stderr and status. `SIGKILL`: `unshare` outlives a `SIGTERM`, and its child with it. */
 export function runHost(command: string, args: string[], env: Record<string, string> = {}) {
   const run = spawnSync(command, args, {
     cwd: repo,
     env: { ...process.env, ...env },
     encoding: 'utf8',
     timeout: 45_000,
+    killSignal: 'SIGKILL',
   });
   return { lines: run.stdout.trim().split('\n'), stderr: run.stderr, status: run.status };
 }

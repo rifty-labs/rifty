@@ -3,6 +3,7 @@
 // argv[2]: `bare`; `shim`: `installNodeProcessShim` first (pid 1, ppid 0); `near`: the table counts from
 // the host's number - 3 (`globalProcessManager.startPidsAt`), and a guest, not the host, starts the short
 // ones. One line per event on stdout, `host exits` last.
+import './no-real-signal.mjs';
 import { spawn } from '@riftydev/runtime-js/builtins/child_process';
 import { installNodeProcessShim } from '@riftydev/runtime-js/install-process';
 import { syncMirror } from '@riftydev/vfs';
