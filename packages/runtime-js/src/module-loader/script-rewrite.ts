@@ -1,4 +1,3 @@
-import { primordials } from '@riftydev/io';
 import { asyncContext } from '@riftydev/io/internal';
 import type { Options } from 'acorn';
 import {
@@ -11,11 +10,8 @@ import {
 import { coverage } from './coverage-edits.ts';
 import { applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
+import { mayCall } from './source-trivia.ts';
 
-const includes = primordials.StringPrototypeIncludes as (text: string, part: string) => boolean;
-const exec = primordials.RegExpPrototypeExec as (pattern: RegExp, text: string) => unknown;
-/** A call, with comments before the parenthesis too. */
-const importCall = /\bimport(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/.*[\n\r\u2028\u2029])*\(/;
 const { getOwnPropertyDescriptor, hasOwn } = Object;
 const realm = globalThis;
 // biome-ignore lint/security/noGlobalEval: the one value whose call by its name is a direct `eval`.
@@ -37,12 +33,7 @@ function evalIsRealm(): boolean {
 
 /** Text without `import(…)`, or a replaced `eval`'s, goes as without a helper. */
 function rewriteEvalText(text: string, dynamicImport?: string): string {
-  if (
-    dynamicImport &&
-    includes(text, 'import') &&
-    exec(importCall, text) !== null &&
-    evalIsRealm()
-  ) {
+  if (dynamicImport && mayCall(text, 'import') && evalIsRealm()) {
     try {
       return rewriteScript(text, false, dynamicImport, undefined, 0, true).source;
     } catch {

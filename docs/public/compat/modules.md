@@ -180,17 +180,15 @@ call is a `TypeError`. A named import links. Checked: `tests/conformance/builtin
   `make-synchronous`). A text without the substring `import` runs as written; around an `eval` of text built at run
   time, V8's message that quotes a function over 128 characters cuts it sooner, and a column after it in a
   `new Function` body is 28 more too big.
-  ⚠️ A text built at run time that has the word and a parenthesis after it but no call (`// import ()`,
-  `$import ()`) resets `RegExp.$1` and `RegExp.lastMatch`; one with more than 8 million characters of spaces or
-  of a comment right after `import` throws `RangeError`; thousands of `import/*` in a row are slow (10,000: up to
-  0.9 s). One with `import()` is parsed at every call, nothing is kept: 2.5 µs for a short text, more with its length.
+  ⚠️ A text built at run time where a parenthesis follows the word `import`, comments between them too, is parsed at
+  every call, nothing is kept: 2.5 µs for a short one, more with its length. That resets `RegExp.$1` and
+  `RegExp.lastMatch`, also where it is no call (`// import ()`, a method named `import`).
   ❌ A text with `import(` runs with rifty's name for `import` (`__import`, `__riftyDynamicImport` in CommonJS).
   `const f = eval(t)` with `t = "(function f() { return import('./x.mjs') })"`: `f()` loads, `f.toString()` shows
   the name, and `new Function('return ' + f)()()` or `(0, eval)('(' + f + ')')()` throws `ReferenceError: __import
   is not defined` (a `data:` URL too; pinned: `tests/conformance/modules/eval-text-function-source.test.ts`). The
   engine's messages that quote the call or `f` quote that name; an error's column after the `import()` on its line
-  is 2 too big (14 in CommonJS); `RegExp.$1` and `RegExp.lastMatch` are reset; a text that declares that very name
-  gets its own value for `import`. An `eval` of the program's own gets such a text as written, but for two: one a
+  is 2 too big (14 in CommonJS); a text that declares that very name gets its own value for `import`. An `eval` of the program's own gets such a text as written, but for two: one a
   text declares in a CommonJS function (`eval("var eval = …")`) and one its call's argument replaces get that name.
   ❌ The browser's own stays `import()` in the text of: an indirect `eval` (`(0, eval)`, `eval?.()`,
   `globalThis.eval`, an alias), a locally bound one, an `eval` inside another `eval`'s text (`eval("eval(t)")`,
