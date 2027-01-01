@@ -83,9 +83,27 @@ Apart from this limit, they stay whatever becomes of it. Run on `main` 18887f8d8
 
 - A link of the user in the place of a package's file is written through: `install-writes-through-link-in-package`.
 - In the `node_modules` of a `file:` directory an install cut off loses a mode, or a file of a bundled package, for good (the table).
-- There, without a trusted record, files of a bundled package are lost for good, exit 0, when its `package.json` is gone, or is changed while
-  another file of the package around it is missing: `lacking()` picks the missing files, then the cleanup empties the bundled
-  directory, and only the picked ones are written. npm 11.21.3 leaves what is there (probe, 2027-01-01, coi and no-coi).
+- **Worse than the limit above: nothing is put back, files are lost for good.** A bundled package in the `node_modules` of a
+  `file:` directory, no trusted record, `npm install`: exit 0, the package is not named in the output, and the next install does
+  not bring it back. npm 11.21.3 leaves what was there. What is left of `inner` (`package.json`, `index.js`, `lib.js`), coi and
+  no-coi alike:
+
+  | Damage | npm | rifty |
+  |---|---|---|
+  | its `package.json` gone | `index.js`, `lib.js` | `package.json` alone |
+  | its `package.json` edited | all three, the edit too | as npm (before the fix of bundled packages: nothing) |
+  | edited, a file of the package around it gone | all three, the edit too | **nothing** |
+  | edited, its `index.js` gone | `package.json`, `lib.js` | `index.js` alone |
+
+  The record deleted or the tree copied in: measured, the same. An install cut off before: by the code, not measured. With a
+  trusted record, in this session or a later one, all four are as npm; an undamaged tree is whole in every state. Cause:
+  `installer.ts` has `lacking()` pick the missing files before the cleanup, which then empties the bundled directory, and only
+  the picked ones are written. `reference/file-directory-bundled-loss/`: `probe.mts` prints every outcome, `after.txt` what it
+  printed with the fix, `before.txt` with the cleanup of `main` 821a0b47a4.
+- A copy in a tarball that the lock does not name as bundled is treated as before that fix. Of 234 generated forms
+  (what the owner says it bundles, whether it needs the copy, another version on top, a torn `package.json`, an edit, a `file:`
+  directory, another version, the owner anew) npm 11.21.3 and rifty differ in 148 (`main` 163); in 36 of them rifty lacks a file npm
+  has (`main` 63). None is worse than on `main`.
 
 Probes, outputs and the marker patch are with the audit's evidence, `d01/` and `d01-a-review/`, not in the repository.
 

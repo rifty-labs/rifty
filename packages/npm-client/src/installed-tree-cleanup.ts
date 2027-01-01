@@ -32,7 +32,7 @@ export async function removeReplacedPackages(
   shadowPlan: ShadowSubstitutionPlan,
   /** Placed anew though name and version are there. */
   anew: ReadonlySet<string>,
-  /** Not written again: what is bundled in them stays as it is, whatever it says, as in npm. */
+  /** Not written again: what the lock says is bundled in them stays as it is, as in npm. */
   finished: ReadonlySet<string>,
   /** The commands of unchanged packages: they outlive a new version of the package around them. */
   commands: readonly string[],
@@ -41,7 +41,7 @@ export async function removeReplacedPackages(
   discard: (path: string) => Promise<void>,
 ): Promise<void> {
   const after = next.packages;
-  const { incoming, bundled } = incomingPackages(installing, shadowPlan, finished);
+  const { incoming, bundled } = incomingPackages(installing, shadowPlan);
   const tree = new Set([...Object.keys(after), ...incoming.keys()]);
   /** What a new version of the package around it leaves in place: not what comes in its tarball. */
   const kept = new Set([...tree].filter((path) => !bundled.has(path) && !isInTarball(next, path)));
@@ -90,6 +90,7 @@ export async function removeReplacedPackages(
       continue;
     }
     const goes = incoming.has(path);
+    if (isInTarball(next, path) && finished.has(bundled.get(path) ?? '')) continue;
     if (found.link) {
       // Below a directory of the user's only a link npm made is not theirs.
       if (!path.startsWith('node_modules/') && !before[path]?.link) continue;
@@ -240,18 +241,18 @@ export async function packageIn(vfs: Vfs, dir: string): Promise<PackageIdentity 
   return (await vfs.exists(at)) ? identity(await vfs.readFileText(at)) : undefined;
 }
 
-/** Every package placed, substitutes, and what comes in the tarballs the install writes: nothing does
- * in one of a finished package. Undefined: its manifest names no package. */
+/** Every package directory the install writes: placed ones, those in their tarballs, substitutes.
+ * Undefined: its manifest names no package. */
 function incomingPackages(
   installing: readonly PreparedInstallPackage<PlacedPackage>[],
   shadowPlan: ShadowSubstitutionPlan,
-  finished: ReadonlySet<string>,
 ): {
   readonly incoming: ReadonlyMap<string, PackageIdentity | undefined>;
-  readonly bundled: ReadonlySet<string>;
+  /** Path → the package whose tarball has it. */
+  readonly bundled: ReadonlyMap<string, string>;
 } {
   const incoming = new Map<string, PackageIdentity | undefined>();
-  const bundled = new Set<string>();
+  const bundled = new Map<string, string>();
   for (const { materialization } of shadowPlan.substitutions)
     incoming.set(materialization.installPath, materialization);
   for (const { relativePath, package: pkg } of installing) {
@@ -262,10 +263,10 @@ function incomingPackages(
       );
     for (const [file, bytes] of Object.entries(pkg.files)) {
       const nested = file === 'package.json' ? '' : BUNDLED_MANIFEST.exec(file)?.[1];
-      if (nested === undefined || (nested !== '' && finished.has(relativePath))) continue;
+      if (nested === undefined) continue;
       const path = `${relativePath}/${nested}`.replace(/\/$/, '');
       incoming.set(path, identity(new TextDecoder().decode(bytes)));
-      if (nested !== '') bundled.add(path);
+      if (nested !== '') bundled.set(path, relativePath);
     }
   }
   return { incoming, bundled };
