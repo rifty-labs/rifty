@@ -27,6 +27,10 @@ reusePort, Object.create(s).bind(0): 'listening'
 # another socket's handle
 bind(other._handle, cb), a datagram of this program: 'listening', callback, the other's port, send: ok 1, 'message' x
 bind({ recvStart() {}, close() {} }): 'listening'
+# a lookup that throws and calls back
+bind(implicit): throws Error lookup, 'listening'
+bind(0): throws Error lookup, 'listening'
+reusePort, bind(0): throws Error lookup, 'listening'
 # the program's own bind under send and connect
 bind later, send: 'listening', send: ok 1
 bind later, connect: 'listening', 'connect'
@@ -36,5 +40,7 @@ send() throws, then bind: send throws ERR_INVALID_ARG_TYPE, 'listening'
 bind in a getter of the list: 'listening', send: ok 1
 # other differences of bind
 bind(0, cb), listeners added: 1 and 1, 'listening'
+new Proxy(s, {}).bind({ exclusive: true, address: '1.2.3.4' }): 'error' Error EADDRNOTAVAIL bind EADDRNOTAVAIL 1.2.3.4
+bind(0), then new Proxy(s, {}).bind(implicit): 'listening', then, throws Error ERR_SOCKET_ALREADY_BOUND Socket is already bound
 bind(1.5): 'error' Error EACCES bind EACCES 0.0.0.0:1.5
 bind(80): 'error' Error EACCES bind EACCES 0.0.0.0:80

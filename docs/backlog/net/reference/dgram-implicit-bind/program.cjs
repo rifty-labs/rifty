@@ -113,6 +113,19 @@ const sent = (say) => (error, size) => say(`send: ${told(error, size)}`);
 
   await row('bind({ recvStart() {}, close() {} })', (s) => s.bind({ recvStart() {}, close() {} }));
 
+  console.log('# a lookup that throws and calls back');
+  const throwing = (options) => () =>
+    udp4({
+      lookup(_host, _family, callback) {
+        process.nextTick(callback, null, '127.0.0.1', 4);
+        throw new Error('lookup');
+      },
+      ...options,
+    });
+  await row('bind(implicit)', (s) => s.bind(implicit()), throwing());
+  await row('bind(0)', (s) => s.bind(0), throwing());
+  await row('reusePort, bind(0)', (s) => s.bind(0), throwing({ reusePort: true }));
+
   console.log("# the program's own bind under send and connect");
   await row('bind later, send', (s, say) => s.send('x', 9, sent(say)), late);
   await row('bind later, connect', (s) => s.connect(9), late);
@@ -154,6 +167,15 @@ const sent = (say) => (error, size) => say(`send: ${told(error, size)}`);
         .map((now, i) => now - before[i])
         .join(' and '),
     );
+  });
+  await row("new Proxy(s, {}).bind({ exclusive: true, address: '1.2.3.4' })", (s) =>
+    new Proxy(s, {}).bind({ exclusive: true, address: '1.2.3.4' }),
+  );
+  await row('bind(0), then new Proxy(s, {}).bind(implicit)', async (s, say) => {
+    s.bind(0);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    say('then');
+    new Proxy(s, {}).bind(implicit());
   });
   await row('bind(1.5)', (s) => s.bind(1.5));
   await row('bind(80)', (s) => s.bind(80));

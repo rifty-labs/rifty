@@ -30,6 +30,10 @@ reusePort, Object.create(s).bind(0): 'listening'
 
 bind(other._handle, cb), a datagram of this program: 'listening', the other's port, send: NotImplementedError Not implemented: dgram.Socket.send (rifty has no UDP)
 bind({ recvStart() {}, close() {} }): 'listening'
+# a lookup that throws and calls back
+bind(implicit): throws Error lookup, 'listening'
+bind(0): throws Error lookup, 'error' NotImplementedError Not implemented: dgram.Socket.bind (rifty has no UDP)
+reusePort, bind(0): throws Error lookup, 'listening'
 # the program's own bind under send and connect
 bind later, send: 'listening', send: ok 1
 bind later, connect: 'listening', 'connect'
@@ -39,5 +43,7 @@ send() throws, then bind: send throws ERR_INVALID_ARG_TYPE, 'listening'
 bind in a getter of the list: 'listening', send: ok 1
 # other differences of bind
 bind(0, cb), listeners added: 0 and 0, 'error' NotImplementedError Not implemented: dgram.Socket.bind (rifty has no UDP)
+new Proxy(s, {}).bind({ exclusive: true, address: '1.2.3.4' }): 'listening'
+bind(0), then new Proxy(s, {}).bind(implicit): 'error' NotImplementedError Not implemented: dgram.Socket.bind (rifty has no UDP), then, 'error' NotImplementedError Not implemented: dgram.Socket.bind (rifty has no UDP)
 bind(1.5): 'error' NotImplementedError Not implemented: dgram.Socket.bind (rifty has no UDP)
 bind(80): 'error' NotImplementedError Not implemented: dgram.Socket.bind (rifty has no UDP)
