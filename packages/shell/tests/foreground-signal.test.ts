@@ -3,8 +3,10 @@
  * ends it, its programs finish. Readings: bash 5.3 and GNU findutils 4.10 on a PTY, 2026-12-24.
  */
 import type { SignalName } from '@riftydev/io';
+import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
+import { ShellCommandLifecycleError } from '../src/lifecycle-error.ts';
 import type { ForegroundSignals } from '../src/types.ts';
 
 /** Each `node <name> <turns> [status]` catches the key and exits `turns` later, with 0 or `status`. */
@@ -87,4 +89,63 @@ it('Ctrl-\\ ends xargs with 131, and only it', async () => {
     exitCode: 131,
     stderr: '',
   });
+});
+
+it('Ctrl-C while a command starts says nothing, whichever turn it comes in', async () => {
+  const foreground: ForegroundSignals = { ending: 'SIGTERM', join: () => () => {} };
+  for (let turns = 0; turns < 60; turns++) {
+    const run = new AbortController();
+    const shell = new Shell();
+    const line = shell.run('echo a | sort > /dev/null', {
+      foreground,
+      signal: run.signal,
+      awaitAbortSettlement: true,
+    });
+    for (let i = 0; i < turns; i++) await Promise.resolve();
+    run.abort();
+    const { exitCode, stderr } = await line;
+    expect({ turns, stderr, ended: exitCode === 130 || exitCode === 0 }).toEqual({
+      turns,
+      stderr: '',
+      ended: true,
+    });
+  }
+});
+
+it('a lost host stays an error of the line, its git dead of Ctrl-C or not', async () => {
+  let deliver: (signal: SignalName) => void = () => {};
+  const foreground: ForegroundSignals = {
+    ending: 'SIGTERM',
+    join(program) {
+      deliver = program;
+      return () => {};
+    },
+  };
+  const fileSystem = linkView(new MemoryFsSync());
+  fileSystem.mkdirSync('/w', {});
+  const shell = new Shell({
+    cwd: '/w',
+    fileSystem,
+    env: {
+      GIT_AUTHOR_NAME: 'a',
+      GIT_AUTHOR_EMAIL: 'a@b',
+      GIT_COMMITTER_NAME: 'a',
+      GIT_COMMITTER_EMAIL: 'a@b',
+    },
+    execBin: async (_path, _args, ctx) => {
+      ctx.foreground!.join(() => {});
+      deliver('SIGINT');
+      throw new ShellCommandLifecycleError('lost');
+    },
+  });
+  const made = await shell.run('git init -q; echo a > a; git add a; echo > h.js');
+  expect(made.stderr).toBe('');
+  fileSystem.writeFileSync(
+    '/w/.git/hooks/pre-commit',
+    new TextEncoder().encode('#!/usr/bin/env node\n'),
+    0o755,
+  );
+  await expect(shell.run('git commit -m x', { foreground })).rejects.toThrow(
+    ShellCommandLifecycleError,
+  );
 });

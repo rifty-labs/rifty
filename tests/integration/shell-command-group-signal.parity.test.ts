@@ -1,8 +1,8 @@
 /**
  * A command of the shell that is a program elsewhere (`git`, `xargs`, `sleep`) dies of its line's
  * foreground signal, whatever the programs under it make of it (A33). Each row runs twice, live and
- * in rifty, and the two must agree: the status a shell reads, the commit or push made, whether the
- * trap ran, how many programs started.
+ * in rifty, and the two must agree: the status a shell reads, the commit or push made, what was
+ * printed (the programs under a dead command too), the lock files left in `.git`.
  *
  * Live: bash and dash, git, GNU coreutils (`gnutimeout` where the distribution names it so) and
  * Node, in a process group of their own; the signal goes to that group only (`kill(-pid)`) or to
@@ -29,11 +29,15 @@ import {
 import { MemoryFsSync, linkView, setSyncMirror } from '../../packages/vfs/src/internal/index.ts';
 import { ForegroundPrograms } from '../../packages/workbench/src/glue/foreground-programs.ts';
 
-/** `h0` exits 0 of the key, `h130` with 130, `hdef` dies of it; unheard, each ends with 9. */
+/**
+ * `h0` exits 0 of the key, `h130` with 130, `hdef` dies of it, `says` cleans up and tells of it;
+ * unheard, each ends with 9.
+ */
 const PROGRAMS = {
   h0: 'process.exit(0)',
   h130: 'process.exit(130)',
   hdef: undefined,
+  says: "{ console.error('cleaning'); setTimeout(() => { console.error('cleaned'); process.exit(0); }, 50); }",
 } as const;
 const LISTEN = (exit: string) =>
   `for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => ${exit});`;
@@ -49,14 +53,18 @@ interface Row {
   readonly signal?: SignalName;
   /** Only the line's own pid (`proc`). */
   readonly pid?: boolean;
-  /** The key when this is printed (default `UP`, a program's). */
+  /** The key when this is printed (default `UP`, a program's). A line that prints none gets none. */
   readonly at?: string;
+  /** The key this much after `at`: for a line whose `echo` prints it. */
+  readonly later?: number;
 }
 
 const BASH_EXEC = (p: string) => `#!/bin/bash\nexec node ${p}.cjs\n`;
-const BASH_WAIT = (p: string) => `#!/bin/bash\nnode ${p}.cjs\necho after:$? >&2\n`;
+/** The `:` keeps bash there, its own status aside. */
+const BASH_WAIT = (p: string) => `#!/bin/bash\nnode ${p}.cjs\n:\n`;
 const COMMIT = 'git commit -q -m next';
 const ST = (cmd: string) => `${cmd}; echo st=$?`;
+const DEAF = (cmd: string) => `sh -c 'trap "" INT; ${cmd}; echo st=$?'`;
 const TRAPPED = (cmd: string) => `sh -c 'trap "echo t" INT; ${cmd}; echo st=$?'`;
 
 const ROWS: Record<string, Row> = {
@@ -65,6 +73,12 @@ const ROWS: Record<string, Row> = {
     line: ST(COMMIT),
     host: 'term',
     hook: ['pre-commit', BASH_EXEC('h0')],
+  },
+  "term: sh with trap '' INT over git commit, pre-commit bash exec h0, SIGTERM": {
+    line: DEAF(COMMIT),
+    host: 'term',
+    hook: ['pre-commit', BASH_EXEC('h0')],
+    signal: 'SIGTERM',
   },
   'term: git commit, pre-commit bash exec h130': {
     line: ST(COMMIT),
@@ -121,6 +135,49 @@ const ROWS: Record<string, Row> = {
     host: 'term',
     hook: ['pre-commit', "#!/bin/bash\nsh -c 'exec node h0.cjs'\n"],
   },
+  // What the command shares with others stays theirs: its programs' output, its shell's own state,
+  // a signal it was started ignoring, its own clean-up.
+  'term: git commit, pre-commit bash exec says': {
+    line: ST(COMMIT),
+    host: 'term',
+    hook: ['pre-commit', BASH_EXEC('says')],
+  },
+  'term: git commit, pre-commit bash with a trap of its own': {
+    line: ST(COMMIT),
+    host: 'term',
+    hook: ['pre-commit', "#!/bin/bash\ntrap 'echo cleaned >&2; exit 1' INT\nnode hdef.cjs\n"],
+  },
+  'term: git push, pre-push bash exec says': {
+    line: ST('git push -q origin main'),
+    host: 'term',
+    hook: ['pre-push', BASH_EXEC('says')],
+  },
+  'term: git commit -a, pre-commit bash waits for hdef': {
+    line: ST('echo c > a; git commit -q -a -m next'),
+    host: 'term',
+    hook: ['pre-commit', BASH_WAIT('hdef')],
+  },
+  "term: sh with trap '' INT over env git commit, pre-commit bash exec h0": {
+    line: DEAF(`env X=1 ${COMMIT}`),
+    host: 'term',
+    hook: ['pre-commit', BASH_EXEC('h0')],
+  },
+  "term: sh with trap '' INT over xargs git commit, pre-commit bash exec h0": {
+    line: DEAF('printf next | xargs git commit -q -m'),
+    host: 'term',
+    hook: ['pre-commit', BASH_EXEC('h0')],
+  },
+  'term: cd in a ( ), no key': { line: 'mkdir s; (cd s; pwd); pwd', host: 'term' },
+  'term: cd in a $( ), no key': { line: 'mkdir s; x=$(cd s; pwd); echo $x; pwd', host: 'term' },
+  'term: cd in a pipeline, no key': { line: 'mkdir s; cd s | cat; pwd', host: 'term' },
+  'term: cd in a ( ) of a sh -c, no key': {
+    line: "mkdir s; sh -c '(cd s; cd ..; cd -); pwd'",
+    host: 'term',
+  },
+  'term: a file cleared in a ( ) after cd, no key': {
+    line: 'mkdir s; echo > s/x; (cd s && rm -rf *); ls',
+    host: 'term',
+  },
   // Right on main, and stays so.
   'term: xargs git commit, pre-commit bash exec h0': {
     line: ST('printf next | xargs git commit -q -m'),
@@ -159,7 +216,7 @@ const ROWS: Record<string, Row> = {
     signal: 'SIGTERM',
   },
   "term: sh with trap '' INT over git commit, pre-commit bash exec h0": {
-    line: `sh -c 'trap "" INT; ${COMMIT}; echo st=$?'`,
+    line: DEAF(COMMIT),
     host: 'term',
     hook: ['pre-commit', BASH_EXEC('h0')],
   },
@@ -172,8 +229,9 @@ const ROWS: Record<string, Row> = {
     host: 'term',
   },
   'term: a pipeline of sleeps': {
-    line: ST('echo UP; sleep 2 | sleep 2'),
+    line: ST('echo UP; sleep 5 | sleep 5'),
     host: 'term',
+    later: 200,
   },
   'proc: sh over git commit, pre-commit bash exec h0': {
     line: ST(COMMIT),
@@ -228,8 +286,14 @@ afterAll(async () => {
 });
 
 let serial = 0;
+interface Ran {
+  readonly stdout: string;
+  readonly stderr: string;
+  /** Its status, or the signal it died of. */
+  readonly end: string;
+}
 /** What a shell above would read of the row, and what it left. */
-async function outcome(row: Row, live: boolean): Promise<string> {
+async function outcome(row: Row, live: boolean) {
   const dir = join(root, `${++serial}`);
   const env = {
     PATH: `${join(root, 'bin')}:${process.env.PATH}`,
@@ -249,9 +313,10 @@ async function outcome(row: Row, live: boolean): Promise<string> {
   };
   const signal = row.signal ?? 'SIGINT';
   const at = row.at ?? 'UP';
+  const send = (key: () => void) => (row.later ? void setTimeout(key, row.later) : key());
   /** `sh -c line` as a program: its output, then how it ended. */
   const run = (line: string, key = false, pid = false) =>
-    new Promise<string>((done) => {
+    new Promise<Ran>((done) => {
       const spawn = live ? nodeSpawn : rifty;
       const child = spawn(row.host === 'term' && live && key ? 'bash' : 'sh', ['-c', line], {
         cwd: dir,
@@ -259,31 +324,33 @@ async function outcome(row: Row, live: boolean): Promise<string> {
         detached: live,
       });
       child.stdin?.end();
-      let out = '';
+      const out = { stdout: '', stderr: '' };
       let sent = false;
-      const read = (chunk: unknown) => {
-        out += chunk;
-        if (!key || sent || !out.includes(at)) return;
+      const read = (stream: keyof typeof out) => (chunk: unknown) => {
+        out[stream] += chunk;
+        if (!key || sent || !out[stream].includes(at)) return;
         sent = true;
         const id = child.pid as number;
-        if (live) process.kill(pid ? id : -id, signal);
-        else globalProcessManager.signal(id, signal, !pid);
+        send(() => {
+          if (live) process.kill(pid ? id : -id, signal);
+          else globalProcessManager.signal(id, signal, !pid);
+        });
       };
-      child.stdout?.on('data', read);
-      child.stderr?.on('data', read);
-      child.on('close', (code, end) => done(`${out}\n[${code ?? end}]`));
+      child.stdout?.on('data', read('stdout'));
+      child.stderr?.on('data', read('stderr'));
+      child.on('close', (code, end) => done({ ...out, end: `${code ?? end}` }));
     });
   /** The terminal's typed line. */
-  const term = async (line: string) => {
+  const term = async (line: string): Promise<Ran> => {
     const controller = new AbortController();
     const foreground = new ForegroundPrograms(() => controller.abort());
-    let out = '';
+    const out = { stdout: '', stderr: '' };
     let sent = false;
-    const read = (chunk: string) => {
-      out += chunk;
-      if (sent || !out.includes(at)) return;
+    const read = (chunk: string, stream: keyof typeof out) => {
+      out[stream] += chunk;
+      if (sent || !out[stream].includes(at)) return;
       sent = true;
-      foreground.send(signal);
+      send(() => foreground.send(signal));
     };
     const start = (name: string) => (path: string, argv: readonly string[], ctx: CommandContext) =>
       new Promise<ProcessExit>((resolve) => {
@@ -317,7 +384,7 @@ async function outcome(row: Row, live: boolean): Promise<string> {
       onChunk: read,
     });
     await shell.dispose();
-    return `${out}\n[${exitCode}]`;
+    return { ...out, end: `${exitCode}` };
   };
 
   for (const [name, exit] of Object.entries(PROGRAMS)) put(join(dir, `${name}.cjs`), program(exit));
@@ -337,22 +404,22 @@ async function outcome(row: Row, live: boolean): Promise<string> {
   if (row.hook) put(join(dir, '.git/hooks', row.hook[0]), row.hook[1], 0o755);
   const out =
     row.host === 'term' && !live ? await term(row.line) : await run(row.line, true, row.pid);
-  const status = /st=(\d+)/.exec(out)?.[1];
-  const end = /\[([^\]]+)\]$/.exec(out)![1]!;
-  const died = { SIGINT: '130', SIGTERM: '143' }[end] ?? end;
+  const died = { SIGINT: '130', SIGTERM: '143' }[out.end] ?? out.end;
   const left =
     row.hook?.[0] === 'pre-push'
       ? spawnSync('git', ['rev-parse', '-q', '--verify', 'refs/heads/main'], { cwd: remote })
           .status === 0
         ? 'pushed'
         : 'not pushed'
-      : `log: ${(await run('git log -1 --format=%s')).split('\n')[0]}`;
-  return [
-    status === undefined ? `line ${died}` : `st=${status}`,
+      : `log: ${(await run('git log -1 --format=%s')).stdout.trim()}`;
+  const said = (text: string) => text.replaceAll(dir, '<dir>').split('\n').filter(Boolean);
+  return {
+    line: died,
     left,
-    ...(/(^|\n)t\n/.test(out) ? ['trap ran'] : []),
-    `${out.split('UP').length - 1} started`,
-  ].join(', ');
+    stdout: said(out.stdout),
+    stderr: said(out.stderr),
+    locks: said((await run('ls -A .git')).stdout).filter((name) => name.endsWith('.lock')),
+  };
 }
 
 describe('a command of the shell dies of its foreground signal', () => {
@@ -361,7 +428,7 @@ describe('a command of the shell dies of its foreground signal', () => {
     const skip =
       (push && !gitHttpBackendAvailable()) || (row.line.includes('timeout') && !GNU_TIMEOUT);
     it.skipIf(skip)(name, async () => {
-      expect(await outcome(row, false)).toBe(await outcome(row, true));
+      expect(await outcome(row, false)).toEqual(await outcome(row, true));
     });
   }
 });
