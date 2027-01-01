@@ -1,0 +1,29 @@
+## 1. tracked package-lock.json / package.json of this repository (rifty fixtures, not user projects)
+package-lock.json 190; with sass-embedded in the tree 1 ["tests/registry-locks/bu-sass-embedded/package-lock.json"]
+package.json 219; with overrides 6 ["docs/backlog/playground/reference/rolldown-wasi-node-oracle/proj/package.json","tests/registry-locks/bu-coverage-v8/package.json","tests/registry-locks/bu-esbuild-network/package.json","tests/registry-locks/bu-vite8/package.json","tests/registry-locks/e2e-vitest-4.1.11/package.json","tests/registry-locks/e2e-vitest-ceilings/package.json"]
+overrides naming sass / sass-embedded at any depth 0
+alias npm:sass-embedded@ in overrides 0; in dependencies 0
+
+## 2. GitHub code search (read-only), total_count
+"sass-embedded" filename:package.json => 34368
+"sass-embedded" "overrides" filename:package.json => 2008
+"npm:sass-embedded" filename:package.json => 69
+
+## 2. "sass-embedded" "overrides" filename:package.json: first 3 pages of 100 in best-match order (NOT a random sample)
+results 300; distinct blobs 292; parsed 292; with npm overrides 259
+overrides naming sass / sass-embedded at any depth 9; of them with sass-embedded in the manifest's dependencies 5
+F1 nested sass under sass-embedded 0
+F2 top-level sass, sass-embedded in dependencies 3; of them the alias npm:sass-embedded@ 2
+alias npm:sass-embedded@ in overrides 2; in dependencies 1
+
+manifests whose overrides name sass / sass-embedded, or with the alias:
+  Belphemur/SoundSwitch/website/package.json: sass-embedded in deps true; rules sass-embedded: "$sass-embedded"
+  opensubsonic/opensubsonic.github.io/package.json: sass-embedded in deps true; rules sass: "npm:sass-embedded@1.106.1"
+  analogjs/analog/package.json: sass-embedded in deps true; rules sass-embedded: "$sass-embedded", sass: "$sass"
+  Interlisp/Interlisp.github.io/package.json: sass-embedded in deps true; rules sass: "npm:sass-embedded@1.105.0"
+  Wai-Technologies/raaghu-react/package.json: sass-embedded in deps false; rules sass-embedded: "npm:sass@^1.89.2"
+  qownnotes/web-companion/package.json: sass-embedded in deps false; rules sass-embedded: "npm:sass@1.102.0"
+  jenkinsci/pipeline-graph-view-plugin/package.json: sass-embedded in deps true; rules vite > sass-embedded: "$sass-embedded"
+  Sykiprog/spolocna-kasa/package.json: sass-embedded in deps false; rules sass-embedded: "1.97.3"
+  redis/RedisInsight/package.json: sass-embedded in deps false; rules -; alias in dependencies
+  sensawell/grip-stickers-app/package.json: sass-embedded in deps false; rules sass-embedded: "npm:sass@1.100.0"

@@ -1,0 +1,776 @@
+{
+  "recorded": {
+    "bash": "GNU bash, version 5.3.9(1)-release (x86_64-pc-linux-gnu)",
+    "git": "git version 2.53.0",
+    "find": "find (GNU findutils) 4.9.0",
+    "grep": "grep (GNU grep) 3.11",
+    "which": "debianutils 5.17build1",
+    "basename": "basename (GNU coreutils) 9.4",
+    "cat": "cat (GNU coreutils) 9.4",
+    "cp": "cp (GNU coreutils) 9.4",
+    "dirname": "dirname (GNU coreutils) 9.4",
+    "env": "env (GNU coreutils) 9.4",
+    "head": "head (GNU coreutils) 9.4",
+    "ln": "ln (GNU coreutils) 9.4",
+    "ls": "ls (GNU coreutils) 9.4",
+    "mkdir": "mkdir (GNU coreutils) 9.4",
+    "mv": "mv (GNU coreutils) 9.4",
+    "realpath": "realpath (GNU coreutils) 9.4",
+    "rm": "rm (GNU coreutils) 9.4",
+    "tail": "tail (GNU coreutils) 9.4",
+    "touch": "touch (GNU coreutils) 9.4",
+    "wc": "wc (GNU coreutils) 9.4"
+  },
+  "rows": {
+    "\"\"": {
+      "exit": 127,
+      "stdout": "",
+      "stderr": ": command not found\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "\"\" x": {
+      "exit": 127,
+      "stdout": "",
+      "stderr": ": command not found\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "< \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": ": No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "> \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": ": No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    ">> \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": ": No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "X=1 > \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": ": No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "basename \"\"": {
+      "exit": 0,
+      "stdout": "\n",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "basename -a \"\" f": {
+      "exit": 0,
+      "stdout": "\nf\n",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cat \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cat: '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cat < \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": ": No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cat f \"\"": {
+      "exit": 1,
+      "stdout": "f",
+      "stderr": "cat: '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cd \"\" && pwd": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cd: null directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cd \"\" && rm -rf *": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cd: null directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cp \"\" f d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat '': No such file or directory\n",
+      "tree": "d/ d/f=\"f\" d/g=\"g\" f=\"f\" l@f"
+    },
+    "cp \"\" x": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cp -r \"\" x": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot stat '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cp -r . \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: '.' and '' are the same file\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cp -r . .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: '.' and './.' are the same file\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cp -r d \"\"": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" g=\"g\" l@f"
+    },
+    "cp -r l \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot overwrite directory '' with non-directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cp -rn d \"\"": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" g=\"g\" l@f"
+    },
+    "cp -rn l \"\"": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cp -rnv l \"\"": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cp -rp d \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: preserving permissions for '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" g=\"g\" l@f"
+    },
+    "cp -rv d \"\"": {
+      "exit": 0,
+      "stdout": "'d/g' -> 'g'\n",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" g=\"g\" l@f"
+    },
+    "cp f \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot create regular file '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cp f d \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: target '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "dirname \"\"": {
+      "exit": 0,
+      "stdout": ".\n",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "echo x > \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": ": No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "echo x >> \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": ": No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "env \"\"": {
+      "exit": 127,
+      "stdout": "",
+      "stderr": "env: '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "find \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "find: '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "find \"\" -name f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "find: '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "find \"\" d": {
+      "exit": 1,
+      "stdout": "d\nd/g\n",
+      "stderr": "find: '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git add \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git apply \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "error: can't open patch '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git checkout \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git checkout -- \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git checkout -b x \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git checkout -b x -- \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git clone https://example.com/repo.git \"\"": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: could not create work tree dir '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git diff \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: ambiguous argument '': unknown revision or path not in the working tree.\nUse '--' to separate paths from revisions, like this:\n'git <command> [<revision>...] -- [<file>...]'\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git diff -- \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git init \"\"": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: cannot mkdir : No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git init -- \"\"": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: cannot mkdir : No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git init --shared \"\"": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: cannot mkdir : No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git init --template \"\" repo": {
+      "exit": 0,
+      "stdout": "Reinitialized existing Git repository in /t/.git/\n",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git init -q \"\"": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: cannot mkdir : No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git log \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: ambiguous argument '': unknown revision or path not in the working tree.\nUse '--' to separate paths from revisions, like this:\n'git <command> [<revision>...] -- [<file>...]'\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git log -- \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git mv \"\" x repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: bad source, source=, destination=x\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git mv d/g \"\" repo": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d/ f=\"f\" g=\"g\" l@f"
+    },
+    "git mv f \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: can not move directory into itself, source=f, destination=f\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git reset \"\" f repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: ambiguous argument '': unknown revision or path not in the working tree.\nUse '--' to separate paths from revisions, like this:\n'git <command> [<revision>...] -- [<file>...]'\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git reset \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: ambiguous argument '': unknown revision or path not in the working tree.\nUse '--' to separate paths from revisions, like this:\n'git <command> [<revision>...] -- [<file>...]'\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git reset -- \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git reset --hard \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: ambiguous argument '': unknown revision or path not in the working tree.\nUse '--' to separate paths from revisions, like this:\n'git <command> [<revision>...] -- [<file>...]'\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git reset --hard HEAD \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git reset --mixed \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: ambiguous argument '': unknown revision or path not in the working tree.\nUse '--' to separate paths from revisions, like this:\n'git <command> [<revision>...] -- [<file>...]'\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git reset --soft \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: ambiguous argument '': unknown revision or path not in the working tree.\nUse '--' to separate paths from revisions, like this:\n'git <command> [<revision>...] -- [<file>...]'\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git reset HEAD \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git reset f \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git restore \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git rm \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git rm -r --cached \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git rm -rf \"\" f repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git rm -rf \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git rm -rf \"$UNSET\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git rm -rf -- \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "git status \"\" repo": {
+      "exit": 128,
+      "stdout": "",
+      "stderr": "fatal: empty string is not a valid pathspec. please use . instead if you meant to match all paths\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "grep -r x \"\"": {
+      "exit": 2,
+      "stdout": "",
+      "stderr": "grep: : No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "grep f f \"\"": {
+      "exit": 2,
+      "stdout": "f:f\n",
+      "stderr": "grep: : No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "grep x \"\"": {
+      "exit": 2,
+      "stdout": "",
+      "stderr": "grep: : No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "head \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "head: cannot open '' for reading: No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "ls \"\"": {
+      "exit": 2,
+      "stdout": "",
+      "stderr": "ls: cannot access '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "ls \"\" d": {
+      "exit": 2,
+      "stdout": "d:\ng\n",
+      "stderr": "ls: cannot access '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "ls -a \"\"": {
+      "exit": 2,
+      "stdout": "",
+      "stderr": "ls: cannot access '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "ls -l \"\"": {
+      "exit": 2,
+      "stdout": "",
+      "stderr": "ls: cannot access '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "ls nope": {
+      "exit": 2,
+      "stdout": "",
+      "stderr": "ls: cannot access 'nope': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "ls nope d": {
+      "exit": 2,
+      "stdout": "d:\ng\n",
+      "stderr": "ls: cannot access 'nope': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "mkdir \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mkdir: cannot create directory '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "mkdir \"\" n": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mkdir: cannot create directory '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f n/"
+    },
+    "mkdir -p \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mkdir: cannot create directory '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "mv \"\" f d": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot stat '': No such file or directory\n",
+      "tree": "d/ d/f=\"f\" d/g=\"g\" l@f"
+    },
+    "mv \"\" x": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot stat '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "mv -n d \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: not replacing ''\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "mv -n f \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: not replacing ''\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "mv -n l \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: not replacing ''\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "mv . ../x": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move '.' to '../x': Device or resource busy\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "mv . x": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move '.' to 'x': Device or resource busy\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "mv .. x": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move '..' to 'x': Device or resource busy\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "mv d \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'd' to '': Device or resource busy\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "mv d/. x": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'd/.' to 'x': Device or resource busy\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "mv f \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot overwrite directory '' with non-directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "mv f d \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: target '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "mv l \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot overwrite directory '' with non-directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "realpath \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "realpath: '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "realpath f \"\"": {
+      "exit": 1,
+      "stdout": "/t/f\n",
+      "stderr": "realpath: '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "rm \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "rm: cannot remove '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "rm \"\" .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "rm: cannot remove '': No such file or directory\nrm: cannot remove '.': Is a directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "rm \"\" f": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "rm: cannot remove '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" l@f"
+    },
+    "rm -f \"\"": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "rm -r \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "rm: cannot remove '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "rm -r d d/.": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "rm: cannot remove 'd/.': No such file or directory\n",
+      "tree": "f=\"f\" l@f"
+    },
+    "rm -rf \"\"": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "rm -rf \"\" .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "rm: refusing to remove '.' or '..' directory: skipping '.'\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "rm -rf \"\" d": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "f=\"f\" l@f"
+    },
+    "rm -rf \"\" d d/.": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "f=\"f\" l@f"
+    },
+    "rm -rf \"$A$B\"": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "rm -rf \"$UNSET\"": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "rm -rf -- \"\"": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "rm -rf .": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "rm: refusing to remove '.' or '..' directory: skipping '.'\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "rm -rf ..": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "rm: refusing to remove '.' or '..' directory: skipping '..'\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "rm -rf ./": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "rm: refusing to remove '.' or '..' directory: skipping './'\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "tail \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "tail: cannot open '' for reading: No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "tail -c 0 \"\"": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "tail -n 0 \"\"": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "tail -n 0 \"\" f": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "tail -n 0 nope": {
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "touch \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "touch: cannot touch '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "touch \"\" g": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "touch: cannot touch '': No such file or directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" g=\"\" l@f"
+    },
+    "wc \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "wc: invalid zero-length file name\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "wc -l \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "wc: invalid zero-length file name\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "wc f \"\"": {
+      "exit": 1,
+      "stdout": "0 1 1 f\n0 1 1 total\n",
+      "stderr": "wc: invalid zero-length file name\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "which \"\"": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    }
+  }
+}

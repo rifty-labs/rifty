@@ -94,7 +94,10 @@ export function createInstallClaimFs(raw: FsSync): {
       raw.utimes(guardedPath(path), atime, mtime);
     },
     copyFileSync(source, target) {
-      raw.copyFileSync(guardedPath(source), guardedPath(target));
+      const from = canonicalClaimGuardPath(source);
+      const to = canonicalClaimGuardPath(target);
+      guard.assertCopy(from, to);
+      raw.copyFileSync(from, to);
     },
     cpSync(source, target, options = {}) {
       const from = guardedPath(source);
