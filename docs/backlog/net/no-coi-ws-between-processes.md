@@ -21,7 +21,6 @@ measured with a server and its client in one program:
 
 `openProgramNet().end()` does not see, so the Worker goes on with them (review of #1475):
 
-- an upgrade to an external host: its socket has no `LoopHandle`, and `unref()` on it does nothing.
 - a request answered in full whose body still arrives: its listeners run in the next program.
 - an `http.get` to a server of another realm that outlives the command (a child the page started): its
   answer, too (review of #1491; the command's own children die with it).

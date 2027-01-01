@@ -30,6 +30,16 @@ export function applyCopyEntry(fs: FsSync, entry: InstallClaimCopyEntry): void {
   }
 }
 
+/**
+ * The paths at which a mutation could forge a claim (ADR-0261 correction 2027-01-01). A copy forges
+ * only at its target: copied from a claim, the bytes are an ordinary file, as any a program writes
+ * there; a copy onto a claim path is refused. Every other two-path mutation (rename) at both ends.
+ */
+export function claimIngressPaths(intent: VfsMutationIntent): readonly string[] {
+  if ('path' in intent) return [intent.path];
+  return intent.kind === 'copy' ? [intent.targetPath] : [intent.sourcePath, intent.targetPath];
+}
+
 export function reservedInstallClaimError(path: string): VfsError {
   return new VfsError('EPERM', path, `EPERM: reserved install-stamp authority claim path: ${path}`);
 }
@@ -81,6 +91,12 @@ export class InstallClaimGuard {
   assertWrites(paths: readonly string[]): void {
     this.assertPaths(paths);
     this.assertAdmitted(paths);
+  }
+
+  /** `copyFile(source, target)`: claim ingress as {@link claimIngressPaths}; both ends admitted. */
+  assertCopy(sourcePath: string, targetPath: string): void {
+    this.assertPaths(claimIngressPaths({ kind: 'copy', sourcePath, targetPath }));
+    this.assertAdmitted([sourcePath, targetPath]);
   }
 
   /** Enough for a chmod: permission bits forge no claim. */
