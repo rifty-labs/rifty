@@ -1,4 +1,5 @@
 /** Downloads the packages of a tree and settles which of them reach the disk. */
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import {
   isThreadedPackage,
   threadsRefused,
@@ -172,27 +173,34 @@ export function aliasOf(spec: string): readonly [string, string] | undefined {
 const platformOf = ({ package: pkg }: ArboristNode) =>
   pkg as { readonly cpu?: string[]; readonly os?: string[] };
 
-/** Why the tree is without what `edge` asks for: its own error, or that of a package it needs. None
- * when it is there, or is left out anyway: it, or one it needs, does not fit here or has no such
- * version. */
+/** Why the tree is without what `edge` asks for: its own error, or that of a package it needs. The
+ * key only where npm with it would go on, as far as rifty can see. None when it is there, or it or
+ * one it needs does not fit here. */
 export function omissionOf(edge: ArboristEdge, { dropped, unread, npm }: Omissions): unknown {
-  const errorOf = ({ name, spec, to }: ArboristEdge) =>
-    to?.version ? dropped.get(to) : unread.get(aliasOf(spec)?.[0] ?? name);
-  let error = errorOf(edge);
-  if (!edge.to?.version || !edge.to.inert) return error;
-  const needed = new Set([edge.to]); // grows as it is walked
+  // In a tree read back from a lock, an edge without its package leads to another version of it.
+  const unreadOf = ({ name, spec, to, valid }: ArboristEdge) =>
+    to?.version && valid ? undefined : unread.get(aliasOf(spec)?.[0] ?? name);
+  const { to } = edge;
+  let error = (to && dropped.get(to)) ?? unreadOf(edge);
+  if (!to?.version || !to.inert) return error;
+  const needed = new Set([to]); // grows as it is walked
   for (const node of needed) {
-    if (!npm.fits(node)) return undefined;
+    // A native package it needs is refused by rifty alone.
+    if (!npm.fits(node) && (node === to || nativeSupported(platformOf(node)))) return undefined;
     for (const need of node.edgesOut.values()) {
       if (need.type !== 'prod' && need.type !== 'peer') continue;
-      const own = errorOf(need);
-      if (own === undefined && need.to && !need.to.version) return undefined;
-      error ??= own;
+      const own = unreadOf(need);
+      if (own !== undefined && !isOfRiftyAlone(own)) return own;
+      if (!(error instanceof KeyNotSentError)) error = own ?? error;
       if (need.to?.version && need.to.inert) needed.add(need.to);
     }
   }
   return error;
 }
+
+/** npm with the key has the manifest. */
+const isOfRiftyAlone = (error: unknown) =>
+  error instanceof KeyNotSentError || error instanceof NotImplementedError;
 
 /** The install passes: what needs no rolldown runs (`rolldown-wasm-shared-memory-ceiling`). */
 export function warnThreaded(

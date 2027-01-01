@@ -1,6 +1,13 @@
 /** A package the registry proxy cannot have without the key of `.npmrc`: npm 11.21.3 installs it. */
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { type Files, type NpmBesideRifty, npmBesideRifty } from './fixtures/npm-beside-rifty.ts';
+import {
+  type Files,
+  type NpmBesideRifty,
+  npmBesideRifty,
+  tarballOf,
+} from './fixtures/npm-beside-rifty.ts';
 
 const TOKEN = 'npm_S3cretT0ken';
 const PASSWORD = Buffer.from(TOKEN).toString('base64');
@@ -10,46 +17,115 @@ const one = { '1.0.0': {} };
 const needs = { '1.0.0': { dependencies: { '@acme/s404': '1.0.0' } } };
 const on = (os: string[]) => ({ '1.0.0': { os, dependencies: { '@acme/s404': '1.0.0' } } });
 const win = on(['win32']);
-/** npm with the key does not install them either: `@acme/s404` is not why they are left out. */
-const unfit: Record<string, object> = {
-  engines: { os: ['linux'], engines: { node: '<10' } },
-  'cpu-wasm': { cpu: ['wasm'] },
-  musl: { libc: ['musl'] },
-  'needs-win': { os: ['linux'], dependencies: { 'only-win': '1.0.0' } },
-  'needs-engines': { os: ['linux'], dependencies: { 'only-old': '1.0.0' } },
-  'needs-deep': { os: ['linux'], dependencies: { 'wants-win': '1.0.0' } },
-  'needs-no-version': { os: ['linux'], dependencies: { plain: '^99.0.0' } },
-  // npm's own check throws a TypeError of these.
-  'os-true': { os: true },
-  'cpu-number': { cpu: 123 },
+/**
+ * Each reason npm 11.21.3 has to go on without an optional package: Arborist's `#checkEngineAndPlatform`
+ * and `#pruneFailedOptional`, and what `reify` meets. `own`: in the package; `needs`: in one it needs.
+ * `unseen`: without the key rifty cannot tell, and names the key: docs/public/compat/package-tooling.md,
+ * "Registries and keys"; `alone`, where there is no closed package at all: any 404 may be the key's.
+ */
+interface Cause {
+  readonly own?: object;
+  readonly needs?: Readonly<Record<string, string>>;
+  readonly closed?: string;
+  readonly isLost?: true;
+  readonly unseen?: true | 'alone';
+  /** rifty does without it, npm does not: declared elsewhere. */
+  readonly isOfRiftyAlone?: true;
+}
+/** Its address is known once it is served. */
+const byUrl: Record<string, string> = {};
+const CAUSES: Readonly<Record<string, Cause>> = {
+  'the key only': {},
+  'its engines': { own: { engines: { node: '<10' } } },
+  'engines of one it needs': { needs: { 'x-engines': '1.0.0' } },
+  'engines further down': { needs: { 'x-to-engines': '1.0.0' } },
+  'its os': { own: { os: ['win32'] } },
+  'os of one it needs': { needs: { 'x-win': '1.0.0' } },
+  'os further down': { needs: { 'x-to-win': '1.0.0' } },
+  'its cpu': { own: { cpu: ['wasm'] } },
+  'cpu of one it needs': { needs: { 'x-wasm': '1.0.0' } },
+  'one it needs is native': { needs: { 'x-native': '1.0.0' }, isOfRiftyAlone: true },
+  'its libc': { own: { libc: ['musl'] } },
+  'libc of one it needs': { needs: { 'x-musl': '1.0.0' } },
+  'its malformed os': { own: { os: true } },
+  'its malformed cpu': { own: { cpu: 123 } },
+  'malformed os of one it needs': { needs: { 'x-malformed': '1.0.0' } },
+  'no such version': { needs: { plain: '^99.0.0' } },
+  'no such version further down': { needs: { 'x-to-none': '1.0.0' } },
+  'no such version of a peer': { own: { peerDependencies: { 'x-peered': '^99.0.0' } } },
+  'a manifest without a version': { needs: { 'x-unversioned': '1.0.0' } },
+  'no versions': { needs: { 'x-empty': '1.0.0' } },
+  'the registry fails': { needs: { 'x-500': '1.0.0' } },
+  'the registry fails first': { needs: { '@a/500': '1.0.0' } },
+  'an archive by its address': { needs: byUrl, isOfRiftyAlone: true },
+  'peers in conflict': { needs: { 'x-peer-1': '1.0.0', 'x-peer-2': '1.0.0' } },
+  'not in the registry': { needs: { 'x-absent': '1.0.0' }, unseen: 'alone' },
+  'its archive is lost': { isLost: true, unseen: 'alone' },
+  'the archive of one it needs is lost': { needs: { 'x-lost': '1.0.0' }, unseen: 'alone' },
+  'the archive of one it needs is broken': { needs: { 'x-broken': '1.0.0' }, unseen: true },
+  'the archive of one it needs fails': { needs: { 'x-archive-500': '1.0.0' }, unseen: true },
+  'its script fails': { own: { scripts: { install: 'exit 1' } }, unseen: true },
+  'the script of one it needs fails': { needs: { 'x-script': '1.0.0' }, unseen: true },
+  'the closed one is not for this platform': { closed: '@acme/win404', unseen: true },
 };
-const unfitNeedingKey = Object.fromEntries(
-  Object.entries(unfit).map(([name, manifest]) => {
-    const { dependencies } = manifest as { dependencies?: object };
-    return [
-      name,
-      { '1.0.0': { ...manifest, dependencies: { '@acme/s404': '1.0.0', ...dependencies } } },
-    ];
-  }),
-);
+const causes = Object.entries(CAUSES).map(([title, cause], index) => ({
+  ...{ title, cause, alone: `alone-${index}`, closed: `closed-${index}` },
+}));
+const causePackages = () =>
+  Object.fromEntries(
+    causes.flatMap(({ cause: { own, needs, closed: key = '@acme/s404' }, alone, closed }) => [
+      [alone, { '1.0.0': { os: ['linux'], ...own, dependencies: needs } }],
+      [closed, { '1.0.0': { os: ['linux'], ...own, dependencies: { ...needs, [key]: '1.0.0' } } }],
+    ]),
+  );
+const needed = {
+  'x-engines': { '1.0.0': { engines: { node: '<10' } } },
+  'x-to-engines': { '1.0.0': { dependencies: { 'x-engines': '1.0.0' } } },
+  'x-win': { '1.0.0': { os: ['win32'] } },
+  'x-to-win': { '1.0.0': { dependencies: { 'x-win': '1.0.0' } } },
+  'x-wasm': { '1.0.0': { cpu: ['wasm'] } },
+  'x-native': { '1.0.0': { cpu: [process.arch] } },
+  'x-musl': { '1.0.0': { libc: ['musl'] } },
+  'x-malformed': { '1.0.0': { os: true } },
+  'x-to-none': { '1.0.0': { dependencies: { plain: '^99.0.0' } } },
+  'x-empty': {},
+  'x-bundles': {
+    '1.0.0': {
+      dependencies: { inside: '1.0.0' },
+      bundleDependencies: ['inside'],
+      bundled: { inside: { version: '1.0.0' } },
+    },
+  },
+  'x-unversioned': { '1.0.0': { version: undefined } },
+  ...{ 'x-500': one, '@a/500': one, 'x-lost': one, 'x-broken': one, 'x-archive-500': one },
+  'x-peered': { '1.0.0': {}, '2.0.0': {} },
+  'x-peer-1': { '1.0.0': { peerDependencies: { 'x-peered': '1.0.0' } } },
+  'x-peer-2': { '1.0.0': { peerDependencies: { 'x-peered': '2.0.0' } } },
+  'x-script': { '1.0.0': { scripts: { install: 'exit 1' } } },
+  '@acme/win404': { '1.0.0': { os: ['win32'] } },
+};
 const wants = { '1.0.0': { optionalDependencies: { '@acme/s404': '1.0.0' } } };
 const wantsPlain = { '1.0.0': { optionalDependencies: { plain: '2.0.0' } } };
 const needsKey: Record<string, number> = {
   'plain/-/2.0.0.tgz': 404,
   ...{ '@acme/s401': 401, '@acme/s403': 403, '@acme/s404': 404, '@acme/s500': 500 },
   '@acme/archive/-/1.0.0.tgz': 404,
+  ...{ '@acme/win404': 404, 'x-500': 500, '@a/500': 500, 'x-archive-500/-/1.0.0.tgz': 500 },
 };
 let beside: NpmBesideRifty;
+const elsewhere = createServer(async (_request, response) =>
+  response.end(await tarballOf({ name: 'by-url', version: '1.0.0' })),
+);
 beforeAll(async () => {
+  await new Promise<void>((resolve) => elsewhere.listen(0, '127.0.0.1', resolve));
+  byUrl['by-url'] = `http://127.0.0.1:${(elsewhere.address() as AddressInfo).port}/by-url.tgz`;
   beside = await npmBesideRifty(
     {
       ...{ plain: { '2.0.0': {}, ...one }, win, 'wants-plain': wantsPlain },
       ...{ linux: on(['linux']), 'not-win': on(['!win32']) },
-      ...unfitNeedingKey,
+      ...needed,
+      ...causePackages(),
       'win-archive': { '1.0.0': { os: ['win32'], dependencies: { '@acme/archive': '1.0.0' } } },
-      'only-win': { '1.0.0': { os: ['win32'] } },
-      'only-old': { '1.0.0': { engines: { node: '<10' } } },
-      'wants-win': { '1.0.0': { dependencies: { 'only-win': '1.0.0' } } },
       ...{ '@acme/s401': one, '@acme/s403': one, '@acme/s404': one },
       ...{
         '@acme/archive': one,
@@ -60,11 +136,22 @@ beforeAll(async () => {
         'wants-too': wants,
       },
     },
-    {},
+    {
+      'x-lost@1.0.0': null,
+      'x-broken@1.0.0': new TextEncoder().encode('no archive'),
+      ...Object.fromEntries(
+        causes.flatMap(({ cause: { isLost }, alone, closed }) =>
+          isLost ? [alone, closed].map((name) => [`${name}@1.0.0`, null]) : [],
+        ),
+      ),
+    },
     needsKey,
   );
 });
-afterAll(() => beside?.close());
+afterAll(async () => {
+  elsewhere.close();
+  await beside?.close();
+});
 
 const KEY = `_authToken=${TOKEN}`;
 /** npm asks the fixture by its address; for rifty that is the connected registry, npm's own. */
@@ -228,15 +315,58 @@ it('says nothing of what a package of another platform needs', async () => {
     expect(await run(files, line)).toMatchObject({ code: 0, output: '' });
 });
 
-it.each(['win', ...Object.keys(unfit)])('left out without a word, as npm: %s', async (name) => {
-  const files = project({ [name]: '1.0.0' }, KEY);
-  for (const line of ['npm install', `npm install ${name}`])
-    for (const run of [beside.npm, ...rifty.map((tier) => beside.riftyOn(tier))]) {
-      const { code, output, installed } = await run(files, `${line} ${ERRORS_ONLY}`);
-      expect({ code, output }).toEqual({ code: 0, output: '' });
-      expect(installed).toHaveProperty(['node_modules/plain/package.json']);
-      expect(installed).not.toHaveProperty([`node_modules/${name}/package.json`]);
+const NAMES_KEY = /the key of npm's settings for/;
+it.each(causes)('left out, the key named only where npm with it goes on: $title', async (row) => {
+  const { unseen, isOfRiftyAlone } = row.cause;
+  for (const name of [row.alone, row.closed])
+    for (const line of ['npm install', `npm install ${name}`]) {
+      const isClosed = name === row.closed;
+      const at = `node_modules/${name}/package.json`;
+      const files = project({ [name]: '1.0.0' }, KEY);
+      const [npm, keyless] = await Promise.all(
+        [files, project({ [name]: '1.0.0' })].map((of) => beside.npm(of, `${line} 2>&1`)),
+      );
+      expect([npm!.code, keyless!.code]).toEqual([0, 0]);
+      expect(at in keyless!.installed).toBe(!isClosed && at in npm!.installed);
+      // What npm with the key has, or what nobody can tell without it.
+      const isNamed = isClosed ? at in npm!.installed || unseen !== undefined : unseen === 'alone';
+      if (isClosed && unseen) expect(npm!.installed).not.toHaveProperty([at]);
+      for (const tier of rifty) {
+        const { code, output, installed } = await beside.riftyOn(tier)(files, `${line} 2>&1`);
+        expect({ line, code, isNamed: NAMES_KEY.test(output) }).toEqual({
+          ...{ line, isNamed },
+          code: isNamed && line !== 'npm install' ? 1 : 0,
+        });
+        expect(at in installed).toBe(!isClosed && !isOfRiftyAlone && at in npm!.installed);
+      }
     }
+});
+
+it.each(['no such version', 'os of one it needs', 'the key only'])(
+  'the same beside a package that bundles: %s',
+  async (title) => {
+    const { closed } = causes.find((cause) => cause.title === title)!;
+    const files = project({ [closed]: '1.0.0' }, KEY, { 'x-bundles': '1.0.0' });
+    const line = `npm install ${closed} 2>&1`;
+    const npm = await beside.npm(files, line);
+    expect(npm.code).toBe(0);
+    const isNamed = `node_modules/${closed}/package.json` in npm.installed;
+    expect(isNamed).toBe(title === 'the key only');
+    for (const tier of rifty) {
+      const { code, output } = await beside.riftyOn(tier)(files, line);
+      expect({ code, isNamed: NAMES_KEY.test(output) }).toEqual({ code: isNamed ? 1 : 0, isNamed });
+    }
+  },
+);
+
+it('says nothing at all of one of another platform asked for by its name, as npm', async () => {
+  const files = project({ win: '1.0.0' }, KEY);
+  const line = `npm install win ${ERRORS_ONLY}`;
+  for (const run of [beside.npm, ...rifty.map((tier) => beside.riftyOn(tier))]) {
+    const { code, output, installed } = await run(files, line);
+    expect({ code, output }).toEqual({ code: 0, output: '' });
+    expect(installed).not.toHaveProperty(['node_modules/win/package.json']);
+  }
 });
 
 it('one of another platform is not refused for an archive it shares', async () => {

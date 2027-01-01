@@ -26,6 +26,8 @@ export interface NpmHost {
   canStay(at: string, name: unknown, version: string): boolean;
   /** `wanted` is the version, range or tag asked for. */
   packument(name: string, wanted: string): Promise<Packument>;
+  /** Of a package asked for by this name there is no manifest: the registry's error, npm's or ours. */
+  onUnread?(name: string, error: unknown): void;
   /** Arborist has picked this one; it asks for its dependencies one after another. */
   onManifest?(manifest: Readonly<Record<string, unknown>>): void;
   /** npm's own warnings: `npm warn <heading> <text>`. */
@@ -98,7 +100,11 @@ export function createNpm(host: NpmHost): Npm {
   // TODO(backlog: npm-client/foreign-lockfiles)
   for (const name of ['npm-shrinkwrap.json', 'yarn.lock']) overlay.set(joinPath(cwd, name), null);
   const omitted = new Map<string, readonly string[]>();
-  const manifestOf = (request: NpaSpec) => registryManifest(npm, host, request);
+  const manifestOf = (request: NpaSpec) =>
+    registryManifest(npm, host, request).catch((error) => {
+      host.onUnread?.((request.subSpec ?? request).name ?? '', error);
+      throw error;
+    });
   const trimmed = async (request: NpaSpec): Promise<NpmManifest> => {
     const manifest = await manifestOf(request);
     const names = omitted.get(manifest._id as string);
@@ -355,6 +361,11 @@ async function registryManifest(
     npmVersion: NPM_VERSION,
   });
   const manifest = await normalized(npm, picked);
+  // Arborist's own check, here for `onUnread`.
+  if (!manifest.version)
+    throw Object.assign(new Error(`incomplete manifest for ${spec.name}, missing version`), {
+      code: 'EINCOMPLETEMANIFEST',
+    });
   const dist = manifest.dist as { tarball?: string } | undefined;
   return {
     ...manifest,
