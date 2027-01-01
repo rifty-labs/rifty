@@ -18,7 +18,7 @@ optionalDependencies, its command deleted | resolves, post absent, what its scri
 dependencies, its command there | rejects: Not implemented: npm-client.lifecycle.install, post there, what its script made there, warnings 0
 dependencies, its command deleted | rejects: Not implemented: npm-client.lifecycle.install, post there, what its script made there, warnings 0
 
-# probe.spec.ts
+# probe.spec.ts, without `output`
 {
   "zz-scripted@1.0.0, optionalDependencies": {
     "installed": {
@@ -106,6 +106,43 @@ sharp@0.34.4 | after npm install: there | opened again: absent, healthy, said 0,
 sharp@0.34.5 | after npm install: there | opened again: absent, healthy, said 0, console lines with its name, skipped platform packages aside: 0
 unix-dgram@2.0.7 | after npm install: absent | opened again: absent, healthy, said 0, console lines with its name, skipped platform packages aside: 0
 there, then gone: 15 of 26
+
+# works.spec.ts with PACKAGES: the 15 above that were there, then gone
+@parcel/watcher@2.5.1 | npm install: exit 0, there | node works.cjs: exit 0, WORKS create a.txt
+@parcel/watcher@2.5.6 | npm install: exit 0, there | node works.cjs: exit 0, WORKS create a.txt
+@parcel/watcher@2.6.0 | npm install: exit 0, there | node works.cjs: exit 0, WORKS create a.txt
+core-js@3.51.0 | npm install: exit 0, there | node works.cjs: exit 0, WORKS polyfills applied: at, groupBy
+protobufjs@6.11.3 | npm install: exit 0, there | node works.cjs: exit 0, WORKS 12 bytes there and back
+protobufjs@6.11.4 | npm install: exit 0, there | node works.cjs: exit 0, WORKS 12 bytes there and back
+protobufjs@7.2.4 | npm install: exit 0, there | node works.cjs: exit 0, WORKS 12 bytes there and back
+protobufjs@7.2.6 | npm install: exit 0, there | node works.cjs: exit 0, WORKS 12 bytes there and back
+protobufjs@7.4.0 | npm install: exit 0, there | node works.cjs: exit 0, WORKS 12 bytes there and back
+protobufjs@7.5.7 | npm install: exit 0, there | node works.cjs: exit 0, WORKS 12 bytes there and back
+protobufjs@7.6.2 | npm install: exit 0, there | node works.cjs: exit 0, WORKS 12 bytes there and back
+sharp@0.34.1 | npm install: exit 0, there | node works.cjs: exit 0, WORKS a png of 96 bytes
+sharp@0.34.3 | npm install: exit 0, there | node works.cjs: exit 0, WORKS a png of 96 bytes
+sharp@0.34.4 | npm install: exit 0, there | node works.cjs: exit 0, WORKS a png of 96 bytes
+sharp@0.34.5 | npm install: exit 0, there | node works.cjs: exit 0, WORKS a png of 96 bytes
+one call of each package works: 15 of 15
+
+# works-node.sh, the same PACKAGES
+Node v24.16.0
+core-js@3.51.0 | node works.cjs: exit 0, WORKS polyfills applied: at, groupBy
+@parcel/watcher@2.5.1 | node works.cjs: exit 0, WORKS create a.txt
+@parcel/watcher@2.5.6 | node works.cjs: exit 0, WORKS create a.txt
+@parcel/watcher@2.6.0 | node works.cjs: exit 0, WORKS create a.txt
+protobufjs@6.11.3 | node works.cjs: exit 0, WORKS 12 bytes there and back
+protobufjs@6.11.4 | node works.cjs: exit 0, WORKS 12 bytes there and back
+protobufjs@7.2.4 | node works.cjs: exit 0, WORKS 12 bytes there and back
+protobufjs@7.2.6 | node works.cjs: exit 0, WORKS 12 bytes there and back
+protobufjs@7.4.0 | node works.cjs: exit 0, WORKS 12 bytes there and back
+protobufjs@7.5.7 | node works.cjs: exit 0, WORKS 12 bytes there and back
+protobufjs@7.6.2 | node works.cjs: exit 0, WORKS 12 bytes there and back
+sharp@0.34.1 | node works.cjs: exit 0, WORKS a png of 96 bytes
+sharp@0.34.3 | node works.cjs: exit 0, WORKS a png of 96 bytes
+sharp@0.34.4 | node works.cjs: exit 0, WORKS a png of 96 bytes
+sharp@0.34.5 | node works.cjs: exit 0, WORKS a png of 96 bytes
+one call of each package works: 15 of 15
 
 # frequency.mts repo; AMONG: the packages above that were there, then gone
 optional: 4 of 192 lock files

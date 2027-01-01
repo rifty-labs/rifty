@@ -17,17 +17,18 @@ const json = (name: string, fields: object) =>
   JSON.stringify({ name, version: '1.0.0', ...fields });
 const script = (then = '') => ({ scripts: { postinstall: `echo ran >> "$INIT_CWD/ran"${then}` } });
 const encode = (text: string) => new TextEncoder().encode(text);
-const archive = await gzip(
-  concat(
-    ...Object.entries({ 'package.json': json('g', {}), 'binding.gyp': GYP }).flatMap(
-      ([file, text]) => [
-        buildHeader(`package/${file}`, encode(text).length),
-        padToBlock(encode(text)),
-      ],
+const archiveOf = (name: string) =>
+  gzip(
+    concat(
+      ...Object.entries({ 'package.json': json(name, {}), 'binding.gyp': GYP }).flatMap(
+        ([file, text]) => [
+          buildHeader(`package/${file}`, encode(text).length),
+          padToBlock(encode(text)),
+        ],
+      ),
+      TAR_TRAILER,
     ),
-    TAR_TRAILER,
-  ),
-);
+  );
 const one = (fields: object) => ({ '1.0.0': fields });
 const beside = await npmBesideRifty(
   {
@@ -36,10 +37,12 @@ const beside = await npmBesideRifty(
     post: one(script()),
     carrier: one({ optionalDependencies: { d: 'file:../../d' } }),
     'post-needs-d': one({ ...script(), dependencies: { d: 'file:../../d' } }),
-    // Its metadata says nothing of a script, neither `scripts` nor `gypfile`.
-    g: one({}),
+    // The same tarball twice. Metadata as the npm registry serves it for such a package, `npm view ref@1.3.5`:
+    g: one({ gypfile: true, scripts: { install: 'node-gyp rebuild' } }),
+    // and metadata that says nothing of a script, neither `scripts` nor `gypfile`.
+    'g-untold': one({}),
   },
-  { 'g@1.0.0': archive },
+  { 'g@1.0.0': await archiveOf('g'), 'g-untold@1.0.0': await archiveOf('g-untold') },
 );
 const heard: string[] = [];
 console.warn = (...args) => void heard.push(args.join(' '));
@@ -176,29 +179,33 @@ try {
     }
   }
   if (process.argv[2] === 'gyp')
-    for (const kind of ['directory', 'registry package'])
+    for (const [kind, name] of [
+      ['directory', 'g'],
+      ['registry package', 'g'],
+      ['registry package, its metadata without a script,', 'g-untold'],
+    ] as const)
       for (const field of ['dependencies', 'optionalDependencies']) {
         const own = { 'g/package.json': json('g', {}), 'g/binding.gyp': GYP };
         const isDirectory = kind === 'directory';
         const files: Files = {
-          'package.json': json('app', { [field]: { g: isDirectory ? 'file:g' : '1.0.0' } }),
+          'package.json': json('app', { [field]: { [name]: isDirectory ? 'file:g' : '1.0.0' } }),
           ...(isDirectory && own),
         };
         say(`## ${kind} with a binding.gyp and no scripts, in ${field}`);
         const npm = await beside.npm(files, 'npm install --foreground-scripts');
         const isBuilt = npm.output.includes('node-gyp rebuild');
-        say('npm', seen(npm, 'g'), isBuilt ? 'runs node-gyp rebuild' : 'runs nothing');
+        say('npm', seen(npm, name), isBuilt ? 'runs node-gyp rebuild' : 'runs nothing');
         heard.length = 0;
         const typed = await beside.riftyOn('coi')(files, 'npm install');
         const isTold = /native addon|left out/.test(`${typed.output}${heard.join('\n')}`);
-        say('rifty, terminal', seen(typed, 'g'), isTold ? 'says why' : 'says nothing');
+        say('rifty, terminal', seen(typed, name), isTold ? 'says why' : 'says nothing');
         const { vfs, run } = await projectOf(files);
         const { end, told } = await run();
         const is = async (path: string) =>
-          (await vfs.exists(`/project/node_modules/g${path}`)) ? 'there' : 'absent';
+          (await vfs.exists(`/project/node_modules/${name}${path}`)) ? 'there' : 'absent';
         say(
           'rifty, nobody runs scripts',
-          `${end}, g ${await is('/package.json')}, its build ${await is('/build')}, told ${told}`,
+          `${end}, ${name} ${await is('/package.json')}, its build ${await is('/build')}, told ${told}`,
         );
       }
 } finally {

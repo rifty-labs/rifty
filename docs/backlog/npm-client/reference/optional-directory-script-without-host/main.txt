@@ -78,11 +78,34 @@ rifty, nobody runs scripts | resolves, g there, its build absent, told []
 ## registry package with a binding.gyp and no scripts, in dependencies
 npm | exit 1, g absent, script runs 0 | runs node-gyp rebuild
 rifty, terminal | exit 127, g absent, script runs 0 | says why
-rifty, nobody runs scripts | resolves, g there, its build absent, told []
+rifty, nobody runs scripts | rejects: Not implemented: npm-client.lifecycle.install, g absent, its build absent, told []
 ## registry package with a binding.gyp and no scripts, in optionalDependencies
 npm | exit 0, g absent, script runs 0 | runs node-gyp rebuild
 rifty, terminal | exit 0, g absent, script runs 0 | says nothing
-rifty, nobody runs scripts | resolves, g there, its build absent, told []
+rifty, nobody runs scripts | resolves, g absent, its build absent, told ["optional g is left out: Not implemented: npm-client.lifecycle.install"]
+## registry package, its metadata without a script, with a binding.gyp and no scripts, in dependencies
+npm | exit 1, g-untold absent, script runs 0 | runs node-gyp rebuild
+rifty, terminal | exit 127, g-untold absent, script runs 0 | says why
+rifty, nobody runs scripts | resolves, g-untold there, its build absent, told []
+## registry package, its metadata without a script, with a binding.gyp and no scripts, in optionalDependencies
+npm | exit 0, g-untold absent, script runs 0 | runs node-gyp rebuild
+rifty, terminal | exit 0, g-untold absent, script runs 0 | says nothing
+rifty, nobody runs scripts | resolves, g-untold there, its build absent, told []
+
+# npm view <it> scripts.install gypfile --json: packages whose tarball has a binding.gyp, its package.json no install script
+heapdump@0.3.15 | scripts.install: node-gyp rebuild, gypfile: true
+hiredis@0.5.0 | scripts.install: node-gyp rebuild, gypfile: true
+iconv@3.0.1 | scripts.install: node-gyp rebuild, gypfile: true
+node-expat@2.4.1 | scripts.install: node-gyp rebuild, gypfile: true
+node-pty@1.0.0 | scripts.install: node-gyp rebuild, gypfile: true
+posix@4.2.0 | scripts.install: node-gyp rebuild, gypfile: true
+ref@1.3.5 | scripts.install: node-gyp rebuild, gypfile: true
+segfault-handler@1.3.0 | scripts.install: node-gyp rebuild, gypfile: true
+sleep@6.3.0 | scripts.install: node-gyp rebuild, gypfile: true
+time@0.12.0 | scripts.install: node-gyp rebuild, gypfile: true
+unix-dgram@2.0.7 | scripts.install: node-gyp rebuild, gypfile: true
+ursa@0.9.4 | scripts.install: node-gyp rebuild, gypfile: true
+weak@1.0.1 | scripts.install: node-gyp rebuild, gypfile: true
 
 # table.mts summary
 forms 297 {"steps":1485,"refused":1320,"of them, npm exit 0":1040,"installed":165}

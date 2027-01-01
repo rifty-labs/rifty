@@ -1,9 +1,9 @@
 ---
 area: npm-client
 status: draft
-title: A package with a `binding.gyp` and no scripts is installed without a word that nothing was built
+title: A `file:` directory with a `binding.gyp` and no scripts is installed without a word that nothing was built
 created: 2027-01-01
-why: npm runs `node-gyp rebuild` for it and reports the failure; rifty ends well, so the first sign is the package failing to load its addon
+why: npm runs `node-gyp rebuild` for it; rifty ends well, the build is not there and nothing says so
 sources: [docs/backlog/npm-client/reference/optional-directory-script-without-host/probe.mts, docs/backlog/npm-client/reference/optional-directory-script-without-host/main.txt, docs/public/compat/package-tooling.md, PR #2327]
 code: [packages/npm-client/src/install-scripts.ts, packages/npm-client/src/install-packages.ts]
 ---
@@ -18,11 +18,13 @@ S4. Found in the review of PR #2327. Run: `main` d6488c5f3f, Node v24.16.0, Linu
 |---|---|---|---|
 | a `file:` directory, required | runs `node-gyp rebuild`, exit 1 | exit 0, there, no word | resolves, there, no build, no word |
 | a `file:` directory, optional | runs it, exit 0, gone | exit 0, there, no word | the same |
-| of the registry, required | runs it, exit 1 | exit 127, says it builds a native addon | the same |
-| of the registry, optional | runs it, exit 0, gone | exit 0, gone | the same |
+| of the registry, required | runs it, exit 1 | exit 127, says it builds a native addon | rejects `npm-client.lifecycle.install` |
+| of the registry, optional | runs it, exit 0, gone | exit 0, gone | gone, a warning names it |
+| of a registry whose metadata says nothing of a script, required | runs it, exit 1 | exit 127, says it builds a native addon | resolves, there, no build, no word |
+| the same, optional | runs it, exit 0, gone | exit 0, gone | resolves, there, no build, no word |
 
-The registry rows hold for metadata that says nothing of a script, neither `scripts` nor `gypfile`. What the npm registry
-serves for such packages was not looked at.
+The npm registry serves `gypfile: true` and `scripts.install` `node-gyp rebuild` for such a package: 13 looked at, 13 so
+(`npm view` in `main.txt`). No registry with metadata that says nothing was looked for.
 
 Why: `linkedScripts` reads the `scripts` of a directory alone, where `scriptedPackages` looks for a `binding.gyp` in a
 tarball too. Where nobody runs scripts, `refusal()` goes by the metadata and does not look in the tarball.

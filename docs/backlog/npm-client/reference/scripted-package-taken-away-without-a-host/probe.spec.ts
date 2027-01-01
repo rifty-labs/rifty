@@ -2,7 +2,7 @@
 // `PROBE_OUT=<file> pnpm exec playwright test --config playwright.browser-unit.config.ts <it>`: a Workbench, its terminal
 // types `npm install` (the script runs), package.json gets a description, the project is closed and opened again.
 // `PACKAGES=sharp@0.34.3,... RIFTY_REGISTRY=live`: packages of the npm registry, as optional ones, in place of the probe's
-// own `zz-scripted`.
+// own `zz-scripted`; a line for each and how many were there, then gone, in `<PROBE_OUT>.txt`.
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
@@ -114,16 +114,25 @@ test('what an open leaves of a package whose script has run', async ({ page }) =
   const console: string[] = [];
   page.on('console', (message) => void console.push(message.text()));
   const out: Record<string, unknown> = {};
+  const lines: string[] = [];
+  let gone = 0;
   for (const [field, id] of asked) {
     console.length = 0;
     const at = id!.lastIndexOf('@');
     const name = id!.slice(0, at);
-    const row = await seen(page, field!, name, id!.slice(at + 1)).catch((error) => ({
-      error: String(error).slice(0, 400),
-    }));
+    const row = await seen(page, field!, name, id!.slice(at + 1));
     const named = console.filter((line) => line.includes(name));
     out[`${id}, ${field}`] = { ...row, console: named };
     writeFileSync(process.env.PROBE_OUT!, `${JSON.stringify(out, null, 2)}\n`);
+    const { installed, reopened } = row;
+    if (installed.isThere && !reopened.isThere) gone++;
+    const is = (isThere: boolean) => (isThere ? 'there' : 'absent');
+    const told = named.filter((line) => !line.includes('npm: skipped optional')).length;
+    lines.push(
+      `${id} | after npm install: ${is(installed.isThere)} | opened again: ${is(reopened.isThere)}, ${reopened.disposition}, said ${reopened.said.length}, console lines with its name, skipped platform packages aside: ${told}`,
+    );
+    const total = `there, then gone: ${gone} of ${lines.length}`;
+    writeFileSync(`${process.env.PROBE_OUT}.txt`, `${[...lines, total].join('\n')}\n`);
   }
   expect(Object.keys(out)).toHaveLength(asked.length);
 });
