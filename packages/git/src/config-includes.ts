@@ -22,6 +22,8 @@ interface Read {
   readonly gitdir: string;
   readonly dir: string;
   readonly load: (path: string) => Promise<string>;
+  /** Read at the first `onbranch:`, once. */
+  branch?: Promise<string | undefined>;
 }
 
 const MAX_DEPTH = 10;
@@ -80,6 +82,27 @@ async function inGitdir(read: Read, from: ConfigSource, given: string, fold: boo
   return logical !== real && matches(logical);
 }
 
+/**
+ * The branch HEAD names through symbolic refs, born or not (`refs_resolve_ref_unsafe`, at most 5);
+ * none where HEAD holds a commit.
+ */
+async function branchOf({ fs, gitdir }: Read): Promise<string | undefined> {
+  let ref = 'HEAD';
+  for (let links = 0; links <= 5; links++) {
+    const text = await fs.promises.readFile(joinPath(gitdir, ref), 'utf8').catch(absentOnProbe);
+    const to = /^ref:[ \t]*(\S+)\s*$/.exec(String(text || ''))?.[1];
+    if (to === undefined) return links && ref.startsWith('refs/heads/') ? ref.slice(11) : undefined;
+    ref = to;
+  }
+  return undefined;
+}
+
+async function onBranch(read: Read, pattern: string): Promise<boolean> {
+  read.branch ??= branchOf(read);
+  const name = await read.branch;
+  return name !== undefined && wildmatch(pattern.endsWith('/') ? `${pattern}**` : pattern, name);
+}
+
 async function holds(read: Read, from: ConfigSource, condition: string): Promise<boolean> {
   const [, kind, rest = ''] =
     /^(gitdir:|gitdir\/i:|onbranch:|hasconfig:remote\.\*\.url:)?(.*)$/s.exec(
@@ -87,6 +110,7 @@ async function holds(read: Read, from: ConfigSource, condition: string): Promise
     ) as RegExpExecArray;
   if (kind === 'gitdir:' || kind === 'gitdir/i:')
     return inGitdir(read, from, rest, kind !== 'gitdir:');
+  if (kind === 'onbranch:') return onBranch(read, rest);
   if (kind === undefined) return false; // git: an unknown condition is false.
   throw new NotImplementedError(`git.config.includeIf.${kind.slice(0, -1)}`, condition);
 }
@@ -140,7 +164,7 @@ export async function withIncludes(
   files: readonly ConfigSource[],
   load: (path: string) => Promise<string>,
 ): Promise<ConfigSource[]> {
-  const read = { fs, dir, gitdir, load };
+  const read: Read = { fs, dir, gitdir, load };
   const out: ConfigSource[] = [];
   for (const file of files) await walk(read, file, 0, out);
   return out;
