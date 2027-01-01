@@ -43,7 +43,10 @@ lanes on its head where you would otherwise replay a whole lane locally (verdict
 ## Enqueue
 
 The head is the clean-reviewed one plus, at most, the deletion; any other new head gets a new
-review. Its `CI gate` is green (none yet, or red → GitHub refuses).
+review. Its `CI gate` is green (none yet, or red → GitHub refuses). Retargeted to `main` with no
+push since the ready mark, it carries the old base's browser verdict and the candidate skips the
+browser lanes on it (`backlog/toolchain-build/queue-browser-fallback-drop`): before enqueue, a probe
+whose `CI probe gate` you read (the candidate does not) or a push.
 
 ```sh
 gh api graphql -f query='mutation($id:ID!,$sha:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$sha}){mergeQueueEntry{position}}}' \
