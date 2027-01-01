@@ -4,7 +4,9 @@ import { RUN_NODE } from '../child_process/node-command-line-program.ts';
 /**
  * A directory main whose package.json is broken: Node's `resolveMainPath` refuses it after the
  * `--require` modules, before the `--import` ones. What the path alone does not read (the found
- * file's own scope, `nested`), or a miss, its import reports after them.
+ * file's own scope, `nested`), or a miss, its import reports after them: what a preload wrote counts
+ * (`breaks`). A `package.json` that is a directory is none (`unread`). A replaced `Module.runMain` gets
+ * the main as written.
  */
 const listen =
   "console.log('preload ran'); process.on('uncaughtException', (e) => console.log('listener got', e.code));";
@@ -25,6 +27,16 @@ const runs = [
     ['--import', './listen.mjs', main],
     ['--import', './plain.mjs', main],
   ]),
+  ['--import', './listen.mjs', 'token'],
+  ['--import', './listen.mjs', 'unread'],
+  ['--import', './break.mjs', 'breaks'],
+  ...['bad', 'nested', 'good'].map((dir) => [
+    '-r',
+    './run-main.cjs',
+    '--import',
+    './quiet.mjs',
+    dir,
+  ]),
 ];
 
 export default {
@@ -38,11 +50,22 @@ export default {
       'project/exit.mjs': exit,
       'project/exit.cjs': exit,
       'project/plain.mjs': "console.log('preload ran');",
+      'project/quiet.mjs': 'export {};',
+      'project/break.mjs':
+        "import fs from 'node:fs'; fs.writeFileSync('breaks/sub/package.json', '{'); console.log('preload ran');",
+      'project/run-main.cjs':
+        "require('node:module').runMain = (main) => console.log('replaced', main);",
       'project/bad/package.json': '{',
       'project/bad/index.js': "console.log('index ran');",
       'project/nested/package.json': '{"main":"./sub/app.js"}',
       'project/nested/sub/package.json': '{',
       'project/nested/sub/app.js': "console.log('app ran');",
+      'project/token/package.json': '{"main":"./app.js","exports":{"a":tru}}',
+      'project/token/app.js': "console.log('app ran');",
+      'project/unread/package.json/file': '',
+      'project/breaks/package.json': '{"main":"./sub/app.js"}',
+      'project/breaks/sub/package.json': '{}',
+      'project/breaks/sub/app.js': "console.log('app ran');",
       'project/scope/package.json': '{',
       'project/scope/a.js': "console.log('file ran');",
       'project/nameless/package.json': '{"name":"nameless"}',
