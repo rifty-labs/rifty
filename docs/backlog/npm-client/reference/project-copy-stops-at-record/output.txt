@@ -1,73 +1,69 @@
-## HOST=coi, guard of main 9dfe8248
-# rifty, coi
-fs.cpSync → new directory: EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.cp → new directory: EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.promises.cp → new directory: EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-cp -r → new directory: exit 1; 313 of 314 entries; 297 of 297 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
-fs.cpSync → project without a record: EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.cp → project without a record: EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.promises.cp → project without a record: EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-cp -r → project without a record: exit 1; 313 of 314 entries; 297 of 297 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
-fs.cpSync → installed project: EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.cp → installed project: EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.promises.cp → installed project: EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-cp -r → installed project: exit 1; 313 of 314 entries; 297 of 297 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
+# rifty, coi, guard of main 9dfe8248
+fs.cpSync → new directory: target record no; EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.cp → new directory: target record no; EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.promises.cp → new directory: target record no; EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+cp -r → new directory: target record no; exit 1; 313 of 314 entries; 297 of 297 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
+fs.cpSync → project without a record: target record no; EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.cp → project without a record: target record no; EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.promises.cp → project without a record: target record no; EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+cp -r → project without a record: target record no; exit 1; 313 of 314 entries; 297 of 297 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
+fs.cpSync → installed project: target record yes; EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.cp → installed project: target record yes; EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.promises.cp → installed project: target record yes; EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+cp -r → installed project: target record yes; exit 1; 313 of 314 entries; 297 of 297 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
 
-## HOST=coi, guard of E08
-# rifty, coi
-fs.cpSync → new directory: EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.cp → new directory: EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.promises.cp → new directory: EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-cp -r → new directory: exit 1; 313 of 314 entries; 297 of 297 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
-fs.cpSync → project without a record: EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.cp → project without a record: EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.promises.cp → project without a record: EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-cp -r → project without a record: exit 1; 313 of 314 entries; 297 of 297 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
-fs.cpSync → installed project: EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.cp → installed project: EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.promises.cp → installed project: EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-cp -r → installed project: exit 1; 313 of 314 entries; 297 of 297 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
+# rifty, coi, guard of E08
+fs.cpSync → new directory: target record no; EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.cp → new directory: target record no; EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.promises.cp → new directory: target record no; EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+cp -r → new directory: target record no; exit 1; 313 of 314 entries; 297 of 297 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
+fs.cpSync → project without a record: target record no; EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.cp → project without a record: target record no; EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.promises.cp → project without a record: target record no; EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+cp -r → project without a record: target record no; exit 1; 313 of 314 entries; 297 of 297 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
+fs.cpSync → installed project: target record yes; EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.cp → installed project: target record yes; EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.promises.cp → installed project: target record yes; EPERM copyfile; 11 of 314 entries; 0 of 297 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+cp -r → installed project: target record yes; exit 1; 313 of 314 entries; 297 of 297 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
 
-## HOST=no-coi, guard of main 9dfe8248
-# rifty, no-coi
-fs.cpSync → new directory: EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.cp → new directory: EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.promises.cp → new directory: EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-cp -r → new directory: exit 1; 25 of 26 entries; 11 of 11 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
-fs.cpSync → project without a record: EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.cp → project without a record: EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.promises.cp → project without a record: EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-cp -r → project without a record: exit 1; 25 of 26 entries; 11 of 11 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
-fs.cpSync → installed project: EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.cp → installed project: EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.promises.cp → installed project: EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-cp -r → installed project: exit 1; 25 of 26 entries; 11 of 11 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
+# rifty, no-coi, guard of main 9dfe8248
+fs.cpSync → new directory: target record no; EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.cp → new directory: target record no; EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.promises.cp → new directory: target record no; EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+cp -r → new directory: target record no; exit 1; 25 of 26 entries; 11 of 11 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
+fs.cpSync → project without a record: target record no; EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.cp → project without a record: target record no; EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.promises.cp → project without a record: target record no; EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+cp -r → project without a record: target record no; exit 1; 25 of 26 entries; 11 of 11 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
+fs.cpSync → installed project: target record yes; EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.cp → installed project: target record yes; EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.promises.cp → installed project: target record yes; EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+cp -r → installed project: target record yes; exit 1; 25 of 26 entries; 11 of 11 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
 
-## HOST=no-coi, guard of E08
-# rifty, no-coi
-fs.cpSync → new directory: EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.cp → new directory: EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.promises.cp → new directory: EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-cp -r → new directory: exit 1; 25 of 26 entries; 11 of 11 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
-fs.cpSync → project without a record: EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.cp → project without a record: EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.promises.cp → project without a record: EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-cp -r → project without a record: exit 1; 25 of 26 entries; 11 of 11 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
-fs.cpSync → installed project: EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.cp → installed project: EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-fs.promises.cp → installed project: EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
-cp -r → installed project: exit 1; 25 of 26 entries; 11 of 11 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
+# rifty, no-coi, guard of E08
+fs.cpSync → new directory: target record no; EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.cp → new directory: target record no; EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.promises.cp → new directory: target record no; EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+cp -r → new directory: target record no; exit 1; 25 of 26 entries; 11 of 11 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
+fs.cpSync → project without a record: target record no; EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.cp → project without a record: target record no; EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.promises.cp → project without a record: target record no; EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+cp -r → project without a record: target record no; exit 1; 25 of 26 entries; 11 of 11 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
+fs.cpSync → installed project: target record yes; EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.cp → installed project: target record yes; EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+fs.promises.cp → installed project: target record yes; EPERM copyfile; 9 of 26 entries; 0 of 11 in packages; package.json no; src/main.js no; node_modules/.rifty-install-stamp.json no
+cp -r → installed project: target record yes; exit 1; 25 of 26 entries; 11 of 11 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json no
 
 # Node v24.16.0, cp (GNU coreutils) 9.4
-fs.cpSync → new directory: ok; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
-fs.cp → new directory: ok; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
-fs.promises.cp → new directory: ok; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
-cp -r → new directory: exit 0; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
-fs.cpSync → project without a record: ok; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
-fs.cp → project without a record: ok; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
-fs.promises.cp → project without a record: ok; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
-cp -r → project without a record: exit 0; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
-fs.cpSync → installed project: ok; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
-fs.cp → installed project: ok; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
-fs.promises.cp → installed project: ok; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
-cp -r → installed project: exit 0; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
+fs.cpSync → new directory: target record no; ok; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
+fs.cp → new directory: target record no; ok; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
+fs.promises.cp → new directory: target record no; ok; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
+cp -r → new directory: target record no; exit 0; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
+fs.cpSync → project without a record: target record no; ok; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
+fs.cp → project without a record: target record no; ok; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
+fs.promises.cp → project without a record: target record no; ok; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
+cp -r → project without a record: target record no; exit 0; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
+fs.cpSync → installed project: target record yes; ok; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
+fs.cp → installed project: target record yes; ok; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
+fs.promises.cp → installed project: target record yes; ok; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes
+cp -r → installed project: target record yes; exit 0; 12 of 12 entries; 2 of 2 in packages; package.json yes; src/main.js yes; node_modules/.rifty-install-stamp.json yes

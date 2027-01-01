@@ -24,6 +24,8 @@ const COPY = `
 const fs = require('fs');
 const path = require('path');
 const [, , way, source, target] = process.argv;
+if (way === 'look')
+  return console.log('LOOK target record ' + (fs.existsSync(path.join(source, '${RECORD}')) ? 'yes' : 'no'));
 const walk = (dir, prefix = '') => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
   entry.isDirectory()
     ? [prefix + entry.name + '/', ...walk(path.join(dir, entry.name), prefix + entry.name + '/')]
@@ -70,14 +72,17 @@ const cells = (project: string, base: string) =>
           ? `cp -r ${from} ${target}; node copy.cjs held ${project} ${target} "exit $?"`
           : `node copy.cjs ${way} ${project} ${target}`;
       const install = k === 2 ? `cd ${target} && npm install; cd ${project}; ` : '';
-      return { name: `${way} → ${kind}`, made, install, copy };
+      const look = `node copy.cjs look ${target}; `;
+      return { name: `${way} → ${kind}`, made, install, copy: look + copy };
     }),
   );
+/** What the target had before, then what the copy gave. */
 const line = (out: string) =>
   out
     .split('\n')
-    .find((text) => text.startsWith('COPY '))
-    ?.slice(5) ?? out;
+    .filter((text) => /^(LOOK|COPY) /.test(text))
+    .map((text) => text.slice(5))
+    .join('; ') || out;
 
 function onNode(): string[] {
   const root = mkdtempSync(join(tmpdir(), 'project-copy-'));
@@ -212,6 +217,11 @@ test('a copy of a project directory', async ({ page }) => {
   const lines = await (HOST === 'coi' ? inWorkbench(page) : inSdk(page));
   const gnu = execFileSync('cp', ['--version'], { encoding: 'utf8' }).split('\n')[0];
   console.log(
-    [`# rifty, ${HOST}`, ...lines, `# Node ${process.version}, ${gnu}`, ...onNode()].join('\n'),
+    [
+      `# rifty, ${HOST}, guard of ${process.env.GUARD ?? 'this tree'}`,
+      ...lines,
+      `# Node ${process.version}, ${gnu}`,
+      ...onNode(),
+    ].join('\n'),
   );
 });

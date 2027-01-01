@@ -296,7 +296,7 @@ test('public fs and guest copy cannot manufacture reserved installation authorit
     try { require('node:fs').copyFileSync(${JSON.stringify(copied)}, ${JSON.stringify(stamp)}); console.log('unexpected-success'); }
     catch (error) { console.log('claim-rejected:' + error.code); }
   `;
-  expect(await invoke(page, 'evaluate', [copyBack])).toContain('claim-rejected:');
+  expect(await invoke(page, 'evaluate', [copyBack])).toContain('claim-rejected:EPERM');
   expect(
     await invoke(page, 'evaluate', [
       `
@@ -308,7 +308,7 @@ test('public fs and guest copy cannot manufacture reserved installation authorit
     ]),
   ).toContain('moved');
   // The copy vouches for nothing: with the claim gone it cannot take its place either.
-  expect(await invoke(page, 'evaluate', [copyBack])).toContain('claim-rejected:');
+  expect(await invoke(page, 'evaluate', [copyBack])).toContain('claim-rejected:EPERM');
   await invoke(page, 'evaluate', [`require('node:fs').rmSync(${JSON.stringify(copied)});`]);
   // The tree moves as in Node and loses its claim: moved back, it is not trusted.
   expect(await durableTree(page)).toEqual(before.filter(({ path }) => path !== stamp));

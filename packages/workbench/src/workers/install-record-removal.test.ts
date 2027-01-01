@@ -294,8 +294,10 @@ describe('COI: a program removes the install record', () => {
       const after = owner.existsSync(RECORD) ? owner.readFileBytesSync(RECORD) : null;
       if (how === 'moved with its directory' && record === 'kept') {
         // Known divergence, not pinned (backlog/npm-client/refused-rename-onto-tree-drops-record):
-        // this refusal loses the record. What holds either way: the copy's bytes never land there.
+        // this refusal loses the record. What holds either way: the copy's bytes never land there,
+        // and the project is trusted with its own record only.
         if (after !== null) expect(after).toEqual(before);
+        expect((await trusted(stamps)) === 'trusted').toBe(after !== null);
         return;
       }
       expect(after).toEqual(before);

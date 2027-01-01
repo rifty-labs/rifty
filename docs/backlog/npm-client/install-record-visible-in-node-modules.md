@@ -34,7 +34,8 @@ Left:
 - rename *from* it → EPERM (transfer, ADR-0261), so moving every entry leaves it behind. Copy from it is
   done (E08, ADR-0261 correction 2027-01-01): `fs.cpSync`/`fs.cp`/`fs.promises.cp`/`cp -r` of
   `node_modules` and `copyFileSync` of the record to a non-record path give Node's tree, the record an
-  ordinary file (`tests/browser-unit/workbench-copy-node-modules.spec.ts`). Into another `node_modules`:
+  ordinary file (`tests/browser-unit/workbench-copy-node-modules.spec.ts`). To any place named
+  `node_modules` (`cp -r node_modules backup/` too):
   EPERM at the record, `fs.cp*` leaves `.bin` (4 links) copied before it, `cp -r` all but the record,
   exit 1; Node 24.16.0 and GNU cp copy all (same spec, declared). A copy of an
   installed project's directory, into a new directory or another project, meets the same refusal, its

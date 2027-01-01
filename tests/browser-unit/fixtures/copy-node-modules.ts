@@ -14,7 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const [, , base, into, check] = process.argv;
 const here = process.cwd();
-const shown = (target) => target.split(here).join('<cwd>').split(base).join('<base>');
+const shown = (target) => target.split(here).join('<cwd>');
 const walk = (dir, prefix = '') =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const name = prefix + entry.name;
