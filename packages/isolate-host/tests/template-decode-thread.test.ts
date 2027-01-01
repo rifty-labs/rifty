@@ -382,13 +382,14 @@ ${after}`,
     });
 
   it("under `node --watch` (its loader posts `watch:import` from the thread): the decode's", async () => {
-    // `--watch` never ends on its own (it waits for a change): its child ends it, its line written.
-    const r = await nodeRun(['--watch', registering('watch', 'process.kill(process.ppid);')], {
+    // `--watch` never ends on its own (it waits for a change): its child, its line written, ends their
+    // process group (`nodeRun`'s own), not its parent: that is a stranger once the watcher is gone.
+    const r = await nodeRun(['--watch', registering('watch', "process.kill(0, 'SIGTERM');")], {
       env: { PATH: process.env.PATH ?? '' },
       stdin: 'ignore',
       timeout: 30_000,
     });
     expect(r.stderr).toBe('');
-    expect(JSON.parse(r.stdout.slice(0, r.stdout.indexOf('\n')))).toEqual(await identity());
+    expect(r.stdout.split('\n')[0]).toBe(JSON.stringify(await identity()));
   });
 });
