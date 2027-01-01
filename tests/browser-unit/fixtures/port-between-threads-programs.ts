@@ -306,6 +306,78 @@ parentPort.postMessage({ port }, [port]);
 `,
     },
   ),
+  // The other end closed before the thread started, and nothing was posted: Node closes the port on the
+  // loop's second turn, behind two rounds of immediates, and who listens later hears nothing.
+  row(
+    'closed-first',
+    `const turns = ['taken in an immediate', 'in the second', 'after an await and an immediate', 'after 200 ms'];
+const all = [...turns, 'in the third', 'heard in an immediate', 'heard in the second', 'heard in the third', 'passed on in an immediate', 'among immediates'];
+(async () => {
+  for (const peer of ['here', 'thread']) for (const how of peer === 'here' ? all : turns) {
+    const { port1, port2 } = new MessageChannel();
+    const cell = new Int32Array(new SharedArrayBuffer(8));
+    const other = peer === 'here' ? null : new Worker('./closes.cjs', { workerData: { port: port1, cell }, transferList: [port1] });
+    if (other) {
+      await once(other, 'message');
+      // In one turn: the creator itself has not heard of the close when it passes the port on.
+      Atomics.store(cell, 0, 1);
+      console.log(Atomics.wait(cell, 1, 0, 20000) === 'timed-out');
+    }
+    const worker = new Worker('./first.cjs', { workerData: { port: port2 }, transferList: [port2], env: { HOW: how } });
+    if (!other) port1.close();
+    const seen = [];
+    worker.on('message', (m) => seen.push(m));
+    console.log(peer, how, seen, await once(worker, 'exit'));
+  }
+})();
+`,
+    {
+      'first.cjs': `const wt = require('node:worker_threads');
+const how = process.env.HOW;
+const say = (m) => wt.parentPort.postMessage(m);
+const take = () => wt.workerData.port;
+const told = (port) => port.on('close', () => say('close'));
+/** Its 'message' listener holds the thread. */
+const hear = (port) => told(port).on('message', say);
+const after = (n, run) => (n === 0 ? run() : setImmediate(() => after(n - 1, run)));
+const ways = {
+  'taken in an immediate': () => after(1, () => hear(take())),
+  'in the second': () => after(2, () => hear(take())),
+  'in the third': () => after(3, () => hear(take())),
+  'after an await and an immediate': async () => {
+    await null;
+    await new Promise((done) => setImmediate(done));
+    hear(take());
+  },
+  'after 200 ms': () => setTimeout(() => hear(take()), 200),
+  'heard in an immediate': () => { const port = take(); after(1, () => hear(port)); },
+  'heard in the second': () => { const port = take(); after(2, () => hear(port)); },
+  'heard in the third': () => { const port = take(); after(3, () => hear(port)); },
+  'passed on in an immediate': () => after(1, () => {
+    const port = take();
+    new wt.Worker('./hears.cjs', { workerData: { port }, transferList: [port] }).on('message', say);
+  }),
+  'among immediates': () => {
+    told(take()).ref();
+    for (const n of [1, 2, 3]) after(n, () => say(n));
+  },
+};
+ways[how]();
+`,
+      'closes.cjs': `const { parentPort, workerData: { port, cell } } = require('node:worker_threads');
+port.on('close', () => { Atomics.store(cell, 1, 1); Atomics.notify(cell, 1); });
+const asked = setInterval(() => {
+  if (Atomics.load(cell, 0) === 0) return;
+  clearInterval(asked);
+  port.close();
+}, 5);
+parentPort.postMessage('up');
+`,
+      'hears.cjs': `const { parentPort, workerData: { port } } = require('node:worker_threads');
+port.on('message', () => {}).on('close', () => parentPort.postMessage('close'));
+`,
+    },
+  ),
   row(
     'dying',
     `(async () => {
