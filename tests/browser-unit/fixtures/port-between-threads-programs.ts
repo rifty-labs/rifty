@@ -42,6 +42,13 @@ const start = (by, act, cell) => {
 };
 `;
 
+/** Threads that end without taking the port they started with. */
+const UNREAD = {
+  'empty.cjs': '\n',
+  'exit.cjs': 'process.exit(0);\n',
+  'throws.cjs': "throw new Error('at its start');\n",
+};
+
 const row = (name: string, main: string, files: Record<string, string> = {}): NodeFileProgram => ({
   name: `worker-threads-port-between-${name}`,
   files: { 'main.cjs': `${COMMON}${main}`, 'thread.cjs': THREAD, ...files },
@@ -172,13 +179,15 @@ process.on('exit', () => console.log('exit'));
     port1.on('message', (m) => console.log(m));
     console.log(await closing(port1));
   }
-  // Two threads tell each other while the one that made them is blocked.
-  for (const act of ['end', 'quit', 'crash', 'close']) {
+  // Two threads tell each other while the one that made them is blocked; the other one may end
+  // before it took its port: an empty program, process.exit(), a throw.
+  for (const act of ['end', 'quit', 'crash', 'close', 'empty', 'exit', 'throws']) {
     const { port1, port2 } = new MessageChannel();
     const cell = new Int32Array(new SharedArrayBuffer(8));
     const listens = new Worker('./thread.cjs', { workerData: { port: port1, act: 'tell', cell }, transferList: [port1] });
     await once(listens, 'message');
-    const ends = new Worker('./thread.cjs', { workerData: { port: port2, act }, transferList: [port2] });
+    const file = ['empty', 'exit', 'throws'].includes(act) ? \`./\${act}.cjs\` : './thread.cjs';
+    const ends = new Worker(file, { workerData: { port: port2, act }, transferList: [port2] });
     ends.on('error', () => {});
     console.log(act, Atomics.wait(cell, 0, 0, 20000), cell[1]);
     ends.postMessage('heard');
@@ -204,6 +213,98 @@ process.on('exit', () => console.log('exit'));
   }
 })();
 `,
+    UNREAD,
+  ),
+  row(
+    'unread',
+    `const { setEnvironmentData } = require('node:worker_threads');
+(async () => {
+  // Taken late: what came, then the close of its other end, here or in a thread that ended or closed it.
+  for (const peer of ['here', 'end', 'close']) {
+    const { port1, port2 } = new MessageChannel();
+    const late = new Worker('./late.cjs', { workerData: { port: port2 }, transferList: [port2] });
+    if (peer === 'here') { port1.postMessage('hi'); port1.close(); }
+    else new Worker('./gives.cjs', { workerData: { port: port1, act: peer }, transferList: [port1] });
+    const [seen] = await Promise.all([once(late, 'message'), once(late, 'exit')]);
+    console.log('late', peer, seen);
+  }
+  // Its thread ends, the port taken or not: Node's 'close' and 'exit' race, printed apart.
+  for (const file of ['empty.cjs', 'reads.cjs']) {
+    const { port1, port2 } = new MessageChannel();
+    const seen = [];
+    port1.on('message', (m) => seen.push(m));
+    port1.on('close', () => seen.push('close'));
+    port1.postMessage('never read');
+    const worker = new Worker('./' + file, { workerData: { port: port2 }, transferList: [port2] });
+    const [, code] = await Promise.all([once(port1, 'close'), once(worker, 'exit')]);
+    console.log('ends', file, seen, code, port1.hasRef());
+  }
+  // Its only way to the port: the environment data it started with.
+  {
+    const { port1, port2 } = new MessageChannel();
+    setEnvironmentData('port', port2);
+    const worker = new Worker('./environment.cjs', { transferList: [port2] });
+    setEnvironmentData('port', undefined);
+    const got = [];
+    port1.on('message', (m) => { got.push(m); port1.close(); });
+    const told = new Promise((done) => { worker.once('message', done); worker.once('error', (e) => done(e.name)); });
+    const [closed, code] = await Promise.all([told, once(worker, 'exit')]);
+    console.log('environment', got, closed, code);
+  }
+  // Heard only for 'messageerror': its messages wait, its thread ends.
+  {
+    const { port1, port2 } = new MessageChannel();
+    const seen = [];
+    port1.on('close', () => seen.push('close'));
+    const worker = new Worker('./errors.cjs', { workerData: { port: port2 }, transferList: [port2] });
+    port1.postMessage('one');
+    const [, code] = await Promise.all([once(port1, 'close'), once(worker, 'exit')]);
+    console.log('messageerror', seen, code);
+  }
+  // Through the creator to a third thread, after the second ended; the third takes it late, or never.
+  for (const last of ['slow.cjs', 'empty.cjs']) {
+    const { port1, port2 } = new MessageChannel();
+    const cell = new Int32Array(new SharedArrayBuffer(8));
+    const listens = new Worker('./thread.cjs', { workerData: { port: port1, act: 'tell', cell }, transferList: [port1] });
+    await once(listens, 'message');
+    const forwards = new Worker('./forward.cjs', { workerData: { port: port2 }, transferList: [port2] });
+    const [{ port }] = await Promise.all([once(forwards, 'message'), once(forwards, 'exit')]);
+    const third = new Worker('./' + last, { workerData: { port }, transferList: [port] });
+    console.log('third', last, Atomics.wait(cell, 0, 0, 20000), cell[1]);
+    await once(third, 'exit');
+    await listens.terminate();
+  }
+})();
+`,
+    {
+      'empty.cjs': '\n',
+      'reads.cjs': "require('node:worker_threads').workerData;\n",
+      'late.cjs': `const { parentPort } = require('node:worker_threads');
+setTimeout(() => {
+  const { port } = require('node:worker_threads').workerData;
+  const seen = [];
+  port.on('message', (m) => seen.push(m));
+  port.on('close', () => { seen.push('close'); parentPort.postMessage(seen); });
+}, 200);
+`,
+      'gives.cjs': `const { workerData: { port, act } } = require('node:worker_threads');
+port.postMessage('from the peer');
+if (act === 'close') port.close();
+`,
+      'environment.cjs': `const port = require('node:worker_threads').getEnvironmentData('port');
+port.on('close', () => require('node:worker_threads').parentPort.postMessage('closed'));
+port.ref();
+port.postMessage(port.hasRef());
+`,
+      'errors.cjs': `const { workerData: { port } } = require('node:worker_threads');
+port.on('messageerror', () => console.log('never'));
+`,
+      'slow.cjs': `setTimeout(() => require('node:worker_threads').workerData.port.postMessage('from the third'), 200);\n`,
+      'forward.cjs': `const { parentPort, workerData: { port } } = require('node:worker_threads');
+port.postMessage('before');
+parentPort.postMessage({ port }, [port]);
+`,
+    },
   ),
   row(
     'dying',
