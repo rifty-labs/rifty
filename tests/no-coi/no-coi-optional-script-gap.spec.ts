@@ -162,6 +162,10 @@ test('no-COI: an optional package whose install script reaches a gap leaves as w
     .soft(rifty[lockless.name]!.end, label(lockless))
     .toMatchObject({ status: 'failed', exitCode: null, error: GAP });
   expect.soft(rifty[lockless.name]!.files.after, label(lockless)).toBeUndefined();
+  expect.soft(rifty[lockless.name]!.end.stderr, label(lockless)).toContain('EISDIR');
+  expect
+    .soft(rifty[lockless.name]!.files['node_modules/plain/package.json'], label(lockless))
+    .toBeDefined();
 });
 
 test('no-COI: what else differs from npm after an optional package’s gap, and without one', async ({
@@ -240,6 +244,23 @@ test('no-COI: what else differs from npm after an optional package’s gap, and 
     for (const path of ['node_modules/plain/package.json', 'package-lock.json'])
       expect.soft(path in files, label(row)).toBe(outer === 'kept');
   }
+  // The gap itself is not forgiven either.
+  for (const row of [KNOWN.forgivenRequired, KNOWN.forgivenOptional]) {
+    const { end, files } = rifty[row.name]!;
+    expect.soft(npm[row.name]!.files['node_modules/gap-forgiven/package.json']).toBeDefined();
+    expect.soft(end, label(row)).toMatchObject(failed);
+    expect.soft(files['node_modules/gap-forgiven/package.json'], label(row)).toBeUndefined();
+    for (const path of ['node_modules/plain/package.json', 'package-lock.json'])
+      expect.soft(path in files, label(row)).toBe(row === KNOWN.forgivenOptional);
+  }
+  const forgives = KNOWN.ownForgives;
+  expect.soft(npm[forgives.name]!.files.on, label(forgives)).toBe('on\n');
+  expect.soft(rifty[forgives.name]!.end, label(forgives)).toMatchObject(failed);
+  expect.soft(rifty[forgives.name]!.end.stderr, label(forgives)).toContain(GAP.feature);
+  expect.soft(rifty[forgives.name]!.files.on, label(forgives)).toBeUndefined();
+  expect
+    .soft(rifty[forgives.name]!.files['node_modules/plain/package.json'], label(forgives))
+    .toBeDefined();
   for (const row of [KNOWN.nestedGap, KNOWN.nestedRefused])
     expect.soft(rifty[row.name]!.end.stderr, label(row)).toContain('npm error command failed');
   for (const [row, name] of [

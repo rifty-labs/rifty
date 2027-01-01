@@ -31,9 +31,9 @@ const gap = (scripts: Record<string, string>, script = GAP) => ({
   files: { 'gap.js': script, 'ok.js': OK },
 });
 
-/** An install beside the project's own, with `name` optional. */
-const nestedInstall = (name: string) =>
-  `cd "$INIT_CWD" && mkdir nested && cd nested && echo '{"name":"nested","optionalDependencies":{"${name}":"1.0.0"}}' > package.json && npm install --no-audit --no-fund`;
+/** An install beside the project's own, of `name`. */
+const nestedInstall = (name: string, kind = 'optionalDependencies') =>
+  `cd "$INIT_CWD" && mkdir nested && cd nested && echo '{"name":"nested","${kind}":{"${name}":"1.0.0"}}' > package.json && npm install --no-audit --no-fund`;
 
 export const PACKAGES: Packages = {
   'plain@1.0.0': {
@@ -98,6 +98,7 @@ export const PACKAGES: Packages = {
     fields: { scripts: { install: `${nestedInstall('gap-install')}; echo on > "$INIT_CWD/on"` } },
     files: {},
   },
+  'gap-forgiven@1.0.0': gap({ install: 'node gap.js || true' }),
   'nest-refused@1.0.0': {
     fields: { scripts: { postinstall: `${nestedInstall('scripted')}; echo on > "$INIT_CWD/on"` } },
     files: {},
@@ -321,7 +322,8 @@ export const FAILING: readonly Row[] = [
     optionalDependencies: { ...one, 'shell-gap': '1.0.0' },
     line: INSTALL,
   },
-  // The installer's own failure after a gap: the line ends all the same.
+  // The installer's own failure after a gap: the line ends all the same, what is installed stays (on
+  // main the gap had undone it).
   {
     name: 'no lock after the gap',
     dependencies: plain,
@@ -384,6 +386,25 @@ export const KNOWN = {
     name: 'an optional script whose own install lost an optional package',
     dependencies: plain,
     optionalDependencies: { ...one, 'nest-refused': '1.0.0' },
+    line: INSTALL,
+  },
+  forgivenRequired: {
+    name: 'a required script that forgives the gap',
+    dependencies: { ...plain, 'gap-forgiven': '1.0.0' },
+    line: INSTALL,
+  },
+  forgivenOptional: {
+    name: 'an optional script that forgives the gap',
+    dependencies: plain,
+    optionalDependencies: { 'gap-forgiven': '1.0.0' },
+    line: INSTALL,
+  },
+  ownForgives: {
+    name: 'the project’s own script that forgives an install a required gap failed',
+    dependencies: plain,
+    scripts: {
+      postinstall: `${nestedInstall('gap-install', 'dependencies')} || true; echo on > "$INIT_CWD/on"`,
+    },
     line: INSTALL,
   },
   ownGap: {
