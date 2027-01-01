@@ -11,9 +11,11 @@
  * leave with what it died of); `proc`, a program's `child_process` sh, the signal through the
  * kernel (its group: the pid's tree).
  */
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { gitHttpBackendAvailable } from '../../packages/shell/tests/_git-http-server.ts';
-import { GNU_TIMEOUT, type Row, outcome, signalWorld } from './shell-signal-world.ts';
+import { liveReadings } from './live-readings.ts';
+import { type Outcome, type Row, outcome, signalWorld } from './shell-signal-world.ts';
 
 const BASH_EXEC = (p: string) => `#!/bin/bash\nexec node ${p}.cjs\n`;
 /** The `:` keeps bash there, its own status aside. */
@@ -21,9 +23,12 @@ const BASH_WAIT = (p: string) => `#!/bin/bash\nnode ${p}.cjs\n:\n`;
 const COMMIT = 'git commit -q -m next';
 const ST = (cmd: string) => `${cmd}; echo st=$?`;
 const DEAF = (cmd: string) => `sh -c 'trap "" INT; ${cmd}; echo st=$?'`;
+const HEARS = "#!/bin/bash\ntrap 'echo caught >&2; exit 1' INT\nnode h0.cjs\necho deaf >&2\n";
 const TRAPPED = (cmd: string, shell = 'sh') =>
   `${shell} -c 'trap "echo t" INT; ${cmd}; echo st=$?'`;
 const NPX = 'npx --no-install tool';
+/** To `timeout` alone: its time is up. */
+const TIME_IS_UP = { signal: 'SIGALRM', pid: true } as const;
 const LINTS =
   '#!/bin/bash\ngit diff --cached --name-only | xargs node h0.cjs || exit 1\necho linted >&2\n';
 /** Its clean-up is a file removed and a word. */
@@ -189,6 +194,12 @@ const ROWS: Record<string, Row> = {
   'term: sh with INT trap over npx, hdef': { line: TRAPPED(NPX), host: 'term', bin: 'hdef' },
   // node takes an ignored INT back, so npx does not inherit it, as git does.
   "term: sh with trap '' INT over npx, h0": { line: DEAF(NPX), host: 'term', bin: 'h0' },
+  // git 2.53's push hook is deaf where git is; its commit hooks and git 2.56's push hook are not.
+  "term: sh with trap '' INT over git push, pre-push bash with a trap of its own": {
+    line: DEAF('git push -q origin main'),
+    host: 'term',
+    hook: ['pre-push', HEARS],
+  },
   'term: sh with INT trap over git push, pre-push bash exec h0': {
     line: TRAPPED('git push -q origin main'),
     host: 'term',
@@ -202,16 +213,16 @@ const ROWS: Record<string, Row> = {
   },
   // npx is a node, which a SIGPIPE does not end; git dies of it.
   'term: timeout --foreground --preserve-status -s PIPE over npx, stays': {
-    line: ST(`timeout --foreground --preserve-status -s PIPE 1 ${NPX}`),
+    line: `timeout --foreground --preserve-status -s PIPE 60 ${NPX}`,
     host: 'term',
     bin: 'stays',
-    at: 'none',
+    ...TIME_IS_UP,
   },
   'term: timeout --foreground --preserve-status -s PIPE over git commit, pre-commit bash exec h0': {
-    line: ST(`timeout --foreground --preserve-status -s PIPE 0.5 ${COMMIT}`),
+    line: `timeout --foreground --preserve-status -s PIPE 60 ${COMMIT}`,
     host: 'term',
     hook: ['pre-commit', BASH_EXEC('h0')],
-    at: 'none',
+    ...TIME_IS_UP,
   },
   'term: sh with INT trap over env npx, h0': {
     line: TRAPPED(`env A=1 ${NPX}`),
@@ -226,10 +237,10 @@ const ROWS: Record<string, Row> = {
     signal: 'SIGTERM',
   },
   'term: timeout --foreground --preserve-status over npx, h0': {
-    line: ST(`timeout --foreground --preserve-status 1 ${NPX}`),
+    line: `timeout --foreground --preserve-status 60 ${NPX}`,
     host: 'term',
     bin: 'h0',
-    at: 'none',
+    ...TIME_IS_UP,
   },
   // On main the line's status, the commit and the push are right too.
   'term: xargs git commit, pre-commit bash exec h0': {
@@ -300,13 +311,15 @@ const ROWS: Record<string, Row> = {
 
 signalWorld();
 
+const { live } = liveReadings<Outcome>(
+  join(import.meta.dirname, 'fixtures/shell-command-group-signal.json'),
+);
+
 describe('a command of the shell dies of its foreground signal', () => {
   for (const [name, row] of Object.entries(ROWS)) {
     const push = row.hook?.[0] === 'pre-push';
-    const skip =
-      (push && !gitHttpBackendAvailable()) || (row.line.includes('timeout') && !GNU_TIMEOUT);
-    it.skipIf(skip)(name, async () => {
-      expect(await outcome(row, false)).toEqual(await outcome(row, true));
+    it.skipIf(push && !gitHttpBackendAvailable())(name, async () => {
+      expect(await outcome(row, false)).toEqual(await live(name, () => outcome(row, true)));
     });
   }
 });

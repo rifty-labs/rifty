@@ -20,6 +20,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Shell } from '../../packages/shell/src/index.ts';
 import { MemoryFsSync, linkView, setSyncMirror } from '../../packages/vfs/src/internal/index.ts';
 import { ForegroundPrograms } from '../../packages/workbench/src/glue/foreground-programs.ts';
+import { liveReadings } from './live-readings.ts';
 
 const COMMANDS = [
   'cd sub',
@@ -145,13 +146,20 @@ function tree(
     });
 }
 
+const readings = liveReadings<ReturnType<typeof live>>(
+  join(import.meta.dirname, 'fixtures/shell-command-forms.json'),
+);
+
 describe.each(['bash', 'sh'] as const)('%s', (shell) => {
   it.each(Object.entries(FORMS))('each command in %s', async (_, form) => {
     for (const command of COMMANDS) {
       // `env V=3` prints the environment; `env test` is a named refusal (shell.md).
       if (form.startsWith('env') && /^(V=|test )/.test(command)) continue;
       const line = form.replaceAll('%', () => command) + AFTER;
-      expect({ line, ...(await rifty(shell, line)) }).toEqual({ line, ...live(shell, line) });
+      expect({ line, ...(await rifty(shell, line)) }).toEqual({
+        line,
+        ...(await readings.live(`${shell}: ${line}`, () => live(shell, line))),
+      });
     }
   });
 });

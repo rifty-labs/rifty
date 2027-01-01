@@ -1,0 +1,461 @@
+{
+  "tools": {
+    "bash": "5.3.9(1)-release",
+    "dash": "0.5.12-6ubuntu5",
+    "git": "2.53.0",
+    "coreutils": "9.4",
+    "findutils": "4.9.0",
+    "node": "v24.16.0",
+    "npm": "11.21.3"
+  },
+  "live": {
+    "term: git commit, pre-commit bash exec h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with trap '' INT over git commit, pre-commit bash exec h0, SIGTERM": {
+      "line": "143",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: git commit, pre-commit bash exec h130": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: git commit, prepare-commit-msg bash exec h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: git commit, commit-msg bash exec h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: git commit, post-commit bash exec h0": {
+      "line": "130",
+      "left": "log: next",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: git push, pre-push bash exec h0": {
+      "line": "130",
+      "left": "not pushed",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: git push, pre-push bash exec h130": {
+      "line": "130",
+      "left": "not pushed",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: git commit | cat, pre-commit bash exec h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: env X=1 git commit, pre-commit bash exec h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with INT trap over git commit, pre-commit bash exec h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with INT trap over git commit, pre-commit bash exec hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with INT trap over git commit, pre-commit sh -c exec h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: git commit, pre-commit bash exec says": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP", "cleaning", "cleaned"],
+      "locks": []
+    },
+    "term: git commit, pre-commit bash with a trap of its own": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP", "cleaned"],
+      "locks": []
+    },
+    "term: git push, pre-push bash exec says": {
+      "line": "130",
+      "left": "not pushed",
+      "stdout": [],
+      "stderr": ["UP", "cleaning", "cleaned"],
+      "locks": []
+    },
+    "term: git commit -a, pre-commit bash waits for hdef": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with trap '' INT over env git commit, pre-commit bash exec h0": {
+      "line": "0",
+      "left": "log: next",
+      "stdout": ["st=0"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with trap '' INT over git commit, pre-commit bash of xargs node h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=1"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: git commit, pre-commit bash of xargs node h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: cd in a ( ), no key": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["<dir>/s", "<dir>"],
+      "stderr": [],
+      "locks": []
+    },
+    "term: cd in a $( ), no key": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["<dir>/s", "<dir>"],
+      "stderr": [],
+      "locks": []
+    },
+    "term: cd in a pipeline, no key": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["<dir>"],
+      "stderr": [],
+      "locks": []
+    },
+    "term: cd in a ( ) of a sh -c, no key": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["<dir>/s", "<dir>"],
+      "stderr": [],
+      "locks": []
+    },
+    "term: a file cleared in a ( ) after cd, no key": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["a", "h0.cjs", "h130.cjs", "hdef.cjs", "s", "says.cjs", "stays.cjs"],
+      "stderr": [],
+      "locks": []
+    },
+    "term: git commit, pre-commit bash drops its trap in the action": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP", "cleaned"],
+      "locks": []
+    },
+    "term: git commit, pre-commit sh drops its trap in the action": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP", "cleaned"],
+      "locks": []
+    },
+    "term: sh with INT trap over git commit, pre-commit bash drops its trap in the action": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP", "cleaned"],
+      "locks": []
+    },
+    "term: sh with INT trap over git commit, post-commit bash ignores INT, then does not": {
+      "line": "0",
+      "left": "log: next",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP", "released"],
+      "locks": []
+    },
+    "term: bash with INT trap over git commit, pre-commit bash ignores INT, then does not": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP", "released"],
+      "locks": []
+    },
+    "term: npx, h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: npx, h130": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: npx, hdef": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: npx, says": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP", "cleaning", "cleaned"],
+      "locks": []
+    },
+    "term: npx, h0, no key": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=9"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: npx && …, h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh over npx, h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh over npx, h130": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with INT trap over npx, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with INT trap over npx, h130": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with INT trap over npx, hdef": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with trap '' INT over npx, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with trap '' INT over git push, pre-push bash with a trap of its own": {
+      "line": "0",
+      "left": "pushed",
+      "stdout": ["st=0"],
+      "stderr": ["UP", "deaf"],
+      "locks": []
+    },
+    "term: sh with INT trap over git push, pre-push bash exec h0": {
+      "line": "0",
+      "left": "not pushed",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: git commit, pre-commit bash exec h0, SIGWINCH": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=1"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: timeout --foreground --preserve-status -s PIPE over npx, stays": {
+      "line": "9",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: timeout --foreground --preserve-status -s PIPE over git commit, pre-commit bash exec h0": {
+      "line": "141",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with INT trap over env npx, h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh whose exec is npx, h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with INT trap over npx, h0, SIGTERM": {
+      "line": "143",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: timeout --foreground --preserve-status over npx, h0": {
+      "line": "143",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: xargs git commit, pre-commit bash exec h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: git commit, pre-commit bash exec hdef": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: git commit, pre-commit bash waits for h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: git commit, pre-commit bash waits for h130": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: git commit, pre-commit bash waits for hdef": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: git push, pre-push bash waits for h0": {
+      "line": "130",
+      "left": "not pushed",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with INT trap over git commit, pre-commit bash exec h0, SIGTERM": {
+      "line": "143",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with trap '' INT over git commit, pre-commit bash exec h0": {
+      "line": "0",
+      "left": "log: next",
+      "stdout": ["st=0"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with INT trap over xargs node h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=130"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: sh with INT trap over timeout --foreground node h0": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=0"],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "term: a pipeline of sleeps": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": ["UP"],
+      "stderr": [],
+      "locks": []
+    },
+    "proc: sh over git commit, pre-commit bash exec h0": {
+      "line": "130",
+      "left": "log: first",
+      "stdout": [],
+      "stderr": ["UP"],
+      "locks": []
+    },
+    "proc: sh with INT trap over xargs node h0, the sh alone": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["t", "st=123"],
+      "stderr": ["UP", "UP"],
+      "locks": []
+    }
+  }
+}

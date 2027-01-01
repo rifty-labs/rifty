@@ -3,7 +3,7 @@
  * a shell above would read of it and what it left.
  */
 import { spawn as nodeSpawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { SIGNALS, type SignalName, isSignalName } from '@riftydev/io';
@@ -19,6 +19,7 @@ import {
 } from '../../packages/shell/tests/_git-http-server.ts';
 import { MemoryFsSync, linkView, setSyncMirror } from '../../packages/vfs/src/internal/index.ts';
 import { ForegroundPrograms } from '../../packages/workbench/src/glue/foreground-programs.ts';
+import { GNU_TIMEOUT } from './live-readings.ts';
 
 /**
  * `h0` exits 0 of the key, `h130` with 130, `hdef` dies of it, `stays` goes on, `says` cleans up and
@@ -66,9 +67,6 @@ const ENV = {
   npm_config_update_notifier: 'false',
   npm_config_offline: 'true',
 };
-export const GNU_TIMEOUT = ['/usr/bin/gnutimeout', '/usr/bin/timeout'].find(
-  (path) => existsSync(path) && spawnSync(path, ['--version']).stdout?.toString().includes('GNU'),
-);
 
 let root = '';
 let port = 0;
@@ -110,6 +108,7 @@ interface Ran {
   readonly end: string;
 }
 /** What a shell above would read of the row, and what it left. */
+export type Outcome = Awaited<ReturnType<typeof outcome>>;
 export async function outcome(row: Row, live: boolean) {
   const dir = join(root, `${++serial}`);
   const env = {

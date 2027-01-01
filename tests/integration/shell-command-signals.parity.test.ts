@@ -2,27 +2,26 @@
  * Every signal a guest can send (`SIGNALS`, what `kill` takes), to each command that dies of its
  * program's signal (`inGroup`: git over a hook, npx), each way one comes: how the command ends and
  * whether git made its commit. Against `fixtures/shell-command-signals.json`:
- * - `live`: git 2.53 (C), npm 11's npx (a node), bash 5.3, GNU timeout 9.7. Recorded, for its time:
- *   `RECORD_SIGNALS=live pnpm exec vitest run <this file>`, minutes, one line at a time;
- * - `differs`: where rifty answers otherwise, and did on main 77e867be0e (`signals-that-end-a-command` in the
- *   backlog). It only shrinks; `RECORD_SIGNALS=rifty` writes it anew.
+ * - `live`: the live tools, always the record (live-readings.ts): minutes, one line at a time;
+ * - `differs`: where rifty answers otherwise, and did on main 77e867be0e (backlog item
+ *   `signals-that-end-a-command`). It only shrinks; `RECORD_LIVE=rifty` writes it anew.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { NotImplementedError, SIGNALS, type SignalName, signalName } from '@riftydev/io';
 import { afterAll, describe, expect, it } from 'vitest';
+import { RECORD, liveReadings } from './live-readings.ts';
 import { type Row, outcome, signalWorld } from './shell-signal-world.ts';
 
 const FIXTURE = join(import.meta.dirname, 'fixtures/shell-command-signals.json');
-const RECORD = process.env.RECORD_SIGNALS as 'live' | 'rifty' | undefined;
-type Readings = Record<string, string>;
-const recorded = JSON.parse(readFileSync(FIXTURE, 'utf8')) as { live: Readings; differs: Readings };
+const { recorded, live } = liveReadings<string>(FIXTURE);
+const differs = recorded.differs ?? {};
 
 const COMMANDS = {
   git: { line: 'git commit -q -m next', hook: ['pre-commit', '#!/bin/bash\nexec node x.cjs\n'] },
   npx: { line: 'npx --no-install tool', bin: 'x' },
 } as const;
-/** The signal comes once the program says `UP`; it ends by itself with 9 that much later. */
+/** The signal comes once the program says `UP`; not ended by it, that ends with 9 (a job's: after `go`). */
 const WAYS: Record<string, (line: string, signal: SignalName) => Omit<Row, 'host'>> = {
   // To the line's group.
   group: (line, signal) => ({ line, signal }),
@@ -34,7 +33,7 @@ const WAYS: Record<string, (line: string, signal: SignalName) => Omit<Row, 'host
   }),
   // To the command alone, a job.
   pid: (line, signal) => ({
-    line: `${line} & until [ -f up ]; do sleep 0.05; done; kill -s ${signal.slice(3)} $!; wait $!`,
+    line: `${line} & until [ -f up ]; do sleep 0.05; done; kill -s ${signal.slice(3)} $!; touch go; wait $!`,
     at: 'none',
   }),
 };
@@ -51,11 +50,14 @@ const rows = (live: boolean): Record<string, Row> =>
         Object.entries(COMMANDS).flatMap(([name, { line, ...command }]) =>
           Object.entries(WAYS).flatMap(([way, row]) =>
             [true, false].map((catches): [string, Row] => {
-              const ms = live || way === 'pid' ? 1500 : 300;
+              const end = `setTimeout(() => process.exit(9), ${live ? 1500 : 300});`;
               const x = [
                 catches ? `process.on('${signal}', () => process.exit(0));` : '',
-                `setTimeout(() => process.exit(9), ${ms});`,
-                "require('fs').writeFileSync(process.cwd() + '/up', '');",
+                "const fs = require('fs'), at = process.cwd();",
+                way === 'pid'
+                  ? `const t = setInterval(() => { if (fs.existsSync(at + '/go')) { clearInterval(t); ${end} } }, 20);`
+                  : end,
+                "fs.writeFileSync(at + '/up', '');",
                 "console.error('UP');\n",
               ].join('\n');
               const key = `${name}, ${signal}, ${way}, ${catches ? 'caught' : 'default'}`;
@@ -78,32 +80,31 @@ const reading = async (row: Row, live: boolean): Promise<string> => {
 
 signalWorld();
 
-describe.runIf(RECORD)('record', () => {
-  const read: Readings = {};
+describe.runIf(RECORD === 'live')('record', () => {
+  it.each(Object.entries(rows(true)))('%s', async (key, row) => {
+    await live(key, () => reading(row, true));
+  });
+});
+
+describe.runIf(RECORD === 'rifty')('record', () => {
+  const read: Record<string, string> = {};
   afterAll(() => {
-    const own = (key: string) => read[key] !== recorded.live[key];
-    const next =
-      RECORD === 'live'
-        ? { ...recorded, live: read }
-        : {
-            ...recorded,
-            differs: Object.fromEntries(Object.entries(read).filter(([key]) => own(key))),
-          };
+    const own = Object.keys(recorded.live).filter((key) => read[key] !== recorded.live[key]);
+    const next = { ...recorded, differs: Object.fromEntries(own.map((key) => [key, read[key]])) };
     writeFileSync(FIXTURE, `${JSON.stringify(next, null, 2)}\n`);
   });
-  (RECORD === 'live' ? it : it.concurrent).each(Object.entries(rows(RECORD === 'live')))(
-    '%s',
-    async (key, row) => {
-      read[key] = await reading(row, RECORD === 'live');
-    },
-  );
+  it.each(Object.entries(rows(false)))('%s', async (key, row) => {
+    read[key] = await reading(row, false);
+  });
 });
 
 describe.skipIf(RECORD)('each signal', () => {
+  // One at a time: of lines run at once in this one realm a few answered otherwise, not each run (143 for a
+  // job's 129, an empty `git log`); why is not known.
   it('has its live reading', () => {
     expect(Object.keys(recorded.live)).toEqual(Object.keys(rows(false)));
   });
-  it.concurrent.each(Object.entries(rows(false)))('%s', async (key, row) => {
-    expect(await reading(row, false)).toBe(recorded.differs[key] ?? recorded.live[key]);
+  it.each(Object.entries(rows(false)))('%s', async (key, row) => {
+    expect(await reading(row, false)).toBe(differs[key] ?? recorded.live[key]);
   });
 });

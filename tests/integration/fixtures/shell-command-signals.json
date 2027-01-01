@@ -1,4 +1,13 @@
 {
+  "tools": {
+    "bash": "5.3.9(1)-release",
+    "dash": "0.5.12-6ubuntu5",
+    "git": "2.53.0",
+    "coreutils": "9.4",
+    "findutils": "4.9.0",
+    "node": "v24.16.0",
+    "npm": "11.21.3"
+  },
   "live": {
     "git, SIGHUP, group, caught": "129, first",
     "git, SIGHUP, group, default": "129, first",
