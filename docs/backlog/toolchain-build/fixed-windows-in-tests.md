@@ -57,6 +57,21 @@ P/`child_process/public-ipc-advanced-fault` (1 of 2). Unchecked: whether the run
 that order, so whether these can red. The third of the group, `console/colors-eval-print`, did red
 (CI run 51878579503: a child's stdout and stderr, two pipes); #1601 fixes it.
 
+### Left beside the rows #2232 and #2246 fixed (#2217, #2241)
+
+Read on `main` `c0e637055e`, 2027-01-01; not run, margin unknown. R = `packages/runtime-js/src/builtins`,
+I = `packages/isolate-host/tests`.
+
+| row | waits by the clock for |
+|---|---|
+| R/`fs-io-turn.fault.test`:67, `oversize` | `quiet(300)`: the callback's message, then asserts it came |
+| R/`fs-io-turn.fault.test`:88, :107 | 200 × 10 ms polls: the dead responder's request in the ring; then `quiet(500)`, nothing came (hide-only) |
+| I/`host-functions-acceptance.test`:768 | 200 × 10 ms: the host function's call, the guest's worker started first |
+| I/`host-functions-acceptance.test`:918, :944, :964 | 500 × 10 ms for a pool worker, then kill it: must land before the guest's own `setTimeout(…, 1500)` call, else the row is another case |
+| I/`host-functions-acceptance.test`:1017 | 500 × 10 ms: the killed workers' children gone |
+| `tests/integration/stdin-ownership.fault.test`:451 | 20 × 5 ms (~100 ms): the child input's `'end'` |
+| E/`playground-focus.spec`:87; `tools/landing/render-og-image.mjs`:31 | no clock: a plain `evaluate` of `document.fonts.ready`, the CDP race "Promise was collected" #2246 fixed with `fontsReady` (`tests/e2e/helpers/playground.ts`) |
+
 ## Next
 
 A fix removes the wait: the row's last event in its place, Node's answer unchanged, green with

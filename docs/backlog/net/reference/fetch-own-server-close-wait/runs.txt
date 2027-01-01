@@ -1,0 +1,17 @@
+# main c0e637055e, Node v24.16.0, 2027-01-01
+## node min2.cjs direct, ROW=then, 10 runs
+     10 held
+## node min2.cjs direct, 2 runs each
+alone: hang AbortError end at 76 closed at 77 exit at 78 
+alone: hang AbortError end at 79 closed at 81 exit at 82 
+then: hang AbortError end at 78 closed at 4077 exit at 4078 
+then: hang AbortError end at 79 closed at 4079 exit at 4080 
+## parity runner (kind http, nodeFetch), node and rifty
+node alone wall 122 "hang AbortError\nend at 81\nclosed at 83\nexit at 84\n"
+rifty alone wall 971 "hang AbortError\nend at 66\nclosed at 66\n"
+node then wall 130 "hang AbortError\nend at 94\nclosed at 95\nexit at 97\n"
+rifty then wall 417 "hang AbortError\nend at 65\nclosed at 66\n"
+node alone wall 116 "hang AbortError\nend at 83\nclosed at 84\nexit at 85\n"
+rifty alone wall 895 "hang AbortError\nend at 61\nclosed at 62\n"
+node then wall 4117 "hang AbortError\nend at 87\nclosed at 4088\nexit at 4088\n"
+rifty then wall 398 "hang AbortError\nend at 65\nclosed at 66\n"

@@ -1,0 +1,1 @@
+- Compat `modules.md`: the cost of parsing a composed direct-`eval` text with `import(` is "a few µs for a short one", no longer "2.5 µs" (last measured 3.3 µs).

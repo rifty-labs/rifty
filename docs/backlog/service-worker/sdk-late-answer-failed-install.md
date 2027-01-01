@@ -6,7 +6,7 @@ created: 2026-12-31
 why: beside an earlier active service worker that routes previews, a script without preview routing that answers its registration after 30 s and then fails to install makes `startBin` refuse and `toolchain.dev-hmr` report `throwing`, though the earlier worker serves the page and its preview would load
 user_story: As an embedder whose new service worker failed to install, I want the sandbox to go on with the one that still serves the page, but today `startBin` refuses until I call `restart()`
 sources: ["https://github.com/rifty-labs/rifty/pull/2191"]
-code: [packages/rifty/src/sandbox-service-worker.ts]
+code: [packages/rifty/src/sandbox-service-worker.ts, packages/service-worker/src/replacement.ts]
 ---
 
 ## Context
@@ -42,6 +42,20 @@ parts it read at the open. The step below does not change this one.
 
 A `createSandbox` without `toolchain` gets the same warning, though it has no `restart()`; the one at the 30 s names it
 there too, on `main` as well.
+
+## A late answer after a hard reload: the outgoing worker claims the page
+
+Same class as #2065. Playwright's Chromium, no-COI SDK, main `c0e637055e`, 2027-01-01: `/no-coi-frontend-build-sw.js`
+(no preview routing) active and controlling, a hard reload (CDP `Page.reload`, `ignoreCache`), then a `/sw.js` held
+past the 30 s. The page has no controller, so `taken` calls `awaitServiceWorkerReplacement`, whose `SW_CLAIM` goes to
+`registration.active`: the outgoing worker. In 3 of 8 such runs the replacement's 5 s bound ran out and `/sw.js` did
+not control the page in the 90–120 s watched (where the states were read, 1 run: the outgoing worker controlled it,
+`/sw.js` waited `installed`); the sandbox said
+`working` and `startBin` started (whether its preview loads beside a controller without preview routing: not
+checked). The other 5, and 2 of 2 after an ordinary reload: `/sw.js` controls at once. The
+other way round (a late `/no-coi-frontend-build-sw.js` beside `/sw.js`): held 2 of 2, refused as above. Playwright
+attaches DevTools to service workers, which keeps a restarted outgoing one alive; a page without DevTools waits for
+its 30 s idle (Chromium's mechanism: #2065), not measured here. Probe and rows: `reference/late-answer-after-hard-reload/`.
 
 ## Next
 

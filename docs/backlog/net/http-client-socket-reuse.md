@@ -28,6 +28,16 @@ writableFinished=true`). rifty's `ClientSocket` is one per request and connects 
 and `*/socket-tick/req.end(cb)/*/close` (`FRESH_SOCKET`); `reusedSocket` always `false` is the same
 class (compat `http.md`, `ClientRequest` members).
 
+### `fetch` to the program's own server: `server.close()` does not wait for a kept connection
+
+2027-01-01, Node v24.16.0, main `c0e637055e`. A program's `http.Server`; `fetch` of `/hang` (never answered), 50 ms
+later `fetch` of `/whole` read out, the first aborted, one more `/whole` read out, then `server.close(cb)`. Node:
+`cb` and exit 4 s later, 10 of 10 direct runs, 1 of 2 through the parity runner (not traced; 4 s is undici's
+keep-alive timeout, so likely the client's idle connection, which the server's close does not count as idle).
+rifty (parity runner): `cb` at once, 2 of 2. Without the last `/whole` both close at once. Output is the same; only the moment of `close` and exit differs. Seen first as ~2 s of Node's
+loop after the end of the parity case `fetch/foreign-abort-signal.fault` (its rows `aborted at the head`, then
+another). Programs: `reference/fetch-own-server-close-wait/`.
+
 ## Question
 
 Can the freed `ClientSocket` be handed to the next request to the same origin (Node's
