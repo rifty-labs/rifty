@@ -112,6 +112,53 @@ at all.
 A second one, the whole scheduler rewritten so that near the end of the stack it starts nothing in the call, is the branch
 `t3/fix-e07-full-scheduler` (`2f72aa4edc`), not merged; whether it ever is, is the user's decision.
 
+### One line tried: losses that the stop hid come out (PR #2313, closed)
+
+Branch `t3/e07-oneline-kept-aside` (`b1b9b12a6a`): in `settle`, `op.settleOp?.(…)`. The op without its executor ends, the next batch starts. Not merged: a
+session that goes on meets two older faults of the end of the stack, both below (seeds 102; 350, 648 and 782) and both on `main` without such an op too. In the
+programs below `main` had stopped. The 10 programs with a named failure are not explained here.
+
+`BASE=<main> TREE=<attempt> node --no-warnings --experimental-transform-types docs/backlog/vfs/reference/opfs-stack-end/stall-masks-damage.mjs 1 900`: random programs on
+the replica, cold code; output in `measured-2027-01-01-damage.txt`. Of 900 pairs 419 have such an op; the other 481 are the same on both. Control: the same
+program without the calls that made the op.
+
+| of the 419, worse on the disk of the attempt | programs | control |
+|---|---|---|
+| a file that `main` has saved is not there: seed 102, `flush()` at 0 failures | 1 | the same on both, both lose it |
+| a file is there, not as in memory; on the disk of `main` it is, by bytes of the image that no batch of `main` wrote: seed 350, `flush()` at 0 failures | 1 | the same on both, not as in memory |
+| a path that a call removed or renamed away, and returned, is still there; `main` has it not: 2 (648 and 782) with `flush()` at 0 failures, 10 named | 12 | the same on both; 11 keep it so; 315 does not, its `flush()` does not answer on either |
+
+**The tree in memory torn.** Seed 102 (`… stall-masks-damage.mjs 102 1`; one side: `TREE=<checkout> node --predictable --no-warnings --experimental-transform-types … stall-masks-damage.mjs one 102`):
+
+1. `writeFileSync('/b/p2')`, 39 frames above the end, throws in `OpfsFsSync.add` between `index.set` and `attachChild`: `stat` has the file, `readdir('/b')` does not.
+2. The same write, 59 frames, throws in `enqueue` with the op queued: a batch saves `/b/p2`. The entry is there already, so nothing attaches it.
+3. With the stack free `renameSync('/c', '/b')` returns: `/b` lists nothing, so it passes for empty. On the disk its subtree is deleted.
+
+The attempt: `/b/p2` in memory, not on the disk, `flush()` says 0 failures; nine entries are on the disk. `main` had stopped before 3: `/b/p2` is on the disk,
+three entries in all, and `flush()` does not answer. Without the two calls that made such ops both lose `/b/p2`.
+
+**A batch that a barrier starts near the end of the stack.** Seeds 350, 648 and 782: `fence()` or `flush()` starts the batch itself; it throws a `RangeError`, the
+line that records its failure (`recordBatch`, `opfs-sync.ts:698`) another, and `flush()` says 0 failures. In 782 the tree in memory is whole after each call; in 350 and 648 only `/p9`, none of the
+paths found, is torn. `BASE=<main> TREE=<attempt> … stall-masks-damage.mjs why`, of 782:
+
+```
+seed 782, the attempt: torn after some call: none
+  batch started in call 28, fence, 533 frames: 6 ops, capture RangeError, rejects with RangeError, at OpfsFsSync.persistReplicaBatch (opfs-sync.ts:698:65), ops named by a failure: 0
+  batch started in call 48, flush, 71 frames: 10 ops, capture RangeError, rejects with RangeError, at OpfsFsSync.persistReplicaBatch (opfs-sync.ts:698:65), ops named by a failure: 0
+  whole program: flush() clean, ops without executor 1, /c NOT as in memory, /b/f3 NOT as in memory
+  without calls 28,48: flush() clean, ops without executor 1, /c as in memory, /b/f3 as in memory
+```
+
+There `rmSync` of `/b` and of `/c`, recursive, returns; `/b/f3` and `/c` stay on the disk of the attempt and come back when it is opened again.
+
+The numbers of the attempt itself: sessions whose `flush()` never answers again, of 720 random programs with sync calls only 96 → 0, of 720 with a `flush()`,
+`fence()` or the end of a `hold()` near the end too 150 → 26; two runs, the same; one run on another machine 97 → 0 and 150 → 28. Its branch and the text of #2313
+say 89 / 158 → 0 / 24–25, and the text calls seed 2028 noise: taken by a stand that waited by its manual clock only, while the store tries a refused write again by the
+host's. Mended in `b1b9b12a6a`; take these.
+
+So: `settleOp?.` does not come back before both are closed: the tree of `OpfsFsSync` torn by a caught `RangeError`, and the batch lost that a barrier starts near the
+end of the stack. Audit E82 is the task of both.
+
 ### Measures for the next attempt
 
 Each on both layouts and in all three states of the drain, before the first review:
@@ -120,6 +167,8 @@ Each on both layouts and in all three states of the drain, before the first revi
 2. On the way to that record no more frames than on `main`. `stands.mjs stuck-files`, `stuck-replica`: in no case more waits than on `main`.
 3. On the ordinary path no more calls of built-ins a program can replace than on `main`. `built-ins.mjs`: no line; `patched-then.mjs`: as `main`.
 4. No silent count above `main` in any case. `stands.mjs`, all three states; `rm-root.mjs`; `drain-stops.mjs`: no such op.
+5. Programs of more than one generator: `stall-masks-damage.mjs` (the replica only) beside `stands.mjs`. `0 content on the disk of main, not saved by head`
+   of 1 440 programs of the stand of #2313, on both machines; `2 KIND lost` of the 900 of the other, seeds 102 and 350.
 
 ### Not measured
 
