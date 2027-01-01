@@ -333,15 +333,14 @@ console.log(JSON.stringify(await registerTemplate(new Uint8Array(${JSON.stringif
 });
 
 describe('what else the decode thread posts is not its answer', () => {
-  /** A consumer registering `ONE`: its one stdout line is the identity or `{ rejected }`; then `after`. */
-  const registering = (name: string, after = ''): string => {
+  /** A consumer registering `ONE`: its one stdout line is the identity or `{ rejected }`. */
+  const registering = (name: string): string => {
     const file = join(work, `${name}.mjs`);
     writeFileSync(
       file,
       `const { registerTemplate } = await import(${JSON.stringify(DIST)});
 const r = await registerTemplate(new Uint8Array(${JSON.stringify([...ONE])})).then((v) => v, (e) => ({ rejected: e.message }));
-console.log(JSON.stringify(r));
-${after}`,
+console.log(JSON.stringify(r));`,
     );
     return file;
   };
@@ -382,12 +381,11 @@ ${after}`,
     });
 
   it("under `node --watch` (its loader posts `watch:import` from the thread): the decode's", async () => {
-    // `--watch` never ends on its own (it waits for a change): its child, its line written, ends their
-    // process group (`nodeRun`'s own), not its parent: that is a stranger once the watcher is gone.
-    const r = await nodeRun(['--watch', registering('watch', "process.kill(0, 'SIGTERM');")], {
+    const r = await nodeRun(['--watch', registering('watch')], {
       env: { PATH: process.env.PATH ?? '' },
       stdin: 'ignore',
       timeout: 30_000,
+      endAtLine: true,
     });
     expect(r.stderr).toBe('');
     expect(r.stdout.split('\n')[0]).toBe(JSON.stringify(await identity()));
