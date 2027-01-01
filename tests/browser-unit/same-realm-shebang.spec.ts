@@ -57,8 +57,6 @@ test('a same-realm child runs a #! file as Node does', async ({ page }) => {
       try {
         let out = '';
         const done = new Promise<string>((resolve) => {
-          // What it said, if it never ends: the assertion shows where.
-          setTimeout(() => resolve(out), 60_000);
           runtime.on((event) => {
             if (event.type !== 'stdout' && event.type !== 'stderr') return;
             out += event.chunk ?? '';
