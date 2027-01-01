@@ -22,6 +22,8 @@ const THROWN = [
   'symbol message',
   'message getter throws',
   'toString throws',
+  'text',
+  'longest string',
   'frozen proxy',
 ] as const;
 
@@ -307,7 +309,10 @@ test('[fault: peer-death] no-COI memory storage: a Worker gone before its progra
 
 // The program broke what the image is read with; the browser refuses to clone it.
 for (const [how, why, workerFile] of [
-  ...THROWN.map((how) => [how, how === 'error' ? 'no sort' : 'unknown error', WORKER] as const),
+  ...THROWN.map(
+    (how) =>
+      [how, how === 'error' || how === 'text' ? 'no sort' : 'unknown error', WORKER] as const,
+  ),
   ['exit', 'Data cannot be cloned, out of memory.', UNCLONABLE] as const,
 ])
   test(`[fault: torn-write] no-COI memory storage: files that cannot be handed over are told and reported unflushed: ${how}: ${why}`, async ({

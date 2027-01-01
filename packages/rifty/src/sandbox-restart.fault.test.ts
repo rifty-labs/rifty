@@ -4,6 +4,7 @@
  * `Worker` is the browser boundary and `setTimeout` the page clock (supplied: OS boundary);
  * everything between them and the caller is the product. Real-clock row: tests/no-coi.
  */
+import { constants } from 'node:buffer';
 import {
   SANDBOX_TOOLCHAIN_PROTOCOL,
   type ToolchainHostMessage,
@@ -686,7 +687,7 @@ describe('[fault: peer-death] the report after a resident, by storage, by how it
           );
           expect(report.unflushedWrites).toBe(unflushed[backend]);
           if (backend === 'memory' && name !== 'dispose()') {
-            // One the page cannot restore never takes the place of its own.
+            // One the page's check refuses never takes the place of its own.
             expect(restoredFiles).toEqual(state === 'ended, its files taken' ? [PROG] : [HOST]);
             // The loss is told once.
             if (name === 'stopResident()') {
@@ -702,7 +703,7 @@ describe('[fault: peer-death] the report after a resident, by storage, by how it
         });
     }
 
-  it('memory: files no restore takes are told on stderr, before the exit', async () => {
+  it('memory: files the check refuses are told on stderr, before the exit', async () => {
     BoundaryWorker.backend = 'memory';
     const sandbox = await prepared('listens');
     const seen: unknown[] = [];
@@ -717,6 +718,20 @@ describe('[fault: peer-death] the report after a resident, by storage, by how it
       { type: 'exit', reason: 'exited', exitCode: 0 },
     ]);
     sandbox.dispose();
+  });
+
+  it('memory: a refusal whose text is too long to tell still ends with the exit', async () => {
+    BoundaryWorker.backend = 'memory';
+    const sandbox = await prepared('listens');
+    const seen: unknown[] = [];
+    sandbox.runtime.on((event) => seen.push(event));
+    const path = `/${'x'.repeat(constants.MAX_STRING_LENGTH - 70)}`;
+    exited(image({ times: { [path]: [Number.NaN, 1] } }));
+    expect(seen).toEqual([
+      { type: 'stderr', chunk: '[rifty] the files it wrote are not kept: unknown error\n' },
+      { type: 'exit', reason: 'exited', exitCode: 0 },
+    ]);
+    await expect(sandbox.dispose()).resolves.toEqual({ unflushedWrites: true });
   });
 
   it('memory: a second startBin refused beside a running server leaves its report', async () => {

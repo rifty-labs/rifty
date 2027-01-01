@@ -49,6 +49,8 @@ const thrown = {
   'symbol message': Object.assign(new Error(), { message: Symbol('no sort') }),
   'message getter throws': Object.defineProperty(new Error(), 'message', { get: refuse }),
   'toString throws': { toString: refuse },
+  text: 'no sort',
+  'longest string': 'x'.repeat(require('node:buffer').constants.MAX_STRING_LENGTH),
   'frozen proxy': new Proxy(Object.freeze({}), { get: refuse, getPrototypeOf: refuse }),
 };
 for (const [what, error] of Object.entries(thrown))
