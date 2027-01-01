@@ -7,6 +7,7 @@ import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import type { PlacedLink } from './install-packages.ts';
 import { BUNDLED_MANIFEST } from './installed-tree-cleanup.ts';
+import { installScriptRefusal, leftOutForScript } from './installer-request.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import type { Lockfile, LockfileEntry, PreparedInstallPackage, ResolvedPackage } from './linker.ts';
 import { isOwnPlace } from './lockfile-lookup.ts';
@@ -206,10 +207,7 @@ export async function runInstallScripts(
     checkpoint();
     // npm: a bundled one's own marks; of a link, those of its directory.
     const marks: LockfileEntry = lockfile.packages[installPath]!;
-    // What nobody asks for is of every kind.
-    const { optional, dev, peer } = marks.extraneous
-      ? { optional: true, dev: true, peer: true }
-      : marks;
+    const { optional, dev, peer } = kindsOf(marks);
     // npm: these have neither, and `null` reaches the environment as text.
     const none = bundled || isLink ? 'null' : undefined;
     const { resolved = none, integrity = none } = marks;
@@ -233,4 +231,37 @@ export async function runInstallScripts(
     if (!optional) throw new InstallScriptError({ command, path }, exit);
     for (const gone of tree.optionalSet(isLink ? owner : installPath)) removed.add(gone);
   }
+}
+
+/** What nobody asks for is of every kind. */
+const kindsOf = (marks: LockfileEntry) =>
+  marks.extraneous ? { optional: true, dev: true, peer: true } : marks;
+
+/** Where nobody runs scripts: a required directory with one is refused; an optional one goes, as one
+ * whose script failed. What goes. */
+export function leaveUnrun(
+  linked: readonly ScriptedPackage[],
+  tree: {
+    readonly lockfile: Lockfile;
+    optionalSet(path: string): Iterable<string>;
+    readonly onWarning?: (line: string) => void;
+  },
+): ReadonlySet<string> {
+  const refused = linked.map((pkg) => {
+    const event = Object.keys(pkg.scripts)[0];
+    return { ...pkg, error: installScriptRefusal(pkg.name, event) };
+  });
+  const required = refused.find(
+    (pkg) => !kindsOf(tree.lockfile.packages[pkg.installPath]!).optional,
+  );
+  if (required) throw required.error;
+  const gone = new Set<string>();
+  for (const { name, owner, error } of refused) {
+    if (gone.has(owner)) continue;
+    for (const path of tree.optionalSet(owner)) gone.add(path);
+    const line = leftOutForScript(`optional ${name}`, error);
+    if (tree.onWarning) tree.onWarning(line);
+    else console.warn(line);
+  }
+  return gone;
 }

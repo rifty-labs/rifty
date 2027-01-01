@@ -287,3 +287,7 @@ export function installScriptRefusal(owner: string, name = 'install'): NotImplem
 
 export const isInstallScriptRefusal = (error: unknown): error is NotImplementedError =>
   error instanceof NotImplementedError && error.feature.startsWith('npm-client.lifecycle.');
+
+/** npm says nothing of it; here nobody ran its script. */
+export const leftOutForScript = (subject: string, refusal: Error): string =>
+  `${subject} is left out: ${refusal.message}; npm install in the terminal runs the script and keeps the package if it succeeds`;

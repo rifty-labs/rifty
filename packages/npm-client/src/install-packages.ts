@@ -14,6 +14,7 @@ import {
   installScriptOf,
   installScriptRefusal,
   isInstallScriptRefusal,
+  leftOutForScript,
 } from './installer-request.ts';
 import type { ArboristEdge, ArboristNode } from './internal/arborist/arborist-types.ts';
 import { substitutionRecipe } from './internal/shadow/admission.ts';
@@ -211,9 +212,6 @@ export function warnThreaded(
     onWarning?.(`rolldown will not run on this page: ${threadsRefused(name)}`);
 }
 
-const SCRIPTS_RUN_THERE =
-  'npm install in the terminal runs the script and keeps the package if it succeeds';
-
 /** npm says nothing of them; rifty has reasons of its own. */
 export function warnLeftOut(
   { root, leftOut, bindings }: InstallTree,
@@ -235,7 +233,7 @@ export function warnLeftOut(
         told.add(`optional ${error.packageName} is left out: ${error.message}`);
       else if (isInstallScriptRefusal(error) && onWarning)
         told.add(
-          `${to?.isLink ? `what optional ${name} needs` : `optional ${name}`} is left out: ${error.message}; ${SCRIPTS_RUN_THERE}`,
+          leftOutForScript(to?.isLink ? `what optional ${name} needs` : `optional ${name}`, error),
         );
       else if (error !== undefined)
         console.warn(

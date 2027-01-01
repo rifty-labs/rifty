@@ -22,6 +22,7 @@ import {
   type InstallScriptEvent,
   type InstallScriptHost,
   type InstallScriptPackage,
+  leaveUnrun,
   linkedScripts,
   runInstallScripts,
   scriptedPackages,
@@ -51,7 +52,7 @@ import {
   settlePackageBins,
 } from './installer-bin-claims.ts';
 import { readExistingLockfile, writeLockfileIfChanged } from './installer-lockfile-reader.ts';
-import { installScriptRefusal, isForEddy, normalizeInstallArgs } from './installer-request.ts';
+import { isForEddy, normalizeInstallArgs } from './installer-request.ts';
 import type { ArboristNode } from './internal/arborist/arborist-types.ts';
 import { recordShadowSubstitutionPlanForInstallResult } from './internal/shadow/install-result.ts';
 import {
@@ -495,12 +496,17 @@ export async function install(
     recorded,
   );
   const { scripts } = opts;
-  const linkedToRun =
+  const linkedScripted =
     opts.ignoreScripts === true
       ? []
       : (await linkedScripts(opts.vfs, opts.cwd, links)).filter((pkg) => !scripts?.denies?.(pkg));
-  if (!scripts && linkedToRun[0])
-    throw installScriptRefusal(linkedToRun[0].name, Object.keys(linkedToRun[0].scripts)[0]);
+  const linkedToRun = scripts ? linkedScripted : [];
+  const unrun = scripts
+    ? new Set<string>()
+    : leaveUnrun(linkedScripted, {
+        ...{ lockfile, onWarning: opts.onWarning },
+        optionalSet: (path) => optionalPaths(resolved, path),
+      });
   const paths = [
     ...preparedPackages.map(({ relativePath }) => relativePath),
     ...shadowPlan.substitutions.map(({ materialization }) => materialization.installPath),
@@ -588,7 +594,7 @@ export async function install(
     const own = finished.has(relativePath) ? { files: shim, modes: {} } : {};
     return [{ ...prepared, package: { ...pkg, files: { ...files, ...shim }, ...own } }];
   });
-  const removed = new Set<string>();
+  const removed = new Set<string>(unrun);
   let changes: TreeUndo | undefined;
   const checkpoint = () => throwIfAborted(opts.signal);
   const turn = takeTurns(opts.isAlone);
