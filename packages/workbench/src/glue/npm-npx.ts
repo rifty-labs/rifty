@@ -61,7 +61,7 @@ export const localNpxContext: NonNullable<ShellOptions['npxContext']> = async (
   const shell = config.get('script-shell');
   if (shell && !/^(?:\/(?:usr\/)?bin\/)?(?:ba|da)?sh$/.test(String(shell)))
     throw new NotImplementedError('npm.exec.script-shell', String(shell));
-  const env = lifecycleEnv(npmCommandEnv(config, 'exec', !!(member || chosenBy)), {
+  const env = lifecycleEnv(npmCommandEnv(config.env, 'exec', !!(member || chosenBy)), {
     event: 'npx',
     command: quoteShellWord(bin, true),
     path: cwd,

@@ -24,8 +24,6 @@ export interface NpmSettings extends NpmConfig {
   /** What npm said while it read them. */
   readonly said: readonly { readonly level: 'warn' | 'error'; readonly text: string }[];
   readonly npm: Pick<NpmConfigModules, 'getAuth' | 'redact' | 'redactLog'>;
-  /** npm gives what it starts `NODE_ENV=production`, over the caller's. */
-  readonly production: boolean;
 }
 export type NpmContext = CommandContext & {
   readonly config: NpmSettings;
@@ -38,31 +36,7 @@ export type NpmContext = CommandContext & {
 /** On demand: only a command that is npm reads them. */
 export async function npmSettings(vfs: Vfs, source: NpmConfigSource): Promise<NpmSettings> {
   const { loadNpmConfig } = await import('./npm-config/npm-config-loader.ts');
-  const config = await loadNpmConfig(vfs, source);
-  return Object.assign(config, { production: leavesDevOut(config) });
-}
-
-/**
- * Whether a source of the settings, from the weakest up, leaves `dev` out: npm's `buildOmitList` sets
- * its `NODE_ENV` there for good. It reads them before `validate`: `production=0` is a word yet, and a
- * value has any shape an .npmrc gives it, so none of its own methods is called.
- */
-function leavesDevOut(config: NpmConfig): boolean {
-  const items = (value: unknown): unknown[] => [value].flat();
-  const word = (value: unknown) =>
-    items(value)
-      .map((item) => (typeof item === 'object' ? '' : item))
-      .join();
-  let include = false;
-  for (const { data } of config.data.values()) {
-    let omit = Object.hasOwn(data, 'omit') && items(data.omit).includes('dev');
-    if (Object.hasOwn(data, 'include')) include = items(data.include).includes('dev');
-    if (/^prod(uction)?$/.test(word(data.only)) || data.production) omit = true;
-    else if (data.production === false) include = true;
-    if (/^dev/.test(word(data.also)) || data.dev) include = true;
-    if (omit && !include) return true;
-  }
-  return false;
+  return await loadNpmConfig(vfs, source);
 }
 
 const READ = new Set([

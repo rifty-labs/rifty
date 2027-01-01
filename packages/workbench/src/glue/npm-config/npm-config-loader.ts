@@ -28,10 +28,7 @@ function parseUrl(text: string): object {
   }
 }
 
-export async function loadNpmConfig(
-  vfs: Vfs,
-  source: NpmConfigSource,
-): Promise<Omit<NpmSettings, 'production'>> {
+export async function loadNpmConfig(vfs: Vfs, source: NpmConfigSource): Promise<NpmSettings> {
   const {
     cwd,
     env = {},

@@ -21,8 +21,9 @@ rifty: `npm install`, `npm ci` and `npm uninstall` refuse `omit` (and `productio
 whose `omit` default the bundled npm config does not take, and the install of an opened project, which
 refuses nothing.
 
-npm works `omit` out before it checks the values, rifty after. `npm install` of `plain`, a development
-`dev` and an optional `opt`, both modes; the settings are lines of one `.npmrc`, `npm_config_audit` unset:
+npm works `omit` out before it checks the values, rifty after. `npm install` of `plain`, a development `dev` and an
+optional `opt`, lines of one `.npmrc`, `npm_config_audit` unset, both tiers; `main` a581a2550b, 2027-01-01, npm 11.21.3,
+`pnpm exec tsx docs/backlog/npm-client/reference/omit-dev-node-env/probe.mts`, its second table:
 
 | Settings | npm | rifty |
 |---|---|---|
@@ -32,11 +33,11 @@ npm works `omit` out before it checks the values, rifty after. `npm install` of 
 | `optional=0` or `=undefined` | all | refuses `optional` |
 | `omit=dev`, `dev=0` or `also=devx` | all | refuses `omit` |
 | `omit` or `include` `=null` or `=false` | all | exit 1, a TypeError |
-| `omit=true`, `omit`, `include=true`, `[omit]` | exit 1 | exit 1, a TypeError |
+| `omit=true`, `omit`, `[omit]`, `include=true` | exit 1 | exit 1, a TypeError |
 | `[only]` | exit 1 | all |
 
-npm works it out again after the check where it sets a setting itself: a `scope` without its `@`,
-`location=user`, no `package.json`. There `production=0` is all to npm too, and `optional=0` leaves `opt` out.
+With `scope=foo` or `location=user` beside them npm works it out again after the check: `production=0`, and
+`omit=optional` with `optional=1`, leave all there, as rifty does; `optional=0` leaves `plain`, `dev`.
 
 ## Next
 

@@ -29,7 +29,6 @@ import {
 } from '../../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
 import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/base.ts';
 import { createInstallStampAuthority } from '../../../packages/workbench/src/glue/install-stamp-authority.ts';
-import { npxContext } from '../../../packages/workbench/src/glue/npm-commands.ts';
 import { createTestNpmPackageAcquisitionAuthority } from '../../../packages/workbench/src/glue/npm-shell-command.test-fixture.ts';
 import { createNpmShellCommand } from '../../../packages/workbench/src/glue/npm-shell-command.ts';
 import { runNestedShellCommand } from '../../../packages/workbench/src/glue/run-nested-shell-command.ts';
@@ -142,8 +141,7 @@ export async function npmBesideRifty(
   // Not the host's: the npm in Node 24.16.0 is 11.13.0.
   extractNpm(scratch);
   await mkdir(join(scratch, 'bin'));
-  for (const name of ['npm', 'npx'])
-    await symlink(`../package/bin/${name}-cli.js`, join(scratch, 'bin', name));
+  await symlink('../package/bin/npm-cli.js', join(scratch, 'bin/npm'));
 
   const npmProject = async (urls: string[] = []): Promise<NpmProject> => {
     const cwd = await mkdtemp(join(scratch, 'app-'));
@@ -279,8 +277,7 @@ export async function npmBesideRifty(
       const packageAcquisitionAuthority = createTestNpmPackageAcquisitionAuthority(deps, {
         stamps: createInstallStampAuthority({ vfs, fsSync, claimIo }),
       });
-      // `npx` as the Workbench's: of a program installed here.
-      const shell = new Shell({ cwd: '/project', fileSystem, npxContext });
+      const shell = new Shell({ cwd: '/project', fileSystem });
       shell.registerCommand('npm', createNpmShellCommand({ ...deps, packageAcquisitionAuthority }));
       const read = async () => {
         const files: Record<string, string> = {};

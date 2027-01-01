@@ -135,7 +135,7 @@ export function npmCommand(deps: NpmScriptCommandDeps, install: NpmInstallHandle
     const log = deps.relayed ? { ...npmLog(ctx), warn() {}, error() {} } : npmLog(ctx);
     const asNpm = (command: string) => ({
       ...ctx,
-      env: npmCommandEnv(config, command, ctx.isMember),
+      env: npmCommandEnv(ctx.env, command, ctx.isMember),
     });
     if (config.get('version', 'cli')) {
       ctx.stdout.write(`${NPM_VERSION}\n`);

@@ -5,23 +5,21 @@
  */
 import { NODE_PROCESS_IDENTITY } from '@riftydev/runtime-js/internal';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
-import type { NpmSettings } from './npm-config.ts';
 import { NPM_ROOT, NPM_VERSION } from './npm-entry.ts';
 
 type Env = Readonly<Record<string, string>>;
 
 const NODE_GYP_BIN = `${NPM_ROOT}/node_modules/@npmcli/run-script/lib/node-gyp-bin`;
 
-/** npm's own environment for one command, before any script: its settings' `env`, and what they say. */
+/** npm's own environment for one command, before any script; `env`: with that of its settings. */
 export function npmCommandEnv(
-  config: NpmSettings,
+  env: Env,
   command: string,
   workspace = false,
 ): Record<string, string> {
   const { version, platform, arch } = NODE_PROCESS_IDENTITY;
   return {
-    ...config.env,
-    ...(config.production && { NODE_ENV: 'production' }),
+    ...env,
     COLOR: '0',
     npm_command: command,
     npm_config_user_agent: `npm/${NPM_VERSION} node/${version} ${platform} ${arch} workspaces/${workspace}`,
