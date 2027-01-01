@@ -148,8 +148,7 @@ interface ScheduledOp {
   ) => void;
 }
 
-/** For a promise whose executor did not fit at the end of the stack (E07): the engine rejected it, and its op may
- * never reach a barrier that would hear of it. */
+/** For a promise whose executor did not fit at the end of the stack (E07): rejected, no barrier may hear of it. */
 const noop = () => {};
 
 function resetReporting(op: ScheduledOp): void {
@@ -351,11 +350,13 @@ export class OpfsDrainScheduler {
       dependents: new Set(),
       reporting: HostPromise.resolve(),
       reportingSettled: true,
-      settleReporting: () => {},
+      settleReporting: noop,
       settled,
       settleOp,
     };
     resetReporting(op);
+    // Nor did this one: a barrier would not wait for the op.
+    if (op.settleReporting === noop) throw new RangeError('Maximum call stack size exceeded');
     // Before the op is stored: an op left there by a throw (E07) would never settle.
     const deps = this.batch ? null : this.collectDependencies(op);
     this.pending.set(operation.sequence, op);

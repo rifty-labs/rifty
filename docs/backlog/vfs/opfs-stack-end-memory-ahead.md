@@ -41,6 +41,9 @@ end of the stack, a fresh mount each; `main` → with the accounting. Over 32 ca
 5. **The first read of a loss, near the end of the stack**: `isPersistenceClean`, or `syncFile` of a store with a loss,
    throws `RangeError` if `#settleLost` never ran before (it compiles there, some 40 KB). Loud, and the loss is kept for
    the next read.
+6. **A barrier at the end of the stack that arms anew the reporting promise** of an op a timeout had released: not
+   checked. If its executor does not fit, `flush()` answers before the disk does (`resetReporting` from `admitBatch`,
+   `activate`; a new op without one is refused).
 
 To see 2 and 3: `packages/vfs/src/opfs-stack-end.fault.test.ts` prints both counts per row; the row of the `files` layout
 in `tests/browser-unit/opfs-stack-end.spec.ts` prints `stopped` and `left`.

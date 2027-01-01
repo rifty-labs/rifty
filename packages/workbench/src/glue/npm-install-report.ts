@@ -27,7 +27,7 @@ export function installNotKeptReason(
       if (!report) return notDurable('node_modules failed to persist');
       const example =
         report.failures.find((failure) => isStampedTreeDamage(failure.path, root)) ??
-        report.failures.find(({ path }) => path === '/');
+        report.failures.find(({ path, op }) => path === '/' && op !== 'mkdir'); // its own mode, times
       return notDurable(
         persistFailureLine({ failures: example ? [example] : [], total: report.total }),
       );

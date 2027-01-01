@@ -351,7 +351,7 @@ for (const [name, call] of Object.entries(REPLICA_CALLS))
             .split('\n')[1]
             ?.trim();
           const first = await within(fs.flush(), 5_000);
-          if (first === 'hang') return stopped();
+          if (first === 'hang') return void wrong.push(`flush() never settles; threw ${at}`);
           reported += first.value.total;
           const live = walk(fs);
           const disk = walk(await mount(new Map(files)));
@@ -359,7 +359,8 @@ for (const [name, call] of Object.entries(REPLICA_CALLS))
             wrong.push(`flush answers 0 failures, the disk is not memory; threw ${at}`);
           fs.writeFileSync('/later', bytes);
           const next = await within(fs.flush(), 5_000);
-          if (next === 'hang') return stopped();
+          if (next === 'hang')
+            return void wrong.push(`the next flush() never settles; threw ${at}`);
           if (next.value.total > 0) wrong.push(`a failure outlives the next write; threw ${at}`);
           const reopened = walk(await mount(new Map(files)));
           if (JSON.stringify([...reopened]) !== JSON.stringify([...walk(fs)]))
@@ -408,15 +409,21 @@ for (const before of ['queued', 'in flight'])
         (fs) => fs.writeFileSync('/x', new Uint8Array([2])),
         async (fs, trial) => {
           land();
-          if (!inDrain(fs, trial)) return void (await fs.flush());
-          const first = (await fs.flush()).total;
+          const flushed = await within(fs.flush(), 5_000);
+          if (flushed === 'hang')
+            return void wrong.push(`flush() never settles; threw ${site(trial)}`);
+          if (!inDrain(fs, trial)) return;
+          const first = flushed.value.total;
           // The batch still queued captures the change, and so ends its failure itself.
           if (first > 0 && before === 'queued')
             wrong.push(`saved, yet a failure; threw ${site(trial)}`);
           if (first === 0 && !same(fs, await mount(new Map(files))))
             wrong.push(`flush answers 0 failures, the disk is not memory; threw ${site(trial)}`);
           fs.writeFileSync('/later', bytes);
-          if ((await fs.flush()).total > 0)
+          const next = await within(fs.flush(), 5_000);
+          if (next === 'hang')
+            return void wrong.push(`the next flush() never settles; threw ${site(trial)}`);
+          if (next.value.total > 0)
             wrong.push(`a failure outlives the next write; threw ${site(trial)}`);
           if (!same(fs, await mount(new Map(files))))
             wrong.push(`after the next write a reopen is not memory; threw ${site(trial)}`);
@@ -524,8 +531,10 @@ it(
       async (fs, trial) => {
         if (!inDrain(fs, trial)) return;
         fs.writeFileSync('/later', bytes);
-        if ((await fs.flush()).total === 0 && !same(fs, await mount(new Map(files))))
-          wrong.push(`flush answers 0 failures, the disk is not memory; threw ${site(trial)}`);
+        if ((await fs.flush()).total > 0)
+          wrong.push(`a failure outlives the next write; threw ${site(trial)}`);
+        if (!same(fs, await mount(new Map(files))))
+          wrong.push(`after the next write a reopen is not memory; threw ${site(trial)}`);
       },
       20,
     );
@@ -533,6 +542,32 @@ it(
     expect([...new Set(wrong)]).toEqual([]);
   },
 );
+
+it('replica: a refused rm of a directory made again, then a refused synced chmod of it: the landing keeps every entry under it', async () => {
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  let full = false;
+  const fs = await mount(files, async () => {
+    if (full) throw new DOMException('full', 'QuotaExceededError');
+  });
+  fs.mkdirSync('/g');
+  fs.writeFileSync('/g/old', bytes);
+  await fs.flush();
+  full = true;
+  fs.rmSync('/g', { recursive: true });
+  await fs.flush();
+  full = false;
+  fs.mkdirSync('/g');
+  fs.writeFileSync('/g/new', bytes);
+  await fs.flush();
+  full = true;
+  fs.chmodSync('/g', 0o700);
+  fs.syncFile('/later', true);
+  await fs.flush();
+  full = false;
+  fs.writeFileSync('/later', bytes);
+  expect((await fs.flush()).total).toBe(0);
+  expect(walk(await mount(new Map(files)))).toEqual(walk(fs));
+});
 
 it('replica: a refused rename, then a refused synced chmod of its target: the landing keeps every entry under it', async () => {
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
@@ -816,6 +851,7 @@ for (const [name, barrier] of Object.entries(BARRIERS))
         20,
       );
       expect(refused).toBeGreaterThan(0);
+      if (name === 'flush') expect(stops).toBe(0); // a fence() there may stop it, as on `main`
       expect([...new Set(wrong)]).toEqual([]);
     },
   );

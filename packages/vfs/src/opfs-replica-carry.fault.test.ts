@@ -633,6 +633,87 @@ it('a scoped retry restores the live replacement including a child already heale
   expect(reopened.readlinkSync('/deps/link')).toBe('lost');
 });
 
+/** What `flush()` names against what a reopen reads, in random scripts of directories replaced, refusals and scoped
+ * retries refused again. A retry asks for the roots alone: what was saved under one since is on the disk, and named no more. */
+it('random scripts of refused retries: what is not on the disk is named, and a refused retry names nothing new', async () => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  const PATHS = ['/d', '/d/x', '/d/y', '/d/y/z', '/g', '/g/x', '/f'];
+  const reached = { unsaved: 0, refusedRetries: 0, savedUnderRoot: 0 };
+  const under = (path: string, root: string) => path === root || path.startsWith(`${root}/`);
+  for (let seed = 1; seed <= 150; seed++) {
+    const r = rng(seed * 7919);
+    const files = new Map<string, Uint8Array<ArrayBuffer>>();
+    let full = false;
+    const disk: Disk = { activity: 0, heads: [], inFlight: 0, refuse: () => full };
+    const fs = await mount(files, disk);
+    const retry = replicaRetry(fs);
+    if (!retry) throw new Error('expected a replica');
+    /** Judges one report; its paths. */
+    const named = async () => {
+      const paths = new Set<string>();
+      (await fs.flush()).anyFailure?.((path) => {
+        paths.add(path);
+        return false;
+      });
+      const live = walk(fs);
+      const back = await mount(new Map(files), { ...disk, refuse: () => false });
+      const kept = walk(back);
+      back.closeAll();
+      for (const [path, entry] of live)
+        if (kept.get(path) !== entry) {
+          reached.unsaved++;
+          expect(paths.has(path), `seed ${seed}: ${path} is not saved and not named`).toBe(true);
+        } else if (
+          [...paths].some((root) => root !== path && under(path, root)) &&
+          !paths.has(path)
+        )
+          reached.savedUnderRoot++;
+      for (const path of kept.keys())
+        if (!live.has(path)) {
+          reached.unsaved++;
+          const gone = [...paths].some((root) => under(path, root));
+          expect(gone, `seed ${seed}: ${path} is still there and not named`).toBe(true);
+        }
+      return paths;
+    };
+    for (let step = 0; step < 25; step++) {
+      const path = r.pick(PATHS);
+      const roll = r.int(10);
+      try {
+        if (roll < 4) fs.writeFileSync(path, Uint8Array.of(r.int(250)));
+        else if (roll < 6) fs.mkdirSync(path);
+        else if (roll < 7) fs.rmSync(path, { recursive: true });
+        else if (roll < 8) fs.renameSync(path, r.pick(PATHS));
+        else if (roll < 9) fs.chmodSync(path, r.pick([0o600, 0o700]));
+        else fs.syncFile(path, true);
+      } catch {
+        // EEXIST, ENOENT, EIO, …: the script goes on
+      }
+      if (r.int(3) > 0) continue;
+      const before = await named();
+      if (before.size > 0 && r.int(2) === 0) {
+        full = true;
+        retry(r.int(2) === 0 ? () => true : (p) => under(p, path));
+        const after = await named();
+        reached.refusedRetries++;
+        expect(
+          [...after].filter((p) => !before.has(p)),
+          `seed ${seed}: named after a refused retry alone`,
+        ).toEqual([]);
+      }
+      full = r.int(2) === 0;
+    }
+    full = false;
+    retry(() => true);
+    expect([...(await named())], `seed ${seed}: named after a retry with room`).toEqual([]);
+    fs.closeAll();
+  }
+  expect(reached.unsaved).toBeGreaterThan(100);
+  expect(reached.refusedRetries).toBeGreaterThan(50);
+  expect(reached.savedUnderRoot).toBeGreaterThan(5);
+}, 60_000);
+
 const MODES: readonly Mode[] = ['commit-k', 'two-in-a-row', 'by-size', 'then-room'];
 for (const mode of MODES) {
   it(
