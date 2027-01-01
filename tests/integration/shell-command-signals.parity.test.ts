@@ -1,7 +1,7 @@
 /**
- * Every signal a guest can send (`SIGNALS`, what `kill` takes), to each command that dies of its
- * program's signal (`inGroup`: git over a hook, npx), each way one comes: how the command ends and
- * whether git made its commit. Against `fixtures/shell-command-signals.json`:
+ * Every signal a guest can send (`SIGNALS`, what `kill` takes), to git over a hook, which dies of its
+ * hook's signal (`inGroup`), and to npx, which does not yet (backlog item `npx-after-a-key`), each way one
+ * comes: how the command ends and whether git made its commit. Against `fixtures/shell-command-signals.json`:
  * - `live`: the live tools, always the record (live-readings.ts): minutes, one line at a time;
  * - `differs`: where rifty answers otherwise, and did on main 77e867be0e (backlog item
  *   `signals-that-end-a-command`). It only shrinks; `RECORD_LIVE=rifty` writes it anew.

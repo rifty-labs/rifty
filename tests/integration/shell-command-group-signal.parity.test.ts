@@ -322,7 +322,8 @@ const NPX_HOOKS = {
   'exec npx': `#!/bin/bash\nexec ${NPX}\n`,
   'npx, then more': `#!/bin/bash\n${NPX}\necho rest >&2\n`,
 };
-const NPX_LINES = [NPX, `${NPX} | ${NPX}`, `${NPX} && echo on`, `${NPX} 2>&1 | cat`];
+// Its `UP` goes past the pipe: a pipe here is read once its writer has ended, and the key would be late.
+const NPX_LINES = [NPX, `${NPX} | ${NPX}`, `${NPX} && echo on`, `${NPX} | cat`];
 const SHELLS = { typed: ST, 'INT trap': TRAPPED, "trap '' INT": DEAF };
 const NPX_ROWS: Record<string, Row> = Object.fromEntries(
   Object.entries(SHELLS).flatMap(([shell, over]) =>
