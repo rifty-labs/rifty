@@ -1,0 +1,28 @@
+---
+area: runtime-js
+status: draft
+title: "In Chromium a same-realm `node` child that dies of an error leaves its parent nothing on stderr"
+created: 2027-01-01
+why: the program ends with status 1 and no message, where Node prints the error report; the parity runner's Node host prints it
+sources: [tests/browser-unit/same-realm-shebang.spec.ts, PR-B09]
+code: [packages/runtime-js/src/builtins/child_process-exec.ts]
+---
+
+## Context
+
+Found by B09 (2027-01-01) in Chromium (Playwright 1.60.0 headless shell), `spawnRuntime` with
+`packages/runtime-js/src/worker-entry.ts` (the SDK's `createSandbox()` without `toolchain`), parent
+`cp.execFile('node', [f], (e, out, err) => …)`:
+
+| `f` | Node 24.16.0 `e.code`, `err` | rifty `e.code`, `err` |
+|---|---|---|
+| `null.f;` | 1, `f:1` / source / caret / `TypeError: Cannot read properties of null (reading 'f')` / frames | 1, `""` |
+| `let b = ;` | 1, `f:1` / source / caret / `SyntaxError: Unexpected token ';'` / frames | 1, `""` |
+| `\uFEFF#!…` or a line before `#!` | 1, … `SyntaxError: Invalid or unexpected token` | 1, `""` |
+| `console.error('to stderr'); process.exitCode = 3` | not 0, `to stderr\n` | not 0, `to stderr\n` |
+
+The in-process parity runner (Node host, same `execScript`) gives the message line
+(`parity child_process/same-realm-shebang`, rows `bom-sb.js`, `line2-sb.js`). Where the text goes in Chromium
+(the Worker's console, nowhere): not measured. Declared row: `tests/browser-unit/same-realm-shebang.spec.ts`
+(`declared`, the two `SyntaxError` rows). Dedup: `same-realm-child-entry-wrapper` (report head and positions on
+every host), `same-realm-child-async-throw-ownership` (which listener hears a callback's throw).

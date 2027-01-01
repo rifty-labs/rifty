@@ -19,12 +19,11 @@ const files = {
   'line2-sb.js': '\n' + sb + body,
   'sb-stack.js': sb + stack,
   'cm-stack.js': '//' + sb.slice(2) + stack,
-  'node_modules/tool/cli.js': sb + body,
+  // Not a link: this Worker's OPFS store has none (opfs.files.symlink).
+  'node_modules/.bin/tool': sb + body,
 };
-fs.mkdirSync('node_modules/tool', { recursive: true });
-fs.mkdirSync('node_modules/.bin');
+fs.mkdirSync('node_modules/.bin', { recursive: true });
 for (const [name, text] of Object.entries(files)) fs.writeFileSync(name, text, { mode: 0o755 });
-fs.symlinkSync('../tool/cli.js', 'node_modules/.bin/tool');
 const said = (code, out, err) => {
   const fault = String(err).split('\n').find((line) => /^\w*Error\b/.test(line));
   return code + ' ' + JSON.stringify(out.replace(/\(\/(?:.*\/)?/g, '(')) + (fault === undefined ? '' : ' ' + fault);
@@ -40,15 +39,19 @@ const streamed = (child, done) => {
 const runs = [];
 for (const name of Object.keys(files).filter((name) => !name.includes('/')))
   runs.push(['execFile node ' + name, (done) => cp.execFile('node', [name, 'a'], callback(done))]);
+// By node only: with no executor (the SDK's in-process runtime) a path is ENOENT (compat process.md
+// «Commands other than node»).
 runs.push(
-  ['execFile ./sb-noext', (done) => cp.execFile('./sb-noext', ['a'], callback(done))],
-  ['spawn ./sb-noext', (done) => streamed(cp.spawn('./sb-noext', ['a']), done)],
+  ['spawn node sb-noext', (done) => streamed(cp.spawn('node', ['sb-noext', 'a']), done)],
   ['fork sb.js', (done) => streamed(cp.fork('sb.js', ['a'], { silent: true }), done)],
-  ['execFile node_modules/.bin/tool', (done) => cp.execFile('node_modules/.bin/tool', ['a'], callback(done))],
+  ['fork node_modules/.bin/tool', (done) => streamed(cp.fork('node_modules/.bin/tool', ['a'], { silent: true }), done)],
 );
 (async () => {
   const lines = [];
-  for (const [label, start] of runs) lines.push(label + ' -> ' + (await new Promise(start)));
+  for (const [label, start] of runs)
+    lines.push(label + ' -> ' + (await new Promise((done) => {
+      try { start(done); } catch (e) { done('threw ' + e.name + ' ' + e.message); }
+    })));
   process.stdout.write(lines.join('\n') + '\nEND\n');
 })();
 `;

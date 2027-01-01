@@ -9,12 +9,15 @@ import { PARENT } from '../fixtures/same-realm-shebang/program.ts';
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/u, '');
 
 // Declared (Node's side): a same-realm child's stack reads 4 lines down, frame `anonymous`
-// (`backlog/runtime-js/same-realm-child-entry-wrapper`); the `#!` and `//` files alike.
+// (`backlog/runtime-js/same-realm-child-entry-wrapper`), the `#!` and `//` files alike; here a
+// file it cannot compile ends with nothing on stderr (`backlog/runtime-js/same-realm-child-fatal-report-browser`).
 const declared = (stdout: string): string =>
-  stdout.replace(
-    /Object\.<anonymous> \((\w+-stack\.js):(\d+)/g,
-    (_, file, row) => `anonymous (${file}:${Number(row) + 4}`,
-  );
+  stdout
+    .replace(
+      /Object\.<anonymous> \((\w+-stack\.js):(\d+)/g,
+      (_, file, row) => `anonymous (${file}:${Number(row) + 4}`,
+    )
+    .replace(/(-sb\.js -> 1 "") SyntaxError: .*/g, '$1');
 
 // A `node` child in the realm of its parent, in the Worker of a `createSandbox` without a toolchain:
 // it runs a `#!` file as Node does (B09). Parity `child_process/same-realm-shebang`.
@@ -27,7 +30,10 @@ test('a same-realm child runs a #! file as Node does', async ({ page }) => {
   } finally {
     rmSync(dir, { recursive: true });
   }
-  expect(node).toContain('execFile ./sb-noext -> 0 "ran function sb-noext a\\n"\n');
+  expect(node).toContain('fork node_modules/.bin/tool -> 0 "ran function tool a\\n"\n');
+  expect(node).toContain(
+    'execFile node line2-sb.js -> 1 "" SyntaxError: Invalid or unexpected token\n',
+  );
   expect(node).toContain(
     'execFile node sb-stack.js -> 0 "at Object.<anonymous> (sb-stack.js:3:13)\\n"\n',
   );
@@ -51,10 +57,14 @@ test('a same-realm child runs a #! file as Node does', async ({ page }) => {
       try {
         let out = '';
         const done = new Promise<string>((resolve) => {
+          // What it said, if it never ends: the assertion shows where.
+          setTimeout(() => resolve(out), 60_000);
           runtime.on((event) => {
             if (event.type !== 'stdout' && event.type !== 'stderr') return;
             out += event.chunk ?? '';
-            if (out.includes('END\n')) resolve(out);
+            // Up to it: the Worker's own write adds a newline.
+            const end = out.indexOf('END\n');
+            if (end >= 0) resolve(out.slice(0, end + 4));
           });
         });
         await runtime.eval(`${parent}void 0`, { cwd: '/' });
