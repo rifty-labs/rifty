@@ -59,7 +59,25 @@ const gap = (scripts: Record<string, string>, script = GAP) => ({
 const nestedInstall = (name: string, kind = 'optionalDependencies') =>
   `cd "$INIT_CWD" && mkdir nested && cd nested && echo '{"name":"nested","${kind}":{"${name}":"1.0.0"}}' > package.json && npm install --no-audit --no-fund`;
 
+/** A required package with an optional one in its tarball. */
+const bundling = (script: string) => ({
+  fields: {
+    optionalDependencies: { 'gap-bundled': '1.0.0' },
+    bundleDependencies: ['gap-bundled'],
+  },
+  files: {
+    'node_modules/gap-bundled/package.json': JSON.stringify({
+      name: 'gap-bundled',
+      version: '1.0.0',
+      scripts: { install: 'node gap.js' },
+    }),
+    'node_modules/gap-bundled/gap.js': script,
+  },
+});
+
 export const PACKAGES: Packages = {
+  'bundler-passes@1.0.0': bundling(GAP_NODE_PASSES),
+  'bundler-exits@1.0.0': bundling(`${mark}\nprocess.exit(1);\n`),
   'plain@1.0.0': {
     fields: { bin: { plain: 'bin/plain.js' } },
     files: { 'bin/plain.js': "#!/usr/bin/env node\nconsole.log('plain');\n" },
@@ -475,6 +493,12 @@ export const IMAGE = {
     scripts: { postinstall: 'npm --version && echo own > own' },
     line: INSTALL,
   },
+  trace: {
+    name: 'npm of the image: npm ls --all after a bundled gap',
+    dependencies: { ...plain, 'bundler-passes': '1.0.0' },
+    before: INSTALL,
+    line: 'npm ls --all',
+  },
 } satisfies Record<string, Row>;
 
 const started = {
@@ -539,6 +563,27 @@ const ownSleeper = (optional: string) => ({
   line: INSTALL,
   stopAt: 'asleep',
 });
+const bundled = (name: string, line: string, before?: string) => ({
+  name: `the next command: bundled ${name}, ${before ? 'then ' : ''}${line}`,
+  dependencies: { ...plain, [name]: '1.0.0' },
+  line,
+  before,
+});
+const CI = 'npm ci --no-audit --no-fund';
+/** Pairs of commands over an optional package in another's tarball. */
+export const BUNDLED = {
+  first: bundled('bundler-passes', INSTALL),
+  again: bundled('bundler-passes', INSTALL, INSTALL),
+  blank: bundled('bundler-passes', `${INSTALL} blank`, INSTALL),
+  ci: bundled('bundler-passes', CI, INSTALL),
+  exits: [
+    bundled('bundler-exits', INSTALL),
+    bundled('bundler-exits', INSTALL, INSTALL),
+    bundled('bundler-exits', `${INSTALL} blank`, INSTALL),
+    bundled('bundler-exits', CI, INSTALL),
+  ],
+};
+
 /** What else is not npm's: a command and a linked directory (`exit 1` alike), Stop, nested installs, a forgiven gap. */
 export const KNOWN = {
   commandGap: {
@@ -618,6 +663,20 @@ export const KNOWN = {
     optionalDependencies: { ...one, 'then-ok': '1.0.0' },
     before: INSTALL,
     line: INSTALL,
+  },
+  nextIgnored: {
+    name: 'the next command: after --ignore-scripts',
+    dependencies: plain,
+    optionalDependencies: { 'gap-node-passes': '1.0.0' },
+    before: `${INSTALL} --ignore-scripts`,
+    line: INSTALL,
+  },
+  nextCarrier: {
+    name: 'the next command: npm uninstall of what brings the gap',
+    dependencies: { ...plain, carrier: '1.0.0' },
+    optionalDependencies: { 'then-ok': '1.0.0' },
+    before: INSTALL,
+    line: 'npm uninstall carrier --no-audit --no-fund',
   },
   nextWayOut: {
     name: 'the next command: npm uninstall of the gap',

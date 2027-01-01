@@ -1,6 +1,7 @@
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import {
   ASKED,
+  BUNDLED,
   DECLARED,
   ENDED,
   FAILING,
@@ -186,13 +187,14 @@ test('no-COI: after a gap rifty’s npm runs in a script, what the npm of the im
   });
   const label = (row: Row) =>
     `${row.name}\n${JSON.stringify({ npm: npm[row.name], rifty: rifty[row.name] }, null, 2)}`;
-  for (const row of Object.values(IMAGE)) {
+  for (const row of [IMAGE.ours, IMAGE.theirs]) {
     expect.soft(npm[row.name]!.code, label(row)).toBe(0);
     expect
       .soft(rifty[row.name]!.end, label(row))
       .toMatchObject({ status: 'failed', exitCode: null, error: GAP });
   }
-  const { ours, theirs } = IMAGE;
+  const { ours, theirs, trace } = IMAGE;
+  expect.soft(rifty[trace.name]!.end.stdout, label(trace)).toContain('UNMET OPTIONAL DEPENDENCY');
   expect.soft(digest(rifty[ours.name]!.files), label(ours)).toEqual(digest(npm[ours.name]!.files));
   expect.soft(rifty[theirs.name]!.end.stderr, label(theirs)).toContain('no-coi.nodeAfterLiveExit');
   const { own, ...installed } = npm[theirs.name]!.files;
@@ -244,6 +246,45 @@ test('no-COI: in an install a program starts a gap is that script’s failure al
     .soft(rifty[passes.name]!.files['node_modules/plain/package.json'], label(passes))
     .toBeDefined();
   expect.soft(rifty[passes.name]!.end.stderr, label(passes)).toBe('');
+});
+
+// KNOWN DIFFERENCE, not how it should be: after a red first install the repeated one is silent and the
+// package is not there (docs/backlog/npm-client/bundled-optional-gap-next-install-silent.md).
+// Red at `again` or `blank`: if the package is there, or the command says it is not, the difference is gone:
+// expect that here, drop the ⚠️ sentence of compat package-tooling.md and the backlog item.
+// Red at `exits`: rifty left npm where the script really fails; that is a defect.
+test('no-COI: KNOWN DIFFERENCE: the install after a bundled optional package’s gap is silent', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Chromium transport');
+  test.setTimeout(300_000);
+  const { first, again, blank, ci, exits } = BUNDLED;
+  const { npm, rifty } = await besideNpm(page, [first, again, blank, ci, ...exits]);
+  const label = (row: Row) =>
+    `${row.name}\n${JSON.stringify({ npm: npm[row.name], rifty: rifty[row.name] }, null, 2)}`;
+  const dir = 'node_modules/bundler-passes/node_modules/gap-bundled';
+  for (const row of [first, again, blank, ci]) {
+    expect.soft(npm[row.name]!.code, label(row)).toBe(0);
+    expect.soft(npm[row.name]!.files[`${dir}/package.json`], label(row)).toBeDefined();
+    expect.soft(rifty[row.name]!.files[`${dir}/package.json`], label(row)).toBeUndefined();
+  }
+  for (const row of [first, ci])
+    expect
+      .soft(rifty[row.name]!.end, label(row))
+      .toMatchObject({ status: 'failed', exitCode: null, error: GAP });
+  for (const row of [again, blank]) {
+    const { end, files } = rifty[row.name]!;
+    expect.soft(end, label(row)).toMatchObject({ status: 'exited', exitCode: 0, stderr: '' });
+    expect.soft(end.stdout, label(row)).not.toContain('gap-bundled');
+    expect.soft(files['node_modules/.package-lock.json'], label(row)).toContain(`"${dir}"`);
+  }
+  // The same pairs where the script fails on Node too: as npm, and main alike.
+  for (const row of exits) {
+    expect.soft(npm[row.name]!.code, label(row)).toBe(0);
+    expect.soft(rifty[row.name]!.end, label(row)).toMatchObject({ status: 'exited', exitCode: 0 });
+    expect.soft(digest(rifty[row.name]!.files), label(row)).toEqual(digest(npm[row.name]!.files));
+  }
 });
 
 // Declared (compat process.md, shared realm). Red: rifty no longer asks what a program may replace.
@@ -348,13 +389,18 @@ test('no-COI: what else differs from npm after an optional package’s gap, and 
     .toBeUndefined();
 
   // The next command: the gap's script runs again; what the refusal dropped comes back with its end.
-  const { nextAdds, nextSame, nextWayOut } = KNOWN;
+  const { nextAdds, nextSame, nextIgnored, nextCarrier, nextWayOut } = KNOWN;
   expect.soft(rifty[nextAdds.name]!.end, label(nextAdds)).toMatchObject(failed);
   expect
     .soft(rifty[nextAdds.name]!.files['node_modules/blank/package.json'], label(nextAdds))
     .toBeDefined();
   const thenOk = 'node_modules/then-ok/package.json';
   expect.soft(rifty[nextSame.name]!.end, label(nextSame)).toMatchObject({ ...failed, stderr: '' });
+  const passing = 'node_modules/gap-node-passes/package.json';
+  expect.soft(rifty[nextIgnored.name]!.end, label(nextIgnored)).toMatchObject(passed);
+  expect.soft(rifty[nextIgnored.name]!.files[passing], label(nextIgnored)).toBeDefined();
+  expect.soft(rifty[nextCarrier.name]!.end, label(nextCarrier)).toMatchObject(passed);
+  expect.soft(rifty[nextCarrier.name]!.files[thenOk], label(nextCarrier)).toBeDefined();
   expect.soft(npm[nextSame.name]!.files[thenOk], label(nextSame)).toBeDefined();
   expect.soft(rifty[nextSame.name]!.files[thenOk], label(nextSame)).toBeUndefined();
   expect.soft(rifty[nextWayOut.name]!.end, label(nextWayOut)).toMatchObject(passed);
