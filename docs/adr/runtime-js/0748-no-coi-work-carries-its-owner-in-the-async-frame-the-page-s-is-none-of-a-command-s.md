@@ -56,29 +56,29 @@ too once `runtime.eval`'s text is rewritten.
 
 ## Cost
 
-**Who pays: a session without isolation whose embedder calls `sandbox.runtime.eval`** (`packages/rifty/src/sandbox.ts`,
-`runtime.eval`; the one sender of the Worker's `eval` message, over `runtime-js/src/host.ts`): the page and the
+**Who pays: a session without isolation whose embedder calls `sandbox.runtime.eval`** (`packages/rifty/src/sandbox.ts:491`;
+the one sender of the Worker's `eval` message, over `packages/runtime-js/src/host.ts:546`): the page and the
 commands beside it, from that call on. No other caller in the repository's packages and apps: the Playground refuses
 to start without isolation (`apps/playground/src/boot.ts`) and sends none, nor do the preview, its bridge or HMR.
 Before that call frames are off and the slots the engine's (`no-coi-first-eval.fault.test.ts`, in the node lane).
 
-What the code adds, by reading (no timing):
+What the code adds, by reading (no timing); lines as of this change:
 
 | Where | Frames off: every program, isolated or not | Frames on, a command beside the page | Frames on, the page's |
 |---|---|---|---|
-| `then` (`async-context.ts` `chain`, `reaction`) | – | an object, a closure for each reaction, `inFrame` of its result; a `WeakMap` write if it fails | the same |
-| `Promise.resolve`, `reject`, `all`, `race`, `any`, `try` | – | a wrapper's call, `inFrame` or `rejectedHere` | the same |
-| `await` (`Operand`) | – | `inFrame` of the operand | the same |
-| `queueMicrotask`, `fs` callbacks, ticks and turns of rifty's own (`bindFrame`: `deferral.ts` `defer`, `fs-callback.ts`, `timers.ts` `queueIoCompletion`) | – | a closure, `runInFrame` | the same |
-| a timer, its clear, an immediate, a pool request (`timers.ts` `armedHere`) | a `null` check | a `Map.get` | a `Map.get` |
-| a server's hold (`port-registrations.ts` `hold`) | a `null` check | a `Map.get` | a `Map.get`, a `WeakSet` write |
-| a request a program asks here (`askedHere`) | a `WeakSet` write | the same, a `Map.get` | a `Map.get` |
-| a turn of the loop (`portsHoldLoop`) | a `WeakSet.has` for each hold | the same | – |
-| a tick (`enqueueTick`), a deferral | – | – | – ; a `Map.get` only while a process is ending |
-| a frame of a pipe (`pipe.ts` `#deliver`) | one more `inFrame` | the same | the same |
-| a program's start and end | – | an owner (a `Map`), two walks of the open connections | – |
-| an ES module's body (`owned`) | a `null` check | `runInFrame` | – |
-| `runtime.eval`'s text | parsed by acorn: it is `async` itself | – | the same |
+| `then` (`async-context.ts:573` `chain`, `:553` `reaction`) | – | an object, a closure for each reaction, `inFrame` of its result; a `WeakMap` write if it fails | the same |
+| `Promise.resolve`, `reject`, `all`, `race`, `any`, `try` (`:624`, `:638`) | – | a wrapper's call, `inFrame` or `rejectedHere` | the same |
+| `await` (`:207` `Operand`) | – | `inFrame` of the operand | the same |
+| `queueMicrotask`, `fs` callbacks, ticks and turns of rifty's own (`:653`, `:523` `bindFrame`; `deferral.ts:71`, `fs-callback.ts:47`, `timers.ts:711`) | – | a closure, `runInFrame` | the same |
+| a timer, its clear, an immediate, a pool request (`timers.ts:498` `armedHere`, at `:515`, `:518`, `:521`, `:659`, `:673`) | a `null` check | a `Map.get` | a `Map.get` |
+| a server's hold (`port-registrations.ts:101` `hold`) | a `null` check | a `Map.get` | a `Map.get`, a `WeakSet` write |
+| a request a program asks here (`port-registrations.ts:97` `askedHere`) | a `WeakSet` write | the same, a `Map.get` | a `Map.get` |
+| a turn of the loop (`port-registrations.ts:171` `portsHoldLoop`) | a `WeakSet.has` for each hold | the same | – |
+| a tick (`next-tick.ts:116`), a deferral | – | – | – ; a `Map.get` only while a process is ending |
+| a frame of a pipe (`pipe.ts:171` `#deliver`) | one more `inFrame` | the same | the same |
+| a program's start and end (`async-owner.ts:49`, `net/src/builtins.ts:200`) | – | an owner (a `Map`), two walks of the open connections | – |
+| an ES module's body (`esm-job-evaluation.ts:429` `owned`) | a `null` check | `runInFrame` | – |
+| `runtime.eval`'s text (`repl/eval.ts:13`) | parsed by acorn: it is `async` itself | – | the same |
 
 There is no path of its own for an empty frame in `chain` and `bindFrame`: `chain` clears the frame behind a reaction
 and notes whose a rejection is, with a frame or without; `bindFrame` has no such need, not done
