@@ -9,6 +9,7 @@ export {
   REAP_AFTER_MS,
   REAP_AFTER_TURNS,
   heardByLoop,
+  isZombie,
   reapChildren,
 } from '../process-reap.ts';
 export { assertGuestAlive, atGuestDeath, guestDied, isGuestDead } from '../shared-globals.ts';

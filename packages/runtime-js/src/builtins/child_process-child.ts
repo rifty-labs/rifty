@@ -25,6 +25,7 @@ import {
   atGuestDeath,
   heardByLoop,
   isGuestDead,
+  isZombie,
 } from '@riftydev/kernel/internal';
 import { referenceChildPipe } from '../internal/child-pipe-reference.ts';
 import {
@@ -371,7 +372,7 @@ export class ChildProcess extends EventEmitter {
         }
         // An ended child's pipes can end ahead of its channel: Node has read that end by then.
         this.#ipcClosedByParent =
-          (handle.exitCode ?? handle.signalCode) === null ||
+          ((handle.exitCode ?? handle.signalCode) === null && !isZombie(handle)) ||
           !pipes.some((pipe) => pipe._readableState.endEmitted);
         this.finishIpc(true);
         if (handle.kind === 'worker') handle.disconnect();

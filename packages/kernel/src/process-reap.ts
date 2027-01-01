@@ -36,6 +36,7 @@ export interface Zombie {
 }
 
 interface Waiting extends Zombie {
+  readonly child: ProcessHandle;
   readonly loop: ParentLoop;
   /** Its time has come: heard once those ahead are. */
   ripe: boolean;
@@ -76,6 +77,7 @@ export function hearInTurn(
   const dead = zombies.get(ppid) ?? [];
   zombies.set(ppid, dead);
   const zombie: Waiting = {
+    child,
     loop,
     ripe: !ofSignal,
     cancel() {},
@@ -106,6 +108,11 @@ export function hearInTurn(
     zombie.cancel = () => HOST_CLEAR_TIMEOUT(timer);
   }
   return zombie;
+}
+
+/** Dead, its parent not told: its codes are not out yet. */
+export function isZombie(child: ProcessHandle): boolean {
+  return zombies.get(child.ppid)?.some((zombie) => zombie.child === child) === true;
 }
 
 /** `ppid`, which has no record of its own to end, ends: its zombies go with it. A realm that outlives its process owes this call. */
