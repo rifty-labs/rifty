@@ -155,11 +155,15 @@ export class Expansion {
     return evaluate(text, this.bash, {
       get: (name) => {
         const value = this.value(name, from);
-        this.lacks(name, value);
+        this.lacks(name, value, from.state);
         // dash reads an unset name as 0 under `set -u` too.
         return value ?? (from.state.nounset && this.bash ? this.unset(name, from) : undefined);
       },
-      set: (name, value) => from.state.assign(name, value),
+      set: (name, value) => {
+        // bash ends a `set -e` shell on a readonly name, in a condition too.
+        if (this.bash && from.state.errexit) this.assign(name, value, from);
+        else from.state.assign(name, value);
+      },
     });
   }
 
@@ -210,7 +214,7 @@ export class Expansion {
       ifs ? (state.vars.get('IFS') ?? ' ').slice(0, 1) : ' ';
     // `${COLUMNS:-80}` has its answer.
     const asks = op?.kind === 'default' && /^(?:COLUMNS|LINES)$/u.test(name);
-    if (from.sum && !list && !asks) this.lacks(name, value);
+    if (from.sum && !list && !asks) this.lacks(name, value, state);
     if (op?.kind === 'default') {
       const text = list ? list.join(joint(name === '*')) : value;
       const set = list ? list.length > 0 : value !== undefined;
@@ -361,8 +365,9 @@ export class Expansion {
   }
 
   /** Asked for in an expression. */
-  private lacks(name: string, value: string | undefined): void {
-    if (this.bash && !PLACE.test(name)) refuseKept(name, value, this.host.bashProgram);
+  private lacks(name: string, value: string | undefined, { dropped }: State): void {
+    if (this.bash && !PLACE.test(name))
+      refuseKept(name, value, this.host.bashProgram, dropped.has(name));
   }
 
   /** `undefined`: unset. */
@@ -410,11 +415,16 @@ export class Expansion {
       pattern = '';
       kept = false;
     };
+    /** The pattern ends in a quoted `+` or `@`, bare: it opens no group. */
+    let inert = false;
     const quoted = (text: string): void => {
       value += text;
       pattern += text.replace(quotes, '\\$&');
+      if (text) inert = quotes === CONDITION_QUOTES && /[+@]$/u.test(text);
     };
     const plain = (text: string): void => {
+      if (inert && text.startsWith('(')) pattern = pattern.replace(/.$/u, '\\$&');
+      if (text) inert = false;
       value += text;
       pattern += text;
     };

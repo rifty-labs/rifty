@@ -222,6 +222,9 @@ class Evaluation {
     this.advance(name.length);
     if (this.bash && this.rest.startsWith('['))
       throw new NotImplementedError('shell.array', `\`${name}[\`: arrays are not supported yet`);
+    // bash sees what follows a name before it asks for the value.
+    if (this.bash && /^[^\w\s()+\-*/%<>=!&|^~?:,]/u.test(this.rest))
+      this.fail('arithmetic syntax error: invalid arithmetic operator');
     if (!live) {
       if (this.bash && !this.eat('++')) this.eat('--');
       return 0n;

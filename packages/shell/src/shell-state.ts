@@ -260,6 +260,8 @@ export class State {
   private computed: ReadonlySet<string> = new Set();
   private numbers?: BashNumbers;
   readonly: ReadonlySet<string> = new Set();
+  /** Names `unset` took: bash holds them no more. */
+  readonly dropped = new Set<string>();
   constructor(
     readonly vars: Map<string, string>,
     readonly exported: Set<string>,
@@ -429,6 +431,7 @@ export class State {
     const path = this.upTo(({ hidden }) => hidden.has(name));
     const holder = path.at(-1);
     const known = holder !== undefined || this.vars.has(name) || this.computed.has(name);
+    if (!holder) this.dropped.add(name);
     if (!holder || holder === this.called.at(-1)) {
       this.plain(name);
       this.vars.delete(name);
@@ -548,6 +551,7 @@ export class State {
     const { vars, exported, cwd, params, jobs } = this;
     const own = new State(new Map(vars), new Set(exported), cwd, params, here ? jobs : jobs.copy());
     for (const [name, each] of this.functions) own.functions.set(name, each);
+    for (const name of this.dropped) own.dropped.add(name);
     const { exit, tested, loops, returns, running, depth, level, frame, options } = this;
     const { owner, top, self, deaf, bash } = this;
     Object.assign(own, { owner, top, self, deaf, bash });

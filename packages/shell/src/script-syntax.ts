@@ -18,6 +18,7 @@ import {
   type Redirect,
   type Word,
   literalText,
+  writtenText,
 } from './script-tree.ts';
 import { BINARY, UNARY } from './test-expression.ts';
 import { checkBashTrap } from './traps.ts';
@@ -553,10 +554,8 @@ class Parser extends WordSyntax {
     if (UNARY.bash.has(first.raw)) {
       const operand = this.operand();
       if (first.raw === '-v') {
-        const [head] = operand.parts;
-        if (head?.kind === 'literal' && /^[a-zA-Z_]\w*\[/u.test(head.text))
-          this.gap('array', `-v ${operand.raw}`, operand.at);
-        const name = literalText(operand) ?? '';
+        const name = writtenText(operand);
+        if (/^[a-zA-Z_]\w*\[.+\]$/su.test(name)) this.gap('array', `-v ${operand.raw}`, operand.at);
         if (/^\w+$/u.test(name)) this.special(name, `-v ${name}`, operand.at, true);
       }
       return { kind: 'test', op: first.raw, operand };

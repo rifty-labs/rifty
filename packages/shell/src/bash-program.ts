@@ -216,7 +216,7 @@ export function loginProfiles(fs: FsSync, home: string | undefined): Source[] {
 
 /** Bash always computes these, even when imported. The others may start as ordinary variables. */
 const dynamic =
-  /^(?:BASHPID|BASH_ARGC|BASH_ARGV|BASH_LINENO|BASH_SUBSHELL|BASH_COMMAND|BASHOPTS|SHELLOPTS|EPOCHREALTIME|SRANDOM|PPID|PIPESTATUS)$/u;
+  /^(?:BASHPID|BASH_ARGC|BASH_ARGV|BASH_LINENO|BASH_SUBSHELL|BASH_COMMAND|BASH_MONOSECONDS|BASHOPTS|SHELLOPTS|EPOCHREALTIME|SRANDOM|PPID|PIPESTATUS)$/u;
 const initial =
   /^(?:UID|EUID|HOSTNAME|MACHTYPE|HOSTTYPE|GROUPS|DIRSTACK|BASH_ARGV0|BASH_EXECUTION_STRING|_)$/u;
 export interface BashRead {
@@ -226,7 +226,7 @@ export interface BashRead {
 
 /** `$NAME` of these reads as empty where rifty or its environment has none. */
 const held =
-  /^(?:BASH|BASH_(?:LOADABLES_PATH|MONOSECONDS|VERSION)|COMP_WORDBREAKS|HISTCMD|OPTERR|OPTIND|SHELL|SHLVL|TERM)$/u;
+  /^(?:BASH|BASH_(?:LOADABLES_PATH|VERSION)|COMP_WORDBREAKS|HISTCMD|OPTERR|OPTIND|SHELL|SHLVL|TERM)$/u;
 /** bash always holds it; unset here, rifty lacks its value. */
 export const unknownBashVariable = (name: string): boolean =>
   dynamic.test(name) || initial.test(name) || held.test(name);

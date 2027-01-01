@@ -199,6 +199,9 @@ const AS_BASH = [
   '[[ -t x && a ]]; echo $?; [[ a && -t x ]]; echo $?',
   "p='PPID=2'; [[ $p -eq 2 || a ]]; echo $?; [[ $p -eq 2 ]]; echo $?",
   'set -e; [[ -t x ]]; echo leaked',
+  "p='PPID=2'; set -e; [[ $p -eq 2 ]] || echo on; echo leaked",
+  "p='PPID=2'; set -e; if [[ $p -eq 2 ]]; then :; fi; echo leaked",
+  'set -u; [[ 1 -eq a#b ]]; echo $?',
   // The line of an error, and `$LINENO`: where the whole condition ends
   '[[ a &&\n-t x ]]; echo $?',
   '[[ (\n-t x\n)\n]]',
@@ -209,6 +212,14 @@ const AS_BASH = [
   '[[ x=a:~/b == x=a:$HOME/b ]]; echo $?; [[ --p=~ == --p=$HOME ]]; echo $?',
   '[[ a == \\\n a ]]; echo $?',
   '[[ -v PATH-x ]]; echo $?; [[ -v PPID-x ]]; echo $?',
+  "[[ -v 'a[0' ]]; echo $?; [[ -v 'a[]' ]]; echo $?; p='a[0]x'; [[ -v $p ]]; echo $?",
+  "set -- a; [[ -v ' 1' ]]; echo $?; [[ -v +1 ]]; echo $?; [[ -v ' 2' ]]; echo $?; [[ -v -1 ]]; echo $?",
+  '[[ 36#PPID -eq 1199461 ]]; echo $?',
+  // What `unset` took is unset, not missing
+  'unset BASH_VERSION SHLVL; [[ -v BASH_VERSION || -v SHLVL ]]; echo $?',
+  'TERM=x; unset TERM; [[ -v TERM ]]; echo $?; ( [[ -v TERM ]]; echo $? )',
+  'unset GROUPS; GROUPS=3; n=GROUPS; [[ n -eq 3 ]]; echo $? $((n + 1))',
+  'OPTERR=0; [[ OPTERR -eq 0 ]]; echo $?',
   // Patterns: globs, classes, quoting, extended globs
   '[[ abc == a* ]] && echo 1; [[ abc == a? ]]; echo $?',
   '[[ abc == "a*" ]]; echo $?; [[ "a*" == "a*" ]] && echo lit',
@@ -241,6 +252,10 @@ const AS_BASH = [
   '[[ a == @(a|b\\)) ]]; echo $?; [[ "a)" == @(a\\)) ]]; echo $?',
   '[[ a == @("a"|b) ]]; echo $?; [[ "*" == @(\\*) ]]; echo $?; [[ x == @(\\*) ]]; echo $?',
   "p='+(a|b)'; [[ ab == $p ]]; echo $?; p='!(a)'; [[ b == $p ]]; echo $?",
+  // A quoted `+` or `@` opens no group, whatever follows it
+  "g='(a)'; [[ '+(a)' == '+'$g ]]; echo $?; [[ a == '@'$g ]]; echo $?; [[ a == @$g ]]; echo $?",
+  '[[ aa == @("+"(a)|c) ]]; echo $?; [[ "@(a)" == @(\\@(a)|c) ]]; echo $?',
+  '[[ a == @\\\n(a|b) ]]; echo $?',
   '[[ a == @(a|(b)) ]]; echo $?; [[ "(b)" == @(a|(b)) ]]; echo $?; [[ "a)" == @(a|(b)) ]]; echo $?',
   '[[ "(a)x" == @((a)x|y) ]]; echo $?; [[ "a(b)c" == @(a(b)c|d) ]]; echo $?',
   "p='@(a|[)])'; [[ ')' == $p ]]; echo $?; p='@([|]|b)'; [[ '|' == $p ]]; echo $?",
@@ -290,6 +305,7 @@ const AS_BASH = [
   'set -x; [[ ! ( a ) ]]; [[ ! ( ! a ) ]]; [[ ! ! a ]]; [[ ! ( a && "" ) ]]',
   `set -x; [[ a == '!"#$%&()*+,-./:;<=>?@[]^_{|}~' ]]`,
   'set -x; p=\'\\a\\(\'; [[ a == $p ]]; [[ a == "$p" ]]',
+  "set -x; g='(a)'; [[ a == '@b+'$g ]]; [[ a == '@'b ]]; [[ a == @('+'(a)|'@'c) ]]",
   'set -o pipefail; [[ -d nope ]] | :; echo $?',
 ];
 /** The terminal never exits: its EXIT trap waits for that. */
@@ -315,6 +331,10 @@ const REFUSED: readonly Refusal[] = [
   ['[[ BASH_VERSINFO -eq 0 ]]; echo $?', 'shell.array'],
   ['[[ -v PPID ]]; echo $?', 'shell.special-parameter'],
   ['[[ 1 -eq PPID ]]; echo $?', 'shell.special-parameter'],
+  ['[[ -v "x"[0] ]]; echo $?', 'shell.array'],
+  ['[[ 1 -eq x"[0]" ]]; echo $?', 'shell.array'],
+  ['[[ P"PID" -eq 1 ]]; echo $?', 'shell.special-parameter'],
+  ['[[ -v BASH_MONOSECONDS ]]; echo $?', 'shell.special-parameter'],
 ];
 /** Known only when it is reached. */
 const REACHED: readonly Refusal[] = [
@@ -328,6 +348,7 @@ const REACHED: readonly Refusal[] = [
     .map((name) => [`p=${name}; [[ -v "$p" ]]; echo $?`, 'shell.special-parameter'] as const),
   ['p=BASH_VERSINFO; [[ -v $p ]]; echo $?', 'shell.array'],
   ['p=GROUPS; [[ $p -eq 0 ]]; echo $?', 'shell.special-parameter'],
+  ['p=OPTERR; [[ $p -eq 0 ]]; echo $?', 'shell.special-parameter'],
   ['p=BASH_VERSINFO; [[ p -eq 0 ]]; echo $?', 'shell.special-parameter'],
 ];
 
@@ -442,13 +463,13 @@ describe(`[[ … ]] and OSTYPE as ${reference.named}`, () => {
 
     it.each(STAR_NOT)(`${mode}: %s (declared)`, async (line, own) => {
       expect(answer(line, mode).stdout).toBe(own === '0\n0\n' ? '1\n1\n' : '0\n0\n');
-      expect(await rifty(line, mode)).toMatchObject({ stdout: own, status: 0 });
+      expect(await rifty(line, mode)).toEqual({ stdout: own, stderr: '', status: 0 });
     });
 
     it.each(C_LOCALE)(`${mode}, C locale: %s (declared)`, async (line, own) => {
       const bash = answer(line, mode);
       expect(bash.stdout).not.toBe(own);
-      expect(await rifty(line, mode)).toMatchObject({ stdout: own, status: 0 });
+      expect(await rifty(line, mode)).toEqual({ stdout: own, stderr: '', status: 0 });
     });
   }
 });

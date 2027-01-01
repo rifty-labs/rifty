@@ -4,13 +4,21 @@ import { NotImplementedError } from '@riftydev/io/internal/primitives';
 
 /** Those this shell does not keep, a value given to them or not. */
 const KEPT =
-  /^(?:BASHPID|BASH_(?:ARGC|ARGV|LINENO|MONOSECONDS|SUBSHELL|VERSINFO)|EPOCHREALTIME|GROUPS|LINENO|PIPESTATUS|PPID|SRANDOM)$/u;
+  /^(?:BASHPID|BASH_(?:ARGC|ARGV|LINENO|SUBSHELL|VERSINFO)|EPOCHREALTIME|LINENO|PIPESTATUS|PPID|SRANDOM)$/u;
+/** The same until `unset`. */
+const LOSES = /^(?:BASH_MONOSECONDS|GROUPS)$/u;
 /** Those bash starts with, a line's own from then on; `UID` where the host names no account. */
 const GIVEN = /^(?:COLUMNS|E?UID|LINES|OPTIND|SHLVL)$/u;
 
 /** Asked for in an expression: they would count as 0, or stand still. `program`: a bash that is no terminal's has no `COLUMNS`. */
-export function refuseKept(name: string, value: string | undefined, program = false): void {
-  if (KEPT.test(name) || (!program && value === undefined && GIVEN.test(name)))
+export function refuseKept(
+  name: string,
+  value: string | undefined,
+  program = false,
+  dropped = false,
+): void {
+  const given = name === 'OPTERR' || (!program && GIVEN.test(name));
+  if (KEPT.test(name) || (!dropped && (LOSES.test(name) || (value === undefined && given))))
     throw new NotImplementedError(
       'shell.special-parameter',
       `\`${name}\`: bash keeps this variable itself, rifty does not yet — use a name of your own, or a node script`,

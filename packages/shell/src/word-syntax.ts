@@ -9,6 +9,7 @@ import {
   type Program,
   type Redirect,
   type Word,
+  writtenText,
 } from './script-tree.ts';
 
 /** A line's refusals: the feature named, and what to do meanwhile. */
@@ -208,6 +209,7 @@ export abstract class WordSyntax {
         if (next === '\n') {
           raw += this.source.slice(from, start);
           from = ++this.i;
+          if (group === start) group = from;
         } else if (!next || (double && !escapes.includes(next))) {
           if (!next && inside?.kind !== 'body') this.unfinished = true;
           literal(c, double || !next);
@@ -274,15 +276,12 @@ export abstract class WordSyntax {
 
   /** No arrays: `a[0]` in an expression bash reads. `start`: of what the refusal names. */
   protected noElement(expression: Word, start: number, typed = false): Word {
-    if (this.bashProgram || typed) {
-      for (const part of expression.parts)
-        if (part.kind === 'literal')
-          for (const [name] of part.text.matchAll(/\b[a-zA-Z_]\w*/gu))
-            this.special(name, name, start, typed);
-    }
-    const element = (part: Part): boolean =>
-      part.kind === 'literal' && /[a-zA-Z_]\w*\[/u.test(part.text);
-    if (this.dialect === 'bash' && expression.parts.some(element))
+    const text = writtenText(expression);
+    // `36#PPID` is a number.
+    if (this.bashProgram || typed)
+      for (const [name] of text.matchAll(/(?<![\w#])[a-zA-Z_]\w*/gu))
+        this.special(name, name, start, typed);
+    if (this.dialect === 'bash' && /[a-zA-Z_]\w*\[/u.test(text))
       this.gap('array', this.source.slice(start, this.i), start);
     return expression;
   }

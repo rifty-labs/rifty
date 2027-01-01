@@ -3,6 +3,7 @@ import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import { ArithmeticError } from './arithmetic.ts';
 import { optionOn, unknownBashVariable } from './bash-program.ts';
 import { TestError } from './bash-test.ts';
+import { bashNumber } from './bash-variables.ts';
 import type { RunnerHost } from './builtin.ts';
 import { conditionalPattern } from './conditional-pattern.ts';
 import type { Expansion, Reading } from './expansion.ts';
@@ -34,7 +35,7 @@ export async function condition(
     variable: (name) => {
       const value = expand.value(name, from);
       // A name bash keeps itself answers as its literal spelling does: refused, never unset.
-      if (value === undefined && unknownBashVariable(name))
+      if (value === undefined && !state.dropped.has(name) && unknownBashVariable(name))
         throw new NotImplementedError('shell.special-parameter', name);
       if (name === 'BASH_VERSINFO') throw new NotImplementedError('shell.array', name);
       return value !== undefined;
@@ -66,8 +67,10 @@ export async function condition(
     if (!right) {
       if (state.xtrace) await tell(op, left);
       // bash: no variable has another name (`@`, `#`, `a-`); an element is refused as by `test`.
-      if (op === '-v' && !/^(?:\w+|[a-zA-Z_]\w*\[.*)$/su.test(left)) return 1;
-      return answer(() => unary(op, left, context));
+      // A number with blanks or a `+` is a positional parameter.
+      const name = op === '-v' ? String(bashNumber(left) ?? left) : left;
+      if (op === '-v' && !/^(?:\w+|[a-zA-Z_]\w*\[.+\])$/su.test(name)) return 1;
+      return answer(() => unary(op, name, context));
     }
     const { value, pattern } = await expand.operandOf(right, from);
     if (op === '=' || op === '==' || op === '!=') {
