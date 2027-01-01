@@ -18,6 +18,7 @@ import {
   capturePageProblems,
   expectTerminalContains,
   expectViteDevServerReady,
+  fontsReady,
   openPresetForLane,
   openShellTerminal,
   runTerminalLineSettled,
@@ -241,7 +242,7 @@ test('the issue tracker keeps navigation, filters and details inside a narrow Sp
   await expect(frame.locator('.settings form')).toBeVisible();
   await fits('Settings');
 
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const title = page.locator('.rf-chip__name');
   await expect(title).toHaveText('Real npm project scratch');
   for (const width of [720, 800, 880, 881, 940, 941, 1060, 1061, 1080, 1280, 1024]) {
