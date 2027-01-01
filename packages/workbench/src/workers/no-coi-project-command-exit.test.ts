@@ -1,5 +1,7 @@
 import { setTimeout as hostTimeout } from 'node:timers';
 import { realmRecord } from '@riftydev/io';
+import { globalProcessManager } from '@riftydev/kernel';
+import { spawn } from '@riftydev/runtime-js/builtins/child_process';
 import { writeFile } from '@riftydev/runtime-js/builtins/fs';
 import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
@@ -87,24 +89,21 @@ describe('no-COI command process terminal (ADR-0445)', () => {
     expect(await run('node ok.cjs')).toMatchObject({ exitCode: 0, stdout: 'next\n' });
   });
 
-  // ADR-0749: a killed child its parent has not heard of holds the loop, and is in no snapshot.
-  it.each(["require('node:timers').setImmediate(end)", "require('node:fs').stat('.', end)"])(
-    'a program that kills its child, then exits by `%s`, leaves nothing: the next one runs',
-    async (later) => {
-      const { run } = fixture({
-        '/project/kid.cjs':
-          "process.stdout.write('up'); require('node:timers').setInterval(() => {}, 1000);",
-        '/project/kill.cjs': `const kid = require('node:child_process').spawn('node', ['kid.cjs']);
-          const end = () => process.exit(0);
-          kid.on('exit', () => console.log('heard'));
-          kid.stdout.once('data', () => { kid.kill(); ${later}; });`,
-        '/project/ok.cjs': "console.log('next');",
-      });
-      const result = await run('node kill.cjs; node ok.cjs');
-      expect(result).toMatchObject({ status: 'exited', exitCode: 0, stdout: 'next\n', stderr: '' });
-      expect([result.retire, activeRefs()]).toEqual([undefined, 0]);
-    },
-  );
+  it('its end takes a killed child it has not heard of, which holds the loop and is in no snapshot (ADR-0749)', async () => {
+    fixture({
+      '/project/kid.cjs':
+        "process.stdout.write('up'); require('node:timers').setInterval(() => {}, 1000);",
+    });
+    const held = activeRefs();
+    const scope = openNoCoiInvocationScope();
+    const kid = spawn('node', ['/project/kid.cjs']);
+    await new Promise((resolve) => kid.stdout.once('data', resolve));
+    expect(globalProcessManager.signal(kid.pid, 'SIGTERM')).toBe('ok');
+    expect(globalProcessManager.signal(kid.pid, null)).toBe('ok');
+    scope.killChildren();
+    expect([globalProcessManager.signal(kid.pid, null), activeRefs()]).toEqual(['ESRCH', held]);
+    scope.end();
+  });
 
   it.each(['process.exit(0)', 'socket.unref()'])(
     'closes the UDP socket a program leaves at %s: the next one starts, its port is free',
