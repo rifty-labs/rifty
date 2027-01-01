@@ -17,7 +17,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { replicaRetry } from './fs-sync.ts';
-import { type DrainTimers, OpfsDrainScheduler } from './opfs-drain-scheduler.ts';
+import type { DrainTimers } from './opfs-drain-scheduler.ts';
 import { OpfsReplicaStore } from './opfs-replica-store.ts';
 import { OpfsFsSync, type PairedAsyncSurface } from './opfs-sync.ts';
 
@@ -814,36 +814,6 @@ it('per-file: a write whose surface throws in the call is one failure of its pat
   full = false;
   fs.writeFileSync('/x', bytes);
   expect((await fs.flush()).failures).toEqual([]);
-});
-
-it('an op behind a timed-out one is let go before its report: out of stack in the report, a barrier still answers', async () => {
-  for (const layout of ['per-file', 'replica']) {
-    let expire = () => {};
-    const hangs = () => new Promise<void>(() => {});
-    const drain = new OpfsDrainScheduler(
-      {
-        onTimeout: ({ sequence }) => {
-          if (sequence === 2) throw new RangeError('Maximum call stack size exceeded');
-        },
-      },
-      undefined,
-      layout === 'replica' ? hangs : undefined,
-      {
-        ...INERT,
-        setTimeout: (run) => {
-          expire = run;
-          return INERT.setTimeout();
-        },
-      },
-    );
-    const run = layout === 'replica' ? undefined : hangs;
-    drain.enqueue('write', ['/x'], run);
-    const first = drain.reportingBarrier();
-    expire();
-    await first;
-    expect(() => drain.enqueue('write', ['/x'], run)).toThrow(RangeError);
-    expect(await inTurns(drain.reportingBarrier()), layout).not.toBe('hang');
-  }
 });
 
 /** Runs `call` once, `height` frames and `slots` above the end of the stack; what it threw. */

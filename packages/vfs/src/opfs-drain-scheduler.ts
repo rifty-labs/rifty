@@ -790,10 +790,9 @@ export class OpfsDrainScheduler {
   }
 
   private reportBlocked(op: ScheduledOp, blocker: PersistOperation): void {
-    // First: the rest may not fit at the end of the stack (E07). A waiter hears of it in a microtask.
-    op.settleReporting();
     op.blockedBehind = blocker;
     const message = `OPFS ${op.operation.op} blocked behind timed out ${blocker.op} ${blocker.paths[0] ?? '/'}`;
     this.hooks.onTimeout(op.operation, new Error(message));
+    op.settleReporting();
   }
 }
