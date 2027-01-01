@@ -194,18 +194,6 @@ function isImplicit(options: unknown): boolean {
   return port === 0 && exclusive === true && primordials.ObjectKeys(options).length === 2;
 }
 
-/** The socket whose `send` or `connect` runs: the `bind` it makes is not the program's. */
-let sending: object | undefined;
-function binding(method: unknown, socket: object, args: IArguments): unknown {
-  const outer = sending;
-  sending = socket;
-  try {
-    return primordials.ReflectApply(method as () => unknown, socket, args);
-  } finally {
-    sending = outer;
-  }
-}
-
 export const nodeSockets = {
   BlockList: node.BlockList,
   SocketAddress: node.SocketAddress,
@@ -229,36 +217,13 @@ export const nodeSockets = {
           )
         : node
     ).dgram();
-    const prototype = dgram.Socket.prototype as typeof dgram.Socket.prototype &
-      Record<'send' | 'connect', unknown>;
-    const { bind, send, connect } = prototype;
-    // Node's own lengths: 6 and 3.
-    prototype.send = function (
-      this: object,
-      _buffer: unknown,
-      _offset: unknown,
-      _length: unknown,
-      _port: unknown,
-      _address: unknown,
-      _callback: unknown,
-    ) {
-      // biome-ignore lint/style/noArguments: Node's `send` reads its arguments by count.
-      return binding(send, this, arguments);
-    };
-    prototype.connect = function (
-      this: object,
-      _port: unknown,
-      _address: unknown,
-      _callback: unknown,
-    ) {
-      // biome-ignore lint/style/noArguments: Node's `connect` reads its arguments by count.
-      return binding(connect, this, arguments);
-    };
+    const { prototype } = dgram.Socket;
+    const { bind } = prototype;
     prototype.bind = function (this: object, port: unknown, address: unknown) {
       // biome-ignore lint/style/noArguments: Node's `bind` takes its last argument for the callback.
       const args = arguments as unknown as unknown[];
       const pending = programsOwn.has(this);
-      if (sending === this && address === null && isImplicit(port)) programsOwn.delete(this);
+      if (address === null && isImplicit(port)) programsOwn.delete(this);
       else programsOwn.add(this);
       // Never called, and with one Node itself hears the `'error'` no one listens for.
       if (typeof args[args.length - 1] === 'function') args.length--;

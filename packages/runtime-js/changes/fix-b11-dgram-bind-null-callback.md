@@ -1,1 +1,0 @@
-- `dgram` `socket.bind({ port: 0, exclusive: true }, null)` from the program is refused by name (`NotImplementedError('dgram.Socket.bind')`), as every other form of `bind`: it reported `'listening'` and a port no datagram could reach. The bind that `send` and `connect` make still succeeds (parity `dgram/bind-forms`).

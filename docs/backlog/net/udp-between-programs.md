@@ -11,7 +11,8 @@ code: [packages/runtime-js/src/builtins/node-sockets/udp.ts]
 ## Context
 
 `node:dgram` is Node's own code over a loopback with nobody on it: `bind` is refused by name, so a server cannot
-start and lose its packets in silence. One silent case is left: a program that sent from a socket and told
+start and lose its packets in silence (but for a form no application is known to write, `net/dgram-implicit-bind`).
+One silent case is left: a program that sent from a socket and told
 another program its port gets no answer from it, the datagram is lost (Node: it arrives). Within one program such
 a send is refused.
 Multicast groups are refused at the call.

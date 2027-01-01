@@ -1,0 +1,26 @@
+# the forms that pass, one that does not
+bind(implicit, null): 'listening'
+bind(implicit, null, null): 'listening'
+bind(implicit, null, cb): 'listening', callback
+bind({ exclusive: true, port: 0 }, null): 'listening'
+bind(implicit): 'listening'
+bind(implicit, null), a datagram of this program: 'listening', send: ok 1, 'message' x
+# a receiver that is not the socket
+new Proxy(s, {}).bind(implicit): 'listening'
+Object.create(s).bind(implicit): 'listening'
+new Proxy(s, {}).bind(implicit, null): 'listening'
+Object.create(s).bind(implicit, null): 'listening'
+new Proxy(s, {}).bind(0): 'listening'
+Object.create(s).bind(0): 'listening'
+reusePort, new Proxy(s, {}).bind(0): 'listening'
+# the program's own bind under send and connect
+bind later, send: 'listening', send: ok 1
+bind later, connect: 'listening', 'connect'
+bind with a callback, send: 'listening', callback, send: ok 1
+# bind(implicit, null) of a socket whose send failed, and inside send
+send() throws, then bind: send throws ERR_INVALID_ARG_TYPE, 'listening'
+bind in a getter of the list: 'listening', send: ok 1
+# other differences of bind
+bind(0, cb), listeners added: 1 and 1, 'listening'
+bind(1.5): 'error' Error EACCES bind EACCES 0.0.0.0:1.5
+bind(80): 'error' Error EACCES bind EACCES 0.0.0.0:80

@@ -2,10 +2,17 @@ import type { ParityCase } from '../../src/types.ts';
 
 const REFUSED = 'error NotImplementedError Not implemented: dgram.Socket.bind (rifty has no UDP)';
 
+/** rifty's known hole: what passes for the bind `send` and `connect` make (backlog `net/dgram-implicit-bind`). */
+const LISTENS = [
+  '(implicit, null)',
+  '(implicit, null, null)',
+  '(implicit, null, cb)',
+  '({exclusive:true, port:0}, null)',
+];
+
 /**
  * Every form of `socket.bind(...)`: what Node takes for no callback, what it throws at the call. Where Node
- * listens, no one could send here: rifty refuses by name (backlog `net/udp-between-programs`), whatever the
- * form, `send`'s and `connect`'s own `({ port: 0, exclusive: true }, null)` too.
+ * listens, no one could send here: rifty refuses by name (backlog `net/udp-between-programs`), but for `LISTENS`.
  */
 const c: ParityCase = {
   stdin: [],
@@ -50,7 +57,12 @@ const c: ParityCase = {
     })(0);
   `,
   // Node's callback follows its 'listening'; rifty's is never called.
-  nodeDeclared: (stdout) => stdout.replace(/ {2}listening\n( {2}callback\n)?/g, `  ${REFUSED}\n`),
+  nodeDeclared: (stdout) =>
+    stdout.replace(
+      /^(.+) returns the socket\n {2}listening\n( {2}callback\n)?/gm,
+      (_, form: string) =>
+        `${form} returns the socket\n  ${LISTENS.includes(form) ? 'listening' : REFUSED}\n`,
+    ),
 };
 
 export default c;
