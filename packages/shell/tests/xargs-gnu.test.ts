@@ -251,13 +251,13 @@ it('a command that cannot start is its status only when no other failed', async 
     const chunks = ['a ', 'b'];
     const read = async () => {
       if (chunks.length === 1) fileSystem.rmSync('/w/job', {});
-      if (chunks.length === 0) end();
       return chunks.length > 0 ? enc.encode(chunks.shift()!) : null;
     };
-    const run = shell({ fileSystem, execBin }).run('xargs -n1 -P2 ./job', { stdin: { read } });
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    end();
-    const { exitCode, stderr } = await run;
+    // The first ends once xargs has said that the next one did not start.
+    const { exitCode, stderr } = await shell({ fileSystem, execBin }).run('xargs -n1 -P2 ./job', {
+      stdin: { read },
+      onOutput: () => end(),
+    });
     expect([exitCode, stderr]).toEqual([
       whole,
       `xargs: ./job: No such file or directory\n${status === 255 ? 'xargs: ./job: exited with status 255; aborting\n' : ''}`,
