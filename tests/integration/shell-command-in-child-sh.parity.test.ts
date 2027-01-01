@@ -275,6 +275,7 @@ for (const shell of ['sh', 'bash'])
       "a=$(bash -c 'echo $$'); b=$(bash -c 'echo $$'); [ $a = $b ]; echo same:$?",
     ],
     ['`kill $$`', 'kill $$; sleep 0.1; echo on'],
+    ['`kill $$` with an EXIT trap', "trap 'echo bye' EXIT; kill $$; sleep 0.1; echo on"],
     ['`kill -INT $$` with a trap', "trap 'echo caught' INT; kill -INT $$; echo on"],
     ['`ps`', 'ps -A -o pid --no-headers | grep -cw $$; echo on'],
   ] as const)
@@ -283,6 +284,16 @@ for (const shell of ['sh', 'bash'])
       file: ['start.sh', `#!/bin/bash\n${body}\n`],
       signal: null,
     };
+// The number of a bash that is gone: the next one is no target of its pid file.
+for (const [what, body] of [
+  ['starts again', '[ -f p ] && kill "$(cat p)"; echo $$ >p; echo started'],
+  ['stops', 'if [ -f p ]; then kill "$(cat p)"; rm p; echo stopped; else echo $$ >p; fi'],
+])
+  ROWS[`a bash file that ${what} by the pid file of an earlier one, in two sh -c`] = {
+    line: PLAIN('./start.sh; sh -c ./start.sh'),
+    file: ['start.sh', `#!/bin/bash\n${body}\n`],
+    signal: null,
+  };
 // The same place taken by git.
 for (const pid of [undefined, 'sh'] as const)
   ROWS[
@@ -345,6 +356,8 @@ ROWS['sh over git commit, pre-commit bash exec slow, SIGTERM to the sh'] = {
   signal: 'SIGTERM',
   pid: 'sh',
 };
+for (const line of [`exec timeout 20 ${COMMIT}`, `bash:timeout 20 ${COMMIT}`])
+  ROWS[`the tree: ${line}`] = { line, hook: BASH_EXEC, signal: null, tree: true };
 // No signal: what the line does, as live.
 for (const [form, line] of [
   ['a line', PLAIN(COMMIT)],
@@ -423,13 +436,34 @@ DECLARED['a hook that makes a commit of its own, SIGKILL to the outer git'] =
 DECLARED[
   'git commit in a bash -c (then more) under a sh with an INT trap, pre-commit bash exec h0, SIGINT'
 ] = 'ended 0, st=0, log: first, said ["UP","heard","in=130","st=0","trapped"]';
-// A shell's word of a killed command; `ps` has no bash of this realm (as on main).
+// A bash of this realm is in no table of the machine's: its `$$` is a number of its shell's alone, which
+// neither `ps` knows nor `kill`, but for 0 and INT of its own (`backlog/runtime-js/killed-sh-gaps`).
 for (const shell of ['sh', 'bash']) {
-  DECLARED[`a bash file in ${shell} -c, its \`$$\`: \`kill $$\``] =
-    'ended 0, st=143, log: first, said ["st=143"]';
-  DECLARED[`a bash file in ${shell} -c, its \`$$\`: \`ps\``] =
-    'ended 0, st=0, log: first, said ["0","on","st=0"]';
+  const its = `a bash file in ${shell} -c, its \`$$\``;
+  DECLARED[`${its}: \`kill $$\``] =
+    'ended 0, st=0, log: first, said ["./start.sh: line 2: kill: (#) - No such process","on","st=0"]';
+  DECLARED[`${its}: \`kill $$\` with an EXIT trap`] =
+    'ended 0, st=0, log: first, said ["./start.sh: line 2: kill: (#) - No such process","bye","on","st=0"]';
+  DECLARED[`${its}: \`ps\``] = 'ended 0, st=0, log: first, said ["0","on","st=0"]';
 }
+// The hook's bash has git's process for its own, as git's has where git is the program started: its
+// `$$` ends git. No commit either way.
+for (const [signal, code] of [
+  ['TERM', 143],
+  ['KILL', 137],
+] as const) {
+  DECLARED[`git spawned, a bash pre-commit that does \`kill -${signal} $$\``] =
+    `ended SIG${signal}, log: first, said []`;
+  DECLARED[`git in a sh, a bash pre-commit that does \`kill -${signal} $$\``] =
+    `ended 0, st=${code}, log: first, said ["rest","st=${code}"]`;
+}
+// `timeout` in the place of a shell has git for a child, here the same process (as on main).
+for (const [line, name] of [
+  [`exec timeout 20 ${COMMIT}`, 'sh'],
+  [`bash:timeout 20 ${COMMIT}`, 'bash'],
+])
+  DECLARED[`the tree: ${line}`] =
+    `ended 1, log: first, program's parent ${name}, under the sh: false, the sh itself: true, said ["UP"]`;
 // git stops with its dead sh.
 DECLARED['sh over git commit, pre-commit bash exec slow, SIGTERM to the sh'] =
   'ended SIGTERM, log: first, said ["UP"]';
@@ -670,6 +704,7 @@ async function outcome(row: Row, live: boolean): Promise<string> {
   const said = out
     .replace(/UP \d+ \d+/g, 'UP')
     .replace(/ws:\/\/\S+/g, 'ws://…')
+    .replace(/kill: \(\d+\)/g, 'kill: (#)')
     .replace(/\n\[[^\]]+\]$/, '');
   return [
     `ended ${end}`,

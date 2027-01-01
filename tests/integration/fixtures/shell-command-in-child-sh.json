@@ -210,6 +210,12 @@
     "a bash file in bash -c, its `$$`: the `$$` of two bashes": "ended 0, st=0, log: first, said [\"same:1\",\"st=0\"]",
     "a bash file in bash -c, its `$$`: `kill $$`": "ended 0, st=143, log: first, said [\"Terminated                 ./start.sh\",\"st=143\"]",
     "a bash file in bash -c, its `$$`: `kill -INT $$` with a trap": "ended 0, st=0, log: first, said [\"caught\",\"on\",\"st=0\"]",
-    "a bash file in bash -c, its `$$`: `ps`": "ended 0, st=0, log: first, said [\"1\",\"on\",\"st=0\"]"
+    "a bash file in bash -c, its `$$`: `ps`": "ended 0, st=0, log: first, said [\"1\",\"on\",\"st=0\"]",
+    "a bash file in sh -c, its `$$`: `kill $$` with an EXIT trap": "ended 0, st=143, log: first, said [\"Terminated\",\"bye\",\"st=143\"]",
+    "a bash file in bash -c, its `$$`: `kill $$` with an EXIT trap": "ended 0, st=143, log: first, said [\"Terminated                 ./start.sh\",\"bye\",\"st=143\"]",
+    "a bash file that starts again by the pid file of an earlier one, in two sh -c": "ended 0, st=0, log: first, said [\"./start.sh: line 2: kill: (#) - No such process\",\"st=0\",\"started\",\"started\"]",
+    "a bash file that stops by the pid file of an earlier one, in two sh -c": "ended 0, st=0, log: first, said [\"./start.sh: line 2: kill: (#) - No such process\",\"st=0\",\"stopped\"]",
+    "the tree: exec timeout 20 git commit -q -m second": "ended 1, log: first, program's parent git, under the sh: true, the sh itself: false, said [\"UP\"]",
+    "the tree: bash:timeout 20 git commit -q -m second": "ended 1, log: first, program's parent git, under the sh: true, the sh itself: false, said [\"UP\"]"
   }
 }

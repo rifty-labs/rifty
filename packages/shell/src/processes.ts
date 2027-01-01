@@ -53,8 +53,11 @@ export interface CommandProcess {
   /** The machine's process it runs in, where its own is the shell's alone (a bash of this realm). */
   readonly machine?: number;
   /** Under a command that waits for it (git's hook): what it starts is that machine's process's, in no one's place. */
-  readonly waited?: true;
+  readonly waited?: Waited;
 }
+
+/** `process`: that command has one of its own; `place`: it is its shell's. */
+export type Waited = 'process' | 'place';
 
 /** A command's `process`: `pid`'s, in the machine's process `machine` where that is another. */
 export const commandProcess = (
@@ -76,11 +79,8 @@ export const commandProcess = (
 /** The machine's process a command's programs go under. */
 export const machineOf = (process: CommandProcess): number => process.machine ?? process.pid;
 
-/** Past any pid of a machine's table, which counts up from 2 or the clock (`firstPidAt`: these in 2032). */
-export const BESIDE_MACHINE = 2 ** 31 - 2 ** 20;
-
-/** A shell with no host's table: its jobs are all the processes there are, counted from past `after`. */
-export function ownProcesses(after = 1): ShellProcesses {
+/** A shell with no host's table: its jobs are all the processes there are. */
+export function ownProcesses(): ShellProcesses {
   const running = new Map<
     number,
     {
@@ -90,7 +90,7 @@ export function ownProcesses(after = 1): ShellProcesses {
       end(signal: SignalName): void;
     }
   >();
-  let last = after;
+  let last = 1;
   let root: number | undefined;
   const rootPid = () => {
     root ??= ++last;

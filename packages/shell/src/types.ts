@@ -1,6 +1,6 @@
 import type { ProcessExit, ProcessExitSignal, SignalName, StdinState } from '@riftydev/io';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
-import type { CommandProcess, ShellProcesses } from './processes.ts';
+import type { CommandProcess, ShellProcesses, Waited } from './processes.ts';
 
 /**
  * Public types for the shell.
@@ -195,7 +195,7 @@ export interface RunOptions {
   /** It stands beside that process, not in its place (the last command of a `bash -c`). */
   readonly beside?: boolean;
   /** {@link CommandProcess.waited} of it. */
-  readonly waited?: true;
+  readonly waited?: Waited;
   /** The host's own mark of this run, handed to its commands as is, however late they start. */
   readonly hostRun?: unknown;
 }

@@ -92,7 +92,7 @@ async function runSh(
 ): Promise<ProcessExit> {
   const { fileSystem, externalNpx, assertCommand, processes, writes } = options;
   const fs = fileSystem?.() ?? syncMirror();
-  const { BESIDE_MACHINE, Shell, ownProcesses, start } = await import('./child-shell.ts');
+  const { Shell, ownProcesses, start } = await import('./child-shell.ts');
   const nodePrograms = options.nodePrograms?.() ?? {};
   const runNode = (args: readonly string[], ctx: CommandContext): Promise<ProcessExit> => {
     const cwd = physicalCwd(fs, ctx.cwd); // getcwd's
@@ -105,22 +105,8 @@ async function runSh(
   const npxEntry = nodeProgram(nodePrograms, 'npx');
   const admission = writes?.();
   // A command waiting for its program is a process of the machine's, the program under it.
-  const own = ownProcesses(BESIDE_MACHINE);
-  const table: ShellProcesses | undefined =
-    processes || io.command
-      ? {
-          ...own,
-          ...processes,
-          // A bash of this realm (a hook's `kill $$`) is in its own table alone.
-          ...(processes && {
-            signal: (pid, signal) => {
-              const outcome = processes.signal(pid, signal);
-              return outcome === 'ESRCH' ? own.signal(pid, signal) : outcome;
-            },
-          }),
-          command: io.command,
-        }
-      : undefined;
+  const table =
+    processes || io.command ? { ...ownProcesses(), ...processes, command: io.command } : undefined;
   const shell = new Shell({
     cwd: physicalCwd(fs, io.cwd), // getcwd's: through a link, git's repository is the target's
     env: { ...io.env },

@@ -1,7 +1,7 @@
 /** What the terminal's shell runs in its own realm. */
 import { SIGNALS, type SignalName } from '@riftydev/io';
 import { eitherSignal } from './abort-race.ts';
-import { IGNORED, type ShellProcesses, machineOf } from './processes.ts';
+import { IGNORED, type ShellProcesses, type Waited, machineOf } from './processes.ts';
 import type { State } from './shell-state.ts';
 import type { Shell } from './shell.ts';
 import type { CommandContext, ForegroundSignals, ProcessExit, RunOptions } from './types.ts';
@@ -24,7 +24,7 @@ type ShScope = Pick<
   Pick<RunOptions, 'listenInt'> & {
     readonly process?: number;
     readonly machine?: number;
-    readonly waited?: true;
+    readonly waited?: Waited;
     readonly beside: boolean;
     readonly awaitAbortSettlement: true;
   };
@@ -53,8 +53,8 @@ export async function runForegroundSh(
     ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
     ...(ctx.process ? { process: ctx.process.pid } : {}),
     ...(ctx.process?.machine !== undefined && { machine: ctx.process.machine }),
-    ...(ctx.process?.waited && { waited: true as const }),
-    beside: ctx.table !== undefined || ctx.process?.waited === true,
+    ...(ctx.process?.waited && { waited: ctx.process.waited }),
+    beside: ctx.table !== undefined || ctx.process?.waited !== undefined,
     hostRun: ctx.hostRun,
     awaitAbortSettlement: true,
   };
@@ -138,9 +138,11 @@ export async function inGroup<T>(
   try {
     const result = await wait({
       ...ctx,
-      // A child of the command's process, whole as that may be: it takes no place there.
+      // A bash it runs has that process for its own, as `$$`.
       ...(process && {
-        process: { ...(own ? { pid: own.pid } : process), replace: false, waited: true },
+        process: own
+          ? { pid: own.pid, replace: true, waited: 'process' as const }
+          : { ...process, waited: 'place' as const },
       }),
       // `timeout` signals what it runs here, in a program's sh too.
       ...(foreground && {
@@ -182,7 +184,8 @@ export async function runShellProcess(
       : processes.start(ctx.executable ? 'bash' : 'sh', ctx.process?.pid, (sent) =>
           stop.abort(sent),
         );
-  const listenInt = own ? own.listenInt : caller?.top.listen;
+  const inherited = ctx.process?.waited === 'process' ? undefined : caller?.top.listen;
+  const listenInt = own ? own.listenInt : inherited;
   const signal = ctx.signal && eitherSignal(ctx.signal, stop.signal);
   try {
     const exit = await runForegroundSh(

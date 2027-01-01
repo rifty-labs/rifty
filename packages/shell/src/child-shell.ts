@@ -9,7 +9,6 @@ import {
 } from './exec-commands.ts';
 import { machineOf } from './processes.ts';
 import type { CommandContext, ProcessExit } from './types.ts';
-export { BESIDE_MACHINE } from './processes.ts';
 export { Shell, ownProcesses } from './shell.ts';
 export { bashInvocation } from './bash-program.ts';
 
