@@ -229,10 +229,7 @@ class Run {
   /** By the order they started in. */
   private readonly ended: [order: number, ShellCommandResult][] = [];
   private started = 0;
-  /**
-   * Waiting for a slot or in its yield: what ends is taken in at once; else before the next one
-   * starts, by the order they started in.
-   */
+  /** What ends is taken in at once; else before the next one starts, by the order they started in. */
   private waiting = false;
   /** Of the failures taken in, the highest. */
   private status = 0;
@@ -344,11 +341,12 @@ class Run {
     this.takeIn();
     this.waiting = true;
     while (procs > 0 && this.running.size >= procs) await Promise.race(this.running);
+    this.waiting = false;
     if (dateNow() - this.turn > TURN) {
       await new Promise<void>((resume) => setTimeout(resume));
       this.turn = dateNow();
+      this.takeIn();
     }
-    this.waiting = false;
     if (this.stop > 0 || this.thrown || ctx.signal?.aborted || this.died()) throw new Stop(0);
     if (trace) ctx.stderr.write(`${words.map(shellEscape).join(' ')}\n`);
     const [name, ...args] = words;
