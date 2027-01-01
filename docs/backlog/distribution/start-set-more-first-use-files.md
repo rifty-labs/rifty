@@ -3,7 +3,7 @@ area: distribution
 status: draft
 title: Parts of the no-COI start set that could be files read on first use
 created: 2026-12-24
-why: the start set + runner bundle nears its gzip cap (569 000 B, 608 000 since 2026-12-27); this is what can leave it, measured, so the next need does not measure again
+why: the start set + runner bundle nears its gzip cap (569 000 B, 608 000 since 2026-12-27, 616 000 since 2027-01-01); this is what can leave it, measured, so the next need does not measure again
 sources: [tools/checks/client-bundle-budget.mjs, docs/adr/runtime-js/0661-one-copy-of-node-s-internal-errors-validators-and-assert-per-realm.md, docs/adr/runtime-js/0687-the-commonjs-lexer-is-js-text-that-answers-as-node-s-own.md]
 code: [packages/runtime-js/src/builtins/groups, packages/runtime-js/src/builtins/fetch, packages/net/src/http]
 ---
@@ -105,4 +105,4 @@ Node: `spawnSync`/`execSync`/`execFileSync` 1 558 (2 000 with #2040; after the s
 (a request at Vite's first start), `wasi` 6 225 (each rolldown thread of Vite 8). Not to defer: `serialization: 'advanced'`
 (a Worker's fatal error), `fs.watch`, sha512, the lexer, `fatal-report`.
 
-2027-01-01, cap 608 000 → 616 000 B gzip. Waits for the owner's decision, it changes behavior: #2117 frees 7 229 B gzip of start set + runner (another manager's estimate, not measured here: on its merge with main `8d12a8fedf` 1 769 224/607 900 → 1 749 013/600 671), but the first `url.parse`/`format`/`resolve` reads `node-members.js` and throws, naming it, without it (read in its diff); the first child in its parent's thread `import()`s a chunk, a request, and without it ends with 1 (its description; not run here).
+2027-01-01, cap 608 000 → 616 000 B gzip. Waits for the owner's decision, it changes behavior: #2117 frees 7 229 B gzip of start set + runner (another manager's estimate, not measured here: on its merge with main `8d12a8fedf` 1 769 224/607 900 → 1 749 013/600 671), but the first `url.parse`/`format`/`resolve` reads `node-members.js` and throws, naming it, without it; in a sandbox without `toolchain` the first child in its parent's thread `import()`s a chunk, a request, and without it ends with 1 (both read in its diff, not run here).
