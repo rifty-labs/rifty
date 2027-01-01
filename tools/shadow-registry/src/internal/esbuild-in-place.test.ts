@@ -12,6 +12,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MessageChannel, Worker, receiveMessageOnPort } from 'node:worker_threads';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ESBUILD_ALIAS_MAIN } from './catalog-source.ts';
 import { ESBUILD_IN_PLACE } from './esbuild-in-place.ts';
@@ -21,11 +22,53 @@ const NO_COI = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
 const ROUTE = 'ESBUILD_WORKER_THREADS';
 const upstream = dirname(createRequire(import.meta.url).resolve('esbuild-wasm/package.json'));
 const roots: string[] = [];
-const DEADLINE = 20_000;
+/**
+ * Longest one process this file starts may run. Uncut, a silent one blocks the thread, so no vitest
+ * timeout fires (#2269). 2× the longest measured, 20.2 s under a 30% CPU quota (1.3 s unlimited).
+ */
+const DEADLINE = 42_000;
 
+// This process's live children (a zombie ran its course), from `ps`: each older than `deadline`
+// named, then killed.
+const WATCHDOG = `
+const { workerData: { deadline, port } } = require('node:worker_threads');
+const { spawnSync } = require('node:child_process');
+const seen = new Map();
+setInterval(() => {
+  const ps = spawnSync('ps', ['-ww', '-A', '-o', 'pid=,ppid=,stat=,args='], { encoding: 'utf8' });
+  for (const line of ps.stdout.split('\\n')) {
+    const [, pid, ppid, stat, args] = /^ *(\\d+) +(\\d+) +(\\S+) +(.*)$/.exec(line) ?? [];
+    if (Number(ppid) !== process.pid || Number(pid) === ps.pid || stat?.startsWith('Z')) continue;
+    const since = seen.get(pid + args) ?? Date.now();
+    seen.set(pid + args, since);
+    if (Date.now() - since < deadline) continue;
+    seen.set(pid + args, Infinity);
+    port.postMessage(args);
+    process.kill(Number(pid), 'SIGKILL');
+  }
+}, deadline / 10);
+`;
 /** Cuts at `deadline` each process this one starts, from a thread of its own: the test's may wait on one. */
-function watchdog(_deadline: number): { cut(): string[]; stop(): void } {
-  return { cut: () => [], stop() {} };
+function watchdog(deadline: number): { cut(): string[]; stop(): void } {
+  const { port1, port2 } = new MessageChannel();
+  const worker = new Worker(WATCHDOG, {
+    eval: true,
+    workerData: { deadline, port: port2 },
+    transferList: [port2],
+  });
+  worker.unref();
+  return {
+    cut() {
+      const names: string[] = [];
+      for (let got = receiveMessageOnPort(port1); got; got = receiveMessageOnPort(port1))
+        names.push(String(got.message));
+      return names;
+    },
+    stop() {
+      void worker.terminate();
+      port1.close();
+    },
+  };
 }
 let guard: ReturnType<typeof watchdog>;
 
@@ -323,11 +366,11 @@ describe('the processes this file starts', () => {
   ])('are cut at a deadline, by name: %s, %s', (route, _way, ping) => {
     vi.stubEnv(ROUTE, route);
     const { load, bin } = project();
-    // Silent past the deadline, then gone: uncut, the call ends in 10 s.
-    writeFileSync(bin, 'setTimeout(() => {}, Number(process.argv.at(-1)) || 10_000);');
-    // The same program, for 30 s, no child of this process.
+    // Silent past the deadline, then gone: uncut, the call ends in 20 s.
+    writeFileSync(bin, 'setTimeout(() => {}, Number(process.argv.at(-1)) || 20_000);');
+    // The same program, for 60 s, no child of this process.
     const foreign = Number(
-      execFileSync('sh', ['-c', 'node "$0" --service=0.28.0 30000 <&- >&- 2>&- & echo $!', bin], {
+      execFileSync('sh', ['-c', 'node "$0" --service=0.28.0 60000 <&- >&- 2>&- & echo $!', bin], {
         encoding: 'utf8',
       }),
     );
@@ -335,8 +378,9 @@ describe('the processes this file starts', () => {
     try {
       const start = performance.now();
       expect(() => load('esbuild-wasm').transformSync('a')).toThrow();
-      // Cut: 1.2 s measured; uncut: 10 s.
-      expect(performance.now() - start).toBeLessThan(5_000);
+      // Uncut: 20 s.
+      // physical: observed 4100 ms under a 15% CPU quota (1346 ms unlimited), margin 2.1× (linux-x64, Node v24.16.0, 2027-01-01)
+      expect(performance.now() - start).toBeLessThan(9_000);
       expect(dog.cut()).toEqual([`node ${realpathSync(bin)} --service=0.28.0${ping}`]);
       expect(process.kill(foreign, 0)).toBe(true);
     } finally {
