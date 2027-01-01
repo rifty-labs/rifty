@@ -135,6 +135,13 @@ export interface FileHandles {
   /** `fs.promises.readFile(handle)` and its two writers: no `fsCall`. */
   readFile(handle: FileHandle, options?: unknown): Promise<Uint8Array | string>;
   writeFile(handle: FileHandle, data: unknown, options?: unknown): Promise<void>;
+  /** Node's `writeFileHandle`: `signal` and `encoding` as given, checked by no one. */
+  writeFileHandle(
+    handle: FileHandle,
+    data: ArrayBufferView | AsyncIterable<unknown>,
+    signal: unknown,
+    encoding: unknown,
+  ): Promise<void>;
   /** Strictly side-effect-free (`#fd in value`), for `structuredClone` (ADR-0598). */
   isBrand(value: unknown): boolean;
   /** Never invokes a getter on `[kRefs]`. */
@@ -651,6 +658,20 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
       if (typeof data !== 'string') throw notBytes('data', data);
       data = Buffer.from(data, encoding || 'utf8');
     }
+    return writeFileHandle(
+      handle,
+      data as ArrayBufferView | AsyncIterable<unknown>,
+      signal,
+      encoding,
+    );
+  }
+
+  async function writeFileHandle(
+    handle: FileHandle,
+    data: ArrayBufferView | AsyncIterable<unknown>,
+    signal: unknown,
+    encoding: unknown,
+  ): Promise<void> {
     const stop = (): void => {
       const error = abortErrorOf(signal);
       if (error) throw error;
@@ -676,7 +697,10 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
     if (isView(data)) return writeAll(data, true);
     for await (const item of data as AsyncIterable<unknown>) {
       stop();
-      await writeAll(isView(item) ? item : Buffer.from(item as string, encoding || 'utf8'), false);
+      await writeAll(
+        isView(item) ? item : Buffer.from(item as string, (encoding || 'utf8') as Encoding),
+        false,
+      );
     }
   }
 
@@ -684,6 +708,7 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
     FileHandle,
     readFile: readFile as FileHandles['readFile'],
     writeFile: writeFile as FileHandles['writeFile'],
+    writeFileHandle,
     isBrand: checkFileHandleBrand,
     isUnmodifiedIdleOpen: checkUnmodifiedIdleOpenFileHandle,
     runDefaultTransfer: runFileHandleDefaultTransfer,

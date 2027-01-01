@@ -1,0 +1,1 @@
+- `fs.promises.writeFile` of an iterable (array, async generator, stream) reads `options.signal` and `options.encoding` once its file is open and no longer checks them there, as Node: a signal replaced by `null` or a non-signal after the call no longer refuses the write after truncating the file, and an unknown encoding fails at its first string item with `ERR_UNKNOWN_ENCODING`.
