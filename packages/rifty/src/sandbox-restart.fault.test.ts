@@ -729,6 +729,14 @@ describe('[fault: peer-death] the report after a resident, by storage, by how it
     await expect(sandbox.dispose()).resolves.toEqual({ unflushedWrites: true });
   });
 
+  it('memory: a startBin refused by the Worker that ended leaves the report of the files taken', async () => {
+    BoundaryWorker.backend = 'memory';
+    const sandbox = await prepared('listens');
+    exited(image());
+    await expect(sandbox.toolchain.startBin(START)).rejects.toMatchObject(NOT_RUNNING);
+    await expect(sandbox.dispose()).resolves.toEqual({ unflushedWrites: false });
+  });
+
   it('memory: a startBin refused before its program ran leaves nothing to vouch for', async () => {
     BoundaryWorker.backend = 'memory';
     const sandbox = await prepared('sent');

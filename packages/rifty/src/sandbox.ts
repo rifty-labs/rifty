@@ -440,7 +440,7 @@ async function bootToolchainSandbox(
   const launchResident = async (input: ToolchainStartBinRequest) => {
     const target = current;
     const before = residentUnvouched;
-    residentUnvouched = true;
+    residentUnvouched ||= target.isReady();
     try {
       return await target.toolchain.startBin(input);
     } catch (error) {
