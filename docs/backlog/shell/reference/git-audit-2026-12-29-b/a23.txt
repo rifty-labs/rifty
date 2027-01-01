@@ -19,3 +19,7 @@
 == edit, other text behind the link
  git   1 "error: affected file 'src/deep/a' is beyond a symbolic link\n" {"keep":"k\n","other/":"<dir>","other/deep/":"<dir>","other/deep/a":"my untracked notes\n","other/deep/other":"sibling\n","src":"-> other"}
  rifty 1 "error: patch failed: src/deep/a:1\nerror: src/deep/a: patch does not apply\n" {"keep":"k\n","other/":"<dir>","other/deep/":"<dir>","other/deep/a":"my untracked notes\n","other/deep/other":"sibling\n","src":"-> other"}
+
+== new file src/deep/new, other text in other/deep/a
+ git   1 "error: affected file 'src/deep/new' is beyond a symbolic link\n" {"keep":"k\n","other/":"<dir>","other/deep/":"<dir>","other/deep/a":"my untracked notes\n","src":"-> other"}
+ rifty 0 "" {"keep":"k\n","other/":"<dir>","other/deep/":"<dir>","other/deep/a":"my untracked notes\n","other/deep/new":"added\n","src":"-> other"}

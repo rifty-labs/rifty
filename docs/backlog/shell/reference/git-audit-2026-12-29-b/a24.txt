@@ -34,3 +34,16 @@
  $ git diff --cached --name-only src  SAME
    git   0 "src/f.js\n" ""
    rifty 0 "src/f.js\n" ""
+
+== never/, empty, without a tracked file ever; src/ on disk: git "<dir>", rifty "<dir>"
+ $ git diff --name-only never  DIFF
+   git   0 "" ""
+   rifty 128 "" "fatal: ambiguous argument 'never': unknown revision or path not in the working tree."
+
+== rm src/f.js (not staged), an ignored src/a.log keeps src/; src/ on disk: git "<dir>", rifty "<dir>"
+ $ git diff --name-only src  DIFF
+   git   0 "src/f.js\n" ""
+   rifty 128 "" "fatal: ambiguous argument 'src': unknown revision or path not in the working tree."
+ $ git diff --name-only src/a.log  DIFF
+   git   0 "" ""
+   rifty 128 "" "fatal: ambiguous argument 'src/a.log': unknown revision or path not in the working tree."

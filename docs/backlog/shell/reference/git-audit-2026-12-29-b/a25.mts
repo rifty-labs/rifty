@@ -83,3 +83,40 @@ for (const kind of ['content', 'mode 755 -> 644']) {
     `   status ${J((await r.rifty(['status', '--porcelain'])).stdout)} f ${J(r.files().f)}`,
   );
 }
+
+// Other conflicts of the host's `git merge side`, the repository copied into rifty: `status`, then `revert HEAD`.
+for (const kind of [
+  'deleted here, changed there',
+  'renamed here, deleted there',
+  'add/add, ours on the disk',
+]) {
+  const r = await pair('a25-other');
+  r.write('f', 'v1\n');
+  if (!kind.startsWith('add')) r.write('n', 'base\n');
+  r.oracle(['add', '.']);
+  r.oracle(['commit', '-qm', 'base']);
+  r.oracle(['checkout', '-q', '-b', 'side']);
+  if (kind.startsWith('renamed')) r.oracle(['rm', '-q', 'n']);
+  else r.write('n', 'side\n');
+  r.oracle(['add', '.']);
+  r.oracle(['commit', '-qm', 'side']);
+  r.oracle(['checkout', '-q', 'main']);
+  if (kind.startsWith('deleted')) r.oracle(['rm', '-q', 'n']);
+  else if (kind.startsWith('renamed')) r.oracle(['mv', 'n', 'moved']);
+  else r.write('n', 'main\n');
+  r.oracle(['add', '.']);
+  r.oracle(['commit', '-qm', 'main']);
+  r.write('f', 'v2\n');
+  r.oracle(['commit', '-qam', 'change f']);
+  const m = r.oracle(['merge', 'side']);
+  if (kind.startsWith('add')) r.oracle(['checkout', '--ours', 'n']);
+  r.takeOver();
+  console.log(`\n== ${kind}: git merge ${m.status}`);
+  console.log(` git   status ${J(r.oracle(['status', '--porcelain']).stdout)}`);
+  console.log(` rifty status ${J((await r.rifty(['status', '--porcelain'])).stdout)}`);
+  const x = await r.rifty(['revert', 'HEAD']);
+  console.log(` rifty revert HEAD ${x.status} ${J(x.stderr.trim().slice(0, 80))}`);
+  console.log(
+    `   status ${J((await r.rifty(['status', '--porcelain'])).stdout)} f ${J(r.files().f)}`,
+  );
+}

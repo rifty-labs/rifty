@@ -22,12 +22,13 @@ Same repository, git 2.56.1 and rifty's shell (`session()` of `packages/shell/te
     `package.json` outside the packages. `diff --name-only --diff-filter=d --no-relative main`: git both paths, rifty
     `Not implemented: git.diff.copies`, 128, stdout empty. Without `--diff-filter`, and with `true` or no setting: as git.
     `getChangedChangesetFilesSinceRef` of `@changesets/git` 4.0.2 reads that stdout and not the exit code (read in its
-    `dist/index.mjs`): no note. With no package changed an empty release plan, 0: the audit's reading, Changesets not run.
+    `dist/index.mjs`): no note. `changeset status --since=main` (CLI 3.2.0 on host Node, its `git` rifty's): an empty
+    release plan, 0; with host git `lib-a` is in it. `changesets.mts`, output `changesets.txt`, same folder.
   - A28, S4, silent. Only the gitlink `packages/a/sub` moved on `topic` (both commits by the host's git: rifty has no
     `submodule` or `update-index`), an empty `packages/a/sub/` on the disk. `diff --name-only|--name-status|--stat main`:
     git `packages/a/sub`, rifty nothing, 0. `main topic`, `main...topic`, `--cached main`, `status`: as git.
-    `getChangedPackagesSinceRef` asks the first form (read); that the package then counts as unchanged and `changeset
-    status --since=main` passes is the audit's reading, not run. Where: `packages/git/src/worktree-pairs.ts`.
+    `getChangedPackagesSinceRef` asks the first form (read): `changeset status --since=main` exits 0, with host git 1, `Some
+    packages have been changed but no changesets were found` (same run). Where: `packages/git/src/worktree-pairs.ts`.
 - Time of a patch over 1000 edited files. `diffPairs` reads one file at a time; before PR 2029 the walk against the working tree
   read them at once. Node 24, memory files, loaded machine, medians of 24 to 40 runs, ms:
 

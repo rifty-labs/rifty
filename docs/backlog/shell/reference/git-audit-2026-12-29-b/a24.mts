@@ -1,4 +1,5 @@
 // A24: `git diff … <dir>` without `--` after the last tracked file under <dir> went from the index or the disk.
+// Below the control: other paths on the disk that are neither tracked nor shown by `status`.
 import { J, pair } from './h.mts';
 
 type R = Awaited<ReturnType<typeof pair>>;
@@ -41,6 +42,26 @@ const cases: [string, (r: R) => Promise<void>, string[][]][] = [
       await r.both(['rm', 'src/f.js']);
     },
     [['diff', '--cached', '--name-only', 'src']],
+  ],
+  [
+    'never/, empty, without a tracked file ever',
+    async (r) => {
+      r.write('never/x', 'x\n');
+      r.remove('never/x');
+    },
+    [['diff', '--name-only', 'never']],
+  ],
+  [
+    'rm src/f.js (not staged), an ignored src/a.log keeps src/',
+    async (r) => {
+      r.write('.gitignore', '*.log\n');
+      r.write('src/a.log', 'x\n');
+      r.remove('src/f.js');
+    },
+    [
+      ['diff', '--name-only', 'src'],
+      ['diff', '--name-only', 'src/a.log'],
+    ],
   ],
 ];
 for (const [label, act, lines] of cases) {

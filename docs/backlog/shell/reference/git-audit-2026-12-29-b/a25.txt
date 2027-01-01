@@ -26,3 +26,21 @@
    status "MM n\n"
  rifty revert HEAD 128 "Not implemented: git.revert.dirty-worktree"
    status "MM n\n" f "v2\n"
+
+== deleted here, changed there: git merge 1
+ git   status "DU n\n"
+ rifty status "AM n\n"
+ rifty revert HEAD 128 "Not implemented: git.revert.dirty-worktree"
+   status "AM n\n" f "v2\n"
+
+== renamed here, deleted there: git merge 1
+ git   status "UD moved\n"
+ rifty status ""
+ rifty revert HEAD 128 "fatal: Modifying the index is not possible because you have unmerged files: func"
+   status "M  f\n" f "v1\n"
+
+== add/add, ours on the disk: git merge 1
+ git   status "AA n\n"
+ rifty status ""
+ rifty revert HEAD 128 "fatal: Modifying the index is not possible because you have unmerged files: func"
+   status "M  f\n" f "v1\n"

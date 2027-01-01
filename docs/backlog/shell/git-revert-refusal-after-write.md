@@ -23,6 +23,10 @@ host's after its `git stash pop`. `git revert --no-edit HEAD` on the host, `git 
 
 Beside it: `status --porcelain` with that index, git `AA n`, rifty ` M n`.
 
+Other conflicts, of the host's `git merge`, same script. Renamed here and deleted there (`status`: git `UD`, rifty
+nothing), and add/add with our `n` on the disk (git `AA`, rifty nothing): `revert HEAD` writes and stages `f` too.
+Deleted here and changed there (git `DU`, rifty `AM`): `git.revert.dirty-worktree`, `f` unchanged.
+
 Control, same script: `stash pop --index` over a stashed edit of `n` that the branch has moved on leaves `MM n`
 (`Index was not unstashed.`); `revert HEAD` then refuses `git.revert.dirty-worktree`, `f` unchanged.
 

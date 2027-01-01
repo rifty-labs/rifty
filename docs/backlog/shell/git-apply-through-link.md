@@ -23,9 +23,10 @@ rm -r d; mkdir o; echo 'd/e base' > o/e; ln -s o d; git apply p
 - rifty: 0. `o/e` is rewritten or deleted.
 
 Audit 2026-12-29 A23, S4, silent; on main `4622f9a03d` beside git 2.53.0, `src` a link to `other`, patch of `src/deep/a`:
-a deletion also removes the emptied `other/deep/` (LF and CRLF alike). Only where the file behind the link holds the
-old side of the patch: with other text rifty refuses, 1, `patch failed: src/deep/a:1`, `patch does not apply`, the file
-stays. `reference/git-audit-2026-12-29-b/a23.mts`, output `a23.txt`. Where: `packages/shell/src/commands/git.ts`
+a deletion also removes the emptied `other/deep/` (LF and CRLF alike). An edit or a deletion only where the file
+behind the link holds the old side of the patch: with other text rifty refuses, 1, `patch failed: src/deep/a:1`, `patch does not apply`, the file
+stays. A new `src/deep/new`: git 1, `affected file 'src/deep/new' is beyond a symbolic link`; rifty 0, `other/deep/new`
+is written. `reference/git-audit-2026-12-29-b/a23.mts`, output `a23.txt`. Where: `packages/shell/src/commands/git.ts`
 (`exists` / `readFile` of the patch's paths follow the link), `packages/shell/src/commands/_git-rm.ts`.
 
 `git apply`, the file itself a link (the same with an empty file):

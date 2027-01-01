@@ -5,7 +5,7 @@ title: rarer forms of git fetch, pull, clone and remote that answer otherwise th
 created: 2026-12-24
 why: each fails aloud or leaves refs git deletes; the ordinary forms are done
 sources: [host git 2.53.0 and 2.56.1 beside rifty, review of PR 1490, "audit 2026-12-29 A26", docs/backlog/shell/reference/git-audit-2026-12-29-b/a26.mts]
-code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src/merge.ts, packages/git/src/shallow.ts, packages/git/src/fetch-store.ts]
+code: [packages/git/src/fetch-plan.ts, packages/git/src/git.ts, packages/git/src/merge.ts, packages/git/src/shallow.ts]
 ---
 
 ## Context
@@ -69,5 +69,7 @@ Ids in capitals (audit 2026-12-29 A26, S4, silent): `clone --depth 1` of 3 commi
 `rev-parse --is-shallow-repository` `true`. Git 2.53.0, same steps from `file://`: the whole history after one. Id as
 written (control): rifty too. `getCommitsThatAddFiles` of `@changesets/git` 4.0.2 repeats `fetch --deepen=50` while
 the commit has no parent and the repository is shallow, with no bound: read in its `dist/index.mjs` (the version
-`tests/registry-locks/nocoi-changesets` locks), Changesets not run. `reference/git-audit-2026-12-29-b/a26.mts`, output
-`a26.txt`. Where: `packages/git/src/shallow.ts` (ids read in any case), `packages/git/src/fetch-store.ts` (compared as written).
+`tests/registry-locks/nocoi-changesets` locks). `changeset version` (CLI 3.2.0 on host Node, its `git` rifty's) was still
+fetching when cut after 10 s; exit 0 with the id as written, and with host git: `changesets.mts`, `changesets.txt`
+beside `reference/git-audit-2026-12-29-b/a26.mts`, output `a26.txt`. Where: `packages/git/src/shallow.ts` (ids read in any case), isomorphic-git's `_fetch` (the server's
+`unshallow` id is taken out of those of the file as written).

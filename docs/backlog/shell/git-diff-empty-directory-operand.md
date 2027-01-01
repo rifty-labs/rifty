@@ -21,6 +21,9 @@ Audit 2026-12-29 A24, S4. Loud. `src/f.js` and `top.js` committed; `src/` stays 
 As git: with `--` (`src/f.js`, 0); `status --porcelain src`; after `git rm src/f.js`, which removes `src/` in both,
 both refuse alike; an untracked `src/note.txt` keeping `src/`: both list `src/f.js`.
 
+The same refusal, where git exits 0: `never`, an empty directory without a tracked file ever; an ignored `src/a.log`;
+`src` with that file alone left in it.
+
 `reference/git-audit-2026-12-29-b/a24.mts`, output `a24.txt` (git 2.53.0, Node v24.16.0, main `4622f9a03d`). Where:
 `validateImplicitPathspecs`, `packages/shell/src/commands/git.ts`: whether the path is there is read from the status
 entries, not from the disk.
