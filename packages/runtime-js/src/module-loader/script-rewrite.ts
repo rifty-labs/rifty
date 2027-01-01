@@ -15,25 +15,30 @@ import { collectRoutingEdits } from './function-construct-sites.ts';
 const includes = primordials.StringPrototypeIncludes as (text: string, part: string) => boolean;
 /** A call, a comment before the parenthesis too. */
 const importCall = /\bimport\s*[(/]/;
+const { getOwnPropertyDescriptor } = Object;
 // biome-ignore lint/security/noGlobalEval: the one value whose call by its name is a direct `eval`.
 const realmEval = eval;
 
 asyncContext.e = class {
   ª: unknown;
-  /** A direct `eval` gives the `import()` helper it sees, and how to read what `eval` is there. */
-  constructor(text: unknown, dynamicImport?: string, callee?: () => unknown) {
-    this.ª = typeof text === 'string' ? rewriteEvalText(text, dynamicImport, callee) : text;
+  /** `dynamicImport`: the `import()` helper a direct `eval` sees. */
+  constructor(text: unknown, dynamicImport?: string) {
+    this.ª = typeof text === 'string' ? rewriteEvalText(text, dynamicImport) : text;
   }
 };
 
 /** Text without `import(…)`, or a replaced `eval`'s, goes as without a helper. */
-function rewriteEvalText(text: string, dynamicImport?: string, callee?: () => unknown): string {
-  if (dynamicImport && includes(text, 'import') && importCall.test(text)) {
+function rewriteEvalText(text: string, dynamicImport?: string): string {
+  if (
+    dynamicImport &&
+    includes(text, 'import') &&
+    importCall.test(text) &&
+    getOwnPropertyDescriptor(globalThis, 'eval')?.value === realmEval
+  ) {
     try {
-      if (callee?.() === realmEval)
-        return rewriteScript(text, false, dynamicImport, undefined, 0, true).source;
+      return rewriteScript(text, false, dynamicImport, undefined, 0, true).source;
     } catch {
-      // The argument deleted `eval`, or acorn does not read the text.
+      // acorn does not read it: the engine reports it, or runs it.
     }
   }
   return rewriteScript(text).source;

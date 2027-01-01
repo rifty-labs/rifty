@@ -30,6 +30,9 @@ const RUN = `async () => {
 }`;
 const TEXT = "(function f() { return import('./dep.mjs') })";
 const DATA_TEXT = "(function f() { return import('data:text/javascript,export default 1') })";
+/** An `eval` a text declares is not seen: a CommonJS function's own one gets the text rewritten. */
+const SHADOWED =
+  '() => { eval("var eval = (t) => \'given \' + t"); const t = "import(\'./dep.mjs\')"; return eval(t); }';
 const FILES: Record<string, string> = {
   'dep.mjs': "export default 'dep';\n",
   'text.cjs': `module.exports = ${JSON.stringify({ text: TEXT, dataText: DATA_TEXT })};\n`,
@@ -38,6 +41,7 @@ const FILES: Record<string, string> = {
   'main.cjs': `exports.run = async () => ({
     esm: await (await import('./a.mjs')).run(),
     cjs: await require('./b.cjs').run(),
+    shadowed: (${SHADOWED})(),
   });\n`,
 };
 
@@ -71,7 +75,7 @@ it("a direct eval's text: rifty's name for import() in a function it makes, a ne
     'data: built from its text': 1,
     'data: an indirect eval of its text': 1,
   };
-  expect(inNode()).toEqual({ esm: node, cjs: node });
+  expect(inNode()).toEqual({ esm: node, cjs: node, shadowed: "given import('./dep.mjs')" });
   const rifty = (name: string) => {
     const error = `ReferenceError: ${name} is not defined`;
     return {
@@ -87,5 +91,6 @@ it("a direct eval's text: rifty's name for import() in a function it makes, a ne
   expect(await inRifty()).toEqual({
     esm: rifty('__import'),
     cjs: rifty('__riftyDynamicImport'),
+    shadowed: "given __riftyDynamicImport('./dep.mjs')",
   });
 });

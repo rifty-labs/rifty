@@ -356,7 +356,7 @@ function evalWrap(argument: SiteNode, source: string, dynamicImport?: string): E
   // A comma operand stays one argument.
   const [open, close] =
     argument.type === 'SequenceExpression' ? [`/*${mark}*/(`, `)/*${mark}*/`] : ['', ''];
-  const helper = dynamicImport === undefined ? '' : `,"${dynamicImport}",()=>eval`;
+  const helper = dynamicImport === undefined ? '' : `/*${mark}*/,"${dynamicImport}"`;
   return { start, end, open: `new(${mark}.e)(${open}`, close: `${close}${helper}).ª` };
 }
 

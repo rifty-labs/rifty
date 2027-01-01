@@ -183,7 +183,9 @@ call is a `TypeError`. A named import links. Checked: `tests/conformance/builtin
   the name, and `new Function('return ' + f)()()` or `(0, eval)('(' + f + ')')()` throws `ReferenceError: __import
   is not defined` (a `data:` URL too; pinned: `tests/conformance/modules/eval-text-function-source.test.ts`). The
   engine's messages that quote the call or `f` quote that name; an error's column after the `import()` on its line
-  is 2 too big (14 in CommonJS); a text that declares that very name gets its own value for `import`.
+  is 2 too big (14 in CommonJS); `RegExp.$1` and `RegExp.lastMatch` are reset; a text that declares that very name
+  gets its own value for `import`. An `eval` of the program's own gets such a text as written, but for two: one a
+  text declares in a CommonJS function (`eval("var eval = …")`) and one its call's argument replaces get that name.
   ❌ The browser's own stays `import()` in the text of: an indirect `eval` (`(0, eval)`, `eval?.()`,
   `globalThis.eval`, an alias), a locally bound one, an `eval` inside another `eval`'s text (`eval("eval(t)")`,
   `eval("(s) => eval(s)")(t)`), one inside a `with` or an `import()` inside a `with` of a text built at run time,

@@ -31,8 +31,11 @@ ${exported} [
   ['a replaced eval, nested literal', () => { const run = evaluate("() => eval(\\"import('./dep.mjs')\\")"); return replaced((text) => 'given ' + text, run); }],
   ['the argument deletes eval', () => replaced(eval, () => eval((delete globalThis.eval, '1 + 1')))],
   // No \`import(\`: nothing of rifty's in the text, and \`eval\` read once.
-  ['own names beside a nested eval', () => { const ª = 7; return evaluate("eval('1 + 1')") + ª; }],
+  ['own names beside a nested eval', () => { const ª = 7; const text = "eval('1 + 1')"; return eval(text) + ª; }],
   ['a getter named eval', () => { const real = eval; let reads = 0; Object.defineProperty(globalThis, 'eval', { get: () => (reads++, real), configurable: true }); try { eval('1'); return reads; } finally { Object.defineProperty(globalThis, 'eval', { value: real, writable: true, configurable: true }); } }],
+  ['own names beside import() and a nested eval', () => { const ª = 7; const text = "import('node:path'); eval('1 + 1')"; return eval(text) + ª; }],
+  ['a text acorn does not read', () => evaluate("if (0) f()++; import('node:path')").then((m) => typeof m.join)],
+  ['a frame keeps its name', () => { const run = (f) => { try { return f(); } catch (e) { return e.stack.split('\\n')[2].trim().split(' (')[0].replace(/:\\d.*/, '').split('/').pop(); } }; return [() => run(() => eval('null.x'))][0](); }],
   ['the last match', () => { /(z)/.exec('z'); evaluate("eval('1'); 'import'"); return RegExp.$1; }],
   ['a column after a nested eval', () => { try { evaluate("eval('1'); null.x"); } catch (e) { return /<anonymous>:\\d+:\\d+/.exec(e.stack)[0]; } }],
   ['text of a function made by a text', () => String(evaluate('(x) => eval(x)'))],
@@ -54,9 +57,9 @@ const everything = (own) => new Proxy(own, { has: () => true, get: (o, k) => (k 
 module.exports.push(
   ['a nested eval in a with', () => { const box = everything({ eval, a: 5 }); return eval("with (box) { eval('a + 1') }"); }],
   ['import() in a with', () => { const box = everything({}); const text = "with (box) { import('node:path') }"; return eval(text).then((m) => typeof m.join); }],
+  ['a getter eval of a with object, import()', () => { let reads = 0; const real = eval; const text = "import('node:path')"; with ({ get eval() { reads++; return real; } }) { eval(text); } return reads; }],
   ['a getter eval of a with object', () => { let reads = 0; const real = eval; with ({ get eval() { reads++; return real; } }) { eval('1'); } return reads; }],
   ['eval of a with object', () => { const text = "import('./dep.mjs')"; with ({ eval: (t) => 'given ' + t }) return eval(text); }],
-  ['eval a text declares', () => { eval("var eval = (t) => 'given ' + t"); const text = "import('./dep.mjs')"; return eval(text); }],
 );
 `;
 
