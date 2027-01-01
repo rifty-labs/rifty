@@ -22,12 +22,12 @@ Lost time, seconds from `listen` to the page (a GET's time depends only on when 
 | 95 s for GETs of the first 102 s, then 3 s | 111.2 | 190 |
 | 50 s for GETs of the first 60 s, then at once | 61.6 | 100 |
 | 30 s for GETs of the first 40 s, then at once: a render with a 30 s timeout to an API that is up at 40 s | 44 | 60 |
-| 120 s for GETs of the first 125 s, then at once: the worst with the slow spell in 5 s steps (85 of 440 later than before) | 154 | 240 |
+| 120 s for GETs of the first 125 s, then at once: the worst with the slow spell in 5 s steps up to 200 s and GETs of 5, 10, 20, 30, 40, 50, 60, 80, 95, 120 and 150 s (85 of 440 later than before) | 154 | 240 |
 | 150 s for GETs of the first 151 s, then at once: the worst with the slow spell in 1 s steps up to 300 s and GETs in 5 s steps up to 150 s (1654 of 9000 later) | 154 | 300 |
 
 The loss is always less than the time of one GET: the page never takes over twice that, which is what a server
-that stays slow takes. Meanwhile the panel says "The dev server has not answered yet" (from ~92 s, till the first
-answer) or "The page has not loaded yet", and offers Reload. No real project that does this is known.
+that stays slow takes. Meanwhile the cover says "Starting dev server…" with no Reload in its text, then "The dev
+server has not answered yet" (from ~92 s, till the first answer) or "The page has not loaded yet", both with Reload. No real project that does this is known.
 
 Not this: a long first build. GETs that came during a warm-up and are answered at its end, long after it or
 never, with GETs after it answered at once: 360 such servers, none later than before.

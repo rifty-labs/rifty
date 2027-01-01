@@ -169,8 +169,8 @@ describe('a server slower than one probe on every GET', () => {
     expect(r.shown.at).toBeLessThanOrEqual(15_000 + CFG.commitIntervalMs);
   });
 
-  // A declared ceiling, not a goal: the page's GET comes in the slow spell and waits it out in full. Before
-  // H07 the answer at 30 s was dropped and this page came at 44 s.
+  // A declared ceiling, not a goal: the page's GET comes before 40 s and takes its own 30 s. Before H07 the
+  // answer at 30 s was dropped and this page came at 44 s.
   // TODO(backlog: playground/preview-page-asked-in-a-slow-spell)
   it('a render with a 30 s timeout to an API that is up at 40 s is shown at 60 s', async () => {
     const start = Date.now();
