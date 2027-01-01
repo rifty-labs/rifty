@@ -72,7 +72,7 @@ Residuals:
    alone, costs about as main (`5158fb8511`).
    Back only with random graphs against live Node that also load at once
    (`--at-once`), and with `--deep`, not in turn alone: the second try broke
-   0 of 26405 loads in turn, 119 at once. Generator, programs, numbers:
+   0 of 26405 loads in turn, 127 at once. Generator, programs, numbers:
    `reference/esm-star-conflict-order/README.md`.
 4. Repeat import after a link error: Node import path rethrows the cached
    error, until another graph has linked the module; rifty retries (ADR-0348 D1 "link failures remain retryable"). An

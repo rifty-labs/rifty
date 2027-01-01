@@ -39,7 +39,7 @@ const PROGRAMS = [
   ['the asking module first', 'side nsLast'],
   ['try 1: import() after a refused require()', '!waits waits ABC K'],
   ['try 1: a namespace after a refusal', 'side K ABC K2'],
-  ['a refused module, linked since by another graph', 'side K ABC overK K'],
+  ['try 1: a refused module, linked since by another graph', 'side K ABC overK K'],
   ['a refused module again', 'side K ABC K'],
   ['a circle of export *, a namespace of the other member', 'ringC ringK'],
   ['try 2: loads at once', 'side K+ABC'],

@@ -105,6 +105,13 @@ else {
     programs.forEach(({ name, steps }, at) => {
       const told = node[at] as string[];
       const loads = steps.join('+').split('+');
+      let from = 0;
+      const stepStart = steps.flatMap((step) => {
+        const start = from;
+        const width = step.split('+').length;
+        from += width;
+        return Array<number>(width).fill(start);
+      });
       if (seed === undefined) {
         const row = [name, steps.join(' '), told, ...(main ? [main[at]] : []), here[at]];
         console.log(
@@ -120,10 +127,11 @@ else {
         if (told[i] === here[at]?.[i]) return;
         // Node answers with the link error it kept, rifty links the module again (residual 4).
         const file = load.replace('!', '');
-        const failed = loads
-          .slice(0, i)
-          .some((each, j) => each.replace('!', '') === file && told[j] === 'SyntaxError');
-        if (failed && /Error|^ERR_/.test(told[i] as string)) return counts.repeated++;
+        const refused = (each: string, j: number) =>
+          each.replace('!', '') === file && told[j] === 'SyntaxError';
+        // Of an earlier step: together with it, the module may not have failed yet.
+        if (refused(load, i) && loads.slice(0, stepStart[i]).some(refused))
+          return counts.repeated++;
         counts.broken++;
         console.log(
           `${name} [${steps.join(' ')}] load ${i + 1}, ${load}: Node and main ${told[i]}, here ${here[at]?.[i]}`,
