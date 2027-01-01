@@ -1,5 +1,6 @@
 // Probe, not a lane test: one set of manifests installed by rifty's `install()` (MemoryVfs) and by the
-// npm on PATH against a loopback registry that drops the connection on the listed tarballs.
+// npm on PATH against one loopback registry that fails the listed tarballs: drops the connection
+// (every form in full), then 404, 500 and bytes of another archive (exit codes). NO_NPM=1: rifty alone.
 // Run from the repo root, TMPDIR set (docs/process/rules/temp-files.md):
 //   node_modules/.bin/tsx docs/backlog/npm-client/reference/fetch-failure-under-substitution-probe.mts
 // Output of 2027-01-01: fetch-failure-under-substitution-probe.out
@@ -19,7 +20,8 @@ const { MemoryVfs } = await import(`${C}packages/vfs/src/index.ts`);
 const fx = await import(`${F}/_test-fixtures/sass-embedded-substitution.ts`);
 const { install } = await import(`${F}/installer.ts`);
 const { computeIntegrity } = await import(`${F}/tarball-cache.ts`);
-const { SassFixtureRegistry, LedgerTarballCache, auxiliaryRegistryEntry: aux } = fx;
+const { RegistryClient } = await import(`${F}/registry.ts`);
+const { LedgerTarballCache, auxiliaryRegistryEntry: aux } = fx;
 
 const ROOT = '/app';
 const WASM = 'lightningcss-wasm';
@@ -41,6 +43,7 @@ const published = [
     aux('lightningcss', '1.32.0', { 'detect-libc': '^2.0.3' }),
     aux('plain', '1.0.0'),
     aux('zwatch', '1.0.0', { 'detect-libc': '^2.0.3' }),
+    aux('needy', '1.0.0', { 'detect-libc': '^2.0.3' }),
   ])),
   {
     manifest: {
@@ -58,16 +61,6 @@ const published = [
 ];
 const failsOn = (failing: readonly string[], url: string) =>
   failing.find((name) => new RegExp(`/${encodeURIComponent(name)}-\\d`).test(url));
-class FailingRegistry extends SassFixtureRegistry {
-  constructor(private readonly failing: readonly string[]) {
-    super(published);
-  }
-  override async getTarball(url: string, options = {}) {
-    const hit = failsOn(this.failing, url);
-    if (hit) throw new Error(`offline ${hit}`);
-    return super.getTarball(url, options);
-  }
-}
 const NAMES = [
   'lightningcss',
   WASM,
@@ -76,6 +69,7 @@ const NAMES = [
   '@parcel/watcher-linux-x64-glibc',
   'plain',
   'zwatch',
+  'needy',
 ];
 const lockNames = (lock: { packages?: Record<string, unknown> }) =>
   Object.keys(lock.packages ?? {})
@@ -103,6 +97,7 @@ async function rifty(
   );
   const tarballCache = new LedgerTarballCache();
   const once = async (fails: readonly string[]): Promise<Outcome> => {
+    failingNow = fails;
     const warned: string[] = [];
     const warn = console.warn;
     console.warn = (...a: unknown[]) => void warned.push(a.map(String).join(' '));
@@ -112,7 +107,10 @@ async function rifty(
       await install({
         vfs,
         cwd: ROOT,
-        registry: new FailingRegistry(fails),
+        registry: new RegistryClient({
+          baseUrl: `http://127.0.0.1:${port}`,
+          sleep: async () => {},
+        }),
         tarballCache,
         onSubstitution: () => {},
         ignoreScripts: true,
@@ -121,7 +119,8 @@ async function rifty(
       exit = 'throw';
       text = String((e as Error)?.message ?? e)
         .split('\n')[0]!
-        .slice(0, 120);
+        .replaceAll(String(port), 'PORT')
+        .slice(0, 160);
     }
     console.warn = warn;
     const there = [];
@@ -134,7 +133,7 @@ async function rifty(
       exit,
       nm: there.join(', ') || '-',
       lock,
-      text: text || warned.join(' | ').slice(0, 160),
+      text: text || warned.join(' | ').replaceAll(String(port), 'PORT').slice(0, 260),
     };
   };
   const first = await once(failing);
@@ -142,6 +141,7 @@ async function rifty(
 }
 
 let failingNow: readonly string[] = [];
+let kind: 'reset' | '404' | '500' | 'other bytes' = 'reset';
 const byName = new Map(published.map((e) => [e.manifest.name, e] as const));
 const server = createServer((req, res) => {
   const url = decodeURIComponent(req.url ?? '');
@@ -150,8 +150,11 @@ const server = createServer((req, res) => {
   if (tgz) {
     const e = byName.get(tgz[1]!);
     if (!e) return void res.writeHead(404).end();
-    if (failsOn(failingNow, `/${encodeURIComponent(tgz[1]!)}-${tgz[2]}`))
-      return void req.socket.destroy();
+    if (failsOn(failingNow, `/${encodeURIComponent(tgz[1]!)}-${tgz[2]}`)) {
+      if (kind === 'reset') return void req.socket.destroy();
+      if (kind === 'other bytes') return void res.writeHead(200).end('other bytes');
+      return void res.writeHead(Number(kind)).end();
+    }
     return void res
       .writeHead(200, { 'content-type': 'application/octet-stream' })
       .end(Buffer.from(e.tarball));
@@ -280,6 +283,25 @@ const FORMS: [string, object, object, string[], boolean?][] = [
   ['O lightningcss alone; lightningcss-wasm fails', lc, {}, [WASM]],
   ['P lightningcss alone; lightningcss fails', lc, {}, ['lightningcss']],
   ['Q lightningcss + opt watcher; watcher+lightningcss fail', lc, watcher, [W, 'lightningcss']],
+  [
+    'R lightningcss + opt watcher, zwatch; both and detect-libc fail',
+    lc,
+    { ...watcher, zwatch: '1.0.0' },
+    [W, 'zwatch', 'detect-libc'],
+  ],
+  [
+    'S lightningcss + opt watcher, zwatch; watcher+detect-libc fail',
+    lc,
+    { ...watcher, zwatch: '1.0.0' },
+    [W, 'detect-libc'],
+  ],
+  [
+    'T lightningcss + required needy + opt watcher; watcher+detect-libc fail',
+    { ...lc, needy: '1.0.0' },
+    watcher,
+    [W, 'detect-libc'],
+  ],
+  ['U plain + opt lightningcss; lightningcss-wasm fails', { plain: '1.0.0' }, lc, [WASM]],
 ];
 console.log(
   `node ${process.version}, npm ${execFileSync('npm', ['--version'], { encoding: 'utf8' }).trim()}`,
@@ -290,9 +312,19 @@ const show = (who: string, [first, again]: Outcome[]) => {
   console.log(`  ${who}: ${line(first!)}`);
   if (again) console.log(`  ${who} again, registry whole: ${line(again)}`);
 };
+const npmToo = !process.env.NO_NPM;
 for (const [label, deps, optional, failing, retry = false] of FORMS) {
   console.log(`## ${label}`);
-  show('npm ', await npm(deps, optional, failing, retry));
+  if (npmToo) show('npm ', await npm(deps, optional, failing, retry));
   show('rifty', await rifty(deps, optional, failing, retry));
+}
+for (kind of ['404', '500', 'other bytes'] as const) {
+  console.log(`## ${kind} instead of a dropped connection: exit of npm / rifty`);
+  for (const [label, deps, optional, failing] of FORMS) {
+    if (failing.length === 0) continue;
+    const ours = (await rifty(deps, optional, failing, false))[0]!;
+    const npms = npmToo ? (await npm(deps, optional, failing, false))[0]!.exit : '-';
+    console.log(`  ${label[0]} ${npms} / ${ours.exit}${ours.exit === '0' ? '' : `: ${ours.text}`}`);
+  }
 }
 server.close();
