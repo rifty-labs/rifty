@@ -12,6 +12,7 @@ const stack = "\n  const e = new Error('boom');\n  console.log(e.stack.split('\\
 const both = "console.log('pre'); console.error('Error pre');\n";
 const exit = both + 'process.exit(0);\n';
 const thrown = both + 'null.f;\n';
+const rejected = "console.log('pre'); Promise.reject(new Error('r'));\n";
 const files = {
   'sb.js': sb + body,
   'sb-noext': sb + body,
@@ -26,6 +27,8 @@ const files = {
   'cm-exit.js': '//' + sb.slice(2) + exit,
   'sb-throw.js': sb + thrown,
   'cm-throw.js': '//' + sb.slice(2) + thrown,
+  'sb-reject.js': sb + rejected,
+  'cm-reject.js': '//' + sb.slice(2) + rejected,
   'sb-exit-timer.js': sb + 'setTimeout(() => process.exit(3), 1);\n' + both,
   // Not a link: this Worker's OPFS store has none (opfs.files.symlink).
   'node_modules/.bin/tool': sb + body,

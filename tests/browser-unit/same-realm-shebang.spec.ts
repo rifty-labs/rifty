@@ -11,7 +11,8 @@ const repoRoot = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/u
 // Declared (Node's side): a same-realm child's stack reads 4 lines down, frame `anonymous`
 // (`backlog/runtime-js/same-realm-child-entry-wrapper`), the `#!` and `//` files alike; here a
 // file it cannot compile ends with nothing on stderr, and a program that ends in its first turn (`exit()`, a
-// throw) loses both outputs (`backlog/runtime-js/same-realm-child-fatal-report-browser`).
+// throw) loses both outputs (`backlog/runtime-js/same-realm-child-fatal-report-browser`); an unhandled
+// rejection ends with 0 (`backlog/runtime-js/same-realm-child-after-await`).
 const declared = (stdout: string): string =>
   stdout
     .replace(
@@ -19,7 +20,8 @@ const declared = (stdout: string): string =>
       (_, file, row) => `anonymous (${file}:${Number(row) + 4}`,
     )
     .replace(/(-sb\.js -> 1 "") SyntaxError: .*/g, '$1')
-    .replace(/(-(?:exit|throw)\.js -> \d) "pre\\n" Error pre/g, '$1 ""');
+    .replace(/(-(?:exit|throw)\.js -> \d) "pre\\n" Error pre/g, '$1 ""')
+    .replace(/(-reject\.js ->) 1 ("pre\\n") Error: r/g, '$1 0 $2');
 
 // A `node` child in the realm of its parent, in the Worker of a `createSandbox` without a toolchain:
 // it runs a `#!` file as Node does (B09). Parity `child_process/same-realm-shebang`.
