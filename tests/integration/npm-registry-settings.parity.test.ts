@@ -39,8 +39,8 @@ interface Rules {
   readonly needsKey?: true;
   readonly tarballs?: Name;
   readonly movedTo?: Name;
-  /** `movedTo` by this host's name: another port of it, or the same origin. */
-  readonly byPort?: true;
+  /** `movedTo` is asked by the same host's name: another port of it, or the same origin. */
+  readonly sameHost?: true;
   /** All of it is at another origin. */
   readonly goesTo?: () => string;
 }
@@ -57,8 +57,8 @@ async function serve(name: Name, rules: Rules) {
     const { movedTo, goesTo } = rules;
     if (goesTo) return response.writeHead(302, { location: `${goesTo()}${request.url}` }).end();
     if (movedTo && path.startsWith('npm/') && path.endsWith('.tgz')) {
-      // Another host by its name: npm keeps the key on another port of the same one.
-      const to = rules.byPort ? at[movedTo] : elsewhere(movedTo);
+      // `elsewhere` is another host by its name: npm keeps the key on another port of the same one.
+      const to = rules.sameHost ? at[movedTo] : elsewhere(movedTo);
       const moved =
         movedTo === name
           ? path.replace(/^npm\//, 'old/')
@@ -97,8 +97,8 @@ beforeAll(async () => {
   await serve('closed', { needsKey: true, movedTo: 'own' });
   await serve('toHost', { needsKey: true, goesTo: () => elsewhere('files') });
   await serve('toPort', { needsKey: true, goesTo: () => at.files });
-  await serve('within', { needsKey: true, movedTo: 'within', byPort: true });
-  await serve('closedPort', { needsKey: true, movedTo: 'own', byPort: true });
+  await serve('within', { needsKey: true, movedTo: 'within', sameHost: true });
+  await serve('closedPort', { needsKey: true, movedTo: 'own', sameHost: true });
 });
 afterAll(async () => {
   for (const server of servers) {
@@ -129,7 +129,7 @@ function lockAt(base: string, name: Name, names = NAMES): string {
 interface Row {
   readonly files?: Files;
   readonly lines: readonly string[];
-  /** rifty's words, where the exit code is npm's 1. */
+  /** rifty's words, where the exit code is npm's 1; without them npm installs. */
   readonly says?: RegExp;
   /** The project's own lock has the key. */
   readonly isKeyInLock?: true;
@@ -246,6 +246,7 @@ const ROWS: Readonly<Record<string, () => Row>> = {
         'package-lock.json': JSON.stringify(lock),
       },
       lines: ['npm ci'],
+      says: /Failed to fetch tarball <own>\/old\/@acme\/secret\/-\/own-1\.0\.0\.tgz: 401$/m,
     };
   },
   'a key of the scope in the path': () => ({
@@ -477,8 +478,6 @@ async function play(who: 'npm' | 'coi' | 'no-coi', { files, lines }: Row) {
   });
   const steps: object[] = [];
   const outputs: string[] = [];
-  /** What the last line leaves but the files of the row. */
-  let left: string[] = [];
   let earlier = 0;
   for (const line of lines) {
     asked.length = common.length = 0;
@@ -495,9 +494,6 @@ async function play(who: 'npm' | 'coi' | 'no-coi', { files, lines }: Row) {
     const now = common.slice(who === 'npm' ? earlier : 0);
     if (who === 'npm') earlier = common.length;
     outputs.push(hide(output));
-    left = [...Object.keys(own), ...Object.keys(installed), ...(record ? ['record'] : [])].filter(
-      (path) => !['package.json', ...Object.keys(files ?? {})].includes(path),
-    );
     steps.push({
       code,
       from: NAMES.map(
@@ -510,7 +506,7 @@ async function play(who: 'npm' | 'coi' | 'no-coi', { files, lines }: Row) {
       leaks: SECRETS.filter((secret) => written.some((text) => text.includes(secret))),
     });
   }
-  return { steps, output: outputs.join(''), left };
+  return { steps, output: outputs.join('') };
 }
 
 it.each(Object.keys(ROWS))('%s', async (name) => {
@@ -522,6 +518,9 @@ it.each(Object.keys(ROWS))('%s', async (name) => {
   ];
   if (!row.isKeyInLock)
     expect(npm.steps.flatMap((step) => (step as { leaks: string[] }).leaks)).toEqual([]);
+  // Else a registry here that answers wrong fails both alike.
+  if (!row.says)
+    expect(npm.steps).toEqual(row.lines.map(() => expect.objectContaining({ code: 0 })));
   expect(coi.steps).toEqual(npm.steps);
   expect(noCoi.steps).toEqual(npm.steps);
   if (row.says) {
@@ -533,7 +532,7 @@ it.each(Object.keys(ROWS))('%s', async (name) => {
 it('the registry sends to another port of its host, which wants a key: npm sends it, rifty does not', async () => {
   const row = {
     files: { '.npmrc': scope('closedPort') + keyed('closedPort', `_authToken=${TOKEN}`) },
-    lines: ['npm install'],
+    lines: ['npm install || (ls -A >&2; exit 1)'],
   };
   const archive = 'own npm/@acme/secret/-/own-1.0.0.tgz';
   const asks = [
@@ -562,9 +561,9 @@ it('the registry sends to another port of its host, which wants a key: npm sends
         leaks: [],
       },
     ]);
-    expect(rifty.left).toEqual([]);
+    // And nothing is left, an empty node_modules neither.
     expect(rifty.output).toMatch(
-      /^npm: install failed: .*: 401: <closedPort>\/ sends to <own>\/, which gets no key$/m,
+      /\nnpm: install failed: .*: 401: <closedPort>\/ sends to <own>\/, which gets no key\n\.npmrc\npackage\.json\n$/,
     );
   }
 });
