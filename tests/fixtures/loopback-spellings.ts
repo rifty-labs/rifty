@@ -27,10 +27,12 @@ const MACHINE = 'foo.localhost';
 const DECLARED = new Set(
   ['127.0.0.1.', '127.1.', '0.0.0.0.', '"%6Cocalhost"', '"127%2E0.0.1"'].flatMap((host) =>
     ['http.get({ host })', 'http.get(upgrade)', 'tls.connect({ host })', 'https.get({ host })']
-      .concat('dns.lookup, then net.connect')
+      .concat('https.get({ host }), checked', 'dns.lookup, then net.connect')
       .map((path) => `${host}\t${path}`),
   ),
 );
+/** Hosts with what no host has: no name here, refused by another error, and by options to `http:` as above. */
+const NO_HOST = ['"127.0.0.1\\t"', '"local\\thost"', 'own@127.1'];
 
 /** A run's rows, less the declared; what of it the machine's loopback heard, less `*.localhost`'s. */
 export function spellingsAnswer(out: string, witness?: { heard: string[]; requests: string[] }) {
@@ -39,7 +41,7 @@ export function spellingsAnswer(out: string, witness?: { heard: string[]; reques
     .filter(
       (row) =>
         row &&
-        !row.startsWith(`${MACHINE}\t`) &&
+        ![MACHINE, ...NO_HOST].includes(row.split('\t')[0] as string) &&
         !DECLARED.has(row.split('\t').slice(0, 2).join('\t')),
     );
   if (!witness) return { rows, outside: [], machine: true };

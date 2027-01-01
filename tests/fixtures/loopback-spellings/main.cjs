@@ -51,6 +51,8 @@ const hosts = [
     '%6Cocalhost',
     '127%2E0.0.1',
   ],
+  // A URL drops the tab and takes the user for its own part.
+  ...['127.0.0.1\t', 'local\thost', 'own@127.1'],
   ...[
     '::1',
     '::',
@@ -121,6 +123,9 @@ const paths = {
     get(http, id, { host, port, path: `/${id}`, headers: upgrade }),
   'https.get({ host })': (id, host) =>
     get(https, id, { host, port: tlsPort, path: `/${id}`, rejectUnauthorized: false }),
+  // The certificate is checked: an option that leaves that out is one the page's fetch has not, and refuses by itself.
+  'https.get({ host }), checked': (id, host) =>
+    get(https, id, { host, port: tlsPort, path: `/${id}` }),
   'https.get(url)': (id, host, url) =>
     get(https, id, `https://${url}:${tlsPort}/${id}`, { rejectUnauthorized: false }),
   fetch: (id, host, url) =>

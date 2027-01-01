@@ -49,18 +49,19 @@ function ipv4(): string {
   const bytes = [value >>> 24, (value >>> 16) & 255, (value >>> 8) & 255, value & 255];
   const parts = bytes.slice(0, count - 1).map(written);
   parts.push(written(bytes.slice(count - 1).reduce((sum, byte) => sum * 256 + byte, 0)));
-  const text = parts.join('.');
-  // What `inet_aton` refuses, though near.
-  return pick([
-    ...Array.from({ length: 8 }, () => () => text),
-    () => `${text}.`,
-    () => `${text}.0.0.0.0`.split('.').slice(0, 5).join('.'),
-    () => text.replace(/\d$/, '8').replace(/^(\d)/, '0$1'),
-    () => `${text.split('.')[0]}.256.1`,
-    () => `${text}${pick(['x', ' ', '..1', '0x', 'g'])}`,
-    () => `${pick(['0x', '+', ' ', '-'])}${text}`,
-  ])();
+  return parts.join('.');
 }
+
+/**
+ * What `getaddrinfo` reads no number in, though near: Node v24.16.0 finds no address for any. Written down, not
+ * asked: these go to the machine's resolver, which may be away or answer any name.
+ */
+const NO_NUMBER = [
+  ...['127.0.0.1.', '127.1.', '2130706433.', '127.0.0.1..', '.127.0.0.1', '127..1', '127.0.0.1.1'],
+  ...['127.0.0.256', '256.0.0.1', '127.256.1', '127.16777216', '4294967296', '0x100000000'],
+  ...['127.0.0.08', '08.0.0.1', '0x', '0x.0.0.1', '127.0.0.0x', '0x7g.1', '127.1x', '0x0x7f.1'],
+  ...[' 127.0.0.1', '127.0.0.1 ', '127.0.0.1\t', '127.0.0.1\n', '+127.1', '-127.1', '127.0.0.1:80'],
+];
 
 function ipv6(): string {
   const words = pick([
@@ -119,7 +120,14 @@ it('is loopback where Node connects to loopback, and reads the address Node read
     return isLoopbackHost(host) === loopback && read === address ? [] : [[host, address, loopback]];
   });
   expect(differ).toEqual([]);
-  // The set has both sides.
+  // The set has both sides, and `getaddrinfo` read each: no resolver was asked.
   expect(node.filter(({ loopback }) => loopback).length).toBeGreaterThan(800);
-  expect(node.filter(({ address }) => address === undefined).length).toBeGreaterThan(300);
+  expect(node.filter(({ address, loopback }) => address && !loopback).length).toBeGreaterThan(300);
+  expect(hosts.filter((_, i) => node[i]?.address === undefined)).toEqual([]);
+});
+
+it('is no number, nor loopback, where Node finds none', () => {
+  expect(NO_NUMBER.filter((host) => inetAton(host) !== undefined || isLoopbackHost(host))).toEqual(
+    [],
+  );
 });
