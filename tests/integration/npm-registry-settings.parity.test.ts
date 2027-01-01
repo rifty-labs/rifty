@@ -19,7 +19,16 @@ const DEPENDENCIES = { '@acme/secret': '1.0.0', plain: '1.0.0' };
 /** The fixture gives npm the common registry by this variable, which is over any file. */
 const FROM_FILES = 'npm_config_registry= ';
 
-type Name = 'own' | 'files' | 'split' | 'moved' | 'closed' | 'toHost' | 'toPort';
+type Name =
+  | 'own'
+  | 'files'
+  | 'split'
+  | 'moved'
+  | 'closed'
+  | 'toHost'
+  | 'toPort'
+  | 'within'
+  | 'closedPort';
 /** Each by its address; `asked` gets `<name> <path> <key>`. */
 const at = {} as Record<Name, string>;
 const asked: string[] = [];
@@ -30,6 +39,8 @@ interface Rules {
   readonly needsKey?: true;
   readonly tarballs?: Name;
   readonly movedTo?: Name;
+  /** `movedTo` by this host's name: another port of it, or the same origin. */
+  readonly byPort?: true;
   /** All of it is at another origin. */
   readonly goesTo?: () => string;
 }
@@ -45,9 +56,14 @@ async function serve(name: Name, rules: Rules) {
       return response.writeHead(401).end('{"error":"no key"}');
     const { movedTo, goesTo } = rules;
     if (goesTo) return response.writeHead(302, { location: `${goesTo()}${request.url}` }).end();
-    if (movedTo && path.endsWith('.tgz')) {
+    if (movedTo && path.startsWith('npm/') && path.endsWith('.tgz')) {
       // Another host by its name: npm keeps the key on another port of the same one.
-      const location = `${elsewhere(movedTo)}/${path.replace(`/${name}-`, `/${movedTo}-`)}`;
+      const to = rules.byPort ? at[movedTo] : elsewhere(movedTo);
+      const moved =
+        movedTo === name
+          ? path.replace(/^npm\//, 'old/')
+          : path.replace(`/${name}-`, `/${movedTo}-`);
+      const location = `${to}/${moved}`;
       return response.writeHead(302, { location }).end();
     }
     if (path.startsWith('page/')) return response.end('<html>');
@@ -81,6 +97,8 @@ beforeAll(async () => {
   await serve('closed', { needsKey: true, movedTo: 'own' });
   await serve('toHost', { needsKey: true, goesTo: () => elsewhere('files') });
   await serve('toPort', { needsKey: true, goesTo: () => at.files });
+  await serve('within', { needsKey: true, movedTo: 'within', byPort: true });
+  await serve('closedPort', { needsKey: true, movedTo: 'own', byPort: true });
 });
 afterAll(async () => {
   for (const server of servers) {
@@ -264,6 +282,10 @@ const ROWS: Readonly<Record<string, () => Row>> = {
     files: { '.npmrc': scope('closed') + keyed('closed', `_authToken=${TOKEN}`) },
     lines: ['npm install'],
     says: /401: <closed>\/ sends to http:\/\/localhost:\d+\/, which gets no key$/m,
+  }),
+  'the registry sends within its origin, which wants a key': () => ({
+    files: { '.npmrc': scope('within') + keyed('within', `_authToken=${TOKEN}`) },
+    lines: ['npm install'],
   }),
   'the scope by a variable and by a flag': () => ({
     lines: [
@@ -455,6 +477,8 @@ async function play(who: 'npm' | 'coi' | 'no-coi', { files, lines }: Row) {
   });
   const steps: object[] = [];
   const outputs: string[] = [];
+  /** What the last line leaves but the files of the row. */
+  let left: string[] = [];
   let earlier = 0;
   for (const line of lines) {
     asked.length = common.length = 0;
@@ -471,6 +495,9 @@ async function play(who: 'npm' | 'coi' | 'no-coi', { files, lines }: Row) {
     const now = common.slice(who === 'npm' ? earlier : 0);
     if (who === 'npm') earlier = common.length;
     outputs.push(hide(output));
+    left = [...Object.keys(own), ...Object.keys(installed), ...(record ? ['record'] : [])].filter(
+      (path) => !['package.json', ...Object.keys(files ?? {})].includes(path),
+    );
     steps.push({
       code,
       from: NAMES.map(
@@ -483,7 +510,7 @@ async function play(who: 'npm' | 'coi' | 'no-coi', { files, lines }: Row) {
       leaks: SECRETS.filter((secret) => written.some((text) => text.includes(secret))),
     });
   }
-  return { steps, output: outputs.join('') };
+  return { steps, output: outputs.join(''), left };
 }
 
 it.each(Object.keys(ROWS))('%s', async (name) => {
@@ -500,6 +527,45 @@ it.each(Object.keys(ROWS))('%s', async (name) => {
   if (row.says) {
     expect(coi.output).toMatch(row.says);
     expect(noCoi.output).toMatch(row.says);
+  }
+});
+
+it('the registry sends to another port of its host, which wants a key: npm sends it, rifty does not', async () => {
+  const row = {
+    files: { '.npmrc': scope('closedPort') + keyed('closedPort', `_authToken=${TOKEN}`) },
+    lines: ['npm install'],
+  };
+  const archive = 'own npm/@acme/secret/-/own-1.0.0.tgz';
+  const asks = [
+    'closedPort npm/@acme/secret Bearer <token>',
+    'closedPort npm/@acme/secret/-/closedPort-1.0.0.tgz Bearer <token>',
+  ];
+  const npm = await play('npm', row);
+  expect(npm.steps).toEqual([
+    expect.objectContaining({
+      code: 0,
+      from: ['from own', 'from common'],
+      asked: [...asks, `${archive} Bearer <token>`],
+    }),
+  ]);
+  // The browser's fetch, as Node's, drops `authorization` on a change of origin (compat
+  // package-tooling.md, Registries and keys): installed → drop that ⚠️.
+  for (const tier of ['coi', 'no-coi'] as const) {
+    const rifty = await play(tier, row);
+    expect(rifty.steps).toEqual([
+      {
+        code: 1,
+        from: [undefined, undefined],
+        asked: [...asks, archive],
+        isSecretAskedOfCommon: false,
+        resolved: [],
+        leaks: [],
+      },
+    ]);
+    expect(rifty.left).toEqual([]);
+    expect(rifty.output).toMatch(
+      /^npm: install failed: .*: 401: <closedPort>\/ sends to <own>\/, which gets no key$/m,
+    );
   }
 });
 
