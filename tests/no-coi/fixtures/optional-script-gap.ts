@@ -53,10 +53,31 @@ export const PACKAGES: Packages = {
   'redact-exit@1.0.0': gap({ install: 'node gap.js' }, `${redact}\nprocess.exit(1);\n`),
   // A required package whose script runs after the optional ones' `install`.
   'scripted@1.0.0': { fields: { scripts: { postinstall: 'node ok.js' } }, files: { 'ok.js': OK } },
+  'npm-user@1.0.0': {
+    fields: { scripts: { postinstall: 'npm --version && echo built > built' } },
+    files: {},
+  },
   // Forgives its own failure, not rifty's refusal.
   'tolerant@1.0.0': {
     fields: { scripts: { postinstall: 'node ok.js || true' } },
     files: { 'ok.js': OK },
+  },
+  'runner@1.0.0': {
+    fields: { scripts: { postinstall: 'npm run build || true', build: 'node ok.js' } },
+    files: { 'ok.js': OK },
+  },
+  'marker@1.0.0': {
+    fields: { bin: { marker: 'ok.js' }, scripts: { postinstall: 'marker || true' } },
+    files: { 'ok.js': `#!/usr/bin/env node\n${OK}` },
+  },
+  // Forgives its own npm, which met the refusal.
+  'nester@1.0.0': {
+    fields: {
+      scripts: {
+        postinstall: `cd "$INIT_CWD" && mkdir nested && cd nested && echo '{"name":"nested"}' > package.json && npm install scripted --no-audit --no-fund || true`,
+      },
+    },
+    files: {},
   },
   // Host failures, not the script's (Node: exit 0). The realm cannot give `__dirname` back.
   'unrestorable@1.0.0': {
@@ -150,6 +171,18 @@ export const ROWS: readonly Row[] = [
     scripts: { postinstall: 'echo own > own', prepare: 'echo prepared > prepared' },
     line: INSTALL,
   },
+  // Each starts an npm of its own, which met no gap.
+  {
+    name: 'scripts that run npm after the gap',
+    dependencies: { ...plain, 'npm-user': '1.0.0' },
+    optionalDependencies: one,
+    scripts: {
+      postinstall: 'npm run build && echo own > own',
+      build: 'echo build > build',
+      prepare: 'echo prepared > prepared',
+    },
+    line: INSTALL,
+  },
   {
     name: '--ignore-scripts',
     dependencies: plain,
@@ -159,21 +192,26 @@ export const ROWS: readonly Row[] = [
   },
 ];
 
+/** A required package whose later script starts `node`, and what the script leaves with npm. rifty
+ * refuses that `node` (`no-coi.nodeAfterLiveExit`), forgiven or not: the install fails. */
+export const REFUSED: readonly (Row & { readonly done: string })[] = (
+  [
+    ['node', 'scripted', 'ran-scripted-postinstall'],
+    ['node, forgiven', 'tolerant', 'ran-tolerant-postinstall'],
+    ['npm run, forgiven', 'runner', 'node_modules/runner/ran-runner-build'],
+    ['a command of .bin, forgiven', 'marker', 'ran-marker-postinstall'],
+    ['npm install, forgiven', 'nester', 'nested/node_modules/scripted/package.json'],
+  ] as const
+).map(([how, name, done]) => ({
+  name: `a required script after the gap: ${how}`,
+  dependencies: { ...plain, [name]: '1.0.0' },
+  optionalDependencies: one,
+  line: INSTALL,
+  done,
+}));
+
 /** Rows where rifty's tree is not npm's: what rifty leaves instead. */
 export const DECLARED: readonly Row[] = [
-  // Later scripts of the command are refused (`no-coi.nodeAfterLiveExit`): the required one fails.
-  {
-    name: 'a required script after the gap',
-    dependencies: { ...plain, scripted: '1.0.0' },
-    optionalDependencies: one,
-    line: INSTALL,
-  },
-  {
-    name: 'a required script that forgives, after the gap',
-    dependencies: { ...plain, tolerant: '1.0.0' },
-    optionalDependencies: one,
-    line: INSTALL,
-  },
   // Node runs the Worker: npm keeps the package, rifty drops it.
   {
     name: 'a script Node passes',

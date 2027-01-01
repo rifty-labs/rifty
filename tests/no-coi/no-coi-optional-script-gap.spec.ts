@@ -2,6 +2,7 @@ import {
   DECLARED,
   FAILING,
   type Files,
+  REFUSED,
   ROWS,
   type Row,
   besideNpm,
@@ -23,7 +24,7 @@ test('no-COI: an optional package whose install script reaches a gap leaves as w
 }) => {
   test.skip(browserName !== 'chromium', 'Chromium transport');
   test.setTimeout(300_000);
-  const { npm, rifty } = await besideNpm(page, [...ROWS, ...DECLARED, ...FAILING]);
+  const { npm, rifty } = await besideNpm(page, [...ROWS, ...REFUSED, ...DECLARED, ...FAILING]);
   const label = (row: Row) =>
     `${row.name}: ${row.line}\n${JSON.stringify({ npm: npm[row.name], rifty: rifty[row.name] }, null, 2)}`;
   const locksOf = (files: Files) => LOCKS.map((path) => files[path] ?? null);
@@ -43,23 +44,23 @@ test('no-COI: an optional package whose install script reaches a gap leaves as w
   }
 
   // Declared: the later script is refused (`no-coi.nodeAfterLiveExit`), its package is required.
-  for (const [after, event] of [
-    [DECLARED[0]!, 'ran-scripted-postinstall'],
-    [DECLARED[1]!, 'ran-tolerant-postinstall'],
-  ] as const) {
+  for (const after of REFUSED) {
     expect.soft(npm[after.name]!.code, label(after)).toBe(0);
-    expect.soft(npm[after.name]!.files[event], label(after)).toBe('');
+    expect.soft(npm[after.name]!.files[after.done], label(after)).toBeDefined();
     expect
       .soft(rifty[after.name]!.end, label(after))
       .toMatchObject({ status: 'failed', exitCode: null, error: GAP });
     expect.soft(rifty[after.name]!.end.stderr, label(after)).toContain('no-coi.nodeAfterLiveExit');
+    const kept = Object.keys(rifty[after.name]!.files).filter(
+      (path) => !path.startsWith('nested/'),
+    );
     expect
-      .soft(Object.keys(rifty[after.name]!.files).sort(), label(after))
+      .soft(kept.sort(), label(after))
       .toEqual(['gap.js', 'package.json', 'ran-gap-install-install']);
   }
 
   // Declared: rifty drops what the gap stopped; Node would have run it, npm keeps it.
-  const passes = DECLARED[2]!;
+  const passes = DECLARED[0]!;
   const kept = npm[passes.name]!.files;
   const record = JSON.parse(kept['node_modules/.package-lock.json']!);
   const { 'node_modules/gap-node-passes': dropped, ...left } = record.packages;
@@ -78,7 +79,7 @@ test('no-COI: an optional package whose install script reaches a gap leaves as w
   );
 
   // Declared: npm's code is 0 and its line goes on; here the gap ends it once npm has installed.
-  const rest = DECLARED[3]!;
+  const rest = DECLARED[1]!;
   expect.soft(npm[rest.name]!.output, label(rest)).toContain('after\n');
   expect
     .soft(rifty[rest.name]!.end, label(rest))
@@ -86,7 +87,7 @@ test('no-COI: an optional package whose install script reaches a gap leaves as w
   expect.soft(rifty[rest.name]!.end.stdout, label(rest)).not.toContain('after');
   expect.soft(digest(rifty[rest.name]!.files), label(rest)).toEqual(digest(npm[rest.name]!.files));
 
-  const two = DECLARED[4]!;
+  const two = DECLARED[2]!;
   const { 'ran-gap-other-install': mark, ...unmarked } = npm[two.name]!.files;
   expect.soft([npm[two.name]!.code, mark], label(two)).toEqual([0, '']);
   expect
@@ -96,7 +97,7 @@ test('no-COI: an optional package whose install script reaches a gap leaves as w
   expect.soft(locksOf(rifty[two.name]!.files), label(two)).toEqual(locksOf(unmarked));
 
   // Declared: the project's own `node` is refused by name, its script fails; what is installed stays.
-  const own = DECLARED[5]!;
+  const own = DECLARED[3]!;
   expect
     .soft(rifty[own.name]!.end, label(own))
     .toMatchObject({ status: 'failed', exitCode: null, error: GAP });
@@ -107,8 +108,8 @@ test('no-COI: an optional package whose install script reaches a gap leaves as w
 
   // Declared (compat process.md, shared realm): the script's `JSON.stringify` writes both locks.
   for (const [row, end] of [
-    [DECLARED[6]!, { status: 'failed', exitCode: null, error: GAP }],
-    [DECLARED[7]!, { status: 'exited', exitCode: 0 }],
+    [DECLARED[4]!, { status: 'failed', exitCode: null, error: GAP }],
+    [DECLARED[5]!, { status: 'exited', exitCode: 0 }],
   ] as const) {
     expect.soft(rifty[row.name]!.end, label(row)).toMatchObject(end);
     for (const path of LOCKS) {

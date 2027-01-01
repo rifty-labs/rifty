@@ -139,6 +139,8 @@ export async function runNoCoiProjectCommand(
   let lostSlot: string | null = null;
   let liveAfterExit = false;
   let terminalGap: NotImplementedError | null = null;
+  /** Programs the gap ended, or refused after it. */
+  let gapEnds = 0;
   let failed = false;
   let failure: unknown;
   let registryFailure: unknown;
@@ -152,6 +154,7 @@ export async function runNoCoiProjectCommand(
     terminalGap = declaredGapCause(end);
     if (terminalGap === null) return;
     liveAfterExit = true;
+    gapEnds += 1;
     throw new ShellCommandLifecycleError('A declared gap ended the program', { cause: end });
   };
   /** A program of a package's script ended at a gap: npm sees the script fail and goes on, the line
@@ -329,6 +332,7 @@ export async function runNoCoiProjectCommand(
       if (terminalGap === null) throw refusal;
       // `node x.js || true` of a later script would hide that it never ran.
       ctx.stderr.write(`node: ${refusal.message}\n`);
+      gapEnds += 1;
       throw new ShellCommandLifecycleError(refusal.message, { cause: refusal });
     }
     if (lostSlot !== null)
@@ -448,15 +452,17 @@ export async function runNoCoiProjectCommand(
       const route = routeNpm(args);
       if (route.by === 'refusal') throw npmRefusal(route.command, route.instead);
       if (route.by === 'original' && hooks.npmImage) return runNpmFile(NPM_CLI, args, ctx);
+      const before = gapEnds;
       let exit: ShellCommandResult = 1;
       try {
         exit = await ownNpm(args, ctx);
       } catch (error) {
-        if (terminalGap === null || error instanceof ShellCommandLifecycleError) throw error;
+        if (gapEnds === before || error instanceof ShellCommandLifecycleError) throw error;
         if (!ctx.signal?.aborted) ctx.stderr.write(`npm: ${(error as Error).message}\n`);
       }
-      // Here, not in the install: npm runs the project's own scripts after it.
-      if (terminalGap !== null)
+      // npm has gone to its end, the project's own scripts too; the line that ran it goes no further.
+      // An npm whose programs all ran returns, after the gap as well.
+      if (gapEnds !== before)
         throw new ShellCommandLifecycleError('A declared gap ended a package script', {
           cause: terminalGap,
         });

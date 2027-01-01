@@ -28,6 +28,8 @@ test('no-COI: a host failure in an optional package’s install script fails the
     error: { message: expect.stringContaining('globalThis.__dirname') },
   });
   expect.soft(Object.keys(globals.files).sort(), globalsLabel).toEqual(['gap.js', 'package.json']);
+  // The new Worker hides the tree: what npm said tells that the install itself failed.
+  expect.soft(globals.end.stdout, globalsLabel).not.toContain('installed');
   // A retired realm: the later script is refused by name, a failure of that script; main's
   // outcome, npm keeps `then-ok` (pre-existing, not this gap's).
   const retired = rifty[FAULTS[1]!.name]!;
