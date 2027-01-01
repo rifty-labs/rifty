@@ -70,6 +70,8 @@ const DEAF = (cmd: string) => `sh -c 'trap "" INT; ${cmd}; echo st=$?'`;
 const TRAPPED = (cmd: string, shell = 'sh') =>
   `${shell} -c 'trap "echo t" INT; ${cmd}; echo st=$?'`;
 const NPX = 'npx --no-install tool';
+const LINTS =
+  '#!/bin/bash\ngit diff --cached --name-only | xargs node h0.cjs || exit 1\necho linted >&2\n';
 /** A push's hook is deaf where git is. */
 const HEARS = "#!/bin/bash\ntrap 'echo caught >&2; exit 1' INT\nnode h0.cjs\necho deaf >&2\n";
 /** Its clean-up is a file removed and a word. */
@@ -173,10 +175,16 @@ const ROWS: Record<string, Row> = {
     host: 'term',
     hook: ['pre-commit', BASH_EXEC('h0')],
   },
-  "term: sh with trap '' INT over xargs git commit, pre-commit bash exec h0": {
-    line: DEAF('printf next | xargs git commit -q -m'),
+  // The hook's bash and its xargs, as main has them: no commit.
+  "term: sh with trap '' INT over git commit, pre-commit bash of xargs node h0": {
+    line: DEAF(COMMIT),
     host: 'term',
-    hook: ['pre-commit', BASH_EXEC('h0')],
+    hook: ['pre-commit', LINTS],
+  },
+  'term: git commit, pre-commit bash of xargs node h0': {
+    line: ST(COMMIT),
+    host: 'term',
+    hook: ['pre-commit', LINTS],
   },
   'term: cd in a ( ), no key': { line: 'mkdir s; (cd s; pwd); pwd', host: 'term' },
   'term: cd in a $( ), no key': { line: 'mkdir s; x=$(cd s; pwd); echo $x; pwd', host: 'term' },
