@@ -1,7 +1,7 @@
 /**
  * A command of the shell that is a program elsewhere (`git`, `xargs`, `sleep`) dies of its line's
- * foreground signal, whatever the programs under it make of it (A33). Each row runs twice, live and
- * in rifty, and the two must agree: the status a shell reads, the commit or push made, what was
+ * foreground signal, whatever the programs under it make of it (A33). Each row runs in rifty and
+ * live, or by the record of that (live-readings.ts), and the two must agree: the status a shell reads, the commit or push made, what was
  * printed (the programs under a dead command too), the lock files left in `.git`.
  *
  * Live: bash and dash, git, GNU coreutils (`gnutimeout` where the distribution names it so) and

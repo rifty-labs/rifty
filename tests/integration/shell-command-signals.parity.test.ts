@@ -68,10 +68,13 @@ const rows = (live: boolean): Record<string, Row> =>
       ),
   );
 
+/** How it ended and the last commit; a named refusal by its name, whatever status came of it. */
 const reading = async (row: Row, live: boolean): Promise<string> => {
   try {
-    const { line, left } = await outcome(row, live);
-    return `${line}, ${left.replace('log: ', '')}`;
+    const { line, left, stderr } = await outcome(row, live);
+    const refused = stderr.find((text) => text.includes('Not implemented: '));
+    if (refused) return refused;
+    return `${line}, ${left.replace('log: ', '')}${stderr.includes('UP') ? '' : ', not started'}`;
   } catch (error) {
     if (live || !(error instanceof NotImplementedError)) throw error;
     return error.message;
