@@ -64,8 +64,13 @@ const hosts = [
   ],
 ].map((host) => [host, host.includes(':') ? `[${host}]` : host]);
 
-const cap = (promise) =>
-  Promise.race([promise, new Promise((done) => setTimeout(done, 8000, 'TIMEOUT'))]);
+const cap = (promise) => {
+  let timer;
+  const late = new Promise((done) => {
+    timer = setTimeout(done, 8000, 'TIMEOUT');
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+};
 const told = (e) => (e && (e.cause?.code ?? e.code ?? e.name)) || String(e);
 const line = (all) => String(all).split('\r\n')[0];
 const bytes = (socket, id) =>
@@ -165,8 +170,9 @@ const secure = tls.createServer(
 );
 server.listen(port, () =>
   secure.listen(tlsPort, async () => {
-    const rows = hosts.flatMap(([host, url]) =>
-      Object.entries(paths).map(async ([name, run], p) =>
+    // Host by host: all at once, a slow machine's TLS handshakes wait for each other past the cap.
+    for (const [host, url] of hosts) {
+      const rows = Object.entries(paths).map(async ([name, run], p) =>
         [
           host.includes('%') || /[^ -~]/.test(host) ? JSON.stringify(host) : host,
           name,
@@ -176,9 +182,9 @@ server.listen(port, () =>
             ),
           ),
         ].join('\t'),
-      ),
-    );
-    for (const row of await Promise.all(rows)) console.log(row);
+      );
+      for (const row of await Promise.all(rows)) console.log(row);
+    }
     server.close();
     secure.close();
   }),

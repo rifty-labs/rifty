@@ -54,7 +54,7 @@ const tls = { key: fs.readFileSync('agent1-key.pem'), cert: fs.readFileSync('age
     for (const name of names) {
       console.log(at, name, 'net.connect(port, host)', await raw([port, name], name));
       console.log(at, name, 'net.connect({ host })', await raw([{ port, host: name }], name));
-      // http.get and https.get by the two that are none reach the project: declared (backlog net/url-canonical-host-reaches-the-project).
+      // By the two that are none https.get refuses (compat node:dns) and http.get reaches the project (backlog net/url-canonical-host-reaches-the-project).
       if (!nowhere.includes(name)) console.log(at, name, 'https.get({ host })', await get({ host: name, port: tlsPort, rejectUnauthorized: false, agent: false }));
     }
     server.close();

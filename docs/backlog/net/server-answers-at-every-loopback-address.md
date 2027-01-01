@@ -39,8 +39,9 @@ before, and nodemailer to the numbers (14 cells, no-COI).
 
 Linux takes `127.255.255.255` for a broadcast address: Node gives `ENETUNREACH` whatever the server listens at, rifty
 connects, by the address itself and since C07 by its other spellings (`127.16777215`, `0x7fffffff`).
+`http.request({ host: '127.1', family: 6 })` connects: Node gives `EAI_ADDRFAMILY`, as `net.connect` does here.
 Under a program's own `net.Socket.prototype.connect`, `'lookup'` and `'connectionAttempt'` say `127.0.0.1` for `127.2`
-and `0` too (Node: `127.0.0.2`, `0.0.0.0`).
+and `0` too (Node: `127.0.0.2`, `0.0.0.0`), and come before the error of a lookup that fails.
 
 ## Question
 
