@@ -154,17 +154,11 @@ export async function runNoCoiProjectCommand(
     liveAfterExit = true;
     throw new ShellCommandLifecycleError('A declared gap ended the program', { cause: end });
   };
-  /** A gap ended a package's script: npm sees it fail and goes on; the line ends after npm. Not the
-   * host's failure (settlement, globals): the install fails with that. */
-  const scriptMetGap = (end: unknown): boolean => {
-    if (requiresTermination) return false;
-    const gap = declaredGapCause(end);
-    if (gap === null) return false;
-    terminalGap ??= gap;
-    // Its realm runs no later script of this command (`no-coi.nodeAfterLiveExit`).
-    liveAfterExit = true;
-    return true;
-  };
+  /** A program of a package's script ended at a gap: npm sees the script fail and goes on, the line
+   * ends after npm. Not the host's failure (settlement, globals) nor a refusal of the shell's own: the
+   * install fails with those. */
+  const scriptMetGap = (end: unknown): boolean =>
+    terminalGap !== null && !requiresTermination && end instanceof ShellCommandLifecycleError;
   const runInPlace = async (
     entry: RunNodeEntryOptions,
     argv: readonly string[],
@@ -325,13 +319,18 @@ export async function runNoCoiProjectCommand(
     // An earlier process of this command left a slot's value the realm cannot put
     // back: this process would observe it (Node: fresh). Loud rather than wrong. Lost
     // attributes or extensibility only (a frozen `Error`) run on, as main did (declared).
-    if (liveAfterExit)
-      throw new NotImplementedError(
+    if (liveAfterExit) {
+      const refusal = new NotImplementedError(
         'no-coi.nodeAfterLiveExit',
         terminalGap === null
           ? 'an earlier node process in this command exited with a request, an import or a top-level await still pending, which this realm cannot end; run this node as its own command, let the earlier one call exit() once its awaits have settled, those of a finally block too, or use cross-origin isolation, where each process has its own realm'
           : `an earlier node process in this command ended at the gap ${terminalGap.feature}, which leaves this realm unfit for another; run this node as its own command, or use cross-origin isolation, where each process has its own realm`,
       );
+      if (terminalGap === null) throw refusal;
+      // `node x.js || true` of a later script would hide that it never ran.
+      ctx.stderr.write(`node: ${refusal.message}\n`);
+      throw new ShellCommandLifecycleError(refusal.message, { cause: refusal });
+    }
     if (lostSlot !== null)
       throw new NotImplementedError(
         'no-coi.nodeAfterRetiredRealm',
@@ -430,7 +429,7 @@ export async function runNoCoiProjectCommand(
         ? undefined
         : async (args, context, command) => {
             try {
-              const exit = await install(args, context, command, (line, at) =>
+              return await install(args, context, command, (line, at) =>
                 runCapturedShellCommand(
                   makeShell(at.cwd, { ...at.env }, 'sh'),
                   line,
@@ -438,11 +437,6 @@ export async function runNoCoiProjectCommand(
                   scriptMetGap,
                 ),
               );
-              if (terminalGap !== null)
-                throw new ShellCommandLifecycleError('A declared gap ended a package script', {
-                  cause: terminalGap,
-                });
-              return exit;
             } catch (error) {
               if ((error as { name?: unknown } | null)?.name === 'SandboxRegistryMissingError')
                 registryFailure = error;
@@ -454,7 +448,19 @@ export async function runNoCoiProjectCommand(
       const route = routeNpm(args);
       if (route.by === 'refusal') throw npmRefusal(route.command, route.instead);
       if (route.by === 'original' && hooks.npmImage) return runNpmFile(NPM_CLI, args, ctx);
-      return ownNpm(args, ctx);
+      let exit: ShellCommandResult = 1;
+      try {
+        exit = await ownNpm(args, ctx);
+      } catch (error) {
+        if (terminalGap === null || error instanceof ShellCommandLifecycleError) throw error;
+        if (!ctx.signal?.aborted) ctx.stderr.write(`npm: ${(error as Error).message}\n`);
+      }
+      // Here, not in the install: npm runs the project's own scripts after it.
+      if (terminalGap !== null)
+        throw new ShellCommandLifecycleError('A declared gap ended a package script', {
+          cause: terminalGap,
+        });
+      return exit;
     };
     if (!hooks.externalNpm) shell.registerCommand('npm', npm);
     shell.registerCommand('node', async (args, ctx) => {

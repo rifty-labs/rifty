@@ -43,19 +43,23 @@ test('no-COI: an optional package whose install script reaches a gap leaves as w
   }
 
   // Declared: the later script is refused (`no-coi.nodeAfterLiveExit`), its package is required.
-  const after = DECLARED[0]!;
-  expect.soft(npm[after.name]!.code, label(after)).toBe(0);
-  expect.soft(npm[after.name]!.files['ran-scripted-postinstall'], label(after)).toBe('');
-  expect
-    .soft(rifty[after.name]!.end, label(after))
-    .toMatchObject({ status: 'failed', exitCode: null, error: GAP });
-  expect.soft(rifty[after.name]!.end.stderr, label(after)).toContain('no-coi.nodeAfterLiveExit');
-  expect
-    .soft(Object.keys(rifty[after.name]!.files).sort(), label(after))
-    .toEqual(['gap.js', 'package.json', 'ran-gap-install-install']);
+  for (const [after, event] of [
+    [DECLARED[0]!, 'ran-scripted-postinstall'],
+    [DECLARED[1]!, 'ran-tolerant-postinstall'],
+  ] as const) {
+    expect.soft(npm[after.name]!.code, label(after)).toBe(0);
+    expect.soft(npm[after.name]!.files[event], label(after)).toBe('');
+    expect
+      .soft(rifty[after.name]!.end, label(after))
+      .toMatchObject({ status: 'failed', exitCode: null, error: GAP });
+    expect.soft(rifty[after.name]!.end.stderr, label(after)).toContain('no-coi.nodeAfterLiveExit');
+    expect
+      .soft(Object.keys(rifty[after.name]!.files).sort(), label(after))
+      .toEqual(['gap.js', 'package.json', 'ran-gap-install-install']);
+  }
 
   // Declared: rifty drops what the gap stopped; Node would have run it, npm keeps it.
-  const passes = DECLARED[1]!;
+  const passes = DECLARED[2]!;
   const kept = npm[passes.name]!.files;
   const record = JSON.parse(kept['node_modules/.package-lock.json']!);
   const { 'node_modules/gap-node-passes': dropped, ...left } = record.packages;
@@ -74,7 +78,7 @@ test('no-COI: an optional package whose install script reaches a gap leaves as w
   );
 
   // Declared: npm's code is 0 and its line goes on; here the gap ends it once npm has installed.
-  const rest = DECLARED[2]!;
+  const rest = DECLARED[3]!;
   expect.soft(npm[rest.name]!.output, label(rest)).toContain('after\n');
   expect
     .soft(rifty[rest.name]!.end, label(rest))
@@ -82,7 +86,7 @@ test('no-COI: an optional package whose install script reaches a gap leaves as w
   expect.soft(rifty[rest.name]!.end.stdout, label(rest)).not.toContain('after');
   expect.soft(digest(rifty[rest.name]!.files), label(rest)).toEqual(digest(npm[rest.name]!.files));
 
-  const two = DECLARED[3]!;
+  const two = DECLARED[4]!;
   const { 'ran-gap-other-install': mark, ...unmarked } = npm[two.name]!.files;
   expect.soft([npm[two.name]!.code, mark], label(two)).toEqual([0, '']);
   expect
@@ -90,6 +94,28 @@ test('no-COI: an optional package whose install script reaches a gap leaves as w
     .toMatchObject({ status: 'failed', exitCode: null, error: GAP });
   expect.soft(digest(rifty[two.name]!.files), label(two)).toEqual(digest(unmarked));
   expect.soft(locksOf(rifty[two.name]!.files), label(two)).toEqual(locksOf(unmarked));
+
+  // Declared: the project's own `node` is refused by name, its script fails; what is installed stays.
+  const own = DECLARED[5]!;
+  expect
+    .soft(rifty[own.name]!.end, label(own))
+    .toMatchObject({ status: 'failed', exitCode: null, error: GAP });
+  expect.soft(rifty[own.name]!.end.stderr, label(own)).toContain('no-coi.nodeAfterLiveExit');
+  const { 'ran-line': ownMark, ...installed } = npm[own.name]!.files;
+  expect.soft(ownMark, label(own)).toBe('');
+  expect.soft(digest(rifty[own.name]!.files), label(own)).toEqual(digest(installed));
+
+  // Declared (compat process.md, shared realm): the script's `JSON.stringify` writes both locks.
+  for (const [row, end] of [
+    [DECLARED[6]!, { status: 'failed', exitCode: null, error: GAP }],
+    [DECLARED[7]!, { status: 'exited', exitCode: 0 }],
+  ] as const) {
+    expect.soft(rifty[row.name]!.end, label(row)).toMatchObject(end);
+    for (const path of LOCKS) {
+      expect.soft(npm[row.name]!.files[path], label(row)).not.toContain('[redacted]');
+      expect.soft(rifty[row.name]!.files[path], label(row)).toContain('[redacted]');
+    }
+  }
 
   // As on main: a required package's gap and a gap in the line fail the command; npm's tree.
   for (const row of FAILING.slice(0, 2)) {
@@ -105,4 +131,22 @@ test('no-COI: an optional package whose install script reaches a gap leaves as w
     .soft(rifty[rebuild.name]!.end, label(rebuild))
     .toMatchObject({ status: 'exited', exitCode: 1 });
   expect.soft(rifty[rebuild.name]!.end.stderr, label(rebuild)).toContain('npm.rebuild');
+  // As on main: what the shell itself refuses fails the install by name, optional or not (npm: 0).
+  const [optional, required, lockless] = FAILING.slice(3) as [Row, Row, Row];
+  expect
+    .soft(rifty[optional.name]!.end, label(optional))
+    .toMatchObject({ status: 'exited', exitCode: 1 });
+  for (const row of [optional, required]) {
+    expect.soft(npm[row.name]!.code, label(row)).toBe(0);
+    expect.soft(rifty[row.name]!.end.stderr, label(row)).toContain('shell.background');
+    expect.soft(rifty[row.name]!.files['node_modules/plain/package.json']).toBeUndefined();
+  }
+  expect
+    .soft(rifty[required.name]!.end, label(required))
+    .toMatchObject({ status: 'exited', exitCode: 0 });
+  expect.soft(rifty[required.name]!.files.recovered, label(required)).toBe('recovered\n');
+  expect
+    .soft(rifty[lockless.name]!.end, label(lockless))
+    .toMatchObject({ status: 'failed', exitCode: null, error: GAP });
+  expect.soft(rifty[lockless.name]!.files.after, label(lockless)).toBeUndefined();
 });

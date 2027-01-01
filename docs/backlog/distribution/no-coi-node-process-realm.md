@@ -60,6 +60,21 @@ already-emitted flag, skipping exit cleanup. Separate commands retire on
 the locked queue/emitter globals. Configurable globals and builtin patches
 alone still outlive the command.
 
+2027-01-01 (PR #2279 review; Chromium beside npm 11.21.3, main `a581a2550b` too), an optional
+package's `install` script and rifty's installer, which goes on in the script's realm:
+
+| script | npm | rifty |
+| --- | --- | --- |
+| replaces `JSON.stringify`, exits 1 | both locks its own | `exited 0`, both locks written by the replacement |
+| the same, then a gap | the same | the same locks, `failed` with the gap; before #2279 the install was undone |
+| `Error.prepareStackTrace = …; Object.freeze(Error)`, then another optional package's `node ok.js` | keeps both | `exited 0`: the second is refused (`no-coi.nodeAfterRetiredRealm`) and leaves without a word |
+
+Read, not run: after a program that left a request pending, or that retired slot, a later script
+`node x.js || true` forgives the refusal and its package stays unbuilt with no word (after a gap the
+refusal ends the script).
+
+Pinned: `tests/no-coi/no-coi-optional-script-gap.spec.ts` (`a global replaced`), its `.fault` (`a retired realm`).
+
 After a guest claimed `require`, a non-extensible `globalThis` stays and
 a later `-e` exits 1. The
 invocation scope does not retire the `diagnostics_channel` subscriber above

@@ -18,6 +18,11 @@ const mark =
 const GAP = `${mark}\nnew (require('node:worker_threads').Worker)('./w.js', { execArgv: ['--invalid-option'] });\n`;
 /** Node: the Worker runs, exit 0. */
 const GAP_NODE_PASSES = `${mark}\nnew (require('node:worker_threads').Worker)('process.exit(0)', { eval: true });\n`;
+/** A directory where the lock goes. */
+const lockDir = "require('node:fs').mkdirSync(`${process.env.INIT_CWD}/package-lock.json`);";
+/** A global npm's own code calls, replaced: here both run in one realm. */
+const redact =
+  "const { stringify } = JSON;\nJSON.stringify = (value, _, space) => stringify(value, (key, item) => (key === 'resolved' ? '[redacted]' : item), space);";
 /** Node and rifty: exit 0. */
 const OK = `${mark}\n`;
 
@@ -40,8 +45,19 @@ export const PACKAGES: Packages = {
   // The gap in its first script: npm runs none of its others.
   'gap-first@1.0.0': gap({ preinstall: 'node gap.js', postinstall: 'node ok.js' }),
   'gap-node-passes@1.0.0': gap({ install: 'node gap.js' }, GAP_NODE_PASSES),
+  // The shell refuses the line before any of it runs (`shell.background`). Node: exit 0.
+  'shell-gap@1.0.0': { fields: { scripts: { install: 'echo one & wait' } }, files: {} },
+  // Then rifty's installer cannot write the lock, nor can npm.
+  'gap-lock@1.0.0': gap({ install: 'node gap.js' }, `${lockDir}\n${GAP}`),
+  'redact-gap@1.0.0': gap({ install: 'node gap.js' }, `${redact}\n${GAP}`),
+  'redact-exit@1.0.0': gap({ install: 'node gap.js' }, `${redact}\nprocess.exit(1);\n`),
   // A required package whose script runs after the optional ones' `install`.
   'scripted@1.0.0': { fields: { scripts: { postinstall: 'node ok.js' } }, files: { 'ok.js': OK } },
+  // Forgives its own failure, not rifty's refusal.
+  'tolerant@1.0.0': {
+    fields: { scripts: { postinstall: 'node ok.js || true' } },
+    files: { 'ok.js': OK },
+  },
   // Host failures, not the script's (Node: exit 0). The realm cannot give `__dirname` back.
   'unrestorable@1.0.0': {
     fields: {
@@ -80,6 +96,8 @@ export interface Row {
   readonly name: string;
   readonly dependencies?: Readonly<Record<string, string>>;
   readonly optionalDependencies?: Readonly<Record<string, string>>;
+  /** The project's own. */
+  readonly scripts?: Readonly<Record<string, string>>;
   readonly line: string;
   /** npm's lock, made first with `--package-lock-only`, is written to both. */
   readonly lock?: true;
@@ -126,6 +144,13 @@ export const ROWS: readonly Row[] = [
     lock: true,
   },
   {
+    name: 'the project’s own scripts after the gap',
+    dependencies: plain,
+    optionalDependencies: one,
+    scripts: { postinstall: 'echo own > own', prepare: 'echo prepared > prepared' },
+    line: INSTALL,
+  },
+  {
     name: '--ignore-scripts',
     dependencies: plain,
     optionalDependencies: one,
@@ -140,6 +165,12 @@ export const DECLARED: readonly Row[] = [
   {
     name: 'a required script after the gap',
     dependencies: { ...plain, scripted: '1.0.0' },
+    optionalDependencies: one,
+    line: INSTALL,
+  },
+  {
+    name: 'a required script that forgives, after the gap',
+    dependencies: { ...plain, tolerant: '1.0.0' },
     optionalDependencies: one,
     line: INSTALL,
   },
@@ -163,6 +194,27 @@ export const DECLARED: readonly Row[] = [
     optionalDependencies: { ...one, 'gap-other': '1.0.0' },
     line: INSTALL,
   },
+  // The project's own `node` is refused: its script fails, the installed tree stays.
+  {
+    name: 'the project’s own node after the gap',
+    dependencies: plain,
+    optionalDependencies: one,
+    scripts: { postinstall: 'node gap.js' },
+    line: INSTALL,
+  },
+  // The shared realm: what a script replaced, rifty's installer meets, with a gap and without.
+  {
+    name: 'a global replaced, a gap',
+    dependencies: plain,
+    optionalDependencies: { 'redact-gap': '1.0.0' },
+    line: INSTALL,
+  },
+  {
+    name: 'a global replaced, no gap',
+    dependencies: plain,
+    optionalDependencies: { 'redact-exit': '1.0.0' },
+    line: INSTALL,
+  },
 ];
 
 /** As on main: a required package's gap, a gap in the line itself, `npm rebuild`. */
@@ -179,6 +231,25 @@ export const FAILING: readonly Row[] = [
     dependencies: plain,
     optionalDependencies: one,
     line: `${INSTALL} --ignore-scripts && npm rebuild`,
+  },
+  // No program ended at a gap: the realm is whole, the line goes on.
+  {
+    name: 'a line the shell refuses, optional',
+    dependencies: plain,
+    optionalDependencies: { 'shell-gap': '1.0.0' },
+    line: INSTALL,
+  },
+  {
+    name: 'a line the shell refuses, required',
+    dependencies: { ...plain, 'shell-gap': '1.0.0' },
+    line: `${INSTALL} || echo recovered > recovered`,
+  },
+  // The installer's own failure after a gap: the line ends all the same.
+  {
+    name: 'no lock after the gap',
+    dependencies: plain,
+    optionalDependencies: { 'gap-lock': '1.0.0' },
+    line: `${INSTALL} ; echo after > after`,
   },
 ];
 
@@ -205,6 +276,7 @@ export function projectFiles(row: Row): Record<string, string> {
       {
         name: 'app',
         version: '1.0.0',
+        ...(row.scripts ? { scripts: row.scripts } : {}),
         ...(row.dependencies ? { dependencies: row.dependencies } : {}),
         ...(row.optionalDependencies ? { optionalDependencies: row.optionalDependencies } : {}),
       },
