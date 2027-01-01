@@ -69,27 +69,33 @@ const PROGRAMS = {
       req.write('a');
     });
   `,
-  // Out of that case nothing is told sooner. write() and end() of two async contexts, a tick apart: each callback in its own.
+  // Out of that case nothing is told sooner. write() and end() of two async contexts or domains, a tick apart: each callback in its own.
   'write-store.cjs': String.raw`
     const http = require('node:http');
     const { AsyncLocalStorage } = require('node:async_hooks');
     const store = new AsyncLocalStorage();
+    const ender = require('node:domain').create();
+    const inDomain = () => (process.domain === ender ? 'the domain' : 'no domain');
     const srv = http.createServer((req, res) => res.writeHead(413).end('no'));
-    srv.listen(0, '127.0.0.1', () => {
+    const row = (write, end, where) => new Promise((done) => {
       const agent = new http.Agent({ keepAlive: true });
       const out = [];
       const req = http.request({ port: srv.address().port, host: '127.0.0.1', agent, method: 'PUT' }, (res) => {
         res.resume().on('end', () => {
-          store.run('writer', () => req.write('b', () => out.push('writecb in ' + store.getStore())));
-          process.nextTick(() => store.run('ender', () => req.end(() => out.push('endcb in ' + store.getStore()))));
+          write(() => req.write('b', () => out.push('writecb in ' + where())));
+          process.nextTick(() => end(() => req.end(() => out.push('endcb in ' + where()))));
         });
       });
       req.on('close', () => setImmediate(() => {
-        console.log(out.join(', '));
         agent.destroy();
-        srv.close();
+        done(out.join(', '));
       }));
       req.write('a');
+    });
+    srv.listen(0, '127.0.0.1', async () => {
+      console.log(await row((f) => f(), (f) => ender.run(f), inDomain));
+      console.log(await row((f) => store.run('writer', f), (f) => store.run('ender', f), () => store.getStore()));
+      srv.close();
     });
   `,
   // What went before the connection is still on its way in 'connect': an end() there is told behind a tick.
@@ -142,7 +148,68 @@ const PROGRAMS = {
       });
     });
     (async () => {
-      for (const when of ['end', 'write', 'before']) for (const size of [1024, 65534, 10 * 1024 * 1024]) console.log(await row(size, when));
+      for (const when of ['end', 'before']) for (const size of [1024, 65534, 10 * 1024 * 1024]) console.log(await row(size, when));
+      console.log(await row(10 * 1024 * 1024, 'write'));
+    })();
+  `,
+  // So many writes in one turn are more than one writev takes (1024 buffers, four to a chunk): the rest is still on its way.
+  'many-writes.cjs': String.raw`
+    const http = require('node:http');
+    const srv = http.createServer((req, res) => res.writeHead(413).end('no'));
+    srv.listen(0, '127.0.0.1', () => {
+      const agent = new http.Agent({ keepAlive: true });
+      const out = [];
+      const req = http.request({ port: srv.address().port, host: '127.0.0.1', agent, method: 'PUT' }, (res) => {
+        res.resume().on('end', () => {
+          for (let i = 0; i < 600; i++) req.write('q');
+          req.end();
+          process.nextTick(() => {
+            out.push('destroyed ' + req.destroyed);
+            req.write('z');
+          });
+        });
+      });
+      req.on('error', (e) => out.push('error ' + e.code)).on('close', () => setImmediate(() => {
+        console.log(out.join(', '));
+        agent.destroy();
+        srv.close();
+      }));
+      req.write('a');
+    });
+  `,
+  // An answer that its connection's end ends: nothing is kept alive, the late write fails.
+  'connection-ends-answer.cjs': String.raw`
+    const http = require('node:http');
+    const net = require('node:net');
+    const answers = {
+      'kept alive': 'HTTP/1.1 413 No\r\nConnection: keep-alive\r\nContent-Length: 2\r\n\r\nno',
+      'no length': 'HTTP/1.1 413 No\r\nConnection: keep-alive\r\n\r\nno',
+      'not chunked': 'HTTP/1.1 413 No\r\nConnection: keep-alive\r\nTransfer-Encoding: gzip\r\n\r\nno',
+      'HTTP/1.0': 'HTTP/1.0 413 No\r\nContent-Length: 2\r\n\r\nno',
+    };
+    const row = (name) => new Promise((done) => {
+      const out = [];
+      const srv = net.createServer((socket) => socket.on('error', () => {}).once('data', () => socket.end(answers[name])));
+      srv.listen(0, '127.0.0.1', () => {
+        const agent = new http.Agent({ keepAlive: true });
+        const req = http.request({ port: srv.address().port, host: '127.0.0.1', agent, method: 'PUT' }, (res) => {
+          res.resume().on('end', () => {
+            req.end();
+            process.nextTick(() => {
+              out.push('destroyed ' + req.destroyed);
+              req.write('z');
+            });
+          });
+        });
+        req.on('error', (e) => out.push('error ' + e.code)).on('close', () => setImmediate(() => {
+          agent.destroy();
+          srv.close(() => done(name + ': ' + out.join(', ')));
+        }));
+        req.write('a');
+      });
+    });
+    (async () => {
+      for (const name of Object.keys(answers)) console.log(await row(name));
     })();
   `,
   // An ordinary request on a connected socket: every callback once, in its order, ahead of the answer.
