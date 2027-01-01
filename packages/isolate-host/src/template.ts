@@ -41,7 +41,8 @@ export function decodeCount(): number {
 /**
  * `artifact` (its buffer handed over) decoded on a thread of its own: the event loop runs
  * meanwhile. The thread holds the process as pending I/O would, ended at its answer; a refusal comes back
- * as thrown there; the thread lost (out of heap: `ERR_WORKER_OUT_OF_MEMORY`) rejects with its error.
+ * as thrown there; the thread lost (out of heap: `ERR_WORKER_OUT_OF_MEMORY`) rejects with its error,
+ * unless V8's fatal OOM there ends the whole process (ADR-0572 Corrections 2027-01-01, audit I02).
  * Settled once the thread has ended, not at its answer: a `process.exit` while a thread is still being
  * torn down can hang Node 24 (two parallel registrations, then `process.exit`).
  */
