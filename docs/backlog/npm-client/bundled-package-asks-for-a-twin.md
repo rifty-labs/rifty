@@ -3,7 +3,7 @@ area: npm-client
 status: draft
 title: A package bundled in another's tarball takes a command for rifty's twin
 created: 2027-01-01
-why: a bundled package that asks for `sass`, `@rollup/wasm-node` or `esbuild-wasm`, which its tarball does not bring, changes who holds `.bin/sass`, `.bin/rollup` or `.bin/esbuild`, and no output says so
+why: a bundled package that asks for `sass`, `@rollup/wasm-node` or `esbuild-wasm`, which its tarball does not bring, can change who holds `.bin/sass`, `.bin/rollup` or `.bin/esbuild`, and no output says so
 sources: [docs/backlog/npm-client/reference/bundled-package-asks-for-a-twin/probe.mts, docs/backlog/npm-client/reference/bundled-package-asks-for-a-twin/probe.out, docs/backlog/npm-client/reference/bundled-package-asks-for-a-twin/peer.mts, docs/backlog/npm-client/reference/launcher-claimants/table.out]
 code: [packages/npm-client/src/install-packages.ts, packages/npm-client/src/install-tree.ts]
 ---
@@ -45,8 +45,7 @@ Where it is `sass`, pure Sass runs in place of the refusal `sass-embedded.cli`.
 ### A tarball in order: the bundled package has the twin as a peer
 
 `npm pack` leaves a peer of a bundled package out (npm 11.21.3, `--dry-run`: `in-bundle` and its dependency are listed, its
-peer is not). Where the failed optional package needs the twin itself too, npm leaves no launcher; rifty keeps the twin's, as
-before D07. `peer.mts` prints (`peer-main.out`: over 821a0b47a4):
+peer is not). `peer.mts` prints (`peer-main.out`: over 821a0b47a4):
 
 ```
 node v24.16.0
@@ -76,8 +75,21 @@ failed package needs the one that bundles; `bpeer`, `bpeeropt`: the peer above.
 
 D07 leaves the launcher where a package bundled in another's tarball asked for the twin. Another condition, to take it away
 if at least one of those who asked was an ordinary package (not bundled, not an optional peer), was measured on a
-temporary commit and is not in: launcher not npm's 962, pure Sass 83, regressions 0 over the 3350 forms without the two
-peer shapes, and 10 forms beside the table. It is `reference/bundled-package-asks-for-a-twin/left-twin-by-ordinary-asker.diff`.
+temporary commit and is not in (`reference/bundled-package-asks-for-a-twin/left-twin-by-ordinary-asker.diff`). Over the same
+forms, before D07 -> with it:
+
+```
+forms 3850, in each every step; rifty at the base -> at the tree
+1. the install fails or a package is gone, not at the base: 0
+   equal to npm at the base and not at the tree: 0
+   npm and the base have the command, the tree does not: 0
+2. not as npm: who holds the command at the end 1548 -> 1182; exit 130 -> 130; what a script finds 204 -> 204
+3. pure Sass where npm has another `sass` or none: 305 -> 83
+     sass/bmissing 14
+     sass/bunlisted 41
+     sass/binner 14
+     sass/bvia 14
+```
 
 To leave the requests of bundled packages out before the scripts as well gives npm's holder in more forms, but then a
 script that runs `sass` meets the refusal, and 64 of the 200 generated forms of `sass` in `bmissing`, `bunlisted`, `binner`

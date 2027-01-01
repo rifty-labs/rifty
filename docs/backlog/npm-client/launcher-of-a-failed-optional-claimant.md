@@ -26,8 +26,6 @@ v24.16.0, local registry, 3 npm runs per form, identical; rifty at the D07 head,
 | t-fail: `zz-tool` + optional needing `aa-tool`, its preinstall exits 1 | none | none |
 | b: `sass-embedded` + optional needing `sass`, its preinstall exits 1 | none | none (D07) |
 
-Where the holder survives, the same `npm install` again leaves none, as npm does (`aa-tool`, and since D07 `esbuild`; before, `esbuild-wasm` had it).
-
 Where a third package names the claimant as an optional peer, npm keeps the command, and rifty gives it to another
 (before D07 too; from the generated forms of `reference/launcher-claimants`, one npm run per form):
 
