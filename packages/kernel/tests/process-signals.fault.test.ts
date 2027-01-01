@@ -727,6 +727,20 @@ describe('pids of a stored project', () => {
     expect(second.signal(old[0] ?? 0, null)).toBe('ESRCH');
   });
 
+  it('skips a number a live process has as its parent, several in a row and past the wrap (B47)', () => {
+    const manager = new ProcessManager();
+    // Parents outside the table (a bare Node host's OS pid): 2^31 - 2, 2^31 - 1, and 4, the next one's.
+    const outside = [2 ** 31 - 2, 2 ** 31 - 1, 4].map(
+      (ppid) => manager.spawn('node', untilKilled, ppid).pid,
+    );
+    expect(outside).toEqual([2, 3, 5]);
+    const EPOCH = Date.UTC(2026, 0, 1);
+    manager.startPidsAt(EPOCH + (2 ** 31 - 4) * 100);
+    expect(firstPidAt(EPOCH + (2 ** 31 - 4) * 100)).toBe(2 ** 31 - 2);
+    // 2^31 - 2, 2^31 - 1: parents; 2, 3: live; 4: 5's parent; 5: live.
+    expect(manager.spawn('node', untilKilled).pid).toBe(6);
+  });
+
   it('stays an int32 above the host pid, before the epoch and past the wrap', () => {
     for (const now of [0, Date.UTC(2025, 0, 1), NOW, NOW + 365 * 7 * DAY, NOW + 365 * 30 * DAY]) {
       const pid = firstPidAt(now);
