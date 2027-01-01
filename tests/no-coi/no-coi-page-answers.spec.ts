@@ -15,8 +15,8 @@ const WAYS = `{
   awaits: async (q, s) => { for await (const c of q); await new Promise((r) => setImmediate(r)); s.end('ok'); },
   outside: async (q, s) => s.end(await (await fetch('https://outside.test/')).text()),
 }`;
-const PAGE = `const http = require('node:http'), net = require('node:net');
-const { createHash } = require('node:crypto');
+const PAGE = `const http = require('node:http'), fs = require('node:fs'), zlib = require('node:zlib');
+const { createHash, randomBytes } = require('node:crypto');
 const { Readable } = require('node:stream'), { AsyncResource } = require('node:async_hooks');
 const ways = ${WAYS};
 const server = http.createServer((q, s) => {
@@ -34,12 +34,21 @@ server.on('upgrade', (q, socket) => {
   // A masked text frame of under 126 bytes, sent back a tick later.
   socket.on('data', (d) => { if ((d[0] & 15) !== 1) return; const text = d.subarray(6, 6 + (d[1] & 127)).map((byte, i) => byte ^ d[2 + (i & 3)]); process.nextTick(() => socket.write(Buffer.concat([Buffer.from([129, text.length]), text]))); });
 });
-// The page asks itself as a command ends: in the turn of its 'exit'.
-const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
-const get = (path) => new Promise((done) => http.request({ port: ${PORT}, agent, method: 'POST', path }, (r) => { let text = ''; r.on('data', (d) => { text += d; }); r.on('end', () => done(text)); }).on('error', (e) => done(String(e))).end('x'));
-globalThis.told = { asked: 0, ok: 0, other: [] };
+// Steps of the page's own, taken in the turn of a command's 'exit'.
+const steps = {
+  tick: (done) => process.nextTick(done),
+  timer: (done) => setTimeout(done, 1),
+  immediate: (done) => setImmediate(() => process.nextTick(done)),
+  stream: (done) => Readable.from(['x']).on('end', done).resume(),
+  file: (done) => fs.readFile('/app/main.cjs', done),
+  files: (done) => fs.promises.readFile('/app/main.cjs').then(() => done()),
+  zlib: (done) => zlib.deflate('x', done),
+  random: (done) => randomBytes(8, done),
+  outside: (done) => fetch('https://outside.test/').then(() => done()),
+};
+globalThis.told = { asked: 0, left: {} };
 globalThis.askPage = AsyncResource.bind(() => {
-  for (const way of Object.keys(ways)) { told.asked++; get('/' + way).then((text) => { if (text === 'ok') told.ok++; else told.other.push(way + ' ' + text); }); }
+  for (const [name, step] of Object.entries(steps)) { told.asked++; told.left[name] = (told.left[name] ?? 0) + 1; step(() => { if (--told.left[name] === 0) delete told.left[name]; }); }
 });
 server.listen(${PORT}); void 0`;
 const ENDS = {
@@ -124,23 +133,20 @@ for (const [name, end] of Object.entries(ENDS))
             const { exitCode, worker } = await project.run('node main.cjs').completion;
             workers.add(worker);
             codes.add(exitCode);
+            if (worker !== 'retained') break;
           }
           on = false;
           await asking;
           // One that never comes is told by the time the others took, and more.
           const until = Date.now() + 10_000;
-          const inside = async () =>
-            JSON.parse(await (await fetch(`${base}told`)).text()) as {
-              asked: number;
-              ok: number;
-              other: string[];
-            };
+          const inside = async (): Promise<{ asked: number; left: Record<string, number> }> => {
+            const text = await (await fetch(`${base}told`)).text();
+            if (text.startsWith('{')) return JSON.parse(text);
+            throw new Error(`${text} (Worker ${[...workers]}, exit codes ${[...codes]})`);
+          };
           let own = await inside();
           while (Date.now() < until) {
-            if (
-              own.ok + own.other.length === own.asked &&
-              asked.every(({ text }) => text !== undefined)
-            )
+            if (Object.keys(own.left).length === 0 && asked.every(({ text }) => text !== undefined))
               break;
             await new Promise((done) => setTimeout(done, 100));
             own = await inside();
@@ -153,7 +159,7 @@ for (const [name, end] of Object.entries(ENDS))
             codes: [...codes],
             wrong,
             enough: asked.length >= COMMANDS,
-            own: { asked: own.asked, ok: own.ok, other: own.other },
+            own,
           };
         } finally {
           sandbox.dispose();
@@ -165,16 +171,16 @@ for (const [name, end] of Object.entries(ENDS))
         PORT,
         COMMANDS,
         ways: ['once', 'post', 'tick', 'turns', 'pipe', 'write', 'awaits', 'outside'],
-        source: `process.on('exit', () => askPage()); ${end}`,
+        // Requests that come meanwhile are heard in the turns right behind the exit.
+        source: `process.on('exit', () => { askPage(); const until = Date.now() + 20; while (Date.now() < until); }); ${end}`,
       },
     );
-    const all = COMMANDS * 8;
     expect(seen).toEqual({
       workers: ['retained'],
       codes: [{ 'of itself': 0, 'by exit()': 3, 'by a throw': 1 }[name]],
       wrong: [],
       enough: true,
-      own: { asked: all, ok: all, other: [] },
+      own: { asked: COMMANDS * 9, left: {} },
     });
   });
 

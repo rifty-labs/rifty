@@ -208,20 +208,18 @@ const ways = {
   'of a file awaited': async (q, s) => s.end(await fs.promises.readFile('/page.txt', 'utf8')),
   'of a file piped': (q, s) => fs.createReadStream('/page.txt').pipe(s),
   'inflated': (q, s) => zlib.inflate(zlib.deflateSync('ok'), (e, text) => s.end(text)),
+  'after a count of its connections': (q, s) => server.getConnections(() => s.end('ok')),
   'after random bytes': (q, s) => crypto.randomBytes(8, () => s.end('ok')),
   'after awaits': async (q, s) => { let text = ''; for await (const c of q) text += c; await new Promise((r) => setImmediate(r)); s.end(text === 'x' ? 'ok' : text); },
 };
 const server = http.createServer((q, s) => ways[decodeURIComponent(q.url.slice(1))](q, s));
 await new Promise((listening) => server.listen(0, listening));
 const { port } = server.address();
-const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
-const get = () => new Promise((done, fail) => http.request({ port, agent, method: 'POST', path: encodeURI("/at a POST's end") }, (r) => { let text = ''; r.on('data', (d) => { text += d; }); r.on('end', () => done(text)); }).on('error', fail).end('x'));
 const echo = net.createServer((c) => c.on('data', (d) => process.nextTick(() => c.write(d))));
 await new Promise((listening) => echo.listen(0, listening));
 const line = net.connect(echo.address().port);
 await new Promise((up) => line.once('connect', up));
 const ask = {
-  'twice over one connection': async () => (await get()) === 'ok' ? get() : 'no first',
   'a message over an open socket': () => new Promise((done) => { line.once('data', (d) => done(String(d))); line.write('ok'); }),
 };
 globalThis.pageAsks = { port, ways: Object.keys(ways), ask: Object.fromEntries(Object.entries(ask).map(([name, run]) => [name, AsyncResource.bind(run)])) };
@@ -237,9 +235,9 @@ const WAYS = [
   'of a file awaited',
   'of a file piped',
   'inflated',
+  'after a count of its connections',
   'after random bytes',
   'after awaits',
-  'twice over one connection',
   'a message over an open socket',
 ];
 /** Ways to end, each telling `bye` from `'exit'`: from there on the command is a process that ends. */

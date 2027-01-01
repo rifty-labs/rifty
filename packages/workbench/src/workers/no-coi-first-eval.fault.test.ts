@@ -11,7 +11,7 @@ import { expect, it } from 'vitest';
 import { install, list } from './no-coi-owner-program.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 
-/** `go` comes between what it has begun and what that leads to. */
+/** `go` comes between what it has begun and what that leads to. No tick: a Node host's realm runs one behind the jobs. */
 const COMMAND = `const log = []; const say = (x) => log.push(x);
 let go; const gone = new Promise((done) => { go = done; });
 async function* numbers() { yield 1; await gone; yield 2; }
@@ -21,7 +21,7 @@ Promise.all([gone, 1]).then(() => say('all')); gone.then(() => say('then')).fina
 const every = setInterval(() => {
   if (!require('node:fs').existsSync('go')) return;
   clearInterval(every); go();
-  process.nextTick(() => say('tick')); queueMicrotask(() => say('microtask')); setImmediate(() => say('immediate'));
+  queueMicrotask(() => say('microtask')); setImmediate(() => say('immediate'));
   setTimeout(() => say('timer'), 5);
   (async () => { try { await Promise.all([(async () => { await null; throw new Error('x'); })()]); } catch (error) { say(error.message); } })();
 }, 2);

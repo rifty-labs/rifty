@@ -21,7 +21,8 @@ reached, so the running command's as before (compat process.md "The page's work 
   `for (await using …;;)`;
 - a frame, another counter: an `import()` under way (`pending-imports.ts`), a server it opens during a
   command (`registrations`, `openProgramNet`'s `before`), its `http`/`fetch` requests to a server of the realm
-  (a proxy: the command waits, Stop replaces the Worker; both reviews of PR #2226 ran it), its children;
+  (a proxy: the command waits, Stop replaces the Worker; run in the review of PR #2226): the client sends after an `await` of rifty's own, without its
+  frame (`client-request.ts` `#dispatch`), so `askedHere` takes it for a program's; its children;
 - cut by a command's end: its servers at a path (`closePaths`, where a command used one), its outward
   requests during an `npm` command (`commandHttpEnd`); by the code, not run;
 - not checked: its `https` servers (`servePage` asks itself over TLS; a probe of B12 round 2), `WebSocket` clients.
