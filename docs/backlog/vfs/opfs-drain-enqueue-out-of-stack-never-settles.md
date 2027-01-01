@@ -112,6 +112,37 @@ at all.
 A second one, the whole scheduler rewritten so that near the end of the stack it starts nothing in the call, is the branch
 `t3/fix-e07-full-scheduler` (`2f72aa4edc`), not merged; whether it ever is, is the user's decision.
 
+### One line tried: the stop goes, and damage of the tree in memory that it hid comes out (PR #2313, closed)
+
+Branch `t3/e07-oneline-kept-aside` (`b1b9b12a6a`): in `settle`, `op.settleOp?.(…)`. The op without its executor ends, the next batch starts. Not merged: a
+session that goes on also saves what an earlier call near the end of the stack left broken in memory. On `main` the stop keeps that off the disk, by
+accident.
+
+`BASE=<main> TREE=<attempt> node --no-warnings --experimental-transform-types docs/backlog/vfs/reference/opfs-stack-end/stall-masks-damage.mjs 1 900`: random programs on
+the replica, cold code; output in `measured-2027-01-01-damage.txt`. Of 900 pairs 419 have such an op; the other 481 are the same on both. Control: the same
+program without the calls that made the op.
+
+| of the 419, worse on the disk of the attempt | programs | control |
+|---|---|---|
+| a file that `main` has saved is not there: seeds 102 and 350, both with `flush()` at 0 failures | 2 | `main` and the attempt the same, both lose it |
+| a path that a call removed, and returned, is still there; `main` has it not: 2 (648 and 782) with `flush()` at 0 failures, 10 named | 12 | the same on both; 11 keep it so, 1 (315) does not |
+
+Seed 102 (`… stall-masks-damage.mjs 102 1`; one side: `TREE=<checkout> node --predictable --no-warnings --experimental-transform-types … stall-masks-damage.mjs one 102`):
+
+1. `writeFileSync('/b/p2')`, 39 frames above the end, throws in `OpfsFsSync.add` between `index.set` and `attachChild`: `stat` has the file, `readdir('/b')` does not.
+2. The same write, 59 frames, throws in `enqueue` with the op queued: a batch saves `/b/p2`. The entry is there already, so nothing attaches it.
+3. With the stack free `renameSync('/c', '/b')` returns: `/b` lists nothing, so it passes for empty. On the disk its subtree is deleted.
+
+The attempt: `/b/p2` in memory, not on the disk, `flush()` says 0 failures; nine entries are on the disk. `main` had stopped before 3: `/b/p2` is on the disk,
+three entries in all, and `flush()` does not answer. Without the op both lose `/b/p2`. Seed 782: `rmSync('/b')` and `rmSync('/c')` return; `/b/f3` and `/c` stay on
+the disk of the attempt and come back when it is opened again.
+
+The numbers of the attempt itself: sessions whose `flush()` never answers again, of 720 random programs with sync calls only 96 → 0, of 720 with a `flush()`,
+`fence()` or the end of a `hold()` near the end too 150 → 26; two runs, the same. Its branch and the text of #2313 say 89 / 158 → 0 / 24–25, and call seed 2028 noise:
+taken by a stand that waited by its manual clock only, while the store tries a refused write again by the host's. Mended in `b1b9b12a6a`; take these.
+
+So: no change that only lets the drain go on, before the tree in memory is whole after a caught `RangeError`.
+
 ### Measures for the next attempt
 
 Each on both layouts and in all three states of the drain, before the first review:
@@ -120,6 +151,8 @@ Each on both layouts and in all three states of the drain, before the first revi
 2. On the way to that record no more frames than on `main`. `stands.mjs stuck-files`, `stuck-replica`: in no case more waits than on `main`.
 3. On the ordinary path no more calls of built-ins a program can replace than on `main`. `built-ins.mjs`: no line; `patched-then.mjs`: as `main`.
 4. No silent count above `main` in any case. `stands.mjs`, all three states; `rm-root.mjs`; `drain-stops.mjs`: no such op.
+5. Programs of more than one generator: `stall-masks-damage.mjs` beside `stands.mjs`. The property of #2313 ("nothing that `main` has saved is missing") held
+   in 1 440 programs of its own stand, and failed in 2 of 419 of another.
 
 ### Not measured
 
