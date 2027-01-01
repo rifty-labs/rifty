@@ -36,9 +36,12 @@ Left:
   `node_modules` and `copyFileSync` of the record to a non-record path give Node's tree, the record an
   ordinary file (`tests/browser-unit/workbench-copy-node-modules.spec.ts`). Into another `node_modules`:
   EPERM at the record, `fs.cp*` leaves `.bin` (4 links) copied before it, `cp -r` all but the record,
-  exit 1; Node 24.16.0 and GNU cp copy all (same spec, declared). A copy of the project directory is
-  such a copy: `fs.cpSync('.', '/tmp/p', { recursive: true })` ends at the record, `package.json` and
-  the packages not copied (Chromium, 2027-01-01);
+  exit 1; Node 24.16.0 and GNU cp copy all (same spec, declared). A copy of an
+  installed project's directory meets the same refusal, its `node_modules` going with it. Chromium,
+  2027-01-01, both hosts, main 9dfe8248 and E08 alike, into a new directory, a project without a
+  record and an installed one: `fs.cpSync`/`fs.cp`/`fs.promises.cp` EPERM copyfile, 10 of 314 entries
+  (no-COI: 8 of 26): what sorts before the record; no package, no `package.json`, no `src`. `cp -r`
+  exit 1, all but the record. Node 24.16.0 and GNU cp 9.4 copy all;
 - a removal resolved inside a contents scope (`git rm`) → EPERM;
 - the page's removal of it (HostCommit: a delete the page commits into the VFS) → EPERM. Only a
   program's removal is a revocation: its FIFO slot rewrites the record in place, then that same
