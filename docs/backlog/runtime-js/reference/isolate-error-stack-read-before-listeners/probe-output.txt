@@ -1,0 +1,54 @@
+DIFF exitMsg.mjs
+  node : out="" err="Error: updated" header=true code=1
+  rifty: out="" err="Error: initial" header=true code=1
+DIFF exitMsg.cjs
+  node : out="" err="Error: updated" header=true code=1
+  rifty: out="" err="Error: updated" header=false code=1
+DIFF exitMsg.e
+  node : out="" err="Error: initial" header=true code=1
+  rifty: out="" err="Error: updated" header=false code=1
+DIFF getter.mjs
+  node : out="handled\n" err="" header=false code=0
+  rifty: out="stack getter ran\nhandled\n" err="" header=false code=42
+SAME getter.cjs
+  node : out="handled\n" err="" header=false code=0
+  rifty: out="handled\n" err="" header=false code=0
+DIFF getter.e
+  node : out="stack getter ran\nhandled\n" err="" header=false code=42
+  rifty: out="handled\n" err="" header=false code=0
+DIFF prefixTop.mjs
+  node : out="Error: my-cli failed: initial\nError: my-cli failed: initial\n" err="" header=false code=3
+  rifty: out="Error: initial\nError: my-cli failed: initial\n" err="" header=false code=3
+SAME prefixTop.cjs
+  node : out="Error: my-cli failed: initial\nError: my-cli failed: initial\n" err="" header=false code=3
+  rifty: out="Error: my-cli failed: initial\nError: my-cli failed: initial\n" err="" header=false code=3
+DIFF prefixTop.e
+  node : out="[eval]:2\nError: my-cli failed: initial\n" err="" header=false code=3
+  rifty: out="Error: my-cli failed: initial\nError: my-cli failed: initial\n" err="" header=false code=3
+DIFF prefixFn.mjs
+  node : out="Error: my-cli failed: initial\nError: my-cli failed: initial\n" err="" header=false code=3
+  rifty: out="Error: initial\nError: my-cli failed: initial\n" err="" header=false code=3
+SAME prefixFn.cjs
+  node : out="Error: my-cli failed: initial\nError: my-cli failed: initial\n" err="" header=false code=3
+  rifty: out="Error: my-cli failed: initial\nError: my-cli failed: initial\n" err="" header=false code=3
+DIFF prefixFn.e
+  node : out="[eval]:2\nError: my-cli failed: initial\n" err="" header=false code=3
+  rifty: out="Error: my-cli failed: initial\nError: my-cli failed: initial\n" err="" header=false code=3
+DIFF prefixAwait.mjs
+  node : out="Error: my-cli failed: initial\nError: my-cli failed: initial\n" err="" header=false code=3
+  rifty: out="Error: initial\nError: my-cli failed: initial\n" err="" header=false code=3
+DIFF prefixAwait.cjs
+  node : out="Error: my-cli failed: initial\nError: my-cli failed: initial\n" err="" header=false code=3
+  rifty: out="Error: initial\nError: my-cli failed: initial\n" err="" header=false code=3
+DIFF prefixAwait.e
+  node : out="Error: my-cli failed: initial\nError: my-cli failed: initial\n" err="" header=false code=3
+  rifty: out="Error: initial\nError: my-cli failed: initial\n" err="" header=false code=3
+SAME control.mjs
+  node : out="" err="Error: plain" header=true code=1
+  rifty: out="" err="Error: plain" header=true code=1
+DIFF control.cjs
+  node : out="" err="Error: plain" header=true code=1
+  rifty: out="" err="Error: plain" header=false code=1
+SAME control.e
+  node : out="" err="Error: plain" header=true code=1
+  rifty: out="" err="Error: plain" header=true code=1
