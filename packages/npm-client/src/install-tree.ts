@@ -40,6 +40,8 @@ export interface InstallTree {
   readonly absent?: ReadonlySet<string>;
   /** Why the tree could not be made with them. */
   readonly unbound?: unknown;
+  /** Paths whose archive URL is the registry's: the lock had none. */
+  readonly filled: readonly string[];
   readonly twins: TwinEdges;
   /** Paths the lock has and rifty leaves out: `leaveOutReplaced`. */
   readonly leftOut: ReadonlySet<string>;
@@ -146,7 +148,7 @@ export async function resolveInstallTree(
   const wanted = new Map(
     [...bindings].filter(([, { name, version }]) => !absent.has(`${name}@${version}`)),
   );
-  if (wanted.size === 0) return { ...tree, bindings, absent };
+  if (wanted.size === 0) return { ...tree, filled, bindings, absent };
   try {
     const known = recordedBindings(tree.lockfile, wanted, there);
     const packages = known ?? withEdges(tree.lockfile.packages, wanted);
@@ -170,10 +172,10 @@ export async function resolveInstallTree(
     const pins = withEdges(locked, wanted);
     const { tree: whole } = await settled(npm, policy, next, pins, prior.frozen, filesOf);
     restoreOptional(whole.lockfile, tree.lockfile, wanted);
-    return { ...whole, saved: tree.lockfile, bindings, absent };
+    return { ...whole, saved: tree.lockfile, filled, bindings, absent };
   } catch (error) {
     // The project installs without them, as npm has it.
-    return { ...tree, bindings, absent, unbound: error };
+    return { ...tree, filled, bindings, absent, unbound: error };
   }
 }
 
@@ -183,7 +185,7 @@ type FilesOf = (
 ) => Promise<ReadonlyMap<string, Readonly<Record<string, Uint8Array>>>>;
 
 interface Settled {
-  readonly tree: InstallTree;
+  readonly tree: Omit<InstallTree, 'filled'>;
   readonly placed: readonly ArboristNode[];
   readonly files: Awaited<ReturnType<FilesOf>>;
   /** Paths npm itself installs nothing at. */

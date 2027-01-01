@@ -161,10 +161,12 @@ function allowed(pkg: InstallScriptPackage, policy: readonly Policy[]): boolean 
   return said.every((entry) => entry.allowed);
 }
 
-/** npm's getTrustedRegistryIdentity: what the archive URL says; else the name by the registry, no version. */
+/** npm's getTrustedRegistryIdentity: what the archive URL says; else the name by the registry, no version.
+ * A link has no archive: its own. */
 function identity(pkg: InstallScriptPackage): { name: string; version: string | null } {
   if (pkg.resolved === undefined) return pkg;
-  return archiveIdentity(pkg.resolved) ?? { name: pkg.name, version: null };
+  const said = archiveIdentity(pkg.resolved);
+  return said?.name ? said : { name: pkg.name, version: null };
 }
 
 /** npm 11.21.3's @npmcli/arborist/lib/version-from-tgz.js, asked with no name. */

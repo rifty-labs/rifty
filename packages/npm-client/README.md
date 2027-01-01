@@ -25,7 +25,7 @@ Packages with install scripts (`preinstall`, `install`, `postinstall`) need
 cwd and environment and renames a directory. `install()` calls it in npm's order
 and undoes the install when a required package's script fails
 (`InstallScriptError`). Its `denies(pkg)` refuses a package's scripts (npm's
-`allowScripts`); `pkg.resolved` is the lock's archive URL npm names a package by. Without a host, and without `ignoreScripts`, such a
+`allowScripts`); `pkg.resolved` is the lock's archive URL npm names a package by, empty where the lock had none. Without a host, and without `ignoreScripts`, such a
 package throws a named `NotImplementedError` (ADR-0649).
 
 `InstallOptions.registry` is optional. All install forms retain local lockfile,

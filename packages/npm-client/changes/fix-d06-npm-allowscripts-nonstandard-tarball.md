@@ -1,1 +1,1 @@
-- `InstallScriptPackage.resolved` (optional): the lock's archive URL of a package with install scripts, by whose name and version a host's `denies` names it as npm's `allowScripts` does. Absent for a bundled package, a link, or a lock without it.
+- `InstallScriptPackage.resolved` (optional): the lock's archive URL of a package with install scripts, by whose name and version a host's `denies` names it as npm's `allowScripts` does. Empty where the lock had none: npm then knows no version. Absent for a bundled package or a link.
