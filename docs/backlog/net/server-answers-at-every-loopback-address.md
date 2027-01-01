@@ -37,6 +37,11 @@ matched Node only by chance: the socket went outside and was refused there (in C
 is also `https.get({ host })` to those numbers and to `LOCALHOST` / `LocalHost`, which was a `NotImplementedError`
 before, and nodemailer to the numbers (14 cells, no-COI).
 
+Linux takes `127.255.255.255` for a broadcast address: Node gives `ENETUNREACH` whatever the server listens at, rifty
+connects, by the address itself and since C07 by its other spellings (`127.16777215`, `0x7fffffff`).
+Under a program's own `net.Socket.prototype.connect`, `'lookup'` and `'connectionAttempt'` say `127.0.0.1` for `127.2`
+and `0` too (Node: `127.0.0.2`, `0.0.0.0`).
+
 ## Question
 
 Is the bind address worth a wider cell, with `address()`, `EADDRINUSE` at one address of two, the

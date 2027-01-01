@@ -60,8 +60,9 @@ export function inetAton(host: string): string | undefined {
   return `${value >>> 24}.${(value >>> 16) & 255}.${(value >>> 8) & 255}.${value & 255}`;
 }
 
-// Before a program replaces it.
-const { URL } = globalThis;
+// Before a program replaces it. Not named `URL`: the isolate guest bundles this beside its own class of that name,
+// which the bundler would then rename, and a program reads the name.
+const PlatformURL = globalThis.URL;
 
 /**
  * What Node's `getaddrinfo` is asked for a host as a program wrote it: a name in ASCII (`ada::idna::to_ascii`, here
@@ -71,7 +72,7 @@ export function bareHost(hostname: string): string {
   let name = hostname;
   if (/[^\0-\x7f]/.test(name) && !/[\s%/\\?#@:[\]]/.test(name)) {
     try {
-      name = new URL(`http://${name}.x/`).hostname.slice(0, -2);
+      name = new PlatformURL(`http://${name}.x/`).hostname.slice(0, -2);
     } catch {}
   }
   return inetAton(name) ?? name;

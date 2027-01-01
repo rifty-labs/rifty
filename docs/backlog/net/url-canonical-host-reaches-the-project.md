@@ -19,9 +19,10 @@ http.get({ host: '%6Cocalhost', port }) // Node: getaddrinfo ENOTFOUND %6Cocalho
 
 Also `127.1.`, `0.0.0.0.`, `127%2E0.0.1`, and an upgrade request by the same options. `getaddrinfo` reads no
 number with a dot after it and decodes no `%`; the request's URL does both (`127.0.0.1`, `localhost`), and
-`routeClientRequest` asks the URL. Nothing goes outside: `net.connect` and `tls.connect` by such a host give
-Node's `ENOTFOUND` (C07, `socket-peer.ts` `nowhere`); `https.request` by options and `dns.lookup` refuse with
-`node:dns`'s `NotImplementedError`.
+`routeClientRequest` asks the URL. Nothing goes outside: `net.connect` by such a host gives Node's
+`ENOTFOUND` (C07, `socket-peer.ts` `nowhere`); `tls.connect`, `https.request` by options and `dns.lookup` refuse
+with `node:dns`'s `NotImplementedError`. So it is with a host a URL cuts (`127.0.0.1\t`, `localhost/`, `own@127.1`):
+`http.request` reaches the project, `https.request` refuses.
 
 ## Question
 
