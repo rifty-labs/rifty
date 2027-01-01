@@ -3,7 +3,6 @@
  * (`fixtures/xargs/linux.json`, `capture.mjs`), and what a recording cannot hold.
  */
 import { readFileSync } from 'node:fs';
-import { keepTimers } from '@riftydev/io/internal';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
 import { Shell, type ShellOptions } from '../src/index.ts';
@@ -121,51 +120,47 @@ it('255 starts nothing more and waits for what runs', async () => {
   expect(log.join(' ')).toBe('+a +b -b -a');
 });
 
-// Live: `{ echo a; sleep .3; echo b; echo c; } | xargs -P N -n1 sh -c …`, `a` exiting 255 at once: only
-// `a` starts, for -P 1, 2 and 0 — what ended it reaps right before it starts the next. Here `a` ends
-// while xargs yields to the event loop before `b`.
-it('255 that ended before the next starts stops it, in the yield too', async () => {
-  for (const procs of [1, 2, 0]) {
+// Live: `{ printf '%s\\n' 'sleep .3; exit 3' 'sleep .1; exit 255'; sleep .6; echo 'echo more'; } |
+// xargs -P3 -n1 -d '\\n' sh -c`, and so each row, whichever ends first: what has ended it reaps right before
+// it starts the next, by the order they started in.
+it('what ends while it yields to the event loop has ended before the next starts', async () => {
+  const killed = { code: null, signal: 'SIGKILL' } as const;
+  const said255 = 'xargs: job: exited with status 255; aborting\n';
+  const said9 = 'xargs: job: terminated by signal 9\n';
+  for (const [procs, ends, status, stderr] of [
+    [1, [255], 124, said255],
+    [2, [255], 124, said255],
+    [0, [255], 124, said255],
+    [3, [3, 255], 124, said255],
+    [0, [3, 255], 124, said255],
+    [3, [255, 3], 123, said255],
+    [3, [killed, 255], 124, said9 + said255],
+    [3, [255, killed], 125, said255 + said9],
+  ] as const) {
     const sh = shell();
-    const log: string[] = [];
-    let endA = (): void => {};
+    let running = 0;
+    let late = 0;
+    const resolves: (() => void)[] = [];
     sh.registerCommand('job', ([name]) => {
-      log.push(`+${name}`);
-      if (name !== 'a') return Promise.resolve(0);
+      if (name === 'more') {
+        if (running === 0) late++;
+        return Promise.resolve(0);
+      }
+      running++;
       return new Promise((resolve) => {
-        endA = () => {
-          log.push('-a');
-          resolve(255);
-        };
+        resolves.push(() => {
+          running--;
+          resolve(ends[Number(name)]!);
+        });
+        // The last to start ends first. Input and `more` take no turn of the event loop: these
+        // timers fire in the yield of xargs.
+        if (running === ends.length) for (const end of resolves.reverse()) setTimeout(end);
       });
     });
-    // The input is slow: longer than xargs holds the event loop (50 ms).
-    let clock = 0;
-    const chunks = ['a ', 'b c'];
-    const read = async () => {
-      if (chunks.length === 1) {
-        clock += 100;
-        setTimeout(endA);
-      }
-      return chunks.length > 0 ? enc.encode(chunks.shift()!) : null;
-    };
-    const { setTimeout: later, clearTimeout, setInterval, clearInterval } = globalThis;
-    keepTimers({
-      setTimeout: later,
-      clearTimeout,
-      setInterval,
-      clearInterval,
-      dateNow: () => clock,
-    });
-    const run = await sh
-      .run(`xargs -n1 -P ${procs} job`, { stdin: { read } })
-      .finally(() => keepTimers(undefined));
-    expect([procs, run.exitCode, run.stderr, log.join(' ')]).toEqual([
-      procs,
-      124,
-      'xargs: job: exited with status 255; aborting\n',
-      '+a -a',
-    ]);
+    const chunks = ends.map((_, i) => `${i} `);
+    const read = async () => enc.encode(chunks.shift() ?? 'more ');
+    const run = await sh.run(`xargs -n1 -P ${procs} job`, { stdin: { read } });
+    expect([procs, ends, run.exitCode, run.stderr, late]).toEqual([procs, ends, status, stderr, 0]);
   }
 });
 
