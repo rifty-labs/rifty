@@ -1,1 +1,1 @@
-- Test: the `AbortSignal.timeout` collection row requires zero timers left again, instead of fewer than 500. Its worker now collects with `gc({ type: 'major', execution: 'async' })`, which has no stack to take a stale word from. Partial leaks of 1 to 400 timers are red again.
+- Test: the `AbortSignal.timeout` collection row collects with `gc({ type: 'major', execution: 'async' })`, which has no stack to take a stale word from, and requires zero timers left. Called from script, `gc()` kept a few now and then.
