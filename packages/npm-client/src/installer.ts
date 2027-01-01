@@ -24,10 +24,11 @@ import {
   type InstallScriptPackage,
   leaveUnrun,
   linkedScripts,
+  optionalPaths,
   runInstallScripts,
   scriptedPackages,
 } from './install-scripts.ts';
-import { membersOf, placedPackages } from './install-tree.ts';
+import { membersOf } from './install-tree.ts';
 import {
   assertNoLinkBelow,
   lacking,
@@ -71,7 +72,6 @@ import {
   packageBinPath,
   preflightPackageInstallPaths,
 } from './linker.ts';
-import { isOwnPlace } from './lockfile-lookup.ts';
 import type { OverrideMap } from './overrides.ts';
 import { normalizePackageBin } from './package-bin.ts';
 import type { ResolvedProject } from './project-tree.ts';
@@ -110,8 +110,8 @@ export interface InstallOptions {
   ignoreScripts?: boolean;
   /** npm `--legacy-peer-deps`, `--strict-peer-deps`, `--force`. No resolver is asked: it knows none. */
   npmOptions?: NpmTreeOptions;
-  /** Runs the packages' install scripts; the caller runs the project's own. Absent: a package or
-   * a project with some is refused by name. */
+  /** Runs the packages' install scripts; the caller runs the project's own. Absent: a required package
+   * or a project with some is refused by name, an optional one left out (`onWarning`). */
   scripts?: InstallScriptHost;
   /**
    * `npm uninstall`: the names that left package.json, and `node_modules` with it unless another
@@ -449,8 +449,21 @@ export async function install(
     throw error;
   }
   throwIfAborted(opts.signal);
-  const { tree, packages, links } = resolved;
-  const linked = links.map(({ target }) => target);
+  const { tree } = resolved;
+  const { scripts } = opts;
+  const linkedScripted =
+    opts.ignoreScripts === true
+      ? []
+      : (await linkedScripts(opts.vfs, opts.cwd, resolved.links)).filter(
+          (pkg) => !scripts?.denies?.(pkg),
+        );
+  const linkedToRun = scripts ? linkedScripted : [];
+  const unrun = scripts
+    ? new Set<string>()
+    : await leaveUnrun(opts.vfs, opts.cwd, linkedScripted, resolved, opts.onWarning);
+  const packages = resolved.packages.filter(({ installPath }) => !unrun.has(installPath));
+  const links = resolved.links.filter(({ relativePath }) => !unrun.has(relativePath));
+  const linked = resolved.links.map(({ target }) => target);
   // Downloads end in any order.
   const fetched = [...cacheHits].sort(([a], [b]) => (a < b ? -1 : 1));
   const provenancePackages = fetched.map(([key, cacheHit]): InstallPackageProvenance => {
@@ -460,7 +473,9 @@ export async function install(
       transport: cacheHit ? (source === 'eddy' ? 'eddy' : 'cache') : 'registry',
     };
   });
-  const shadowPlan = planTrustedAppliedShadowSubstitutions(resolved.substitutions);
+  const shadowPlan = planTrustedAppliedShadowSubstitutions(
+    resolved.substitutions.filter((fact) => !unrun.has(fact.materialization.installPath)),
+  );
   for (const { trigger, acquisition } of shadowPlan.substitutions)
     if (acquisition.kind === 'registry')
       substitutions.redirect(
@@ -495,18 +510,6 @@ export async function install(
     lockfile,
     recorded,
   );
-  const { scripts } = opts;
-  const linkedScripted =
-    opts.ignoreScripts === true
-      ? []
-      : (await linkedScripts(opts.vfs, opts.cwd, links)).filter((pkg) => !scripts?.denies?.(pkg));
-  const linkedToRun = scripts ? linkedScripted : [];
-  const unrun = scripts
-    ? new Set<string>()
-    : leaveUnrun(linkedScripted, {
-        ...{ lockfile, onWarning: opts.onWarning },
-        optionalSet: (path) => optionalPaths(resolved, path),
-      });
   const paths = [
     ...preparedPackages.map(({ relativePath }) => relativePath),
     ...shadowPlan.substitutions.map(({ materialization }) => materialization.installPath),
@@ -594,7 +597,7 @@ export async function install(
     const own = finished.has(relativePath) ? { files: shim, modes: {} } : {};
     return [{ ...prepared, package: { ...pkg, files: { ...files, ...shim }, ...own } }];
   });
-  const removed = new Set<string>(unrun);
+  const removed = new Set<string>();
   let changes: TreeUndo | undefined;
   const checkpoint = () => throwIfAborted(opts.signal);
   const turn = takeTurns(opts.isAlone);
@@ -733,7 +736,7 @@ export async function install(
     );
   throwIfAborted(opts.signal);
   for (const { of, name, version, location } of resolved.bindings) {
-    if (removed.has(location)) continue; // with its package, whose script failed
+    if (removed.has(location) || unrun.has(location)) continue; // with its package
     substitutions.line(
       `npm: ${of} runs on its WebAssembly build ${name}@${version}, which it does not list`,
     );
@@ -764,18 +767,6 @@ export async function install(
   };
   recordShadowSubstitutionPlanForInstallResult(result, shadowPlan, resolved.ownPaths);
   return result;
-}
-
-/** What goes with an optional package whose script failed. */
-function optionalPaths({ tree, npm }: ResolvedProject, path: string): readonly string[] {
-  // One in a tarball is no place of its own: npm's tree has it all the same.
-  const node =
-    placedPackages(tree.root).find(({ location }) => location === path) ??
-    tree.root.inventory.get(path);
-  if (!node) return [path];
-  const gone = [...npm.dropOptional(node)].map(({ location }) => location);
-  // Not the directory a link that goes leads to.
-  return [...gone, ...tree.leaveOut()].filter(isOwnPlace);
 }
 
 function skippedOptionals(

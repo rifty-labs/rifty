@@ -5,12 +5,14 @@
  */
 import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
-import type { PlacedLink } from './install-packages.ts';
-import { BUNDLED_MANIFEST } from './installed-tree-cleanup.ts';
+import { type PlacedLink, optionalAskers } from './install-packages.ts';
+import { placedPackages } from './install-tree.ts';
+import { BUNDLED_MANIFEST, isLinkedTo } from './installed-tree-cleanup.ts';
 import { installScriptRefusal, leftOutForScript } from './installer-request.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import type { Lockfile, LockfileEntry, PreparedInstallPackage, ResolvedPackage } from './linker.ts';
 import { isOwnPlace } from './lockfile-lookup.ts';
+import type { ResolvedProject } from './project-tree.ts';
 
 const EVENTS = ['preinstall', 'install', 'postinstall'] as const;
 /** Of a directory a link leads to; npm runs them at every install, the commands linked after `prepare`. */
@@ -237,31 +239,38 @@ export async function runInstallScripts(
 const kindsOf = (marks: LockfileEntry) =>
   marks.extraneous ? { optional: true, dev: true, peer: true } : marks;
 
-/** Where nobody runs scripts: a required directory with one is refused; an optional one goes, as one
- * whose script failed. What goes. */
-export function leaveUnrun(
+/** Where nobody runs scripts: a required directory with one is refused, and one that is there, whose
+ * script npm runs again; another optional one goes, as one whose script failed. What goes. */
+export async function leaveUnrun(
+  vfs: Vfs,
+  cwd: string,
   linked: readonly ScriptedPackage[],
-  tree: {
-    readonly lockfile: Lockfile;
-    optionalSet(path: string): Iterable<string>;
-    readonly onWarning?: (line: string) => void;
-  },
-): ReadonlySet<string> {
-  const refused = linked.map((pkg) => {
-    const event = Object.keys(pkg.scripts)[0];
-    return { ...pkg, error: installScriptRefusal(pkg.name, event) };
-  });
-  const required = refused.find(
-    (pkg) => !kindsOf(tree.lockfile.packages[pkg.installPath]!).optional,
-  );
-  if (required) throw required.error;
-  const gone = new Set<string>();
-  for (const { name, owner, error } of refused) {
-    if (gone.has(owner)) continue;
-    for (const path of tree.optionalSet(owner)) gone.add(path);
-    const line = leftOutForScript(`optional ${name}`, error);
-    if (tree.onWarning) tree.onWarning(line);
-    else console.warn(line);
+  project: ResolvedProject,
+  onWarning: (line: string) => void = (line) => console.warn(line),
+): Promise<ReadonlySet<string>> {
+  const { root, lockfile } = project.tree;
+  const lines = new Set<string>();
+  for (const { name, owner, installPath, scripts } of linked) {
+    const error = installScriptRefusal(name, Object.keys(scripts)[0]);
+    const { optional } = kindsOf(lockfile.packages[installPath]!);
+    if (!optional || (await isLinkedTo(vfs, cwd, owner, installPath))) throw error;
+    const asked = optionalAskers(root.inventory.get(owner));
+    for (const subject of asked.size > 0 ? asked : [`optional ${name}`])
+      lines.add(leftOutForScript(subject, error));
   }
+  const gone = new Set(linked.flatMap(({ owner }) => optionalPaths(project, owner)));
+  for (const line of lines) onWarning(line);
   return gone;
+}
+
+/** What goes with an optional package whose script failed. */
+export function optionalPaths({ tree, npm }: ResolvedProject, path: string): readonly string[] {
+  // One in a tarball is no place of its own: npm's tree has it all the same.
+  const node =
+    placedPackages(tree.root).find(({ location }) => location === path) ??
+    tree.root.inventory.get(path);
+  if (!node) return [path];
+  const gone = [...npm.dropOptional(node)].map(({ location }) => location);
+  // Not the directory a link that goes leads to.
+  return [...gone, ...tree.leaveOut()].filter(isOwnPlace);
 }

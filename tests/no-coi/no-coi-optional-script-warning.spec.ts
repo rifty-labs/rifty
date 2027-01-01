@@ -34,11 +34,13 @@ const published = Object.entries(PACKAGES).map(([name, fields]) => {
   return { name, path, tarball, entry };
 });
 
-/** No-COI `toolchain.install` of `files` in /p; what the sandbox's stderr said and what is there. */
+/** No-COI `toolchain.install` of `files` in /p; what the sandbox's stderr said and what is there.
+ * `edited`: written once `npm install`, which runs scripts, has installed `files`. */
 async function installWithoutHost(
   page: Page,
   files: Record<string, string>,
   paths: readonly string[],
+  edited?: Record<string, string>,
 ) {
   const server = createServer((request, response) => {
     const path = decodeURIComponent(request.url ?? '/');
@@ -61,12 +63,13 @@ async function installWithoutHost(
   try {
     await page.goto('/no-coi-harness.html');
     return await page.evaluate(
-      async ({ workspace, files, paths }) => {
+      async ({ workspace, files, paths, edited }) => {
         const { createSandbox } = await import(`/@fs${workspace}/packages/rifty/src/index.ts`);
         const sandbox = (await createSandbox({
           requireCrossOriginIsolation: false,
           serviceWorkerUrl: '/sw.js',
           toolchain: {
+            ...(edited && { registryUrl: '/npm-registry' }),
             workerUrl: `/@fs${workspace}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
           },
         })) as ToolchainSandbox;
@@ -75,9 +78,19 @@ async function installWithoutHost(
           if (event.type === 'stderr') stderr.push(event.chunk ?? '');
         });
         try {
-          for (const [path, text] of Object.entries(files)) {
-            await sandbox.fs.mkdir(`/p/${path}`.replace(/\/[^/]+$/, ''), { recursive: true });
-            await sandbox.fs.writeFile(`/p/${path}`, text);
+          const write = async (all: Record<string, string>) => {
+            for (const [path, text] of Object.entries(all)) {
+              await sandbox.fs.mkdir(`/p/${path}`.replace(/\/[^/]+$/, ''), { recursive: true });
+              await sandbox.fs.writeFile(`/p/${path}`, text);
+            }
+          };
+          await write(files);
+          if (edited) {
+            const { exitCode } = await sandbox.project({ root: '/p' }).run('npm install')
+              .completion;
+            if (exitCode !== 0) throw new Error(`npm install: ${exitCode}`);
+            await write(edited);
+            stderr.length = 0;
           }
           const installed = await sandbox.toolchain
             .install({ cwd: '/p', registryUrl: '/npm-registry' })
@@ -96,7 +109,7 @@ async function installWithoutHost(
           sandbox.dispose();
         }
       },
-      { workspace: process.cwd().replaceAll('\\', '/'), files, paths },
+      { workspace: process.cwd().replaceAll('\\', '/'), files, paths, edited },
     );
   } finally {
     server.close();
@@ -155,4 +168,26 @@ test('an optional directory with a script of its own: left out, one line, the re
   expect(Object.keys(JSON.parse(seen.lock).packages)).toEqual(
     expect.arrayContaining(['d', 'node_modules/d', 'node_modules/plain']),
   );
+});
+
+test('an optional directory that is there already: the install is refused, and it stays', async ({
+  page,
+}) => {
+  const before = { name: 'app', version: '1.0.0', optionalDependencies: { d: 'file:d' } };
+  const own = { name: 'd', version: '1.0.0', scripts: { postinstall: 'echo ran > ran' } };
+  const files = { 'package.json': JSON.stringify(before), 'd/package.json': JSON.stringify(own) };
+  const edited = {
+    'package.json': JSON.stringify({ ...before, dependencies: { plain: '1.0.0' } }),
+  };
+  const paths = ['node_modules/d/package.json', 'd/ran', 'node_modules/plain/package.json'];
+  const seen = await installWithoutHost(page, files, paths, edited);
+  expect(seen.installed).toBe(
+    'Not implemented: npm-client.lifecycle.postinstall (d has an install script ("postinstall"); --ignore-scripts installs without running it)',
+  );
+  expect(seen.stderr).toEqual([]);
+  expect(seen.there).toEqual({
+    'node_modules/d/package.json': true,
+    'd/ran': true,
+    'node_modules/plain/package.json': false,
+  });
 });

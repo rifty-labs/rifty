@@ -252,6 +252,26 @@ export function warnLeftOut(
   for (const line of told) onWarning?.(line);
 }
 
+/** What was asked for as optional and goes when this link does; through a directory's link, which
+ * stays, what the directory needs. */
+export function optionalAskers(link: ArboristNode | undefined): ReadonlySet<string> {
+  const asked = new Set<string>();
+  const seen = new Set<ArboristNode>();
+  const follow = (node: ArboristNode, isBehindLink: boolean) => {
+    if (seen.has(node)) return;
+    seen.add(node);
+    for (const { name, type, from } of node.edgesIn) {
+      if (from.inert) continue;
+      if (type === 'optional')
+        asked.add(isBehindLink ? `what optional ${name} needs` : `optional ${name}`);
+      else if (type !== 'peerOptional') follow(from, isBehindLink);
+    }
+    for (const way of node.linksIn) follow(way, true);
+  };
+  if (link) follow(link, false);
+  return asked;
+}
+
 function refusal(node: ArboristNode, policy: PackagePolicy): unknown {
   if (node.isLink) return undefined;
   const { packageName: name, version } = node;
