@@ -286,7 +286,7 @@ export const DECLARED: readonly Row[] = [
   },
 ];
 
-/** The install, or the line before it, fails; as on main but where a row says so. */
+/** The install, or a command of the line beside it, fails; as on main but where a row says so. */
 export const FAILING: readonly Row[] = [
   { name: 'required', dependencies: { ...plain, ...one }, line: INSTALL },
   {

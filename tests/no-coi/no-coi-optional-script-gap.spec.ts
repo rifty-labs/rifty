@@ -70,6 +70,7 @@ test('no-COI: an optional package whose install script reaches a gap leaves as w
   expect
     .soft(rifty[passes.name]!.end, label(passes))
     .toMatchObject({ status: 'failed', exitCode: null, error: GAP });
+  expect.soft(rifty[passes.name]!.end.stderr, label(passes)).toBe('');
   expect.soft(digest(rifty[passes.name]!.files), label(passes)).toEqual(
     digest({
       ...Object.fromEntries(
@@ -127,6 +128,12 @@ test('no-COI: an optional package whose install script reaches a gap leaves as w
       .toMatchObject({ status: 'failed', exitCode: null, error: GAP });
     expect.soft(digest(rifty[row.name]!.files), label(row)).toEqual(digest(npm[row.name]!.files));
   }
+  // npm's report of the required package has the gap's own.
+  const { stderr } = rifty[FAILING[0]!.name]!.end;
+  expect.soft(stderr, label(FAILING[0]!)).toContain('npm error command failed');
+  expect
+    .soft(stderr, label(FAILING[0]!))
+    .toContain('npm error NotImplementedError: Not implemented: worker_threads.Worker');
   // `npm rebuild` is refused by name, as on main (npm runs the scripts).
   const rebuild = FAILING[2]!;
   expect
