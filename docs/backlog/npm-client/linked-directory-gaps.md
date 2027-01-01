@@ -30,6 +30,7 @@ Found in the reviews of PR #2020, against npm 11.21.3 on Node v24.16.0. None los
 | Two packages in its `node_modules` have the same command, and it is gone (measured 2026-12-31; the project's own `node_modules` too) | both are put there anew, the scripts of both run | only the one the launcher runs |
 | A linked directory inside another one | its packages are in the lock, not on disk | on disk too |
 | It is optional and its script fails (PR #2279, 2027-01-01; `tests/no-coi/no-coi-optional-script-gap.spec.ts`, `a linked directory`) | the link goes, `node_modules/.package-lock.json` keeps the directory's entry | the link goes, the entry too |
+| It is optional and a package it needs fails in its script, by a gap or by `exit 1` (PR #2279, 2027-01-01; the same spec, `a linked directory that needs`) | exit 0, the link stays, the files of the directory are deleted, the user's own too | they stay |
 | Its scripts are not reviewed (`allowScripts`) | `npm warn` names them | no word |
 
 Beside it, not of links: npm unpacks a tarball's `.gitignore` as `.npmignore` where the package has none.

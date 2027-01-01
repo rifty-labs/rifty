@@ -17,7 +17,8 @@ import {
 /**
  * No COI, a package's install script reaches a declared gap. npm 11.21.3 beside: an optional package
  * goes and the install completes; the command then ends with the structured gap, as any gap does
- * (compat process.md). What the project holds after it is npm's, every file and link, byte by byte.
+ * (compat process.md). What the project holds after it is npm's: every file by its text, a command of
+ * `.bin` by what it leads to, another link by being there; empty directories are not seen.
  */
 import { expect, test } from './fixtures/test.ts';
 
@@ -208,6 +209,7 @@ test('no-COI: in an install a program starts a gap is that script’s failure al
   const { npm, rifty } = await besideNpm(page, Object.values(STARTED), { serviceWorker: true });
   const label = (row: Row) =>
     `${row.name}\n${JSON.stringify({ npm: npm[row.name], rifty: rifty[row.name] }, null, 2)}`;
+  const quiet = { status: 'exited', exitCode: 0, stderr: '' };
   for (const [row, code] of [
     [STARTED.passes, 0],
     [STARTED.later, 0],
@@ -225,6 +227,14 @@ test('no-COI: in an install a program starts a gap is that script’s failure al
   expect.soft(rifty[STARTED.byRun.name]!.files.on, label(STARTED.byRun)).toBe('on\n');
   for (const row of [STARTED.later, STARTED.byRun, STARTED.required])
     expect.soft(digest(rifty[row.name]!.files), label(row)).toEqual(digest(npm[row.name]!.files));
+  // The shell runs this install; the gap is two programs down.
+  const { inChild } = STARTED;
+  const child = 'node_modules/gap-in-child/package.json';
+  expect.soft(npm[inChild.name]!.files[child], label(inChild)).toBeDefined();
+  expect.soft(rifty[inChild.name]!.files[child], label(inChild)).toBeUndefined();
+  expect.soft(rifty[inChild.name]!.end, label(inChild)).toMatchObject(quiet);
+  expect.soft(rifty[inChild.name]!.end.error, label(inChild)).toBeUndefined();
+  expect.soft(rifty[inChild.name]!.files.on, label(inChild)).toBe('on\n');
   // Without a word: npm keeps the package.
   const { passes } = STARTED;
   const gone = 'node_modules/gap-node-passes/package.json';
@@ -326,6 +336,31 @@ test('no-COI: what else differs from npm after an optional package’s gap, and 
     expect.soft(kept, label(row)).toBeDefined();
     expect.soft(JSON.parse(ours!).packages, label(row)).toEqual(left);
   }
+
+  // npm deletes the directory's files, the user's own too; here they stay.
+  const { directoryNeeds } = KNOWN;
+  expect.soft(rifty[directoryNeeds.name]!.end, label(directoryNeeds)).toMatchObject(failed);
+  const { 'libs/local/package.json': manifest, 'libs/local/mine.js': mine } =
+    rifty[directoryNeeds.name]!.files;
+  expect.soft([manifest, mine].includes(undefined as never), label(directoryNeeds)).toBe(false);
+  expect
+    .soft(npm[directoryNeeds.name]!.files['libs/local/mine.js'], label(directoryNeeds))
+    .toBeUndefined();
+
+  // The next command: the gap's script runs again; what the refusal dropped comes back with its end.
+  const { nextAdds, nextSame, nextWayOut } = KNOWN;
+  expect.soft(rifty[nextAdds.name]!.end, label(nextAdds)).toMatchObject(failed);
+  expect
+    .soft(rifty[nextAdds.name]!.files['node_modules/blank/package.json'], label(nextAdds))
+    .toBeDefined();
+  const thenOk = 'node_modules/then-ok/package.json';
+  expect.soft(rifty[nextSame.name]!.end, label(nextSame)).toMatchObject({ ...failed, stderr: '' });
+  expect.soft(npm[nextSame.name]!.files[thenOk], label(nextSame)).toBeDefined();
+  expect.soft(rifty[nextSame.name]!.files[thenOk], label(nextSame)).toBeUndefined();
+  expect.soft(rifty[nextWayOut.name]!.end, label(nextWayOut)).toMatchObject(passed);
+  expect
+    .soft(digest(rifty[nextWayOut.name]!.files), label(nextWayOut))
+    .toEqual(digest(npm[nextWayOut.name]!.files));
 
   // Stop in a package's script undoes the install either way; after a gap the command's end is the gap.
   for (const [row, end] of [

@@ -137,6 +137,15 @@ export const PACKAGES: Packages = {
     files: {},
   },
   'gap-forgiven@1.0.0': gap({ install: 'node gap.js || true' }),
+  // Its program starts the one with the gap.
+  'gap-in-child@1.0.0': {
+    fields: { scripts: { install: 'node parent.js' } },
+    files: {
+      'parent.js':
+        "require('node:child_process').spawn(process.execPath, ['gap.js'], { stdio: 'inherit' }).on('close', (code) => { process.exitCode = code; });\n",
+      'gap.js': GAP_NODE_PASSES,
+    },
+  },
   'nest-refused@1.0.0': {
     fields: { scripts: { postinstall: `${nestedInstall('scripted')}; echo on > "$INIT_CWD/on"` } },
     files: {},
@@ -188,6 +197,8 @@ export interface Row {
   readonly line: string;
   /** npm's lock, made first with `--package-lock-only`, is written to both. */
   readonly lock?: true;
+  /** A command of its own before `line`. */
+  readonly before?: string;
   /** More files of the project. */
   readonly files?: Readonly<Record<string, string>>;
   /** rifty: Stop once this file is there. */
@@ -498,6 +509,12 @@ export const STARTED = {
     },
     line: 'node run.js',
   },
+  inChild: {
+    name: 'started by a program: the program with the gap, by the script’s own',
+    dependencies: plain,
+    optionalDependencies: { 'gap-in-child': '1.0.0' },
+    line: `${INSTALL} && echo on > on`,
+  },
   required: {
     name: 'started by a program: required',
     dependencies: { ...plain, ...one },
@@ -577,6 +594,37 @@ export const KNOWN = {
     dependencies: plain,
     optionalDependencies: { ...one, 'nest-refused': '1.0.0' },
     line: INSTALL,
+  },
+  directoryNeeds: {
+    name: 'a linked directory that needs a package with the gap',
+    dependencies: plain,
+    optionalDependencies: { local: 'file:libs/local' },
+    files: {
+      'libs/local/package.json': `${JSON.stringify({ name: 'local', version: '1.0.0', dependencies: one })}\n`,
+      'libs/local/mine.js': 'module.exports = 1;\n',
+    },
+    line: INSTALL,
+  },
+  nextAdds: {
+    name: 'the next command: npm install <package>',
+    dependencies: plain,
+    optionalDependencies: { 'gap-node-passes': '1.0.0' },
+    before: INSTALL,
+    line: `${INSTALL} blank`,
+  },
+  nextSame: {
+    name: 'the next command: what the refusal dropped',
+    dependencies: plain,
+    optionalDependencies: { ...one, 'then-ok': '1.0.0' },
+    before: INSTALL,
+    line: INSTALL,
+  },
+  nextWayOut: {
+    name: 'the next command: npm uninstall of the gap',
+    dependencies: plain,
+    optionalDependencies: { ...one, 'then-ok': '1.0.0' },
+    before: INSTALL,
+    line: 'npm uninstall gap-install --no-audit --no-fund',
   },
   forgivenRequired: {
     name: 'a required script that forgives the gap',
@@ -746,6 +794,7 @@ export async function besideNpm(
         if (code !== 0) throw new Error(output);
         locks[row.name] = await readFile(join(cwd, 'package-lock.json'), 'utf8');
       }
+      if (row.before) await sh(cwd, row.before);
       const { code, output } = await sh(cwd, row.line);
       npm[row.name] = { code, output, files: await treeOf(cwd) };
     }
@@ -774,7 +823,7 @@ export async function besideNpm(
         })) as ToolchainSandbox;
         const out: Record<string, unknown> = {};
         try {
-          for (const [index, { name, files, line, stopAt }] of rows.entries()) {
+          for (const [index, { name, files, line, before, stopAt }] of rows.entries()) {
             const project = sandbox.project({ root: `/row${index}` });
             for (const [path, text] of Object.entries({
               ...files,
@@ -784,6 +833,7 @@ export async function besideNpm(
               if (parent) await project.fs.mkdir(parent, { recursive: true });
               await project.fs.writeFile(path, text);
             }
+            if (before) await project.run(before).completion;
             const run = project.run(line);
             let isOver = false;
             let stopped = false;
@@ -827,6 +877,7 @@ export async function besideNpm(
         rows: rows.map((row) => ({
           name: row.name,
           line: row.line,
+          before: row.before,
           files: projectFiles(row),
           stopAt: row.stopAt,
         })),
