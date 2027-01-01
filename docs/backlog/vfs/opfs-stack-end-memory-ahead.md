@@ -19,7 +19,7 @@ rewritten scheduler (near the end of the stack the drain starts nothing in the c
 
 Counts: Node v24.16.0, the realm's own clock, one call at each of 61 heights × 17 one-slot steps (1 037 trials) above the
 end of the stack, a fresh mount each; `main` → with the accounting. Over 32 cases (calls, both layouts, first calls of a process and after
-200): silent losses 1 966 → 261 positions, after the offer 0 of them; before the offer 249 → 261 (a second sweep).
+200): silent losses 1 971 → 258 positions, after the offer 0 of them; before the offer 249 → 259 (a second sweep).
 
 1. **A throw before the offer is not counted.** Every mutation of `OpfsFsSync` changes memory first (`content`,
    `index`, `times`, `attachChild`/`detachChild`), then offers the op. Unreported, first calls of a process: replica
@@ -36,6 +36,16 @@ end of the stack, a fresh mount each; `main` → with the accounting. Over 32 ca
    not fit, `gatherTimer` keeps the dead one, and the changes before its time wait for a barrier or a
    later change once due (both; seen with `/a` written, then
    `/b` at the end of the stack).
+
+   **The disk stuck, what holds it past its report bound** (per-file: all sixteen lanes; replica: the batch in flight).
+   A blocked op's failure is recorded first, its waiter hears after, as on `main`; where the record does not fit, the call throws and
+   `flush()` waits until the disk answers, then 0 wait (per-file `main` 487). Waiting while it is stuck, first calls and after 200:
+   per-file 677 → 137 of 14 518, no case of 14 more than `main`; replica 233 → 551 of 20 740: in the layout of the Workbench, with the disk
+   stuck, more calls throw at the end of the stack than on `main` in 15 cases of 20. Replica by the calls run before, 1 / 100 / 200 / 400:
+   `main` 212 / 51 / 21 / 21, now 290 / 259 / 261 / 252 of 10 370 each. In exchange, silent once the disk answered: per-file 730 → 68, replica
+   1 140 → 111, all of them before the offer. Where: at the entry of `PersistLedger.#record` (298) and in its `instanceof` check
+   (104), from `reportBlocked`. For whoever goes on: no more frames on the way to the record of a failure than on `main` (4). The
+   largest cases are rows: `opfs-stack-end-stuck-disk-declared.test.ts`; there, in vitest's build, the replica has fewer than `main`.
 3. **A rejection nobody handles**, when the executor of a promise the drain makes did not fit: the op is not stored, its
    loss is reported, and the promise gets a handler where it was made. In Chromium, per-file, none is left (`main` 3–4
    per sweep, without that handler 8–11); they go to the host page's console, a program in a plain sandbox does not
@@ -54,7 +64,9 @@ end of the stack, a fresh mount each; `main` → with the accounting. Over 32 ca
    wait for the commit: a second owner that mounts then can lose what it wrote. On `main` that op is lost silently.
 
 Any line of `enqueue` may be the one that does not fit; positions of 2 too rare to judge, and the one where `flush()` answers
-before the disk does, are counted in `packages/vfs/src/opfs-stack-end-barrier.fault.test.ts` (0 seen).
+before the disk does, are counted in `packages/vfs/src/opfs-stack-end-barrier.fault.test.ts`.
+Its first row does not tell a recorded failure from a silent answer: the one count seen in 200 runs was an I/O call that did not fit, recorded in
+`OpfsFsSync`.
 To see 2 and 3: `packages/vfs/src/opfs-stack-end.fault.test.ts` prints both counts per row; the row of the `files` layout
 in `tests/browser-unit/opfs-stack-end.spec.ts` prints `stopped` and `left`.
 
