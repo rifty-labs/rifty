@@ -3,7 +3,7 @@ area: npm-client
 status: draft
 title: "A program that moves the entries of `node_modules` gets them all, as over npm's tree"
 created: 2026-12-24
-why: rifty keeps its install record in `node_modules/.rifty-install-stamp.json`; a program sees it, and gets EPERM when it renames or copies it
+why: rifty keeps its install record in `node_modules/.rifty-install-stamp.json`; a program sees it, and gets EPERM when it renames it or copies anything onto its place
 user_story: As a developer whose install moves every entry of a `node_modules` it made (`napi-postinstall`), I want them all moved as on Node, but today the record stays behind with EPERM and the tool prints "Failed to move"
 sources:
   - docs/adr/distribution/0650-rifty-npm-first-the-original-npm-answers-the-rest.md
@@ -20,8 +20,8 @@ code:
 
 `npm install unrs-resolver@1.13.0`: its `napi-postinstall` starts `npm install --prefix <temporary
 directory>` and moves every entry of the `node_modules` made there. npm leaves
-`node_modules/.package-lock.json`; rifty leaves its record. `rename` and `copyFile` of it throw EPERM
-(the guard keeps a program from writing a record), the tool prints "Failed to move" and goes on: the
+`node_modules/.package-lock.json`; rifty leaves its record. `rename` of it throws EPERM, as `copyFile` of it did
+until 2027-01-01 (the guard keeps a program from writing a record), the tool prints "Failed to move" and goes on: the
 binding is in place, `require('unrs-resolver')` works.
 
 Removal is done (PR 1870, ADR-0261 correction 2026-12-28): `unlink`/`rm` of the record, or of a tree
@@ -31,7 +31,18 @@ rifty's tree leaves Node's tree and output, no record (`tests/{browser-unit,no-c
 Left:
 
 - the record is seen (`readdir` of `node_modules`);
-- rename or copy *from* it → EPERM (transfer, ADR-0261), so moving every entry leaves it behind;
+- rename *from* it → EPERM (transfer, ADR-0261), so moving every entry leaves it behind. Copy from it is
+  done (E08, ADR-0261 correction 2027-01-01): `fs.cpSync`/`fs.cp`/`fs.promises.cp`/`cp -r` of
+  `node_modules` and `copyFileSync` of the record to a non-record path give Node's tree, the record an
+  ordinary file (`tests/browser-unit/workbench-copy-node-modules.spec.ts`). To any place named
+  `node_modules` (`cp -r node_modules backup/` too):
+  EPERM at the record, `fs.cp*` leaves `.bin` (4 links) copied before it, `cp -r` all but the record,
+  exit 1; Node 24.16.0 and GNU cp copy all (same spec, declared). A copy of an
+  installed project's directory, into a new directory or another project, meets the same refusal, its
+  `node_modules` going with it: `fs.cp*` EPERM with what sorts before the record copied (no package, no
+  `package.json`, no `src`), `cp -r` exit 1 with all but the record; main and E08 alike in all 24 cells
+  (two hosts, three targets, four ways), Node 24.16.0 and GNU cp 9.4 copy all. Counts as printed:
+  `reference/project-copy-stops-at-record/output.txt`, by `probe.spec.ts` beside it;
 - a removal resolved inside a contents scope (`git rm`) → EPERM;
 - the page's removal of it (HostCommit: a delete the page commits into the VFS) → EPERM. Only a
   program's removal is a revocation: its FIFO slot rewrites the record in place, then that same
@@ -40,7 +51,7 @@ Left:
 A project without packages gets a `node_modules` with the record and `.package-lock.json`; npm 11.21.3
 makes none.
 
-Closed (2026-12-28, PR 1866): `chmod` of the record. Write, rename, copy and utimes stay EPERM.
+Closed (2026-12-28, PR 1866): `chmod` of the record. Write, rename, a copy onto it and utimes stay EPERM.
 
 ### Hosts differ: a pending record removed mid-install
 

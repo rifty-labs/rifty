@@ -280,16 +280,23 @@ test('public fs and guest copy cannot manufacture reserved installation authorit
   await seed(page);
   await invoke(page, 'install', [root]);
   const text = await invoke<string>(page, 'read', [stamp]);
+  const copied = `${root}/copied-claim.json`;
   const before = await durableTree(page);
   await expect(invoke(page, 'write', [stamp, text])).rejects.toThrow(/reserved|EPERM|claim/i);
   expect(
     await invoke(page, 'evaluate', [
       `
-    try { require('node:fs').copyFileSync(${JSON.stringify(stamp)}, ${JSON.stringify(`${root}/copied-claim.json`)}); console.log('unexpected-success'); }
+    try { require('node:fs').copyFileSync(${JSON.stringify(stamp)}, ${JSON.stringify(copied)}); console.log('copied'); }
     catch (error) { console.log('claim-rejected:' + error.code); }
   `,
     ]),
-  ).toContain('claim-rejected:');
+  ).toContain('copied');
+  expect(await invoke(page, 'read', [copied])).toBe(text);
+  const copyBack = `
+    try { require('node:fs').copyFileSync(${JSON.stringify(copied)}, ${JSON.stringify(stamp)}); console.log('unexpected-success'); }
+    catch (error) { console.log('claim-rejected:' + error.code); }
+  `;
+  expect(await invoke(page, 'evaluate', [copyBack])).toContain('claim-rejected:EPERM');
   expect(
     await invoke(page, 'evaluate', [
       `
@@ -300,6 +307,9 @@ test('public fs and guest copy cannot manufacture reserved installation authorit
   `,
     ]),
   ).toContain('moved');
+  // The copy vouches for nothing: with the claim gone it cannot take its place either.
+  expect(await invoke(page, 'evaluate', [copyBack])).toContain('claim-rejected:EPERM');
+  await invoke(page, 'evaluate', [`require('node:fs').rmSync(${JSON.stringify(copied)});`]);
   // The tree moves as in Node and loses its claim: moved back, it is not trusted.
   expect(await durableTree(page)).toEqual(before.filter(({ path }) => path !== stamp));
   await invoke(page, 'dispose');
