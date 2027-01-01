@@ -18,7 +18,7 @@ function shellExit(exit: ChildCommandExit): ProcessExit {
   return exit as ProcessExit;
 }
 
-function stdioOf(ctx: CommandContext): ChildCommandStdio {
+function stdioOf(ctx: CommandContext, pid: number | undefined): ChildCommandStdio {
   return {
     cwd: ctx.cwd,
     env: ctx.env,
@@ -27,7 +27,8 @@ function stdioOf(ctx: CommandContext): ChildCommandStdio {
     stderr: ctx.stderr,
     ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
     ...(ctx.foreground === undefined ? {} : { foreground: ctx.foreground }),
-    ...(ctx.replaces ? { replaces: true } : {}),
+    // Not of a nested `bash -c`, a process beside this one.
+    ...(ctx.replaces && ctx.process?.pid === pid ? { replaces: true } : {}),
     ...(ctx.isTTY && ctx.terminal ? { terminal: ctx.terminal } : {}),
     stderrIsTTY: ctx.stderrIsTTY === true,
     outputs: ctx.outputs,
@@ -47,5 +48,5 @@ export async function start(
   const node = found.kind === 'node' ? found.argv : /(?:^|\/)node$/u.test(name) ? argv : undefined;
   if (ctx.replaces === 'process' && (found.kind === 'sh' || (node && becomes?.(node))))
     throw new Replaced(found, node ?? argv, { cwd: ctx.cwd, env: ctx.env });
-  return shellExit(await io.spawn(name, argv, found, stdioOf(ctx)));
+  return shellExit(await io.spawn(name, argv, found, stdioOf(ctx, io.pid)));
 }

@@ -31,5 +31,5 @@ Found by the review of PR #1492 (2026-12-26) against Node 24.16.0 and dash 0.5.1
 First row: `Fd.own` (shell `fds.ts`) knows which outputs of `sh` a program holds; `ChildProcess` counts every pipe
 as held (`orphans`). `streams.expose` is the parent's view and does not answer it.
 
-The `exec` row: `ProcessManager.replaced` is known to the realm that runs `sh` only. The root ledger, which answers `ps`,
-has to learn it (a frame as `process.caught-signals`) and list the program under the pid of its `sh`.
+The `exec` row: the root ledger, which answers `ps`, knows the replacement (`ProcessRecord.replacedBy`, by `process.replaced`);
+`ps` has to read it and list the program under the pid of its `sh`.

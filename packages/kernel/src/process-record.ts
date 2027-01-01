@@ -70,6 +70,8 @@ export interface ProcessRecord {
   dieAlone?(signal: SignalName): void;
   /** The program `exec` gave this one's place to: what is sent here is its (`SignalDelivery.one`). */
   replacedBy?: number;
+  /** It is a `timeout`, which stays beside that program: a signal to the group it does not catch is its own end. */
+  stays?: boolean;
   /** Blocked on a child, it has output of that to pass on: `SignalDelivery.relayedBy`. */
   relays?: boolean;
   /** Stops its program, wherever it runs. */

@@ -30,7 +30,6 @@ import {
   PROCESS_SETTLE_RPC,
   PROCESS_SIGNAL_RPC,
   PROCESS_SNAPSHOT_RPC,
-  callRequiredUpstream,
   childRefused,
   decodeCaughtSignals,
   decodeProcessListening,
@@ -598,18 +597,19 @@ export class ProcessManager {
     }
   }
 
-  /** `exec` in `pid`, a program this realm runs: its child `program` stands for it from here on. */
-  replaced(pid: number, program: number): void {
+  /** `exec` in `pid`, which this realm runs or is: its child `program` stands for it; `stays`: see {@link ProcessRecord}. */
+  replaced(pid: number, program: number, stays = false): void {
     const record = this.table.get(pid);
-    if (record === undefined) return;
-    record.replacedBy = program;
-    // The root ledger gives out a group's signal.
-    if (record.upstreamAuthority) callRequiredUpstream(PROCESS_REPLACED_RPC, { pid, program });
+    if (record) Object.assign(record, { replacedBy: program, stays });
+    // The root ledger gives out a group's signal. A `sh` file's Worker is in no table of its own.
+    if (record?.upstreamAuthority ?? isRealmProcess(pid))
+      readKernelSyncApi()?.call(PROCESS_REPLACED_RPC, { pid, program, stays });
   }
 
-  [REMOTE_REPLACED](pid: number, program: number, by: SyncRpcCallerContext): void {
+  [REMOTE_REPLACED](pid: number, word: Partial<ProcessRecord>, by: SyncRpcCallerContext): void {
     const record = this.table.get(pid);
-    if (record?.remoteOwnerRoute === by) record.replacedBy = program;
+    if (record?.remoteOwnerRoute === by || this.physicalRoutes.get(by) === record)
+      Object.assign(record ?? {}, word);
   }
 
   /** The root ledger of a stored project: pids do not repeat those of its earlier sessions. */
@@ -1144,13 +1144,11 @@ export function installProcessFederation(manager: ProcessManager): void {
     return null;
   });
   handlers.register(PROCESS_REPLACED_RPC, (payload, context) => {
-    const { pid, program } = rpcRecord(payload, ['pid', 'program'], PROCESS_REPLACED_RPC);
+    const word = rpcRecord(payload, ['pid', 'program', 'stays'], PROCESS_REPLACED_RPC);
+    const pid = positivePid(word.pid, 'process.replaced pid');
+    const replacedBy = positivePid(word.program, 'process.replaced program');
     const { route } = rpcOwner(context, PROCESS_REPLACED_RPC);
-    manager[REMOTE_REPLACED](
-      positivePid(pid, 'process.replaced pid'),
-      positivePid(program, 'process.replaced program'),
-      route,
-    );
+    manager[REMOTE_REPLACED](pid, { replacedBy, stays: word.stays === true }, route);
     return null;
   });
 }

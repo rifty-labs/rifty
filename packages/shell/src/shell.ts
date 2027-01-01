@@ -629,8 +629,8 @@ export class Shell {
     const isTTY = stdout?.tty === true;
     const terminal = isTTY ? options.terminal : undefined;
     const { foreground } = options;
-    // The shell itself, not a subshell, a stage or a job of it.
-    const becomes = exec && !state.inner && !state.alone;
+    // The shell itself, not a subshell, a stage or a job of it, nor a function one of them calls.
+    const becomes = exec && !state.inner && !state.alone && state.top === state;
     let closed = false;
     let lent = false;
     const output = untilClosed(() => closed && !lent);

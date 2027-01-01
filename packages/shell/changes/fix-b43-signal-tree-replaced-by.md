@@ -1,0 +1,1 @@
+- `exec` in a function that runs as a pipeline's stage, and in a nested `bash -c`, no longer stands for the `sh` above it: a signal to that `sh` ends it, as in Node, and is not its program's.

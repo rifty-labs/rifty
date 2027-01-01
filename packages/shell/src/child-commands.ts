@@ -114,7 +114,7 @@ async function runSh(
     assertPortablePaths: admission?.assertPortablePaths,
     // A background job would outlive this sh; the kernel ends sh's tree with it.
     allowBackground: false,
-    ...(processes ? { processes: { ...ownProcesses(), ...processes } } : {}),
+    processes: { ...ownProcesses(io.pid), ...processes },
     // A program is not looked up again, nor read as sh reads its builtins (dash's `echo`).
     ...(command
       ? { program: true }

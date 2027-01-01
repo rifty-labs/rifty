@@ -1,0 +1,1 @@
+- A `timeout` in the place of a `sh` still ends by a signal to the group it does not catch (`SIGUSR1`, `SIGUSR2`), as GNU's; by those it catches it ends as its program does.

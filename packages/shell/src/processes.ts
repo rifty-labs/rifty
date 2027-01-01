@@ -43,8 +43,8 @@ export interface CommandProcess {
   readonly replace: boolean;
 }
 
-/** A shell with no host's table: its jobs are all the processes there are. */
-export function ownProcesses(): ShellProcesses {
+/** A shell with no host's table: its jobs are all the processes there are; `self`: its own pid, none of theirs. */
+export function ownProcesses(self?: number): ShellProcesses {
   const running = new Map<
     number,
     {
@@ -55,15 +55,16 @@ export function ownProcesses(): ShellProcesses {
     }
   >();
   let last = 1;
+  const next = (): number => (++last === self ? ++last : last);
   let root: number | undefined;
   const rootPid = () => {
-    root ??= ++last;
+    root ??= next();
     return root;
   };
   return {
     rootPid,
     start(command, parent, end) {
-      const pid = ++last;
+      const pid = next();
       const job = { command, parent, end, int: undefined as (() => void) | undefined };
       running.set(pid, job);
       return {

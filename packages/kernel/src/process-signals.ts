@@ -85,8 +85,11 @@ export class SignalDelivery {
     // Its physical owner decides: a no-COI child's is past reach of a hard end from here.
     if (record.remoteOwnerPid !== undefined && !record.hosted)
       return record.catchSignal?.(signal) === true;
-    if (record.replacedBy !== undefined)
-      return this.#table.send(record.replacedBy, signal) === 'ok';
+    if (record.replacedBy !== undefined) {
+      if (this.#table.send(record.replacedBy, signal) === 'ok') return true;
+      // Its program is gone. A `sh` file's Worker then ends itself by the signal that one died of.
+      if (record.physicalRoute === undefined) return false;
+    }
     if (deliver(record, signal) || IGNORED.has(signal)) return true;
     if (record.dieAlone && this.#descendants(record).length > 1) this.#alone(record, signal);
     else this.#table.end(record, signal);
@@ -114,12 +117,12 @@ export class SignalDelivery {
    * The terminal's signal: `root` and its descendants each get it. Ending a process ends its
    * descendants, so one with no listener waits for those that have one, as npm and sh wait for
    * their child. SIGQUIT waits for none: it is the key for what no longer answers. One that `exec`
-   * replaced is its program, below it, and ends as that does.
+   * replaced is its program, below it, and ends as that does; so does a `timeout` by what it catches.
    */
   tree(root: ProcessRecord, signal: SignalName): boolean {
     if (!this.#table.isLive(root)) return false;
     const members = this.#descendants(root)
-      .filter((record) => !record.terminationRequested && record.replacedBy === undefined)
+      .filter((record) => !record.terminationRequested && !isProgram(record, signal))
       .reverse();
     const caught = new Set(members.filter((record) => catches(record, signal)));
     const ends = IGNORED.has(signal) ? [] : members.filter((record) => !caught.has(record));
@@ -174,6 +177,14 @@ export class SignalDelivery {
     ];
     return visit(root);
   }
+}
+
+/** GNU's `timeout` catches these and passes them on; of others it dies alone. */
+const TIMEOUT_CATCHES = new Set<SignalName>(['SIGTERM', 'SIGHUP', 'SIGINT', 'SIGQUIT']);
+
+/** `exec` gave its place away: what the group gets is its program's. */
+function isProgram({ replacedBy, stays }: ProcessRecord, signal: SignalName): boolean {
+  return replacedBy !== undefined && (!stays || TIMEOUT_CATCHES.has(signal));
 }
 
 function catches(record: ProcessRecord, signal: SignalName): boolean {
