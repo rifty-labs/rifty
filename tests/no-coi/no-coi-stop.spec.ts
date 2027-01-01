@@ -672,8 +672,6 @@ test('no-COI timeout: its signals reach a child at once and in order, as in Node
 });
 
 /** `timeout`'s signal reaches the group: each kind of `exec`, and without, against live Node (B43). */
-// Not under npm whose script's `sh` or npm itself dies of it: a program below never hears
-// `timeout` here, `exec` or none (main too; B13's delivery to the command's children).
 const TIMED: ReadonlyArray<readonly [Signal, string]> = [
   ...CASES.filter((name) => name !== 'npm-no-exec').map((name) => ['SIGTERM', name] as const),
   ...(['SIGINT', 'SIGQUIT', 'SIGHUP'] as const).flatMap((signal) =>
@@ -685,18 +683,34 @@ const TIMED: ReadonlyArray<readonly [Signal, string]> = [
     (name) => ['SIGINT', name] as const,
   ),
 ];
-const EXEC_ROWS = [
-  ...TIMED.map(([signal, name]) => ({
-    line: `timeout -s ${signal.slice(3)} 3 node p-${name}.cjs`,
-    argv: ['timeout', '-s', signal.slice(3), '3', 'node', `p-${name}.cjs`],
-  })),
+/** npm is given longer: in one run of 48 its program was not up in 3 s. */
+const timed = (signal: Signal, ...command: string[]) => {
+  const seconds = command.some((word) => word.includes('npm')) ? '8' : '3';
+  const argv = ['timeout', '-s', signal.slice(3), seconds, ...command];
+  return { line: argv.join(' '), argv };
+};
+const EXEC_ROWS: ReadonlyArray<{
+  readonly line: string;
+  readonly argv: readonly string[];
+  /** Declared (compat shell.md, `timeout`): the program below npm ends with it and hears nothing. */
+  readonly unheard?: true;
+}> = [
+  ...TIMED.map(([signal, name]) => timed(signal, 'node', `p-${name}.cjs`)),
   ...BY_PID.map((name) => ({ line: `node ${name}.cjs`, argv: ['node', `${name}.cjs`] })),
+  ...(['SIGTERM', 'SIGINT'] as const).flatMap((signal) => [
+    timed(signal, 'npm', 'run', '-s', 'k-plain'),
+    { ...timed(signal, 'node', 'p-npm-no-exec.cjs'), unheard: true as const },
+  ]),
+  ...(['SIGHUP', 'SIGQUIT'] as const).map((signal) => ({
+    ...timed(signal, 'npm', 'run', '-s', 'k'),
+    unheard: true as const,
+  })),
 ];
 
 test('no-COI timeout: a program `exec` put in its sh`s place ends as that program, as in Node', async ({
   page,
 }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(480_000);
   const node = await limited(EXEC_ROWS, 8, ({ argv }) => execOnNode(argv));
   // The reading is the one this is about: the program caught it and ended with 4.
   expect(node[0]).toEqual({
@@ -736,10 +750,13 @@ test('no-COI timeout: a program `exec` put in its sh`s place ends as that progra
     },
     { root, files: execFiles, lines: EXEC_ROWS.map(({ line }) => line) },
   );
-  for (const [at, { line }] of EXEC_ROWS.entries()) {
+  for (const [at, { line, unheard }] of EXEC_ROWS.entries()) {
     const { exitCode, stdout } = rifty[at] as { exitCode: number | null; stdout: string };
+    const { lines, exit } = node[at] as (typeof node)[number];
+    const heard = lines.filter((each) => each.startsWith('k: '));
+    if (unheard) expect.soft(heard, `Node: ${line}`).toHaveLength(1);
     expect
       .soft({ lines: linesOf(stdout), exit: { code: exitCode, signal: null } }, line)
-      .toEqual(node[at]);
+      .toEqual({ lines: unheard ? lines.filter((each) => !heard.includes(each)) : lines, exit });
   }
 });
