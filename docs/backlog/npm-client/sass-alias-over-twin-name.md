@@ -1,7 +1,7 @@
 ---
 area: npm-client
 status: draft
-title: The alias `sass` → `npm:sass-embedded@…` beside `sass-embedded` ends rifty's `npm install` / `npm ci` with a raw TypeError
+title: The alias `sass` → `npm:sass-embedded@…` beside `sass-embedded` can end rifty's `npm install` / `npm ci` with a raw TypeError
 created: 2027-01-01
 why: Two public projects commit exactly this; over npm's lock of their `sass-embedded` subtree npm ends 0, rifty 1 with `shadow substitution acquisition coordinates drifted` — neither npm's behavior nor a declared NotImplementedError
 user_story: As a developer opening a Hugo site that pins `sass` to `sass-embedded` in `overrides`, I want `npm install` / `npm ci` over its committed lock to work as on my machine, but today both end 1 with an internal error
@@ -29,11 +29,16 @@ rifty on main 821a0b47a4, COI and no-COI alike (`reference/sass-override-twin-pr
 
 Not only `overrides`, and not only npm's lock (rows F12c–F12e): with the alias under both fallbacks, or in
 `dependencies` beside `sass-embedded` with no rules at all, a fresh `npm install` ends 1 with the same message (npm:
-0). The alias in `dependencies` alone installs as npm's.
+0). The alias in `dependencies` alone ends 0 with npm's
+lock entries, but the package is not substituted and its `sass-embedded-linux-x64` is skipped; whether it compiles is
+not measured.
 
 W1/W2 are the `sass-embedded` subtrees of the committed locks of `opensubsonic/opensubsonic.github.io@916f080486`
 (1.106.1) and `Interlisp/Interlisp.github.io@b7bafd6bb5` (1.105.0) (`reference/sass-alias-override-wild-subtrees.json`):
 only the two fallbacks depend on `sass` there; same outcomes as the synthetic F12.
+
+No duplicate: nothing on this alias in `docs/backlog`, `docs/process/traps.md` or `docs/adr/README.md` §Declined concepts
+(searched 2027-01-01).
 
 Frequency (`reference/sass-override-frequency.out`): 2 of 292 public `package.json` holding the words
 `sass-embedded` and `overrides` (first 300 code-search results in best-match order, not a random sample; 2027-01-01, a

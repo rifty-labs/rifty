@@ -3,13 +3,22 @@
 // Metadata of sass-embedded 1.100.0 has its real shape: optional `sass-embedded-all-unknown` (cpu !x64 …) and
 // `sass-embedded-unknown-all` (os !linux …), each depending on `sass`. W1/W2: the sass-embedded subtree of two
 // public projects' committed locks (sass-alias-override-wild-subtrees.json). Tarballs are generated: what
-// `require('sass')` finds is read from node_modules/sass/package.json, not run. F8b, F12c–F12e: added in review.
+// `require('sass')` finds is read from node_modules/sass/package.json, not run. F8b, F12c–F12e, F0 and the
+// `differs` line (whole lock entries and node_modules, integrity / resolved aside): added in review.
 // Run from the repo root, TMPDIR set (docs/process/rules/temp-files.md):
 //   node_modules/.bin/tsx docs/backlog/npm-client/reference/sass-override-twin-probe.mts
 // Output of 2027-01-01 on main 821a0b47a4: sass-override-twin-probe.out; with
 // sass-override-twin-prototype.diff applied: sass-override-twin-probe-prototype.out
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -103,6 +112,7 @@ const synthetic = (id: string, title: string, manifest: Fields): Form => ({
   registry: SYNTHETIC,
 });
 const FORMS: Form[] = [
+  synthetic('F0', 'no overrides', { dependencies: SE }),
   synthetic('F1', 'nested pin', { dependencies: SE, overrides: { 'sass-embedded': { sass: P } } }),
   synthetic('F2', 'top-level pin', { dependencies: SE, overrides: { sass: P } }),
   synthetic('F3', 'pin under another parent', {
@@ -289,6 +299,32 @@ const sassOf = (lock: string | undefined) =>
         )
         .join(' ') || '(none)';
 
+/** Lock entries unlike npm's: added, missing, or the fields that differ. */
+function unlike(npmLock: string, lock: string): string {
+  const entries = (text: string) => JSON.parse(text).packages as Record<string, Fields>;
+  const [npms, own] = [entries(npmLock), entries(lock)];
+  const out: string[] = [];
+  for (const path of new Set([...Object.keys(npms), ...Object.keys(own)])) {
+    const [a, b] = [npms[path], own[path]];
+    const fields = [...new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})])].filter(
+      (key) =>
+        key !== 'integrity' &&
+        key !== 'resolved' &&
+        JSON.stringify(a?.[key]) !== JSON.stringify(b?.[key]),
+    );
+    const at = path.replace(/node_modules\//g, '');
+    if (!a) out.push(`+${at}`);
+    else if (!b) out.push(`-${at}`);
+    else if (fields.length > 0) out.push(`${at} (${fields.join(', ')})`);
+  }
+  return out.join('; ') || 'nothing';
+}
+const visible = (names: string[]) =>
+  names
+    .filter((name) => !name.startsWith('.'))
+    .sort()
+    .join(' ') || '(none)';
+
 type Tier = 'coi' | 'no-coi';
 async function rifty(manifest: string, tier: Tier, lock: string | undefined, command: string) {
   const pair = createMemoryFs();
@@ -324,6 +360,11 @@ async function rifty(manifest: string, tier: Tier, lock: string | undefined, com
       lock: after,
       changed: lock !== undefined && after !== lock,
       required,
+      tree: visible(
+        (await pair.vfs.readdir('/app/node_modules').catch(() => [])).map(
+          (entry: string | { name: string }) => (typeof entry === 'string' ? entry : entry.name),
+        ),
+      ),
     };
   } finally {
     await packages.quiesce();
@@ -368,6 +409,10 @@ try {
         writeFileSync(join(hostDir, 'package-lock.json'), fresh.lock);
         hostCi = await npm(['ci'], hostDir);
       }
+      if (fresh.lock && tier === 'coi')
+        console.log(
+          `  differs: lock entries ${unlike(npmLock, fresh.lock)}; node_modules npm: ${visible(readdirSync(join(npmDir, 'node_modules')))}, rifty: ${fresh.tree}`,
+        );
       const over = await rifty(manifest, tier, npmLock, 'npm install');
       const ci = await rifty(manifest, tier, npmLock, 'npm ci');
       console.log(

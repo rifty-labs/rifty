@@ -17,13 +17,13 @@ F2 top-level sass, sass-embedded in dependencies 3; of them the alias npm:sass-e
 alias npm:sass-embedded@ in overrides 2; in dependencies 1
 
 manifests whose overrides name sass / sass-embedded, or with the alias:
-  Belphemur/SoundSwitch/website/package.json: sass-embedded in deps true; overrides.sass undefined; overrides["sass-embedded"] "$sass-embedded"
-  opensubsonic/opensubsonic.github.io/package.json: sass-embedded in deps true; overrides.sass "npm:sass-embedded@1.106.1"; overrides["sass-embedded"] undefined
-  analogjs/analog/package.json: sass-embedded in deps true; overrides.sass "$sass"; overrides["sass-embedded"] "$sass-embedded"
-  Interlisp/Interlisp.github.io/package.json: sass-embedded in deps true; overrides.sass "npm:sass-embedded@1.105.0"; overrides["sass-embedded"] undefined
-  Wai-Technologies/raaghu-react/package.json: sass-embedded in deps false; overrides.sass undefined; overrides["sass-embedded"] "npm:sass@^1.89.2"
-  qownnotes/web-companion/package.json: sass-embedded in deps false; overrides.sass undefined; overrides["sass-embedded"] "npm:sass@1.102.0"
-  jenkinsci/pipeline-graph-view-plugin/package.json: sass-embedded in deps true; overrides.sass undefined; overrides["sass-embedded"] undefined
-  Sykiprog/spolocna-kasa/package.json: sass-embedded in deps false; overrides.sass undefined; overrides["sass-embedded"] "1.97.3"
-  redis/RedisInsight/package.json: sass-embedded in deps false; overrides.sass undefined; overrides["sass-embedded"] undefined; alias in dependencies
-  sensawell/grip-stickers-app/package.json: sass-embedded in deps false; overrides.sass undefined; overrides["sass-embedded"] "npm:sass@1.100.0"
+  Belphemur/SoundSwitch/website/package.json: sass-embedded in deps true; rules sass-embedded: "$sass-embedded"
+  opensubsonic/opensubsonic.github.io/package.json: sass-embedded in deps true; rules sass: "npm:sass-embedded@1.106.1"
+  analogjs/analog/package.json: sass-embedded in deps true; rules sass-embedded: "$sass-embedded", sass: "$sass"
+  Interlisp/Interlisp.github.io/package.json: sass-embedded in deps true; rules sass: "npm:sass-embedded@1.105.0"
+  Wai-Technologies/raaghu-react/package.json: sass-embedded in deps false; rules sass-embedded: "npm:sass@^1.89.2"
+  qownnotes/web-companion/package.json: sass-embedded in deps false; rules sass-embedded: "npm:sass@1.102.0"
+  jenkinsci/pipeline-graph-view-plugin/package.json: sass-embedded in deps true; rules vite > sass-embedded: "$sass-embedded"
+  Sykiprog/spolocna-kasa/package.json: sass-embedded in deps false; rules sass-embedded: "1.97.3"
+  redis/RedisInsight/package.json: sass-embedded in deps false; rules -; alias in dependencies
+  sensawell/grip-stickers-app/package.json: sass-embedded in deps false; rules sass-embedded: "npm:sass@1.100.0"

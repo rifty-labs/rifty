@@ -4,12 +4,33 @@
 //    100 in GitHub's best-match order — NOT a random sample; each blob fetched and parsed. NO_GITHUB=1: part 1 only.
 // Run from the repo root: node docs/backlog/npm-client/reference/sass-override-frequency.mjs [PAGES=3]
 // Output of 2027-01-01: sass-override-frequency.out
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 
 /** The package a key names: `[parent>]name[@range]`. */
-const keyName = (key) => /^@?[^@]+/.exec(key.split('>').pop())?.[0];
+const keyName = (key) => {
+  // As overrides.ts `keyParts`: a `>` of the range in `name@>=1` parts nothing.
+  const [, child = key] = /^@?[^@>]+(?:@[^>\s|]+)?>(.+)$/.exec(key) ?? [];
+  return /^@?[^@]+/.exec(child)?.[0];
+};
+/** Every rule whose key names one of `names`, at any depth: `outer > key: value`. */
+const rulesNaming = (rules, names, above = '') =>
+  Object.entries(rules ?? {}).flatMap(([key, below]) => [
+    ...(names.includes(keyName(key)) ? [`${above}${key}: ${JSON.stringify(below)}`] : []),
+    ...(below && typeof below === 'object' ? rulesNaming(below, names, `${above}${key} > `) : []),
+  ]);
+/** A rule for `sass` directly under a key naming `sass-embedded`, at any depth. */
+const nestedPin = (rules) =>
+  Object.entries(rules ?? {}).some(
+    ([key, below]) =>
+      below &&
+      typeof below === 'object' &&
+      ((keyName(key) === 'sass-embedded' &&
+        Object.keys(below).some((child) => keyName(child) === 'sass')) ||
+        nestedPin(below)),
+  );
 const keysDeep = (rules, out = []) => {
   if (rules && typeof rules === 'object')
     for (const [key, below] of Object.entries(rules)) {
@@ -36,16 +57,12 @@ function formsOf(manifest) {
   const rules =
     manifest.overrides && typeof manifest.overrides === 'object' ? manifest.overrides : undefined;
   const names = keysDeep(rules);
-  const nested = Object.entries(rules ?? {}).find(([key]) => keyName(key) === 'sass-embedded')?.[1];
   return {
     hasOverrides: rules !== undefined,
     sassEmbeddedInDeps: 'sass-embedded' in deps,
     sassKey: names.some((name) => name === 'sass' || name === 'sass-embedded'),
-    nestedSassUnderSassEmbedded:
-      !!nested &&
-      typeof nested === 'object' &&
-      Object.keys(nested).some((key) => keyName(key) === 'sass'),
-    topLevelSass: rules?.sass !== undefined,
+    nestedSassUnderSassEmbedded: nestedPin(rules),
+    topLevelSass: Object.keys(rules ?? {}).some((key) => keyName(key) === 'sass'),
     aliasInOverrides: valuesDeep(rules).some((value) => ALIAS.test(value)),
     aliasInDeps: Object.values(deps).some(
       (value) => typeof value === 'string' && ALIAS.test(value),
@@ -104,7 +121,9 @@ console.log(
 if (process.env.NO_GITHUB) process.exit(0);
 const gh = (args) =>
   JSON.parse(execFileSync('gh', ['api', ...args], { encoding: 'utf8', maxBuffer: 1 << 26 }));
-const pause = () => new Promise((resume) => setTimeout(resume, 7000)); // code search: 10 requests a minute
+// Code search: 10 requests a minute; up to 6 pages need no spacing.
+const PAUSE = Number(process.argv[2] ?? 3) > 6 ? 7000 : 1000;
+const pause = () => new Promise((resume) => setTimeout(resume, PAUSE));
 const QUERY = '"sass-embedded" "overrides" filename:package.json';
 console.log('\n## 2. GitHub code search (read-only), total_count');
 for (const q of [
@@ -141,21 +160,22 @@ for (let page = 1; page <= pages; page++) {
   await pause();
 }
 const seen = new Set();
+const distinct = items.filter(({ sha }) => !seen.has(sha) && seen.add(sha));
 const rows = [];
-for (const { repo, path, sha } of items) {
-  if (seen.has(sha)) continue;
-  seen.add(sha);
+const read = async ({ repo, path, sha }) => {
   try {
-    const blob = gh([`repos/${repo}/git/blobs/${sha}`]);
-    rows.push({
-      repo,
-      path,
-      ...formsOf(JSON.parse(Buffer.from(blob.content, 'base64').toString('utf8'))),
+    const { stdout } = await promisify(execFile)('gh', ['api', `repos/${repo}/git/blobs/${sha}`], {
+      encoding: 'utf8',
+      maxBuffer: 1 << 26,
     });
+    const text = Buffer.from(JSON.parse(stdout).content, 'base64').toString('utf8');
+    return { repo, path, ...formsOf(JSON.parse(text)) };
   } catch {
-    rows.push({ repo, path, unreadable: true });
+    return { repo, path, unreadable: true };
   }
-}
+};
+for (let at = 0; at < distinct.length; at += 6)
+  rows.push(...(await Promise.all(distinct.slice(at, at + 6).map(read))));
 const count = (pick) => rows.filter(pick).length;
 console.log(
   `\n## 2. ${QUERY}: first ${pages} pages of 100 in best-match order (NOT a random sample)`,
@@ -175,8 +195,8 @@ console.log(
 );
 console.log('\nmanifests whose overrides name sass / sass-embedded, or with the alias:');
 for (const r of rows.filter((row) => row.sassKey || row.aliasInOverrides || row.aliasInDeps)) {
-  const { sass, 'sass-embedded': embedded } = r.rules ?? {};
+  const found = rulesNaming(r.rules, ['sass', 'sass-embedded']);
   console.log(
-    `  ${r.repo}/${r.path}: sass-embedded in deps ${r.sassEmbeddedInDeps}; overrides.sass ${JSON.stringify(sass)}; overrides["sass-embedded"] ${JSON.stringify(embedded)}${r.aliasInDeps ? '; alias in dependencies' : ''}`,
+    `  ${r.repo}/${r.path}: sass-embedded in deps ${r.sassEmbeddedInDeps}; rules ${found.join(', ') || '-'}${r.aliasInDeps ? '; alias in dependencies' : ''}`,
   );
 }

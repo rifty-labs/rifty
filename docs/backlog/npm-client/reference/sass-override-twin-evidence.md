@@ -42,12 +42,18 @@ fresh lock; over = rifty `npm install` over npm's lock; ci = rifty `npm ci` on n
 | F12, F12b, W1, W2 | `{"sass":"npm:sass-embedded@…"}` | `sass=sass-embedded@…` | ok | exit 1 | exit 1 | fresh install exit 1 too |
 | F12c, F12d | the alias under both fallbacks; in `dependencies` beside `sass-embedded`, no rules | `sass=sass-embedded@…` | no lock: fresh install exit 1 | exit 1 | exit 1 | as main |
 | F12e | no rules, the alias in `dependencies` alone | `sass=sass-embedded@…` | ok | 0, kept | ok | as main |
+| F0 | no rules | `sass=1.100.0` | ok | 0, kept | ok | as main |
 
 Missing = `Missing: sass@1.99.0 from lock file`; EUSAGE = `Invalid: lock file's sass@1.99.0 does not satisfy
 sass@1.100.0` (F1/F2/F9/F10) or `Missing: sass@1.100.0 from lock file` (F4/F6/F7). "kept" rows add rifty's own
-twin entry `sass-embedded/node_modules/sass` (not F12e), F4/F6/F7 also `sass@1.100.0` under both fallbacks. "= npm" in
+twin entry `sass-embedded/node_modules/sass` (not F0, F12e), F4/F6/F7 also `sass@1.100.0` under both fallbacks. "= npm" in
 the prototype column: npm's `sass` entries and what `require` finds; the twin entry stays extra except in F5/F11.
 F12 rows: `backlog/npm-client/sass-alias-over-twin-name`.
+
+Lines `differs` (whole lock entries, `integrity` / `resolved` aside): with no rule at all (F0) the lock already differs,
+by `riftyShadowRecipe` on `sass-embedded` and no `optional` on `sass` and what it alone brings; both `npm ci` accept it.
+F12e: lock entries equal, `node_modules` not (npm `sass-embedded-linux-x64`, rifty `sass-embedded-all-unknown`); the
+package is not substituted, its run not measured.
 
 What `require('sass')` finds from the project (x64 host vs rifty) differs in F1, F2, F9, F10: npm
 `MODULE_NOT_FOUND`, rifty `sass@1.100.0` (the twin at `node_modules/sass`); equal in the other forms up to F11, F8b included.
@@ -65,7 +71,7 @@ npm: + source-map-js@1.2.1
 npm: + sass@1.100.0
 npm: sass-embedded@1.100.0 → sass@1.100.0 (substituted from shadow registry, ADR-0051)
 npm: sass-embedded@1.100.0 materialized from shadow registry (rifty.shadow-substitution.sass-embedded.v2)
-npm: installed 4 package(s) in 31ms
+npm: installed 4 package(s) in 13ms
 ```
 
 No line says the lock was rewritten or that `sass@1.99.0` left it.

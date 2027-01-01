@@ -2,7 +2,7 @@
 // of the packages between? (Arborist `override-set.js` `getEdgeRule`: a rule fits an edge by name, then by
 // `semver.intersects(edge spec, key spec)`; the nearest set's rules come first.)
 // Run from the repo root, TMPDIR set: node docs/backlog/npm-client/reference/sass-override-edge-spec-probe.mjs
-// Output of 2027-01-01: sass-override-edge-spec-probe.out sass-embedded's own edge to sass is written as
+// Output of 2027-01-01: sass-override-edge-spec-probe.out. sass-embedded's own edge to sass is written as
 // `1.100.0 || 0.0.0-twin` (as rifty could write its injected edge); sass-embedded-all-unknown's is `1.100.0`.
 // Rule order in sass-embedded's set: `sass@0.0.0-twin: "*"` first, then the project's `sass: 1.99.0`.
 import { execFileSync } from 'node:child_process';
@@ -105,7 +105,7 @@ console.log(
   r.code,
   r.se
     .split('\n')
-    .filter((l) => /ERR/.test(l))
+    .filter((l) => /npm error/.test(l))
     .join(' | '),
 );
 const lock = JSON.parse(readFileSync(join(app, 'package-lock.json'), 'utf8'));
