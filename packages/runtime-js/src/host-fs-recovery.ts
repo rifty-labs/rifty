@@ -6,6 +6,7 @@ import {
   PROGRAM_DIRS,
   type ToolchainActivationState,
 } from './protocol.ts';
+import type { RuntimeEvent } from './runtime-event.ts';
 
 const contains = (parent: string, path: string): boolean =>
   parent === '/' || parent === path || path.startsWith(`${parent}/`);
@@ -106,12 +107,13 @@ export function detachedRecovery(state: ToolchainActivationState): ToolchainActi
  * tells what it cannot read or clone, and never replaces the page's own. */
 export function residentRecovery(
   state: unknown,
-  tell: (chunk: string) => void,
+  emit: (event: RuntimeEvent) => void,
 ): ToolchainActivationState | null {
   try {
     return validateActivationState(state, 'resident recovery state');
   } catch (error) {
-    tell(`[rifty] the files it wrote are not kept: ${(error as Error).message}\n`);
+    const chunk = `[rifty] the files it wrote are not kept: ${(error as Error).message}\n`;
+    emit({ type: 'stderr', chunk });
     return null;
   }
 }

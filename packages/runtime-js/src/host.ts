@@ -424,12 +424,9 @@ function createRuntimeController(
         case 'toolchain-terminal': {
           if (!toolchainMode) break;
           if (msg.activationState !== undefined) {
-            const tell = (chunk: string) => emit({ type: 'stderr', chunk });
-            const files = recovery.residentRecovery(msg.activationState, tell);
-            if (files !== null) {
-              activationState = files;
-              residentStarts = 0;
-            }
+            const files = recovery.residentRecovery(msg.activationState, emit);
+            if (files !== null) residentStarts = 0;
+            activationState = files ?? activationState;
           }
           terminateToolchainPeer(
             msg.error === undefined
