@@ -7,7 +7,8 @@ import type { ParityCase } from '../../src/types.ts';
 
 const c: ParityCase = {
   kind: 'http',
-  drainCapMs: 10_000,
+  // The server's 6 s timer holds the loop: 6007–6012 ms measured (5 runs); twice that.
+  drainCapMs: 13_000,
   code: `
     const http = require('node:http');
     const server = http.createServer((req, res) => setTimeout(() => res.end('late'), 6000));
