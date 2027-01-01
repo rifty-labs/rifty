@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""compare.py <node run 1,2,3> <main> <branch>: outputs of one script. Counts the rows Node gives the same in 3 runs; prints each where main is as Node and the branch is not."""
+"""compare.py <node run 1,2,3> <main> <branch>: outputs of one script. Counts the rows Node gives the same in 3 runs; prints each where main is as Node and the branch is not. `missing`: a run was cut short."""
 import sys
 
 
@@ -8,9 +8,13 @@ def rows(path):
 
 
 n1, n2, n3, main, branch = map(rows, sys.argv[1:6])
-count = dict.fromkeys(("all as Node", "brought to Node", "as main, not Node", "changed, not Node", "BROKEN"), 0)
+count = dict.fromkeys(("all as Node", "brought to Node", "as main, not Node", "changed, not Node", "BROKEN", "Node varies", "missing"), 0)
 for key, node in n1.items():
-    if not node == n2.get(key) == n3.get(key) or key not in main or key not in branch:
+    if any(key not in run for run in (n2, n3, main, branch)):
+        count["missing"] += 1
+        continue
+    if not node == n2[key] == n3[key]:
+        count["Node varies"] += 1
         continue
     m, b = main[key], branch[key]
     kind = (

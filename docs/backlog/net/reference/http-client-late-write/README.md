@@ -1,8 +1,9 @@
 # A request's writes told done: Node, main, three tries
 
 For `../../http-client-write-callback-of-a-corked-turn.md`. Node v24.16.0 on Linux 7.0, Chromium (browser-unit lane, COI
-Workbench), 2027-01-01. Each script prints a line per row; Node gives the same in 3 runs. The Node host of the parity
-runner cannot tell a tick from a task: run the scripts in Chromium.
+Workbench), 2027-01-01; main is `ae4f25fcf5`, `early-answer.cjs` and the small scripts also `fa23b9ac65`, the same. Each script prints
+a line per row. Node gives the same in 3 runs but for 55 of the 3474 rows of `orders.cjs` and 2 of the 72 of `pool.cjs`; `compare.py`
+and the numbers below count only the rows that stay. The Node host of the parity runner cannot tell a tick from a task: run the scripts in Chromium.
 
 ```sh
 here=docs/backlog/net/reference/http-client-late-write      # from the root
@@ -15,7 +16,7 @@ python3 $here/compare.py node.1 node.2 node.3 main branch   # main, branch: /tmp
 | script | rows |
 |---|---|
 | `early-answer.cjs` | an early 413: connection × server × request ended or not × late call × from where × busy × listener (1280) |
-| `orders.cjs` | order of `finish`, callbacks, `drain`, the answer's events, `close`: agent × framing × moment × server × 48 programs |
+| `orders.cjs` | order of `finish`, callbacks, `drain`, the answer's events, `close`: agent × framing × moment × server × 51 programs |
 | `sizes.cjs` | body of 0 to 8 MB × when it is written × server reads or not × late call |
 | `kept-alive.cjs` | servers, agents, starts and moments of `end()` around an answer that keeps its connection, or does not |
 | `write-untold.cjs` | a `write(cb)` as the answer comes, from a tick, a promise job, a tick a job queued |

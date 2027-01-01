@@ -1,7 +1,7 @@
 ---
 area: net
 status: draft
-title: "node:http client: a write is told done by a loop task, not as Node's socket tells it: later, in another async context, and a late write after an early answer fails"
+title: "node:http client: a write is told done behind the turn's ticks, not as Node's socket tells it: later, in another async context, and a late write after an early answer fails"
 created: 2026-12-28
 why: "a program that writes to a request once more behind its end(), after the server's early answer on a keep-alive agent, gets ERR_STREAM_WRITE_AFTER_END in the browser (uncaught without a listener) where Node is silent; a tracer that reads AsyncLocalStorage in a write callback, or a program that waits for the connection with setImmediate, sees another order or store than on Node"
 sources: [docs/backlog/net/reference/http-client-late-write/README.md, tools/node-parity-runner/cases/http/client-end-async-context.case.ts, docs/public/compat/http.md]
@@ -24,9 +24,10 @@ nothing shows). The server answers before the upload's end without `Connection: 
 answer's `'end'` the program calls `req.end()`, then from a tick or a promise job `req.write('z')` or `req.end('z')`.
 
 - Node: `'finish'` a tick after `end()`, the request is let go with it (`responseKeepAlive`), the late write is silent.
-- rifty: `SocketWrites.add` tells `'finish'` by a loop task, behind that tick: `ERR_STREAM_WRITE_AFTER_END` on the request, without
+- rifty: `SocketWrites.add` tells `'finish'` by `deferTask`, behind that tick: `ERR_STREAM_WRITE_AFTER_END` on the request, without
   a listener the process ends with 1. Of 1280 rows 80 fail so, 280 more have `'finish'` behind the answer's `'close'`.
-  With `Connection: close` all 640 are as Node. `end()` in `'response'`: the same error, Node gives none. No real program that writes so is known.
+  With `Connection: close` all 640 are as Node. `end()` in `'response'`, the answer come whole: the same
+  error, Node gives none; its body still to come: Node gives the error too. No real program that writes so is known.
 
 An ordinary request on a connected socket, `tick` and `job` the program's own, queued behind the calls:
 
@@ -43,7 +44,7 @@ state. What a change must keep:
 |---|---|---|
 | `write(cb)` in one `AsyncLocalStorage` store, or out of a domain, `end()` in another from `process.nextTick` | `cb` in the context of `write()` | in that of `end()`; a domain catches what `cb` throws |
 | `write('a')` without a callback, or `flushHeaders()`, before the connection; `end()` in the socket's `'connect'` | `tick, finish` | `finish, tick` |
-| the late write, 5 MB or more of body (the kernel took about 4 MiB) | `ERR_STREAM_WRITE_AFTER_END` | silent |
+| the late write, 5 MB or more of body that the server has not taken yet (the kernel took about 4 MiB) | `ERR_STREAM_WRITE_AFTER_END` | silent |
 | the late write, 256 `write()`s in chunks or 1025 with a `Content-Length` in the turn of `end()`: one `writev` takes 1024 buffers | `ERR_STREAM_WRITE_AFTER_END` | silent |
 | the late write, 1000 `write()`s in chunks before the answer, 1000 bytes in all: the rest of them still waits | `ERR_STREAM_WRITE_AFTER_END` | silent |
 | the late write, the answer ended by its connection (no length, HTTP/1.0) | `ERR_STREAM_WRITE_AFTER_END` | silent |
