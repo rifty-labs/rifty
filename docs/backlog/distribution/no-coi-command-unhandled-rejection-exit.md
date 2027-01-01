@@ -31,8 +31,7 @@ Still not Node's:
 
 A declared gap that ends a program (`no-coi-project-command.ts` `cutLineAtGap`; 2026-12-29, #2010 review):
 
-- In an install script of an optional package it undoes the whole `npm install`: no `node_modules`, no lock (npm drops
-  that package and keeps the rest). The command says `failed`; the next install starts clean.
+- In an install script, an optional package's too, it undoes the whole `npm install`: `npm-client/optional-script-gap-undoes-install`.
 - By reading, no trigger known: a throw of `activationSnapshot` after the command (memory, a huge project) answers with
   an error but neither replaces nor frees the Worker, so later operations are refused as busy. Every retired command.
 
