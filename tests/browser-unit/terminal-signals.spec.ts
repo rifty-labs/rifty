@@ -799,6 +799,7 @@ for (const npm of ['rifty’s', 'the original'] as const)
         expect.soft(end.out, row).not.toMatch(/ (node|npm|sh)\n/u);
       }
       // By `exec` the script is its program; npm 11.21.3 installs nothing even when that ends with 0.
+      // rifty's runs a script in the Workbench's shell, no process of its own: it tells the signal.
       for (const [name, status, said] of [
         ['exec-zero', 1, ['npm error process terminated', 'npm error signal SIGINT']],
         [
@@ -819,8 +820,16 @@ for (const npm of ['rifty’s', 'the original'] as const)
         const errors = out
           .split('\n')
           .filter((each) => /^npm error (?!A complete log)/u.test(each));
-        expect.soft(errors, out).toEqual(said);
-        expect.soft(out, name).toContain(`st=${status}\n`);
+        const original = npm === 'the original';
+        const signalled = [
+          `npm error path /home/project/node_modules/${name}`,
+          'npm error command failed',
+          'npm error signal SIGINT',
+          'npm error command sh -c exec node listens.cjs',
+          'npm error bye',
+        ];
+        expect.soft(errors, out).toEqual(original ? said : signalled);
+        expect.soft(out, name).toContain(`st=${original ? status : 1}\n`);
         expect.soft(out, name).toContain('No such file or directory');
         expect.soft(await readOwnerFile(page, '/scratch/package.json'), name).toMatchObject({
           text: manifest,
