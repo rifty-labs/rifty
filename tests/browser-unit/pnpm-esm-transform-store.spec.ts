@@ -111,7 +111,8 @@ async function countStore(page: Page): Promise<() => Promise<Event[]>> {
           ).handlers;
           const events: unknown[][] = [];
           (globalThis as { __esmStore?: unknown[][] }).__esmStore = events;
-          const length = (key: unknown) => String(key).split('\n')[1];
+          // A part of a record over one ring frame has its content's name, no length.
+          const length = (key: unknown) => String(key).split('\n')[1] ?? 'part';
           const get = table.get('esmStore.get');
           const put = table.get('esmStore.put');
           if (get === undefined || put === undefined) return false;
@@ -156,7 +157,8 @@ interface StoreRow {
 function tally(events: readonly Event[]) {
   const rows: Record<string, StoreRow> = {};
   for (const event of events) {
-    const name = NAMES.get(Number(event[1])) ?? `other(${event[1]})`;
+    const name =
+      event[1] === 'part' ? 'part' : (NAMES.get(Number(event[1])) ?? `other(${event[1]})`);
     const row = rows[name] ?? { hits: 0, misses: 0, puts: 0 };
     rows[name] = row;
     if (event[0] === 'put') row.puts++;
@@ -177,12 +179,23 @@ test('the second pnpm command of a session runs pnpm.mjs from the store and prin
   const registry = await replay(dir);
   try {
     const upstream = registryUpstream({});
-    const locks = collectLockTarballs(['tests/registry-locks/bu-pnpm'], upstream);
+    const locks = collectLockTarballs(
+      ['tests/registry-locks/bu-pnpm', 'tests/registry-locks/bu-pnpm-latest-11'],
+      upstream,
+    );
     await prefetchLockTarballs(locks, upstream, tarballCacheDir(process.env));
-    const lock = locks.get('/pnpm/-/pnpm-11.5.2.tgz');
-    const tarball = lock && readCached(tarballCacheDir(process.env), lock);
-    if (!lock || !tarball) throw Error('Missing verified pnpm tarball');
-    registry.entries.set(`GET ${lock.path}`, Buffer.from(tarball));
+    for (const version of ['11.5.2', '11.29.1']) {
+      const lock = locks.get(`/pnpm/-/pnpm-${version}.tgz`);
+      const tarball = lock && readCached(tarballCacheDir(process.env), lock);
+      if (!lock || !tarball) throw Error('Missing verified pnpm tarball');
+      registry.entries.set(`GET ${lock.path}`, Buffer.from(tarball));
+      if (version === '11.5.2') continue;
+      for (const name of ['pnpm.mjs', 'worker.js']) {
+        const args = ['-xzOf', '-', `package/dist/${name}`];
+        const text = execFileSync('tar', args, { input: tarball, maxBuffer: 2 ** 26 });
+        NAMES.set(text.toString().length, `${name}@${version}`);
+      }
+    }
     const external = await blockExternalRequests(page);
     await gotoHarness(page);
     expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
@@ -284,9 +297,27 @@ test('the second pnpm command of a session runs pnpm.mjs from the store and prin
         'pnpm install --frozen-lockfile',
       ])
         commands.push([line, await run(line)]);
+      // latest-11: the plan of its pnpm.mjs is over one ring frame, two parts.
+      await run('npm install -g pnpm@11.29.1');
+      const large = [];
+      for (let i = 0; i < 3; i++) large.push(await run('pnpm --version'));
       await terminal.dispose();
       // The PR's per-command table (ADR-0631 §Proof).
       console.log(JSON.stringify(commands.map(([line, { store }]) => [line, store])));
+      console.log(JSON.stringify(large.map(({ store }) => store)));
+      expect(large.map(({ stdout }) => stdout.trim())).toEqual(Array(3).fill('11.29.1'));
+      const reused = {
+        'pnpm.mjs@11.29.1': { hits: 1, misses: 0, puts: 0 },
+        part: { hits: 2, misses: 0, puts: 0 },
+      };
+      expect(large.map(({ store }) => store)).toEqual([
+        {
+          'pnpm.mjs@11.29.1': { hits: 0, misses: 1, puts: 1 },
+          part: { hits: 0, misses: 0, puts: 2 },
+        },
+        reused,
+        reused,
+      ]);
 
       const [first, second] = [commands[0]?.[1], commands[1]?.[1]];
       // The first process transforms pnpm.mjs and offers its plan; the second runs that plan.
