@@ -276,7 +276,7 @@ describe('consumer treats the child channel as hostile', () => {
     expect(report.resolved?.termination).toBe('timeout');
     // The call's own buffers (stdout, stderr, frame reader): a handful; one holder per frame is 2^16.
     expect(report.held).toBeLessThan(64);
-  }, 30_000);
+  });
 
   it('a frame fed one byte at a time is accepted whole', async () => {
     const entry = hostilePackage(

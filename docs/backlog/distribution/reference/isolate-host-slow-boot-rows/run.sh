@@ -43,6 +43,15 @@ import os
 # A300=1: the settled-run row at its old 300 ms deadline (its other changes kept): the stuck-grace probe.
 if os.environ.get('A300'):
     edit(tmp, [("      entry,\n      options,\n      [],\n      // What started once", "      entry,\n      options.replace('timeoutMs: 20000', 'timeoutMs: 300'),\n      [],\n      // What started once")])
+# C120=1: the flood row's deadline 120 s (a reading of the flood's length). C_BATCH=1: its 2^16 frames in one buffer, written whole.
+if os.environ.get('C120'):
+    edit(tmp, [("'{ timeoutMs: 20000, maxOutputBytes: 1 << 20 }'", "'{ timeoutMs: 120000, maxOutputBytes: 1 << 20 }'"), ("  }, 30_000);\n\n  it('a frame fed one byte", "  }, 300_000);\n\n  it('a frame fed one byte")])
+if os.environ.get('C_ONE'):
+    edit(tmp, [("'for (let i = 0; i < 1 << 16; i++) f(1, [1, 0, 65]); act()'",
+      "'const one = Uint8Array.from([0, 0, 0, 3, 1, ...C, 1, 0, 65]); for (let i = 0; i < 1 << 16; i++) writeSync(3, one); act()'")])
+if os.environ.get('C_BATCH'):
+    edit(tmp, [("'for (let i = 0; i < 1 << 16; i++) f(1, [1, 0, 65]); act()'",
+      "'const one = [0, 0, 0, 3, 1, ...C, 1, 0, 65], all = new Uint8Array(one.length << 16); for (let i = 0; i < 1 << 16; i++) all.set(one, i * one.length); for (let o = 0; o < all.length; ) o += writeSync(3, all, o); act()'")])
 P = S + '/pool.ts'; H = S + '/host-calls.ts'; R = S + '/protocol.ts'
 if m == 'settled-call-starts':
     edit(H, [("    if (!live || this.#ended) return undefined;\n", "")])
@@ -82,7 +91,7 @@ elif m != 'none':
     raise SystemExit('unknown ' + m)
 PY
 O="$E/$tag.txt"
-{ echo "rev $rev boot $boot mutant $m quota $q A300=${A300:-}; $(uptime)"; git diff -- $S; } > "$O"
+{ echo "rev $rev boot $boot mutant $m quota $q A300=${A300:-} C120=${C120:-} C_BATCH=${C_BATCH:-} C_ONE=${C_ONE:-}; $(uptime)"; git diff -- $S; } > "$O"
 env -u TMPDIR pnpm --dir packages/isolate-host run build >> "$O" 2>&1 || { echo build failed; exit 1; }
 Q=(); [ "$q" != - ] && Q=(systemd-run --user --scope --quiet -p "CPUQuota=$q")
 env -u TMPDIR BOOT_MS="$boot" "${Q[@]}" timeout 900 pnpm exec vitest run --config "$CFG" --no-file-parallelism --reporter=verbose "$TMP" -t "$filter" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' >> "$O"

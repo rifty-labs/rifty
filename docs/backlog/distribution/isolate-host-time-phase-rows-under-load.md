@@ -70,7 +70,8 @@ Closed by PR #NNNN: the three end only at their deadline, now 20 s, as their nei
 ~20 s). Each asserts the worker's act: the stall ≥ 2 s from it; the flood's holders counted a loop turn
 after its mark, the call pending (its frame now built once: `f`'s per-frame arrays took a worker at
 3 % CPUQuota 14 s); the settled run's `held` read a loop turn after its frames' mark.
-A slower boot reds them (no act, or none in time), never a green.
+A slower boot reds them (no act, or none in time), never a green. Probe, mutants, readings:
+`reference/isolate-host-slow-boot-rows/`.
 
 Left, as #2253 described it: a delay before the worker's act (a late request, a slow codec load) short of
 20 s no longer reds #2203's 32 rows and #2253's five: they cannot tell it from a slow boot. The same
