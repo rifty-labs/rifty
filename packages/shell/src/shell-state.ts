@@ -9,7 +9,7 @@ import type { Flag } from './builtin-options.ts';
 import { Jobs } from './jobs.ts';
 import { physicalCwd, reach } from './program-dirs.ts';
 import type { Command, Source } from './script-tree.ts';
-import type { ProcessExit } from './types.ts';
+import type { CommandContext, ProcessExit } from './types.ts';
 
 export const INT: ProcessExit = { code: null, signal: 'SIGINT' };
 
@@ -580,6 +580,16 @@ export class State {
     return Object.fromEntries([...own, ...extra]);
   }
 }
+
+const STATE = Symbol('the (sub)shell it runs in');
+type Within = CommandContext & { readonly [STATE]?: State };
+/** What marks a context as of `state`; each copy of the context keeps it. */
+export const within = (state: State): object => ({ [STATE]: state });
+export const stateOf = (ctx: CommandContext): State | undefined => (ctx as Within)[STATE];
+/** What a program inherits of its shell's traps: INT ignored, never an action. */
+export const startedDeaf = (ctx: CommandContext): Pick<State, 'catchesInt'> => ({
+  catchesInt: stateOf(ctx)?.ignoresInt === true,
+});
 
 /** Ctrl+C: the whole line ends; `exit`: how the command it cut ended. */
 export class Interrupted {

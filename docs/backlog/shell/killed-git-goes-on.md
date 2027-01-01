@@ -4,7 +4,7 @@ status: draft
 title: "A killed git writes and sends nothing more"
 created: 2026-12-23
 why: "`close` says the process is gone, and a push it was killed in still publishes the commit"
-sources: [https://github.com/rifty-labs/rifty/pull/1210]
+sources: [https://github.com/rifty-labs/rifty/pull/1210, https://github.com/rifty-labs/rifty/pull/2304]
 code: [packages/shell/src/commands/git.ts, packages/shell/src/child-commands.ts, packages/shell/src/repository-lock.ts]
 ---
 
@@ -23,6 +23,22 @@ Measured 2026-12-23 against git 2.53.0 (PR #1210 review), Node reports `SIGTERM`
   text, 300 ms later rifty's holds the new one, git's the old.
 - `git push origin main` to `git http-backend`, killed when its discovery GET arrives: rifty sends
   the POST and the remote has the commit; git sends none.
+
+Ctrl-C in the terminal, no hook, 2027-01-01: the verb ends its work, then the line returns 130. rifty: 400
+files, the key 0, 5, 15, 30 ms after the start (`Shell` + Workbench `ForegroundPrograms`, memory store), the same
+at each. git 2.53.0: 4000 files, SIGINT to its group at 10, 30, 60 ms; it leaves no lock file. The key must
+come before the verb ends: in practice a large tree.
+
+| | git 2.53.0 | rifty |
+|---|---|---|
+| **`git stash`** | no entry, the edits stay | **the entry is made, the edits are gone from the worktree** |
+| **`git checkout .`** | part of the files restored (548, 1097, 3578 of 4000) | **every file restored** |
+| `git add big` | the index as it was | all staged |
+| `git rm -r big` | no file removed | all removed and staged |
+| `git commit -a` | no commit, the index as it was | the same; the objects are written |
+
+In a pipeline the key goes to the programs alone, and a command beside them does not hear it:
+`sleep 3 | node h.cjs` waits for the `sleep`, `(sleep 1.5; echo next) | git commit -q -F - | node h.cjs` commits.
 
 Trap: `stash`, `checkout` and `mv` print `fatal: This operation was aborted` when their filesystem
 starts to refuse; git prints nothing.

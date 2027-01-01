@@ -9,6 +9,7 @@ import { dateNow, setTimeout } from '@riftydev/io/internal';
 import { VfsError } from '@riftydev/vfs/internal';
 import { quoteName } from '../executable-file.ts';
 import { runForegroundSh } from '../foreground-sh.ts';
+import { startedDeaf } from '../shell-state.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult, StdinReader } from '../types.ts';
 import { type OptionTable, getopt, tryHelp } from './_getopt.ts';
 import { commandFileSystem, enc, readPath, strerror } from './_shared.ts';
@@ -408,11 +409,12 @@ export function xargsCmd(programs: EnvPrograms, oneProcess: boolean): ShellComma
       if (oneProcess) options.procs = 1;
       const input = inputOf(options.file, ctx);
       if (typeof input === 'number') return input;
-      return await runForegroundSh(ctx, async ({ signal, foreground }, died) => {
+      const all: Parameters<typeof runForegroundSh>[1] = async ({ signal, foreground }, died) => {
         const run = new Run(options, programs, { ...ctx, signal, foreground }, died);
         const code = await run.all(input);
         return signal?.aborted ? { code: null, signal: 'SIGINT' } : { code, signal: null };
-      });
+      };
+      return await runForegroundSh(ctx, all, startedDeaf(ctx));
     } catch (error) {
       if (error instanceof Stop) return error.status;
       throw error;

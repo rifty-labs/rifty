@@ -10,7 +10,7 @@ Lines: `plain` `sh -c 'CMD; echo st=$?'`, `trap` `sh -c "trap 'echo t' INT; CMD;
 `bash -c "sh -c 'CMD'; echo st=$?"`. CMD: `git commit -q -m next` with `.git/hooks/pre-commit`
 `#!/bin/bash\nexec node h.cjs` (`h0`: exits 0 of INT/TERM, `hdef`: no listener, both print `UP` and exit 9
 after a while); `printf '1\n2\n' | xargs -n1 node h0.cjs`; `env X=1 node h.cjs`; `timeout 20 node h.cjs`; `sleep 2`.
-Row: `runs` = programs started, `log` = the last commit's subject.
+Row: `runs` = programs started (`term` counts each twice: the probe printed its output twice), `log` = the last commit's subject.
 
 Probe: `a33-axis.test.ts` (copied into `tests/integration/`), the manager's evidence
 `/home/user/rifty-manager/evidence/A33/`.

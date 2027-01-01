@@ -8,6 +8,7 @@ import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { type Admitted, envMissMessage, executable, startFile } from './executable-file.ts';
+import { handed } from './fds.ts';
 import { physicalCwd, reach } from './program-dirs.ts';
 import { parseLine } from './script-syntax.ts';
 import { shText } from './sh-open.ts';
@@ -68,12 +69,13 @@ export async function runFile(
   cmd: string,
   file: Admitted,
   args: string[],
-  ctx: CommandContext,
+  caller: CommandContext,
   externalNpx: boolean,
   /** `name`: the bash process (`$0`) that starts it; `exec`: by its `exec`. */
   diagnostic?: { where: string; name?: string; exec?: boolean },
 ): Promise<ShellCommandResult> {
   const { path } = file;
+  const ctx = handed(caller);
   const noExecutor = () => {
     ctx.stderr.write(`${cmd}: cannot execute ${path}: no Node executor configured\n`);
     return 126;

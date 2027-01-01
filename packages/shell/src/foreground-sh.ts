@@ -33,8 +33,8 @@ type ShScope = Pick<
 export async function runForegroundSh(
   ctx: CommandContext,
   run: (scope: ShScope, died: () => boolean) => Promise<ProcessExit>,
-  /** The sh's own; absent: another program stands there. */
-  state?: State,
+  /** The sh's own, or what a command was started ignoring; absent: another program stands there. */
+  state?: Pick<State, 'catchesInt'>,
   listenInt?: State['listen'],
 ): Promise<ProcessExit> {
   const { foreground, signal } = ctx;
@@ -55,7 +55,7 @@ export async function runForegroundSh(
   if (foreground === undefined)
     return run({ ...scope, ...(listenInt && { listenInt }) }, () => false);
   const line = new AbortController();
-  const cancel = (): void => line.abort();
+  const cancel = (): void => line.abort(signal?.reason);
   if (signal?.aborted) cancel();
   signal?.addEventListener('abort', cancel, { once: true });
   let died: SignalName | undefined;

@@ -1,63 +1,45 @@
 /**
- * A command of this shell that is a program elsewhere (`git`, `ls`, `sleep`): a signal of its line's
+ * A program elsewhere that is a command of this shell (`git`, `ls`, `sleep`): a signal of its line's
  * foreground ends it as it ends a `sh` here (runForegroundSh), whatever its programs make of it.
- * Dead, it writes nothing more, to its output or its files.
+ * Dead, it says nothing more; its programs do, on the descriptors they inherited.
  */
-import type { FsSync } from '@riftydev/vfs';
-import { untilClosed } from './fds.ts';
+import { runsProgram } from './command-names.ts';
+import { handed, ownEnd } from './fds.ts';
 import { runForegroundSh } from './foreground-sh.ts';
-import type { CommandContext, ShellCommand, ShellCommandResult } from './types.ts';
+import { isShellCommandLifecycleFailure } from './lifecycle-error.ts';
+import { startedDeaf } from './shell-state.ts';
+import type { ShellCommand, ShellCommandResult } from './types.ts';
 
-/** Their own rule: a shell's trap, a program taking their place (`env`, `npx`), `timeout`, `xargs`. */
-const OWN = new Set(['sh', 'bash', 'env', 'npx', 'timeout', 'xargs']);
+/** Their own rule: a shell's trap, a program taking their place (`env`), `timeout`, `xargs`. */
+const OWN = new Set(['sh', 'bash', 'env', 'timeout', 'xargs']);
 
-/** Each of `commands` but those; `deaf`: its shell ignores INT, and so does the command. */
-export function asProcesses(
-  commands: Map<string, ShellCommand>,
-  deaf: (ctx: CommandContext) => boolean,
-): void {
+/** Each of `commands` that is one. A builtin (`cd`, `echo`) is the shell itself. */
+export function asProcesses(commands: Map<string, ShellCommand>): void {
   for (const [name, command] of commands)
-    if (!OWN.has(name)) commands.set(name, asProcess(command, deaf));
+    if (runsProgram([name]) && !OWN.has(name)) commands.set(name, asProcess(command));
 }
 
-function asProcess(command: ShellCommand, deaf: (ctx: CommandContext) => boolean): ShellCommand {
+function asProcess(command: ShellCommand): ShellCommand {
   return async (args, ctx) => {
-    if (!ctx.foreground || deaf(ctx)) return command(args, ctx);
+    if (!ctx.foreground) return command(args, ctx);
     let own: ShellCommandResult = 0;
-    const exit = await runForegroundSh(ctx, async ({ signal, foreground }, died) => {
-      const open = untilClosed(died);
+    const run: Parameters<typeof runForegroundSh>[1] = async ({ signal, foreground }, died) => {
+      const { stdout, stderr } = handed(ctx);
       try {
         own = await command(args, {
           ...ctx,
           signal,
           foreground,
-          stdout: open(ctx.stdout),
-          stderr: open(ctx.stderr),
-          ...(ctx.fileSystem && { fileSystem: mortal(ctx.fileSystem, died) }),
+          stdout: ownEnd(stdout, died),
+          stderr: ownEnd(stderr, died),
         });
       } catch (error) {
-        // What a dead command throws, of its own end or not, nobody is told.
-        if (!died()) throw error;
+        // What a dead command throws nobody is told; that its end is not known is the host's.
+        if (!died() || isShellCommandLifecycleFailure(error)) throw error;
       }
       return typeof own === 'number' ? { code: own, signal: null } : own;
-    });
+    };
+    const exit = await runForegroundSh(ctx, run, startedDeaf(ctx));
     return typeof own === 'number' && exit.signal === null && exit.code === own ? own : exit;
   };
-}
-
-/** `fs` until `died`; then each call throws. */
-function mortal(fs: FsSync, died: () => boolean): FsSync {
-  const bound = new Map<PropertyKey, unknown>();
-  return new Proxy(fs, {
-    get(target, key) {
-      const value: unknown = Reflect.get(target, key);
-      if (typeof value !== 'function') return value;
-      if (!bound.has(key))
-        bound.set(key, (...args: unknown[]) => {
-          if (died()) throw new Error('the command died of a signal');
-          return Reflect.apply(value, target, args);
-        });
-      return bound.get(key);
-    },
-  });
 }
