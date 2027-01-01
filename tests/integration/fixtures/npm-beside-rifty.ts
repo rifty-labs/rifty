@@ -29,6 +29,7 @@ import {
 } from '../../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
 import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/base.ts';
 import { createInstallStampAuthority } from '../../../packages/workbench/src/glue/install-stamp-authority.ts';
+import { npxContext } from '../../../packages/workbench/src/glue/npm-commands.ts';
 import { createTestNpmPackageAcquisitionAuthority } from '../../../packages/workbench/src/glue/npm-shell-command.test-fixture.ts';
 import { createNpmShellCommand } from '../../../packages/workbench/src/glue/npm-shell-command.ts';
 import { runNestedShellCommand } from '../../../packages/workbench/src/glue/run-nested-shell-command.ts';
@@ -277,7 +278,8 @@ export async function npmBesideRifty(
       const packageAcquisitionAuthority = createTestNpmPackageAcquisitionAuthority(deps, {
         stamps: createInstallStampAuthority({ vfs, fsSync, claimIo }),
       });
-      const shell = new Shell({ cwd: '/project', fileSystem });
+      // `npx` as the Workbench's: of a program installed here.
+      const shell = new Shell({ cwd: '/project', fileSystem, npxContext });
       shell.registerCommand('npm', createNpmShellCommand({ ...deps, packageAcquisitionAuthority }));
       const read = async () => {
         const files: Record<string, string> = {};
