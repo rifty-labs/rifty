@@ -5,7 +5,7 @@ title: "An outside upgrade socket keeps the process after `end()`, and after `un
 created: 2026-12-31
 why: a program that `end()`s its outside upgrade socket (`http.request` with `Upgrade`) does not end where Node ends, nor one that `unref()`s a `net.Socket` it opened without the request's options; on the parity runner's Node host a connection gone without a Close gives `error`, which Node does not
 user_story: As a developer whose CLI `end()`s an outside `ws` connection, I want it to exit when its work is done, but today it waits until the server closes the socket
-sources: ["#2220 fix (2026-12-31): parity on a Node host and Chromium (main and the fix alike) against Node v24.16.0", "C34 fix (#2251): `unref()` and `destroy()` of the socket `'upgrade'` gives hold as Node's; the rest is here", "#2251 review, 2027-01-01: Chromium 148.0.7778.96, `WebSocket` and `WebSocketStream` after `close()`"]
+sources: ["#2220 fix (2026-12-31): parity on a Node host and Chromium (main and the fix alike) against Node v24.16.0", "C34 fix (#2251): `unref()` and `destroy()` hold as Node's over a connection rifty opens by the request's options; the rest is here", "#2251 review, 2027-01-01: Chromium 148.0.7778.96, `WebSocket` and `WebSocketStream` after `close()`"]
 code: [packages/net/src/http/client-upgrade-file.ts, packages/net/src/http/upgrade-socket.ts, packages/net/src/http/wire.ts, packages/net/src/http/socket.ts, tools/node-parity-runner/cases/http/websocket-outside-hold.test.ts, tools/node-parity-runner/cases/http/websocket-outside-hold-programs.ts]
 ---
 
