@@ -39,8 +39,8 @@ programs that read neither `Blob` nor `globalThis` themselves, as the sweep's do
 | each `send` throws (in a `SharedWorker` nothing is seen)* | `Blob` c | `Blob` c |
 | asks the page's own server for `undefined` beside the page, whatever the address (by the code; the sweep's server answers any) | `String` f | |
 | a `send` of the program's own `new Blob(…)` throws (in a `SharedWorker` nothing is seen) | `Blob` k f | `Blob` k f |
-| a `send` behind a `Blob`, but of a typed array or `DataView`, throws (in a `SharedWorker` nothing is seen) | `structuredClone` c l k | `structuredClone` c l k and an empty `var` |
-| what is sent behind a `Blob`, but a typed array or `DataView`, is lost, no word (by the code it goes as `undefined`, which the server's side drops) | `structuredClone` f | `structuredClone` f |
+| a `send` of a text right behind a `Blob` throws (in a `SharedWorker` nothing is seen) | `structuredClone` c l k | `structuredClone` c l k and an empty `var` |
+| a text sent right behind a `Blob` is lost, no word | `structuredClone` f | `structuredClone` f |
 
 By the code, where `binaryType` is the default `blob`, a binary message comes in a program's own empty `class` or `function
 Blob`, without its data, and with an empty `let Blob` as an `ArrayBuffer`.
@@ -51,7 +51,7 @@ is, the browser sends `[object Object]`.
 The sweep's `var` is empty or holds the browser's value. With a value of the program's own (`var N = 1`, `var URL =
 'ws://…'`, 47 more programs) it breaks as `const` does on a page, there and in a classic Worker and a `SharedWorker`: `URL`,
 `String`, `Object`, `Array`, `Math`, `Promise`, `BroadcastChannel`, `AbortController`, `Event`, `MessageEvent`, `ArrayBuffer`,
-`TextEncoder`, `Blob`; by the code `structuredClone` too, behind a `Blob`. `let N = 1` breaks as `const` does.
+`TextEncoder`, `Blob`; by the code `structuredClone` too, for a text right behind a `Blob`. `let N = 1` breaks as `const` does.
 
 A name that holds the browser's value does no harm on a page (`const URL = window.URL`*), nor does a `var navigator` or
 `var origin` in a Worker. In a classic Worker and a `SharedWorker` `const URL = self.URL`* does, in those and a module Worker
@@ -90,7 +90,8 @@ A start for the next try, measured, not reviewed: "what was taken, or if it is e
 (`navigator || scope.navigator`, as the branch does; for `origin` `new URL(!opaque && (origin || scope.origin) || baseUrl())`).
 +11 characters, 13 877; in the same sweep no row works on main and not there.
 
-Found beside: `preview-address-script.ts` reads the globals as late (by the code); the bridge's plain object, above. Not run on the branch: Vite's HMR, webpack, Next.
+Found beside: `preview-address-script.ts` reads the globals as late (by the code); the bridge's plain object, above. Not run
+on the branch: Vite's HMR, webpack, Next.
 
 The sweep (scripts, TSV): `fixes-3/evidence/C09/review/sweep-generated/` of the fixes' manager, not in the repo.
 
