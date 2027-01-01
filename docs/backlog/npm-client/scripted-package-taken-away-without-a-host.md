@@ -84,7 +84,7 @@ item's table. With prototype 1 under it 108 are left, all of them `npm ci`, whic
 
 "When a project opens, the Workbench changes the tree without a word and stays healthy." Not settled: whether an open may
 replace the tree of its own project while npm's record of it is there (ADR-0635). If it may: as now, the table below. If it
-may not: the open goes by that record, as prototype 1 does in the same session; not measured at an open. Four items meet in
+may not: the open goes by that record, as prototype 1 does in the same session; not measured at an open. Five items meet in
 it; a cell says what its item measured.
 
 | | what happens | what the user sees | how often | what it runs into |
@@ -92,6 +92,7 @@ it; a cell says what its item measured.
 | `../playground/structured-execution-diagnostics.md`, `reference/ensure-output-unseen/` there | a warning of the install at open is written and goes nowhere | "DevTools console 0 messages"; "the terminal nothing until typed" | not measured | "ADR before `ready`": a new owner-to-page mechanism |
 | `refused-rename-onto-tree-drops-record.md` | a refused rename onto `node_modules` loses the install record; the next open replaces the tree, the user's edits in it are gone. With COI the record goes at 14 refused operations, and at 8 that pass, where Node keeps it: on `node_modules` `mkdirSync` with `recursive`, `mkdir -p`, `touch`, `utimesSync`, `cpSync` of a directory; on the project's root `mkdir -p`, `touch`, `utimesSync`; no-COI 0 and 0 (measured in the step-1 probe of that item, not in this PR's reference) | "health still healthy" | not measured | ADR-0261, and the open that replaces the tree |
 | this item, optional | a package whose script has run is gone after an edit of package.json; one call of each, before that, worked in 15 of 15 | `healthy`, no issue, no line | optional in 21 of 187 and 4 of 192 lock files; gone in 16 and 2 | ADR-0635 |
+| `hand-patch-without-trusted-record.md`, `reference/hand-patch-after-open/` | the tree installed at an open has no `node_modules/.package-lock.json`; an edit by hand in a package is lost at the first `npm install` in the terminal; npm keeps it | exit 0, the lines of any `npm install`, none of the edit | not measured | whether the tree installed at an open gets npm's record: ADR-0635 "Its own are `node_modules` and the install claim", ADR-0261 "This is not a `node_modules` content hash" |
 | this item, required | all is there, and the install is refused after an edit of package.json | `degraded`, the refusal | 70 of 187 and 17 of 192 lock files | the record is not asked in `refusal()` |
 
 ## Beside it
