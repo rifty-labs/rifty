@@ -23,7 +23,7 @@ of the machine: a run may fall a few per cent outside a range here. Compare two 
 
 ### On `main`
 
-**The drain stops**, up to `c0e637055e` (fixed since: next section) (`$S/drain-stops.mjs`; `main` `2d2a9d4be3`, `30df356868` and `c0e637055e`, the same). `enqueue` makes the promises of an op with
+**The drain stops**, up to `c0e637055e` (fixed by PR #2313: next section) (`$S/drain-stops.mjs`; `main` `2d2a9d4be3`, `30df356868` and `c0e637055e`, the same). `enqueue` makes the promises of an op with
 `new Promise((resolve) => { settleOp = resolve; })` (`settled`; the same in `resetReporting`). Out of stack there, the executor does not run: the
 constructor throws nothing, the promise rejects unheard, `settleOp` stays undefined, and the op is queued. When its batch ends, `settle` calls
 it: `op.settleOp is not a function`, inside a `then` nobody holds. `activeCount` is not brought down, so no batch starts again, and the
@@ -75,7 +75,7 @@ program is evaluated in the Worker that holds the store (`runtime-worker-boot.ts
 own stack; the SDK's `storage` is OPFS by default where the browser has it (`packages/rifty/README.md`). A guest of the isolated Workbench
 calls over RPC, from the owner's own shallow stack.
 
-### The drain stops no more
+### The drain stops no more (PR #2313)
 
 `settle`: `op.settleOp?.(…)`. The op without its executor ends: its lane or its batch is let go, its ops after it are settled, the next batch
 starts. Its `settled` stays rejected with the `RangeError`, as on `main`: whoever waits for it hears that (`fence()`, `persistMutation`, and
