@@ -65,7 +65,7 @@ it.each(['[includeIf "gitdir:~/"]\n\tpath = id\n', '[include]\n\tpath = ~/id\n']
     const own = new TextDecoder().decode(await vfs.readFile(`${ROOT}/.git/config`));
     await vfs.writeFile(`${ROOT}/.git/config`, own + config);
     expect(await ensureStarterInitialCommit(fsSync, ROOT)).toMatch(/^[0-9a-f]{40}$/);
-    expect((await git.status()).map(({ status }) => status)).toEqual(['111']);
+    expect(await git.status()).toMatchObject([{ filepath: 'a', status: '111' }]);
     // The panel's git lives on: a file put there later counts.
     await vfs.writeFile('/w/1/guest/home/id', '[user]\n\tname = Later\n');
     if (config.startsWith('[include]')) expect(await git.getConfig('user.name')).toBe('Later');
