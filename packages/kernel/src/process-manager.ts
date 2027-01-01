@@ -601,8 +601,9 @@ export class ProcessManager {
   replaced(pid: number, program: number, stays = false): void {
     const record = this.table.get(pid);
     if (record) Object.assign(record, { replacedBy: program, stays });
-    // The root ledger gives out a group's signal. A `sh` file's Worker is in no table of its own.
-    if (record?.upstreamAuthority ?? isRealmProcess(pid))
+    // The root ledger gives out a group's signal. A `sh` file's Worker is in no table of its own; one
+    // whose place a `timeout` has stays as it is there (backlog: shell/timeout-tells-no-signals).
+    if (record?.upstreamAuthority ?? (!stays && isRealmProcess(pid)))
       readKernelSyncApi()?.call(PROCESS_REPLACED_RPC, { pid, program, stays });
   }
 

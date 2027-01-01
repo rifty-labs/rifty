@@ -617,11 +617,14 @@ describe('ProcessManager.signal', () => {
       const sh = manager.spawn('sh', untilKilled, 41, { federated: true });
       calls.length = 0;
       manager.replaced(sh.pid, 51);
+      manager.replaced(sh.pid, 51, true);
+      manager.replaced(41, 50);
       manager.replaced(41, 50, true);
       manager.replaced(42, 51);
       expect(calls).toEqual([
         ['process.replaced', { pid: 50, program: 51, stays: false }],
-        ['process.replaced', { pid: 41, program: 50, stays: true }],
+        ['process.replaced', { pid: 50, program: 51, stays: true }],
+        ['process.replaced', { pid: 41, program: 50, stays: false }],
       ]);
     } finally {
       for (const key of [KERNEL_SYNC_CALL_KEY, KERNEL_SYNC_BINARY_CALL_KEY])

@@ -600,7 +600,7 @@ export class Shell {
 
   /** Find and run one command; its status, or its process's exact exit. */
   private async execute(call: Call, scope: Scope, exec = false): Promise<ShellCommandResult> {
-    const { name: cmd, state, fds } = call;
+    const { name: cmd, state, fds, final } = call;
     const args = [...call.args];
     const bash = this.bash;
     // The `exec` child-commands.ts puts before `env` and `timeout` is the one builtin of a program.
@@ -631,7 +631,7 @@ export class Shell {
     const terminal = isTTY ? options.terminal : undefined;
     const { foreground } = options;
     // The shell itself, not a subshell, a stage or a job of it, nor a function one of them calls.
-    const becomes = exec && !state.inner && !state.alone && state.top === state;
+    const becomes = (exec || final) && !state.inner && !state.alone && state.top === state;
     let closed = false;
     let lent = false;
     const output = untilClosed(() => closed && !lent);

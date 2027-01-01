@@ -107,8 +107,8 @@ export class Runner {
     main: boolean,
     profiles?: { source: Source; parsed: Parsed }[],
   ): Promise<void> {
-    const last = this.host.bashProgram && !this.host.bashFile && program.at(-1);
-    if (last && last.stages.length === 1 && !last.negate) this.lastProgram = last.stages[0];
+    const last = program.at(-1);
+    if (last?.final && !this.host.bashFile) this.lastProgram = last.stages[0];
     const all = async (): Promise<void> => {
       const { errexit } = state;
       state.errexit = false; // bash's `-e` waits for the profiles
@@ -628,17 +628,16 @@ export class Runner {
           state.call(name, args, assigned, run, this.bash),
         );
       }
-      state.exit = exactExit(whole ? 0 : await this.host.run(callOn(redirected)));
       // Only a final unredirected simple program can take bash's place.
-      if (
-        state.exit.signal &&
+      const final =
         command === this.lastProgram &&
         forks &&
         !command.redirects.length &&
         state.onExit === undefined &&
-        !state.onInt
-      )
-        throw new Exit(state.status, true, state.exit);
+        !state.onInt;
+      const call = { ...callOn(redirected), final };
+      state.exit = exactExit(whole ? 0 : await this.host.run(call));
+      if (state.exit.signal && final) throw new Exit(state.status, true, state.exit);
     } finally {
       // So does a call, `eval` and `.`.
       if (redirected !== fds) keep(fds, redirected, changed);

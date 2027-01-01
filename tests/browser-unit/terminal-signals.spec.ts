@@ -12,6 +12,7 @@ import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
 import {
   BY_PID,
   CASES,
+  SH_FILE_TIMEOUT,
   files as execFiles,
   limited,
   onNode as onExecNode,
@@ -852,7 +853,10 @@ const EXEC_ROWS: readonly {
     line: `timeout -s ${signal} 3 node p-${name}.cjs`,
     argv: ['timeout', '-s', signal, '3', 'node', `p-${name}.cjs`],
   })),
-  ...BY_PID.map((name) => ({ line: `node ${name}.cjs`, argv: ['node', `${name}.cjs`] })),
+  ...[...BY_PID, 'timed-pid'].map((name) => ({
+    line: `node ${name}.cjs`,
+    argv: ['node', `${name}.cjs`],
+  })),
 ];
 
 test('a program `exec` put in its sh`s place ends as that program, whoever signals it', async ({
@@ -880,6 +884,12 @@ test('a program `exec` put in its sh`s place ends as that program, whoever signa
         .soft({ lines: lines(run.out), exit: run.exit }, line)
         .toEqual({ lines: [...end.lines, ...(caret ?? [])].sort(), exit: end.exit });
     }
+    // Declared (compat process.md): a `sh` file's `timeout` ends by the key, as before B43.
+    const timed = `node p-${SH_FILE_TIMEOUT}.cjs`;
+    const gnu = await onExecNode(timed.split(' '), { signal: 'SIGINT', at: 'child up' });
+    expect(gnu.lines).toContain('sh 4 null');
+    const ended = await execLineKeys(page, timed, [{ after: 'child up', key: CTRL_C }]);
+    expect.soft(lines(ended.out), timed).toContain('sh null SIGINT');
     // The key while `sh` is still becoming the program: before the program listens, or after.
     const either = [
       { lines: ['P up', 'sh null SIGINT'], exit: { code: 8, signal: null } },

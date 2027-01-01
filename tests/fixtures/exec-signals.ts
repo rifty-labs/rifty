@@ -2,10 +2,13 @@
 // it ends the program — the program's status when it catches the signal, the signal when it does not.
 // Node's side is read live: each parent in a group of its own, as a terminal's foreground job.
 import { spawn } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+/** A machine whose `timeout` is not GNU's keeps that under this name. */
+const GNU_TIMEOUT = '/usr/bin/gnutimeout';
 export const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGQUIT', 'SIGHUP'] as const;
 export type Signal = (typeof SIGNALS)[number];
 const EACH = `for (const s of ${JSON.stringify(SIGNALS)})`;
@@ -43,18 +46,29 @@ const cases: Readonly<Record<string, string>> = {
   'sh-file-exec-sh': parent('sh', ['twice.sh']),
 };
 export const CASES = Object.keys(cases);
+/** COI: declared (compat process.md), the root ledger is not told of a `timeout` in a `sh` file's place. */
+export const SH_FILE_TIMEOUT = 'sh-file-timeout';
 
 /** Each signals by the pid of the `sh` that `exec` replaced; no group signal. */
 export const BY_PID = ['old-pid', 'during', 'shell-kill'] as const;
 
 export const files: Readonly<Record<string, string>> = {
   ...Object.fromEntries(Object.entries(cases).map(([name, source]) => [`p-${name}.cjs`, source])),
+  [`p-${SH_FILE_TIMEOUT}.cjs`]: parent('sh', ['timed.sh']),
+  'timed.sh': 'exec timeout --foreground 20 node k.cjs\n',
+  'timed-usr2.sh': 'exec timeout --foreground 20 node usr2.cjs\n',
+  'usr2.cjs': `process.on('SIGUSR2', () => { console.log('usr2'); process.exit(4); });
+setTimeout(() => process.exit(9), 2000); console.log('child up');`,
+  /** By the pid of a `sh` file's `timeout`, a signal that one does not catch. */
+  'timed-pid.cjs': `const c = require('node:child_process').spawn('sh', ['timed-usr2.sh'], { stdio: ['inherit', 'pipe', 'inherit'] });
+c.stdout.on('data', (d) => { process.stdout.write(d); if (String(d).includes('child up')) c.kill('SIGUSR2'); });
+c.on('exit', (code, signal) => { console.log('sh ' + code + ' ' + signal); process.exit(0); });`,
   'k.cjs': `${EACH} process.on(s, () => { console.log('k: ' + s); process.exit(4); });
 setInterval(() => {}, 1000); console.log('child up');`,
   'plain.cjs': `setInterval(() => {}, 1000); console.log('child up');`,
-  /** Lives on: its own end, 600 ms after it is up. */
-  'ignores.cjs': `${EACH} process.on(s, () => console.log('ignores ' + s));
-setTimeout(() => process.exit(7), 600); console.log('child up');`,
+  /** Lives on: its own end, 600 ms after the signal. */
+  'ignores.cjs': `let end; ${EACH} process.on(s, () => { console.log('ignores ' + s); end ??= setTimeout(() => process.exit(7), 600); });
+setInterval(() => {}, 1000); console.log('child up');`,
   /** Waits for its own child, which catches, and ends with its status. */
   'grand.cjs': `const g = require('node:child_process').spawn('node', ['g.cjs'], { stdio: 'inherit' });
 ${EACH} process.on(s, () => {});
@@ -111,12 +125,14 @@ export async function onNode(
       await writeFile(join(cwd, name), source);
     }
     await chmod(join(cwd, 'node_modules/.bin/kbin'), 0o755);
+    await mkdir(join(cwd, 'gnu'));
+    if (existsSync(GNU_TIMEOUT)) await symlink(GNU_TIMEOUT, join(cwd, 'gnu/timeout'));
     const [file, ...args] = argv.map((arg) => (arg === 'node' ? process.execPath : arg));
     const child = spawn(file as string, args, {
       cwd,
       detached: true,
       stdio: ['ignore', 'pipe', 'ignore'],
-      env: { ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH}` },
+      env: { ...process.env, PATH: `${cwd}/gnu:${dirname(process.execPath)}:${process.env.PATH}` },
     });
     let out = '';
     let sent = false;
