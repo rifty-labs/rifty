@@ -266,6 +266,23 @@ for (const [form, line] of [
       signal,
       pid,
     };
+// What a bash file's `$$` is good for: no git in the line. (`$PPID` and `$BASHPID` are refused by name.)
+for (const shell of ['sh', 'bash'])
+  for (const [what, body] of [
+    ['a pid file and `kill -0`', 'echo $$ >p; kill -0 $(cat p); echo zero:$?'],
+    [
+      'the `$$` of two bashes',
+      "a=$(bash -c 'echo $$'); b=$(bash -c 'echo $$'); [ $a = $b ]; echo same:$?",
+    ],
+    ['`kill $$`', 'kill $$; sleep 0.1; echo on'],
+    ['`kill -INT $$` with a trap', "trap 'echo caught' INT; kill -INT $$; echo on"],
+    ['`ps`', 'ps -A -o pid --no-headers | grep -cw $$; echo on'],
+  ] as const)
+    ROWS[`a bash file in ${shell} -c, its \`$$\`: ${what}`] = {
+      line: `${shell === 'bash' ? 'bash:' : ''}${PLAIN('./start.sh')}`,
+      file: ['start.sh', `#!/bin/bash\n${body}\n`],
+      signal: null,
+    };
 // The same place taken by git.
 for (const pid of [undefined, 'sh'] as const)
   ROWS[
@@ -406,6 +423,13 @@ DECLARED['a hook that makes a commit of its own, SIGKILL to the outer git'] =
 DECLARED[
   'git commit in a bash -c (then more) under a sh with an INT trap, pre-commit bash exec h0, SIGINT'
 ] = 'ended 0, st=0, log: first, said ["UP","heard","in=130","st=0","trapped"]';
+// A shell's word of a killed command; `ps` has no bash of this realm (as on main).
+for (const shell of ['sh', 'bash']) {
+  DECLARED[`a bash file in ${shell} -c, its \`$$\`: \`kill $$\``] =
+    'ended 0, st=143, log: first, said ["st=143"]';
+  DECLARED[`a bash file in ${shell} -c, its \`$$\`: \`ps\``] =
+    'ended 0, st=0, log: first, said ["0","on","st=0"]';
+}
 // git stops with its dead sh.
 DECLARED['sh over git commit, pre-commit bash exec slow, SIGTERM to the sh'] =
   'ended SIGTERM, log: first, said ["UP"]';

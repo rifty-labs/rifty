@@ -200,6 +200,16 @@
     "sh that execs a bash first, exec git commit, pre-commit bash exec h0, SIGINT to the sh": "ended SIGINT, log: first, said [\"UP\"]",
     "sh that execs a bash first, exec git commit, pre-commit bash exec h0, SIGINT to the program": "ended 0, log: second first, said [\"UP\",\"heard\"]",
     "git commit in a bash -c (the `exec` of another bash) under a sh with an INT trap, pre-commit bash exec h0, SIGINT": "ended 0, st=130, log: first, said [\"UP\",\"heard\",\"st=130\",\"trapped\"]",
-    "git commit in a bash -c (the `exec` of another bash) under a sh with an INT trap, pre-commit bash exec h0, SIGINT to git": "ended 0, st=130, log: first, said [\"UP\",\"st=130\"]"
+    "git commit in a bash -c (the `exec` of another bash) under a sh with an INT trap, pre-commit bash exec h0, SIGINT to git": "ended 0, st=130, log: first, said [\"UP\",\"st=130\"]",
+    "a bash file in sh -c, its `$$`: a pid file and `kill -0`": "ended 0, st=0, log: first, said [\"st=0\",\"zero:0\"]",
+    "a bash file in sh -c, its `$$`: the `$$` of two bashes": "ended 0, st=0, log: first, said [\"same:1\",\"st=0\"]",
+    "a bash file in sh -c, its `$$`: `kill $$`": "ended 0, st=143, log: first, said [\"Terminated\",\"st=143\"]",
+    "a bash file in sh -c, its `$$`: `kill -INT $$` with a trap": "ended 0, st=0, log: first, said [\"caught\",\"on\",\"st=0\"]",
+    "a bash file in sh -c, its `$$`: `ps`": "ended 0, st=0, log: first, said [\"1\",\"on\",\"st=0\"]",
+    "a bash file in bash -c, its `$$`: a pid file and `kill -0`": "ended 0, st=0, log: first, said [\"st=0\",\"zero:0\"]",
+    "a bash file in bash -c, its `$$`: the `$$` of two bashes": "ended 0, st=0, log: first, said [\"same:1\",\"st=0\"]",
+    "a bash file in bash -c, its `$$`: `kill $$`": "ended 0, st=143, log: first, said [\"Terminated                 ./start.sh\",\"st=143\"]",
+    "a bash file in bash -c, its `$$`: `kill -INT $$` with a trap": "ended 0, st=0, log: first, said [\"caught\",\"on\",\"st=0\"]",
+    "a bash file in bash -c, its `$$`: `ps`": "ended 0, st=0, log: first, said [\"1\",\"on\",\"st=0\"]"
   }
 }
