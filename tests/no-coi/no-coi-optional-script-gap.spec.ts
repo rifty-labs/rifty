@@ -217,6 +217,7 @@ test('no-COI: what else differs from npm after an optional package’s gap, and 
     [KNOWN.nestedGap, 'gap-install', 'undone'],
     [KNOWN.nestedRefused, 'scripted', 'undone'],
     [KNOWN.nestedOptional, 'gap-install', 'kept'],
+    [KNOWN.nestedOptionalRefused, 'scripted', 'kept'],
     [KNOWN.ownGap, 'gap-install', 'kept'],
     [KNOWN.ownCut, 'scripted', 'kept'],
   ] as const) {
@@ -234,10 +235,14 @@ test('no-COI: what else differs from npm after an optional package’s gap, and 
   }
   for (const row of [KNOWN.nestedGap, KNOWN.nestedRefused])
     expect.soft(rifty[row.name]!.end.stderr, label(row)).toContain('npm error command failed');
-  const optional = KNOWN.nestedOptional;
-  const gone = 'node_modules/nest-gap/package.json';
-  expect.soft(npm[optional.name]!.files[gone], label(optional)).toBeDefined();
-  expect.soft(rifty[optional.name]!.files[gone], label(optional)).toBeUndefined();
+  for (const [row, name] of [
+    [KNOWN.nestedOptional, 'nest-gap'],
+    [KNOWN.nestedOptionalRefused, 'nest-refused'],
+  ] as const) {
+    const gone = `node_modules/${name}/package.json`;
+    expect.soft(npm[row.name]!.files[gone], label(row)).toBeDefined();
+    expect.soft(rifty[row.name]!.files[gone], label(row)).toBeUndefined();
+  }
   for (const row of [KNOWN.ownGap, KNOWN.ownCut])
     expect.soft(rifty[row.name]!.end.stderr, label(row)).toBe('');
 });

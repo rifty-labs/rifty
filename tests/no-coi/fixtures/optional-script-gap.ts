@@ -286,7 +286,7 @@ export const DECLARED: readonly Row[] = [
   },
 ];
 
-/** As on main: a required package's gap, a gap in the line itself, `npm rebuild`. */
+/** The install, or the line before it, fails; as on main but where a row says so. */
 export const FAILING: readonly Row[] = [
   { name: 'required', dependencies: { ...plain, ...one }, line: INSTALL },
   {
@@ -313,6 +313,8 @@ export const FAILING: readonly Row[] = [
     dependencies: { ...plain, 'shell-gap': '1.0.0' },
     line: `${INSTALL} || echo recovered > recovered`,
   },
+  // A program did end at a gap before it: the install fails with the refusal, the line with the gap.
+  // On main the gap itself ended the install.
   {
     name: 'a line the shell refuses, after a gap',
     dependencies: plain,
@@ -376,6 +378,12 @@ export const KNOWN = {
     name: 'an optional script whose own install met the gap',
     dependencies: plain,
     optionalDependencies: { 'nest-gap': '1.0.0' },
+    line: INSTALL,
+  },
+  nestedOptionalRefused: {
+    name: 'an optional script whose own install lost an optional package',
+    dependencies: plain,
+    optionalDependencies: { ...one, 'nest-refused': '1.0.0' },
     line: INSTALL,
   },
   ownGap: {

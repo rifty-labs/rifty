@@ -25,7 +25,7 @@ Oracle: npm 11.21.3, Node 24.16.0, 2026-12-23.
 | package.json while the scripts of `npm install x` run | without `x` | has `x`, as `*` when no range was given |
 | an optional package failed in `preinstall`, and another has the same command | the other's command is linked | the command goes |
 | an optional package failed in `preinstall`, `install` or `postinstall`, another has the same command and the launcher is the other's, both at the top level (PR #2279, 2027-01-01; `tests/no-coi/no-coi-optional-script-gap.spec.ts` has `install`; the row above, of 2026-12-24, did not come out with such two) | the command goes | stays the other's |
-| without COI, after a gap: the project's own script runs an `npm install` elsewhere that loses an optional package to `no-coi.nodeAfterLiveExit` (the same spec, `whose install lost an optional package`) | the script goes on | it stops there, stderr is empty: only the command's `failed` with the gap tells |
+| without COI: the project's own script runs an `npm install` elsewhere that meets a gap in an optional package's script, or after a gap loses such a package to `no-coi.nodeAfterLiveExit` (the same spec, `the project’s own script whose install`) | the script goes on | it stops there, stderr is empty: only the command's `failed` with the gap tells |
 | `node_modules` without `.package-lock.json`, the lock in place | no script runs again | they run again |
 | packages without a decision in `allowScripts` | warned of after the project's scripts | before them |
 | a `bin` file that `install` or `postinstall` creates | no command, exit 0 | `ENOENT`, exit 1, as before this work |
