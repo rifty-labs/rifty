@@ -14,6 +14,7 @@ import {
   ownTarget,
   unpooledFromString,
 } from '@riftydev/io';
+import { runInFrame, setTimeout } from '@riftydev/io/internal';
 import {
   type IpcFrame,
   type KernelProcessSpec,
@@ -350,8 +351,16 @@ export class NodeProcess extends EventEmitter {
         send: (message, transfer) => this.#sendWorkerMessage(message, transfer),
         onMessage: (listener) => {
           this.#workerMessageListeners.add(listener);
-          // What came before: the listener's at once, in order; its port gives each a turn.
-          for (const message of this.#workerIpcBacklog.splice(0)) listener(message);
+          if (this.#workerIpcBacklog.length > 0) {
+            // A macrotask, not a microtask: Rolldown's `wasi-worker.mjs` listens at its top and sets
+            // the handler on its last line. TODO(backlog: runtime-js/ipc-backlog-flush-entry-resolution)
+            setTimeout(() => {
+              for (const message of this.#workerIpcBacklog.splice(0)) {
+                for (const current of [...this.#workerMessageListeners])
+                  runInFrame(null, current, undefined, [message]);
+              }
+            }, 0);
+          }
           return () => this.#workerMessageListeners.delete(listener);
         },
       }),
@@ -824,7 +833,6 @@ export function adoptNodeProcessBootstrap(
 
 export interface NodeProcessWorkerIpc {
   send(message: unknown, transfer?: readonly Transferable[]): boolean;
-  /** The listener gets what came before it at once. */
   onMessage(listener: (message: unknown) => void): () => void;
 }
 

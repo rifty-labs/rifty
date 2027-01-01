@@ -5,7 +5,6 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { runInFrame, setTimeout } from '@riftydev/io/internal';
 import {
   type ProcessHandle,
   type SpawnWorkerSpec,
@@ -15,6 +14,7 @@ import {
 import { assertCloneable } from '../internal/clone-marks.ts';
 import { type MovedPort, PortEnds } from '../internal/message-port-link.ts';
 import { type ThreadEnds, cloneLeaving, portLinks } from '../internal/message-port-ref.ts';
+import { hostSetTimeout } from '../internal/node-ipc-inbox.ts';
 import { referenceParentPort } from '../internal/worker-reference.ts';
 import {
   buildConfiguredNodeEntryWorkerEntry,
@@ -24,7 +24,6 @@ import type { NodeProcessContextSnapshot } from './process-context.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { nodeProcessWorkerIpc } from './process.ts';
 import { outputsOf } from './stdio-fd-source.ts';
-import { nameTimer } from './timers.ts';
 import type { WorkerErrorWire } from './worker-error-serdes.ts';
 import { nodeCloneError } from './worker_threads-clone-error.ts';
 import { type WorkerPort, createWorkerPort } from './worker_threads-port.ts';
@@ -206,7 +205,7 @@ export function kernelThreadPort(
       throw new NotImplementedError(surface, 'kernel worker_threads IPC is closed');
     }
   });
-  const waiting: (Envelope | undefined)[] = [];
+  const waiting: Envelope[] = [];
   let closed = false;
   const heard = (): boolean =>
     port.listenerCount('message') > 0 || typeof port.onmessage === 'function';
@@ -214,39 +213,26 @@ export function kernelThreadPort(
     portLinks()?.adopt(ports, portMessageCodec);
     deliver(port, message);
   };
-  /** The first that waits: a `shift()` of a long queue moves all the rest. */
-  let first = 0;
-  let turns = 0;
   const deliverWaiting = (): void => {
-    turns--;
-    const next = waiting[first];
-    if (next === undefined || !heard()) return;
-    waiting[first++] = undefined;
-    if (first === waiting.length) first = waiting.length = 0;
-    give(next);
+    if (waiting.length > 0 && heard()) give(waiting.shift() as Envelope);
   };
-  // A turn for each, as the ones that come later have; a macrotask: Rolldown's `wasi-worker.mjs` listens at
-  // its top and sets the handler on its last line. TODO(backlog: runtime-js/ipc-backlog-flush-entry-resolution)
-  const armTurns = (): void => {
-    for (; turns < waiting.length - first; turns++) {
-      const turn = setTimeout(() => runInFrame(null, deliverWaiting, undefined, []), 0);
-      nameTimer(turn, undefined); // not a `Timeout` of the program's
-    }
-  };
-  referenceParentPort(port, armTurns);
+  // A turn for each, as the ones that come later have.
+  referenceParentPort(port, () => {
+    for (const _ of waiting) hostSetTimeout(deliverWaiting, 0);
+  });
   // What still waits is lost, whoever listens then.
   const { close } = port;
   port.close = () => {
     closed = true;
-    for (const envelope of waiting) if (envelope?.[1]) portLinks()?.drop(envelope[1]);
-    first = waiting.length = 0;
+    for (const [, ports] of waiting) if (ports) portLinks()?.drop(ports);
+    waiting.length = 0;
     close();
   };
   ipc.onMessage((envelope) => {
     if (closed) return portLinks()?.drop((envelope as Envelope)[1] ?? []);
     if (waiting.length === 0 && heard()) return give(envelope as Envelope);
     waiting.push(envelope as Envelope);
-    if (heard()) armTurns();
+    if (heard()) hostSetTimeout(deliverWaiting, 0);
   });
   return port;
 }

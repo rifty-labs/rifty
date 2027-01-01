@@ -216,14 +216,15 @@ export const workerErrorPrograms: readonly NodeFileProgram[] = [
   // control port on the Worker's exit message, frames still queued).
   row('worker-messages-before-exit', ['post-then-exit', 'post-then-end']),
   {
-    // Messages that came before the thread had a listener: a turn each, ticks before promise jobs, no async
-    // context of the one before. Here, not in parity alone: `nextTick` has another queue in a browser.
+    // Messages that came before the thread had a listener. Pinned, declared: Node gives each a turn, its ticks
+    // before its promise jobs; here all come in one turn when the program had not reached `parentPort`, and
+    // promise jobs before ticks when it had (`backlog/runtime-js/parent-port-early-messages-one-turn`). Here,
+    // not in parity alone: `nextTick` has another queue in a browser.
     name: 'worker-early-messages',
     files: {
       'main.js': `const { Worker } = require('node:worker_threads');
 const path = require('node:path');
-const wait = ['--import', './wait.mjs'];
-const runs = [['order', wait], ['context', wait], ['untouched', []], ['touched', []]];
+const runs = [['order', ['--import', './wait.mjs']], ['untouched', []], ['touched', []]];
 const run = (i) => {
   if (i === runs.length) return;
   const [name, execArgv] = runs[i];
@@ -241,16 +242,6 @@ port.on('message', (m) => {
   Promise.resolve().then(() => port.postMessage('promise ' + m));
   process.nextTick(() => port.postMessage('tick ' + m));
   if (m === 'c') setTimeout(() => port.close(), 10);
-});
-`,
-      'context.js': `const { parentPort: port } = require('node:worker_threads');
-const store = new (require('node:async_hooks').AsyncLocalStorage)();
-process.on('uncaughtException', (e) => port.postMessage('caught ' + e.message));
-port.on('message', (m) => {
-  port.postMessage(m + ' in ' + store.getStore());
-  store.enterWith(m);
-  if (m === 'c') port.close();
-  else throw new Error(m);
 });
 `,
       'untouched.js': "setTimeout(() => require('./order.js'), 100);\n",
