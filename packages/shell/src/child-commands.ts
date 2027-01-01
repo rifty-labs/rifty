@@ -105,8 +105,22 @@ async function runSh(
   const npxEntry = nodeProgram(nodePrograms, 'npx');
   const admission = writes?.();
   // A command waiting for its program is a process of the machine's, the program under it.
-  const table =
-    processes || io.command ? { ...ownProcesses(), ...processes, command: io.command } : undefined;
+  const own = ownProcesses();
+  const table: ShellProcesses | undefined =
+    processes || io.command
+      ? {
+          ...own,
+          ...processes,
+          // A bash of this realm is in its own table alone.
+          ...(processes && {
+            signal: (pid, signal) => {
+              const outcome = own.signal(pid, signal);
+              return outcome === 'ESRCH' ? processes.signal(pid, signal) : outcome;
+            },
+          }),
+          command: io.command,
+        }
+      : undefined;
   const shell = new Shell({
     cwd: physicalCwd(fs, io.cwd), // getcwd's: through a link, git's repository is the target's
     env: { ...io.env },

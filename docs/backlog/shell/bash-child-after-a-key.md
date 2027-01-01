@@ -22,7 +22,8 @@ Ctrl-C while a `bash` without an INT trap waits for a program: as `bash ./x` on 
 In a program's `sh -c` (`child_process`) the hook's bash does not hear the group's INT at all: it is no process of the
 machine's, the signal goes to git's and to the hook's program. `trap 'rm -f lk; exit 1' INT; node h.cjs; echo rest`: bash
 5.3.9 runs the trap; rifty does not, and under an outer `trap … INT` goes on to `rest` (two declared rows in
-`tests/integration/shell-command-in-child-sh.parity.test.ts`).
+`tests/integration/shell-command-in-child-sh.parity.test.ts`). Any bash such a `sh -c` starts is the same: `sh -c "trap 'echo ts'
+INT; bash -c 'git commit …; echo in=$?'; echo st=$?"`: bash dies of the key, `st=130`; rifty's goes on, `in=130`, `st=0`.
 
 dash does neither of the two above, and rifty reads as dash. One cause by the code, not traced in a run: `runForegroundSh` marks the
 `sh` dead at the key (`died`) whichever shell it is; bash decides by how the program ended.

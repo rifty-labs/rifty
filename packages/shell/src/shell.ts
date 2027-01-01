@@ -621,7 +621,8 @@ export class Shell {
     const { options, signal, job } = scope;
     // A program of a function, `eval` or a sourced file: not the last thing its process does.
     const lone = this.program || (state === job?.state && state.depth === job.lone);
-    const process = commandProcess(job?.process.pid ?? options.process, lone, options.machine);
+    const whole = lone || (call.last === true && this.processes.command !== undefined);
+    const process = commandProcess(job?.process.pid ?? options.process, whole, options.machine);
     const stdin = fds.get(0);
     const stdout = fds.get(1);
     const stderr = writerOf(fds, 2);

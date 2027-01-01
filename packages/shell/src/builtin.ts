@@ -21,6 +21,8 @@ export interface Call {
   readonly search: string | undefined;
   /** `command -p`: there only, not in the project's `node_modules/.bin`. */
   readonly standard?: true;
+  /** The last of a `bash -c`: a program takes the shell's place. */
+  readonly last?: true;
   /** Before a diagnostic that names no shell: the line of the file `.` reads, else nothing. */
   readonly where: string;
   /** The shell's own diagnostic about it. */

@@ -27,6 +27,7 @@ import {
 } from '../../packages/shell/tests/_git-http-server.ts';
 import { MemoryFsSync, linkView, setSyncMirror } from '../../packages/vfs/src/internal/index.ts';
 import { ForegroundPrograms } from '../../packages/workbench/src/glue/foreground-programs.ts';
+import { processTable } from '../../packages/workbench/src/glue/shell-processes.ts';
 import { liveReadings } from './live-readings.ts';
 
 const LISTEN = (exit: string) =>
@@ -240,6 +241,59 @@ for (const [form, line] of [
     signal: null,
     tree: true,
   };
+// Beside git, what the same record changed: a bash file that `exec`s its program: a `bash -c` gives its place to its last command,
+// so the program is the process that was started; any other shell stays above it.
+for (const [form, line] of [
+  ['bash -c, its one command', 'bash:./start.sh'],
+  ['bash -c, its one command, assigned', 'bash:X=1 ./start.sh'],
+  ['bash -c, its one command, by `bash`', 'bash:bash start.sh'],
+  ['bash -c, its last command', 'bash:true && ./start.sh'],
+  ['bash -c, redirected', 'bash:./start.sh 2>&1'],
+  ['bash -c, then more', `bash:${PLAIN('./start.sh')}`],
+  ['bash -c with an INT trap', "bash:trap 'echo trapped' INT; ./start.sh"],
+  ['sh -c, its one command', './start.sh'],
+  ['sh -c, then more', PLAIN('./start.sh')],
+] as const)
+  for (const [signal, pid] of [
+    ['SIGTERM', 'sh'],
+    ['SIGINT', 'sh'],
+    ['SIGTERM', undefined],
+  ] as const)
+    ROWS[`a bash file that execs h0 in ${form}, ${signal}${pid ? ' to its pid' : ''}`] = {
+      line,
+      file: ['start.sh', '#!/bin/bash\nexec node h0.cjs\n'],
+      signal,
+      pid,
+    };
+// The same place taken by git.
+for (const pid of [undefined, 'sh'] as const)
+  ROWS[
+    `bash -c, git commit its one command, pre-commit bash exec h0, SIGINT${pid ? ' to its pid' : ''}`
+  ] = { line: `bash:${COMMIT}`, hook: BASH_EXEC, pid };
+ROWS["the tree: the hook's program under a git that is the whole `bash -c`"] = {
+  line: `bash:${COMMIT}`,
+  hook: BASH_EXEC,
+  signal: null,
+  tree: true,
+};
+// A bash hook that kills itself by its `$$`.
+for (const [form, line] of [
+  ['git spawned', `git:${COMMIT}`],
+  ['git in a sh', PLAIN(COMMIT)],
+] as const)
+  for (const signal of ['TERM', 'KILL'])
+    ROWS[`${form}, a bash pre-commit that does \`kill -${signal} $$\``] = {
+      line,
+      hook: ['pre-commit', `#!/bin/bash\nkill -${signal} $$\nsleep 0.1\necho rest >&2\n`],
+      signal: null,
+    };
+// The sh alone dies, its git goes on: the hook would pass.
+ROWS['sh over git commit, pre-commit bash exec slow, SIGTERM to the sh'] = {
+  line: PLAIN(COMMIT),
+  hook: ['pre-commit', '#!/bin/bash\nexec node slow.cjs\n'],
+  signal: 'SIGTERM',
+  pid: 'sh',
+};
 // No signal: what the line does, as live.
 for (const [form, line] of [
   ['a line', PLAIN(COMMIT)],
@@ -294,6 +348,23 @@ const DECLARED: Record<string, string> = {
     'ended 0, log: first, said ["UP","on","rest","trapped"]',
 };
 
+// `backlog/runtime-js/killed-sh-gaps`: to the group, the shell whose place the program took dies of the
+// signal all the same; a bash does not wait for its child; git stops with its dead sh.
+for (const form of [
+  'one command',
+  'one command, assigned',
+  'one command, by `bash`',
+  'last command',
+])
+  DECLARED[`a bash file that execs h0 in bash -c, its ${form}, SIGTERM`] =
+    'ended SIGTERM, log: first, said ["UP","heard"]';
+for (const form of ['redirected', 'then more'])
+  DECLARED[`a bash file that execs h0 in bash -c, ${form}, SIGINT to its pid`] =
+    'ended SIGINT, log: first, said ["UP"]';
+DECLARED['sh over git commit, pre-commit bash exec slow, SIGTERM to the sh'] =
+  'ended SIGTERM, log: first, said ["UP"]';
+DECLARED["the tree: the hook's program under a git that is the whole `bash -c`"] =
+  'ended 1, log: first, program\'s parent bash, under the sh: false, the sh itself: true, said ["UP"]';
 // As on main: the process `exec` gave to git is still named `sh` (`backlog/runtime-js/killed-sh-gaps`).
 for (const form of ['`exec`', "`trap '' INT`, `exec`", 'an INT trap, `exec`'])
   DECLARED[`the tree: the hook's program under a git in the place of the sh (${form})`] =
@@ -321,7 +392,9 @@ beforeAll(async () => {
   // (a process its own parent).
   globalProcessManager.startPidsAt(Date.now());
   setSyncMirror(view);
-  installChildCommandExecutor(createShellChildCommands({ fileSystem: () => view }));
+  installChildCommandExecutor(
+    createShellChildCommands({ fileSystem: () => view, processes: processTable }),
+  );
   rifty = (await import('../../packages/runtime-js/src/builtins/child_process.ts'))
     .spawn as unknown as typeof nodeSpawn;
   if (gitHttpBackendAvailable()) {
