@@ -283,8 +283,7 @@ export class ProcessManager {
         );
       };
       // Dead: a zombie until its parent, a Node program with a loop, hears it (ADR-0749).
-      const loop =
-        outcomePublished || manager.isEnding(ppid) ? undefined : laterLoop(handle, ofSignal);
+      const loop = outcomePublished ? undefined : laterLoop(handle, ofSignal);
       if (loop === undefined) hear();
       else {
         // Nothing of it runs: what its code still writes or is sent goes nowhere.
@@ -477,15 +476,14 @@ export class ProcessManager {
    * is running its terminal callbacks — cannot gain descendants.
    */
   private assertAdmitsChild(ppid: number): void {
-    if (this.isEnding(ppid)) {
+    const parent = this.table.get(ppid);
+    if (
+      parent?.terminationRequested === true ||
+      parent?.handle?.signalCode ||
+      this.settlingPids.has(ppid)
+    ) {
       throw new Error(`spawn: PID ${String(ppid)} is terminating and cannot admit a new child`);
     }
-  }
-
-  /** Terminating, or running its terminal callbacks. */
-  private isEnding(pid: number): boolean {
-    const { terminationRequested = false, handle } = this.table.get(pid) ?? {};
-    return terminationRequested || Boolean(handle?.signalCode) || this.settlingPids.has(pid);
   }
 
   /** Spawn into its own Worker realm (ADR-0011). See `spawnWithWorkerInput`. */
@@ -896,13 +894,12 @@ export class ProcessManager {
       if (!this.isLive(child)) continue;
       this.cancelPhysicalPendingReservations(child);
       try {
-        // An ancestor ends: no one is left to hear it later.
-        if (child.zombie !== undefined) child.zombie.reapNow();
-        else if (!child.terminationRequested) {
+        if (!child.terminationRequested) {
           const afterDescendants =
             signal === 'SIGKILL' ? undefined : this.waitForPhysicalRemoteDescendants(child);
           child.terminate(signal, afterDescendants);
         } else if (signal === 'SIGKILL') child.killPendingCut?.();
+        child.zombie?.reapNow(); // An ancestor ends: no one is left to hear it later.
         if (retireLocal && child.remoteOwnerPid === undefined) child.killPendingCut?.();
       } catch (error) {
         errors.push(error);

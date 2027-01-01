@@ -252,7 +252,7 @@ export class ChildProcess extends EventEmitter {
     // Public fork events follow accepted messages. Nested events also wait
     // for recursive termination to abort a dying ancestor.
     const terminal = (run: () => void, deferEvent = false): void => {
-      const defer = deferEvent || (!ownEvent && receiver && (owner || ipc !== null));
+      const defer = deferEvent || (receiver && (owner || ipc !== null));
       // Cleanup always runs, even when the parent dies before the queued turn.
       if (receiver?.retired()) receiver.run(run);
       else if (defer) {
@@ -262,7 +262,6 @@ export class ChildProcess extends EventEmitter {
     // The end of the channel and the exit are loop events of their own, in this order: a same-realm
     // child ends inside the turn that sent its last messages, a killed one inside `kill()`.
     let channelRead = ipc === null;
-    let ownEvent = false;
     const behindChannel = (run: () => void, deferEvent = false): void => {
       const report = () => terminal(run, deferEvent);
       if (channelRead) {
@@ -283,17 +282,13 @@ export class ChildProcess extends EventEmitter {
       heardByLoop(handle, {
         ended: parentEnded,
         deliver: (hear) => {
-          const run = (): void => {
-            ownEvent = true;
-            hear();
-          };
-          if (channelRead) return queueIoCompletion(run);
+          if (channelRead) return queueIoCompletion(hear);
           // The end of its channel first: its pid answers until the exit.
           let cancel = queueIoCompletion(() =>
             enterTurn(() => {
               channelRead = true;
+              cancel = queueIoCompletion(hear);
               this.finishIpc();
-              cancel = queueIoCompletion(run);
             }),
           );
           return () => cancel();
@@ -303,7 +298,7 @@ export class ChildProcess extends EventEmitter {
     }
     handle.on('exit', (code, signal) => {
       // A signal can end it inside the sender's own call, whose code goes on first.
-      behindChannel(() => exit(code, signal), signal !== null && !ownEvent);
+      behindChannel(() => exit(code, signal), signal !== null);
     });
     const close = (code: unknown, signal: unknown) => {
       const ended = parentEnded();

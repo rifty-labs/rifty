@@ -54,7 +54,7 @@ comes after. COI Worker children (ADR-0666) have a zombie already; B13(a) Stop t
    and ran two `'exit'` with no tick between. Two killed in one turn: Node's order is a race (younger
    killed first: spawn order 35/50; first and third of three: `three one` 41/50).
    What its code writes after the death goes nowhere. A fork's channel ends first, an event before the `'exit'`, its
-   pid answering. A zombie's guest `'exit'` is not deferred again (it is no longer inside the sender's call).
+   pid answering.
 6. The dead is heard behind the parent's own signal by host-timer order, no ledger: a parent's
    caught signal is dispatched synchronously (`ProcessSignals.receive`, loop held) or by a host
    timer 0 (same-realm `catchSignal`) armed in the same task before the death
