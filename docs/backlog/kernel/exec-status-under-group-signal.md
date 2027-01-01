@@ -44,7 +44,7 @@ git 2.53.0: `st=130`, no commit. `main` 2d2a9d4be3: `st=1`, no commit. #2247 at 
 
 With a `#!/bin/bash` or `#!/usr/bin/env bash` hook `main` does so already (e4198557a5, 2027-01-01), a defect. SIGINT to the group of
 `sh -c "trap 'echo trapped' INT; git …; echo on"`, in-process host: `pre-commit` and `commit-msg` let the commit be made, `pre-push` the
-branch be pushed; git 2.43.0 does neither. Rows «declared, a defect: …» of the same test: the fix turns them red and drops them.
+branch be pushed; git 2.43.0 does neither. Rows «declared, a defect …» of the same test: the fix turns them red and makes them parity.
 
 So this waits for the commands of a shell to die of a signal to the group. That is decided together with what Stop of a no-COI project
 command delivers to the children of its program: today nothing (`packages/workbench/src/workers/no-coi-project-command.ts`).
