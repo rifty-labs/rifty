@@ -287,6 +287,6 @@ test('no-COI: a command beside the page differs from Node where one that reads A
   expect(text(seen.beside)).toEqual({
     stack: ['Error: deep', 'at deep'],
     reads: 2,
-    jobs: 'thenable,0,returned,1,2,3,4,5',
+    jobs: 'thenable,0,1,returned,2,3,4,5',
   });
 });
