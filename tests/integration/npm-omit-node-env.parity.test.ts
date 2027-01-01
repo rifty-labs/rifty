@@ -57,6 +57,10 @@ const ROWS: readonly (readonly [string, string])[] = [
   ['omit=dev', 'NODE_ENV= npm run e'],
   ['', 'NODE_ENV=development npm_config_omit=dev npm run e'],
   ['omit=dev', npx('NODE_ENV=development ')],
+  // Read before `validate` makes it false.
+  ['production=0', 'npm run e'],
+  ['production=0', NPX],
+  ['', 'npm_config_production=0 npm run e'],
 ];
 /** npm leaves `NODE_ENV` as it is. */
 const CONTROLS: readonly (readonly [string, string])[] = [
@@ -69,6 +73,16 @@ const CONTROLS: readonly (readonly [string, string])[] = [
   ['', 'NODE_ENV=development npm run e --include=dev'],
   ['', 'NODE_ENV=production npm run e'],
   ['', 'NODE_ENV=production npm run e --include=dev'],
+  // Before `validate` too: what it makes false or drops puts `dev` back.
+  ['omit=dev\ndev=0', 'NODE_ENV=development npm run e'],
+  ['omit=dev\nalso=devx', 'NODE_ENV=development npm run e'],
+  ['omit=dev\nalso=devx', npx('NODE_ENV=development ')],
+  // No list at all.
+  ['omit=null', 'npm run e'],
+  ['omit=false', NPX],
+  ['include=null', NPX],
+  ['include=false', 'npm run e'],
+  ['omit=null', 'npm install'],
 ];
 
 const cells = [...ROWS, ...CONTROLS].map(([rc, line]) => ({
@@ -77,7 +91,7 @@ const cells = [...ROWS, ...CONTROLS].map(([rc, line]) => ({
 }));
 
 it('the rows are npm’s', () => {
-  expect(cells).toHaveLength(30);
+  expect(cells).toHaveLength(41);
 });
 
 it.concurrent.each(cells)('$cell', { timeout: 60_000 }, async ({ rc, line, files }) => {

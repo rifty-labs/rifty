@@ -142,7 +142,8 @@ export async function npmBesideRifty(
   // Not the host's: the npm in Node 24.16.0 is 11.13.0.
   extractNpm(scratch);
   await mkdir(join(scratch, 'bin'));
-  await symlink('../package/bin/npm-cli.js', join(scratch, 'bin/npm'));
+  for (const name of ['npm', 'npx'])
+    await symlink(`../package/bin/${name}-cli.js`, join(scratch, 'bin', name));
 
   const npmProject = async (urls: string[] = []): Promise<NpmProject> => {
     const cwd = await mkdtemp(join(scratch, 'app-'));

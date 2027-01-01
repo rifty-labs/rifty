@@ -91,6 +91,8 @@ describe('omit', () => {
     ['environment', {}, 'npm_config_omit=dev npm install', 'omit', /environment/],
     ['a package', { '.npmrc': 'omit=dev\n' }, 'npm install plain', 'omit', /\.npmrc/],
     ['only', { '.npmrc': 'only=prod\n' }, 'npm install', 'only', /\.npmrc/],
+    // npm reads it before `validate` makes it false.
+    ['production=0', { '.npmrc': 'production=0\n' }, 'npm install', 'production', /\.npmrc/],
     ['uninstall', { '.npmrc': 'omit=dev\n' }, 'npm uninstall plain', 'omit', /\.npmrc/],
   ])('%s', ROW, async (_, settings, line, name, from) => {
     const files = { 'package.json': project, ...settings };
@@ -113,6 +115,8 @@ describe('omit', () => {
     ['production=false below production', 'production=true\n', 'production=false\n'],
     ['include=dev below another include', 'include=optional\n', 'omit=dev\ninclude=dev\n'],
     ['nothing to leave out', 'omit=\noptional=true\nproduction=false\n', ''],
+    ['a type npm has not', 'omit=bogus\n', ''],
+    ['no list', 'omit=null\ninclude=null\n', ''],
   ])('%s puts it back: as npm', ROW, async (_, own, user) => {
     const files = { 'package.json': project, '.npmrc': own, 'user.npmrc': user };
     const npm = left(await both.npm(files, `${USER} npm install`));
