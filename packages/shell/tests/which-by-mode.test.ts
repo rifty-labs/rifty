@@ -2,8 +2,9 @@
  * `which` and `command -v` answer by a file's mode, not by whether it would start (B39), against
  * recorded answers (`fixtures/bash/which-by-mode-5.3.9.json`, its `#versions`; capture:
  * `fixtures/bash/capture-which-by-mode.sh`): debianutils `which` and dash's `command -v` name the
- * first regular file with its execute bit on PATH, bash's `command -v` that or else the first file;
- * none passes over a file whose `#!` interpreter does not start.
+ * first regular file with its execute bit on PATH, bash's `command -v` that or else the first file
+ * (none after a directory of that name); none passes over a file whose `#!` interpreter does not start.
+ * A name with a `/` by the same bit; dash's `command -v` whatever the mode.
  */
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -225,6 +226,29 @@ describe.runIf(process.platform === 'linux')('which and command -v by the file m
         live.dispose();
       }
     });
+
+  // The OPFS per-file layout (`FsSync.modesKept`), in the browser: tests/browser-unit/which-files-layout.spec.ts.
+  it('a store that keeps no modes: what a start finds, by no bit but a bash script’s', async () => {
+    const tree: Files = {
+      'node_modules/.bin/eslint': [NO_BIT.node!, 0o644],
+      'first/pick': [NO_BIT.node!, 0o644],
+      'first/script': [NO_BIT.bash!, 0o644],
+    };
+    const fs = Object.assign(fileSystem(tree), { modesKept: false });
+    const sh = new Shell({ cwd: '/work', env: ENV, fileSystem: fs, binSh: true, shName: 'sh' });
+    for (const ask of ['which', 'command -v'])
+      expect.soft(await sh.run(`${ask} pick`), `sh ${ask}`).toMatchObject({
+        stdout: 'first/pick\n',
+        exitCode: 0,
+      });
+    expect.soft(await typed(fs, 'which script')).toEqual({ stdout: '', stderr: '', status: 1 });
+    for (const name of ['eslint', './node_modules/.bin/eslint'])
+      for (const ask of ['which', 'command -v']) {
+        const stdout = `${name.startsWith('.') ? name : '/work/node_modules/.bin/eslint'}\n`;
+        const answer = { stdout, stderr: '', status: 0 };
+        expect.soft(await typed(fs, `${ask} ${name}`), `${ask} ${name}`).toEqual(answer);
+      }
+  });
 
   // Declared (compat «Finding a command», `vfs/mode-enforcement`): a tree saved before ADR-0596 reads
   // its files 0o644 (`mode: null`, vfs `opfs-replica-codec.test.ts` «opens a pre-change segment with

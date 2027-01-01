@@ -46,6 +46,7 @@ test('per-file layout: after a reload which and command -v find the launcher, te
     'which eslint': [0, '/p/node_modules/.bin/eslint\n', ''],
     'command -v eslint': [0, '/p/node_modules/.bin/eslint\n', ''],
     'test -x node_modules/.bin/eslint; echo $?': [0, '1\n', ''],
+    'sh: command -v eslint': [0, 'node_modules/.bin/eslint\n', ''],
   });
   // The replica stores modes: there the bit counts.
   expect(await step(page, { step: 'replica', dir: `${dir}-replica` })).toEqual({ modesKept: true });

@@ -176,6 +176,7 @@ describe('Shell command resolution and discovery', () => {
     fileSystem.loadFixture({
       '/proj/scripts/tool.mjs': '#!/usr/bin/env node\nconsole.log("absolute");\n',
     });
+    fileSystem.chmodSync('/proj/scripts/tool.mjs', 0o755); // `which` names it by its bit
     const { calls, execBin } = recordingExecutor();
     const shell = new Shell({ cwd: '/elsewhere', fileSystem, execBin });
 
@@ -194,6 +195,7 @@ describe('Shell command resolution and discovery', () => {
     fileSystem.loadFixture({
       '/proj/node_modules/.bin/vite': '#!/usr/bin/env node\nshim\n',
     });
+    fileSystem.chmodSync('/proj/node_modules/.bin/vite', 0o755); // as npm writes it
     const { calls, execBin } = recordingExecutor();
     const shell = new Shell({ cwd: '/proj', fileSystem, execBin });
 
@@ -244,6 +246,7 @@ describe('Shell command resolution and discovery', () => {
     fileSystem.loadFixture({
       '/proj/scripts/tool.mjs': 'console.log("tool");\n',
     });
+    fileSystem.chmodSync('/proj/scripts/tool.mjs', 0o755); // `which` names it by its bit
     const shell = new Shell({ cwd: '/proj', fileSystem });
 
     expect(shell.hasCommand('./scripts/tool.mjs')).toBe(true);

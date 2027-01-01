@@ -2,7 +2,8 @@
 /**
  * The OPFS per-file layout (SDK `initBackend()` without storage) keeps modes in memory only: a launcher
  * written 0o755 reads 0o644 in the next realm. `seed` writes it; `ask`, in a new Worker as after a
- * reload, asks the terminal's `which`, `command -v` and `test -x` of it. See which-files-layout.spec.ts.
+ * reload, asks the terminal's `which`, `command -v` and `test -x` of it, and sh's `command -v`
+ * (bash's names a file without its bit too). See which-files-layout.spec.ts.
  */
 // First: before the vfs loads.
 import './blob-read-seam.ts';
@@ -51,6 +52,14 @@ self.onmessage = async ({ data }: MessageEvent<WhichFilesLayoutRequest>) => {
       const { exitCode, stdout, stderr } = await shell.run(line);
       asked[line] = [exitCode, stdout, stderr];
     }
+    const sh = new Shell({
+      cwd: '/p',
+      env: { PATH: 'node_modules/.bin:/usr/bin:/bin' },
+      binSh: true,
+      shName: 'sh',
+    });
+    const { exitCode, stdout, stderr } = await sh.run('command -v eslint');
+    asked['sh: command -v eslint'] = [exitCode, stdout, stderr];
     self.postMessage(asked);
   } catch (error) {
     self.postMessage({

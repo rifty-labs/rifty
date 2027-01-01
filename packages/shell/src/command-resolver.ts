@@ -158,14 +158,20 @@ export class CommandResolver {
   /**
    * What `which` and `command -v` name: by the file's mode, not whether it starts — the first regular
    * file on `PATH` with its execute bit (debianutils `which`, dash), a bash's `command -v` else the
-   * first file; the terminal's upward `.bin` after `PATH`, not for `command -p` (`standard`).
+   * first file, unless a directory of the name comes before it; the terminal's upward `.bin` after
+   * `PATH`, not for `command -p` (`standard`). A name with `/`: that file by the same bit, to dash's
+   * `command -v` (`bash: false`) whatever its mode.
    */
   locate(
     name: string,
     cwd: string,
     env: Readonly<Record<string, string>>,
     /** `program`: `which` run as a program (`/bin/sh`'s registry, dash's default `PATH`). */
-    { bash = false, program = false, standard = false } = {},
+    {
+      bash,
+      program = false,
+      standard = false,
+    }: { bash?: boolean; program?: boolean; standard?: boolean } = {},
   ): CommandResolution {
     // A store whose modes do not outlive a reload (`FsSync.modesKept`): execution's search, as before.
     if (this.fileSystem().modesKept === false)
@@ -177,8 +183,13 @@ export class CommandResolver {
     const skip = program || name === 'bash' || (dash && !DASH_BUILTIN_NAMES.has(name));
     const own = skip ? undefined : this.registered.get(name);
     if (own) return { kind: 'registered', command: own };
-    if (name.includes('/')) return this.resolveDirect(name, cwd);
     const fs = this.fileSystem();
+    if (name.includes('/')) {
+      const direct = this.resolveDirect(name, cwd);
+      const named =
+        direct.kind !== 'file' || bash === false || executable(fs.statSync(direct.path));
+      return named ? direct : { kind: 'miss', reason: 'bare' };
+    }
     let first: CommandResolution | undefined;
     const found = (
       path: string,
@@ -198,7 +209,8 @@ export class CommandResolver {
         if (reached.kind === 'file') {
           const file = found(reached.path, spelled, 'path', reached.stat ?? {});
           if (file) return file;
-        } else if (reached.kind === 'missing' && reached.path) {
+        } else if (reached.kind === 'dir') first ??= { kind: 'miss', reason: 'bare' };
+        else if (reached.kind === 'missing' && reached.path) {
           const dir = programDirName(reached.path) ?? '';
           const program =
             name === 'bash' && !dash

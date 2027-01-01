@@ -50,7 +50,7 @@ export async function installOpfsFs(
   const mount = root ?? (await acquireOpfsRoot());
   if (layout === 'replica') {
     const pair = await createReplicaPair(mount, options);
-    setSyncMirror(pair.fsSync, { async: pair.vfs, modesKept: true });
+    setSyncMirror(pair.fsSync, { async: pair.vfs });
     setStoreSpace(siteStorageSpace());
     return pair;
   }
@@ -60,8 +60,7 @@ export async function installOpfsFs(
   // `PairedAsyncSurface` (which `OpfsVfs` satisfies) avoids a reverse import of
   // `OpfsVfs` into `opfs-sync.ts`.
   const fsSync = await OpfsFsSync.init(vfs, mount, { ioReportTimeoutMs });
-  // Modes in memory only: a reload reads 0o644 (compat fs.md).
-  setSyncMirror(fsSync, { async: vfs, modesKept: false });
+  setSyncMirror(fsSync, { async: vfs });
   setStoreSpace(siteStorageSpace());
   return { vfs, fsSync };
 }

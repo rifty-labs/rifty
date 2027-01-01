@@ -6,8 +6,7 @@
  *
  * The warm index (ADR-0014) tracks kind/size/children. Writes through the paired
  * async surface require {@link refreshIndex}; sync mutations update it locally.
- * Sync-access handles open lazily and remain owned by this instance.
- * atime/mtime overrides are memory-only (ADR-0029), lost on reload.
+ * Sync-access handles open lazily, owned here. atime/mtime overrides (ADR-0029) are lost on reload.
  */
 
 import { NotImplementedError, VfsError, linkAt } from './errors.ts';
@@ -84,6 +83,7 @@ export class OpfsFsSync implements FsSync {
 
   private readonly root: FileSystemDirectoryHandle;
   private readonly replica: ReplicaPersistence | undefined;
+  readonly modesKept: boolean; // the per-file layout's are in memory only (FsSync.modesKept)
   /** Only while no change of `index` and `children` is under way or was cut short ({@link relink}): then each
    * indexed path is among its parent's children. Never in the per-file layout ({@link openSync}). */
   private linked: boolean;
@@ -150,7 +150,7 @@ export class OpfsFsSync implements FsSync {
     }
     this.root = root;
     this.replica = options.replica;
-    this.linked = options.replica !== undefined;
+    this.linked = this.modesKept = options.replica !== undefined;
     if (this.replica && !paired) throw new TypeError('Replica requires its paired native surface');
     this.asyncSurface = paired ?? null;
     this.scheduler = new OpfsDrainScheduler(

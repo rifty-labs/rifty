@@ -244,13 +244,8 @@ export function resetSyncMirror(): void {
  *
  * Explicit pairing is why wrappers need no public `.backend` back-channel.
  */
-export function setSyncMirror(
-  impl: FsSync,
-  options: { async?: Vfs; modesKept?: boolean } = {},
-): void {
-  const { modesKept } = options;
-  const links =
-    impl instanceof LinkResolvingFsSync ? impl : new LinkResolvingFsSync(impl, { modesKept });
+export function setSyncMirror(impl: FsSync, options: { async?: Vfs } = {}): void {
+  const links = impl instanceof LinkResolvingFsSync ? impl : new LinkResolvingFsSync(impl);
   activeSync = links;
   activeAsync = options.async ? asyncOver(options.async, links) : null;
 }
