@@ -290,3 +290,63 @@ test('no-COI: a command beside the page differs from Node where one that reads A
     jobs: 'thenable,0,1,returned,2,3,4,5',
   });
 });
+
+// A `MessagePort` tells the page's code in no frame: nobody knows whose the timer it arms is. Cut by a command's
+// end, in its last turns too, it costs the Worker; the answer never hangs beside a Worker that stays (ADR-0748 §3).
+for (const [how, end] of [
+  ['exits', 'setTimeout(() => process.exit(3), 250);'],
+  ['throws', "setTimeout(() => { throw new Error('x'); }, 250);"],
+] as const)
+  test(`no-COI: the page answers over a MessagePort, a command beside it ${how}: the Worker goes with the answer`, async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.goto('/no-coi-harness.html');
+    const seen = await page.evaluate(
+      async ({ root, source }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { persistence: 'ephemeral' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        try {
+          const project = sandbox.project({ root: '/app' });
+          await project.fs.writeFile('main.cjs', source);
+          const told = new Promise<string>((resolve) =>
+            sandbox.runtime.on(
+              (event: { type: string; ports?: { port: number; previewUrl: string }[] }) => {
+                for (const open of event.ports ?? [])
+                  if (open.port === 4590) resolve(open.previewUrl);
+              },
+            ),
+          );
+          await sandbox.runtime.eval(`require('node:http').createServer((q, s) => {
+  let n = 0; s.write('head'); const { port1, port2 } = new MessageChannel();
+  port2.onmessage = () => setTimeout(() => { if (++n === 40) return void s.end('tail'); s.write('x'); port1.postMessage(0); }, 30);
+  port1.postMessage(0);
+}).listen(4590); void 0`);
+          const base = await told;
+          const run = project.run('node main.cjs');
+          await new Promise<void>((up) =>
+            run.onOutput(({ chunk }: { chunk: string }) => {
+              if (chunk.includes('up')) up();
+            }),
+          );
+          await (await fetch(base)).body!.getReader().read();
+          const { exitCode, worker } = await run.completion;
+          return { exitCode, worker };
+        } finally {
+          sandbox.dispose();
+        }
+      },
+      {
+        root: process.cwd().replaceAll('\\', '/'),
+        source: `console.log('up'); setInterval(() => {}, 1000); ${end}`,
+      },
+    );
+    expect(seen).toEqual({ exitCode: how === 'exits' ? 3 : 1, worker: 'replaced' });
+  });
