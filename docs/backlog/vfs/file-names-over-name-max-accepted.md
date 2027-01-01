@@ -5,7 +5,7 @@ title: rifty's FS accepts file names and link targets Node refuses with ENAMETOO
 created: 2026-11-22
 why: a Node program that hits NAME_MAX gets ENAMETOOLONG; in rifty the same call succeeds, and a name over 16 383 code units also cannot be snapshotted (ADR-0567)
 user_story: As a developer running Node code in rifty, I want a too-long file name to fail with ENAMETOOLONG as in Node, but today rifty creates it
-sources: [ADR-0567, docs/public/compat/isolate-host.md]
+sources: [ADR-0567, docs/public/compat/isolate-host.md, docs/backlog/runtime-js/reference/fs-open-for-write-read-only-mount/run.ts]
 code: [packages/vfs/src/memory-backend.ts, packages/vfs/src/links.ts, packages/runtime-js/src/builtins/fs.ts]
 ---
 
@@ -31,8 +31,17 @@ Probe 2026-11-22, `fs.writeFileSync(dir + '/' + name, '')`:
 On APFS the measured limit is 255 UTF-16 code units (not bytes, not code
 points).
 
-Linux not measured here. Open fork for whoever picks this up: the reference
-platform, and so the unit (UTF-8 bytes, UTF-16 units or code points).
+Linux, 2026-12-29 (review of PR #2102; the probe in `sources`, live Node v24.16.0 against rifty by the
+parity-runner; main `217fc4b7b5` the same): the limit is 255 UTF-8 bytes.
+
+| name | Node v24.16.0, Linux: `openSync(name, 'w')`, `mkdirSync`, `statSync` of a missing one | rifty |
+|---|---|---|
+| 255 × `a`; 85 × `€` (255 bytes); 63 × `𝄞` (252 bytes) | ok, ok, `ENOENT` | the same |
+| 256 × `a`; 300 × `a`; 86 × `€` (258 bytes); 64 × `𝄞` (256 bytes) | `ENAMETOOLONG` for each | ok, ok, `ENOENT` |
+
+A path of 4097 bytes, `statSync`: Node `ENAMETOOLONG`, rifty `ENOENT`; of 4095 both `ENOENT`.
+
+Open fork for whoever picks this up: the reference platform (Linux or APFS), and so the unit (UTF-8 bytes or UTF-16 units).
 
 Link: ADR-0567 caps snapshot names at 16 383 code units (V8 hashes longer
 strings by length alone); a guest run that creates a longer name cannot save
