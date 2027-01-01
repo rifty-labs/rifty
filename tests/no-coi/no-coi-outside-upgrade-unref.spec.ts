@@ -43,9 +43,32 @@ require('node:http').get(${JSON.stringify(`${to}/gone-or-three`)}, (res) => {
   res.setEncoding('utf8').on('data', (said) => console.log('b: ' + said));
 });`;
 
+/** Its child leaves a socket of its own `unref()`ed and ends; then its own one hears on. */
+const parent = (to: string) => `const { hostname, port } = new URL(${JSON.stringify(to)});
+const dial = "require('node:http').request({ host: '" + hostname + "', port: " + port + ", headers: {" +
+  "Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13'," +
+  "'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==' } })";
+const child = "const req = " + dial + ";" +
+  "req.on('upgrade', (res, socket) => socket.once('data', () => { console.log('child: data'); socket.unref(); }));" +
+  "req.end();";
+const req = eval(dial);
+req.on('upgrade', (res, socket) => {
+  socket.on('close', () => console.log('parent: close'));
+  socket.once('data', () => {
+    require('node:child_process').execFile(process.execPath, ['-e', child], (error, stdout) => {
+      console.log(stdout.trim() + ', exit ' + (error ? error.code : 0));
+      socket.once('data', () => {
+        console.log('parent: data after its child');
+        socket.destroy();
+      });
+    });
+  });
+});
+req.end();`;
+
 // C34: an `unref()`ed outside socket ends with its program, as Node's with the process: in no-COI the next
 // program of the command runs in the same realm, where the first one's listeners would run on.
-test('no-COI: an unref()ed outside socket is gone before the next program of the command', async ({
+test('no-COI: an unref()ed outside socket is gone before the next program of the command; a live one outlives a child', async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -79,15 +102,19 @@ test('no-COI: an unref()ed outside socket is gone before the next program of the
   });
   await once(server.listen(0), 'listening');
   const { port } = server.address() as AddressInfo;
-  const line = 'node a.cjs one && node b.cjs two';
+  const line = 'node a.cjs one && node b.cjs two && node parent.cjs';
   const dir = await mkdtemp(join(tmpdir(), 'rifty-outside-upgrade-unref-'));
   const root = process.cwd().replaceAll('\\', '/');
   try {
     const live = `http://127.0.0.1:${port}`;
     await writeFile(join(dir, 'a.cjs'), leaves(live));
     await writeFile(join(dir, 'b.cjs'), next(live));
+    await writeFile(join(dir, 'parent.cjs'), parent(live));
     const { stdout: node } = await promisify(execFile)('sh', ['-c', line], { cwd: dir });
-    expect(node).toBe('a exits\nb starts\nb: its socket is gone\n');
+    expect(node).toBe(
+      `a exits\nb starts\nb: its socket is gone
+child: data, exit 0\nparent: data after its child\nparent: close\n`,
+    );
     const to = outsideOrigin(`http://localhost:${port}`);
     await page.goto('/no-coi-harness.html');
     const run = await page.evaluate(
@@ -111,7 +138,7 @@ test('no-COI: an unref()ed outside socket is gone before the next program of the
           sandbox.dispose();
         }
       },
-      { root, files: { 'a.cjs': leaves(to), 'b.cjs': next(to) }, line },
+      { root, files: { 'a.cjs': leaves(to), 'b.cjs': next(to), 'parent.cjs': parent(to) }, line },
     );
     expect(run.stdout, run.stderr).toBe(node);
     expect(run.exitCode, run.stderr).toBe(0);
