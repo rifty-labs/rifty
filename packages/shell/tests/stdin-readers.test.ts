@@ -1,5 +1,5 @@
 /**
- * Every shell command that reads stdin, against GNU on CI's userland (B42): a host reader that
+ * Shell commands that read stdin (not `. /dev/stdin`, `mouse-demo`), against GNU (B42): a host reader that
  * reuses its buffer, gives a slice of a shared one or a view of a longer one, at every read size;
  * and stdin from a pipe, a here-doc, `<`. Answers recorded (`fixtures/stdin-readers/`, `capture.sh`,
  * `_bash-program-oracle.ts`): GNU in ubuntu 24.04, git on the recording host; a machine with the
