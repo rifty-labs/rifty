@@ -237,7 +237,10 @@ it('a directory removed after a HEAD that landed beside the damage: the entries 
   expect((await fs.flush()).total).toBe(0);
   expect(listed(files)).toHaveLength(1);
   await gone('/d', '/d/e', '/d/e/old', '/d/e/new');
-  expect([await names('/'), await names('/k/e')]).toEqual([['dep', 'k'], ['x', 'y']]);
+  expect([await names('/'), await names('/k/e')]).toEqual([
+    ['dep', 'k'],
+    ['x', 'y'],
+  ]);
   fs.rmSync('/k/e', { recursive: true });
   expect((await fs.flush()).total).toBe(0);
   expect(listed(files)).toHaveLength(2);

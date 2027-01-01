@@ -298,6 +298,27 @@ it('a plain name of each writable mount opens in one exchange, the owner asked n
   expect(g.view.openForWriteSync('/tmp/n', write)?.pathSync()).toBe('/tmp/n');
 });
 
+// The installed runtime's: Node's own class, which opens through `fs.open` (`process-streams.ts`). The rows of
+// `fs-open-owner-calls.test.ts` count the class of `fs-streams.ts`.
+it('the `createWriteStream` of a running program opens in one exchange', async () => {
+  const g = await guest(true);
+  const { Writable } = loadBuiltin('stream') as unknown as typeof import('node:stream');
+  for (const [path, flags] of [
+    ['/home/project/n', 'wx'],
+    ['/home/project/n', 'w'],
+    ['/home/project/f', 'a'],
+    ['/home/project/f', 'r+'],
+  ] as const) {
+    await nextTask();
+    g.take();
+    const s = g.fs.createWriteStream(path, { flags });
+    expect(s).toBeInstanceOf(Writable);
+    await new Promise((done, fail) => s.on('open', done).on('error', fail));
+    expect([path, flags, g.take()]).toEqual([path, flags, 1]);
+    await new Promise<void>((done) => s.on('close', done).end());
+  }
+});
+
 it('the mount of a first open cannot be made: that error, not a second try', async () => {
   for (const oneExchange of [false, true]) {
     const g = await guest(oneExchange);

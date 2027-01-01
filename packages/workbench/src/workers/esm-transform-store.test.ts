@@ -246,6 +246,47 @@ describe('ESM transform store (ADR-0631)', () => {
   }, 60_000);
 });
 
+describe('ESM transform store: `import()` in text an `eval` builds (the plan gives the text its helper)', () => {
+  const rows = [
+    'const run = (text) => eval(text);',
+    'const word = "im" + "port";',
+    'export const report = {',
+    `  direct: (await run(word + "('./dyn.mjs')")).v,`,
+    `  missing: await run(word + "('./nope.mjs')").catch((e) => e.code),`,
+    '};',
+  ];
+  // A plan in one frame, and one of two parts and their list.
+  const fillers = {
+    'one frame': { lines: [`export const pad = '${'x'.repeat(70_000)}';`], puts: 1 },
+    parts: {
+      lines: Array.from({ length: 33_000 }, (_, i) => `const f${i} = () => import.meta.url;`),
+      puts: 3,
+    },
+  };
+  for (const [name, { lines, puts }] of Object.entries(fillers))
+    it(`a second process runs it from the stored plan, as without a store: ${name}`, async () => {
+      const files = {
+        'm.mjs': [...lines, ...rows].join('\n'),
+        'dyn.mjs': program()['dyn.mjs'] ?? '',
+      };
+      const data = { files: at(P, files), entries: [`${P}/m.mjs`] };
+      const main = await child(data);
+      expect(main).toEqual([
+        {
+          report: {
+            direct: 'dyn',
+            missing: 'ERR_MODULE_NOT_FOUND',
+          },
+        },
+      ]);
+      const o = owner();
+      expect(await o.child(data)).toEqual(main);
+      expect(o.counts).toMatchObject({ misses: 1, admits: puts, served: 0 });
+      expect(await o.child(data)).toEqual(main);
+      expect(o.counts).toMatchObject({ misses: 1, admits: puts, served: 1 });
+    }, 60_000);
+});
+
 describe('ESM transform store faults (ADR-0631; fault-classes.md)', () => {
   it('quota: holds exactly 16 MiB, then drops the least recently used', () => {
     const store = createOwnerEsmTransformStore();
