@@ -1,6 +1,6 @@
 /**
  * The Workbench (COI): a call the fs refuses at an installed tree, or one that leaves it as it is,
- * keeps the install record, as Node keeps its tree; what Node removes takes the record (E80). And no
+ * keeps the install record, as Node keeps its tree; what Node removes takes the record. And no
  * way of the forge probe puts bytes at the record's place (ADR-0261). Numbers: the first line of each;
  * which calls the guard meets: `tests/integration/install-record-guard-coverage.test.ts`.
  */

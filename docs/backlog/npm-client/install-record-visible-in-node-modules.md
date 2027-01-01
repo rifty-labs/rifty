@@ -43,6 +43,9 @@ Left:
   `package.json`, no `src`), `cp -r` exit 1 with all but the record; main and E08 alike in all 24 cells
   (two hosts, three targets, four ways), Node 24.16.0 and GNU cp 9.4 copy all. Counts as printed:
   `reference/project-copy-stops-at-record/output.txt`, by `probe.spec.ts` beside it;
+- without COI, a `node_modules` holding only the record is not empty: `rename` of an empty directory onto
+  it and `rmdir` of it answer ENOTEMPTY, where Node (and COI, which revokes the record first) replace it
+  (`tests/browser-unit/fixtures/tree-calls.ts`, `emptied: …`, declared);
 - a removal resolved inside a contents scope (`git rm`) → EPERM;
 - the page's removal of it (HostCommit: a delete the page commits into the VFS) → EPERM. Only a
   program's removal is a revocation: its FIFO slot rewrites the record in place, then that same

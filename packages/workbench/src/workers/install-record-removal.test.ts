@@ -287,23 +287,19 @@ describe('COI: a program removes the install record', () => {
   });
 
   it.each(COPY_BACK)(
-    'a copy of the record (%s) %s onto its place stays EPERM, record %s',
+    'a copy of the record (%s) %s onto its place is refused, record %s',
     async (made, how, record) => {
       const { owner, stamps, program } = await coi();
       await makeCopy(owner, made, (intents, apply) => program(intents, apply));
       if (record === 'removed')
         await program([{ kind: 'rm', path: RECORD }], () => owner.rmSync(RECORD, {}));
       const before = owner.existsSync(RECORD) ? owner.readFileBytesSync(RECORD) : null;
-      await expect(program(...back(owner, how))).rejects.toThrowError(RESERVED);
+      // A directory onto node_modules, which holds packages: ENOTEMPTY before the copy is judged, as
+      // rename(2) answers. The copy's bytes never land there either way.
+      if (how === 'moved with its directory')
+        await expect(program(...back(owner, how))).rejects.toMatchObject({ code: 'ENOTEMPTY' });
+      else await expect(program(...back(owner, how))).rejects.toThrowError(RESERVED);
       const after = owner.existsSync(RECORD) ? owner.readFileBytesSync(RECORD) : null;
-      if (how === 'moved with its directory' && record === 'kept') {
-        // Known divergence, not pinned (backlog/npm-client/refused-rename-onto-tree-drops-record):
-        // this refusal loses the record. What holds either way: the copy's bytes never land there,
-        // and the project is trusted with its own record only.
-        if (after !== null) expect(after).toEqual(before);
-        expect((await trusted(stamps)) === 'trusted').toBe(after !== null);
-        return;
-      }
       expect(after).toEqual(before);
       if (record === 'kept') await expect(trusted(stamps)).resolves.toBe('trusted');
     },
@@ -597,7 +593,7 @@ describe('no-COI: a program removes the install record', () => {
 });
 
 /**
- * A call the fs refuses at the tree, or one that leaves it as it is, keeps the record (E80): as on
+ * A call the fs refuses at the tree, or one that leaves it as it is, keeps the record: as on
  * Node, where nothing of the tree changes. Live oracle: Node's `fs` over the same tree without the
  * record (Node's tree has none). Only a call that can remove or replace the directory revokes.
  */
@@ -721,7 +717,7 @@ const codeOf = async (run: () => unknown) => {
   }
 };
 
-describe('a call the fs refuses at the tree, or that leaves it as it is, keeps the record (E80)', () => {
+describe('a call the fs refuses at the tree, or that leaves it as it is, keeps the record', () => {
   for (const [where, target] of TARGETS) {
     it.each(TREE_CALLS.map((call) => [call.name, call] as const))(
       `COI: %s at ${where} answers as Node; the record stays, trusted`,

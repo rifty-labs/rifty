@@ -1,5 +1,5 @@
 /**
- * Sentinel of `tests/browser-unit/fixtures/tree-calls.ts` (E80): what the fs does with a directory is
+ * Sentinel of `tests/browser-unit/fixtures/tree-calls.ts`: what the fs does with a directory is
  * known per intent kind and per guarded call, and the tree calls cover each. An intent kind the type
  * gains, or an `fs` call the guard starts to intercept (either host), reds here until the calls
  * cover it, so that knowledge of errno cannot fall behind unseen.

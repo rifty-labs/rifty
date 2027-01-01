@@ -1,6 +1,6 @@
 /**
  * Both hosts' side of `tree-calls`: run the calls and the forge probe in an installed project, judge
- * them, print the numbers (E80). The Workbench (COI) runs the vite project; the SDK (no-COI) a project of
+ * them, print the numbers. The Workbench (COI) runs the vite project; the SDK (no-COI) a project of
  * `npm-tree-removal`'s registry.
  */
 import { execFileSync } from 'node:child_process';

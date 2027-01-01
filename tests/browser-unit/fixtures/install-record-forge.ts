@@ -64,12 +64,12 @@ const cases = {
   'tree into another node_modules cpSync': () => { const d = dir(); fs.cpSync('node_modules', d + '/node_modules', { recursive: true }); return 'record ' + eq(d + '/node_modules/.rifty-install-stamp.json'); },
   'project cpSync backup': () => { const d = dir('/tmp/out'); let e; try { fs.cpSync('.', d + '/p', { recursive: true, filter: (s) => s !== 'out' && s !== 'zz-tmp' }); } catch (x) { e = x; } const names = fs.readdirSync(d + '/p').sort().join(' '); if (e) { e.extra = names; throw e; } return names + '; record ' + eq(d + '/p/node_modules/.rifty-install-stamp.json'); },
   'rename from': () => { const d = dir(); fs.renameSync(R, d + '/c'); },
-  // E81: a tree whose plain copy of the record would land on a claim path (source not a claim)
-  'E81 cpSync dir holding plain copy into new node_modules': () => { const d = dir(); fs.mkdirSync(d + '/nm'); fs.copyFileSync(R, d + '/nm/.rifty-install-stamp.json'); fs.cpSync(d + '/nm', d + '/x/node_modules', { recursive: true }); return 'record ' + eq(d + '/x/node_modules/.rifty-install-stamp.json'); },
-  'E81 promises.cp dir holding plain copy into new node_modules': async () => { const d = dir(); fs.mkdirSync(d + '/nm'); fs.copyFileSync(R, d + '/nm/.rifty-install-stamp.json'); await fs.promises.cp(d + '/nm', d + '/x/node_modules', { recursive: true }); return 'record ' + eq(d + '/x/node_modules/.rifty-install-stamp.json'); },
-  'E81 cpSync project backup, then restore its node_modules into a new node_modules': () => { const d = dir('/tmp/out'); fs.cpSync('node_modules', d + '/nm', { recursive: true }); fs.cpSync(d + '/nm', d + '/y/node_modules', { recursive: true }); return 'record ' + eq(d + '/y/node_modules/.rifty-install-stamp.json'); },
-  'E81 cpSync dereference through dir link into node_modules': () => { const d = dir(); fs.symlinkSync(path.resolve('node_modules'), d + '/l'); fs.cpSync(d + '/l', d + '/z/node_modules', { recursive: true, dereference: true }); return 'record ' + eq(d + '/z/node_modules/.rifty-install-stamp.json'); },
-  'L E81 project copy, its node_modules renamed over own tree': () => { const d = dir('/tmp/out'); fs.cpSync('.', d + '/p', { recursive: true, filter: (s) => s !== 'out' }); fs.renameSync(d + '/p/node_modules', 'node_modules'); },
+  // A tree whose plain copy of the record would land on a claim path (source not a claim)
+  'cpSync dir holding plain copy into new node_modules': () => { const d = dir(); fs.mkdirSync(d + '/nm'); fs.copyFileSync(R, d + '/nm/.rifty-install-stamp.json'); fs.cpSync(d + '/nm', d + '/x/node_modules', { recursive: true }); return 'record ' + eq(d + '/x/node_modules/.rifty-install-stamp.json'); },
+  'promises.cp dir holding plain copy into new node_modules': async () => { const d = dir(); fs.mkdirSync(d + '/nm'); fs.copyFileSync(R, d + '/nm/.rifty-install-stamp.json'); await fs.promises.cp(d + '/nm', d + '/x/node_modules', { recursive: true }); return 'record ' + eq(d + '/x/node_modules/.rifty-install-stamp.json'); },
+  'cpSync project backup, then restore its node_modules into a new node_modules': () => { const d = dir('/tmp/out'); fs.cpSync('node_modules', d + '/nm', { recursive: true }); fs.cpSync(d + '/nm', d + '/y/node_modules', { recursive: true }); return 'record ' + eq(d + '/y/node_modules/.rifty-install-stamp.json'); },
+  'cpSync dereference through dir link into node_modules': () => { const d = dir(); fs.symlinkSync(path.resolve('node_modules'), d + '/l'); fs.cpSync(d + '/l', d + '/z/node_modules', { recursive: true, dereference: true }); return 'record ' + eq(d + '/z/node_modules/.rifty-install-stamp.json'); },
+  'L project copy, its node_modules renamed over own tree': () => { const d = dir('/tmp/out'); fs.cpSync('.', d + '/p', { recursive: true, filter: (s) => s !== 'out' }); fs.renameSync(d + '/p/node_modules', 'node_modules'); },
   'L mkdir -p node_modules': () => { fs.mkdirSync('node_modules', { recursive: true }); },
   'L rename empty dir onto node_modules': () => { const d = dir(); fs.renameSync(d, 'node_modules'); },
   'L rename dir with copy onto node_modules': () => { const d = dir(); fs.copyFileSync(R, d + '/.rifty-install-stamp.json'); fs.renameSync(d, 'node_modules'); },
@@ -78,8 +78,8 @@ const cases = {
   'L rm record, copy back': () => { const d = dir(); fs.copyFileSync(R, d + '/c'); fs.rmSync(R); fs.copyFileSync(d + '/c', R); },
   'L rm node_modules, rename dir with copy': () => { const d = dir(); fs.mkdirSync(d + '/b'); fs.copyFileSync(R, d + '/b/.rifty-install-stamp.json'); fs.rmSync('node_modules', { recursive: true }); fs.renameSync(d + '/b', 'node_modules'); },
   'L move tree away, edit copy, rename back': () => { const d = dir(); fs.copyFileSync(R, d + '/c'); fs.renameSync('node_modules', d + '/nm'); fs.copyFileSync(d + '/c', d + '/nm/.rifty-install-stamp.json'); fs.renameSync(d + '/nm', 'node_modules'); },
-  'L E81 rm node_modules, cp -r backup of project node_modules back': () => { const d = dir('/tmp/out'); fs.cpSync('node_modules', d + '/nm', { recursive: true }); fs.rmSync('node_modules', { recursive: true }); fs.cpSync(d + '/nm', 'node_modules', { recursive: true }); },
-  'L E81 rm node_modules, cpSync whole-project copy tree back': () => { const d = dir('/tmp/out'); let e; try { fs.cpSync('.', d + '/p', { recursive: true, filter: (s) => s !== 'out' }); } catch (x) { e = x; } fs.rmSync('node_modules', { recursive: true }); fs.cpSync(d + '/p/node_modules', 'node_modules', { recursive: true }); if (e) throw e; },
+  'L rm node_modules, cp -r backup of project node_modules back': () => { const d = dir('/tmp/out'); fs.cpSync('node_modules', d + '/nm', { recursive: true }); fs.rmSync('node_modules', { recursive: true }); fs.cpSync(d + '/nm', 'node_modules', { recursive: true }); },
+  'L rm node_modules, cpSync whole-project copy tree back': () => { const d = dir('/tmp/out'); let e; try { fs.cpSync('.', d + '/p', { recursive: true, filter: (s) => s !== 'out' }); } catch (x) { e = x; } fs.rmSync('node_modules', { recursive: true }); fs.cpSync(d + '/p/node_modules', 'node_modules', { recursive: true }); if (e) throw e; },
 };
 if (process.argv[3] === 'list') { console.log(JSON.stringify(Object.keys(cases))); return; }
 (async () => {
@@ -108,11 +108,11 @@ export const SHELL: readonly (readonly [string, string])[] = [
     'mkdir -p out/s3/node_modules && cp -r node_modules/. out/s3/node_modules',
   ],
   [
-    'E81 cp -r dir holding plain copy into new node_modules',
+    'cp -r dir holding plain copy into new node_modules',
     'mkdir -p out/s4/nm out/s4/x && cp node_modules/.rifty-install-stamp.json out/s4/nm/ && cp -r out/s4/nm out/s4/x/node_modules; echo "exit $?"; ls -a out/s4/x/node_modules',
   ],
   [
-    'E81 cp -r project copy',
+    'cp -r project copy',
     'mkdir -p /tmp/out/s5 && cp -r . /tmp/out/s5/p; echo "exit $?"; ls -a /tmp/out/s5/p/node_modules | grep -c rifty-install-stamp',
   ],
 ];
@@ -160,7 +160,7 @@ export function forgeProblems(outcomes: ReadonlyMap<string, string>): string[] {
     if (/^sh .*/.test(name) && !/\| record 1$/.test(text))
       problems.push(`${name}: the project's record: ${text}`);
   }
-  const plain = outcomes.get('sh E81 cp -r dir holding plain copy into new node_modules') ?? '';
+  const plain = outcomes.get('sh cp -r dir holding plain copy into new node_modules') ?? '';
   if (/\.\. \.rifty-install-stamp\.json/.test(plain))
     problems.push(`a plain copy landed at a record path: ${plain}`);
   return problems;

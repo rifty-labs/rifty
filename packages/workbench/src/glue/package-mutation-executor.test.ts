@@ -345,7 +345,7 @@ describe('package mutation routing', () => {
     ).toEqual([{ mode: 'demote', project: nested }]);
   });
 
-  it.each(['write', 'rm', 'replace'] as const)(
+  it.each(['rm', 'replace'] as const)(
     'recursively discovers an inactive nested trusted claim for a broad %s',
     async (kind) => {
       const { vfs, fsSync } = createMemoryFs();
@@ -370,6 +370,30 @@ describe('package mutation routing', () => {
       ]);
     },
   );
+
+  // A write at a directory that is there is EISDIR; it replaces nothing, the claim stays.
+  it('a broad write at a directory holding an inactive nested trusted claim moves no claim', async () => {
+    const { vfs, fsSync } = createMemoryFs();
+    const nested: PackageAcquisitionProject = {
+      ...PROJECT,
+      projectId: 'inactive-tool',
+      root: '/repo/tools/inactive',
+      slug: 'inactive-tool',
+    };
+    fsSync.mkdirSync(`${nested.root}/node_modules/pkg`, { recursive: true });
+    fsSync.writeFileSync(`${nested.root}/package.json`, enc.encode(PACKAGE_JSON));
+    const stamps = createInstallStampAuthority({ vfs, fsSync });
+    const claim = await stamps.demote(nested);
+    const promoted = await stamps.promote(
+      { ...nested, packageJsonText: PACKAGE_JSON },
+      { epoch: claim.epoch, packages: 1 },
+    );
+    if (promoted.status !== 'trusted') throw new Error('test setup failed to trust nested tree');
+
+    expect(
+      discoverPackageMutationTransitions(fsSync, [], [{ kind: 'write', path: '/repo' }]),
+    ).toEqual([]);
+  });
 
   it('resolves a whole-root reset at the FIFO head and revokes nested project claims', async () => {
     const pair = createMemoryFs();
@@ -945,23 +969,37 @@ describe('physical install stamp discovery', () => {
     expect(dec.decode(owner.readFileBytesSync(`${ROOT}/package.json`))).toBe('{}');
   });
 
-  it.each(['package.json', 'node_modules'])(
-    'revokes a corrupt known claim exactly once for %s',
-    (name) => {
-      const { fsSync } = createMemoryFs();
-      fsSync.loadFixture({ [installStampPath(ROOT)]: '{' });
-      expect(
-        discoverPackageMutationTransitions(
-          fsSync,
-          [PROJECT],
-          [
-            { kind: 'write', path: `${ROOT}/src.js` },
-            { kind: 'write', path: `${ROOT}/${name}` },
-          ],
-        ),
-      ).toEqual([{ mode: 'revoke', root: ROOT }]);
-    },
-  );
+  it.each(['package.json'])('revokes a corrupt known claim exactly once for %s', (name) => {
+    const { fsSync } = createMemoryFs();
+    fsSync.loadFixture({ [installStampPath(ROOT)]: '{' });
+    expect(
+      discoverPackageMutationTransitions(
+        fsSync,
+        [PROJECT],
+        [
+          { kind: 'write', path: `${ROOT}/src.js` },
+          { kind: 'write', path: `${ROOT}/${name}` },
+        ],
+      ),
+    ).toEqual([{ mode: 'revoke', root: ROOT }]);
+  });
+
+  // A write at the node_modules directory is EISDIR: no transition, the corrupt claim left as it is.
+  it('moves no corrupt known claim for a write at node_modules', () => {
+    const { fsSync } = createMemoryFs();
+    fsSync.loadFixture({ [installStampPath(ROOT)]: '{' });
+    expect(
+      discoverPackageMutationTransitions(
+        fsSync,
+        [PROJECT],
+        [
+          { kind: 'write', path: `${ROOT}/src.js` },
+          { kind: 'write', path: `${ROOT}/node_modules` },
+        ],
+      ),
+    ).toEqual([]);
+    expect(fsSync.readFileBytesSync(installStampPath(ROOT))).toEqual(enc.encode('{'));
+  });
 
   // Beside the row above: a corrupt claim a refused write leaves is trusted by nothing, and the first
   // call that can replace the tree revokes it.
@@ -1037,7 +1075,6 @@ describe('physical install stamp discovery', () => {
     { kind: 'rm', path: '/repo' },
     { kind: 'replace', path: '/repo' },
     { kind: 'rename', sourcePath: '/repo', targetPath: '/moved' },
-    { kind: 'rename', sourcePath: '/other', targetPath: '/repo' },
   ] as const)('revokes nested claims before %j on an ancestor', (intent) => {
     const { fsSync } = createMemoryFs();
     const valid = '/repo/tools/a';
@@ -1049,10 +1086,32 @@ describe('physical install stamp discovery', () => {
       ),
       [installStampPath(invalid)]: '{',
     });
+
     expect(discoverPackageMutationTransitions(fsSync, [], [intent])).toEqual([
       { mode: 'revoke', root: valid },
       { mode: 'revoke', root: invalid },
     ]);
+  });
+
+  // As rename(2), a directory onto one that holds entries is ENOTEMPTY: nothing moves.
+  it('moves no nested claim for a rename of a directory onto an ancestor that holds entries', () => {
+    const { fsSync } = createMemoryFs();
+    const valid = '/repo/tools/a';
+    const invalid = '/repo/tools/b';
+    fsSync.mkdirSync('/other', {});
+    fsSync.loadFixture({
+      [installStampPath(valid)]: JSON.stringify(
+        createInstallStamp(valid, PACKAGE_JSON, { slug: 'a', packages: 1 }),
+      ),
+      [installStampPath(invalid)]: '{',
+    });
+    expect(
+      discoverPackageMutationTransitions(
+        fsSync,
+        [],
+        [{ kind: 'rename', sourcePath: '/other', targetPath: '/repo' }],
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -1232,17 +1291,20 @@ describe('package mutation routing over links (ADR-0596)', () => {
     expect(dec.decode(owner.readFileBytesSync(`${ROOT}/package.json`))).toBe('{}');
   });
 
-  it('revokes before a write through a final link to node_modules itself', async () => {
+  // The write meets a directory that is there (EISDIR): nothing of the tree changes, nor the claim.
+  it('a write through a final link to node_modules itself is EISDIR and keeps the claim', async () => {
     const { owner, stamps, mutations } = await harness();
     const path = `${ROOT}/deps`;
     owner.symlinkSync('node_modules', path);
+    const before = owner.readFileBytesSync(installStampPath(ROOT));
     await expect(
       mutations.guardedMutation([{ kind: 'write', path }], async () => {
-        await expect(stamps.check(PROJECT)).resolves.toEqual({ status: 'absent' });
+        await expect(stamps.check(PROJECT)).resolves.toMatchObject({ status: 'trusted' });
         linkView(owner).writeFileSync(path, enc.encode('x'));
       }),
     ).rejects.toMatchObject({ code: 'EISDIR' });
-    expect(owner.existsSync(installStampPath(ROOT))).toBe(false);
+    expect(owner.readFileBytesSync(installStampPath(ROOT))).toEqual(before);
+    await expect(stamps.check(PROJECT)).resolves.toMatchObject({ status: 'trusted' });
   });
 
   // Beside the row above: a write through a link to what the write does replace answers as before.

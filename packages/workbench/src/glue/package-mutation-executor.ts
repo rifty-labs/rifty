@@ -1,7 +1,11 @@
 import type { FsSync, VfsMutationIntent, VfsPathPreflight } from '@riftydev/vfs';
 import { VfsError, basename, dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView, walkPath } from '@riftydev/vfs/internal';
-import { InstallClaimGuard, claimIngressPaths } from '../workers/install-claim-guard.ts';
+import {
+  InstallClaimGuard,
+  claimIngressPaths,
+  directoryOutcome,
+} from '../workers/install-claim-guard.ts';
 import { type MaybeSync, chain, later } from '../workers/maybe-sync.ts';
 import type { OwnerVfsAuthority } from '../workers/owner-vfs-authority.ts';
 import type {
@@ -527,7 +531,9 @@ export function discoverPackageMutationTransitions(
   }
   const intents = requested
     .map((intent) => physicalIntent(fs, intent))
-    .filter((intent): intent is VfsMutationIntent => intent !== null);
+    .filter((intent): intent is VfsMutationIntent => intent !== null)
+    // A directory the call cannot replace keeps its claim, as Node keeps its tree.
+    .filter((intent) => (directoryOutcome(fs, intent) ?? 'replaces') === 'replaces');
   for (const intent of intents) {
     for (const path of mutationPaths(intent)) addPathDerivedStampRoots(path, candidateRoots);
     for (const path of mutationScanPaths(intent)) scanStampRoots(fs, path, candidateRoots);

@@ -3,7 +3,7 @@ import { PROBE, SHELL } from '../browser-unit/fixtures/install-record-forge.ts';
 /**
  * The SDK (no-COI): the same tree calls and forge probe as
  * `tests/browser-unit/workbench-tree-calls-keep-record.spec.ts`, over a project of
- * `npm-tree-removal`'s registry (E80).
+ * `npm-tree-removal`'s registry.
  */
 import { withRegistry } from '../browser-unit/fixtures/npm-express/oracle.ts';
 import { registry } from '../browser-unit/fixtures/npm-tree-removal.ts';

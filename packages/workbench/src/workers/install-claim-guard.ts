@@ -40,6 +40,47 @@ export function claimIngressPaths(intent: VfsMutationIntent): readonly string[] 
   return intent.kind === 'copy' ? [intent.targetPath] : [intent.sourcePath, intent.targetPath];
 }
 
+/**
+ * What the fs does to a directory that is at an intent's target: only `replaces` can remove or replace
+ * it, and only then does a call revoke the claims in it. `noop`: it stays, at most its times or entries below it change (`mkdir` without
+ * `recursive` answers EEXIST; `copyFile` onto it EISDIR, `cp` copies into it). The install record is
+ * not counted: Node's tree has none. `null`: no directory there, or a move into itself.
+ */
+export type DirectoryOutcome = 'replaces' | 'noop' | 'EEXIST' | 'EISDIR' | 'ENOTEMPTY';
+
+export function directoryOutcome(fs: FsSync, intent: VfsMutationIntent): DirectoryOutcome | null {
+  const at = 'path' in intent ? intent.path : intent.targetPath;
+  if (!lstatOrNull(fs, at)?.isDirectory) return null;
+  switch (intent.kind) {
+    case 'write':
+      return 'EISDIR';
+    case 'symlink':
+      return 'EEXIST';
+    case 'mkdir':
+    case 'utimes':
+    case 'chmod':
+    case 'copy':
+      return 'noop';
+    case 'rm':
+    case 'replace':
+    case 'replace-contents':
+      return 'replaces';
+    case 'rename': {
+      if (intent.sourcePath === at) return 'noop';
+      if (contains(intent.sourcePath, at)) return null;
+      if (!lstatOrNull(fs, intent.sourcePath)?.isDirectory) return 'EISDIR';
+      const held = fs.readdirSync(at).some(({ name }) => !isInstallStampPath(joinPath(at, name)));
+      return held ? 'ENOTEMPTY' : 'replaces';
+    }
+  }
+}
+
+/** rename(2)'s own refusal by {@link directoryOutcome}, thrown before any claim is judged. */
+export function assertRenameAnswers(fs: FsSync, sourcePath: string, targetPath: string): void {
+  const outcome = directoryOutcome(fs, { kind: 'rename', sourcePath, targetPath });
+  if (outcome === 'EISDIR' || outcome === 'ENOTEMPTY') throw new VfsError(outcome, targetPath);
+}
+
 export function reservedInstallClaimError(path: string): VfsError {
   return new VfsError('EPERM', path, `EPERM: reserved install-stamp authority claim path: ${path}`);
 }

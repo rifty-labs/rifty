@@ -36,6 +36,7 @@ import { type VfsEntryKind, descendantOf, entryKind, lstatOrNull } from '../glue
 import {
   InstallClaimGuard,
   applyCopyEntry,
+  assertRenameAnswers,
   reservedInstallClaimError,
 } from './install-claim-guard.ts';
 import { claimsKeepingTreeTime } from './install-claim-time.ts';
@@ -378,6 +379,8 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
       this.#fs.renameSync(source, target);
       return;
     }
+    // What the fs refuses anyway answers first, as rename(2): the record is not counted.
+    assertRenameAnswers(this.#fs, source, target);
     const carriedClaim =
       this.#claimGuard.firstInTransfer(source, target) ?? this.#claimGuard.firstInSubtree(target);
     if (carriedClaim) throw reservedInstallClaimError(carriedClaim);

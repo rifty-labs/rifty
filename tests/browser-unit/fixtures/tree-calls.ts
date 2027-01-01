@@ -1,6 +1,6 @@
 /**
  * Calls the install-record guard intercepts, each at a target — the tree (`node_modules`), the record,
- * a directory inside the tree, the project — run in an installed project (E80). `tree-calls.cjs`
+ * a directory inside the tree, the project — run in an installed project. `tree-calls.cjs`
  * prints `TREE <result> | record <state>`; the reference is Node 24.16.0 with GNU coreutils 9.4
  * (`tree-calls.reference.txt`, printed by `tree-calls-reference.ts`).
  */
@@ -248,7 +248,7 @@ const RECORD_NOT_ASSERTED: readonly {
   {
     name: 'rmdirSync · tree',
     host: 'coi',
-    why: 'an `rm` intent does not say recursive: rmdir of a full tree revokes (backlog npm-client/refused-rename-onto-tree-drops-record)',
+    why: 'an `rm` intent does not say recursive: rmdir of a full tree revokes (backlog npm-client/rmdir-of-tree-drops-record)',
   },
 ];
 
