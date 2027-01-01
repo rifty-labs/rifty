@@ -112,11 +112,17 @@ const DECLARED: readonly (Row & { node: string; rifty: string })[] = [
     ...{ shell: 'sh', line: TIMEOUT, signal: 'SIGUSR2', to: 'pid' },
     ...{ node: 'null SIGUSR2', rifty: '4 null' },
   },
-  // bash waits for its program after an INT it does not catch.
-  {
-    ...{ shell: 'bash', line: LAST_STAGE, signal: 'SIGINT', to: 'pid' },
+  // bash waits for its program after an INT it does not catch, rifty's ends at once, `exec` below it or not
+  // (backlog: runtime-js/killed-sh-gaps).
+  ...[
+    LAST_STAGE,
+    'f() { node k.cjs; }; echo t | f; echo AFTER',
+    `${K_LAST}; echo AFTER`,
+    `bash -c 'node k.cjs'; echo AFTER`,
+  ].map((line) => ({
+    ...({ shell: 'bash', line, signal: 'SIGINT', to: 'pid' } as const),
     ...{ node: '0 null', rifty: 'null SIGINT' },
-  },
+  })),
 ];
 const declared = (row: Row): boolean =>
   DECLARED.some(
