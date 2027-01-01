@@ -1,31 +1,32 @@
-// Test support: one store, its publisher (covering `root`), and an FsSync that reads metadata as a
-// guest Worker does. Writes go to the store; `publisher.resync()` publishes them.
+// Test support: one store, its publisher (covering `root`), and an FsSync that reads as a guest
+// Worker does. Writes go to the store; `publisher.resync()` publishes them.
 import type { FsSync, OpenFile } from '../../fs-sync.ts';
 import type { FsStat } from '../../stat-metadata.ts';
 import type { VfsDirent } from '../../types.ts';
 import { MIRRORED_CALLS, ShmMirrorClient, mirrorReads } from '../client.ts';
 import { type MirrorLimits, ShmMirrorPublisher } from '../publisher.ts';
 
-export const METADATA = MIRRORED_CALLS;
-export type MetadataCall = (typeof METADATA)[number];
+/** The calls that take a path alone: `readFileBytesSync` beside the metadata ones. */
+export const PATH_CALLS = MIRRORED_CALLS;
+export type MirroredCall = (typeof PATH_CALLS)[number] | 'readFileRangeSync';
 
 export interface Mirrored {
   readonly publisher: ShmMirrorPublisher;
   readonly client: ShmMirrorClient;
-  /** Writes to the store; metadata from the mirror, the store when it declines. */
+  /** Writes to the store; reads from the mirror, the store when it declines. */
   readonly fs: FsSync;
-  /** Metadata calls the mirror handed to the owner. */
+  /** Mirrored calls the mirror handed to the owner. */
   readonly declined: string[];
 }
 
 /**
- * The owner as a guest's RPC reaches it: every call on the store, metadata calls recorded. Its
+ * The owner as a guest's RPC reaches it: every call on the store, mirrored calls recorded. Its
  * state is `#private`, as a real relay's may be: a wrapper calling it on another receiver throws.
  */
 class Recorder implements FsSync {
   readonly #owner: FsSync;
-  readonly #seen: (call: MetadataCall, path: string) => void;
-  constructor(owner: FsSync, seen: (call: MetadataCall, path: string) => void) {
+  readonly #seen: (call: MirroredCall, path: string) => void;
+  constructor(owner: FsSync, seen: (call: MirroredCall, path: string) => void) {
     this.#owner = owner;
     this.#seen = seen;
   }
@@ -61,9 +62,11 @@ class Recorder implements FsSync {
     return this.#owner.realpathSync(path);
   }
   readFileBytesSync(path: string): Uint8Array {
+    this.#seen('readFileBytesSync', path);
     return this.#owner.readFileBytesSync(path);
   }
   readFileRangeSync(path: string, position: number, length: number): Uint8Array {
+    this.#seen('readFileRangeSync', path);
     return this.#owner.readFileRangeSync(path, position, length);
   }
   writeFileSync(path: string, data: Uint8Array, mode?: number): void {
