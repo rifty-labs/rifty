@@ -69,7 +69,7 @@ package's `install` script and rifty's installer, which goes on in the script's 
 | the same, then a gap | the same | the same locks, `failed` with the gap; before #2279 the install was undone |
 | `Error.prepareStackTrace = …; Object.freeze(Error)`, then another optional package's `node ok.js` | keeps both | `exited 0`: the second is refused (`no-coi.nodeAfterRetiredRealm`) and leaves without a word |
 
-Read, not run: after a program that left a request pending, or that retired slot, a later script
+Run too, main the same: after a program that left a top-level await pending, or that retired slot, a later script
 `node x.js || true` forgives the refusal and its package stays unbuilt with no word (after a gap the
 refusal ends the script).
 

@@ -235,6 +235,12 @@ test('no-COI: what else differs from npm after an optional package’s gap, and 
     const { end, files } = rifty[row.name]!;
     expect.soft(npm[row.name]!.files.on, label(row)).toBe('on\n');
     expect.soft(npm[row.name]!.files['node_modules/plain/package.json'], label(row)).toBeDefined();
+    // npm's nested install ran the package's script.
+    const ran = `nested/ran-${lost}-${lost === 'scripted' ? 'postinstall' : 'install'}`;
+    expect.soft(npm[row.name]!.files[ran], label(row)).toBe('');
+    expect
+      .soft(npm[row.name]!.files['nested/package-lock.json'], label(row))
+      .toContain(`node_modules/${lost}`);
     expect.soft(end, label(row)).toMatchObject(failed);
     // That npm went to its end: its lock names the package it dropped.
     expect.soft(files['nested/package-lock.json'], label(row)).toContain(`node_modules/${lost}`);
@@ -254,6 +260,9 @@ test('no-COI: what else differs from npm after an optional package’s gap, and 
       expect.soft(path in files, label(row)).toBe(row === KNOWN.forgivenOptional);
   }
   const forgives = KNOWN.ownForgives;
+  // npm's nested install failed, and the line went on past it.
+  expect.soft(npm[forgives.name]!.files['nested/ran-gap-install-install']).toBe('');
+  expect.soft(npm[forgives.name]!.output, label(forgives)).toContain('npm error command failed');
   expect.soft(npm[forgives.name]!.files.on, label(forgives)).toBe('on\n');
   expect.soft(rifty[forgives.name]!.end, label(forgives)).toMatchObject(failed);
   expect.soft(rifty[forgives.name]!.end.stderr, label(forgives)).toContain(GAP.feature);

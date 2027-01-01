@@ -347,7 +347,7 @@ const sleeper = (optional: string) => ({
   line: INSTALL,
   stopAt: 'asleep',
 });
-/** What else is not npm's: a command and a linked directory (`exit 1` alike), Stop, nested installs. */
+/** What else is not npm's: a command and a linked directory (`exit 1` alike), Stop, nested installs, a forgiven gap. */
 export const KNOWN = {
   commandGap: {
     name: 'a command two packages have, a gap',
@@ -403,7 +403,7 @@ export const KNOWN = {
     name: 'the project’s own script that forgives an install a required gap failed',
     dependencies: plain,
     scripts: {
-      postinstall: `${nestedInstall('gap-install', 'dependencies')} || true; echo on > "$INIT_CWD/on"`,
+      postinstall: `${nestedInstall('gap-install', 'dependencies')} || true && echo on > "$INIT_CWD/on"`,
     },
     line: INSTALL,
   },
