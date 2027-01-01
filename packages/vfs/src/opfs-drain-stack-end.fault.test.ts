@@ -51,6 +51,8 @@ it('[fault: torn-state] the first call on code not run yet, out of stack at its 
       stop,
     ]);
     expect(answered).toBe('0 failures');
+    // It was in a batch and ended with it: one that never got there would stay, and reject here still.
+    await expect(fs.fence(), 'the save found never reached a batch').resolves.toBeUndefined();
     fs.closeAll();
     const again = await open({ files: new Map(files) });
     expect(again.existsSync('/later')).toBe(true);

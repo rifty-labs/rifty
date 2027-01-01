@@ -5,7 +5,10 @@
  * `flush()` does not say so (vfs/opfs-drain-enqueue-out-of-stack-never-settles). Each program in a Worker of its
  * own: `opfs-stack-end-program.fixture.ts`; the seeds are fixed, the heights tried all.
  */
+import { execFile } from 'node:child_process';
 import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import { expect, it } from 'vitest';
 import { type Files, open } from './opfs-stack-end.fixture.ts';
@@ -13,6 +16,7 @@ import { type Files, open } from './opfs-stack-end.fixture.ts';
 interface Outcome {
   readonly seed: number;
   readonly fenced: string;
+  readonly fencedLast: string;
   readonly flush: string;
   readonly later: boolean;
   readonly silentOfReturned: readonly string[];
@@ -45,13 +49,66 @@ it('[fault: torn-state] programs near the end of the stack: the session goes on,
   };
   await Promise.all([next(), next()]);
 
-  expect(
-    outcomes.filter(({ fenced }) => fenced === 'rejects with RangeError').length,
-    'no program with a call out of stack at its save',
-  ).toBeGreaterThan(0);
   const bad = outcomes.filter(
     ({ flush, later, silentOfReturned }) =>
       flush !== 'answers' || !later || silentOfReturned.length > 0,
   );
   expect(bad).toEqual([]);
+  // Of a save without its settle, one at least was in a batch, and ended with it.
+  expect(
+    outcomes.filter(
+      ({ fenced, fencedLast }) => fenced === 'rejects with RangeError' && fencedLast === 'resolves',
+    ).length,
+    'no program with a call out of stack at its save',
+  ).toBeGreaterThan(0);
 });
+
+const STAND = '../../../docs/backlog/vfs/reference/opfs-stack-end/disk-programs.mjs';
+/**
+ * Programs whose own `flush()`, `fence()` or end of a `hold()` ran near the end of the stack: on `c0e637055e` the
+ * session stops. KNOWN DIVERGENCE (vfs/opfs-drain-enqueue-out-of-stack-never-settles, "A call that returned"): a
+ * change may be off the disk and `flush()` not say so, though its call returned. Annotated, never expected here.
+ * `main`: what `c0e637055e` has saved of the program, 2027-01-01, by the same command.
+ */
+const KNOWN = [
+  { seed: 3005, call: 'a chmod that returned', main: [] },
+  { seed: 4067, call: 'a rename that returned, its save without its settle', main: [] },
+  {
+    seed: 4003,
+    call: 'a write that returned',
+    main: [
+      '/d1=dir 493   ',
+      '/d11=dir 493   ',
+      '/d14=dir 493   ',
+      '/p7=file 420  {"atime":1000000,"mtime":1000000} 3',
+    ],
+  },
+];
+
+it.for(KNOWN)(
+  '[fault: torn-state] program $seed, $call, then a flush near the end: the session goes on, no less on the disk than on main',
+  async ({ seed, main }, { annotate }) => {
+    const { stdout } = await promisify(execFile)(process.execPath, [
+      '--predictable',
+      '--no-warnings',
+      '--experimental-transform-types',
+      fileURLToPath(new URL(STAND, import.meta.url)),
+      String(seed),
+      'barriers',
+      'empty',
+    ]);
+    const { window, end } = JSON.parse(stdout) as {
+      window: number;
+      end: { flush: string; saved: string[]; lost: { p: string; named: boolean }[] };
+    };
+    expect(window, 'no call out of stack at its save').toBeGreaterThan(0);
+    expect(['clean', 'named'], 'flush() answers').toContain(end.flush);
+    expect(end.saved.filter((entry) => entry.startsWith('/later='))).toHaveLength(1);
+    expect(end.saved).toEqual(expect.arrayContaining(main));
+    const unnamed = end.lost.filter(({ named }) => !named).map(({ p }) => p);
+    await annotate(
+      `not on the disk, not named: ${unnamed.join(' ') || 'none'}`,
+      'known-divergence',
+    );
+  },
+);

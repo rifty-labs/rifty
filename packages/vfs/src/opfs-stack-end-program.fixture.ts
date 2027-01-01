@@ -73,18 +73,22 @@ for (let after = 0; after < 60 && top < 2_000; after += Number(returned)) {
   });
 }
 
+const fence = () =>
+  Promise.race([
+    fs.fence().then(
+      () => 'resolves',
+      (error: unknown) => `rejects with ${(error as Error).name}`,
+    ),
+    stop,
+  ]);
 // A save whose promise got no executor: `fence()` rejects with a `RangeError`, no other path does.
-const fenced = await Promise.race([
-  fs.fence().then(
-    () => 'resolves',
-    (error: unknown) => `rejects with ${(error as Error).name}`,
-  ),
-  stop,
-]);
+const fenced = await fence();
 const first = await Promise.race([fs.flush(), stop]);
 disk.refuses = false;
 if (typeof first !== 'string') fs.writeFileSync('/later', new Uint8Array([7]));
 const last = typeof first === 'string' ? first : await Promise.race([fs.flush(), stop]);
+// It has ended: `fence()` waits for it no more. One that never reached a batch stays.
+const fencedLast = await fence();
 const again = await open({ files: new Map(disk.files) });
 const saved = view(again);
 const lost = PATHS.filter((_, n) => view(fs)[n] !== saved[n]);
@@ -94,6 +98,7 @@ const silent = lost.filter(
 parentPort?.postMessage({
   seed,
   fenced,
+  fencedLast,
   flush: typeof last === 'string' ? last : 'answers',
   later: again.existsSync('/later'),
   /** Neither saved nor named, and the call that made it did not throw. */
