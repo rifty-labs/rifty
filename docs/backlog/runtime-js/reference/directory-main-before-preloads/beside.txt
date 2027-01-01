@@ -1,0 +1,18 @@
+packagedir
+  node: [0,"index\n"]
+  main: [1,"","VfsError: EISDIR: <cwd>/packagedir/package.json","  code: 'EISDIR',","  path: '<cwd>/packagedir/package.json'"]
+  1a90ff6ba4: [1,"","VfsError: EISDIR: <cwd>/packagedir/package.json","  code: 'EISDIR',","  path: '<cwd>/packagedir/package.json'"]
+--import ./pre.mjs packagedir
+  node: [0,"pre\nindex\n"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/packagedir' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: [1,"pre\n","Error: Directory import '<cwd>/packagedir' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+colon
+  node: [1,"","Error: Invalid package config <cwd>/colon/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"","SyntaxError: Expected ':' after property name in JSON at position 5 (line 1 column 6)"]
+  1a90ff6ba4: [1,"","SyntaxError: Expected ':' after property name in JSON at position 5 (line 1 column 6)"]
+--import ./pre.mjs colon
+  node: [1,"","Error: Invalid package config <cwd>/colon/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/colon' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: [1,"","SyntaxError: Expected ':' after property name in JSON at position 5 (line 1 column 6)"]
+main: as node 0 of 4, better than main 0, worse 0
+1a90ff6ba4: as node 0 of 4, better than main 0, worse 0

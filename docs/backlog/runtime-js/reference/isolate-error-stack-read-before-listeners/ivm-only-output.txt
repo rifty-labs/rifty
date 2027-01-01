@@ -1,0 +1,9 @@
+-- getter on the reason
+guest: stack getter ran
+host got: S | own stack: undefined
+-- message changed after
+host got: Error: initial | own stack: undefined
+-- then
+guest: Error: initial
+-- control, never rejected
+guest: Error: initial

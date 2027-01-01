@@ -1,0 +1,22 @@
+# git version 2.53.0, Node v24.16.0
+
+== the byte on the same line
+ remote           git 636166c3a90a | rifty 636166efbfbdefbfbd0a
+ remote add café  git 3 "error: remote café already exists." | rifty 0 ""
+ --get-all url    git "http://localhost:1/original\n" | rifty "http://localhost:1/second\n"
+ config user.name git 5a6fc3ab0a | rifty 5a6fc3ab0a
+ commit, name from the file: git 0 %an 5a6fc3ab0a | rifty 0 "" %an 5a6fefbfbdefbfbd0a (Zoë = 5a6fc3ab)
+
+== control: comment in UTF-8
+ remote           git 636166c3a90a | rifty 636166c3a90a
+ remote add café  git 3 "error: remote café already exists." | rifty 3 "error: remote café already exists."
+ --get-all url    git "http://localhost:1/original\n" | rifty "http://localhost:1/original\n"
+ config user.name git 5a6fc3ab0a | rifty 5a6fc3ab0a
+ commit, name from the file: git 0 %an 5a6fc3ab0a | rifty 0 "" %an 5a6fc3ab0a (Zoë = 5a6fc3ab)
+
+== control: the byte on its own line
+ remote           git 636166c3a90a | rifty 636166c3a90a
+ remote add café  git 3 "error: remote café already exists." | rifty 3 "error: remote café already exists."
+ --get-all url    git "http://localhost:1/original\n" | rifty "http://localhost:1/original\n"
+ config user.name git 5a6fc3ab0a | rifty 5a6fc3ab0a
+ commit, name from the file: git 0 %an 5a6fc3ab0a | rifty 0 "" %an 5a6fc3ab0a (Zoë = 5a6fc3ab)

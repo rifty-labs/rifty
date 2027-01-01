@@ -1,0 +1,21 @@
+# git version 2.53.0, Node v24.16.0
+
+== fetch = +refs/heads/*:refs/remotes/origin/*, fetch = ^refs/heads/side
+ git   0 "warning: deleting branch 'side' that has been merged to\n         'refs/remotes/origin/side', but not yet merged to HEAD\nDeleted branch side (was 3a1b879).\n"
+ rifty 0 "warning: deleting branch 'side' that has been merged to\n         'refs/remotes/origin/side', but not yet merged to HEAD\nDeleted branch side (was 3a1b879).\n"
+ rifty branch -a after: "* main\n  remotes/origin/side\n"
+
+== fetch = +refs/heads/*:refs/remotes/origin/*
+ git   0 "warning: deleting branch 'side' that has been merged to\n         'refs/remotes/origin/side', but not yet merged to HEAD\nDeleted branch side (was 3a1b879).\n"
+ rifty 0 "warning: deleting branch 'side' that has been merged to\n         'refs/remotes/origin/side', but not yet merged to HEAD\nDeleted branch side (was 3a1b879).\n"
+ rifty branch -a after: "* main\n  remotes/origin/side\n"
+
+== fetch = refs/heads/side:refs/remotes/origin/side, fetch = ^refs/heads/side
+ git   1 "error: the branch 'side' is not fully merged\nhint: If you are sure you want to delete it, run 'git branch -D side'\nhint: Disable this message with \"git config set advice.forceDeleteBranch false\"\n"
+ rifty 0 "warning: deleting branch 'side' that has been merged to\n         'refs/remotes/origin/side', but not yet merged to HEAD\nDeleted branch side (was 31fc35c).\n"
+ rifty branch -a after: "* main\n  remotes/origin/side\n"
+
+== fetch = refs/heads/side:refs/remotes/origin/side
+ git   0 "warning: deleting branch 'side' that has been merged to\n         'refs/remotes/origin/side', but not yet merged to HEAD\nDeleted branch side (was 31fc35c).\n"
+ rifty 0 "warning: deleting branch 'side' that has been merged to\n         'refs/remotes/origin/side', but not yet merged to HEAD\nDeleted branch side (was 31fc35c).\n"
+ rifty branch -a after: "* main\n  remotes/origin/side\n"

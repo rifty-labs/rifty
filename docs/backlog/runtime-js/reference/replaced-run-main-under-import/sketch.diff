@@ -1,0 +1,87 @@
+diff --git a/packages/runtime-js/src/builtins/node-entry.ts b/packages/runtime-js/src/builtins/node-entry.ts
+index ea207910dc..c8a341e4e4 100644
+--- a/packages/runtime-js/src/builtins/node-entry.ts
++++ b/packages/runtime-js/src/builtins/node-entry.ts
+@@ -19,7 +19,7 @@
+ 
+ import { NotImplementedError, primordials } from '@riftydev/io';
+ import { resetCpuTime, startCpuTime } from '@riftydev/io/internal';
+-import type { FsSync } from '@riftydev/vfs';
++import { type FsSync, dirname, joinPath } from '@riftydev/vfs';
+ import { linkView } from '@riftydev/vfs/internal';
+ import {
+   drainProgramEntry,
+@@ -453,21 +453,23 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
+     }
+   }
+   let main: NodeMain | undefined;
++  let runMainReplaced = false;
+   let checked: { readonly path: string; readonly source: string } | undefined;
+   // Node names the source in `argv` but for a stated module.
+   if (opts.kind === 'worker-eval' && options.inputType === 'module')
+     (process as { argv: string[] }).argv.splice(1, 1);
+   try {
+-    requirePreloads();
++    runMainReplaced = requirePreloads();
+     // Found before the `--import` modules run (Node).
+     if (opts.kind !== 'worker-eval') {
+       if (options.check) checked = readChecked(loader, opts.vfs, opts.entryPath);
+-      else main = findMain(loader, opts.vfs, opts.entryPath, opts.bin === true);
++      else main = findMain(loader, opts.vfs, opts.entryPath, opts.bin === true, runMainReplaced);
+     }
+   } catch (error) {
+     return entryFailed(error, 'uncaughtException');
+   }
+-  if (imports && !(await preloaded(loader))) return;
++  // Node's own `runMain`, where the replacement calls it, runs them (`runEsmMain`).
++  if (imports && !(runMainReplaced && main) && !(await preloaded(loader))) return;
+   /** What the main's own error came to: handled, or what ends the program. */
+   let told: { readonly end?: unknown } | undefined;
+   const onThrow = (error: unknown) => {
+@@ -547,11 +549,15 @@ async function runNodeEvalModule(
+   });
+ }
+ 
+-/** ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. No load of `node:module` (ADR-0623). */
+-function requirePreloads(): void {
++/** ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. No load of `node:module` (ADR-0623). True: one replaced `Module.runMain`. */
++function requirePreloads(): boolean {
+   startCpuTime();
+   const { preloads } = nodeStartupOptions();
+-  if (preloads.length > 0) (getBuiltinModule('module') as ModuleTables)._preloadModules(preloads);
++  if (preloads.length === 0) return false;
++  const tables = getBuiltinModule('module') as ModuleTables;
++  const { runMain } = tables;
++  tables._preloadModules(preloads);
++  return tables.runMain !== runMain;
+ }
+ 
+ /** The `--import` modules ran. False: one failed and the program handled it; nothing runs after it. */
+@@ -611,7 +617,13 @@ interface NodeMain {
+ }
+ 
+ /** The program's file, or its launcher's target. With `--import`, Node's `resolveMainPath`. */
+-function findMain(loader: ModuleLoader, vfs: FsSync, entryPath: string, bin: boolean): NodeMain {
++function findMain(
++  loader: ModuleLoader,
++  vfs: FsSync,
++  entryPath: string,
++  bin: boolean,
++  runMainReplaced: boolean,
++): NodeMain {
+   let specifier = entryPath;
+   const launched = bin && !binIsNodeLink(linkView(vfs), entryPath);
+   if (launched) {
+@@ -623,9 +635,10 @@ function findMain(loader: ModuleLoader, vfs: FsSync, entryPath: string, bin: boo
+         `unrecognized node_modules/.bin launcher shim: ${entryPath}`,
+       );
+     }
+-    specifier = target;
++    const relative = runMainReplaced && target[0] === '.';
++    specifier = relative ? joinPath(dirname(entryPath), target) : target;
+   }
+-  if (nodeStartupOptions().imports.length > 0) {
++  if (nodeStartupOptions().imports.length > 0 && !runMainReplaced) {
+     try {
+       const at = { fromFile: entryPath, esm: false, main: true };
+       specifier = loader.resolver.resolve(specifier, at).id;

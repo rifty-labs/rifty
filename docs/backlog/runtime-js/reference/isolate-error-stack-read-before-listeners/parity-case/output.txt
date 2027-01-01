@@ -1,0 +1,12 @@
+node-parity-runner: 1 case(s) matching 'b28'
+  ✗ b28.case.ts
+    diff (- node / + rifty):
+      - ["control.cjs"] undefined [1,null,"","<cwd>/control.cjs:1|throw new Error('plain');|^||Error: plain||Node.js <version>|"]
+      + ["control.cjs"] undefined [1,null,"","Error: plain||Node.js <version>|"]
+      - ["control.mjs"] undefined [1,null,"","file://<cwd>/control.mjs:1|throw new Error('plain');|      ^||Error: plain||Node.js <version>|"]
+      + ["control.mjs"] undefined [1,null,"","Error: plain||Node.js <version>|"]
+      - ["exitMsg.cjs"] undefined [1,null,"","<cwd>/exitMsg.cjs:1|const e = new Error('initial'); process.on('exit', () => { e.message = 'updated'; }); throw e;|                                                                                      ^||Error: updated||Node.js <version>|"]
+      + ["exitMsg.cjs"] undefined [1,null,"","Error: updated||Node.js <version>|"]
+      - ["exitMsg.mjs"] undefined [1,null,"","file://<cwd>/exitMsg.mjs:1|const e = new Error('initial'); process.on('exit', () => { e.message = 'updated'; }); throw e;|          ^||Error: updated||Node.js <version>|"]
+      + ["exitMsg.mjs"] undefined [1,null,"","Error: updated||Node.js <version>|"]
+1 case(s) failed

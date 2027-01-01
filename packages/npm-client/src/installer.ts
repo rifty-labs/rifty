@@ -194,7 +194,8 @@ export interface InstallOptions {
    */
   onSubstitution?: (line: string) => void;
   /** npm's own warnings, a line each, without `npm warn`: peers it overrides, unfit engines; and an
-   * optional package left out by a {@link KeyNotSentError}. */
+   * optional package left out by a {@link KeyNotSentError}, or for its install script where nobody
+   * runs scripts (no {@link InstallOptions.scripts}). Without it the last two go to `console.warn`. */
   onWarning?: (line: string) => void;
   /**
    * Pinned closure hash: try the cacheable `GET <base>/bundle/<hash>` first
@@ -540,6 +541,7 @@ export async function install(
             !isPatched(pkg.registryName ?? pkg.name, pkg.version),
         ),
         lockfile,
+        tree.filled,
       )
     : [];
   // Not of a tree that has been replaced.

@@ -1,0 +1,10 @@
+# git version 2.53.0, Node v24.16.0
+git -c push.default=invalid restore a | git 128 "error: malformed value for push.default: invalid\nerror: must be one of nothing, matching, simple, upstream or current\nfatal: unable to parse 'push.default' from command-line config\n" a="unsaved\n" | rifty 0 "" a="a base\n"
+git -c push.default=invalid checkout -- a | git 128 "error: malformed value for push.default: invalid\nerror: must be one of nothing, matching, simple, upstream or current\nfatal: unable to parse 'push.default' from command-line config\n" a="unsaved\n" | rifty 0 "" a="a base\n"
+git -c push.default=invalid reset --hard HEAD | git 128 "error: malformed value for push.default: invalid\nerror: must be one of nothing, matching, simple, upstream or current\nfatal: unable to parse 'push.default' from command-line config\n" a="unsaved\n" | rifty 0 "" a="a base\n"
+git -c checkout.guess=invalid restore a | git 128 "fatal: bad boolean config value 'invalid' for 'checkout.guess'\n" a="unsaved\n" | rifty 0 "" a="a base\n"
+git -c push.default=invalid status -s | git 128 "error: malformed value for push.default: invalid\nerror: must be one of nothing, matching, simple, upstream or current\nfatal: unable to parse 'push.default' from command-line config\n" a="unsaved\n" | rifty 0 "" a="unsaved\n"
+git -c push.default=simple restore a | git 0 "" a="a base\n" | rifty 0 "" a="a base\n"
+push.default = invalid in .git/config; git restore a | git 128 "error: malformed value for push.default: invalid\nerror: must be one of nothing, matching, simple, upstream or current\nfatal: bad config variable 'push.default' in file '.git/config' at line 7\n" a="unsaved\n" | rifty 0 "" a="a base\n"
+git -c diff.renameLimit=oops commit -m edit | git 128 "fatal: bad numeric config value 'oops' for 'diff.renamelimit': invalid unit\n" last="base" | rifty 0 "" last="edit"
+git -c diff.renames=oops commit -m edit | git 128 "fatal: bad boolean config value 'oops' for 'diff.renames'\n" last="base" | rifty 0 "" last="edit"
