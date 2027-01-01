@@ -72,3 +72,22 @@ it('a config without a directive costs what it did: its own file, nothing more',
   expect(await g.getConfig('core.bare')).toBe('false');
   expect(calls).toEqual(['stat /r/.git', 'readFile /r/.git/config']);
 });
+
+it('HEAD is read for the first onbranch: alone, and once', async () => {
+  const vfs = memoryVfs();
+  await vfs.mkdir('/r', { recursive: true });
+  await makeGit({ fs: gitFsOf(vfs), dir: '/r' }).init();
+  const config = new TextDecoder().decode(await vfs.readFile('/r/.git/config'));
+  await vfs.writeFile('/r/.git/x', '[a]\n\tv = x\n');
+  const heads = async (directives: string) => {
+    await vfs.writeFile('/r/.git/config', config + directives);
+    const calls: string[] = [];
+    const g = makeGit({ fs: counted(gitFsOf(vfs), calls), dir: '/r' });
+    await g.getConfig('a.v');
+    return calls.filter((call) => call.endsWith('/HEAD')).length;
+  };
+  expect(await heads('[includeIf "gitdir:**"]\n\tpath = x\n')).toBe(0);
+  expect(
+    await heads('[includeIf "onbranch:a"]\n\tpath = x\n[includeIf "onbranch:b"]\n\tpath = x\n'),
+  ).toBe(1);
+});

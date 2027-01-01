@@ -249,3 +249,64 @@ it('gitdir: through a link to the repository, by its own name and by the target'
   });
   expect(rifty).toEqual(git);
 });
+
+const head = {
+  main: (r: Repo) => r,
+  'feat/x': (r: Repo) => r.git('checkout', '-qb', 'feat/x'),
+  detached: (r: Repo) => r.git('checkout', '-q', '--detach'),
+  'unborn newb': (r: Repo) => r.git('symbolic-ref', 'HEAD', 'refs/heads/newb'),
+  'alias -> tgt': (r: Repo) =>
+    r
+      .git('branch', 'tgt')
+      .git('symbolic-ref', 'refs/heads/alias', 'refs/heads/tgt')
+      .git('symbolic-ref', 'HEAD', 'refs/heads/alias'),
+};
+it.each<[keyof typeof head, string]>([
+  ['main', 'onbranch:main'],
+  ['main', 'onbranch:ma*'],
+  ['main', 'onbranch:'],
+  ['main', 'onbranch:**'],
+  ['main', 'onbranch:Main'],
+  ['main', 'onbranch:main/'],
+  ['feat/x', 'onbranch:feat/'],
+  ['feat/x', 'onbranch:feat/*'],
+  ['feat/x', 'onbranch:feat*'],
+  ['feat/x', 'onbranch:*'],
+  ['feat/x', 'onbranch:**'],
+  ['feat/x', 'onbranch:feat/x/'],
+  ['feat/x', 'onbranch:f[e]at/?'],
+  ['detached', 'onbranch:*'],
+  ['detached', 'onbranch:**'],
+  ['detached', 'onbranch:HEAD'],
+  ['unborn newb', 'onbranch:newb'],
+  ['alias -> tgt', 'onbranch:tgt'],
+  ['alias -> tgt', 'onbranch:alias'],
+])('HEAD on %s, [includeIf "%s"]', async (at, condition) => {
+  const { git, rifty } = await both({
+    files: {
+      '.git/x': '[a]\n\tv = included\n',
+      '.git/cond': `[includeIf "${condition}"]\n\tpath = x\n`,
+    },
+    setup: (r) => head[at](r.git('config', 'a.v', 'own').git('config', 'include.path', 'cond')),
+    lines: [
+      ['config', 'a.v'],
+      ['config', '--show-origin', '--get-all', 'a.v'],
+    ],
+  });
+  expect(rifty).toEqual(git);
+});
+
+it('onbranch: the author of a commit on one branch and on another', async () => {
+  const { git, rifty } = await both({
+    setup: (r) => r.git('config', 'includeIf.onbranch:work/**.path', 'work'),
+    files: { '.git/work': '[user]\n\tname = Work\n\temail = work@example.com\n' },
+    lines: [
+      ['checkout', '-b', 'work/a'],
+      ['commit', '-q', '--allow-empty', '-m', 'two'],
+      AUTHOR,
+      ['config', '--list', '--show-origin'],
+    ],
+    env: NOBODY,
+  });
+  expect(rifty).toEqual(git);
+});

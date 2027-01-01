@@ -315,6 +315,15 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
     },
     [p()],
   ],
+  'branch.<name>.pushRemote in a file [includeIf "onbranch:…"] names, on that branch and another': [
+    (r, up) => {
+      r.git('remote', 'add', 'fork', up.dir).git('config', 'push.default', 'current');
+      r.git('config', 'remote.origin.push', 'refs/heads/main:refs/heads/live');
+      r.git('config', 'includeIf.onbranch:main.path', 'extra');
+      r.write('.git/extra', '[remote]\n\tpushDefault = fork\n');
+    },
+    [p(), ['checkout', '-b', 'side'], ONE, p()],
+  ],
   'extensions.worktreeConfig without core.repositoryformatversion, which git does not go by': [
     (r, up) => {
       r.git('remote', 'add', 'fork', up.dir).git('config', 'push.default', 'current');
