@@ -486,7 +486,7 @@ export class OpfsFsSync implements FsSync {
       for (const failed of this.ledger.failures.keys()) if (at(failed)) throw eio();
       return undefined;
     }
-    // Both barriers at the call: the ops before it, not the writes after.
+    // A barrier at the call: the ops before it, not the writes after.
     return this.fence().then(() => {
       if (this.ledger.report().anyFailure?.(at)) throw eio();
     });

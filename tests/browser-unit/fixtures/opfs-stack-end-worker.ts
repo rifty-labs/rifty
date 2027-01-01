@@ -22,6 +22,7 @@ const SLOTS = Array.from({ length: 17 }, (_, n) => new Array<number>(n).fill(0))
 const through = (call: () => void, ..._slots: number[]) => call();
 /** Heights past the last throw the sweep goes on. */
 const CLEAR = 4;
+const MAX_HEIGHT = 5_000;
 
 async function run(namespace: string) {
   const unhandled: string[] = [];
@@ -53,7 +54,8 @@ async function run(namespace: string) {
   const thrown: string[] = [];
   let reported = 0;
   let lastThrow = 0;
-  for (let height = 1; height <= lastThrow + CLEAR || lastThrow === 0; height += 1)
+  for (let height = 1; height <= lastThrow + CLEAR || lastThrow === 0; height += 1) {
+    if (height > MAX_HEIGHT) throw new Error(`no end of the throws below ${MAX_HEIGHT} frames`);
     for (const slots of SLOTS) {
       const path = `/h${height}-${slots.length}`;
       const before = offered();
@@ -78,6 +80,7 @@ async function run(namespace: string) {
       // Settles: a stuck drain ends the test here.
       if ((await fs.flush()).anyFailure?.((failed) => failed === path)) reported += 1;
     }
+  }
   write('/last');
   const report = await fs.flush();
   await fs.fence();

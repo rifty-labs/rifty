@@ -1105,6 +1105,124 @@ it('32 KB from the end of the stack a task and a batch that never ran before are
   expect(ran.sort()).toEqual(['batch', 'task']);
 });
 
+/** Armed by `armed.at(-1)`: the watchdog of the op or batch started last. */
+function manualClock() {
+  const armed: (() => void)[] = [];
+  const timers: DrainTimers = {
+    ...INERT,
+    setTimeout: (run) => {
+      armed.push(run);
+      return INERT.setTimeout();
+    },
+  };
+  return { armed, timers };
+}
+
+it('replica: with room, a write behind a timed-out batch is a failure at once: a sync fsync in the same turn is EIO', async () => {
+  const { armed, timers } = manualClock();
+  let hangs = false;
+  let land = () => {};
+  const landing = new Promise<void>((resolve) => {
+    land = resolve;
+  });
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  const fs = await mount(files, async () => (hangs ? landing : undefined), timers);
+  await seeded(fs);
+  hangs = true;
+  fs.writeFileSync('/a', bytes);
+  const first = fs.flush();
+  armed.at(-1)?.();
+  await first;
+  fs.writeFileSync('/b', bytes);
+  expect(() => fs.syncFile('/b', true)).toThrow('EIO');
+  // Near the end of the stack the report waits for the microtask, and is there in the next turn.
+  near(64, () => fs.writeFileSync('/c', bytes));
+  await Promise.resolve();
+  expect(() => fs.syncFile('/c', true)).toThrow('EIO');
+  land();
+  await fs.fence();
+  expect((await fs.flush()).total).toBe(0);
+  expect(same(fs, await mount(new Map(files)))).toBe(true);
+});
+
+it('per-file: with room, an op behind a blocked one is a failure at once, the timed-out op having landed in between', async () => {
+  const failed: string[] = [];
+  const armed: (() => void)[] = [];
+  const land: (() => void)[] = [];
+  const drain = new OpfsDrainScheduler(
+    { onTimeout: ({ paths }, { message }) => void failed.push(`${paths[0]} ${message}`) },
+    undefined,
+    undefined,
+    {
+      ...INERT,
+      setTimeout: (run) => {
+        armed.push(run);
+        return INERT.setTimeout();
+      },
+    },
+  );
+  const hangs = () => new Promise<void>((resolve) => void land.push(resolve));
+  drain.enqueue('mkdir', ['/a'], hangs);
+  drain.enqueue('mkdir', ['/b'], hangs);
+  armed[0]?.(); // `/a` is past its watchdog
+  drain.enqueue('rename', ['/a', '/b'], hangs); // behind both
+  land[0]?.();
+  await new Promise((resolve) => setImmediate(resolve));
+  failed.length = 0;
+  drain.enqueue('write', ['/b'], hangs);
+  expect(failed).toEqual(['/b OPFS write blocked behind timed out mkdir /a']);
+});
+
+it('per-file: ops reported blocked from inside their hand-off, two of them near the end of the stack, leave no failure once they land', async () => {
+  const { armed, timers } = manualClock();
+  let hangs = false;
+  let land = () => {};
+  const landing = new Promise<void>((resolve) => {
+    land = resolve;
+  });
+  const subject = perFile(timers, async () => (hangs ? landing : undefined));
+  await seeded(subject.fs);
+  hangs = true;
+  for (let index = 0; index < 16; index += 1) subject.fs.writeFileSync(`/lane${index}`, bytes);
+  armed.at(-1)?.(); // one lane past its watchdog, all of them taken
+  near(64, () => {
+    subject.fs.writeFileSync('/one', bytes);
+    subject.fs.writeFileSync('/two', bytes);
+  });
+  subject.fs.writeFileSync('/three', bytes);
+  for (const expire of armed.slice(-16, -1)) expire(); // the other lanes: flush waits for no more
+  expect((await subject.fs.flush()).failures.map(({ path }) => path)).toEqual(
+    expect.arrayContaining(['/one', '/two', '/three']),
+  );
+  land();
+  await subject.fs.fence();
+  expect((await subject.fs.flush()).failures).toEqual([]);
+  expect(saved(subject)).toBe(true);
+});
+
+it("replica on the realm's own clock: near the end of the stack an fsync arms no timer, with room it does; both are saved", async () => {
+  const own: DrainTimers = {
+    now: performance.now.bind(performance),
+    setTimeout: hostSetTimeout,
+    clearTimeout,
+  };
+  for (const room of [true, false]) {
+    const files = new Map<string, Uint8Array<ArrayBuffer>>();
+    const fs = await mount(files, undefined, own);
+    await seeded(fs);
+    fs.writeFileSync('/x', bytes);
+    let made: string[] = ['not called'];
+    const sync = () => {
+      made = madeBy(() => void fs.syncFile('/x'));
+    };
+    if (room) sync();
+    else near(64, sync);
+    expect(made).toEqual(room ? ['Timeout'] : []);
+    await fs.flush();
+    expect(same(fs, await mount(new Map(files)))).toBe(true);
+  }
+});
+
 /** ADR-0358: an op whose start waits for the microtask keeps its place before what comes after it. */
 it('per-file: calls near the end of the stack, then calls with room in the same turn, reach the disk in the order with room', async () => {
   const run = async (first: (call: () => void) => void) => {

@@ -365,10 +365,12 @@ export class OpfsDrainScheduler {
     };
     // Never admitted inside the caller's mutation on the replica: its ops wait for main's microtask.
     const free = !this.batch && this.activeCount < MAX_ACTIVE_PERSIST_LANES;
-    const starts = free && op.pendingDeps === 0 && hasRoom();
+    // Behind a timed-out op too: its failure is there for an fsync in the same turn.
+    const reports = wedge !== null || this.timedOutHolders.size > 0;
+    const inCall = (reports || (free && op.pendingDeps === 0)) && hasRoom();
     // Asked whether needed or not: code first run near the end of the stack would have to compile there.
     this.askTurn();
-    // Stores alone from here, but for a start that has room.
+    // Stores alone from here, but for what has room.
     this.pending.set(operation.sequence, op);
     for (const [index, path] of operation.paths.entries()) {
       this.registry.set(path, op);
@@ -378,7 +380,7 @@ export class OpfsDrainScheduler {
     for (const dep of deps ?? []) dep.dependents.add(op);
     if (wedge) this.blocked.push(op);
     if (op.pendingDeps === 0) this.ready.push(op);
-    if (starts) this.admit();
+    if (inCall) this.turn();
   }
 
   /** What an op or a barrier leaves for the bottom of the stack: one microtask for all of a turn. */
@@ -386,11 +388,15 @@ export class OpfsDrainScheduler {
     if (this.turnAsked) return;
     queueMicrotask(() => {
       this.turnAsked = false;
-      for (const op of this.blocked.splice(0))
-        if (op.blockedBehind) this.reportBlocked(op, op.blockedBehind);
-      this.admit();
+      this.turn();
     });
     this.turnAsked = true;
+  }
+
+  private turn(): void {
+    for (const op of this.blocked.splice(0))
+      if (op.blockedBehind) this.reportBlocked(op, op.blockedBehind);
+    this.admit();
   }
 
   /** Existing registry is the authority; a reporting timeout is still pending. */
