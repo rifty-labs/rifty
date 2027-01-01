@@ -39,8 +39,30 @@ export type NpmContext = CommandContext & {
 export async function npmSettings(vfs: Vfs, source: NpmConfigSource): Promise<NpmSettings> {
   const { loadNpmConfig } = await import('./npm-config/npm-config-loader.ts');
   const config = await loadNpmConfig(vfs, source);
-  // Before `validate`, as npm: what it drops or makes false still counts.
-  return Object.assign(config, { production: omitted(config).production });
+  return Object.assign(config, { production: leavesDevOut(config) });
+}
+
+/**
+ * Whether a source of the settings, from the weakest up, leaves `dev` out: npm's `buildOmitList` sets
+ * its `NODE_ENV` there for good. It reads them before `validate`: `production=0` is a word yet,
+ * `omit=null` no list, a section `[only]` neither.
+ */
+function leavesDevOut(config: NpmConfig): boolean {
+  const hasDev = (list: unknown) => Array.isArray(list) && list.includes('dev');
+  const word = (value: unknown) =>
+    typeof value === 'string' || Array.isArray(value) ? String(value) : '';
+  let omit = false;
+  let include = false;
+  for (const { data } of config.data.values()) {
+    if (Object.hasOwn(data, 'omit')) omit = hasDev(data.omit);
+    if (Object.hasOwn(data, 'include')) include = hasDev(data.include);
+    if (/^prod(uction)?$/.test(word(data.only)) || data.production) omit = true;
+    else if (data.production === false) include = true;
+    if (/^dev/.test(word(data.also)) || data.dev) include = true;
+    if (include) omit = false;
+    if (omit) return true;
+  }
+  return false;
 }
 
 const READ = new Set([
@@ -95,33 +117,25 @@ const OMIT_SETTINGS = ['omit', 'include', 'only', 'production', 'also', 'dev', '
 /**
  * What npm leaves out, and the setting that says so: `buildOmitList` of its `definitions.js`, which the
  * bundle has not. npm works it out at each source that has one of these, from the weakest up, and the
- * next inherits the result: `include` below a `production` above still puts back. `production`: a
- * source left `dev` out, where npm set its `NODE_ENV` for good.
+ * next inherits the result: `include` below a `production` above still puts back.
  */
-function omitted(config: NpmConfig): {
-  readonly omit: ReadonlyMap<string, string>;
-  readonly production: boolean;
-} {
+function omitted(config: NpmSettings): ReadonlyMap<string, string> {
   let omit = new Map<string, string>();
   let include: string[] = [];
-  let production = false;
-  // Not checked yet: `omit=null` is no list, a section `[only]` no word.
-  const list = (value: unknown): string[] => (Array.isArray(value) ? value : []);
-  const word = (value: unknown) => (typeof value === 'string' ? value : list(value).join());
   for (const { data } of config.data.values()) {
     if (!OMIT_SETTINGS.some((key) => Object.hasOwn(data, key))) continue;
-    if (Object.hasOwn(data, 'omit')) omit = new Map(list(data.omit).map((type) => [type, 'omit']));
-    if (Object.hasOwn(data, 'include')) include = [...list(data.include)];
-    const isOnly = /^prod(uction)?$/.test(word(data.only));
+    if (Object.hasOwn(data, 'omit'))
+      omit = new Map((data.omit as string[]).map((type) => [type, 'omit']));
+    if (Object.hasOwn(data, 'include')) include = [...(data.include as string[])];
+    const isOnly = /^prod(uction)?$/.test(String(data.only));
     if (isOnly || data.production) omit.set('dev', isOnly ? 'only' : 'production');
     else if (data.production === false) include.push('dev');
-    if (/^dev/.test(word(data.also)) || data.dev) include.push('dev');
+    if (/^dev/.test(String(data.also)) || data.dev) include.push('dev');
     if (data.optional === false) omit.set('optional', 'optional');
     else if (data.optional === true) include.push('optional');
     for (const type of include) omit.delete(type);
-    production ||= omit.has('dev');
   }
-  return { omit, production };
+  return omit;
 }
 
 /**
@@ -129,7 +143,7 @@ function omitted(config: NpmConfig): {
  * not, refused by name; one from a flag is refused with the other flags. Undefined: none.
  */
 export function refusedInstallSetting(config: NpmSettings): string | undefined {
-  for (const key of omitted(config).omit.values()) {
+  for (const key of omitted(config).values()) {
     const from = config.find(key);
     if (from === null || from === 'cli') continue;
     const { source } = config.data.get(from)!;

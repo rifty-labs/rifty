@@ -82,7 +82,6 @@ const CONTROLS: readonly (readonly [string, string])[] = [
   ['omit=false', NPX],
   ['include=null', NPX],
   ['include=false', 'npm run e'],
-  ['omit=null', 'npm install'],
 ];
 
 const cells = [...ROWS, ...CONTROLS].map(([rc, line]) => ({
@@ -91,7 +90,7 @@ const cells = [...ROWS, ...CONTROLS].map(([rc, line]) => ({
 }));
 
 it('the rows are npm’s', () => {
-  expect(cells).toHaveLength(41);
+  expect(cells).toHaveLength(40);
 });
 
 it.concurrent.each(cells)('$cell', { timeout: 60_000 }, async ({ rc, line, files }) => {

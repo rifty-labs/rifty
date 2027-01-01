@@ -31,7 +31,9 @@ npm works `omit` out before it checks the values, rifty after. `npm install` of 
 | `omit=optional`, `optional=1` or `=foo` | `plain`, `dev` | all |
 | `optional=0` or `=undefined` | all | refuses `optional` |
 | `omit=dev`, `dev=0` or `also=devx` | all | refuses `omit` |
-| `omit=true`, `omit`, `include=true`, `[omit]`, `[only]` | exit 1 | all |
+| `omit` or `include` `=null` or `=false` | all | exit 1, a TypeError |
+| `omit=true`, `omit`, `include=true`, `[omit]` | exit 1 | exit 1, a TypeError |
+| `[only]` | exit 1 | all |
 
 npm works it out again after the check where it sets a setting itself: a `scope` without its `@`,
 `location=user`, no `package.json`. There `production=0` is all to npm too, and `optional=0` leaves `opt` out.
