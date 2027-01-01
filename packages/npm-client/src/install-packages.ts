@@ -251,13 +251,23 @@ function refusal(node: ArboristNode, policy: PackagePolicy): unknown {
     // Under `--force` npm does not ask.
     const { cpu, os } = node.package as { readonly cpu?: string[]; readonly os?: string[] };
     assertNativeSupported(name, version, { cpu, os });
-    return policy.refusesScripts && hasScripts(node)
-      ? installScriptRefusal(`${name}@${version}`, installScriptOf(scriptsOf(node)))
-      : undefined;
+    if (!policy.refusesScripts) return undefined;
+    // npm runs those in its tarball too; its owner stays or goes with them.
+    const scripted = [node, ...bundledIn(node)].find(hasScripts);
+    if (scripted === undefined) return undefined;
+    const own = `${name}@${version}`;
+    const { packageName, version: itsVersion } = scripted;
+    const owner = scripted === node ? own : `${packageName}@${itsVersion}, bundled in ${own},`;
+    return installScriptRefusal(owner, installScriptOf(scriptsOf(scripted)));
   } catch (error) {
     return error;
   }
 }
+
+const bundledIn = (node: ArboristNode): readonly ArboristNode[] =>
+  [...node.children.values()].flatMap((child) =>
+    child.inDepBundle ? [child, ...bundledIn(child)] : [],
+  );
 
 const scriptsOf = (node: ArboristNode) =>
   node.package.scripts as Record<string, string> | undefined;
