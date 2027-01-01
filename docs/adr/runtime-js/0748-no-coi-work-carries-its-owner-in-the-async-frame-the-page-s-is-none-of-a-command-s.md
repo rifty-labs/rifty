@@ -74,8 +74,11 @@ Series, branch against `main` (medians; all pairs where given):
   +0.22 µs (30 → 253 ms / 1e6, ×8); `await`, timers, `fs` ±6 %. Each run at `CPUQuota=50 %`, n=15: frames always
   against none `then` +81 %, Express (`dispatchToPort`) +13 % with overlapping IQRs; `Proxy` against plain
   wrappers −7…+6 %.
-- Profile, one pair (F, `main`): the Worker busy 433 against 417 ms (+3.7 %); the same top functions; all
-  `then`/`Proxy`/`apply`/`bindFrame` frames ≈2.5 ms. The profile gives no reason to change the `Proxy`.
+- Profile, one pair (F, `main`), two DedicatedWorker threads in the trace: the owner's, where Express runs, busy
+  433 against 417 ms (+3.7 %); a second, not the owner's, 84 against 67 ms (what it does not looked at); both
+  517 against 484 ms (+6.7 %), as the "owner Worker thread" series above sum them. One pair says nothing of the
+  cost. The same top functions; all `then`/`Proxy`/`apply`/`bindFrame` frames ≈2.5 ms: the profile gives no
+  reason to change the `Proxy`.
 - What F does beyond step 1 at every turn or request: (1) a copy of the holds at each `portsHoldLoop`,
   `handleNames`, `openHandles` — called by `awaitDrain` at every turn — removed in this PR (the set is walked
   as on `main`); (2) `currentOwner()` in `armedHere()` at each timer and immediate; (3) `pageWork()` at each hold;
