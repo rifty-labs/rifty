@@ -1,6 +1,6 @@
 /** Faults of the reads `[include]` asks for: each stops the command with itself, and nothing is written. */
 import { VfsError } from '@riftydev/vfs';
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { makeGit } from '../src/git.ts';
 import { gitFsOf, memoryVfs } from './memory-fs.ts';
 
@@ -29,14 +29,17 @@ it.each(Object.entries(CASES))('[fault: quota-perm-fail] %s', async (_, [config,
   await vfs.writeFile('/r/.git/x', '[a]\n\tv = x\n');
   await vfs.writeFile('/r/f', '1');
   const failure = new VfsError('EIO', path, 'read failed');
-  const call = fs.promises[verb] as (path: string, ...rest: unknown[]) => Promise<never>;
-  const trap = vi.spyOn(fs.promises, verb).mockImplementation(async (at: string, ...rest) => {
-    if (at === path) throw failure;
-    return call(at, ...rest);
+  const whole = { ...fs.promises };
+  const call = whole[verb] as (at: string, ...rest: unknown[]) => Promise<unknown>;
+  Object.assign(fs.promises, {
+    [verb]: async (at: string, ...rest: unknown[]) => {
+      if (at === path) throw failure;
+      return call(at, ...rest);
+    },
   });
   await expect(g.getConfig('a.v')).rejects.toBe(failure);
   await expect(g.add('f')).rejects.toBe(failure);
-  trap.mockRestore();
+  Object.assign(fs.promises, whole);
   expect(await g.resolveRef('HEAD')).toBe(head);
   expect(await g.listFiles()).toEqual([]);
 });

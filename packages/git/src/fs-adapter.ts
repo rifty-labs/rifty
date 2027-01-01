@@ -42,7 +42,7 @@ export interface GitFs {
   /** HOME and PWD of the command: `~/` and a link to the worktree in `[include]` paths. */
   readonly home?: string;
   readonly pwd?: string;
-  /** Where `promises` shows isomorphic-git another `.git/config`: the fs with the file itself. */
+  /** Where `promises` shows another `.git/config`, or other line ends: the fs with the file itself. */
   readonly unshown?: GitFs;
   promises: {
     // Node's fs.readFile accepts the encoding as EITHER a string (`'utf8'`) or an

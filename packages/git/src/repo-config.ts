@@ -93,8 +93,12 @@ async function repoFiles(fs: GitFs, dir: string, included = true): Promise<Confi
   return withIncludes(fs, dir, gitdir, files, load);
 }
 
+/** The fs with each file as the disk has it: settings are in no other form. */
+const plainFs = (fs: GitFs): GitFs => (fs.unshown ? plainFs(fs.unshown) : fs);
+
 /** In file order. An explicit --local excludes even settings inherited from a hook. */
-export async function listConfig(fs: GitFs, dir: string, scope: 'local' | 'command' | 'all') {
+export async function listConfig(given: GitFs, dir: string, scope: 'local' | 'command' | 'all') {
+  const fs = plainFs(given);
   const entries = (text: string, file: string, origin = `file:${file}`) =>
     fileEntries(text, file).map((entry) => ({
       key: entry.section ? `${sectionOf(entry)}.${entry.name}` : entry.name,
@@ -111,7 +115,7 @@ export async function listConfig(fs: GitFs, dir: string, scope: 'local' | 'comma
 /** Every layer git reads, `-c` last. Without a repository only `-c`. */
 export async function configText(given: GitFs, dir: string): Promise<string> {
   // The shown config has `-c` in it already: `config.worktree` would come after.
-  const fs = given.unshown ?? given;
+  const fs = plainFs(given);
   const files = (await repoFiles(fs, dir)).map(({ text, file }) => [text, file] as const);
   return joinedConfig([...files, [fs.commandConfig ?? '']]);
 }

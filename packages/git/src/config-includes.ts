@@ -4,7 +4,7 @@
  * missing file passed over, the 11th file deep fatal (a cycle too). Writes never go there.
  */
 import { NotImplementedError } from '@riftydev/io';
-import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
+import { basename, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { fileEntries, headerText, includeItems } from './config-text.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
@@ -44,13 +44,24 @@ async function interpolated(fs: GitFs, path: string, real: boolean): Promise<str
   }
   const slash = path.indexOf('/');
   if (slash !== 1 && path !== '~') throw new NotImplementedError('git.config.include.user', path);
-  if (!fs.home) return undefined;
+  if (fs.home === undefined) return undefined;
   const home = real ? await realpath(fs, fs.home) : fs.home;
   return home + path.slice(1);
 }
 
-const realpath = async (fs: GitFs, path: string): Promise<string> =>
-  fs.promises.realpath ? fs.promises.realpath(normalizePath(path)) : normalizePath(path);
+/** git's `strbuf_realpath`: the last part may be missing, no other. */
+async function realpath(fs: GitFs, path: string, last = true): Promise<string> {
+  if (path === '') throw new Error('The empty string is not a valid path');
+  const at = normalizePath(path);
+  try {
+    return (await fs.promises.realpath?.(at)) ?? at;
+  } catch (error) {
+    if ((error as { code?: unknown }).code !== 'ENOENT') throw error;
+  }
+  const parent = await realpath(fs, dirname(at), false);
+  if (last) return joinPath(parent, basename(at));
+  throw new Error(`Invalid path '${at}': No such file or directory`);
+}
 
 /** WM_PATHNAME, and WM_CASEFOLD for `fold`. */
 function wildmatch(pattern: string, text: string, fold = false): boolean {
@@ -77,23 +88,24 @@ async function inGitdir(read: Read, from: ConfigSource, given: string, fold: boo
   if (real.length < prefix || pathText(real.slice(0, prefix), fold) !== literal) return false;
   if (matches(real)) return true;
   // A `.git` file names the real one. Else git stands in the top of the worktree and names its
-  // `.git` by PWD, where PWD is that directory by another name (`strbuf_add_absolute_path`).
+  // `.git`, a link or not, by PWD where that is the same directory (`strbuf_add_absolute_path`).
   let logical = real;
-  if (absolute === joinPath(dir, '.git') && fs.pwd && fs.pwd !== dir) {
-    const there = await realpath(fs, fs.pwd).catch(absentOnProbe);
-    if (there === (await realpath(fs, dir))) logical = joinPath(fs.pwd, '.git');
+  if (absolute === joinPath(dir, '.git')) {
+    const top = await realpath(fs, dir);
+    const there = fs.pwd && (await fs.promises.realpath?.(fs.pwd).catch(absentOnProbe));
+    logical = joinPath(fs.pwd && there === top ? fs.pwd : top, '.git');
   }
   if (logical.length < prefix || pathText(logical.slice(0, prefix), fold) !== literal) return false;
   return logical !== real && matches(logical);
 }
 
 /**
- * The branch HEAD names through symbolic refs, born or not (`refs_resolve_ref_unsafe`, at most 5);
+ * The branch HEAD names through symbolic refs, born or not (`refs_resolve_ref_unsafe`: 5 reads);
  * none where HEAD holds a commit.
  */
 async function branchOf({ fs, gitdir }: Read): Promise<string | undefined> {
   let ref = 'HEAD';
-  for (let links = 0; links <= 5; links++) {
+  for (let links = 0; links < 5; links++) {
     const text = await fs.promises.readFile(joinPath(gitdir, ref), 'utf8').catch(absentOnProbe);
     const to = /^ref:[ \t]*(\S+)\s*$/.exec(String(text || ''))?.[1];
     if (to === undefined) return links && ref.startsWith('refs/heads/') ? ref.slice(11) : undefined;

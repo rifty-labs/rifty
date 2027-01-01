@@ -1,5 +1,4 @@
 /** A project whose `.git/config` includes a file of HOME: `/home/rifty` of its terminal. */
-import { Shell } from '@riftydev/shell';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
 import { createPlaygroundScmAdapter } from '../workbench/internal/playground-scm.ts';
@@ -31,8 +30,11 @@ it('the first commit of a starter, and its lock, by the settings of the included
   const { vfs, fsSync } = await project('[core]\n\tfilemode = false\n');
   const oid = (await ensureStarterInitialCommit(fsSync, ROOT)) as string;
   expect(oid).toMatch(/^[0-9a-f]{40}$/);
-  const shell = new Shell({ cwd: ROOT, fileSystem: fsSync, env: { HOME: '/w/1/guest/home' } });
-  expect((await shell.run('git ls-files -s')).stdout).toMatch(/^100644 .*\trun\.sh\n$/);
+  const git = projectGit(fsSync, ROOT);
+  const [commit] = await git.log();
+  expect(await git.show(commit?.tree ?? '')).toMatchObject({
+    entries: [{ path: 'run.sh', mode: '100644' }],
+  });
   const lock = new TextEncoder().encode('{}\n');
   await vfs.writeFile(`${ROOT}/package-lock.json`, lock);
   expect(await amendStarterGeneratedBaseline(fsSync, ROOT, oid, lock)).toBe(true);

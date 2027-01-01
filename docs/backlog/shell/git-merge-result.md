@@ -14,7 +14,7 @@ Each row: rifty exits 0. Uncommitted work is not touched by any of them.
 
 | Case | git 2.53.0 | rifty |
 |---|---|---|
-| `merge.ff=only` or `pull.rebase=true` in `~/.gitconfig` or an `[include]`d file | as in `.git/config` | not read |
+| `merge.ff=only` or `pull.rebase=true` in `~/.gitconfig` | as in `.git/config` | not read |
 | `merge.ff` twice, the last of no known value: `only`, then `often` | the last known one, 128 | as without it |
 | `branch.<name>.mergeoptions = --no-ff` | a merge commit | passed over |
 | `rebase.autostash = often` beside a good `pull.autostash`; `merge.autostash = often` and `pull` | 128, bad value | passed over |

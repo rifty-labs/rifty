@@ -1,7 +1,7 @@
 ---
 area: shell
 status: draft
-title: "git does not read `alias.*`; two readers pass over the files `[include]` names"
+title: "git does not read `alias.*`; some readers pass over files `[include]` names"
 created: 2026-12-31
 why: a hook's check by an alias passes; `core.ignorecase` or `core.filemode` set only in an included file does not count for the readers that skip includes
 sources: ["PR #2171 review", "PR #2151 review", "A32", git 2.53.0]
@@ -37,19 +37,35 @@ for a verb rifty lacks (`shell/git-verbs-tools-call`).
 `core.filemode = false` only in an included file: rifty's own readers (`tracksFileMode`) take it, isomorphic-git's
 compare of an entry does not. `core.ignorecase = true` only there: a case-folded ignore rule does not match.
 
+**The Source Control panel and the terminal can differ.** The panel and the first commit of a starter
+(`packages/workbench/src/glue/project-git.ts`) run in the owner's paths, the terminal in the guest's
+(`guest-layout.ts`). `~/` and relative paths lead to one file in both. A guest path in full does not:
+
+```sh
+printf '[user]\n\tname = Inc\n' > /home/rifty/id
+git config user.name Own
+git config include.path /home/rifty/id   # or: includeIf.gitdir:/home/project/.path = ~/id
+git config user.name                     # terminal: Inc
+```
+
+A commit from the panel is by `Own`, without a word of it. What the panel takes from settings:
+`user.name`, `user.email` (`owner-git-commit-identity.ts`), `core.filemode`, `core.symlinks`, `core.autocrlf`
+(status, stage, discard, commit). Before A32 it read no included file at all.
+
 **Not in scope.** Includes in files rifty does not read at all: global and system files (compat `config`).
 
 **git's own quirk, followed where it is consistent.** A tree that stops git (an 11th file deep, a url
 `hasconfig:` forbids) on the side of `onbranch:`: git 2.53 reads for its pager first with `onbranch:` false, and
 its ref store, asked in the middle of a read, reads the config again. Its paged forms (`config --list`,
-`--get-all`, `--get-regexp`) then print lines, name other paths or go through; `config <key>`, `status`, `log`
-stop. rifty stops in all of them. Probe:
+`--get-all`, `--get-regexp`) then print lines or name other paths before they stop with 128; `config <key>`,
+`status`, `log` print nothing. The same with the tree on the side of `config.worktree`. rifty prints nothing
+in all of them. Probe:
 
 ```sh
 git init -q -b main r && cd r
 printf '[includeIf "onbranch:main"]\n\tpath = a\n' >> .git/config
 printf '[include]\n\tpath = config\n' > .git/a
-git config --list; echo $?     # 2.53: the lines, 0
+git config --list; echo $?     # 2.53: the lines, then the same fatal, 128
 git config core.bare; echo $?  # 2.53: fatal: exceeded maximum include depth (10) …, 128
 ```
 
@@ -59,4 +75,5 @@ compares their paged forms by status). git 2.56.1, beside rifty over the first 1
 ## Direction
 
 Aliases: expand `alias.*` before the verb is looked up, a `!` one through the shell. Readers: take the value
-from `getSetting` and hand isomorphic-git the joined config in `isomorphic-config.ts`.
+from `getSetting` and hand isomorphic-git the joined config in `isomorphic-config.ts`. Panel: git over the
+guest's view of the project.

@@ -1,6 +1,6 @@
 ### Added
 
-- `MakeGitOptions.home` and `pwd` (and the same on `GitFs`): HOME and PWD of the command, for `~/` in the paths `[include]` names and for `includeIf "gitdir:…"` through a link to the worktree. Optional: without `home` a `~/` path is a bad line and `gitdir:~/` matches nothing, as git 2.53 without HOME.
+- `MakeGitOptions.home` and `pwd` (and the same on `GitFs`): HOME and PWD of the command, for `~/` in the paths `[include]` names and for `includeIf "gitdir:…"` through a link to the worktree. Optional: without `home` `gitdir:~/` matches nothing and a `~/` path is a bad line, as git 2.53 without HOME: each call that reads settings (`status`, `add`, `getConfig`, …) then rejects with the number of that line, where the include was passed over before. A caller whose user has a HOME passes it.
 
 ### Fixed
 
