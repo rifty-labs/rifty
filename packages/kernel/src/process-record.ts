@@ -4,6 +4,7 @@ import type { SignalName } from '@riftydev/io';
 import type { EventEmitter } from './internal/event-emitter.ts';
 import type { SyncRpcCallerContext } from './ipc/sync-handlers.ts';
 import type { ProcessHandle, ProcessListeningControl, ProcessRoute } from './process-handle.ts';
+import type { Zombie } from './process-reap.ts';
 import type { SignalDelivery, SignalOutcome } from './process-signals.ts';
 import type { SpawnWorkerSpec } from './spawn-worker.ts';
 
@@ -64,6 +65,8 @@ export interface ProcessRecord {
   killPendingCut?(): boolean;
   /** Runs the process's listener for `signal`: false when it has none. */
   catchSignal?(signal: SignalName): boolean;
+  /** Dead of a signal, its parent not told yet: in the table, `kill` answers (ADR-0749). */
+  zombie?: Zombie;
   /** It died of this signal; it stays in the table until the descendants that go on are gone. */
   dyingOf?: SignalName;
   /** Tells its parent of its death; its children live on (`SpawnOptions.childrenOutlive`). */

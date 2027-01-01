@@ -3,6 +3,7 @@
  * poll (ADR-0749). Until its `'exit'` the pid is a zombie: `kill` answers as for a live one. Its
  * `'exit'` comes after any microtask and `nextTick` chain of the sender (by construction in Node)
  * and after a few `setImmediate` turns; a 50 ms timer, a helper's start, come after it.
+ * A helper started after the death ends after it: Node hears every dead child with a child's end.
  * Lines only Node's real time orders (timers 0/1 ms, chains of thousands of turns) stay out.
  */
 import type { ParityCase } from '../../src/types.ts';

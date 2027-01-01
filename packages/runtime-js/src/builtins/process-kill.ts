@@ -10,12 +10,33 @@ import {
 } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import type { IpcFrame, SignalOutcome } from '@riftydev/kernel';
-import { assertGuestAlive, isIgnoredByDefault, signalBit } from '@riftydev/kernel/internal';
+import {
+  assertGuestAlive,
+  isIgnoredByDefault,
+  setReapDelivery,
+  signalBit,
+} from '@riftydev/kernel/internal';
 import { readByLoop } from '../internal/event-loop-keepalive.ts';
 import { invalidArgType } from '../internal/node-received.ts';
 import { endCoverage } from '../module-loader/coverage-edits.ts';
 import { inspect } from '../repl/inspect.ts';
-import { afterDueTimers, setTimeout } from './timers.ts';
+import { isActiveProcessExiting, isNodeProcessExiting } from './process-lifecycle-events.ts';
+import { afterDueTimers, queueIoCompletion, setTimeout } from './timers.ts';
+
+/** This realm's Node processes, the latest last: a child's death reaches one as an I/O completion (ADR-0749). */
+const programs: WeakRef<{ readonly pid: number }>[] = [];
+setReapDelivery({
+  hears(pid) {
+    const process = programs.findLast((ref) => ref.deref()?.pid === pid)?.deref();
+    return process !== undefined && !isNodeProcessExiting(process);
+  },
+  // A stopped loop takes none.
+  deliver(reap) {
+    if (!isActiveProcessExiting()) return queueIoCompletion(reap);
+    reap();
+    return () => {};
+  },
+});
 
 export interface KillHost {
   /** This process's pid; `null` in a worker thread, whose signals are its process's. */
@@ -165,6 +186,7 @@ export class ProcessSignals {
 
   constructor(host: ProcessSignalsHost) {
     this.#host = host;
+    programs.push(new WeakRef(host.process));
     this.kill = createKill({
       ownPid: () => (host.isThread() ? null : host.process.pid),
       raise: (signal) => this.#raise(signal),

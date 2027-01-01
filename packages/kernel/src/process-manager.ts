@@ -45,6 +45,7 @@ import type {
   SameRealmProcessHandle,
   WorkerProcessHandle,
 } from './process-handle.ts';
+import { awaitReap, hearsLater, reapSiblings } from './process-reap.ts';
 import {
   type ProcessFederationLease,
   type ProcessRecord,
@@ -62,7 +63,7 @@ import {
   signalBit,
 } from './process-signals.ts';
 import { decodeProcessSnapshot, rpcString, tableLine } from './process-snapshot.ts';
-import { guestDied, isRealmProcess, readKernelSyncApi } from './shared-globals.ts';
+import { guestDied, isGuestDead, isRealmProcess, readKernelSyncApi } from './shared-globals.ts';
 import type { SpawnWorkerSpec } from './spawn-worker.ts';
 
 export { DESCENDANT_SETTLEMENT_DEADLINE_MS } from './process-record.ts';
@@ -229,8 +230,8 @@ export class ProcessManager {
     }
 
     const handle = new Handle();
-    const settle = (code: number | null, signal: string | null): boolean => {
-      if (!manager.isLive(record)) return false;
+    const settle = (code: number | null, signal: string | null, ofSignal = false): boolean => {
+      if (!manager.isLive(record) || record.zombie !== undefined) return false;
       record.terminationRequested = true;
       const errors: unknown[] = [];
       const outcomePublished = handle.exitCode !== null || handle.signalCode !== null;
@@ -247,6 +248,19 @@ export class ProcessManager {
       } catch (error) {
         errors.push(error);
       }
+      // Dead of a signal: a zombie until its parent, a living program, hears it (ADR-0749).
+      const program = manager.table.has(ppid) || hearsLater(ppid);
+      const parentHears =
+        program && !manager.isEnding(ppid) && !(isRealmProcess(ppid) && isGuestDead());
+      if (ofSignal && !outcomePublished && parentHears) {
+        record.zombie = awaitReap(record, () => {
+          record.zombie = undefined;
+          settle(code, signal);
+        });
+        throwCollectedErrors(`Process PID ${String(pid)} death failed`, errors);
+        return true;
+      }
+      reapSiblings(manager.table.values(), record, true, errors);
       if (!outcomePublished) {
         handle.exitCode = exitCode;
         handle.signalCode = signalCode;
@@ -256,6 +270,7 @@ export class ProcessManager {
           errors.push(error);
         }
       }
+      reapSiblings(manager.table.values(), record, false, errors);
       if (!outcomePublished || record.dyingOf !== undefined) {
         try {
           handle.emit('close', exitCode, signalCode);
@@ -282,7 +297,7 @@ export class ProcessManager {
     };
     record.terminate = (signal) =>
       ((handle.exitCode === null && handle.signalCode === null) || record.dyingOf !== undefined) &&
-      settle(null, signal);
+      settle(null, signal, true);
     if (options.childrenOutlive) {
       record.dieAlone = (signal) => {
         handle.signalCode = signal;
@@ -463,14 +478,15 @@ export class ProcessManager {
    * is running its terminal callbacks — cannot gain descendants.
    */
   private assertAdmitsChild(ppid: number): void {
-    const parent = this.table.get(ppid);
-    if (
-      parent?.terminationRequested === true ||
-      parent?.handle?.signalCode ||
-      this.settlingPids.has(ppid)
-    ) {
+    if (this.isEnding(ppid)) {
       throw new Error(`spawn: PID ${String(ppid)} is terminating and cannot admit a new child`);
     }
+  }
+
+  /** Terminating, or running its terminal callbacks. */
+  private isEnding(pid: number): boolean {
+    const { terminationRequested = false, handle } = this.table.get(pid) ?? {};
+    return terminationRequested || Boolean(handle?.signalCode) || this.settlingPids.has(pid);
   }
 
   /** Spawn into its own Worker realm (ADR-0011). See `spawnWithWorkerInput`. */
@@ -537,14 +553,15 @@ export class ProcessManager {
   }
 
   list(): ProcessHandle[] {
-    return [...this.table.values()].flatMap(({ handle }) => handle ?? []);
+    return [...this.table.values()].flatMap(({ handle, zombie }) => (zombie ? [] : (handle ?? [])));
   }
 
   snapshot(): ProcessSnapshot[] {
     return [
       { pid: 1, ppid: 0, command: 'rifty' },
-      ...[...this.table.values()].flatMap(({ published, pid, ppid, command, handle }) =>
-        published ? [{ pid, ppid, command: tableLine(handle?.command ?? command) }] : [],
+      // A zombie is dead: not a process of the table's readers (ADR-0749).
+      ...[...this.table.values()].flatMap(({ published, zombie, pid, ppid, command, handle }) =>
+        published && !zombie ? [{ pid, ppid, command: tableLine(handle?.command ?? command) }] : [],
       ),
     ];
   }
@@ -553,9 +570,10 @@ export class ProcessManager {
     const record = this.table.get(pid); // ADR-0347: manager confirms settlement; handles admit once.
     // TODO(backlog: kernel/sigkill-escalation-after-accepted-outcome): escalation stops the
     // writer after the descendant barrier but preserves the accepted end.
-    return (
-      record !== undefined && (this.killRecordTree(record, signal) || record.terminationRequested)
-    );
+    const accepted =
+      record !== undefined && (this.killRecordTree(record, signal) || record.terminationRequested);
+    record?.zombie?.reapNow(); // The host's end of it: no parent hears it later (ADR-0749).
+    return accepted;
   }
 
   /**
@@ -879,7 +897,9 @@ export class ProcessManager {
       if (!this.isLive(child)) continue;
       this.cancelPhysicalPendingReservations(child);
       try {
-        if (!child.terminationRequested) {
+        // An ancestor ends: no one is left to hear it later.
+        if (child.zombie !== undefined) child.zombie.reapNow();
+        else if (!child.terminationRequested) {
           const afterDescendants =
             signal === 'SIGKILL' ? undefined : this.waitForPhysicalRemoteDescendants(child);
           child.terminate(signal, afterDescendants);

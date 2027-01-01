@@ -1,0 +1,1 @@
+- A killed child's `'exit'` comes as an event of its parent's loop, after the parent's microtasks, `nextTick` and a few `setImmediate` turns, before a 50 ms timer, as in Node; a child's own end is heard after its siblings already dead (ADR-0749).

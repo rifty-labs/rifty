@@ -1,0 +1,1 @@
+- A child killed by a signal while its parent program lives is a zombie until its parent hears it, 3 ms after the death (ADR-0749): `kill(pid)` and `kill(pid, 0)` answer for it until its `'exit'`; process listings omit it.

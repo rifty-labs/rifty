@@ -1,5 +1,5 @@
 import { setTimeout as hostTurn } from 'node:timers/promises';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import './index.ts';
 import { activeRefs } from '../internal/event-loop-keepalive.ts';
 import { fork, spawn } from './child_process.ts';
@@ -93,6 +93,8 @@ it.each(cases)('root exit hook calls %s (cancel %s)', async (action, cancel, cod
   // Disconnect alone leaves a live leaf waiting on stdin on both main and this branch.
   if (action === 'disconnect' && !cancel) child.kill();
   await turn();
+  // Node 24.16.0: the killed leaf's 'exit' comes 0.6–0.8 ms after 'cancel', once it is dead (ADR-0749).
+  if (action === 'abort' && cancel) await vi.waitFor(() => expect(out).toBe(trace));
   expect([readNodeProcessTerminal(root)?.exitCode ?? root.exitCode, out, activeRefs()]).toEqual([
     code,
     trace,

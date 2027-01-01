@@ -20,7 +20,12 @@ import {
   runInFrame,
 } from '@riftydev/io/internal';
 import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
-import { assertGuestAlive, atGuestDeath, isGuestDead } from '@riftydev/kernel/internal';
+import {
+  assertGuestAlive,
+  atGuestDeath,
+  isGuestDead,
+  isReapingZombie,
+} from '@riftydev/kernel/internal';
 import { referenceChildPipe } from '../internal/child-pipe-reference.ts';
 import {
   type NodeIpcChannel,
@@ -270,8 +275,8 @@ export class ChildProcess extends EventEmitter {
       else hostSetTimeout(() => enterTurn(end), 0);
     };
     handle.on('exit', (code, signal) => {
-      // A signal can end it inside the sender's own call, whose code goes on first.
-      behindChannel(() => exit(code, signal), signal !== null);
+      // A signal can end it inside the sender's own call, whose code goes on first; not a zombie's.
+      behindChannel(() => exit(code, signal), signal !== null && !isReapingZombie());
     });
     const close = (code: unknown, signal: unknown) => {
       const ended = parentEnded();

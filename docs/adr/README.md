@@ -57,6 +57,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0647 | A worker_threads Worker is created and served by the realm that serves its creator's ring |
 | 0666 | A spawn child's Worker is created, served and ended by the realm that answers its parent's requests |
 | 0673 | A no-COI child's Worker is created, served and ended by the owner |
+| 0749 | A child's death of a signal reaches its parent as an event of its own: a zombie until then |
 
 ### runtime-js
 

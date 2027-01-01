@@ -262,7 +262,9 @@ describe('ProcessManager.signal', () => {
       expect([got, events]).toEqual([['SIGTERM'], []]);
       expect(manager.signal(sh.pid, null)).toBe('ok');
       expect(manager.signal(sh.pid, 'SIGKILL')).toBe('ok');
-      expect([child.signalCode, sh.signalCode]).toEqual(['SIGKILL', null]);
+      // Dead, not heard yet: a zombie of its living `sh` (ADR-0749; parity child-death-event).
+      expect([child.signalCode, sh.signalCode]).toEqual([null, null]);
+      await vi.waitFor(() => expect([child.signalCode, sh.signalCode]).toEqual(['SIGKILL', null]));
     });
 
     it('dies alone with the program that `exec` put in its place', async () => {
@@ -336,7 +338,9 @@ describe('ProcessManager.signal', () => {
     await Promise.resolve();
 
     expect(npm.signalTree('SIGINT')).toBe(true);
-    expect(plain.signalCode).toBe('SIGINT');
+    // Dead, not heard yet: a zombie of its living `npm` (ADR-0749; parity child-death-event).
+    expect(plain.signalCode).toBeNull();
+    await vi.waitFor(() => expect(plain.signalCode).toBe('SIGINT'));
     expect([npm.signalCode, server.signalCode]).toEqual([null, null]);
     // A second Ctrl-C reaches the listener again.
     expect(npm.signalTree('SIGINT')).toBe(true);

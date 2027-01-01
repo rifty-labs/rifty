@@ -31,7 +31,6 @@ same program, stdin `/dev/null`, rifty in-process (parity runner, seeded process
 In-process, Node 24.16.0 vs PR #1046 (2026-12-23), signals to a same-realm child:
 
 - `child.kill('SIGTERM')` in the turn of the `spawn`: the child's main script still runs first. Node ends it before.
-- `process.kill(child.pid)`, then `process.kill(child.pid, 0)` in the same turn: `ESRCH`. Node: `true` until `'exit'`.
 - A caught signal with only a `setImmediate` left can go unheard.
 - `process.on('SIGKILL', …)` in the child is accepted. Node throws `uv_signal_start EINVAL`.
 
