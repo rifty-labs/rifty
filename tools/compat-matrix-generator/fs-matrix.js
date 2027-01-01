@@ -103,7 +103,7 @@ export const fsMatrix = {
     [
       'A descriptor, or a stream over it, whose file is renamed, unlinked or replaced',
       '✅',
-      "The file it opened, as Node, on every host (ADR-0645): 16 ways to change the file × 16 moments and calls against Node v24.16.0 in the Workbench, the no-COI SDK and the isolate (`open-file.cjs`), changed by this process or another (`fs-open-file-other-process`); every call by descriptor and `FileHandle` (`fs/open-file-outlives-its-name`). An unlinked file is `nlink` 0 and lives in memory, never persisted, until the last close; the end of its process closes it, a kill too. Not a command in the no-COI SDK's own realm: what it left open stays so until the sandbox ends (`backlog/runtime-js/no-coi-command-leftover-fds`). A close costs no exchange: the owner lets the file go at one of the process's next `open`s, 10 000 files each, or at its end. A no-COI child's own children share its table: their files are let go when the top child ends. `EMFILE` at 524 288 descriptors (stdio among them), Linux's hard limit, which Node takes. Not yet: between processes, `open` is several steps: a file renamed over one it has just created is the one it gets, and one renamed away under `open(…, 'w')` is `ENOENT` (`backlog/runtime-js/fs-open-create-in-one-step`), WASI descriptors (`backlog/runtime-wasi/wasi-fd-write-by-range`), and after `cp`, the next row.",
+      "The file it opened, as Node, on every host (ADR-0645): 16 ways to change the file × 16 moments and calls against Node v24.16.0 in the Workbench, the no-COI SDK and the isolate (`open-file.cjs`), changed by this process or another (`fs-open-file-other-process`); every call by descriptor and `FileHandle` (`fs/open-file-outlives-its-name`). An unlinked file is `nlink` 0 and lives in memory, never persisted, until the last close; the end of its process closes it, a kill too. Not a command in the no-COI SDK's own realm: what it left open stays so until the sandbox ends (`backlog/runtime-js/no-coi-command-leftover-fds`). A close costs no exchange: the owner lets the file go at one of the process's next `open`s, 10 000 files each, or at its end. A no-COI child's own children share its table: their files are let go when the top child ends. `EMFILE` at 524 288 descriptors (stdio among them), Linux's hard limit, which Node takes. Between processes an `open` for writing of a path with no link or `..` is one step, as Node's (`fs-open-for-write.fault.test.ts`). Not yet through a link or a `..`: a file renamed over one it has just created is the one it gets, and one renamed away under `open(…, 'w')` is `ENOENT` (`backlog/runtime-js/fs-open-create-in-one-step`), WASI descriptors (`backlog/runtime-wasi/wasi-fd-write-by-range`), and after `cp`, the next row.",
     ],
     [
       '`cp` over an existing file',
@@ -205,6 +205,11 @@ export const fsMatrix = {
       '`flush: true` of `writeFile` / `appendFile` (callback, sync, `fs.promises`)',
       '❌',
       "Checked, then dropped: the call answers before the bytes are durable (Node: after `fsync`); a store nothing persists has nothing to wait for. A stream's `flush` calls `fsync` (row above). Owner: `backlog/runtime-js/fs-write-file-flush-ignored`",
+    ],
+    [
+      'A sync call near the end of the stack, in the realm that owns an OPFS store (by the code: the SDK without isolation)',
+      '⚠️',
+      'May lose its change silently, or stop the saving: whether it throws `RangeError` or returns, its change can be in memory and not on the disk while `flush()` reports 0 failures, or nothing after it is saved until the storage is opened again. `backlog/vfs/opfs-drain-enqueue-out-of-stack-never-settles`',
     ],
     [
       'fd write cost per host',

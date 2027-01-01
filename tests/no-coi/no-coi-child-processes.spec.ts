@@ -55,6 +55,7 @@ const cases: {
     'snapshot.cjs',
     'unref-pipes.cjs',
     'open-file.cjs',
+    'open-races.cjs',
     'tick-owner.cjs',
     'deep-signal.cjs',
     'ended-parent.cjs',
@@ -91,6 +92,7 @@ const cases: {
     'ended-parent.cjs',
     'killed-writer.cjs',
     'open-file.cjs',
+    'open-races.cjs',
   ].map((entry) => ({ entry, persistence: 'ephemeral' as const, serviceWorker: true })),
 ];
 for (const {

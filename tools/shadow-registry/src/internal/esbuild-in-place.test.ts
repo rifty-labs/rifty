@@ -1,9 +1,20 @@
-import childProcess, { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import childProcess, { execFileSync, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MessageChannel, Worker, receiveMessageOnPort } from 'node:worker_threads';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ESBUILD_ALIAS_MAIN } from './catalog-source.ts';
 import { ESBUILD_IN_PLACE } from './esbuild-in-place.ts';
@@ -13,6 +24,78 @@ const NO_COI = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
 const ROUTE = 'ESBUILD_WORKER_THREADS';
 const upstream = dirname(createRequire(import.meta.url).resolve('esbuild-wasm/package.json'));
 const roots: string[] = [];
+/**
+ * Longest one process this file starts may run. Uncut, a silent one blocks the thread, so no vitest
+ * timeout fires (#2269). 2× the longest measured, 20.2 s under a 30% CPU quota (1.3 s unlimited).
+ */
+const DEADLINE = 42_000;
+
+// This process's live children (a zombie ran its course), from `ps`: each older than `deadline`
+// named, then killed. Whatever a poll throws is named too, and the next one comes: a dead watchdog
+// is the silent hang again.
+const WATCHDOG = `
+const { workerData: { deadline, patience, port } } = require('node:worker_threads');
+const { spawnSync } = require('node:child_process');
+const seen = new Map();
+setInterval(() => {
+  try {
+    const ps = spawnSync('ps', ['-ww', '-A', '-o', 'pid=,ppid=,stat=,args='], {
+      encoding: 'utf8',
+      timeout: patience,
+      killSignal: 'SIGKILL', // it catches SIGTERM
+      maxBuffer: Infinity,
+    });
+    if (ps.status !== 0) throw ps.error ?? new Error(ps.stderr);
+    const now = performance.now();
+    for (const line of ps.stdout.split('\\n')) {
+      const [, pid, ppid, stat, args] = /^ *(\\d+) +(\\d+) +(\\S+) +(.*)$/.exec(line) ?? [];
+      if (Number(ppid) !== process.pid || Number(pid) === ps.pid || stat?.startsWith('Z')) continue;
+      const since = seen.get(pid + args) ?? now;
+      seen.set(pid + args, since);
+      if (now - since < deadline) continue;
+      seen.set(pid + args, Infinity);
+      port.postMessage(args);
+      process.kill(Number(pid), 'SIGKILL');
+    }
+  } catch (error) {
+    port.postMessage('watchdog: ' + error);
+  }
+}, deadline / 10);
+`;
+/** Cuts at `deadline` each process this one starts, from a thread of its own: the test's may wait on one. */
+function watchdog(deadline: number, patience = 10_000): { cut(): string[]; stop(): void } {
+  const { port1, port2 } = new MessageChannel();
+  const worker = new Worker(WATCHDOG, {
+    eval: true,
+    workerData: { deadline, patience, port: port2 },
+    transferList: [port2],
+  });
+  worker.unref();
+  return {
+    cut() {
+      const names: string[] = [];
+      for (let got = receiveMessageOnPort(port1); got; got = receiveMessageOnPort(port1))
+        names.push(String(got.message));
+      return names;
+    },
+    stop() {
+      void worker.terminate();
+      port1.close();
+    },
+  };
+}
+let guard: ReturnType<typeof watchdog>;
+/** `node -e` script: starts its arguments detached (a session of its own), prints the pid, ends. */
+const DETACHED = `const decoy = require('node:child_process').spawn(process.execPath, process.argv.slice(1), { detached: true, stdio: 'ignore' });
+decoy.unref();
+process.stdout.write(String(decoy.pid));`;
+function alive(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
 
 const archives = '../../../../tests/integration/fixtures/registry/esbuild-upstream/';
 /** The published esbuild-wasm of another version. */
@@ -56,9 +139,14 @@ function project(
 
 beforeAll(() => {
   Object.defineProperty(globalThis, NO_COI, { value: true, configurable: true });
+  guard = watchdog(DEADLINE);
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  expect(guard.cut(), `ran past ${DEADLINE} ms, or unwatched`).toEqual([]);
+});
 afterAll(() => {
+  guard.stop();
   Reflect.deleteProperty(globalThis, NO_COI);
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
@@ -293,5 +381,93 @@ exports.formatMessagesSync = exports.analyzeMetafileSync = exports.transformSync
         message: expect.stringMatching(new RegExp(`esbuild-wasm@9\\.9\\.9: .*${why}`, 'u')),
       }),
     );
+  });
+});
+
+describe('the processes this file starts', () => {
+  it.each([
+    ['0', 'the process upstream starts', ''],
+    ['1', "upstream's Worker", ' --ping'],
+  ])('are cut at a deadline, by name: %s, %s', (route, _way, ping) => {
+    vi.stubEnv(ROUTE, route);
+    const { load, bin } = project();
+    // Silent past the deadline, then gone: uncut, the call ends in 20 s.
+    writeFileSync(bin, 'setTimeout(() => {}, Number(process.argv.at(-1)) || 20_000);');
+    // A decoy: the same program, for 60 s, under a name no other process has, in a session of its
+    // own, no child of this process.
+    const decoy = join(dirname(bin), `decoy-${randomUUID()}`);
+    cpSync(bin, decoy);
+    const foreign = Number(execFileSync(process.execPath, ['-e', DETACHED, decoy, '60000']));
+    const dog = watchdog(1_000);
+    try {
+      const start = performance.now();
+      expect(() => load('esbuild-wasm').transformSync('a')).toThrow();
+      // Uncut: 20 s.
+      // physical: observed 4100 ms under a 15% CPU quota (1346 ms unlimited), margin 2.1× (linux-x64, Node v24.16.0, 2027-01-01)
+      expect(performance.now() - start).toBeLessThan(9_000);
+      expect(dog.cut()).toEqual([`node ${realpathSync(bin)} --service=0.28.0${ping}`]);
+      expect(alive(foreign), 'the decoy').toBe(true);
+    } finally {
+      dog.stop();
+      if (alive(foreign)) process.kill(foreign, 'SIGKILL');
+    }
+  });
+
+  /** Puts a `ps` of `script` first in the `PATH` of the watchdogs started next. */
+  function fakePs(...script: string[]): void {
+    const bin = mkdtempSync(join(tmpdir(), 'esbuild-in-place-ps-'));
+    roots.push(bin);
+    writeFileSync(join(bin, 'ps'), ['#!/bin/sh', ...script, ''].join('\n'), { mode: 0o755 });
+    vi.stubEnv('PATH', bin);
+  }
+  it('are cut by the poll after one that throws, and the throw is named', async () => {
+    // First a child whose pid `process.kill` refuses by itself, no signal sent; then the real ones.
+    // Cut to 32 bits it is past Linux's largest, 2 ** 22: `2 ** 40` alone would be 0, our own group.
+    fakePs(
+      `echo "${2 ** 40 + 2 ** 22 + 1} ${process.pid} S no pid"`,
+      `PATH='${process.env.PATH}' exec ps "$@"`,
+    );
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20_000)']);
+    const dog = watchdog(1_000);
+    try {
+      expect(await once(child, 'exit')).toEqual([null, 'SIGKILL']);
+      expect(dog.cut()).toEqual([
+        'no pid',
+        expect.stringMatching(/^watchdog: TypeError/u),
+        child.spawnargs.join(' '),
+      ]);
+    } finally {
+      dog.stop();
+      child.kill('SIGKILL');
+    }
+  });
+  it.each([
+    [
+      'hangs, deaf to SIGTERM',
+      // Once, for 25 s: uncut, past the 20 s below. Then a pid no process can have: past Linux's
+      // largest, 2 ** 22.
+      [
+        'if [ ! -e "$0.hung" ]; then : > "$0.hung"; trap "" TERM; exec /bin/sleep 25; fi',
+        `echo "${2 ** 22 + 1} ${process.pid} S ended"`,
+      ],
+      ['watchdog: Error: spawnSync ps ETIMEDOUT', 'ended'],
+    ],
+    [
+      'fails',
+      ['echo broken >&2', 'exit 3'],
+      ['watchdog: Error: broken\n', 'watchdog: Error: broken\n'],
+    ],
+  ])('are watched on after a `ps` that %s', async (_name, script, names) => {
+    fakePs(...script);
+    const dog = watchdog(100, 2_000);
+    const cut: string[] = [];
+    try {
+      await vi.waitFor(() => {
+        cut.push(...dog.cut());
+        expect(cut.slice(0, 2)).toEqual(names);
+      }, 20_000);
+    } finally {
+      dog.stop();
+    }
   });
 });

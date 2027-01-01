@@ -95,13 +95,14 @@ function answer(key: string): Answer {
 
 /**
  * The same tier for another test's rows, recorded in `fixture` by key: `now()` is this machine's
- * answer, asserted to be the recorded one where bash is 5.3 and `also` holds (the row's other
- * programs are the recording's), and recorded anew there under `RIFTY_CAPTURE_BASH=1`.
+ * answer, asserted to be the recorded one where bash is 5.3 (`itsBash`: another recording's) and
+ * `also` holds (the row's other programs are the recording's), and recorded anew there under
+ * `RIFTY_CAPTURE_BASH=1`.
  */
-export function recordedAnswers<T>(fixture: URL) {
+export function recordedAnswers<T>(fixture: URL, itsBash = live) {
   const rows = JSON.parse(readFileSync(fixture, 'utf8')) as Record<string, T>;
   return (key: string, now: () => T, also = true): T => {
-    if (live && also) {
+    if (itsBash && also) {
       const answer = now();
       if (process.env.RIFTY_CAPTURE_BASH) {
         rows[key] = answer;

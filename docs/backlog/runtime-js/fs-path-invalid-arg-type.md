@@ -4,7 +4,7 @@ status: draft
 title: "An fs path that is neither a string, bytes nor a URL throws Node's ERR_INVALID_ARG_TYPE, and a URL-like object is read as a file URL"
 created: 2026-11-24
 why: rifty's hosts (the isolate guest too since ADR-0590) throw a code-less `TypeError('fs path must be string, Buffer, or URL')`; Node `TypeError [ERR_INVALID_ARG_TYPE]` naming the argument
-sources: [PR-440]
+sources: [PR-440, docs/backlog/runtime-js/reference/fs-open-for-write-read-only-mount/run.ts]
 code: [packages/runtime-js/src/builtins/fs-path.ts]
 ---
 
@@ -25,3 +25,7 @@ object — a truthy `href`, a `protocol`, no `auth`/`path` (Node's `isURL`) — 
 path to read: `fs.readFileSync({ href: 'file:///tmp/a.txt', protocol: 'file:', hostname: '',
 pathname: '/tmp/a.txt' }, 'utf8')` → Node the file's text; rifty `TypeError: fs path must be string,
 Buffer, or URL` (`fs-path.ts` `pathText` takes only a `URL` instance).
+
+2026-12-29 (review of PR #2102; the probe in `sources`, live Node v24.16.0 Linux; main the same): `openSync` of `{}`, `123`, `null`, `undefined`
+and `readFileSync` of `{}`, `null`, `undefined` → Node `ERR_INVALID_ARG_TYPE`, rifty the code-less `TypeError`. `promises.open` of
+the four gives Node's error already, and `'a\0b'` is equal in all three calls.

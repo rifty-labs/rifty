@@ -1,0 +1,166 @@
+Node v24.16.0; 135 rows, 135 of rifty's
+rifty over a remote store: the same
+ro ## openSync ## f ## r+ ## Error|EROFS|open|EROFS: read-only file system, open '<ro>/f'
+  rifty: opened, write: Error|EROFS|write|EROFS: read-only file system, write
+ro ## openSync ## f ## a ## Error|EROFS|open|EROFS: read-only file system, open '<ro>/f'
+  rifty: opened, write: Error|EROFS|write|EROFS: read-only file system, write
+ro ## openSync ## f ## a+ ## Error|EROFS|open|EROFS: read-only file system, open '<ro>/f'
+  rifty: opened, write: Error|EROFS|write|EROFS: read-only file system, write
+ro ## openSync ## f ## O_WRONLY ## Error|EROFS|open|EROFS: read-only file system, open '<ro>/f'
+  rifty: opened, write: Error|EROFS|write|EROFS: read-only file system, write
+ro ## openSync ## f ## O_RDWR ## Error|EROFS|open|EROFS: read-only file system, open '<ro>/f'
+  rifty: opened, write: Error|EROFS|write|EROFS: read-only file system, write
+ro ## promises.open ## f ## r+ ## Error|EROFS|open|EROFS: read-only file system, open '<ro>/f'
+  rifty: opened
+ro ## createWriteStream ## f ## r+ ## Error|EROFS|open|EROFS: read-only file system, open '<ro>/f'
+  rifty: open then Error|EROFS|write|EROFS: read-only file system, write
+ro ## promises.open ## f ## a ## Error|EROFS|open|EROFS: read-only file system, open '<ro>/f'
+  rifty: opened
+ro ## createWriteStream ## f ## a ## Error|EROFS|open|EROFS: read-only file system, open '<ro>/f'
+  rifty: open then Error|EROFS|write|EROFS: read-only file system, write
+ro ## appendFileSync ## f ## no bytes ## Error|EROFS|open|EROFS: read-only file system, open '<ro>/f'
+  rifty: ok
+ro ## accessSync ## f ## W_OK ## Error|EROFS|access|EROFS: read-only file system, access '<ro>/f'
+  rifty: ok
+name ## statSync, missing ## 256 a ## Error|ENAMETOOLONG|stat|ENAMETOOLONG: name too long, stat 'a…'
+  rifty: Error|ENOENT|stat|ENOENT: no such file or directory, stat 'a…'
+name ## openSync w ## 256 a ## Error|ENAMETOOLONG|open|ENAMETOOLONG: name too long, open 'a…'
+  rifty: ok
+name ## mkdirSync ## 256 a ## Error|ENAMETOOLONG|mkdir|ENAMETOOLONG: name too long, mkdir 'd/a…'
+  rifty: ok
+name ## statSync, missing ## 86 €, 258 bytes ## Error|ENAMETOOLONG|stat|ENAMETOOLONG: name too long, stat '€…'
+  rifty: Error|ENOENT|stat|ENOENT: no such file or directory, stat '€…'
+name ## openSync w ## 86 €, 258 bytes ## Error|ENAMETOOLONG|open|ENAMETOOLONG: name too long, open '€…'
+  rifty: ok
+name ## mkdirSync ## 86 €, 258 bytes ## Error|ENAMETOOLONG|mkdir|ENAMETOOLONG: name too long, mkdir 'd/€…'
+  rifty: ok
+name ## statSync, missing ## 64 𝄞, 256 bytes ## Error|ENAMETOOLONG|stat|ENAMETOOLONG: name too long, stat '𝄞…'
+  rifty: Error|ENOENT|stat|ENOENT: no such file or directory, stat '𝄞…'
+name ## openSync w ## 64 𝄞, 256 bytes ## Error|ENAMETOOLONG|open|ENAMETOOLONG: name too long, open '𝄞…'
+  rifty: ok
+name ## mkdirSync ## 64 𝄞, 256 bytes ## Error|ENAMETOOLONG|mkdir|ENAMETOOLONG: name too long, mkdir 'd/𝄞…'
+  rifty: ok
+name ## statSync, missing ## 300 a ## Error|ENAMETOOLONG|stat|ENAMETOOLONG: name too long, stat 'a…'
+  rifty: Error|ENOENT|stat|ENOENT: no such file or directory, stat 'a…'
+name ## openSync w ## 300 a ## Error|ENAMETOOLONG|open|ENAMETOOLONG: name too long, open 'a…'
+  rifty: ok
+name ## mkdirSync ## 300 a ## Error|ENAMETOOLONG|mkdir|ENAMETOOLONG: name too long, mkdir 'd/a…'
+  rifty: ok
+path ## statSync, missing ## 4097 bytes ## Error|ENAMETOOLONG|stat|ENAMETOOLONG: name too long, stat '././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././p'
+  rifty: Error|ENOENT|stat|ENOENT: no such file or directory, stat '././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././././p'
+flags ## openSync ## here ## 'zz' ## TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received 'zz'
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## promises.open ## here ## 'zz' ## TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received 'zz'
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## open ## here ## 'zz' ## throws TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received 'zz'
+  rifty: cb Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## openSync ## gone ## 'zz' ## TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received 'zz'
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## promises.open ## gone ## 'zz' ## TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received 'zz'
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## open ## gone ## 'zz' ## throws TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received 'zz'
+  rifty: cb Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## openSync ## here ## '' ## TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received ''
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## promises.open ## here ## '' ## TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received ''
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## open ## here ## '' ## throws TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received ''
+  rifty: cb Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## openSync ## gone ## '' ## TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received ''
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## promises.open ## gone ## '' ## TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received ''
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## open ## gone ## '' ## throws TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received ''
+  rifty: cb Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## openSync ## here ## 1.5 ## RangeError|ERR_OUT_OF_RANGE||The value of "flags" is out of range. It must be an integer. Received 1.5
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## promises.open ## here ## 1.5 ## RangeError|ERR_OUT_OF_RANGE||The value of "flags" is out of range. It must be an integer. Received 1.5
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## open ## here ## 1.5 ## throws RangeError|ERR_OUT_OF_RANGE||The value of "flags" is out of range. It must be an integer. Received 1.5
+  rifty: cb Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## openSync ## gone ## 1.5 ## RangeError|ERR_OUT_OF_RANGE||The value of "flags" is out of range. It must be an integer. Received 1.5
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## promises.open ## gone ## 1.5 ## RangeError|ERR_OUT_OF_RANGE||The value of "flags" is out of range. It must be an integer. Received 1.5
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## open ## gone ## 1.5 ## throws RangeError|ERR_OUT_OF_RANGE||The value of "flags" is out of range. It must be an integer. Received 1.5
+  rifty: cb Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## openSync ## here ## NaN ## RangeError|ERR_OUT_OF_RANGE||The value of "flags" is out of range. It must be an integer. Received NaN
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## promises.open ## here ## NaN ## RangeError|ERR_OUT_OF_RANGE||The value of "flags" is out of range. It must be an integer. Received NaN
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## open ## here ## NaN ## throws RangeError|ERR_OUT_OF_RANGE||The value of "flags" is out of range. It must be an integer. Received NaN
+  rifty: cb Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## openSync ## gone ## NaN ## RangeError|ERR_OUT_OF_RANGE||The value of "flags" is out of range. It must be an integer. Received NaN
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## promises.open ## gone ## NaN ## RangeError|ERR_OUT_OF_RANGE||The value of "flags" is out of range. It must be an integer. Received NaN
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## open ## gone ## NaN ## throws RangeError|ERR_OUT_OF_RANGE||The value of "flags" is out of range. It must be an integer. Received NaN
+  rifty: cb Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## openSync ## here ## -1 ## Error|ENOTDIR|open|ENOTDIR: not a directory, open 'here'
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## promises.open ## here ## -1 ## Error|ENOTDIR|open|ENOTDIR: not a directory, open 'here'
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## open ## here ## -1 ## cb Error|ENOTDIR|open|ENOTDIR: not a directory, open 'here'
+  rifty: cb Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## openSync ## gone ## -1 ## Error|ENOENT|open|ENOENT: no such file or directory, open 'gone'
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## promises.open ## gone ## -1 ## Error|ENOENT|open|ENOENT: no such file or directory, open 'gone'
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## open ## gone ## -1 ## cb Error|ENOENT|open|ENOENT: no such file or directory, open 'gone'
+  rifty: cb Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## openSync ## here ## 2**31 ## RangeError|ERR_OUT_OF_RANGE||The value of "flags" is out of range. It must be >= -2147483648 && <= 2147483647. Received 2147483648
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## promises.open ## here ## 2**31 ## RangeError|ERR_OUT_OF_RANGE||The value of "flags" is out of range. It must be >= -2147483648 && <= 2147483647. Received 2147483648
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## open ## here ## 2**31 ## throws RangeError|ERR_OUT_OF_RANGE||The value of "flags" is out of range. It must be >= -2147483648 && <= 2147483647. Received 2147483648
+  rifty: cb Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## openSync ## gone ## 2**31 ## RangeError|ERR_OUT_OF_RANGE||The value of "flags" is out of range. It must be >= -2147483648 && <= 2147483647. Received 2147483648
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## promises.open ## gone ## 2**31 ## RangeError|ERR_OUT_OF_RANGE||The value of "flags" is out of range. It must be >= -2147483648 && <= 2147483647. Received 2147483648
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## open ## gone ## 2**31 ## throws RangeError|ERR_OUT_OF_RANGE||The value of "flags" is out of range. It must be >= -2147483648 && <= 2147483647. Received 2147483648
+  rifty: cb Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## openSync ## here ## null ## ok
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## openSync ## gone ## null ## Error|ENOENT|open|ENOENT: no such file or directory, open 'gone'
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## openSync ## here ## {} ## TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received {}
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## promises.open ## here ## {} ## TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received {}
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## open ## here ## {} ## throws TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received {}
+  rifty: cb Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## openSync ## gone ## {} ## TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received {}
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## promises.open ## gone ## {} ## TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received {}
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## open ## gone ## {} ## throws TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received {}
+  rifty: cb Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## openSync ## here ## true ## TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received true
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## promises.open ## here ## true ## TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received true
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## open ## here ## true ## throws TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received true
+  rifty: cb Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## openSync ## gone ## true ## TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received true
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## promises.open ## gone ## true ## TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received true
+  rifty: Error|EINVAL|open|EINVAL: invalid argument, open
+flags ## open ## gone ## true ## throws TypeError|ERR_INVALID_ARG_VALUE||The argument 'flags' is invalid. Received true
+  rifty: cb Error|EINVAL|open|EINVAL: invalid argument, open
+notpath ## openSync ## {} ## TypeError|ERR_INVALID_ARG_TYPE||The "path" argument must be of type string or an instance of Buffer or URL. Received an instance of Object
+  rifty: TypeError|||fs path must be string, Buffer, or URL
+notpath ## readFileSync ## {} ## TypeError|ERR_INVALID_ARG_TYPE||The "path" argument must be of type string or an instance of Buffer or URL. Received an instance of Object
+  rifty: TypeError|||fs path must be string, Buffer, or URL
+notpath ## openSync ## 123 ## TypeError|ERR_INVALID_ARG_TYPE||The "path" argument must be of type string or an instance of Buffer or URL. Received type number (123)
+  rifty: TypeError|||fs path must be string, Buffer, or URL
+notpath ## readFileSync ## 123 ## Error|EBADF|fstat|EBADF: bad file descriptor, fstat
+  rifty: Error|EBADF|read|EBADF: bad file descriptor, read
+notpath ## openSync ## null ## TypeError|ERR_INVALID_ARG_TYPE||The "path" argument must be of type string or an instance of Buffer or URL. Received null
+  rifty: TypeError|||fs path must be string, Buffer, or URL
+notpath ## readFileSync ## null ## TypeError|ERR_INVALID_ARG_TYPE||The "path" argument must be of type string or an instance of Buffer or URL. Received null
+  rifty: TypeError|||fs path must be string, Buffer, or URL
+notpath ## openSync ## undefined ## TypeError|ERR_INVALID_ARG_TYPE||The "path" argument must be of type string or an instance of Buffer or URL. Received undefined
+  rifty: TypeError|||fs path must be string, Buffer, or URL
+notpath ## readFileSync ## undefined ## TypeError|ERR_INVALID_ARG_TYPE||The "path" argument must be of type string or an instance of Buffer or URL. Received undefined
+  rifty: TypeError|||fs path must be string, Buffer, or URL
