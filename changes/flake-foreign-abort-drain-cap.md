@@ -1,0 +1,1 @@
+- Test: the foreign-`AbortController` fault case declares a 2 s drain cap. Its `timeout in the body` row holds the loop for the whole `AbortSignal.timeout(1000)` (991–1004 ms measured, as in Node), and the default 1 s cap left it under a millisecond of margin: a stalled loop near 1000 ms read it as a hang.
