@@ -33,6 +33,8 @@ beforeAll(async () => {
     plain: one({}),
     // From node_modules/carrier: the project's directory d.
     carrier: one({ optionalDependencies: { d: 'file:../../d' } }),
+    'needs-d': one({ dependencies: { d: 'file:../../d' }, bin: { tool: 'index.js' } }),
+    'other-tool': one({ bin: { tool: 'index.js' } }),
   });
 });
 afterAll(() => beside?.close());
@@ -44,10 +46,12 @@ async function withoutHost(
   packageJson: string,
   {
     others = {},
+    links: before = {},
     isHeard = true,
     ...options
   }: {
     others?: Record<string, string>;
+    links?: Record<string, string>;
     isHeard?: boolean;
     ignoreScripts?: boolean;
     frozenLockfile?: boolean;
@@ -59,6 +63,10 @@ async function withoutHost(
   for (const [path, text] of Object.entries({ ...others, 'package.json': packageJson })) {
     await vfs.mkdir(`/project/${path}`.replace(/\/[^/]+$/, ''), { recursive: true });
     await vfs.writeFile(`/project/${path}`, text);
+  }
+  for (const [path, target] of Object.entries(before)) {
+    await vfs.mkdir(`/project/${path}`.replace(/\/[^/]+$/, ''), { recursive: true });
+    await vfs.symlink(target, `/project/${path}`);
   }
   const warnings: string[] = [];
   const registry = new RegistryClient({ baseUrl: beside.origin, maxRetries: 0 });
@@ -315,18 +323,37 @@ const directoryOf = (name: string, fields: object) => ({
   [`${name}/package.json`]: JSON.stringify({ name, version: '1.0.0', ...fields }),
 });
 const plain = { plain: '1.0.0' };
-const DIRECTORY_FORMS: [string, object, Record<string, string>][] = [
-  ['optional to the project', { dependencies: plain, optionalDependencies: { d: 'file:d' } }, {}],
-  ['optional to a registry package', { dependencies: { ...plain, carrier: '1.0.0' } }, {}],
+/** Title, package.json, the other directories, who the warning says is left out. */
+const DIRECTORY_FORMS: [string, object, Record<string, string>, string][] = [
+  [
+    'optional to the project',
+    { dependencies: plain, optionalDependencies: { d: 'file:d' } },
+    {},
+    'optional d',
+  ],
+  [
+    'optional to a registry package',
+    { dependencies: { ...plain, carrier: '1.0.0' } },
+    {},
+    'optional d',
+  ],
+  [
+    'needed by an optional registry package',
+    { dependencies: plain, optionalDependencies: { 'needs-d': '1.0.0' } },
+    {},
+    'optional needs-d',
+  ],
   [
     'optional to a workspace member',
     { dependencies: plain, workspaces: ['w'] },
     directoryOf('w', { optionalDependencies: { d: 'file:../d' } }),
+    'optional d',
   ],
   [
     'needed by an optional directory',
     { dependencies: plain, optionalDependencies: { a: 'file:a' } },
     directoryOf('a', { dependencies: { d: 'file:../d' } }),
+    'what optional a needs',
   ],
 ];
 const lockKeys = (text: string | undefined) =>
@@ -338,7 +365,7 @@ describe.each([
 ])('an optional directory whose own script %s', (outcome, then) => {
   it.each(DIRECTORY_FORMS)(
     '%s: left out with a warning, the rest installed',
-    async (_t, fields, more) => {
+    async (_t, fields, more, subject) => {
       const packageJson = manifest(fields);
       const others = { ...more, ...directory(then) };
       const npm = await beside.npm({ 'package.json': packageJson, ...others }, 'npm install');
@@ -352,7 +379,9 @@ describe.each([
       expect(ours.files).toHaveProperty(['node_modules/plain/package.json']);
       expect(ours.links).not.toHaveProperty(['node_modules/d']);
       expect(ours.files).not.toHaveProperty(['ran']);
-      expect(ours.warnings).toEqual([leftOut('d', 'postinstall', 'd')]);
+      expect(ours.warnings).toEqual([
+        leftOut('d', 'postinstall', 'd').replace('optional d', subject),
+      ]);
       expect(ours.consoleWarnings).toEqual([]);
       // npm's lock keeps it, as after a script that failed.
       expect(lockKeys(ours.files['package-lock.json'])).toEqual(
@@ -388,4 +417,34 @@ it('an optional package and an optional directory, both with scripts: both left 
   ]);
   expect(ours.links).not.toHaveProperty(['node_modules/d']);
   expect(ours.files).not.toHaveProperty(['node_modules/post/package.json']);
+});
+
+it('a command an optional package left out claims too goes to the required one', async () => {
+  const dependencies = { 'other-tool': '1.0.0' };
+  const packageJson = manifest({ dependencies, optionalDependencies: { 'needs-d': '1.0.0' } });
+  const npm = await beside.npm({ 'package.json': packageJson, ...directory() }, 'npm install');
+  expect(npm.commands).toEqual({ 'node_modules/.bin/tool': 'needs-d' });
+  const ours = await withoutHost(packageJson, { others: directory() });
+  expect(ours.outcome).toBe('resolves');
+  expect(ours.links).toEqual({ 'node_modules/.bin/tool': '../other-tool/index.js' });
+});
+
+it('an optional directory that is there already: refused as before, and it stays', async () => {
+  const before = { dependencies: plain, optionalDependencies: { d: 'file:d' } };
+  const files = { 'package.json': manifest(before), ...directory() };
+  const added = manifest({ ...before, dependencies: { ...plain, 'other-tool': '1.0.0' } });
+  const npm = await beside.npmProject();
+  await npm.write(files);
+  await npm.run('npm install');
+  await npm.write({ 'package.json': added });
+  // npm runs the script of a directory at every install: here nobody can.
+  expect((await npm.run('npm install')).own.ran).toBe('postinstall\npostinstall\n');
+
+  const there = await withoutHost(files['package.json'], { others: files, ignoreScripts: true });
+  expect(there.links).toEqual({ 'node_modules/d': '../d' });
+  const ours = await withoutHost(added, { others: there.files, links: there.links });
+  expect(ours.outcome).toBe(refusal('d', 'postinstall'));
+  expect(ours.warnings).toEqual([]);
+  expect(ours.links).toEqual(there.links);
+  expect(ours.files).toEqual({ ...there.files, 'package.json': added });
 });
