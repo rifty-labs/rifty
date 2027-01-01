@@ -5,7 +5,7 @@
  */
 import { NODE_PROCESS_IDENTITY } from '@riftydev/runtime-js/internal';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
-import { type NpmSettings, setsProduction } from './npm-config.ts';
+import type { NpmSettings } from './npm-config.ts';
 import { NPM_ROOT, NPM_VERSION } from './npm-entry.ts';
 
 type Env = Readonly<Record<string, string>>;
@@ -21,7 +21,7 @@ export function npmCommandEnv(
   const { version, platform, arch } = NODE_PROCESS_IDENTITY;
   return {
     ...config.env,
-    ...(setsProduction(config) && { NODE_ENV: 'production' }),
+    ...(config.omitted.production && { NODE_ENV: 'production' }),
     COLOR: '0',
     npm_command: command,
     npm_config_user_agent: `npm/${NPM_VERSION} node/${version} ${platform} ${arch} workspaces/${workspace}`,
