@@ -119,7 +119,6 @@ function run(page: Page, given: Run) {
         const { exitCode, worker, status, error } = await (stops
           ? command.stop()
           : command.completion);
-        // `failed` has no exit status to compare. The SDK's error says why.
         if (status === 'failed') throw new Error(`the command failed: ${error?.message}`);
         if (opens === 'before' && worker === 'retained' && over)
           throw new Error('the answer ended before it was asked to');
