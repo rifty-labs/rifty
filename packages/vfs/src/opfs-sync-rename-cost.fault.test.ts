@@ -598,20 +598,24 @@ it('[fault: torn-state] a creation out of stack by itself: the next rename moves
   const others = process.listeners('unhandledRejection');
   process.removeAllListeners('unhandledRejection').on('unhandledRejection', hear);
   // No depth is known to end between the index and the parent's list: each near the last is tried, and
-  // again as the engine warms up and its frames change.
-  let cut = 0;
+  // again as the engine warms up and its frames change. Until `writeFileSync` is met: it reads no clock
+  // there, so unlike the other two it has no exact row below.
+  const cut = creations.map(() => 0);
   try {
-    for (let round = 0; round < 40 && cut === 0; round++)
-      for (const create of creations) {
+    for (let round = 0; round < 40 && cut[0] === 0; round++)
+      for (const [at, create] of creations.entries()) {
         let frames = 1000;
         while (thrown(() => below(frames, () => {})) === null) frames += 50;
         for (let done = false; !done; frames--) {
           const fs = await restored([image('/d', 'dir')]);
           fs.holdSaving(); // gathered, never sent
-          done = thrown(() => below(frames, () => create(fs))) === null;
+          const failed = thrown(() => below(frames, () => create(fs)));
+          // Any other error comes at each depth: no end to this loop.
+          if (failed !== null) expect(failed).toContain('call stack');
+          done = failed === null;
           const listed = fs.readdirSync('/d').length > 0;
           if (listed || !inner(fs).index.has('/d/x')) continue;
-          cut++;
+          (cut[at] as number)++;
           rename(fs, '/d', '/q');
         }
       }
@@ -621,12 +625,13 @@ it('[fault: torn-state] a creation out of stack by itself: the next rename moves
     for (const other of others) process.on('unhandledRejection', other);
   }
   for (const error of heard) expect(String(error)).toContain('call stack');
-  expect(cut).toBeGreaterThan(0);
+  expect(cut[0]).toBeGreaterThan(0);
 });
 
 it.each<[string, number, readonly string[], (fs: FsSync) => void]>([
   // Its first reading is the new entry's own.
   ['mkdirSync', 2, [], (fs) => fs.mkdirSync('/d/x')],
+  ['symlinkSync', 2, [], (fs) => fs.symlinkSync('/z', '/d/x')],
   ['renameSync', 1, ['/d/x'], (fs) => fs.renameSync('/d/x', '/y')],
   ['renameSync onto another', 1, ['/d/x', '/y'], (fs) => fs.renameSync('/y', '/d/x')],
   ['rmSync', 1, ['/d/x'], (fs) => fs.rmSync('/d/x')],
