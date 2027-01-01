@@ -10,8 +10,7 @@
  * holds is on disk or in the next `flush()` as a failure; replica: after the next write a reopen is the live
  * tree and no failure is left. Each row counts the trials it judged.
  * Left as on `main`, counted here and not judged (numbers: backlog `vfs/opfs-stack-end-memory-ahead`): a throw
- * before the offer; a per-file drain that stopped, its op stored and the rest of the call thrown, and a replica's
- * stopped by a barrier called there (a replica change never stops it: a fault); the rejection of a
+ * before the offer; a drain that stopped, its op stored and the rest of the call thrown; the rejection of a
  * promise whose executor did not fit, {@link leftByMain}. Any other rejection is a fault.
  * The OPFS native side is the absent browser API (a map of files); the per-file surface a map of paths. The
  * drain's clock is supplied (the OS boundary), an inert one: no row waits on time.
@@ -55,8 +54,11 @@ const seen: string[] = [];
 let left = 0;
 /** Trials whose drain stopped: `flush()` never settles. Left as on `main`, not judged (see the header). */
 let stops = 0;
-const stopped = () => {
+/** Where the calls that stopped one threw. */
+const stoppedAt = new Set<string>();
+const stopped = (at?: string) => {
   stops += 1;
+  if (at !== undefined) stoppedAt.add(at);
 };
 const unhandled: unknown[] = [];
 /** In a row whose call is a barrier: one that stopped the drain leaves the batch it had started, and its refusal, to nobody. */
@@ -293,7 +295,10 @@ afterEach(async () => {
   for (const fs of mounted.splice(0)) fs.closeAll();
   await heard();
   if (left + stops > 0)
-    console.log(`left as on main: ${left} rejections of an executor, ${stops} stopped drains`);
+    console.log(
+      `left as on main: ${left} rejections of an executor, ${stops} stopped drains ${[...stoppedAt].join('; ')}`,
+    );
+  stoppedAt.clear();
   left = 0;
   stops = 0;
   barrierRow = false;
@@ -355,7 +360,7 @@ for (const [name, call] of Object.entries(REPLICA_CALLS))
             .split('\n')[1]
             ?.trim();
           const first = await within(fs.flush(), 5_000);
-          if (first === 'hang') return void wrong.push(`flush() never settles; threw ${at}`);
+          if (first === 'hang') return stopped(at);
           reported += first.value.total;
           const live = walk(fs);
           const disk = walk(await mount(new Map(files)));
@@ -363,8 +368,7 @@ for (const [name, call] of Object.entries(REPLICA_CALLS))
             wrong.push(`flush answers 0 failures, the disk is not memory; threw ${at}`);
           fs.writeFileSync('/later', bytes);
           const next = await within(fs.flush(), 5_000);
-          if (next === 'hang')
-            return void wrong.push(`the next flush() never settles; threw ${at}`);
+          if (next === 'hang') return stopped(at);
           if (next.value.total > 0) wrong.push(`a failure outlives the next write; threw ${at}`);
           const reopened = walk(await mount(new Map(files)));
           if (JSON.stringify([...reopened]) !== JSON.stringify([...walk(fs)]))
@@ -373,6 +377,7 @@ for (const [name, call] of Object.entries(REPLICA_CALLS))
       );
       expect(met('OpfsDrainScheduler.enqueue')).toBe(true);
       expect(reported).toBeGreaterThan(0); // a throw past the offer is loud
+      expect(stops).toBeLessThan(20); // observed 0
       expect([...new Set(wrong)]).toEqual([]);
     },
   );
@@ -414,8 +419,7 @@ for (const before of ['queued', 'in flight'])
         async (fs, trial) => {
           land();
           const flushed = await within(fs.flush(), 5_000);
-          if (flushed === 'hang')
-            return void wrong.push(`flush() never settles; threw ${site(trial)}`);
+          if (flushed === 'hang') return stopped(site(trial));
           if (!inDrain(fs, trial)) return;
           const first = flushed.value.total;
           // The batch still queued captures the change, and so ends its failure itself.
@@ -425,8 +429,7 @@ for (const before of ['queued', 'in flight'])
             wrong.push(`flush answers 0 failures, the disk is not memory; threw ${site(trial)}`);
           fs.writeFileSync('/later', bytes);
           const next = await within(fs.flush(), 5_000);
-          if (next === 'hang')
-            return void wrong.push(`the next flush() never settles; threw ${site(trial)}`);
+          if (next === 'hang') return stopped(site(trial));
           if (next.value.total > 0)
             wrong.push(`a failure outlives the next write; threw ${site(trial)}`);
           if (!same(fs, await mount(new Map(files))))

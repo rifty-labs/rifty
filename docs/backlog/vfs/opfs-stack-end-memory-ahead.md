@@ -42,6 +42,8 @@ end of the stack, a fresh mount each; `main` → with the accounting. Over 32 ca
    throws `RangeError` if `#settleLost` never ran before (it compiles there, some 40 KB). Loud, and the loss is kept for
    the next read.
 
+Any line of `enqueue` may be the one that does not fit; positions of 2 too rare to judge, and the one where `flush()` answers
+before the disk does, are counted in `packages/vfs/src/opfs-stack-end-barrier.fault.test.ts` (0 seen).
 To see 2 and 3: `packages/vfs/src/opfs-stack-end.fault.test.ts` prints both counts per row; the row of the `files` layout
 in `tests/browser-unit/opfs-stack-end.spec.ts` prints `stopped` and `left`.
 
