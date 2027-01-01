@@ -1,0 +1,183 @@
+Measured 2027-01-01, main 93c2a836ff, Node v24.16.0 (Linux x64, a loaded machine: times move, held MB do not), Chromium 148.0.7778.96 (Playwright headless shell).
+Prototypes: the diff applied on that main (git apply), reverted after.
+
+# barrier-promises.mts <N> <batched|interleaved>; N=6000 batched last
+## main (93c2a836ff)
+N=512 batched: held 46.6 MB; issued in 51 ms; answered in 120 ms; found 512
+N=512 interleaved: held 24.2 MB; issued in 19 ms; answered in 83 ms; found 512
+N=1024 batched: held 179.7 MB; issued in 126 ms; answered in 376 ms; found 1024
+N=1024 interleaved: held 91.4 MB; issued in 67 ms; answered in 244 ms; found 1024
+N=2048 batched: held 710.2 MB; issued in 571 ms; answered in 1628 ms; found 2048
+N=2048 interleaved: held 358.8 MB; issued in 357 ms; answered in 796 ms; found 2048
+N=4096 batched: held 2828.2 MB; issued in 2988 ms; answered in 7713 ms; found 4096
+N=4096 interleaved: held 1422.1 MB; issued in 1813 ms; answered in 3620 ms; found 4096
+FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory
+## a-memo-reads (93c2a836ff + reference/replica-read-barrier/a-memo-reads.diff)
+N=512 batched: held 2.4 MB; issued in 11 ms; answered in 40 ms; found 512
+N=512 interleaved: held 24.0 MB; issued in 25 ms; answered in 80 ms; found 512
+N=1024 batched: held 3.2 MB; issued in 19 ms; answered in 78 ms; found 1024
+N=1024 interleaved: held 91.5 MB; issued in 63 ms; answered in 195 ms; found 1024
+N=2048 batched: held 4.9 MB; issued in 31 ms; answered in 185 ms; found 2048
+N=2048 interleaved: held 358.9 MB; issued in 316 ms; answered in 714 ms; found 2048
+N=4096 batched: held 8.4 MB; issued in 94 ms; answered in 735 ms; found 4096
+N=4096 interleaved: held 1422.1 MB; issued in 1659 ms; answered in 3216 ms; found 4096
+N=6000 batched: held 11.6 MB; issued in 193 ms; answered in 1252 ms; found 6000
+## b-memo-shared (93c2a836ff + reference/replica-read-barrier/b-memo-shared.diff)
+N=512 batched: held 2.4 MB; issued in 12 ms; answered in 43 ms; found 512
+N=512 interleaved: held 23.8 MB; issued in 26 ms; answered in 89 ms; found 512
+N=1024 batched: held 3.2 MB; issued in 17 ms; answered in 81 ms; found 1024
+N=1024 interleaved: held 91.5 MB; issued in 71 ms; answered in 206 ms; found 1024
+N=2048 batched: held 5.0 MB; issued in 21 ms; answered in 202 ms; found 2048
+N=2048 interleaved: held 358.9 MB; issued in 310 ms; answered in 733 ms; found 2048
+N=4096 batched: held 8.4 MB; issued in 42 ms; answered in 656 ms; found 4096
+N=4096 interleaved: held 1422.2 MB; issued in 1380 ms; answered in 2818 ms; found 4096
+N=6000 batched: held 11.6 MB; issued in 93 ms; answered in 1218 ms; found 6000
+## c-chained (93c2a836ff + reference/replica-read-barrier/c-chained.diff)
+N=512 batched: held 2.4 MB; issued in 11 ms; answered in 41 ms; found 512
+N=512 interleaved: held 1.8 MB; issued in 5 ms; answered in 37 ms; found 512
+N=1024 batched: held 3.2 MB; issued in 14 ms; answered in 77 ms; found 1024
+N=1024 interleaved: held 3.6 MB; issued in 9 ms; answered in 100 ms; found 1024
+N=2048 batched: held 5.0 MB; issued in 21 ms; answered in 222 ms; found 2048
+N=2048 interleaved: held 7.1 MB; issued in 12 ms; answered in 219 ms; found 2048
+N=4096 batched: held 8.4 MB; issued in 57 ms; answered in 619 ms; found 4096
+N=4096 interleaved: held 13.9 MB; issued in 28 ms; answered in 618 ms; found 4096
+N=6000 batched: held 11.6 MB; issued in 96 ms; answered in 1267 ms; found 6000
+
+# COUNT=1 barrier-promises.mts 512 batched
+## main
+N=512 batched: held 78.8 MB; issued in 97 ms; answered in 144 ms; found 512; promises while issuing 270330
+## a-memo-reads
+N=512 batched: held 3.2 MB; issued in 16 ms; answered in 63 ms; found 512; promises while issuing 7676
+
+# built-ins-reads.mjs replica 200 (BASE = main, TREE = main + the diff)
+## main-vs-main: READS=1
+replica: 200 of 200 programs say the same on both; <main 93c2a836ff> -> <main 93c2a836ff>
+## a-memo-reads: DIFF=1 READS=1
+replica: 200 of 200 programs say the same on both; <main 93c2a836ff> -> <main + a-memo-reads>
+  in  Array.prototype.Symbol(Symbol.iterator): 25448 -> 25332
+  in  Promise.allSettled: 1374 -> 1258
+  in  Promise.prototype.then: 11049 -> 10107
+  in  Promise.resolve: 11982 -> 11156
+## a-memo-reads: DIFF=1 READS=1 HEALTHY=1
+replica: 200 of 200 programs say the same on both; <main 93c2a836ff> -> <main + a-memo-reads>
+  in  Array.prototype.Symbol(Symbol.iterator): 24015 -> 23900
+  in  Promise.allSettled: 1372 -> 1257
+  in  Promise.prototype.then: 10794 -> 9870
+  in  Promise.resolve: 11773 -> 10964
+## a-memo-reads: DIFF=1 READS=
+replica: 200 of 200 programs say the same on both; <main 93c2a836ff> -> <main + a-memo-reads>
+## b-memo-shared: DIFF=1 READS=1
+seed 83 first diff at line 21:
+  base: write /d/e ! ENOENT | rename /g /g/h ! ENOENT | fence   | flush 0  | mkdir /d/x ! ENOENT | write /d/y ! ENOENT
+  tree: write /d/e ! ENOENT | rename /g /g/h ! ENOENT | flush 0  | fence   | mkdir /d/x ! ENOENT | write /d/y ! ENOENT
+seed 141 first diff at line 8:
+  base: write /d/e/z ! ENOENT | rm /d/y ! ENOTDIR | fence   | flush 0  | mkdir /d/x ! ENOTDIR | rename /a /d/e/z ! ENOTDIR
+  tree: write /d/e/z ! ENOENT | rm /d/y ! ENOTDIR | flush 0  | fence   | mkdir /d/x ! ENOTDIR | rename /a /d/e/z ! ENOTDIR
+seed 148 first diff at line 25:
+  base: flush 0  | rm /d/x ! ENOENT | fence   | flush 0  | rename /d/e/z /a ! ENOENT | rename /d /b ! ENOENT
+  tree: flush 0  | rm /d/x ! ENOENT | flush 0  | fence   | rename /d/e/z /a ! ENOENT | rename /d /b ! ENOENT
+seed 163 first diff at line 15:
+  base: write /d/e ! ENOENT | chmod /g/h ! ENOENT | fence   | flush 0  | flush 0  | write /d/e ! ENOENT
+  tree: write /d/e ! ENOENT | chmod /g/h ! ENOENT | flush 0  | flush 0  | fence   | write /d/e ! ENOENT
+replica: 196 of 200 programs say the same on both; <main 93c2a836ff> -> <main + b-memo-shared>
+  in  Array.prototype.Symbol(Symbol.iterator): 25448 -> 24959
+  in  Array.prototype.push: 10642 -> 9053
+  in  Map.prototype.values: 2316 -> 3201
+  in  Promise.allSettled: 1374 -> 885
+  in  Promise.prototype.then: 11049 -> 8971
+  in  Promise.resolve: 11982 -> 10393
+## b-memo-shared: DIFF=1 READS=1 HEALTHY=1
+seed 83 first diff at line 21:
+  base: write /d/e ! ENOENT | rename /g /g/h ! ENOENT | fence   | flush 0  | mkdir /d/x ! ENOENT | write /d/y ! ENOENT
+  tree: write /d/e ! ENOENT | rename /g /g/h ! ENOENT | flush 0  | fence   | mkdir /d/x ! ENOENT | write /d/y ! ENOENT
+seed 141 first diff at line 8:
+  base: write /d/e/z ! ENOENT | rm /d/y ! ENOTDIR | fence   | flush 0  | mkdir /d/x ! ENOTDIR | rename /a /d/e/z ! ENOTDIR
+  tree: write /d/e/z ! ENOENT | rm /d/y ! ENOTDIR | flush 0  | fence   | mkdir /d/x ! ENOTDIR | rename /a /d/e/z ! ENOTDIR
+seed 148 first diff at line 25:
+  base: flush 0  | rm /d/x ! ENOENT | fence   | flush 0  | rename /d/e/z /a ! ENOENT | rename /d /b ! ENOENT
+  tree: flush 0  | rm /d/x ! ENOENT | flush 0  | fence   | rename /d/e/z /a ! ENOENT | rename /d /b ! ENOENT
+seed 163 first diff at line 15:
+  base: write /d/e ! ENOENT | chmod /g/h ! ENOENT | fence   | flush 0  | flush 0  | write /d/e ! ENOENT
+  tree: write /d/e ! ENOENT | chmod /g/h ! ENOENT | flush 0  | flush 0  | fence   | write /d/e ! ENOENT
+replica: 196 of 200 programs say the same on both; <main 93c2a836ff> -> <main + b-memo-shared>
+  in  Array.prototype.Symbol(Symbol.iterator): 24015 -> 23525
+  in  Array.prototype.push: 10313 -> 8741
+  in  Map.prototype.values: 2310 -> 3192
+  in  Promise.allSettled: 1372 -> 882
+  in  Promise.prototype.then: 10794 -> 8732
+  in  Promise.resolve: 11773 -> 10201
+## b-memo-shared: DIFF=1 READS=
+seed 141 first diff at line 8:
+  base: write /d/e/z ! ENOENT | rm /d/y ! ENOTDIR | fence   | flush 0  | mkdir /d/x ! ENOTDIR | rename /a /d/e/z ! ENOTDIR
+  tree: write /d/e/z ! ENOENT | rm /d/y ! ENOTDIR | flush 0  | fence   | mkdir /d/x ! ENOTDIR | rename /a /d/e/z ! ENOTDIR
+seed 148 first diff at line 25:
+  base: flush 0  | rm /d/x ! ENOENT | fence   | flush 0  | rename /d/e/z /a ! ENOENT | rename /d /b ! ENOENT
+  tree: flush 0  | rm /d/x ! ENOENT | flush 0  | fence   | rename /d/e/z /a ! ENOENT | rename /d /b ! ENOENT
+seed 163 first diff at line 15:
+  base: write /d/e ! ENOENT | chmod /g/h ! ENOENT | fence   | flush 0  | flush 0  | write /d/e ! ENOENT
+  tree: write /d/e ! ENOENT | chmod /g/h ! ENOENT | flush 0  | flush 0  | fence   | write /d/e ! ENOENT
+replica: 197 of 200 programs say the same on both; <main 93c2a836ff> -> <main + b-memo-shared>
+  in  Array.prototype.Symbol(Symbol.iterator): 26814 -> 26459
+  in  Array.prototype.push: 9364 -> 8847
+  in  Map.prototype.values: 2138 -> 2949
+  in  Promise.allSettled: 1166 -> 811
+  in  Promise.prototype.then: 9662 -> 8790
+  in  Promise.resolve: 10567 -> 10050
+## c-chained: DIFF=1 READS=1
+seed 51 first diff at line 11:
+  base: read /d   | read /g/h   | read /d/e/z   | read /d/e/z   | flush 4 write/d,write/a,mkdir/b,rm/g | flush 4 write/d,write/a,mkdir/b,rm/g
+  tree: read /d   | read /g/h   | flush 4 write/d,write/a,mkdir/b,rm/g | flush 4 write/d,write/a,mkdir/b,rm/g | read /d/e/z   | read /d/e/z  
+seed 146 first diff at line 24:
+  base: rename /d/y /g/h ! ENOENT | read /d/e/z   | read /d   | read /d/e   | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x
+  tree: rename /d/y /g/h ! ENOENT | read /d/e/z   | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | read /d  
+seed 153 first diff at line 32:
+  base: write /d/y ! ENOTDIR | read /b   | read /d/x   | read /d/e   | read /b   | read /d/e/z  
+  tree: write /d/y ! ENOTDIR | read /b   | flush 4 write/g,write/b,write/d,mkdir/a | read /d/x   | read /d/e   | read /b  
+seed 166 first diff at line 30:
+  base: read /g   | read /g/h   | read /d/e/z   | flush 0  | flush 0  | flush 0 
+  tree: read /g   | read /g/h   | flush 0  | flush 0  | read /d/e/z   | flush 0 
+replica: 196 of 200 programs say the same on both; <main 93c2a836ff> -> <main + c-chained>
+  in  Array.prototype.Symbol(Symbol.iterator): 25448 -> 25332
+  in  Array.prototype.push: 10642 -> 9775
+  in  Promise.allSettled: 1374 -> 1258
+  in  Promise.prototype.then: 11049 -> 10163
+  in  Promise.resolve: 11982 -> 11212
+  out Promise.resolve: 1861 -> 2061
+## c-chained: DIFF=1 READS=1 HEALTHY=1
+seed 51 first diff at line 11:
+  base: read /d   | read /g/h   | read /d/e/z   | read /d/e/z   | flush 4 write/d,write/a,mkdir/b,rm/g | flush 4 write/d,write/a,mkdir/b,rm/g
+  tree: read /d   | read /g/h   | flush 4 write/d,write/a,mkdir/b,rm/g | flush 4 write/d,write/a,mkdir/b,rm/g | read /d/e/z   | read /d/e/z  
+seed 146 first diff at line 24:
+  base: rename /d/y /g/h ! ENOENT | read /d/e/z   | read /d   | read /d/e   | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x
+  tree: rename /d/y /g/h ! ENOENT | read /d/e/z   | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | read /d  
+seed 153 first diff at line 32:
+  base: write /d/y ! ENOTDIR | read /b   | read /d/x   | read /d/e   | read /b   | read /d/e/z  
+  tree: write /d/y ! ENOTDIR | read /b   | flush 4 write/g,write/b,write/d,mkdir/a | read /d/x   | read /d/e   | read /b  
+seed 166 first diff at line 30:
+  base: read /g   | read /g/h   | read /d/e/z   | flush 0  | flush 0  | flush 0 
+  tree: read /g   | read /g/h   | flush 0  | flush 0  | read /d/e/z   | flush 0 
+replica: 196 of 200 programs say the same on both; <main 93c2a836ff> -> <main + c-chained>
+  in  Array.prototype.Symbol(Symbol.iterator): 24015 -> 23900
+  in  Array.prototype.push: 10313 -> 9463
+  in  Promise.allSettled: 1372 -> 1257
+  in  Promise.prototype.then: 10794 -> 9925
+  in  Promise.resolve: 11773 -> 11019
+  out Promise.resolve: 1851 -> 2051
+## c-chained: DIFF=1 READS=
+replica: 200 of 200 programs say the same on both; <main 93c2a836ff> -> <main + c-chained>
+  out Promise.resolve: 1803 -> 2003
+
+# reach-git.mts 256; reach-guest-stream.mts 256 (main)
+N=256 pending, git status: exit 0, 256 lines, replica reads 1, of them behind a barrier 0
+256 guest streams ended; calls of the replica's async surface: {}
+
+# browser.probe.ts, main: E03_N=2048,4096,6000 then E03_N=8000,12000 (one run each)
+E03 N=2048 2.0 s {"verdict":"ok","n":2048,"submitMs":325,"totalMs":1911,"found":2048}
+E03 N=4096 9.9 s {"verdict":"ok","n":4096,"submitMs":1590,"totalMs":9778,"found":4096}
+E03 N=6000 19.9 s {"verdict":"ok","n":6000,"submitMs":4717,"totalMs":19810,"found":6000}
+E03 N=8000 299.9 s {"verdict":"evaluate threw","message":"page.evaluate: Test timeout of 300000ms exceeded."} PAGE CRASHED
+E03 N=12000 300.0 s {"verdict":"evaluate threw","message":"page.evaluate: Test timeout of 300000ms exceeded."} PAGE CRASHED
+# browser.probe.ts, main + a-memo-reads.diff: E03_N=6000,8000,12000
+E03 N=6000 1.4 s {"verdict":"ok","n":6000,"submitMs":194,"totalMs":1355,"found":6000,"progress":["submitted 6000 in 194 ms"]} 
+E03 N=8000 2.6 s {"verdict":"ok","n":8000,"submitMs":407,"totalMs":2565,"found":8000,"progress":["submitted 8000 in 407 ms"]} 
+E03 N=12000 4.7 s {"verdict":"ok","n":12000,"submitMs":848,"totalMs":4586,"found":12000,"progress":["submitted 12000 in 848 ms"]} 
