@@ -3,9 +3,9 @@ area: net
 status: draft
 title: "An outside upgrade socket keeps the process after `end()`, and after `unref()` over the program's own `net.Socket`, until the server closes it; on the runner's host one gone without a Close is an error"
 created: 2026-12-31
-why: a program that `end()`s its outside upgrade socket (`http.request` with `Upgrade`) does not end where Node ends; on the parity runner's Node host a connection gone without a Close gives `error`, which Node does not
+why: a program that `end()`s its outside upgrade socket (`http.request` with `Upgrade`) does not end where Node ends, nor one that `unref()`s a `net.Socket` of its own under the upgrade; on the parity runner's Node host a connection gone without a Close gives `error`, which Node does not
 user_story: As a developer whose CLI `end()`s an outside `ws` connection, I want it to exit when its work is done, but today it waits until the server closes the socket
-sources: ["#2220 fix (2026-12-31): parity on a Node host and Chromium (main and the fix alike) against Node v24.16.0", "C34 fix (#2251): `unref()` and `destroy()` hold as Node's; `end()` is left here", "#2251 review, 2027-01-01: Chromium 148.0.7778.96, `WebSocket` and `WebSocketStream` after `close()`"]
+sources: ["#2220 fix (2026-12-31): parity on a Node host and Chromium (main and the fix alike) against Node v24.16.0", "C34 fix (#2251): `unref()` and `destroy()` of the socket `'upgrade'` gives hold as Node's; the rest is here", "#2251 review, 2027-01-01: Chromium 148.0.7778.96, `WebSocket` and `WebSocketStream` after `close()`"]
 code: [packages/net/src/http/client-upgrade-file.ts, packages/net/src/http/upgrade-socket.ts, packages/net/src/http/wire.ts, packages/net/src/http/socket.ts, tools/node-parity-runner/cases/http/websocket-outside-hold.test.ts, tools/node-parity-runner/cases/http/websocket-outside-hold-programs.ts]
 ---
 
@@ -19,6 +19,7 @@ npm `ws` server, a 1 s `unref()`ed timer that tells whether something holds the 
 |---|---|---|---|
 | `socket.end()` | `upgraded`, `close`, exits at once | `upgraded`, `held`, `close`: exits when the server ends it | as Chromium |
 | `socket.unref()` over `createConnection: () => net.connect(port, host)`, or after a handshake written on `net.connect()` | `upgraded`, exits at once | `upgraded`, `held`: exits when the server ends it | as Chromium |
+| `socket.unref()`, the server's Close right behind the 101 | `upgraded`, exits at once (40 of 40) | `upgraded`, `close`, exits (4 of 4; as before C34) | as Chromium (4 of 4) |
 | server `terminate()`s (no Close) | `upgraded`, `close` | as Node | `upgraded`, `error WebSocket connection failed`, `close` |
 
 1. **`end()` sends nothing.** Node sends a FIN, a half-close: the server hears it, what it still sends is read to its
@@ -33,6 +34,8 @@ npm `ws` server, a 1 s `unref()`ed timer that tells whether something holds the 
    takes them, as the npm `ws` client does, is Node's) turns that socket's hold alone (`socket.ts` `#hold`);
    the upgrade under it (`wire.ts` `#tunnel`) keeps its own, which nothing turns. `destroy()` reaches both. As before C34; not
    pinned by a test.
+4. **A Close already there is still read after `unref()`**: the last turns before rifty's process ends deliver it, Node's process
+   is gone by then. Nothing is lost or held; not pinned by a test.
 
 Declared: 1 in `websocket-outside-hold-programs.ts` (`noFin`: parity `http/websocket-outside-hold-faults`, browser-unit
 `outside-upgrade-socket-hold`) and in parity `http/websocket-outside-hold`, which has 2 too. Each reds once fixed.
