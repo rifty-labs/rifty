@@ -37,7 +37,7 @@ bits on Linux); which surfaces enforce (node:fs, WASI `E_ACCES`, shell, spawn of
 file, owner-side Workbench/agent writes); how pre-ADR-0596 trees migrate.
 
 Readers of the bit today: `access`, `test -x`, git hooks, and since B39 `which` and `command -v`
-(`packages/shell/tests/which-by-mode.test.ts`, declared row): in a tree saved before 2026-12-09
+(`packages/shell/tests/which-by-mode.test.ts`, declared row): in a tree saved before modes were stored (#733, 2026-12-10)
 `which eslint` finds nothing while `eslint` runs (compat shell «Finding a command»); so after every
 reload in the per-file OPFS layout (`opfs-files-layout-modes-links`).
 
