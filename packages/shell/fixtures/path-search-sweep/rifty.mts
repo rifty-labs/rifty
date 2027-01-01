@@ -4,10 +4,10 @@
  * `console.log` word, as the real side's files do. `README.md`.
  */
 import { writeFileSync } from 'node:fs';
-import type * as Npx from '../../../workbench/src/glue/npm-npx.ts';
 import type * as ChildCommands from '../../src/child-commands.ts';
 import type { ChildCommandIo, ChildCommandStdio } from '../../src/exec-commands.ts';
 import type * as ShellIndex from '../../src/index.ts';
+import type { ShellOptions } from '../../src/shell-options.ts';
 import type * as Handoff from '../../tests/_sh-handoff.ts';
 import { rows } from './cases.mts';
 
@@ -28,9 +28,10 @@ const { createShellChildCommands } = (await import(
 )) as typeof ChildCommands;
 const { Shell } = (await import(at('packages/shell/src/index.ts'))) as typeof ShellIndex;
 const { shProcess } = (await import(at('packages/shell/tests/_sh-handoff.ts'))) as typeof Handoff;
-const { localNpxContext } = (await import(
-  at('packages/workbench/src/glue/npm-npx.ts')
-)) as typeof Npx;
+// The Workbench's npx context, as a file: a shell fixture imports no workbench module.
+const { localNpxContext } = (await import(at('packages/workbench/src/glue/npm-npx.ts'))) as {
+  localNpxContext: NonNullable<ShellOptions['npxContext']>;
+};
 const NODE = '/usr/local/bin';
 const text = (chunk: string | Uint8Array) => Buffer.from(chunk).toString();
 
