@@ -62,7 +62,7 @@ function roundTrip(source: string, id: string, mark: boolean): void {
     id,
     mark,
     (program, names) => {
-      functionHelper = names.sameLength('Function'.length);
+      functionHelper = names.sourceWord('Function');
       return route(source, program, functionHelper);
     },
     (planned) => {
@@ -82,7 +82,7 @@ describe('ESM plan record (ADR-0631)', () => {
     let guarded = 0;
     for (const id of ['/guarded/0.mjs', '/guarded/1.mjs']) {
       transformEsm(all.get(id) as string, id, true, (program, names) => {
-        const edits = route(all.get(id) as string, program, names.sameLength(8));
+        const edits = route(all.get(id) as string, program, names.sourceWord('Function'));
         guarded += edits.length;
         return edits;
       });

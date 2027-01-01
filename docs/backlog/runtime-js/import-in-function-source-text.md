@@ -1,43 +1,29 @@
 ---
 area: runtime-js
 status: draft
-title: "`fn.toString()` shows rifty's name for `import()`, so code built from that text throws"
+title: "`fn.toString()` shows `import_meta` for `import.meta`, so code built from that text throws"
 created: 2026-12-27
-why: "Vite runs its Less compiler in a Worker made from a function's source text; the text holds rifty's helper name instead of `import`, and a Vite project with a `.less` file neither builds nor serves it"
-user_story: As a developer with a Vite project styled in Less, I want `npm run build` to compile the styles as in Node, but today it fails with `__import1 is not defined`
-sources: [docs/public/compat/modules.md, ADR-0636, docs/backlog/runtime-js/function-constructor-passed-import-base.md, "ecosystem survey 2026-12-26 at d6eca04747, Chromium COI Workbench"]
-code: [packages/runtime-js/src/module-loader/esm-ast.ts, packages/runtime-js/src/module-loader/cjs-source-rewrite.ts, packages/runtime-js/src/module-loader/function-import-routing.ts]
+why: "the loader renames `import.meta` in a module's source; `toString()` of a function that reads it shows the name, and code built from that text refers to a name that exists only in that module"
+user_story: As a developer whose tool compiles a module function's text elsewhere (make-synchronous, Vite's workers), I want `import.meta` in it to read as in Node
+sources: [docs/public/compat/modules.md, ADR-0636, "tools/node-parity-runner/cases/modules/function-source-text.case.ts"]
+code: [packages/runtime-js/src/module-loader/esm-ast.ts, packages/runtime-js/src/module-loader/esm-job-preparation.ts, packages/runtime-js/src/internal/async-context-text.ts]
 ---
 
 ## Context
 
-Parity runner (`runCase`, 2026-12-27, `d8d5b785fd`), Node v24.16.0; for CommonJS the same lines in an async function:
+Parity runner, Node v24.16.0, 2027-01-01, an ES module:
 
-```js
-const f = async () => (await import('node:path')).sep;
-console.log(f.toString());
-console.log(await new Function('return ' + f.toString())()());
-```
-
-| | text | call |
+| code | Node | rifty |
 |---|---|---|
-| Node, ES module and CommonJS | `async () => (await import('node:path')).sep` | `/` |
-| rifty, ES module | `async () => (await __import('node:path')).sep` | `ReferenceError: __import is not defined` |
-| rifty, CommonJS | `async () => (await __riftyDynamicImport('node:path')).sep` | `ReferenceError: __riftyDynamicImport is not defined` |
+| `String(() => import.meta.url)` | `() => import.meta.url` | `() => import_meta.url` |
+| `new Function('return ' + (() => import.meta.url))()()` | `SyntaxError: Cannot use 'import.meta' outside a module` | `ReferenceError: import_meta is not defined` |
+| `Object.getPrototypeOf(import.meta)` | `null` | `Object.prototype` |
 
-An async function's constructor gives the same error. The text is wrong in silence; only a program that
-compiles it again throws. The loader renames `import` in the module's source, and the name exists only in
-that module. `Function.prototype.toString` already takes out the insertions of ADR-0636 §7, not this one.
+`import(…)` and `Function` in such a text read as the source's since 2027-01-01 (F18): the loader's names
+for them are as long as the words and `Function.prototype.toString` gives the words back
+(`internal/async-context-text.ts`). `import.meta` can take the same road: `ªmport.meta`, the object a property
+of the `import()` helper (tried in #1915, commit 701ffaa4d6).
 
-Program: vite 8.4.5 with less 4.9.1, one `src/style.less`. Node: `npm run build` exit 0, `npm run dev`
-serves the CSS. rifty: build exit 1, and the dev server ends at the first request for the file:
+## Next
 
-```
-ReferenceError: __import1 is not defined
-    at new FakeWorker (…/vite/dist/node/chunks/node.js:6490:47)
-    at makeLessWorker (…/vite/dist/node/chunks/node.js:33141:9)
-```
-
-Dedup: `function-constructor-passed-import-base` is about which module `import()` resolves from, once the text
-says `import`; `esm-import-binding-message-names` is the same leak in messages. No match in traps or §Declined
-concepts.
+Owner runtime-js (module-loader). Next step of F18.

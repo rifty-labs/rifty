@@ -1,9 +1,9 @@
 ---
 area: runtime-js
 status: draft
-title: V8 messages naming an imported binding show rifty's rewrite instead of the importer's name
+title: V8 messages and `toString()` texts naming an imported binding show rifty's rewrite instead of the importer's name
 created: 2026-12-09
-why: calling, constructing or tagging a non-callable import reports `(0 , __m0(...).x) is not a function` where Node reports `x is not a function`; same class, message text leaks the loader rewrite
+why: calling, constructing or tagging a non-callable import reports `(0 , __m0(...).x) is not a function` where Node reports `x is not a function`; same class, message text leaks the loader rewrite; `toString()` of a function that reads an import shows it too
 sources: [tools/node-parity-runner/cases/modules/esm-import-binding-corpus.ts, docs/public/compat/modules.md]
 code: [packages/runtime-js/src/module-loader/esm-import-references.ts, packages/runtime-js/src/module-loader/esm-declaration-plan.ts]
 ---
@@ -29,6 +29,20 @@ Every host (rewrite is shared). Class and throw point equal Node; only
 (contexts callee, optional call, tag, new, method call). The TDZ message of a
 cycle import is `runtime-js/esm-module-job-graph-parity` residual 2. Compat
 ⚠️ `docs/public/compat/modules.md` §Known limitations.
+
+`Function.prototype.toString`, Node v24.16.0 (2027-01-01; `import path, { sep, join } from 'node:path'`,
+`import * as ns from 'node:path'`):
+
+| Node | rifty |
+|---|---|
+| `() => sep` | `() => (__m0().sep)` |
+| `() => join('a', 'b')` | `() => (0, __m0().join)('a', 'b')` |
+| `() => path.sep` | `() => (__m1().default).sep` |
+| `() => ns.sep` | `() => (__m2()).sep` |
+
+Code built from either text finds no such name, in Node too. In a corpus of 3933 functions of 14 project
+fixture trees (original npm tarballs, about 200 packages), 154 differ from Node's text, all by this rewrite
+(F18 step 1, 2027-01-01); `import()` and `Function` in such texts read as the source's since F18.
 
 ## Next
 

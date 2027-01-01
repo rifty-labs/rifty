@@ -70,7 +70,7 @@ export interface TransformResult {
 
 function createHelperNames(names: SourceHelperNames): TransformHelperNames {
   return {
-    dynamicImport: names.unique('__import'),
+    dynamicImport: names.sourceWord('import'),
     importStatic: names.unique('__importStatic'),
     slots: names.unique('__slots'),
     importMeta: names.unique('import_meta'),

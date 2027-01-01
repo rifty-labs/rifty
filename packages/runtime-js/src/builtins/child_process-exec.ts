@@ -74,6 +74,9 @@ import { type Outputs, captureProcessStdio, nameOutputs } from './stdio-fd-sourc
 import timersModule, { createTimerScope, clearImmediate, timersPromises } from './timers.ts';
 import utilModule, { childUtilModule } from './util.ts';
 
+/** The engine's: the guest's `Function#toString` gives a rewritten source back. */
+const functionText = primordials.FunctionPrototypeToString as (fn: unknown) => string;
+
 export interface ExecScriptArgs {
   parent: SameRealmParent;
   loaderOwner: ChildLoaderOwner | undefined;
@@ -589,7 +592,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     const createChildFunction = new HostFunction(
       'console',
       `{${Object.keys(perf.globals).join(',')}, CompressionStream, DecompressionStream, structuredClone, MessageChannel}`,
-      `return (${rewriteScript(Function.prototype.toString.call(validatedFunction)).source});`,
+      `return (${rewriteScript(functionText(validatedFunction)).source});`,
     ) as (console: Console, globals: object) => (...args: unknown[]) => unknown;
     const fn = createChildFunction(childConsole, childGlobal);
     let result: unknown;

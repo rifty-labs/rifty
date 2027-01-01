@@ -18,7 +18,7 @@ const INSERTED = new RegExp(
     ' (?:new\\(ª\\.[wq]\\)|ª\\.i)\\((?:\\/\\*ª\\*\\/\\()?',
     '(?:\\(\\/\\*ª\\*\\/0,)?new\\(ª\\??\\.[ae]\\)\\((?:\\/\\*ª\\*\\/\\()?',
     // `/*ª*/,"__import"`: what a direct `eval` gives for its text's `import()`.
-    '(?:\\)\\/\\*ª\\*\\/)?\\/\\*ª\\*\\/,"[\\w$]+"\\)\\.ª',
+    '(?:\\)\\/\\*ª\\*\\/)?\\/\\*ª\\*\\/,"[\\w$\\xaa]+"\\)\\.ª',
     `\\)\\/\\*ª\\*\\/(?:${DONE}|${TEXT})`,
     `\\/\\*ª\\*\\/${DONE}`,
     TEXT,
@@ -48,13 +48,38 @@ const INSERTED = new RegExp(
 /** The counters of `v8-coverage/ranges.ts`; a name of the source between quotes of theirs is kept.
  * An arrow's text ends inside the last one. */
 const COUNTERS = /\f\v\[\([^"\f]*"([^"\f]*)"\)\]\f\v|\f\v[^\f]*(?:\f\v|$)/g;
+const HEX = '[\\da-fA-F]';
+/** Space as a string literal spells it: an `eval` text. */
+const ESCAPE = String.raw`\\(?:[fnrtv]|x${HEX}{2}|u000b|u202[89])`;
+const SPACE = String.raw`(?:\s|${ESCAPE}|\\[\n\r])*`;
+const END = String.raw`(?![\p{ID_Continue}$\\])`;
+/**
+ * The loader's names for `import` and `Function` (`SourceHelperNames.sourceWord`): `import` of a call,
+ * in an `eval` text after an escape too (`"\nimport(…)"`). A comment after it is enough: its end is not
+ * looked for, that would be quadratic.
+ */
+const WORD = new RegExp(
+  [
+    String.raw`(?:(?<![\p{ID_Continue}$]|\\u\{${HEX}+\})|(?<=${ESCAPE}))\u00AA+`,
+    String.raw`(?:(mport)(?=${SPACE}(?:\(|\/[*/]))|unction${END})`,
+  ].join(''),
+  'gu',
+);
 const { apply } = Reflect;
 const { replace, includes } = String.prototype;
-/** A function's own text back. */
 export function withoutInsertions(text: string): string {
   if (!apply(includes, text, ['ª']) && !apply(includes, text, ['\\u00AA'])) return text;
   const uncounted = coverage.counted ? (apply(replace, text, [COUNTERS, '$1']) as string) : text;
   return apply(replace, uncounted, [INSERTED, '$1$2']) as string;
+}
+
+/** A function's own text back. */
+export function ownText(text: string): string {
+  if (!apply(includes, text, ['ª']) && !apply(includes, text, ['\\u00AA'])) return text;
+  return apply(replace, withoutInsertions(text), [
+    WORD,
+    (_: string, tail?: string) => (tail ? 'import' : 'Function'),
+  ]) as string;
 }
 
 const VALUE = /\(0 , (\(intermediate value\))\)|(\(intermediate value\))\.\u00AA/g;

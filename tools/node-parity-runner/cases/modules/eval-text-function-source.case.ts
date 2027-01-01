@@ -13,6 +13,9 @@ const ROWS = `{
   'data: call': () => eval(dataText)(),
   'data: built from its text': () => new Function('return ' + eval(dataText))()(),
   'data: an indirect eval of its text': () => (0, eval)('(' + eval(dataText) + ')')(),
+  // The loader's name is as long as the word: a column after it is the text's.
+  'column after import()': () => { try { eval("import('./dep.mjs'); null.x"); } catch (e) { return /<anonymous>:\\d+:\\d+/.exec(e.stack)[0]; } },
+  'column after import(), built text': () => { const t = "import('./dep.mjs'); " + 'null.x'; try { eval(t); } catch (e) { return /<anonymous>:\\d+:\\d+/.exec(e.stack)[0]; } },
 }`;
 const RUN = `async () => {
   const rows = ${ROWS};
@@ -45,7 +48,8 @@ const c: ParityCase = {
       console.log('shadowed', require('./c.cjs')());
     })();
   `,
-  nodeDeclared: (stdout) => stdout.replace("given import('./dep.mjs')", "given ªmport('./dep.mjs')"),
+  nodeDeclared: (stdout) =>
+    stdout.replace("given import('./dep.mjs')", "given ªmport('./dep.mjs')"),
 };
 
 export default c;

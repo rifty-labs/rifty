@@ -29,19 +29,23 @@ names there), and a text acorn does not read (`new.target`, `super()`, `f()++`, 
 An `eval` inside another's text: routing it means rewriting every text that says `eval`, `import()` or
 not. Tried in #2260 and taken out: 2.9 µs a call, error columns, `with (proxy)`, `RegExp.$1`.
 
-## The function such a text makes shows rifty's name
+## A function's text run by an indirect `eval` or `vm` ends the program silently
 
-`const f = eval(t)`, `t = "(function f() { return import(X) })"`, Chromium 2027-01-01, ES module and CommonJS:
+Since 2027-01-01 (F18) `toString()` of a module function, and of one a direct `eval`'s text makes, holds `import(…)`
+as the source has it (parity `modules/function-source-text`, `modules/eval-text-function-source`). Before, it held
+rifty's name for `import`, and code built from it threw `ReferenceError: __import is not defined` at once.
 
-| X | call | Node | before F18 | now |
-|---|---|---|---|---|
-| `'./x.mjs'`, `'node:path'`, a package | `f()` | loads | the browser's `TypeError` | loads |
-| the same | `new Function('return ' + f)()()` | loads | loads | `ReferenceError: __import is not defined` |
-| `'data:…'` | `f()` | loads | loads | loads |
-| `'data:…'` | `new Function('return ' + f)()()`, `(0, eval)('(' + f + ')')()` | loads | loads | `ReferenceError` |
+`const f = () => import('./dep.mjs')` in `/w/m.cjs`, Chromium 2027-01-01 (browser spec `function-text-elsewhere`):
 
-With `t` a literal all of them are as before F18: `f()` loads, its text throws. Mechanism: #1915 (the original text
-of a function, `import-in-function-source-text`). Pinned: `tests/conformance/modules/eval-text-function-source.test.ts`.
+| program | Node | rifty |
+|---|---|---|
+| `(0, eval)('(' + f + ')')().then(print)` | prints `dep` | exit 0, no output |
+| `vm.runInThisContext('(' + f + ')')().then(print, printCode)` | `ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING` | exit 0, no output |
+
+The engine's own `import()` (above): the browser's request holds no process. A `data:` URL loads, in `vm` too (Node
+rejects it there). `vm`'s context scripts and `vm.compileFunction` answer as Node already (`vm/import-callback.ts`);
+`runInThisContext` compiles its text as a global script, where the text's `import()` would need a helper that
+outlives the script (a global binding of rifty's, a word for the `toString` mask): not done.
 
 ## Next
 

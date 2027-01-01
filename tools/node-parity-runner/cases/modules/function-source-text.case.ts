@@ -78,9 +78,15 @@ const LITERAL: readonly (readonly [string, string])[] = [
   [`eval('import("node:path")')`, `eval("import(\\"node:path\\")")`],
   ["eval(`import('node:path')`)", `eval("import('node:path')")`],
   ["eval(`// first\n      import('node:path')`)", `eval("// first\\n      import('node:path')"\n)`],
-  [`eval('// first\\n' +\n      'import("node:path")')`, `eval("// first\\nimport(\\"node:path\\")"\n)`],
+  [
+    `eval('// first\\n' +\n      'import("node:path")')`,
+    `eval("// first\\nimport(\\"node:path\\")"\n)`,
+  ],
   [`eval('() => import("node:path")')`, `eval("() => import(\\"node:path\\")")`],
-  ["eval(`// first\\r\\nimport('node:path')`)", `eval(\\"// first\\\\nimport('node:path')\\"\\r\\n)`],
+  [
+    "eval(`// first\\r\\nimport('node:path')`)",
+    `eval(\\"// first\\\\nimport('node:path')\\"\\r\\n)`,
+  ],
 ];
 
 const c: ParityCase = {
