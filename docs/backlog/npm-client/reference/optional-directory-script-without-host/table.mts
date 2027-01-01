@@ -51,6 +51,7 @@ function summary(npm: Table, rifty: Table) {
 
 function compare(main: Table, other: Table) {
   const lost = new Map<string, number>();
+  const commands = new Map<number, number>();
   let [steps, same] = [0, 0];
   for (const [form, runs] of Object.entries(other))
     for (const [who, all] of Object.entries(runs))
@@ -60,11 +61,13 @@ function compare(main: Table, other: Table) {
         if (JSON.stringify(was) === JSON.stringify(step)) same++;
         const gone = was.there.filter((path) => !step.there.includes(path));
         if (gone.length === 0) continue;
+        commands.set(index + 1, (commands.get(index + 1) ?? 0) + 1);
         const key = `${who}: gone ${gone.join(', ')}; main ${was.end.slice(0, 7)}`;
         lost.set(key, (lost.get(key) ?? 0) + 1);
       }
   say(`steps ${steps}, the same ${same}`);
   for (const [key, number] of lost) say(number, key);
+  say('by the command in the row, the fifth is `npm ci`:', JSON.stringify([...commands]));
 }
 
 if (mode === 'summary') summary(read(paths[0]!), read(paths[1]!));
@@ -164,6 +167,7 @@ async function run() {
       .filter((path) => /^node_modules\/(?:\.bin\/)?[^/.][^/]*(?:\/package\.json)?$/.test(path))
       .map((path) => path.replace(/\/package\.json$/, ''))
       .sort();
+  const RECORD = 'node_modules/.package-lock.json';
   const commands = ['install', 'install', 'install plain2', 'uninstall plain2', 'ci'];
 
   async function byNpm(files: Files): Promise<Runs> {
@@ -183,8 +187,9 @@ async function run() {
     if (first) {
       const terminal = await beside.riftyProject('coi');
       await terminal.write(first);
-      const { own, installed } = await terminal.run('npm install');
-      start = { ...own, ...installed, ...files };
+      const { own, installed, record } = await terminal.run('npm install');
+      const text = record ? { [RECORD]: JSON.stringify(record) } : {};
+      start = { ...own, ...installed, ...text, ...files };
     }
     const memory = createMemoryFs();
     const vfs = new LinkResolvingVfs(memory.vfs, new LinkResolvingFsSync(memory.fsSync));
@@ -215,6 +220,8 @@ async function run() {
       const end = await install({
         ...{ vfs, cwd: '/project', onWarning: (line: string) => void told.push(line) },
         registry: new RegistryClient({ baseUrl: beside.origin, maxRetries: 0 }),
+        // As a session that knows the tree is whole.
+        ...(first && steps.length === 0 && { keptTree: true }),
         ...(command === 'ci' && { frozenLockfile: true }),
         ...(command === 'uninstall plain2' && { uninstall: ['plain2'] }),
       }).then(

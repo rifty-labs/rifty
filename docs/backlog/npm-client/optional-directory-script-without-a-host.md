@@ -53,18 +53,18 @@ the link is gone, and the lookup of `carrier` finds `d@2.0.0`.
 
 The attempt also opens another loss. An optional registry package with a script that is there and works is taken away by an
 install without scripts, on `main` too. Where `main` refuses because of `d`, that package stays; with the attempt it goes:
-540 of the 5940 steps of `table.mts compare` (`attempt.txt`), all of this kind. When a project opens, no word of it shows
-(`../playground/structured-execution-diagnostics.md`).
+540 of the 5940 steps of `table.mts compare` (`attempt.txt`), all of this kind: `scripted-package-taken-away-without-a-host.md`.
 
 Why it did not converge: the promise is about what stands, and the fix asked about places in the new tree. What goes is
 decided elsewhere, from the old tree and the disk (`removeReplacedPackages`; for `npm ci`, all of `node_modules`). Two
 answers to one question part at each form nobody thought of.
 
-## Ideas, neither measured
+## Ideas
 
-- Ask the removal itself: before the first write, run it without its effect; if it would take anything away, refuse as
-  `main` does. It would close the loss above too. Its price: with `d` left out, a changed version or an `uninstall` is refused.
-- Leave a directory that is there and warn that its script did not run again. npm runs a directory's script at every
+- Ask the removal itself: before the first write, run it without its effect; if it would take anything away, refuse.
+  Measured for registry packages, as prototype 2 of `scripted-package-taken-away-without-a-host.md`: it refuses where `main`
+  installs. Not measured with the attempt.
+- Not measured: leave a directory that is there and warn that its script did not run again. npm runs a directory's script at every
   install, so what the script made may be old while the project looks whole, and at open the warning shows nowhere.
 
 ## Beside it
@@ -75,5 +75,5 @@ registry package behind directories, `linked-directory-gaps.md` about directorie
 
 ## Next
 
-Owner npm-client. Trigger: a real project with such a directory, or the work on optional registry packages that an install
-without scripts takes away.
+Owner npm-client. Trigger: a real project with such a directory, or `scripted-package-taken-away-without-a-host.md`
+closed.

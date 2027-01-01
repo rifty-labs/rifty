@@ -1,0 +1,102 @@
+---
+area: npm-client
+status: draft
+title: An install where nobody runs scripts takes away an optional package whose script has run
+created: 2027-01-01
+why: the package was there and its script had run; after an edit of package.json the next open of the project leaves it out, healthy and without a word, and the first sign is `Cannot find module`
+user_story: As a developer who ran `npm install` in the terminal, I want the packages it installed to be there when I open the project again, but today an optional one with an install script is gone
+sources: [docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/table.mts, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/probe.spec.ts, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/main.txt, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/prototypes.txt, docs/adr/playground/0635-a-project-opens-without-its-packages-and-the-user-restores-them.md, docs/public/compat/package-tooling.md, PR #2327]
+code: [packages/npm-client/src/install-packages.ts, packages/npm-client/src/project-tree.ts, packages/npm-client/src/installed-tree-record.ts, packages/workbench/src/workers/owner-package-state.ts]
+---
+
+## Context
+
+D85, S3. Found in the review of PR #2327. Nobody runs scripts in `install()` without `scripts`: the Workbench's own
+install when a project opens (`ensure`), the no-COI `toolchain.install`, an embedder's call. Older than PR #2316: the same at
+6fbe4324a0, its parent on `main`.
+
+Runs: `main` d6488c5f3f, Node v24.16.0, Linux x64, npm 11.21.3, a local registry, Chromium of Playwright 1.60; output in
+`main.txt`. `<ref>` = `docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host`; set `TMPDIR` first.
+
+`npm install` in the terminal installs a registry package with a `postinstall`, the script runs. Then package.json gets a
+`description`, and an install where nobody runs scripts follows (`<ref>/probe.spec.ts`, `<ref>/probe.no-coi.spec.ts`):
+
+| | the package is optional | the package is required |
+|---|---|---|
+| the Workbench opens the project again | gone; `healthy`, no issue, no line on the console | there; `degraded`, the refusal is the issue |
+| no-COI `toolchain.install` | gone; one warning on the sandbox's `stderr` | there; the install is refused |
+
+npm and rifty's terminal keep such a package and do not run its script again, of a registry package; the script of a
+`file:` directory npm runs at every install (`optional-directory-script-without-a-host.md`).
+
+`table.mts`, 84 forms: how the package is asked for, whether its script ran, what changes, whether the tree's record is
+trusted. Steps where npm keeps the package and runs nothing: taken away in 126, the whole install refused in 174.
+
+## How often
+
+`frequency.mts`: lock files with a registry package that has an install script and that rifty neither substitutes, nor
+patches, nor refuses as native, nor takes for another `os`:
+
+| lock files | optional | required | with an optional one that is there after `npm install` and gone at the next open |
+|---|---|---|---|
+| this repository, 192 | 4 | 17 | 2 |
+| GitHub, 187: the first answers of a code search for locks with `express`, not a random sample | 21 | 70 | 16 |
+
+The last column: each of the 26 optional `name@version` of both samples was put into `optionalDependencies` of a Vite
+project and run through `probe.spec.ts` with the npm registry. 15 were there, then gone: `@parcel/watcher`, `core-js`,
+`protobufjs`, `sharp`, in every version sampled. 11 the terminal's `npm install` already left out. Whether the 15 work in
+rifty was not looked at, nor the required ones, nor the projects themselves.
+
+## Where the truth is
+
+npm's record of the tree, `node_modules/.package-lock.json`: "which packages are there as their install scripts left them"
+(`installed-tree-record.ts`). The decision does not have it: `refusal()` (`install-packages.ts`) goes by the
+script alone, while the tree is resolved; the record is asked later, by `finishedPackages`.
+
+And an open does not get that far. ADR-0635: "An old `node_modules` is replaced at the installer's `beforeLink`".
+`prepareEnsure` (`owner-package-state.ts`) marks the tree for it, and the acquisition does not vouch for the tree it hands over:
+"A claim handed over is of a tree something else may have changed since" (`package-acquisition-authority.ts`).
+
+## Tried, not merged
+
+Two prototypes, `prototype-1.diff` and `prototype-2.diff` over `main`; `prototypes.txt`. In a browser only the first was
+run, by the two probes above.
+
+| `table.mts summary`, 1008 steps where nobody runs scripts | `main` | 1: trust the record in `refusal()` | 2: refuse if the removal would take anything |
+|---|---|---|---|
+| npm keeps it and runs nothing; here taken away | 126 | 42 | 0 |
+| npm keeps it and runs nothing; here the install is refused | 174 | 138 | 660 |
+| the same packages as npm | 24 | 312 | 24 |
+| worse than `main` | | 0 | 720 |
+| steps of the terminal not as on `main`, of 336 | | 0 | 0 |
+
+1. The 42 are those of another session that does not know the tree to be whole. no-COI, in the same sandbox: the package
+   stays. The Workbench: it is gone as before, for the reason above. A hole of its own (`hole.mts`): with the package's
+   command deleted it is put there anew, its script does not run, and nothing says so.
+2. It refuses where `main` installs.
+
+PR #2327 (`optional-directory-script-without-a-host.md`) opens this loss where `main` refuses the install: 540 steps of that
+item's table. With prototype 1 under it 108 are left, all of them `npm ci`, which puts every package there anew.
+
+## The question above it
+
+"When a project opens, the Workbench changes the tree without a word and stays healthy." Not settled: whether an open may
+replace the tree of its own project while npm's record of it is there (ADR-0635). Four items meet in it; a cell says
+what its item measured.
+
+| | what happens | what the user sees | how often | what it runs into |
+|---|---|---|---|---|
+| `../playground/structured-execution-diagnostics.md`, `reference/ensure-output-unseen/` there | a warning of the install at open is written and goes nowhere | "DevTools console 0 messages"; "the terminal nothing until typed" | not measured | "ADR before `ready`": a new owner-to-page mechanism |
+| `refused-rename-onto-tree-drops-record.md` | a refused rename onto `node_modules` loses the install record; the next open replaces the tree, the user's edits in it are gone | "health still healthy" | not measured | ADR-0261, and the open that replaces the tree |
+| this item, optional | a package whose script has run is gone after an edit of package.json | `healthy`, no issue, no line | optional in 21 of 187 and 4 of 192 lock files; gone in 16 and 2 | ADR-0635 |
+| this item, required | all is there, and the install is refused after an edit of package.json | `degraded`, the refusal | 70 of 187 and 17 of 192 lock files | the record is not asked in `refusal()` |
+
+## Beside it
+
+Dedup: `bundled-install-scripts-without-a-host.md` is about scripts inside another's tarball that did not run;
+`tree-record-damaged-or-of-another-project.md` about reading the record. Nothing on this in `docs/process/traps.md` or
+`docs/adr/README.md` §Declined concepts (searched: lifecycle, install script, record).
+
+## Next
+
+Owner npm-client with the Workbench. Trigger: the answer to the question above.

@@ -12,3 +12,10 @@ rifty, nobody runs scripts | resolves | node_modules/d: absent | node_modules/e:
 steps 5940, the same 4040
 360 after the terminal, d is new: gone node_modules/post; main refused
 180 after the terminal: gone node_modules/post; main refused
+by the command in the row, the fifth is `npm ci`: [[1,108],[2,108],[3,108],[4,108],[5,108]]
+
+# the same, the attempt with ../scripted-package-taken-away-without-a-host/prototype-1.diff (git apply -3)
+steps 5940, the same 3760
+72 after the terminal, d is new: gone node_modules/post; main refused
+36 after the terminal: gone node_modules/post; main refused
+by the command in the row, the fifth is `npm ci`: [[5,108]]
