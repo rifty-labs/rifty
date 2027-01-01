@@ -71,6 +71,16 @@ describe('port log', () => {
     expect(log.byteLength).toBeLessThanOrEqual(256);
   });
 
+  it('10 000 messages of 50 KB heard 50 at a time take 3 MB at most (compat process.md)', () => {
+    const { log, writer, reader } = pair();
+    const body = new Uint8Array(50_000);
+    for (let burst = 0; burst < 200; burst++) {
+      for (let i = 0; i < 50; i++) writer.append(body);
+      for (let i = 0; i < 50; i++) skip(reader);
+    }
+    expect(log.byteLength).toBeLessThanOrEqual(3e6);
+  });
+
   it('a message in parts is one record, wherever the ring ends', () => {
     const { writer, reader } = pair(72); // 44 bytes of records
     for (let i = 0; i < 60; i++) {

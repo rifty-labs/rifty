@@ -109,6 +109,33 @@ test('npm install bcrypt saves the range npm saves and a CommonJS program loads 
   }
 });
 
+test('bcrypt hashes and compares a Buffer, a digest with bytes UTF-8 has no text for', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await open(page, 'npm-install-bcrypt-buffer', {
+    'package.json': JSON.stringify({ name: 'app', version: '1.0.0' }),
+    'main.js': `const { createHash } = require('node:crypto');
+const bcrypt = require('bcrypt');
+const digest = createHash('sha256').update('secret').digest();
+const hash = bcrypt.hashSync(digest, '$2b$04$abcdefghijklmnopqrstuu');
+bcrypt.hash(digest, hash).then(async (again) => {
+  console.log(hash, again === hash, bcrypt.compareSync(digest, hash), await bcrypt.compare('secret', hash));
+});
+`,
+  });
+  try {
+    const install = await execLine(page, 'npm install bcrypt');
+    expect(install.exit, install.out).toBe(0);
+    // Node 24.16.0 over npm 11.21.3's install of bcrypt 6.0.0, its native binding (2026-12-30).
+    const printed =
+      '$2b$04$abcdefghijklmnopqrstuuBcfC43gW7XKykLQ4PIy8EWeFUxWz0GK true true false\n';
+    expect(await run(page)).toEqual({ exit: 0, out: printed });
+  } finally {
+    await closeOwner(page);
+  }
+});
+
 test('npm ci leaves npm’s own lock as it is, and Vite builds after a page load', async ({
   page,
 }) => {
