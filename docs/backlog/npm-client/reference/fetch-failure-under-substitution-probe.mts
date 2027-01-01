@@ -27,6 +27,9 @@ const ROOT = '/app';
 const WASM = 'lightningcss-wasm';
 const x64 = { os: ['linux'], cpu: ['x64'] };
 const wasm = readFileSync(`${C}tools/shadow-registry/src/fixtures/${WASM}-1.32.0.tgz`);
+const esbuildWasm = readFileSync(
+  `${C}tests/integration/fixtures/registry/rollup-companions/packages/esbuild-wasm-0.28.0.tgz`,
+);
 const published = [
   ...(await fx.loadOfficialSassEntries()),
   ...(await Promise.all([
@@ -45,7 +48,7 @@ const published = [
     aux('plain', '1.0.0'),
     aux('zwatch', '1.0.0', { 'detect-libc': '^2.0.3' }),
     aux('needy', '1.0.0', { 'detect-libc': '^2.0.3' }),
-    // Its manifest without the optional native packages; `sass` and what it needs are npm's archives.
+    // Its manifest cut: no native packages, not all it needs; `sass` and what it needs are npm's archives.
     aux('sass-embedded', '1.100.0', {
       '@bufbuild/protobuf': '^2.5.0',
       immutable: '^5.1.5',
@@ -55,6 +58,10 @@ const published = [
     aux('rxjs', '7.8.2', { tslib: '^2.1.0' }),
     aux('tslib', '2.8.1'),
     aux('needs-rxjs', '1.0.0', { rxjs: '^7.4.0' }),
+    aux('esbuild', '0.28.0'),
+    aux('needs-tslib', '1.0.0', { tslib: '^2.1.0' }),
+    aux('zneeds-tslib', '1.0.0', { tslib: '^2.1.0' }),
+    aux('wrap', '1.0.0', { 'zneeds-tslib': '1.0.0' }),
   ])),
   {
     manifest: {
@@ -68,6 +75,17 @@ const published = [
       },
     },
     tarball: wasm,
+  },
+  {
+    manifest: {
+      name: 'esbuild-wasm',
+      version: '0.28.0',
+      dist: {
+        tarball: 'https://fixture.invalid/esbuild-wasm-0.28.0.tgz',
+        integrity: await computeIntegrity(esbuildWasm),
+      },
+    },
+    tarball: esbuildWasm,
   },
 ];
 const failsOn = (failing: readonly string[], url: string) =>
@@ -86,6 +104,11 @@ const NAMES = [
   'rxjs',
   'tslib',
   'needs-rxjs',
+  'esbuild',
+  'esbuild-wasm',
+  'needs-tslib',
+  'zneeds-tslib',
+  'wrap',
 ];
 const lockNames = (lock: { packages?: Record<string, unknown> }) =>
   Object.keys(lock.packages ?? {})
@@ -345,6 +368,26 @@ const FORMS: [string, object, object, string[], boolean?][] = [
     { 'needs-rxjs': '1.0.0' },
     ['needs-rxjs', 'rxjs'],
   ],
+  ['AA sass-embedded; immutable (needed by it and by sass) fails', sass, {}, ['immutable']],
+  ['AB esbuild; esbuild-wasm fails', { esbuild: '0.28.0' }, {}, ['esbuild-wasm']],
+  [
+    'AC sass-embedded + opt needs-rxjs; needs-rxjs+tslib (needed by rxjs) fail',
+    sass,
+    { 'needs-rxjs': '1.0.0' },
+    ['needs-rxjs', 'tslib'],
+  ],
+  [
+    'AD sass-embedded + opt needs-tslib; needs-tslib+tslib (needed by rxjs) fail',
+    sass,
+    { 'needs-tslib': '1.0.0' },
+    ['needs-tslib', 'tslib'],
+  ],
+  [
+    'AE sass-embedded + opt wrap (needs zneeds-tslib); zneeds-tslib+tslib fail',
+    sass,
+    { wrap: '1.0.0' },
+    ['zneeds-tslib', 'tslib'],
+  ],
 ];
 console.log(
   `node ${process.version}, npm ${execFileSync('npm', ['--version'], { encoding: 'utf8' }).trim()}`,
@@ -374,7 +417,9 @@ for (kind of ['404', '500', 'other bytes'] as const) {
     if (failing.length === 0) continue;
     const ours = (await rifty(deps, optional, failing, false))[0]!;
     const npms = npmToo ? (await npm(deps, optional, failing, false))[0]!.exit : '-';
-    console.log(`  ${label[0]} ${npms} / ${ours.exit}${ours.exit === '0' ? '' : `: ${ours.text}`}`);
+    console.log(
+      `  ${label.split(' ')[0]} ${npms} / ${ours.exit}${ours.exit === '0' ? '' : `: ${ours.text}`}`,
+    );
   }
 }
 server.close();

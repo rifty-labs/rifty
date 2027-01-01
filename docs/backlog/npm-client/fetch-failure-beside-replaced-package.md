@@ -10,9 +10,9 @@ code: [packages/npm-client/src/install-packages.ts, packages/npm-client/src/inst
 
 ## Question
 
-On A, C, L, R, S and Z npm fails and rifty fails with it, though in rifty's tree only optional packages
-need the archive that did not come. On A, L, R and Z those packages did not come either; on C and S one of
-them did. Keep failing as npm does, or forgive it, and on which forms? Three ways were prototyped
+On A, C, L, R, S, Z, AC and AE npm fails and rifty fails with it, though in rifty's tree only optional
+packages need the archive that did not come. On C and S one of them has all else it needs; on the others
+none has. Keep failing as npm does, or forgive it, and on which forms? Three ways were prototyped
 (§Prototypes); none is chosen.
 
 ## Context
@@ -21,11 +21,12 @@ Measured 2027-01-01 on main 93c2a836ff, Node v24.16.0, npm 11.21.3 (the npm of `
 `reference/fetch-failure-under-substitution-probe.mts` installs one set of manifests through rifty's
 `install()` with its `RegistryClient` and through npm (`--ignore-scripts --fetch-retries=0`) from one
 loopback registry that drops the connection on the listed tarballs. Output beside it, `.out`. With 404,
-500 or other bytes in place of the dropped connection every form ends the same (same output).
-lc = `lightningcss@1.32.0` (needs `detect-libc`), replaced in rifty by `lightningcss-wasm`; watcher =
+500 or other bytes in place of the dropped connection every form ends the same (same output). lc =
+`lightningcss@1.32.0` (needs `detect-libc`), replaced in rifty by `lightningcss-wasm`; watcher =
 `@parcel/watcher@2.5.6`, zwatch, needy need `detect-libc` too; plain needs nothing. se =
-`sass-embedded@1.100.0` (its manifest cut: no native packages), replaced by `sass`; needs-rxjs needs `rxjs`,
-as se does.
+`sass-embedded@1.100.0` (its manifest cut: no native packages, not all it needs), replaced by `sass`;
+needs-rxjs needs `rxjs`, as se does, and `rxjs` needs `tslib`; needs-tslib, zneeds-tslib need `tslib`,
+wrap needs zneeds-tslib.
 
 | form | failing tarballs | npm | rifty |
 |---|---|---|---|
@@ -55,21 +56,30 @@ as se does.
 | X se alone | sass | 0, se + what it needs | throws on sass |
 | Y se alone | chokidar (needed by sass) | 0, se + what it needs | throws on chokidar |
 | Z se + optional needs-rxjs | needs-rxjs, rxjs | 1 | throws on rxjs |
+| AA se alone | immutable (needed by se and by sass) | 1 | throws |
+| AB `esbuild@0.28.0` alone | esbuild-wasm | 0, esbuild | throws on esbuild-wasm |
+| AC se + optional needs-rxjs | needs-rxjs, tslib | 1 | throws on tslib |
+| AD se + optional needs-tslib | needs-tslib, tslib | 1 | 0, se + sass; warns of needs-tslib |
+| AE se + optional wrap | zneeds-tslib, tslib | 1 | throws on tslib |
 
-Where npm or rifty fails, it writes no `node_modules` and no lock; one that was there stays.
-A and N again with the registry whole: 0 for both.
+Where npm or rifty fails, it writes no `node_modules` and no lock; one that was there stays. A and N again
+with the registry whole: 0 for both.
 
-## A, L, R, Z: rifty fails where npm fails
+## A, L, R, Z, AC, AE: rifty fails where npm fails
 
 After the replacement `detect-libc` is needed by the optional watcher alone, as in G, yet A fails.
-ADR-0665 asks again who needs what "when an optional package fails". It does (B: `detect-libc` came and
-is not on disk), but after the loop over the downloads (`installPackages`: `leaveOutReplaced()`); a failed
+ADR-0665 asks again who needs what "when an optional package fails". It does (B: `detect-libc` came and is
+not on disk), but after the loop over the downloads (`installPackages`: `leaveOutReplaced()`); a failed
 download of a package Arborist marks required, by lc's edge, throws in the loop (`leaveOut`). Noted in
 ADR-0665 §Corrections. Where lc is optional itself (V, W) nothing throws: lc goes too, as in npm, though
 rifty's twin needs no `detect-libc`.
 
-Against the audit row (D04, 2026-12-29): its "only detect-libc fails → exit 0" is F (no watcher); with
-the watcher (C) both fail. Its npm behavior was derived from the manifest; run here, npm fails on A.
+The order of the packages decides on main already: on AD needs-tslib fails first and npm's `optionalSet`
+takes `tslib` along (its other dependent, `rxjs`, is left out by then); on AE `tslib` fails first and
+throws.
+
+Against the audit row (D04, 2026-12-29): its "only detect-libc fails → exit 0" is F (no watcher); with the
+watcher (C) both fail. Its npm behavior was derived from the manifest; run here, npm fails on A.
 
 ## Prototypes
 
@@ -80,33 +90,35 @@ with `NO_NPM=1`, `git checkout` the file. Forms not named end as on main. With e
 
 | way | added lines | then installs | price |
 |---|---|---|---|
-| narrow: ask again before the throw (`…-narrow.diff`) | 4 | A, Z | C and S still fail; so do L and R, by the order of the packages alone |
-| deferred: keep the failure, throw after the loop if the package is still needed (`…-deferred.diff`) | 6 (6 removed) | A, L, R, Z | C and S still fail: watcher (C) or zwatch (S) came and needs `detect-libc` |
-| second mark: optional in rifty's tree, worked out beside Arborist's (`…-second-mark.diff`) | 30 | A, L, R, Z, C, S | a second rule of what is optional; what else the dropped packages needed stays on disk, needed by nobody (Z: `tslib` of `rxjs`) |
+| narrow: ask again before the throw (`…-narrow.diff`) | 4 | A, Z, AC | C and S still fail; so do L, R and AE, by the order of the packages alone |
+| deferred: keep the failure, throw after the loop if the package is still needed (`…-deferred.diff`) | 6 (6 removed) | A, L, R, Z, AC, AE | C and S still fail: watcher (C) or zwatch (S) came and needs `detect-libc` |
+| second mark: optional in rifty's tree, worked out beside Arborist's (`…-second-mark.diff`) | 30 | A, L, R, Z, AC, AE, C, S | a second rule of what is optional; what else the dropped packages needed stays on disk, needed by nobody (Z: `tslib` of `rxjs`) |
 
-No way changes N, O, V, W, X or Y. Every form a way adds is one where npm fails.
+No way changes N, O, V, W, X, Y or AB. Every form a way adds is one where npm fails.
 
-## F, P, Q: rifty passes where npm fails
+## F, P, Q, AD: rifty passes where npm fails
 
-Declared. F (`detect-libc`): package-tooling.md row "Dependencies of a replaced package" ("what nothing
+F, P and Q are declared. F (`detect-libc`): package-tooling.md row "Dependencies of a replaced package" ("what nothing
 else needs is neither downloaded nor in `node_modules`") and ADR-0665 ("rifty for no archive"). P, Q
 (lightningcss's own archive): the same row ("fetched in place of the replaced package's") and compat
 lightningcss.md. rifty fetches none of them, so their failure does not reach it.
+AD is no rule: the order of the packages (above).
 
-## N, O, X, Y: rifty fails where npm passes — the archives of the twin
+## N, O, X, Y, AB: rifty fails where npm passes — the archives of the twin
 
 The mirror of P: rifty fetches `lightningcss-wasm`, which npm never asks for, and its failure fails the
-install; so do `sass` and what it needs (X, Y). The optional watcher plays no part (O). Where
-lc itself is optional (U) the install passes without it, with a warning.
+install; so do `esbuild-wasm` (AB), `sass` and what only it needs (X, Y; on `immutable`, which se needs
+too, npm fails as well: AA). The optional watcher plays no part (O). Where lc itself is optional (U) the
+install passes without it, with a warning.
 
-- Who: `npm install` with nothing cached, without a lock or over one npm wrote (probe, "O over the lock npm
-  wrote"), of anything that requires lightningcss (the project itself, Vite 8.4.1's `^1.33.0`, compat
-  lightningcss.md) or `sass-embedded`, with a registry that fails one such archive.
-- Loud: the install fails and writes nothing. What `install()` says does not name lightningcss: on 404
-  or 500 `Failed to fetch tarball …/lightningcss-wasm-1.32.0.tgz: 404`, on a dropped connection only
-  `fetch failed` (Node's words), no package at all, in A too. Only other bytes give "(substitute of
-  lightningcss@1.32.0 …)"; for a failed download `twinDownloadError` adds that when a lock already has
-  the twin. The terminal prints `npm: install failed: <those words>`, for other bytes a line of its own
-  without lightningcss (`reportInstallError`, `packages/workbench/src/glue/npm-install-report.ts`; read,
-  not run).
+- Who: `npm install` with nothing cached, without a lock or over one npm wrote (probe, "O over the lock
+  npm wrote"), of anything that requires lightningcss (the project itself, Vite 8.4.1's `^1.33.0`, compat
+  lightningcss.md), `esbuild` or `sass-embedded`, with a registry that fails one such archive.
+- Loud: the install fails and writes nothing. What `install()` says does not name the replaced package: on
+  404 or 500 `Failed to fetch tarball …/lightningcss-wasm-1.32.0.tgz: 404`, on a dropped connection only
+  `fetch failed` (Node's words), no package at all, in A too. Only other bytes of the twin itself (not of
+  `chokidar`, Y) give "(substitute of lightningcss@1.32.0 …)"; for a failed download of the twin
+  `twinDownloadError` adds that when a lock already has it. The terminal prints `npm: install failed:
+  <those words>`, for other bytes a line of its own without the replaced package (`reportInstallError`,
+  `packages/workbench/src/glue/npm-install-report.ts`; read, not run).
 - Again with the registry whole: passes (N, second run).

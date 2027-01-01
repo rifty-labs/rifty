@@ -119,6 +119,30 @@ node v24.16.0, npm 11.21.3
           npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/rxjs-7.8.2.tgz failed, reason: socket hang up
   rifty: exit throw | node_modules: - | lock: -
           fetch failed
+## AA sass-embedded; immutable (needed by it and by sass) fails
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/immutable-5.1.9.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## AB esbuild; esbuild-wasm fails
+  npm : exit 0 | node_modules: esbuild | lock: esbuild
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## AC sass-embedded + opt needs-rxjs; needs-rxjs+tslib (needed by rxjs) fail
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/tslib-2.8.1.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## AD sass-embedded + opt needs-tslib; needs-tslib+tslib (needed by rxjs) fail
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/tslib-2.8.1.tgz failed, reason: socket hang up
+  rifty: exit 0 | node_modules: sass-embedded, sass | lock: @bufbuild/protobuf, chokidar, immutable, needs-tslib, readdirp, rxjs, sass, sass-embedded, source-map-js, tslib
+          optional dependency needs-tslib@1.0.0 of app could not be installed: fetch failed
+## AE sass-embedded + opt wrap (needs zneeds-tslib); zneeds-tslib+tslib fail
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/tslib-2.8.1.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
 ## O over the lock npm wrote for it, nothing cached
   npm : exit 0 | node_modules: lightningcss, detect-libc | lock: detect-libc, lightningcss
   rifty: exit throw | node_modules: - | lock: detect-libc, lightningcss
@@ -148,6 +172,11 @@ node v24.16.0, npm 11.21.3
   X 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/sass-1.100.0.tgz: 404
   Y 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/chokidar-5.0.0.tgz: 404
   Z 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/rxjs-7.8.2.tgz: 404
+  AA 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/immutable-5.1.9.tgz: 404
+  AB 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/esbuild-wasm-0.28.0.tgz: 404
+  AC 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/tslib-2.8.1.tgz: 404
+  AD 1 / 0
+  AE 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/tslib-2.8.1.tgz: 404
 ## 500 instead of a dropped connection: exit of npm / rifty
   A 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 500
   B 0 / 0
@@ -173,6 +202,11 @@ node v24.16.0, npm 11.21.3
   X 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/sass-1.100.0.tgz: 500
   Y 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/chokidar-5.0.0.tgz: 500
   Z 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/rxjs-7.8.2.tgz: 500
+  AA 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/immutable-5.1.9.tgz: 500
+  AB 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/esbuild-wasm-0.28.0.tgz: 500
+  AC 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/tslib-2.8.1.tgz: 500
+  AD 1 / 0
+  AE 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/tslib-2.8.1.tgz: 500
 ## other bytes instead of a dropped connection: exit of npm / rifty
   A 1 / throw: Integrity mismatch for detect-libc@2.1.2: expected sha512-Ev/x3w9es7tfz3QOHh4gTCRs/hPSnrjS5nXqvGWTlZplnJ6tVQg0NdwV5K1U5rsnCoMzhKOBsr1N1V/KERPfPA==, got sha512-Y
   B 0 / 0
@@ -198,3 +232,8 @@ node v24.16.0, npm 11.21.3
   X 0 / throw: Integrity mismatch for sass@1.100.0 (substitute of sass-embedded@1.100.0, shadow recipe rifty.shadow-substitution.sass-embedded.v2): expected sha512-B5j0rYMlinh
   Y 0 / throw: Integrity mismatch for chokidar@5.0.0: expected sha512-TQMmc3w+5AxjpL8iIiwebF73dRDF4fBIieAqGn9RGCWaEVwQ6Fb2cGe31Yns0RRIzii5goJ1Y7xbMwo1TxMplw==, got sha512-YQlU
   Z 1 / throw: Integrity mismatch for rxjs@7.8.2: expected sha512-3adsEGbiYb6zN/vJgBGOnmEPG8Keu3ncmretDb+frN9b4b+bsNmByyF9I5JmRdLSAcEVjAy6dg2y1QHG0+VOIQ==, got sha512-YQlUpVed
+  AA 1 / throw: Integrity mismatch for immutable@5.1.9: expected sha512-m8nVez3rwrgmWxtLMt1ZYXB2Lv7OKYn/disyxAlSDYAlKSlFoPPfIAmAM/M5xqL4m4C/wAPw7S2/CNaUii1Hxg==, got sha512-YQl
+  AB 0 / throw: Integrity mismatch for esbuild-wasm@0.28.0 (substitute of esbuild@0.28.0, shadow recipe rifty.shadow-substitution.esbuild.v2): expected sha512-5TRVKExcEmeMkccIZ
+  AC 1 / throw: Integrity mismatch for tslib@2.8.1: expected sha512-o74idRwnG6ZUFwQkhRK5P2WhahBPJrR7X3mvG8JC0PdIrPDSum4o1tkSNajBT8iqiJqxiNn6/3pSXw/n4k+8yA==, got sha512-YQlUpVe
+  AD 1 / 0
+  AE 1 / throw: Integrity mismatch for tslib@2.8.1: expected sha512-o74idRwnG6ZUFwQkhRK5P2WhahBPJrR7X3mvG8JC0PdIrPDSum4o1tkSNajBT8iqiJqxiNn6/3pSXw/n4k+8yA==, got sha512-YQlUpVe
