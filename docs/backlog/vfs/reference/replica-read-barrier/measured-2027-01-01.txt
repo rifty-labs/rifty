@@ -49,37 +49,41 @@ N=512 batched: held 78.8 MB; issued in 97 ms; answered in 144 ms; found 512; pro
 ## a-memo-reads
 N=512 batched: held 3.2 MB; issued in 16 ms; answered in 63 ms; found 512; promises while issuing 7676
 
-# built-ins-reads.mjs replica 200 (BASE = main, TREE = main + the diff)
-## main-vs-main: READS=1
-replica: 200 of 200 programs say the same on both; <main 93c2a836ff> -> <main 93c2a836ff>
+# built-ins-reads.mjs replica 200 (BASE = main, TREE = main + the diff; #n: the n-th of the program's read, flush and fence calls)
+## main-vs-main: DIFF=1 READS=1
+replica: 200 of 200 programs say the same on both; <main> -> <main>
+## main-vs-main: DIFF=1 READS=1 HEALTHY=1
+replica: 200 of 200 programs say the same on both; <main> -> <main>
+## main-vs-main: DIFF=1 READS=
+replica: 200 of 200 programs say the same on both; <main> -> <main>
 ## a-memo-reads: DIFF=1 READS=1
-replica: 200 of 200 programs say the same on both; <main 93c2a836ff> -> <main + a-memo-reads>
+replica: 200 of 200 programs say the same on both; <main> -> <main + a-memo-reads>
   in  Array.prototype.Symbol(Symbol.iterator): 25448 -> 25332
   in  Promise.allSettled: 1374 -> 1258
   in  Promise.prototype.then: 11049 -> 10107
   in  Promise.resolve: 11982 -> 11156
 ## a-memo-reads: DIFF=1 READS=1 HEALTHY=1
-replica: 200 of 200 programs say the same on both; <main 93c2a836ff> -> <main + a-memo-reads>
+replica: 200 of 200 programs say the same on both; <main> -> <main + a-memo-reads>
   in  Array.prototype.Symbol(Symbol.iterator): 24015 -> 23900
   in  Promise.allSettled: 1372 -> 1257
   in  Promise.prototype.then: 10794 -> 9870
   in  Promise.resolve: 11773 -> 10964
 ## a-memo-reads: DIFF=1 READS=
-replica: 200 of 200 programs say the same on both; <main 93c2a836ff> -> <main + a-memo-reads>
+replica: 200 of 200 programs say the same on both; <main> -> <main + a-memo-reads>
 ## b-memo-shared: DIFF=1 READS=1
 seed 83 first diff at line 21:
-  base: write /d/e ! ENOENT | rename /g /g/h ! ENOENT | fence   | flush 0  | mkdir /d/x ! ENOENT | write /d/y ! ENOENT
-  tree: write /d/e ! ENOENT | rename /g /g/h ! ENOENT | flush 0  | fence   | mkdir /d/x ! ENOENT | write /d/y ! ENOENT
+  base: write /d/e ! ENOENT | rename /g /g/h ! ENOENT | fence #6   | flush #5 0  | mkdir /d/x ! ENOENT | write /d/y ! ENOENT
+  tree: write /d/e ! ENOENT | rename /g /g/h ! ENOENT | flush #5 0  | fence #6   | mkdir /d/x ! ENOENT | write /d/y ! ENOENT
 seed 141 first diff at line 8:
-  base: write /d/e/z ! ENOENT | rm /d/y ! ENOTDIR | fence   | flush 0  | mkdir /d/x ! ENOTDIR | rename /a /d/e/z ! ENOTDIR
-  tree: write /d/e/z ! ENOENT | rm /d/y ! ENOTDIR | flush 0  | fence   | mkdir /d/x ! ENOTDIR | rename /a /d/e/z ! ENOTDIR
+  base: write /d/e/z ! ENOENT | rm /d/y ! ENOTDIR | fence #4   | flush #3 0  | mkdir /d/x ! ENOTDIR | rename /a /d/e/z ! ENOTDIR
+  tree: write /d/e/z ! ENOENT | rm /d/y ! ENOTDIR | flush #3 0  | fence #4   | mkdir /d/x ! ENOTDIR | rename /a /d/e/z ! ENOTDIR
 seed 148 first diff at line 25:
-  base: flush 0  | rm /d/x ! ENOENT | fence   | flush 0  | rename /d/e/z /a ! ENOENT | rename /d /b ! ENOENT
-  tree: flush 0  | rm /d/x ! ENOENT | flush 0  | fence   | rename /d/e/z /a ! ENOENT | rename /d /b ! ENOENT
+  base: flush #6 0  | rm /d/x ! ENOENT | fence #8   | flush #7 0  | rename /d/e/z /a ! ENOENT | rename /d /b ! ENOENT
+  tree: flush #6 0  | rm /d/x ! ENOENT | flush #7 0  | fence #8   | rename /d/e/z /a ! ENOENT | rename /d /b ! ENOENT
 seed 163 first diff at line 15:
-  base: write /d/e ! ENOENT | chmod /g/h ! ENOENT | fence   | flush 0  | flush 0  | write /d/e ! ENOENT
-  tree: write /d/e ! ENOENT | chmod /g/h ! ENOENT | flush 0  | flush 0  | fence   | write /d/e ! ENOENT
-replica: 196 of 200 programs say the same on both; <main 93c2a836ff> -> <main + b-memo-shared>
+  base: write /d/e ! ENOENT | chmod /g/h ! ENOENT | fence #4   | flush #2 0  | flush #3 0  | write /d/e ! ENOENT
+  tree: write /d/e ! ENOENT | chmod /g/h ! ENOENT | flush #2 0  | flush #3 0  | fence #4   | write /d/e ! ENOENT
+replica: 196 of 200 programs say the same on both; <main> -> <main + b-memo-shared>
   in  Array.prototype.Symbol(Symbol.iterator): 25448 -> 24959
   in  Array.prototype.push: 10642 -> 9053
   in  Map.prototype.values: 2316 -> 3201
@@ -88,18 +92,18 @@ replica: 196 of 200 programs say the same on both; <main 93c2a836ff> -> <main + 
   in  Promise.resolve: 11982 -> 10393
 ## b-memo-shared: DIFF=1 READS=1 HEALTHY=1
 seed 83 first diff at line 21:
-  base: write /d/e ! ENOENT | rename /g /g/h ! ENOENT | fence   | flush 0  | mkdir /d/x ! ENOENT | write /d/y ! ENOENT
-  tree: write /d/e ! ENOENT | rename /g /g/h ! ENOENT | flush 0  | fence   | mkdir /d/x ! ENOENT | write /d/y ! ENOENT
+  base: write /d/e ! ENOENT | rename /g /g/h ! ENOENT | fence #6   | flush #5 0  | mkdir /d/x ! ENOENT | write /d/y ! ENOENT
+  tree: write /d/e ! ENOENT | rename /g /g/h ! ENOENT | flush #5 0  | fence #6   | mkdir /d/x ! ENOENT | write /d/y ! ENOENT
 seed 141 first diff at line 8:
-  base: write /d/e/z ! ENOENT | rm /d/y ! ENOTDIR | fence   | flush 0  | mkdir /d/x ! ENOTDIR | rename /a /d/e/z ! ENOTDIR
-  tree: write /d/e/z ! ENOENT | rm /d/y ! ENOTDIR | flush 0  | fence   | mkdir /d/x ! ENOTDIR | rename /a /d/e/z ! ENOTDIR
+  base: write /d/e/z ! ENOENT | rm /d/y ! ENOTDIR | fence #4   | flush #3 0  | mkdir /d/x ! ENOTDIR | rename /a /d/e/z ! ENOTDIR
+  tree: write /d/e/z ! ENOENT | rm /d/y ! ENOTDIR | flush #3 0  | fence #4   | mkdir /d/x ! ENOTDIR | rename /a /d/e/z ! ENOTDIR
 seed 148 first diff at line 25:
-  base: flush 0  | rm /d/x ! ENOENT | fence   | flush 0  | rename /d/e/z /a ! ENOENT | rename /d /b ! ENOENT
-  tree: flush 0  | rm /d/x ! ENOENT | flush 0  | fence   | rename /d/e/z /a ! ENOENT | rename /d /b ! ENOENT
+  base: flush #6 0  | rm /d/x ! ENOENT | fence #8   | flush #7 0  | rename /d/e/z /a ! ENOENT | rename /d /b ! ENOENT
+  tree: flush #6 0  | rm /d/x ! ENOENT | flush #7 0  | fence #8   | rename /d/e/z /a ! ENOENT | rename /d /b ! ENOENT
 seed 163 first diff at line 15:
-  base: write /d/e ! ENOENT | chmod /g/h ! ENOENT | fence   | flush 0  | flush 0  | write /d/e ! ENOENT
-  tree: write /d/e ! ENOENT | chmod /g/h ! ENOENT | flush 0  | flush 0  | fence   | write /d/e ! ENOENT
-replica: 196 of 200 programs say the same on both; <main 93c2a836ff> -> <main + b-memo-shared>
+  base: write /d/e ! ENOENT | chmod /g/h ! ENOENT | fence #4   | flush #2 0  | flush #3 0  | write /d/e ! ENOENT
+  tree: write /d/e ! ENOENT | chmod /g/h ! ENOENT | flush #2 0  | flush #3 0  | fence #4   | write /d/e ! ENOENT
+replica: 196 of 200 programs say the same on both; <main> -> <main + b-memo-shared>
   in  Array.prototype.Symbol(Symbol.iterator): 24015 -> 23525
   in  Array.prototype.push: 10313 -> 8741
   in  Map.prototype.values: 2310 -> 3192
@@ -108,15 +112,15 @@ replica: 196 of 200 programs say the same on both; <main 93c2a836ff> -> <main + 
   in  Promise.resolve: 11773 -> 10201
 ## b-memo-shared: DIFF=1 READS=
 seed 141 first diff at line 8:
-  base: write /d/e/z ! ENOENT | rm /d/y ! ENOTDIR | fence   | flush 0  | mkdir /d/x ! ENOTDIR | rename /a /d/e/z ! ENOTDIR
-  tree: write /d/e/z ! ENOENT | rm /d/y ! ENOTDIR | flush 0  | fence   | mkdir /d/x ! ENOTDIR | rename /a /d/e/z ! ENOTDIR
+  base: write /d/e/z ! ENOENT | rm /d/y ! ENOTDIR | fence #4   | flush #3 0  | mkdir /d/x ! ENOTDIR | rename /a /d/e/z ! ENOTDIR
+  tree: write /d/e/z ! ENOENT | rm /d/y ! ENOTDIR | flush #3 0  | fence #4   | mkdir /d/x ! ENOTDIR | rename /a /d/e/z ! ENOTDIR
 seed 148 first diff at line 25:
-  base: flush 0  | rm /d/x ! ENOENT | fence   | flush 0  | rename /d/e/z /a ! ENOENT | rename /d /b ! ENOENT
-  tree: flush 0  | rm /d/x ! ENOENT | flush 0  | fence   | rename /d/e/z /a ! ENOENT | rename /d /b ! ENOENT
+  base: flush #6 0  | rm /d/x ! ENOENT | fence #8   | flush #7 0  | rename /d/e/z /a ! ENOENT | rename /d /b ! ENOENT
+  tree: flush #6 0  | rm /d/x ! ENOENT | flush #7 0  | fence #8   | rename /d/e/z /a ! ENOENT | rename /d /b ! ENOENT
 seed 163 first diff at line 15:
-  base: write /d/e ! ENOENT | chmod /g/h ! ENOENT | fence   | flush 0  | flush 0  | write /d/e ! ENOENT
-  tree: write /d/e ! ENOENT | chmod /g/h ! ENOENT | flush 0  | flush 0  | fence   | write /d/e ! ENOENT
-replica: 197 of 200 programs say the same on both; <main 93c2a836ff> -> <main + b-memo-shared>
+  base: write /d/e ! ENOENT | chmod /g/h ! ENOENT | fence #4   | flush #2 0  | flush #3 0  | write /d/e ! ENOENT
+  tree: write /d/e ! ENOENT | chmod /g/h ! ENOENT | flush #2 0  | flush #3 0  | fence #4   | write /d/e ! ENOENT
+replica: 197 of 200 programs say the same on both; <main> -> <main + b-memo-shared>
   in  Array.prototype.Symbol(Symbol.iterator): 26814 -> 26459
   in  Array.prototype.push: 9364 -> 8847
   in  Map.prototype.values: 2138 -> 2949
@@ -125,18 +129,18 @@ replica: 197 of 200 programs say the same on both; <main 93c2a836ff> -> <main + 
   in  Promise.resolve: 10567 -> 10050
 ## c-chained: DIFF=1 READS=1
 seed 51 first diff at line 11:
-  base: read /d   | read /g/h   | read /d/e/z   | read /d/e/z   | flush 4 write/d,write/a,mkdir/b,rm/g | flush 4 write/d,write/a,mkdir/b,rm/g
-  tree: read /d   | read /g/h   | flush 4 write/d,write/a,mkdir/b,rm/g | flush 4 write/d,write/a,mkdir/b,rm/g | read /d/e/z   | read /d/e/z  
+  base: read /d #5   | read /g/h #6   | read /d/e/z #7   | read /d/e/z #8   | flush #2 4 write/d,write/a,mkdir/b,rm/g | flush #3 4 write/d,write/a,mkdir/b,rm/g
+  tree: read /d #5   | read /g/h #6   | flush #2 4 write/d,write/a,mkdir/b,rm/g | flush #3 4 write/d,write/a,mkdir/b,rm/g | read /d/e/z #7   | read /d/e/z #8
 seed 146 first diff at line 24:
-  base: rename /d/y /g/h ! ENOENT | read /d/e/z   | read /d   | read /d/e   | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x
-  tree: rename /d/y /g/h ! ENOENT | read /d/e/z   | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | read /d  
+  base: rename /d/y /g/h ! ENOENT | read /d/e/z #3   | read /d #5   | read /d/e #6   | flush #2 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | flush #4 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x
+  tree: rename /d/y /g/h ! ENOENT | read /d/e/z #3   | flush #2 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | flush #4 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | flush #7 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | read /d #5
 seed 153 first diff at line 32:
-  base: write /d/y ! ENOTDIR | read /b   | read /d/x   | read /d/e   | read /b   | read /d/e/z  
-  tree: write /d/y ! ENOTDIR | read /b   | flush 4 write/g,write/b,write/d,mkdir/a | read /d/x   | read /d/e   | read /b  
+  base: write /d/y ! ENOTDIR | read /b #3   | read /d/x #8   | read /d/e #9   | read /b #10   | read /d/e/z #11
+  tree: write /d/y ! ENOTDIR | read /b #3   | flush #7 4 write/g,write/b,write/d,mkdir/a | read /d/x #8   | read /d/e #9   | read /b #10
 seed 166 first diff at line 30:
-  base: read /g   | read /g/h   | read /d/e/z   | flush 0  | flush 0  | flush 0 
-  tree: read /g   | read /g/h   | flush 0  | flush 0  | read /d/e/z   | flush 0 
-replica: 196 of 200 programs say the same on both; <main 93c2a836ff> -> <main + c-chained>
+  base: read /g #11   | read /g/h #12   | read /d/e/z #13   | flush #7 0  | flush #8 0  | flush #14 0
+  tree: read /g #11   | read /g/h #12   | flush #7 0  | flush #8 0  | read /d/e/z #13   | flush #14 0
+replica: 196 of 200 programs say the same on both; <main> -> <main + c-chained>
   in  Array.prototype.Symbol(Symbol.iterator): 25448 -> 25332
   in  Array.prototype.push: 10642 -> 9775
   in  Promise.allSettled: 1374 -> 1258
@@ -145,18 +149,18 @@ replica: 196 of 200 programs say the same on both; <main 93c2a836ff> -> <main + 
   out Promise.resolve: 1861 -> 2061
 ## c-chained: DIFF=1 READS=1 HEALTHY=1
 seed 51 first diff at line 11:
-  base: read /d   | read /g/h   | read /d/e/z   | read /d/e/z   | flush 4 write/d,write/a,mkdir/b,rm/g | flush 4 write/d,write/a,mkdir/b,rm/g
-  tree: read /d   | read /g/h   | flush 4 write/d,write/a,mkdir/b,rm/g | flush 4 write/d,write/a,mkdir/b,rm/g | read /d/e/z   | read /d/e/z  
+  base: read /d #5   | read /g/h #6   | read /d/e/z #7   | read /d/e/z #8   | flush #2 4 write/d,write/a,mkdir/b,rm/g | flush #3 4 write/d,write/a,mkdir/b,rm/g
+  tree: read /d #5   | read /g/h #6   | flush #2 4 write/d,write/a,mkdir/b,rm/g | flush #3 4 write/d,write/a,mkdir/b,rm/g | read /d/e/z #7   | read /d/e/z #8
 seed 146 first diff at line 24:
-  base: rename /d/y /g/h ! ENOENT | read /d/e/z   | read /d   | read /d/e   | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x
-  tree: rename /d/y /g/h ! ENOENT | read /d/e/z   | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | flush 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | read /d  
+  base: rename /d/y /g/h ! ENOENT | read /d/e/z #3   | read /d #5   | read /d/e #6   | flush #2 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | flush #4 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x
+  tree: rename /d/y /g/h ! ENOENT | read /d/e/z #3   | flush #2 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | flush #4 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | flush #7 5 write/a,mkdir/d,rm/b,write/g,mkdir/d/x | read /d #5
 seed 153 first diff at line 32:
-  base: write /d/y ! ENOTDIR | read /b   | read /d/x   | read /d/e   | read /b   | read /d/e/z  
-  tree: write /d/y ! ENOTDIR | read /b   | flush 4 write/g,write/b,write/d,mkdir/a | read /d/x   | read /d/e   | read /b  
+  base: write /d/y ! ENOTDIR | read /b #3   | read /d/x #8   | read /d/e #9   | read /b #10   | read /d/e/z #11
+  tree: write /d/y ! ENOTDIR | read /b #3   | flush #7 4 write/g,write/b,write/d,mkdir/a | read /d/x #8   | read /d/e #9   | read /b #10
 seed 166 first diff at line 30:
-  base: read /g   | read /g/h   | read /d/e/z   | flush 0  | flush 0  | flush 0 
-  tree: read /g   | read /g/h   | flush 0  | flush 0  | read /d/e/z   | flush 0 
-replica: 196 of 200 programs say the same on both; <main 93c2a836ff> -> <main + c-chained>
+  base: read /g #11   | read /g/h #12   | read /d/e/z #13   | flush #7 0  | flush #8 0  | flush #14 0
+  tree: read /g #11   | read /g/h #12   | flush #7 0  | flush #8 0  | read /d/e/z #13   | flush #14 0
+replica: 196 of 200 programs say the same on both; <main> -> <main + c-chained>
   in  Array.prototype.Symbol(Symbol.iterator): 24015 -> 23900
   in  Array.prototype.push: 10313 -> 9463
   in  Promise.allSettled: 1372 -> 1257
@@ -164,18 +168,21 @@ replica: 196 of 200 programs say the same on both; <main 93c2a836ff> -> <main + 
   in  Promise.resolve: 11773 -> 11019
   out Promise.resolve: 1851 -> 2051
 ## c-chained: DIFF=1 READS=
-replica: 200 of 200 programs say the same on both; <main 93c2a836ff> -> <main + c-chained>
+replica: 200 of 200 programs say the same on both; <main> -> <main + c-chained>
   out Promise.resolve: 1803 -> 2003
 
 # reach-git.mts 256; reach-guest-stream.mts 256 (main)
-N=256 pending, git status: exit 0, 256 lines, replica reads 1, of them behind a barrier 0
-256 guest streams ended; calls of the replica's async surface: {}
+N=256 pending, git status --porcelain: exit 0, 256 lines, replica reads 1, of them behind a barrier 0, at once 0
+N=256 pending, git apply p.patch: exit 0, 0 lines, replica reads 514, of them behind a barrier 1, at once 1
+guest require: 256 streams ended; calls of the replica's async surface: {}, behind a barrier 0
+guest ESM import: 256 streams ended; calls of the replica's async surface: {}, behind a barrier 0
+@riftydev/runtime-js/builtins/fs: 256 streams ended; calls of the replica's async surface: {"openReadable":256,"readFile":256}, behind a barrier 256
 
-# browser.probe.ts, main: E03_N=2048,4096,6000 then E03_N=8000,12000 (one run each)
-E03 N=2048 2.0 s {"verdict":"ok","n":2048,"submitMs":325,"totalMs":1911,"found":2048}
-E03 N=4096 9.9 s {"verdict":"ok","n":4096,"submitMs":1590,"totalMs":9778,"found":4096}
-E03 N=6000 19.9 s {"verdict":"ok","n":6000,"submitMs":4717,"totalMs":19810,"found":6000}
-E03 N=8000 299.9 s {"verdict":"evaluate threw","message":"page.evaluate: Test timeout of 300000ms exceeded."} PAGE CRASHED
+# browser.probe.ts, main cc1d7341bc (packages/vfs the same tree as 93c2a836ff): E03_N=2048,4096,6000,8000,12000, one run
+E03 N=2048 2.3 s {"verdict":"ok","n":2048,"submitMs":461,"totalMs":2237,"found":2048,"progress":["submitted 2048 in 461 ms"]}
+E03 N=4096 7.7 s {"verdict":"ok","n":4096,"submitMs":1342,"totalMs":7598,"found":4096,"progress":["submitted 4096 in 1342 ms"]}
+E03 N=6000 13.8 s {"verdict":"ok","n":6000,"submitMs":2408,"totalMs":13731,"found":6000,"progress":["submitted 6000 in 2408 ms"]}
+E03 N=8000 300.1 s {"verdict":"evaluate threw","message":"page.evaluate: Test timeout of 300000ms exceeded."} PAGE CRASHED
 E03 N=12000 300.0 s {"verdict":"evaluate threw","message":"page.evaluate: Test timeout of 300000ms exceeded."} PAGE CRASHED
 # browser.probe.ts, main + a-memo-reads.diff: E03_N=6000,8000,12000
 E03 N=6000 1.4 s {"verdict":"ok","n":6000,"submitMs":194,"totalMs":1355,"found":6000,"progress":["submitted 6000 in 194 ms"]} 

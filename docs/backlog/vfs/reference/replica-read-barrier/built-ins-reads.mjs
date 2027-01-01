@@ -1,6 +1,6 @@
 // `../opfs-stack-end/built-ins.mjs` with replica reads added: READS=1 puts 1-4 reads (`OpfsFsSync.readBarrier`, the
 // barrier `ReplicaVfs` awaits before its store call) among the random steps; each is logged when it answers, so the log
-// shows its order against `flush`, `fence` and the writes. Without READS the programs are that stand's. DIFF=1 prints the
+// shows its order against `flush`, `fence` and the writes (#n: the n-th of these calls in the program). Without READS the programs are that stand's. DIFF=1 prints the
 // first differing lines of each program that differs.
 // BASE=<checkout of main> TREE=<another> node --no-warnings --experimental-transform-types built-ins-reads.mjs replica <programs>
 import { TREE, gate, load, perFile, replica, turns } from '../opfs-stack-end/lib.mjs';
@@ -75,7 +75,11 @@ async function program(store, seed) {
   const subject =
     layout === 'files' ? perFile(store, io, timers) : await replica(store, io, timers);
   const { fs } = subject;
-  const say = (name, call) => {
+  let calls = 0;
+  const say = (step, call) => {
+    const numbered = /^(read|flush|fence)/.test(step);
+    if (numbered) calls += 1;
+    const name = numbered ? `${step} #${calls}` : step;
     let given;
     inside = true;
     try {
