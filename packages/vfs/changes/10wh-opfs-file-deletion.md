@@ -1,0 +1,1 @@
+- OPFS replicas skip full tree scans for individual file and symlink deletions during flush and reload.
