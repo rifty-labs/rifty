@@ -248,7 +248,8 @@ export class NodeProcessExit {
 
   /** A direct eval's: reported here, to fd 2 as Node's, past a corked stream. */
   completeFatal(cause: unknown): never {
-    this.#print(cause);
+    // Not `#print`: an `exit()` whose `-p` print threw has its terminal already.
+    this.#host.writeStderr(this.#report(cause));
     this.#exiting = true;
     const code = this.fatalStatus ?? 1;
     return this.#terminate(toUint8ExitCode(code), { cause }, true, false);
