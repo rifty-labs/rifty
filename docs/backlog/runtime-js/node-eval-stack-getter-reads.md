@@ -27,7 +27,7 @@ listeners (its `[eval]` decoration), rifty after. Isolate `runCode`, Node v24.16
 
 | program | Node | rifty |
 |---|---|---|
-| an `'exit'` listener sets `e.message = 'updated'`, then `throw e` | `Error: initial` | `Error: updated`, no header |
+| an `'exit'` listener sets `e.message = 'updated'`, then `throw e` | `Error: initial` | `Error: updated`; no header (`isolate-fatal-report-header`) |
 | own `stack` getter setting `exitCode = 42`; an `uncaughtException` listener handles | getter runs, 42 | getter does not run, 0 |
 | a listener prefixes `message`, prints `err.stack`'s first line, `exit(3)`; top-level or in-function throw | `[eval]:2` | `Error: my-cli failed: initial` |
 
