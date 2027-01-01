@@ -9,6 +9,9 @@ const fs = require('node:fs');
 const body = "console.log('ran', typeof require, require('node:path').basename(process.argv[1]), process.argv.slice(2).join(','));\n";
 const sb = '#!/usr/bin/env node\n';
 const stack = "\n  const e = new Error('boom');\n  console.log(e.stack.split('\\n')[1].trim().replace(/\\(.*\\//, '('));\n";
+const both = "console.log('pre'); console.error('Error pre');\n";
+const exit = both + 'process.exit(0);\n';
+const thrown = both + 'null.f;\n';
 const files = {
   'sb.js': sb + body,
   'sb-noext': sb + body,
@@ -19,6 +22,11 @@ const files = {
   'line2-sb.js': '\n' + sb + body,
   'sb-stack.js': sb + stack,
   'cm-stack.js': '//' + sb.slice(2) + stack,
+  'sb-exit.js': sb + exit,
+  'cm-exit.js': '//' + sb.slice(2) + exit,
+  'sb-throw.js': sb + thrown,
+  'cm-throw.js': '//' + sb.slice(2) + thrown,
+  'sb-exit-timer.js': sb + 'setTimeout(() => process.exit(3), 1);\n' + both,
   // Not a link: this Worker's OPFS store has none (opfs.files.symlink).
   'node_modules/.bin/tool': sb + body,
 };

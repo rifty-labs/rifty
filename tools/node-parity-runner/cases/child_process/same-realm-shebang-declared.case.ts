@@ -19,6 +19,8 @@ const PROGRAMS: Record<string, string> = {
   'export.mjs': 'export const a = 1;\nconsole.log(a);\n',
   'meta.mjs': 'console.log(typeof import.meta.url);\n',
   'await.mjs': `await null;\nconsole.log('awaited');\n`,
+  'require.js': `try {\n  console.log(require('./lib.js'));\n} catch (e) {\n  console.log(String(e));\n}\n`,
+  'data.json': '[1]\n',
 };
 const twins = (line: string) =>
   Object.entries(PROGRAMS).flatMap(([name, body]) => {
@@ -39,12 +41,19 @@ const MODULE_FAULTS: Record<string, string> = {
 // Declared, Node's side: the same-realm child compiles its file as a function body in a function
 // (backlog runtime-js/same-realm-child-entry-wrapper): 4 lines down, frame `anonymous`, no report
 // head (`file:line`, source, caret), no module scope; an ES module is that body too (backlog
-// runtime-js/same-realm-child-es-module-entry).
+// runtime-js/same-realm-child-es-module-entry), a JSON entry too; `require` of a file is a loud
+// refusal (backlog runtime-js/same-realm-child-process-object-shape).
 const declared = (line: string): string => {
-  const [, name, program] = /^(\S*?(?:sb|cm)-([a-z-]+)\.m?js) -> /.exec(line) ?? [];
+  const [, name, program] = /^(\S*?(?:sb|cm)-([a-z-]+)\.(?:m?js|json)) -> /.exec(line) ?? [];
   if (name === undefined) return line;
   const fault = MODULE_FAULTS[program as string];
   if (fault !== undefined) return `${name} -> 1 "" ["SyntaxError: ${fault}"] -`;
+  if (program === 'data') return `${name} -> 0 "" [] -`;
+  if (program === 'require')
+    return line.replace(
+      '"lib\\n"',
+      '"NotImplementedError: Not implemented: child_process.same-realm.require (same-realm child cannot require non-builtin ./lib.js)\\n"',
+    );
   if (program === 'globals')
     return line.replace('object object string string object', Array(5).fill('undefined').join(' '));
   if (program === 'script')
@@ -69,6 +78,7 @@ const c: ParityCase = {
     files: {
       ...Object.fromEntries(Object.entries(FILES).map(([name, text]) => [`project/${name}`, text])),
       'project/type-module/package.json': '{"type":"module"}\n',
+      'project/lib.js': `module.exports = 'lib';\n`,
     },
   },
   code: `

@@ -10,14 +10,16 @@ const repoRoot = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/u
 
 // Declared (Node's side): a same-realm child's stack reads 4 lines down, frame `anonymous`
 // (`backlog/runtime-js/same-realm-child-entry-wrapper`), the `#!` and `//` files alike; here a
-// file it cannot compile ends with nothing on stderr (`backlog/runtime-js/same-realm-child-fatal-report-browser`).
+// file it cannot compile ends with nothing on stderr, and a program that ends in its first turn (`exit()`, a
+// throw) loses both outputs (`backlog/runtime-js/same-realm-child-fatal-report-browser`).
 const declared = (stdout: string): string =>
   stdout
     .replace(
       /Object\.<anonymous> \((\w+-stack\.js):(\d+)/g,
       (_, file, row) => `anonymous (${file}:${Number(row) + 4}`,
     )
-    .replace(/(-sb\.js -> 1 "") SyntaxError: .*/g, '$1');
+    .replace(/(-sb\.js -> 1 "") SyntaxError: .*/g, '$1')
+    .replace(/(-(?:exit|throw)\.js -> \d) "pre\\n" Error pre/g, '$1 ""');
 
 // A `node` child in the realm of its parent, in the Worker of a `createSandbox` without a toolchain:
 // it runs a `#!` file as Node does (B09). Parity `child_process/same-realm-shebang`.
@@ -37,6 +39,7 @@ test('a same-realm child runs a #! file as Node does', async ({ page }) => {
   expect(node).toContain(
     'execFile node sb-stack.js -> 0 "at Object.<anonymous> (sb-stack.js:3:13)\\n"\n',
   );
+  expect(node).toContain('execFile node sb-exit.js -> 0 "pre\\n" Error pre\n');
 
   await page.goto('/unit-harness.html');
   const rifty = await page.evaluate(
