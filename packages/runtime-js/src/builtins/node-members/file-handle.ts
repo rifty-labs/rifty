@@ -700,10 +700,10 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
     }
     for await (const item of data as AsyncIterable<unknown>) {
       stop();
-      await writeAll(
-        isView(item) ? item : Buffer.from(item as string, (encoding || 'utf8') as Encoding),
-        false,
-      );
+      const bytes = isView(item)
+        ? item
+        : Buffer.from(item as string, (encoding || 'utf8') as Encoding);
+      if (bytes.byteLength > 0) await writeAll(bytes, false); // none: no await, as Node's loop
     }
   }
 
