@@ -1,0 +1,36 @@
+diff --git a/packages/shell/src/command-resolver.ts b/packages/shell/src/command-resolver.ts
+index 6d25a773f7..272c1e4d47 100644
+--- a/packages/shell/src/command-resolver.ts
++++ b/packages/shell/src/command-resolver.ts
+@@ -80,6 +80,8 @@ export class CommandResolver {
+     private readonly binSh = false,
+     /** A bash process: stops at the first executable file, though its interpreter is absent. */
+     private readonly bash = false,
++    /** TRIAL: a dash not `/bin/sh` (an npm script's): `PATH` as execvp, upward `.bin` only when `PATH` has no such file. */
++    private readonly dash = false,
+   ) {}
+ 
+   resolve(
+@@ -96,6 +98,10 @@ export class CommandResolver {
+ 
+     if (name.includes('/')) return this.resolveDirect(name, cwd);
+     const found = this.resolvePath(name, cwd, env);
++    if (found !== null && this.dash) {
++      const program = this.resolveProgram(name, cwd, env);
++      return program.kind === 'miss' ? { kind: 'miss', reason: program.reason } : program;
++    }
+     if (found !== null) return found;
+     return this.resolveBin(name, cwd);
+   }
+diff --git a/packages/shell/src/shell.ts b/packages/shell/src/shell.ts
+index f7f3e2f046..385bb0045b 100644
+--- a/packages/shell/src/shell.ts
++++ b/packages/shell/src/shell.ts
+@@ -194,6 +194,7 @@ export class Shell {
+       () => this.activeFileSystem(),
+       this.binSh,
+       !!this.bashStart,
++      !this.bash && !this.binSh,
+     );
+     const builtins = builtinCommands(
+       {
