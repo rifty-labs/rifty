@@ -31,7 +31,12 @@ rifty's tree leaves Node's tree and output, no record (`tests/{browser-unit,no-c
 Left:
 
 - the record is seen (`readdir` of `node_modules`);
-- rename or copy *from* it → EPERM (transfer, ADR-0261), so moving every entry leaves it behind;
+- rename *from* it → EPERM (transfer, ADR-0261), so moving every entry leaves it behind. Copy from it is
+  done (E08, ADR-0261 correction 2027-01-01): `fs.cpSync`/`fs.cp`/`fs.promises.cp`/`cp -r` of
+  `node_modules` and `copyFileSync` of the record to a non-record path give Node's tree, the record an
+  ordinary file (`tests/browser-unit/workbench-copy-node-modules.spec.ts`). Into another `node_modules`:
+  EPERM at the record, `fs.cp*` leaves `.bin` (4 links) copied before it, `cp -r` all but the record,
+  exit 1; Node 24.16.0 and GNU cp copy all (same spec, declared);
 - a removal resolved inside a contents scope (`git rm`) → EPERM;
 - the page's removal of it (HostCommit: a delete the page commits into the VFS) → EPERM. Only a
   program's removal is a revocation: its FIFO slot rewrites the record in place, then that same

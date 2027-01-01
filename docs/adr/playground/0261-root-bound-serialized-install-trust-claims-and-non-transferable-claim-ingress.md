@@ -299,3 +299,5 @@ This supersedes ADR-0194 only for its learned-pin 30-minute hard-TTL clause.
 2026-09-10 — ADR-0415 supersedes only the reach/saved-open clauses named there; other decisions remain active.
 
 2026-12-28 — a program's removal of a claim is its durable revocation (inline corrections under Non-transferable reserved metadata).
+
+2027-01-01 — a copy is claim ingress only at its target: `copyFile` from a claim to a non-claim path succeeds (the bytes an ordinary file, as a program's `readFile`+`writeFile` of them already was); copy to a claim path, rename from or to one stay EPERM, same text. A guest `fs.cp*` walk into another `node_modules` still stops at the claim after copying what came before it (`.bin`), not before mutation; `cp -r` copies the rest, exit 1 (`tests/browser-unit/workbench-copy-node-modules.spec.ts`, declared).
