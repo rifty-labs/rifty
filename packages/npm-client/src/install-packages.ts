@@ -173,18 +173,21 @@ const platformOf = ({ package: pkg }: ArboristNode) =>
   pkg as { readonly cpu?: string[]; readonly os?: string[] };
 
 /** Why the tree is without what `edge` asks for: its own error, or that of a package it needs. None
- * when it is there, or npm leaves it out anyway: it, or one it needs, does not fit here. */
+ * when it is there, or is left out anyway: it, or one it needs, does not fit here or has no such
+ * version. */
 export function omissionOf(edge: ArboristEdge, { dropped, unread, npm }: Omissions): unknown {
   const errorOf = ({ name, spec, to }: ArboristEdge) =>
     to?.version ? dropped.get(to) : unread.get(aliasOf(spec)?.[0] ?? name);
   let error = errorOf(edge);
-  if (error !== undefined || !edge.to?.version || !edge.to.inert) return error;
+  if (!edge.to?.version || !edge.to.inert) return error;
   const needed = new Set([edge.to]); // grows as it is walked
   for (const node of needed) {
     if (!npm.fits(node)) return undefined;
     for (const need of node.edgesOut.values()) {
       if (need.type !== 'prod' && need.type !== 'peer') continue;
-      error ??= errorOf(need);
+      const own = errorOf(need);
+      if (own === undefined && need.to && !need.to.version) return undefined;
+      error ??= own;
       if (need.to?.version && need.to.inert) needed.add(need.to);
     }
   }

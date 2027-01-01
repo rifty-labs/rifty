@@ -18,6 +18,7 @@ const unfit: Record<string, object> = {
   'needs-win': { os: ['linux'], dependencies: { 'only-win': '1.0.0' } },
   'needs-engines': { os: ['linux'], dependencies: { 'only-old': '1.0.0' } },
   'needs-deep': { os: ['linux'], dependencies: { 'wants-win': '1.0.0' } },
+  'needs-no-version': { os: ['linux'], dependencies: { plain: '^99.0.0' } },
   // npm's own check throws a TypeError of these.
   'os-true': { os: true },
   'cpu-number': { cpu: 123 },
@@ -45,6 +46,7 @@ beforeAll(async () => {
       ...{ plain: { '2.0.0': {}, ...one }, win, 'wants-plain': wantsPlain },
       ...{ linux: on(['linux']), 'not-win': on(['!win32']) },
       ...unfitNeedingKey,
+      'win-archive': { '1.0.0': { os: ['win32'], dependencies: { '@acme/archive': '1.0.0' } } },
       'only-win': { '1.0.0': { os: ['win32'] } },
       'only-old': { '1.0.0': { engines: { node: '<10' } } },
       'wants-win': { '1.0.0': { dependencies: { 'only-win': '1.0.0' } } },
@@ -235,6 +237,18 @@ it.each(['win', ...Object.keys(unfit)])('left out without a word, as npm: %s', a
       expect(installed).toHaveProperty(['node_modules/plain/package.json']);
       expect(installed).not.toHaveProperty([`node_modules/${name}/package.json`]);
     }
+});
+
+it('one of another platform is not refused for an archive it shares', async () => {
+  const files = project({ 'win-archive': '1.0.0', '@acme/archive': '1.0.0' }, KEY);
+  const line = `npm install win-archive ${ERRORS_ONLY}`;
+  expect(await beside.npm(files, line)).toMatchObject({ code: 0, output: '' });
+  for (const tier of rifty) {
+    const { code, output, installed } = await beside.riftyOn(tier)(files, line);
+    expect(output).toMatch(/^npm warn optional @acme\/archive is left out: .*\n$/);
+    expect(code).toBe(0);
+    expect(installed).toHaveProperty(['node_modules/plain/package.json']);
+  }
 });
 
 it('a key of the command line', async () => {
