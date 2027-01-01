@@ -46,10 +46,11 @@ function runNode(dir: string, file: string): Promise<{ code: number | null; stdo
 }
 
 // C34: an outside socket `http.request` upgraded (the npm `ws` client's way) holds the process until it
-// is `unref()`ed, ended or destroyed, as Node's. Each program verbatim in live Node and as `node <file>`
-// in the COI Workbench terminal, against the npm `ws` server, which holds each connection until the
-// program says something still holds it: no clock but that one-second timer's.
-test('an outside upgraded socket holds the process until unref(), end() or destroy(), as in Node', async ({
+// is `unref()`ed or destroyed, as Node's; after `end()` until the server closes it (declared). Each program
+// verbatim in live Node and as `node <file>` in the COI Workbench terminal, against the npm `ws` server,
+// which holds each connection until the program says something still holds it: no clock but that
+// one-second timer's.
+test('an outside upgraded socket holds the process until unref() or destroy(), as in Node; a small last write arrives', async ({
   page,
 }) => {
   test.setTimeout(300_000);

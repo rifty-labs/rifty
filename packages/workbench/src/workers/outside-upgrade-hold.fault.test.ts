@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import type { Duplex } from 'node:stream';
+import { guestDied } from '@riftydev/kernel/internal';
 import { http } from '@riftydev/net';
 import { openProgramNet } from '@riftydev/net/internal/builtins';
 import { installHostAsyncKeepalive } from '@riftydev/runtime-js';
@@ -253,5 +254,17 @@ it('one open before a program is not that one’s: it holds and hears on past it
   const closed = closing(socket);
   socket.destroy();
   await closed;
+  expect(await refs()).toBe(before);
+});
+
+// Last: a program's death is for good in its realm, which goes on for its live descendants (ADR-0651).
+it('its program dead, the server reads nothing: no ref left', async () => {
+  const { peer, before } = await open();
+  peer._socket.pause();
+  const gone = closing(peer._socket);
+  guestDied();
+  expect(await refs()).toBe(before);
+  peer._socket.resume();
+  await gone;
   expect(await refs()).toBe(before);
 });

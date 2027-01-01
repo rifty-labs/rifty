@@ -1,7 +1,7 @@
 /**
- * An outside upgraded socket `unref()`ed, ended or destroyed lets the process end as Node's does (C34);
- * the faults around it: the server closes it meanwhile, a destroy in the handshake, an `end()` twice,
- * several sockets; the npm `ws` client 7 and 8 from original tarballs (`terminate()` of a connection whose
+ * An outside upgraded socket `unref()`ed or destroyed lets the process end as Node's does (C34); after
+ * `end()` what the server still sends is read as in Node, the hold until it closes is declared. The faults
+ * around it: the server closes it meanwhile, a destroy in the handshake, a last write cut off, several sockets; the npm `ws` client 7 and 8 from original tarballs (`terminate()` of a connection whose
  * server reads nothing, as of a dead one). Programs: `websocket-outside-hold-programs.ts`.
  */
 import { type Server, createServer } from 'node:http';
