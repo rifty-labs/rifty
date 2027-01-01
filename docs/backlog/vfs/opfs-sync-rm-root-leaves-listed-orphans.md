@@ -26,3 +26,10 @@ Same steps under `/p` (`rmSync('/p', { recursive: true })`): `readdirSync('/')` 
 
 No user-action path known: Workbench guests address the store through `ProjectTerminalFsSync` mounts,
 never the store root. The ADR-0628 mirror stays off on such a tree (owner answers over RPC).
+
+Reproduced 2026-12-29 on main `217fc4b7b5`, same steps, Node v24.16.0 `--experimental-transform-types`: the same row; a
+file `/n` written afterwards is listed beside the removed names (`a`, `g`, `n`).
+
+Cause: `rmSync('/')` calls `removeSubtree('/<name>')` for each child and drops the root's cached dirents, but nothing takes
+the names out of the root's `children` (`opfs-sync.ts`, `rootEntry`; for any other path `detachChild` does). `readdirSync` lists a
+name it finds no index entry for as a file.
