@@ -24,7 +24,7 @@ export interface JobProcess {
 
 export interface ShellProcesses {
   /**
-   * The process of the machine's a command is while it waits for a program (a git hook, `npx`), under
+   * The process of the machine's a command is while it waits for a program (git over its hook), under
    * `parent`, the program under it: `end` tells of each signal it got. Absent: it is none.
    */
   command?(line: string, parent: number | undefined, end: (signal: SignalName) => void): JobProcess;

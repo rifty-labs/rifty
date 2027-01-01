@@ -387,7 +387,7 @@ export function startHostProcess(
 const LINUX_IGNORED = new Set(['SIGCHLD', 'SIGURG', 'SIGWINCH', 'SIGCONT']);
 
 /**
- * A command of a shell of this realm (git over its hook, `npx`) while it waits for its program: a
+ * A command of a shell of this realm (git over its hook) while it waits for its program: a
  * process under `parent`, the program under it. A signal to it or its tree is the command's own
  * (`end`); it passes none on, the kernel gives the program its own.
  */
