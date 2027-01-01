@@ -11,7 +11,7 @@ code: [packages/runtime-js/src/internal/message-port-log.ts, packages/runtime-js
 ## Context
 
 Chromium 148, 2026-12-27: `port.postMessage(buffer, [buffer])` of 10 MB, a `'message'` listener at the other end, one to three
-on their way at a time: the ring was 12–30 MB. `Worker#postMessage` and `parentPort.postMessage` have no log.
+on their way at a time: the ring was 12–30 MB. `Worker#postMessage` and `parentPort.postMessage` have no log. A log that grows past what is unread: `message-port-log-steady-stream`.
 
 A new, small buffer in place of the grown one needs both sides to agree when the old one is empty and which of
 the two holds the next record: a protocol of its own.

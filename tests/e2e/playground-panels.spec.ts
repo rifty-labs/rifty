@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import {
   bootProjectFiles,
   expectFileTabClearance,
+  fontsReady,
   openShellTerminal,
   runTerminalLine,
   runTerminalLineSettled,
@@ -145,7 +146,7 @@ test('marking a file dirty never sends its neighbours to the tab picker', async 
   await page.keyboard.press('Control+Home');
   const strip = page.getByRole('tablist', { name: 'Open editors' });
   await expect(strip.getByRole('tab', { name: 'workspace.css' })).toBeInViewport();
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   // The marker disappears as soon as the edit reaches the filesystem.
   const sample = await strip.evaluateHandle((el) => {
     const positions = () =>
@@ -179,7 +180,7 @@ test('hover reveals Close without moving the extension or neighbouring filenames
 }) => {
   await page.setViewportSize({ width: 800, height: 768 });
   await bootProjectFiles(page);
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   await page.mouse.move(0, 0);
   const editors = page.getByRole('tablist', { name: 'Open editors' });
   const css = editors.getByRole('tab', { name: /^workspace\.css/ });
@@ -273,7 +274,7 @@ test('narrow Split keeps one session and fixed controls, then pins the project w
   const server = tabs.getByRole('tab', { name: 'Project', exact: true });
   const picker = page.getByRole('combobox', { name: 'Switch terminal' });
   const shell = tabs.getByRole('tab', { name: 'Terminal 1', exact: true });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const problems = page.getByTestId('problems-tab');
   const plus = add.locator('svg');
   const initial = (await plus.boundingBox())!;
@@ -758,7 +759,7 @@ test('the first frame of a window resize already gives the editor its new column
 
 test('the active file always has a discoverable close button before hover', async ({ page }) => {
   await bootProjectFiles(page);
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const active = page.locator('.rf-tab[aria-selected="true"]');
   const close = active.getByRole('button', { name: /^Close / });
   await page.mouse.move(0, 0);
@@ -1154,7 +1155,7 @@ test('Git gives long paths the filename column and keeps file actions aligned', 
   const open = page.getByRole('button', { name: `src/${file}`, exact: true });
   await expect(open).toBeVisible({ timeout: 15_000 });
   const name = open.getByText(file, { exact: true });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   for (const action of [command('Stage'), command('Unstage'), command('Stage')]) {
     await expect(action).toBeVisible({ timeout: 15_000 });
     const label = (await name.boundingBox())!;
@@ -1436,7 +1437,7 @@ test('the project and run groups leave clear gaps on either side of workspace se
   const header = page.locator('header.rf-header');
   const state = header.locator('.rf-livepill');
   await expect(state).toContainText('LIVE', { timeout: 60000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const stop = header.getByRole('button', { name: 'Stop project process' });
   const paint = (el: Element) => getComputedStyle(el).backgroundColor;
   expect.soft(await stop.evaluate(paint)).not.toBe('rgba(0, 0, 0, 0)');
@@ -1480,7 +1481,7 @@ test('the project and run groups leave clear gaps on either side of workspace se
 test('compact terminal controls keep separate hit areas for select and close', async ({ page }) => {
   await bootProjectFiles(page);
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const project = page.getByRole('tab', { name: 'Project', exact: true });
   const close = project.locator('..').getByRole('button', { name: /^Close / });
   for (const width of [320, 360, 390, 420, 620, 720, 800, 1024, 1280]) {

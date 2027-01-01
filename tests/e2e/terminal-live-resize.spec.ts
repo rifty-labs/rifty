@@ -3,6 +3,7 @@ import {
   bootProjectFiles,
   expectTerminalContains,
   expectViteDevServerReady,
+  fontsReady,
   openShellTerminal,
   runTerminalLine,
   runTerminalLineSettled,
@@ -31,7 +32,7 @@ test('visible xterm resize reaches the real owner child before SIGWINCH', async 
   await bootProjectFiles(page);
   await expectViteDevServerReady(page, 5174, 90_000);
   const slot = await openShellTerminal(page);
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
 
   const source =
     'process.stdout.write("READY:"+process.stdout.columns+"x"+process.stdout.rows+"\\n");' +

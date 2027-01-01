@@ -553,7 +553,7 @@ async function run(input: Input) {
       rejected = true;
     }
     releaseHead();
-    await flushing;
+    const first = await flushing;
     restore();
     current.writeFileSync('/tree/a.txt', encoder.encode('repaired'));
     const clean = await current.flush();
@@ -561,6 +561,7 @@ async function run(input: Input) {
     const fresh = await open(input.namespace);
     return {
       rejected,
+      first: first.total,
       clean: clean.total,
       issue: fresh.layoutIssue?.kind,
       a: fresh.fsSync.existsSync('/tree/a.txt')

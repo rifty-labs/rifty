@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import {
   bootProjectFiles,
   expectWholeTabLabels,
+  fontsReady,
   holdPanelImport,
   openShellTerminal,
   runTerminalLine,
@@ -190,7 +191,7 @@ test('closing a file keeps the tree, first code line, page and preview actions i
   await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
     timeout: 60_000,
   });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const bounds = () =>
     page
       .locator(
@@ -218,7 +219,7 @@ test('file and shell close marks stay legible and separated from the next file a
   await expect(page.getByRole('button', { name: 'Open preview in new tab' })).toBeEnabled({
     timeout: 60_000,
   });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   for (const width of [620, 720, 1024, 1280]) {
     await page.setViewportSize({ width, height: 768 });
     if (width === 1280) await page.getByRole('button', { name: '+chat', exact: true }).click();
@@ -257,7 +258,7 @@ test('widening the compact editor never sends a visible file to the picker', asy
   await page.setViewportSize({ width: 600, height: 760 });
   await bootProjectFiles(page);
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const last = page.getByRole('tab', { name: 'workspace.css', exact: true });
   for (const width of [600, 605, 610, 615, 620, 689, 690, 720]) {
     await page.setViewportSize({ width, height: 760 });
@@ -274,7 +275,7 @@ test('a fifth file fits on the laptop without reserving space for a redundant li
   await bootProjectFiles(page);
   await page.getByRole('button', { name: 'Show files panel' }).click();
   await page.getByRole('treeitem', { name: /^README\.md/ }).click();
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const tabs = page.getByRole('tablist', { name: 'Open editors' }).getByRole('tab');
   await expect(tabs).toHaveCount(5);
   await expect
@@ -504,7 +505,7 @@ test('the initial split gives four files one line on a laptop and preserves expl
   const preview = page.getByTestId('preview');
   const host = preview.locator('.rf-preview__host');
   await expect(host).toContainText('5174', { timeout: 60_000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const tabs = page.getByRole('tablist', { name: 'Open editors' }).getByRole('tab');
   const rows = () =>
     tabs.evaluateAll((nodes) => new Set(nodes.map((n) => n.getBoundingClientRect().top)).size);
@@ -559,7 +560,7 @@ test('the external preview stays with the process and leaves four editor tabs wi
   await bootProjectFiles(page);
   const open = page.getByRole('button', { name: 'Open preview in new tab' });
   await expect(open).toBeEnabled({ timeout: 60_000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   for (const width of [620, 650, 720, 1280]) {
     await page.setViewportSize({ width, height: 760 });
     if (width === 1280) {
@@ -681,13 +682,13 @@ test('compact Split keeps the files, server and all preview actions on a single 
   await expect(preview.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
     timeout: 60_000,
   });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const tabs = page.getByRole('tablist', { name: 'Open editors' }).getByRole('tab');
   for (const width of [720, 779, 799, 800, 1024, 1280]) {
     await page.setViewportSize({ width, height: 760 });
     if (width >= 1024) await page.getByRole('separator', { name: 'Resize preview' }).press('End');
     await tabs.first().focus();
-    await page.evaluate(() => document.fonts.ready);
+    await fontsReady(page);
     // Slider input resizes the strip. Check the last tab after the resulting layout.
     await expect(tabs.last()).toBeInViewport({ ratio: 0.99 });
     const cells = await tabs.evaluateAll((items) =>
@@ -889,7 +890,7 @@ test('the tablet toolbar groups the live project controls without moving Stop on
   await bootProjectFiles(page);
   const header = page.locator('header.rf-header');
   await expect(header.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const stop = header.getByRole('button', { name: 'Stop project process' });
   const chat = header.getByRole('button', { name: '+chat' });
   for (const width of [720, 760, 800, 860, 940]) {
@@ -983,7 +984,7 @@ test('a laptop header keeps search in place through the first edit', async ({ pa
   await bootProjectFiles(page);
   const search = page.locator('[data-action=open-palette]');
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const before = await search.boundingBox();
   await page.getByTestId('editor').locator('.view-line').first().click();
   await page.keyboard.press('Control+Home');
@@ -1012,7 +1013,7 @@ test('the view switch keeps each label, adding pane icons when they fit', async 
   const search = page.locator('.rf-cmdbar');
   await expect(views).toBeVisible();
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   for (const width of [620, 720, 799, 800, 877, 878, 940, 1024, 1184, 1280, 1440]) {
     await page.setViewportSize({ width, height: 760 });
     const buttons = views.getByRole('button');
@@ -1069,7 +1070,7 @@ test('desktop search keeps its position and wording when Save gains emphasis', a
   await bootProjectFiles(page);
   const search = page.locator('[data-action=open-palette]');
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60_000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const stop = page.getByRole('button', { name: 'Stop project process' });
   const title = page.locator('.rf-chip__name');
   const before = await search.boundingBox();
@@ -1103,7 +1104,7 @@ test('crowded Split keeps pane headings aligned in Files, Git and chat', async (
   await expect(page.locator('.rf-preview__status[data-phase=live]')).toBeVisible({
     timeout: 60000,
   });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   await page.getByRole('separator', { name: 'Resize preview' }).press('End');
   const aligned = async () => {
     const edges = await page.evaluate(() =>

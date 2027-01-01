@@ -35,18 +35,31 @@ onmessage = ({ data: word }) => {
 postMessage(0);`;
 
 const SILENT_SECONDS = 5;
-/** Rejects where the Worker does not answer. Second by second: a pause of the page takes one of them. */
-const answered = (listen: (heard: () => void, failed: (error: Error) => void) => void) =>
+/**
+ * Rejects where the Worker does not answer: it has `said` no more either, for a page may be behind it.
+ * Second by second: a pause of the page takes one of them.
+ */
+const answered = (
+  listen: (heard: () => void, failed: (error: Error) => void) => void,
+  said = () => 0,
+) =>
   new Promise<void>((resolve, reject) => {
     let left = SILENT_SECONDS;
+    let last = said();
     const clock = setInterval(() => {
-      if (--left === 0) failed(new Error(`silent for ${SILENT_SECONDS} s`));
+      const now = said();
+      left = now === last ? left - 1 : SILENT_SECONDS;
+      last = now;
+      if (left === 0) failed(new Error(`silent for ${SILENT_SECONDS} s`));
     }, 1000);
     const failed = (error: Error): void => {
       clearInterval(clock);
       reject(error);
     };
-    listen(resolve, failed);
+    listen(() => {
+      clearInterval(clock);
+      resolve();
+    }, failed);
   });
 
 let ids = 0;
@@ -55,8 +68,11 @@ let current: Ear | undefined;
 class Ear {
   /** Bridges and open channels. */
   #needs = 0;
-  readonly #channels = new Map<number, EventTarget>();
+  /** Bridges' channels, each with its waits for an echo: the Worker answers them in turn. */
+  readonly #channels = new Map<number, { target: EventTarget; echoes: (() => void)[] }>();
   #worker: Worker | undefined;
+  /** Messages of the Worker. */
+  #said = 0;
   /** Settles once it is known who hears. */
   readonly ready: Promise<void>;
 
@@ -64,11 +80,13 @@ class Ear {
     this.ready = this.#start().catch(this.#lost);
   }
 
-  /** From here on the page hears for itself. */
+  /** From here on the page hears for itself; an exchange open by then would hear no more, and ends. */
   readonly #lost = (error: unknown): void => {
     this.#worker?.terminate();
     this.#worker = undefined;
     openFramesBy(openHostBroadcastChannel);
+    for (const { target } of this.#channels.values())
+      target.dispatchEvent(new MessageEvent('message', { data: { type: 'reset' } }));
     console.warn(
       '[rifty/net] The preview has no Worker of its own: a page paused by a debugger loses messages of its servers.',
       error,
@@ -86,10 +104,10 @@ class Ear {
         worker.onerror = ({ message }) => failed(new Error(message || 'refused by the browser'));
       });
       worker.onmessage = ({ data: [id, ...said] }: MessageEvent<[number, unknown?]>) => {
-        const event = said.length
-          ? new MessageEvent('message', { data: said[0] })
-          : new Event('echo');
-        this.#channels.get(id)?.dispatchEvent(event);
+        this.#said++;
+        const channel = this.#channels.get(id);
+        if (!said.length) channel?.echoes.shift()?.();
+        else channel?.target.dispatchEvent(new MessageEvent('message', { data: said[0] }));
       };
       openFramesBy(this.#open);
     } finally {
@@ -120,23 +138,28 @@ class Ear {
     const id = ++ids;
     const done = this.need();
     const target = new EventTarget();
-    this.#channels.set(id, target);
+    const echoes: (() => void)[] = [];
+    this.#channels.set(id, { target, echoes });
     this.#say({ id, name });
     return Object.assign(target, {
       postMessage: (frame: unknown) => this.#say({ id, frame }),
       settled: async () => {
         if (!this.#channels.has(id)) return;
-        const echo = answered((heard) => {
-          target.addEventListener('echo', heard, { once: true });
-          this.#say({ id, echo: true });
-        });
+        // Its own echo: an earlier one is of what the Worker had heard before.
+        const echo = answered(
+          (heard) => {
+            echoes.push(heard);
+            this.#say({ id, echo: true });
+          },
+          () => this.#said,
+        );
         await echo.catch((error) => {
           if (this.#worker) this.#lost(error);
         });
       },
       close: () => {
         if (!this.#channels.delete(id)) return;
-        target.dispatchEvent(new Event('echo'));
+        for (const heard of echoes.splice(0)) heard();
         this.#say({ id });
         done();
       },

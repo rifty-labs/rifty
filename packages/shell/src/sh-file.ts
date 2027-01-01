@@ -7,8 +7,8 @@
 import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { joinPath, normalizePath } from '@riftydev/vfs/internal';
-import { type Admitted, envMissMessage, startFile } from './executable-file.ts';
-import { physicalCwd } from './program-dirs.ts';
+import { type Admitted, envMissMessage, executable, startFile } from './executable-file.ts';
+import { physicalCwd, reach } from './program-dirs.ts';
 import { parseLine } from './script-syntax.ts';
 import { shText } from './sh-open.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from './types.ts';
@@ -27,6 +27,20 @@ export function checkShFile(path: string, bytes: Uint8Array): void {
   } catch (error) {
     if (!(error instanceof ScriptSyntaxError)) throw error;
   }
+}
+
+const EXECVE = {
+  ENOENT: 'No such file or directory',
+  ENOTDIR: 'Not a directory',
+  ELOOP: 'Too many levels of symbolic links',
+};
+
+/** Why `execve` does not start `interpreter`, no program of this machine (a script there: its own). */
+function interpreterError(fs: FsSync, cwd: string, interpreter: string): string {
+  const there = reach(fs, cwd, interpreter);
+  if (there.kind === 'missing') return EXECVE[there.code];
+  const script = there.kind === 'file' && executable(there.stat ?? {});
+  return script ? EXECVE.ENOENT : 'Permission denied';
 }
 
 export type FileExecutor = (
@@ -56,7 +70,8 @@ export async function runFile(
   args: string[],
   ctx: CommandContext,
   externalNpx: boolean,
-  diagnostic?: { where: string; name?: string },
+  /** `name`: the bash process (`$0`) that starts it; `exec`: by its `exec`. */
+  diagnostic?: { where: string; name?: string; exec?: boolean },
 ): Promise<ShellCommandResult> {
   const { path } = file;
   const noExecutor = () => {
@@ -105,6 +120,17 @@ export async function runFile(
       ctx.stderr.write(envMissMessage(started.program, started.denied));
       return started.denied ? 126 : 127;
     case 'no-interpreter':
+      if (diagnostic?.name !== undefined && !cmd.includes('/')) {
+        // bash at a PATH hit: what it reads, without the line; the file found, by `exec` in full.
+        const reader = diagnostic.where.replace(/line \d+: $/u, '');
+        const { spelled } = file;
+        const full = diagnostic.exec && !spelled.startsWith('/');
+        const named = full ? joinPath(ctx.cwd, spelled) : spelled;
+        const shown = started.interpreter.replace(/\r$/u, '^M');
+        const why = interpreterError(fs, ctx.cwd, started.interpreter);
+        ctx.stderr.write(`${reader}${named}: ${shown}: bad interpreter: ${why}\n`);
+        return 126;
+      }
       if (started.interpreter.endsWith('\r')) {
         const prefix = diagnostic?.name ? `${diagnostic.name}: ` : '';
         ctx.stderr.write(

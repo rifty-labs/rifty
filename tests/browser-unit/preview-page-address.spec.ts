@@ -11,6 +11,7 @@ import {
   writeOwnerFile,
 } from './fixtures.ts';
 import {
+  FORM_LISTENERS,
   NEXT,
   REACT_ROUTER,
   openFrame,
@@ -21,6 +22,7 @@ import {
   proveFirstRequest,
   proveForgeryFails,
   proveForms,
+  proveFormsAsCollected,
   proveFramesAndWorkers,
   proveFramesAtOnce,
   proveFramework,
@@ -103,6 +105,7 @@ test('every way to a page of a node:http program, beside the host’s own', asyn
     await test.step('windows sent on', () => proveSentOnWindows(page, url));
     await test.step('redirects', () => proveRedirects(page, url, otherUrl));
     await test.step('localhost', () => proveLocalhostAddresses(page, url));
+    await test.step('forms as collected', () => proveFormsAsCollected(page, url, FORM_LISTENERS));
     await test.step('popups', () => provePopups(page, url));
     await test.step('host', () => proveHostKeepsItsOwn(page, url));
     await test.step('no referrer', () => proveNoReferrer(page, url));

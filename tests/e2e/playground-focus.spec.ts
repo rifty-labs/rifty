@@ -4,6 +4,7 @@ import {
   bootProjectFiles,
   expectFileTabClearance,
   expectWholeTabLabels,
+  fontsReady,
   openPresetForLane,
   openShellTerminal,
   runTerminalLineSettled,
@@ -237,7 +238,7 @@ test('the compact editor leaves a full row for the tabs and indents wrapped impo
   await bootProjectFiles(page);
   const lines = page.getByTestId('editor').locator('.view-line');
   await expect(lines.first()).toBeVisible({ timeout: 60_000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   await expect(page.getByTestId('preview')).toBeHidden();
   const tabs = page.getByRole('tablist', { name: 'Open editors' }).getByRole('tab');
   await expect(tabs).toHaveCount(4);
@@ -286,7 +287,7 @@ test('the narrow tab list stays with the files and leaves each preview tool reac
   const switcher = page.getByRole('combobox', { name: 'Switch editor' });
   const code = page.getByTestId('editor').locator('.view-lines').first();
   await expect(code).toBeVisible();
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   await expect.soft(code).toHaveCSS('font-family', /^"JetBrains Mono"/, { timeout: 1500 });
   await expect.soft(code).toHaveCSS('letter-spacing', '-0.25px', { timeout: 1500 });
   const editor = page.getByTestId('editor');
@@ -430,7 +431,7 @@ test('archive navigation and paging leave room for the longest palette action', 
   const palette = page.getByTestId('command-palette');
   const input = palette.getByRole('textbox');
   const jump = palette.getByRole('button', { name: 'Import & export' });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   for (let i = 0; i < 36; i++) {
     if (await palette.locator('[data-active=true].rf-starters__card').count()) break;
     await input.press('ArrowDown');
@@ -457,7 +458,7 @@ test('terminal keyboard focus clears tab captions, icons and the pane focus line
 }) => {
   await bootProjectFiles(page);
   await expect(page.locator('.rf-livepill')).toContainText('LIVE', { timeout: 60000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const project = page.getByRole('tab', { name: 'Project', exact: true });
   const problems = page.getByTestId('problems-tab');
   await problems.focus();
@@ -514,7 +515,7 @@ test('moving through editor tabs leaves every click target in place', async ({ p
   await expect(page.getByTestId('editor').locator('.view-line').first()).toBeVisible({
     timeout: 60_000,
   });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const tabs = page.getByRole('tablist', { name: 'Open editors' }).getByRole('tab');
   const widths = () =>
     tabs.evaluateAll((rows) =>
@@ -566,7 +567,7 @@ test('the starter list ends between rows on a compact laptop', async ({ page }) 
   await page.goto('/');
   const choices = page.getByTestId('gallery');
   await expect(choices.locator('[data-preset=socket-lab]')).toBeVisible({ timeout: 30_000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const clipped = await choices.evaluate((el) => {
     const edge = el.closest('.rf-launcher__content')!.getBoundingClientRect().bottom;
     return Array.from(
@@ -589,7 +590,7 @@ test('the desktop launcher keeps the following starter icon clear of the footer'
   const gallery = page.getByTestId('gallery');
   const socket = gallery.locator('[data-preset=socket-lab] .rf-starters__tile');
   await expect(socket).toBeAttached({ timeout: 30000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const bottom = (await page.locator('.rf-launcher__footer').boundingBox())!.y;
   expect((await socket.boundingBox())!.y).toBeGreaterThanOrEqual(bottom);
   await page.getByRole('button', { name: 'More starters', exact: true }).click();
@@ -610,7 +611,7 @@ test('narrow Split keeps one readable session and restores adjacent tabs when th
   const add = page.getByRole('button', { name: 'New terminal' });
   await add.click();
   await expect(sessions).toHaveCount(2);
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const picker = page.getByRole('combobox', { name: 'Switch terminal' });
   await expect(picker).toBeInViewport({ ratio: 0.99, timeout: 1200 });
   await expect(picker.getByRole('option')).toHaveCount(2);
@@ -750,13 +751,13 @@ test('compact tabs retain file types and space on either side of the filename', 
   await expect(page.getByTestId('editor').locator('.view-line').first()).toBeVisible({
     timeout: 60_000,
   });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const tabs = page.getByRole('tablist', { name: 'Open editors' }).getByRole('tab');
   for (const width of [1280, 1024, 800, 620]) {
     await page.setViewportSize({ width, height: 768 });
     await expect(tabs.last()).toBeInViewport({ ratio: 0.99 });
     await tabs.first().focus();
-    await page.evaluate(() => document.fonts.ready);
+    await fontsReady(page);
     // A glyph can overhang its advance even when scrollWidth equals clientWidth.
     const strip = page.getByRole('tablist', { name: 'Open editors' });
     await expectWholeTabLabels(strip, width);
@@ -798,7 +799,7 @@ test('an editor at the top of its file ends on a complete line after a resize', 
   await expect(end).toBeInViewport({ ratio: 0.99 });
   await page.keyboard.press('Control+Home');
   await expect(start).toBeInViewport({ ratio: 0.99 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   for (const width of [1024, 1280, 800, 720]) {
     await page.setViewportSize({ width, height: 768 });
     if (width === 720) {
@@ -832,7 +833,7 @@ test('starting the server reserves the preview action without moving file tabs o
   await bootProjectFiles(page);
   const link = page.locator('.rf-process').getByRole('button', { name: 'Open preview in new tab' });
   await expect(link).toBeEnabled({ timeout: 60000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   await page.getByRole('button', { name: 'Stop project' }).click();
   await expect(link).toBeHidden();
   const readings = await page.evaluateHandle(() => {
@@ -875,7 +876,7 @@ test('a build keeps sizes, paths and the same type under the page and on expand'
   await handle.press('Shift+ArrowUp');
   await handle.press('Shift+ArrowUp');
   await openShellTerminal(page);
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   await runTerminalLineSettled(page, 'vite build', 60000);
   const close = page.getByRole('button', {
     name: 'Close Project and stop its running command',
@@ -1008,7 +1009,7 @@ test('the compact preview link and laptop layout leave space for the editor tabs
   const tabs = page.getByRole('tablist', { name: 'Open editors' });
   const link = page.locator('.rf-process').getByRole('button', { name: 'Open preview in new tab' });
   await expect(link).toBeEnabled({ timeout: 60000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   const last = tabs.getByRole('tab').last();
   await expect(last).toBeInViewport({ ratio: 0.99 });
   const tab = (await last.boundingBox())!;
