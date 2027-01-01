@@ -1,0 +1,1 @@
+- A `node` of a project command that kills its child and then calls `process.exit()` leaves nothing behind without cross-origin isolation: the next `node` of the line runs (ADR-0749).

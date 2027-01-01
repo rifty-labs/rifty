@@ -23,8 +23,8 @@ import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
 import {
   assertGuestAlive,
   atGuestDeath,
+  heardByLoop,
   isGuestDead,
-  isReapingZombie,
 } from '@riftydev/kernel/internal';
 import { referenceChildPipe } from '../internal/child-pipe-reference.ts';
 import {
@@ -48,10 +48,11 @@ import {
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
 import { deliverableSignal, unknownSignal } from './process-kill.ts';
-import { isNodeProcessExiting } from './process-lifecycle-events.ts';
+import { isActiveProcessExiting, isNodeProcessExiting } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { processStreams } from './process-streams.ts';
 import { riftyProcess } from './process.ts';
+import { queueIoCompletion } from './timers.ts';
 
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 
@@ -274,9 +275,27 @@ export class ChildProcess extends EventEmitter {
       if (parentEnded()) end();
       else hostSetTimeout(() => enterTurn(end), 0);
     };
+    let ownEvent = false;
+    // A program's own child: its death is an event of the program's loop (ADR-0749). One started for
+    // a host's glue (a job of the terminal, a `sh`) is not its own.
+    if (handle.kind === 'same-realm' && this.#isOwn(handle)) {
+      heardByLoop(handle, {
+        ended: parentEnded,
+        deliver(hear) {
+          const run = (): void => {
+            ownEvent = true;
+            hear();
+          };
+          // A stopped loop takes none.
+          if (!isActiveProcessExiting()) return queueIoCompletion(run);
+          run();
+          return () => {};
+        },
+      });
+    }
     handle.on('exit', (code, signal) => {
-      // A signal can end it inside the sender's own call, whose code goes on first; not a zombie's.
-      behindChannel(() => exit(code, signal), signal !== null && !isReapingZombie());
+      // A signal can end it inside the sender's own call, whose code goes on first.
+      behindChannel(() => exit(code, signal), signal !== null && !ownEvent);
     });
     const close = (code: unknown, signal: unknown) => {
       const ended = parentEnded();

@@ -18,13 +18,15 @@ comes after. COI Worker children (ADR-0666) have a zombie already; B13(a) Stop t
 ## Decision
 
 1. `settle` splits: death now (descendants, `abort`), reap later (codes, `'exit'`/`'close'`,
-   retire). Deferred only for a death of a signal (`terminate`) whose parent is a Node program of
-   this realm with a loop, not ending: a runtime-js process (`ProcessSignals`: the sandbox's program,
-   a no-COI project command, a COI Worker's program, `runBin`, an isolate guest) or a same-realm child
-   (`child_process-exec`); both register through `hearsAsProgram`. A host's glue — a terminal job,
-   `sh`, built-in commands, npm glue, the SDK, Workbench's pid 1 — has no loop and hears at once, as
-   on main (Linux `sh`: `kill -0` of a killed child succeeds until its `wait`; declared). COI Worker
-   children keep their own zombie (ADR-0666), untouched.
+   retire). Deferred only for a death of a signal (`terminate`) of a program's own child, its parent
+   not ending. The mark is on the child: `ChildProcess` start gives the kernel its parent's loop
+   (`heardByLoop`) when the child is same-realm and its parent is the process that runs the code (the
+   sandbox's program, a no-COI project command, a COI Worker's program, `runBin`, an isolate guest, a
+   same-realm child). A host's glue — a terminal job, a child of `sh`, of a built-in command or of npm
+   glue, the SDK — has no mark and hears at once, as on main (Linux `sh`: `kill -0` of a killed
+   child succeeds until its `wait`; declared). A pid cannot tell them apart: on no-COI pid 1 is both the
+   program and the terminal's shell. COI Worker children keep their own zombie (ADR-0666), untouched.
+   A `sh` killed while a child of it lives (`dieAlone`) is told at once, as on main (declared).
 2. Zombie = the record with `zombie` set (`process-reap.ts`). `kill(pid[, 0])` answer `ok` through
    the existing `terminationRequested` path of `SignalDelivery.one`; `snapshot()`/`list()` omit it:
 
@@ -34,17 +36,22 @@ comes after. COI Worker children (ADR-0666) have a zombie already; B13(a) Stop t
    | `ps`/`pgrep` (`readRootProcessSnapshot`), SDK/react/isolate-host process lists | absent | `<defunct>` until waitpid |
    | `owner-package-state` `isAlone` | alone | — |
    | `owner-child-node-executor` parent check | parent gone (a zombie admits no child) | fork from a zombie impossible |
-   | no-COI `children()`/`killChildren` | not listed; its own reap (3 ms) ends it; the command waits via the child's keepalive | parent waits for SIGCHLD |
+   | no-COI `children()`/`killChildren` | not listed; `killChildren` reaps them (`reapChildren`), else an `exit()` after a kill left the loop held and the realm written off | gone with the parent |
    | descendant authority (`process.ts` kill, then snapshot) | `kill` true, reaped now | — |
    | the parent's loop (ChildProcess keepalive) | held until the reap | held until `'exit'` |
 
    No code restores processes from a snapshot (`decodeProcessSnapshot` reads the federation's reply).
 3. Reap: a host timer `REAP_AFTER_MS` after the death, then runtime-js's delivery: an I/O completion
    of the parent's loop (`queueIoCompletion`), or at once in an exiting process.
-4. At once (`reapNow`): the host's `ProcessManager.kill` of it (no-COI command end, descendant
-   authority), an ancestor's end (`terminateDescendants`), a parent that ends.
-5. Siblings (libuv `uv__wait_children`): a parent that hears a child's end of its own first hears
-   each of its zombies (dead earlier); a zombie's reap hears the others with it in spawn order.
+4. At once (`reapNow`): the host's `ProcessManager.kill` of it (descendant authority), an ancestor's
+   end (`terminateDescendants`), a no-COI command's end (`reapChildren`: pid 1 has no record to end).
+5. Siblings: each death is an event of its own, `REAP_AFTER_MS` after it, in the order of the deaths;
+   its ticks and promise jobs run before the next. An end of a child's own (`exit()`, natural) while its
+   parent has zombies waits behind them, each dead earlier. Nothing is brought forward: a sweep
+   of all zombies at the first one's reap (libuv `uv__wait_children`) showed a child killed
+   2.9 ms after it, or together with a helper's end, as gone before one `setImmediate` (Node: alive),
+   and ran two `'exit'` with no tick between. Two killed in one turn: Node's order is a race (younger
+   killed first: spawn order 35/50; first and third of three: `three one` 41/50).
    A zombie's guest `'exit'` is not deferred again (it is no longer inside the sender's call).
 6. The dead is heard behind the parent's own signal by host-timer order, no ledger: a parent's
    caught signal is dispatched synchronously (`ProcessSignals.receive`, loop held) or by a host
@@ -86,7 +93,7 @@ the other chain rows and `child-death-order` 100/100): a live comparison would r
 minority; no non-blocking parity lane exists to run them live. `zombie` stays live.
 
 Seen earlier than Node is the dangerous side (a program finds gone what it just killed and still
-expects); later is the safe one. `later` is a declared row (`nodeDeclared`: rifty's `chain a b`).
+expects); later is the safe one. `later` is declared and in no gate: a race on rifty's side too.
 Cost: +3 ms to each child killed by a signal, against ~1 ms of Node's on a quiet machine; children
 killed together pay it once, one by one and each waited it adds up (20 in a row: +60 ms).
 
@@ -98,6 +105,7 @@ killed together pay it once, one by one and each waited it adds up (20 in a row:
   host-timer order (6); its count outlives a dropped dispatch (a loop that ends unread, a cleared
   timer), and the no-COI `riftyProcess` pid is reused across commands: one stuck count holds every
   later command's reaps.
+- A registry of programs looked up by the parent's pid: killed — pid 1 (above), and it only grows.
 - Zombies for children of any table record (pid 1, shell jobs, `sh`): killed — host glue has no loop
   to order against; the terminal's and kernel's tests of the host's tree keep their synchronous contract.
 - Differs from ADR-0445's killed "late rejection by a fixed delay": that delay guessed an order the
@@ -108,7 +116,9 @@ killed together pay it once, one by one and each waited it adds up (20 in a row:
 - `kill(pid[, 0])` answers a just-killed child until its `'exit'`, as Node; a second signal is taken.
 - Existing expectations changed with Node parity: `child_process-exit-hook` (1); kernel's untouched.
 - ADR-0347 stands: `ProcessManager.kill` of a zombie is `true` and reaps it now.
-- Declared: `ps` omits a zombie (Linux `<defunct>`); `later` (above).
+- Declared: `ps` omits a zombie (Linux `<defunct>`); `later` (above); a parent busy for 10 ms after the
+  kill, from a timer's callback, then 2 `setImmediate`: Node and main `exit imm1 imm2` (20/20, 10/10), rifty
+  `imm1 imm2 exit` (10/10): the host runs the immediates before the timer that is due.
 - Not covered: a parent whose loop nothing holds (unref'd children) reads a caught signal only if it
   goes on, possibly after the reap; a child started after a kill in-process prints before the
   killed one is heard (Node: a start outlasts a death).

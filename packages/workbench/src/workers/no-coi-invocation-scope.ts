@@ -1,5 +1,6 @@
 import { type SignalName, captureEventEmitterListenerScope } from '@riftydev/io';
 import { globalProcessManager } from '@riftydev/kernel';
+import { reapChildren } from '@riftydev/kernel/internal';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
   captureDatagramSockets,
@@ -48,6 +49,7 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
       .filter(({ pid, ppid }) => ppid === riftyProcess.pid && !priorChildren.has(pid));
   const killChildren = (): void => {
     for (const { pid } of children()) globalProcessManager.kill(pid);
+    reapChildren(riftyProcess.pid); // The killed it has not heard of: no process of the snapshot.
   };
   const clearWork = (): void => {
     dropSubmittedIo();

@@ -31,7 +31,7 @@ same program, stdin `/dev/null`, rifty in-process (parity runner, seeded process
 In-process, Node 24.16.0 vs PR #1046 (2026-12-23), signals to a same-realm child:
 
 - `child.kill('SIGTERM')` in the turn of the `spawn`: the child's main script still runs first. Node ends it before.
-- A child killed by a signal is heard `REAP_AFTER_MS` (3 ms) after its death (ADR-0749); Node's OS often ends an idle child in less. A killed A, B killed 2.5 ms later, 4 `setImmediate`: Node `a b chain` 44/50, rifty `chain a b` (parity `child-death-event`, row `later`, declared). Kill condition: none, a browser has no reading of a process death; the number is ADR-0749's.
+- A child killed by a signal is heard `REAP_AFTER_MS` (3 ms) after its death (ADR-0749); Node's OS often ends an idle child in less. A killed A, B killed 2.5 ms later, 4 `setImmediate`: Node `a b chain` 44/50, rifty `chain a b` (in-process 20/20, Chromium 17/20; in no gate). A parent busy 10 ms after the kill, then 2 `setImmediate`: Node `exit imm1 imm2` 20/20, rifty `imm1 imm2 exit` 10/10. Kill condition: none, a browser has no reading of a process death; the number is ADR-0749's.
 - A caught signal with only a `setImmediate` left can go unheard.
 - `process.on('SIGKILL', …)` in the child is accepted. Node throws `uv_signal_start EINVAL`.
 

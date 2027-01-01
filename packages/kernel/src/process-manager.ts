@@ -45,7 +45,7 @@ import type {
   SameRealmProcessHandle,
   WorkerProcessHandle,
 } from './process-handle.ts';
-import { awaitReap, hearsLater, reapSiblings } from './process-reap.ts';
+import { awaitReap, laterLoop } from './process-reap.ts';
 import {
   type ProcessFederationLease,
   type ProcessRecord,
@@ -63,7 +63,7 @@ import {
   signalBit,
 } from './process-signals.ts';
 import { decodeProcessSnapshot, rpcString, tableLine } from './process-snapshot.ts';
-import { guestDied, isGuestDead, isRealmProcess, readKernelSyncApi } from './shared-globals.ts';
+import { guestDied, isRealmProcess, readKernelSyncApi } from './shared-globals.ts';
 import type { SpawnWorkerSpec } from './spawn-worker.ts';
 
 export { DESCENDANT_SETTLEMENT_DEADLINE_MS } from './process-record.ts';
@@ -248,50 +248,48 @@ export class ProcessManager {
       } catch (error) {
         errors.push(error);
       }
-      // Dead of a signal: a zombie until its parent, a Node program with a loop, hears it (ADR-0749).
-      const parentHears =
-        hearsLater(ppid) && !manager.isEnding(ppid) && !(isRealmProcess(ppid) && isGuestDead());
-      if (ofSignal && !outcomePublished && parentHears) {
-        record.zombie = awaitReap(record, () => {
-          record.zombie = undefined;
-          settle(code, signal);
-        });
-        throwCollectedErrors(`Process PID ${String(pid)} death failed`, errors);
-        return true;
-      }
-      reapSiblings(manager.table.values(), record, true, errors);
-      if (!outcomePublished) {
-        handle.exitCode = exitCode;
-        handle.signalCode = signalCode;
+      const hear = (): void => {
+        record.zombie = undefined;
+        if (!outcomePublished) {
+          handle.exitCode = exitCode;
+          handle.signalCode = signalCode;
+          try {
+            handle.emit('exit', exitCode, signalCode);
+          } catch (error) {
+            errors.push(error);
+          }
+        }
+        if (!outcomePublished || record.dyingOf !== undefined) {
+          try {
+            handle.emit('close', exitCode, signalCode);
+          } catch (error) {
+            errors.push(error);
+          }
+        }
         try {
-          handle.emit('exit', exitCode, signalCode);
+          manager.finalize(record, handle, [parentToChild, childToParent]);
         } catch (error) {
           errors.push(error);
         }
+        manager.finishSettlement(
+          record,
+          errors,
+          federation === null
+            ? undefined
+            : options.remoteControl === undefined
+              ? () => federation.settle(exitCode, signalCode)
+              : // Its realm is gone, with the descendants only that realm would report.
+                () => federation.peerDeath(endedReason()),
+        );
+      };
+      // Dead: a zombie until its parent, a Node program with a loop, hears it (ADR-0749).
+      const loop =
+        outcomePublished || manager.isEnding(ppid) ? undefined : laterLoop(handle, ofSignal);
+      if (loop === undefined) hear();
+      else {
+        record.zombie = awaitReap(ppid, loop, ofSignal, hear);
+        throwCollectedErrors(`Process PID ${String(pid)} death failed`, errors.splice(0));
       }
-      reapSiblings(manager.table.values(), record, false, errors);
-      if (!outcomePublished || record.dyingOf !== undefined) {
-        try {
-          handle.emit('close', exitCode, signalCode);
-        } catch (error) {
-          errors.push(error);
-        }
-      }
-      try {
-        manager.finalize(record, handle, [parentToChild, childToParent]);
-      } catch (error) {
-        errors.push(error);
-      }
-      manager.finishSettlement(
-        record,
-        errors,
-        federation === null
-          ? undefined
-          : options.remoteControl === undefined
-            ? () => federation.settle(exitCode, signalCode)
-            : // Its realm is gone, with the descendants only that realm would report.
-              () => federation.peerDeath(endedReason()),
-      );
       return true;
     };
     record.terminate = (signal) =>

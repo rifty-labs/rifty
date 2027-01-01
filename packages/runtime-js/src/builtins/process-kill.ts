@@ -10,40 +10,12 @@ import {
 } from '@riftydev/io';
 import { asyncContext, runInFrame } from '@riftydev/io/internal';
 import type { IpcFrame, SignalOutcome } from '@riftydev/kernel';
-import {
-  assertGuestAlive,
-  isIgnoredByDefault,
-  setReapDelivery,
-  signalBit,
-} from '@riftydev/kernel/internal';
+import { assertGuestAlive, isIgnoredByDefault, signalBit } from '@riftydev/kernel/internal';
 import { readByLoop } from '../internal/event-loop-keepalive.ts';
 import { invalidArgType } from '../internal/node-received.ts';
 import { endCoverage } from '../module-loader/coverage-edits.ts';
 import { inspect } from '../repl/inspect.ts';
-import { isActiveProcessExiting, isNodeProcessExiting } from './process-lifecycle-events.ts';
-import { afterDueTimers, queueIoCompletion, setTimeout } from './timers.ts';
-
-/** This realm's Node processes, the latest last: a child's death reaches one as an I/O completion (ADR-0749). */
-const programs: WeakRef<{ readonly pid: number }>[] = [];
-/** A Node process with a loop: it hears its children's deaths later (ADR-0749). */
-export function hearsAsProgram(process: { readonly pid: number }): void {
-  programs.push(new WeakRef(process));
-}
-setReapDelivery({
-  hears(pid) {
-    for (let at = programs.length - 1; at >= 0; at--) {
-      const process = programs[at]?.deref();
-      if (process?.pid === pid) return !isNodeProcessExiting(process);
-    }
-    return false;
-  },
-  // A stopped loop takes none.
-  deliver(reap) {
-    if (!isActiveProcessExiting()) return queueIoCompletion(reap);
-    reap();
-    return () => {};
-  },
-});
+import { afterDueTimers, setTimeout } from './timers.ts';
 
 export interface KillHost {
   /** This process's pid; `null` in a worker thread, whose signals are its process's. */
@@ -193,7 +165,6 @@ export class ProcessSignals {
 
   constructor(host: ProcessSignalsHost) {
     this.#host = host;
-    hearsAsProgram(host.process);
     this.kill = createKill({
       ownPid: () => (host.isThread() ? null : host.process.pid),
       raise: (signal) => this.#raise(signal),
