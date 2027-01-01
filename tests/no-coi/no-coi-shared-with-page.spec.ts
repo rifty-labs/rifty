@@ -163,6 +163,105 @@ for (const [name, source, exitCode] of [
     expect({ exitCode: seen.exitCode, text: seen.text }).toEqual({ exitCode, text: 'changed' });
   });
 
+/** Open before the command, which ends 200 ms in; each would be over in about 900 ms. */
+const GOES_ON_BY = {
+  'a chain of timers':
+    "let n = 0; const go = () => { if (++n === 9) return s.end('|'); setTimeout(go, 100); }; go();",
+  'a chain of immediates':
+    "const until = Date.now() + 900; const go = () => (Date.now() < until ? setImmediate(go) : s.end('|')); go();",
+  "a socket's data":
+    "const c = net.connect(echo.address().port, () => c.write('x')); c.on('data', () => { c.destroy(); s.end('|'); });",
+  'WebAssembly.compile':
+    "const until = Date.now() + 900; const go = () => WebAssembly.compile(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])).then(() => (Date.now() < until ? setTimeout(go, 5) : s.end('|'))); go();",
+  "an unref'd timer": "setTimeout(() => s.end('|'), 900).unref();",
+};
+const FORCED = {
+  'a Stop': `${SERVES} setTimeout(() => console.log('stop me'), 200);`,
+  'exit()': `${SERVES} setTimeout(() => process.exit(3), 200);`,
+  'a throw': `${SERVES} setTimeout(() => { throw new Error('x'); }, 200);`,
+};
+/** The answer once the command is over, and whether the page still serves. */
+function openBefore(page: Page, answer: string, sources: Record<string, string>) {
+  return page.evaluate(
+    async ({ root, evaluated, sources }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+      const seen: Record<string, string> = {};
+      for (const [how, source] of Object.entries(sources)) {
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { persistence: 'ephemeral' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        try {
+          const told = new Promise<string>((resolve) =>
+            sandbox.runtime.on(
+              (event: { type: string; ports?: { port: number; previewUrl: string }[] }) => {
+                for (const { port, previewUrl } of event.ports ?? [])
+                  if (port === 4592) resolve(previewUrl);
+              },
+            ),
+          );
+          const result = await sandbox.runtime.eval(evaluated);
+          if (!result.ok) throw new Error(result.error?.message);
+          const project = sandbox.project({ root: '/app' });
+          await project.fs.writeFile('main.cjs', source);
+          const base = await told;
+          // Its head is in: the answer is open.
+          const answer = await fetch(`${base}answer`);
+          let text = '';
+          void answer.text().then(
+            (whole) => {
+              text = whole;
+            },
+            () => {},
+          );
+          const command = project.run('node main.cjs');
+          if (how === 'a Stop')
+            await new Promise<void>((ready) =>
+              command.onOutput(({ chunk }: { chunk: string }) => {
+                if (chunk.includes('stop me')) ready();
+              }),
+            );
+          const { worker } = await (how === 'a Stop' ? command.stop() : command.completion);
+          for (let n = 0; n < 30 && text === ''; n++) await sleep(100); // three times what it takes
+          const serves = await (await fetch(`${base}alive`)).text();
+          seen[how] = `${worker}, ${text === '' ? 'never ends' : text}, ${serves}`;
+        } finally {
+          sandbox.dispose();
+        }
+      }
+      return seen;
+    },
+    {
+      root: process.cwd().replaceAll('\\', '/'),
+      evaluated: `const net = require('node:net'); const echo = net.createServer((c) => c.on('data', (d) => setTimeout(() => c.write(d), 900).unref())).listen(0);
+require('node:http').createServer((q, s) => { if (q.url.endsWith('/alive')) return void s.end('serves'); s.write('head'); ${answer} }).listen(4592); void 0`,
+      sources,
+    },
+  );
+}
+for (const [by, answer] of Object.entries(GOES_ON_BY)) {
+  const whole = by === "an unref'd timer";
+  const sources = by === "a socket's data" ? { 'its own end': SHORT, ...FORCED } : FORCED;
+  test(`${whole ? '' : 'declared, '}no-COI: an answer open before a command goes on by ${by}: a forced end of the command ${whole ? 'leaves it whole' : 'cuts it in silence'}`, async ({
+    page,
+  }) => {
+    await page.goto('/no-coi-harness.html');
+    expect(await openBefore(page, answer, sources)).toEqual(
+      Object.fromEntries(
+        Object.keys(sources).map((how) => [
+          how,
+          `retained, ${whole ? 'head|' : 'never ends'}, serves`, // Node: whole
+        ]),
+      ),
+    );
+  });
+}
+
 const LISTENS = "process.on('SIGINT', () => { process.exitCode = 9; }); void 0";
 test('declared, no-COI: a SIGINT listener of the page takes the Stop of a command that has none', async ({
   page,

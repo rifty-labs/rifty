@@ -22,7 +22,9 @@ since the program started as the program's (`packages/net/src/builtins.ts`).
 **Stop, `exit()` or a throw beside an answer begun meanwhile (loud).** Status and files stand, the Worker is replaced, the
 page's server goes with it.
 
-**Beside an answer that was open before the command** (main 8d12a8fedf, 14 ways to go on × 4 forced ends):
+**Beside an answer that was open before the command** (main 8d12a8fedf, 2027-01-01, 14 ways to go on × Stop, `exit()`, a
+throw, a throw in a tick). The four silent ones again on main 2227e85790, 2027-01-01, × Stop, `exit()`, a throw: 3 of 3 each,
+pinned in `no-coi-shared-with-page.spec.ts`:
 
 | The answer goes on by | Then |
 |---|---|
