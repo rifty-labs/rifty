@@ -6,10 +6,11 @@ import { primordials, setProcessEndingProbe } from '@riftydev/io';
 import {
   asyncContext,
   closeTurn,
+  endTakes,
+  endsOfItself,
   enterProgram,
   notePromise,
   openTurn,
-  pageWork,
 } from '@riftydev/io/internal';
 import { assertGuestAlive, isGuestDead } from '@riftydev/kernel/internal';
 import { defineData } from '../internal/primordial-error.ts';
@@ -183,8 +184,10 @@ export class NodeProcessExit {
     this.#nodeExiting = true;
     if (this.#exiting) return;
     this.#exiting = true;
+    const child = sameRealmCallbacks(this.#host.process);
+    if (!child) endsOfItself();
     completeSubmittedIo(this.#host.process);
-    if (!sameRealmCallbacks(this.#host.process)) endUnsettledEntry(this.#host);
+    if (!child) endUnsettledEntry(this.#host);
     // A turn: a tick a listener queues (`_exiting` cleared) runs before the realm ends.
     const turn = openTurn();
     let returned = false;
@@ -388,8 +391,23 @@ export function exitStateOf(process: unknown): NodeProcessExitLike | null {
   return exit === undefined ? null : exit;
 }
 
-setProcessEndingProbe((owner) =>
-  owner === undefined ? isActiveProcessExiting() : isNodeProcessExiting(owner),
+/** A same-realm child's end is its own; the realm's program's takes `frame`'s work as `endTakes` says. */
+const activeEndTakes = (frame: object | null | undefined, step: boolean): boolean =>
+  sameRealmCallbacks() !== undefined || endTakes(frame, step);
+/** `process` is ending, and its end takes the work under way, or `frame`'s. */
+export const processEndTakes = (
+  process: unknown,
+  frame: object | null | undefined = asyncContext.c,
+  step = false,
+): boolean =>
+  isNodeProcessExiting(process) &&
+  (sameRealmCallbacks(process as object) !== undefined || endTakes(frame, step));
+setProcessEndingProbe(
+  (owner) =>
+    owner === undefined
+      ? isActiveProcessExiting(undefined, true)
+      : processEndTakes(owner, undefined, true),
+  () => activeEndTakes(undefined, true),
 );
 
 /** True once `process`'s exit has begun (Node `_exiting`); false for a non-runtime process. */
@@ -397,9 +415,9 @@ export function isNodeProcessExiting(process: unknown): boolean {
   return exitStateOf(process)?.exiting === true;
 }
 
-/** The active process is ending (`exit()`, a fatal error): Node runs no later task. Asked in work of the no-COI page, whose process it is not: false. */
-export function isActiveProcessExiting(): boolean {
-  return lifecycleTarget(undefined)?.exit.exiting === true && !pageWork();
+/** The active process is ending (`exit()`, a fatal error), and with it the work under way, or `frame`'s: Node runs no later task of it. */
+export function isActiveProcessExiting(frame?: object | null, step = false): boolean {
+  return lifecycleTarget(undefined)?.exit.exiting === true && activeEndTakes(frame, step);
 }
 
 /** Active process's first terminal (in-process hosts settle the drain with it). */

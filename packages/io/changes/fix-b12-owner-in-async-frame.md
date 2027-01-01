@@ -1,1 +1,1 @@
-- The async context frame carries whose work it is (ADR-0748): `pageOwner`, `currentOwner`, `pageWork`, `bareFrame`, `startOwner`, `cutWork` in `@riftydev/io/internal`; a tick or deferral of the no-COI page's work is refused by no command's end.
+- The async context frame carries whose work it is (ADR-0748): `pageOwner`, `currentOwner`, `pageWork`, `bareFrame`, `startOwner`, `endTakes` in `@riftydev/io/internal`; a tick or deferral of the no-COI page's work is refused by no command's end.

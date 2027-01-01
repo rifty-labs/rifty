@@ -30,6 +30,7 @@
     "check:source-grep": "node tools/checks/source-grep-ratchet.mjs",
     "check:test-oracles": "node tools/checks/test-oracles.mjs",
     "check:deferrals": "node tools/checks/deferrals.mjs",
+    "check:end-cuts": "node tools/checks/end-cuts.mjs",
     "check:own-listeners": "node tools/checks/own-listeners.mjs",
     "check:dir-owner": "node tools/checks/dir-owner.mjs",
     "check:file-size": "node tools/checks/file-size.mjs",

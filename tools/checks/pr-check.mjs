@@ -349,6 +349,7 @@ export const STAGES = {
     'check:source-grep',
     'check:test-oracles',
     'check:deferrals',
+    'check:end-cuts', // ADR-0748
     'check:own-listeners',
     'check:dir-owner',
     'check:file-size',
@@ -448,6 +449,7 @@ export const PROCESS_BLIND = new Set([
   'check:source-grep',
   'check:test-oracles',
   'check:deferrals',
+  'check:end-cuts',
   'check:own-listeners',
   'check:dir-owner',
   'check:file-size',

@@ -35,6 +35,7 @@ import {
 } from '../internal/node-ipc-serialization.ts';
 import { WorkerReference } from '../internal/worker-reference.ts';
 import type { SameRealmParent } from './child_process-owner.ts';
+import { childFrames } from './child_process-owner.ts';
 import type { resolveWorkerStdio } from './child_process-worker.ts';
 import { enqueueTick } from './next-tick.ts';
 import {
@@ -43,7 +44,7 @@ import {
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
 import { deliverableSignal, unknownSignal } from './process-kill.ts';
-import { isNodeProcessExiting } from './process-lifecycle-events.ts';
+import { processEndTakes } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { processStreams } from './process-streams.ts';
 import { riftyProcess } from './process.ts';
@@ -138,6 +139,7 @@ export class ChildProcess extends EventEmitter {
     this.#reference = reference;
     this.#ipcReference = ipcReference;
     this.handle = handle;
+    childFrames.set(handle.pid, this.#frame);
     const receiver = streams.receiver;
     this.#receiver = receiver;
     const owner = receiver?.owner;
@@ -147,7 +149,7 @@ export class ChildProcess extends EventEmitter {
     const tick = this.#tick;
     const parentEnded = () =>
       receiver?.retired() ??
-      (isNodeProcessExiting(this.ownerProcess) && (this.#isOwn(handle) || !isGuestDead()));
+      ((this.#isOwn(handle) || !isGuestDead()) && processEndTakes(this.ownerProcess, this.#frame));
     const release = () => {
       const cleanup = this.#releaseLifetime;
       this.#releaseLifetime = undefined;
@@ -160,6 +162,7 @@ export class ChildProcess extends EventEmitter {
         // A listener can end the parent before public close releases the collector.
         if (parentEnded()) release();
         else if (event === 'close') this.#releaseLifetime = undefined;
+        if (event === 'close') childFrames.delete(handle.pid);
       }
     };
     const pipes = [streams.stdout, streams.stderr];
@@ -429,7 +432,7 @@ export class ChildProcess extends EventEmitter {
       super.emit(event, ...args);
       return true;
     }
-    if (isNodeProcessExiting(this.ownerProcess)) return false;
+    if (processEndTakes(this.ownerProcess, this.#frame)) return false;
     const realm = globalThis as { process?: unknown };
     const previous = realm.process;
     const previousBootstrap = readActiveNodeProcessBootstrap();

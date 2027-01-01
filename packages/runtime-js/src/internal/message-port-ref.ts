@@ -12,7 +12,7 @@ import { runtimeProxy } from './proxy-identity.ts';
  */
 
 import { NotImplementedError, browserGlobals, realmRecord } from '@riftydev/io';
-import { asyncContext } from '@riftydev/io/internal';
+import { asyncContext, endTakes, pageWork } from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
 import {
   type MovedPort,
@@ -46,6 +46,8 @@ interface PortRecord {
   /** The async context it was made in: Node's for its events. */
   readonly frame: typeof asyncContext.c;
   referenced: boolean;
+  /** Its hold is counted: the no-COI page's holds no process (ADR-0748). */
+  counted: boolean;
   /** Only by its `'message'` listener: let go, unlike `ref()`'s, when the pair is split. */
   heard: boolean;
   /** Either end was closed. */
@@ -317,6 +319,7 @@ export function installMessagePortReference(
     owner: undefined,
     frame: null,
     referenced: false,
+    counted: false,
     heard: false,
     closed: false,
     over: false,
@@ -329,7 +332,7 @@ export function installMessagePortReference(
     if (!record.referenced) return;
     record.referenced = false;
     held.delete(record);
-    keepaliveUnref('MessagePort');
+    if (record.counted) keepaliveUnref('MessagePort');
   };
   const release = (record: PortRecord): void => {
     record.over = true;
@@ -395,7 +398,8 @@ export function installMessagePortReference(
       if (record.referenced) return;
       record.referenced = true;
       held.add(record);
-      keepaliveRef('MessagePort');
+      record.counted = !pageWork(record.frame);
+      if (record.counted) keepaliveRef('MessagePort');
     },
     unref(this: unknown): void {
       const record = recordOf(this);
@@ -729,7 +733,7 @@ export function installMessagePortReference(
         return () => {
           dropEnding();
           for (const record of held) {
-            if (before.has(record)) continue;
+            if (before.has(record) || !endTakes(record.frame)) continue;
             letGo(record);
             apply(closePort, record.port, []);
           }

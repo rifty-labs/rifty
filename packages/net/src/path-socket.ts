@@ -12,6 +12,7 @@ import {
   registerSocketEnd,
   socketFiles,
 } from '@riftydev/io';
+import { asyncContext, endTakes } from '@riftydev/io/internal';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import { postOnce } from './cross-realm/loopback.ts';
 import {
@@ -134,6 +135,8 @@ export function knockAtPath(
 interface Listener {
   readonly onConnection: AcceptConnection;
   readonly release: () => void;
+  /** Its `listen()`'s. */
+  readonly frame: object | null;
 }
 
 /** This realm's bound sockets. */
@@ -176,7 +179,7 @@ export function listenPath(
     throw listenError(code === 'EEXIST' ? 'EADDRINUSE' : code === 'ENOENT' ? 'EACCES' : code, path);
   }
   const release = holdLoop(holding, 'PipeWrap');
-  listeners.set(id, { onConnection, release });
+  listeners.set(id, { onConnection, release, frame: asyncContext.c });
   return () => {
     release();
     listeners.delete(id);
@@ -186,6 +189,9 @@ export function listenPath(
 
 /** The program ended: its descriptors close, its peers hear it. */
 function closePaths(): void {
-  for (const { release } of listeners.values()) release();
-  listeners.clear();
+  for (const [id, { release, frame }] of listeners) {
+    if (!endTakes(frame)) continue;
+    release();
+    listeners.delete(id);
+  }
 }

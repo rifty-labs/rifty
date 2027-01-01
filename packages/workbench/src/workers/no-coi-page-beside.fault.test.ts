@@ -4,6 +4,7 @@
  * Stop. In Node the page is another process: the command waits for none of it, the page's work ends.
  * Boundary: owned async continuation → builtin context (`fault-classes.md`).
  */
+import { spawnSync } from 'node:child_process';
 import { setTimeout as hostTimeout } from 'node:timers';
 import { dispatchToPort } from '@riftydev/net';
 import { openProgramNet } from '@riftydev/net/internal/builtins';
@@ -27,6 +28,22 @@ const outside = vi.hoisted(() => {
   };
   return waiting;
 });
+
+/** What `AsyncLocalStorage` asks of the frame it finds, which beside a page is the owner's: outside `run()`, each method. */
+const STORES = `const { AsyncLocalStorage, AsyncResource } = process.getBuiltinModule('node:async_hooks'); const out = [];
+const log = (name, run) => { try { out.push(name + ' ' + run()); } catch (error) { out.push(name + ' threw ' + error.message); } };
+const a = new AsyncLocalStorage(), b = new AsyncLocalStorage({ defaultValue: 'd' });
+log('fresh', () => [a.getStore(), b.getStore()]); log('disable', () => { a.disable(); return a.getStore(); }); log('twice', () => { a.disable(); return a.getStore(); });
+log('run after', () => a.run(1, () => a.getStore())); log('left', () => a.getStore()); log('exit', () => a.exit(() => a.getStore()));
+log('exit in run', () => a.run(2, () => [a.exit(() => a.getStore()), a.getStore()])); log('bind', () => a.run(3, () => AsyncLocalStorage.bind(() => a.getStore()))());
+log('snapshot', () => a.run(4, () => AsyncLocalStorage.snapshot())(() => a.getStore())); log('snapshot bare', () => AsyncLocalStorage.snapshot()(() => a.getStore()));
+log('resource', () => new AsyncResource('R').runInAsyncScope(() => a.getStore())); log('enterWith', () => { a.enterWith(5); return [a.getStore(), b.getStore()]; });
+log('disable entered', () => { a.disable(); return a.getStore(); }); log('other stays', () => b.run(6, () => { a.disable(); return b.getStore(); }));
+a.enterWith(7); setTimeout(() => { out.push('timer ' + a.getStore()); a.disable(); out.push('timer disabled ' + a.getStore()); TELL(out.join('|')); }, 2);`;
+/** Live Node's, asked before the realm's `process` stands in for the host's. */
+const NODE_STORES = spawnSync(process.execPath, ['-e', STORES.replace('TELL', 'console.log')], {
+  encoding: 'utf8',
+}).stdout;
 
 const fs = new MemoryFsSync();
 const encode = (text: string) => new TextEncoder().encode(text);
@@ -553,4 +570,17 @@ Promise.prototype.then = function (...args) { globalThis.pageThens++; return Ref
     text: 'xxxxxx|',
     through: true,
   });
+});
+
+it("every method of AsyncLocalStorage answers as Node's beside the page, in a command and in the page", async () => {
+  expect(NODE_STORES).toContain('disable undefined|twice undefined');
+  await evaluate('void 0');
+  let stdout = '';
+  const ended = await run(STORES.replace('TELL', 'console.log'), (chunk) => {
+    stdout += chunk;
+  });
+  expect({ exitCode: ended.exitCode, stdout }).toEqual({ exitCode: 0, stdout: NODE_STORES });
+  const page = globalThis as unknown as { pageTold?: string };
+  await evaluate(`${STORES.replace('TELL', '((text) => { globalThis.pageTold = text; })')} void 0`);
+  await expect.poll(() => page.pageTold).toBe(NODE_STORES.trimEnd());
 });

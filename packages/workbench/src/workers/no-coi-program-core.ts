@@ -41,9 +41,8 @@ import {
 } from '@riftydev/runtime-js/internal/runtime-worker';
 import type { FsSync } from '@riftydev/vfs';
 import { setSyncMirror, syncMirror, syncStore } from '@riftydev/vfs/internal';
-import { runCommandEntry } from './command-entry.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
-import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
+import { openNoCoiInvocationScope, runCommandEntry } from './no-coi-invocation-scope.ts';
 import type { NoCoiNet } from './no-coi-net.ts';
 import type { Lists } from './no-coi-owner-composition.ts';
 import { runScriptChild } from './npm-script-child.ts';

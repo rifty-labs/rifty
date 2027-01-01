@@ -64,9 +64,9 @@ export class ServerSocket extends Duplex implements MessageSocket {
   #expired = false;
   readonly #reply: Reply;
   /** Held: undici's Request, if it is one, owns the controller its signal follows. */
+  readonly #request: PortRequest;
   /** No store of a program's, whoever ends the connection; its server's owner (ADR-0748). */
   readonly #bare = bareFrame();
-  readonly #request: PortRequest;
   readonly #answered: () => void;
   #req: IncomingMessage | undefined;
   /** The response is closed; the program may read its upload on. */

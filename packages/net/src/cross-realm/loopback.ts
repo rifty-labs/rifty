@@ -29,6 +29,7 @@ import {
   acceptOf,
   bridgeHold,
   connectionClosed,
+  endOf,
   holdLoop,
 } from '../port-registrations.ts';
 import {
@@ -191,7 +192,7 @@ class RealmExchange {
     this.#lost = lost;
     this.#socket = socket;
     if (socket && hasPortTable())
-      this.#forget = registerSocketEnd(() => this.post({ type: 'reset' }));
+      this.#forget = registerSocketEnd(() => this.post({ type: 'reset' }), endOf());
     this.#channel = openFrames(exchangeName(requestId));
     ownTarget(this.#channel).addEventListener('message', this.#onMessage);
   }

@@ -85,9 +85,17 @@ export function adoptPageHolds(): void {
 }
 /** Whether the work under way is the page's: the realm's net tells (this file is in a page's bundle too). */
 let pageWork = (): boolean => false;
-export function tellPageWork(is: () => boolean): void {
+/** Of what is opened now, or in `frame`: whether a program's end, when it comes, takes it (`endTakes`). Told too. */
+export let endOf =
+  (_frame?: object | null): (() => boolean) =>
+  () =>
+    true;
+export function tellPageWork(is: () => boolean, end = endOf): void {
   pageWork = is;
+  endOf = end;
 }
+/** The frame each server's `listen()` was called in: whose it is, for the end of a program. */
+export const serverFrames = new WeakMap<object, object | null>();
 /** A server the page listens on: its `listen()` was the page's. */
 export function markPageServer(handler: PortHandler): void {
   if (pageWork()) pageHolds.add(handler);
@@ -159,7 +167,8 @@ export function pageConnections(): ReadonlySet<unknown> {
 
 /** Handlers of the open ports, and holds, `unref()`ed too, as `portsHoldLoop` takes those of an earlier program. */
 export function openHandles(): readonly unknown[] {
-  const open: unknown[] = [...registrations.values()].map(({ handler }) => handler);
+  const open: unknown[] = [];
+  for (const { handler } of registrations.values()) if (!pageHolds.has(handler)) open.push(handler);
   for (const hold of holds) if (!pageHolds.has(hold)) open.push(hold);
   return open;
 }
@@ -172,7 +181,7 @@ export function portsHoldLoop(before?: ReadonlySet<unknown>): boolean {
   for (const hold of holds)
     if (!pageHolds.has(hold) && !before?.has(hold) && hold.hasRef()) return true;
   for (const { handler, holdsLoop } of registrations.values())
-    if (!before?.has(handler) && (holdsLoop?.() ?? true)) return true;
+    if (!pageHolds.has(handler) && !before?.has(handler) && (holdsLoop?.() ?? true)) return true;
   return false;
 }
 
@@ -214,6 +223,7 @@ export function handleNames(): string[] {
   }
   for (let i = 0; i < turns.size; i++) names.push('-Timeout');
   for (const { handler, holdsLoop } of registrations.values())
-    if (!earlier?.has(handler) && (holdsLoop?.() ?? true)) names.push('TCPServerWrap');
+    if (!pageHolds.has(handler) && !earlier?.has(handler) && (holdsLoop?.() ?? true))
+      names.push('TCPServerWrap');
   return names;
 }

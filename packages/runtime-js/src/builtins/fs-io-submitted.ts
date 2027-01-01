@@ -1,5 +1,5 @@
 import { primordials, realmRecord } from '@riftydev/io';
-import { currentOwner, cutWork, pageOwner } from '@riftydev/io/internal';
+import { asyncContext, endTakes } from '@riftydev/io/internal';
 import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 
 // A load-time intrinsic: a program's replacement reaches no call.
@@ -31,15 +31,11 @@ export function inFlightIo(owner?: SameRealmCallbacks): Set<EndStep> {
   return realm[IN_FLIGHT] as Set<EndStep>;
 }
 
-/** The no-COI page's: no process's end is theirs (ADR-0748). */
-const pages = new WeakSet<EndStep>();
-/** Of no known owner. */
-const unknown = new WeakSet<EndStep>();
+/** The frame each was asked in: whose it is (`endTakes`). */
+const frames = new WeakMap<EndStep, object | null>();
 export function submitIo(inFlight: Set<EndStep>, step: EndStep): void {
   primordials.ReflectApply(setAdd, inFlight, [step]);
-  const owner = currentOwner();
-  if (owner === pageOwner) pages.add(step);
-  else if (owner === undefined) unknown.add(step);
+  frames.set(step, asyncContext.c);
 }
 
 /**
@@ -48,8 +44,9 @@ export function submitIo(inFlight: Set<EndStep>, step: EndStep): void {
  * Only pending requests. An operation submits no other; its own rest (`stillInFlight`) ends in this walk.
  */
 export function completeSubmittedIo(process: object): void {
-  primordials.SetPrototypeForEach(inFlightIo(sameRealmCallbacks(process)), (end) => {
-    if (!pages.has(end)) endOne(end);
+  const child = sameRealmCallbacks(process);
+  primordials.SetPrototypeForEach(inFlightIo(child), (end) => {
+    if (child !== undefined || endTakes(frames.get(end))) endOne(end);
   });
 }
 
@@ -64,13 +61,12 @@ export function captureSubmittedIo(): () => void {
   primordials.SetPrototypeForEach(inFlightIo(), (end) => others.add(end));
   return () =>
     primordials.SetPrototypeForEach(inFlightIo(), (end) => {
-      if (!others.has(end) && !pages.has(end)) endOne(end, true);
+      if (!others.has(end) && endTakes(frames.get(end))) endOne(end, true);
     });
 }
 
 /** One request's failure ends neither the others nor the process end it runs in. */
 function endOne(end: EndStep, drop?: true): void {
-  if (unknown.has(end)) cutWork(null);
   try {
     end(drop);
   } catch {}

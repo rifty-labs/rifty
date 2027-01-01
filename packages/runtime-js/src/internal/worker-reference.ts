@@ -6,12 +6,15 @@
  * object as it does on Node's (rolldown's pool must never hold its parent).
  */
 import type { EventEmitter } from '@riftydev/io';
+import { pageWork } from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
 
 export class WorkerReference {
   #referenced = false;
   #disposed = false;
   readonly #kind: string | undefined;
+  /** The no-COI page's holds no process (ADR-0748). */
+  readonly #counted = !pageWork();
 
   /** `kind`: `ref()`'s. */
   constructor(kind?: string) {
@@ -21,13 +24,13 @@ export class WorkerReference {
   ref(): void {
     if (this.#referenced || this.#disposed) return;
     this.#referenced = true;
-    keepaliveRef(this.#kind);
+    if (this.#counted) keepaliveRef(this.#kind);
   }
 
   unref(): void {
     if (!this.#referenced) return;
     this.#referenced = false;
-    keepaliveUnref(this.#kind);
+    if (this.#counted) keepaliveUnref(this.#kind);
   }
 
   hasRef(): boolean {
@@ -39,7 +42,7 @@ export class WorkerReference {
     reference.#disposed = true;
     if (!reference.#referenced) return;
     reference.#referenced = false;
-    keepaliveUnref(reference.#kind);
+    if (reference.#counted) keepaliveUnref(reference.#kind);
   }
 }
 

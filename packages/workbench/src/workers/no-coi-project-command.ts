@@ -49,9 +49,12 @@ import {
 } from '../glue/run-nested-shell-command.ts';
 import { shellProcesses } from '../glue/shell-processes.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
-import { runCommandEntry } from './command-entry.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
-import { type NoCoiInvocationScope, openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
+import {
+  type NoCoiInvocationScope,
+  openNoCoiInvocationScope,
+  runCommandEntry,
+} from './no-coi-invocation-scope.ts';
 import type { NoCoiNet } from './no-coi-net.ts';
 import { resolveNodeEntry } from './node-entry-resolve.ts';
 import { npmRefusal } from './npm-process.ts';

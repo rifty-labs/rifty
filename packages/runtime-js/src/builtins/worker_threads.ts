@@ -51,7 +51,7 @@ import {
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
 import { type NodeProcessContextSnapshot, snapshotNodeProcessContext } from './process-context.ts';
-import { isNodeProcessExiting } from './process-lifecycle-events.ts';
+import { processEndTakes } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { getProcessCwd } from './process.ts';
 import { type WorkerErrorWire, deserializeWorkerError } from './worker-error-serdes.ts';
@@ -419,7 +419,7 @@ export class Worker extends EventEmitter {
       this.emitToOwner('error', [error]);
     } finally {
       deferTask(() => {
-        if (!isNodeProcessExiting(this.ownerProcess)) this[kEnd](1);
+        if (!processEndTakes(this.ownerProcess)) this[kEnd](1);
       }, this.ownerProcess);
     }
   }

@@ -43,12 +43,15 @@ export function claimedHandlers(): readonly unknown[] {
 
 /**
  * The program ended: its claims (none of `before`'s) go, and nothing of it hears of them. `true`: a
- * request waited for one, and still does.
+ * request waited for one, and still does. `takes`: whether that end takes the server it is for.
  */
-export function dropClaims(before: ReadonlySet<unknown>): boolean {
+export function dropClaims(
+  before: ReadonlySet<unknown>,
+  takes: (handler: unknown) => boolean = () => true,
+): boolean {
   let asked = false;
   for (const claim of claiming.values()) {
-    if (before.has(claim.handler)) continue;
+    if (before.has(claim.handler) || !takes(claim.handler)) continue;
     asked ||= claim.asked;
     claim.drop();
   }

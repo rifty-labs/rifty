@@ -1,10 +1,9 @@
 /** `process.nextTick`'s queue, one per realm. */
 import {
   asyncContext,
-  cutWork,
+  endTakes,
   enqueueMicrotask,
   installTickQueue,
-  pageWork,
   tickQueued,
 } from '@riftydev/io/internal';
 import { holdForHop } from '../internal/event-loop-keepalive.ts';
@@ -12,7 +11,7 @@ import { invalidCallback } from '../internal/node-received.ts';
 import { endByUncaughtError } from '../internal/realm-error-traps.ts';
 import { callNoting } from '../internal/throw-place.ts';
 import { installTurnEvents } from '../internal/turn-events.ts';
-import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
+import { readActiveNodeProcess, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
 
 type Callback = (...args: unknown[]) => void;
@@ -33,16 +32,24 @@ const reflectApply = Reflect.apply;
 /** The tick that runs: whose throw it is. None between drains: it would hold what the tick did. */
 let running: Tick | null = null;
 
+/** Its process is ending: whether that takes this tick of it. A child's end takes all its own. */
+const tickEnds = ({ owner, frame }: Pick<Tick, 'owner' | 'frame'>): boolean =>
+  sameRealmCallbacks(owner) !== undefined || endTakes(frame, true);
+
+/** The process is terminating: what waits of it never runs; what its end does not take goes on in this drain. */
+function dropTicks(): void {
+  const left = nextTickQueue.slice(drainHead).filter((item) => !tickEnds(item));
+  nextTickQueue.length = 0;
+  drainHead = 0;
+  for (const item of left) nextTickQueue.push(item);
+}
+
 function runTicks(): void {
   // `.length` read each time: a tick queued by a tick runs in this drain.
   while (drainHead < nextTickQueue.length) {
     const item = nextTickQueue[drainHead++] as Tick;
     // Queued before its process ended, in a realm that outlives it: Node's is gone with it.
-    // The no-COI page's goes on: it is no process's that ends (ADR-0748).
-    if (item.owner && readNodeProcessTerminal(item.owner) !== null && !pageWork(item.frame)) {
-      cutWork(item.frame);
-      continue;
-    }
+    if (item.owner && readNodeProcessTerminal(item.owner) !== null && tickEnds(item)) continue;
     running = item;
     const { domains } = asyncContext;
     if (domains) domains.run(item.frame, item.fn, undefined, item.args);
@@ -70,8 +77,7 @@ function drainNextTicks(): void {
         const outcome = endByUncaughtError(err, target);
         if (outcome === 'handled') continue;
         // ADR-0445: the process is terminating, later ticks never run.
-        nextTickQueue.length = 0;
-        drainHead = 0;
+        dropTicks();
         if (outcome === 'not-ours')
           enqueueMicrotask(() => {
             throw err;
@@ -113,7 +119,7 @@ export function enqueueTick(
 ): void {
   if (typeof fn !== 'function') throw invalidCallback(fn);
   // Node `task_queues.js`: nothing is queued once the process is exiting (`_exiting`).
-  if (owner._exiting && !pageWork()) return void cutWork();
+  if (owner._exiting && tickEnds({ owner, frame: asyncContext.c })) return;
   const frame = asyncContext.c;
   nextTickQueue.push(
     invoke

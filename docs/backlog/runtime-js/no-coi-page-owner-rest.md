@@ -19,14 +19,14 @@ reached, so of no known owner (ADR-0748 item 3; compat process.md "The page's wo
   evaluates it after awaits of its own: probed 2026-12-31, an owner around `runNodeEntry` reaches a
   CommonJS entry's top level, timers and continuations, none of an ES module entry); an `eval` under another name; a function with
   `for (await using …;;)`;
-- a frame, another counter: an `import()` under way (`pending-imports.ts`), a server it opens during a
-  command (`registrations`, `openProgramNet`'s `before`), its `http`/`fetch` requests to a server of the realm
+- a frame, another counter: an `import()` under way (`pending-imports.ts`), its `http`/`fetch` requests to a server of the realm,
+  and its `http` requests outside
   (a proxy: the command waits, Stop replaces the Worker; run in the review of PR #2226): the client sends after an `await` of
   rifty's own, without its frame (`client-request.ts` `#dispatch`), so `askedHere` takes it for a program's. Seen: `runtime.eval` opens a server
   whose handler asks another of the realm by `http.get` and waits, `node main.cjs` beside it with a 150 ms timer ends
-  when that answer does. A second request over a kept-alive connection to the page's server is such a client too; its children;
-- cut by a command's end: its servers at a path (`closePaths`, where a command used one), its outward
-  requests during an `npm` command (`commandHttpEnd`); by the code, not run;
+  when that answer does. A second request over a kept-alive connection to the page's server is such a client too;
+- a server it opens from such a callback (a `MessagePort`'s), open and with no answer under way: a command's `exit()`,
+  throw or Stop closes it and the Worker stays, as on main (`tests/no-coi/no-coi-page-cuts.spec.ts`; Node: no);
 - not checked: its `https` servers (`servePage` asks itself over TLS; a probe of B12 round 2), `WebSocket` clients.
 
 The command's own, the page pays: stopped, or exiting, with its request to the page's server unanswered, it
@@ -37,9 +37,16 @@ Also open, same root: an uncaught error, rejection or `process.exit()` of the pa
 (`clientConnections`); by the code: the page's console during a command writes to the command's output
 (`installConsole` per command).
 
+**The first for a creation frame**: an answer of the page carried on by an `unref`'d timer in no frame, when a command
+beside it ends of itself, costs the Worker; on main the command waited (`no-coi-own-end.fault.test.ts`,
+`no-coi-page-cuts.spec.ts`). An `unref`'d child started in no frame: the same (run in the review of PR #2226).
+
+Read in the review of PR #2226: an error of the page's handler during a command leaves its answer open
+(a command's run hides the console's global `require`, so a handler that calls it then throws); a listener the page put
+on `process` goes with a command's end (B13).
+
 ## Question
 
 Which of these does the frame's owner settle (a creation frame for `MessagePort`, web streams,
-`WebSocket`; the page's owner on the loader's own continuation; holds of
-`registrations` by the frame), and which needs a carrier of its own? RED first, per row, against Node with
+`WebSocket`; the page's owner on the loader's own continuation), and which needs a carrier of its own? RED first, per row, against Node with
 the page as another process.

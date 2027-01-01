@@ -19,15 +19,21 @@
 import { readBuiltinUncached } from './builtin-registry.ts';
 import { primordials } from './primordials/node-primordials.ts';
 import { asyncContext, bindFrame } from './util/async-context.ts';
-import { cutWork, pageWork } from './util/async-owner.ts';
+import { endTakes } from './util/async-owner.ts';
 import { queuePending, queueTick, queueTurn } from './util/turn.ts';
 
 type Run = () => void;
 let isEnding: (owner?: unknown) => boolean = () => false;
+/** Whose `_exiting` it is: a same-realm child's takes all its ticks, the realm's program's as `endTakes` says. */
+let ticksEnd: () => boolean = endTakes;
 
-/** runtime-js: whether `owner`'s process (default: the active one) is ending. */
-export function setProcessEndingProbe(probe: (owner?: unknown) => boolean): void {
+/** runtime-js: whether `owner`'s process (default: the active one) is ending, and takes the work under way; `ticks`: for its `_exiting`. */
+export function setProcessEndingProbe(
+  probe: (owner?: unknown) => boolean,
+  ticks: () => boolean = endTakes,
+): void {
   isEnding = probe;
+  ticksEnd = ticks;
 }
 
 let runCallback = (run: Run): void => {
@@ -60,7 +66,7 @@ export const loopTurns = /* @__PURE__ */ new (
 
 /** io's own streams only: Node's `nextTick` queues nothing now. The no-COI page's does: no command's exit is its own. */
 export function tickRefused(): boolean {
-  return !!readBuiltinUncached('process')?._exiting && !pageWork();
+  return !!readBuiltinUncached('process')?._exiting && ticksEnd();
 }
 
 /** io's own streams only: the process's event loop has stopped. */
@@ -70,15 +76,11 @@ export function loopStopped(owner?: unknown): boolean {
 
 function defer(queue: (run: Run) => void, run: Run, refused: boolean, inCall?: Run): void {
   if (!refused || typeof run !== 'function') queue(asyncContext.active ? bindFrame(run) : run);
-  else {
-    cutWork();
-    inCall?.();
-  }
+  else inCall?.();
 }
 
 function admit(run: Run, refused: boolean): void {
   if (!refused) run();
-  else cutWork();
 }
 
 export const deferTick = (run: Run): void => defer(queueTick, run, tickRefused());

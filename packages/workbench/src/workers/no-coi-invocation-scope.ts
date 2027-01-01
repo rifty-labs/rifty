@@ -1,14 +1,18 @@
 import { type SignalName, captureEventEmitterListenerScope } from '@riftydev/io';
+import { asyncContext, endTakes, pageWork, runInFrame, startOwner } from '@riftydev/io/internal';
 import { globalProcessManager } from '@riftydev/kernel';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
+  type RunNodeEntryOptions,
   captureDatagramSockets,
   captureHeldPorts,
   captureInvocationEnvironment,
   captureSubmittedIo,
   captureTimerBoundary,
   captureTrapListeners,
+  childFrames,
   clearTimersSince,
+  runNodeEntry,
 } from '@riftydev/runtime-js/internal';
 
 /**
@@ -45,9 +49,16 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
   const children = () =>
     globalProcessManager
       .snapshot()
-      .filter(({ pid, ppid }) => ppid === riftyProcess.pid && !priorChildren.has(pid));
+      // The page's are no part of this process: neither its signal nor its end is theirs (ADR-0748).
+      .filter(
+        ({ pid, ppid }) =>
+          ppid === riftyProcess.pid &&
+          !priorChildren.has(pid) &&
+          !pageWork(childFrames.get(pid) ?? null),
+      );
   const killChildren = (): void => {
-    for (const { pid } of children()) globalProcessManager.kill(pid);
+    for (const { pid } of children())
+      if (endTakes(childFrames.get(pid))) globalProcessManager.kill(pid);
   };
   const clearWork = (): void => {
     dropSubmittedIo();
@@ -69,4 +80,14 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
       clearWork();
     },
   };
+}
+
+/**
+ * A program in the no-COI realm. Beside a page that has evaluated, its work carries an owner, so that its end
+ * tells its own from work of nobody known (ADR-0748 §3). Beside none it runs in no frame.
+ */
+export function runCommandEntry(entry: RunNodeEntryOptions): Promise<void> {
+  const owner = startOwner(asyncContext.active);
+  if (owner === null) return runNodeEntry(entry);
+  return runInFrame(owner, () => runNodeEntry(entry), undefined, []) as Promise<void>;
 }

@@ -3,10 +3,8 @@ import { browserGlobals, loopTurns, primordials, setPollEnd } from '@riftydev/io
 import {
   asyncContext,
   closeTurn,
-  cutWork,
   keptSetImmediate,
   openTurn,
-  pageWork,
   turnMustWait,
 } from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
@@ -37,8 +35,7 @@ export function pollCallbackQueue(
     postTask(
       () => {
         if (holds) keepaliveUnref();
-        if (isActiveProcessExiting() && !pageWork(frame)) return cutWork(frame);
-        if (turnMustWait(run)) return;
+        if (isActiveProcessExiting(frame, true) || turnMustWait(run)) return;
         const turn = openTurn();
         let returned = false;
         try {

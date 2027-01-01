@@ -1,3 +1,4 @@
+import { asyncContext, endTakes } from '@riftydev/io/internal';
 import { runNodeCallback } from './node-callback.ts';
 import {
   type ActiveNodeProcessBootstrap,
@@ -6,10 +7,13 @@ import {
   sameRealmCallbacks,
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
-import { isNodeProcessExiting, readNodeProcessTerminal } from './process-lifecycle-events.ts';
+import { processEndTakes, readNodeProcessTerminal } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 
 const realm = globalThis as { process?: unknown };
+
+/** The frame each running child was started in, by pid: whose it is (`endTakes`). */
+export const childFrames = new Map<number, object | null>();
 
 /** Scope only the synchronous call. A public process replacement isn't a bootstrap. */
 export function inProcess<T>(
@@ -49,8 +53,10 @@ export function captureParent() {
   const current = () => readActiveNodeProcess() === (bootstrap?.process ?? null);
   // Synchronous abort still runs inside exit listeners. A root's natural exit
   // stops later tasks even before the host publishes its terminal.
-  const ended = owner?.retired ?? (() => readNodeProcessTerminal(process) !== null);
-  const retired = owner?.retired ?? (() => isNodeProcessExiting(process) || ended());
+  const frame = asyncContext.c;
+  const ended =
+    owner?.retired ?? (() => readNodeProcessTerminal(process) !== null && endTakes(frame));
+  const retired = owner?.retired ?? (() => processEndTakes(process, frame) || ended());
   const run = <T>(fn: () => T) => inProcess(value, bootstrap, fn);
 
   // A throw ends this callback's own turn before the next queued event.

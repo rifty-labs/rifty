@@ -58,7 +58,12 @@ import { theirSocket } from './http/their-socket.ts';
 import { listenPath } from './path-socket.ts';
 import type { Inflow, Pipe } from './pipe.ts';
 import { type PortAnswer, type PortRequest, portHandler } from './port-exchange.ts';
-import { type AcceptConnection, kAccept, markPageServer } from './port-registrations.ts';
+import {
+  type AcceptConnection,
+  kAccept,
+  markPageServer,
+  serverFrames,
+} from './port-registrations.ts';
 import {
   LoopHandle,
   addrInUseError,
@@ -279,6 +284,7 @@ function bind(server: Server, requested: number): void {
   );
   if (server[acceptBytes]) Object.assign(serve, { [kAccept]: accepting(server, handle) });
   markPageServer(serve);
+  serverFrames.set(serve, asyncContext.c);
   const open = (): void => {
     handle.bound = true;
     registerPort(

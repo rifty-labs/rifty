@@ -10,7 +10,7 @@ import {
   registerHttpTls,
   registerNetHandles,
 } from '@riftydev/io';
-import { pageWork, wasCut } from '@riftydev/io/internal';
+import { asyncContext, besideProgram, endTakes, pageWork, wasCut } from '@riftydev/io/internal';
 import { claimedHandlers, dropClaims, releasePort } from './cross-realm/port-claim.ts';
 import { holdRealm, leaveRealm } from './cross-realm/realm-life.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
@@ -29,6 +29,7 @@ import {
   handleNames,
   pageConnections,
   registrations,
+  serverFrames,
   startProgram,
   tellPageWork,
 } from './port-registrations.ts';
@@ -66,7 +67,12 @@ export const netBuiltins: BuiltinGroup = {
       request,
     );
     registerNetHandles(handleNames);
-    tellPageWork(() => pageWork());
+    tellPageWork(
+      () => pageWork(),
+      (frame = asyncContext.c) =>
+        () =>
+          endTakes(frame),
+    );
     registerHttpTls((...args) => {
       const options = connectOptions(args, true);
       if (ownTls(options)) return;
@@ -200,6 +206,12 @@ export { adoptPageHolds } from './port-registrations.ts';
 export function openProgramNet(): { holdLoop(): boolean; end(): boolean; die(): void } {
   const before = new Set([...openHandles(), ...claimedHandlers()]);
   const pages = pageConnections();
+  /** An answer of the page begun beside this program. */
+  const answering = (): boolean => {
+    for (const connection of pageConnections()) if (!pages.has(connection)) return true;
+    return false;
+  };
+  besideProgram(answering);
   startProgram(before);
   return {
     holdLoop: () => portsHoldLoop(before),
@@ -209,16 +221,20 @@ export function openProgramNet(): { holdLoop(): boolean; end(): boolean; die(): 
       openHandles().some((handle) => !before.has(handle)) ||
       // The page began an answer meanwhile, and work nobody knows the owner of ended with the program: it
       // may have been that answer's, which would never end (ADR-0748 §3). As before owners: the realm goes.
-      (wasCut() && [...pageConnections()].some((connection) => !pages.has(connection))),
+      (wasCut() && answering()),
     die: refusePorts,
   };
 }
 
-function endNet(before: ReadonlySet<unknown>): boolean {
+/** `takes`: whether the end takes a server; the whole realm's takes all. */
+function endNet(
+  before: ReadonlySet<unknown>,
+  takes = (handler: unknown): boolean => endTakes(serverFrames.get(handler as object)),
+): boolean {
   endSockets();
-  const asked = dropClaims(before);
+  const asked = dropClaims(before, takes);
   for (const [port, { handler }] of registrations) {
-    if (before.has(handler)) continue;
+    if (before.has(handler) || !takes(handler)) continue;
     releasePort(port);
     unregisterPort(port);
   }
@@ -230,6 +246,6 @@ function endNet(before: ReadonlySet<unknown>): boolean {
  * and connection goes now; its peers' connections end with the realm's lock, as a killed process's.
  */
 export function stopServing(): void {
-  endNet(new Set());
+  endNet(new Set(), () => true);
   leaveRealm();
 }

@@ -5,7 +5,7 @@ import {
   asyncContext,
   bindFrame,
   closeTurn,
-  cutWork,
+  endTakes,
   inspect,
   installedProxyIdentity,
   keepTimers,
@@ -347,8 +347,11 @@ class Timeout {
       if (timer.#held) timer.#count(1);
     };
     disposeSince = (timer, boundary) => {
-      if (timer.#id >= boundary) {
-        if (timer.#raw != null) cutWork(frameOf(timer));
+      // A child's end takes its own; the realm's program's as it is told.
+      if (
+        timer.#id >= boundary &&
+        (timer.#raw == null || timer.#scope.child || endTakes(frameOf(timer)))
+      ) {
         timer.#owner = { id: boundary, retired: true };
         timer.#disarm();
       }
@@ -365,11 +368,9 @@ class Timeout {
     // is the realm's and runs.
     const dying = (timer: Timeout) => {
       const scope = timer.#scope;
-      if (scope.page || !isActiveProcessExiting()) return false;
       const since = scope.boundary?.id ?? scope.retiredSince;
       if (since !== undefined && timer.#id < since) return false;
-      cutWork(frameOf(timer));
-      return true;
+      return isActiveProcessExiting(frameOf(timer));
     };
     // Keep the host frame anonymous in a callback's stack.
     fire = createDispatch();
@@ -623,7 +624,7 @@ function runImmediateTurn(id: number): void {
   immediates.delete(id);
   holdLoop(item, false);
   // A dying process runs no later task (a host turn can come before its terminal lands).
-  if (isActiveProcessExiting() && !item.scope.page) return void cutWork(item.frame);
+  if (isActiveProcessExiting(item.frame, true)) return;
   runImmediate(item);
 }
 

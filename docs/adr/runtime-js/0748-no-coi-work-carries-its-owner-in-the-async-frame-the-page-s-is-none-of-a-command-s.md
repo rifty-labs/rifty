@@ -32,21 +32,30 @@ too once `runtime.eval`'s text is rewritten.
    **Of no known owner** (an engine callback no frame reaches: a `MessagePort`'s, some of a web stream's) is given to
    neither: it holds the command and is cut with it, as before, and if it was cut while a connection to the page's
    server begun beside that command is still open, the Worker is replaced, as before: it may have been that answer's,
-   which would else never end, in silence. The second condition is the one the Worker went by before owners, so
-   nothing is louder than it was; each frame that reaches one callback more only narrows the unknown.
-   **A command has a key, as a label for this and nothing else** (`command-entry.ts`; only with frames on, so beside no
+   which would else never end, in silence. The second condition is the one the Worker went by before owners; each
+   frame that reaches one callback more only narrows the unknown.
+   **A command that ends of itself beside such an answer** had no such end before: the answer held it. So its end
+   spares unknown work that runs at once and holds nothing open (a tick, a turn of io, an immediate), which may be a
+   write of that answer: an answer piped through web streams is whole, the Worker stays
+   (`no-coi-page-cuts.spec.ts`). What could run later than that end (a timer that holds nothing, a port, a child)
+   goes with it: no work of a command outlives it. The one place louder than before: an answer carried on by an
+   `unref`'d timer or child in no frame costs the Worker, where the command waited for it. Declined: to spare those too and cut
+   them as the answer closes. An answer that never closes (SSE) would leave a dead command's timer running beside the
+   commands after it.
+   **A command has a key, as a label for this and nothing else** (`no-coi-invocation-scope.ts` `runCommandEntry`; only with frames on, so beside no
    page there is none): it tells the command's cut work from the unknown. What work of a command that has ended does
    when it is resumed is B18's, unchanged here. It reaches ES modules by the program's loader, which evaluates them
    after awaits of its own (`esm-job-evaluation.ts` `owned`), and `'exit'` and `'beforeExit'` listeners (`enterProgram`).
-   Each place that refuses or drops work at the end tells it: `cutWork`.
 4. **The page's** — a timer, interval or immediate armed in its frame: its own scope (`timers.ts`, `page`),
    holding no process, untouched by a process's end or exit. A server hold (`LoopHandle`, `holdLoop`) made in
    its frame, or for a request from another realm to a server it listens on (`markPageServer` at `listen()`,
    `cross-realm/loopback.ts`): none of a program's — not in `portsHoldLoop`, `handleNames`
    (`getActiveResourcesInfo`), `openHandles`. A request a program of this realm asks (`askedHere`) holds the
    program whoever serves it: that hold is its client socket's, as Node's.
-5. **One question at a process's end: whose is the work under way** (`pageWork()`). The page's is refused,
-   dropped or cut by no command's end, and its requests (`fs`, `zlib`, `crypto`, `dns`, its `fetch`) hold none.
+5. **One question at a program's end: does it take this work** (`endTakes(frame)`). Whoever refuses, drops or closes
+   something because the realm's program ends asks it. The page's is taken by no command's end, and its requests
+   (`fs`, `zlib`, `crypto`, `dns`, its `fetch`) hold none (`pageWork()`). `check:end-cuts` lists each bare read of the
+   ending state, each step of the end sequence and how often each file asks; a new one fails until it asks or is listed.
    What Node runs in no async context keeps its owner (`bareFrame`). Asked only once a process is ending, so a
    tick pays nothing for it. Readers: table below.
 6. **Beside a resident bin the page is no process apart** (`adoptPage`): its evals are part of the bin's process
@@ -69,14 +78,15 @@ What the code adds, by reading (no timing); lines as of this change:
 | `then` (`async-context.ts:573` `chain`, `:553` `reaction`) | – | an object, a closure for each reaction, `inFrame` of its result; a `WeakMap` write if it fails | the same |
 | `Promise.resolve`, `reject`, `all`, `race`, `any`, `try` (`:624`, `:638`) | – | a wrapper's call, `inFrame` or `rejectedHere` | the same |
 | `await` (`:207` `Operand`) | – | `inFrame` of the operand | the same |
-| `queueMicrotask`, `fs` callbacks, ticks and turns of rifty's own (`:653`, `:523` `bindFrame`; `deferral.ts:71`, `fs-callback.ts:47`, `timers.ts:711`) | – | a closure, `runInFrame` | the same |
-| a timer, its clear, an immediate, a pool request (`timers.ts:498` `armedHere`, at `:515`, `:518`, `:521`, `:659`, `:673`) | a `null` check | a `Map.get` | a `Map.get` |
-| a server's hold (`port-registrations.ts:101` `hold`) | a `null` check | a `Map.get` | a `Map.get`, a `WeakSet` write |
-| a request a program asks here (`port-registrations.ts:97` `askedHere`) | a `WeakSet` write | the same, a `Map.get` | a `Map.get` |
-| a turn of the loop (`port-registrations.ts:171` `portsHoldLoop`) | a `WeakSet.has` for each hold | the same | – |
-| a tick (`next-tick.ts:116`), a deferral | – | – | – ; a `Map.get` only while a process is ending |
+| `queueMicrotask`, `fs` callbacks, ticks and turns of rifty's own (`:653`, `:523` `bindFrame`; `deferral.ts:78`, `fs-callback.ts:47`, `timers.ts:712`) | – | a closure, `runInFrame` | the same |
+| a pool request's entry (`fs-io-submitted.ts` `submitIo`) | a `WeakMap` write | the same | the same |
+| a timer, its clear, an immediate, a pool request (`timers.ts:499` `armedHere`, at `:516`, `:519`, `:522`, `:660`, `:674`) | a `null` check | a `Map.get` | a `Map.get` |
+| a server's hold (`port-registrations.ts:109` `hold`) | a `null` check | a `Map.get` | a `Map.get`, a `WeakSet` write |
+| a request a program asks here (`port-registrations.ts:105` `askedHere`) | a `WeakSet` write | the same, a `Map.get` | a `Map.get` |
+| a turn of the loop (`port-registrations.ts:180` `portsHoldLoop`) | a `WeakSet.has` for each hold | the same | – |
+| a tick (`next-tick.ts:122`), a deferral | – | – | – ; a `Map.get` only while a process is ending |
 | a frame of a pipe (`pipe.ts:171` `#deliver`) | one more `inFrame` | the same | the same |
-| a program's start and end (`async-owner.ts:49`, `net/src/builtins.ts:200`) | – | an owner (a `Map`), two walks of the open connections | – |
+| a program's start and end (`async-owner.ts:70`, `net/src/builtins.ts:206`) | – | an owner (a `Map`), two walks of the open connections | – |
 | an ES module's body (`esm-job-evaluation.ts:429` `owned`) | a `null` check | `runInFrame` | – |
 | `runtime.eval`'s text (`repl/eval.ts:13`) | parsed by acorn: it is `async` itself | – | the same |
 
@@ -141,7 +151,7 @@ Axis "whose work is this", no-COI. Mechanisms in the repo and what this does to 
 | Mechanism | Now (reason; the PR that ends it) |
 |---|---|
 | `captureTimerBoundary` / `clearTimersSince` / `timerOwner`, `scope.boundary` (`timers.ts`) | stays: cuts unknown and command work; the page's timers left its scope. Goes with the command's end (B18) |
-| `openProgramNet`'s `before` snapshot (`builtins.ts`) | stays: unknown servers and holds of before a program (a server the page opens without its frame). Page holds no longer reach it. Goes with creation frames and holds by owner (`no-coi-page-owner-rest`) |
+| `openProgramNet`'s `before` snapshot (`builtins.ts`) | stays: unknown servers and holds of before a program (a server the page opens without its frame). Page holds no longer reach it, nor a server its `listen()` opens beside a command (`serverFrames`). Goes with creation frames (`no-coi-page-owner-rest`) |
 | `isActiveProcessExiting`, `process._exiting` and the other readers of a process's end | translated or named below. Command work: as before. Goes with the command's end (B18) |
 | `captureAsyncContext` and its `evals` | untouched, each branch reached: a command before the page's first eval that reads `AsyncLocalStorage` (the wrappers come off at its end), and one during which that eval comes (`evals`: they stay); one after it (they stay) |
 | `portRegistrationOwner` / `bindPortRegistrationOwner` (resident bin's port, by loader-local module) | not merged: an owner around `runNodeEntry` reaches no ES module entry's top level (the loader awaits first; probed: CommonJS yes, ES module none), so Vite's `listen()` would lose it. The loader now enters a program's frame around its modules (item 3): it can merge; B18 |
@@ -157,15 +167,16 @@ Who asks whether a process is ending, or holds it, and for whose work:
 | io deferrals, streams' ticks (`tickRefused`, `loopStopped`: `deferral.ts`) | the work's owner | translated |
 | timers, immediates (`timers.ts`) | the owner that armed them | by scope: a host turn has no frame |
 | requests of Node's pool: `fs`, `zlib`, `crypto`, `dns` (`queueRequestTurn`, `queueIoCompletion`, `fs-io-submitted.ts`) | the asker | translated: turn, hold, the join at the end |
-| posted turns (`timers-poll.ts`: `fs.watch`, UDP) | the owner at the queueing | translated (by the code, not run: where it is wrong, a page's `fs.watch` or UDP event due as a command ends is lost) |
+| posted turns (`timers-poll.ts`: `fs.watch`; UDP has none in a browser, `dgram.Socket.bind` is a declared gap) | the owner at the queueing | translated (`no-coi-page-events.spec.ts`) |
 | messages of an upgraded socket (`http/server.ts` `serveUpgrades`) | the server's owner | translated |
-| `endSockets` (`registerSocketEnd`) | the socket's owner | translated; path servers not (`no-coi-page-owner-rest`) |
+| `endSockets` (`registerSocketEnd`), path servers (`closePaths`), ports and claims (`endNet`) | the socket's, the server's owner | translated |
 | `fs.watch`, `fs.watchFile`: one poll a process | the watcher's owner | translated |
 | the network's hold (`holdHostIo`, `holdNetwork`) | the asker | translated |
 | a page's request to a server of the realm (`askedHere`, `http/client-request.ts` `#dispatch`) | the asker | not: sent after an `await` of rifty's own, without the client's frame; the next PR of this line (`no-coi-page-owner-rest`) |
-| `commandHttpEnd`: the end of `npm`'s own requests | the asker | not: a page's outward request during such a command (`no-coi-page-owner-rest`) |
+| `commandHttpEnd`: the end of `npm`'s own requests | the asker | translated |
+| ports that hold the loop, at the end (`closeHeldPorts`, `message-port-ref.ts`) | whoever gave the port its listener | translated |
 | `MessagePort` listeners, stream transfer (`message-port-sync.ts`, `web-stream-transfer.ts`) | the port's owner | unknown, item 3: no frame in a message's event (creation frames) |
-| `child_process`, `worker_threads` (`ownerProcess`) | the parent | not: a page's child is the process's (B13) |
+| `child_process` (`childFrames`), `worker_threads` | whoever started it | translated |
 | `assertGuestAlive`, `isGuestDead`, `guestDied` | nobody's: the Worker goes | untouched |
 | `readNodeProcessTerminal` in the drain and error traps, `liveAfterExit` | the command | right as it is |
 
@@ -185,7 +196,7 @@ No second cell, no table of ended owners beside `guestDied`, no registry of serv
   reactions and microtasks end in frames of rifty's; `return(thenable)` of an async generator goes on a job
   earlier; `Promise.resolve` and a reaction read a `then` getter twice; the slots' text is rifty's, not `[native code]`.
 - (-) Unknown work holds a command and, cut beside an open answer of the page, costs the Worker, as before (item 3;
-  `no-coi-unknown-work.fault.test.ts`); so do holds kept by other counters (`backlog/runtime-js/no-coi-page-owner-rest`;
+  `no-coi-unknown-work.fault.test.ts`; of a command that ends of itself: `no-coi-own-end.fault.test.ts`); so do holds kept by other counters (`backlog/runtime-js/no-coi-page-owner-rest`;
   compat process.md "The page's work beside a no-COI command"). A command whose own unknown work is cut so costs it too.
 - (-) In the page's own code `process.getActiveResourcesInfo()` names none of its timers, immediates or `fs` requests:
   it tells what holds the process, and they hold none.

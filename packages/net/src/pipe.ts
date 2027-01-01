@@ -78,7 +78,7 @@ export interface PipeTools {
   readonly AbortController: new () => AbortController;
   readonly open: (name: string) => BroadcastChannel;
   readonly onRealmDeath: (realm: string, over: AbortSignal, died: () => void) => void;
-  readonly onProgramEnd: (end: () => void) => () => void;
+  readonly onProgramEnd: (end: () => void, frame: object | null) => () => void;
   /** `kind`: Node's name for the handle. */
   readonly holdLoop: (hasRef: () => boolean, kind: string) => () => void;
   readonly inFrame: (
@@ -160,7 +160,7 @@ export class Pipe {
     this.#forget = tools.onProgramEnd(() => {
       this.#release();
       line.retire();
-    });
+    }, line.frame);
     this.#channel = tools.open(line.channel);
     this.#channel.onmessage = ({ data }: MessageEvent<PipeFrame>) => {
       if (this.#early) this.#early.push(data);
