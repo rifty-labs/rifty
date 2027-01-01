@@ -692,9 +692,9 @@ describe('a hostile worker reaches no host function wrongly (ADR-0591)', () => {
       entry,
       options,
       [],
-      // What started once the frames were read (the worker's second mark), not at a fixed time after the settle.
+      // What started once the frames were read (the worker's second mark) and 100 ms passed: a start may be deferred.
       `globalThis.calls = [];
-       Object.defineProperty(globalThis, 'held', { get: () => ${acted(entry, 2)}.then((read) => (read ? globalThis.calls : 'not sent')) });`,
+       Object.defineProperty(globalThis, 'held', { get: () => ${acted(entry, 2)}.then((read) => (read ? new Promise((r) => setTimeout(() => r(globalThis.calls), 100)) : 'not sent')) });`,
     )) as { resolved?: { termination: string }; held?: unknown[] };
     expect(report.resolved?.termination).toBe('timeout');
     // The run read, then the frames sent, by one worker.

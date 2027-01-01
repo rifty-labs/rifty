@@ -9,7 +9,7 @@ Cited by `../../isolate-host-time-phase-rows-under-load.md` (2027-01-01). Machin
 
 Rows: A «a call frame of a run the consumer already settled…», B «a legal header with a never-completed payload…», C «accepted output is copied…». Old = #2253 head `cd666d6412` (= `main` `b0df052`); new = this PR. R = red, g = green, g! = green with nothing checked (no act before the settle, or counted before the flood).
 
-| row | mutant | old, normal boot | old, slow boot | new, boot 0 / 2.3 / 4.7 / 6.2 s |
+| row | mutant | old, normal boot | old, slow boot | new, boot 0 / 2.3 / 6.2 s (none: also 4.7; C's mutant: 4.7, not 2.3) |
 |---|---|---|---|---|
 | A | none | g | g! at 0.5 and 2.3 s (no act) | g (both acts) |
 | A | an ended call's `call` frame starts `f` (host-calls guard dropped) | R `[null]` | g! at 0.5 and 2.3 s | R `[null]` |
@@ -27,7 +27,7 @@ Readings, new version, boot 0, the test's own scope under CPUQuota, 2 rounds eac
 
 | quota | A act | B act → settle (floor 2000) | C flood mark (deadline 20000) | slowest row (testTimeout 60000) |
 |---|---|---|---|---|
-| 30 % | 128–201 | 19816–19824, 9.9× | 496–507, 39× | 20.5 s, 2.9× |
+| 30 % | 128–201 | 19817–19824, 9.9× | 496–507, 39× | 20.5 s, 2.9× |
 | 3 % | 2099–2398, 8.3× to 20000 | 17703–17821, 8.9× | 6601–7198, 2.8× | 25.5 s, 2.4× |
 
-At 3 % with the old per-frame `f()` (its arrays built per frame) the flood's mark came at 15.0 and 16.1 s, and once it was not done by 20 s. With one frame built once: 8.1–8.4 s in two more rounds (`C_ONE=1`, 120 s deadline).
+At 3 % with the old per-frame `f()` (its arrays built per frame) the flood's mark came at 15.0 and 16.1 s, and once it was not done by 20 s. With one frame built once: 8.1–8.4 s in two more rounds (`C_ONE=1`, 120 s deadline). The modes `C120`, `C_ONE` and `C_BATCH` edit a working text of the row that no commit has: on this PR's test they stop at their own assert.
