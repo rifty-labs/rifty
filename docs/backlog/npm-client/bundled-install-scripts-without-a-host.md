@@ -127,9 +127,9 @@ npm runs that script and, if it fails, removes the bundled package alone: exit 0
 - With scripts run, rifty runs the script and npm does not in the four forms of the table with "does not run | runs". In
   all four the registry does not have the package. Where it has it, npm runs the script too. Not every package the registry
   lacks is one: "inside a bundled one, nobody asks for it, not in the registry" runs in both. `forms registry`.
-- Where the project bundles the owner, the answer by npm's lock follows the script the registry tells of, not the one in the
-  tarball: a bundled `"install": ""` is refused when the registry's package has a `postinstall`, in the attempt too, and
-  installed when it has none. npm runs nothing in either. `forms "project bundles"`.
+- Where the project bundles the owner and the owner asks for the package, the answer by npm's lock follows the script the
+  registry tells of, not the one in the tarball: a bundled `"install": ""` is refused when the registry's package has a
+  `postinstall`, in the attempt too, and installed when it has none. npm runs nothing in either. `forms "project bundles"`.
 
 Dedup: `postinstall-scripts.md` has the refusal of `ensure` and `toolchain.install`, not what is bundled;
 `bundled-package-commands.md` is about commands. Nothing on this in `docs/process/traps.md` or `docs/adr/README.md`
