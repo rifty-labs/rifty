@@ -1,0 +1,396 @@
+127.1	net.connect(port, host)	HTTP/1.1 200 OK
+127.1	net.connect({ host })	HTTP/1.1 200 OK
+127.1	tls.connect({ host })	HTTP/1.1 200 OK
+127.1	http.get({ host })	200 ok
+127.1	http.get(url)	200 ok
+127.1	http.get(upgrade)	upgrade 101
+127.1	https.get({ host })	200 tls
+127.1	https.get(url)	200 tls
+127.1	fetch	200 ok
+127.1	WebSocket	message ok
+127.1	dns.lookup, then net.connect	HTTP/1.1 200 OK
+127.0.1	net.connect(port, host)	HTTP/1.1 200 OK
+127.0.1	net.connect({ host })	HTTP/1.1 200 OK
+127.0.1	tls.connect({ host })	HTTP/1.1 200 OK
+127.0.1	http.get({ host })	200 ok
+127.0.1	http.get(url)	200 ok
+127.0.1	http.get(upgrade)	upgrade 101
+127.0.1	https.get({ host })	200 tls
+127.0.1	https.get(url)	200 tls
+127.0.1	fetch	200 ok
+127.0.1	WebSocket	message ok
+127.0.1	dns.lookup, then net.connect	HTTP/1.1 200 OK
+0x7f.1	net.connect(port, host)	HTTP/1.1 200 OK
+0x7f.1	net.connect({ host })	HTTP/1.1 200 OK
+0x7f.1	tls.connect({ host })	HTTP/1.1 200 OK
+0x7f.1	http.get({ host })	200 ok
+0x7f.1	http.get(url)	200 ok
+0x7f.1	http.get(upgrade)	upgrade 101
+0x7f.1	https.get({ host })	200 tls
+0x7f.1	https.get(url)	200 tls
+0x7f.1	fetch	200 ok
+0x7f.1	WebSocket	message ok
+0x7f.1	dns.lookup, then net.connect	HTTP/1.1 200 OK
+0x7f.0.0.1	net.connect(port, host)	HTTP/1.1 200 OK
+0x7f.0.0.1	net.connect({ host })	HTTP/1.1 200 OK
+0x7f.0.0.1	tls.connect({ host })	HTTP/1.1 200 OK
+0x7f.0.0.1	http.get({ host })	200 ok
+0x7f.0.0.1	http.get(url)	200 ok
+0x7f.0.0.1	http.get(upgrade)	upgrade 101
+0x7f.0.0.1	https.get({ host })	200 tls
+0x7f.0.0.1	https.get(url)	200 tls
+0x7f.0.0.1	fetch	200 ok
+0x7f.0.0.1	WebSocket	message ok
+0x7f.0.0.1	dns.lookup, then net.connect	HTTP/1.1 200 OK
+0177.0.0.1	net.connect(port, host)	HTTP/1.1 200 OK
+0177.0.0.1	net.connect({ host })	HTTP/1.1 200 OK
+0177.0.0.1	tls.connect({ host })	HTTP/1.1 200 OK
+0177.0.0.1	http.get({ host })	200 ok
+0177.0.0.1	http.get(url)	200 ok
+0177.0.0.1	http.get(upgrade)	upgrade 101
+0177.0.0.1	https.get({ host })	200 tls
+0177.0.0.1	https.get(url)	200 tls
+0177.0.0.1	fetch	200 ok
+0177.0.0.1	WebSocket	message ok
+0177.0.0.1	dns.lookup, then net.connect	HTTP/1.1 200 OK
+2130706433	net.connect(port, host)	HTTP/1.1 200 OK
+2130706433	net.connect({ host })	HTTP/1.1 200 OK
+2130706433	tls.connect({ host })	HTTP/1.1 200 OK
+2130706433	http.get({ host })	200 ok
+2130706433	http.get(url)	200 ok
+2130706433	http.get(upgrade)	upgrade 101
+2130706433	https.get({ host })	200 tls
+2130706433	https.get(url)	200 tls
+2130706433	fetch	200 ok
+2130706433	WebSocket	message ok
+2130706433	dns.lookup, then net.connect	HTTP/1.1 200 OK
+0x7f000001	net.connect(port, host)	HTTP/1.1 200 OK
+0x7f000001	net.connect({ host })	HTTP/1.1 200 OK
+0x7f000001	tls.connect({ host })	HTTP/1.1 200 OK
+0x7f000001	http.get({ host })	200 ok
+0x7f000001	http.get(url)	200 ok
+0x7f000001	http.get(upgrade)	upgrade 101
+0x7f000001	https.get({ host })	200 tls
+0x7f000001	https.get(url)	200 tls
+0x7f000001	fetch	200 ok
+0x7f000001	WebSocket	message ok
+0x7f000001	dns.lookup, then net.connect	HTTP/1.1 200 OK
+017700000001	net.connect(port, host)	HTTP/1.1 200 OK
+017700000001	net.connect({ host })	HTTP/1.1 200 OK
+017700000001	tls.connect({ host })	HTTP/1.1 200 OK
+017700000001	http.get({ host })	200 ok
+017700000001	http.get(url)	200 ok
+017700000001	http.get(upgrade)	upgrade 101
+017700000001	https.get({ host })	200 tls
+017700000001	https.get(url)	200 tls
+017700000001	fetch	200 ok
+017700000001	WebSocket	message ok
+017700000001	dns.lookup, then net.connect	HTTP/1.1 200 OK
+0X7F.0.0.01	net.connect(port, host)	HTTP/1.1 200 OK
+0X7F.0.0.01	net.connect({ host })	HTTP/1.1 200 OK
+0X7F.0.0.01	tls.connect({ host })	HTTP/1.1 200 OK
+0X7F.0.0.01	http.get({ host })	200 ok
+0X7F.0.0.01	http.get(url)	200 ok
+0X7F.0.0.01	http.get(upgrade)	upgrade 101
+0X7F.0.0.01	https.get({ host })	200 tls
+0X7F.0.0.01	https.get(url)	200 tls
+0X7F.0.0.01	fetch	200 ok
+0X7F.0.0.01	WebSocket	message ok
+0X7F.0.0.01	dns.lookup, then net.connect	HTTP/1.1 200 OK
+127.0.0.01	net.connect(port, host)	HTTP/1.1 200 OK
+127.0.0.01	net.connect({ host })	HTTP/1.1 200 OK
+127.0.0.01	tls.connect({ host })	HTTP/1.1 200 OK
+127.0.0.01	http.get({ host })	200 ok
+127.0.0.01	http.get(url)	200 ok
+127.0.0.01	http.get(upgrade)	upgrade 101
+127.0.0.01	https.get({ host })	200 tls
+127.0.0.01	https.get(url)	200 tls
+127.0.0.01	fetch	200 ok
+127.0.0.01	WebSocket	message ok
+127.0.0.01	dns.lookup, then net.connect	HTTP/1.1 200 OK
+127.65535	net.connect(port, host)	HTTP/1.1 200 OK
+127.65535	net.connect({ host })	HTTP/1.1 200 OK
+127.65535	tls.connect({ host })	HTTP/1.1 200 OK
+127.65535	http.get({ host })	200 ok
+127.65535	http.get(url)	200 ok
+127.65535	http.get(upgrade)	upgrade 101
+127.65535	https.get({ host })	200 tls
+127.65535	https.get(url)	200 tls
+127.65535	fetch	200 ok
+127.65535	WebSocket	message ok
+127.65535	dns.lookup, then net.connect	HTTP/1.1 200 OK
+127.3.4.5	net.connect(port, host)	HTTP/1.1 200 OK
+127.3.4.5	net.connect({ host })	HTTP/1.1 200 OK
+127.3.4.5	tls.connect({ host })	HTTP/1.1 200 OK
+127.3.4.5	http.get({ host })	200 ok
+127.3.4.5	http.get(url)	200 ok
+127.3.4.5	http.get(upgrade)	upgrade 101
+127.3.4.5	https.get({ host })	200 tls
+127.3.4.5	https.get(url)	200 tls
+127.3.4.5	fetch	200 ok
+127.3.4.5	WebSocket	message ok
+127.3.4.5	dns.lookup, then net.connect	HTTP/1.1 200 OK
+127.255.255.254	net.connect(port, host)	HTTP/1.1 200 OK
+127.255.255.254	net.connect({ host })	HTTP/1.1 200 OK
+127.255.255.254	tls.connect({ host })	HTTP/1.1 200 OK
+127.255.255.254	http.get({ host })	200 ok
+127.255.255.254	http.get(url)	200 ok
+127.255.255.254	http.get(upgrade)	upgrade 101
+127.255.255.254	https.get({ host })	200 tls
+127.255.255.254	https.get(url)	200 tls
+127.255.255.254	fetch	200 ok
+127.255.255.254	WebSocket	message ok
+127.255.255.254	dns.lookup, then net.connect	HTTP/1.1 200 OK
+0	net.connect(port, host)	HTTP/1.1 200 OK
+0	net.connect({ host })	HTTP/1.1 200 OK
+0	tls.connect({ host })	HTTP/1.1 200 OK
+0	http.get({ host })	200 ok
+0	http.get(url)	200 ok
+0	http.get(upgrade)	upgrade 101
+0	https.get({ host })	200 tls
+0	https.get(url)	200 tls
+0	fetch	200 ok
+0	WebSocket	message ok
+0	dns.lookup, then net.connect	HTTP/1.1 200 OK
+0.0.0.0	net.connect(port, host)	HTTP/1.1 200 OK
+0.0.0.0	net.connect({ host })	HTTP/1.1 200 OK
+0.0.0.0	tls.connect({ host })	HTTP/1.1 200 OK
+0.0.0.0	http.get({ host })	200 ok
+0.0.0.0	http.get(url)	200 ok
+0.0.0.0	http.get(upgrade)	upgrade 101
+0.0.0.0	https.get({ host })	200 tls
+0.0.0.0	https.get(url)	200 tls
+0.0.0.0	fetch	200 ok
+0.0.0.0	WebSocket	message ok
+0.0.0.0	dns.lookup, then net.connect	HTTP/1.1 200 OK
+127.0.0.1	net.connect(port, host)	HTTP/1.1 200 OK
+127.0.0.1	net.connect({ host })	HTTP/1.1 200 OK
+127.0.0.1	tls.connect({ host })	HTTP/1.1 200 OK
+127.0.0.1	http.get({ host })	200 ok
+127.0.0.1	http.get(url)	200 ok
+127.0.0.1	http.get(upgrade)	upgrade 101
+127.0.0.1	https.get({ host })	200 tls
+127.0.0.1	https.get(url)	200 tls
+127.0.0.1	fetch	200 ok
+127.0.0.1	WebSocket	message ok
+127.0.0.1	dns.lookup, then net.connect	HTTP/1.1 200 OK
+LOCALHOST	net.connect(port, host)	HTTP/1.1 200 OK
+LOCALHOST	net.connect({ host })	HTTP/1.1 200 OK
+LOCALHOST	tls.connect({ host })	HTTP/1.1 200 OK
+LOCALHOST	http.get({ host })	200 ok
+LOCALHOST	http.get(url)	200 ok
+LOCALHOST	http.get(upgrade)	upgrade 101
+LOCALHOST	https.get({ host })	200 tls
+LOCALHOST	https.get(url)	200 tls
+LOCALHOST	fetch	200 ok
+LOCALHOST	WebSocket	message ok
+LOCALHOST	dns.lookup, then net.connect	HTTP/1.1 200 OK
+LocalHost	net.connect(port, host)	HTTP/1.1 200 OK
+LocalHost	net.connect({ host })	HTTP/1.1 200 OK
+LocalHost	tls.connect({ host })	HTTP/1.1 200 OK
+LocalHost	http.get({ host })	200 ok
+LocalHost	http.get(url)	200 ok
+LocalHost	http.get(upgrade)	upgrade 101
+LocalHost	https.get({ host })	200 tls
+LocalHost	https.get(url)	200 tls
+LocalHost	fetch	200 ok
+LocalHost	WebSocket	message ok
+LocalHost	dns.lookup, then net.connect	HTTP/1.1 200 OK
+localhost.	net.connect(port, host)	HTTP/1.1 200 OK
+localhost.	net.connect({ host })	HTTP/1.1 200 OK
+localhost.	tls.connect({ host })	HTTP/1.1 200 OK
+localhost.	http.get({ host })	200 ok
+localhost.	http.get(url)	200 ok
+localhost.	http.get(upgrade)	upgrade 101
+localhost.	https.get({ host })	200 tls
+localhost.	https.get(url)	200 tls
+localhost.	fetch	200 ok
+localhost.	WebSocket	message ok
+localhost.	dns.lookup, then net.connect	HTTP/1.1 200 OK
+LOCALHOST.	net.connect(port, host)	HTTP/1.1 200 OK
+LOCALHOST.	net.connect({ host })	HTTP/1.1 200 OK
+LOCALHOST.	tls.connect({ host })	HTTP/1.1 200 OK
+LOCALHOST.	http.get({ host })	200 ok
+LOCALHOST.	http.get(url)	200 ok
+LOCALHOST.	http.get(upgrade)	upgrade 101
+LOCALHOST.	https.get({ host })	200 tls
+LOCALHOST.	https.get(url)	200 tls
+LOCALHOST.	fetch	200 ok
+LOCALHOST.	WebSocket	message ok
+LOCALHOST.	dns.lookup, then net.connect	HTTP/1.1 200 OK
+"ｌｏｃａｌｈｏｓｔ"	net.connect(port, host)	HTTP/1.1 200 OK
+"ｌｏｃａｌｈｏｓｔ"	net.connect({ host })	HTTP/1.1 200 OK
+"ｌｏｃａｌｈｏｓｔ"	tls.connect({ host })	HTTP/1.1 200 OK
+"ｌｏｃａｌｈｏｓｔ"	http.get({ host })	throw ERR_INVALID_CHAR
+"ｌｏｃａｌｈｏｓｔ"	http.get(url)	200 ok
+"ｌｏｃａｌｈｏｓｔ"	http.get(upgrade)	throw ERR_INVALID_CHAR
+"ｌｏｃａｌｈｏｓｔ"	https.get({ host })	throw ERR_INVALID_CHAR
+"ｌｏｃａｌｈｏｓｔ"	https.get(url)	200 tls
+"ｌｏｃａｌｈｏｓｔ"	fetch	200 ok
+"ｌｏｃａｌｈｏｓｔ"	WebSocket	message ok
+"ｌｏｃａｌｈｏｓｔ"	dns.lookup, then net.connect	HTTP/1.1 200 OK
+"ＬＯＣＡＬＨＯＳＴ"	net.connect(port, host)	HTTP/1.1 200 OK
+"ＬＯＣＡＬＨＯＳＴ"	net.connect({ host })	HTTP/1.1 200 OK
+"ＬＯＣＡＬＨＯＳＴ"	tls.connect({ host })	HTTP/1.1 200 OK
+"ＬＯＣＡＬＨＯＳＴ"	http.get({ host })	throw ERR_INVALID_CHAR
+"ＬＯＣＡＬＨＯＳＴ"	http.get(url)	200 ok
+"ＬＯＣＡＬＨＯＳＴ"	http.get(upgrade)	throw ERR_INVALID_CHAR
+"ＬＯＣＡＬＨＯＳＴ"	https.get({ host })	throw ERR_INVALID_CHAR
+"ＬＯＣＡＬＨＯＳＴ"	https.get(url)	200 tls
+"ＬＯＣＡＬＨＯＳＴ"	fetch	200 ok
+"ＬＯＣＡＬＨＯＳＴ"	WebSocket	message ok
+"ＬＯＣＡＬＨＯＳＴ"	dns.lookup, then net.connect	HTTP/1.1 200 OK
+"１２７．０．０．１"	net.connect(port, host)	HTTP/1.1 200 OK
+"１２７．０．０．１"	net.connect({ host })	HTTP/1.1 200 OK
+"１２７．０．０．１"	tls.connect({ host })	HTTP/1.1 200 OK
+"１２７．０．０．１"	http.get({ host })	throw ERR_INVALID_CHAR
+"１２７．０．０．１"	http.get(url)	200 ok
+"１２７．０．０．１"	http.get(upgrade)	throw ERR_INVALID_CHAR
+"１２７．０．０．１"	https.get({ host })	throw ERR_INVALID_CHAR
+"１２７．０．０．１"	https.get(url)	200 tls
+"１２７．０．０．１"	fetch	200 ok
+"１２７．０．０．１"	WebSocket	message ok
+"１２７．０．０．１"	dns.lookup, then net.connect	HTTP/1.1 200 OK
+"localhost。"	net.connect(port, host)	HTTP/1.1 200 OK
+"localhost。"	net.connect({ host })	HTTP/1.1 200 OK
+"localhost。"	tls.connect({ host })	HTTP/1.1 200 OK
+"localhost。"	http.get({ host })	throw ERR_INVALID_CHAR
+"localhost。"	http.get(url)	200 ok
+"localhost。"	http.get(upgrade)	throw ERR_INVALID_CHAR
+"localhost。"	https.get({ host })	throw ERR_INVALID_CHAR
+"localhost。"	https.get(url)	200 tls
+"localhost。"	fetch	200 ok
+"localhost。"	WebSocket	message ok
+"localhost。"	dns.lookup, then net.connect	HTTP/1.1 200 OK
+127.0.0.1.	net.connect(port, host)	ENOTFOUND
+127.0.0.1.	net.connect({ host })	ENOTFOUND
+127.0.0.1.	tls.connect({ host })	ENOTFOUND
+127.0.0.1.	http.get({ host })	ENOTFOUND
+127.0.0.1.	http.get(url)	200 ok
+127.0.0.1.	http.get(upgrade)	ENOTFOUND
+127.0.0.1.	https.get({ host })	ENOTFOUND
+127.0.0.1.	https.get(url)	200 tls
+127.0.0.1.	fetch	200 ok
+127.0.0.1.	WebSocket	message ok
+127.0.0.1.	dns.lookup, then net.connect	ENOTFOUND
+127.1.	net.connect(port, host)	ENOTFOUND
+127.1.	net.connect({ host })	ENOTFOUND
+127.1.	tls.connect({ host })	ENOTFOUND
+127.1.	http.get({ host })	ENOTFOUND
+127.1.	http.get(url)	200 ok
+127.1.	http.get(upgrade)	ENOTFOUND
+127.1.	https.get({ host })	ENOTFOUND
+127.1.	https.get(url)	200 tls
+127.1.	fetch	200 ok
+127.1.	WebSocket	message ok
+127.1.	dns.lookup, then net.connect	ENOTFOUND
+0.0.0.0.	net.connect(port, host)	ENOTFOUND
+0.0.0.0.	net.connect({ host })	ENOTFOUND
+0.0.0.0.	tls.connect({ host })	ENOTFOUND
+0.0.0.0.	http.get({ host })	ENOTFOUND
+0.0.0.0.	http.get(url)	200 ok
+0.0.0.0.	http.get(upgrade)	ENOTFOUND
+0.0.0.0.	https.get({ host })	ENOTFOUND
+0.0.0.0.	https.get(url)	200 tls
+0.0.0.0.	fetch	200 ok
+0.0.0.0.	WebSocket	message ok
+0.0.0.0.	dns.lookup, then net.connect	ENOTFOUND
+"%6Cocalhost"	net.connect(port, host)	ENOTFOUND
+"%6Cocalhost"	net.connect({ host })	ENOTFOUND
+"%6Cocalhost"	tls.connect({ host })	ENOTFOUND
+"%6Cocalhost"	http.get({ host })	ENOTFOUND
+"%6Cocalhost"	http.get(url)	200 ok
+"%6Cocalhost"	http.get(upgrade)	ENOTFOUND
+"%6Cocalhost"	https.get({ host })	ENOTFOUND
+"%6Cocalhost"	https.get(url)	200 tls
+"%6Cocalhost"	fetch	200 ok
+"%6Cocalhost"	WebSocket	message ok
+"%6Cocalhost"	dns.lookup, then net.connect	ENOTFOUND
+"127%2E0.0.1"	net.connect(port, host)	ENOTFOUND
+"127%2E0.0.1"	net.connect({ host })	ENOTFOUND
+"127%2E0.0.1"	tls.connect({ host })	ENOTFOUND
+"127%2E0.0.1"	http.get({ host })	ENOTFOUND
+"127%2E0.0.1"	http.get(url)	200 ok
+"127%2E0.0.1"	http.get(upgrade)	ENOTFOUND
+"127%2E0.0.1"	https.get({ host })	ENOTFOUND
+"127%2E0.0.1"	https.get(url)	200 tls
+"127%2E0.0.1"	fetch	200 ok
+"127%2E0.0.1"	WebSocket	message ok
+"127%2E0.0.1"	dns.lookup, then net.connect	ENOTFOUND
+::1	net.connect(port, host)	HTTP/1.1 200 OK
+::1	net.connect({ host })	HTTP/1.1 200 OK
+::1	tls.connect({ host })	HTTP/1.1 200 OK
+::1	http.get({ host })	200 ok
+::1	http.get(url)	200 ok
+::1	http.get(upgrade)	upgrade 101
+::1	https.get({ host })	200 tls
+::1	https.get(url)	200 tls
+::1	fetch	200 ok
+::1	WebSocket	message ok
+::1	dns.lookup, then net.connect	HTTP/1.1 200 OK
+::	net.connect(port, host)	HTTP/1.1 200 OK
+::	net.connect({ host })	HTTP/1.1 200 OK
+::	tls.connect({ host })	HTTP/1.1 200 OK
+::	http.get({ host })	200 ok
+::	http.get(url)	200 ok
+::	http.get(upgrade)	upgrade 101
+::	https.get({ host })	200 tls
+::	https.get(url)	200 tls
+::	fetch	200 ok
+::	WebSocket	message ok
+::	dns.lookup, then net.connect	HTTP/1.1 200 OK
+::ffff:127.0.0.1	net.connect(port, host)	HTTP/1.1 200 OK
+::ffff:127.0.0.1	net.connect({ host })	HTTP/1.1 200 OK
+::ffff:127.0.0.1	tls.connect({ host })	HTTP/1.1 200 OK
+::ffff:127.0.0.1	http.get({ host })	200 ok
+::ffff:127.0.0.1	http.get(url)	200 ok
+::ffff:127.0.0.1	http.get(upgrade)	upgrade 101
+::ffff:127.0.0.1	https.get({ host })	200 tls
+::ffff:127.0.0.1	https.get(url)	200 tls
+::ffff:127.0.0.1	fetch	200 ok
+::ffff:127.0.0.1	WebSocket	message ok
+::ffff:127.0.0.1	dns.lookup, then net.connect	HTTP/1.1 200 OK
+::ffff:7f00:1	net.connect(port, host)	HTTP/1.1 200 OK
+::ffff:7f00:1	net.connect({ host })	HTTP/1.1 200 OK
+::ffff:7f00:1	tls.connect({ host })	HTTP/1.1 200 OK
+::ffff:7f00:1	http.get({ host })	200 ok
+::ffff:7f00:1	http.get(url)	200 ok
+::ffff:7f00:1	http.get(upgrade)	upgrade 101
+::ffff:7f00:1	https.get({ host })	200 tls
+::ffff:7f00:1	https.get(url)	200 tls
+::ffff:7f00:1	fetch	200 ok
+::ffff:7f00:1	WebSocket	message ok
+::ffff:7f00:1	dns.lookup, then net.connect	HTTP/1.1 200 OK
+0:0:0:0:0:0:0:1	net.connect(port, host)	HTTP/1.1 200 OK
+0:0:0:0:0:0:0:1	net.connect({ host })	HTTP/1.1 200 OK
+0:0:0:0:0:0:0:1	tls.connect({ host })	HTTP/1.1 200 OK
+0:0:0:0:0:0:0:1	http.get({ host })	200 ok
+0:0:0:0:0:0:0:1	http.get(url)	200 ok
+0:0:0:0:0:0:0:1	http.get(upgrade)	upgrade 101
+0:0:0:0:0:0:0:1	https.get({ host })	200 tls
+0:0:0:0:0:0:0:1	https.get(url)	200 tls
+0:0:0:0:0:0:0:1	fetch	200 ok
+0:0:0:0:0:0:0:1	WebSocket	message ok
+0:0:0:0:0:0:0:1	dns.lookup, then net.connect	HTTP/1.1 200 OK
+::ffff:0.0.0.0	net.connect(port, host)	HTTP/1.1 200 OK
+::ffff:0.0.0.0	net.connect({ host })	HTTP/1.1 200 OK
+::ffff:0.0.0.0	tls.connect({ host })	HTTP/1.1 200 OK
+::ffff:0.0.0.0	http.get({ host })	200 ok
+::ffff:0.0.0.0	http.get(url)	200 ok
+::ffff:0.0.0.0	http.get(upgrade)	upgrade 101
+::ffff:0.0.0.0	https.get({ host })	200 tls
+::ffff:0.0.0.0	https.get(url)	200 tls
+::ffff:0.0.0.0	fetch	200 ok
+::ffff:0.0.0.0	WebSocket	message ok
+::ffff:0.0.0.0	dns.lookup, then net.connect	HTTP/1.1 200 OK
+foo.localhost	net.connect(port, host)	HTTP/1.1 200 OK
+foo.localhost	net.connect({ host })	HTTP/1.1 200 OK
+foo.localhost	tls.connect({ host })	HTTP/1.1 200 OK
+foo.localhost	http.get({ host })	200 ok
+foo.localhost	http.get(url)	200 ok
+foo.localhost	http.get(upgrade)	upgrade 101
+foo.localhost	https.get({ host })	200 tls
+foo.localhost	https.get(url)	200 tls
+foo.localhost	fetch	200 ok
+foo.localhost	WebSocket	message ok
+foo.localhost	dns.lookup, then net.connect	HTTP/1.1 200 OK

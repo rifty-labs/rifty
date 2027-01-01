@@ -19,6 +19,7 @@ export const rawTcp = {
     'busy.mjs': read('./raw-tcp/busy.mjs'),
     'starttls.mjs': read('./raw-tcp/starttls.mjs'),
     'pg-ssl.mjs': read('./raw-tcp/pg-ssl.mjs'),
+    'spellings.mjs': read('./raw-tcp/spellings.mjs'),
     ...certificates('agent1-key', 'agent1-cert', 'ca1-cert'),
   },
   commands: {
@@ -30,6 +31,8 @@ export const rawTcp = {
     // nodemailer and smtp-server, TLS by STARTTLS and from the start.
     'node starttls.mjs': read('./raw-tcp/starttls.txt'),
     'node pg-ssl.mjs': read('./raw-tcp/pg-ssl.txt'),
+    // Mail by the server's host in another spelling (C07); Node v24.16.0's.
+    'node spellings.mjs': read('./raw-tcp/spellings.txt'),
   },
   /** Where the processes share a table of ports: without one a client waits for its server. */
   coi: { 'node busy.mjs': read('./raw-tcp/busy.txt') },
