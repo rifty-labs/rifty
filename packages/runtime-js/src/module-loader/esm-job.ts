@@ -292,6 +292,7 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
     }
     if (failure) throw failure.error;
     linkPreparedGraph(root, deps);
+    madeNamespace(root, deps);
     instantiateAsyncGraph(root, deps);
   } catch (error) {
     // A module of it that another graph keeps may stand without its getters.
@@ -377,6 +378,7 @@ export function executeEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): Promi
   if (existing) {
     const job = currentJob(existing, deps);
     if (job) {
+      if (job.phase === 'evaluating' || job.phase === 'loaded') madeNamespace(job, deps);
       if (requiredOf(deps).has(moduleKey(resolved))) {
         const own = ownStatusResult(job);
         if (own) return own;
@@ -384,7 +386,6 @@ export function executeEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): Promi
       // Each import() is a graph of its own: another graph's rollback never fails it.
       if (job.phase === 'preparing' || job.phase === 'prepared')
         void runAsyncGraph(job, deps, false);
-      else if (job.phase !== 'errored') madeNamespace(job, deps);
       return job.promise;
     }
   }
@@ -392,6 +393,11 @@ export function executeEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): Promi
   const job = createEsmJob(record, resolved, 'async');
   void runAsyncGraph(job, deps, true);
   return job.promise;
+}
+
+function requiredNamespace(job: EsmJob, deps: EsmLoaderDeps): unknown {
+  madeNamespace(job, deps);
+  return requireResult(job);
 }
 
 /** Node 24 synchronous require(ESM) entry. */
@@ -409,8 +415,7 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
       const failed = job.phase === 'loaded' && job.cycleRoot?.phase === 'errored';
       if (job.phase === 'loaded' && !failed) {
         if (graphHasTopLevelAwait(job, deps, new Set())) throw requireAsyncModuleError(resolved.id);
-        madeNamespace(job, deps);
-        return requireResult(job);
+        return requiredNamespace(job, deps);
       }
       if (job.phase === 'errored' || failed) {
         if (graphHasTopLevelAwait(job, deps, new Set())) throw requireAsyncModuleError(resolved.id);
@@ -422,8 +427,7 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
       if (waits) {
         // Node `job.runSync()`: the import finds it evaluated.
         evaluateSyncJob(job, deps, new Set());
-        madeNamespace(job, deps);
-        return requireResult(job);
+        return requiredNamespace(job, deps);
       }
       if (isActivelyEvaluating(job) || job.mode === 'sync') throw requireCycleError(resolved.id);
       throw requireRaceError(resolved.id);
@@ -451,5 +455,5 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
   }
   instantiateSyncGraph(root, deps);
   evaluateSyncJob(root, deps, new Set());
-  return requireResult(root);
+  return requiredNamespace(root, deps);
 }

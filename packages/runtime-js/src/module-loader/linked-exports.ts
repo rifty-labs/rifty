@@ -41,8 +41,19 @@ interface JobIndex {
 /** A module's exports by name, as V8 fills them; {@link AMBIGUOUS_EXPORT}: two `export *` disagree. */
 type Names = Map<string, ExportBinding | typeof AMBIGUOUS_EXPORT>;
 
-/** By module: a later link finds the names as the first one left them, as in V8. `final`: all of them. */
-export type LinkedExports = Map<EsmJob, { readonly names: Names; final: boolean }>;
+interface Table {
+  readonly names: Names;
+  /**
+   * Star names `export *` further down may dispute: `import { name }` asks the stars, not `names`,
+   * until a namespace is made. The stars agree on any other. One too many costs the asking.
+   */
+  readonly disputed: Set<string>;
+  /** All names are in. */
+  final: boolean;
+}
+
+/** By module: a later link finds the names as the first one left them, as in V8. */
+export type LinkedExports = Map<EsmJob, Table>;
 
 /** The export names of the modules one link reaches. */
 export class LinkedExportGraph {
@@ -106,14 +117,14 @@ export class LinkedExportGraph {
 
   /** Spec ResolveExport: what `import { name }` gets. */
   #resolve(job: EsmJob, name: string, asked: Map<EsmJob, Set<string>>): ExportResolution {
-    const named = this.#tables.get(job)?.names.get(name);
-    // A star's name is in V8's table once a namespace is made; a link alone leaves it to the stars.
-    if (
-      named &&
-      named !== AMBIGUOUS_EXPORT &&
-      (job.namespaceMade || this.#index(job).exports.has(name))
-    )
-      return named;
+    const made = this.#deps.registry.namespacesMade.has(job.record.id);
+    // A failed link dropped the tables (`runAsyncGraph`), not the namespaces made.
+    if (made && !this.#tables.has(job) && (job.phase === 'evaluating' || job.phase === 'loaded'))
+      this.tableOf(job);
+    const table = this.#tables.get(job);
+    const named = table?.names.get(name);
+    // Of a disputed name a namespace puts one star's in V8's table; a link alone does not.
+    if (named && named !== AMBIGUOUS_EXPORT && (made || !table?.disputed.has(name))) return named;
     const index = this.#index(job);
     const settled = index.settled.get(name);
     if (settled) return settled;
@@ -143,8 +154,9 @@ export class LinkedExportGraph {
 
   /** V8 `GetModuleNamespace`: its `FetchStarExports` fills the tables of all `export *` reach. */
   madeNamespace(job: EsmJob): void {
-    if (job.namespaceMade) return;
-    job.namespaceMade = true;
+    const made = this.#deps.registry.namespacesMade;
+    if (made.has(job.record.id)) return;
+    made.add(job.record.id);
     for (const specifier of job.prepared?.transformed.linkedExports.starSpecifiers ?? []) {
       const star = this.dependency(job, specifier)?.job;
       if (star) this.madeNamespace(star);
@@ -162,12 +174,12 @@ export class LinkedExportGraph {
   }
 
   /** In a circle only the table asked for ends `final`: the next walk adds to the others. */
-  #fill(job: EsmJob, walked: Set<EsmJob>): { readonly names: Names; final: boolean } {
+  #fill(job: EsmJob, walked: Set<EsmJob>): Table {
     let table = this.#tables.get(job);
     if (table?.final || (table && walked.has(job))) return table;
     walked.add(job);
     if (!table) {
-      table = { names: new Map(), final: false };
+      table = { names: new Map(), disputed: new Set(), final: false };
       this.#tables.set(job, table);
       for (const name of this.#index(job).exports.keys()) {
         const found = this.#resolve(job, name, new Map());
@@ -175,13 +187,15 @@ export class LinkedExportGraph {
       }
     }
     let final = true;
-    const { names } = table;
+    const { names, disputed } = table;
     const added: Names = new Map();
     for (const specifier of job.prepared?.transformed.linkedExports.starSpecifiers ?? []) {
       const target = this.dependency(job, specifier)?.job;
       const star = target && this.#fill(target, walked);
       if (star?.final === false) final = false;
+      for (const name of star?.disputed ?? []) disputed.add(name);
       for (const [name, found] of star ? star.names : this.#foreign(job, specifier)) {
+        if (found === AMBIGUOUS_EXPORT) disputed.add(name);
         if (name === 'default' || found === null || found === AMBIGUOUS_EXPORT) continue;
         if ((names.get(name) ?? AMBIGUOUS_EXPORT) !== AMBIGUOUS_EXPORT) continue;
         const other = added.get(name);
@@ -191,6 +205,8 @@ export class LinkedExportGraph {
       }
     }
     for (const [name, found] of added) names.set(name, found);
+    // In a circle a dispute may be in what is still to come.
+    if (!final) for (const name of names.keys()) disputed.add(name);
     table.final = final;
     return table;
   }

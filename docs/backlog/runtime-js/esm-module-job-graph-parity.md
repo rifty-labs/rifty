@@ -35,6 +35,22 @@ Residuals:
    via its slot getter (`esm-declaration-plan.ts:195`; `export { loc as t }` →
    `'loc'`, 2026-12-09) where Node names the
    importer's local binding.
+3. When a namespace settles a name two `export *` dispute one level down
+   (`ABC`, `C` below; live Node v24.16.0, main `45f45b5e25` alike):
+   - first link of `ABC` in the graph that asks: `import './ns.mjs'` (an
+     `import * as` of ABC), then `import { x }` of ABC in a later module →
+     Node `3`, rifty refuses; rifty's tables are filled after all names are
+     checked;
+   - the `import * as` module and the asking one in one import cycle, ABC
+     linked before → Node refuses (V8 makes a cycle's namespaces once all of
+     it is linked), rifty `3`;
+   - while an `import()` of ABC is pending, or after one of a module that
+     `export *` ABC and threw → Node refuses (`getNamespace()` comes after
+     evaluation), rifty `3`: its mark is set at link;
+   - a circle of `export *`: V8 leaves the members it met again without the
+     others' names, so Node refuses where rifty gives the name; after a failed
+     import V8 may also keep a name it found half-way round, which rifty
+     refuses.
 4. Repeat import after a link error: Node import path rethrows the cached
    error; rifty retries (ADR-0348 D1 "link failures remain retryable"). An
    ADR-0348 question, not this item's to flip silently. `require()` path
@@ -99,10 +115,12 @@ its own first `import()` started (matrix `diamond+require-*+slow-*`); a
 name disputed by two `export *` one level down (`ABC` = `export *` of `AB`,
 `C`): `import { x }` of ABC refused until Node makes a namespace of ABC or
 of a module whose `export *` reach it, then C's `x`, as V8
-(`GetModuleNamespace` adds ABC's star names; a link alone does not), F17,
-parity `modules/esm-star-conflict-order`.
+(`GetModuleNamespace` adds ABC's star names; a link alone does not), also for
+later modules of the link that makes it, after a link that failed and after a
+refused `require()`, F17, parity `modules/esm-star-conflict-order`,
+`modules/esm-star-conflict-namespace-time`; left: residual 3.
 
 ## Question
 
 Which link-error texts are in scope? Settled at PICKUP with Node RED parity
-for residual 2; 4–7 need a recorded decision before any parity claim.
+for residual 2; 3–7 need a recorded decision before any parity claim.

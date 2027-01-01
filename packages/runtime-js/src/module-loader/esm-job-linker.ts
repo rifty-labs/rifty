@@ -63,7 +63,7 @@ function checkNames(job: EsmJob, graph: LinkedExportGraph, unchecked: Set<EsmJob
     const child = graph.dependency(job, specifier)?.job;
     if (child) checkNames(child, graph, unchecked);
   }
-  const { importBindings, namedReexports } = prepared.transformed.linkedExports;
+  const { importBindings, namedReexports, namespaceReexports } = prepared.transformed.linkedExports;
   const missing = (request: Request): boolean => {
     const resolution = graph.resolveRequest(job, request);
     return resolution === null || resolution === AMBIGUOUS_EXPORT;
@@ -75,10 +75,17 @@ function checkNames(job: EsmJob, graph: LinkedExportGraph, unchecked: Set<EsmJob
     if (first === undefined || each.local < first.local) first = each;
   }
   const refused = first ?? namedReexports.find(missing);
-  if (!refused) return;
-  const [origin, { specifier, imported }] = graph.originOf(job, refused);
-  const source = graph.dependency(origin, specifier);
-  throw linkedExportSyntaxError(origin, imported, source?.resolved.id ?? specifier);
+  if (refused) {
+    const [origin, { specifier, imported }] = graph.originOf(job, refused);
+    const source = graph.dependency(origin, specifier);
+    throw linkedExportSyntaxError(origin, imported, source?.resolved.id ?? specifier);
+  }
+  // V8 makes each `import * as` one's namespace here: modules checked later find its star names.
+  const whole = importBindings.filter(({ imported }) => imported === WHOLE_NAMESPACE);
+  for (const { specifier } of [...whole, ...namespaceReexports]) {
+    const target = graph.dependency(job, specifier)?.job;
+    if (target) graph.madeNamespace(target);
+  }
 }
 
 /** How an export reads what its name stands for; none: nothing is loaded there. */
@@ -140,20 +147,9 @@ export function linkPreparedGraph(root: EsmJob, deps: EsmLoaderDeps): void {
     }
     rebuildExports(job.record);
   }
-  // Node makes the namespace of what it imports or requires, and each `import * as` one's.
-  graph.madeNamespace(root);
-  for (const job of jobs) {
-    const linked = job.prepared?.transformed.linkedExports;
-    if (!linked) continue;
-    const whole = linked.importBindings.filter(({ imported }) => imported === WHOLE_NAMESPACE);
-    for (const { specifier } of [...whole, ...linked.namespaceReexports]) {
-      const target = graph.dependency(job, specifier)?.job;
-      if (target) graph.madeNamespace(target);
-    }
-  }
 }
 
-/** An `import()` or `require()` of a linked module: Node makes its namespace. */
+/** An `import()` or `require()` answers with the namespace: Node makes it. */
 export function madeNamespace(job: EsmJob, deps: EsmLoaderDeps): void {
   new LinkedExportGraph(deps).madeNamespace(job);
 }

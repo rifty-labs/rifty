@@ -64,6 +64,11 @@ export class ModuleRegistry {
   private readonly records: Map<string, ModuleRecord> = new Map();
   /** Of the ES modules linked so far. None outlives a dropped ES module: which of them lead to it is not known. */
   linkedExports: LinkedExports = new Map();
+  /**
+   * ES modules Node has made a namespace of, or of one whose `export *` reach them: `import { name }`
+   * finds the star names V8 added. A failed link drops its modules' records; Node keeps what it linked.
+   */
+  readonly namespacesMade = new Set<string>();
 
   has(id: string): boolean {
     return this.records.has(id);
@@ -94,6 +99,7 @@ export class ModuleRegistry {
   clear(): void {
     this.records.clear();
     this.linkedExports = new Map();
+    this.namespacesMade.clear();
   }
 
   /**
@@ -128,5 +134,6 @@ export class ModuleRegistry {
   invalidateFile(id: string): void {
     this.linkedExports = new Map();
     deleteInstances(this.records, id);
+    deleteInstances(this.namespacesMade, id);
   }
 }

@@ -121,8 +121,6 @@ export interface EsmJob {
   endEvaluation?: (failure?: { readonly error: unknown }) => void;
   evaluationIterator?: EsmEvaluationIterator;
   importNamespaces?: Map<string, Record<string, unknown>>;
-  /** Node has made its namespace, or one whose `export *` reach it: `import { name }` finds the star names V8 added. */
-  namespaceMade?: true;
   suspended: boolean;
   generatorStepActive: boolean;
   /** The top-level await site the body last reached (`esm-tla-sites.ts`). */
