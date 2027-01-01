@@ -4,7 +4,7 @@ status: draft
 title: "A same-realm `node` child runs an ES module entry as a CommonJS-like function body"
 created: 2027-01-01
 why: an `.mjs` or `"type":"module"` entry sees `require` and a non-undefined `this`, and module syntax is a SyntaxError where Node runs it
-sources: [tools/node-parity-runner/cases/child_process/same-realm-shebang-declared.case.ts, PR-B09]
+sources: [tools/node-parity-runner/cases/child_process/same-realm-shebang-declared.case.ts, PR-2276]
 code: [packages/runtime-js/src/builtins/child_process-exec.ts]
 ---
 

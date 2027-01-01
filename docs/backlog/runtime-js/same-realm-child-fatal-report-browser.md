@@ -4,7 +4,7 @@ status: draft
 title: "In Chromium a same-realm `node` child that dies of an error leaves its parent nothing on stderr"
 created: 2027-01-01
 why: the program ends with status 1 and no message, where Node prints the error report; the parity runner's Node host prints it
-sources: [tests/browser-unit/same-realm-shebang.spec.ts, PR-B09]
+sources: [tests/browser-unit/same-realm-shebang.spec.ts, PR-2276]
 code: [packages/runtime-js/src/builtins/child_process-exec.ts]
 ---
 

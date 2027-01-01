@@ -4,7 +4,7 @@ status: draft
 title: "A sh file whose first line starts with a BOM runs that line as nothing, where dash runs it as a command"
 created: 2027-01-01
 why: dash reports `1: \uFEFF#!…: not found` for the line; rifty's sh skips it silently
-sources: [PR-B09]
+sources: [PR-2276]
 code: [packages/shell/src]
 ---
 
