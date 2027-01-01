@@ -1,0 +1,42 @@
+diff --git a/packages/npm-client/src/overrides.ts b/packages/npm-client/src/overrides.ts
+index b8953d1e68..1b6b4f812c 100644
+--- a/packages/npm-client/src/overrides.ts
++++ b/packages/npm-client/src/overrides.ts
+@@ -96,13 +96,34 @@ function exemptTwins(rules: Nested): void {
+ }
+ 
+ /** In every rule for `name`: npm looks there first for what `name` asks for. */
+-function exemptTwin(rules: Nested, name: string, twin: string): void {
++// PROTOTYPE D16 (not for commit): the packages below `name` that reach `twin` by an edge of their own.
++const SECOND: Readonly<Record<string, readonly string[]>> = {
++  'sass-embedded': ['sass-embedded-all-unknown', 'sass-embedded-unknown-all'],
++};
++function exemptTwin(
++  rules: Nested,
++  name: string,
++  twin: string,
++  inherited: readonly (readonly [string, string | Nested])[] = [],
++): void {
++  const here = Object.entries(rules).filter(([key]) => nameOf(key) === twin);
++  const outer = here.length > 0 ? here : inherited;
+   for (const [key, value] of Object.entries(rules)) {
+-    if (isNested(value)) exemptTwin(value, name, twin);
++    if (isNested(value)) exemptTwin(value, name, twin, outer);
+     if (nameOf(key) !== name) continue;
+     const below = isNested(value) ? Object.entries(value) : [['.', value] as const];
+     const others = below.filter(([child]) => nameOf(child) !== twin);
+-    rules[key] = { ...Object.fromEntries(others), [twin]: '*' };
++    const mine = below.filter(([child]) => nameOf(child) === twin);
++    const carried = mine.length > 0 ? mine : outer;
++    const next: Nested = { ...Object.fromEntries(others), [twin]: '*' };
++    if (carried.length > 0)
++      for (const second of SECOND[name] ?? []) {
++        const at = next[second];
++        const own = isNested(at) ? at : typeof at === 'string' ? { '.': at } : {};
++        if (Object.keys(own).some((child) => nameOf(child) === twin)) continue;
++        next[second] = { ...own, ...Object.fromEntries(carried) };
++      }
++    rules[key] = next;
+   }
+ }
+ 
