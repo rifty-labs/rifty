@@ -1,0 +1,29 @@
+# git version 2.53.0, Node v24.16.0
+
+== merge other
+ rifty merge --no-commit: 128 "Not implemented: git.merge.no-commit"
+ host merge --no-commit --no-ff -s ours pending: 0
+ git   128 "fatal: You have not concluded your merge (MERGE_HEAD exists).\nPlease, commit your changes before you merge." | a = "base\n"
+ rifty 0 "Fast-forward" | a = "other\n" | HEAD moved: true | MERGE_HEAD there: true
+ then rifty commit: 128 "Not implemented: git.commit.MERGE_HEAD"
+ rifty status: "On branch main\nnothing to commit, working tree clean\n"
+ host pull --no-rebase . other, MERGE_HEAD there: 128 "error: You have not concluded your merge (MERGE_HEAD exists).\nhint: Please, commit your changes before merging.\nfatal: Exiting because of unfinished merge."
+
+== merge other --no-ff
+ rifty merge --no-commit: 128 "Not implemented: git.merge.no-commit"
+ host merge --no-commit --no-ff -s ours pending: 0
+ git   128 "fatal: You have not concluded your merge (MERGE_HEAD exists).\nPlease, commit your changes before you merge." | a = "base\n"
+ rifty 0 "Merge made by the 'ort' strategy." | a = "other\n" | HEAD moved: true | MERGE_HEAD there: true
+ then rifty commit: 128 "Not implemented: git.commit.MERGE_HEAD"
+ rifty status: "On branch main\nnothing to commit, working tree clean\n"
+ host pull --no-rebase . other, MERGE_HEAD there: 128 "error: You have not concluded your merge (MERGE_HEAD exists).\nhint: Please, commit your changes before merging.\nfatal: Exiting because of unfinished merge."
+
+== merge FETCH_HEAD
+ rifty merge --no-commit: 128 "Not implemented: git.merge.no-commit"
+ host merge --no-commit --no-ff -s ours pending: 0
+ fetch . other: git 0 | rifty 128 "Not implemented: git.transport.unknown (only smart-HTTP (http:/https:) is supported in the browser)" (over HTTP: a06b)
+ git   128 "fatal: You have not concluded your merge (MERGE_HEAD exists).\nPlease, commit your changes before you merge." | a = "base\n"
+ rifty 128 "fatal: Could not find FETCH_HEAD." | a = "base\n" | HEAD moved: false | MERGE_HEAD there: true
+ then rifty commit: 128 "Not implemented: git.commit.MERGE_HEAD"
+ rifty status: "On branch main\nnothing to commit, working tree clean\n"
+ host pull --no-rebase . other, MERGE_HEAD there: 128 "error: You have not concluded your merge (MERGE_HEAD exists).\nhint: Please, commit your changes before merging.\nfatal: Exiting because of unfinished merge."
