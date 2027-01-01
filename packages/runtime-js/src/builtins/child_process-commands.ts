@@ -69,7 +69,7 @@ export interface ChildCommandIo extends ChildCommandStdio {
     command: string,
     parent: number,
     end: (signal: SignalName) => void,
-  ) => ShellProcess;
+  ) => ShellProcess | undefined;
   /** Start `file <argv>` as a child of this process, as it found it (`found`: no search again); resolves its exit. */
   spawn(
     file: string,
@@ -384,34 +384,41 @@ export function startHostProcess(
 /**
  * A command of a shell of this realm (git over its hook) while it waits for its program: a
  * process under `parent`, the program under it. A signal to it or its tree is the command's own
- * (`end`); it passes none on, the kernel gives the program its own.
+ * (`end`); it passes none on, the kernel gives the program its own. None under a shell that a signal
+ * ended, the word of it still on its way here: what it would start waits for that (`spawnUnder`).
  */
 export function waitingCommand(
   command: string,
   parent: number,
   end: (signal: SignalName) => void,
   options: Parameters<typeof globalProcessManager.spawn>[3],
-): ShellProcess {
+): ShellProcess | undefined {
   let settle = (): void => {};
   let closed = (): void => {};
   // Killed, it stays until its command has ended: its end would be its program's.
   const ended = new Promise<void>((resolve) => {
     closed = resolve;
   });
-  const handle = globalProcessManager.spawn(
-    command,
-    (io) => {
-      settle = () => void io.complete(0);
-      io.onSignal((signal) => {
-        end(signal);
-        return true;
-      });
-      return ended;
-    },
-    parent,
-    // Its program outlives it, as a hook outlives a git killed while waiting for it.
-    { ...options, childrenOutlive: true },
-  );
+  let handle: ProcessHandle;
+  try {
+    handle = globalProcessManager.spawn(
+      command,
+      (io) => {
+        settle = () => void io.complete(0);
+        io.onSignal((signal) => {
+          end(signal);
+          return true;
+        });
+        return ended;
+      },
+      parent,
+      // Its program outlives it, as a hook outlives a git killed while waiting for it.
+      { ...options, childrenOutlive: true },
+    );
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== 'ESRCH') throw error;
+    return undefined;
+  }
   // SIGKILL: no listener takes it.
   handle.on('exit', (_code: unknown, signal: unknown) => {
     if (typeof signal === 'string') end(signal as SignalName);

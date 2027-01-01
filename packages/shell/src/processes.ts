@@ -25,13 +25,13 @@ export interface JobProcess {
 export interface ShellProcesses {
   /**
    * The process of the machine's a command is while it waits for a program (git over its hook), under
-   * `parent`, the program under it: `end` tells of each signal it got. Absent: it is none.
+   * `parent`, the program under it: `end` tells of each signal it got. Absent, or no answer (`parent` is dead): it is none.
    */
   command?(
     line: string,
     parent: number,
     end: (signal: SignalName) => void,
-  ): Pick<JobProcess, 'pid' | 'close'>;
+  ): Pick<JobProcess, 'pid' | 'close'> | undefined;
   /** Hostless shell: reserve a PID on first observation. The Workbench root is PID 1. */
   rootPid?(): number;
   /**
