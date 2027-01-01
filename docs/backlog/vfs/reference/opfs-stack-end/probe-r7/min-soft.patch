@@ -1,0 +1,46 @@
+--- a/packages/vfs/src/opfs-drain-scheduler.ts	2027-01-01 06:07:14.000000000 +0100
++++ b/packages/vfs/src/opfs-drain-scheduler.ts	2027-01-01 07:25:26.952520059 +0100
+@@ -343,14 +343,15 @@
+       settleOp,
+     };
+     resetReporting(op);
++    const deps = this.batch ? null : this.collectDependencies(op);
++    if (!deps) this.ready.push(op);
+     this.pending.set(operation.sequence, op);
+-    if (this.batch) {
++    if (!deps) {
+       for (const path of operation.paths) {
+         this.registry.set(path, op);
+         const parent = dirnameNormalized(path);
+         if (parent !== '/') this.lastChildIn.set(parent, op); // replica reads (hasPendingFor)
+       }
+-      this.ready.push(op);
+       for (const path of operation.paths) this.countGathered(path);
+       const root = operation.paths[0]; // a rename's source, an rm's path
+       if ((operation.op === 'rename' || operation.op === 'rm') && root !== undefined) {
+@@ -368,15 +369,14 @@
+       // Never admitted inside the caller's mutation: due ops wait for main's microtask.
+       if (this.gatherWait() > 0) this.armGather();
+       else if (!this.batchScheduled) {
+-        this.batchScheduled = true;
+         queueMicrotask(() => {
+           this.batchScheduled = false;
+           this.admit();
+         });
++        this.batchScheduled = true;
+       }
+       return;
+     }
+-    const deps = this.collectDependencies(op);
+     for (const dep of deps) dep.dependents.add(op);
+     op.pendingDeps = deps.size;
+     for (const path of paths) {
+@@ -689,7 +689,7 @@
+   private settle(ops: readonly ScheduledOp[], succeeded: boolean, error?: unknown): void {
+     for (const op of ops) {
+       op.settleReporting();
+-      op.settleOp(succeeded ? { ok: true } : { ok: false, error });
++      op.settleOp?.(succeeded ? { ok: true } : { ok: false, error });
+       this.timedOutHolders.delete(op);
+       this.pending.delete(op.operation.sequence);
+       for (const path of op.operation.paths) {

@@ -1,0 +1,15 @@
+--- a/packages/vfs/src/opfs-drain-scheduler.ts	2027-01-01 06:07:14.000000000 +0100
++++ b/packages/vfs/src/opfs-drain-scheduler.ts	2027-01-01 07:38:06.985532316 +0100
+@@ -323,10 +323,11 @@
+     if (structural && !this.batch) this.dirHandles.clear();
+     this.sequence += 1;
+     const operation: PersistOperation = { paths: [...paths], op: kind, sequence: this.sequence };
+-    let settleOp!: ScheduledOp['settleOp'];
++    let settleOp: ScheduledOp['settleOp'] | undefined;
+     const settled = new HostPromise<Awaited<ScheduledOp['settled']>>((resolve) => {
+       settleOp = resolve;
+     });
++    if (!settleOp) throw new RangeError('Maximum call stack size exceeded');
+     const op: ScheduledOp = {
+       operation,
+       structural,

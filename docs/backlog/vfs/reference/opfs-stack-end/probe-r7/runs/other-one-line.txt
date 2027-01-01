@@ -1,0 +1,25 @@
+### released-by-another-call
+0 of 748: a clean flush() for a write not saved; 123 threw in the report (one-line)
+### patched-then
+files: 2 calls of the program's then; returned; flush(): 0 failures 
+replica: 0 calls of the program's then; returned; flush(): 0 failures 
+one-line
+### rm-root
+files {"threw":361,"silentAtOnce":40,"namedInPart":0,"silentAfterTheNextWrite":40,"waits":32}
+replica {"threw":250,"silentAtOnce":13,"namedInPart":0,"silentAfterTheNextWrite":13,"waits":0}
+one-line
+### drain-stops
+532 frames: writeFileSync('/x') throws RangeError; /x readable: true
+flush(): resolves, 0 failures
+fence(): rejects with RangeError
+writeFileSync('/later'), flush(): resolves, 0 failures, 0 ops pending
+opened again: / /x /later
+unhandled: RangeError: Maximum call stack size exceeded (one-line)
+### built-ins files HEALTHY=
+files: 400 of 400 programs say the same on both; main-now -> one-line
+### built-ins files HEALTHY=1
+files: 400 of 400 programs say the same on both; main-now -> one-line
+### built-ins replica HEALTHY=
+replica: 400 of 400 programs say the same on both; main-now -> one-line
+### built-ins replica HEALTHY=1
+replica: 400 of 400 programs say the same on both; main-now -> one-line

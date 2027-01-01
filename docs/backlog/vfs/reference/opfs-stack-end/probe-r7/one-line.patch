@@ -1,0 +1,11 @@
+--- a/packages/vfs/src/opfs-drain-scheduler.ts	2027-01-01 06:07:14.000000000 +0100
++++ b/packages/vfs/src/opfs-drain-scheduler.ts	2027-01-01 07:38:06.979926802 +0100
+@@ -689,7 +689,7 @@
+   private settle(ops: readonly ScheduledOp[], succeeded: boolean, error?: unknown): void {
+     for (const op of ops) {
+       op.settleReporting();
+-      op.settleOp(succeeded ? { ok: true } : { ok: false, error });
++      op.settleOp?.(succeeded ? { ok: true } : { ok: false, error });
+       this.timedOutHolders.delete(op);
+       this.pending.delete(op.operation.sequence);
+       for (const path of op.operation.paths) {

@@ -1,0 +1,54 @@
+### released-by-another-call
+0 of 748: a clean flush() for a write not saved; 142 threw in the report (ported)
+### patched-then
+files: 2 calls of the program's then; returned; flush(): 0 failures 
+replica: 0 calls of the program's then; returned; flush(): 0 failures 
+ported
+### rm-root
+files {"threw":363,"silentAtOnce":0,"namedInPart":74,"silentAfterTheNextWrite":0,"waits":0}
+replica {"threw":264,"silentAtOnce":0,"namedInPart":10,"silentAfterTheNextWrite":10,"waits":0}
+ported
+### drain-stops
+536 frames: no such op
+unhandled:  (ported)
+### built-ins files HEALTHY=
+files: 400 of 400 programs say the same on both; main-now -> ported
+  out Array.prototype.Symbol(Symbol.iterator): 17775 -> 21600
+  out Array.prototype.at: 0 -> 300
+  out Array.prototype.map: 1986 -> 3392
+  out WeakSet.prototype.add: 0 -> 1406
+  out WeakSet.prototype.has: 0 -> 2812
+### built-ins files HEALTHY=1
+files: 400 of 400 programs say the same on both; main-now -> ported
+### built-ins replica HEALTHY=
+replica: 400 of 400 programs say the same on both; main-now -> ported
+  in  Array.prototype.Symbol(Symbol.iterator): 53033 -> 54781
+  in  Array.prototype.at: 1191 -> 0
+  in  Array.prototype.push: 18826 -> 18979
+  in  Map.prototype.get: 95028 -> 96114
+  in  Set.prototype.Symbol(Symbol.iterator): 7559 -> 9021
+  in  Set.prototype.add: 23584 -> 23737
+  out Array.prototype.Symbol(Symbol.iterator): 57640 -> 58216
+  out Array.prototype.at: 846 -> 1018
+  out Array.prototype.map: 15787 -> 16296
+  out Array.prototype.push: 35138 -> 35178
+  out Map.prototype.get: 47205 -> 47558
+  out Math.max: 2408 -> 3421
+  out Set.prototype.Symbol(Symbol.iterator): 13953 -> 14889
+  out Set.prototype.add: 18350 -> 18390
+  out WeakSet.prototype.add: 0 -> 509
+  out WeakSet.prototype.has: 0 -> 1018
+### built-ins replica HEALTHY=1
+replica: 400 of 400 programs say the same on both; main-now -> ported
+  in  Array.prototype.Symbol(Symbol.iterator): 48097 -> 49375
+  in  Array.prototype.at: 1174 -> 0
+  in  Array.prototype.push: 17769 -> 17839
+  in  Map.prototype.get: 88821 -> 89568
+  in  Set.prototype.Symbol(Symbol.iterator): 7428 -> 8748
+  in  Set.prototype.add: 18948 -> 19018
+  out Array.prototype.Symbol(Symbol.iterator): 55618 -> 56194
+  out Array.prototype.at: 903 -> 0
+  out Array.prototype.push: 31514 -> 31541
+  out Map.prototype.get: 43098 -> 43432
+  out Set.prototype.Symbol(Symbol.iterator): 14297 -> 15265
+  out Set.prototype.add: 17249 -> 17276
