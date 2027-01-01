@@ -610,7 +610,7 @@ require('node:child_process').spawn('npm', ['run', '-s', process.argv[2]], { std
       for (const [name, source] of Object.entries(files)) await writeFile(join(cwd, name), source);
       const child = spawn('sh', ['-c', line], {
         cwd,
-        env: { ...process.env, HOME: cwd },
+        env: { PATH: process.env.PATH ?? '', HOME: cwd },
         stdio: ['ignore', 'pipe', 'inherit'],
       });
       let out = '';

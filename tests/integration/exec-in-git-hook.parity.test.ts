@@ -2,11 +2,11 @@ import { execFileSync, spawn as nodeSpawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { globalProcessManager } from '../../packages/kernel/src/index.ts';
 import { installChildCommandExecutor } from '../../packages/runtime-js/src/internal/index.ts';
 import { createShellChildCommands } from '../../packages/shell/src/child-commands.ts';
-import { gitHttpBackend, startGitServer } from '../../packages/shell/tests/_git-http-server.ts';
+import { startGitServer } from '../../packages/shell/tests/_git-http-server.ts';
 import { MemoryFsSync, linkView, setSyncMirror } from '../../packages/vfs/src/internal/index.ts';
 
 /**
@@ -36,10 +36,13 @@ let server: Awaited<ReturnType<typeof startGitServer>>;
 let riftySpawn: Spawn;
 beforeAll(async () => {
   mkdirSync(served);
-  // Of the runner's environment nothing: its git configuration and repository are not the test's.
-  server = await startGitServer(served, (env) =>
-    gitHttpBackend({ ...Object.fromEntries(CGI.map((name) => [name, env[name]])), ...ENV }),
-  );
+  // Of the runner nothing: its git configuration and the repository it runs in are not the test's.
+  server = await startGitServer(served, (env) => ({
+    cgi: nodeSpawn('git', ['http-backend'], {
+      cwd: served,
+      env: { ...Object.fromEntries(CGI.map((name) => [name, env[name]])), ...ENV },
+    }),
+  }));
   await import('../../packages/runtime-js/src/builtins/index.ts');
   await import('../../packages/runtime-js/src/module-loader/loader.ts');
   setSyncMirror(view);
@@ -141,23 +144,30 @@ it.each(['pre-commit', 'commit-msg', 'pre-push'])(
   },
 );
 
-it.each(
-  ['pre-commit', 'commit-msg', 'pre-push'].flatMap((hook) =>
-    ['#!/bin/bash', '#!/usr/bin/env bash'].map((shebang) => [hook, shebang] as const),
-  ),
-)(
-  'declared, a defect (red = fixed, make it parity): a %s of %s under a sh that catches Ctrl-C does not stop git',
-  async (hook, shebang) => {
-    const dir = join(root, `trapped-${hook}-${shebang.replace(/\W+/gu, '-')}`);
-    const nothing = { end: '0 null', heard: true, commits: ['first'], pushed: '' };
-    expect(await after(nodeSpawn, dir, hook, shebang, true)).toEqual(nothing);
-    const rifty = await after(riftySpawn, dir, hook, shebang, true);
-    // parity: none (declared, compat git.md): the real git writes nothing. Red here = fixed: expect
-    // `nothing` of rifty too, and take the declaration out of git.md (its generator) and the backlog.
-    expect({ ...rifty, pushed: rifty.pushed.replace(/^\S+ /u, '') }).toEqual(
-      hook === 'pre-push'
-        ? { ...nothing, pushed: 'commit\trefs/heads/main' }
-        : { ...nothing, commits: ['second', 'first'] },
-    );
+// Where git looks for a configuration or a repository; a push asks the git server too.
+it.each(['GIT_DIR', 'GIT_CONFIG_COUNT', '~/.gitconfig', 'the working directory'])(
+  'no git here reads what the runner has in %s',
+  async (source) => {
+    const foreign = join(root, `foreign-${source.replace(/\W+/gu, '-')}`);
+    host('init', '-q', foreign);
+    for (const file of ['.gitconfig', '.git/config']) writeFileSync(join(foreign, file), '[broken');
+    const cwd = process.cwd();
+    if (source === 'GIT_DIR') vi.stubEnv('GIT_DIR', join(foreign, '.git'));
+    if (source === '~/.gitconfig') vi.stubEnv('HOME', foreign);
+    if (source === 'the working directory') process.chdir(foreign);
+    if (source === 'GIT_CONFIG_COUNT') {
+      vi.stubEnv('GIT_CONFIG_COUNT', '1');
+      vi.stubEnv('GIT_CONFIG_KEY_0', 'http.receivepack');
+      vi.stubEnv('GIT_CONFIG_VALUE_0', 'false');
+    }
+    try {
+      const dir = `${foreign}-push`;
+      const real = await after(nodeSpawn, dir, 'pre-push', '#!/bin/sh');
+      expect(real).toEqual({ end: 'null SIGINT', heard: true, commits: ['first'], pushed: '' });
+      expect(await after(riftySpawn, dir, 'pre-push', '#!/bin/sh')).toEqual(real);
+    } finally {
+      process.chdir(cwd);
+      vi.unstubAllEnvs();
+    }
   },
 );

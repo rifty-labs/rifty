@@ -9,9 +9,10 @@ import { MemoryFsSync, linkView, setSyncMirror } from '../../packages/vfs/src/in
 
 /** Whose a signal by pid is after `exec`, of `env` and of `timeout` (compat process.md), against live Node and `timeout`. */
 const SIGNALS = ['TERM', 'HUP', 'INT', 'QUIT', 'USR1', 'USR2', 'PIPE', 'ALRM'] as const;
+// Not `once`: GNU's `timeout` signals its program and then its group, the program twice.
 const PROGRAM = `for (const signal of ${JSON.stringify(SIGNALS)})
-  process.once('SIG' + signal, (name) => { console.log('heard ' + name); process.exit(4); });
-setTimeout(() => process.exit(9), 5000); console.log('UP');`;
+  process.on('SIG' + signal, (name) => { console.log('heard ' + name); process.exit(4); });
+setTimeout(() => { console.log('unheard'); process.exit(9); }, 5000); console.log('UP');`;
 type Spawn = typeof nodeSpawn;
 
 const cwd = mkdtempSync(join(tmpdir(), 'rifty-by-pid-'));
@@ -66,21 +67,32 @@ it.each([
 /** What is installed here: the difference is declared against GNU coreutils (read with 9.4), uutils' may answer otherwise. */
 const TIMEOUT = spawnSync('timeout', ['--version'], { encoding: 'utf8' }).stdout?.split('\n')[0];
 
+const needsGnu = (skip: (why: string) => void): void => {
+  console.info(`timeout here: ${TIMEOUT}`);
+  if (!TIMEOUT?.includes('GNU coreutils')) skip(`declared against GNU coreutils, here: ${TIMEOUT}`);
+};
+
+it("a signal by pid, against GNU's timeout: the signal of its -s", async ({ skip }) => {
+  needsGnu(skip);
+  const [node, rifty] = await both(['timeout', '-s', 'USR2', '20', 'node', 'k.cjs'], 'SIGUSR2');
+  expect(node).toBe(exits4('SIGUSR2'));
+  expect(rifty).toBe(node);
+});
+
 it.for([
   ['timeout', ['timeout', '20', 'node', 'k.cjs']],
   ["sh -c 'exec timeout'", ['sh', '-c', 'exec timeout 20 node k.cjs']],
 ] as const)("a signal by pid, against GNU's timeout: %s", async ([, argv], { skip }) => {
-  console.info(`timeout here: ${TIMEOUT}`);
-  if (!TIMEOUT?.includes('GNU coreutils')) skip(`declared against GNU coreutils, here: ${TIMEOUT}`);
+  needsGnu(skip);
   await Promise.all(
     SIGNALS.map(async (name) => {
       const signal = `SIG${name}` as const;
       const [node, rifty] = await both(argv, signal);
       // parity: none for four of them (declared, compat process.md): GNU's dies alone of USR1, USR2
-      // and PIPE, its program hears nothing; ALRM is the end of its time.
+      // and PIPE, its program lives on, unheard; ALRM is the end of its time.
       const dies = ['USR1', 'USR2', 'PIPE'].includes(name);
       const gnu = name === 'ALRM' ? 'UP\nheard SIGTERM\n124 null' : exits4(signal);
-      expect.soft(node, `GNU: ${signal}`).toBe(dies ? `UP\nnull ${signal}` : gnu);
+      expect.soft(node, `GNU: ${signal}`).toBe(dies ? `UP\nunheard\nnull ${signal}` : gnu);
       expect.soft(rifty, signal).toBe(exits4(signal));
     }),
   );
