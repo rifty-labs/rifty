@@ -1,0 +1,5 @@
+ready run, base main                             -> browser lanes skipped on run 7
+ready run, base t3/stack-base                    -> browser lanes skipped on run 7
+docs-only against t3/stack-base (lanes skipped)  -> browser lanes run (pull_request run 8: e2e-chromium, e2e-deploy, browser-unit-chromium, no-coi-chromium, browser-floor-chromium not green)
+red probe after the ready run on t3/stack-base   -> browser lanes skipped on run 7
+ci.yml pull_request types: [opened, synchronize, reopened, ready_for_review]

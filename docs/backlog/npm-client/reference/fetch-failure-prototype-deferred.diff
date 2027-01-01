@@ -1,0 +1,33 @@
+diff --git a/packages/npm-client/src/install-packages.ts b/packages/npm-client/src/install-packages.ts
+index 119caa19e2..da31f7ceaf 100644
+--- a/packages/npm-client/src/install-packages.ts
++++ b/packages/npm-client/src/install-packages.ts
+@@ -313,6 +313,7 @@ export async function installPackages(
+   const dropped = new Map(refused);
+   const unpacked = new Map<ArboristNode, Unpacked>();
+   const installed = new Set<ArboristNode>();
++  const failed: [ArboristNode, unknown][] = [];
+   for (const node of placed) {
+     if (node.inert || node.isLink || isSubstituted(node, policy)) continue;
+     try {
+@@ -331,15 +332,14 @@ export async function installPackages(
+         ({ from }) => twins.get(from.location)?.[node.name] && !isSubstituted(from, policy),
+       )?.from;
+       if (patched) throw companionError(`${patched.name}@${patched.version}`, node, error);
+-      leaveOut(
+-        node,
+-        owner ? twinDownloadError(owner, originOf(node), hasRegistry, error) : error,
+-        npm,
+-        dropped,
+-      );
++      const reason = owner ? twinDownloadError(owner, originOf(node), hasRegistry, error) : error;
++      if (node.optional) leaveOut(node, reason, npm, dropped);
++      else failed.push([node, reason]);
+     }
+   }
+   if (dropped.size > refused.size) leaveOutReplaced();
++  const still = failed.find(([node]) => !node.inert);
++  if (still) throw still[1];
+   const kept = placed.filter((node) => !node.inert);
+   const packages: PlacedPackage[] = [];
+   const links: PlacedLink[] = [];

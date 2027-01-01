@@ -1,0 +1,46 @@
+# git version 2.53.0, Node v24.16.0, main 4622f9a03d
+
+== revert of a content change of f
+ rifty stash pop 128 "fatal: Not implemented: git.stash.conflict"
+ rifty stash pop --index 1 "error: n: already exists in index\nerror: conflicts in index. Try without --index."
+ git stash pop 1; status "AA n\n"
+ rifty status with that index " M n\n"
+ git revert HEAD   128 "error: Reverting is not possible because you have unmerged files."
+   status "AA n\n" f "v2\n" 664
+ rifty revert HEAD 128 "fatal: Modifying the index is not possible because you have unmerged files: function toString() { [native code] }. Fix them up in the work tree, and then use 'git add/rm as appropriate to mark resolution and make a commit."
+   status "M  f\n M n\n" f "v1\n" 644
+ rifty add n 0, commit 0; files of that commit "f\nn\n"
+
+== revert of a mode 755 -> 644 change of f
+ rifty stash pop 128 "fatal: Not implemented: git.stash.conflict"
+ rifty stash pop --index 1 "error: n: already exists in index\nerror: conflicts in index. Try without --index."
+ git stash pop 1; status "AA n\n"
+ rifty status with that index " M n\n"
+ git revert HEAD   128 "error: Reverting is not possible because you have unmerged files."
+   status "AA n\n" f "v1\n" 644
+ rifty revert HEAD 128 "fatal: Modifying the index is not possible because you have unmerged files: function toString() { [native code] }. Fix them up in the work tree, and then use 'git add/rm as appropriate to mark resolution and make a commit."
+   status "M  f\n M n\n" f "v1\n" 755
+ rifty add n 0, commit 0; files of that commit "f\nn\n"
+
+== control: rifty stash pop --index 1 "Index was not unstashed."
+   status "MM n\n"
+ rifty revert HEAD 128 "Not implemented: git.revert.dirty-worktree"
+   status "MM n\n" f "v2\n"
+
+== deleted here, changed there: git merge 1
+ git   status "DU n\n"
+ rifty status "AM n\n"
+ rifty revert HEAD 128 "Not implemented: git.revert.dirty-worktree"
+   status "AM n\n" f "v2\n"
+
+== renamed here, deleted there: git merge 1
+ git   status "UD moved\n"
+ rifty status ""
+ rifty revert HEAD 128 "fatal: Modifying the index is not possible because you have unmerged files: func"
+   status "M  f\n" f "v1\n"
+
+== add/add, ours on the disk: git merge 1
+ git   status "AA n\n"
+ rifty status ""
+ rifty revert HEAD 128 "fatal: Modifying the index is not possible because you have unmerged files: func"
+   status "M  f\n" f "v1\n"

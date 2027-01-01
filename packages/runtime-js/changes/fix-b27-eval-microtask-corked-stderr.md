@@ -1,0 +1,1 @@
+- `node -e`/`-p`: the report of an error thrown in a microtask or `nextTick` right after the script is printed when `process.stderr` is corked, as Node's, on fd 2; what the program left corked is lost there, as in Node.

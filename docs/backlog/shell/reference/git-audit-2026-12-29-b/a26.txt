@@ -1,0 +1,16 @@
+# git version 2.53.0, Node v24.16.0, main 4622f9a03d
+
+== .git/shallow upper-cased; clone 0, written "5d62f2c163516f2a024ad2c6ee5fb47375b018ae\n"
+ round 1: log 0 "5d62f2c:" is-shallow true -> fetch --deepen=50, again
+   fetch --deepen=50 0 "" shallow "5D62F2C163516F2A024AD2C6EE5FB47375B018AE\n" commits c3
+ round 2: log 0 "5d62f2c:" is-shallow true -> fetch --deepen=50, again
+   fetch --deepen=50 0 "" shallow "5D62F2C163516F2A024AD2C6EE5FB47375B018AE\n" commits c3
+ round 3: log 0 "5d62f2c:" is-shallow true -> fetch --deepen=50, again
+   fetch --deepen=50 0 "" shallow "5D62F2C163516F2A024AD2C6EE5FB47375B018AE\n" commits c3
+ git: log "5d62f2c:"; fetch --deepen=50 0 ""; log "af1bdbf:" is-shallow false
+
+== .git/shallow as written (control); clone 0, written "5d62f2c163516f2a024ad2c6ee5fb47375b018ae\n"
+ round 1: log 0 "5d62f2c:" is-shallow true -> fetch --deepen=50, again
+   fetch --deepen=50 0 "" shallow "<ENOENT>" commits c3,c2,c1
+ round 2: log 0 "af1bdbf:" is-shallow false -> stop
+ git: log "5d62f2c:"; fetch --deepen=50 0 ""; log "af1bdbf:" is-shallow false

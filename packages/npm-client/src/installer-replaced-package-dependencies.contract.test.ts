@@ -227,6 +227,45 @@ it('downloads and writes none of it: cold, again, from the lock, npm ci', async 
   }
 });
 
+it('asks with no URL whether the script of one it wakes for a twin may run, where the lock had none', async () => {
+  const chokidar = await auxiliaryRegistryEntry(
+    ...(['chokidar', '5.0.0', { readdirp: '^5.0.0' }] as const),
+    { scripts: { install: 'echo' } },
+  );
+  const windows = await auxiliaryRegistryEntry(
+    ...(['windows', '1.0.0', { chokidar: '^5.0.0' }] as const),
+    { os: ['win32'] },
+  );
+  // Else it needs sass, and so chokidar, before there is a twin.
+  const unknown = await auxiliaryRegistryEntry('sass-embedded-all-unknown', SASS_TRIGGER_VERSION);
+  const own = [chokidar, windows, unknown];
+  const names = own.map(({ manifest }) => manifest.name);
+  const registry = new SassFixtureRegistry([
+    ...published.filter(({ manifest }) => !names.includes(manifest.name)),
+    ...own,
+  ]);
+  const { vfs, npm, locked } = await project(
+    { [SASS_TRIGGER]: SASS_TRIGGER_VERSION },
+    { windows: '1.0.0' },
+  );
+  await npm({ registry });
+  const packages = await locked();
+  Reflect.deleteProperty(packages['node_modules/chokidar']!, 'resolved');
+  Reflect.deleteProperty(packages, 'node_modules/sass');
+  await vfs.writeFile(
+    `${ROOT}/package-lock.json`,
+    JSON.stringify({ lockfileVersion: 3, packages }),
+  );
+  await vfs.rm(`${ROOT}/node_modules`, { recursive: true });
+  const asked: unknown[] = [];
+  const scripts = {
+    denies: ({ name, resolved }: { name: string; resolved?: string }) =>
+      asked.push([name, resolved]),
+  };
+  await npm({ registry, ignoreScripts: false, scripts: scripts as never });
+  expect(asked).toEqual([['chokidar', '']]);
+});
+
 it('leaves the watcher out beside a package with sass as an optional peer', async () => {
   const { npm, there } = await project({
     ...{ [SASS_TRIGGER]: SASS_TRIGGER_VERSION, 'takes-sass': '1.0.0' },

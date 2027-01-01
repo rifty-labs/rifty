@@ -345,6 +345,8 @@ export type ToolchainWorkerMessage =
       readonly error?: SerializedRuntimeError;
       /** Its resident program ended by itself. */
       readonly exitCode?: number;
+      /** Then, in memory storage: the files it leaves, as a retiring run-bin's. */
+      readonly activationState?: ToolchainActivationState;
     }
   /** All its programs have open, on each change. */
   | { readonly type: 'toolchain-ports'; readonly ports: readonly number[] }
