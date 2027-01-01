@@ -178,15 +178,21 @@ call is a `TypeError`. A named import links. Checked: `tests/conformance/builtin
 - A direct `eval` resolves its text's `import()` from the module, the text literal or built at run time
   (make-synchronous 3 given a string), a direct `eval` in that text too (2026-12-31; parity
   `modules/eval-composed-text-import`, browser spec `make-synchronous`).
-  ❌ Such a text runs with rifty's name for `import` (`__import`, `__riftyDynamicImport` in CommonJS):
-  `toString()` of a function it makes shows it, and code built from that `toString()` throws
-  `ReferenceError`; a `TypeError` that quotes the call (`import("./x") is not a function`) quotes that name; an
-  error's column on the text's line past an `import()` or a direct `eval` is too big; a text that declares that
-  very name gets its own value for `import`.
+  ❌ Such a text runs with rifty's name for `import` (`__import`, `__riftyDynamicImport` in CommonJS).
+  `const f = eval(t)` with `t = "(function f() { return import('./x.mjs') })"`: `f()` loads, `f.toString()` shows
+  the name, and `new Function('return ' + f)()()` or `(0, eval)('(' + f + ')')()` throws `ReferenceError: __import
+  is not defined` (pinned: `tests/conformance/modules/eval-text-function-source.test.ts`). A `TypeError` that
+  quotes the call (`import("./x") is not a function`) quotes that name; a text that declares that very name gets
+  its own value for `import`.
+  ⚠️ An error's column in a direct `eval`'s text is too big after an `import()` on its line, by 2 (14 in
+  CommonJS), and after an `eval` call on its line, with no `import()` in the text too: by 28 (40) after a direct
+  one, 12 after `(0, eval)(…)`. A getter named `eval` (on `globalThis` or a `with`
+  object) runs twice a call, and an `import(…)` or `eval` in the text resets `RegExp.$1` and `RegExp.lastMatch`.
   ❌ `import()` in text an indirect (`(0, eval)`, `eval?.()`, `globalThis.eval`, an alias) or a locally bound
   `eval` compiles, in the code of the SDK's `runtime.eval` (`import('node:fs')` too), and in a direct `eval`'s
-  text given by a spread (`eval(...a)`) or, built at run time, with `new.target` or an assignment to a call
-  (`f()++`), is the browser's: it rejects with Chromium's `TypeError` (`Failed to fetch dynamically imported
+  text given by a spread (`eval(...a)`), to an `eval` spelled with an escape (`\u0065val(t)`), or with what acorn
+  does not read there (`new.target`, `super()`, `f()++`, an HTML-like comment before the parenthesis), is the
+  browser's: it rejects with Chromium's `TypeError` (`Failed to fetch dynamically imported
   module: node:fs`), and a program that waits on nothing else may end with code 0 before that
   (`docs/backlog/runtime-js/eval-text-import.md`).
   ❌ A CommonJS module whose text holds the word `import`, `eval` or `Function` throws `ModuleLoadError`

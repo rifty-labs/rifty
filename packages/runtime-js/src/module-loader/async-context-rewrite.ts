@@ -30,6 +30,7 @@
 //   a body none of it fits into (`unfit`)
 //                  ª.u;…                                      no rejection is told by its reason from then on
 //   eval(X)        eval(new(ª.e)(X/*ª*/).ª)                   X's text rewritten when it runs (`script-rewrite.ts`)
+//                  eval(new(ª.e)(eval,"__import",X).ª)       a direct one's `import()` too
 //
 // `new(ª.w)(X).ª` and getters, no call and no assignment: V8 names an anonymous function after the
 // text around it, where a call takes the name away and a target's joins it. `?.` for V8's messages:

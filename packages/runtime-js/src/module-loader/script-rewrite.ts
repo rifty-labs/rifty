@@ -14,18 +14,17 @@ import { collectRoutingEdits } from './function-construct-sites.ts';
 
 const includes = primordials.StringPrototypeIncludes as (text: string, part: string) => boolean;
 /** May hold `import(…)`, a comment before the parenthesis too, or an `eval` whose text may. */
-const evalTextToken = /\bimport\s*[(/<-]|\beval\b/;
+const evalTextToken = /\bimport\s*[(/]|\beval\b/;
 // biome-ignore lint/security/noGlobalEval: the one value whose call by its name is a direct `eval`.
 const realmEval = eval;
 
+/** `(text)`; a direct `eval` gives `(eval, helper, text)`: a replaced one's text gets no `import()` helper. */
 asyncContext.e = class {
   ª: unknown;
-  /** A direct `eval` gives the `import()` helper it sees, and what `eval` is there: a replaced one gets no helper. */
-  constructor(text: unknown, dynamicImport?: string, callee?: unknown) {
-    this.ª =
-      typeof text === 'string'
-        ? rewriteEvalText(text, callee === realmEval ? dynamicImport : undefined)
-        : text;
+  constructor(...given: [text: unknown] | [callee: unknown, dynamicImport: string, text: unknown]) {
+    const text = given.length === 3 ? given[2] : given[0];
+    const dynamicImport = given.length === 3 && given[0] === realmEval ? given[1] : undefined;
+    this.ª = typeof text === 'string' ? rewriteEvalText(text, dynamicImport) : text;
   }
 };
 

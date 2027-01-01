@@ -22,13 +22,22 @@ before the rejection: the engine's request holds no process.
 
 Until ADR-0641 a module whose literal text showed such a call was refused at load; composed text
 never was. A direct `eval`'s text, composed too, goes through the loader since 2026-12-31 (F18); a
-replaced `eval` gets the text as written. Left out: `eval(...a)`, `\u0065val(t)` in a module without
-another `eval`, and a composed text acorn does not read (`new.target`, `f()++`).
+replaced `eval` gets the text as written (a module's own literal text in an ES module: with rifty's name). Left out: `eval(...a)`, `\u0065val(t)` in a module without
+another `eval`, and a text acorn does not read there (`new.target`, `super()`, `f()++`, `import <!-- …`).
 
-The text runs with rifty's name for `import`, so what `import-in-function-source-text` says of a module's
-function is true of a function such a text makes: `new Function('return ' + eval(t))()` with
-`t = "(() => import('./x.mjs'))"` loads in Node (and did before F18), and throws `ReferenceError: __import is
-not defined`.
+## The function such a text makes shows rifty's name
+
+`const f = eval(t)`, `t = "(function f() { return import(X) })"`, Chromium 2027-01-01, ES module and CommonJS:
+
+| X | call | Node | before F18 | now |
+|---|---|---|---|---|
+| `'./x.mjs'`, `'node:path'`, a package | `f()` | loads | the browser's `TypeError` | loads |
+| the same | `new Function('return ' + f)()()` | loads | loads | `ReferenceError: __import is not defined` |
+| `'data:…'` | `f()` | loads | loads | loads |
+| `'data:…'` | `new Function('return ' + f)()()`, `(0, eval)('(' + f + ')')()` | loads | loads | `ReferenceError` |
+
+With `t` a literal all of them are as before F18: `f()` loads, its text throws. Mechanism: #1915 (the original text
+of a function, `import-in-function-source-text`). Pinned: `tests/conformance/modules/eval-text-function-source.test.ts`.
 
 ## Next
 

@@ -196,7 +196,7 @@ function bodyBits(list: readonly SiteNode[], sloppy: boolean): number {
 export interface RoutingHelpers {
   /** Renames routed `Function` sites to this (same length: later columns stay). */
   readonly functionConstructor?: string;
-  /** Renames `import(…)`, and rewrites a direct `eval` of literal text holding one. */
+  /** Renames `import(…)`, and without `evalImport` the one in a direct `eval`'s literal text. */
   readonly dynamicImport?: string | undefined;
   /** What `import()` in text a direct `eval` compiles calls. */
   readonly evalImport?: string | undefined;
@@ -281,7 +281,8 @@ export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): 
           });
         break;
       case 'CallExpression':
-        if (dynamicImport !== undefined) {
+        // With `evalImport` a literal text too is rewritten when it runs: only then is `eval` known.
+        if (dynamicImport !== undefined && evalImport === undefined) {
           const edit = rewriteDirectEvalImportCallArgument(
             node,
             dynamicImport,
@@ -354,8 +355,9 @@ function evalWrap(argument: SiteNode, source: string, dynamicImport?: string): E
   // A comma operand stays one argument.
   const [open, close] =
     argument.type === 'SequenceExpression' ? [`/*${mark}*/(`, `)/*${mark}*/`] : ['', ''];
-  const helper = dynamicImport === undefined ? '' : `,"${dynamicImport}",eval`;
-  return { start, end, open: `new(${mark}.e)(${open}`, close: `${close}${helper}).ª` };
+  // Read before the argument, as the call reads its callee.
+  const callee = dynamicImport === undefined ? '' : `eval,"${dynamicImport}",`;
+  return { start, end, open: `new(${mark}.e)(${callee}${open}`, close: `${close}).ª` };
 }
 
 /** A direct `eval` (a local one too) whose literal text names `Function`: it may declare one. */

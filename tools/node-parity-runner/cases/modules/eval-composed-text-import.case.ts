@@ -29,6 +29,12 @@ ${exported} [
   ['a replaced eval that runs the real one', () => { const real = eval; return replaced((text) => real(text), () => evaluate("import('node:path')")).then((m) => typeof m.join); }],
   // The engine's own \`import()\`, in a browser too: \`backlog/runtime-js/eval-text-import\`.
   ['an indirect eval', async () => { const text = "import('node:path')"; return [await (0, eval)(text), await eval?.(text)].map((m) => typeof m.join); }],
+  ['eval in a function a passed Function builds', () => { const F = Function; return new F('t', 'return eval(t)')("import('node:path')").then((m) => typeof m.join); }],
+  ['eval in a function built in place', () => new Function('t', 'return eval(t)')("import('./dep.mjs')").then((m) => m.default)],
+  ['a replaced eval, nested literal', () => { const run = evaluate("() => eval(\\"import('./dep.mjs')\\")"); return replaced((text) => 'given ' + text, run); }],
+  ['the argument deletes eval', () => replaced(eval, () => eval((delete globalThis.eval, '1 + 1')))],
+  ['the argument replaces eval', () => replaced(eval, () => eval(((globalThis.eval = () => 'given'), "import('./dep.mjs')"))).then((m) => m.default)],
+  ['the argument puts the real eval back', () => { const real = eval; return replaced((text) => 'given ' + text, () => eval(((globalThis.eval = real), "import('./dep.mjs')"))); }],
   ['text of a function that calls eval', () => String(function (t, a) { return [eval(t), eval(t, "a").b, eval((a, t)), eval('1')]; })],
   ['in a function', () => evaluate("(async () => (await import('./dep.mjs')).default)")()],
   ['missing', () => evaluate("import('./nope.mjs')").catch((e) => e.code)],

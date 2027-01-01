@@ -10,6 +10,8 @@ import {
 import { ModuleLoadError } from './errors.ts';
 import { applyEdits } from './esm-edits.ts';
 import { collectRoutingEdits } from './function-construct-sites.ts';
+// Installs what an `eval` of a constructed function calls (`asyncContext.e`).
+import './script-rewrite.ts';
 
 export type DynamicImport = (specifier: unknown) => Promise<Record<string, unknown>>;
 type Compile = (args: readonly string[]) => unknown;
@@ -35,6 +37,8 @@ export function routeConstructor<F extends FunctionConstructor>(
   dynamicImport: DynamicImport,
   baseId: string,
   current: () => FunctionConstructor = () => target,
+  /** `import()` in text an `eval` of the constructed function compiles goes there too, not to the engine. */
+  evals = true,
 ): F {
   const routed: F = runtimeProxy(target, {
     apply(_target, self, args) {
@@ -59,7 +63,7 @@ export function routeConstructor<F extends FunctionConstructor>(
       !sources.some((source) => routingToken.test(source) || asyncToken.test(source))
     )
       return compiled;
-    const routed = compileRouted(sources, kind, dynamicImport, baseId);
+    const routed = compileRouted(sources, kind, dynamicImport, baseId, evals);
     if (routed === undefined) return compiled;
     // The engine's function holds what `new.target` and the source text gave it.
     setPrototypeOf(routed, getPrototypeOf(compiled));
@@ -74,6 +78,7 @@ function compileRouted(
   kind: FunctionKind,
   dynamicImport: DynamicImport,
   baseId: string,
+  evals: boolean,
 ): object | undefined {
   const body = sources.length === 0 ? '' : sources[sources.length - 1];
   const text = `${kind} anonymous(${sources.slice(0, -1).join(',')}\n) {\n${body}\n}`;
@@ -96,7 +101,7 @@ function compileRouted(
   for (let n = 1; text.includes(helper); n++) helper = `__riftyDynamicImport${n}`;
   const edits = collectRoutingEdits(program, {
     dynamicImport: helper,
-    evalImport: helper,
+    evalImport: evals ? helper : undefined,
     evalIn: text,
     sloppy: true,
   });
