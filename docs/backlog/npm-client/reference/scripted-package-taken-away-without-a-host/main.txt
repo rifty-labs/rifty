@@ -2,12 +2,18 @@ main d6488c5f3f, 2027-01-01, Node v24.16.0, Linux x64, npm 11.21.3, Chromium of 
 
 # table.mts summary
 steps, nobody runs scripts: 1008
+npm keeps it and runs nothing: 660
 npm keeps it and runs nothing; here taken away: 126
+of the taken away, its script had run: 63
+npm keeps it and runs nothing; here gone since an earlier step: 360
 npm keeps it and runs nothing; here the install is refused: 174
+of the refused, its script had run: 87
+of the refused, beside an optional directory with a script: 96
 the same packages as npm: 24
 worse than main: 0
 steps of the terminal: 336
 of them, not as main: 0
+of them, as npm: packages, runs of the script, exit code: 336
 taken away, the same session: 42
 taken away, another session, the tree known to be whole: 42
 taken away, another session, the tree not known: 42
@@ -183,12 +189,18 @@ required: 70 of 187 lock files
 
 # table.mts summary at 6fbe4324a0 (git checkout 6fbe4324a0 -- packages/npm-client/src)
 steps, nobody runs scripts: 1008
+npm keeps it and runs nothing: 660
 npm keeps it and runs nothing; here taken away: 126
+of the taken away, its script had run: 63
+npm keeps it and runs nothing; here gone since an earlier step: 360
 npm keeps it and runs nothing; here the install is refused: 174
+of the refused, its script had run: 87
+of the refused, beside an optional directory with a script: 96
 the same packages as npm: 24
 worse than main: 0
 steps of the terminal: 336
 of them, not as main: 0
+of them, as npm: packages, runs of the script, exit code: 336
 taken away, the same session: 42
 taken away, another session, the tree known to be whole: 42
 taken away, another session, the tree not known: 42

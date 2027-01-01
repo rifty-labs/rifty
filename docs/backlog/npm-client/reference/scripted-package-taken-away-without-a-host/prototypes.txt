@@ -2,12 +2,18 @@ main d6488c5f3f with prototype-1.diff, then with prototype-2.diff (git apply), 2
 
 # prototype 1: table.mts summary npm, main, prototype
 steps, nobody runs scripts: 1008
+npm keeps it and runs nothing: 660
 npm keeps it and runs nothing; here taken away: 42
+of the taken away, its script had run: 21
+npm keeps it and runs nothing; here gone since an earlier step: 192
 npm keeps it and runs nothing; here the install is refused: 138
+of the refused, its script had run: 69
+of the refused, beside an optional directory with a script: 96
 the same packages as npm: 312
 worse than main: 0
 steps of the terminal: 336
 of them, not as main: 0
+of them, as npm: packages, runs of the script, exit code: 336
 taken away, another session, the tree not known: 42
 
 # prototype 1: hole.mts
@@ -76,9 +82,15 @@ dependencies, its command deleted | resolves, post there, what its script made a
 
 # prototype 2: table.mts summary npm, main, prototype
 steps, nobody runs scripts: 1008
+npm keeps it and runs nothing: 660
 npm keeps it and runs nothing; here taken away: 0
+of the taken away, its script had run: 0
+npm keeps it and runs nothing; here gone since an earlier step: 0
 npm keeps it and runs nothing; here the install is refused: 660
+of the refused, its script had run: 330
+of the refused, beside an optional directory with a script: 96
 the same packages as npm: 24
 worse than main: 720
 steps of the terminal: 336
 of them, not as main: 0
+of them, as npm: packages, runs of the script, exit code: 336

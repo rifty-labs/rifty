@@ -19,9 +19,9 @@ S4. Found in the review of PR #2327. Run: `main` d6488c5f3f, Node v24.16.0, Linu
 | a `file:` directory, required | runs `node-gyp rebuild`, exit 1 | exit 0, there, no word | resolves, there, no build, no word |
 | a `file:` directory, optional | runs it, exit 0, gone | exit 0, there, no word | the same |
 | of the registry, required | runs it, exit 1 | exit 127, says it builds a native addon | rejects `npm-client.lifecycle.install` |
-| of the registry, optional | runs it, exit 0, gone | exit 0, gone | gone, a warning names it |
+| of the registry, optional | runs it, exit 0, gone | exit 0, gone, no word | gone, a warning names it |
 | of a registry whose metadata says nothing of a script, required | runs it, exit 1 | exit 127, says it builds a native addon | resolves, there, no build, no word |
-| the same, optional | runs it, exit 0, gone | exit 0, gone | resolves, there, no build, no word |
+| the same, optional | runs it, exit 0, gone | exit 0, gone, no word | resolves, there, no build, no word |
 
 The npm registry serves `gypfile: true` and `scripts.install` `node-gyp rebuild` for such a package: 13 looked at, 13 so
 (`npm view` in `main.txt`). No registry with metadata that says nothing was looked for.

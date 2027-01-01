@@ -1,4 +1,4 @@
-// pnpm exec tsx <this> forms|moved|gyp, from the root of a checkout, TMPDIR set. Node level, one local registry: npm 11.21.3,
+// pnpm exec tsx <this> forms|again|moved|gyp, from the root of a checkout, TMPDIR set. Node level, one local registry: npm 11.21.3,
 // `install()` without `scripts` (what the Workbench's own install at open and the no-COI `toolchain.install` call) and
 // `npm install` of rifty's terminal.
 const R = process.cwd();
@@ -144,6 +144,12 @@ try {
         say('rifty, terminal', seen(await beside.riftyOn('coi')(files, 'npm install'), 'd'));
         say('rifty, nobody runs scripts', await nobodyRunsScripts(files, 'd'));
       }
+  if (process.argv[2] === 'again') {
+    const npm = await beside.npmProject();
+    await npm.write(forms('')['optional to the project']!);
+    for (const time of ['first', 'second', 'third'])
+      say(`npm install, the ${time}`, seen(await npm.run('npm install'), 'd'));
+  }
   if (process.argv[2] === 'moved') {
     const d = { 'd/package.json': json('d', script()) };
     const carrier = { carrier: '1.0.0' };

@@ -58,6 +58,11 @@ npm | exit 3, d absent, script runs 1
 rifty, terminal | exit 3, d absent, script runs 1
 rifty, nobody runs scripts | rejects: Not implemented: npm-client.lifecycle.postinstall, d absent, plain absent, lock absent, told []
 
+# probe.mts again
+npm install, the first | exit 0, d there, script runs 1
+npm install, the second | exit 0, d there, script runs 2
+npm install, the third | exit 0, d there, script runs 3
+
 # probe.mts moved
 ## d is there; the project asks the registry for another d
 npm | exit 0 | node_modules/d: a package | node_modules/carrier/node_modules/d: ../../../d

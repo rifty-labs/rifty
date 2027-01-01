@@ -39,26 +39,34 @@ const hasPost = ({ there }: State) => there.some((at) => /\/(?:post|al)@[12]\./.
 function summary(npm: Table, main: Table, other?: Table) {
   const count = {
     'steps, nobody runs scripts': 0,
+    'npm keeps it and runs nothing': 0,
     'npm keeps it and runs nothing; here taken away': 0,
+    'of the taken away, its script had run': 0,
+    'npm keeps it and runs nothing; here gone since an earlier step': 0,
     'npm keeps it and runs nothing; here the install is refused': 0,
+    'of the refused, its script had run': 0,
+    'of the refused, beside an optional directory with a script': 0,
     'the same packages as npm': 0,
     'worse than main': 0,
     'steps of the terminal': 0,
     'of them, not as main': 0,
+    'of them, as npm: packages, runs of the script, exit code': 0,
   };
   const taken = new Map<string, number>();
   for (const [form, runs] of Object.entries(other ?? main))
     for (const [who, { before, steps }] of Object.entries(runs))
       for (const [index, step] of steps.entries()) {
         const was = main[form]![who]!.steps[index]!;
+        const run = npm[form]!.npm!;
+        const wanted = run.steps[index]!;
         if (who === 'terminal') {
           count['steps of the terminal']++;
           if (JSON.stringify(was) !== JSON.stringify(step)) count['of them, not as main']++;
+          if (JSON.stringify(wanted) === JSON.stringify(step))
+            count['of them, as npm: packages, runs of the script, exit code']++;
           continue;
         }
         count['steps, nobody runs scripts']++;
-        const run = npm[form]!.npm!;
-        const wanted = run.steps[index]!;
         const earlier = run.steps[index - 1] ?? run.before;
         if (isInstalled(step) === isInstalled(wanted) && `${step.there}` === `${wanted.there}`)
           count['the same packages as npm']++;
@@ -68,11 +76,20 @@ function summary(npm: Table, main: Table, other?: Table) {
           wanted.runs === earlier.runs &&
           hasPost(wanted) &&
           index < steps.length - 1;
-        if (isKept && !isInstalled(step))
+        const hasRun = form.includes('| its script ran |');
+        if (isKept) count['npm keeps it and runs nothing']++;
+        if (isKept && !isInstalled(step)) {
           count['npm keeps it and runs nothing; here the install is refused']++;
-        if (isKept && isInstalled(step) && hasPost(steps[index - 1] ?? before) && !hasPost(step)) {
-          count['npm keeps it and runs nothing; here taken away']++;
-          taken.set(who, (taken.get(who) ?? 0) + 1);
+          if (hasRun) count['of the refused, its script had run']++;
+          if (form.startsWith('optional, beside an optional directory'))
+            count['of the refused, beside an optional directory with a script']++;
+        }
+        if (isKept && isInstalled(step) && !hasPost(step)) {
+          if (hasPost(steps[index - 1] ?? before)) {
+            count['npm keeps it and runs nothing; here taken away']++;
+            if (hasRun) count['of the taken away, its script had run']++;
+            taken.set(who, (taken.get(who) ?? 0) + 1);
+          } else count['npm keeps it and runs nothing; here gone since an earlier step']++;
         }
         const isLost = was.there.some((at) => !step.there.includes(at));
         if (isLost || (isInstalled(was) && !isInstalled(step))) count['worse than main']++;

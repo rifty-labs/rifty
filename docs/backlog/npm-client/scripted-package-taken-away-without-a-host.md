@@ -23,14 +23,16 @@ Runs: `main` d6488c5f3f, Node v24.16.0, Linux x64, npm 11.21.3, a local registry
 
 | | the package is optional | the package is required |
 |---|---|---|
-| the Workbench opens the project again | gone; `healthy`, no issue, no line on the console | there; `degraded`, the refusal is the issue |
+| the Workbench opens the project again | gone; `healthy`, no issue, no line with its name on the console | there; `degraded`, the refusal is the issue |
 | no-COI `toolchain.install` | gone; one warning on the sandbox's `stderr` | there; the install is refused |
 
 npm and rifty's terminal keep such a package and do not run its script again, of a registry package; the script of a
 `file:` directory npm runs at every install (`optional-directory-script-without-a-host.md`).
 
-`table.mts`, 84 forms: how the package is asked for, whether its script ran, what changes, whether the tree's record is
-trusted. Steps where npm keeps the package and runs nothing: taken away in 126, the whole install refused in 174.
+`table.mts`, 84 forms: how the package is asked for, whether its script ran, what changes; each in three sessions, by whether
+the tree's record is trusted. npm keeps the package and runs nothing in 660 steps. Here it is taken away in 126, in 63 of them
+its script had run (the others: after `npm install --ignore-scripts`); gone since an earlier step in 360; the whole install
+refused in 174, in 87 of them its script had run, 96 of them beside an optional directory with a script.
 
 ## How often
 
@@ -67,6 +69,7 @@ run, by the two probes above.
 | `table.mts summary`, 1008 steps where nobody runs scripts | `main` | 1: trust the record in `refusal()` | 2: refuse if the removal would take anything |
 |---|---|---|---|
 | npm keeps it and runs nothing; here taken away | 126 | 42 | 0 |
+| the same; here gone since an earlier step | 360 | 192 | 0 |
 | npm keeps it and runs nothing; here the install is refused | 174 | 138 | 660 |
 | the same packages as npm | 24 | 312 | 24 |
 | worse than `main` | | 0 | 720 |
@@ -82,18 +85,20 @@ item's table. With prototype 1 under it 108 are left, all of them `npm ci`, whic
 
 ## The question above it
 
-"When a project opens, the Workbench changes the tree without a word and stays healthy." Not settled: whether an open may
-replace the tree of its own project while npm's record of it is there (ADR-0635). If it may: as now, the table below. If it
-may not: the open goes by that record, as prototype 1 does in the same session; not measured at an open. Five items meet in
-it; a cell says what its item measured.
+"When a project opens, the Workbench changes the tree without a word and stays healthy." By ADR-0635
+an open of a project whose last install does not match `package.json` replaces its tree, also while npm's record of it,
+`node_modules/.package-lock.json`, is there. Does that stay? Yes: as now. No: the open goes by that record, as prototype 1 does
+in the same session; not measured at an open.
+The answer is about the two rows of this item. The other three are what else goes unsaid around an open; whether the answer
+changes them was not measured. A cell says what its item measured.
 
 | | what happens | what the user sees | how often | what it runs into |
 |---|---|---|---|---|
 | `../playground/structured-execution-diagnostics.md`, `reference/ensure-output-unseen/` there | a warning of the install at open is written and goes nowhere | "DevTools console 0 messages"; "the terminal nothing until typed" | not measured | "ADR before `ready`": a new owner-to-page mechanism |
-| `refused-rename-onto-tree-drops-record.md` | a refused rename onto `node_modules` loses the install record; the next open replaces the tree, the user's edits in it are gone. With COI the record goes at 14 refused operations, and at 8 that pass, where Node keeps it: on `node_modules` `mkdirSync` with `recursive`, `mkdir -p`, `touch`, `utimesSync`, `cpSync` of a directory; on the project's root `mkdir -p`, `touch`, `utimesSync`; no-COI 0 and 0 (measured in the step-1 probe of that item, not in this PR's reference) | "health still healthy" | not measured | ADR-0261, and the open that replaces the tree |
-| this item, optional | a package whose script has run is gone after an edit of package.json; one call of each, before that, worked in 15 of 15 | `healthy`, no issue, no line | optional in 21 of 187 and 4 of 192 lock files; gone in 16 and 2 | ADR-0635 |
+| `refused-rename-onto-tree-drops-record.md` | a refused rename onto `node_modules` loses the install record, `.rifty-install-stamp.json`; the next open replaces the tree, the user's edits in it are gone. With COI the record goes at 14 refused operations, and at 8 that pass, where Node keeps it: on `node_modules` `mkdirSync` with `recursive`, `mkdir -p`, `touch`, `utimesSync`, `cpSync` of a directory; on the project's root `mkdir -p`, `touch`, `utimesSync`; no-COI 0 and 0 (measured on `main` ef7d00636f in the step-1 probe of that item, not in this PR's reference) | "health still healthy" | not measured | ADR-0261, and the open that replaces the tree |
+| this item, optional | a package whose script has run is gone after an edit of package.json; one call of each, before that, worked in 15 of 15 | `healthy`, no issue, no line with its name | an optional one in 21 of 187 (not a random sample) and 4 of 192 lock files; in 16 and 2 one that goes when put alone into a Vite project; the projects themselves were not run | ADR-0635; no-COI, the record is not asked in `refusal()` |
 | `hand-patch-without-trusted-record.md`, `reference/hand-patch-after-open/` | the tree installed at an open has no `node_modules/.package-lock.json`; an edit by hand in a package is lost at the first `npm install` in the terminal; npm keeps it | exit 0, the lines of any `npm install`, none of the edit | not measured | whether the tree installed at an open gets npm's record: ADR-0635 "Its own are `node_modules` and the install claim", ADR-0261 "This is not a `node_modules` content hash" |
-| this item, required | all is there, and the install is refused after an edit of package.json | `degraded`, the refusal | 70 of 187 and 17 of 192 lock files | the record is not asked in `refusal()` |
+| this item, required | all is there, and the install is refused after an edit of package.json | `degraded`, the refusal | such a package in 70 of 187 (not a random sample) and 17 of 192 lock files; none of them was run | ADR-0635; no-COI, the record is not asked in `refusal()` |
 
 ## Beside it
 
