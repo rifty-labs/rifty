@@ -1,0 +1,318 @@
+/**
+ * Who holds `node_modules/.bin/<command>` when an optional package that needs a claimant fails:
+ * npm 11.21.3 against rifty over one registry. `sass-embedded` runs over its twin `sass`, which
+ * claims `sass` too; `aa-tool` and `zz-tool` claim `tool`, no twin. Scripts run in `/bin/sh` for both.
+ */
+import { execFile } from 'node:child_process';
+import { mkdir, readlink, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import {
+  type InstallScript,
+  RegistryClient,
+  computeIntegrity,
+  install,
+} from '@riftydev/npm-client';
+import { createMemoryFs } from '@riftydev/vfs/internal';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import {
+  SASS_TRIGGER as EMBEDDED,
+  SASS_TRIGGER_VERSION as V,
+  loadOfficialSassEntries,
+} from '../../packages/npm-client/src/_test-fixtures/sass-embedded-substitution.ts';
+import {
+  TAR_TRAILER,
+  buildHeader,
+  concat,
+  gzip,
+  padToBlock,
+} from '../../packages/npm-client/src/_test-fixtures/tar-builder.ts';
+import { cli, withRegistry } from '../browser-unit/fixtures/npm-express/oracle.ts';
+
+// Hang guard: a row is up to three npm and three rifty installs, rows run at once.
+const ROW = { timeout: 120_000 };
+type Fields = Readonly<Record<string, unknown>>;
+const FAILS = { scripts: { preinstall: 'false' } };
+/** Their tarballs answer 500. */
+const OFFLINE = new Set(['opt-offline-needs-sass', 'opt-offline-needs-aa-tool']);
+const SYNTHETIC: readonly (readonly [string, string, Fields])[] = [
+  [
+    EMBEDDED,
+    V,
+    {
+      dependencies: { '@bufbuild/protobuf': '^2.5.0', immutable: '^5.1.5', rxjs: '^7.4.0' },
+      bin: { sass: 'dist/bin/sass.js' },
+      optionalDependencies: { 'sass-embedded-all-unknown': V, 'sass-embedded-linux-x64': V },
+    },
+  ],
+  // What the native package has for a machine it knows no binary for: it needs `sass`.
+  ['sass-embedded-all-unknown', V, { dependencies: { sass: V }, cpu: ['!arm', '!arm64', '!x64'] }],
+  ['sass-embedded-linux-x64', V, { os: ['linux'], cpu: ['x64'] }],
+  ['@bufbuild/protobuf', '2.12.0', {}],
+  ['rxjs', '7.8.2', {}],
+  ['@parcel/watcher', '2.5.1', {}],
+  ['opt-needs-sass', '1.0.0', { dependencies: { sass: V }, ...FAILS }],
+  [
+    'opt-post-needs-sass',
+    '1.0.0',
+    { dependencies: { sass: V }, scripts: { postinstall: 'false' } },
+  ],
+  ['opt-plain-needs-sass', '1.0.0', { dependencies: { sass: V } }],
+  ['opt-offline-needs-sass', '1.0.0', { dependencies: { sass: V } }],
+  ['aa-tool', '1.0.0', { bin: { tool: 'aa.js' } }],
+  ['zz-tool', '1.0.0', { bin: { tool: 'zz.js' } }],
+  ['opt-needs-aa-tool', '1.0.0', { dependencies: { 'aa-tool': '1.0.0' }, ...FAILS }],
+  ['opt-plain-needs-aa-tool', '1.0.0', { dependencies: { 'aa-tool': '1.0.0' } }],
+  ['opt-offline-needs-aa-tool', '1.0.0', { dependencies: { 'aa-tool': '1.0.0' } }],
+  ['opt-needs-zz-tool', '1.0.0', { dependencies: { 'zz-tool': '1.0.0' }, ...FAILS }],
+];
+
+async function tarball(manifest: Fields): Promise<Uint8Array> {
+  const files = { 'package.json': JSON.stringify(manifest) } as Record<string, string>;
+  for (const target of Object.values((manifest.bin ?? {}) as Record<string, string>))
+    files[target] = `#!/usr/bin/env node\nconsole.log(${JSON.stringify(manifest.name)});\n`;
+  const entries = Object.entries(files).flatMap(([path, text]) => {
+    const bytes = new TextEncoder().encode(text);
+    return [buildHeader(`package/${path}`, bytes.length), padToBlock(bytes)];
+  });
+  return gzip(concat(...entries, TAR_TRAILER));
+}
+
+/** Of each name, its one version's manifest (without `dist`) and tarball. */
+const published = new Map<string, { manifest: Fields; bytes: Uint8Array }>();
+let dir = '';
+let origin = '';
+let npmRuns: (args: string[]) => Promise<unknown>;
+let close = () => {};
+let closed: Promise<void> | undefined;
+
+beforeAll(async () => {
+  for (const { manifest, tarball: bytes } of await loadOfficialSassEntries()) {
+    const { dist: _, ...rest } = manifest;
+    published.set(manifest.name, { manifest: rest, bytes });
+  }
+  for (const [name, version, fields] of SYNTHETIC) {
+    const manifest = { name, version, ...fields };
+    published.set(name, { manifest, bytes: await tarball(manifest) });
+  }
+  await new Promise<void>((ready, failed) => {
+    closed = withRegistry(
+      async (request, response) => {
+        const path = decodeURIComponent(request.url ?? '/').slice(1);
+        const [, of] = /^(.+)\/-\/.+\.tgz$/.exec(path) ?? [];
+        const entry = published.get(of ?? path);
+        if (!entry) return response.writeHead(404).end();
+        if (of) return OFFLINE.has(of) ? response.writeHead(500).end() : response.end(entry.bytes);
+        const { manifest, bytes } = entry;
+        const version = manifest.version as string;
+        const dist = {
+          tarball: `${origin}/${path}/-/${version}.tgz`,
+          integrity: await computeIntegrity(bytes),
+        };
+        const versions = { [version]: { ...manifest, dist } };
+        return response.end(
+          JSON.stringify({ name: path, 'dist-tags': { latest: version }, versions }),
+        );
+      },
+      (at, address, node) => {
+        [dir, origin, npmRuns] = [at, address, node];
+        ready();
+        return new Promise((end) => {
+          close = end;
+        });
+      },
+    );
+    closed.catch(failed);
+  });
+}, 60_000);
+afterAll(async () => {
+  close();
+  await closed;
+});
+
+type Strings = Readonly<Record<string, string>>;
+interface Step {
+  readonly dependencies: Strings;
+  readonly optionalDependencies?: Strings;
+  readonly ci?: true;
+  /** Deleted before the step. */
+  readonly rm?: string;
+}
+/** `command` → the package whose file it runs. */
+type Launchers = Readonly<Record<string, string>>;
+interface Client {
+  run(step: Step): Promise<Launchers>;
+}
+
+const COMMANDS = ['sass', 'tool'];
+const ownerIn = (target: string) => /\.\.\/((?:@[^/]+\/)?[^/]+)\//u.exec(target)?.[1] ?? target;
+const manifestOf = ({ dependencies, optionalDependencies = {} }: Step) =>
+  JSON.stringify({ name: 'app', version: '1.0.0', dependencies, optionalDependencies });
+
+let projects = 0;
+async function npm(): Promise<Client> {
+  const cwd = join(dir, `project-${projects++}`);
+  await mkdir(cwd);
+  return {
+    async run(step) {
+      if (step.rm) await rm(join(cwd, step.rm), { recursive: true, force: true });
+      await writeFile(join(cwd, 'package.json'), manifestOf(step));
+      const options = ['--no-audit', '--no-fund', '--fetch-retries=0', '--prefix', cwd];
+      // Its own cache: a tarball another row fetched would not be asked for.
+      await npmRuns([cli, step.ci ? 'ci' : 'install', ...options, '--cache', join(cwd, '.npm')]);
+      const held = await Promise.all(
+        COMMANDS.map(async (command) => {
+          const target = await readlink(join(cwd, 'node_modules/.bin', command)).catch(() => null);
+          return target === null ? [] : [[command, ownerIn(target)] as const];
+        }),
+      );
+      return Object.fromEntries(held.flat());
+    },
+  };
+}
+
+async function rifty(): Promise<Client> {
+  const { vfs, fsSync } = createMemoryFs();
+  await vfs.mkdir('/app', { recursive: true });
+  const registry = new RegistryClient({ baseUrl: origin, maxRetries: 0 });
+  const scripts = {
+    rename: async (from: string, to: string) => fsSync.renameSync(from, to),
+    remove: (path: string) => vfs.rm(path, { recursive: true, force: true }),
+    async run({ command }: InstallScript) {
+      const shell = promisify(execFile)('/bin/sh', ['-c', command], {
+        env: { PATH: '/usr/bin:/bin' },
+      });
+      return shell.then(
+        ({ stdout, stderr }) => ({ code: 0, signal: null, stdout, stderr }),
+        ({ code, signal, stdout, stderr }) => ({ code, signal, stdout, stderr }),
+      );
+    },
+  };
+  return {
+    async run(step) {
+      if (step.rm) await vfs.rm(`/app/${step.rm}`, { recursive: true, force: true });
+      await vfs.writeFile('/app/package.json', manifestOf(step));
+      await install({
+        ...{ vfs, cwd: '/app', registry, scripts, onSubstitution: () => {}, onWarning: () => {} },
+        ...(step.ci && { frozenLockfile: true }),
+      });
+      const bin = '/app/node_modules/.bin';
+      const names = (await vfs.exists(bin)) ? await vfs.readdir(bin) : [];
+      const held = await Promise.all(
+        names
+          .filter(({ name }) => COMMANDS.includes(name))
+          .map(async ({ name }) => [name, ownerIn(await vfs.readlink(`${bin}/${name}`))] as const),
+      );
+      return Object.fromEntries(held);
+    },
+  };
+}
+
+const embedded = { [EMBEDDED]: V };
+const a: Step = { dependencies: embedded };
+const withOptional = (name: string, dependencies: Strings = embedded): Step => ({
+  dependencies,
+  optionalDependencies: { [name]: '1.0.0' },
+});
+const b = withOptional('opt-needs-sass');
+const d = withOptional('opt-plain-needs-sass');
+const ci = (step: Step): Step => ({ ...step, ci: true, rm: 'node_modules' });
+const zz = { 'zz-tool': '1.0.0' };
+const aa = { 'aa-tool': '1.0.0' };
+const SASS_EMBEDDED = { sass: EMBEDDED };
+const SASS = { sass: 'sass' };
+
+/** Steps, each with the launchers npm leaves. rifty leaves the same. */
+const HISTORIES: readonly {
+  readonly name: string;
+  readonly steps: readonly [Step, Launchers][];
+}[] = [
+  { name: 'sass-embedded alone', steps: [[a, SASS_EMBEDDED]] },
+  { name: 'an optional package that needs sass fails its preinstall', steps: [[b, {}]] },
+  {
+    name: 'an optional package that needs sass fails its postinstall',
+    steps: [[withOptional('opt-post-needs-sass'), {}]],
+  },
+  {
+    name: 'its preinstall fails again on the next install',
+    steps: [
+      [b, {}],
+      [b, {}],
+    ],
+  },
+  {
+    name: 'its preinstall fails again under npm ci',
+    steps: [
+      [b, {}],
+      [ci(b), {}],
+    ],
+  },
+  {
+    name: 'an optional package that needs sass, swapped for one whose preinstall fails',
+    steps: [
+      [d, SASS],
+      [b, {}],
+    ],
+  },
+  { name: 'an optional package that needs sass installs', steps: [[d, SASS]] },
+  {
+    name: 'then npm ci and another install',
+    steps: [
+      [d, SASS],
+      [ci(d), SASS],
+      [d, SASS],
+    ],
+  },
+  {
+    name: 'added to sass-embedded',
+    steps: [
+      [a, SASS_EMBEDDED],
+      [d, SASS],
+    ],
+  },
+  {
+    name: 'sass-embedded and sass both asked for',
+    steps: [[{ dependencies: { ...embedded, sass: V } }, SASS]],
+  },
+  { name: 'sass asked for first', steps: [[{ dependencies: { sass: V, ...embedded } }, SASS]] },
+  {
+    name: 'tool: the claimant first by path fails',
+    steps: [[withOptional('opt-needs-aa-tool', zz), {}]],
+  },
+  {
+    name: 'tool: the claimant first by path installs',
+    steps: [[withOptional('opt-plain-needs-aa-tool', zz), { tool: 'aa-tool' }]],
+  },
+  {
+    name: 'tool: the claimant last by path installs',
+    steps: [[withOptional('opt-plain-needs-zz-tool', aa), { tool: 'aa-tool' }]],
+  },
+];
+
+it.concurrent.each(HISTORIES)('$name', ROW, async ({ steps }) => {
+  const clients = [await npm(), await rifty()] as const;
+  for (const [step, expected] of steps) {
+    const [oracle, actual] = await Promise.all(clients.map((client) => client.run(step)));
+    expect(oracle, 'npm').toEqual(expected);
+    expect(actual, 'rifty').toEqual(oracle);
+  }
+});
+
+// Declared (ADR-0633 for a removal; TODO(backlog: npm-client/launcher-of-a-failed-optional-claimant)):
+// npm drops the launcher of a command that a failed optional package's claimant shares, rifty keeps
+// the survivor's. Red when the divergence goes.
+it.concurrent.each([
+  ['a tarball fails', withOptional('opt-offline-needs-sass'), SASS_EMBEDDED, []],
+  ['tool: a tarball fails', withOptional('opt-offline-needs-aa-tool', zz), { tool: 'zz-tool' }, []],
+  ['tool: the holder survives', withOptional('opt-needs-zz-tool', aa), { tool: 'aa-tool' }, []],
+  ['the optional package removed', a, SASS_EMBEDDED, [d]],
+] as const)(
+  'the survivor of a failed optional claimant: %s',
+  ROW,
+  async (_name, step, survivor, before) => {
+    const [real, ours] = [await npm(), await rifty()];
+    for (const earlier of before) await Promise.all([real.run(earlier), ours.run(earlier)]);
+    expect(await real.run(step), 'npm').toEqual({});
+    expect(await ours.run(step), 'rifty').toEqual(survivor);
+  },
+);
