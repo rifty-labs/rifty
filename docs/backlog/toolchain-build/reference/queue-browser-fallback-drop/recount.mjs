@@ -95,7 +95,7 @@ const rows = await pool(onMain, async (p) => {
   const lanes = await Promise.all(before.map((r) => browserOf(r.id)));
   const base = await landedAt(rt.from);
   // an automatic retarget is stamped up to 1 s before the merge that caused it
-  const first = base && Date.parse(base) <= Date.parse(rt.createdAt) + 5000;
+  const first = base && Date.parse(base) <= Date.parse(rt.createdAt) + (rt.auto ? 5000 : 0);
   const mg = (await runsAt(pr.merge_commit_sha, 'merge_group'))[0];
   const after = runs.length - before.length;
   if (after === 0) noRun++;

@@ -43,10 +43,12 @@ between two PRs green apart, reaches `main` … The probe tests the head, not it
 `main`.»): on a `main`-based PR a revert landed after its ready run removes a change the same way.
 The difference: here the removed change is B's, landed by no PR in the queue.
 
-Cases of the condition: 0 in three days and 19 PRs, not in a month. It can arise only since #1943
-(2026-12-28T21:00Z): before it no PR run had browser lanes and `headProof` did not exist. Of the PRs
-merged since, 19 were retargeted onto `main`; 3 of them (#1936, #1940, #2020) had no PR run after the
-retarget, and the run before it had its browser lanes skipped.
+Cases of the condition: 0 in three days and 15 PRs, not in a month. It can arise only since #1943
+landed (2026-12-28T22:51Z): before it `headProof` did not exist, a candidate rested on a probe at
+most, and no PR run had browser lanes since the queue (#588, 2026-12-06). Of the PRs merged since, 15 were
+retargeted onto `main`, 7 with a candidate of their own, each after a PR run that followed the
+retarget; 2 of the other 8 (#1936, #2020) had no such run, and the run before it had its browser lanes
+skipped.
 
 How often PRs are retargeted, all of December 2026 (the condition does not apply before #1943; `node
 docs/backlog/toolchain-build/reference/queue-browser-fallback-drop/recount.mjs 2026-12` →
@@ -54,9 +56,9 @@ docs/backlog/toolchain-build/reference/queue-browser-fallback-drop/recount.mjs 2
 89 retargeted onto `main` (25 by GitHub, its old base merged and deleted); 21 with no PR run at the
 merged head after the retarget — 19 over an old base landed by the retarget, 2 (#1897, #1907) whose
 old base landed after it and before the candidate was created (`git merge-base --is-ancestor`), both
-candidates resting on a probe. The usual order is a retarget, then the ready mark 1–8 s later (#1938,
-#1990, #2009): a new full run against `main`. Open stacked PRs on 2027-01-01: 12 (`gh pr list --state
-open --limit 300 --json baseRefName --jq '[.[]|select(.baseRefName!="main")]|length'`).
+candidates resting on a probe. The usual order is a retarget, then the ready mark (12 of the 15 since
+#1943, 1 s to 5 h later): a new full run against `main`. Open stacked PRs on 2027-01-01: 12 (`gh pr
+list --state open --limit 300 --json baseRefName --jq '[.[]|select(.baseRefName!="main")]|length'`).
 
 No single source for a run's base: `github.event.pull_request.base.sha` exists in the run and in its
 logs only (`BASE_SHA:` in `Change scope` and `lint-and-typecheck`, the checkout's `Merge … into …`),
