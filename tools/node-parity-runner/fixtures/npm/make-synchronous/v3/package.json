@@ -1,0 +1,8 @@
+{
+  "name": "make-synchronous-v3-tree",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "make-synchronous": "3.0.0"
+  }
+}

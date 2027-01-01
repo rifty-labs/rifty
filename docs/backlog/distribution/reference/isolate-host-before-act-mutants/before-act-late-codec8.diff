@@ -1,0 +1,15 @@
+diff --git a/packages/isolate-host/src/codec-loader.ts b/packages/isolate-host/src/codec-loader.ts
+index d42685c0ca..61798e5874 100644
+--- a/packages/isolate-host/src/codec-loader.ts
++++ b/packages/isolate-host/src/codec-loader.ts
+@@ -150,7 +150,9 @@ export interface SnapshotOptions {
+ // `src/` in the workspace and `dist/` when packed are both one level under the package root.
+ let codec: Promise<Codec> | undefined;
+ export function loadCodec(): Promise<Codec> {
+-  codec ??= import(new URL('../dist/codec.js', import.meta.url).href) as Promise<Codec>;
++  codec ??= new Promise((r) => setTimeout(r, 8000)).then(
++    () => import(new URL('../dist/codec.js', import.meta.url).href),
++  ) as Promise<Codec>;
+   return codec;
+ }
+ 

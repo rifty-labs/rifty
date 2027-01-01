@@ -175,9 +175,30 @@ call is a `TypeError`. A named import links. Checked: `tests/conformance/builtin
 - ❌ `toString()` of a module's function that holds `import()` gives rifty's helper name in its place, and code
   built from that text throws `ReferenceError: __import is not defined`. Stops `.less` files in Vite 8
   (`docs/backlog/runtime-js/import-in-function-source-text.md`).
-- A direct `eval` of literal text resolves its `import()` from the module.
-  ❌ `import()` in text an indirect, aliased, nested or composed `eval` compiles is the browser's:
-  a relative specifier fails with Chromium's error (`docs/backlog/runtime-js/eval-text-import.md`).
+- A direct `eval` resolves its text's `import()` from the module, the text literal or built at run time
+  (make-synchronous 3 given a string; 2026-12-31; parity `modules/eval-composed-text-import`, browser spec
+  `make-synchronous`). A text without the substring `import` runs as written; around an `eval` of text built at run
+  time, V8's message that quotes a function over 128 characters cuts it sooner, and a column after it in a
+  `new Function` body is 28 more too big.
+  ⚠️ A text built at run time where a parenthesis follows the word `import`, comments between them too, is parsed at
+  every call, nothing is kept: 2.5 µs for a short one, more with its length. That resets `RegExp.$1` and
+  `RegExp.lastMatch`, also where it is no call (`// import ()`, a method named `import`).
+  ❌ A text with `import(` runs with rifty's name for `import` (`__import`, `__riftyDynamicImport` in CommonJS).
+  `const f = eval(t)` with `t = "(function f() { return import('./x.mjs') })"`: `f()` loads, `f.toString()` shows
+  the name, and `new Function('return ' + f)()()` or `(0, eval)('(' + f + ')')()` throws `ReferenceError: __import
+  is not defined` (a `data:` URL too; pinned: `tests/conformance/modules/eval-text-function-source.test.ts`). The
+  engine's messages that quote the call or `f` quote that name; an error's column after the `import()` on its line
+  is 2 too big (14 in CommonJS); a text that declares that very name gets its own value for `import`. An `eval` of the program's own gets such a text as written, but for two: one a
+  text declares in a CommonJS function (`eval("var eval = …")`) and one its call's argument replaces get that name.
+  ❌ The browser's own stays `import()` in the text of: an indirect `eval` (`(0, eval)`, `eval?.()`,
+  `globalThis.eval`, an alias), a locally bound one, an `eval` inside another `eval`'s text (`eval("eval(t)")`,
+  `eval("(s) => eval(s)")(t)`), one inside a `with` or an `import()` inside a `with` of a text built at run time,
+  `eval(...a)`, `\u0065val(t)` in a module without another `eval`, an `eval` in a function a passed or nested
+  `Function` built, one while `globalThis.eval` is an accessor, an `eval` of a CommonJS `node -e`, `-p` or stdin program (text built at run time), the
+  SDK's `runtime.eval`, and a text acorn does not read (`new.target`, `super()`, `f()++`, an HTML-like comment before
+  the parenthesis). It rejects with Chromium's `TypeError` (`Failed to fetch dynamically imported module:
+  node:fs`), and a program that waits on nothing else may end with code 0 and no output before that
+  (`docs/backlog/runtime-js/eval-text-import.md`).
   ❌ A CommonJS module whose text holds the word `import`, `eval` or `Function` throws `ModuleLoadError`
   when it also has a top-level `new.target`, reads `await` as a top-level name, or assigns to a call
   (`f()++`, legal until it runs); a `new Function` body with `import` or `eval` does for the last one

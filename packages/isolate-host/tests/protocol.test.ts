@@ -113,6 +113,25 @@ function sinceActed(entry: string, at: number | undefined, workers = 1): number 
   return ms;
 }
 
+/**
+ * Consumer code, a promise: `true` a loop turn after the worker's `n`-th act, `false` at the poll's own
+ * deadline. What the worker wrote before that mark is then read: the turn's poll phase reads the pipe whole.
+ */
+function acted(entry: string, n: number): string {
+  const file = JSON.stringify(join(entry, '..', '..', 'acts'));
+  return `new Promise((done) => {
+    const { existsSync, readFileSync } = process.getBuiltinModule('node:fs');
+    const end = Date.now() + 20000;
+    const poll = () => {
+      const marks = existsSync(${file}) ? readFileSync(${file}, 'utf8').trim().split('\\n').length : 0;
+      if (marks >= ${n}) setImmediate(() => done(true));
+      else if (Date.now() > end) done(false);
+      else setTimeout(poll, 10);
+    };
+    poll();
+  })`;
+}
+
 /** A right answer waited for nothing: a `timeoutMs` of 20 s, wide for a slow boot, would let a late one pass. */
 function expectPrompt(entry: string, at: number | undefined): void {
   // physical: observed 300 ms, margin 16× (8-core x86-64, the test's own CPUQuota 30, 3 and 1 %, 6 runs, 2027-01-01)
@@ -218,11 +237,15 @@ describe('consumer treats the child channel as hostile', () => {
       'stalled frame',
       'raw([0, 0, 0x04, 0x02, 1, ...C, 1, 0, ...new Array(998).fill(65)])',
     );
-    const report = (await consume(entry, '{ timeoutMs: 2000, maxOutputBytes: 1024 }')) as {
+    // Only the deadline ends it, and the boot counts towards it: wide for a slow one.
+    const report = (await consume(entry, '{ timeoutMs: 20000, maxOutputBytes: 1024 }')) as {
       resolved?: { termination?: string; stdout: string };
+      at?: number;
     };
     expect(report.resolved?.termination).toBe('timeout');
     expect(report.resolved?.stdout).toBe('');
+    // The stall the consumer judged, from the worker's act: at least the 2 s deadline this row had.
+    expect(sinceActed(entry, report.at)).toBeGreaterThanOrEqual(2000);
   });
 
   it('accepted output is copied, never kept as views into received buffers', async () => {
@@ -231,25 +254,29 @@ describe('consumer treats the child channel as hostile', () => {
     // Judged by the live holders of bytes the call added (Uint8Array incl. Buffer, DataView,
     // ArrayBuffer), counted after a precise GC: a heap-size delta also moves with V8's own
     // code and lazily freed backing stores (a negative delta red on CI). Not caught: a string
-    // per frame (green on the heap-delta oracle too).
+    // per frame (green on the heap-delta oracle too). Counted once the flood was read (the worker's
+    // second mark), the call still pending: `held` is printed at its settle, so unset if counted after.
+    // One write per frame, as `f` does, of one frame built once: `f`'s arrays per frame took a CPU-starved
+    // worker 14 s, past the deadline.
     const entry = hostilePackage(
       'valid one-byte flood',
-      'for (let i = 0; i < 1 << 16; i++) f(1, [1, 0, 65])',
+      'const one = Uint8Array.from([0, 0, 0, 3, 1, ...C, 1, 0, 65]); for (let i = 0; i < 1 << 16; i++) writeSync(3, one); act()',
     );
     const report = (await consume(
       entry,
-      '{ timeoutMs: 6000, maxOutputBytes: 1 << 20 }',
+      // Only the deadline ends it, and the boot counts towards it: wide for a slow one.
+      '{ timeoutMs: 20000, maxOutputBytes: 1 << 20 }',
       ['--disable-warning=ExperimentalWarning'],
       `const { queryObjects } = await import('node:v8');
        const views = () => [Uint8Array, DataView, ArrayBuffer].reduce((n, c) => n + queryObjects(c, { format: 'count' }), 0);
        const base = views();
-       setTimeout(() => { globalThis.held = views() - base; }, 4500);`,
+       ${acted(entry, 2)}.then((read) => { if (read) globalThis.held = views() - base; });`,
     )) as { resolved?: { stdout: string; termination?: string }; held?: number };
     expect(report.resolved?.stdout.length).toBe(1 << 16);
     expect(report.resolved?.termination).toBe('timeout');
     // The call's own buffers (stdout, stderr, frame reader): a handful; one holder per frame is 2^16.
     expect(report.held).toBeLessThan(64);
-  }, 30_000);
+  });
 
   it('a frame fed one byte at a time is accepted whole', async () => {
     const entry = hostilePackage(
@@ -654,17 +681,25 @@ describe('a hostile worker reaches no host function wrongly (ADR-0591)', () => {
   });
 
   it('a call frame of a run the consumer already settled is judged and dropped: nothing starts', async () => {
+    const entry = hostilePackage(
+      'call after the deadline',
+      // Sent as the cancel arrives (the consumer settled the run before reading it), then marked.
+      `${helpers} process.stdin.on('data', (c) => { if (String(c).includes('"cancel"')) { hostCall(1, 0, U); f(2, [1]); f(8, []); act(); } })`,
+    );
+    // Settled by the deadline, past the boot: a worker still booting at it cannot answer within the
+    // stuck grace (it is retired unheard).
     const report = (await consume(
-      hostilePackage(
-        'call after the deadline',
-        // Sent as the cancel arrives: the consumer settled the run before reading it.
-        `${helpers} process.stdin.on('data', (d) => { if (String(d).includes('"cancel"')) { hostCall(1, 0, U); f(2, [1]); f(8, []); } })`,
-      ),
-      options.replace('timeoutMs: 20000', 'timeoutMs: 300'),
+      entry,
+      options,
       [],
-      calls,
+      // What started once the frames were read (the worker's second mark) and 100 ms passed: a start may be deferred.
+      `globalThis.calls = [];
+       Object.defineProperty(globalThis, 'held', { get: () => ${acted(entry, 2)}.then((read) => (read ? new Promise((r) => setTimeout(() => r(globalThis.calls), 100)) : 'not sent')) });`,
     )) as { resolved?: { termination: string }; held?: unknown[] };
     expect(report.resolved?.termination).toBe('timeout');
+    // The run read, then the frames sent, by one worker.
+    const [read, sent, ...more] = acts(entry);
+    expect({ sent: sent?.pid, more }).toEqual({ sent: read?.pid, more: [] });
     expect(report.held).toEqual([]);
   });
 });
