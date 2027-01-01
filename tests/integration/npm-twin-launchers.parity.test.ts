@@ -35,6 +35,12 @@ type Fields = Readonly<Record<string, unknown>>;
 const ROLLUP = '4.30.0';
 const ESBUILD = '0.28.0';
 const FAILS = { scripts: { preinstall: 'false' } };
+const WASM = '@rollup/wasm-node';
+const needs = (name: string, version: string) => ({ dependencies: { [name]: version } });
+const BUNDLES = {
+  bundleDependencies: ['in-bundle'],
+  bundled: { 'in-bundle': needs(WASM, ROLLUP) },
+};
 /** Their tarballs answer 500. */
 const OFFLINE = new Set(['opt-offline-needs-sass', 'opt-offline-needs-aa-tool']);
 const SYNTHETIC: readonly (readonly [string, string, Fields])[] = [
@@ -74,6 +80,20 @@ const SYNTHETIC: readonly (readonly [string, string, Fields])[] = [
   ['esbuild', ESBUILD, { bin: { esbuild: 'bin/esbuild' } }],
   ['esbuild-wasm', ESBUILD, { bin: { esbuild: 'bin/esbuild' } }],
   ['opt-needs-esbuild-wasm', '1.0.0', { dependencies: { 'esbuild-wasm': ESBUILD }, ...FAILS }],
+  // `in-bundle` is in their tarballs, what it needs is not.
+  ['in-bundle', '1.0.0', {}],
+  ['opt-bundles', '1.0.0', { ...BUNDLES, ...needs('in-bundle', '1.0.0'), ...FAILS }],
+  [
+    'bundles-optional',
+    '1.0.0',
+    {
+      bundleDependencies: ['in-bundle'],
+      optionalDependencies: { 'in-bundle': '1.0.0' },
+      bundled: { 'in-bundle': { ...needs(WASM, ROLLUP), ...FAILS } },
+    },
+  ],
+  ['bundles', '1.0.0', { ...BUNDLES, ...needs('in-bundle', '1.0.0') }],
+  ['opt-needs-bundles', '1.0.0', { ...needs('bundles', '1.0.0'), ...FAILS }],
   ['runs-rollup', '1.0.0', { scripts: { postinstall: 'test -e ../.bin/rollup' } }],
   ['runs-sass', '1.0.0', { scripts: { postinstall: 'test -e ../.bin/sass' } }],
   [
@@ -90,10 +110,15 @@ const SYNTHETIC: readonly (readonly [string, string, Fields])[] = [
   ['scripted', '1.0.0', { scripts: { postinstall: 'true' } }],
 ];
 
-async function tarball(manifest: Fields): Promise<Uint8Array> {
+async function tarball(manifest: Fields, bundled: Fields = {}): Promise<Uint8Array> {
   const files = { 'package.json': JSON.stringify(manifest) } as Record<string, string>;
   for (const target of Object.values((manifest.bin ?? {}) as Record<string, string>))
     files[target] = `#!/usr/bin/env node\nconsole.log(${JSON.stringify(manifest.name)});\n`;
+  for (const [name, fields] of Object.entries(bundled))
+    files[`node_modules/${name}/package.json`] = JSON.stringify({
+      ...{ name, version: '1.0.0' },
+      ...(fields as Fields),
+    });
   const entries = Object.entries(files).flatMap(([path, text]) => {
     const bytes = new TextEncoder().encode(text);
     return [buildHeader(`package/${path}`, bytes.length), padToBlock(bytes)];
@@ -119,9 +144,9 @@ beforeAll(async () => {
     const { dist: _, ...rest } = manifest;
     publish(rest, bytes);
   }
-  for (const [name, version, fields] of SYNTHETIC) {
+  for (const [name, version, { bundled, ...fields }] of SYNTHETIC) {
     const manifest = { name, version, ...fields };
-    publish(manifest, await tarball(manifest));
+    publish(manifest, await tarball(manifest, bundled as Fields));
   }
   await new Promise<void>((ready, failed) => {
     closed = withRegistry(
@@ -165,6 +190,7 @@ type Strings = Readonly<Record<string, string>>;
 interface Step {
   readonly dependencies: Strings;
   readonly optionalDependencies?: Strings;
+  readonly bundleDependencies?: readonly string[];
   readonly ci?: true;
   /** Deleted before the step. */
   readonly rm?: string;
@@ -177,8 +203,11 @@ interface Client {
 
 const COMMANDS = ['sass', 'tool', 'rollup', 'esbuild'];
 const ownerIn = (target: string) => /\.\.\/((?:@[^/]+\/)?[^/]+)\//u.exec(target)?.[1] ?? target;
-const manifestOf = ({ dependencies, optionalDependencies = {} }: Step) =>
-  JSON.stringify({ name: 'app', version: '1.0.0', dependencies, optionalDependencies });
+const manifestOf = ({ dependencies, optionalDependencies = {}, bundleDependencies }: Step) =>
+  JSON.stringify({
+    ...{ name: 'app', version: '1.0.0', dependencies, optionalDependencies },
+    bundleDependencies,
+  });
 
 let projects = 0;
 async function npm(): Promise<Client> {
@@ -240,7 +269,11 @@ async function rifty(): Promise<Client> {
       const held = await Promise.all(
         names
           .filter(({ name }) => COMMANDS.includes(name))
-          .map(async ({ name }) => [name, ownerIn(await vfs.readlink(`${bin}/${name}`))] as const),
+          .map(async ({ name }) => {
+            const target = await vfs.readlink(`${bin}/${name}`);
+            const isThere = await vfs.exists(join(bin, target));
+            return [name, isThere ? ownerIn(target) : `nothing: ${target}`] as const;
+          }),
       );
       return Object.fromEntries(held);
     },
@@ -346,6 +379,10 @@ const HISTORIES: readonly {
     ],
   },
   {
+    name: 'the project itself bundles the optional package that fails',
+    steps: [[{ ...b, bundleDependencies: ['opt-needs-sass'] }, {}]],
+  },
+  {
     name: 'a package npm leaves with nobody asking for it, beside one with a script',
     steps: [
       [
@@ -364,6 +401,25 @@ it.concurrent.each(HISTORIES)('$name', ROW, async ({ steps }) => {
     expect(actual, 'rifty').toEqual(oracle);
   }
 });
+
+// TODO(backlog: npm-client/bundled-package-asks-for-a-twin): npm gives it to `rollup`, rifty to the twin.
+it.concurrent.each([
+  ['the failed optional package bundles it', withOptional('opt-bundles', { rollup: ROLLUP })],
+  ['it fails itself', { dependencies: { rollup: ROLLUP, 'bundles-optional': '1.0.0' } }],
+  [
+    'the failed optional one needs its bundler',
+    withOptional('opt-needs-bundles', { rollup: ROLLUP }),
+  ],
+] as const)(
+  'a tarball lacks what its bundled package needs, the command stays: %s',
+  ROW,
+  async (_, step) => {
+    const clients = [await npm(), await rifty()] as const;
+    const [oracle, actual] = await Promise.all(clients.map((client) => client.run(step)));
+    expect(oracle, 'npm').toEqual({ rollup: 'rollup' });
+    expect(actual, 'rifty').toEqual({ rollup: WASM });
+  },
+);
 
 // Declared (ADR-0633 for a removal; TODO(backlog: npm-client/launcher-of-a-failed-optional-claimant)):
 // npm drops the launcher of a command that a failed optional package's claimant shares, rifty keeps
