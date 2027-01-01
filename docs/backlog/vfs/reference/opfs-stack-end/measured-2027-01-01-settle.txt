@@ -1,0 +1,2520 @@
+# E07, one line in settle: main c0e637055e (packages/vfs of it, as TREE) -> c0e637055e + 4edea21d35. Node v24.16.0, linux x64, 2027-01-01, a loaded host (load 11-14 of 20 cores).
+# Paths shortened: base-main = main, t3-fix-e07-session-stop-* = with it.
+## session.mjs (all.sh, sum.py), run 1, main
+cold files base-main 2 cases {'trials': 1398, 'threw': 1073, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 1, 'ownLostSilently': 19}
+cold replica base-main 2 cases {'trials': 1398, 'threw': 1066, 'deadReturned': 2, 'deadThrew': 4, 'flushDeadReturned': 0, 'flushDeadThrew': 0, 'ownLostSilently': 9}
+seeded files base-main 14 cases {'trials': 14518, 'threw': 5314, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 587, 'ownLostSilently': 608}
+seeded replica base-main 20 cases {'trials': 20740, 'threw': 7296, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 0, 'ownLostSilently': 834}
+## session.mjs (all.sh, sum.py), run 1, head
+cold files head 2 cases {'trials': 1398, 'threw': 1073, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 1, 'ownLostSilently': 19}
+cold replica head 2 cases {'trials': 1398, 'threw': 1066, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 0, 'ownLostSilently': 9}
+seeded files head 14 cases {'trials': 14518, 'threw': 5311, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 581, 'ownLostSilently': 630}
+seeded replica head 20 cases {'trials': 20740, 'threw': 7305, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 0, 'ownLostSilently': 832}
+## session.mjs (all.sh, sum.py), run 2, main
+cold files base-main 2 cases {'trials': 1398, 'threw': 1073, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 1, 'ownLostSilently': 19}
+cold replica base-main 2 cases {'trials': 1398, 'threw': 1066, 'deadReturned': 2, 'deadThrew': 4, 'flushDeadReturned': 0, 'flushDeadThrew': 0, 'ownLostSilently': 9}
+seeded files base-main 14 cases {'trials': 14518, 'threw': 5316, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 598, 'ownLostSilently': 615}
+seeded replica base-main 20 cases {'trials': 20740, 'threw': 7301, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 0, 'ownLostSilently': 842}
+## session.mjs (all.sh, sum.py), run 2, head
+cold files head 2 cases {'trials': 1398, 'threw': 1073, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 1, 'ownLostSilently': 19}
+cold replica head 2 cases {'trials': 1398, 'threw': 1066, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 0, 'ownLostSilently': 9}
+seeded files head 14 cases {'trials': 14518, 'threw': 5316, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 598, 'ownLostSilently': 618}
+seeded replica head 20 cases {'trials': 20740, 'threw': 7302, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 0, 'ownLostSilently': 840}
+## session.mjs (all.sh, sum.py), run 3, main
+cold files base-main 2 cases {'trials': 1398, 'threw': 1073, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 1, 'ownLostSilently': 19}
+cold replica base-main 2 cases {'trials': 1398, 'threw': 1066, 'deadReturned': 2, 'deadThrew': 4, 'flushDeadReturned': 0, 'flushDeadThrew': 0, 'ownLostSilently': 9}
+seeded files base-main 14 cases {'trials': 14518, 'threw': 5316, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 593, 'ownLostSilently': 596}
+seeded replica base-main 20 cases {'trials': 20740, 'threw': 7296, 'deadReturned': 0, 'deadThrew': 1, 'flushDeadReturned': 0, 'flushDeadThrew': 0, 'ownLostSilently': 834}
+## session.mjs (all.sh, sum.py), run 3, head
+cold files head 2 cases {'trials': 1398, 'threw': 1073, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 1, 'ownLostSilently': 19}
+cold replica head 2 cases {'trials': 1398, 'threw': 1066, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 0, 'ownLostSilently': 9}
+seeded files head 14 cases {'trials': 14518, 'threw': 5316, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 598, 'ownLostSilently': 592}
+seeded replica head 20 cases {'trials': 20740, 'threw': 7304, 'deadReturned': 0, 'deadThrew': 0, 'flushDeadReturned': 0, 'flushDeadThrew': 0, 'ownLostSilently': 859}
+## stands.mjs ordinary, run 1, main
+files    mkdir         1 {"threw":398,"waits":35,"silent":99,"before":10,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    mkdir       200 {"threw":363,"waits":48,"silent":62,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    overwrite     1 {"threw":405,"waits":37,"silent":139,"before":22,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    overwrite   200 {"threw":351,"waits":45,"silent":61,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir     1 {"threw":414,"waits":17,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir   200 {"threw":382,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamefile    1 {"threw":414,"waits":66,"silent":23,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamefile  200 {"threw":382,"waits":46,"silent":11,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmfile        1 {"threw":424,"waits":61,"silent":79,"before":0,"returned":30,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmfile      200 {"threw":391,"waits":42,"silent":44,"before":0,"returned":9,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmtree        1 {"threw":427,"waits":62,"silent":22,"before":0,"returned":11,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmtree      200 {"threw":392,"waits":27,"silent":12,"before":0,"returned":12,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    write         1 {"threw":404,"waits":38,"silent":71,"before":1,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    write       200 {"threw":353,"waits":45,"silent":44,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  chmod         1 {"threw":396,"waits":0,"silent":84,"before":41,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  chmod       200 {"threw":351,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  mkdir         1 {"threw":448,"waits":0,"silent":101,"before":10,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  mkdir       200 {"threw":382,"waits":0,"silent":62,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  overwrite     1 {"threw":454,"waits":0,"silent":158,"before":30,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  overwrite   200 {"threw":372,"waits":0,"silent":61,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamedir     1 {"threw":426,"waits":0,"silent":22,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamedir   200 {"threw":395,"waits":0,"silent":15,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamefile    1 {"threw":426,"waits":0,"silent":20,"before":1,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamefile  200 {"threw":395,"waits":0,"silent":11,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmfile        1 {"threw":438,"waits":0,"silent":47,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmfile      200 {"threw":406,"waits":0,"silent":35,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmtree        1 {"threw":440,"waits":0,"silent":10,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmtree      200 {"threw":407,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink       1 {"threw":442,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink     200 {"threw":349,"waits":0,"silent":37,"before":17,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  utimes        1 {"threw":407,"waits":0,"silent":40,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  utimes      200 {"threw":363,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  write         1 {"threw":451,"waits":0,"silent":81,"before":8,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  write       200 {"threw":374,"waits":0,"silent":44,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+ordinary: 34 cases of 1037, sum {"threw":13622,"waits":569,"silent":1641,"before":148,"returned":62,"waitsStuck":0,"silentStuck":0,"uncaught":0} 
+## stands.mjs ordinary, run 1, head
+files    mkdir         1 {"threw":398,"waits":35,"silent":99,"before":9,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    mkdir       200 {"threw":363,"waits":48,"silent":62,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    overwrite     1 {"threw":405,"waits":37,"silent":139,"before":22,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    overwrite   200 {"threw":351,"waits":45,"silent":61,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir     1 {"threw":414,"waits":17,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir   200 {"threw":382,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamefile    1 {"threw":414,"waits":66,"silent":23,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamefile  200 {"threw":382,"waits":46,"silent":11,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmfile        1 {"threw":424,"waits":61,"silent":79,"before":0,"returned":30,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmfile      200 {"threw":391,"waits":42,"silent":44,"before":0,"returned":9,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmtree        1 {"threw":427,"waits":62,"silent":22,"before":0,"returned":11,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmtree      200 {"threw":392,"waits":27,"silent":12,"before":0,"returned":12,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    write         1 {"threw":405,"waits":39,"silent":71,"before":1,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    write       200 {"threw":353,"waits":45,"silent":44,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  chmod         1 {"threw":396,"waits":0,"silent":84,"before":41,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  chmod       200 {"threw":351,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  mkdir         1 {"threw":449,"waits":0,"silent":101,"before":10,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  mkdir       200 {"threw":382,"waits":0,"silent":62,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  overwrite     1 {"threw":455,"waits":0,"silent":158,"before":30,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  overwrite   200 {"threw":372,"waits":0,"silent":61,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamedir     1 {"threw":426,"waits":0,"silent":22,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamedir   200 {"threw":395,"waits":0,"silent":15,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamefile    1 {"threw":426,"waits":0,"silent":20,"before":1,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamefile  200 {"threw":395,"waits":0,"silent":11,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmfile        1 {"threw":438,"waits":0,"silent":47,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmfile      200 {"threw":406,"waits":0,"silent":35,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmtree        1 {"threw":440,"waits":0,"silent":10,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmtree      200 {"threw":407,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink       1 {"threw":442,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink     200 {"threw":349,"waits":0,"silent":37,"before":17,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  utimes        1 {"threw":407,"waits":0,"silent":40,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  utimes      200 {"threw":363,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  write         1 {"threw":451,"waits":0,"silent":81,"before":8,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  write       200 {"threw":374,"waits":0,"silent":44,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+ordinary: 34 cases of 1037, sum {"threw":13625,"waits":570,"silent":1641,"before":147,"returned":62,"waitsStuck":0,"silentStuck":0,"uncaught":0} 
+## stands.mjs ordinary, run 2, main
+files    mkdir         1 {"threw":398,"waits":35,"silent":99,"before":9,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    mkdir       200 {"threw":363,"waits":48,"silent":62,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    overwrite     1 {"threw":405,"waits":37,"silent":139,"before":22,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    overwrite   200 {"threw":351,"waits":45,"silent":61,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir     1 {"threw":414,"waits":17,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir   200 {"threw":382,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamefile    1 {"threw":414,"waits":55,"silent":34,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamefile  200 {"threw":382,"waits":46,"silent":11,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmfile        1 {"threw":424,"waits":61,"silent":79,"before":0,"returned":30,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmfile      200 {"threw":391,"waits":42,"silent":44,"before":0,"returned":9,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmtree        1 {"threw":427,"waits":62,"silent":22,"before":0,"returned":11,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmtree      200 {"threw":392,"waits":27,"silent":12,"before":0,"returned":12,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    write         1 {"threw":404,"waits":38,"silent":71,"before":1,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    write       200 {"threw":353,"waits":45,"silent":44,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  chmod         1 {"threw":396,"waits":0,"silent":84,"before":41,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  chmod       200 {"threw":351,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  mkdir         1 {"threw":448,"waits":0,"silent":101,"before":10,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  mkdir       200 {"threw":382,"waits":0,"silent":62,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  overwrite     1 {"threw":454,"waits":0,"silent":158,"before":30,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  overwrite   200 {"threw":372,"waits":0,"silent":61,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamedir     1 {"threw":426,"waits":0,"silent":22,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamedir   200 {"threw":395,"waits":0,"silent":16,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamefile    1 {"threw":426,"waits":0,"silent":20,"before":1,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamefile  200 {"threw":395,"waits":0,"silent":11,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmfile        1 {"threw":438,"waits":0,"silent":47,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmfile      200 {"threw":406,"waits":0,"silent":35,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmtree        1 {"threw":440,"waits":0,"silent":10,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmtree      200 {"threw":407,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink       1 {"threw":442,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink     200 {"threw":349,"waits":0,"silent":37,"before":17,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  utimes        1 {"threw":407,"waits":0,"silent":40,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  utimes      200 {"threw":363,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  write         1 {"threw":451,"waits":0,"silent":81,"before":8,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  write       200 {"threw":374,"waits":0,"silent":44,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+ordinary: 34 cases of 1037, sum {"threw":13622,"waits":558,"silent":1653,"before":147,"returned":62,"waitsStuck":0,"silentStuck":0,"uncaught":0} 
+## stands.mjs ordinary, run 2, head
+files    mkdir         1 {"threw":398,"waits":35,"silent":99,"before":9,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    mkdir       200 {"threw":363,"waits":48,"silent":62,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    overwrite     1 {"threw":405,"waits":37,"silent":139,"before":22,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    overwrite   200 {"threw":351,"waits":45,"silent":61,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir     1 {"threw":414,"waits":17,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir   200 {"threw":382,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamefile    1 {"threw":414,"waits":55,"silent":34,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamefile  200 {"threw":382,"waits":46,"silent":11,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmfile        1 {"threw":424,"waits":61,"silent":79,"before":0,"returned":30,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmfile      200 {"threw":391,"waits":42,"silent":43,"before":0,"returned":9,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmtree        1 {"threw":427,"waits":52,"silent":32,"before":0,"returned":11,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmtree      200 {"threw":392,"waits":27,"silent":12,"before":0,"returned":12,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    write         1 {"threw":404,"waits":38,"silent":71,"before":1,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    write       200 {"threw":353,"waits":45,"silent":44,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  chmod         1 {"threw":401,"waits":0,"silent":84,"before":41,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  chmod       200 {"threw":351,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  mkdir         1 {"threw":448,"waits":0,"silent":101,"before":10,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  mkdir       200 {"threw":382,"waits":0,"silent":62,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  overwrite     1 {"threw":453,"waits":0,"silent":158,"before":30,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  overwrite   200 {"threw":372,"waits":0,"silent":61,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamedir     1 {"threw":426,"waits":0,"silent":22,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamedir   200 {"threw":395,"waits":0,"silent":16,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamefile    1 {"threw":426,"waits":0,"silent":20,"before":1,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamefile  200 {"threw":395,"waits":0,"silent":11,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmfile        1 {"threw":439,"waits":0,"silent":47,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmfile      200 {"threw":406,"waits":0,"silent":35,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmtree        1 {"threw":440,"waits":0,"silent":10,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmtree      200 {"threw":407,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink       1 {"threw":442,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink     200 {"threw":350,"waits":0,"silent":37,"before":17,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  utimes        1 {"threw":407,"waits":0,"silent":40,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  utimes      200 {"threw":363,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  write         1 {"threw":451,"waits":0,"silent":81,"before":8,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  write       200 {"threw":374,"waits":0,"silent":44,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+ordinary: 34 cases of 1037, sum {"threw":13628,"waits":548,"silent":1662,"before":147,"returned":62,"waitsStuck":0,"silentStuck":0,"uncaught":0} 
+## stands.mjs ordinary, run 3, main
+files    mkdir         1 {"threw":398,"waits":35,"silent":99,"before":10,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    mkdir       200 {"threw":363,"waits":48,"silent":62,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    overwrite     1 {"threw":405,"waits":37,"silent":139,"before":24,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    overwrite   200 {"threw":351,"waits":45,"silent":61,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir     1 {"threw":414,"waits":17,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir   200 {"threw":382,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamefile    1 {"threw":414,"waits":66,"silent":23,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamefile  200 {"threw":382,"waits":46,"silent":11,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmfile        1 {"threw":424,"waits":52,"silent":88,"before":0,"returned":30,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmfile      200 {"threw":391,"waits":42,"silent":44,"before":0,"returned":9,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmtree        1 {"threw":427,"waits":52,"silent":32,"before":0,"returned":11,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmtree      200 {"threw":392,"waits":27,"silent":12,"before":0,"returned":12,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    write         1 {"threw":404,"waits":38,"silent":71,"before":1,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    write       200 {"threw":353,"waits":45,"silent":44,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  chmod         1 {"threw":396,"waits":0,"silent":85,"before":42,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  chmod       200 {"threw":351,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  mkdir         1 {"threw":448,"waits":0,"silent":101,"before":10,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  mkdir       200 {"threw":382,"waits":0,"silent":62,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  overwrite     1 {"threw":454,"waits":0,"silent":158,"before":30,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  overwrite   200 {"threw":372,"waits":0,"silent":61,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamedir     1 {"threw":426,"waits":0,"silent":22,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamedir   200 {"threw":395,"waits":0,"silent":15,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamefile    1 {"threw":426,"waits":0,"silent":20,"before":1,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamefile  200 {"threw":395,"waits":0,"silent":11,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmfile        1 {"threw":439,"waits":0,"silent":47,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmfile      200 {"threw":407,"waits":0,"silent":35,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmtree        1 {"threw":440,"waits":0,"silent":10,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmtree      200 {"threw":407,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink       1 {"threw":442,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink     200 {"threw":349,"waits":0,"silent":37,"before":17,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  utimes        1 {"threw":407,"waits":0,"silent":40,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  utimes      200 {"threw":363,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  write         1 {"threw":451,"waits":0,"silent":81,"before":8,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  write       200 {"threw":374,"waits":0,"silent":44,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+ordinary: 34 cases of 1037, sum {"threw":13624,"waits":550,"silent":1661,"before":151,"returned":62,"waitsStuck":0,"silentStuck":0,"uncaught":0} 
+## stands.mjs ordinary, run 3, head
+files    mkdir         1 {"threw":398,"waits":35,"silent":99,"before":9,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    mkdir       200 {"threw":363,"waits":48,"silent":62,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    overwrite     1 {"threw":405,"waits":37,"silent":138,"before":21,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    overwrite   200 {"threw":351,"waits":45,"silent":61,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir     1 {"threw":414,"waits":17,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir   200 {"threw":382,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamefile    1 {"threw":414,"waits":66,"silent":23,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamefile  200 {"threw":382,"waits":46,"silent":11,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmfile        1 {"threw":424,"waits":61,"silent":79,"before":0,"returned":30,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmfile      200 {"threw":391,"waits":42,"silent":44,"before":0,"returned":9,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmtree        1 {"threw":427,"waits":52,"silent":32,"before":0,"returned":11,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    rmtree      200 {"threw":392,"waits":27,"silent":12,"before":0,"returned":12,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    write         1 {"threw":404,"waits":38,"silent":71,"before":1,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    write       200 {"threw":353,"waits":45,"silent":44,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  chmod         1 {"threw":397,"waits":0,"silent":85,"before":42,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  chmod       200 {"threw":351,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  mkdir         1 {"threw":448,"waits":0,"silent":101,"before":10,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  mkdir       200 {"threw":382,"waits":0,"silent":62,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  overwrite     1 {"threw":454,"waits":0,"silent":158,"before":30,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  overwrite   200 {"threw":372,"waits":0,"silent":61,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamedir     1 {"threw":426,"waits":0,"silent":22,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamedir   200 {"threw":396,"waits":0,"silent":16,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamefile    1 {"threw":426,"waits":0,"silent":20,"before":1,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  renamefile  200 {"threw":395,"waits":0,"silent":11,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmfile        1 {"threw":439,"waits":0,"silent":47,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmfile      200 {"threw":406,"waits":0,"silent":35,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmtree        1 {"threw":440,"waits":0,"silent":10,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  rmtree      200 {"threw":407,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink       1 {"threw":442,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink     200 {"threw":349,"waits":0,"silent":37,"before":18,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  utimes        1 {"threw":407,"waits":0,"silent":40,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  utimes      200 {"threw":363,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  write         1 {"threw":451,"waits":0,"silent":81,"before":8,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  write       200 {"threw":375,"waits":0,"silent":44,"before":2,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+ordinary: 34 cases of 1037, sum {"threw":13626,"waits":559,"silent":1652,"before":148,"returned":62,"waitsStuck":0,"silentStuck":0,"uncaught":0} 
+## stands.mjs stuck-files, run 1, main
+files    mkdir         1 {"threw":407,"waits":28,"silent":99,"before":16,"returned":0,"waitsStuck":44,"silentStuck":99,"uncaught":0}
+files    mkdir       200 {"threw":407,"waits":34,"silent":57,"before":15,"returned":0,"waitsStuck":97,"silentStuck":57,"uncaught":0}
+files    overwrite     1 {"threw":365,"waits":34,"silent":66,"before":0,"returned":0,"waitsStuck":52,"silentStuck":66,"uncaught":0}
+files    overwrite   200 {"threw":407,"waits":34,"silent":61,"before":0,"returned":0,"waitsStuck":101,"silentStuck":61,"uncaught":0}
+files    renamedir     1 {"threw":396,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":1,"silentStuck":0,"uncaught":0}
+files    renamedir   200 {"threw":431,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":49,"silentStuck":0,"uncaught":0}
+files    renamefile    1 {"threw":386,"waits":34,"silent":11,"before":0,"returned":0,"waitsStuck":50,"silentStuck":11,"uncaught":0}
+files    renamefile  200 {"threw":412,"waits":5,"silent":62,"before":0,"returned":0,"waitsStuck":25,"silentStuck":62,"uncaught":0}
+files    rmfile        1 {"threw":395,"waits":34,"silent":35,"before":0,"returned":0,"waitsStuck":46,"silentStuck":35,"uncaught":0}
+files    rmfile      200 {"threw":442,"waits":34,"silent":35,"before":0,"returned":0,"waitsStuck":93,"silentStuck":35,"uncaught":0}
+files    rmtree        1 {"threw":397,"waits":31,"silent":0,"before":0,"returned":0,"waitsStuck":43,"silentStuck":0,"uncaught":0}
+files    rmtree      200 {"threw":443,"waits":19,"silent":0,"before":0,"returned":0,"waitsStuck":78,"silentStuck":0,"uncaught":0}
+files    write         1 {"threw":361,"waits":34,"silent":44,"before":2,"returned":0,"waitsStuck":53,"silentStuck":44,"uncaught":0}
+files    write       200 {"threw":407,"waits":34,"silent":54,"before":35,"returned":0,"waitsStuck":99,"silentStuck":54,"uncaught":0}
+stuck-files: 14 cases of 1037, sum {"threw":5656,"waits":355,"silent":524,"before":68,"returned":0,"waitsStuck":831,"silentStuck":524,"uncaught":0} 
+## stands.mjs stuck-files, run 1, head
+files    mkdir         1 {"threw":405,"waits":28,"silent":99,"before":16,"returned":0,"waitsStuck":42,"silentStuck":99,"uncaught":0}
+files    mkdir       200 {"threw":408,"waits":34,"silent":57,"before":15,"returned":0,"waitsStuck":98,"silentStuck":57,"uncaught":0}
+files    overwrite     1 {"threw":365,"waits":34,"silent":66,"before":0,"returned":0,"waitsStuck":52,"silentStuck":66,"uncaught":0}
+files    overwrite   200 {"threw":407,"waits":34,"silent":61,"before":0,"returned":0,"waitsStuck":101,"silentStuck":61,"uncaught":0}
+files    renamedir     1 {"threw":396,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":1,"silentStuck":0,"uncaught":0}
+files    renamedir   200 {"threw":430,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":48,"silentStuck":0,"uncaught":0}
+files    renamefile    1 {"threw":386,"waits":34,"silent":11,"before":0,"returned":0,"waitsStuck":50,"silentStuck":11,"uncaught":0}
+files    renamefile  200 {"threw":429,"waits":34,"silent":11,"before":0,"returned":0,"waitsStuck":93,"silentStuck":11,"uncaught":0}
+files    rmfile        1 {"threw":395,"waits":34,"silent":35,"before":0,"returned":0,"waitsStuck":46,"silentStuck":35,"uncaught":0}
+files    rmfile      200 {"threw":442,"waits":34,"silent":35,"before":0,"returned":0,"waitsStuck":93,"silentStuck":35,"uncaught":0}
+files    rmtree        1 {"threw":397,"waits":31,"silent":0,"before":0,"returned":0,"waitsStuck":43,"silentStuck":0,"uncaught":0}
+files    rmtree      200 {"threw":443,"waits":19,"silent":0,"before":0,"returned":0,"waitsStuck":78,"silentStuck":0,"uncaught":0}
+files    write         1 {"threw":361,"waits":34,"silent":44,"before":2,"returned":0,"waitsStuck":53,"silentStuck":44,"uncaught":0}
+files    write       200 {"threw":407,"waits":34,"silent":44,"before":18,"returned":0,"waitsStuck":99,"silentStuck":44,"uncaught":0}
+stuck-files: 14 cases of 1037, sum {"threw":5671,"waits":384,"silent":463,"before":51,"returned":0,"waitsStuck":897,"silentStuck":463,"uncaught":0} 
+## stands.mjs stuck-files, run 2, main
+files    mkdir         1 {"threw":405,"waits":28,"silent":99,"before":16,"returned":0,"waitsStuck":42,"silentStuck":99,"uncaught":0}
+files    mkdir       200 {"threw":407,"waits":34,"silent":57,"before":15,"returned":0,"waitsStuck":97,"silentStuck":57,"uncaught":0}
+files    overwrite     1 {"threw":365,"waits":34,"silent":66,"before":0,"returned":0,"waitsStuck":52,"silentStuck":66,"uncaught":0}
+files    overwrite   200 {"threw":407,"waits":34,"silent":61,"before":0,"returned":0,"waitsStuck":101,"silentStuck":61,"uncaught":0}
+files    renamedir     1 {"threw":395,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir   200 {"threw":431,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":49,"silentStuck":0,"uncaught":0}
+files    renamefile    1 {"threw":386,"waits":34,"silent":11,"before":0,"returned":0,"waitsStuck":50,"silentStuck":11,"uncaught":0}
+files    renamefile  200 {"threw":427,"waits":34,"silent":11,"before":0,"returned":0,"waitsStuck":91,"silentStuck":11,"uncaught":0}
+files    rmfile        1 {"threw":395,"waits":34,"silent":35,"before":0,"returned":0,"waitsStuck":46,"silentStuck":35,"uncaught":0}
+files    rmfile      200 {"threw":442,"waits":34,"silent":34,"before":0,"returned":0,"waitsStuck":93,"silentStuck":34,"uncaught":0}
+files    rmtree        1 {"threw":397,"waits":31,"silent":0,"before":0,"returned":0,"waitsStuck":43,"silentStuck":0,"uncaught":0}
+files    rmtree      200 {"threw":444,"waits":19,"silent":0,"before":0,"returned":0,"waitsStuck":79,"silentStuck":0,"uncaught":0}
+files    write         1 {"threw":362,"waits":34,"silent":44,"before":2,"returned":0,"waitsStuck":54,"silentStuck":44,"uncaught":0}
+files    write       200 {"threw":407,"waits":34,"silent":54,"before":35,"returned":0,"waitsStuck":99,"silentStuck":54,"uncaught":0}
+stuck-files: 14 cases of 1037, sum {"threw":5670,"waits":384,"silent":472,"before":68,"returned":0,"waitsStuck":896,"silentStuck":472,"uncaught":0} 
+## stands.mjs stuck-files, run 2, head
+files    mkdir         1 {"threw":405,"waits":28,"silent":99,"before":16,"returned":0,"waitsStuck":42,"silentStuck":99,"uncaught":0}
+files    mkdir       200 {"threw":407,"waits":34,"silent":57,"before":15,"returned":0,"waitsStuck":97,"silentStuck":57,"uncaught":0}
+files    overwrite     1 {"threw":366,"waits":34,"silent":66,"before":0,"returned":0,"waitsStuck":53,"silentStuck":66,"uncaught":0}
+files    overwrite   200 {"threw":407,"waits":34,"silent":61,"before":0,"returned":0,"waitsStuck":101,"silentStuck":61,"uncaught":0}
+files    renamedir     1 {"threw":395,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir   200 {"threw":429,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":47,"silentStuck":0,"uncaught":0}
+files    renamefile    1 {"threw":386,"waits":34,"silent":11,"before":0,"returned":0,"waitsStuck":50,"silentStuck":11,"uncaught":0}
+files    renamefile  200 {"threw":431,"waits":34,"silent":11,"before":0,"returned":0,"waitsStuck":95,"silentStuck":11,"uncaught":0}
+files    rmfile        1 {"threw":395,"waits":34,"silent":35,"before":0,"returned":0,"waitsStuck":46,"silentStuck":35,"uncaught":0}
+files    rmfile      200 {"threw":443,"waits":34,"silent":35,"before":0,"returned":0,"waitsStuck":94,"silentStuck":35,"uncaught":0}
+files    rmtree        1 {"threw":398,"waits":31,"silent":0,"before":0,"returned":0,"waitsStuck":44,"silentStuck":0,"uncaught":0}
+files    rmtree      200 {"threw":443,"waits":19,"silent":0,"before":0,"returned":0,"waitsStuck":78,"silentStuck":0,"uncaught":0}
+files    write         1 {"threw":361,"waits":34,"silent":44,"before":2,"returned":0,"waitsStuck":53,"silentStuck":44,"uncaught":0}
+files    write       200 {"threw":406,"waits":34,"silent":52,"before":33,"returned":0,"waitsStuck":100,"silentStuck":52,"uncaught":0}
+stuck-files: 14 cases of 1037, sum {"threw":5672,"waits":384,"silent":471,"before":66,"returned":0,"waitsStuck":900,"silentStuck":471,"uncaught":0} 
+## stands.mjs stuck-files, run 3, main
+files    mkdir         1 {"threw":405,"waits":28,"silent":99,"before":16,"returned":0,"waitsStuck":42,"silentStuck":99,"uncaught":0}
+files    mkdir       200 {"threw":407,"waits":34,"silent":57,"before":15,"returned":0,"waitsStuck":97,"silentStuck":57,"uncaught":0}
+files    overwrite     1 {"threw":366,"waits":34,"silent":66,"before":0,"returned":0,"waitsStuck":53,"silentStuck":66,"uncaught":0}
+files    overwrite   200 {"threw":407,"waits":34,"silent":65,"before":0,"returned":0,"waitsStuck":97,"silentStuck":65,"uncaught":0}
+files    renamedir     1 {"threw":395,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir   200 {"threw":426,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":44,"silentStuck":0,"uncaught":0}
+files    renamefile    1 {"threw":386,"waits":34,"silent":11,"before":0,"returned":0,"waitsStuck":50,"silentStuck":11,"uncaught":0}
+files    renamefile  200 {"threw":430,"waits":34,"silent":11,"before":0,"returned":0,"waitsStuck":94,"silentStuck":11,"uncaught":0}
+files    rmfile        1 {"threw":395,"waits":34,"silent":35,"before":0,"returned":0,"waitsStuck":46,"silentStuck":35,"uncaught":0}
+files    rmfile      200 {"threw":441,"waits":34,"silent":35,"before":0,"returned":0,"waitsStuck":92,"silentStuck":35,"uncaught":0}
+files    rmtree        1 {"threw":397,"waits":31,"silent":0,"before":0,"returned":0,"waitsStuck":43,"silentStuck":0,"uncaught":0}
+files    rmtree      200 {"threw":443,"waits":19,"silent":0,"before":0,"returned":0,"waitsStuck":78,"silentStuck":0,"uncaught":0}
+files    write         1 {"threw":362,"waits":34,"silent":44,"before":2,"returned":0,"waitsStuck":54,"silentStuck":44,"uncaught":0}
+files    write       200 {"threw":407,"waits":34,"silent":54,"before":35,"returned":0,"waitsStuck":99,"silentStuck":54,"uncaught":0}
+stuck-files: 14 cases of 1037, sum {"threw":5667,"waits":384,"silent":477,"before":68,"returned":0,"waitsStuck":889,"silentStuck":477,"uncaught":0} 
+## stands.mjs stuck-files, run 3, head
+files    mkdir         1 {"threw":405,"waits":28,"silent":99,"before":16,"returned":0,"waitsStuck":42,"silentStuck":99,"uncaught":0}
+files    mkdir       200 {"threw":407,"waits":34,"silent":57,"before":15,"returned":0,"waitsStuck":97,"silentStuck":57,"uncaught":0}
+files    overwrite     1 {"threw":365,"waits":34,"silent":66,"before":0,"returned":0,"waitsStuck":52,"silentStuck":66,"uncaught":0}
+files    overwrite   200 {"threw":407,"waits":34,"silent":61,"before":0,"returned":0,"waitsStuck":101,"silentStuck":61,"uncaught":0}
+files    renamedir     1 {"threw":395,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+files    renamedir   200 {"threw":431,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":49,"silentStuck":0,"uncaught":0}
+files    renamefile    1 {"threw":386,"waits":34,"silent":11,"before":0,"returned":0,"waitsStuck":50,"silentStuck":11,"uncaught":0}
+files    renamefile  200 {"threw":430,"waits":34,"silent":11,"before":0,"returned":0,"waitsStuck":94,"silentStuck":11,"uncaught":0}
+files    rmfile        1 {"threw":395,"waits":34,"silent":35,"before":0,"returned":0,"waitsStuck":46,"silentStuck":35,"uncaught":0}
+files    rmfile      200 {"threw":442,"waits":34,"silent":35,"before":0,"returned":0,"waitsStuck":93,"silentStuck":35,"uncaught":0}
+files    rmtree        1 {"threw":397,"waits":31,"silent":0,"before":0,"returned":0,"waitsStuck":43,"silentStuck":0,"uncaught":0}
+files    rmtree      200 {"threw":445,"waits":19,"silent":0,"before":0,"returned":0,"waitsStuck":80,"silentStuck":0,"uncaught":0}
+files    write         1 {"threw":362,"waits":34,"silent":44,"before":2,"returned":0,"waitsStuck":54,"silentStuck":44,"uncaught":0}
+files    write       200 {"threw":407,"waits":34,"silent":44,"before":17,"returned":0,"waitsStuck":99,"silentStuck":44,"uncaught":0}
+stuck-files: 14 cases of 1037, sum {"threw":5674,"waits":384,"silent":463,"before":50,"returned":0,"waitsStuck":900,"silentStuck":463,"uncaught":0} 
+## stands.mjs stuck-replica, run 1, main
+replica  chmod         1 {"threw":295,"waits":0,"silent":73,"before":41,"returned":0,"waitsStuck":10,"silentStuck":73,"uncaught":0}
+replica  chmod       200 {"threw":287,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":2,"silentStuck":73,"uncaught":0}
+replica  mkdir         1 {"threw":370,"waits":0,"silent":93,"before":10,"returned":0,"waitsStuck":7,"silentStuck":93,"uncaught":0}
+replica  mkdir       200 {"threw":317,"waits":0,"silent":62,"before":2,"returned":0,"waitsStuck":2,"silentStuck":62,"uncaught":0}
+replica  overwrite     1 {"threw":355,"waits":0,"silent":110,"before":0,"returned":0,"waitsStuck":8,"silentStuck":110,"uncaught":0}
+replica  overwrite   200 {"threw":309,"waits":0,"silent":61,"before":0,"returned":0,"waitsStuck":3,"silentStuck":61,"uncaught":0}
+replica  renamedir     1 {"threw":392,"waits":0,"silent":22,"before":0,"returned":0,"waitsStuck":44,"silentStuck":23,"uncaught":0}
+replica  renamedir   200 {"threw":338,"waits":0,"silent":16,"before":0,"returned":0,"waitsStuck":2,"silentStuck":16,"uncaught":0}
+replica  renamefile    1 {"threw":392,"waits":0,"silent":20,"before":0,"returned":0,"waitsStuck":44,"silentStuck":21,"uncaught":0}
+replica  renamefile  200 {"threw":338,"waits":0,"silent":11,"before":0,"returned":0,"waitsStuck":2,"silentStuck":11,"uncaught":0}
+replica  rmfile        1 {"threw":402,"waits":0,"silent":48,"before":0,"returned":0,"waitsStuck":39,"silentStuck":49,"uncaught":0}
+replica  rmfile      200 {"threw":351,"waits":0,"silent":35,"before":0,"returned":0,"waitsStuck":2,"silentStuck":35,"uncaught":0}
+replica  rmtree        1 {"threw":405,"waits":0,"silent":10,"before":0,"returned":0,"waitsStuck":40,"silentStuck":11,"uncaught":0}
+replica  rmtree      200 {"threw":365,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink       1 {"threw":442,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink     200 {"threw":285,"waits":0,"silent":37,"before":17,"returned":0,"waitsStuck":2,"silentStuck":37,"uncaught":0}
+replica  utimes        1 {"threw":304,"waits":0,"silent":30,"before":0,"returned":0,"waitsStuck":8,"silentStuck":30,"uncaught":0}
+replica  utimes      200 {"threw":297,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":1,"silentStuck":73,"uncaught":0}
+replica  write         1 {"threw":323,"waits":0,"silent":42,"before":2,"returned":0,"waitsStuck":9,"silentStuck":42,"uncaught":0}
+replica  write       200 {"threw":310,"waits":0,"silent":44,"before":2,"returned":0,"waitsStuck":2,"silentStuck":44,"uncaught":0}
+stuck-replica: 20 cases of 1037, sum {"threw":6877,"waits":0,"silent":860,"before":74,"returned":0,"waitsStuck":227,"silentStuck":864,"uncaught":0} 
+## stands.mjs stuck-replica, run 1, head
+replica  chmod         1 {"threw":295,"waits":0,"silent":73,"before":41,"returned":0,"waitsStuck":10,"silentStuck":73,"uncaught":0}
+replica  chmod       200 {"threw":289,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":4,"silentStuck":73,"uncaught":0}
+replica  mkdir         1 {"threw":370,"waits":0,"silent":93,"before":10,"returned":0,"waitsStuck":7,"silentStuck":93,"uncaught":0}
+replica  mkdir       200 {"threw":318,"waits":0,"silent":62,"before":2,"returned":0,"waitsStuck":3,"silentStuck":62,"uncaught":0}
+replica  overwrite     1 {"threw":355,"waits":0,"silent":110,"before":0,"returned":0,"waitsStuck":8,"silentStuck":110,"uncaught":0}
+replica  overwrite   200 {"threw":308,"waits":0,"silent":61,"before":0,"returned":0,"waitsStuck":2,"silentStuck":61,"uncaught":0}
+replica  renamedir     1 {"threw":392,"waits":0,"silent":22,"before":0,"returned":0,"waitsStuck":44,"silentStuck":23,"uncaught":0}
+replica  renamedir   200 {"threw":338,"waits":0,"silent":16,"before":0,"returned":0,"waitsStuck":2,"silentStuck":16,"uncaught":0}
+replica  renamefile    1 {"threw":393,"waits":0,"silent":20,"before":0,"returned":0,"waitsStuck":45,"silentStuck":21,"uncaught":0}
+replica  renamefile  200 {"threw":338,"waits":0,"silent":11,"before":0,"returned":0,"waitsStuck":2,"silentStuck":11,"uncaught":0}
+replica  rmfile        1 {"threw":402,"waits":0,"silent":48,"before":0,"returned":0,"waitsStuck":39,"silentStuck":49,"uncaught":0}
+replica  rmfile      200 {"threw":351,"waits":0,"silent":35,"before":0,"returned":0,"waitsStuck":2,"silentStuck":35,"uncaught":0}
+replica  rmtree        1 {"threw":405,"waits":0,"silent":10,"before":0,"returned":0,"waitsStuck":40,"silentStuck":11,"uncaught":0}
+replica  rmtree      200 {"threw":366,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":1,"silentStuck":0,"uncaught":0}
+replica  symlink       1 {"threw":442,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink     200 {"threw":285,"waits":0,"silent":37,"before":17,"returned":0,"waitsStuck":2,"silentStuck":37,"uncaught":0}
+replica  utimes        1 {"threw":304,"waits":0,"silent":30,"before":0,"returned":0,"waitsStuck":8,"silentStuck":30,"uncaught":0}
+replica  utimes      200 {"threw":297,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":1,"silentStuck":73,"uncaught":0}
+replica  write         1 {"threw":323,"waits":0,"silent":42,"before":2,"returned":0,"waitsStuck":9,"silentStuck":42,"uncaught":0}
+replica  write       200 {"threw":310,"waits":0,"silent":44,"before":2,"returned":0,"waitsStuck":2,"silentStuck":44,"uncaught":0}
+stuck-replica: 20 cases of 1037, sum {"threw":6881,"waits":0,"silent":860,"before":74,"returned":0,"waitsStuck":231,"silentStuck":864,"uncaught":0} 
+## stands.mjs stuck-replica, run 2, main
+replica  chmod         1 {"threw":296,"waits":0,"silent":73,"before":41,"returned":0,"waitsStuck":11,"silentStuck":73,"uncaught":0}
+replica  chmod       200 {"threw":287,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":2,"silentStuck":73,"uncaught":0}
+replica  mkdir         1 {"threw":370,"waits":0,"silent":93,"before":10,"returned":0,"waitsStuck":7,"silentStuck":93,"uncaught":0}
+replica  mkdir       200 {"threw":319,"waits":0,"silent":62,"before":2,"returned":0,"waitsStuck":4,"silentStuck":62,"uncaught":0}
+replica  overwrite     1 {"threw":355,"waits":0,"silent":110,"before":0,"returned":0,"waitsStuck":8,"silentStuck":110,"uncaught":0}
+replica  overwrite   200 {"threw":309,"waits":0,"silent":61,"before":0,"returned":0,"waitsStuck":3,"silentStuck":61,"uncaught":0}
+replica  renamedir     1 {"threw":393,"waits":0,"silent":22,"before":0,"returned":0,"waitsStuck":45,"silentStuck":23,"uncaught":0}
+replica  renamedir   200 {"threw":338,"waits":0,"silent":15,"before":0,"returned":0,"waitsStuck":2,"silentStuck":15,"uncaught":0}
+replica  renamefile    1 {"threw":392,"waits":0,"silent":20,"before":0,"returned":0,"waitsStuck":44,"silentStuck":21,"uncaught":0}
+replica  renamefile  200 {"threw":338,"waits":0,"silent":11,"before":0,"returned":0,"waitsStuck":2,"silentStuck":11,"uncaught":0}
+replica  rmfile        1 {"threw":402,"waits":0,"silent":48,"before":0,"returned":0,"waitsStuck":39,"silentStuck":49,"uncaught":0}
+replica  rmfile      200 {"threw":352,"waits":0,"silent":35,"before":0,"returned":0,"waitsStuck":3,"silentStuck":35,"uncaught":0}
+replica  rmtree        1 {"threw":405,"waits":0,"silent":10,"before":0,"returned":0,"waitsStuck":40,"silentStuck":11,"uncaught":0}
+replica  rmtree      200 {"threw":365,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink       1 {"threw":442,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink     200 {"threw":285,"waits":0,"silent":37,"before":17,"returned":0,"waitsStuck":2,"silentStuck":37,"uncaught":0}
+replica  utimes        1 {"threw":304,"waits":0,"silent":30,"before":0,"returned":0,"waitsStuck":8,"silentStuck":30,"uncaught":0}
+replica  utimes      200 {"threw":297,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":1,"silentStuck":73,"uncaught":0}
+replica  write         1 {"threw":323,"waits":0,"silent":42,"before":2,"returned":0,"waitsStuck":9,"silentStuck":42,"uncaught":0}
+replica  write       200 {"threw":310,"waits":0,"silent":44,"before":2,"returned":0,"waitsStuck":2,"silentStuck":44,"uncaught":0}
+stuck-replica: 20 cases of 1037, sum {"threw":6882,"waits":0,"silent":859,"before":74,"returned":0,"waitsStuck":232,"silentStuck":863,"uncaught":0} 
+## stands.mjs stuck-replica, run 2, head
+replica  chmod         1 {"threw":295,"waits":0,"silent":73,"before":41,"returned":0,"waitsStuck":10,"silentStuck":73,"uncaught":0}
+replica  chmod       200 {"threw":287,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":2,"silentStuck":73,"uncaught":0}
+replica  mkdir         1 {"threw":370,"waits":0,"silent":93,"before":10,"returned":0,"waitsStuck":7,"silentStuck":93,"uncaught":0}
+replica  mkdir       200 {"threw":317,"waits":0,"silent":62,"before":2,"returned":0,"waitsStuck":2,"silentStuck":62,"uncaught":0}
+replica  overwrite     1 {"threw":355,"waits":0,"silent":110,"before":0,"returned":0,"waitsStuck":8,"silentStuck":110,"uncaught":0}
+replica  overwrite   200 {"threw":308,"waits":0,"silent":61,"before":0,"returned":0,"waitsStuck":2,"silentStuck":61,"uncaught":0}
+replica  renamedir     1 {"threw":392,"waits":0,"silent":22,"before":0,"returned":0,"waitsStuck":44,"silentStuck":23,"uncaught":0}
+replica  renamedir   200 {"threw":339,"waits":0,"silent":16,"before":0,"returned":0,"waitsStuck":3,"silentStuck":16,"uncaught":0}
+replica  renamefile    1 {"threw":392,"waits":0,"silent":20,"before":0,"returned":0,"waitsStuck":44,"silentStuck":21,"uncaught":0}
+replica  renamefile  200 {"threw":338,"waits":0,"silent":11,"before":0,"returned":0,"waitsStuck":2,"silentStuck":11,"uncaught":0}
+replica  rmfile        1 {"threw":402,"waits":0,"silent":48,"before":0,"returned":0,"waitsStuck":39,"silentStuck":49,"uncaught":0}
+replica  rmfile      200 {"threw":351,"waits":0,"silent":35,"before":0,"returned":0,"waitsStuck":2,"silentStuck":35,"uncaught":0}
+replica  rmtree        1 {"threw":405,"waits":0,"silent":10,"before":0,"returned":0,"waitsStuck":40,"silentStuck":11,"uncaught":0}
+replica  rmtree      200 {"threw":365,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink       1 {"threw":442,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink     200 {"threw":285,"waits":0,"silent":37,"before":17,"returned":0,"waitsStuck":2,"silentStuck":37,"uncaught":0}
+replica  utimes        1 {"threw":304,"waits":0,"silent":30,"before":0,"returned":0,"waitsStuck":8,"silentStuck":30,"uncaught":0}
+replica  utimes      200 {"threw":297,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":1,"silentStuck":73,"uncaught":0}
+replica  write         1 {"threw":323,"waits":0,"silent":42,"before":2,"returned":0,"waitsStuck":9,"silentStuck":42,"uncaught":0}
+replica  write       200 {"threw":310,"waits":0,"silent":44,"before":2,"returned":0,"waitsStuck":2,"silentStuck":44,"uncaught":0}
+stuck-replica: 20 cases of 1037, sum {"threw":6877,"waits":0,"silent":860,"before":74,"returned":0,"waitsStuck":227,"silentStuck":864,"uncaught":0} 
+## stands.mjs stuck-replica, run 3, main
+replica  chmod         1 {"threw":295,"waits":0,"silent":72,"before":40,"returned":0,"waitsStuck":10,"silentStuck":72,"uncaught":0}
+replica  chmod       200 {"threw":287,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":2,"silentStuck":73,"uncaught":0}
+replica  mkdir         1 {"threw":370,"waits":0,"silent":93,"before":10,"returned":0,"waitsStuck":7,"silentStuck":93,"uncaught":0}
+replica  mkdir       200 {"threw":318,"waits":0,"silent":62,"before":2,"returned":0,"waitsStuck":3,"silentStuck":62,"uncaught":0}
+replica  overwrite     1 {"threw":329,"waits":0,"silent":65,"before":0,"returned":0,"waitsStuck":10,"silentStuck":65,"uncaught":0}
+replica  overwrite   200 {"threw":308,"waits":0,"silent":61,"before":0,"returned":0,"waitsStuck":2,"silentStuck":61,"uncaught":0}
+replica  renamedir     1 {"threw":392,"waits":0,"silent":22,"before":0,"returned":0,"waitsStuck":44,"silentStuck":23,"uncaught":0}
+replica  renamedir   200 {"threw":338,"waits":0,"silent":16,"before":0,"returned":0,"waitsStuck":2,"silentStuck":16,"uncaught":0}
+replica  renamefile    1 {"threw":392,"waits":0,"silent":20,"before":0,"returned":0,"waitsStuck":44,"silentStuck":21,"uncaught":0}
+replica  renamefile  200 {"threw":338,"waits":0,"silent":11,"before":0,"returned":0,"waitsStuck":2,"silentStuck":11,"uncaught":0}
+replica  rmfile        1 {"threw":403,"waits":0,"silent":48,"before":0,"returned":0,"waitsStuck":40,"silentStuck":49,"uncaught":0}
+replica  rmfile      200 {"threw":351,"waits":0,"silent":35,"before":0,"returned":0,"waitsStuck":2,"silentStuck":35,"uncaught":0}
+replica  rmtree        1 {"threw":405,"waits":0,"silent":10,"before":0,"returned":0,"waitsStuck":40,"silentStuck":11,"uncaught":0}
+replica  rmtree      200 {"threw":365,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink       1 {"threw":442,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink     200 {"threw":285,"waits":0,"silent":37,"before":17,"returned":0,"waitsStuck":2,"silentStuck":37,"uncaught":0}
+replica  utimes        1 {"threw":305,"waits":0,"silent":30,"before":0,"returned":0,"waitsStuck":9,"silentStuck":30,"uncaught":0}
+replica  utimes      200 {"threw":297,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":1,"silentStuck":73,"uncaught":0}
+replica  write         1 {"threw":323,"waits":0,"silent":42,"before":2,"returned":0,"waitsStuck":9,"silentStuck":42,"uncaught":0}
+replica  write       200 {"threw":310,"waits":0,"silent":44,"before":2,"returned":0,"waitsStuck":2,"silentStuck":44,"uncaught":0}
+stuck-replica: 20 cases of 1037, sum {"threw":6853,"waits":0,"silent":814,"before":73,"returned":0,"waitsStuck":231,"silentStuck":818,"uncaught":0} 
+## stands.mjs stuck-replica, run 3, head
+replica  chmod         1 {"threw":295,"waits":0,"silent":73,"before":41,"returned":0,"waitsStuck":10,"silentStuck":73,"uncaught":0}
+replica  chmod       200 {"threw":287,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":2,"silentStuck":73,"uncaught":0}
+replica  mkdir         1 {"threw":370,"waits":0,"silent":93,"before":10,"returned":0,"waitsStuck":7,"silentStuck":93,"uncaught":0}
+replica  mkdir       200 {"threw":317,"waits":0,"silent":62,"before":2,"returned":0,"waitsStuck":2,"silentStuck":62,"uncaught":0}
+replica  overwrite     1 {"threw":355,"waits":0,"silent":110,"before":0,"returned":0,"waitsStuck":8,"silentStuck":110,"uncaught":0}
+replica  overwrite   200 {"threw":308,"waits":0,"silent":61,"before":0,"returned":0,"waitsStuck":2,"silentStuck":61,"uncaught":0}
+replica  renamedir     1 {"threw":394,"waits":0,"silent":22,"before":0,"returned":0,"waitsStuck":46,"silentStuck":23,"uncaught":0}
+replica  renamedir   200 {"threw":338,"waits":0,"silent":16,"before":0,"returned":0,"waitsStuck":2,"silentStuck":16,"uncaught":0}
+replica  renamefile    1 {"threw":392,"waits":0,"silent":20,"before":0,"returned":0,"waitsStuck":44,"silentStuck":21,"uncaught":0}
+replica  renamefile  200 {"threw":338,"waits":0,"silent":11,"before":0,"returned":0,"waitsStuck":2,"silentStuck":11,"uncaught":0}
+replica  rmfile        1 {"threw":402,"waits":0,"silent":48,"before":0,"returned":0,"waitsStuck":39,"silentStuck":49,"uncaught":0}
+replica  rmfile      200 {"threw":351,"waits":0,"silent":35,"before":0,"returned":0,"waitsStuck":2,"silentStuck":35,"uncaught":0}
+replica  rmtree        1 {"threw":405,"waits":0,"silent":10,"before":0,"returned":0,"waitsStuck":40,"silentStuck":11,"uncaught":0}
+replica  rmtree      200 {"threw":365,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink       1 {"threw":442,"waits":0,"silent":0,"before":0,"returned":0,"waitsStuck":0,"silentStuck":0,"uncaught":0}
+replica  symlink     200 {"threw":285,"waits":0,"silent":37,"before":17,"returned":0,"waitsStuck":2,"silentStuck":37,"uncaught":0}
+replica  utimes        1 {"threw":305,"waits":0,"silent":30,"before":0,"returned":0,"waitsStuck":9,"silentStuck":30,"uncaught":0}
+replica  utimes      200 {"threw":297,"waits":0,"silent":73,"before":0,"returned":0,"waitsStuck":1,"silentStuck":73,"uncaught":0}
+replica  write         1 {"threw":323,"waits":0,"silent":42,"before":2,"returned":0,"waitsStuck":9,"silentStuck":42,"uncaught":0}
+replica  write       200 {"threw":311,"waits":0,"silent":44,"before":2,"returned":0,"waitsStuck":3,"silentStuck":44,"uncaught":0}
+stuck-replica: 20 cases of 1037, sum {"threw":6880,"waits":0,"silent":860,"before":74,"returned":0,"waitsStuck":230,"silentStuck":864,"uncaught":0} 
+## released-by-another-call.mjs, run 1, main
+0 of 748: a clean flush() for a write not saved; 123 threw in the report 
+## released-by-another-call.mjs, run 1, head
+0 of 748: a clean flush() for a write not saved; 124 threw in the report 
+## released-by-another-call.mjs, run 2, main
+0 of 748: a clean flush() for a write not saved; 121 threw in the report 
+## released-by-another-call.mjs, run 2, head
+0 of 748: a clean flush() for a write not saved; 121 threw in the report 
+## released-by-another-call.mjs, run 3, main
+0 of 748: a clean flush() for a write not saved; 121 threw in the report 
+## released-by-another-call.mjs, run 3, head
+0 of 748: a clean flush() for a write not saved; 121 threw in the report 
+## rm-root.mjs, run 1, main
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+files {"threw":357,"silentAtOnce":40,"namedInPart":0,"silentAfterTheNextWrite":40,"waits":32}
+replica {"threw":279,"silentAtOnce":0,"namedInPart":0,"silentAfterTheNextWrite":0,"waits":0}
+
+## rm-root.mjs, run 1, head
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+files {"threw":357,"silentAtOnce":40,"namedInPart":0,"silentAfterTheNextWrite":40,"waits":32}
+replica {"threw":279,"silentAtOnce":0,"namedInPart":0,"silentAfterTheNextWrite":0,"waits":0}
+
+## rm-root.mjs, run 2, main
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+files {"threw":357,"silentAtOnce":40,"namedInPart":0,"silentAfterTheNextWrite":40,"waits":32}
+replica {"threw":241,"silentAtOnce":0,"namedInPart":0,"silentAfterTheNextWrite":0,"waits":0}
+
+## rm-root.mjs, run 2, head
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+files {"threw":357,"silentAtOnce":40,"namedInPart":0,"silentAfterTheNextWrite":40,"waits":32}
+replica {"threw":241,"silentAtOnce":0,"namedInPart":0,"silentAfterTheNextWrite":0,"waits":0}
+
+## rm-root.mjs, run 3, main
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+files {"threw":357,"silentAtOnce":41,"namedInPart":0,"silentAfterTheNextWrite":41,"waits":31}
+replica {"threw":279,"silentAtOnce":0,"namedInPart":0,"silentAfterTheNextWrite":0,"waits":0}
+
+## rm-root.mjs, run 3, head
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+        });
+        outcome.then(()=>finish(true), (error)=>finish(false, error));
+files {"threw":357,"silentAtOnce":40,"namedInPart":0,"silentAfterTheNextWrite":40,"waits":32}
+replica {"threw":241,"silentAtOnce":0,"namedInPart":0,"silentAfterTheNextWrite":0,"waits":0}
+
+## patched-then.mjs, run 1, main
+files: 2 calls of the program's then; returned; flush(): 0 failures 
+replica: 0 calls of the program's then; returned; flush(): 0 failures 
+
+## patched-then.mjs, run 1, head
+files: 2 calls of the program's then; returned; flush(): 0 failures 
+replica: 0 calls of the program's then; returned; flush(): 0 failures 
+
+## patched-then.mjs, run 2, main
+files: 2 calls of the program's then; returned; flush(): 0 failures 
+replica: 0 calls of the program's then; returned; flush(): 0 failures 
+
+## patched-then.mjs, run 2, head
+files: 2 calls of the program's then; returned; flush(): 0 failures 
+replica: 0 calls of the program's then; returned; flush(): 0 failures 
+
+## patched-then.mjs, run 3, main
+files: 2 calls of the program's then; returned; flush(): 0 failures 
+replica: 0 calls of the program's then; returned; flush(): 0 failures 
+
+## patched-then.mjs, run 3, head
+files: 2 calls of the program's then; returned; flush(): 0 failures 
+replica: 0 calls of the program's then; returned; flush(): 0 failures 
+
+## drain-stops.mjs, run 1, main
+532 frames: writeFileSync('/x') throws RangeError; /x readable: true
+flush(): resolves, 0 failures
+fence(): rejects with RangeError
+writeFileSync('/later'), flush(): not settled in 1 500 ms, 2 ops pending
+opened again: / /x
+unhandled: RangeError: Maximum call stack size exceeded | TypeError: op.settleOp is not a function 
+## drain-stops.mjs, run 1, head
+532 frames: writeFileSync('/x') throws RangeError; /x readable: true
+flush(): resolves, 0 failures
+fence(): rejects with RangeError
+writeFileSync('/later'), flush(): resolves, 0 failures, 0 ops pending
+opened again: / /x /later
+unhandled: RangeError: Maximum call stack size exceeded 
+## drain-stops.mjs, run 2, main
+532 frames: writeFileSync('/x') throws RangeError; /x readable: true
+flush(): resolves, 0 failures
+fence(): rejects with RangeError
+writeFileSync('/later'), flush(): not settled in 1 500 ms, 2 ops pending
+opened again: / /x
+unhandled: RangeError: Maximum call stack size exceeded | TypeError: op.settleOp is not a function 
+## drain-stops.mjs, run 2, head
+532 frames: writeFileSync('/x') throws RangeError; /x readable: true
+flush(): resolves, 0 failures
+fence(): rejects with RangeError
+writeFileSync('/later'), flush(): resolves, 0 failures, 0 ops pending
+opened again: / /x /later
+unhandled: RangeError: Maximum call stack size exceeded 
+## drain-stops.mjs, run 3, main
+532 frames: writeFileSync('/x') throws RangeError; /x readable: true
+flush(): resolves, 0 failures
+fence(): rejects with RangeError
+writeFileSync('/later'), flush(): not settled in 1 500 ms, 2 ops pending
+opened again: / /x
+unhandled: RangeError: Maximum call stack size exceeded | TypeError: op.settleOp is not a function 
+## drain-stops.mjs, run 3, head
+532 frames: writeFileSync('/x') throws RangeError; /x readable: true
+flush(): resolves, 0 failures
+fence(): rejects with RangeError
+writeFileSync('/later'), flush(): resolves, 0 failures, 0 ops pending
+opened again: / /x /later
+unhandled: RangeError: Maximum call stack size exceeded 
+## built-ins.mjs files 400, run 1, main -> head; then main -> main
+files: 400 of 400 programs say the same on both
+files: 400 of 400 programs say the same on both
+## built-ins.mjs files 400, run 2, main -> head; then main -> main
+files: 400 of 400 programs say the same on both
+files: 400 of 400 programs say the same on both
+## built-ins.mjs files 400, run 3, main -> head; then main -> main
+files: 400 of 400 programs say the same on both
+files: 400 of 400 programs say the same on both
+## built-ins.mjs replica 400, run 1, main -> head; then main -> main
+replica: 400 of 400 programs say the same on both
+replica: 400 of 400 programs say the same on both
+## built-ins.mjs replica 400, run 2, main -> head; then main -> main
+replica: 400 of 400 programs say the same on both
+replica: 400 of 400 programs say the same on both
+## built-ins.mjs replica 400, run 3, main -> head; then main -> main
+replica: 400 of 400 programs say the same on both
+replica: 400 of 400 programs say the same on both
+## untested.mjs refused, main
+{"h":532,"threw":"RangeError","ops":1,"flush0":"resolves, 0 failures","fence0":"rejects RangeError","pendingAfter":1,"flush1":"resolves, 1 failures","flushLater":"no answer","later":false,"x":false,"pendingEnd":2}
+{"h":533,"threw":null,"ops":1,"flush0":"resolves, 0 failures","fence0":"rejects RangeError","pendingAfter":1,"flush1":"resolves, 1 failures","flushLater":"no answer","later":false,"x":false,"pendingEnd":2}
+{"mode":"refused","trials":699,"threw":532,"heldLost":0,"dead":0,"found":2,"heard":["RangeError: Maximum call stack size exceeded","TypeError: op.settleOp is not a function"]}
+## untested.mjs refused, head
+{"h":532,"threw":"RangeError","ops":1,"flush0":"resolves, 0 failures","fence0":"rejects RangeError","pendingAfter":0,"flush1":"resolves, 1 failures","flushLater":"resolves, 0 failures","later":true,"x":true,"pendingEnd":0}
+{"h":533,"threw":null,"ops":1,"flush0":"resolves, 0 failures","fence0":"rejects RangeError","pendingAfter":0,"flush1":"resolves, 1 failures","flushLater":"resolves, 0 failures","later":true,"x":true,"pendingEnd":0}
+{"mode":"refused","trials":699,"threw":532,"heldLost":0,"dead":0,"found":2,"heard":["RangeError: Maximum call stack size exceeded"]}
+## untested.mjs timedout, main
+{"h":532,"threw":"RangeError","ops":1,"flush0":"resolves, 0 failures","fence0":"rejects RangeError","flushHeld":"resolves, 1 failures","pendingAfter":1,"flush1":"resolves, 0 failures","flushLater":"resolves, 1 failures","later":false,"x":true,"pendingEnd":2}
+{"h":533,"threw":null,"ops":1,"flush0":"resolves, 0 failures","fence0":"rejects RangeError","flushHeld":"resolves, 1 failures","pendingAfter":1,"flush1":"resolves, 0 failures","flushLater":"resolves, 1 failures","later":false,"x":true,"pendingEnd":2}
+{"mode":"timedout","trials":699,"threw":532,"heldLost":0,"dead":0,"found":2,"heard":["RangeError: Maximum call stack size exceeded","TypeError: op.settleOp is not a function"]}
+## untested.mjs timedout, head
+{"h":532,"threw":"RangeError","ops":1,"flush0":"resolves, 0 failures","fence0":"rejects RangeError","flushHeld":"resolves, 1 failures","pendingAfter":0,"flush1":"resolves, 0 failures","flushLater":"resolves, 0 failures","later":true,"x":true,"pendingEnd":0}
+{"h":533,"threw":null,"ops":1,"flush0":"resolves, 0 failures","fence0":"rejects RangeError","flushHeld":"resolves, 1 failures","pendingAfter":0,"flush1":"resolves, 0 failures","flushLater":"resolves, 0 failures","later":true,"x":true,"pendingEnd":0}
+{"mode":"timedout","trials":699,"threw":532,"heldLost":0,"dead":0,"found":2,"heard":["RangeError: Maximum call stack size exceeded"]}
+## untested.mjs persist, main
+{"h":537,"threw":null,"ops":1,"flush0":"resolves, 0 failures","fence0":"rejects RangeError","pendingAfter":1,"flush1":"resolves, 0 failures","persist":"rejects RangeError","flushLater":"no answer","later":false,"x":true,"pendingEnd":2}
+{"h":538,"threw":null,"ops":1,"flush0":"resolves, 1 failures","fence0":"rejects RangeError","pendingAfter":1,"flush1":"resolves, 1 failures","persist":"rejects RangeError","flushLater":"no answer","later":false,"x":false,"pendingEnd":2}
+{"mode":"persist","trials":699,"threw":519,"heldLost":0,"dead":0,"found":2,"heard":["RangeError: Maximum call stack size exceeded","TypeError: op.settleOp is not a function"]}
+## untested.mjs persist, head
+{"h":537,"threw":null,"ops":1,"flush0":"resolves, 0 failures","fence0":"rejects RangeError","pendingAfter":0,"flush1":"resolves, 0 failures","persist":"rejects RangeError","flushLater":"resolves, 0 failures","later":true,"x":true,"pendingEnd":0}
+{"h":538,"threw":null,"ops":1,"flush0":"resolves, 1 failures","fence0":"rejects RangeError","pendingAfter":0,"flush1":"resolves, 1 failures","persist":"rejects RangeError","flushLater":"resolves, 0 failures","later":true,"x":true,"pendingEnd":0}
+{"mode":"persist","trials":699,"threw":519,"heldLost":0,"dead":0,"found":2,"heard":["RangeError: Maximum call stack size exceeded"]}
+## untested.mjs two, main
+{"h":532,"threw":"RangeError","threw2":"RangeError","ops":2,"flush0":"resolves, 0 failures","fence0":"rejects RangeError","pendingAfter":2,"flush1":"resolves, 0 failures","flushLater":"no answer","later":false,"x":true,"y":true,"pendingEnd":3}
+{"h":533,"threw":null,"threw2":null,"ops":2,"flush0":"resolves, 0 failures","fence0":"rejects RangeError","pendingAfter":2,"flush1":"resolves, 0 failures","flushLater":"no answer","later":false,"x":true,"y":true,"pendingEnd":3}
+{"mode":"two","trials":699,"threw":532,"heldLost":0,"dead":0,"found":2,"heard":["RangeError: Maximum call stack size exceeded","TypeError: op.settleOp is not a function"]}
+## untested.mjs two, head
+{"h":533,"threw":"RangeError","threw2":"RangeError","ops":2,"flush0":"resolves, 0 failures","fence0":"rejects RangeError","pendingAfter":0,"flush1":"resolves, 0 failures","flushLater":"resolves, 0 failures","later":true,"x":true,"y":true,"pendingEnd":0}
+{"h":534,"threw":null,"threw2":null,"ops":2,"flush0":"resolves, 0 failures","fence0":"rejects RangeError","pendingAfter":0,"flush1":"resolves, 0 failures","flushLater":"resolves, 0 failures","later":true,"x":true,"y":true,"pendingEnd":0}
+{"mode":"two","trials":699,"threw":530,"heldLost":0,"dead":0,"found":2,"heard":["RangeError: Maximum call stack size exceeded"]}
+## untested.mjs reporting, main
+{"h":535,"threw":null,"ops":1,"flush0":"resolves, 0 failures","fence0":"resolves","pendingAfter":0,"flush1":"resolves, 0 failures","flushLater":"resolves, 0 failures","later":true,"x":true,"pendingEnd":0}
+{"mode":"reporting","trials":699,"threw":532,"heldLost":0,"dead":0,"found":1,"heard":["RangeError: Maximum call stack size exceeded","TypeError: op.settleOp is not a function"]}
+## untested.mjs reporting, head
+{"h":535,"threw":null,"ops":1,"flush0":"resolves, 0 failures","fence0":"resolves","pendingAfter":0,"flush1":"resolves, 0 failures","flushLater":"resolves, 0 failures","later":true,"x":true,"pendingEnd":0}
+{"mode":"reporting","trials":699,"threw":532,"heldLost":0,"dead":0,"found":1,"heard":["RangeError: Maximum call stack size exceeded"]}
+## untested.mjs close, main
+{"h":532,"threw":"RangeError","ops":1,"pendingAfter":1,"guardClosed":0}
+{"h":533,"threw":null,"ops":1,"pendingAfter":1,"guardClosed":0}
+{"h":534,"threw":null,"ops":1,"pendingAfter":1,"guardClosed":0}
+{"mode":"close","trials":699,"threw":532,"heldLost":0,"dead":0,"found":3,"heard":["RangeError: Maximum call stack size exceeded","TypeError: op.settleOp is not a function"]}
+## untested.mjs close, head
+{"h":532,"threw":"RangeError","ops":1,"pendingAfter":0,"guardClosed":0}
+{"mode":"close","trials":699,"threw":532,"heldLost":0,"dead":0,"found":1,"heard":["RangeError: Maximum call stack size exceeded"]}
+## untested.mjs hold, ten runs with it, six on main: heldLost main 546 x6; with it 547 547 546 546 546 546 546 546 546 546 (the two 547 beside the other stands); dead 2 in all; the logged heights (AT=1) the same on both
+## untested2.mjs lanes / gather
+{"tree":"main","mode":"lanes","trials":431,"threw":430,"held":16,"flushed":"no answer","later":false}
+{"tree":"head","mode":"lanes","trials":431,"threw":430,"held":16,"flushed":"no answer","later":false}
+{"tree":"main","mode":"gather","trials":1037,"threw":272,"queued":765,"dead":0,"bLost":43,"cLost":0}
+{"tree":"head","mode":"gather","trials":1037,"threw":272,"queued":765,"dead":0,"bLost":43,"cLost":0}

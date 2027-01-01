@@ -1,9 +1,9 @@
 ---
 area: vfs
 status: draft
-title: A sync fs call near the end of the stack may lose its change silently, or stop the OPFS drain, even if it returns
+title: A sync fs call near the end of the stack may lose its change silently, or stop the per-file OPFS drain, even if it returns
 created: 2026-12-29
-why: silent loss for an SDK host: one sync fs call deep in its program, its `RangeError` swallowed or none thrown, and a change is in memory and not on the disk while `flush()` says 0 failures, or nothing after it is saved until the storage is opened again
+why: silent loss for an SDK host: one sync fs call deep in its program, its `RangeError` swallowed or none thrown, and a change is in memory and not on the disk while `flush()` says 0 failures; per-file, after sixteen such calls nothing after them is saved until the storage is opened again
 sources: [docs/adr/vfs/0358-bounded-per-path-parallel-opfs-write-through-drain-with-ancestor-fencing-and-stamp-barrier.md, docs/adr/vfs/0643-space-opfs-replica-batch-admissions-100-ms-apart.md]
 code: [packages/vfs/src/opfs-drain-scheduler.ts, packages/vfs/src/opfs-sync.ts, packages/vfs/src/opfs-persist-ledger.ts, packages/runtime-js/src/runtime-worker-boot.ts]
 ---
@@ -23,7 +23,7 @@ of the machine: a run may fall a few per cent outside a range here. Compare two 
 
 ### On `main`
 
-**The drain stops** (`$S/drain-stops.mjs`; `main` `2d2a9d4be3` and `30df356868`, the same). `enqueue` makes the promises of an op with
+**The drain stops**, up to `c0e637055e` (fixed since: next section) (`$S/drain-stops.mjs`; `main` `2d2a9d4be3`, `30df356868` and `c0e637055e`, the same). `enqueue` makes the promises of an op with
 `new Promise((resolve) => { settleOp = resolve; })` (`settled`; the same in `resetReporting`). Out of stack there, the executor does not run: the
 constructor throws nothing, the promise rejects unheard, `settleOp` stays undefined, and the op is queued. When its batch ends, `settle` calls
 it: `op.settleOp is not a function`, inside a `then` nobody holds. `activeCount` is not brought down, so no batch starts again, and the
@@ -75,10 +75,50 @@ program is evaluated in the Worker that holds the store (`runtime-worker-boot.ts
 own stack; the SDK's `storage` is OPFS by default where the browser has it (`packages/rifty/README.md`). A guest of the isolated Workbench
 calls over RPC, from the owner's own shallow stack.
 
+### The drain stops no more
+
+`settle`: `op.settleOp?.(…)`. The op without its executor ends: its lane or its batch is let go, its ops after it are settled, the next batch
+starts. Its `settled` stays rejected with the `RangeError`, as on `main`: whoever waits for it hears that (`fence()`, `persistMutation`, and
+`closeAll()`, whose writer's guard then stays held). Rows: `packages/vfs/src/opfs-drain-stack-end.fault.test.ts`,
+`tests/browser-unit/opfs-stack-end-session.spec.ts` (native OPFS in a Chromium Worker): red on `c0e637055e`, green with it.
+
+`main` `c0e637055e` → with it, the same scripts, three runs each, the two sides one after the other in a run. `$S/session.mjs`: after the call,
+with the stack free, `/later1`, `flush`, `/later2`, `flush`; dead: neither on the disk (`bash <ref>/all.sh <out> <tree>…`, then `python3 <ref>/sum.py <out>`; `<ref>` = `reference/opfs-stack-end`).
+`$S/untested.mjs <mode>`, `$S/untested2.mjs <mode>`: what the probe of `dd8ead2997` did not measure; their heads say what each does; one run
+each (`hold` ten). Sums: `reference/opfs-stack-end/measured-2027-01-01-settle.txt`.
+
+| | `main` `c0e637055e` | with it |
+|---|---|---|
+| session dead, replica, first call on cold code, returned / threw, of 1 398 | 2 / 4 | **0 / 0** |
+| session dead, code that ran, 34 cases, both layouts | 0, 0, 1 | 0 |
+| per-file, `flush()` never answers again, later writes saved: cold / code that ran | 1 / 587–598 | 1 / 581–598 |
+| the call's own change lost silently: per-file / replica, code that ran | 596–615 / 834–842 | 592–630 / 832–859 |
+| `stands.mjs ordinary`: silent / before the drain was asked / returned / waits | 1 641–1 661 / 147–151 / 62 / 550–569 | 1 641–1 662 / 147–148 / 62 / 548–570 |
+| `stuck-files`: waits while stuck / silent after | 831–896 / 472–524 | 897–900 / 463–471 |
+| `stuck-replica`: waits while stuck / silent after | 227–232 / 818–864 | 227–231 / 864 |
+| cases with more than `main` in all three runs, any count of `stands.mjs`, of 34 / 14 / 20 | - | 0 |
+| `released-by-another-call.mjs`, of 748 | 0 | 0 |
+| `rm-root.mjs` silent at once: per-file / replica | 40–41 / 0 | 40 / 0 |
+| `patched-then.mjs`, per-file / replica | 2 / 0 | 2 / 0 |
+| `built-ins.mjs`, 400 programs a layout: same logs / other counts | - | 400 / none (and `main` against itself) |
+| `drain-stops.mjs`, 532 frames: `/later` after `flush()` | not settled in 1 500 ms, not on the disk | saved, 0 pending |
+| window op (`settleOp` absent) in a batch the disk refuses (`untested.mjs refused`) | the drain stops | ends; the next `flush()` names 1 failure; the next write saves it and `/later` |
+| in a batch past its report bound, then let go (`timedout`) | `/later` not saved | saved |
+| made by `persistMutation` (`persist`) | rejects `RangeError`; the drain stops | rejects `RangeError`; saved, `/later` too |
+| two in one batch (`two`) | the drain stops | both end, all saved |
+| `resetReporting` without its executor, `settleOp` there (`reporting`), 1 position | `flush()` 0 failures, `fence()` resolves, all saved | the same |
+| `closeAll()` at once after a window op (`close`) | the writer's guard held | the same |
+| the end of a `hold()` out of stack, cold, 699 heights (`hold`): the held write not saved 150 ms later, no other call / not after a write and `flush()` | 546 / 2 (6 runs) | 546 / 2; 547 in 2 of 10 runs, both beside the other stands (a 150 ms wait of the host's clock), 0 of 6 alone; the same 546 heights as `main` |
+| the replica's gather timer armed out of stack, 1 037 trials (`untested2.mjs gather`): queued and not admitted when due / the call's own change lost | 0 / 43 | 0 / 43 |
+| per-file, one store, calls out of stack until sixteen leave a lane held (`untested2.mjs lanes`) | 431 calls; then `/later` not saved, `flush()` no answer in 200 ms | the same |
+
+Left, as on `main`: the call's own change may be lost silently; `fence()` over such an op rejects with a `RangeError`; `flush()` may answer before
+the disk; per-file, a call that leaves its lane held (`flush()` waits) — after sixteen, nothing is saved until the storage is opened again.
+
 ### An attempt, kept aside
 
-Branch `t3/e07-narrow-kept-aside`, on `main` `30df356868` and not merged with it since: its head `776c3aa9c2` is `c5d1486f02` (PR #2275 as last
-read) and one more variant. An op is counted as offered before the drain is asked and as queued after it; the difference is a failure of the next
+Branch `t3/e07-narrow-kept-aside`, on `main` `30df356868` and not merged with it since: its commit `776c3aa9c2` is `c5d1486f02` (PR #2275 as last
+read) and one more variant; the branch's head is now `dd8ead2997`, the probe of the one line above (`probe-r7/`). An op is counted as offered before the drain is asked and as queued after it; the difference is a failure of the next
 `flush()`, and the replica's next batch writes it. By the same stands, as many runs:
 
 | | `main` `30df356868` | attempt `c5d1486f02` |

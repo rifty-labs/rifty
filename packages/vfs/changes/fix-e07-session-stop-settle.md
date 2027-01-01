@@ -1,0 +1,1 @@
+- OPFS: a sync call that ran out of stack where the drain makes its save's promise no longer stops the saving for the rest of the session (replica: `flush()` answered 0 failures and nothing after it reached the disk until the storage was opened again). That call's save still ends; `fence()` over it still rejects with `RangeError`.
