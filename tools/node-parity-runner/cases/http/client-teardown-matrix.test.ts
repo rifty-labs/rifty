@@ -88,7 +88,8 @@ function program(
     // must belong to the same process even in the in-process runner.
     stdin: [],
     code: matrixProgram(batch, route === 'egress' ? host.egress : null),
-    drainCapMs: batch.length * 600 + 2_000,
+    // Its cells' own timers: ≤ 370 ms a cell held (8801 ms for 24, 5 runs); twice that.
+    drainCapMs: batch.length * 800 + 2_000,
   };
 }
 

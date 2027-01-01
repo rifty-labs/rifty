@@ -50,17 +50,58 @@ Not reproduced by the manager on a clean `11b9397ee` copy: 30/30 five runs, load
 and 45–88 under 24 `yes` processes; main CI green. Cause unknown (memory or
 process-creation pressure, not CPU load alone).
 
-2026-11-26 — PR #474 review: `protocol` «accepted output is copied» takes its count at a
-wall-clock 4.5 s into the call (a `setTimeout`, not an event). A flood not yet read by
-then gives a green row on a consumer that keeps a holder per frame. Margin today: the
-flood ends by ~0.2 s idle, ≤ 0.85 s under CPU saturation (reviewer's stand). Inherited,
-not red yet; fix shape: take the count on an event (the last frame read), not a time.
-
 2026-11-25 — CI (ubuntu-24.04), PR #452 run 45604985387 attempt 1 at `073f7c9ff` (a diff that no
 isolate-host module imports): `pool-faults.test.ts` «a guest that never ends and churns host timers
 (ADR-0563 §7, §6) > intervals created and cleared in a loop: its own end (memory alone), neighbours
 exact» red after 35966 ms — `expected [ { stdout: 'a0\nb0\n', …(2) }, …(2) ] to deeply equal […]`
 (a neighbour's record differed); 1 failed of 12630 tests. Attempt 2 (failed jobs only, no change): green.
+
+2027-01-01 — `protocol`, rows a slow boot turned green with nothing checked (found by #2253's review:
+the hostile `child.js` waits before reading its request). The call's deadline runs from `runCode()`,
+so the boot sits inside it:
+- «a call frame of a run the consumer already settled…» (300 ms): from ~0.3 s of boot the consumer,
+  settled at 300 ms, reads `held` 100 ms later and ends; no frame sent, `held` `[]`.
+- «a legal header with a never-completed payload…» (2 s): from 2 s the partial frame comes after the
+  settle; green under a mutant that hands a partial payload over, or refuses the legal 1026-byte header.
+- «accepted output is copied…» (6 s, count at 4.5 s): at 4.7 s the count runs before the flood
+  (green under a mutant that keeps a view per frame; PR #474's review saw the wall-clock count); from 6 s red (`stdout` 0).
+
+Closed by PR #2280: the three end only at their deadline, now 20 s, as their neighbours' (each row
+~20 s). Each asserts the worker's act: the stall ≥ 2 s from it; the flood's holders counted a loop turn
+after its mark, the call pending (its frame now built once: `f`'s per-frame arrays took a worker at
+3 % CPUQuota 14 s); the settled run's `held` read 100 ms after its frames' mark.
+A slower boot reds them (no act, or none in time), never a green. Probe, mutants, readings:
+`reference/isolate-host-slow-boot-rows/`.
+
+Left, as #2253 described it: a delay before the worker's act (a late request, a slow codec load) short of
+20 s no longer reds #2203's 32 rows and #2253's five: they cannot tell it from a slow boot. The same
+holds for these three. «accepted output is copied» went red on one past ~6 s (`stdout` short; late-req8 in
+`reference/isolate-host-before-act-mutants/`); now only past ~20 s. It went red on a consumer slow to
+accept too: 0.12 ms more per output frame (the flood read in 8.3 s) left `stdout` at 46597 by the 6 s
+deadline; green now. Whether `limits` «1e6 one-byte writes…» reds it: not checked.
+
+Lost with #2253, which went to `main` as it was: a host-value codec load slowed by seconds reds no
+row of `protocol`, `limits`, `child-trust`, `host-functions-acceptance` or `packed-consumer`. On `main`
+before it, two host rows of `protocol.test.ts` («an error frame after a call started», «a call frame
+after the run ended») caught it with their 5 s deadline, the same deadline that gave the flake. Repro:
+the mutant «the codec loads 8 s longer» (`reference/isolate-host-before-act-mutants/`). For comparison,
+a late request to the worker (+8 s) is red in the first four files, by an assertion. If that property is
+wanted, it belongs in a speed measurement, not in protocol rows.
+
+No other row of `protocol.test.ts` was found to turn green with nothing checked on a slow boot. The
+rows #2203 and #2253 fixed bound the answer from the act. The stuck-grace row floors it from the act.
+The four starved-consumer rows stall the consumer until the worker's mark, so the boot sits before the
+judged point. In «a result sent before the deadline but read after it» and «a worker lost before the
+deadline but read after it» the premise fails past 1.5 s of boot (the frame or the exit then comes after
+the deadline), but the observable holds: a due deadline and an unread frame or exit in one loop turn. The channel-end rows, and «closes the channel and exits», have no
+reachable deadline.
+
+Two rows go green with nothing checked for another reason (PR #2280's review; open):
+- «a call frame after the run ended…» reads `held` 100 ms after the settle. Its worker paused 300 ms
+  before the call frame: `held` `[]` under a mutant that starts an ended run's function (no pause: `[null]`).
+- «bytes after a terminal frame are ignored…», `later chunk`, at any speed: the consumer ends at the
+  settle, the bytes come 20 ms later. Green under a mutant that throws on any chunk read after the last call ended.
+
 ## Challenge
 
 challenge: 2026-11-22 — finding capture; no premise critic (README §Challenge)

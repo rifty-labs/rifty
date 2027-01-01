@@ -163,7 +163,7 @@ export interface WorkerSpawnSpec {
    * so a desynced capacity fails loudly instead of reading the wrong slot.
    */
   readonly payloadCapacity?: number;
-  /** Owner-published VFS metadata mirrors, disjoint roots (ADR-0628); absent without any. */
+  /** Owner-published VFS mirrors, disjoint roots (ADR-0628); absent without any. */
   readonly vfsMirrors?: readonly SharedArrayBuffer[];
   readonly pid: number;
   readonly ppid: number;

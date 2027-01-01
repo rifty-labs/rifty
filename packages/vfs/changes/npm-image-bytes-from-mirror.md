@@ -1,0 +1,1 @@
+- The shared-memory mirror (ADR-0628) answers file reads too: `mirrorReads` serves `readFileBytesSync` and `readFileRangeSync` under the covered root from the snapshot `ShmMirrorPublisher` published, as a copy; off, torn or outside the root, the owner answers as before.

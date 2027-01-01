@@ -29,15 +29,17 @@ export interface ChildOutcome {
  * end. Not after each row: `it.concurrent` rows share the file, their children still running.
  */
 const groups = new Set<number>();
-afterAll(() => {
-  for (const pid of groups) {
-    try {
-      process.kill(-pid, 'SIGKILL');
-    } catch {
-      // ESRCH: the group already ended
-    }
+/** Ends a group this file started and still holds; any other pid: nothing. */
+function endGroup(pid: number): void {
+  if (!groups.delete(pid)) return;
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch {
+    // ESRCH: the group already ended
   }
-  groups.clear();
+}
+afterAll(() => {
+  for (const pid of groups) endGroup(pid);
 });
 
 /**
@@ -56,6 +58,8 @@ export async function childRun(
     input?: string | Uint8Array;
     /** As `spawnSync`'s: the child is sent SIGTERM past it. */
     timeout?: number;
+    /** A command that never ends on its own (`node --watch`): its group is killed at its first stdout line. */
+    endAtLine?: boolean;
   } = {},
 ): Promise<ChildOutcome> {
   // spawn, not execFile: execFile drops `detached`.
@@ -74,6 +78,7 @@ export async function childRun(
   let stderr = '';
   child.stdout?.setEncoding('utf8').on('data', (s: string) => {
     stdout += s;
+    if (options.endAtLine && pid !== undefined && stdout.includes('\n')) endGroup(pid);
   });
   child.stderr?.setEncoding('utf8').on('data', (s: string) => {
     stderr += s;

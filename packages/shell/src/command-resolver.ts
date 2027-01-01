@@ -23,6 +23,7 @@ import {
 } from './command-names.ts';
 import {
   deniedBash,
+  executable,
   lacksInterpreter,
   pathDirectories,
   programDirName,
@@ -77,6 +78,8 @@ export class CommandResolver {
     private readonly fileSystem: () => FsSync,
     /** `/bin/sh`'s search (dash `execvp`): `PATH` only, past a file whose interpreter is absent. */
     private readonly binSh = false,
+    /** A bash process: stops at the first executable file, though its interpreter is absent. */
+    private readonly bash = false,
   ) {}
 
   resolve(
@@ -132,7 +135,10 @@ export class CommandResolver {
       if (reached.kind === 'file') {
         if (deniedBash(fs, reached))
           denied ??= { kind: 'file', path: reached.path, spelled, source: 'path', denied: true };
-        else if (!lacksInterpreter(fs, reached.path))
+        else if (
+          (this.bash && executable(reached.stat ?? {})) ||
+          !lacksInterpreter(fs, reached.path)
+        )
           return { kind: 'file', path: reached.path, spelled, source: 'path' };
       } else if (reached.kind !== 'missing') reason = 'directory';
       else if (reached.path) {
