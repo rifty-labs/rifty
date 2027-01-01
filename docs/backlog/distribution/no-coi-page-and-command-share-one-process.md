@@ -3,8 +3,8 @@ area: distribution
 status: draft
 title: "No-COI: an answer of the page's server, or the page's `SIGINT` listener, and a project command change each other's end"
 created: 2027-01-01
-why: "`sandbox.runtime.eval` and a project command run in one Worker (ADR-0418 §5); beside an open answer of the page's server a command does not end, or its end takes the server, or the answer stays open with no error"
-user_story: "As an embedder whose page serves from `runtime.eval`, I want to run a project command while a client reads a long answer, but today the command waits for that answer, and Stop replaces the Worker with my server in it"
+why: "`sandbox.runtime.eval` and a project command run in one Worker (ADR-0418); beside an open answer of the page's server a command can fail to end, or its end can take the server or leave the answer open with no error"
+user_story: "As an embedder whose page serves from `runtime.eval`, I want to run a project command while a client reads a long answer, but today the command can wait for that answer, and Stop can replace the Worker with my server in it"
 sources: [docs/adr/distribution/0418-no-coi-project-files-and-invocation-commands.md, docs/public/compat/process.md, tests/no-coi/no-coi-shared-with-page.spec.ts]
 code: [packages/net/src/builtins.ts, packages/net/src/port-registrations.ts, packages/runtime-js/src/builtins/timers.ts, packages/workbench/src/workers/no-coi-project-command.ts, packages/runtime-js/src/internal/node-process-globals.ts]
 ---
@@ -40,7 +40,7 @@ The other `ANSWER`s: not run in Node.
 | its last timer fires once the answer is open | runs on for 100 more answers of the server; once asked to finish, exit 0 | 3 of 3 | row |
 | `setTimeout` of 100 ms, no request to finish | runs on for the 6 s watched; then a Stop: 130, Worker replaced | 3 of 3 | no row |
 | once the answer is open: Stop; `exit(3)`; a throw | Worker replaced, the answer cut, the next request 503 | 3 of 3 each | row |
-| 200 ms after `up`: Stop; `exit(3)`; a throw; a throw in a tick. `s.end()` comes by itself after 1.5 s; the command wrote `kept.txt` first | the same; `kept.txt` is there | 3 of 3 each | no row |
+| 200 ms after the answer's head: Stop; 200 ms after `up`: `exit(3)`; a throw; a throw in a tick. `s.end()` comes by itself after 1.5 s; the command wrote `kept.txt` first | the same; `kept.txt` is there | 3 of 3 each | no row |
 
 **The answer is open before the command.** "Open": still open after the request to finish and 100 more answers of the server
 (rows), or 1.5 s (no row).
@@ -56,25 +56,27 @@ The other `ANSWER`s: not run in Node.
 | `setInterval` of 50 ms, `unref`'d: `if (asked) s.end()` | Stop; `exit(3)`; a throw | whole | 15 of 15 each | row |
 | the same | its own; a throw in a tick | whole | 15 of 15 each | no row |
 
-The same, for an answer that ends by itself after about 900 ms; its own end is `setTimeout(() => {}, 100)`; no rows. "Replaced": the Worker is
-replaced, the answer cut, the next request 503.
+The same, for an answer that ends by itself after about 900 ms, with no request to finish; its own end is `setTimeout(() => {}, 100)`; no rows.
+The server is the same with `/alive` in place of `/finish`. "Waits": exit 0, 910–1244 ms after the command's start, the answer whole.
+"Does not wait": exit 0, 291–470 ms after it, the answer whole. "Replaced": the Worker is replaced, the answer cut, the next request 503.
+"Open": still open 10 s after the command's end.
 
 | `ANSWER`, after `s.write('head');` | Its own end | Stop; `exit(3)`; a throw; a throw in a tick | Runs |
 |---|---|---|---|
-| `setInterval` of 100 ms, the ninth ends it | exit after the answer, whole | replaced | 3 of 3 each |
-| `setTimeout(() => s.end(), 900)` | the same | replaced | 3 of 3 each |
-| `port1.onmessage` of a `MessageChannel`: `port1.close(); s.end()`; the message from an `unref`'d timer | the same | replaced | 3 of 3 each |
-| `fs.watch` of a file: `w.close(); s.end()`; the file written from an `unref`'d timer | the same | replaced | 3 of 3 each |
-| `fetch`, and `http.get`, to a second server of the page that answers from an `unref`'d timer | the same | replaced | 3 of 3 each |
-| `spawn('node', ['-e', 'setTimeout(() => {}, 900)'])`, its `'exit'`: `s.end()` | the same | replaced | 3 of 3 each |
-| `WebAssembly.compile(bytes).then(go)` again and again for 900 ms | the same | replaced | 3 of 3 each |
-| `setTimeout(go, 100)`, eight times | the same | open | 1 of 1 each |
-| `setImmediate(go)` again and again for 900 ms | the same | open | 1 of 1 each |
-| `reader.read()` of a `ReadableStream` filled from an `unref`'d timer | exit before the answer, whole | whole | 3 of 3 each |
-| `setTimeout(() => s.end(), 900).unref()` | the same | whole | 3 of 3 each |
-| nothing; the next request ends it | the same | whole | 3 of 3 each |
+| `setInterval` of 100 ms, the ninth ends it | waits | replaced | 3 of 3 each |
+| `setTimeout(() => s.end(), 900)` | waits | replaced | 3 of 3 each |
+| `port1.onmessage` of a `MessageChannel`: `port1.close(); s.end()`; the message from an `unref`'d timer | waits | replaced | 3 of 3 each |
+| `fs.watch` of a file: `w.close(); s.end()`; the file written from an `unref`'d timer | waits | replaced | 3 of 3 each |
+| `fetch`, and `http.get`, to a second server of the page that answers from an `unref`'d timer | waits | replaced | 3 of 3 each |
+| `spawn('node', ['-e', 'setTimeout(() => {}, 900)'])`, its `'exit'`: `s.end()` | waits | replaced | 3 of 3 each |
+| `WebAssembly.compile(bytes).then(go)` again and again for 900 ms | waits | replaced | 3 of 3 each |
+| `setTimeout(go, 100)`, eight times | waits | open | 1 of 1 each |
+| `setImmediate(go)` again and again for 900 ms | waits | open | 1 of 1 each |
+| `reader.read()` of a `ReadableStream` filled from an `unref`'d timer | does not wait | whole | 3 of 3 each |
+| `setTimeout(() => s.end(), 900).unref()` | does not wait | whole | 3 of 3 each |
+| `open = s;`, and the handler of the next request: `open.end()` | does not wait | whole | 3 of 3 each |
 
-**A Stop at another moment**, so long after the page heard `up`, no rows, 15 runs a cell: open / replaced.
+**A Stop at another moment**, so long after the page heard `up`, no rows, 15 runs a cell: open / the Worker replaced and the answer cut.
 
 | | 0 ms | 1 ms | 5 ms | 20 ms | 200 ms |
 |---|---|---|---|---|---|

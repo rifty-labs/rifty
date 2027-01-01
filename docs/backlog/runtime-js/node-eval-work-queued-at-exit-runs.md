@@ -151,7 +151,7 @@ A program that writes again when its write fails, `process.exit(0)` its last lin
 | `const save = () => { try { w() } catch { setTimeout(save, 10) } }; Promise.resolve().then(save)` | 0, `x` | ends, 0 | 0, `x` | 0, `original` |
 | `(async () => { await null; for (let i = 0; i < 3; i++) { try { w(); return } catch { await null } } })()` | 0, `x` | ends, 0 | 0, `x` | 0, `original` |
 
-These three are acceptance for the next attempt.
+Acceptance for the next attempt: both rows of the page's table and the seven programs.
 
 ## Challenge
 
