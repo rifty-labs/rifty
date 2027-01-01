@@ -1,0 +1,1 @@
+- Client bundle budget: start set + what runs a program, 608000 → 616000 B gzip: the PRs merged since 2026-12-27 took the room, no leak; the rest is for PRs in work.

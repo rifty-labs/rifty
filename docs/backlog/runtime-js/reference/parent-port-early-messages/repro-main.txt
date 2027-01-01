@@ -1,0 +1,20 @@
+  ✗ repro.case.ts
+    diff (- node / + rifty):
+      - asyncState: init a, ready b, ready c
+      + asyncState: init a, init b, init c
+      - order: a, tick a, promise a, b, tick b, promise b, c, tick c, promise c
+      + order: a, b, c, tick a, tick b, tick c, promise a, promise b, promise c
+      - throws: a, caught a, b, caught b, c
+      + throws: a, caught a, HANG
+      - entered: a , b , c 
+      + entered: a , HANG
+      - domain: a false, caught a, b false, caught b, c false
+      + domain: a false, caught a, HANG
+      - unreferenced: 
+      + unreferenced: written abc
+      - unreferencedHeardLate: 
+      + unreferencedHeardLate: written abc
+      - closed: written abc
+      + closed: written a
+      - closedHeardLate: written abc
+      + closedHeardLate: written a

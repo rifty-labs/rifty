@@ -175,7 +175,13 @@ export {
   SyncRpcFsSync,
   installRemoteSyncFs,
 } from '../ipc/sync-rpc-fs.ts';
-export { type ReadFileHeadSource, readFileHeadReplyOf } from '../ipc/fs-rpc-protocol.ts';
+export {
+  type FsOpenForWrite,
+  type ReadFileHeadSource,
+  type WriteOpener,
+  openForWrite,
+  readFileHeadReplyOf,
+} from '../ipc/fs-rpc-protocol.ts';
 export {
   awaitDrain,
   drainProgramEntry,

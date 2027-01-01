@@ -1,0 +1,12 @@
+  ✗ cost.case.ts
+    diff (- node / + rifty):
+      - drain 30000: 11 ms
+      + drain 30000: 5 ms
+      - drain 100000: 25 ms
+      + drain 100000: 10 ms
+      - once 500: 4 ms
+      + once 500: 1 ms
+      - pull 3000: longest 0
+      + pull 3000: longest 4
+      - 0 hold 20000: ended
+      + 0 hold 20000: timer fired
