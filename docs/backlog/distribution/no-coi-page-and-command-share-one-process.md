@@ -19,7 +19,8 @@ Chromium, main 93c2a836ff, Node v24.16.0, 2027-01-01. A cell is a name in a prog
 the moment of its end and what "open" means: `reference/no-coi-page-and-command-matrix.probe.ts` (matrix, 3 of 3 a cell) and
 `reference/no-coi-page-and-command-stop-moment.probe.ts` (stop moment, 15 runs a cell). The cases with a row in
 `tests/no-coi/no-coi-shared-with-page.spec.ts` are the table of compat process.md "No-COI project command: the page beside it, jobs
-after its end"; the cells below are probes, no rows.
+after its end"; the cells below are probes, no rows. Both repeated on 818102d13a: the same outcomes but for
+`before/setImmediate-chain/stop` (below); the counts of `stop-0` to `stop-20` moved by two runs at most.
 
 **The page's server is asked once the command runs** (matrix).
 
@@ -33,6 +34,7 @@ after its end"; the cells below are probes, no rows.
 | `beside/never-ends/own` | held 6 s, then a Stop: exit 130, Worker replaced, answer cut, server 503 |
 
 **The answer is open before the command** (matrix). Exit 0 of `own`, 130 of `stop`, 3 of `exit`, 1 of `throw` and `tick` in each.
+"Whole", "open": the Worker stays, the server answers.
 
 | Cells | `own`: the answer, the command's time | `stop`, `exit`, `throw`, `tick`, each |
 |---|---|---|
@@ -45,18 +47,18 @@ after its end"; the cells below are probes, no rows.
 | `before/child` | whole, 3331–3643 ms | Worker replaced, cut, 503 |
 | `before/WebAssembly.compile-chain` | whole, 3012–3015 ms | Worker replaced, cut, 503 |
 | `before/setTimeout-chain` | whole, 3062–3132 ms | open |
-| `before/setImmediate-chain` | whole, 3015–3017 ms | open |
+| `before/setImmediate-chain` | whole, 3015–3017 ms | open; `stop` on 818102d13a: open 2, Worker replaced, cut, 503 1 |
 | `before/net-socket` | open, 304–367 ms | open |
 | `before/web-stream` | whole, 293–377 ms | whole |
 | `before/unref-setTimeout` | whole, 301–327 ms | whole |
 | `before/next-request` | whole, 300–334 ms | whole |
 
-**By the moment of the end** (stop moment). "Replaced": the Worker, with the answer cut. `stop-N`: N ms after the page heard the command's first output.
+**By the moment of the end** (stop moment). "Replaced": the Worker, with the answer cut; "whole", "open" as above. `stop-N`: N ms after the page heard the command's first output.
 
 | Cells | `stop-0` | `stop-1` | `stop-5` | `stop-20` | `stop-200` | `exit` | `throw` | `tick` | `own` |
 |---|---|---|---|---|---|---|---|---|---|
 | `setTimeout-chain` | open 1, replaced 14 | open 3, replaced 12 | open 3, replaced 12 | open 6, replaced 9 | open 15 | open 15 | open 15 | open 15 | — |
-| `setImmediate-chain` | replaced 15 | open 10, replaced 5 | open 13, replaced 2 | open 15 | open 15 | open 15 | open 15 | open 15 | — |
+| `setImmediate-chain` | replaced 15 | open 10, replaced 5 | open 13, replaced 2 | open 15 | open 15; 150 runs more on each of the two heads: open 288, replaced 12 | open 15 | open 15 | open 15 | — |
 | `net-socket` | open 15 | open 15 | open 15 | open 15 | open 15 | open 15 | open 15 | open 15 | open 15 |
 | `unref-setInterval` | whole 15 | whole 15 | whole 15 | whole 15 | whole 15 | whole 15 | whole 15 | whole 15 | whole 15 |
 

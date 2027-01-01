@@ -165,10 +165,11 @@ never drain-reaped (kept alive by its own ports). Backing tests:
 - A client reading an answer of a server the page made with `sandbox.runtime.eval` can keep `node main.cjs` from ending, lose
   that server at the command's end, or wait for the rest of the answer with no error.
 - A `SIGINT` listener of the page changes the exit status of a stopped `node main.cjs`.
-- A test or promise job of a `node main.cjs` that has ended can overwrite a project file, with no message.
+- A test or promise job of a `node main.cjs` that has ended can overwrite a project file.
 
 Measured: Chromium, no-COI SDK, memory storage, main 93c2a836ff, 2027-01-01, `tests/no-coi/no-coi-shared-with-page.spec.ts`;
-Node v24.16.0, the page's server as a process of its own, for `SIGINT` the command alone. `s` is the response of the page's server, its head sent; `asked` is set
+Node v24.16.0, the page's server as a process of its own, for `SIGINT` the command alone; its 130
+is an end by `SIGINT`, `$?` in bash. `s` is the response of the page's server, its head sent; `asked` is set
 by a later request of the client. "Open": still open after `asked` was set and the server gave 100 more answers. More cases,
 without a row in the spec: `backlog/distribution/no-coi-page-and-command-share-one-process`,
 `backlog/runtime-js/node-eval-work-queued-at-exit-runs`.
@@ -178,8 +179,8 @@ without a row in the spec: `backlog/distribution/no-coi-page-and-command-share-o
 | `s`, requested while the command runs, ended when `asked` | its last timer fires once `s` is open | runs on for 100 more answers of the server; once `asked`, exit 0 | 3 of 3 | exit 0 before `asked` |
 | the same | once `s` is open: Stop; `process.exit(3)`; a throw in a timer | 130; 3; 1. Worker replaced, `s` cut, the next request 503 | 3 of 3 each | 130; 3; 1. `s` whole, the server answers |
 | `s`, requested before the command: `const go = () => (asked ? s.end() : setTimeout(go, 50)); go()` | 200 ms after its first output: Stop; `process.exit(3)`; a throw in a timer | 130; 3; 1. `s` open, the server answers | 15 of 15 each | 130; 3; 1. `s` whole |
-| the same with `setImmediate(go)` | the same | the same | 15 of 15 each | the same |
-| `s`, requested before the command: `socket.on('data', () => s.end())` on a `net` socket, its peer writes when `asked` | the same; also its own end 200 ms after its first output | the same; exit 0, `s` open | 15 of 15 each | the same; exit 0, `s` whole |
+| `s`, requested before the command: the same with `setImmediate(go)` | 200 ms after its first output: `process.exit(3)`; a throw in a timer | 3; 1. `s` open, the server answers | 15 of 15 each | 3; 1. `s` whole |
+| `s`, requested before the command: `socket.on('data', () => s.end())` on a `net` socket, its peer writes when `asked` | 200 ms after its first output: Stop; `process.exit(3)`; a throw in a timer; its own end | 130; 3; 1; 0. `s` open, the server answers | 15 of 15 each | 130; 3; 1; 0. `s` whole |
 | `s`, requested before the command: an `unref`'d 50 ms interval ends it when `asked` | 200 ms after its first output: Stop; `process.exit(3)`; a throw in a timer | as Node | 15 of 15 each | 130; 3; 1. `s` whole |
 | `process.on('SIGINT', () => { process.exitCode = 9; })` | Stop; an interval of 20 ms that clears itself once `process.exitCode` is 9 | 9 | 3 of 3 | 130 |
 | the same | Stop; an interval of 1 s | `null`, Worker replaced | 3 of 3 | 130 |

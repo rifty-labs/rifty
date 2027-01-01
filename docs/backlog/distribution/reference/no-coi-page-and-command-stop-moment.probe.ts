@@ -1,10 +1,11 @@
 // An answer of the embedder's page (`sandbox.runtime.eval`) that is open before a no-COI project command and ends when it is
 // asked to: what is left of it by the moment and the kind of the command's end. RUNS runs a cell (default 15), LANES browser
 // contexts at once (default 5). Then the same answers in Node, the server and the command as two processes, once each.
-// For `../no-coi-page-and-command-share-one-process.md`. From the repository root, about 6 minutes:
+// For `../no-coi-page-and-command-share-one-process.md`. From the repository root, after `pnpm install` and
+// `pnpm exec playwright install chromium`, about 6 minutes:
 //   cp docs/backlog/distribution/reference/no-coi-page-and-command-stop-moment.probe.ts tests/no-coi/stop-moment.spec.ts
 //   pnpm test:no-coi stop-moment; rm tests/no-coi/stop-moment.spec.ts
-// Prints a line a cell, `<cell> | <n>/<runs> <outcome>`, `node/` ones from Node.
+// Prints a line for each outcome of a cell, `<cell> | <n>/<runs> <outcome>`; `node/` cells are of Node.
 // Run so from a clean clone on 2027-01-01, main 93c2a836ff, Chromium, Node v24.16.0, 15 runs a cell: the tables of the entries.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

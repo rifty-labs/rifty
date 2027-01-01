@@ -1,10 +1,11 @@
 // What a no-COI project command and the embedder's page (`sandbox.runtime.eval`) do to each other, and what a program's
 // jobs write after its end: every cell by its name, RUNS times (default 3), LANES browser contexts at once (default 5).
 // For `../no-coi-page-and-command-share-one-process.md` and `../../runtime-js/node-eval-work-queued-at-exit-runs.md`.
-// From the repository root, about 5 minutes (`CELLS=<regexp>` picks cells):
+// From the repository root, after `pnpm install` and `pnpm exec playwright install chromium`, about 5 minutes (`CELLS=<regexp>` picks cells):
 //   cp docs/backlog/distribution/reference/no-coi-page-and-command-matrix.probe.ts tests/no-coi/page-matrix.spec.ts
 //   pnpm test:no-coi page-matrix; rm tests/no-coi/page-matrix.spec.ts
-// Prints a line a cell, `<cell> | <n>/<runs> <outcome> | <ms from the command's start to its end>`, `node/` ones from Node.
+// Prints a line for each outcome of a cell, `<cell> | <n>/<runs> <outcome> | <ms from the command's start to its end>`;
+// `node/` cells are of Node, without the ms.
 // Run so from a clean clone on 2027-01-01, main 93c2a836ff, Chromium, Node v24.16.0, 3 runs a cell: the tables of the entries.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

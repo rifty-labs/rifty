@@ -243,9 +243,10 @@ for (const [by, goesOn] of Object.entries(GOES_ON_BY)) {
     ...(by === "a socket's data"
       ? ([['its own end', "console.log('up'); setTimeout(() => {}, 200);", 0]] as const)
       : []),
-    ...forced(after200ms),
+    // No Stop beside the immediates: it replaced the Worker in 12 runs of 300 (the backlog entry).
+    ...forced(after200ms).filter(([how]) => how !== 'a Stop' || by !== 'a chain of immediates'),
   ];
-  test(`${whole ? '' : 'declared, '}no-COI: an answer open before a command goes on by ${by}: ${by === "a socket's data" ? 'its own end, a' : 'a'} Stop, exit() or a throw ${whole ? 'leaves it whole' : 'cuts it in silence'}`, async ({
+  test(`${whole ? '' : 'declared, '}no-COI: an answer open before a command goes on by ${by}: ${ends.map(([how]) => how).join(', ')}: ${whole ? 'it is whole' : 'it is cut in silence'}`, async ({
     page,
   }) => {
     await page.goto('/no-coi-harness.html');

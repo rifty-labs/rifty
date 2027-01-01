@@ -111,7 +111,7 @@ listener (a `MessagePort`'s too) Node runs the tick before `'exit'`, the job nev
 2026-12-27 (ADR-0691 review): a no-COI `startBin` server. After `process.exit()` in a request a `finally` and a promise job
 of an `'exit'` listener still write files, which are saved; their output is dropped. Node 24.16.0 writes neither.
 
-2027-01-01: a `node main.cjs` that has ended can overwrite a project file, with no message. Chromium, no-COI SDK, main 93c2a836ff,
+2027-01-01: a `node main.cjs` that has ended can overwrite a project file. Chromium, no-COI SDK, main 93c2a836ff,
 Node v24.16.0, 3 of 3 each: exit status, `data.json` after it (`original` before). The programs, by name:
 `docs/backlog/distribution/reference/no-coi-page-and-command-matrix.probe.ts`. "Row": also in
 `tests/no-coi/no-coi-shared-with-page.spec.ts`.
