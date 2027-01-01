@@ -260,38 +260,42 @@ describe('faults', () => {
     },
   );
 
-  it('declared ceiling: a 40 MiB module at a 20 MiB heap ends the process', LONG, async () => {
-    // V8's fatal OOM in the decode thread ends every thread. This module rejects at 44 MiB (Node
-    // 24.16.0: ADR-0572 Corrections 2027-01-01); 20 is 2.2x under it. Red = this module no longer does
-    // it, not that no decode can: measure again before lifting compat isolate-host.md's row, the
-    // README's clause, backlog `distribution/isolate-host-template-decode-oom-ends-process`.
-    let text = '';
-    for (let k = 0; text.length < 40 * 2 ** 20; k++)
-      text += `exports.f${k} = function (a) { return a + ${k} + 'x${k}'; };\n`;
-    const file = join(work, 'big-module.tgz');
-    writeFileSync(file, smallArtifact({ 'big/index.js': text }, 'big'));
-    const script = join(work, 'big-module.mjs');
-    // The small template first: this process and a decode thread live at this heap.
-    writeFileSync(
-      script,
-      `const { registerTemplate } = await import(${JSON.stringify(DIST)});
+  it(
+    'declared ceiling: 40 MiB of small functions at a 20 MiB heap end the process',
+    LONG,
+    async () => {
+      // V8's fatal OOM in the decode thread ends every thread. This module rejects at 44 MiB (Node
+      // 24.16.0: ADR-0572 Corrections 2027-01-01); 20 is 2.2x under it. Red = this module no longer does
+      // it, not that no decode can: measure again before lifting compat isolate-host.md's row, the
+      // README's clause, backlog `distribution/isolate-host-template-decode-oom-ends-process`.
+      let text = '';
+      for (let k = 0; text.length < 40 * 2 ** 20; k++)
+        text += `exports.f${k} = function (a) { return a + ${k} + 'x${k}'; };\n`;
+      const file = join(work, 'big-module.tgz');
+      writeFileSync(file, smallArtifact({ 'big/index.js': text }, 'big'));
+      const script = join(work, 'big-module.mjs');
+      // The small template first: this process and a decode thread live at this heap.
+      writeFileSync(
+        script,
+        `const { registerTemplate } = await import(${JSON.stringify(DIST)});
 const { readFileSync } = await import('node:fs');
 const outcome = (bytes) => registerTemplate(bytes).then(({ id }) => ({ id }), (e) => ({ code: e.code }));
 console.log(JSON.stringify(await outcome(new Uint8Array(${JSON.stringify([...ONE])}))));
 console.log(JSON.stringify(await outcome(readFileSync(${JSON.stringify(file)}))));`,
-    );
-    const r = await nodeRun(['--max-old-space-size=20', script], {
-      env: { PATH: process.env.PATH ?? '' },
-      stdin: 'ignore',
-      timeout: 120_000,
-    });
-    expect({ status: r.status, signal: r.signal, stdout: r.stdout }).toEqual({
-      status: null,
-      signal: 'SIGABRT',
-      stdout: '{"id":"one"}\n',
-    });
-    expect(r.stderr).toContain('FATAL ERROR: Reached heap limit');
-  });
+      );
+      const r = await nodeRun(['--max-old-space-size=20', script], {
+        env: { PATH: process.env.PATH ?? '' },
+        stdin: 'ignore',
+        timeout: 120_000,
+      });
+      expect({ status: r.status, signal: r.signal, stdout: r.stdout }).toEqual({
+        status: null,
+        signal: 'SIGABRT',
+        stdout: '{"id":"one"}\n',
+      });
+      expect(r.stderr).toContain('FATAL ERROR: Reached heap limit');
+    },
+  );
 
   it('the decode thread failing before it decodes: both calls reject with its error, the stack bare', async () => {
     // A `NODE_OPTIONS` preload runs in the decode thread too: there `process.chdir` throws.
