@@ -1,0 +1,1 @@
+- Test: `esbuild-in-place.test.ts` cuts each process it starts (upstream's `--service` child, on either route, and `tar`) at 42 s, from a watchdog thread, and names it in the row that started it. A silent child blocked the thread, so no vitest timeout fired and the shard hung to the job limit (#2269).

@@ -16,7 +16,7 @@ export interface Decoded {
 
 /**
  * The key the decode thread's answer is posted under (`{ [ANSWER]: answer }`): whatever else its
- * parent gets from the thread (a preload's message, `--watch`'s `watch:import`) is not it.
+ * parent gets from the thread (`--watch`'s `watch:import`) is not it.
  */
 export const ANSWER = 'isolate-host:template-decode';
 /** The decode thread's answer: the decode, or its refusal as thrown there. */
