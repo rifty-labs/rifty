@@ -55,6 +55,8 @@ async function withoutHost(
     isHeard?: boolean;
     ignoreScripts?: boolean;
     frozenLockfile?: boolean;
+    foreignTree?: boolean;
+    replacesTree?: boolean;
   } = {},
 ) {
   const memory = createMemoryFs();
@@ -377,7 +379,10 @@ describe.each([
       const ours = await withoutHost(packageJson, { others });
       expect(ours.outcome).toBe('resolves');
       expect(ours.files).toHaveProperty(['node_modules/plain/package.json']);
-      expect(ours.links).not.toHaveProperty(['node_modules/d']);
+      expect(Object.keys(ours.links)).toEqual(
+        ['a', 'w'].filter((name) => `${name}/package.json` in more).map((n) => `node_modules/${n}`),
+      );
+      expect(ours.files).not.toHaveProperty(['node_modules/needs-d/package.json']);
       expect(ours.files).not.toHaveProperty(['ran']);
       expect(ours.warnings).toEqual([
         leftOut('d', 'postinstall', 'd').replace('optional d', subject),
@@ -447,4 +452,55 @@ it('an optional directory that is there already: refused as before, and it stays
   expect(ours.warnings).toEqual([]);
   expect(ours.links).toEqual(there.links);
   expect(ours.files).toEqual({ ...there.files, 'package.json': added });
+});
+
+const needsD = { name: 'a', version: '1.0.0', dependencies: { c: 'file:../c', d: 'file:../d' } };
+it.each<[string, object, Record<string, string>, Record<string, string>]>([
+  [
+    'itself, by a link with an absolute path',
+    { optionalDependencies: { d: 'file:d' } },
+    {},
+    { 'node_modules/d': '/project/d' },
+  ],
+  [
+    'another directory, by a link of the user',
+    { workspaces: ['w'], dependencies: { d: 'file:c' } },
+    directoryOf('w', { optionalDependencies: { d: 'file:../d' } }),
+    { 'w/node_modules/d': '../../c' },
+  ],
+  [
+    'what goes with it',
+    { optionalDependencies: { a: 'file:a' } },
+    { 'a/package.json': JSON.stringify(needsD) },
+    { 'node_modules/a': '../a', 'node_modules/c': '../c' },
+  ],
+])('in the place of an optional directory there is %s: refused, all stays', async (...row) => {
+  const [, fields, more, links] = row;
+  const others = { ...more, ...directory(), ...directoryOf('c', {}) };
+  const ours = await withoutHost(manifest(fields), { others, links });
+  expect(ours.outcome).toBe(refusal('d', 'postinstall'));
+  expect(ours.warnings).toEqual([]);
+  expect(ours.links).toEqual(links);
+});
+
+it("another project's tree that is replaced says nothing of the directory", async () => {
+  const packageJson = manifest({ optionalDependencies: { d: 'file:d' } });
+  const ours = await withoutHost(packageJson, {
+    ...{ others: directory(), links: { 'node_modules/d': '../d' } },
+    ...{ foreignTree: true, replacesTree: true },
+  });
+  expect(ours.outcome).toBe('resolves');
+  expect(ours.warnings).toEqual([leftOut('d', 'postinstall', 'd')]);
+});
+
+it('two optional directories, each with a script, one needs the other: both are told to go', async () => {
+  const packageJson = manifest({ optionalDependencies: { a: 'file:a' } });
+  const own = { ...ran('postinstall'), dependencies: { d: 'file:../d' } };
+  const others = { ...directoryOf('a', own), ...directory() };
+  const ours = await withoutHost(packageJson, { others });
+  expect(ours.links).toEqual({});
+  expect([...ours.warnings].sort()).toEqual([
+    leftOut('a', 'postinstall', 'a'),
+    leftOut('a', 'postinstall', 'd'),
+  ]);
 });
