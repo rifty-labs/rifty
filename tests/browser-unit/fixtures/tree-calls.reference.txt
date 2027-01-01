@@ -1,0 +1,171 @@
+# Node v24.16.0, cp (GNU coreutils) 9.4
+writeFileSync · tree: EISDIR open | record same
+appendFileSync · tree: EISDIR open | record same
+truncateSync · tree: EISDIR open | record same
+open r+ write · tree: EISDIR open | record same
+open wx · tree: EEXIST open | record same
+mkdirSync · tree: EEXIST mkdir | record same
+mkdirSync recursive · tree: ok | record same
+rmdirSync · tree: ENOTEMPTY rmdir | record same
+rmSync · tree: ERR_FS_EISDIR rm | record same
+rmSync recursive · tree: ok | record no durability -> absent
+unlinkSync · tree: EISDIR unlink | record same
+rename T away · tree: ok | record no durability -> absent
+rename empty dir onto T · tree: ENOTEMPTY rename | record same
+rename dir with a file onto T · tree: ENOTEMPTY rename | record same
+rename dir with record copy onto T · tree: ENOTEMPTY rename | record same
+rename file onto T · tree: EISDIR rename | record same
+rename T onto itself · tree: ok | record same
+copyFileSync T away · tree: EISDIR copyfile | record same
+copyFileSync file onto T · tree: EISDIR copyfile | record same
+copyFileSync EXCL file onto T · tree: EEXIST copyfile | record same
+cpSync T away · tree: ok | record same
+cpSync ordinary dir onto T · tree: ok | record same
+cpSync dir with record copy onto T · tree: ok | record same
+cpSync file onto T · tree: ERR_FS_CP_NON_DIR_TO_DIR | record same
+symlinkSync at T · tree: EEXIST symlink | record same
+linkSync T away · tree: EPERM link | record same
+linkSync file at T · tree: EEXIST link | record same
+utimesSync · tree: ok | record same
+chmodSync · tree: ok | record same
+emptied: rename empty dir onto T · tree: ok | record no durability -> absent
+emptied: rmdirSync · tree: ok | record no durability -> absent
+sh mkdir · tree: exit 1 | record same
+sh mkdir -p · tree: exit 0 | record same
+sh rmdir · tree: exit 1 | record same
+sh rm · tree: exit 1 | record same
+sh rm -r · tree: exit 0 | record no durability -> absent
+sh mv T away · tree: exit 0 | record no durability -> absent
+sh mv empty dir onto T · tree: exit 1 | record same
+sh cp file onto T · tree: exit 0 | record same
+sh cp -r dir onto T · tree: exit 0 | record same
+sh touch · tree: exit 0 | record same
+sh ln -s at T · tree: exit 0 | record same
+sh redirect > · tree: exit 1 | record same
+sh chmod · tree: exit 0 | record same
+writeFileSync · record: ok | record no durability #38a6b0c5 -> unparsable:1
+appendFileSync · record: ok | record no durability #38a6b0c5 -> unparsable:15
+truncateSync · record: ok | record no durability #38a6b0c5 -> unparsable:0
+open r+ write · record: ok | record no durability #38a6b0c5 -> unparsable:14
+open wx · record: EEXIST open | record same
+mkdirSync · record: EEXIST mkdir | record same
+mkdirSync recursive · record: EEXIST mkdir | record same
+rmdirSync · record: ENOTDIR rmdir | record same
+rmSync · record: ok | record no durability -> absent
+rmSync recursive · record: ok | record no durability -> absent
+unlinkSync · record: ok | record no durability -> absent
+rename T away · record: ok | record no durability -> absent
+rename empty dir onto T · record: ENOTDIR rename | record same
+rename dir with a file onto T · record: ENOTDIR rename | record same
+rename dir with record copy onto T · record: ENOTDIR rename | record same
+rename file onto T · record: ok | record no durability #38a6b0c5 -> unparsable:1
+rename T onto itself · record: ok | record same
+copyFileSync T away · record: ok | record same
+copyFileSync file onto T · record: ok | record no durability #38a6b0c5 -> unparsable:1
+copyFileSync EXCL file onto T · record: EEXIST copyfile | record same
+cpSync T away · record: ok | record same
+cpSync ordinary dir onto T · record: ERR_FS_CP_DIR_TO_NON_DIR | record same
+cpSync dir with record copy onto T · record: ERR_FS_CP_DIR_TO_NON_DIR | record same
+cpSync file onto T · record: ok | record no durability #38a6b0c5 -> unparsable:1
+symlinkSync at T · record: EEXIST symlink | record same
+linkSync T away · record: ok | record same
+linkSync file at T · record: EEXIST link | record same
+utimesSync · record: ok | record same
+chmodSync · record: ok | record same
+emptied: rename empty dir onto T · record: ENOTDIR scandir | record same
+emptied: rmdirSync · record: ENOTDIR scandir | record same
+sh mkdir · record: exit 1 | record same
+sh mkdir -p · record: exit 1 | record same
+sh rmdir · record: exit 1 | record same
+sh rm · record: exit 0 | record no durability -> absent
+sh rm -r · record: exit 0 | record no durability -> absent
+sh mv T away · record: exit 0 | record no durability -> absent
+sh mv empty dir onto T · record: exit 1 | record same
+sh cp file onto T · record: exit 0 | record no durability #38a6b0c5 -> unparsable:2
+sh cp -r dir onto T · record: exit 1 | record same
+sh touch · record: exit 0 | record same
+sh ln -s at T · record: exit 1 | record same
+sh redirect > · record: exit 0 | record no durability #38a6b0c5 -> unparsable:0
+sh chmod · record: exit 0 | record same
+writeFileSync · inside: EISDIR open | record same
+appendFileSync · inside: EISDIR open | record same
+truncateSync · inside: EISDIR open | record same
+open r+ write · inside: EISDIR open | record same
+open wx · inside: EEXIST open | record same
+mkdirSync · inside: EEXIST mkdir | record same
+mkdirSync recursive · inside: ok | record same
+rmdirSync · inside: ENOTEMPTY rmdir | record same
+rmSync · inside: ERR_FS_EISDIR rm | record same
+rmSync recursive · inside: ok | record same
+unlinkSync · inside: EISDIR unlink | record same
+rename T away · inside: ok | record same
+rename empty dir onto T · inside: ENOTEMPTY rename | record same
+rename dir with a file onto T · inside: ENOTEMPTY rename | record same
+rename dir with record copy onto T · inside: ENOTEMPTY rename | record same
+rename file onto T · inside: EISDIR rename | record same
+rename T onto itself · inside: ok | record same
+copyFileSync T away · inside: EISDIR copyfile | record same
+copyFileSync file onto T · inside: EISDIR copyfile | record same
+copyFileSync EXCL file onto T · inside: EEXIST copyfile | record same
+cpSync T away · inside: ok | record same
+cpSync ordinary dir onto T · inside: ok | record same
+cpSync dir with record copy onto T · inside: ok | record same
+cpSync file onto T · inside: ERR_FS_CP_NON_DIR_TO_DIR | record same
+symlinkSync at T · inside: EEXIST symlink | record same
+linkSync T away · inside: EPERM link | record same
+linkSync file at T · inside: EEXIST link | record same
+utimesSync · inside: ok | record same
+chmodSync · inside: ok | record same
+emptied: rename empty dir onto T · inside: ok | record same
+emptied: rmdirSync · inside: ok | record same
+sh mkdir · inside: exit 1 | record same
+sh mkdir -p · inside: exit 0 | record same
+sh rmdir · inside: exit 1 | record same
+sh rm · inside: exit 1 | record same
+sh rm -r · inside: exit 0 | record same
+sh mv T away · inside: exit 0 | record same
+sh mv empty dir onto T · inside: exit 1 | record same
+sh cp file onto T · inside: exit 0 | record same
+sh cp -r dir onto T · inside: exit 0 | record same
+sh touch · inside: exit 0 | record same
+sh ln -s at T · inside: exit 0 | record same
+sh redirect > · inside: exit 1 | record same
+sh chmod · inside: exit 0 | record same
+writeFileSync · ancestor: EISDIR open | record same
+appendFileSync · ancestor: EISDIR open | record same
+truncateSync · ancestor: EISDIR open | record same
+open r+ write · ancestor: EISDIR open | record same
+open wx · ancestor: EEXIST open | record same
+mkdirSync · ancestor: EEXIST mkdir | record same
+mkdirSync recursive · ancestor: ok | record same
+rmdirSync · ancestor: ENOTEMPTY rmdir | record same
+rmSync · ancestor: ERR_FS_EISDIR rm | record same
+unlinkSync · ancestor: EISDIR unlink | record same
+rename empty dir onto T · ancestor: ENOTEMPTY rename | record same
+rename dir with a file onto T · ancestor: ENOTEMPTY rename | record same
+rename dir with record copy onto T · ancestor: ENOTEMPTY rename | record same
+rename file onto T · ancestor: ENOTEMPTY rename | record same
+rename T onto itself · ancestor: ok | record same
+copyFileSync T away · ancestor: EISDIR copyfile | record same
+copyFileSync file onto T · ancestor: EISDIR copyfile | record same
+copyFileSync EXCL file onto T · ancestor: EEXIST copyfile | record same
+cpSync T away · ancestor: ERR_FS_CP_EINVAL | record same
+cpSync ordinary dir onto T · ancestor: ok | record same
+cpSync dir with record copy onto T · ancestor: ok | record same
+cpSync file onto T · ancestor: ERR_FS_CP_NON_DIR_TO_DIR | record same
+symlinkSync at T · ancestor: EEXIST symlink | record same
+linkSync T away · ancestor: EPERM link | record same
+linkSync file at T · ancestor: EEXIST link | record same
+utimesSync · ancestor: ok | record same
+chmodSync · ancestor: ok | record same
+sh mkdir · ancestor: exit 1 | record same
+sh mkdir -p · ancestor: exit 0 | record same
+sh rmdir · ancestor: exit 1 | record same
+sh rm · ancestor: exit 1 | record same
+sh mv empty dir onto T · ancestor: exit 1 | record same
+sh cp file onto T · ancestor: exit 0 | record same
+sh cp -r dir onto T · ancestor: exit 0 | record same
+sh touch · ancestor: exit 0 | record same
+sh ln -s at T · ancestor: exit 0 | record same
+sh redirect > · ancestor: exit 1 | record same
+sh chmod · ancestor: exit 0 | record same

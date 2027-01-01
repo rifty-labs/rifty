@@ -963,6 +963,32 @@ describe('physical install stamp discovery', () => {
     },
   );
 
+  // Beside the row above: a corrupt claim a refused write leaves is trusted by nothing, and the first
+  // call that can replace the tree revokes it.
+  it('a corrupt claim left by a refused write at node_modules vouches for nothing', async () => {
+    const { vfs, fsSync } = createMemoryFs();
+    fsSync.loadFixture({
+      [installStampPath(ROOT)]: '{',
+      [`${ROOT}/package.json`]: PACKAGE_JSON,
+    });
+    const stamps = createInstallStampAuthority({ vfs, fsSync });
+    await expect(stamps.check(PROJECT)).resolves.not.toMatchObject({ status: 'trusted' });
+    expect(
+      discoverPackageMutationTransitions(
+        fsSync,
+        [PROJECT],
+        [{ kind: 'rm', path: `${ROOT}/node_modules` }],
+      ),
+    ).toEqual([{ mode: 'revoke', root: ROOT }]);
+    expect(
+      discoverPackageMutationTransitions(
+        fsSync,
+        [PROJECT],
+        [{ kind: 'rename', sourcePath: `${ROOT}/node_modules`, targetPath: '/moved' }],
+      ),
+    ).toEqual([{ mode: 'revoke', root: ROOT }]);
+  });
+
   it('does not follow an unrelated stamp path into an unbacked guest directory', () => {
     const { fsSync } = createMemoryFs();
     fsSync.mkdirSync(ROOT, {});
@@ -1217,6 +1243,46 @@ describe('package mutation routing over links (ADR-0596)', () => {
       }),
     ).rejects.toMatchObject({ code: 'EISDIR' });
     expect(owner.existsSync(installStampPath(ROOT))).toBe(false);
+  });
+
+  // Beside the row above: a write through a link to what the write does replace answers as before.
+  it('a write through a link to the record itself stays EPERM and keeps the record', async () => {
+    const { owner, stamps, mutations } = await harness();
+    const path = `${ROOT}/record-link`;
+    owner.symlinkSync('node_modules/.rifty-install-stamp.json', path);
+    const before = owner.readFileBytesSync(installStampPath(ROOT));
+    await expect(
+      mutations.guardedMutation([{ kind: 'write', path }], async () =>
+        linkView(owner).writeFileSync(path, enc.encode('x')),
+      ),
+    ).rejects.toMatchObject({ code: 'EPERM' });
+    expect(owner.readFileBytesSync(installStampPath(ROOT))).toEqual(before);
+    await expect(stamps.check(PROJECT)).resolves.toMatchObject({ status: 'trusted' });
+  });
+
+  it('a write through a link to a file in the tree writes it and keeps the claim (ADR-0307)', async () => {
+    const { owner, stamps, mutations } = await harness();
+    const path = `${ROOT}/index-link`;
+    owner.symlinkSync('node_modules/pkg/index.js', path);
+    await mutations.guardedMutation([{ kind: 'write', path }], async () =>
+      linkView(owner).writeFileSync(path, enc.encode('edited')),
+    );
+    expect(dec.decode(owner.readFileBytesSync(`${ROOT}/node_modules/pkg/index.js`))).toBe('edited');
+    await expect(stamps.check(PROJECT)).resolves.toMatchObject({ status: 'trusted' });
+  });
+
+  it('a write through a link to an absent node_modules of a known project revokes its root', () => {
+    const { fsSync } = createMemoryFs();
+    fsSync.mkdirSync(ROOT, {});
+    fsSync.writeFileSync(`${ROOT}/package.json`, enc.encode(PACKAGE_JSON));
+    fsSync.symlinkSync('node_modules', `${ROOT}/deps`);
+    expect(
+      discoverPackageMutationTransitions(
+        fsSync,
+        [PROJECT],
+        [{ kind: 'write', path: `${ROOT}/deps` }],
+      ),
+    ).toEqual([{ mode: 'revoke', root: ROOT }]);
   });
 
   it('scans a pnpm link path where its bytes live and never walks a link', () => {

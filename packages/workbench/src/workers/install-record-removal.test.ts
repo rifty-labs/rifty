@@ -1,3 +1,7 @@
+import * as nodeFs from 'node:fs';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Shell } from '@riftydev/shell';
 /**
  * A program removes `node_modules/.rifty-install-stamp.json` (ADR-0261 correction 2026-12-28): the
@@ -590,4 +594,248 @@ describe('no-COI: a program removes the install record', () => {
     await expect(trusted(stamps, `${ROOT}/sub`)).resolves.toBe('absent');
     await expect(trusted(stamps)).resolves.toBe('trusted');
   });
+});
+
+/**
+ * A call the fs refuses at the tree, or one that leaves it as it is, keeps the record (E80): as on
+ * Node, where nothing of the tree changes. Live oracle: Node's `fs` over the same tree without the
+ * record (Node's tree has none). Only a call that can remove or replace the directory revokes.
+ */
+const S = '/scratch';
+interface TreeCall {
+  readonly name: string;
+  /** Sources the call takes, made first (outside the tree). */
+  readonly prep?: (fs: PlainFs, at: (p: string) => string) => void;
+  readonly intents: (target: string, at: (p: string) => string) => VfsMutationIntent[];
+  readonly run: (fs: PlainFs, target: string, at: (p: string) => string) => void;
+}
+/** The calls both `FsSync` and Node's `fs` take here. */
+interface PlainFs {
+  mkdirSync(path: string, options: { recursive?: boolean }): void;
+  writeFileSync(path: string, data: Uint8Array): void;
+  renameSync(from: string, to: string): void;
+  copyFileSync(from: string, to: string): void;
+  symlinkSync(target: string, path: string): void;
+  utimes(path: string, atime: number, mtime: number): void;
+  rmSync(path: string, options: { recursive?: boolean }): void;
+  readdirSync(path: string): { name: string }[];
+}
+const TREE_CALLS: readonly TreeCall[] = [
+  {
+    name: 'writeFileSync',
+    intents: (t) => [{ kind: 'write', path: t }],
+    run: (fs, t) => fs.writeFileSync(t, enc.encode('x')),
+  },
+  {
+    name: 'mkdirSync',
+    intents: (t) => [{ kind: 'mkdir', path: t }],
+    run: (fs, t) => fs.mkdirSync(t, {}),
+  },
+  {
+    name: 'mkdirSync recursive',
+    intents: (t) => [{ kind: 'mkdir', path: t }],
+    run: (fs, t) => fs.mkdirSync(t, { recursive: true }),
+  },
+  {
+    name: 'utimes',
+    intents: (t) => [{ kind: 'utimes', path: t }],
+    run: (fs, t) => fs.utimes(t, 1e12, 1e12),
+  },
+  {
+    name: 'symlinkSync at it',
+    intents: (t) => [{ kind: 'symlink', path: t }],
+    run: (fs, t) => fs.symlinkSync('nowhere', t),
+  },
+  {
+    name: 'copyFileSync of a file onto it',
+    prep: (fs, at) => fs.writeFileSync(at('i.txt'), enc.encode('i')),
+    intents: (t, at) => [{ kind: 'copy', sourcePath: at('i.txt'), targetPath: t }],
+    run: (fs, t, at) => fs.copyFileSync(at('i.txt'), t),
+  },
+  {
+    name: 'renameSync of an empty directory onto it',
+    prep: (fs, at) => fs.mkdirSync(at('e'), {}),
+    intents: (t, at) => [{ kind: 'rename', sourcePath: at('e'), targetPath: t }],
+    run: (fs, t, at) => fs.renameSync(at('e'), t),
+  },
+  {
+    name: 'renameSync of a directory with a file onto it',
+    prep: (fs, at) => {
+      fs.mkdirSync(at('f'), {});
+      fs.writeFileSync(at('f/a.txt'), enc.encode('a'));
+    },
+    intents: (t, at) => [{ kind: 'rename', sourcePath: at('f'), targetPath: t }],
+    run: (fs, t, at) => fs.renameSync(at('f'), t),
+  },
+  {
+    name: 'renameSync of a file onto it',
+    prep: (fs, at) => fs.writeFileSync(at('h.txt'), enc.encode('h')),
+    intents: (t, at) => [{ kind: 'rename', sourcePath: at('h.txt'), targetPath: t }],
+    run: (fs, t, at) => fs.renameSync(at('h.txt'), t),
+  },
+];
+const TARGETS = [
+  ['the tree', `${ROOT}/node_modules`],
+  ['the project', ROOT],
+] as const;
+
+/** Node 24.16.0 over `<tmp>/workspace` as rifty's tree, no record: the call's code, or 'ok'. */
+function onNode(call: TreeCall, relTarget: string, emptied = false): string {
+  const base = mkdtempSync(join(tmpdir(), 'e80-'));
+  const at = (p: string) => join(base, S, p);
+  const node: PlainFs = {
+    mkdirSync: (p, o) => nodeFs.mkdirSync(p, o),
+    writeFileSync: (p, d) => nodeFs.writeFileSync(p, d),
+    renameSync: (a, b) => nodeFs.renameSync(a, b),
+    copyFileSync: (a, b) => nodeFs.copyFileSync(a, b),
+    symlinkSync: (t, p) => nodeFs.symlinkSync(t, p),
+    utimes: (p, a, m) => nodeFs.utimesSync(p, a / 1000, m / 1000),
+    rmSync: (p, o) => (o.recursive ? nodeFs.rmSync(p, o) : nodeFs.rmdirSync(p)),
+    readdirSync: (p) => nodeFs.readdirSync(p, { withFileTypes: true }),
+  };
+  try {
+    nodeFs.mkdirSync(join(base, ROOT, 'node_modules'), { recursive: true });
+    if (!emptied) {
+      nodeFs.mkdirSync(join(base, ROOT, 'node_modules/pkg/.bin'), { recursive: true });
+      nodeFs.writeFileSync(join(base, ROOT, 'node_modules/pkg/index.js'), 'code');
+    }
+    nodeFs.writeFileSync(join(base, ROOT, 'package.json'), PACKAGE_JSON);
+    nodeFs.mkdirSync(join(base, S), { recursive: true });
+    call.prep?.(node, at);
+    try {
+      call.run(node, join(base, relTarget), at);
+      return 'ok';
+    } catch (error) {
+      return (error as { code: string }).code;
+    }
+  } finally {
+    nodeFs.rmSync(base, { recursive: true, force: true });
+  }
+}
+const codeOf = async (run: () => unknown) => {
+  try {
+    await run();
+    return 'ok';
+  } catch (error) {
+    return (error as { code?: string }).code ?? String(error);
+  }
+};
+
+describe('a call the fs refuses at the tree, or that leaves it as it is, keeps the record (E80)', () => {
+  for (const [where, target] of TARGETS) {
+    it.each(TREE_CALLS.map((call) => [call.name, call] as const))(
+      `COI: %s at ${where} answers as Node; the record stays, trusted`,
+      async (_name, call) => {
+        const { owner, stamps, program } = await coi();
+        const at = (p: string) => `${S}/${p}`;
+        owner.mkdirSync(S, {});
+        call.prep?.(owner as unknown as PlainFs, at);
+        const before = owner.readFileBytesSync(RECORD);
+        const code = await codeOf(() =>
+          program(call.intents(target, at), () =>
+            call.run(owner as unknown as PlainFs, target, at),
+          ),
+        );
+        expect(code).toBe(onNode(call, target));
+        expect(owner.existsSync(RECORD) ? owner.readFileBytesSync(RECORD) : null).toEqual(before);
+        await expect(trusted(stamps)).resolves.toBe('trusted');
+      },
+    );
+    it.each(TREE_CALLS.map((call) => [call.name, call] as const))(
+      `no-COI: %s at ${where} answers as Node; the record stays, trusted`,
+      async (_name, call) => {
+        const { fs, stamps } = noCoi();
+        await install(fs, stamps);
+        const at = (p: string) => `${S}/${p}`;
+        fs.mkdirSync(S, {});
+        call.prep?.(fs as unknown as PlainFs, at);
+        const before = fs.readFileBytesSync(RECORD);
+        const code = await codeOf(() => call.run(fs as unknown as PlainFs, target, at));
+        expect(code).toBe(onNode(call, target));
+        expect(fs.readFileBytesSync(RECORD)).toEqual(before);
+        await expect(trusted(stamps)).resolves.toBe('trusted');
+      },
+    );
+  }
+
+  it('COI: a directory holding a copy of the record renamed onto the tree: ENOTEMPTY as Node, the record stays', async () => {
+    const { owner, stamps, program } = await coi();
+    owner.mkdirSync(`${S}/g`, { recursive: true });
+    await program([{ kind: 'copy', sourcePath: RECORD, targetPath: `${S}/g/x` }], () =>
+      owner.copyFileSync(RECORD, `${S}/g/x`),
+    );
+    await program(
+      [{ kind: 'rename', sourcePath: `${S}/g/x`, targetPath: `${S}/g/.rifty-install-stamp.json` }],
+      () => owner.renameSync(`${S}/g/x`, `${S}/g/.rifty-install-stamp.json`),
+    );
+    const before = owner.readFileBytesSync(RECORD);
+    const target = `${ROOT}/node_modules`;
+    const code = await codeOf(() =>
+      program([{ kind: 'rename', sourcePath: `${S}/g`, targetPath: target }], () =>
+        owner.renameSync(`${S}/g`, target),
+      ),
+    );
+    expect(code).toBe('ENOTEMPTY');
+    expect(owner.readFileBytesSync(RECORD)).toEqual(before);
+    await expect(trusted(stamps)).resolves.toBe('trusted');
+  });
+
+  // What Node removes or replaces, the record goes with: revoked as before.
+  it.each([
+    [
+      'rmSync recursive',
+      (t: string) => [{ kind: 'rm', path: t }],
+      (fs: PlainFs, t: string) => fs.rmSync(t, { recursive: true }),
+    ],
+    [
+      'renameSync away',
+      (t: string) => [{ kind: 'rename', sourcePath: t, targetPath: `${S}/away` }],
+      (fs: PlainFs, t: string) => fs.renameSync(t, `${S}/away`),
+    ],
+  ] as const)(
+    'COI: %s of the tree succeeds and revokes, as before',
+    async (_name, intents, run) => {
+      const { owner, stamps, program } = await coi();
+      owner.mkdirSync(S, {});
+      const target = `${ROOT}/node_modules`;
+      await program(intents(target) as VfsMutationIntent[], () =>
+        run(owner as unknown as PlainFs, target),
+      );
+      expect(owner.existsSync(RECORD)).toBe(false);
+      await expect(trusted(stamps)).resolves.not.toBe('trusted');
+    },
+  );
+
+  // Node's node_modules is empty where rifty's holds only the record: the call replaces it there.
+  it.each([
+    [
+      'renameSync of an empty directory onto it',
+      (t: string) => [{ kind: 'rename', sourcePath: `${S}/e`, targetPath: t }],
+      (fs: PlainFs, t: string) => fs.renameSync(`${S}/e`, t),
+    ],
+    [
+      'rmdir',
+      (t: string) => [{ kind: 'rm', path: t }],
+      (fs: PlainFs, t: string) => fs.rmSync(t, {}),
+    ],
+  ] as const)(
+    'COI: %s of a tree holding only the record succeeds as on Node and revokes',
+    async (name, intents, run) => {
+      const { owner, stamps, program } = await coi();
+      owner.mkdirSync(`${S}/e`, { recursive: true });
+      for (const entry of ['pkg', '.bin'])
+        await program([{ kind: 'rm', path: `${ROOT}/node_modules/${entry}` }], () =>
+          owner.rmSync(`${ROOT}/node_modules/${entry}`, { recursive: true }),
+        );
+      await expect(trusted(stamps)).resolves.toBe('trusted');
+      const target = `${ROOT}/node_modules`;
+      const call = TREE_CALLS.find((c) => c.name === name);
+      if (call) expect(onNode(call, target, true)).toBe('ok');
+      await program(intents(target) as VfsMutationIntent[], () =>
+        run(owner as unknown as PlainFs, target),
+      );
+      expect(owner.existsSync(RECORD)).toBe(false);
+      await expect(trusted(stamps)).resolves.not.toBe('trusted');
+    },
+  );
 });
