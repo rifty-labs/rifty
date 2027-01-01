@@ -1,11 +1,13 @@
 rifty at 821a0b47a4, node v24.16.0; rifty, node v24.16.0; npm 11.21.3, node v24.16.0
-forms 3350, in each every step; rifty at the base -> at the tree
+forms 3850, in each every step; rifty at the base -> at the tree
 1. the install fails or a package is gone, not at the base: 0
    equal to npm at the base and not at the tree: 0
    npm and the base have the command, the tree does not: 0
-2. not as npm: who holds the command at the end 1208 -> 1043; exit 119 -> 119; what a script finds 180 -> 180
-3. pure Sass where npm has another `sass` or none: 245 -> 164
+2. not as npm: who holds the command at the end 1548 -> 1383; exit 130 -> 130; what a script finds 204 -> 204
+3. pure Sass where npm has another `sass` or none: 305 -> 224
      sass/bmissing 41
      sass/bunlisted 41
      sass/binner 41
      sass/bvia 41
+     sass/bpeer 30
+     sass/bpeeropt 30

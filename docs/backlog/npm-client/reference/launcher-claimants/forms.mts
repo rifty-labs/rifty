@@ -150,6 +150,20 @@ for (const { id, P, T, cmd, pv, tv } of PAIRS) {
     await pub(`opt-bvia-${w}-${id}`, '1.0.0', { dependencies, ...scriptsOf(w) });
   }
   const named = { dependencies: { 'in-bundle': '1.0.0' } };
+  // It needs T itself too, and the bundled one has T as a peer: a tarball as `npm pack` makes it.
+  const peerDependencies = { [T]: tv };
+  const peers = {
+    bpeer: { peerDependencies },
+    bpeeropt: { peerDependencies, peerDependenciesMeta: { [T]: { optional: true } } },
+  };
+  for (const [shape, asks] of Object.entries(peers))
+    for (const w of WHEN)
+      await pub(
+        `opt-${shape}-${w}-${id}`,
+        '1.0.0',
+        { ...bundles, dependencies: { ...named.dependencies, [T]: tv }, ...scriptsOf(w) },
+        { 'node_modules/in-bundle': { name: 'in-bundle', version: '1.0.0', ...asks } },
+      );
   await pub(
     `carrier-${id}`,
     '1.0.0',
@@ -179,6 +193,8 @@ for (const { id, P, T, cmd, pv, tv } of PAIRS) {
     ),
     binner: (w) => ({ deps: { ...p, ...o(`req-binner-${w}-${id}`) } }),
     bvia: (w) => ({ deps: p, optional: o(`opt-bvia-${w}-${id}`) }),
+    bpeer: (w) => ({ deps: p, optional: o(`opt-bpeer-${w}-${id}`) }),
+    bpeeropt: (w) => ({ deps: p, optional: o(`opt-bpeeropt-${w}-${id}`) }),
     bothGo: (w) => ({ deps: { extra: '1.0.0' }, optional: o(`opt-both-${w}-${id}`) }),
     pOptional: (w) => ({ deps: {}, optional: { ...p, ...o(`opt-${w}-${id}`) } }),
   };
@@ -198,11 +214,10 @@ for (const { id, P, T, cmd, pv, tv } of PAIRS) {
       if (w !== 'ok') {
         add(`${shape}/ok-then-${w}`, [make('ok'), s]);
         if (shape === 'need') add(`${shape}/alone-then-${w}`, [{ deps: p }, s]);
-      } else
-        add(`${shape}/uninstall-opt`, [
-          s,
-          { deps: s.deps, uninstall: Object.keys(s.optional ?? {}) },
-        ]);
+      } else {
+        const uninstall = Object.keys(s.optional ?? { [`req-binner-${w}-${id}`]: '' });
+        add(`${shape}/uninstall-opt`, [s, { deps: s.optional ? s.deps : p, uninstall }]);
+      }
       if (
         [
           'need',
@@ -215,6 +230,8 @@ for (const { id, P, T, cmd, pv, tv } of PAIRS) {
           'bunlisted',
           'binner',
           'bvia',
+          'bpeer',
+          'bpeeropt',
         ].includes(shape)
       )
         for (const n of ['a-witness', 'witness'])

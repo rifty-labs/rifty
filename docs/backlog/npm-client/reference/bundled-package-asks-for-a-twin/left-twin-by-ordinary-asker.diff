@@ -1,0 +1,18 @@
+--- a/packages/npm-client/src/install-packages.ts
++++ b/packages/npm-client/src/install-packages.ts
+@@ -428,8 +428,13 @@
+   }
+   const isLeftTwin = (location: string) => {
+     const edges = [...(root.inventory.get(location)?.edgesIn ?? [])];
+-    const isGone = ({ inert, inDepBundle }: ArboristNode) => inert && !inDepBundle;
+-    return edges.some(isTwinEdge) && edges.every((edge) => isTwinEdge(edge) || isGone(edge.from));
++    const asked = edges.filter((edge) => !isTwinEdge(edge));
++    return (
++      edges.length > asked.length &&
++      asked.every(({ from }) => from.inert) &&
++      (asked.length === 0 ||
++        asked.some(({ type, from }) => type !== 'peerOptional' && !from.inDepBundle))
++    );
+   };
+   return { packages, links, substitutions, ownTwins, isLeftTwin, dropped };
+ }

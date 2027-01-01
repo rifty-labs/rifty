@@ -1,10 +1,10 @@
 ---
 area: npm-client
 status: draft
-title: A package inside a tarball that lacks its own dependency takes a command for rifty's twin
+title: A package bundled in another's tarball takes a command for rifty's twin
 created: 2027-01-01
-why: a tarball that bundles a package without that one's dependency on `sass`, `@rollup/wasm-node` or `esbuild-wasm` changes who holds `.bin/sass`, `.bin/rollup` or `.bin/esbuild`, and no output says so
-sources: [docs/backlog/npm-client/reference/bundled-package-asks-for-a-twin/probe.mts, docs/backlog/npm-client/reference/bundled-package-asks-for-a-twin/probe.out, docs/backlog/npm-client/reference/launcher-claimants/table.out]
+why: a bundled package that asks for `sass`, `@rollup/wasm-node` or `esbuild-wasm`, which its tarball does not bring, changes who holds `.bin/sass`, `.bin/rollup` or `.bin/esbuild`, and no output says so
+sources: [docs/backlog/npm-client/reference/bundled-package-asks-for-a-twin/probe.mts, docs/backlog/npm-client/reference/bundled-package-asks-for-a-twin/probe.out, docs/backlog/npm-client/reference/bundled-package-asks-for-a-twin/peer.mts, docs/backlog/npm-client/reference/launcher-claimants/table.out]
 code: [packages/npm-client/src/install-packages.ts, packages/npm-client/src/install-tree.ts]
 ---
 
@@ -37,25 +37,53 @@ rollup-unnamed-preinstall      npm rollup, rollup                 rifty @rollup/
 rollup-unnamed-postinstall     npm rollup, rollup                 rifty @rollup/wasm-node, @rollup/wasm-node
 ```
 
-`complete`: the tarball has the dependency too, as `npm pack` makes it. `incomplete`: it has not. `unnamed`: it has not,
+`complete`: the tarball has the dependency too. `incomplete`: it has not. `unnamed`: it has not,
 and `dependencies` does not name the bundled package. `installs`: nothing fails; else the script that does.
 
-Where it is `sass`, pure Sass runs in place of the refusal `sass-embedded.cli`. D07 takes the command of a twin from a failed
-optional package, but not here: `.bin/rollup` would be gone where npm has it. So `sass` stays pure Sass in these forms, as
-before D07 (`bmissing`, `bunlisted`: the tarballs above; `binner`: a required package bundles the one that fails; `bvia`:
-the failed package needs the one that bundles; `reference/launcher-claimants/table.out`, before -> after):
+Where it is `sass`, pure Sass runs in place of the refusal `sass-embedded.cli`.
+
+### A tarball in order: the bundled package has the twin as a peer
+
+`npm pack` leaves a peer of a bundled package out (npm 11.21.3, `--dry-run`: `in-bundle` and its dependency are listed, its
+peer is not). Where the failed optional package needs the twin itself too, npm leaves no launcher; rifty keeps the twin's, as
+before D07. `peer.mts` prints (`peer-main.out`: over 821a0b47a4):
 
 ```
-3. pure Sass where npm has another `sass` or none: 245 -> 164
+node v24.16.0
+needs                    npm none, none      rifty none, none
+needs-and-peer           npm none, none      rifty @rollup/wasm-node, @rollup/wasm-node
+needs-and-optional-peer  npm none, none      rifty @rollup/wasm-node, @rollup/wasm-node
+needs + optional-peer    npm none, none      rifty @rollup/wasm-node, @rollup/wasm-node
+optional-peer            npm rollup, rollup  rifty rollup, rollup
+```
+
+### All forms
+
+`reference/launcher-claimants/table.out`, before D07 -> after:
+
+```
+3. pure Sass where npm has another `sass` or none: 305 -> 224
      sass/bmissing 41
      sass/bunlisted 41
      sass/binner 41
      sass/bvia 41
+     sass/bpeer 30
+     sass/bpeeropt 30
 ```
+
+`bmissing`, `bunlisted`: the tarballs of `probe.mts`; `binner`: a required package bundles the one that fails; `bvia`: the
+failed package needs the one that bundles; `bpeer`, `bpeeropt`: the peer above.
+
+D07 leaves the launcher where a package bundled in another's tarball asked for the twin. Another condition, to take it away
+if at least one of those who asked was an ordinary package (not bundled, not an optional peer), was measured on a
+temporary commit and is not in: launcher not npm's 962, pure Sass 83, regressions 0 over the 3350 forms without the two
+peer shapes, and 10 forms beside the table. It is `reference/bundled-package-asks-for-a-twin/left-twin-by-ordinary-asker.diff`.
+
+To leave the requests of bundled packages out before the scripts as well gives npm's holder in more forms, but then a
+script that runs `sass` meets the refusal, and 64 of the 200 generated forms of `sass` in `bmissing`, `bunlisted`, `binner`
+and `bvia`, which install today, fail.
 
 Rows: `a package bundled without what it needs, by …` in `tests/integration/npm-twin-launchers.parity.test.ts`.
 
-To leave the requests of bundled packages out before the scripts as well gives npm's holder in more forms, but then a
-script that runs `sass` meets the refusal, and 64 of the 200 generated forms of `sass` with such a tarball, which install today, fail.
-
-Reproduction: `pnpm exec tsx docs/backlog/npm-client/reference/bundled-package-asks-for-a-twin/probe.mts`, `TMPDIR` set.
+Reproduction: `pnpm exec tsx docs/backlog/npm-client/reference/bundled-package-asks-for-a-twin/probe.mts` (and `peer.mts`),
+`TMPDIR` set.

@@ -9,11 +9,19 @@
 // Shapes b*: that package bundles one that needs the twin; bfull, bnested: with it; bmissing: without it;
 // bunlisted: without it, and `dependencies` does not name the bundled package. binner: a required package bundles it,
 // and it fails itself; bvia: the failed package only needs one that bundles; both without the twin.
+// bpeer, bpeeropt: the failed package needs the twin itself, and the one it bundles has it as a peer, or an optional one.
 import { readFileSync } from 'node:fs';
 
 const [base, tree, ...npms] = process.argv.slice(2).map((file) => JSON.parse(readFileSync(file)));
 const npm = Object.assign({}, ...npms.map(({ forms }) => forms));
 const ids = Object.keys(npm);
+// A file cut short, or of other forms, would count as no difference.
+for (const { of, forms } of [base, tree])
+  if (
+    Object.keys(forms).length !== ids.length ||
+    ids.some((id) => forms[id]?.length !== npm[id].length)
+  )
+    throw new Error(`the forms of ${of} are not npm's`);
 const steps = ids.flatMap((id) =>
   npm[id].map((left, i) => ({ id, npm: left, base: base.forms[id][i], tree: tree.forms[id][i] })),
 );
@@ -48,7 +56,8 @@ const gone = count((s) => isHeld(s.npm.bin) && isHeld(s.base.bin) && !isHeld(s.t
 // Where the project itself asks for `sass` (both, ownerGoes), pure Sass is what it asked for.
 const pure = ['base', 'tree'].map((at) =>
   count(
-    (s) => /^sass\/(?!both|ownerGoes)/.test(s.id) && s[at].bin === 'sass' && s.npm.bin !== 'sass',
+    (s) =>
+      /^sass\/(?!(?:both|ownerGoes)\/)/.test(s.id) && s[at].bin === 'sass' && s.npm.bin !== 'sass',
   ),
 );
 console.log(`${[...new Set([base, tree, ...npms].map(({ of }) => of))].join('; ')}

@@ -83,6 +83,15 @@ const SYNTHETIC: readonly (readonly [string, string, Fields])[] = [
   // `in-bundle` is in their tarballs, what it needs is not.
   ['in-bundle', '1.0.0', {}],
   ['opt-bundles', '1.0.0', { ...BUNDLES, ...needs('in-bundle', '1.0.0'), ...FAILS }],
+  // As `npm pack` makes it: a peer is not in the tarball.
+  [
+    'opt-bundles-peer',
+    '1.0.0',
+    {
+      ...{ ...BUNDLES, bundled: { 'in-bundle': { peerDependencies: { sass: V } } } },
+      ...{ dependencies: { 'in-bundle': '1.0.0', sass: V }, ...FAILS },
+    },
+  ],
   [
     'opt-bundles-sass',
     '1.0.0',
@@ -424,6 +433,7 @@ it.concurrent.each([
   ],
   ['what the failed one needs', withOptional('opt-needs-bundles', rollup), ON_ROLLUP, ON_TWIN],
   ['the failed optional package, of sass', withOptional('opt-bundles-sass'), {}, SASS],
+  ['one that needs it too, a peer there', withOptional('opt-bundles-peer'), {}, SASS],
 ] as const)(
   'a package bundled without what it needs, by %s',
   ROW,
