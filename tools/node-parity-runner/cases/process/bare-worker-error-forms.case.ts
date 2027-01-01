@@ -5,6 +5,8 @@
  */
 import type { ParityCase } from '../../src/types.ts';
 
+const HOSTILE =
+  'new Proxy({}, { get() { throw 1; }, getPrototypeOf() { throw 2; }, has() { throw 3; }, ownKeys() { throw 4; }, getOwnPropertyDescriptor() { throw 5; } })';
 const FORMS: Record<string, string> = {
   'sync exit': 'process.exit(3);',
   'microtask exit': 'queueMicrotask(() => process.exit(3));',
@@ -13,6 +15,9 @@ const FORMS: Record<string, string> = {
   'microtask throw null': 'queueMicrotask(() => { throw null; });',
   'microtask throw getter':
     "queueMicrotask(() => { throw { get message() { throw new Error('getter'); } }; });",
+  'microtask throw hostile': `queueMicrotask(() => { throw ${HOSTILE}; });`,
+  'timer throw hostile': `setTimeout(() => { throw ${HOSTILE}; }, 0);`,
+  'rejection hostile': `Promise.reject(${HOSTILE});`,
   rejection: "Promise.reject(new Error('boom'));",
   'rejection null': 'Promise.reject(null);',
   'rejection handled in its task':
@@ -27,11 +32,11 @@ const FORMS: Record<string, string> = {
 
 const c: ParityCase = {
   kind: 'child-worker',
-  expectedPhysicalWorkers: 14,
+  expectedPhysicalWorkers: 17,
   code: `
     const cp = require('node:child_process');
     const forms = ${JSON.stringify(FORMS)};
-    const known = /^(pre|root got .*|Error: .*|null|\\{ message: \\[Getter\\] \\}|UnhandledPromiseRejection: This error originated either by throwing inside)/;
+    const known = /^(pre|root got .*|Error: .*|null|\\{ message: \\[Getter\\] \\}|UnhandledPromiseRejection: This error originated either by throwing inside|\\(Use \`node --trace-uncaught)/;
     const run = (name) => new Promise((done) => {
       const child = cp.spawn('node', ['-e', "console.log('pre'); " + forms[name]]);
       let out = '';

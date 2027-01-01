@@ -22,6 +22,9 @@ const UNOWNED_ERROR =
   'rifty: an uncaught error no process is known to own (a same-realm child has run in this Worker)';
 const UNOWNED_REJECTION =
   'rifty: an unhandled rejection no process is known to own (a same-realm child has run in this Worker)';
+const HOSTILE =
+  'new Proxy({}, { get() { throw 1; }, getPrototypeOf() { throw 2; }, has() { throw 3; }, ownKeys() { throw 4; }, getOwnPropertyDescriptor() { throw 5; } })';
+const TRACE = '(Use `node --trace-uncaught ...` to show where the exception was thrown)';
 const NULL_REJECTION = 'UnhandledPromiseRejection: This error originated either by throwing inside';
 
 interface Row {
@@ -110,6 +113,44 @@ const rows: readonly Row[] = [
     stderr: [],
     third: '1 undefined',
   },
+  // A thrown value whose every trap throws: its report cannot be whole, the end still comes (Node:
+  // status 1, a report without the value).
+  {
+    name: 'microtask throw hostile',
+    code: `${SAY} queueMicrotask(() => { throw ${HOSTILE}; });`,
+    answer: 'false:process.exit(1)',
+    stdout: ['pre'],
+    stderr: [TRACE],
+  },
+  {
+    name: 'waiting for ever, timer throw hostile',
+    code: `${SAY} await new Promise(() => setTimeout(() => { throw ${HOSTILE}; }, 0));`,
+    answer: 'false:process.exit(1)',
+    stdout: ['pre'],
+    stderr: [TRACE],
+  },
+  {
+    name: 'rejection hostile',
+    code: `${SAY} Promise.reject(${HOSTILE});`,
+    answer: 'true',
+    stdout: ['pre'],
+    stderr: [TRACE],
+  },
+  // Code that never answers itself: the end is its answer, not a wait for ever.
+  {
+    name: 'waiting for ever, timer throw',
+    code: `${SAY} await new Promise(() => setTimeout(() => { throw new Error('boom'); }, 0));`,
+    answer: 'false:boom',
+    stdout: ['pre'],
+    stderr: ['Error: boom'],
+  },
+  {
+    name: 'waiting for ever, timer exit',
+    code: `${SAY} await new Promise(() => setTimeout(() => process.exit(3), 0));`,
+    answer: 'false:process.exit(3)',
+    stdout: ['pre'],
+    stderr: ['Error: process.exit(3)'],
+  },
   // After the answer: told on stderr, the Worker goes on.
   {
     name: 'timer exit',
@@ -169,7 +210,7 @@ const AT_ONCE = {
 
 // Known lines only: a report's other lines are its stack.
 const LINE =
-  /^(pre|root got .*|child .*|second|third .*|Error: .*|null|\{ message: \[Getter\] \}|UnhandledPromiseRejection: .*|rifty: .*)$/;
+  /^(pre|root got .*|child .*|second|third .*|Error: .*|null|\{ message: \[Getter\] \}|UnhandledPromiseRejection: .*|rifty: .*|\(Use `node --trace-uncaught .*)$/;
 
 type Step = { answer: string; stdout: string[]; stderr: string[]; exits: string[] };
 type Chain = { name: string; steps: readonly string[]; atOnce?: boolean };
