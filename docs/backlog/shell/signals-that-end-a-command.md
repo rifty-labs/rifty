@@ -12,7 +12,7 @@ code: [packages/shell/src/foreground-sh.ts, packages/shell/src/commands/_timeout
 
 The table: every name of `SIGNALS` × `git commit` over a hook, `npx tool` × to the line's group, from
 `timeout --foreground --preserve-status`, by `kill` to the job's pid × the program catches it or not. 348 readings of
-git 2.53, npm 11, bash 5.3, GNU timeout 9.7. rifty differs in 43 (`differs` of the fixture), each as on main 77e867be0e:
+git 2.53.0, npm 11.21.3, bash 5.3.9, GNU timeout 9.4 (`tests/integration/live-tools`). rifty differs in 43 (`differs` of the fixture), each as on main 77e867be0e:
 
 | | live | rifty | rows |
 |---|---|---|---|
