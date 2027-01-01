@@ -115,7 +115,6 @@
     "two sh lines at once: SIGINT to one, over git commit with an INT trap": "ended 0, log: first, said [\"UP\",\"heard\",\"on\",\"trapped\"] | beside: UP st=0 [0], log: other first",
     "two sh lines at once at two terminals: SIGINT to one, over git commit with an INT trap": "ended 0, log: first, said [\"UP\",\"heard\",\"on\",\"trapped\"] | beside: UP st=0 [0], log: other first",
     "the tree: the hook's program under git, git under the sh": "ended 0, st=1, log: first, program's parent git, under the sh: true, the sh itself: false, said [\"UP\",\"st=1\"]",
-    "the tree: the hook's program under a git in the place of the sh (`exec`)": "ended 1, log: first, program's parent git, under the sh: false, the sh itself: true, said [\"UP\"]",
     "no signal: a line over git commit, a bash exec pre-commit": "ended 0, st=1, log: first, said [\"UP\",\"st=1\"]",
     "no signal: a line over git commit, a bash pre-commit": "ended 0, st=0, log: second first, said [\"UP\",\"hook:9\",\"st=0\"]",
     "no signal: a line over git commit, a sh that fails pre-commit": "ended 0, st=1, log: first, said [\"no\",\"st=1\"]",
@@ -142,6 +141,12 @@
     "no signal: an INT trap over git commit, a sh that fails pre-commit": "ended 0, log: first, said [\"no\",\"on\"]",
     "no signal: bash over git commit, a bash exec pre-commit": "ended 0, st=1, log: first, said [\"UP\",\"st=1\"]",
     "no signal: bash over git commit, a bash pre-commit": "ended 0, st=0, log: second first, said [\"UP\",\"hook:9\",\"st=0\"]",
-    "no signal: bash over git commit, a sh that fails pre-commit": "ended 0, st=1, log: first, said [\"no\",\"st=1\"]"
+    "no signal: bash over git commit, a sh that fails pre-commit": "ended 0, st=1, log: first, said [\"no\",\"st=1\"]",
+    "sh under trap '' INT, exec git commit, pre-commit bash exec h0, SIGINT": "ended 0, log: second first, said [\"UP\",\"heard\"]",
+    "sh under trap '' INT, exec git commit, pre-commit bash exec h0, SIGINT to the sh": "ended 1, log: first, said [\"UP\"]",
+    "sh under trap '' INT, exec git commit, pre-commit bash exec h0, SIGINT to the program": "ended 0, log: second first, said [\"UP\",\"heard\"]",
+    "the tree: the hook's program under a git in the place of the sh (`exec`)": "ended 1, log: first, program's parent git, under the sh: false, the sh itself: true, said [\"UP\"]",
+    "the tree: the hook's program under a git in the place of the sh (`trap '' INT`, `exec`)": "ended 1, log: first, program's parent git, under the sh: false, the sh itself: true, said [\"UP\"]",
+    "the tree: the hook's program under a git in the place of the sh (an INT trap, `exec`)": "ended 1, log: first, program's parent git, under the sh: false, the sh itself: true, said [\"UP\"]"
   }
 }

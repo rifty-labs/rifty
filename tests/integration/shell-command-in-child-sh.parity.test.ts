@@ -142,6 +142,7 @@ for (const [form, line] of [
 for (const [shell, line] of [
   ['sh', `exec ${COMMIT}`],
   ['sh with an INT trap', `trap 'echo trapped' INT; exec ${COMMIT}`],
+  ["sh under trap '' INT", `trap '' INT; exec ${COMMIT}`],
 ] as const)
   for (const pid of [undefined, 'sh', 'program'] as const)
     ROWS[
@@ -228,12 +229,17 @@ ROWS["the tree: the hook's program under git, git under the sh"] = {
   signal: null,
   tree: true,
 };
-ROWS["the tree: the hook's program under a git in the place of the sh (`exec`)"] = {
-  line: `exec ${COMMIT}`,
-  hook: BASH_EXEC,
-  signal: null,
-  tree: true,
-};
+for (const [form, line] of [
+  ['`exec`', `exec ${COMMIT}`],
+  ["`trap '' INT`, `exec`", `trap '' INT; exec ${COMMIT}`],
+  ['an INT trap, `exec`', `trap 'echo trapped' INT; exec ${COMMIT}`],
+] as const)
+  ROWS[`the tree: the hook's program under a git in the place of the sh (${form})`] = {
+    line,
+    hook: BASH_EXEC,
+    signal: null,
+    tree: true,
+  };
 // No signal: what the line does, as live.
 for (const [form, line] of [
   ['a line', PLAIN(COMMIT)],
@@ -286,11 +292,12 @@ const DECLARED: Record<string, string> = {
     'ended SIGINT, log: first, said ["UP"]',
   'sh with an INT trap over git commit, a bash pre-commit with an INT trap of its own over hdef':
     'ended 0, log: first, said ["UP","on","rest","trapped"]',
-  // One process more than live: after `exec` the sh's process still hears INT by its trap, so git
-  // has its own there, and dies of the signal as live (the rows of `exec git commit` above).
-  "the tree: the hook's program under a git in the place of the sh (`exec`)":
-    'ended 1, log: first, program\'s parent git, under the sh: true, the sh itself: false, said ["UP"]',
 };
+
+// As on main: the process `exec` gave to git is still named `sh` (`backlog/runtime-js/killed-sh-gaps`).
+for (const form of ['`exec`', "`trap '' INT`, `exec`", 'an INT trap, `exec`'])
+  DECLARED[`the tree: the hook's program under a git in the place of the sh (${form})`] =
+    'ended 1, log: first, program\'s parent sh, under the sh: false, the sh itself: true, said ["UP"]';
 
 const ENV = {
   GIT_AUTHOR_NAME: 'a',

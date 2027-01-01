@@ -661,7 +661,8 @@ export class Shell {
       foreground: (becomes && foreground?.outer) || foreground,
       ignoresInt: state.ignoresInt,
       ...process,
-      table: this.processes,
+      // In the place of this shell (`exec`) it is this shell's process: none of its own.
+      ...(!becomes && { table: this.processes }),
       hostRun: options.hostRun,
       fileSystem: this.fileSystem,
       mutationGuard: this.mutationGuard,
