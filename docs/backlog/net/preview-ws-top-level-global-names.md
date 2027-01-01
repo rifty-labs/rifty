@@ -38,10 +38,12 @@ programs that read neither `Blob` nor `globalThis` themselves, as the sweep's do
 | ends with 1006 | `navigator` c l k f; `var origin` of another site* | the same; `var navigator` empty or of any other value*; `var origin` empty or `0`* (on a page both work) |
 | each `send` throws (in a `SharedWorker` nothing is seen)* | `Blob` c | `Blob` c |
 | asks the page's own server for `undefined` beside the page, whatever the address (by the code; the sweep's server answers any) | `String` f | |
-| at a `Blob` that is sent, or behind it | `Blob` k f, `structuredClone` c l k f | the same, and an empty `var structuredClone` |
+| a sent `Blob` throws (in a `SharedWorker` nothing is seen) | `Blob` k f | `Blob` k f |
+| a `send` behind a `Blob` throws (in a `SharedWorker` nothing is seen) | `structuredClone` c l k | `structuredClone` c l k and an empty `var` |
+| what is sent behind a `Blob` goes as `undefined`, no word (by the code; the sweep hears nothing) | `structuredClone` f | `structuredClone` f |
 
-By the code, a `class` or `function Blob` is also what a binary message comes in, without its data; with an empty `let Blob`
-it comes as an `ArrayBuffer`.
+By the code, where `binaryType` is the default `blob`, a binary message comes in a program's own empty `class` or `function
+Blob`, without its data, and with an empty `let Blob` as an `ArrayBuffer`.
 
 The two other rows of a module Worker, `Blob` k f, are no matter of names: the bridge passes an object it is given as it
 is, the browser sends `[object Object]`.
@@ -57,7 +59,7 @@ A name that holds the browser's value does no harm on a page (`const URL = windo
 
 By the code, not seen by the sweep: a `class` or `function AbortController` throws behind the `close` event, and its
 channels stay open; in a classic Worker and a `SharedWorker` a `function
-RegExp` breaks a socket to any other host or port.
+RegExp` breaks a socket to any host or port but the site's.
 
 ## Why #2252 did not close it
 
@@ -87,6 +89,9 @@ browser's>` beside a `var` or `function location`, classic and `SharedWorker`, 1
 A start for the next try, measured, not reviewed: "what was taken, or if it is empty what main would read"
 (`navigator || scope.navigator`, as the branch does; for `origin` `new URL(!opaque && (origin || scope.origin) || baseUrl())`).
 +11 characters, 13 877; in the same sweep no row works on main and not there.
+
+Found beside: `preview-address-script.ts` reads the globals as late (by the code); the bridge passes a plain object it is given as it
+is, the browser sends `[object Object]`. Not run on the branch: Vite's HMR, webpack, Next.
 
 The sweep (scripts, TSV): `fixes-3/evidence/C09/review/sweep-generated/` of the fixes' manager, not in the repo.
 
