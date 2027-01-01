@@ -171,6 +171,11 @@ const ROWS: Record<string, Row> = {
     host: 'term',
     hook: ['pre-commit', BASH_EXEC('h0')],
   },
+  "term: sh with trap '' INT over xargs git commit, pre-commit bash exec h0": {
+    line: DEAF('printf next | xargs git commit -q -m'),
+    host: 'term',
+    hook: ['pre-commit', BASH_EXEC('h0')],
+  },
   'term: cd in a ( ), no key': { line: 'mkdir s; (cd s; pwd); pwd', host: 'term' },
   'term: cd in a $( ), no key': { line: 'mkdir s; x=$(cd s; pwd); echo $x; pwd', host: 'term' },
   'term: cd in a pipeline, no key': { line: 'mkdir s; cd s | cat; pwd', host: 'term' },

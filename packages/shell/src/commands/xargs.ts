@@ -408,11 +408,12 @@ export function xargsCmd(programs: EnvPrograms, oneProcess: boolean): ShellComma
       if (oneProcess) options.procs = 1;
       const input = inputOf(options.file, ctx);
       if (typeof input === 'number') return input;
-      return await runForegroundSh(ctx, async ({ signal, foreground }, died) => {
+      const all: Parameters<typeof runForegroundSh>[1] = async ({ signal, foreground }, died) => {
         const run = new Run(options, programs, { ...ctx, signal, foreground }, died);
         const code = await run.all(input);
         return signal?.aborted ? { code: null, signal: 'SIGINT' } : { code, signal: null };
-      });
+      };
+      return await runForegroundSh(ctx, all, { catchesInt: ctx.ignoresInt === true });
     } catch (error) {
       if (error instanceof Stop) return error.status;
       throw error;
