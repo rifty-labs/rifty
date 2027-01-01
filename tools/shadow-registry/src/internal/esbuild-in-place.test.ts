@@ -30,22 +30,30 @@ const roots: string[] = [];
 const DEADLINE = 42_000;
 
 // This process's live children (a zombie ran its course), from `ps`: each older than `deadline`
-// named, then killed.
+// named, then killed. A `ps` that fails is named too, and asked again.
 const WATCHDOG = `
 const { workerData: { deadline, port } } = require('node:worker_threads');
 const { spawnSync } = require('node:child_process');
 const seen = new Map();
 setInterval(() => {
-  const ps = spawnSync('ps', ['-ww', '-A', '-o', 'pid=,ppid=,stat=,args='], { encoding: 'utf8' });
+  const ps = spawnSync('ps', ['-ww', '-A', '-o', 'pid=,ppid=,stat=,args='], {
+    encoding: 'utf8',
+    timeout: 10_000,
+  });
+  if (ps.status !== 0) return port.postMessage('ps: ' + (ps.error ?? ps.stderr));
   for (const line of ps.stdout.split('\\n')) {
     const [, pid, ppid, stat, args] = /^ *(\\d+) +(\\d+) +(\\S+) +(.*)$/.exec(line) ?? [];
     if (Number(ppid) !== process.pid || Number(pid) === ps.pid || stat?.startsWith('Z')) continue;
-    const since = seen.get(pid + args) ?? Date.now();
+    const since = seen.get(pid + args) ?? performance.now();
     seen.set(pid + args, since);
-    if (Date.now() - since < deadline) continue;
+    if (performance.now() - since < deadline) continue;
     seen.set(pid + args, Infinity);
     port.postMessage(args);
-    process.kill(Number(pid), 'SIGKILL');
+    try {
+      process.kill(Number(pid), 'SIGKILL');
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error; // ended meanwhile
+    }
   }
 }, deadline / 10);
 `;
@@ -130,7 +138,7 @@ beforeAll(() => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
-  expect(guard.cut(), `ran past ${DEADLINE} ms`).toEqual([]);
+  expect(guard.cut(), `ran past ${DEADLINE} ms, or unwatched`).toEqual([]);
 });
 afterAll(() => {
   guard.stop();
