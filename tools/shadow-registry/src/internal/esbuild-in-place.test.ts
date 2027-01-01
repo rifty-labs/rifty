@@ -399,4 +399,26 @@ describe('the processes this file starts', () => {
       if (alive(foreign)) process.kill(foreign, 'SIGKILL');
     }
   });
+
+  // No process can have these pids: past Linux's largest, 2 ** 22.
+  const ended = (pid: number, name: string) => `echo "${2 ** 22 + pid} ${process.pid} S ${name}"`;
+  it.each([
+    ['a child that ended before the kill', [ended(1, 'one'), ended(2, 'two')], ['one', 'two']],
+    ['a `ps` that fails', ['echo broken >&2', 'exit 3'], ['ps: broken\n', 'ps: broken\n']],
+  ])('are watched on after %s', async (_name, script, names) => {
+    const bin = mkdtempSync(join(tmpdir(), 'esbuild-in-place-ps-'));
+    roots.push(bin);
+    writeFileSync(join(bin, 'ps'), ['#!/bin/sh', ...script, ''].join('\n'), { mode: 0o755 });
+    vi.stubEnv('PATH', bin);
+    const dog = watchdog(100);
+    const cut: string[] = [];
+    try {
+      await vi.waitFor(() => {
+        cut.push(...dog.cut());
+        expect(cut.slice(0, 2)).toEqual(names);
+      }, 20_000);
+    } finally {
+      dog.stop();
+    }
+  });
 });
