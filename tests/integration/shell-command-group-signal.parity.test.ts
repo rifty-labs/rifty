@@ -30,17 +30,19 @@ import { MemoryFsSync, linkView, setSyncMirror } from '../../packages/vfs/src/in
 import { ForegroundPrograms } from '../../packages/workbench/src/glue/foreground-programs.ts';
 
 /**
- * `h0` exits 0 of the key, `h130` with 130, `hdef` dies of it, `says` cleans up and tells of it;
+ * `h0` exits 0 of the key, `h130` with 130, `hdef` dies of it, `stays` goes on, `says` cleans up and
+ * tells of it;
  * unheard, each ends with 9.
  */
 const PROGRAMS = {
   h0: 'process.exit(0)',
   h130: 'process.exit(130)',
   hdef: undefined,
+  stays: '{}',
   says: "{ console.error('cleaning'); setTimeout(() => { console.error('cleaned'); process.exit(0); }, 50); }",
 } as const;
 const LISTEN = (exit: string) =>
-  `for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => ${exit});`;
+  `for (const s of ['SIGINT', 'SIGTERM', 'SIGPIPE']) process.on(s, () => ${exit});`;
 const program = (exit: string | undefined, ms = 1000) =>
   `${exit ? LISTEN(exit) : ''}\nconst t = setTimeout(() => process.exit(9), ${ms}); console.error('UP');\n`;
 
@@ -252,6 +254,19 @@ const ROWS: Record<string, Row> = {
     host: 'term',
     hook: ['pre-commit', BASH_EXEC('h0')],
     signal: 'SIGWINCH',
+  },
+  // npx is a node, which a SIGPIPE does not end; git dies of it.
+  'term: timeout --foreground -p -s PIPE over npx, stays': {
+    line: ST(`timeout --foreground -p -s PIPE 1 ${NPX}`),
+    host: 'term',
+    bin: 'stays',
+    at: 'none',
+  },
+  'term: timeout --foreground -p -s PIPE over git commit, pre-commit bash exec h0': {
+    line: ST(`timeout --foreground -p -s PIPE 0.5 ${COMMIT}`),
+    host: 'term',
+    hook: ['pre-commit', BASH_EXEC('h0')],
+    at: 'none',
   },
   'term: sh with INT trap over env npx, h0': {
     line: TRAPPED(`env A=1 ${NPX}`),
