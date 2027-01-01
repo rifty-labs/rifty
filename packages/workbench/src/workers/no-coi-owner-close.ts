@@ -17,7 +17,8 @@ export function installToolchainCloseSignal(send: (message: unknown) => void) {
       send({ ...frame, activationState: image() });
       return true;
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      // Not `String(error)`: a program's throw may refuse it, and the end must be told.
+      const reason = error instanceof Error ? error.message : 'unknown error';
       send({ type: 'stderr', chunk: `[rifty] the files it wrote are not kept: ${reason}\n` });
       return false;
     }
