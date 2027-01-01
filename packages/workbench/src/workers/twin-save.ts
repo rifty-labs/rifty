@@ -28,12 +28,15 @@ export function twinSave(
     const report = await store.flush();
     let reason: string | null = null;
     const others = new Set<string>();
-    if (report)
+    // No path asked about answers `true`: a failure then is of changes the store cannot name.
+    const unnamed =
+      report !== undefined &&
       reportHasFailure(report, (path, failure) => {
         if (path === dir || path.startsWith(`${dir}/`)) reason ??= failure?.message ?? 'not saved';
         else if (!path.startsWith(prefix)) others.add(path);
         return false;
       });
+    if (unnamed) reason ??= 'not saved';
     if (reason === null) before.set(dir, others);
     return reason;
   };

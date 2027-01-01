@@ -1,0 +1,67 @@
+---
+area: vfs
+status: draft
+title: At the end of the stack a sync fs call may still lose its change unreported before the OPFS hand-off, or stop the drain
+created: 2026-12-31
+why: a program that catches a `RangeError` from a deep sync fs call can go on with a change that `flush()` does not report and a reopen does not have, or with a `flush()` that never settles
+sources: [ADR-0358, ADR-0643, ADR-0682]
+code: [packages/vfs/src/opfs-sync.ts, packages/vfs/src/opfs-persist-ledger.ts, packages/vfs/src/opfs-drain-scheduler.ts]
+---
+
+## Context
+
+What audit E07 leaves after the hand-off counts an op as offered before it asks the drain: a throw from there on is a
+failure of the next `flush()`. No match in `docs/backlog`, `docs/process/traps.md`, ADR §Declined concepts
+(`grep -rliE "end of the stack|out of stack|RangeError|memory ahead"`); related, other mechanism:
+`opfs-sync-rm-throw-mid-recursion-leaves-unlisted-subtree.md` (index vs listing). A version that closes 2 and 3 by a
+rewritten scheduler (near the end of the stack the drain starts nothing in the call) is the branch
+`t3/fix-e07-full-scheduler`, not merged.
+
+Counts: Node v24.16.0, the realm's own clock, one call at each of 61 heights × 17 one-slot steps (1 037 trials) above the
+end of the stack, a fresh mount each; `main` → with the accounting. Over 32 cases (calls, both layouts, first calls of a process and after
+200): silent losses 1 988 → 261 positions, after the offer 0 of them; before the offer 255 → 261.
+
+1. **A throw before the offer is not counted.** Every mutation of `OpfsFsSync` changes memory first (`content`,
+   `index`, `times`, `attachChild`/`detachChild`), then offers the op. Unreported, first calls of a process: replica
+   `rmSync` 69 → 51, `renameSync` of a file 87 → 34, overwriting 103 → 30; per-file `rmSync` 112 → 27, `renameSync` of
+   a file 96 → 34, overwriting 130 → 31. After 200 calls: replica `mkdirSync` 83 → 8, per-file `writeFileSync` 57 → 1,
+   the other calls 0. One case of the 32 has more than `main`: replica `chmodSync` on cold code after `mkdirSync`,
+   38 → 43 (in vitest `main` counts 38 or 44 from run to run, this 43–45); in other orders 71–74 → 43–45. Held as
+   declared by `opfs-stack-end-before-offer-declared.test.ts`, red once it is gone. Where: the table below.
+2. **The drain stops, `flush()` never settles.** `enqueue` and `activate` store, then call what may throw: most often
+   the watchdog's `setTimeout`. Per-file, per call: 39–78 → 9–14 trials; in a Chromium Worker on native OPFS 62 → 0
+   of some 700 writes that threw. A replica barrier called there: `fence()` 1 of 1 173 on both.
+3. **A rejection nobody handles**, when the executor of a promise the drain makes did not fit: the op is not stored, its
+   loss is reported, and the promise gets a handler where it was made. In Chromium, per-file, none is left (`main` 3–4
+   per sweep, without that handler 8–11); they go to the host page's console, a program in a plain sandbox does not
+   hear of one and goes on. In Node the handler may not help: the note that a rejection was handled is a hook of its
+   own and may not fit there. That is a matter of the tests: OPFS and this drain run in a browser only.
+4. **Per-file: several lost ops in a row are one failure at `/`** (which ones is not known). It answers for every path
+   and nothing ends it before a reopen. The replica's next batch writes the whole tree and ends it.
+5. **The first read of a loss, near the end of the stack**: `isPersistenceClean`, or `syncFile` of a store with a loss,
+   throws `RangeError` if `#settleLost` never ran before (it compiles there, some 40 KB). Loud, and the loss is kept for
+   the next read.
+
+To see 2 and 3: `packages/vfs/src/opfs-stack-end.fault.test.ts` prints both counts per row; the row of the `files` layout
+in `tests/browser-unit/opfs-stack-end.spec.ts` prints `stopped` and `left`.
+
+Probe 2026-12-31, Node v24.16.0, vitest `--project unit`, main `14f2e6d2cf`, interpreted code (each function
+compiled at the bottom of the stack first), `OpfsFsSync` replica over a stub store; each call once at every
+distance from the end of the stack (80 frames × 17 one-slot steps = 1 360 trials), top frame of the `RangeError`
+(output: `reference/opfs-stack-end-memory-ahead-probe.txt`; "seq=1": the drain never saw the op):
+
+| call | trials thrown past the hand-off's reach | where |
+|---|---|---|
+| `writeFileSync('/x')` | 27 + ~12, all after `content.set` | `stampContent` (`VFS_P.DateNow`), `fileEntry` / `createStatMetadata` |
+| `renameSync` | ~24 | `detachChild` → `unlinkChild` / `uncountChild` |
+| `rmSync` | ~55 | `detachChild`, `unlinkChild`, `removeSubtree` |
+
+Inside `detachChild`/`removeSubtree` a throw may also come before their first store; which ones are after it is
+not split here.
+
+## Question
+
+Is the rest worth a scheduler that starts nothing near the end of the stack (2, 3), and how does a mutation make its memory
+change and its offer one step (1)? For 1, none decided: count the op as offered before the first memory store of every
+mutation; one wrapper frame around each mutation's whole body. Both touch every mutation in `opfs-sync.ts` (open #2123
+edits the same file).

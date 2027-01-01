@@ -83,6 +83,8 @@ export interface DrainSchedulerHooks {
    * one is transitively fenced behind a timed-out op, or capacity-starved while a
    * timed-out holder wedges a full lane window (then released). */
   onTimeout(operation: PersistOperation, error: Error): void;
+  /** Record that the ops failed, before a waiter hears of it. A task's own `catch` may have no stack (E07). */
+  onFailure?(operations: readonly PersistOperation[], error: unknown): void;
 }
 
 /** Reporting bound for one ACTIVE OPFS side effect. Starts at lane admission
@@ -146,6 +148,10 @@ interface ScheduledOp {
   ) => void;
 }
 
+/** For a promise whose executor did not fit at the end of the stack (E07): the engine rejected it, and its op may
+ * never reach a barrier that would hear of it. */
+const noop = () => {};
+
 function resetReporting(op: ScheduledOp): void {
   op.reportingSettled = false;
   op.reporting = new HostPromise<void>((resolve) => {
@@ -155,6 +161,7 @@ function resetReporting(op: ScheduledOp): void {
       resolve();
     };
   });
+  op.reporting.catch(noop);
 }
 
 /** Yields '/a', '/a/b', … up to and including `path` itself ('/' yields '/'). */
@@ -255,7 +262,8 @@ export class DrainDirHandleCache {
 }
 
 export class OpfsDrainScheduler {
-  private sequence = 0;
+  /** The latest op's; `PersistLedger` reads it, and raises it past the ops it found lost (E07). */
+  sequence = 0;
   private activeCount = 0;
   /** Unsettled ops keyed by sequence — the flush/fence watermark universe. */
   private readonly pending = new Map<number, ScheduledOp>();
@@ -323,10 +331,15 @@ export class OpfsDrainScheduler {
     if (structural && !this.batch) this.dirHandles.clear();
     this.sequence += 1;
     const operation: PersistOperation = { paths: [...paths], op: kind, sequence: this.sequence };
-    let settleOp!: ScheduledOp['settleOp'];
+    let settleOp: ScheduledOp['settleOp'] | undefined;
     const settled = new HostPromise<Awaited<ScheduledOp['settled']>>((resolve) => {
       settleOp = resolve;
     });
+    // Its executor did not fit: without one the op would never end.
+    if (!settleOp) {
+      settled.catch(noop);
+      throw new RangeError('Maximum call stack size exceeded');
+    }
     const op: ScheduledOp = {
       operation,
       structural,
@@ -343,8 +356,10 @@ export class OpfsDrainScheduler {
       settleOp,
     };
     resetReporting(op);
+    // Before the op is stored: an op left there by a throw (E07) would never settle.
+    const deps = this.batch ? null : this.collectDependencies(op);
     this.pending.set(operation.sequence, op);
-    if (this.batch) {
+    if (!deps) {
       for (const path of operation.paths) {
         this.registry.set(path, op);
         const parent = dirnameNormalized(path);
@@ -376,7 +391,6 @@ export class OpfsDrainScheduler {
       }
       return;
     }
-    const deps = this.collectDependencies(op);
     for (const dep of deps) dep.dependents.add(op);
     op.pendingDeps = deps.size;
     for (const path of paths) {
@@ -687,6 +701,11 @@ export class OpfsDrainScheduler {
 
   /** Settles ops that ended together: one op, or a whole atomic batch (one commit). */
   private settle(ops: readonly ScheduledOp[], succeeded: boolean, error?: unknown): void {
+    if (!succeeded)
+      this.hooks.onFailure?.(
+        ops.map((op) => op.operation),
+        error,
+      );
     for (const op of ops) {
       op.settleReporting();
       op.settleOp(succeeded ? { ok: true } : { ok: false, error });
@@ -770,9 +789,10 @@ export class OpfsDrainScheduler {
   }
 
   private reportBlocked(op: ScheduledOp, blocker: PersistOperation): void {
+    // First: the rest may not fit at the end of the stack (E07). A waiter hears of it in a microtask.
+    op.settleReporting();
     op.blockedBehind = blocker;
     const message = `OPFS ${op.operation.op} blocked behind timed out ${blocker.op} ${blocker.paths[0] ?? '/'}`;
     this.hooks.onTimeout(op.operation, new Error(message));
-    op.settleReporting();
   }
 }

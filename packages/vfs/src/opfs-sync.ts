@@ -27,6 +27,7 @@ import {
 } from './opfs-drain-scheduler.ts';
 import { assertNotCrswapReserved } from './opfs-errors.ts';
 import {
+  addBelow,
   assertMissWalk,
   dirEntry,
   entryImage,
@@ -35,6 +36,7 @@ import {
   imageEntry,
   linkChild,
   linkEntry,
+  topmost,
   uncountChild,
   unlinkChild,
 } from './opfs-index-entry.ts';
@@ -72,7 +74,7 @@ declare const navigator: { storage?: { getDirectory(): Promise<FileSystemDirecto
 export class OpfsFsSync implements FsSync {
   readonly [retryReplicaFailures]?: ReplicaRetry;
   private readonly handles = new Map<string, FileSystemSyncAccessHandle>();
-  private readonly ledger = new PersistLedger();
+  private readonly ledger: PersistLedger;
   private readonly index = new Map<string, IndexEntry>();
   /** atime/mtime side-table — see file header (ADR-0029). */
   private readonly times = new Map<string, { atime: number; mtime: number }>();
@@ -150,16 +152,21 @@ export class OpfsFsSync implements FsSync {
       {
         bytesOf: (path) => this.content.get(path)?.byteLength ?? 0,
         onTimeout: (operation, error) => this.ledger.recordOperation(operation, error, true),
+        onFailure: (operations, error) =>
+          this.replica
+            ? this.ledger.recordBatch(operations, error, this.scheduler.syncedThrough)
+            : this.ledger.recordFailed(operations, error),
       },
       options.ioReportTimeoutMs,
       this.replica ? (operations) => this.persistReplicaBatch(operations) : undefined,
       options.timers,
     );
+    this.ledger = new PersistLedger(this.scheduler);
     const replica = this.replica;
     if (replica)
       this[retryReplicaFailures] = (matches) => {
         replica.assertWritable();
-        this.ledger.retryReplica(matches, this.index, this.scheduler);
+        this.ledger.retryReplica(matches, this.index, this.enqueuePending.bind(this));
       };
     // Seed root so `readdirSync('/')` works before `refreshIndex` runs.
     this.index.set('/', dirEntry());
@@ -376,21 +383,11 @@ export class OpfsFsSync implements FsSync {
       paths = [path];
     }
     this.enqueuePending({ paths, op: 'mkdir' }, async (operation) => {
-      try {
-        await this.persistDirectoryPath(path, recursive);
-        this.ledger.heal(path, operation.sequence, true);
-        // A persisted dir proves its ancestors exist on disk too — heal any
-        // stale ancestor mkdir failure.
-        this.ledger.healAncestors(path, operation.sequence);
-      } catch (err) {
-        // Mirror already reflects intent; a failed persist (quota, perm)
-        // reconciles on next refresh — but the divergence is RECORDED so a
-        // durability-gated caller (install stamp) can refuse to trust it.
-        // Rethrow = the scheduler's failure-settle signal (ADR-0359); it
-        // never escapes the scheduler.
-        this.ledger.record(path, 'mkdir', err, operation.sequence);
-        throw err;
-      }
+      await this.persistDirectoryPath(path, recursive);
+      this.ledger.heal(path, operation.sequence, true);
+      // A persisted dir proves its ancestors exist on disk too — heal any
+      // stale ancestor mkdir failure.
+      this.ledger.healAncestors(path, operation.sequence);
     });
   }
 
@@ -406,14 +403,11 @@ export class OpfsFsSync implements FsSync {
         // and wrongly skip/revoke install stamps.
         this.ledger.clearUnder(path, operation.sequence);
       } catch (err) {
-        // See `persistMkdirAsync` — mismatch reconciles on refresh; recorded
-        // meanwhile. A missing OPFS entry is already-removed = success.
+        // A missing OPFS entry is already-removed = success.
         if ((err as { name?: string }).name === 'NotFoundError') {
           this.ledger.clearUnder(path, operation.sequence);
           return;
         }
-        // Rethrow = failure-settle signal (see persistMkdirAsync).
-        this.ledger.record(path, 'rm', err, operation.sequence);
         throw err;
       }
     });
@@ -573,38 +567,30 @@ export class OpfsFsSync implements FsSync {
     const surface = this.asyncSurface;
     if (!surface) return;
     this.enqueuePending({ paths: [normalized], op: 'write' }, async (operation) => {
-      try {
-        await surface.writeFile(normalized, data);
-        this.ledger.heal(normalized, operation.sequence);
-        // A persisted write proves every ANCESTOR directory exists on disk:
-        // OpfsVfs.writeFile no longer creates parents, so success itself is the
-        // proof. Heal stale ancestor mkdir failures, else a durable tree can
-        // wrongly revoke its install stamp.
-        this.ledger.healAncestors(normalized, operation.sequence);
-      } catch (err) {
-        // Persist failure (quota, perm) leaves OPFS behind the cache; next
-        // refreshIndex/preload reconciles. Cache stays correct for sync
-        // callers in this realm — but the divergence is RECORDED: a caller
-        // that promises durability (install stamp) must be able to see it.
-        // Rethrow = failure-settle signal (see persistMkdirAsync).
-        this.ledger.record(normalized, 'write', err, operation.sequence);
-        throw err;
-      }
+      await surface.writeFile(normalized, data);
+      this.ledger.heal(normalized, operation.sequence);
+      // A persisted write proves every ANCESTOR directory exists on disk:
+      // OpfsVfs.writeFile no longer creates parents, so success itself is the
+      // proof. Heal stale ancestor mkdir failures, else a durable tree can
+      // wrongly revoke its install stamp.
+      this.ledger.healAncestors(normalized, operation.sequence);
     });
   }
 
   private enqueuePending(
     operation: { readonly paths: readonly string[]; readonly op: PersistFailure['op'] },
-    task: (operation: PersistOperation) => Promise<void>,
+    task?: (operation: PersistOperation) => Promise<void>,
   ): void {
-    // ADR-0358: bounded per-path parallel lanes replace the ADR-0187 global
-    // FIFO. Same-path order, ancestor-chain gating and rm/rename subtree
-    // fences live in the scheduler; "durable stamp implies durable tree" is
-    // delivered by the install stamp's explicit full {@link fence} plus the
-    // persist-failure ledger gate. A ready op still starts SYNCHRONOUSLY so
-    // it captures its already-defensively-copied bytes before the caller can
-    // reuse a buffer.
+    // Offered before the drain is asked, queued once it returned: a throw between the two (the end of the
+    // stack, E07) leaves them apart, and nothing has to run after it. Stores alone.
+    const { ledger } = this;
+    ledger.offered += 1;
+    if (ledger.offered === ledger.queued + 1) {
+      ledger.offer = operation;
+      ledger.offerSequence = this.scheduler.sequence + 1;
+    }
     this.scheduler.enqueue(operation.op, operation.paths, this.replica ? undefined : task);
+    ledger.queued += 1;
   }
 
   /** Capture final batch state before any async native work; no queued byte mirror. */
@@ -627,15 +613,8 @@ export class OpfsFsSync implements FsSync {
     // A carried path moved into keeps its subtree failure past a later write's.
     for (const [path = ''] of carried.map(({ paths }) => paths))
       if (this.ledger.failures.get(path)?.subtreeSequence !== undefined) removed.add(path);
-    const roots = new Set<string>();
-    const covered = (path: string, self: boolean) => {
-      for (let parent = path; ; parent = dirnameNormalized(parent)) {
-        if ((self || parent !== path) && roots.has(parent)) return true;
-        if (parent === '/') return false;
-      }
-    };
-    for (const path of [...removed].sort((a, b) => a.length - b.length))
-      if (!covered(path, true)) roots.add(path);
+    const { roots, covered } = topmost(removed);
+    for (const root of roots) addBelow(this.index, root, touched);
     const current = new Set<string>();
     for (const path of touched) {
       // A removal changes its parent's time: the nearest directory left is written too.
@@ -662,24 +641,19 @@ export class OpfsFsSync implements FsSync {
 
   private async persistReplicaBatch(operations: readonly PersistOperation[]): Promise<void> {
     const replica = this.replica;
-    const last = operations.at(-1);
-    if (!replica || !last) throw new Error('Invalid replica batch');
-    try {
-      const { records, mutations } = this.captureReplicaRecords(operations, this.ledger.carried());
-      const unsaved = this.ledger.failures.size > 0;
-      const result = await replica.commit(mutations, records, unsaved, (held) =>
-        [...this.index.keys()]
-          .sort((a, b) => a.length - b.length || a.localeCompare(b))
-          .map((path) => held.get(path) ?? this.replicaImage(path)),
-      );
-      if (result.base) {
-        // A complete image also proves absent paths and earlier failed state.
-        for (const path of this.ledger.failures.keys()) this.ledger.heal(path, last.sequence);
-      } else this.ledger.healLanded(records, last.sequence);
-    } catch (error) {
-      this.ledger.recordBatch(operations, error, this.scheduler.syncedThrough);
-      throw error;
-    }
+    if (!replica || operations.length === 0) throw new Error('Invalid replica batch');
+    const { records, mutations } = this.captureReplicaRecords(operations, this.ledger.carried());
+    const through = this.scheduler.sequence; // the capture is memory now, what the ledger found lost too (E07)
+    const unsaved = this.ledger.failures.size > 0;
+    const result = await replica.commit(mutations, records, unsaved, (held) =>
+      [...this.index.keys()]
+        .sort((a, b) => a.length - b.length || a.localeCompare(b))
+        .map((path) => held.get(path) ?? this.replicaImage(path)),
+    );
+    if (result.base) {
+      // A complete image also proves absent paths and earlier failed state.
+      for (const path of this.ledger.failures.keys()) this.ledger.heal(path, through);
+    } else this.ledger.healLanded(records, through);
   }
 
   /** Private pairing bridge; errors belong to these admitted operations only. */
@@ -811,7 +785,7 @@ export class OpfsFsSync implements FsSync {
     const now = VFS_P.DateNow();
     this.times.set(normalized, { atime: now, mtime: now });
     this.attachChild(normalized);
-    this.scheduler.enqueue('write', [normalized]);
+    this.enqueuePending({ paths: [normalized], op: 'write' });
   }
 
   /** Permission bits; on the per-file layout memory-only, as its times (ADR-0029). */
@@ -827,7 +801,7 @@ export class OpfsFsSync implements FsSync {
     entry.metadata.ctime = VFS_P.DateNow();
     // The replica keeps bits, not ctime: the same bits again persist nothing new.
     if (this.replica && changed)
-      this.scheduler.enqueue(entry.kind === 'dir' ? 'mkdir' : 'write', [normalized]);
+      this.enqueuePending({ paths: [normalized], op: entry.kind === 'dir' ? 'mkdir' : 'write' });
   }
 
   lutimesSync(path: string, atimeMs: number, mtimeMs: number): void {
@@ -848,7 +822,7 @@ export class OpfsFsSync implements FsSync {
     const isDirectory = entry?.kind === 'dir';
     // An op of its own would make all below unsaved.
     if (this.replica && !(isDirectory && this.scheduler.willSaveDirectory(normalized)))
-      this.scheduler.enqueue(isDirectory ? 'mkdir' : 'write', [normalized]);
+      this.enqueuePending({ paths: [normalized], op: isDirectory ? 'mkdir' : 'write' });
   }
 
   /** Cached immediate dirents, sorted and frozen. */
@@ -1139,50 +1113,41 @@ export class OpfsFsSync implements FsSync {
         op: 'rename',
       },
       async (operation) => {
-        try {
-          if (fileMoves.length > 0 && !surface) return;
-          const orderedDirs = [...dirCreates].sort(
-            (a, b) => segments(a).length - segments(b).length || a.localeCompare(b),
-          );
-          for (const dir of orderedDirs) {
-            await this.persistDirectoryPath(dir, true);
-            this.ledger.heal(dir, operation.sequence, true);
-            this.ledger.healAncestors(dir, operation.sequence);
-          }
-          if (surface) {
-            for (const move of fileMoves) {
-              const bytes = move.bytes ?? (await surface.readFile(move.oldPath));
-              await surface.writeFile(move.newPath, bytes);
-            }
-          }
-          // Source removed AFTER the destinations wrote durably; already gone (NotFoundError)
-          // is removed (as persistRmAsync): its durably-written destinations still heal below.
-          try {
-            if (surface) {
-              await surface.rm(srcRoot, { recursive: true });
-            } else {
-              const parent = await this.resolveParentCached(srcRoot);
-              await parent.removeEntry(basename(srcRoot), { recursive: true });
-            }
-          } catch (err) {
-            if ((err as { name?: string }).name !== 'NotFoundError') throw err;
-          }
-          // A fully-persisted move heals both ledger sides (as `persistRmAsync`): else a
-          // pre-rename write failure on a moved path would read as torn forever.
-          for (const path of operation.paths) {
-            if (path === srcRoot) continue;
-            this.ledger.heal(path, operation.sequence, dirCreates.has(path));
-            this.ledger.healAncestors(path, operation.sequence);
-          }
-          this.ledger.clearUnder(srcRoot, operation.sequence);
-        } catch (err) {
-          // Any source/destination can now differ from the atomic sync view.
-          // Record the full move footprint so a root-scoped durability gate
-          // cannot miss a cross-root rename; a later successful move heals it.
-          // Rethrow = failure-settle signal (see persistMkdirAsync).
-          this.ledger.recordOperation(operation, err);
-          throw err;
+        if (fileMoves.length > 0 && !surface) return;
+        const orderedDirs = [...dirCreates].sort(
+          (a, b) => segments(a).length - segments(b).length || a.localeCompare(b),
+        );
+        for (const dir of orderedDirs) {
+          await this.persistDirectoryPath(dir, true);
+          this.ledger.heal(dir, operation.sequence, true);
+          this.ledger.healAncestors(dir, operation.sequence);
         }
+        if (surface) {
+          for (const move of fileMoves) {
+            const bytes = move.bytes ?? (await surface.readFile(move.oldPath));
+            await surface.writeFile(move.newPath, bytes);
+          }
+        }
+        // Source removed AFTER the destinations wrote durably; already gone (NotFoundError)
+        // is removed (as persistRmAsync): its durably-written destinations still heal below.
+        try {
+          if (surface) {
+            await surface.rm(srcRoot, { recursive: true });
+          } else {
+            const parent = await this.resolveParentCached(srcRoot);
+            await parent.removeEntry(basename(srcRoot), { recursive: true });
+          }
+        } catch (err) {
+          if ((err as { name?: string }).name !== 'NotFoundError') throw err;
+        }
+        // A fully-persisted move heals both ledger sides (as `persistRmAsync`): else a
+        // pre-rename write failure on a moved path would read as torn forever.
+        for (const path of operation.paths) {
+          if (path === srcRoot) continue;
+          this.ledger.heal(path, operation.sequence, dirCreates.has(path));
+          this.ledger.healAncestors(path, operation.sequence);
+        }
+        this.ledger.clearUnder(srcRoot, operation.sequence);
       },
     );
   }

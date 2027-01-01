@@ -25,7 +25,9 @@ export function installNotKeptReason(
     case 'guarded-scope-not-durable': {
       const report = result.report;
       if (!report) return notDurable('node_modules failed to persist');
-      const example = report.failures.find((failure) => isStampedTreeDamage(failure.path, root));
+      const example =
+        report.failures.find((failure) => isStampedTreeDamage(failure.path, root)) ??
+        report.failures.find(({ path }) => path === '/');
       return notDurable(
         persistFailureLine({ failures: example ? [example] : [], total: report.total }),
       );

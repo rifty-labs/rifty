@@ -1311,3 +1311,61 @@ it('ends on a moved directory whose files fit one by one and not together', asyn
   expect(batches()).toBeLessThan(40);
   one.fsSync.closeAll();
 });
+
+/** Two writes in a row that run out of stack on their way to the drain (E07), on a disk `full` from then
+ * on: the store cannot tell which, and no batch saves the whole tree. */
+async function loseTwoWrites(fs: OpfsFsSync, full: () => void): Promise<void> {
+  const write = (path: string) => {
+    try {
+      fs.writeFileSync(path, new Uint8Array([1]));
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+    }
+  };
+  const both = (..._slots: number[]) => {
+    write('/one');
+    write('/two');
+  };
+  // Every function runs at the bottom first: a lazy compile at the end of the stack always throws.
+  for (let index = 0; index < 3; index += 1) {
+    both();
+    await fs.flush();
+  }
+  full();
+  const atHeight = (height: number, slots: number[]) => {
+    const down = (): number => {
+      let below: number;
+      try {
+        below = down() + 1;
+      } catch {
+        return 0;
+      }
+      if (below === height) both(...slots);
+      return below;
+    };
+    down();
+  };
+  for (let height = 1; height < 100; height += 1)
+    for (let slots = 0; slots < 17; slots += 1) {
+      atHeight(height, new Array<number>(slots).fill(0));
+      if ((await fs.flush()).failures.some(({ path }) => path === '/')) return;
+    }
+  throw new Error('no two writes in a row were lost');
+}
+
+it('tells a twin its files are not saved when the store lost changes it cannot name', async () => {
+  const files = disk();
+  const { fsSync } = await installOpfsFs(files.directory, { layout: 'replica' });
+  const twins = twinSave(fsSync, '/twins/');
+  const saved = () => twins.flush('/twins/a', new AbortController().signal);
+  expect(await saved()).toBeNull();
+  await loseTwoWrites(fsSync, () => files.limit(0));
+  expect(await saved()).toBe('not saved'); // no failure names a file of the twin
+  // The disk refuses the twin's own file: its reason, not the lost changes'.
+  fsSync.mkdirSync('/twins/a', { recursive: true });
+  fsSync.writeFileSync('/twins/a/bin.js', new Uint8Array([1]));
+  expect(await saved()).toBe('no room on the disk');
+  files.limit(Number.POSITIVE_INFINITY);
+  fsSync.writeFileSync('/later', new Uint8Array([1]));
+  expect(await saved()).toBeNull();
+});
