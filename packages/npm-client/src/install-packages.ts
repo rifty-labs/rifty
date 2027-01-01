@@ -1,4 +1,5 @@
 /** Downloads the packages of a tree and settles which of them reach the disk. */
+import { NotImplementedError } from '@riftydev/io/internal/primitives';
 import {
   isThreadedPackage,
   threadsRefused,
@@ -400,6 +401,12 @@ export async function installPackages(
     const integrity = source?.integrity ?? twin?.integrity;
     if (!twin || !integrity || !(source || installed.has(twin)))
       throw new TypeError(`${node.location} has no twin in the tree`);
+    // npm takes an alias of the same version for the twin (`"sass": "npm:sass-embedded@…"`): no place is left.
+    if (twin.packageName !== recipe.acquisition.name)
+      throw new NotImplementedError(
+        'npm-client.twin-name-taken',
+        `${node.packageName}@${node.version} runs on ${recipe.acquisition.name}@${recipe.acquisition.version}; ${twin.location} is ${twin.packageName}@${twin.version} under the name ${twin.name}`,
+      );
     const projection = assertRegistryShadowProjection(recipe, twin.package, true);
     if (source)
       assertTwinTarball(recipe, projection, source.files, `${twin.packageName}@${twin.version}`);

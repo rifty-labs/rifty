@@ -69,7 +69,7 @@ function buildSassMatrix(policyValue) {
       const feature = sassPolicyString(entry.feature, `unsupported[${index}].feature`);
       return [surface, '❌', `${notes} Throws \`NotImplementedError('${feature}')\`.`];
     }
-    // What the package itself does, no NotImplementedError of rifty's: the notes say it.
+    // Not a gap of one call that one NotImplementedError names: the notes say what happens.
     if (entry.kind === 'not-replaced') {
       if (Object.hasOwn(entry, 'feature')) {
         throw new Error(`sass-embedded policy: unsupported[${index}] not-replaced has a feature`);
