@@ -626,11 +626,14 @@ function findMain(loader: ModuleLoader, vfs: FsSync, entryPath: string, bin: boo
     specifier = target;
   }
   if (nodeStartupOptions().imports.length > 0) {
+    const at = { fromFile: entryPath, esm: false, main: true };
     try {
-      const at = { fromFile: entryPath, esm: false, main: true };
       specifier = loader.resolver.resolve(specifier, at).id;
-    } catch {
-      // Its import reports it, after the preloads.
+    } catch (error) {
+      // A miss, or the file's own scope: its import reports it, after the preloads. The path alone
+      // failing (a directory's broken package.json) ends the start here.
+      if ((error as { code?: unknown } | null)?.code !== 'MODULE_NOT_FOUND')
+        loader.resolver.resolvePath(specifier, at);
     }
   }
   return { specifier, from: entryPath, launched };

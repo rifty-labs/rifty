@@ -1,0 +1,1 @@
+- `node --import <pre> <dir>` whose `package.json` is not valid JSON fails as Node: `ERR_INVALID_PACKAGE_CONFIG`, exit 1, before the `--import` modules run (it ran them, then reported `ERR_UNSUPPORTED_DIR_IMPORT`; a preload's `uncaughtException` listener could end it with 0).
