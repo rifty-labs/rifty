@@ -1,0 +1,33 @@
+# git version 2.53.0, Node v24.16.0, main 4622f9a03d
+
+== control: no writer
+ git   stash 0 writer ran false
+   disk f "base\n" f/notes "<absent>" clean "clean base\n"
+   stash:f "edit 1\n"
+ rifty stash 0 "" writer ran false
+   disk f "base\n" f/notes "<absent>" clean "clean base\n"
+   stash:f "edit 1\n"
+
+== save "edit 2" over f
+ git   stash 0 writer ran true
+   disk f "base\n" f/notes "<absent>" clean "clean base\n"
+   stash:f "edit 1\n"
+ rifty stash 0 "" writer ran true
+   disk f "base\n" f/notes "<absent>" clean "clean base\n"
+   stash:f "edit 1\n"
+
+== f replaced by a directory with f/notes
+ git   stash 0 writer ran true
+   disk f "base\n" f/notes "<absent>" clean "clean base\n"
+   stash:f "edit 1\n"
+ rifty stash 0 "" writer ran true
+   disk f "base\n" f/notes "<absent>" clean "clean base\n"
+   stash:f "edit 1\n"
+
+== save the clean file `clean`
+ git   stash 0 writer ran true
+   disk f "base\n" f/notes "<absent>" clean "clean base\n"
+   stash:f "edit 1\n"
+ rifty stash 0 "" writer ran true
+   disk f "base\n" f/notes "<absent>" clean "clean edit\n"
+   stash:f "edit 1\n"

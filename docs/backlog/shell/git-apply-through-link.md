@@ -4,8 +4,8 @@ status: draft
 title: Git apply writes and deletes through a link in the place of a directory
 created: 2026-12-24
 why: A patch changes or deletes files the repository does not track.
-sources: [Git 2.53.0 on Linux, "#1473"]
-code: [packages/shell/src/commands/git.ts, packages/git/src/worktree-entry.ts]
+sources: [Git 2.53.0 on Linux, "#1473", "audit 2026-12-29 A23", docs/backlog/shell/reference/git-audit-2026-12-29-b/a23.mts]
+code: [packages/shell/src/commands/git.ts, packages/git/src/worktree-entry.ts, packages/shell/src/commands/_git-rm.ts]
 ---
 
 ## Context
@@ -21,6 +21,12 @@ rm -r d; mkdir o; echo 'd/e base' > o/e; ln -s o d; git apply p
 
 - git: 1, `error: affected file 'd/e' is beyond a symbolic link` (a deletion: `error: reading from 'd/e' beyond a symbolic link`). `o/e` stays.
 - rifty: 0. `o/e` is rewritten or deleted.
+
+Audit 2026-12-29 A23, S4, silent; on main `4622f9a03d` beside git 2.53.0, `src` a link to `other`, patch of `src/deep/a`:
+a deletion also removes the emptied `other/deep/` (LF and CRLF alike). Only where the file behind the link holds the
+old side of the patch: with other text rifty refuses, 1, `patch failed: src/deep/a:1`, `patch does not apply`, the file
+stays. `reference/git-audit-2026-12-29-b/a23.mts`, output `a23.txt`. Where: `packages/shell/src/commands/git.ts`
+(`exists` / `readFile` of the patch's paths follow the link), `packages/shell/src/commands/_git-rm.ts`.
 
 `git apply`, the file itself a link (the same with an empty file):
 

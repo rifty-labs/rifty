@@ -1,0 +1,21 @@
+# git version 2.53.0, Node v24.16.0, main 4622f9a03d
+
+== deletion, CRLF text
+ git   1 "error: reading from 'src/deep/a' beyond a symbolic link\nerror: src/deep/a: patch does not apply\n" {"keep":"k\n","other/":"<dir>","other/deep/":"<dir>","other/deep/a":"old\r\n","src":"-> other"}
+ rifty 0 "" {"keep":"k\n","other/":"<dir>","src":"-> other"}
+
+== deletion, LF text
+ git   1 "error: reading from 'src/deep/a' beyond a symbolic link\nerror: src/deep/a: patch does not apply\n" {"keep":"k\n","other/":"<dir>","other/deep/":"<dir>","other/deep/a":"old\n","src":"-> other"}
+ rifty 0 "" {"keep":"k\n","other/":"<dir>","src":"-> other"}
+
+== edit, LF text
+ git   1 "error: affected file 'src/deep/a' is beyond a symbolic link\n" {"keep":"k\n","other/":"<dir>","other/deep/":"<dir>","other/deep/a":"old\n","other/deep/other":"sibling\n","src":"-> other"}
+ rifty 0 "" {"keep":"k\n","other/":"<dir>","other/deep/":"<dir>","other/deep/a":"new\n","other/deep/other":"sibling\n","src":"-> other"}
+
+== deletion, other text behind the link
+ git   1 "error: reading from 'src/deep/a' beyond a symbolic link\nerror: src/deep/a: patch does not apply\n" {"keep":"k\n","other/":"<dir>","other/deep/":"<dir>","other/deep/a":"my untracked notes\n","src":"-> other"}
+ rifty 1 "error: patch failed: src/deep/a:1\nerror: src/deep/a: patch does not apply\n" {"keep":"k\n","other/":"<dir>","other/deep/":"<dir>","other/deep/a":"my untracked notes\n","src":"-> other"}
+
+== edit, other text behind the link
+ git   1 "error: affected file 'src/deep/a' is beyond a symbolic link\n" {"keep":"k\n","other/":"<dir>","other/deep/":"<dir>","other/deep/a":"my untracked notes\n","other/deep/other":"sibling\n","src":"-> other"}
+ rifty 1 "error: patch failed: src/deep/a:1\nerror: src/deep/a: patch does not apply\n" {"keep":"k\n","other/":"<dir>","other/deep/":"<dir>","other/deep/a":"my untracked notes\n","other/deep/other":"sibling\n","src":"-> other"}

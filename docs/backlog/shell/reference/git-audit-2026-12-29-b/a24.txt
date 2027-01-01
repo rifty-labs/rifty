@@ -1,0 +1,36 @@
+# git version 2.53.0, Node v24.16.0, main 4622f9a03d
+
+== rm --cached src/f.js, then the file deleted; src/ stays, empty; src/ on disk: git "<dir>", rifty "<dir>"
+ $ git diff --cached --name-only src  DIFF
+   git   0 "src/f.js\n" ""
+   rifty 128 "" "fatal: ambiguous argument 'src': unknown revision or path not in the working tree."
+ $ git diff --cached --name-only -- src  SAME
+   git   0 "src/f.js\n" ""
+   rifty 0 "src/f.js\n" ""
+ $ git diff --cached --stat src  DIFF
+   git   0 " src/f.js | 1 -\n 1 file changed, 1 deletion(-)\n" ""
+   rifty 128 "" "fatal: ambiguous argument 'src': unknown revision or path not in the working tree."
+ $ git status --porcelain src  SAME
+   git   0 "D  src/f.js\n" ""
+   rifty 0 "D  src/f.js\n" ""
+
+== plain rm src/f.js (not staged); src/ stays, empty; src/ on disk: git "<dir>", rifty "<dir>"
+ $ git diff --name-only src  DIFF
+   git   0 "src/f.js\n" ""
+   rifty 128 "" "fatal: ambiguous argument 'src': unknown revision or path not in the working tree."
+ $ git diff --name-only -- src  SAME
+   git   0 "src/f.js\n" ""
+   rifty 0 "src/f.js\n" ""
+
+== git rm src/f.js (git removes src/ too); src/ on disk: git "<absent>", rifty "<absent>"
+ $ git diff --cached --name-only src  SAME
+   git   128 "" "fatal: ambiguous argument 'src': unknown revision or path not in the working tree."
+   rifty 128 "" "fatal: ambiguous argument 'src': unknown revision or path not in the working tree."
+ $ git diff --cached --name-only -- src  SAME
+   git   0 "src/f.js\n" ""
+   rifty 0 "src/f.js\n" ""
+
+== control: git rm src/f.js, an untracked src/note.txt keeps src/; src/ on disk: git "<dir>", rifty "<dir>"
+ $ git diff --cached --name-only src  SAME
+   git   0 "src/f.js\n" ""
+   rifty 0 "src/f.js\n" ""
