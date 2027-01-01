@@ -86,8 +86,14 @@ export function signalWorld(): void {
     await import('../../packages/runtime-js/src/module-loader/loader.ts');
     setSyncMirror(view);
     installChildCommandExecutor(createShellChildCommands({ fileSystem: () => view }));
-    rifty = (await import('../../packages/runtime-js/src/builtins/child_process.ts'))
-      .spawn as unknown as typeof nodeSpawn;
+    const { spawn } = await import('../../packages/runtime-js/src/builtins/child_process.ts');
+    const { withChildParent } = await import(
+      '../../packages/runtime-js/src/builtins/child_process-worker.ts'
+    );
+    // Of the machine's first process, not of this host's pid: in a container that is a small number, one
+    // rifty gives a program of its own too, and that one's end would end the children of both.
+    rifty = ((...args: Parameters<typeof spawn>) =>
+      withChildParent(1, () => spawn(...args))) as unknown as typeof nodeSpawn;
     if (gitHttpBackendAvailable()) {
       const started = await startGitServer(root);
       port = started.port;

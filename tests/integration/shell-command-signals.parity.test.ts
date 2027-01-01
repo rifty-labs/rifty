@@ -93,18 +93,16 @@ describe.runIf(RECORD === 'rifty')('record', () => {
     const next = { ...recorded, differs: Object.fromEntries(own.map((key) => [key, read[key]])) };
     writeFileSync(FIXTURE, `${JSON.stringify(next, null, 2)}\n`);
   });
-  it.each(Object.entries(rows(false)))('%s', async (key, row) => {
+  it.concurrent.each(Object.entries(rows(false)))('%s', async (key, row) => {
     read[key] = await reading(row, false);
   });
 });
 
 describe.skipIf(RECORD)('each signal', () => {
-  // One at a time: of lines run at once in this one realm a few answered otherwise, not each run (143 for a
-  // job's 129, an empty `git log`); why is not known.
   it('has its live reading', () => {
     expect(Object.keys(recorded.live)).toEqual(Object.keys(rows(false)));
   });
-  it.each(Object.entries(rows(false)))('%s', async (key, row) => {
+  it.concurrent.each(Object.entries(rows(false)))('%s', async (key, row) => {
     expect(await reading(row, false)).toBe(differs[key] ?? recorded.live[key]);
   });
 });

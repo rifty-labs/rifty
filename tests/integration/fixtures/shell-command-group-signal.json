@@ -23,6 +23,13 @@
       "stderr": ["UP"],
       "locks": []
     },
+    "term: git commit, pre-commit bash exec h0, no key": {
+      "line": "0",
+      "left": "log: first",
+      "stdout": ["st=1"],
+      "stderr": ["UP"],
+      "locks": []
+    },
     "term: git commit, pre-commit bash exec h130": {
       "line": "130",
       "left": "log: first",

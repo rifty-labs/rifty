@@ -50,6 +50,12 @@ const ROWS: Record<string, Row> = {
     hook: ['pre-commit', BASH_EXEC('h0')],
     signal: 'SIGTERM',
   },
+  'term: git commit, pre-commit bash exec h0, no key': {
+    line: ST(COMMIT),
+    host: 'term',
+    hook: ['pre-commit', BASH_EXEC('h0')],
+    at: 'none',
+  },
   'term: git commit, pre-commit bash exec h130': {
     line: ST(COMMIT),
     host: 'term',
@@ -322,4 +328,15 @@ describe('a command of the shell dies of its foreground signal', () => {
       expect(await outcome(row, false)).toEqual(await live(name, () => outcome(row, true)));
     });
   }
+
+  // Two terminals of one page: each its own shell, one process.
+  it.each(['term: git commit, pre-commit bash exec h0', 'term: npx, h0'])(
+    'a key of one shell is not the other’s: %s',
+    async (name) => {
+      const names = [name, `${name}, no key`];
+      const both = await Promise.all(names.map((of) => outcome(ROWS[of]!, false)));
+      for (const [i, of] of names.entries())
+        expect(both[i]).toEqual(await live(of, () => outcome(ROWS[of]!, true)));
+    },
+  );
 });
