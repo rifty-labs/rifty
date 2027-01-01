@@ -26,9 +26,9 @@ export function esbuildAt(version) {
   );
   const require = createRequire(join(dir, 'package.json'));
   const bin = require.resolve(`@esbuild/${process.platform}-${process.arch}/bin/esbuild`);
-  // The helpers' source is embedded in the binary; `__require` is written by the linker.
-  const names = readFileSync(bin, 'latin1').matchAll(/var (__\w+) = /g);
-  return { esbuild: require(dir), names: [...new Set([...names].map((m) => m[1])), '__require'] };
+  // The helpers' source is embedded in the binary; `__require` breaks the line after its `=`.
+  const names = readFileSync(bin, 'latin1').matchAll(/var (__\w+) =\s/g);
+  return { esbuild: require(dir), names: [...new Set([...names].map((m) => m[1]))] };
 }
 
 async function load(source) {

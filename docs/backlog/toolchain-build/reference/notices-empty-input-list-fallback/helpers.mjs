@@ -2,7 +2,7 @@
 // Texts of esbuild's helpers alone, so the honest verdict is green.
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { ROOT, checkers, esbuildAt } from './checkers.mjs';
+import { ROOT, checkers, esbuildAt, verdicts } from './checkers.mjs';
 
 const ts = createRequire(join(ROOT, 'package.json'))('typescript');
 const sources = [
@@ -80,4 +80,35 @@ for (const version of ['0.28.0', '0.27.7']) {
     `esbuild ${version}: ${sets.size} helper sets; red on main ${red(checkers.main)}, attempt ${red(checkers.attempt)}, names ${red(checkers.names)}`,
   );
   console.log(`  red on main as a statement alone: ${[...alone].sort().join(' ')}`);
+
+  // A sound build: two entries share `__async`, esbuild puts it in a chunk with no input.
+  const entry = (n) => ({ in: `entry-${n}`, out: `entry-${n}` });
+  const { metafile, outputFiles } = await esbuild.build({
+    entryPoints: [entry(1), entry(2)],
+    plugins: [
+      {
+        name: 'entries',
+        setup(build) {
+          build.onResolve({ filter: /^entry-/ }, ({ path }) => ({ path, namespace: 'repro' }));
+          build.onLoad({ filter: /.*/, namespace: 'repro' }, ({ path }) => ({
+            contents: `export async function f() { await g('${path}'); }`,
+          }));
+        },
+      },
+    ],
+    bundle: true,
+    splitting: true,
+    format: 'esm',
+    target: 'es2015',
+    metafile: true,
+    write: false,
+    outdir: 'out',
+  });
+  for (const [path, { inputs }] of Object.entries(metafile.outputs))
+    if (Object.keys(inputs).length === 0) {
+      const { text } = outputFiles.find((f) => f.path.endsWith(path));
+      console.log(
+        `  ${verdicts(text)}${path}, no input: ${text.match(/^(?:var|export) .*/gmu).join(' … ')}`,
+      );
+    }
 }

@@ -22,12 +22,14 @@ node $R/helpers.mjs   # esbuild's helpers alone: green is right
 pnpm build:libs && node $R/build.mjs   # the packed files
 ```
 
-Reach: a build must lose the input list of a file with code. Today none does: the full check exits 0, all 103
-packed JS files with an empty list are green. The main check, license tags in the inputs and in
+Reach of the passes: a build must lose the input list of a file with code. The reds need no loss: esbuild gives a
+shared chunk of helpers alone an empty list. Today neither happens: the full check exits 0, all 103 packed JS files
+with an empty list are green. The main check, license tags in the inputs and in
 the packed files, does not use `hasCode`. The 573 packed JS files with inputs, judged as if their lists were
 lost: 568 red; the five green ones hold no code (four re-export chunks, `support-service-worker.js` of 0 bytes).
 
-`hasCode` cuts comments and re-exports by regex, then splits only at a `;` before `var`; a part that starts `var __x =` counts as a helper.
+`hasCode` cuts comments and re-exports by regex, then splits only at a `;` before `var`; a part that starts
+`var __x =` counts as a helper.
 
 **Code it passes** (`forms.mjs`):
 - after one helper: a function, `const`, `let`, class, call, IIFE, `export const`, `export default`;
@@ -36,8 +38,9 @@ lost: 568 red; the five green ones hold no code (four re-export chunks, `support
   no `;`, after a bracket or `//` in a string, between `/*` and `*/` in strings or import paths.
 
 **Helpers it is red on** (`helpers.mjs`): 72 of the 248 distinct helper sets, on both esbuild versions; alone,
-`__async`, `__using`, `__callDispose` and `__decorateElement`: their bodies hold `; var`. This repo's build emits no
-such file with an empty list.
+`__async`, `__using`, `__callDispose` and `__decorateElement`: their bodies hold `; var`. The last
+line per version is a shared chunk with `__async` from a sound build (`splitting`, target `es2015`): empty list, red on
+main. This repo's build emits no such chunk.
 
 ## Attempt, not merged
 
@@ -53,9 +56,11 @@ Closed for that price: the repair would trade one unseen form for another.
 
 Is a list of esbuild's helper names instead of `__\w+` worth its price? In the repros (third column) it is red on
 every text with code but two: code under a helper's own name (`var __defProp = (() => { real(); })();`) and code
-between `/*` and `*/` in import paths. It is green on all 248 sets and the 103 files. Its price: red on a helper a new esbuild adds; the check runs in CI's `build` job.
+between `/*` and `*/` in import paths. It is green on all 248 sets and the 103 files. Its price: red on
+a helper a new esbuild adds; the check runs in CI's `build` job.
 Not checked: another esbuild version, helpers the 248 sets do not hold, the list inside the checker with its tests.
 
-Dedup: no match in `docs/backlog` (`third-party-notices`, `SPDX`, `empty input list`, `licence audit`:
-`client-bundles-drops-third-party-notices`, `dependency-license-audit` — other defects),
-`docs/process/traps.md`, ADR §Declined concepts.
+Dedup: no record of this defect. Searched `third-party-notices`, `SPDX`, `empty input list`, `licence audit`; the
+matches are other defects: `client-bundles-drops-third-party-notices`, `packed-tarball-registry-host-guard`,
+`dependency-license-audit`, a `node-streams-as-in-node` reference, trap `no-coi-bench-dist-rebuilt`. None in ADR
+§Declined concepts.
