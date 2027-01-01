@@ -95,7 +95,8 @@ describe('the list is whole', () => {
   it('no file of another command starts one', () => {
     const owners = sources(join(PACKAGES, 'shell/src/commands'))
       .filter((path) => starts(parse(path)))
-      .map((path) => /^_?([a-z]+)/.exec(basename(path))![1]!);
+      // `npx.ts` is npx's, `_git-hooks.ts` a part of git.
+      .map((path) => basename(path, '.ts').replace(/^_([a-z]+).*/, '$1'));
     // `sh.ts` is bash's too.
     expect([...new Set([...owners, 'bash'])].sort()).toEqual(Object.keys(COMMANDS).sort());
   });
@@ -170,18 +171,23 @@ async function press(line: string) {
   const made = await shell.run('git init -q; git add package.json');
   expect(made.stderr).toBe('');
   put('/w/.git/hooks/pre-commit', '#!/usr/bin/env node\n');
-  const { stdout } = await shell.run(`sh -c 'trap : INT; ${line}; echo $?'`, {
+  const { stdout, stderr } = await shell.run(`sh -c 'trap : INT; ${line}; echo $?'`, {
     foreground,
     signal: new AbortController().signal,
     awaitAbortSettlement: true,
   });
-  return { started, status: Number(stdout) };
+  return { started, status: Number(stdout), stderr };
 }
 
 describe('each ends by its rule', () => {
   it.each(Object.entries(COMMANDS))('%s', async (_, { line, status }) => {
     // 1: a named refusal.
     const expected = status === undefined ? { started: 0, status: 1 } : { started: 1, status };
-    expect(await press(line!)).toEqual(expected);
+    expect(await press(line!)).toMatchObject(expected);
+  });
+
+  it.each(Object.keys(COMMANDS))('find does not start %s', async (name) => {
+    const { stderr } = await press(`find package.json -exec ${name} node a \\;`);
+    expect(stderr).toContain(`find -exec ${name}: find runs only its own programs that read`);
   });
 });

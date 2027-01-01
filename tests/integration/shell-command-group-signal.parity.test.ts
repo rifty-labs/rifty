@@ -453,8 +453,9 @@ async function outcome(row: Row, live: boolean) {
       new Promise<ProcessExit>((resolve) => {
         // A same-realm child does not read over a `#!` line.
         const source = name === 'node' && path.startsWith('/') ? text(path) : '';
-        if (source.startsWith('#!')) put(path, source.replace(/^.*/, ''), 0o755);
-        const child = rifty(name, [path, ...argv], { cwd: ctx.cwd, env: ctx.env });
+        const file = source.startsWith('#!') ? `${path}.bare` : path;
+        if (file !== path) put(file, source.replace(/^.*/, ''));
+        const child = rifty(name, [file, ...argv], { cwd: ctx.cwd, env: ctx.env });
         child.stdin?.end();
         child.stdout?.on('data', (chunk: Uint8Array) => ctx.stdout.write(chunk));
         child.stderr?.on('data', (chunk: Uint8Array) => ctx.stderr.write(chunk));
