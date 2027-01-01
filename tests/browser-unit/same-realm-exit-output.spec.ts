@@ -1,11 +1,5 @@
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { type Page, expect, test } from '@playwright/test';
-
-const repoRoot = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/u, '');
+import { expect, test } from '@playwright/test';
+import { type Answers, bothSides } from './fixtures/same-realm-parent.ts';
 
 // A `node` child in the realm of its parent, in the Worker of a `createSandbox` without a toolchain (B44):
 // what it wrote before it ended reaches the parent whole, ahead of 'close'. Not seen by the parity runner:
@@ -195,71 +189,6 @@ const rows = {
   console.log('END');
 })();
 `;
-
-type Answers = Record<string, string>;
-const answersOf = (stdout: string): Answers =>
-  Object.fromEntries(
-    stdout
-      .split('\n')
-      .filter((line) => line.startsWith('ROW '))
-      .map((line) => JSON.parse(line.slice(4)) as [string, string]),
-  );
-
-/** The same parent program in Node and in the Worker of a `createSandbox` without a toolchain. */
-async function bothSides(
-  page: Page,
-  programs: Record<string, string>,
-  parent: string,
-): Promise<{ node: Answers; rifty: Answers }> {
-  const dir = mkdtempSync(join(tmpdir(), 'same-realm-exit-output-'));
-  let node: string;
-  try {
-    for (const [name, body] of Object.entries(programs))
-      writeFileSync(join(dir, `${name}.js`), body);
-    writeFileSync(join(dir, 'parent.js'), parent);
-    node = spawnSync(process.execPath, ['parent.js'], { cwd: dir, encoding: 'utf8' }).stdout;
-  } finally {
-    rmSync(dir, { recursive: true });
-  }
-  expect(node).toContain('END\n');
-
-  await page.goto('/unit-harness.html');
-  const rifty = await page.evaluate(
-    async ({ root, programs, parent }) => {
-      const host = (await import(
-        /* @vite-ignore */ `/@fs${root}/packages/runtime-js/src/host.ts`
-      )) as {
-        spawnRuntime(options: { readonly workerUrl: string }): {
-          readonly fs: { writeFile(path: string, data: string): Promise<void> };
-          eval(code: string, options?: { readonly cwd?: string }): Promise<unknown>;
-          on(handler: (event: { type: string; chunk?: string }) => void): () => void;
-          dispose(): void;
-        };
-      };
-      const runtime = host.spawnRuntime({
-        workerUrl: `/@fs${root}/packages/runtime-js/src/worker-entry.ts`,
-      });
-      try {
-        let out = '';
-        const done = new Promise<string>((resolve) => {
-          runtime.on((event) => {
-            if (event.type !== 'stdout') return;
-            out += event.chunk ?? '';
-            if (out.includes('END\n')) resolve(out);
-          });
-        });
-        for (const [name, body] of Object.entries(programs))
-          await runtime.fs.writeFile(`/${name}.js`, body);
-        await runtime.eval(`${parent}void 0`, { cwd: '/' });
-        return await done;
-      } finally {
-        runtime.dispose();
-      }
-    },
-    { root: repoRoot, programs, parent },
-  );
-  return { node: answersOf(node), rifty: answersOf(rifty) };
-}
 
 test("a same-realm child's output before its end reaches its parent, as Node's", async ({
   page,
@@ -497,7 +426,13 @@ test('a same-realm child its parent ends early has run its body by then, and its
   expect(Object.keys(node)).toEqual(ENDS);
   // Status, signal and `AbortError`: Node's in all 126.
   expect(part(rifty, 'end')).toEqual(part(node, 'end'));
-  expect(part(node, 'child')).toEqual(Object.fromEntries(ENDS.map((row) => [row, ',,no body'])));
+  // Node's: asked only where no time passes before the end. Later ones race the start of the program there (1 in 20 on
+  // a busy machine for `timeout0`, 1 in 400 for `timeout 1`).
+  const atOnce = ENDS.filter((row) => !/immediate|timeout|5ms/u.test(row));
+  expect(atOnce).toHaveLength(78);
+  expect(part(node, 'child')).toMatchObject(
+    Object.fromEntries(atOnce.map((row) => [row, ',,no body'])),
+  );
   // Where the body has not run, all of it is Node's; elsewhere the body's output is there, whole.
   expect(part(rifty, 'child')).toEqual(Object.fromEntries(ENDS.map((row) => [row, childOf(row)])));
 });
