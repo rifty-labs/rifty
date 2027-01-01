@@ -1,0 +1,41 @@
+{
+  "versions": {
+    "node": "24.16.0",
+    "coreutils": "9.4"
+  },
+  "answers": {
+    "sh -c 'exec node', TERM": "UP\nheard SIGTERM\n4 null",
+    "sh -c 'exec node', HUP": "UP\nheard SIGHUP\n4 null",
+    "sh -c 'exec node', INT": "UP\nheard SIGINT\n4 null",
+    "sh -c 'exec node', QUIT": "UP\nheard SIGQUIT\n4 null",
+    "sh -c 'exec node', USR1": "UP\nheard SIGUSR1\n4 null",
+    "sh -c 'exec node', USR2": "UP\nheard SIGUSR2\n4 null",
+    "sh -c 'exec node', PIPE": "UP\nheard SIGPIPE\n4 null",
+    "sh -c 'exec node', ALRM": "UP\nheard SIGALRM\n4 null",
+    "env node, TERM": "UP\nheard SIGTERM\n4 null",
+    "env node, HUP": "UP\nheard SIGHUP\n4 null",
+    "env node, INT": "UP\nheard SIGINT\n4 null",
+    "env node, QUIT": "UP\nheard SIGQUIT\n4 null",
+    "env node, USR1": "UP\nheard SIGUSR1\n4 null",
+    "env node, USR2": "UP\nheard SIGUSR2\n4 null",
+    "env node, PIPE": "UP\nheard SIGPIPE\n4 null",
+    "env node, ALRM": "UP\nheard SIGALRM\n4 null",
+    "timeout, TERM": "UP\nheard SIGTERM\n4 null",
+    "timeout, HUP": "UP\nheard SIGHUP\n4 null",
+    "timeout, INT": "UP\nheard SIGINT\n4 null",
+    "timeout, QUIT": "UP\nheard SIGQUIT\n4 null",
+    "timeout, USR1": "UP\nunheard\nnull SIGUSR1",
+    "timeout, USR2": "UP\nunheard\nnull SIGUSR2",
+    "timeout, PIPE": "UP\nunheard\nnull SIGPIPE",
+    "timeout, ALRM": "UP\nheard SIGTERM\n124 null",
+    "sh -c 'exec timeout', TERM": "UP\nheard SIGTERM\n4 null",
+    "sh -c 'exec timeout', HUP": "UP\nheard SIGHUP\n4 null",
+    "sh -c 'exec timeout', INT": "UP\nheard SIGINT\n4 null",
+    "sh -c 'exec timeout', QUIT": "UP\nheard SIGQUIT\n4 null",
+    "sh -c 'exec timeout', USR1": "UP\nunheard\nnull SIGUSR1",
+    "sh -c 'exec timeout', USR2": "UP\nunheard\nnull SIGUSR2",
+    "sh -c 'exec timeout', PIPE": "UP\nunheard\nnull SIGPIPE",
+    "sh -c 'exec timeout', ALRM": "UP\nheard SIGTERM\n124 null",
+    "timeout -s USR2, USR2": "UP\nheard SIGUSR2\n4 null"
+  }
+}

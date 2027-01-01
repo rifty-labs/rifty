@@ -6,7 +6,7 @@ created: 2027-01-01
 why: "a program that catches Ctrl-C and ends with its own status looks killed to the one that started it through `sh -c 'exec …'`"
 user_story: "As a supervisor that runs `spawn('sh', ['-c', 'exec node server.js'])`, I want the status my server ends with after Ctrl-C, but today I see `null SIGINT`."
 sources: [https://github.com/rifty-labs/rifty/pull/2247, docs/public/compat/process.md]
-code: [packages/kernel/src/process-signals.ts, packages/shell/src/commands/_git-hooks.ts, tests/fixtures/exec-under-group-signal.ts, tests/integration/exec-in-git-hook.parity.test.ts]
+code: [packages/kernel/src/process-signals.ts, packages/shell/src/commands/_git-hooks.ts, tests/fixtures/real-tools/exec-under-group-signal.ts, tests/integration/exec-in-git-hook.parity.test.ts]
 ---
 
 ## Context
@@ -43,7 +43,8 @@ git 2.53.0: `st=130`, no commit. `main` 2d2a9d4be3: `st=1`, no commit. #2247 at 
 `tests/integration/exec-in-git-hook.parity.test.ts` holds that nothing is committed or pushed there.
 
 With a `#!/bin/bash` or `#!/usr/bin/env bash` hook `main` (e4198557a5) already commits (`pre-commit`, `commit-msg`) and pushes
-(`pre-push`) on SIGINT to the group of `sh -c "trap 'echo trapped' INT; git …"`, in-process host; git 2.43.0 does neither.
+(`pre-push`) on SIGINT to the group of `sh -c "trap 'echo trapped' INT; git …"`, in-process host; git does neither (2.53.0 with
+bash 5.3.9; 2.43.0 with 5.2.21).
 
 So this waits for the commands of a shell to die of a signal to the group. That is decided together with what Stop of a no-COI project
 command delivers to the children of its program: today nothing (`packages/workbench/src/workers/no-coi-project-command.ts`).
