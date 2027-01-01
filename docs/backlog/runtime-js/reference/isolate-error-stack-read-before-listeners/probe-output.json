@@ -1,0 +1,344 @@
+[
+  {
+    "name": "exitMsg",
+    "ext": "mjs",
+    "node": {
+      "out": "\"\"",
+      "err": "\"Error: updated\"",
+      "header": true,
+      "code": 1
+    },
+    "rifty": {
+      "out": "\"\"",
+      "err": "\"Error: initial\"",
+      "header": true,
+      "code": 1
+    },
+    "same": false,
+    "nodeStderr": "file://<cwd>/p.mjs:1\nconst e = new Error('initial'); process.on('exit', () => { e.message = 'updated'; }); throw e;\n          ^\n\nError: updated\n    at file://<cwd>/p.mjs:1:11\n    at ModuleJob.run (node:internal/modules/esm/module_job:439:25)\n    at async node:internal/modules/esm/loader:633:26\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)\n\nNode.js v24.16.0\n",
+    "riftyStderr": "file:///workspace/p.mjs:1\nconst e = new Error('initial'); process.on('exit', () => { e.message = 'updated'; }); throw e;\n          ^\n\nError: initial\n    at file:///workspace/p.mjs:1:11\n\nNode.js v24.16.0\n"
+  },
+  {
+    "name": "exitMsg",
+    "ext": "cjs",
+    "node": {
+      "out": "\"\"",
+      "err": "\"Error: updated\"",
+      "header": true,
+      "code": 1
+    },
+    "rifty": {
+      "out": "\"\"",
+      "err": "\"Error: updated\"",
+      "header": false,
+      "code": 1
+    },
+    "same": false,
+    "nodeStderr": "<cwd>/p.cjs:1\nconst e = new Error('initial'); process.on('exit', () => { e.message = 'updated'; }); throw e;\n                                                                                      ^\n\nError: updated\n    at Object.<anonymous> (<cwd>/p.cjs:1:11)\n    at Module._compile (node:internal/modules/cjs/loader:1854:14)\n    at Object..js (node:internal/modules/cjs/loader:1985:10)\n    at Module.load (node:internal/modules/cjs/loader:1577:32)\n    at Module._load (node:internal/modules/cjs/loader:1379:12)\n    at wrapModuleLoad (node:internal/modules/cjs/loader:255:19)\n    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)\n    at node:internal/main/run_main_module:33:47\n\nNode.js v24.16.0\n",
+    "riftyStderr": "Error: updated\n    at Object.<anonymous> (/workspace/p.cjs:1:11)\n\nNode.js v24.16.0\n"
+  },
+  {
+    "name": "exitMsg",
+    "ext": "e",
+    "node": {
+      "out": "\"\"",
+      "err": "\"Error: initial\"",
+      "header": true,
+      "code": 1
+    },
+    "rifty": {
+      "out": "\"\"",
+      "err": "\"Error: updated\"",
+      "header": false,
+      "code": 1
+    },
+    "same": false,
+    "nodeStderr": "[eval]:1\nconst e = new Error('initial'); process.on('exit', () => { e.message = 'updated'; }); throw e;\n                                                                                      ^\n\nError: initial\n    at [eval]:1:11\n    at runScriptInThisContext (node:internal/vm:219:10)\n    at node:internal/process/execution:451:12\n    at [eval]-wrapper:6:24\n    at runScriptInContext (node:internal/process/execution:449:60)\n    at evalFunction (node:internal/process/execution:283:30)\n    at evalTypeScript (node:internal/process/execution:295:3)\n    at node:internal/main/eval_string:71:3\n\nNode.js v24.16.0\n",
+    "riftyStderr": "Error: updated\n    at [eval]:1:11\n\nNode.js v24.16.0\n"
+  },
+  {
+    "name": "getter",
+    "ext": "mjs",
+    "node": {
+      "out": "\"handled\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 0
+    },
+    "rifty": {
+      "out": "\"stack getter ran\\nhandled\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 42
+    },
+    "same": false,
+    "nodeStderr": "",
+    "riftyStderr": ""
+  },
+  {
+    "name": "getter",
+    "ext": "cjs",
+    "node": {
+      "out": "\"handled\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 0
+    },
+    "rifty": {
+      "out": "\"handled\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 0
+    },
+    "same": true,
+    "nodeStderr": "",
+    "riftyStderr": ""
+  },
+  {
+    "name": "getter",
+    "ext": "e",
+    "node": {
+      "out": "\"stack getter ran\\nhandled\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 42
+    },
+    "rifty": {
+      "out": "\"handled\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 0
+    },
+    "same": false,
+    "nodeStderr": "",
+    "riftyStderr": ""
+  },
+  {
+    "name": "prefixTop",
+    "ext": "mjs",
+    "node": {
+      "out": "\"Error: my-cli failed: initial\\nError: my-cli failed: initial\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 3
+    },
+    "rifty": {
+      "out": "\"Error: initial\\nError: my-cli failed: initial\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 3
+    },
+    "same": false,
+    "nodeStderr": "",
+    "riftyStderr": ""
+  },
+  {
+    "name": "prefixTop",
+    "ext": "cjs",
+    "node": {
+      "out": "\"Error: my-cli failed: initial\\nError: my-cli failed: initial\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 3
+    },
+    "rifty": {
+      "out": "\"Error: my-cli failed: initial\\nError: my-cli failed: initial\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 3
+    },
+    "same": true,
+    "nodeStderr": "",
+    "riftyStderr": ""
+  },
+  {
+    "name": "prefixTop",
+    "ext": "e",
+    "node": {
+      "out": "\"[eval]:2\\nError: my-cli failed: initial\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 3
+    },
+    "rifty": {
+      "out": "\"Error: my-cli failed: initial\\nError: my-cli failed: initial\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 3
+    },
+    "same": false,
+    "nodeStderr": "",
+    "riftyStderr": ""
+  },
+  {
+    "name": "prefixFn",
+    "ext": "mjs",
+    "node": {
+      "out": "\"Error: my-cli failed: initial\\nError: my-cli failed: initial\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 3
+    },
+    "rifty": {
+      "out": "\"Error: initial\\nError: my-cli failed: initial\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 3
+    },
+    "same": false,
+    "nodeStderr": "",
+    "riftyStderr": ""
+  },
+  {
+    "name": "prefixFn",
+    "ext": "cjs",
+    "node": {
+      "out": "\"Error: my-cli failed: initial\\nError: my-cli failed: initial\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 3
+    },
+    "rifty": {
+      "out": "\"Error: my-cli failed: initial\\nError: my-cli failed: initial\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 3
+    },
+    "same": true,
+    "nodeStderr": "",
+    "riftyStderr": ""
+  },
+  {
+    "name": "prefixFn",
+    "ext": "e",
+    "node": {
+      "out": "\"[eval]:2\\nError: my-cli failed: initial\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 3
+    },
+    "rifty": {
+      "out": "\"Error: my-cli failed: initial\\nError: my-cli failed: initial\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 3
+    },
+    "same": false,
+    "nodeStderr": "",
+    "riftyStderr": ""
+  },
+  {
+    "name": "prefixAwait",
+    "ext": "mjs",
+    "node": {
+      "out": "\"Error: my-cli failed: initial\\nError: my-cli failed: initial\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 3
+    },
+    "rifty": {
+      "out": "\"Error: initial\\nError: my-cli failed: initial\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 3
+    },
+    "same": false,
+    "nodeStderr": "",
+    "riftyStderr": ""
+  },
+  {
+    "name": "prefixAwait",
+    "ext": "cjs",
+    "node": {
+      "out": "\"Error: my-cli failed: initial\\nError: my-cli failed: initial\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 3
+    },
+    "rifty": {
+      "out": "\"Error: initial\\nError: my-cli failed: initial\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 3
+    },
+    "same": false,
+    "nodeStderr": "",
+    "riftyStderr": ""
+  },
+  {
+    "name": "prefixAwait",
+    "ext": "e",
+    "node": {
+      "out": "\"Error: my-cli failed: initial\\nError: my-cli failed: initial\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 3
+    },
+    "rifty": {
+      "out": "\"Error: initial\\nError: my-cli failed: initial\\n\"",
+      "err": "\"\"",
+      "header": false,
+      "code": 3
+    },
+    "same": false,
+    "nodeStderr": "",
+    "riftyStderr": ""
+  },
+  {
+    "name": "control",
+    "ext": "mjs",
+    "node": {
+      "out": "\"\"",
+      "err": "\"Error: plain\"",
+      "header": true,
+      "code": 1
+    },
+    "rifty": {
+      "out": "\"\"",
+      "err": "\"Error: plain\"",
+      "header": true,
+      "code": 1
+    },
+    "same": true,
+    "nodeStderr": "file://<cwd>/p.mjs:1\nthrow new Error('plain');\n      ^\n\nError: plain\n    at file://<cwd>/p.mjs:1:7\n    at ModuleJob.run (node:internal/modules/esm/module_job:439:25)\n    at async node:internal/modules/esm/loader:633:26\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)\n\nNode.js v24.16.0\n",
+    "riftyStderr": "file:///workspace/p.mjs:1\nthrow new Error('plain');\n      ^\n\nError: plain\n    at file:///workspace/p.mjs:1:7\n\nNode.js v24.16.0\n"
+  },
+  {
+    "name": "control",
+    "ext": "cjs",
+    "node": {
+      "out": "\"\"",
+      "err": "\"Error: plain\"",
+      "header": true,
+      "code": 1
+    },
+    "rifty": {
+      "out": "\"\"",
+      "err": "\"Error: plain\"",
+      "header": false,
+      "code": 1
+    },
+    "same": false,
+    "nodeStderr": "<cwd>/p.cjs:1\nthrow new Error('plain');\n^\n\nError: plain\n    at Object.<anonymous> (<cwd>/p.cjs:1:7)\n    at Module._compile (node:internal/modules/cjs/loader:1854:14)\n    at Object..js (node:internal/modules/cjs/loader:1985:10)\n    at Module.load (node:internal/modules/cjs/loader:1577:32)\n    at Module._load (node:internal/modules/cjs/loader:1379:12)\n    at wrapModuleLoad (node:internal/modules/cjs/loader:255:19)\n    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)\n    at node:internal/main/run_main_module:33:47\n\nNode.js v24.16.0\n",
+    "riftyStderr": "Error: plain\n    at Object.<anonymous> (/workspace/p.cjs:1:7)\n\nNode.js v24.16.0\n"
+  },
+  {
+    "name": "control",
+    "ext": "e",
+    "node": {
+      "out": "\"\"",
+      "err": "\"Error: plain\"",
+      "header": true,
+      "code": 1
+    },
+    "rifty": {
+      "out": "\"\"",
+      "err": "\"Error: plain\"",
+      "header": true,
+      "code": 1
+    },
+    "same": true,
+    "nodeStderr": "[eval]:1\nthrow new Error('plain');\n^\n\nError: plain\n    at [eval]:1:7\n    at runScriptInThisContext (node:internal/vm:219:10)\n    at node:internal/process/execution:451:12\n    at [eval]-wrapper:6:24\n    at runScriptInContext (node:internal/process/execution:449:60)\n    at evalFunction (node:internal/process/execution:283:30)\n    at evalTypeScript (node:internal/process/execution:295:3)\n    at node:internal/main/eval_string:71:3\n\nNode.js v24.16.0\n",
+    "riftyStderr": "[eval]:1\nthrow new Error('plain');\n^\n\nError: plain\n    at [eval]:1:7\n\nNode.js v24.16.0\n"
+  }
+]

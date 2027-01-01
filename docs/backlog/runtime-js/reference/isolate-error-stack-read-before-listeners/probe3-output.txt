@@ -1,0 +1,18 @@
+uncaught.mjs
+  node : 0 "handled\n"
+  rifty: 42 "stack getter ran\nhandled\n"
+uncaught.cjs
+  node : 0 "handled\n"
+  rifty: 42 "stack getter ran\nhandled\n"
+uncaught.e
+  node : 0 "handled\n"
+  rifty: 42 "stack getter ran\nhandled\n"
+unhandledRejection.mjs
+  node : 0 "handled\n"
+  rifty: 42 "stack getter ran\nhandled\n"
+unhandledRejection.cjs
+  node : 0 "handled\n"
+  rifty: 42 "stack getter ran\nhandled\n"
+unhandledRejection.e
+  node : 0 "handled\n"
+  rifty: 42 "stack getter ran\nhandled\n"
