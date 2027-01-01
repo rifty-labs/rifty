@@ -6,77 +6,11 @@
  * (modules loaded anew in a file that ran them are warm). The native OPFS is the absent browser API (a map
  * of files).
  */
-import { expect, it, vi } from 'vitest';
-import { OpfsReplicaStore } from './opfs-replica-store.ts';
-import { OpfsFsSync } from './opfs-sync.ts';
-
-type Files = Map<string, Uint8Array<ArrayBuffer>>;
-
-function native(files: Files): FileSystemDirectoryHandle {
-  class NativeFile {
-    constructor(readonly name: string) {}
-    async getFile() {
-      return new File([files.get(this.name) ?? new Uint8Array()], this.name);
-    }
-    async createSyncAccessHandle() {
-      return { close() {} };
-    }
-    async createWritable() {
-      let next = new Uint8Array();
-      return {
-        write: async (bytes: Uint8Array<ArrayBuffer>) => {
-          next = new Uint8Array(bytes);
-        },
-        close: async () => void files.set(this.name, next),
-        abort: async () => {},
-      };
-    }
-  }
-  vi.stubGlobal('FileSystemFileHandle', NativeFile);
-  const directory = {
-    getDirectoryHandle: async () => directory,
-    async *[Symbol.asyncIterator]() {
-      yield ['.rifty-replica-v1', directory];
-    },
-    async getFileHandle(name: string, options?: { create?: boolean }) {
-      if (!files.has(name) && !options?.create) throw new DOMException('missing', 'NotFoundError');
-      return new NativeFile(name);
-    },
-    removeEntry: async (name: string) => files.delete(name),
-  };
-  return directory as unknown as FileSystemDirectoryHandle;
-}
-
-const refuse = () => Promise.reject(new Error('the replica has no per-file surface'));
-
-async function open(files: Files): Promise<OpfsFsSync> {
-  const root = native(files);
-  const { store, images } = await OpfsReplicaStore.open(root);
-  return new OpfsFsSync(
-    root,
-    { readFile: refuse, writeFile: refuse, rm: refuse },
-    { replica: store, initialImage: images },
-  );
-}
+import { expect, it } from 'vitest';
+import { type Files, atHeight, open } from './opfs-stack-end.fixture.ts';
+import type { OpfsFsSync } from './opfs-sync.ts';
 
 const idle = (fs: OpfsFsSync) => (fs as unknown as { scheduler: { idle: boolean } }).scheduler.idle;
-
-/** `run` once, `height` frames above the end of the stack. */
-function atHeight(height: number, run: () => void): void {
-  const down = (): number => {
-    let below: number;
-    try {
-      below = down() + 1;
-    } catch (error) {
-      if (!(error instanceof RangeError)) throw error;
-      return 0;
-    }
-    if (below === height) run();
-    return below;
-  };
-  down();
-}
-atHeight(-1, () => {}); // warm: only the store's code stays not run
 
 it('[fault: torn-state] the first call on code not run yet, out of stack at its save: what is written after it is saved', async () => {
   // The save's promise got no executor: `fence()` rejects with a `RangeError`, no other path does. The height
@@ -96,7 +30,7 @@ it('[fault: torn-state] the first call on code not run yet, out of stack at its 
   const files: Files = new Map();
   const bytes = new Uint8Array([7]);
   try {
-    const fs = await open(files);
+    const fs = await open({ files });
     let fenced: unknown = 'no save queued';
     for (let height = 1; height < 2_000 && idle(fs); height++)
       atHeight(height, () => {
@@ -118,7 +52,7 @@ it('[fault: torn-state] the first call on code not run yet, out of stack at its 
     ]);
     expect(answered).toBe('0 failures');
     fs.closeAll();
-    const again = await open(new Map(files));
+    const again = await open({ files: new Map(files) });
     expect(again.existsSync('/later')).toBe(true);
     expect(again.existsSync('/x')).toBe(true);
     again.closeAll();

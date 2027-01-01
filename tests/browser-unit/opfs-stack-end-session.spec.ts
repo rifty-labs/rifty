@@ -26,7 +26,6 @@ test('replica: after a first write out of stack at its save, the session is stil
     }
   }, `/@fs${process.cwd()}/tests/browser-unit/fixtures/opfs-stack-end-session-worker.ts?worker&url`);
   test.info().annotations.push({ type: 'reached', description: JSON.stringify(result) });
-  console.log(JSON.stringify(result));
   // Found: that call's save queued without its settle.
   expect(result.fenced, 'no first write out of stack at its save').toBe('rejects with RangeError');
   expect(result).toMatchObject({ flushed: '0 failures', saved: ['/x', '/later'] });
