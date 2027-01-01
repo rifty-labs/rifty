@@ -22,15 +22,10 @@ too once `runtime.eval`'s text is rewritten.
    `currentOwner()` reads it. One owner now: the page (`pageOwner`), around `runtime.evaluate` in the no-COI
    program (`no-coi-program-core.ts`). `runtime.eval`'s text gets `Function`'s rewrite (ADR-0636 §3).
 2. **No-COI with a toolchain: frames on from the program's install**, before any program (amends ADR-0636 §5,
-   Corrections 2026-12-31). The page and every program pay, `AsyncLocalStorage` read or not. Measured (paired
-   runs, `main` against frames-on only, order alternating): Chromium 148 no-COI lane, Express 4.21.2, 1000
-   requests through `/preview/`, n=8 pairs at load1 4.6–8.1 on 8 cores: program CPU 385 → 392 ms, **+2.1 %**
-   (pairs −2.7…+8.5 %), wall +1.4 %; start `node -e 0` 6.8 → 6.6 ms, `node -e "require('express')"`
-   38.5 → 39.0 ms. Node 24, per call, frames off → on: `then` +0.10 µs (134 → 235 ms / 1e6), `queueMicrotask`
-   +0.22 µs (30 → 253 ms / 1e6, ×8), `await`, timers, `fs` within ±6 %. At a program's end
-   `captureAsyncContext` puts back what it put over the wrappers (a slot locked: the Worker goes), after an
-   eval too; its path that takes the wrappers off (frames on at a program's first read) no no-COI program
-   reaches now.
+   Corrections 2026-12-31). The page and every program pay, `AsyncLocalStorage` read or not; what that costs:
+   §Cost. At a program's end `captureAsyncContext` puts back what it put over the wrappers (a slot locked: the
+   Worker goes), after an eval too; its path that takes the wrappers off (frames on at a program's first read)
+   no no-COI program reaches now.
 3. **No owner in the frame = unknown = as before**: the running command's. **A command is no key in the frame
    until B18**: by this rule the outcome is the same. What that leaves the command's: all work without the
    page's frame, the command's own and the page's (Consequences); an ended command's work, attributed to the
@@ -41,6 +36,52 @@ too once `runtime.eval`'s text is rewritten.
    `cross-realm/loopback.ts`): none of a program's — not in `portsHoldLoop`, `handleNames`
    (`getActiveResourcesInfo`), `openHandles`. A request a program of this realm asks (`askedHere`) holds the
    program whoever serves it: that hold is its client socket's, as Node's.
+
+## Cost
+
+**The cost is not measured on this machine closer than ±20 %: the +10 % bound (Express CPU) is neither
+confirmed nor refuted.** Shared 8-core host, load1 4–62 from other work; Chromium 148, no-COI lane, Express
+4.21.2, `node serve.cjs`, 1000 requests through `/preview/` after 100 of warm-up, paired runs against `main`
+with the order alternating (probe spec and raw data kept outside the repo, B12 evidence).
+
+The stand's server is a command's (`node serve.cjs`): no owner is in its frames, in the PR as on step 1. The
+PR's own case, the embedder's page serving from `runtime.eval` (its every request, timer and reaction in the
+page's frame), is not measured.
+
+Measures, and why none is good enough:
+
+| Measure | Why it fails |
+|---|---|
+| `process.cpuUsage()` in the program | in a browser it sums the wall time of busy turns (`io/util/cpu-time.ts`): it grows with contention, code unchanged |
+| cgroup CPU of the run (browser, dev server, runner) | `main` against itself: 2787–5825 ms in one session |
+| owner Worker thread CPU (Chromium trace, outermost `toplevel` tasks' `tdur`) | control `main`/`main` (two checkouts, 4 pairs) −16…+20 % |
+| V8 profile busy time | samples waits too (a sync XHR of `require`); control −44…+109 % |
+| instructions (`perf`) | not available: `perf_event_paranoid` 4 |
+
+Series, branch against `main` (medians; all pairs where given):
+
+| Series | Measure | Result |
+|---|---|---|
+| step 1 (frames on only), 8 pairs, load1 4.6–8.1 | `cpuUsage` | +2.1 % (−2.7…+8.5); wall +1.4 %; start `node -e 0` 6.8 → 6.6 ms, `require('express')` 38.5 → 39.0 ms |
+| final, 6 pairs, load1 < 8 at each start | `cpuUsage` | −7.6 %; pairs 1–2 +184 %, +178 % (start slower too): not reproduced in 20 runs; no direct proof the machine is to blame |
+| blocks: branch ×10, `main` ×10, branch ×10 (fresh checkouts) | cgroup | 2947 / 3290 / 2818 ms; slowest branch run ×1.22 its median; `main`'s series at load1 ~21, the branch's ~13 |
+| final, 6 pairs | cgroup | +35 % (+8, +14, +54, +56, +41, +30) |
+| S1 (frames on only) / F−P (no `Proxy`) / F, 5 pairs each | cgroup | −20 % (worst +43) / +1 % (+34) / −7 % (+97) |
+| F, 6 pairs (m3) | Worker CPU | +46 % (+40, −24, +15, +59, +60, +53); S1 −10 % (−23…+22); start `node -e 0` +25 %, `require('express')` +13 % |
+| F, 2 pairs (m4) | Worker CPU | −2 % (+10, −13); F−P +5 %, `main` with the server in `AsyncLocalStorage.run` +7 % (to +68), F without the page's owner +5 % (to +53) |
+
+- Node 24, per call, frames off → on (q2, quiet): `then` +0.10 µs (134 → 235 ms / 1e6), `queueMicrotask`
+  +0.22 µs (30 → 253 ms / 1e6, ×8); `await`, timers, `fs` ±6 %. Each run at `CPUQuota=50 %`, n=15: frames always
+  against none `then` +81 %, Express (`dispatchToPort`) +13 % with overlapping IQRs; `Proxy` against plain
+  wrappers −7…+6 %.
+- Profile, one pair (F, `main`): the Worker busy 433 against 417 ms (+3.7 %); the same top functions; all
+  `then`/`Proxy`/`apply`/`bindFrame` frames ≈2.5 ms. The profile gives no reason to change the `Proxy`.
+- What F does beyond step 1 at every turn or request: (1) a copy of the holds at each `portsHoldLoop`,
+  `handleNames`, `openHandles` — called by `awaitDrain` at every turn — removed in this PR (the set is walked
+  as on `main`); (2) `currentOwner()` in `armedHere()` at each timer and immediate; (3) `pageWork()` at each hold;
+  (4) the `Proxy` trap at a JS call of `then`, `resolve` and the rest.
+- Not done: native `toString` by one `Proxy` over `Function.prototype.toString` (plain wrappers, a `WeakMap`
+  of rifty's own): no measure shows the `Proxy` costs.
 
 ## Class-kill sweep (fault-classes.md)
 
