@@ -7,6 +7,7 @@ import {
   REFUSED,
   ROWS,
   type Row,
+  STARTED,
   besideNpm,
   digest,
 } from './fixtures/optional-script-gap.ts';
@@ -167,6 +168,38 @@ test('no-COI: an optional package whose install script reaches a gap leaves as w
   expect
     .soft(rifty[lockless.name]!.files['node_modules/plain/package.json'], label(lockless))
     .toBeDefined();
+});
+
+test('no-COI: in an install a program starts a gap is that script’s failure alone', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Chromium transport');
+  test.setTimeout(300_000);
+  const { npm, rifty } = await besideNpm(page, Object.values(STARTED), { serviceWorker: true });
+  const label = (row: Row) =>
+    `${row.name}\n${JSON.stringify({ npm: npm[row.name], rifty: rifty[row.name] }, null, 2)}`;
+  for (const [row, code] of [
+    [STARTED.passes, 0],
+    [STARTED.later, 0],
+    [STARTED.required, 1],
+  ] as const) {
+    expect.soft(npm[row.name]!.output, label(row)).toContain(`npm ended ${code}\n`);
+    expect.soft(rifty[row.name]!.end.stdout, label(row)).toContain(`npm ended ${code}\n`);
+    expect.soft(rifty[row.name]!.end, label(row)).toMatchObject({ status: 'exited', exitCode: 0 });
+    expect.soft(rifty[row.name]!.end.error, label(row)).toBeUndefined();
+  }
+  for (const row of [STARTED.later, STARTED.required])
+    expect.soft(digest(rifty[row.name]!.files), label(row)).toEqual(digest(npm[row.name]!.files));
+  // Without a word: npm keeps the package.
+  const { passes } = STARTED;
+  const gone = 'node_modules/gap-node-passes/package.json';
+  expect.soft(npm[passes.name]!.files[gone], label(passes)).toBeDefined();
+  expect.soft(rifty[passes.name]!.files[gone], label(passes)).toBeUndefined();
+  expect
+    .soft(rifty[passes.name]!.files['node_modules/plain/package.json'], label(passes))
+    .toBeDefined();
+  expect.soft(rifty[passes.name]!.end.stderr, label(passes)).toBe('');
 });
 
 test('no-COI: after a gap the line ends whatever the installer throws', async ({

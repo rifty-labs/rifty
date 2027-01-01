@@ -31,8 +31,8 @@ Still not Node's:
 
 A declared gap that ends a program (`no-coi-project-command.ts` `cutLineAtGap`; 2026-12-29, #2010 review):
 
-- In an install script of an optional package it drops that package and keeps the rest, as npm, since PR #2279; the
-  command still says `failed` (compat package-tooling.md, lifecycle scripts).
+- In an install script of an optional package, where the shell runs the install, npm drops that package and goes on
+  since PR #2279; the command still says `failed`. What differs from npm then: compat package-tooling.md, lifecycle scripts.
 - By reading, no trigger known: a throw of `activationSnapshot` after the command (memory, a huge project) answers with
   an error but neither replaces nor frees the Worker, so later operations are refused as busy. Every retired command.
 

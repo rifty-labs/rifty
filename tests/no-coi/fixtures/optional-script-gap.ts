@@ -223,6 +223,16 @@ export const ROWS: readonly Row[] = [
     scripts: { postinstall: 'echo own > own', prepare: 'echo prepared > prepared' },
     line: INSTALL,
   },
+  {
+    name: 'the project’s own script that calls npm by npm_execpath, after the gap',
+    dependencies: plain,
+    optionalDependencies: one,
+    scripts: {
+      postinstall: 'node "$npm_execpath" run custom && echo own > own',
+      custom: 'echo custom > custom',
+    },
+    line: INSTALL,
+  },
   // Each starts an npm of its own, which met no gap.
   {
     name: 'scripts that run npm after the gap',
@@ -367,6 +377,34 @@ const sleeper = (optional: string) => ({
   line: INSTALL,
   stopAt: 'asleep',
 });
+const started = {
+  files: {
+    'run.js':
+      "require('node:child_process').spawn('npm', ['install', '--no-audit', '--no-fund'], { stdio: 'inherit' }).on('close', (code) => console.log('npm ended', code));\n",
+  },
+  line: 'node run.js',
+};
+/** A program starts the install: each script has a process of its own. Needs a Service Worker. */
+export const STARTED = {
+  passes: {
+    name: 'started by a program: a script Node passes',
+    dependencies: plain,
+    optionalDependencies: { 'gap-node-passes': '1.0.0' },
+    ...started,
+  },
+  later: {
+    name: 'started by a program: a required script after the gap',
+    dependencies: { ...plain, scripted: '1.0.0' },
+    optionalDependencies: one,
+    ...started,
+  },
+  required: {
+    name: 'started by a program: required',
+    dependencies: { ...plain, ...one },
+    ...started,
+  },
+} satisfies Record<string, Row>;
+
 /** The installer fails after the gap, whatever it throws: the line ends there, as on main. */
 export const ENDED: readonly Row[] = Object.keys(THROWN).flatMap((kind) =>
   [';', '||'].map((then) => ({
@@ -541,6 +579,7 @@ async function treeOf(dir: string): Promise<Files> {
 export async function besideNpm(
   page: Page,
   rows: readonly Row[],
+  { serviceWorker = false } = {},
 ): Promise<{ npm: Record<string, Npm>; rifty: Record<string, Rifty> }> {
   let result: { npm: Record<string, Npm>; rifty: Record<string, Rifty> } | undefined;
   await withRegistry(registryOf(PACKAGES), async (dir, origin) => {
@@ -594,11 +633,11 @@ export async function besideNpm(
     });
     await page.goto('/no-coi-harness.html');
     const rifty: Record<string, Rifty> = await page.evaluate(
-      async ({ root, rows, locks }) => {
+      async ({ root, rows, locks, serviceWorker }) => {
         const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
         const sandbox = (await createSandbox({
           requireCrossOriginIsolation: false,
-          skipServiceWorker: true,
+          ...(serviceWorker ? { serviceWorkerUrl: '/sw.js' } : { skipServiceWorker: true }),
           storage: { persistence: 'ephemeral' },
           toolchain: {
             registryUrl: '/npm-registry',
@@ -664,6 +703,7 @@ export async function besideNpm(
           stopAt: row.stopAt,
         })),
         locks,
+        serviceWorker,
       },
     );
     result = { npm, rifty };
