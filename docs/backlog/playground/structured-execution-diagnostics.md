@@ -41,6 +41,18 @@ boundary; own draft withdrawn). Measured (spikes 2026-08-29/30, chromium
   transcript, then Vite — ADR-0278 rejected-probe visibility holds; no
   deviation. The 2026-08-30 «nothing in the viewport» reading was wrong.
 
+## Evidence 2027-01-01 — a warning of the Workbench's own install (ensure)
+
+Chromium (Playwright 1.60), `main` cc1d7341bc and PR optional-scripted; probe
+`reference/ensure-output-unseen/probe.spec.ts` (copy it into `tests/browser-unit/`, run with `PROBE_OUT=<file>`).
+A plan whose dependency has an optional package with a `postinstall`: ensure leaves it out, and npm-client says so
+(`onWarning` → `npm warn …` → `openedNpm` → the owner's `log:` = `process.stdout.write`, still no prod reader; before
+the PR `console.warn`). What reached anyone: `openProject` resolved, no event; DevTools console 0 messages from the
+three kernel Workers, over Playwright and over CDP auto-attach (control: a page Worker and one nested in it,
+`console.warn`, caught by both); the terminal nothing until typed. Only this warning was checked: no other `npm warn`
+arose there. No-COI `toolchain.install` is not this gap: the same line reaches the embedder once as a `stderr` event
+of the sandbox (`tests/no-coi/no-coi-optional-script-warning.spec.ts`).
+
 These are concrete instances of this item's contract gap; resolve the surface
 question (console / terminal / health UI, which severities) in this item's
 refine — never as a side contract elsewhere.
