@@ -105,10 +105,14 @@ export async function runForegroundSh(
   }
 }
 
+/** A stop is no end. */
+const STOPS = new Set<SignalName>(['SIGSTOP', 'SIGTSTP', 'SIGTTIN', 'SIGTTOU']);
+
 /**
  * A command that waits for a program is of the program's group: a signal the line's foreground gives
  * the program meanwhile is the command's own end, whatever the program makes of it. The program
- * loses nothing by that: the command ends (`died`) once it has. `survives`: what does not end it.
+ * loses nothing by that: the command ends (`died`) once it has. `survives`: what else does not end it
+ * (each signal: `shell-command-signals.parity.test.ts`).
  */
 export async function inGroup<T>(
   ctx: CommandContext,
@@ -126,7 +130,7 @@ export async function inGroup<T>(
       },
       join: (deliver) =>
         foreground.join((sent) => {
-          if (!IGNORED.has(sent) && !survives.includes(sent)) died ??= sent;
+          if (!IGNORED.has(sent) && !STOPS.has(sent) && !survives.includes(sent)) died ??= sent;
           deliver(sent);
         }),
     },
