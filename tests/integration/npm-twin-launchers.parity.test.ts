@@ -32,6 +32,7 @@ import { cli, withRegistry } from '../browser-unit/fixtures/npm-express/oracle.t
 // Hang guard: a row is up to three npm and three rifty installs, rows run at once.
 const ROW = { timeout: 120_000 };
 type Fields = Readonly<Record<string, unknown>>;
+const ROLLUP = '4.30.0';
 const FAILS = { scripts: { preinstall: 'false' } };
 /** Their tarballs answer 500. */
 const OFFLINE = new Set(['opt-offline-needs-sass', 'opt-offline-needs-aa-tool']);
@@ -65,6 +66,17 @@ const SYNTHETIC: readonly (readonly [string, string, Fields])[] = [
   ['opt-plain-needs-aa-tool', '1.0.0', { dependencies: { 'aa-tool': '1.0.0' } }],
   ['opt-offline-needs-aa-tool', '1.0.0', { dependencies: { 'aa-tool': '1.0.0' } }],
   ['opt-needs-zz-tool', '1.0.0', { dependencies: { 'zz-tool': '1.0.0' }, ...FAILS }],
+  ['opt-plain-needs-zz-tool', '1.0.0', { dependencies: { 'zz-tool': '1.0.0' } }],
+  ['rollup', ROLLUP, { bin: { rollup: 'dist/bin/rollup' } }],
+  ['@rollup/wasm-node', ROLLUP, { bin: { rollup: 'dist/bin/rollup' } }],
+  ['opt-needs-wasm-node', '1.0.0', { dependencies: { '@rollup/wasm-node': ROLLUP }, ...FAILS }],
+  ['runs-rollup', '1.0.0', { scripts: { postinstall: 'test -e ../.bin/rollup' } }],
+  ['runs-sass', '1.0.0', { scripts: { postinstall: 'test -e ../.bin/sass' } }],
+  [
+    'may-use-sass',
+    '1.0.0',
+    { peerDependencies: { sass: V }, peerDependenciesMeta: { sass: { optional: true } } },
+  ],
 ];
 
 async function tarball(manifest: Fields): Promise<Uint8Array> {
@@ -144,7 +156,7 @@ interface Client {
   run(step: Step): Promise<Launchers>;
 }
 
-const COMMANDS = ['sass', 'tool'];
+const COMMANDS = ['sass', 'tool', 'rollup'];
 const ownerIn = (target: string) => /\.\.\/((?:@[^/]+\/)?[^/]+)\//u.exec(target)?.[1] ?? target;
 const manifestOf = ({ dependencies, optionalDependencies = {} }: Step) =>
   JSON.stringify({ name: 'app', version: '1.0.0', dependencies, optionalDependencies });
@@ -178,7 +190,16 @@ async function rifty(): Promise<Client> {
   const scripts = {
     rename: async (from: string, to: string) => fsSync.renameSync(from, to),
     remove: (path: string) => vfs.rm(path, { recursive: true, force: true }),
-    async run({ command }: InstallScript) {
+    async run({ command, path }: InstallScript) {
+      // The host's shell does not see the tree in memory.
+      const [, launcher] = /^test -e (.+)$/.exec(command) ?? [];
+      if (launcher) {
+        const isThere = await vfs.readlink(join(path, launcher)).then(
+          () => true,
+          () => false,
+        );
+        return { code: isThere ? 0 : 1, signal: null, stdout: '', stderr: '' };
+      }
       const shell = promisify(execFile)('/bin/sh', ['-c', command], {
         env: { PATH: '/usr/bin:/bin' },
       });
@@ -286,6 +307,18 @@ const HISTORIES: readonly {
   {
     name: 'tool: the claimant last by path installs',
     steps: [[withOptional('opt-plain-needs-zz-tool', aa), { tool: 'aa-tool' }]],
+  },
+  {
+    name: 'its preinstall fails, then another package runs sass',
+    steps: [[withOptional('opt-needs-sass', { ...embedded, 'runs-sass': '1.0.0' }), {}]],
+  },
+  {
+    name: 'its preinstall fails, sass is an optional peer of another package',
+    steps: [[withOptional('opt-needs-sass', { ...embedded, 'may-use-sass': '1.0.0' }), SASS]],
+  },
+  {
+    name: 'the same of rollup, then another package runs rollup',
+    steps: [[withOptional('opt-needs-wasm-node', { rollup: ROLLUP, 'runs-rollup': '1.0.0' }), {}]],
   },
 ];
 
