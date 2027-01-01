@@ -111,49 +111,47 @@ listener (a `MessagePort`'s too) Node runs the tick before `'exit'`, the job nev
 2026-12-27 (ADR-0691 review): a no-COI `startBin` server. After `process.exit()` in a request a `finally` and a promise job
 of an `'exit'` listener still write files, which are saved; their output is dropped. Node 24.16.0 writes neither.
 
-2027-01-01, main 93c2a836ff, no-COI project command, Chromium: **project files overwritten in silence**. Before each, `data.json` is `original`;
-`W` = `require('node:fs').writeFileSync('data.json', 'changed')`. Node v24.16.0 leaves `original` in each, the status is
-the same (`tests/no-coi/no-coi-shared-with-page.spec.ts`, 3 runs a row and more).
-A throw after an `await` at the top level of an ES module: Node runs the test's body too (exit 1, `changed`).
+2027-01-01: a `node main.cjs` that has ended can overwrite a project file, with no message. Chromium, no-COI SDK, memory storage,
+main 93c2a836ff; Node v24.16.0. Before each, `data.json` is `original`;
+`W` = `require('node:fs').writeFileSync('data.json', 'changed')`. "Row": in `tests/no-coi/no-coi-shared-with-page.spec.ts`.
 
-| `node main.cjs` | Exit | `data.json` |
-|---|---|---|
-| `require('node:test')('writes', () => W); throw new Error('load failed')` | 7 | `changed` |
-| `main.mjs`: `import test from 'node:test'; import { writeFileSync } from 'node:fs'; test('writes', () => writeFileSync('data.json', 'changed')); throw new Error('load failed')` | 7 | `changed` |
-| the first row's test, then `require('./missing.js')` in place of the throw | 7 | `changed` |
-| the first row's test, then `process.exit(3)` | 3 | `changed` |
-| `Promise.resolve().then(() => W); throw new Error('load failed')` | 1 | `changed` |
-| `Promise.resolve().then(() => W); process.exit(3)` | 3 | `changed` |
-| `setTimeout(() => { Promise.resolve().then(() => W); process.exit(3) }, 5)` (not pinned) | 3 | `changed` |
-| `setTimeout(() => { Promise.resolve().then(() => W); throw new Error('x') }, 5)` (not pinned) | 1 | `changed` |
-| `process.on('exit', () => { Promise.resolve().then(() => W) }); Promise.resolve().then(() => process.exit(3))` (not pinned) | 3 | `changed` |
+| `node main.cjs` | Observed | Runs | Node | |
+|---|---|---|---|---|
+| `require('node:test')('writes', () => W); throw new Error('load failed')` | 7, `changed` | 3 of 3 | 7, `original` | row |
+| `main.mjs`: `import test from 'node:test'; import { writeFileSync } from 'node:fs'; test('writes', () => writeFileSync('data.json', 'changed')); throw new Error('load failed')` | 7, `changed` | 3 of 3 | 7, `original` | row |
+| the same and `; await null` behind the throw | not run | | 1, `changed` | no row |
+| `require('node:test')('writes', () => W); require('./missing.js')` | 7, `changed` | 3 of 3 | 7, `original` | row |
+| the same with `require('./dep.js')`, `dep.js` is `module.exports = ;` | 7, `changed` | 1 of 1 | 7, `original` | no row |
+| `require('node:test')('writes', () => W); process.exit(3)` | 3, `changed` | 3 of 3 | 3, `original` | row |
+| `Promise.resolve().then(() => W); throw new Error('load failed')` | 1, `changed` | 3 of 3 | 1, `original` | row |
+| `Promise.resolve().then(() => W); process.exit(3)` | 3, `changed` | 3 of 3 | 3, `original` | row |
+| `setTimeout(() => { Promise.resolve().then(() => W); process.exit(3) }, 5)` | 3, `changed` | 3 of 3 | 3, `original` | no row |
+| `setTimeout(() => { Promise.resolve().then(() => W); throw new Error('x') }, 5)` | 1, `changed` | 3 of 3 | 1, `original` | no row |
+| `process.on('exit', () => { Promise.resolve().then(() => W) }); Promise.resolve().then(() => process.exit(3))` | 3, `changed` | 3 of 3 | 3, `original` | no row |
 
-Dead end: ADR-0651's border (`assertGuestAlive`) raised at the command's terminal (#2172, closed, not merged). It throws to
-every caller in the Worker, and the page is one. Measured then, not a property of main: Chromium, memory storage, 2026-12-31,
-load 20–40, #2172 at 253faa2074 against its merge base 646d7f41be. The commands: `exit.js`, `process.exit(3)` in a 20 ms
-timer; `throw.js`, a throw in a timer; `sync.js`, `process.exit(3)` at once; the control `natural.js` ends by itself.
+#2172 (closed, not merged) made `assertGuestAlive` throw from the command's terminal on. Chromium, no-COI, memory storage,
+2026-12-31, load 20–40, #2172 at 253faa2074 against its merge base 646d7f41be. `exit.js`: `process.exit(3)` in a 20 ms timer;
+`throw.js`: a throw in a timer; `sync.js`: `process.exit(3)` at once; `natural.js` ends by itself.
 
-- the page's server by `runtime.eval`, whose handler writes a file with no `try`; one client, 50 ms between requests; 15 runs of
-  each command: base 0 failures, its Worker never replaced; #2172 replaces it at the 4th `exit.js`, 502, then 503 to the end;
-- the page writes a file at each `MessagePort` message, without a pause; 10 runs of each command, writes lost: base 0; #2172
-  `exit.js` 3365, `throw.js` 2061, `sync.js` 10, `natural.js` 0;
-- a program that tries its write again when it fails, `process.exit(0)` its last line. `w` is `() => fs.writeFileSync(F, 'x')`,
-  `F` a project file that holds `original`:
+| The page, by `runtime.eval` | Commands | Base | #2172 |
+|---|---|---|---|
+| a server whose handler writes a file with no `try`; one client, 50 ms between requests | 15 of each | 0 failures, Worker never replaced | Worker replaced at the 4th `exit.js`: 502, then 503 to the end |
+| writes a file at each `MessagePort` message, no pause | 10 of each | 0 writes lost | lost: `exit.js` 3365, `throw.js` 2061, `sync.js` 10, `natural.js` 0 |
 
-| Program | Base | #2172 |
-|---|---|---|
-| `Promise.resolve().then(() => { for (;;) { try { w(); return } catch {} } })` | 0, `x` | never ends |
-| `(async () => { await null; for (;;) { try { w(); return } catch { await null } } })()` | 0, `x` | never ends |
-| `const save = () => Promise.resolve().then(w).catch(save); save()` | 0, `x` | never ends |
-| `const save = () => fs.promises.writeFile(F, 'x').catch(save); Promise.resolve().then(save)` | 0, `original` | ends, 0 |
-| `const save = () => { try { w() } catch { process.nextTick(save) } }; Promise.resolve().then(save)` | 0, `x` | ends, 0 |
-| `const save = () => { try { w() } catch { setTimeout(save, 10) } }; Promise.resolve().then(save)` | 0, `x` | ends, 0 |
-| `(async () => { await null; for (let i = 0; i < 3; i++) { try { w(); return } catch { await null } } })()` | 0, `x` | ends, 0 |
+A program that writes again when its write fails, `process.exit(0)` its last line; `w` is `() => fs.writeFileSync(F, 'x')`, `F` holds
+`original`. "Never ends": until a Stop, which replaced the Worker; `runtime.eval`, file reads and the page's server did not answer.
 
-Node ends all seven with 0, the file `original`: the `x` of the base is this defect in six more forms (the same on main 93c2a836ff, 2027-01-01, 1 run each). While one of the three
-loops ran, `runtime.eval`, file reads and the page's server did not answer until a Stop, which replaced the Worker.
+| Program | Base | #2172 | Main 93c2a836ff, 2027-01-01, 1 run | Node |
+|---|---|---|---|---|
+| `Promise.resolve().then(() => { for (;;) { try { w(); return } catch {} } })` | 0, `x` | never ends | 0, `x` | 0, `original` |
+| `(async () => { await null; for (;;) { try { w(); return } catch { await null } } })()` | 0, `x` | never ends | 0, `x` | 0, `original` |
+| `const save = () => Promise.resolve().then(w).catch(save); save()` | 0, `x` | never ends | 0, `x` | 0, `original` |
+| `const save = () => fs.promises.writeFile(F, 'x').catch(save); Promise.resolve().then(save)` | 0, `original` | ends, 0 | 0, `original` | 0, `original` |
+| `const save = () => { try { w() } catch { process.nextTick(save) } }; Promise.resolve().then(save)` | 0, `x` | ends, 0 | 0, `x` | 0, `original` |
+| `const save = () => { try { w() } catch { setTimeout(save, 10) } }; Promise.resolve().then(save)` | 0, `x` | ends, 0 | 0, `x` | 0, `original` |
+| `(async () => { await null; for (let i = 0; i < 3; i++) { try { w(); return } catch { await null } } })()` | 0, `x` | ends, 0 | 0, `x` | 0, `original` |
 
-So what stops a dead program's jobs must tell them from the page's. These three are acceptance for the next attempt.
+These three are acceptance for the next attempt.
 
 ## Challenge
 

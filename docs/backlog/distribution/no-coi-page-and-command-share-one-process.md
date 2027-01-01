@@ -1,9 +1,9 @@
 ---
 area: distribution
 status: draft
-title: "On no-COI the embedder's page and a command are one process: an answer of the page's server holds the command, its end cuts the page's work"
+title: "No-COI: an answer of the page's server, or the page's `SIGINT` listener, and a project command change each other's end"
 created: 2027-01-01
-why: "`sandbox.runtime.eval` and a project command share one Worker and one `process` (ADR-0418 §5); what a command waits for and what its end takes is told by time, not by whose it is, where Node's page is another process"
+why: "`sandbox.runtime.eval` and a project command run in one Worker (ADR-0418 §5); beside an open answer of the page's server a command does not end, or its end takes the server, or the answer stays open with no error"
 user_story: "As an embedder whose page serves from `runtime.eval`, I want to run a project command while a client reads a long answer, but today the command waits for that answer, and Stop replaces the Worker with my server in it"
 sources: [docs/adr/distribution/0418-no-coi-project-files-and-invocation-commands.md, docs/public/compat/process.md, tests/no-coi/no-coi-shared-with-page.spec.ts]
 code: [packages/net/src/builtins.ts, packages/net/src/port-registrations.ts, packages/runtime-js/src/builtins/timers.ts, packages/workbench/src/workers/no-coi-project-command.ts, packages/runtime-js/src/internal/node-process-globals.ts]
@@ -11,67 +11,97 @@ code: [packages/net/src/builtins.ts, packages/net/src/port-registrations.ts, pac
 
 ## Context
 
-Only the no-COI SDK, and only after a `sandbox.runtime.eval`. Chromium, main 93c2a836ff, 2027-01-01, 3 runs a cell where no
-other number is given. Pinned: `tests/no-coi/no-coi-shared-with-page.spec.ts` (what is not says so). Node: the page's server
-is another process, no end of the command touches it. Below, `s` is the response of a server the page made by
-`runtime.eval`, its head sent; the command is a timer of 100 ms (its own end), or a 1 s interval and, 200 ms after its first
-output, a Stop, `exit(3)`, a throw or a throw in a tick.
+- A client reading an answer of a server the page made with `sandbox.runtime.eval` can keep `node main.cjs` from ending, lose
+  that server at the command's end, or wait for the rest of the answer with no error.
+- A `SIGINT` listener of the page changes the exit status of a stopped `node main.cjs`.
 
-**A command is held (loud).** A request reaches the page's server while the command runs. The command ends when that answer
-does; one that does not end held it for the 6 s it was watched, until a Stop. Cause, by reading: `openProgramNet` counts every
-connection opened since the program started as the program's (`packages/net/src/builtins.ts`).
+Measured: Chromium, no-COI SDK, memory storage, main 93c2a836ff, 2027-01-01. "Row": in `tests/no-coi/no-coi-shared-with-page.spec.ts`;
+"no row": a probe of that day, up to five browser contexts at once. The page's code, by `runtime.eval`, with `ANSWER` from the tables:
 
-**Stop, `exit()` or a throw beside an answer begun meanwhile (loud).** Status and files stand, the Worker is replaced, the
-page's server goes with it: the answer is cut, the next request gets 503. (Not pinned: the files, a throw
-in a tick.)
+```js
+const net = require('node:net'); const peers = []; const answers = []; let asked = false;
+const echo = net.createServer((c) => peers.push(c)).listen(0);
+require('node:http').createServer((q, s) => {
+  if (q.url.endsWith('/finish')) { asked = true; for (const c of peers) c.write('x'); for (const a of answers) a.end('|'); return void s.end('serves'); }
+  ANSWER
+}).listen(4592);
+```
 
-**Beside an answer that was open before the command**, by what the answer waits for. What brings the event about, where it is
-not itself the way, is on an `unref`'d timer of 900 ms: a timer that holds the loop would be measured in its place.
+The ends of `node main.cjs`, unless a line says another: its own, `console.log('up'); setTimeout(() => {}, 200)`; or `console.log('up');
+setInterval(() => {}, 1000)` and, 200 ms after `up`, a Stop, `process.exit(3)`, a throw, a throw in `process.nextTick`. Statuses:
+0; 130; 3; 1; 1. Node v24.16.0, the server and the command as two processes: these statuses (the throw in a tick: not run), the
+answer whole and the server alive after its own end, `SIGINT`, `exit(3)` and a throw (1 run each of every `ANSWER` that has a row).
+The other `ANSWER`s: not run in Node.
 
-| The answer goes on by | Stop, `exit()`, a throw, a throw in a tick | The command's own end |
-|---|---|---|
-| `setInterval`; `setTimeout(() => s.end(), 900)`; a `MessagePort` message; `fs.watch`, closed by its event; `fetch` or `http.get` to another server of the page; the `'exit'` of `node -e 'setTimeout(() => {}, 900)'`; a chain of `WebAssembly.compile`s | the Worker is replaced (not pinned) | waits for the answer, which comes whole (not pinned) |
-| a chain of `setTimeout`s, `const go = () => (asked ? s.end() : setTimeout(go, 50))` | **silent: it never ends, the Worker stays**; an early Stop replaces the Worker (below) | waits for the answer, which comes whole (1 run, a chain that ends by itself after 900 ms; not pinned) |
-| a chain of `setImmediate`s, the same | the same | the same |
-| the data of a `net` socket, `net.connect(…).on('data', () => s.end())` | **silent: it never ends, the Worker stays** | **the same** |
-| an `unref`'d timer; `reader.read()` of a web stream; the page's next request | it comes whole | it comes whole, the command does not wait |
+**The request comes once `up` is printed.** `ANSWER` is `s.write('head'); answers.push(s);`.
 
-"Never ends": still open 1.5 s after it was asked to end, where an answer on an `unref`'d interval of 50 ms had ended; in one run
-still open after 10 s, where each chain would be over in 900 ms. The moment, for the two chains (15 runs a cell, a Stop so long after the command's first output):
+| End of the command | Observed | Runs | |
+|---|---|---|---|
+| its last timer fires once the answer is open | runs on for 100 more answers of the server; once asked to finish, exit 0 | 3 of 3 | row |
+| `setTimeout` of 100 ms, no request to finish | runs on for the 6 s watched; then a Stop: 130, Worker replaced | 3 of 3 | no row |
+| once the answer is open: Stop; `exit(3)`; a throw | Worker replaced, the answer cut, the next request 503 | 3 of 3 each | row |
+| 200 ms after `up`: Stop; `exit(3)`; a throw; a throw in a tick. `s.end()` comes by itself after 1.5 s; the command wrote `kept.txt` first | the same; `kept.txt` is there | 3 of 3 each | no row |
 
-| Stop after | `setTimeout` chain: silent / Worker replaced | `setImmediate` chain |
-|---|---|---|
-| 0 ms | 0 / 15 | 0 / 15 |
-| 1 ms | 2 / 13 | 11 / 4 |
-| 5 ms | 3 / 12 | 15 / 0 |
-| 20 ms | 1 / 14 | 15 / 0 |
-| 200 ms | 15 / 0 | 15 / 0 |
+**The answer is open before the command.** "Open": still open after the request to finish and 100 more answers of the server
+(rows), or 1.5 s (no row).
 
-At 200 ms `exit()`, a throw and a throw in a tick: silent 15 of 15 in both. The `net` socket: silent 15 of 15 in each of
-these moments and ends, and when a command of 200 ms ends by itself. An earlier `exit()` or throw: not measured.
+| `ANSWER`, after `s.write('head');` | End of the command | Observed | Runs | |
+|---|---|---|---|---|
+| `const go = () => (asked ? s.end() : setTimeout(go, 50)); go();` | Stop; `exit(3)`; a throw | open, the server answers | 15 of 15 each | row |
+| the same | a throw in a tick | the same | 15 of 15 | no row |
+| `const go = () => (asked ? s.end() : setImmediate(go)); go();` | Stop; `exit(3)`; a throw | the same | 15 of 15 each | row |
+| the same | a throw in a tick | the same | 15 of 15 | no row |
+| `net.connect(echo.address().port)`, its `'data'`: `s.end()` | its own; Stop; `exit(3)`; a throw | the same | 15 of 15 each | row |
+| the same | a throw in a tick | the same | 15 of 15 | no row |
+| `setInterval` of 50 ms, `unref`'d: `if (asked) s.end()` | Stop; `exit(3)`; a throw | whole | 15 of 15 each | row |
+| the same | its own; a throw in a tick | whole | 15 of 15 each | no row |
 
-Cause. Timers: a link armed while the command runs is cleared with the command's own (`clearTimersSince`,
-`packages/runtime-js/src/builtins/timers.ts`). Immediates: a turn that comes while the command's process is ending runs nothing
-(`runImmediateTurn`, same file). A build without the one or the other alone replaces the Worker: the chain is then alive at the
-command's end, and `terminalExit` (`no-coi-project-command.ts`) takes `activeRefs() > 0` for the command's; by reading, so does a
-link armed before the command, hence the early Stop. Without that too the answer comes whole. Sockets: a command's end closes the
-page's as well (`endSockets` in `endNet`, `packages/net/src/builtins.ts`); a build without it ends the answer whole.
+The same, for an answer that ends by itself after about 900 ms; its own end is `setTimeout(() => {}, 100)`; no rows. "Replaced": the Worker is
+replaced, the answer cut, the next request 503.
 
-**A `SIGINT` listener of the page takes a command's Stop (loud).** `runtime.eval("process.on('SIGINT', () => {
-process.exitCode = 9; }); void 0")`, then a command with no listener of its own is stopped: one whose timer ends within the
-second runs to its end and exits 9; one that runs on (an interval) is ended by a new Worker after 1 s, status `null`. Node:
-130 at once. Not pinned: `once` does the same; with an empty listener the first exits 0; with `() => process.exit(7)` both
-exit 7 at once; a `SIGTERM` listener changes nothing (130). The command starts with a copy of the realm's listeners
-(`captureNodeProcessIdentity`).
+| `ANSWER`, after `s.write('head');` | Its own end | Stop; `exit(3)`; a throw; a throw in a tick | Runs |
+|---|---|---|---|
+| `setInterval` of 100 ms, the ninth ends it | exit after the answer, whole | replaced | 3 of 3 each |
+| `setTimeout(() => s.end(), 900)` | the same | replaced | 3 of 3 each |
+| `port1.onmessage` of a `MessageChannel`: `port1.close(); s.end()`; the message from an `unref`'d timer | the same | replaced | 3 of 3 each |
+| `fs.watch` of a file: `w.close(); s.end()`; the file written from an `unref`'d timer | the same | replaced | 3 of 3 each |
+| `fetch`, and `http.get`, to a second server of the page that answers from an `unref`'d timer | the same | replaced | 3 of 3 each |
+| `spawn('node', ['-e', 'setTimeout(() => {}, 900)'])`, its `'exit'`: `s.end()` | the same | replaced | 3 of 3 each |
+| `WebAssembly.compile(bytes).then(go)` again and again for 900 ms | the same | replaced | 3 of 3 each |
+| `setTimeout(go, 100)`, eight times | the same | open | 1 of 1 each |
+| `setImmediate(go)` again and again for 900 ms | the same | open | 1 of 1 each |
+| `reader.read()` of a `ReadableStream` filled from an `unref`'d timer | exit before the answer, whole | whole | 3 of 3 each |
+| `setTimeout(() => s.end(), 900).unref()` | the same | whole | 3 of 3 each |
+| nothing; the next request ends it | the same | whole | 3 of 3 each |
 
-Tried and not merged: #2157 (a hold knows its server: an answer over the page's own timer still held the command), #2226
-(the page's work carries its owner in the async frame: each round of review found one more place that takes work at a
-command's end and did not ask whose it was; an answer then hung in silence where main replaces the Worker), #2160 (Stop
-to children and the page's listeners, in one).
+**A Stop at another moment**, so long after the page heard `up`, no rows, 15 runs a cell: open / replaced.
+
+| | 0 ms | 1 ms | 5 ms | 20 ms | 200 ms |
+|---|---|---|---|---|---|
+| `setTimeout(go, 50)` | 0 / 15 | 2 / 13 | 3 / 12 | 1 / 14 | 15 / 0 |
+| `setImmediate(go)` | 0 / 15 | 11 / 4 | 15 / 0 | 15 / 0 | 15 / 0 |
+| the `net` socket | 15 / 0 | 15 / 0 | 15 / 0 | 15 / 0 | 15 / 0 |
+
+**The page's listener, and a Stop** (no row: 200 ms after `up`). Node v24.16.0, a command with no listener: `SIGINT`, 130.
+
+| The page's code | The command | Observed | Runs | |
+|---|---|---|---|---|
+| `process.on('SIGINT', () => { process.exitCode = 9; })` | a 20 ms interval that clears itself once `process.exitCode` is 9 | 9 | 3 of 3 | row |
+| the same | a 1 s interval | `null`, Worker replaced | 3 of 3 | row |
+| the same; `once` in place of `on` | `setTimeout` of 600 ms; a 1 s interval | 9; `null`, Worker replaced | 3 of 3 each | no row |
+| `process.on('SIGINT', () => {})` | the same two | 0; `null`, Worker replaced | 3 of 3 each | no row |
+| `process.on('SIGINT', () => process.exit(7))` | the same two | 7; 7 | 3 of 3 each | no row |
+| `process.on('SIGTERM', () => { process.exitCode = 9; })` | the same two | 130; 130 | 3 of 3 each | no row |
+
+Closed without a merge: #2157, #2226, #2160.
+
+## Not measured, by reading
+
+Where to start: `openProgramNet` and `endNet` (`packages/net/src/builtins.ts`), `clearTimersSince` and `runImmediateTurn`
+(`packages/runtime-js/src/builtins/timers.ts`), `terminalExit` (`packages/workbench/src/workers/no-coi-project-command.ts`),
+`captureNodeProcessIdentity` (`packages/runtime-js/src/internal/node-process-globals.ts`).
 
 ## Question
 
-What tells at a command's end whose a resource is, in one place that everything it takes goes through, so that nothing is
-cut unasked? RED first, against Node with the page as another process; no answer may hang where main replaces the Worker.
-The same for `runBin`: `distribution/no-coi-run-bin-in-its-own-worker`.
-Apart from it, a smaller one: may a command start without the page's `process` listeners (Node: it has none)?
+What tells, at a command's end, whether a resource is the command's or the page's? RED first: the rows above, with Node's
+value. May a command start without the page's `process` listeners? For `runBin`: `distribution/no-coi-run-bin-in-its-own-worker`.
