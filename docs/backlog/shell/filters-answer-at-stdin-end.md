@@ -12,7 +12,7 @@ code: [packages/shell/src/commands/_shared.ts, packages/shell/src/commands/grep.
 
 Another limit of the same commands, PR #1714 review; `sort` and `uniq` do not have it (`_records.ts`).
 A file is worked through in one turn: `timeout 0.001 grep -v z big` is 0 with the whole output (GNU: 124), Ctrl+C
-waits for the end; `cat -n`, `sed`, `wc` too.
+waits for the end; `timeout 0.001` does not end `cat -n` and `wc` either. `sed` it ends (`sed-stop.fault.test.ts`).
 
 Found in the PR #1210 review. They read stdin with `readAllStdin`, so `head -n 1` and
 `grep --line-buffered` print nothing while stdin is open; GNU's print each line as it comes, and `head`

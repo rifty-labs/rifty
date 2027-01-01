@@ -75,7 +75,7 @@ export const dec = new TextDecoder();
  * Drain a connected `ctx.stdin` to a single byte buffer (concatenating chunks
  * until EOF). Returns an empty buffer when no stdin is connected. Used by the
  * filter builtins (cat/grep/wc/head/tail) to read a pipe RHS or `< file`.
- * Each read copied: its reader may fill the same memory at the next (B42).
+ * Each read copied: its source may fill the same memory at the next (B42).
  */
 export async function readAllStdin(ctx: { stdin?: StdinReader }): Promise<Uint8Array> {
   if (!ctx.stdin) return new Uint8Array(0);
