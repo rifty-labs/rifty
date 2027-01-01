@@ -18,6 +18,7 @@ replaces the built-in, then constructs a `worker_threads.Worker` with an option 
 |---|---|---|---|
 | `Error[Symbol.hasInstance]` | `node a.js \|\| echo after > after` | `failed` with the gap, `after` written | the same |
 | `Error[Symbol.hasInstance]`, by an optional package's script as rifty's installer writes the lock | `npm install \|\| echo after > after` | undone at the gap, no `after` | the tree is npm's, `after` written |
+| `Error[Symbol.hasInstance]`, by such a script before its gap | `npm install \|\| echo after > after` | the package leaves, `npm install` ends 0, no `after`; with `;` in place of `\|\|` `after` is written | `after` written with either |
 | `Error` | `node a.js \|\| echo after > after` | `failed`, no `after`, `error.name` `Error`, no `feature` | the same |
 | `Error`, by such a script | `npm install \|\| echo after > after` | undone at the gap, `feature` there | no `after`, no `feature` |
 
@@ -27,6 +28,8 @@ Node and npm: `node a.js` exits 1 and `after` is written; `npm install` exits 0 
   `Error[Symbol.hasInstance]`; `shell.ts` takes what it does not know for a command's ordinary failure, exit 1.
 - `serializeError` (`no-coi-project-command.ts`) asks `instanceof Error` of the realm's present `Error`; what is none is told as
   `{ name: 'Error', message }`.
+- Answering true to every `instanceof` (`() => true`), before the gap: a later optional package whose line the shell refuses
+  (`echo one & wait`) leaves, where the install has to fail by name; not traced (PR #2279, on main the gap undoes that install).
 - `declaredGapCause` beside them asks neither: `isNativeError` and the saved `isPrototypeOf`.
 
 Pinned: `a program that replaces what rifty asks` in the spec. The realm shared by programs is

@@ -204,7 +204,7 @@ test('no-COI: in an install a program starts a gap is that script’s failure al
 });
 
 // Declared (compat process.md, shared realm). Red: rifty no longer asks what a program may replace.
-// Then expect `GAP` and no `after` in all four, and drop the compat words and
+// Then expect `GAP` and no `after` in all five, and drop the compat words and
 // docs/backlog/shell/line-end-known-by-replaceable-built-ins.md.
 test('no-COI: a program that replaces what rifty asks hides the line’s end or the gap', async ({
   page,
@@ -215,7 +215,7 @@ test('no-COI: a program that replaces what rifty asks hides the line’s end or 
   const { npm, rifty } = await besideNpm(page, Object.values(ASKED));
   const label = (row: Row) =>
     `${row.name}\n${JSON.stringify({ npm: npm[row.name], rifty: rifty[row.name] }, null, 2)}`;
-  for (const row of [ASKED.instance, ASKED.instanceInLine]) {
+  for (const row of [ASKED.instance, ASKED.instanceBefore, ASKED.instanceInLine]) {
     expect
       .soft(rifty[row.name]!.end, label(row))
       .toMatchObject({ status: 'failed', exitCode: null, error: GAP });
@@ -229,7 +229,7 @@ test('no-COI: a program that replaces what rifty asks hides the line’s end or 
     expect.soft(end.error!.feature, label(row)).toBeUndefined();
     expect.soft(files.after, label(row)).toBeUndefined();
   }
-  for (const row of [ASKED.instance, ASKED.error]) {
+  for (const row of [ASKED.instance, ASKED.instanceBefore, ASKED.error]) {
     expect.soft(npm[row.name]!.code, label(row)).toBe(0);
     expect.soft(npm[row.name]!.files.after, label(row)).toBeUndefined();
   }
@@ -303,6 +303,7 @@ test('no-COI: what else differs from npm after an optional package’s gap, and 
     expect.soft(npm[row.name]!.files['node_modules/plain/package.json'], label(row)).toBeDefined();
     expect.soft(rifty[row.name]!.end, label(row)).toMatchObject(end);
     expect.soft(stopped, label(row)).toBe(true);
+    expect.soft(rifty[row.name]!.end.stderr, label(row)).toBe('');
     expect.soft(files.asleep, label(row)).toBe('asleep\n');
     expect.soft(files['node_modules/plain/package.json'], label(row)).toBeUndefined();
     expect.soft(files['package-lock.json'], label(row)).toBeUndefined();
