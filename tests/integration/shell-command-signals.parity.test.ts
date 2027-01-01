@@ -6,15 +6,14 @@
  * - `differs`: where rifty answers otherwise, and did on main 77e867be0e (backlog item
  *   `signals-that-end-a-command`). It only shrinks; `RECORD_LIVE=rifty` writes it anew.
  */
-import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { NotImplementedError, SIGNALS, type SignalName, signalName } from '@riftydev/io';
-import { afterAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { RECORD, liveReadings } from './live-readings.ts';
 import { type Row, outcome, signalWorld } from './shell-signal-world.ts';
 
 const FIXTURE = join(import.meta.dirname, 'fixtures/shell-command-signals.json');
-const { recorded, live } = liveReadings<string>(FIXTURE);
+const { recorded, live, declare } = liveReadings<string>(FIXTURE);
 const differs = recorded.differs ?? {};
 
 const COMMANDS = {
@@ -90,14 +89,8 @@ describe.runIf(RECORD === 'live')('record', () => {
 });
 
 describe.runIf(RECORD === 'rifty')('record', () => {
-  const read: Record<string, string> = {};
-  afterAll(() => {
-    const own = Object.keys(recorded.live).filter((key) => read[key] !== recorded.live[key]);
-    const next = { ...recorded, differs: Object.fromEntries(own.map((key) => [key, read[key]])) };
-    writeFileSync(FIXTURE, `${JSON.stringify(next, null, 2)}\n`);
-  });
   it.concurrent.each(Object.entries(rows(false)))('%s', async (key, row) => {
-    read[key] = await reading(row, false);
+    declare(key, await reading(row, false));
   });
 });
 

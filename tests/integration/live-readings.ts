@@ -55,33 +55,51 @@ export interface Recorded<T> {
   readonly differs?: Record<string, T>;
 }
 
-/** `live(key, run)`: the live answer; `record`: each was run anew and is kept in `file`. */
+/**
+ * `expected(key, live)`: what rifty has to answer, the live answer or the declared other one.
+ * `RECORD_LIVE=rifty` writes the declared ones anew, from what `declare` is told.
+ */
 export function liveReadings<T>(file: string) {
   const recorded = JSON.parse(readFileSync(file, 'utf8')) as Recorded<T>;
   const host = hostTools();
   const read: Record<string, T> = {};
+  const write = (next: Recorded<T>): void =>
+    writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
   if (RECORD === 'live') {
     if (!isDeepStrictEqual(host, TARGET))
       throw new Error(
         `a live record is of ${JSON.stringify(TARGET)}, here: ${JSON.stringify(host)}`,
       );
-    afterAll(() => {
-      const next = { ...recorded, tools: host, live: read };
-      writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
-    });
+    afterAll(() => write({ ...recorded, tools: host, live: read }));
   }
+  if (RECORD === 'rifty')
+    afterAll(() => {
+      const other = Object.entries(recorded.live).filter(
+        ([key, live]) => key in read && !isDeepStrictEqual(read[key], live),
+      );
+      write({ ...recorded, differs: Object.fromEntries(other.map(([key]) => [key, read[key]!])) });
+    });
   const here = RECORD === 'live' || isDeepStrictEqual(host, recorded.tools);
+  const live = async (key: string, run: () => T | Promise<T>): Promise<T> => {
+    if (here) {
+      const answer = await run();
+      if (RECORD === 'live') read[key] = answer;
+      return answer;
+    }
+    const answer = recorded.live[key];
+    if (answer === undefined) throw new Error(`no live record of ${key}`);
+    return answer;
+  };
   return {
     recorded,
-    async live(key: string, run: () => T | Promise<T>): Promise<T> {
-      if (here) {
-        const answer = await run();
-        read[key] = answer;
-        return answer;
-      }
-      const answer = recorded.live[key];
-      if (answer === undefined) throw new Error(`no live record of ${key}`);
-      return answer;
+    live,
+    async expected(key: string, run: () => T | Promise<T>): Promise<T> {
+      // Recorded even where rifty differs.
+      const other = RECORD === 'live' ? undefined : recorded.differs?.[key];
+      return other ?? (await live(key, run));
+    },
+    declare(key: string, answer: T): void {
+      read[key] = answer;
     },
   };
 }
