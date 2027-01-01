@@ -1,0 +1,1 @@
+- `child_process` in a Node host of your own (with or without `installNodeProcessShim()`): a child whose pid reaches the host's small OS pid no longer ends the host's other children with `SIGTERM` nor, as a `sh` stopped by `kill()`, throws `RangeError` in the host (the kernel skips that pid). The README says what the host's children see as `process.ppid`.
