@@ -14,12 +14,15 @@ Found by B09 (2027-01-01) in Chromium (Playwright 1.60.0 headless shell), `spawn
 `packages/runtime-js/src/worker-entry.ts` (the SDK's `createSandbox()` without `toolchain`), parent
 `cp.execFile('node', [f], (e, out, err) => …)`:
 
-| `f` | Node 24.16.0 `e.code`, `err` | rifty `e.code`, `err` |
+| `f` | Node 24.16.0 `e.code`, first 5 lines of `err` | rifty `e.code`, `err` |
 |---|---|---|
-| `null.f;` | 1, `f:1` / source / caret / `TypeError: Cannot read properties of null (reading 'f')` / frames | 1, `""` |
-| `let b = ;` | 1, `f:1` / source / caret / `SyntaxError: Unexpected token ';'` / frames | 1, `""` |
-| `\uFEFF#!…` or a line before `#!` | 1, … `SyntaxError: Invalid or unexpected token` | 1, `""` |
-| `console.error('to stderr'); process.exitCode = 3` | not 0, `to stderr\n` | not 0, `to stderr\n` |
+| `null.f;` | 1, `f:1` / `null.f;` / caret / empty / `TypeError: Cannot read properties of null (reading 'f')` | 1, `""` |
+| `let b = ;` | 1, `f:1` / `let b = ;` / caret / empty / `SyntaxError: Unexpected token ';'` | 1, `""` |
+| `\uFEFF#!…`; a line before `#!` | 1, `f:1` (`f:2`) / the line / caret / empty / `SyntaxError: Invalid or unexpected token` | 1, `""` |
+| `console.error('to stderr'); process.exitCode = 3` | 3, `to stderr\n` | 3, `to stderr\n` |
+
+Probe: the spec's fixture with those three files added, printing the whole `err` of a non-0 child (PR 2276's
+work, not kept in the repo); the spec keeps the `#!` rows.
 
 The in-process parity runner (Node host, same `execScript`) gives the message line
 (`parity child_process/same-realm-shebang`, rows `bom-sb.js`, `line2-sb.js`). Where the text goes in Chromium
