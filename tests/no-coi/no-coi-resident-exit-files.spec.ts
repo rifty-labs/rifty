@@ -18,7 +18,7 @@ const BEFORE = { 'pre.txt': 'pre', 'over.txt': 'host', 'gone.txt': 'gone' };
 type Step =
   | readonly ['start', string]
   | readonly ['host' | 'launch' | 'settle' | 'restart' | 'command' | 'close' | 'list' | 'dispose']
-  | readonly ['end', 'exit' | 'throw' | 'close' | 'writing' | 'unreadable'];
+  | readonly ['end', 'exit' | 'throw' | 'close' | 'writing' | 'unreadable' | 'unprintable'];
 
 const program = (url: URL) => fileURLToPath(url);
 
@@ -298,6 +298,7 @@ test('[fault: peer-death] no-COI memory storage: a Worker gone before its progra
 // The program broke what the image is read with; the browser refuses to clone it.
 for (const [why, how, exitCode, workerFile] of [
   ['no sort', 'unreadable', 3, WORKER],
+  ['unknown error', 'unprintable', 3, WORKER],
   ['Data cannot be cloned, out of memory.', 'exit', 3, UNCLONABLE],
 ] as const)
   test(`[fault: torn-write] no-COI memory storage: files that cannot be handed over are told and reported unflushed: ${why}`, async ({

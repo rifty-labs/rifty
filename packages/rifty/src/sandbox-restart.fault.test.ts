@@ -775,6 +775,18 @@ describe('[fault: peer-death] the report after a resident, by storage, by how it
     expect(await Promise.all(calls)).toEqual(Array(2).fill('SandboxToolchainBusyError'));
     await expect(sandbox.dispose()).resolves.toEqual({ unflushedWrites: false });
   });
+  it('memory: a first startBin from the exit listener of a crash leaves nothing to vouch for', async () => {
+    BoundaryWorker.backend = 'memory';
+    const sandbox = await prepared('never');
+    let start: Promise<unknown> = Promise.resolve();
+    sandbox.runtime.on((event) => {
+      if (event.type === 'exit') start = sandbox.toolchain.startBin(START);
+    });
+    for (const listener of worker(0).listeners.error ?? [])
+      listener({ message: 'boom', preventDefault() {} });
+    await expect(start).rejects.toMatchObject(NOT_RUNNING);
+    await expect(sandbox.dispose()).resolves.toEqual({ unflushedWrites: false });
+  });
   it('memory: a second startBin under way as the files are taken leaves their report', async () => {
     BoundaryWorker.backend = 'memory';
     const sandbox = await prepared('listens');

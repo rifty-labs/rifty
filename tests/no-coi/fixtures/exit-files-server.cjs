@@ -40,12 +40,14 @@ const ends = {
   },
 };
 // In rifty alone: the image of the files is read in this realm.
-ends.unreadable = () => {
+const noSort = (error) => () => {
   Array.prototype.sort = () => {
-    throw new Error('no sort');
+    throw error;
   };
   process.exit(3);
 };
+ends.unreadable = noSort(new Error('no sort'));
+ends.unprintable = noSort(Object.create(null));
 const server = http.createServer((req, res) => {
   const how = new URL(req.url, 'http://localhost').searchParams.get('how');
   res.end('ok', () => setTimeout(ends[how], 20));
