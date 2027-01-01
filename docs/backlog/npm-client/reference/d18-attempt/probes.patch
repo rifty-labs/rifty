@@ -1,0 +1,2474 @@
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/README.md b/docs/backlog/npm-client/reference/d18-attempt/README.md
+new file mode 100644
+index 0000000000..0720bc9714
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/README.md
+@@ -0,0 +1,9 @@
++# D18, the attempt of PR #2325, kept aside
++
++Three heads, each worse than `main` in a shape nobody had generated: dbda8060ff (a package placed over a copy in the tarball is
++written over its old files), eaf1ae9125 (a needed package the lock names without `inBundle` goes), 846d9e2413 (a package placed on
++its own that the lock calls `inBundle`: written through the user's link, `r3-blocker.mts`).
++
++Run from the root of this checkout with TMPDIR set. `variants/` are versions of `installed-tree-cleanup.ts` a loader hook puts in:
++base = `main` 821a0b47a4, proto1 = dbda8060ff, eaf1 = eaf1ae9125, fix2 = 846d9e2413, guard = fix2 but not for a package placed on its
++own (five states of `r3-blocker.mts` only, not measured otherwise). `gen3.sh <variant>` then `gen3-table.mjs`: 234 generated forms.
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/forms2.mts b/docs/backlog/npm-client/reference/d18-attempt/forms2.mts
+new file mode 100644
+index 0000000000..7b5e0de9ab
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/forms2.mts
+@@ -0,0 +1,153 @@
++// D18 review: forms beyond the PR's rows. npm 11.21.3 beside rifty coi / no-coi; whole node_modules compared.
++// From the worktree root: TMPDIR=... node_modules/.bin/tsx <this> [label]; ONLY=<substring> narrows; WHO=npm,coi
++import { gzipSync } from 'node:zlib';
++const W = process.cwd();
++const LABEL = process.argv[2] ?? 'head';
++const WHO = (process.env.WHO ?? 'npm,coi,no-coi').split(',');
++const { npmBesideRifty } = await import(`${W}/tests/integration/fixtures/npm-beside-rifty.ts`);
++type F = Record<string, string>;
++function tar(files: F): Uint8Array {
++  const blocks: Buffer[] = [];
++  for (const [name, text] of Object.entries(files)) {
++    const body = Buffer.from(text); const h = Buffer.alloc(512);
++    h.write(`package/${name}`, 0, 100); h.write('0000644\0', 100); h.write('0000000\0', 108); h.write('0000000\0', 116);
++    h.write(body.length.toString(8).padStart(11, '0') + '\0', 124); h.write('00000000000\0', 136); h.write('        ', 148); h.write('0', 156); h.write('ustar\0' + '00', 257);
++    let sum = 0; for (const b of h) sum += b; h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
++    blocks.push(h, body, Buffer.alloc((512 - (body.length % 512)) % 512));
++  }
++  return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]));
++}
++const j = JSON.stringify;
++/** A package: manifest, index.js and a file only this version has. */
++const pkg = (name: string, version: string, src: string, more: object = {}, at = ''): F => ({
++  [`${at}package.json`]: j({ name, version, src, ...more }), [`${at}index.js`]: `module.exports='${name} ${version} ${src}'\n`, [`${at}only-${version}-${src}.txt`]: 'x',
++});
++const published: any = {}, archives: any = {};
++const pub = (name: string, version: string, fields: object, inside: F = {}, packument: object = fields) => {
++  (published[name] ??= {})[version] = packument; archives[`${name}@${version}`] = tar({ ...pkg(name, version, 'reg', fields), ...inside });
++};
++const B = (v = '1.0.0') => ({ dependencies: { inner: v }, bundleDependencies: ['inner'] });
++pub('inner', '1.0.0', {}); pub('inner', '1.1.0', {}); pub('inner', '2.0.0', {});
++pub('extra', '1.0.0', {}); pub('more', '1.0.0', {});
++pub('holder', '1.0.0', B(), pkg('inner', '1.0.0', 'bun', {}, 'node_modules/inner/'));
++pub('holder', '1.1.0', B('1.1.0'), pkg('inner', '1.1.0', 'bun', {}, 'node_modules/inner/')); // bundles another version
++pub('holder', '1.2.0', { dependencies: { inner: '1.0.0' } }); // bundles no more, needs it
++pub('holder', '1.3.0', {}); // needs it no more
++// its tarball has node_modules/inner and does not say so
++pub('stow', '1.0.0', { dependencies: { inner: '^1.0.0' } }, pkg('inner', '1.0.0', 'bun', {}, 'node_modules/inner/'));
++// bundles what does not answer its own range
++pub('wrong', '1.0.0', { dependencies: { inner: '^1.0.0' }, bundleDependencies: ['inner'] }, pkg('inner', '2.0.0', 'bun', {}, 'node_modules/inner/'));
++// bundled in bundled
++pub('deep', '1.0.0', B(), { ...pkg('inner', '1.0.0', 'bun', { dependencies: { leaf: '1.0.0' } }, 'node_modules/inner/'), ...pkg('leaf', '1.0.0', 'bun', {}, 'node_modules/inner/node_modules/leaf/') });
++pub('leaf', '1.0.0', {});
++pub('cmd', '1.0.0', { ...B(), bin: { cmd: 'index.js' } }, pkg('inner', '1.0.0', 'bun', {}, 'node_modules/inner/'));
++// a bundled package needs one that is not in the tarball
++pub('half', '1.0.0', B(), pkg('inner', '1.0.0', 'bun', { dependencies: { leaf: '1.0.0' } }, 'node_modules/inner/'));
++pub('leaf', '2.0.0', {});
++pub('junk', '1.0.0', B(), { ...pkg('inner', '1.0.0', 'bun', {}, 'node_modules/inner/'), ...pkg('leaf', '1.0.0', 'bun', {}, 'node_modules/leaf/') });
++const BI = pkg('inner', '1.0.0', 'bun', {}, 'node_modules/inner/');
++pub('lone', '1.0.0', { bundleDependencies: ['inner'] }, BI); // bundled, in no dependencies
++pub('quiet', '1.0.0', B(), BI, { dependencies: { inner: '1.0.0' } }); // the registry does not say it bundles
++pub('mute', '1.0.0', { bundleDependencies: ['inner'] }, BI, {}); // nor that it needs it
++pub('opt', '1.0.0', { optionalDependencies: { inner: '1.0.0' }, bundleDependencies: ['inner'] }, BI);
++pub('peer', '1.0.0', { peerDependencies: { inner: '1.0.0' }, bundleDependencies: ['inner'] }, BI);
++pub('all', '1.0.0', { dependencies: { inner: '1.0.0' }, bundleDependencies: true }, BI);
++pub('old', '1.0.0', { dependencies: { inner: '1.0.0' }, bundledDependencies: ['inner'] }, BI);
++pub('silent', '1.0.0', {}, BI); // has it, needs it not, does not say so
++// a package replaced around one that is not
++for (const v of ['1.0.0', '1.1.0']) pub('outer', v, { dependencies: { holder: '1.0.0', stow: '1.0.0', inner: '2.0.0' } });
++const b = await npmBesideRifty(published, archives);
++const app = (dependencies: object, more: object = {}) => ({ 'package.json': j({ name: 'app', version: '1.0.0', dependencies, ...more }) });
++const ed = (at: string, name = 'inner', v = '9.9.9') => ({ [`${at}/package.json`]: j({ name, version: v, src: 'edited' }) });
++const H = 'node_modules/holder/node_modules/inner';
++type Step = string | F | [string, string] | ((last: any) => F);
++/** The lock without what is bundled. */
++const strip = (o: any): F => { const l = JSON.parse(o.own['package-lock.json']); for (const k of Object.keys(l.packages)) if (l.packages[k].inBundle) delete l.packages[k]; return { 'package-lock.json': j(l, null, 2) }; };
++const S: [string, F, Step[]][] = [
++  ['owner to a version bundling another inner', app({ holder: '1.0.0' }), ['npm install', ed(H), 'npm install holder@1.1.0']],
++  ['owner to a version not bundling, inner needed', app({ holder: '1.0.0' }), ['npm install', ed(H), 'npm install holder@1.2.0']],
++  ['owner to a version not bundling, inner@2 top', app({ holder: '1.0.0', inner: '2.0.0' }), ['npm install', ed(H), 'npm install holder@1.2.0']],
++  ['owner to a version without inner', app({ holder: '1.0.0' }), ['npm install', ed(H), 'npm install holder@1.3.0']],
++  ['owner from not bundling to bundling', app({ holder: '1.2.0', inner: '2.0.0' }), ['npm install', ed(H), 'npm install holder@1.0.0']],
++  ['edit kept, then owner changes', app({ holder: '1.0.0' }), ['npm install', ed(H), 'npm install', 'npm install holder@1.1.0']],
++  ['edit kept, then ci', app({ holder: '1.0.0' }), ['npm install', ed(H), 'npm install', 'npm ci']],
++  ['owner uninstalled', app({ holder: '1.0.0', extra: '1.0.0' }), ['npm install', ed(H), 'npm uninstall holder']],
++  ['owner uninstalled and back', app({ holder: '1.0.0', extra: '1.0.0' }), ['npm install', ed(H), 'npm uninstall holder', 'npm install holder@1.0.0']],
++  ['inner at top added, same version', app({ holder: '1.0.0' }), ['npm install', ed(H), 'npm install inner@1.0.0']],
++  ['lock deleted', app({ holder: '1.0.0' }), ['npm install', ed(H), 'rm package-lock.json', 'npm install']],
++  ['lock deleted, edited to 2.0.0', app({ holder: '1.0.0' }), ['npm install', ed(H, 'inner', '2.0.0'), 'rm package-lock.json', 'npm install']],
++  ['stow: unlisted copy, own inner placed, no edit', app({ stow: '1.0.0', inner: '2.0.0' }), ['npm install', 'npm install']],
++  ['stow: inner in it updated 1.0.0 -> 1.1.0 by lock', app({ stow: '1.0.0', inner: '2.0.0' }, { overrides: { stow: { inner: '1.0.0' } } }), ['npm install', app({ stow: '1.0.0', inner: '2.0.0' }, { overrides: { stow: { inner: '1.1.0' } } }), 'npm install']],
++  ['stow: inner in it updated, lock deleted', app({ stow: '1.0.0', inner: '2.0.0' }, { overrides: { stow: { inner: '1.0.0' } } }), ['npm install', app({ stow: '1.0.0', inner: '2.0.0' }, { overrides: { stow: { inner: '1.1.0' } } }), 'rm package-lock.json', 'npm install']],
++  ['stow: project bundles it, inner in it updated', app({ stow: '1.0.0', inner: '2.0.0' }, { bundleDependencies: ['stow'], overrides: { stow: { inner: '1.0.0' } } }), ['npm install', app({ stow: '1.0.0', inner: '2.0.0' }, { bundleDependencies: ['stow'], overrides: { stow: { inner: '1.1.0' } } }), 'npm install']],
++  ['stow: copy in the tarball only, edited', app({ stow: '1.0.0', inner: '1.0.0' }), ['npm install', ed('node_modules/stow/node_modules/inner'), 'npm install', 'npm install more']],
++  ['bundled dir is a link, then owner changes', app({ holder: '1.0.0' }), ['npm install', { 'mine/package.json': j({ name: 'inner', version: '3.0.0', src: 'mine' }), 'mine/index.js': 'mine' }, `rm -r ${H}`, ['../../../mine', H], 'npm install holder@1.1.0']],
++  ['bundled dir is a link, then ci', app({ holder: '1.0.0' }), ['npm install', { 'mine/package.json': j({ name: 'inner', version: '3.0.0', src: 'mine' }), 'mine/index.js': 'mine' }, `rm -r ${H}`, ['../../../mine', H], 'npm install', 'npm ci']],
++  ['bundled dir is a file, then owner changes', app({ holder: '1.0.0' }), ['npm install', `rm -r ${H}`, { [H]: 'a file' }, 'npm install', 'npm install holder@1.1.0']],
++  ['stow: copy in the tarball only, no edit', app({ stow: '1.0.0', inner: '1.0.0' }), ['npm install', 'npm install', 'npm install more']],
++  ['junk: a bundled one nobody needs, edited', app({ junk: '1.0.0' }), ['npm install', ed('node_modules/junk/node_modules/leaf', 'leaf'), 'npm install', 'npm install more']],
++  ['junk: inner edited', app({ junk: '1.0.0' }), ['npm install', ed('node_modules/junk/node_modules/inner'), 'npm install', 'npm install more']],
++  ...['lone', 'quiet', 'mute', 'opt', 'peer', 'all', 'old', 'silent', 'holder', 'deep', 'half'].flatMap((n): [string, F, Step[]][] => [
++    [`${n}: no edit`, app({ [n]: '1.0.0' }), ['npm install', 'npm install', 'npm install more', 'npm uninstall more', 'rm package-lock.json', 'npm install', 'npm install']],
++    [`${n}: no edit, lock without what is bundled`, app({ [n]: '1.0.0' }), ['npm install', strip, 'npm install', 'npm install']],
++    [`${n}: inner edited`, app({ [n]: '1.0.0', inner: '2.0.0' }), ['npm install', ed(`node_modules/${n}/node_modules/inner`), 'npm install', 'npm install more']],
++  ]),
++  ['outer replaced, holder in it stays, inner edited', app({ outer: '1.0.0', holder: '1.3.0' }), ['npm install', ed('node_modules/outer/node_modules/holder/node_modules/inner'), 'npm install outer@1.1.0', 'npm install']],
++  ['outer replaced, all at the top, inner edited', app({ outer: '1.0.0' }), ['npm install', ed('node_modules/holder/node_modules/inner'), 'npm install outer@1.1.0', 'npm install']],
++  ['stow: placed inner edited', app({ stow: '1.0.0', inner: '2.0.0' }), ['npm install', ed('node_modules/stow/node_modules/inner'), 'npm install']],
++  ['holder: override of a bundled one changes', app({ holder: '1.0.0', inner: '2.0.0' }), ['npm install', app({ holder: '1.0.0', inner: '2.0.0' }, { overrides: { holder: { inner: '1.1.0' } } }), 'npm install']],
++  ['wrong: bundles what is out of range', app({ wrong: '1.0.0' }), ['npm install', 'npm install', ed('node_modules/wrong/node_modules/inner'), 'npm install']],
++  ['deep: leaf edited', app({ deep: '1.0.0' }), ['npm install', ed('node_modules/deep/node_modules/inner/node_modules/leaf', 'leaf'), 'npm install']],
++  ['deep: inner edited', app({ deep: '1.0.0' }), ['npm install', ed('node_modules/deep/node_modules/inner'), 'npm install', 'npm install more']],
++  ['half: inner edited, leaf outside', app({ half: '1.0.0', leaf: '2.0.0' }), ['npm install', ed('node_modules/half/node_modules/inner'), 'npm install']],
++  ['foreign package put in bundled inner', app({ holder: '1.0.0' }), ['npm install', ed(`${H}/node_modules/foreign`, 'foreign'), 'npm install', 'npm install more']],
++  ['foreign package in bundled inner, inner edited', app({ holder: '1.0.0' }), ['npm install', ed(H), ed(`${H}/node_modules/foreign`, 'foreign'), 'npm install', 'npm install more']],
++  ['command gone, inner edited', app({ cmd: '1.0.0' }), ['npm install', ed('node_modules/cmd/node_modules/inner'), 'rm node_modules/.bin/cmd', 'npm install']],
++  ['bundled dir is a link', app({ holder: '1.0.0' }), ['npm install', { 'mine/package.json': j({ name: 'inner', version: '1.0.0', src: 'mine' }), 'mine/index.js': 'mine' }, `rm -r ${H}`, ['../../../mine', H], 'npm install', 'npm install more']],
++  ['bundled dir is a link, other version', app({ holder: '1.0.0' }), ['npm install', { 'mine/package.json': j({ name: 'inner', version: '3.0.0', src: 'mine' }), 'mine/index.js': 'mine' }, `rm -r ${H}`, ['../../../mine', H], 'npm install', 'npm install more']],
++  ['bundled dir is a file', app({ holder: '1.0.0' }), ['npm install', `rm -r ${H}`, { [H]: 'a file' }, 'npm install', 'npm install more']],
++  // file: directory; holder@1.0.0 in libs/lib/node_modules for the conflict at the top
++  ...(['', 'rm node_modules/.package-lock.json'] as const).flatMap((rec): [string, F, Step[]][] => {
++    const L = 'libs/lib/node_modules/holder/node_modules/inner'; const r = rec ? [rec] : []; const t = rec ? ', record gone' : '';
++    const files = { ...app({ lib: 'file:libs/lib', holder: '1.3.0' }), 'libs/lib/package.json': j({ name: 'lib', version: '1.0.0', dependencies: { holder: '1.0.0' } }) };
++    return [
++      [`file: inner edited${t}`, files, ['npm install', ed(L), ...r, 'npm install', 'npm install more']],
++      [`file: inner manifest gone${t}`, files, ['npm install', `rm ${L}/package.json`, ...r, 'npm install', 'npm install more']],
++      [`file: inner edited, a file of inner gone${t}`, files, ['npm install', ed(L), `rm ${L}/index.js`, ...r, 'npm install']],
++      [`file: inner edited, a file of holder gone${t}`, files, ['npm install', ed(L), 'rm libs/lib/node_modules/holder/index.js', ...r, 'npm install']],
++      [`file: lib takes holder@1.1.0${t}`, files, ['npm install', ed(L), { 'libs/lib/package.json': j({ name: 'lib', version: '1.0.0', dependencies: { holder: '1.1.0' } }) }, ...r, 'npm install']],
++    ];
++  }),
++];
++const show = (o: any): F => {
++  const all: F = { ...o.installed };
++  for (const [p, t] of Object.entries(o.own as F)) if (p.startsWith('mine/') || (p.startsWith('libs/') && p.includes('node_modules/'))) all[p] = t;
++  return Object.fromEntries(Object.entries(all).filter(([p]) => !p.includes('/.bin/') && !/\.package-lock\.json$|install-stamp/.test(p)).map(([p, t]) => {
++    if (!p.endsWith('package.json')) return [p, t.slice(0, 40)];
++    try { const m = JSON.parse(t); return [p, `${m.name}@${m.version}/${m.src ?? '-'}`]; } catch { return [p, 'torn']; }
++  }));
++};
++const lockOf = (o: any): F => { const t = o.own['package-lock.json']; return t ? Object.fromEntries(Object.entries(JSON.parse(t).packages).filter(([p]) => p).map(([p, e]: any) => [p, `${e.version ?? e.resolved}${e.inBundle ? ' inBundle' : ''}`])) : {}; };
++const diff = (a: F, c: F) => [...new Set([...Object.keys(a), ...Object.keys(c)])].sort().filter((k) => a[k] !== c[k]).map((k) => `      ${k}: npm ${a[k] ?? 'ABSENT'} | rifty ${c[k] ?? 'ABSENT'}`);
++const [K, N] = (process.env.SHARD ?? '0/1').split('/').map(Number) as [number, number];
++let same = 0, differ = 0;
++for (const [name, files, steps] of S.filter(([n], i) => (!process.env.ONLY || n.includes(process.env.ONLY)) && i % N === K)) {
++  const seen: Record<string, any[]> = {};
++  for (const who of WHO) {
++    const p: any = who === 'npm' ? await b.npmProject() : await b.riftyProject(who);
++    await p.write(files); seen[who] = [];
++    for (const s of steps) { if (typeof s === 'function') await p.write(s(seen[who]!.at(-1).o)); else if (Array.isArray(s)) await (who === 'npm' ? p.run(`ln -s ${s[0]} ${s[1]}`) : p.link(...s)); else if (typeof s !== 'string') await p.write(s); else seen[who]!.push({ s, o: await p.run(s) }); }
++  }
++  console.log(`## [${LABEL}] ${name}`);
++  for (const [i, { s, o }] of seen.npm!.entries()) {
++    if (!s.startsWith('npm')) continue;
++    for (const who of WHO.slice(1)) {
++      const r = seen[who]![i].o; const d = diff(show(o), show(r)); const l = diff(lockOf(o), lockOf(r));
++      const bad = o.code !== r.code || d.length > 0 || l.length > 0; bad ? differ++ : same++;
++      console.log(`  ${s} | ${who} | ${bad ? 'DIFFERS' : 'same'} exit ${o.code}/${r.code}${d.length ? `\n${d.join('\n')}` : ''}${l.length ? `\n    lock:\n${l.join('\n')}` : ''}${r.code ? `\n    rifty: ${r.output.slice(0, 300)}` : ''}`);
++    }
++  }
++  if (process.env.SHOW) console.log('  npm now:', show(seen.npm!.at(-1).o));
++}
++console.log(`same ${same}, differ ${differ}`);
++await b.close();
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/forms2.sh b/docs/backlog/npm-client/reference/d18-attempt/forms2.sh
+new file mode 100755
+index 0000000000..cef55e80eb
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/forms2.sh
+@@ -0,0 +1,7 @@
++#!/bin/bash
++# forms2.sh <variant: head|base|fix>: four shards at once. From the worktree root.
++E=$(dirname "$(realpath "$0")"); T="$(node tools/worktree-tmp/src/cli.mjs)"; [ -n "$T" ] || exit 1; export TMPDIR="$T"
++for i in 0 1 2 3; do
++  VARIANT=$1 SHARD=$i/4 NODE_OPTIONS="--import $E/variants/hook.mjs" node_modules/.bin/tsx $E/forms2.mts $1 > "$T/f2.$1.$i" 2>&1 &
++done; wait
++cat "$T"/f2.$1.[0-3] > $E/forms2.$1.out
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/forms2.table.out b/docs/backlog/npm-client/reference/d18-attempt/forms2.table.out
+new file mode 100644
+index 0000000000..9522ab3c55
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/forms2.table.out
+@@ -0,0 +1,101 @@
++stow: unlisted copy, own inner placed, no edit > 0:npm install: base files 2 lock 0; head files 2 lock 0; fix2 files 2 lock 0; fix3 files 2 lock 0
++stow: unlisted copy, own inner placed, no edit > 2:npm install: base files 2 lock 0; head files 2 lock 0; fix2 files 2 lock 0; fix3 files 2 lock 0
++stow: copy in the tarball only, edited > 2:npm install: base files 0 lock 0; head files 3 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++stow: copy in the tarball only, edited > 4:npm install more: base files 0 lock 0; head files 3 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++stow: copy in the tarball only, no edit > 2:npm install: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++stow: copy in the tarball only, no edit > 4:npm install more: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++quiet: inner edited > 0:npm install: base files 2 lock 0; head files 2 lock 0; fix2 files 2 lock 0; fix3 files 2 lock 0
++quiet: inner edited > 2:npm install: base files 3 lock 0; head files 2 lock 0; fix2 files 3 lock 0; fix3 files 3 lock 0
++quiet: inner edited > 4:npm install more: base files 3 lock 0; head files 2 lock 0; fix2 files 3 lock 0; fix3 files 3 lock 0
++all: inner edited > 2:npm install: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++all: inner edited > 4:npm install more: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++silent: no edit > 2:npm install: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++silent: no edit > 4:npm install more: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++silent: no edit > 6:npm uninstall more: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++silent: no edit > 8:npm install: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++silent: no edit > 10:npm install: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++deep: inner edited > 2:npm install: base files 6 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++deep: inner edited > 4:npm install more: base files 6 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++stow: placed inner edited > 0:npm install: base files 2 lock 0; head files 2 lock 0; fix2 files 2 lock 0; fix3 files 2 lock 0
++stow: placed inner edited > 2:npm install: base files 3 lock 0; head files 2 lock 0; fix2 files 3 lock 0; fix3 files 3 lock 0
++file: inner edited > 2:npm install: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++file: inner edited > 4:npm install more: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++file: inner edited, a file of holder gone, record gone > 2:npm install: base files 4 lock 1; head files 4 lock 1; fix2 files 4 lock 1; fix3 files 4 lock 1
++owner to a version not bundling, inner needed > 2:npm install holder@1.2.0: base files 4 lock 0; head files 4 lock 0; fix2 files 4 lock 0; fix3 files 4 lock 0
++edit kept, then owner changes > 2:npm install: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++inner at top added, same version > 2:npm install inner@1.0.0: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++stow: inner in it updated 1.0.0 -> 1.1.0 by lock > 0:npm install: base files 2 lock 0; head files 2 lock 0; fix2 files 2 lock 0; fix3 files 2 lock 0
++stow: inner in it updated 1.0.0 -> 1.1.0 by lock > 2:npm install: base files 0 lock 0; head files 2 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++junk: a bundled one nobody needs, edited > 0:npm install: base files 4 lock 0; head files 4 lock 0; fix2 files 4 lock 0; fix3 files 4 lock 0
++junk: a bundled one nobody needs, edited > 2:npm install: base files 0 lock 1; head files 3 lock 1; fix2 files 0 lock 1; fix3 files 0 lock 1
++junk: a bundled one nobody needs, edited > 4:npm install more: base files 0 lock 1; head files 3 lock 1; fix2 files 0 lock 1; fix3 files 0 lock 1
++lone: inner edited > 2:npm install: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++lone: inner edited > 4:npm install more: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++mute: no edit > 2:npm install: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++mute: no edit > 4:npm install more: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++mute: no edit > 6:npm uninstall more: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++mute: no edit > 8:npm install: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++mute: no edit > 10:npm install: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++peer: inner edited > 0:npm install: base files 1 lock 0; head files 1 lock 0; fix2 files 1 lock 0; fix3 files 1 lock 0
++peer: inner edited > 2:npm install: base files 1 lock 0; head files 1 lock 0; fix2 files 1 lock 0; fix3 files 1 lock 0
++peer: inner edited > 4:npm install more: base files 1 lock 0; head files 1 lock 0; fix2 files 1 lock 0; fix3 files 1 lock 0
++silent: no edit, lock without what is bundled > 2:npm install: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++silent: no edit, lock without what is bundled > 4:npm install: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++holder: inner edited > 2:npm install: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++holder: inner edited > 4:npm install more: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++half: inner edited, leaf outside > 2:npm install: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++bundled dir is a link > 2:npm install: base files 1 lock 2; head files 1 lock 2; fix2 files 0 lock 2; fix3 files 0 lock 2
++bundled dir is a link > 4:npm install more: base files 1 lock 2; head files 1 lock 2; fix2 files 0 lock 2; fix3 files 0 lock 2
++file: inner manifest gone > 2:npm install: base files 2 lock 1; head files 0 lock 1; fix2 files 0 lock 1; fix3 files 0 lock 1
++file: inner manifest gone > 4:npm install more: base files 2 lock 1; head files 0 lock 1; fix2 files 0 lock 1; fix3 files 0 lock 1
++file: inner edited, record gone > 2:npm install: base files 3 lock 1; head files 0 lock 1; fix2 files 0 lock 1; fix3 files 0 lock 1
++file: inner edited, record gone > 4:npm install more: base files 3 lock 1; head files 0 lock 1; fix2 files 0 lock 1; fix3 files 0 lock 1
++owner to a version not bundling, inner@2 top > 2:npm install holder@1.2.0: base files 4 lock 0; head files 4 lock 0; fix2 files 4 lock 0; fix3 files 4 lock 0
++edit kept, then ci > 2:npm install: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++lock deleted > 2:npm install: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++stow: inner in it updated, lock deleted > 0:npm install: base files 2 lock 0; head files 2 lock 0; fix2 files 2 lock 0; fix3 files 2 lock 0
++stow: inner in it updated, lock deleted > 2:npm install: base files 0 lock 0; head files 2 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++bundled dir is a link, then ci > 2:npm install: base files 1 lock 2; head files 1 lock 2; fix2 files 0 lock 2; fix3 files 0 lock 2
++bundled dir is a link, then ci > 4:npm ci: base files 0 lock 2; head files 0 lock 2; fix2 files 0 lock 2; fix3 files 0 lock 2
++junk: inner edited > 0:npm install: base files 4 lock 0; head files 4 lock 0; fix2 files 4 lock 0; fix3 files 4 lock 0
++junk: inner edited > 2:npm install: base files 6 lock 1; head files 3 lock 1; fix2 files 3 lock 1; fix3 files 0 lock 1
++junk: inner edited > 4:npm install more: base files 6 lock 1; head files 3 lock 1; fix2 files 3 lock 1; fix3 files 0 lock 1
++quiet: no edit > 2:npm install: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++quiet: no edit > 4:npm install more: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++quiet: no edit > 6:npm uninstall more: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++quiet: no edit > 8:npm install: base files 7 lock 2; head files 7 lock 2; fix2 files 7 lock 2; fix3 files 0 lock 0
++quiet: no edit > 10:npm install: base files 7 lock 2; head files 7 lock 2; fix2 files 7 lock 2; fix3 files 0 lock 0
++mute: no edit, lock without what is bundled > 2:npm install: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++mute: no edit, lock without what is bundled > 4:npm install: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++opt: inner edited > 2:npm install: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++opt: inner edited > 4:npm install more: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++silent: inner edited > 2:npm install: base files 0 lock 0; head files 3 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++silent: inner edited > 4:npm install more: base files 0 lock 0; head files 3 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++wrong: bundles what is out of range > 4:npm install: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++foreign package put in bundled inner > 2:npm install: base files 1 lock 1; head files 0 lock 1; fix2 files 0 lock 1; fix3 files 0 lock 1
++foreign package put in bundled inner > 4:npm install more: base files 1 lock 1; head files 0 lock 1; fix2 files 0 lock 1; fix3 files 0 lock 1
++bundled dir is a link, other version > 2:npm install: base files 1 lock 2; head files 1 lock 2; fix2 files 0 lock 2; fix3 files 0 lock 2
++bundled dir is a link, other version > 4:npm install more: base files 1 lock 2; head files 1 lock 2; fix2 files 0 lock 2; fix3 files 0 lock 2
++file: inner edited, a file of inner gone > 2:npm install: base files 2 lock 0; head files 0 lock 1; fix2 files 0 lock 1; fix3 files 0 lock 0
++file: inner manifest gone, record gone > 2:npm install: base files 3 lock 1; head files 3 lock 1; fix2 files 3 lock 1; fix3 files 3 lock 1
++file: inner manifest gone, record gone > 4:npm install more: base files 3 lock 1; head files 3 lock 1; fix2 files 3 lock 1; fix3 files 3 lock 1
++lock deleted, edited to 2.0.0 > 2:npm install: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++stow: project bundles it, inner in it updated > 0:npm install: base files 2 lock 0; head files 2 lock 0; fix2 files 2 lock 0; fix3 files 2 lock 0
++stow: project bundles it, inner in it updated > 2:npm install: base files 2 lock 0; head files 2 lock 0; fix2 files 2 lock 0; fix3 files 2 lock 0
++bundled dir is a file, then owner changes > 2:npm install: base files 1 lock 1; head files 1 lock 1; fix2 files 0 lock 1; fix3 files 0 lock 1
++quiet: no edit, lock without what is bundled > 2:npm install: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++quiet: no edit, lock without what is bundled > 4:npm install: base files 3 lock 0; head files 3 lock 0; fix2 files 3 lock 0; fix3 files 0 lock 0
++mute: inner edited > 2:npm install: base files 0 lock 0; head files 3 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++mute: inner edited > 4:npm install more: base files 0 lock 0; head files 3 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++old: inner edited > 2:npm install: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++old: inner edited > 4:npm install more: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++half: inner edited > 2:npm install: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++half: inner edited > 4:npm install more: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++deep: leaf edited > 2:npm install: base files 3 lock 0; head files 0 lock 0; fix2 files 0 lock 0; fix3 files 0 lock 0
++foreign package in bundled inner, inner edited > 2:npm install: base files 4 lock 2; head files 0 lock 2; fix2 files 0 lock 2; fix3 files 0 lock 2
++foreign package in bundled inner, inner edited > 4:npm install more: base files 4 lock 2; head files 0 lock 2; fix2 files 0 lock 2; fix3 files 0 lock 2
++bundled dir is a file > 2:npm install: base files 1 lock 1; head files 1 lock 1; fix2 files 0 lock 1; fix3 files 0 lock 1
++bundled dir is a file > 4:npm install more: base files 1 lock 1; head files 1 lock 1; fix2 files 0 lock 1; fix3 files 0 lock 1
++file: inner edited, a file of holder gone > 2:npm install: base files 3 lock 1; head files 0 lock 1; fix2 files 0 lock 1; fix3 files 0 lock 1
++file: inner edited, a file of inner gone, record gone > 2:npm install: base files 3 lock 1; head files 3 lock 1; fix2 files 3 lock 1; fix3 files 3 lock 1
++coi/no-coi differences 0
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/gen3-slice.mjs b/docs/backlog/npm-client/reference/d18-attempt/gen3-slice.mjs
+new file mode 100644
+index 0000000000..8bc2fbfa61
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/gen3-slice.mjs
+@@ -0,0 +1,8 @@
++import { readFileSync } from 'node:fs'; const E = process.argv[2];
++const load = (v) => Object.assign({}, ...[0, 1, 2, 3].map((i) => JSON.parse(readFileSync(`${E}/gen3.${v}.${i}.json`, 'utf8'))));
++const npm = load('npm'), V = ['base', 'proto1', 'eaf1', 'head'], r = V.map(load);
++const d = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]).length;
++console.log('whole manifests, need dep, node_modules: digits = paths unlike npm per step');
++for (const f of Object.keys(npm).sort()) if (/^(leaf|inner|none) \| dep \| \S+ \| whole \| \w+ \| top/.test(f)) console.log(f.padEnd(75), r.map((x, i) => `${V[i]} ${x[f].map((t, n) => d(npm[f][n], t)).join('')}`).join('  '));
++const lost = {}, unlike = {}; for (const f of Object.keys(npm)) { const t = r[3][f]; const [dec, , , man, , place] = f.split(' | '); const k = `${dec} ${man} ${place}`; if (t.some((x, i) => d(npm[f][i], x))) unlike[k] = (unlike[k] ?? 0) + 1; if (t.some((x, i) => Object.keys(npm[f][i]).some((p) => !(p in x)))) lost[k] = (lost[k] ?? 0) + 1; }
++console.log('head unlike npm, by declared/manifest/place', unlike); console.log('head loses a file npm has', lost);
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/gen3-table.mjs b/docs/backlog/npm-client/reference/d18-attempt/gen3-table.mjs
+new file mode 100644
+index 0000000000..cb549562ec
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/gen3-table.mjs
+@@ -0,0 +1,10 @@
++import { readFileSync } from 'node:fs';
++const E = process.argv[2]; const load = (v) => Object.assign({}, ...[0, 1, 2, 3].map((i) => JSON.parse(readFileSync(`${E}/gen3.${v}.${i}.json`, 'utf8'))));
++const V = process.argv.slice(3); const npm = load('npm'), r = Object.fromEntries(V.map((v) => [v, load(v)]));
++const d = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]).length; const lost = (npmT, t) => Object.keys(npmT).filter((k) => !(k in t)).length;
++const sum = {}; let forms = 0;
++for (const f of Object.keys(npm).sort()) { forms++; const row = V.map((v) => { const dd = r[v][f].map((t, i) => d(npm[f][i], t)), ll = r[v][f].map((t, i) => lost(npm[f][i], t)); const s = (sum[v] ??= { unlikeNpm: 0, losesNpmFile: 0, worseThanBase: 0, losesWhereBaseDoesNot: 0 });
++    const bd = r.base[f].map((t, i) => d(npm[f][i], t)), bl = r.base[f].map((t, i) => lost(npm[f][i], t));
++    if (dd.some(Boolean)) s.unlikeNpm++; if (ll.some(Boolean)) s.losesNpmFile++; const bad = (i, t) => Object.keys({ ...npm[f][i], ...t, ...r.base[f][i] }).filter((k) => r.base[f][i][k] === npm[f][i][k] && t[k] !== npm[f][i][k]); const gone = (i, t) => Object.keys(npm[f][i]).filter((k) => k in r.base[f][i] && !(k in t)); /* by path: main is as npm there and this is not */ if (r[v][f].some((t, i) => bad(i, t).length)) s.worseThanBase++; if (r[v][f].some((t, i) => gone(i, t).length)) s.losesWhereBaseDoesNot++; return `${v} ${dd.join('')}${ll.some(Boolean) ? ` lost ${ll.join('')}` : ''}`; });
++  if (new Set(row.map((x) => x.replace(/^\S+ /, ''))).size > 1) console.log(`${f} :: ${row.join('  ')}`); }
++console.log('steps: first install | [edit] install | install more | uninstall more | ci | install'); for (const [v, s] of Object.entries(sum)) console.log(`${v}: of ${forms} forms unlike npm ${s.unlikeNpm}, loses a file npm has ${s.losesNpmFile}, worse than main ${s.worseThanBase}, loses a file main keeps ${s.losesWhereBaseDoesNot}`);
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/gen3.mts b/docs/backlog/npm-client/reference/d18-attempt/gen3.mts
+new file mode 100644
+index 0000000000..a1760ba566
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/gen3.mts
+@@ -0,0 +1,52 @@
++// D18 round 2: what is in the owner's tarball, generated over every axis that decides whether the lock names it.
++// declared: leaf in bundleDependencies | only its neighbour `inner` is | nothing is; need: dependencies | optional | not needed;
++// top: leaf@2 in the project | none; manifest of leaf in the tarball: whole | torn; state: untouched | edited; place: node_modules | file: dir.
++// Then, over those: the project bundles the owner | not; leaf goes to another version by an override; the owner is written anew (its command
++// is gone) | goes to a version with nothing in it.
++// npm's side is run once and kept in gen3.npm.<shard>.json. VARIANT as in forms2.sh. argv: label
++import { existsSync, readFileSync, writeFileSync } from 'node:fs';
++const W = process.cwd(); const LABEL = process.argv[2]!; const [K, N] = process.env.SHARD!.split('/').map(Number) as [number, number];
++const { npmBesideRifty } = await import(`${W}/tests/integration/fixtures/npm-beside-rifty.ts`);
++const { TAR_TRAILER, buildHeader, concat, gzip, padToBlock } = await import(`${W}/packages/npm-client/src/_test-fixtures/tar-builder.ts`);
++type F = Record<string, string>; const j = JSON.stringify;
++const tar = (files: F) => gzip(concat(...Object.entries(files).flatMap(([p, t]) => { const b = new TextEncoder().encode(t); return [buildHeader(`package/${p}`, b.length), padToBlock(b)]; }), TAR_TRAILER));
++const axes = { declared: ['leaf', 'inner', 'none'], need: ['dep', 'opt', 'no'], top: ['leaf@2', 'none'], manifest: ['whole', 'torn'], state: ['untouched', 'edited'], place: ['top', 'file:'] } as const;
++const published: any = { inner: { '1.0.0': {} }, leaf: { '1.0.0': {}, '1.1.0': {}, '2.0.0': {} }, more: { '1.0.0': {} } }, archives: any = {};
++const forms: { name: string; owner: string; top: string; state: string; place: string; bundles?: boolean; update?: boolean; change?: string }[] = [];
++for (const declared of axes.declared) for (const need of axes.need) for (const manifest of axes.manifest) {
++  const owner = `o-${declared}-${need}-${manifest}`;
++  const fields: any = { bin: { [owner]: 'index.js' }, dependencies: { ...(declared === 'inner' && { inner: '1.0.0' }), ...(need === 'dep' && { leaf: '^1.0.0' }) }, ...(need === 'opt' && { optionalDependencies: { leaf: '^1.0.0' } }), ...(declared !== 'none' && { bundleDependencies: [declared] }) };
++  // 2.0.0, without anything in it, goes to the top where the other must be in the file: directory
++  published[owner] = { '1.0.0': fields, '2.0.0': {} };
++  archives[`${owner}@1.0.0`] = await tar({ 'package.json': j({ name: owner, version: '1.0.0', ...fields }), 'index.js': '1', ...(declared === 'inner' && { 'node_modules/inner/package.json': j({ name: 'inner', version: '1.0.0' }), 'node_modules/inner/index.js': '1' }), 'node_modules/leaf/package.json': manifest === 'torn' ? '{"name":' : j({ name: 'leaf', version: '1.0.0', src: 'bun' }), 'node_modules/leaf/index.js': 'bun' });
++  for (const top of axes.top) for (const state of axes.state) for (const place of axes.place) forms.push({ name: [declared, need, top, manifest, state, place].join(' | '), owner, top, state, place });
++  if (manifest === 'torn') continue;
++  for (const state of axes.state) {
++    const base = { owner, top: 'leaf@2', state, place: 'top' }; const at = [declared, need, 'leaf@2', manifest, state, 'top'].join(' | ');
++    for (const bundles of [false, true]) for (const update of [false, true]) if (bundles || update) forms.push({ ...base, name: `${at} |${bundles ? ' project bundles owner' : ''}${update ? ' leaf 1.1.0 to 1.0.0' : ''}`, bundles, update });
++    for (const change of ['owner anew', 'owner to 2.0.0']) forms.push({ ...base, name: `${at} | ${change}`, change });
++  }
++}
++archives['leaf@1.1.0'] = await tar({ 'package.json': j({ name: 'leaf', version: '1.1.0' }), 'index.js': '1.1.0', 'only-1.1.0.js': '1' });
++const b = await npmBesideRifty(published, archives);
++const LINES = ['npm install', 'npm install more', 'npm uninstall more', 'npm ci', 'npm install'];
++async function run(p: any, f: (typeof forms)[number]) {
++  const root = f.place === 'top' ? 'node_modules' : 'lib/node_modules'; const own = { [f.owner]: '1.0.0' };
++  const deps = { ...(f.top === 'leaf@2' && { leaf: '2.0.0' }), ...(f.place === 'top' ? own : { lib: 'file:lib', [f.owner]: '2.0.0' }) };
++  const app = (v?: string, more = {}) => ({ 'package.json': j({ name: 'app', version: '1.0.0', dependencies: { ...deps, ...more }, ...(f.bundles && { bundleDependencies: [f.owner] }), ...(f.update && { overrides: { [f.owner]: { leaf: v } } }) }) });
++  await p.write({ ...app('1.1.0'), ...(f.place !== 'top' && { 'lib/package.json': j({ name: 'lib', version: '1.0.0', dependencies: own }) }) });
++  const at = (o: any) => { const all: F = { ...o.own, ...o.installed }; return Object.fromEntries(Object.entries(all).filter(([k]) => k.includes('node_modules/') && !/\/\.bin\/|\.package-lock|install-stamp/.test(k) && !k.includes('->'))); };
++  const out = [at(await p.run('npm install'))];
++  const leaf = `${root}/${f.owner}/node_modules/leaf/package.json`;
++  if (f.state === 'edited') await p.write({ [leaf]: j({ name: 'leaf', version: '9.9.9' }) });
++  if (f.update) await p.write(app('1.0.0'));
++  if (f.change === 'owner anew') await p.run(`rm node_modules/.bin/${f.owner}`);
++  if (f.change === 'owner to 2.0.0') await p.write(app(undefined, { [f.owner]: '2.0.0' }));
++  for (const line of LINES) out.push(at(await p.run(line)));
++  return out;
++}
++const kept = `${new URL('.', import.meta.url).pathname}gen3.npm.${K}.json`; const npm: Record<string, F[]> = existsSync(kept) ? JSON.parse(readFileSync(kept, 'utf8')) : {};
++const res: Record<string, F[]> = {};
++for (const f of forms.filter((_, i) => i % N === K)) { npm[f.name] ??= await run(await b.npmProject(), f); res[f.name] = await run(await b.riftyProject('coi'), f); }
++writeFileSync(kept, j(npm)); writeFileSync(`${new URL('.', import.meta.url).pathname}gen3.${LABEL}.${K}.json`, j(res));
++await b.close();
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/gen3.sh b/docs/backlog/npm-client/reference/d18-attempt/gen3.sh
+new file mode 100755
+index 0000000000..ac869dd8be
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/gen3.sh
+@@ -0,0 +1,3 @@
++#!/bin/bash
++E=$(dirname "$(realpath "$0")"); T="$(node tools/worktree-tmp/src/cli.mjs)"; [ -n "$T" ] || exit 1; export TMPDIR="$T"
++for i in 0 1 2 3; do VARIANT=$1 SHARD=$i/4 NODE_OPTIONS="--import $E/variants/hook.mjs" node_modules/.bin/tsx $E/gen3.mts $1 2>&1 | grep -vE "stripTypes|trace-warnings|^.hook" & done; wait
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/gen3.table.out b/docs/backlog/npm-client/reference/d18-attempt/gen3.table.out
+new file mode 100644
+index 0000000000..c754148db5
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/gen3.table.out
+@@ -0,0 +1,158 @@
++inner | dep | leaf@2 | torn | edited | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++inner | dep | leaf@2 | torn | untouched | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++inner | dep | leaf@2 | whole | edited | file: :: base 222222 lost 022200  proto1 211122  eaf1 222222 lost 022202  head 222222 lost 022200
++inner | dep | leaf@2 | whole | edited | top :: base 222222 lost 022200  proto1 211122  eaf1 222222 lost 022202  head 222222 lost 022200
++inner | dep | leaf@2 | whole | edited | top | leaf 1.1.0 to 1.0.0 :: base 222222 lost 022200  proto1 211122  eaf1 222222 lost 022202  head 222222 lost 022200
++inner | dep | leaf@2 | whole | edited | top | owner anew :: base 222222  proto1 222222  eaf1 222222 lost 002202  head 222222
++inner | dep | leaf@2 | whole | edited | top | project bundles owner :: base 333333 lost 022200  proto1 333333  eaf1 333333  head 333333
++inner | dep | leaf@2 | whole | edited | top | project bundles owner leaf 1.1.0 to 1.0.0 :: base 333333 lost 022200  proto1 333333  eaf1 333333  head 333333
++inner | dep | leaf@2 | whole | untouched | file: :: base 222222  proto1 222222  eaf1 222222 lost 022202  head 222222
++inner | dep | leaf@2 | whole | untouched | top :: base 222222  proto1 222222  eaf1 222222 lost 022202  head 222222
++inner | dep | leaf@2 | whole | untouched | top | leaf 1.1.0 to 1.0.0 :: base 222222  proto1 222222  eaf1 222222 lost 022202  head 222222
++inner | dep | leaf@2 | whole | untouched | top | owner anew :: base 222222  proto1 222222  eaf1 222222 lost 002202  head 222222
++inner | dep | none | torn | edited | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++inner | dep | none | torn | edited | top :: base 000000  proto1 022202  eaf1 000000  head 000000
++inner | dep | none | torn | untouched | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++inner | dep | none | torn | untouched | top :: base 000000  proto1 022202  eaf1 000000  head 000000
++inner | dep | none | whole | edited | file: :: base 222222 lost 022200  proto1 211122  eaf1 222222 lost 022202  head 222222 lost 022200
++inner | dep | none | whole | edited | top :: base 222222 lost 022200  proto1 211122  eaf1 222222 lost 022202  head 222222 lost 022200
++inner | dep | none | whole | untouched | file: :: base 222222  proto1 222222  eaf1 222222 lost 022202  head 222222
++inner | dep | none | whole | untouched | top :: base 222222  proto1 222222  eaf1 222222 lost 022202  head 222222
++inner | no | leaf@2 | torn | edited | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++inner | no | leaf@2 | torn | edited | top :: base 000000  proto1 022202  eaf1 000000  head 000000
++inner | no | leaf@2 | torn | untouched | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++inner | no | leaf@2 | torn | untouched | top :: base 000000  proto1 022202  eaf1 000000  head 000000
++inner | no | leaf@2 | whole | edited | file: :: base 200022  proto1 222222  eaf1 200020  head 200022
++inner | no | leaf@2 | whole | edited | top :: base 200022  proto1 222222  eaf1 200020  head 200022
++inner | no | leaf@2 | whole | edited | top | leaf 1.1.0 to 1.0.0 :: base 200022  proto1 222222  eaf1 200020  head 200022
++inner | no | leaf@2 | whole | edited | top | owner anew :: base 222222  proto1 222222  eaf1 220020  head 222222
++inner | no | leaf@2 | whole | edited | top | project bundles owner :: base 333333 lost 022200  proto1 333333  eaf1 333333  head 333333
++inner | no | leaf@2 | whole | edited | top | project bundles owner leaf 1.1.0 to 1.0.0 :: base 333333 lost 022200  proto1 333333  eaf1 333333  head 333333
++inner | no | leaf@2 | whole | untouched | file: :: base 222222  proto1 222222  eaf1 200020  head 222222
++inner | no | leaf@2 | whole | untouched | top :: base 222222  proto1 222222  eaf1 200020  head 222222
++inner | no | leaf@2 | whole | untouched | top | leaf 1.1.0 to 1.0.0 :: base 222222  proto1 222222  eaf1 200020  head 222222
++inner | no | leaf@2 | whole | untouched | top | owner anew :: base 222222  proto1 222222  eaf1 220020  head 222222
++inner | no | none | torn | edited | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++inner | no | none | torn | edited | top :: base 000000  proto1 022202  eaf1 000000  head 000000
++inner | no | none | torn | untouched | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++inner | no | none | torn | untouched | top :: base 000000  proto1 022202  eaf1 000000  head 000000
++inner | no | none | whole | edited | file: :: base 200022  proto1 222222  eaf1 200020  head 200022
++inner | no | none | whole | edited | top :: base 200022  proto1 222222  eaf1 200020  head 200022
++inner | no | none | whole | untouched | file: :: base 222222  proto1 222222  eaf1 200020  head 222222
++inner | no | none | whole | untouched | top :: base 222222  proto1 222222  eaf1 200020  head 222222
++inner | opt | leaf@2 | torn | edited | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++inner | opt | leaf@2 | torn | untouched | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++inner | opt | leaf@2 | whole | edited | file: :: base 222222 lost 022200  proto1 211122  eaf1 222222 lost 022202  head 222222 lost 022200
++inner | opt | leaf@2 | whole | edited | top :: base 222222 lost 022200  proto1 211122  eaf1 222222 lost 022202  head 222222 lost 022200
++inner | opt | leaf@2 | whole | edited | top | leaf 1.1.0 to 1.0.0 :: base 222222 lost 022200  proto1 211122  eaf1 222222 lost 022202  head 222222 lost 022200
++inner | opt | leaf@2 | whole | edited | top | owner anew :: base 222222  proto1 222222  eaf1 222222 lost 002202  head 222222
++inner | opt | leaf@2 | whole | edited | top | project bundles owner :: base 333333 lost 022200  proto1 333333  eaf1 333333  head 333333
++inner | opt | leaf@2 | whole | edited | top | project bundles owner leaf 1.1.0 to 1.0.0 :: base 333333 lost 022200  proto1 333333  eaf1 333333  head 333333
++inner | opt | leaf@2 | whole | untouched | file: :: base 222222  proto1 222222  eaf1 222222 lost 022202  head 222222
++inner | opt | leaf@2 | whole | untouched | top :: base 222222  proto1 222222  eaf1 222222 lost 022202  head 222222
++inner | opt | leaf@2 | whole | untouched | top | leaf 1.1.0 to 1.0.0 :: base 222222  proto1 222222  eaf1 222222 lost 022202  head 222222
++inner | opt | leaf@2 | whole | untouched | top | owner anew :: base 222222  proto1 222222  eaf1 222222 lost 002202  head 222222
++inner | opt | none | torn | edited | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++inner | opt | none | torn | edited | top :: base 000000  proto1 022202  eaf1 000000  head 000000
++inner | opt | none | torn | untouched | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++inner | opt | none | torn | untouched | top :: base 000000  proto1 022202  eaf1 000000  head 000000
++inner | opt | none | whole | edited | file: :: base 222222 lost 022200  proto1 211122  eaf1 222222 lost 022202  head 222222 lost 022200
++inner | opt | none | whole | edited | top :: base 222222 lost 022200  proto1 211122  eaf1 222222 lost 022202  head 222222 lost 022200
++inner | opt | none | whole | untouched | file: :: base 222222  proto1 222222  eaf1 222222 lost 022202  head 222222
++inner | opt | none | whole | untouched | top :: base 222222  proto1 222222  eaf1 222222 lost 022202  head 222222
++leaf | dep | leaf@2 | torn | edited | file: :: base 022202 lost 022202  proto1 000000  eaf1 000000  head 022202 lost 022202
++leaf | dep | leaf@2 | torn | edited | top :: base 022202 lost 022202  proto1 000000  eaf1 022202 lost 022202  head 022202 lost 022202
++leaf | dep | leaf@2 | torn | untouched | file: :: base 022202 lost 022202  proto1 000000  eaf1 000000  head 022202 lost 022202
++leaf | dep | leaf@2 | torn | untouched | top :: base 022202 lost 022202  proto1 000000  eaf1 022202 lost 022202  head 022202 lost 022202
++leaf | dep | leaf@2 | whole | edited | file: :: base 022200 lost 022200  proto1 000000  eaf1 000000  head 000000
++leaf | dep | leaf@2 | whole | edited | top :: base 022200 lost 022200  proto1 000000  eaf1 000000  head 000000
++leaf | dep | leaf@2 | whole | edited | top | leaf 1.1.0 to 1.0.0 :: base 022200 lost 022200  proto1 000000  eaf1 000000  head 000000
++leaf | dep | leaf@2 | whole | edited | top | project bundles owner :: base 222222 lost 022200  proto1 222222  eaf1 222222  head 222222
++leaf | dep | leaf@2 | whole | edited | top | project bundles owner leaf 1.1.0 to 1.0.0 :: base 222222 lost 022200  proto1 222222  eaf1 222222  head 222222
++leaf | dep | none | torn | edited | file: :: base 022202 lost 022202  proto1 000000  eaf1 000000  head 022202 lost 022202
++leaf | dep | none | torn | edited | top :: base 022202 lost 022202  proto1 000000  eaf1 022202 lost 022202  head 022202 lost 022202
++leaf | dep | none | torn | untouched | file: :: base 022202 lost 022202  proto1 000000  eaf1 000000  head 022202 lost 022202
++leaf | dep | none | torn | untouched | top :: base 022202 lost 022202  proto1 000000  eaf1 022202 lost 022202  head 022202 lost 022202
++leaf | dep | none | whole | edited | file: :: base 022200 lost 022200  proto1 000000  eaf1 000000  head 000000
++leaf | dep | none | whole | edited | top :: base 022200 lost 022200  proto1 000000  eaf1 000000  head 000000
++leaf | no | leaf@2 | torn | edited | file: :: base 022202 lost 022202  proto1 000000  eaf1 000000  head 022202 lost 022202
++leaf | no | leaf@2 | torn | edited | top :: base 022202 lost 022202  proto1 000000  eaf1 022202 lost 022202  head 022202 lost 022202
++leaf | no | leaf@2 | torn | untouched | file: :: base 022202 lost 022202  proto1 000000  eaf1 000000  head 022202 lost 022202
++leaf | no | leaf@2 | torn | untouched | top :: base 022202 lost 022202  proto1 000000  eaf1 022202 lost 022202  head 022202 lost 022202
++leaf | no | leaf@2 | whole | edited | file: :: base 022200 lost 022200  proto1 000000  eaf1 000000  head 000000
++leaf | no | leaf@2 | whole | edited | top :: base 022200 lost 022200  proto1 000000  eaf1 000000  head 000000
++leaf | no | leaf@2 | whole | edited | top | leaf 1.1.0 to 1.0.0 :: base 022200 lost 022200  proto1 000000  eaf1 000000  head 000000
++leaf | no | leaf@2 | whole | edited | top | project bundles owner :: base 222222 lost 022200  proto1 222222  eaf1 222222  head 222222
++leaf | no | leaf@2 | whole | edited | top | project bundles owner leaf 1.1.0 to 1.0.0 :: base 222222 lost 022200  proto1 222222  eaf1 222222  head 222222
++leaf | no | none | torn | edited | file: :: base 022202 lost 022202  proto1 000000  eaf1 000000  head 022202 lost 022202
++leaf | no | none | torn | edited | top :: base 022202 lost 022202  proto1 000000  eaf1 022202 lost 022202  head 022202 lost 022202
++leaf | no | none | torn | untouched | file: :: base 022202 lost 022202  proto1 000000  eaf1 000000  head 022202 lost 022202
++leaf | no | none | torn | untouched | top :: base 022202 lost 022202  proto1 000000  eaf1 022202 lost 022202  head 022202 lost 022202
++leaf | no | none | whole | edited | file: :: base 022200 lost 022200  proto1 000000  eaf1 000000  head 000000
++leaf | no | none | whole | edited | top :: base 022200 lost 022200  proto1 000000  eaf1 000000  head 000000
++leaf | opt | leaf@2 | torn | edited | file: :: base 022202 lost 022202  proto1 000000  eaf1 000000  head 022202 lost 022202
++leaf | opt | leaf@2 | torn | edited | top :: base 022202 lost 022202  proto1 000000  eaf1 022202 lost 022202  head 022202 lost 022202
++leaf | opt | leaf@2 | torn | untouched | file: :: base 022202 lost 022202  proto1 000000  eaf1 000000  head 022202 lost 022202
++leaf | opt | leaf@2 | torn | untouched | top :: base 022202 lost 022202  proto1 000000  eaf1 022202 lost 022202  head 022202 lost 022202
++leaf | opt | leaf@2 | whole | edited | file: :: base 022200 lost 022200  proto1 000000  eaf1 000000  head 000000
++leaf | opt | leaf@2 | whole | edited | top :: base 022200 lost 022200  proto1 000000  eaf1 000000  head 000000
++leaf | opt | leaf@2 | whole | edited | top | leaf 1.1.0 to 1.0.0 :: base 022200 lost 022200  proto1 000000  eaf1 000000  head 000000
++leaf | opt | leaf@2 | whole | edited | top | project bundles owner :: base 222222 lost 022200  proto1 222222  eaf1 222222  head 222222
++leaf | opt | leaf@2 | whole | edited | top | project bundles owner leaf 1.1.0 to 1.0.0 :: base 222222 lost 022200  proto1 222222  eaf1 222222  head 222222
++leaf | opt | none | torn | edited | file: :: base 022202 lost 022202  proto1 000000  eaf1 000000  head 022202 lost 022202
++leaf | opt | none | torn | edited | top :: base 022202 lost 022202  proto1 000000  eaf1 022202 lost 022202  head 022202 lost 022202
++leaf | opt | none | torn | untouched | file: :: base 022202 lost 022202  proto1 000000  eaf1 000000  head 022202 lost 022202
++leaf | opt | none | torn | untouched | top :: base 022202 lost 022202  proto1 000000  eaf1 022202 lost 022202  head 022202 lost 022202
++leaf | opt | none | whole | edited | file: :: base 022200 lost 022200  proto1 000000  eaf1 000000  head 000000
++leaf | opt | none | whole | edited | top :: base 022200 lost 022200  proto1 000000  eaf1 000000  head 000000
++none | dep | leaf@2 | torn | edited | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++none | dep | leaf@2 | torn | untouched | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++none | dep | leaf@2 | whole | edited | file: :: base 000002  proto1 022202  eaf1 022202  head 000002
++none | dep | leaf@2 | whole | edited | top | leaf 1.1.0 to 1.0.0 :: base 200022  proto1 211122  eaf1 200022  head 200022
++none | dep | leaf@2 | whole | untouched | top | leaf 1.1.0 to 1.0.0 :: base 200022  proto1 211122  eaf1 200022  head 200022
++none | dep | none | torn | edited | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++none | dep | none | torn | edited | top :: base 000000  proto1 022202  eaf1 000000  head 000000
++none | dep | none | torn | untouched | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++none | dep | none | torn | untouched | top :: base 000000  proto1 022202  eaf1 000000  head 000000
++none | dep | none | whole | edited | file: :: base 000002  proto1 022202  eaf1 022202  head 000002
++none | dep | none | whole | edited | top :: base 000002  proto1 022202  eaf1 000000  head 000002
++none | dep | none | whole | untouched | top :: base 022202  proto1 022202  eaf1 000000  head 022202
++none | no | leaf@2 | torn | edited | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++none | no | leaf@2 | torn | edited | top :: base 000000  proto1 022202  eaf1 000000  head 000000
++none | no | leaf@2 | torn | untouched | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++none | no | leaf@2 | torn | untouched | top :: base 000000  proto1 022202  eaf1 000000  head 000000
++none | no | leaf@2 | whole | edited | file: :: base 000002  proto1 022202  eaf1 022202  head 000002
++none | no | leaf@2 | whole | edited | top :: base 000002  proto1 022202  eaf1 000000  head 000002
++none | no | leaf@2 | whole | edited | top | leaf 1.1.0 to 1.0.0 :: base 000002  proto1 022202  eaf1 000000  head 000002
++none | no | leaf@2 | whole | edited | top | owner anew :: base 002202  proto1 002202  eaf1 000000  head 002202
++none | no | leaf@2 | whole | edited | top | project bundles owner :: base 000002  proto1 022202  eaf1 000000  head 000002
++none | no | leaf@2 | whole | edited | top | project bundles owner leaf 1.1.0 to 1.0.0 :: base 000002  proto1 022202  eaf1 000000  head 000002
++none | no | leaf@2 | whole | untouched | top :: base 022202  proto1 022202  eaf1 000000  head 022202
++none | no | leaf@2 | whole | untouched | top | leaf 1.1.0 to 1.0.0 :: base 022202  proto1 022202  eaf1 000000  head 022202
++none | no | leaf@2 | whole | untouched | top | owner anew :: base 002202  proto1 002202  eaf1 000000  head 002202
++none | no | leaf@2 | whole | untouched | top | project bundles owner :: base 022202  proto1 022202  eaf1 000000  head 022202
++none | no | leaf@2 | whole | untouched | top | project bundles owner leaf 1.1.0 to 1.0.0 :: base 022202  proto1 022202  eaf1 000000  head 022202
++none | no | none | torn | edited | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++none | no | none | torn | edited | top :: base 000000  proto1 022202  eaf1 000000  head 000000
++none | no | none | torn | untouched | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++none | no | none | torn | untouched | top :: base 000000  proto1 022202  eaf1 000000  head 000000
++none | no | none | whole | edited | file: :: base 000002  proto1 022202  eaf1 022202  head 000002
++none | no | none | whole | edited | top :: base 000002  proto1 022202  eaf1 000000  head 000002
++none | no | none | whole | untouched | top :: base 022202  proto1 022202  eaf1 000000  head 022202
++none | opt | leaf@2 | torn | edited | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++none | opt | leaf@2 | torn | untouched | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++none | opt | leaf@2 | whole | edited | file: :: base 000002  proto1 022202  eaf1 022202  head 000002
++none | opt | leaf@2 | whole | edited | top | leaf 1.1.0 to 1.0.0 :: base 200022  proto1 211122  eaf1 200022  head 200022
++none | opt | leaf@2 | whole | untouched | top | leaf 1.1.0 to 1.0.0 :: base 200022  proto1 211122  eaf1 200022  head 200022
++none | opt | none | torn | edited | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++none | opt | none | torn | edited | top :: base 000000  proto1 022202  eaf1 000000  head 000000
++none | opt | none | torn | untouched | file: :: base 000000  proto1 022202  eaf1 022202  head 000000
++none | opt | none | torn | untouched | top :: base 000000  proto1 022202  eaf1 000000  head 000000
++none | opt | none | whole | edited | file: :: base 000002  proto1 022202  eaf1 022202  head 000002
++none | opt | none | whole | edited | top :: base 000002  proto1 022202  eaf1 000000  head 000002
++none | opt | none | whole | untouched | top :: base 022202  proto1 022202  eaf1 000000  head 022202
++steps: first install | [edit] install | install more | uninstall more | ci | install
++base: of 234 forms unlike npm 163, loses a file npm has 63, worse than main 0, loses a file main keeps 0
++proto1: of 234 forms unlike npm 164, loses a file npm has 2, worse than main 62, loses a file main keeps 0
++eaf1: of 234 forms unlike npm 144, loses a file npm has 38, worse than main 30, loses a file main keeps 24
++head: of 234 forms unlike npm 148, loses a file npm has 36, worse than main 0, loses a file main keeps 0
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/mutants3.out b/docs/backlog/npm-client/reference/d18-attempt/mutants3.out
+new file mode 100644
+index 0000000000..9293e1ff3c
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/mutants3.out
+@@ -0,0 +1,20 @@
++== none:  Tests 43 passed | 47 skipped (90); Tests 47 passed | 43 skipped (90);
++== no-isInTarball:  Tests 43 passed | 47 skipped (90); Tests 1 failed | 46 passed | 43 skipped (90);
++   × leaf in the tarball of says-nothing, to another version, leaf@2 on top
++== no-finished:  Tests 43 passed | 47 skipped (90); Tests 1 failed | 46 passed | 43 skipped (90);
++   × the record gone: the bundled package is as npm leaves it, or as its tarball has it
++== no-skip:  Tests 21 failed | 22 passed | 47 skipped (90); Tests 23 failed | 24 passed | 43 skipped (90);
++   × leaf in the tarball of says-leaf, edited, none on top
++   × a link in the place of the bundled package stays
++   × a file in the place of the bundled package stays
++   × leaf in the tarball of says-leaf, edited, leaf@2 on top
++      8    × it has a package more
++      8    × its package.json is gone
++      8    × its package.json is torn
++      8    × its package.json names another package
++      8    × its package.json names another version
++== any-finished:  Tests 43 passed | 47 skipped (90); Tests 1 failed | 46 passed | 43 skipped (90);
++   × the record gone: the bundled package is as npm leaves it, or as its tarball has it
++== eaf1ae9125:  Tests 1 failed | 42 passed | 47 skipped (90); Tests 1 failed | 46 passed | 43 skipped (90);
++   × leaf in the tarball of says-inner, untouched, none on top
++   × leaf in the tarball of says-inner, untouched, leaf@2 on top
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/mutants3.sh b/docs/backlog/npm-client/reference/d18-attempt/mutants3.sh
+new file mode 100755
+index 0000000000..5e82f2e387
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/mutants3.sh
+@@ -0,0 +1,25 @@
++#!/bin/bash
++# Product mutants of round 3 against the parity file; the sources are put back at the end.
++E=$(dirname "$(realpath "$0")"); T=tests/integration/npm-bundled-edited.parity.test.ts; C=packages/npm-client/src/installed-tree-cleanup.ts
++export TMPDIR="$(node tools/worktree-tmp/src/cli.mjs)"; [ -n "$TMPDIR" ] || exit 1
++K=$(mktemp -d "$TMPDIR/keep-XXXX"); cp $C $K/c; trap 'cp $K/c $C' EXIT
++L="isInTarball(next, path) && finished.has(bundled.get(path) ?? '')"
++for m in none no-isInTarball no-finished no-skip any-finished eaf1ae9125; do
++  cp $K/c $C
++  case $m in
++    no-isInTarball) python3 - "$C" "$L" "finished.has(bundled.get(path) ?? '')" ;;
++    no-finished) python3 - "$C" "$L" "isInTarball(next, path)" ;;
++    no-skip) python3 - "$C" "    if ($L) continue;
++" "" ;;
++    any-finished) python3 - "$C" "$L" "isInTarball(next, path) \&\& finished.size > 0" ;;
++    eaf1ae9125) cp $E/variants/eaf1/installed-tree-cleanup.ts $C; false ;;
++    none) false ;;
++  esac <<'PY'
++import sys
++f,a,b=sys.argv[1:]; b=b.replace('\\&','&'); s=open(f).read(); assert s.count(a)==1,a; open(f,'w').write(s.replace(a,b))
++PY
++  npx vitest run $T -t "none on top" </dev/null > $K/1 2>&1 & npx vitest run $T -t "^(?!.*none on top)" </dev/null > $K/2 2>&1 & wait
++  cat $K/1 $K/2 > $E/mutant3-$m.out
++  echo "== $m: $(grep -hE '^ +Tests ' $K/1 $K/2 | tr -s ' ' | tr '\n' ';')"
++  grep -hE "^ +×" $K/1 $K/2 | sed -E 's/ [0-9]+ms//' | grep -vE ": npm" ; grep -hE "^ +×.*: npm" $K/1 $K/2 | sed 's/, .*//' | sort | uniq -c
++done
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/part.base.out b/docs/backlog/npm-client/reference/d18-attempt/part.base.out
+new file mode 100644
+index 0000000000..99785603a7
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/part.base.out
+@@ -0,0 +1,12 @@
++leaf 1.0.0 | npm install | npm | 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"}
++leaf 1.0.0 | npm install | coi | 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0"}
++leaf 1.0.0 | npm ci (npm lock) | npm | 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"}
++leaf 1.0.0 | npm ci (npm lock) | coi | 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0"}
++leaf ^1.0.0 | npm install | npm | 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"}
++leaf ^1.0.0 | npm install | coi | 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0"}
++leaf ^1.0.0 | npm ci (npm lock) | npm | 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"}
++leaf ^1.0.0 | npm ci (npm lock) | coi | 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0"}
++inner needs leaf too | npm install | npm | 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true}
++inner needs leaf too | npm install | coi | 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true}
++inner needs leaf too | npm ci (npm lock) | npm | 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true}
++inner needs leaf too | npm ci (npm lock) | coi | 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true}
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/part.eaf1.out b/docs/backlog/npm-client/reference/d18-attempt/part.eaf1.out
+new file mode 100644
+index 0000000000..0f0349053e
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/part.eaf1.out
+@@ -0,0 +1,12 @@
++leaf 1.0.0 | npm install | npm | 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"}
++leaf 1.0.0 | npm install | coi | 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0"} || 0:GONE lock {"version":"1.0.0"} || 0:GONE lock {"version":"1.0.0"}
++leaf 1.0.0 | npm ci (npm lock) | npm | 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"}
++leaf 1.0.0 | npm ci (npm lock) | coi | 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0"} || 0:GONE lock {"version":"1.0.0"} || 0:GONE lock {"version":"1.0.0"}
++leaf ^1.0.0 | npm install | npm | 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"}
++leaf ^1.0.0 | npm install | coi | 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0"} || 0:GONE lock {"version":"1.0.0"} || 0:GONE lock {"version":"1.0.0"}
++leaf ^1.0.0 | npm ci (npm lock) | npm | 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"} || 0:{"name":"leaf","version":"1.0.0"} lock {"version":"1.0.0"}
++leaf ^1.0.0 | npm ci (npm lock) | coi | 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0"} || 0:GONE lock {"version":"1.0.0"} || 0:GONE lock {"version":"1.0.0"}
++inner needs leaf too | npm install | npm | 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true}
++inner needs leaf too | npm install | coi | 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true}
++inner needs leaf too | npm ci (npm lock) | npm | 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true}
++inner needs leaf too | npm ci (npm lock) | coi | 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true} || 0:{"name":"leaf","version":"1.0.0","src":"bun"} lock {"version":"1.0.0","inBundle":true}
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/part.mts b/docs/backlog/npm-client/reference/d18-attempt/part.mts
+new file mode 100644
+index 0000000000..aefb810e7f
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/part.mts
+@@ -0,0 +1,14 @@
++// The second round's blocker, alone: needed, in the tarball, not declared bundled, its neighbour is.
++const W = process.cwd(); const { npmBesideRifty } = await import(`${W}/tests/integration/fixtures/npm-beside-rifty.ts`);
++const { TAR_TRAILER, buildHeader, concat, gzip, padToBlock } = await import(`${W}/packages/npm-client/src/_test-fixtures/tar-builder.ts`);
++type F = Record<string, string>; const j = JSON.stringify; const tar = (files: F) => gzip(concat(...Object.entries(files).flatMap(([p, t]) => { const b = new TextEncoder().encode(t); return [buildHeader(`package/${p}`, b.length), padToBlock(b)]; }), TAR_TRAILER));
++for (const [what, innerNeeds, range] of [['leaf 1.0.0', {}, '1.0.0'], ['leaf ^1.0.0', {}, '^1.0.0'], ['inner needs leaf too', { dependencies: { leaf: '1.0.0' } }, '1.0.0'], ['leaf@1 not published', {}, '1.0.0']] as const) {
++  const part = { dependencies: { inner: '1.0.0', leaf: range }, bundleDependencies: ['inner'] };
++  const b = await npmBesideRifty({ inner: { '1.0.0': innerNeeds }, leaf: { ...(!what.includes('not') && { '1.0.0': {} }), '2.0.0': {} }, part: { '1.0.0': part } }, { 'part@1.0.0': await tar({ 'package.json': j({ name: 'part', version: '1.0.0', ...part }), 'index.js': '1', 'node_modules/inner/package.json': j({ name: 'inner', version: '1.0.0', ...innerNeeds }), 'node_modules/leaf/package.json': j({ name: 'leaf', version: '1.0.0', src: 'bun' }), 'node_modules/leaf/index.js': 'bun' }) });
++  for (const first of ['npm install', 'npm ci (npm lock)']) { let lock = '';
++    for (const who of ['npm', 'coi']) { const p: any = who === 'npm' ? await b.npmProject() : await b.riftyProject('coi');
++      await p.write({ 'package.json': j({ name: 'app', version: '1.0.0', dependencies: { part: '1.0.0', leaf: '2.0.0' } }) });
++      if (first !== 'npm install') { if (who === 'npm') await p.run('npm install'); else await p.write({ 'package-lock.json': lock }); }
++      const out: string[] = []; for (const l of [first.slice(0, first.includes('ci') ? 6 : 11), 'npm install', 'npm install']) { const o = await p.run(l); if (who === 'npm') lock = o.own['package-lock.json']; const P = 'node_modules/part/node_modules/leaf'; out.push(`${o.code}:${o.installed[`${P}/package.json`] ?? 'GONE'} lock ${j(JSON.parse(o.own['package-lock.json']).packages[P])?.replace(/"resolved[^,]*,"integrity[^,}]*/, '"resolved..')}`); }
++      console.log(`${what} | ${first} | ${who} | ${out.join(' || ')}`); } }
++  await b.close(); }
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/r3-blocker.base.out b/docs/backlog/npm-client/reference/d18-attempt/r3-blocker.base.out
+new file mode 100644
+index 0000000000..90afd7359c
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/r3-blocker.base.out
+@@ -0,0 +1,15 @@
++untouched | npm | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
++untouched | coi | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
++untouched | no-coi | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
++link to mine | npm | exit 0 | lock inBundle true | leaf: -> ../../../../../mine | mine: index.js=USER SOURCE, package.json
++link to mine | coi | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
++link to mine | no-coi | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
++a file | npm | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
++a file | coi | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
++a file | no-coi | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
++edited + stale.txt | npm | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
++edited + stale.txt | coi | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
++edited + stale.txt | no-coi | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
++dangling link | npm | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
++dangling link | coi | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
++dangling link | no-coi | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/r3-blocker.head.out b/docs/backlog/npm-client/reference/d18-attempt/r3-blocker.head.out
+new file mode 100644
+index 0000000000..e974fd29ce
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/r3-blocker.head.out
+@@ -0,0 +1,15 @@
++untouched | npm | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
++untouched | coi | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
++untouched | no-coi | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
++link to mine | npm | exit 0 | lock inBundle true | leaf: -> ../../../../../mine | mine: index.js=USER SOURCE, package.json
++link to mine | coi | exit 0 | lock inBundle true | leaf: -> ../../../../../mine | mine: index.js=registry 1.1.0, only-1.1.0.js, package.json
++link to mine | no-coi | exit 0 | lock inBundle true | leaf: -> ../../../../../mine | mine: index.js=registry 1.1.0, only-1.1.0.js, package.json
++a file | npm | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
++a file | coi | exit 1 | lock inBundle true | leaf: a file | mine: index.js=USER SOURCE, package.json | install failed: EEXIST: /project/node_modules/gp/node_modules/mid/node_modules/leaf
++a file | no-coi | exit 1 | lock inBundle true | leaf: a file | mine: index.js=USER SOURCE, package.json | install failed: EEXIST: /project/node_modules/gp/node_modules/mid/node_modules/leaf
++edited + stale.txt | npm | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
++edited + stale.txt | coi | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json, stale.txt | mine: index.js=USER SOURCE, package.json
++edited + stale.txt | no-coi | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json, stale.txt | mine: index.js=USER SOURCE, package.json
++dangling link | npm | exit 0 | lock inBundle true | leaf: index.js, only-1.1.0.js, package.json | mine: index.js=USER SOURCE, package.json
++dangling link | coi | exit 1 | lock inBundle true | leaf: -> ../nowhere | mine: index.js=USER SOURCE, package.json | install failed: ENOENT: /project/node_modules/gp/node_modules/mid/node_modules/leaf
++dangling link | no-coi | exit 1 | lock inBundle true | leaf: -> ../nowhere | mine: index.js=USER SOURCE, package.json | install failed: ENOENT: /project/node_modules/gp/node_modules/mid/node_modules/leaf
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/r3-blocker.mts b/docs/backlog/npm-client/reference/d18-attempt/r3-blocker.mts
+new file mode 100644
+index 0000000000..6827ffadde
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/r3-blocker.mts
+@@ -0,0 +1,28 @@
++// Round 3's blocker, own reproduction. The project bundles gp; gp bundles `other`; mid in gp has an undeclared leaf in its tarball; leaf@1.1.0 is
++// placed on its own over that copy, so the lock marks it inBundle. What stands at its place x `npm install`.
++const W = process.cwd(); const { npmBesideRifty } = await import(`${W}/tests/integration/fixtures/npm-beside-rifty.ts`);
++const { TAR_TRAILER, buildHeader, concat, gzip, padToBlock } = await import(`${W}/packages/npm-client/src/_test-fixtures/tar-builder.ts`);
++type F = Record<string, string>; const j = JSON.stringify; const m = (name: string, version: string, more = {}) => j({ name, version, ...more });
++const tar = (files: F) => gzip(concat(...Object.entries(files).flatMap(([p, t]) => { const b = new TextEncoder().encode(t); return [buildHeader(`package/${p}`, b.length), padToBlock(b)]; }), TAR_TRAILER));
++const gp = { dependencies: { other: '1.0.0', mid: '1.0.0', leaf: '2.0.0' }, bundleDependencies: ['other'] }, mid = { dependencies: { leaf: '^1.0.0' } };
++const leaf = (v: string) => tar({ 'package.json': m('leaf', v), 'index.js': `registry ${v}`, [`only-${v}.js`]: '' });
++const b = await npmBesideRifty({ other: { '1.0.0': {} }, leaf: { '1.0.0': {}, '1.1.0': {}, '1.2.0': {}, '2.0.0': {}, '3.0.0': {} }, gp: { '1.0.0': gp }, mid: { '1.0.0': mid, '2.0.0': {} } }, {
++  'gp@1.0.0': await tar({ 'package.json': m('gp', '1.0.0', gp), 'index.js': '', 'node_modules/other/package.json': m('other', '1.0.0') }),
++  'mid@1.0.0': await tar({ 'package.json': m('mid', '1.0.0', mid), 'index.js': '', 'node_modules/leaf/package.json': m('leaf', '1.0.0') }), 'leaf@1.1.0': await leaf('1.1.0'), 'leaf@1.2.0': await leaf('1.2.0') });
++const AT = 'node_modules/gp/node_modules/mid/node_modules/leaf';
++const app = (v: string) => ({ 'package.json': m('app', '1.0.0', { dependencies: { gp: '1.0.0', mid: '2.0.0', leaf: '3.0.0' }, bundleDependencies: ['gp'], overrides: { mid: { leaf: v } } }) });
++for (const what of ['untouched', 'link to mine', 'a file', 'edited + stale.txt', 'dangling link']) for (const who of ['npm', 'coi', 'no-coi']) {
++  const p: any = who === 'npm' ? await b.npmProject() : await b.riftyProject(who);
++  await p.write({ ...app('1.1.0'), 'mine/package.json': m('leaf', '1.1.0'), 'mine/index.js': 'USER SOURCE' });
++  const first = await p.run('npm install'); const entry = JSON.parse(first.own['package-lock.json']).packages[AT];
++  if (what === 'link to mine') { await p.run(`rm -r ${AT}`); await p.link('../../../../../mine', AT); }
++  if (what === 'dangling link') { await p.run(`rm -r ${AT}`); await p.link('../nowhere', AT); }
++  if (what === 'a file') { await p.run(`rm -r ${AT}`); await p.write({ [AT]: 'a file' }); }
++  if (what.startsWith('edited')) await p.write({ [`${AT}/package.json`]: m('leaf', '9.9.9'), [`${AT}/stale.txt`]: 'x' });
++  if (what.includes(' to 1.2')) await p.write(app('1.2.0'));
++  const o = await p.run('npm install'); const all: F = { ...o.own, ...o.installed };
++  const at = Object.keys(all).filter((k) => k === AT || k.startsWith(`${AT}/`)).map((k) => (k === AT ? all[k] : k.slice(AT.length + 1)));
++  const mine = Object.keys(all).filter((k) => k.startsWith('mine/')).map((k) => `${k.slice(5)}${k.endsWith('index.js') ? `=${all[k]}` : ''}`);
++  console.log(`${what} | ${who} | exit ${o.code} | lock inBundle ${entry?.inBundle ?? false} | leaf: ${at.join(', ') || 'nothing'} | mine: ${mine.join(', ')}${o.code ? ` | ${o.output.match(/install failed.*/)?.[0]}` : ''}`);
++}
++await b.close();
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/real2.mts b/docs/backlog/npm-client/reference/d18-attempt/real2.mts
+new file mode 100644
+index 0000000000..06447aaaca
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/real2.mts
+@@ -0,0 +1,88 @@
++// D18 on real packages from registry.npmjs.org: npm 11.21.3 beside rifty (coi / no-coi), same project, same commands.
++// Reports, per bundled package path the record names (inBundle), whether its directory is on disk after each command.
++// argv: <deps JSON> [tier...]. Run from a rifty worktree root with TMPDIR set to the worktree tmp.
++import { execFile } from 'node:child_process';
++import { mkdir, mkdtemp, readFile, readdir, symlink, writeFile, rm } from 'node:fs/promises';
++import { tmpdir } from 'node:os';
++import { dirname, join } from 'node:path';
++const W = process.cwd();
++const { RegistryClient } = await import(`${W}/packages/npm-client/src/index.ts`);
++const { Shell } = await import(`${W}/packages/shell/src/index.ts`);
++const { LinkResolvingFsSync, LinkResolvingVfs, createMemoryFs } = await import(`${W}/packages/vfs/src/internal/index.ts`);
++const { registerBuiltins } = await import(`${W}/packages/io/src/index.ts`);
++const { baseBuiltins } = await import(`${W}/packages/runtime-js/src/builtins/groups/base.ts`);
++const { createInstallStampAuthority } = await import(`${W}/packages/workbench/src/glue/install-stamp-authority.ts`);
++const { createTestNpmPackageAcquisitionAuthority } = await import(`${W}/packages/workbench/src/glue/npm-shell-command.test-fixture.ts`);
++const { createNpmShellCommand } = await import(`${W}/packages/workbench/src/glue/npm-shell-command.ts`);
++const { runNestedShellCommand } = await import(`${W}/packages/workbench/src/glue/run-nested-shell-command.ts`);
++const { createInstallClaimFs } = await import(`${W}/packages/workbench/src/workers/install-claim-fs.ts`);
++const { extractNpm } = await import(`${W}/tests/browser-unit/fixtures/npm-express/oracle.ts`);
++registerBuiltins([baseBuiltins]);
++const REG = 'https://registry.npmjs.org';
++const deps = JSON.parse(process.argv[2]);
++const tiers = process.argv.slice(3).length ? process.argv.slice(3) : ['npm', 'coi'];
++// EDIT: before the second install the manifest of that bundled package names 99.0.0.
++const EDIT = process.env.EDIT;
++const STEPS = ['npm install', 'npm install', 'npm install is-number@7.0.0', 'npm uninstall is-number', 'npm ci'];
++const scratch = await mkdtemp(join(tmpdir(), 'd18-real-'));
++type Tree = { edited?: string; files: Set<string>; record: any; code: number; out: string };
++
++async function npmRuns(): Promise<Tree[]> {
++  extractNpm(scratch); await mkdir(join(scratch, 'bin')); await symlink('../package/bin/npm-cli.js', join(scratch, 'bin/npm'));
++  const cwd = await mkdtemp(join(scratch, 'app-'));
++  await writeFile(join(cwd, 'package.json'), JSON.stringify({ name: 'app', version: '1.0.0', dependencies: deps }));
++  const env = { PATH: `${join(scratch, 'bin')}:${process.env.PATH}`, HOME: scratch, npm_config_registry: REG, npm_config_cache: join(scratch, 'cache'),
++    npm_config_update_notifier: 'false', npm_config_audit: 'false', npm_config_fund: 'false', npm_config_ignore_scripts: 'true' };
++  const res: Tree[] = [];
++  for (const [n, line] of STEPS.entries()) {
++    if (EDIT && n === 1) { const f = join(cwd, EDIT, 'package.json'); await writeFile(f, JSON.stringify({ ...JSON.parse(await readFile(f, 'utf8')), version: '99.0.0' })); }
++    const [code, out] = await new Promise<[number, string]>((r) => execFile('/bin/sh', ['-c', line], { cwd, env, timeout: 600_000, maxBuffer: 1e8 }, (e, so, se) => r([e ? Number(e.code ?? 1) : 0, `${so}${se}`])));
++    const files = new Set<string>();
++    for (const e of await readdir(join(cwd, 'node_modules'), { recursive: true, withFileTypes: true }).catch(() => [])) if (!e.isDirectory()) files.add(join(e.parentPath, e.name).slice(cwd.length + 1));
++    const record = JSON.parse(await readFile(join(cwd, 'node_modules/.package-lock.json'), 'utf8').catch(() => 'null'));
++    res.push({ files, record, code, out, edited: EDIT && await readFile(join(cwd, EDIT, 'package.json'), 'utf8').then((t) => JSON.parse(t).version, () => 'ABSENT') });
++  }
++  return res;
++}
++async function riftyRuns(runtimeTier: 'coi' | 'no-coi'): Promise<Tree[]> {
++  const memory = createMemoryFs(); const fileSystem = new LinkResolvingFsSync(memory.fsSync); const vfs = new LinkResolvingVfs(memory.vfs, fileSystem);
++  await vfs.mkdir('/project', { recursive: true });
++  await vfs.writeFile('/project/package.json', JSON.stringify({ name: 'app', version: '1.0.0', dependencies: deps }));
++  const d = { vfs, runtimeTier, registry: new RegistryClient({ baseUrl: REG, maxRetries: 2 }),
++    runScript: (_n: string, command: string, ctx: any) => runNestedShellCommand(new Shell({ cwd: ctx.cwd, env: ctx.env, fileSystem }), command, ctx),
++    packageScripts: { run: async (command: string, at: any) => { const s = new Shell({ cwd: at.cwd, env: { ...at.env }, fileSystem, shName: 'sh' }); const { exitCode: code, stdout, stderr } = await s.run(command); return { code, signal: null, stdout, stderr } as any; },
++      rename: async (f: string, t: string) => fileSystem.renameSync(f, t), remove: (p: string) => vfs.rm(p, { recursive: true, force: true }), toGuestPath: (p: string) => p } };
++  const { fs: fsSync, claims: claimIo } = createInstallClaimFs(fileSystem);
++  const auth = createTestNpmPackageAcquisitionAuthority(d, { stamps: createInstallStampAuthority({ vfs, fsSync, claimIo }) });
++  const shell = new Shell({ cwd: '/project', fileSystem });
++  shell.registerCommand('npm', createNpmShellCommand({ ...d, packageAcquisitionAuthority: auth } as any));
++  const res: Tree[] = [];
++  for (const [n, line] of STEPS.entries()) {
++    if (EDIT && n === 1) { const f = `/project/${EDIT}/package.json`; await vfs.writeFile(f, JSON.stringify({ ...JSON.parse(await vfs.readFileText(f)), version: '99.0.0' })); }
++    const { exitCode, stdout, stderr } = await shell.run(`${line} --ignore-scripts`);
++    await auth.quiesce();
++    const files = new Set<string>();
++    const walk = async (at: string): Promise<void> => { for (const { name, isDirectory } of await vfs.readdir(`/project/${at}`).catch(() => [])) { if (isDirectory) await walk(`${at}${name}/`); else files.add(`${at}${name}`); } };
++    await walk('node_modules/');
++    const record = (await vfs.exists('/project/node_modules/.package-lock.json')) ? JSON.parse(await vfs.readFileText('/project/node_modules/.package-lock.json')) : null;
++    res.push({ edited: EDIT && await vfs.readFileText(`/project/${EDIT}/package.json`).then((t: string) => JSON.parse(t).version, () => 'ABSENT'), files, record, code: exitCode, out: `${stdout}${stderr}` });
++  }
++  return res;
++}
++const bundledPaths = (r: any) => Object.entries(r?.packages ?? {}).filter(([, e]: any) => e.inBundle).map(([p]) => p);
++const present = (t: Tree, p: string) => t.files.has(`${p}/package.json`);
++const results: Record<string, Tree[]> = {};
++for (const who of tiers) results[who] = who === 'npm' ? await npmRuns() : await riftyRuns(who as any);
++const npm = results.npm;
++console.log(`deps ${JSON.stringify(deps)}`);
++for (let i = 0; i < STEPS.length; i++) {
++  for (const who of tiers) {
++    const t = results[who][i]; const bp = bundledPaths(t.record);
++    const gone = bp.filter((p) => !present(t, p));
++    const hoistedOther = npm ? bp.filter((p) => { const name = p.slice(p.lastIndexOf('node_modules/') + 13); const top = npm[i].record?.packages?.[`node_modules/${name}`]; return top && !top.inBundle && top.version !== t.record.packages[p].version; }) : [];
++    const lostVsNpm = npm && who !== 'npm' ? [...npm[i].files].filter((f) => !t.files.has(f) && !f.includes('/.bin/') && !f.startsWith('node_modules/.package-lock')).length : 0;
++    const more = npm ? [...t.files].filter((f) => !npm[i].files.has(f) && !f.includes('/.bin/') && !f.includes('/.package-lock') && !f.includes('install-stamp')).length : 0;
++    console.log(`${STEPS[i]} | ${who} | edited ${t.edited ?? '-'} | files npm has not ${more} | exit ${t.code} | files ${t.files.size} | record inBundle ${bp.length} | of them hoisted other version ${hoistedOther.length} | record inBundle but no package.json on disk ${gone.length}${gone.length ? ' ' + gone.slice(0, 5).join(',') : ''} | npm's files missing ${lostVsNpm}${t.code ? ' | ' + t.out.slice(-300) : ''}`);
++  }
++}
++if (scratch.startsWith(tmpdir() + '/')) await rm(scratch, { recursive: true, force: true });
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/table.mjs b/docs/backlog/npm-client/reference/d18-attempt/table.mjs
+new file mode 100644
+index 0000000000..8ee544ea2c
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/table.mjs
+@@ -0,0 +1,8 @@
++import { readFileSync } from 'node:fs';
++const E = process.argv[2]; const V = ['base', 'head', 'fix2', 'fix3']; const read = (v) => { const m = new Map(); let k, n = 0, at; for (const l of readFileSync(`${E}/forms2.${v}.out`, 'utf8').split('\n')) { if (l.startsWith('## ')) { k = l.replace(/^## \[\w+\] /, ''); n = 0; } else if (/^  npm .* \| (coi|no-coi) \|/.test(l)) { at = `${k} > ${n++}:${l.split(' | ').slice(0, 2).join(' | ').trim()}`; m.set(at, l.includes('DIFFERS') ? 'DIFF' : 'same'); } else if (at && l.startsWith('   ') ) m.set(at, `${m.get(at)}\n${l}`); } return m; };
++const cols = V.map(read), b = cols[0]; let tier = 0;
++for (const k of b.keys()) { if (k.endsWith('| no-coi')) { for (const v of cols) if (v.get(k) !== v.get(k.replace(/^(.*> )(\d+)(:.*)no-coi$/, (_, a, n, c) => `${a}${n - 1}${c}coi`))) tier++; continue; }
++  const r = cols.map((v) => v.get(k)); if (r.every((x) => x === 'same')) continue;
++  const files = (x) => x.split('\n    lock:')[0].replace(/^(DIFF|same)/, '').split('\n').filter((l) => l.includes(': npm')).length; const lock = (x) => (x.split('\n    lock:')[1] ?? '').split('\n').filter((l) => l.includes(': npm')).length;
++  console.log(`${k.replace(/ \| coi$/, '')}: ${r.map((x, i) => `${V[i]} files ${files(x)} lock ${lock(x)}`).join('; ')}`); }
++console.log('coi/no-coi differences', tier);
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/variants/base/installed-tree-cleanup.ts b/docs/backlog/npm-client/reference/d18-attempt/variants/base/installed-tree-cleanup.ts
+new file mode 100644
+index 0000000000..7cb19c9d61
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/variants/base/installed-tree-cleanup.ts
+@@ -0,0 +1,313 @@
++import { NotImplementedError } from '@riftydev/io/internal/primitives';
++import type { Vfs, VfsDirent } from '@riftydev/vfs';
++import { joinPath, normalizePath } from '@riftydev/vfs/internal';
++import type { PlacedPackage } from './install-packages.ts';
++import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
++import type { Lockfile, LockfileEntry, PreparedInstallPackage } from './linker.ts';
++import { isInTarball } from './lockfile-lookup.ts';
++import type { TreeRemover } from './tree-remover.ts';
++
++export const BUNDLED_MANIFEST = /^((?:node_modules\/(?:@[^/]+\/)?[^/.@][^/]*\/)+)package\.json$/;
++
++export interface PackageIdentity {
++  readonly name?: unknown;
++  readonly version?: unknown;
++}
++
++/**
++ * Clears what the new tree replaces, before it is linked: a package the old lock names and the new
++ * one does not, a directory holding another package or version than the one going there, and inside
++ * an installed package every copy the new tree lacks (Node would find it first). Disk decides, so a
++ * deleted or foreign lock and an interrupted install leave nothing behind. npm also removes top-level
++ * entries no lock names; those may be the user's, so they stay. A link goes, its target never.
++ */
++export async function removeReplacedPackages(
++  vfs: Vfs,
++  cwd: string,
++  before: Readonly<Record<string, Partial<LockfileEntry>>>,
++  next: Lockfile,
++  installing: readonly PreparedInstallPackage<PlacedPackage>[],
++  /** Path → the link's text. */
++  links: ReadonlyMap<string, string>,
++  shadowPlan: ShadowSubstitutionPlan,
++  /** Placed anew though name and version are there. */
++  anew: ReadonlySet<string>,
++  /** Not written again: as in npm, what came in their tarballs stays as it is, whatever it says. */
++  finished: ReadonlySet<string>,
++  /** The commands of unchanged packages: they outlive a new version of the package around them. */
++  commands: readonly string[],
++  checkpoint: () => void | Promise<void>,
++  { targets, isPlace }: TreeRemover,
++  discard: (path: string) => Promise<void>,
++): Promise<void> {
++  const after = next.packages;
++  const { incoming, bundled } = incomingPackages(installing, shadowPlan);
++  const tree = new Set([...Object.keys(after), ...incoming.keys()]);
++  /** What a new version of the package around it leaves in place: not what comes in its tarball. */
++  const kept = new Set([...tree].filter((path) => !bundled.has(path) && !isInTarball(next, path)));
++  for (const path of [...commands, ...targets]) kept.add(path);
++  /** Every directory with one of them somewhere below it. */
++  const above = new Set<string>();
++  for (const path of kept)
++    for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1))
++      above.add(path.slice(0, end));
++
++  const { listed, list, locate } = treeReader(vfs, cwd);
++  const remove = async (path: string) => {
++    await checkpoint();
++    await discard(path);
++    const slash = path.lastIndexOf('/');
++    listed.get(path.slice(0, Math.max(slash, 0)))?.delete(path.slice(slash + 1));
++  };
++  /** Empties `dir` but for the packages placed in it on their own. */
++  const clear = async (dir: string): Promise<void> => {
++    for (const { name, isDirectory } of [...(await list(dir)).values()]) {
++      const at = `${dir}/${name}`;
++      if (kept.has(at)) continue;
++      if (isDirectory && above.has(at)) await clear(at);
++      else await remove(at);
++    }
++  };
++
++  /** It, but not what a link leads to. */
++  const take = (path: string) => (above.has(path) ? clear(path) : remove(path));
++
++  if (!(await vfs.exists(cwd))) return;
++
++  // Sorted: a package comes before what is nested in it.
++  for (const path of [...new Set([...Object.keys(before), ...tree])].sort()) {
++    // An entry outside `node_modules` is a directory of the user's own.
++    if (!isPlace(path) || normalizePath(path) !== path) continue;
++    if (targets.has(path) && !tree.has(path)) continue;
++    await checkpoint();
++    const found = await locate(path);
++    if (found === undefined) continue;
++    const text = links.get(path);
++    if (text !== undefined) {
++      const isThere =
++        found.link && found.at === path && (await vfs.readlink(joinPath(cwd, path))) === text;
++      if (!isThere) await remove(found.at);
++      continue;
++    }
++    const goes = incoming.has(path);
++    if (found.link) {
++      // Below a directory of the user's only a link npm made is not theirs.
++      if (!path.startsWith('node_modules/') && !before[path]?.link) continue;
++      if (goes || (found.at === path && !tree.has(path))) await remove(found.at);
++    } else if (!tree.has(path) || (goes && !found.directory)) {
++      await take(path);
++    } else if (goes) {
++      if (anew.has(path) || !(await holds(vfs, joinPath(cwd, path), incoming.get(path))))
++        await clear(path);
++      const modules = `${path}/node_modules`;
++      if (!(await list(path)).get('node_modules')?.isDirectory) continue;
++      const isListed = (nested: string) => path.startsWith('node_modules/') || nested in before;
++      for (const nested of await packagesIn(modules, list))
++        if (!tree.has(nested) && !targets.has(nested) && isListed(nested)) await take(nested);
++    }
++  }
++}
++
++/**
++ * A lock without the packages below a directory that are the directory's own: no link leads there any
++ * more (the lock may be older than the disk), or the user has it elsewhere, behind a link.
++ */
++export async function withoutUnlinked(
++  vfs: Vfs,
++  cwd: string,
++  lock: Lockfile | null,
++): Promise<Lockfile | null> {
++  if (!lock?.packages) return lock;
++  const linked: string[] = [];
++  for (const [path, { link, resolved }] of Object.entries(lock.packages)) {
++    if (!link || !resolved) continue;
++    const at = joinPath(cwd, path);
++    const text = await vfs.readlink(at).catch(() => null);
++    if (text === null || joinPath(at, '..', text) !== joinPath(cwd, resolved)) continue;
++    const parts = resolved.split('/');
++    const above = parts.map((_, index) => joinPath(cwd, ...parts.slice(0, index + 1)));
++    const links = await Promise.all(above.map((dir) => vfs.readlink(dir).catch(() => null)));
++    if (links.every((link) => link === null)) linked.push(resolved);
++  }
++  const packages = Object.fromEntries(
++    Object.entries(lock.packages).filter(
++      ([path]) =>
++        path.startsWith('node_modules/') ||
++        !path.includes('node_modules/') ||
++        linked.some((dir) => path === dir || path.startsWith(`${dir}/`)),
++    ),
++  );
++  return { ...lock, packages };
++}
++
++/** What is on disk below `cwd`, each directory read once. */
++export function treeReader(vfs: Vfs, cwd: string) {
++  const listed = new Map<string, Map<string, VfsDirent>>();
++  /** `dir` is a directory that is there. */
++  const list = async (dir: string) => {
++    let entries = listed.get(dir);
++    if (entries === undefined) {
++      entries = new Map(
++        (await vfs.readdir(joinPath(cwd, dir))).map((entry) => [entry.name, entry]),
++      );
++      listed.set(dir, entries);
++    }
++    return entries;
++  };
++  /** The first link in a `node_modules` on the way to `path`, else `path` itself; undefined when
++   * nothing is there. A link above is a directory as the user keeps it. */
++  const locate = async (path: string) => {
++    let at = '';
++    let entry: VfsDirent | undefined;
++    for (const name of path.split('/')) {
++      if (entry && !entry.isDirectory && !(entry.isSymbolicLink && (await isDirectory(at))))
++        return undefined;
++      entry = (await list(at)).get(name);
++      if (entry === undefined) return undefined;
++      at = joinPath(at, name);
++      if (entry.isSymbolicLink && /(^|\/)node_modules(\/|$)/.test(at)) break;
++    }
++    return { at, link: entry?.isSymbolicLink === true, directory: entry?.isDirectory === true };
++  };
++  const isDirectory = (path: string) =>
++    vfs.stat(joinPath(cwd, path)).then(
++      (stat) => stat.isDirectory,
++      () => false,
++    );
++  return { listed, list, locate };
++}
++
++/**
++ * A link in the `node_modules` of a directory of the user's is of theirs, or of another installer:
++ * nothing goes past it or in its place. Asked before anything is written.
++ */
++export async function assertNoLinkBelow(
++  vfs: Vfs,
++  cwd: string,
++  paths: readonly string[],
++  /** Paths of links npm made or makes, with the text where it is known. */
++  made: ReadonlyMap<string, string | undefined>,
++): Promise<void> {
++  const { locate } = treeReader(vfs, cwd);
++  for (const path of paths) {
++    if (path.startsWith('node_modules/')) continue;
++    const found = await locate(path);
++    if (!found?.link) continue;
++    if (found.at === path && made.has(path)) {
++      const text = made.get(path);
++      if (text === undefined || (await vfs.readlink(joinPath(cwd, path))) === text) continue;
++    }
++    const modules = path.slice(0, `${path}/`.indexOf('node_modules/') + 'node_modules'.length);
++    throw new NotImplementedError(
++      'npm-client.linked-directory',
++      `${found.at} is a link, and ${path} goes there; take ${modules} away and install again`,
++    );
++  }
++}
++
++/**
++ * What to write of a package below a linked directory. The same one that is there is the user's to
++ * edit, as npm leaves it: only what it lacks, for an install that was cut off.
++ */
++export async function lacking<T extends PlacedPackage>(
++  vfs: Vfs,
++  cwd: string,
++  { relativePath, package: pkg }: PreparedInstallPackage<T>,
++): Promise<Record<string, Uint8Array>> {
++  const manifest = pkg.files['package.json'];
++  const wanted = manifest && identity(new TextDecoder().decode(manifest));
++  const dir = joinPath(cwd, relativePath);
++  if (!(await holds(vfs, dir, wanted))) return pkg.files;
++  const isThere = await Promise.all(
++    Object.keys(pkg.files).map((file) => vfs.exists(joinPath(dir, file))),
++  );
++  return Object.fromEntries(Object.entries(pkg.files).filter((_, index) => !isThere[index]));
++}
++
++/** Whether `dir` is a copy of the package `files` make up, by name and version. */
++export async function holds(
++  vfs: Vfs,
++  dir: string,
++  wanted: PackageIdentity | undefined,
++): Promise<boolean> {
++  if (wanted === undefined) return false;
++  const there = await packageIn(vfs, dir);
++  return there?.name === wanted.name && there?.version === wanted.version;
++}
++
++export async function packageIn(vfs: Vfs, dir: string): Promise<PackageIdentity | undefined> {
++  const at = joinPath(dir, 'package.json');
++  return (await vfs.exists(at)) ? identity(await vfs.readFileText(at)) : undefined;
++}
++
++/** Every package directory the install writes: placed ones, those in their tarballs, substitutes.
++ * Undefined: its manifest names no package. */
++function incomingPackages(
++  installing: readonly PreparedInstallPackage<PlacedPackage>[],
++  shadowPlan: ShadowSubstitutionPlan,
++): {
++  readonly incoming: ReadonlyMap<string, PackageIdentity | undefined>;
++  readonly bundled: ReadonlyMap<string, string>;
++} {
++  const incoming = new Map<string, PackageIdentity | undefined>();
++  const bundled = new Map<string, string>();
++  for (const { materialization } of shadowPlan.substitutions)
++    incoming.set(materialization.installPath, materialization);
++  for (const { relativePath, package: pkg } of installing) {
++    if (!incoming.has(relativePath))
++      incoming.set(
++        relativePath,
++        pkg.isInstalled ? { name: pkg.registryName ?? pkg.name, version: pkg.version } : undefined,
++      );
++    for (const [file, bytes] of Object.entries(pkg.files)) {
++      const nested = file === 'package.json' ? '' : BUNDLED_MANIFEST.exec(file)?.[1];
++      if (nested === undefined) continue;
++      const path = `${relativePath}/${nested}`.replace(/\/$/, '');
++      incoming.set(path, identity(new TextDecoder().decode(bytes)));
++      if (nested !== '') bundled.set(path, relativePath);
++    }
++  }
++  return { incoming, bundled };
++}
++
++export function identity(manifest: string): PackageIdentity | undefined {
++  try {
++    return JSON.parse(manifest) ?? undefined;
++  } catch {
++    return undefined;
++  }
++}
++
++/** The names of all packages in `node_modules`, nested ones too; not what is behind a link. */
++export async function installedNames(vfs: Vfs, cwd: string): Promise<ReadonlySet<string>> {
++  const names = new Set<string>();
++  const list = async (dir: string) =>
++    new Map((await vfs.readdir(joinPath(cwd, dir))).map((entry) => [entry.name, entry]));
++  const search = async (modules: string): Promise<void> => {
++    for (const path of await packagesIn(modules, list)) {
++      names.add(path.slice(modules.length + 1));
++      const slash = path.lastIndexOf('/');
++      const entry = (await list(path.slice(0, slash))).get(path.slice(slash + 1));
++      if (!entry?.isDirectory || entry.isSymbolicLink) continue;
++      if ((await list(path)).get('node_modules')?.isDirectory) await search(`${path}/node_modules`);
++    }
++  };
++  if (await vfs.exists(joinPath(cwd, 'node_modules'))) await search('node_modules');
++  return names;
++}
++
++async function packagesIn(
++  modules: string,
++  list: (dir: string) => Promise<ReadonlyMap<string, VfsDirent>>,
++): Promise<string[]> {
++  const found: string[] = [];
++  for (const { name, isDirectory, isSymbolicLink } of (await list(modules)).values()) {
++    if (name.startsWith('.')) continue;
++    const at = `${modules}/${name}`;
++    if (name.startsWith('@') && isDirectory && !isSymbolicLink) {
++      for (const scoped of (await list(at)).keys())
++        if (!scoped.startsWith('.')) found.push(`${at}/${scoped}`);
++    } else found.push(at);
++  }
++  return found;
++}
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/variants/eaf1/installed-tree-cleanup.ts b/docs/backlog/npm-client/reference/d18-attempt/variants/eaf1/installed-tree-cleanup.ts
+new file mode 100644
+index 0000000000..088567d71c
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/variants/eaf1/installed-tree-cleanup.ts
+@@ -0,0 +1,314 @@
++import { NotImplementedError } from '@riftydev/io/internal/primitives';
++import type { Vfs, VfsDirent } from '@riftydev/vfs';
++import { joinPath, normalizePath } from '@riftydev/vfs/internal';
++import type { PlacedPackage } from './install-packages.ts';
++import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
++import type { Lockfile, LockfileEntry, PreparedInstallPackage } from './linker.ts';
++import { isInTarball } from './lockfile-lookup.ts';
++import type { TreeRemover } from './tree-remover.ts';
++
++export const BUNDLED_MANIFEST = /^((?:node_modules\/(?:@[^/]+\/)?[^/.@][^/]*\/)+)package\.json$/;
++
++export interface PackageIdentity {
++  readonly name?: unknown;
++  readonly version?: unknown;
++}
++
++/**
++ * Clears what the new tree replaces, before it is linked: a package the old lock names and the new
++ * one does not, a directory holding another package or version than the one going there, and inside
++ * an installed package every copy the new tree lacks (Node would find it first). Disk decides, so a
++ * deleted or foreign lock and an interrupted install leave nothing behind. npm also removes top-level
++ * entries no lock names; those may be the user's, so they stay. A link goes, its target never.
++ */
++export async function removeReplacedPackages(
++  vfs: Vfs,
++  cwd: string,
++  before: Readonly<Record<string, Partial<LockfileEntry>>>,
++  next: Lockfile,
++  installing: readonly PreparedInstallPackage<PlacedPackage>[],
++  /** Path → the link's text. */
++  links: ReadonlyMap<string, string>,
++  shadowPlan: ShadowSubstitutionPlan,
++  /** Placed anew though name and version are there. */
++  anew: ReadonlySet<string>,
++  /** Not written again: what is bundled in them stays as it is, whatever it says, as in npm. */
++  finished: ReadonlySet<string>,
++  /** The commands of unchanged packages: they outlive a new version of the package around them. */
++  commands: readonly string[],
++  checkpoint: () => void | Promise<void>,
++  { targets, isPlace }: TreeRemover,
++  discard: (path: string) => Promise<void>,
++): Promise<void> {
++  const after = next.packages;
++  const { incoming, bundled } = incomingPackages(installing, shadowPlan, finished);
++  const tree = new Set([...Object.keys(after), ...incoming.keys()]);
++  /** What a new version of the package around it leaves in place: not what comes in its tarball. */
++  const kept = new Set([...tree].filter((path) => !bundled.has(path) && !isInTarball(next, path)));
++  for (const path of [...commands, ...targets]) kept.add(path);
++  /** Every directory with one of them somewhere below it. */
++  const above = new Set<string>();
++  for (const path of kept)
++    for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1))
++      above.add(path.slice(0, end));
++
++  const { listed, list, locate } = treeReader(vfs, cwd);
++  const remove = async (path: string) => {
++    await checkpoint();
++    await discard(path);
++    const slash = path.lastIndexOf('/');
++    listed.get(path.slice(0, Math.max(slash, 0)))?.delete(path.slice(slash + 1));
++  };
++  /** Empties `dir` but for the packages placed in it on their own. */
++  const clear = async (dir: string): Promise<void> => {
++    for (const { name, isDirectory } of [...(await list(dir)).values()]) {
++      const at = `${dir}/${name}`;
++      if (kept.has(at)) continue;
++      if (isDirectory && above.has(at)) await clear(at);
++      else await remove(at);
++    }
++  };
++
++  /** It, but not what a link leads to. */
++  const take = (path: string) => (above.has(path) ? clear(path) : remove(path));
++
++  if (!(await vfs.exists(cwd))) return;
++
++  // Sorted: a package comes before what is nested in it.
++  for (const path of [...new Set([...Object.keys(before), ...tree])].sort()) {
++    // An entry outside `node_modules` is a directory of the user's own.
++    if (!isPlace(path) || normalizePath(path) !== path) continue;
++    if (targets.has(path) && !tree.has(path)) continue;
++    await checkpoint();
++    const found = await locate(path);
++    if (found === undefined) continue;
++    const text = links.get(path);
++    if (text !== undefined) {
++      const isThere =
++        found.link && found.at === path && (await vfs.readlink(joinPath(cwd, path))) === text;
++      if (!isThere) await remove(found.at);
++      continue;
++    }
++    const goes = incoming.has(path);
++    if (found.link) {
++      // Below a directory of the user's only a link npm made is not theirs.
++      if (!path.startsWith('node_modules/') && !before[path]?.link) continue;
++      if (goes || (found.at === path && !tree.has(path))) await remove(found.at);
++    } else if (!tree.has(path) || (goes && !found.directory)) {
++      await take(path);
++    } else if (goes) {
++      if (anew.has(path) || !(await holds(vfs, joinPath(cwd, path), incoming.get(path))))
++        await clear(path);
++      const modules = `${path}/node_modules`;
++      if (!(await list(path)).get('node_modules')?.isDirectory) continue;
++      const isListed = (nested: string) => path.startsWith('node_modules/') || nested in before;
++      for (const nested of await packagesIn(modules, list))
++        if (!tree.has(nested) && !targets.has(nested) && isListed(nested)) await take(nested);
++    }
++  }
++}
++
++/**
++ * A lock without the packages below a directory that are the directory's own: no link leads there any
++ * more (the lock may be older than the disk), or the user has it elsewhere, behind a link.
++ */
++export async function withoutUnlinked(
++  vfs: Vfs,
++  cwd: string,
++  lock: Lockfile | null,
++): Promise<Lockfile | null> {
++  if (!lock?.packages) return lock;
++  const linked: string[] = [];
++  for (const [path, { link, resolved }] of Object.entries(lock.packages)) {
++    if (!link || !resolved) continue;
++    const at = joinPath(cwd, path);
++    const text = await vfs.readlink(at).catch(() => null);
++    if (text === null || joinPath(at, '..', text) !== joinPath(cwd, resolved)) continue;
++    const parts = resolved.split('/');
++    const above = parts.map((_, index) => joinPath(cwd, ...parts.slice(0, index + 1)));
++    const links = await Promise.all(above.map((dir) => vfs.readlink(dir).catch(() => null)));
++    if (links.every((link) => link === null)) linked.push(resolved);
++  }
++  const packages = Object.fromEntries(
++    Object.entries(lock.packages).filter(
++      ([path]) =>
++        path.startsWith('node_modules/') ||
++        !path.includes('node_modules/') ||
++        linked.some((dir) => path === dir || path.startsWith(`${dir}/`)),
++    ),
++  );
++  return { ...lock, packages };
++}
++
++/** What is on disk below `cwd`, each directory read once. */
++export function treeReader(vfs: Vfs, cwd: string) {
++  const listed = new Map<string, Map<string, VfsDirent>>();
++  /** `dir` is a directory that is there. */
++  const list = async (dir: string) => {
++    let entries = listed.get(dir);
++    if (entries === undefined) {
++      entries = new Map(
++        (await vfs.readdir(joinPath(cwd, dir))).map((entry) => [entry.name, entry]),
++      );
++      listed.set(dir, entries);
++    }
++    return entries;
++  };
++  /** The first link in a `node_modules` on the way to `path`, else `path` itself; undefined when
++   * nothing is there. A link above is a directory as the user keeps it. */
++  const locate = async (path: string) => {
++    let at = '';
++    let entry: VfsDirent | undefined;
++    for (const name of path.split('/')) {
++      if (entry && !entry.isDirectory && !(entry.isSymbolicLink && (await isDirectory(at))))
++        return undefined;
++      entry = (await list(at)).get(name);
++      if (entry === undefined) return undefined;
++      at = joinPath(at, name);
++      if (entry.isSymbolicLink && /(^|\/)node_modules(\/|$)/.test(at)) break;
++    }
++    return { at, link: entry?.isSymbolicLink === true, directory: entry?.isDirectory === true };
++  };
++  const isDirectory = (path: string) =>
++    vfs.stat(joinPath(cwd, path)).then(
++      (stat) => stat.isDirectory,
++      () => false,
++    );
++  return { listed, list, locate };
++}
++
++/**
++ * A link in the `node_modules` of a directory of the user's is of theirs, or of another installer:
++ * nothing goes past it or in its place. Asked before anything is written.
++ */
++export async function assertNoLinkBelow(
++  vfs: Vfs,
++  cwd: string,
++  paths: readonly string[],
++  /** Paths of links npm made or makes, with the text where it is known. */
++  made: ReadonlyMap<string, string | undefined>,
++): Promise<void> {
++  const { locate } = treeReader(vfs, cwd);
++  for (const path of paths) {
++    if (path.startsWith('node_modules/')) continue;
++    const found = await locate(path);
++    if (!found?.link) continue;
++    if (found.at === path && made.has(path)) {
++      const text = made.get(path);
++      if (text === undefined || (await vfs.readlink(joinPath(cwd, path))) === text) continue;
++    }
++    const modules = path.slice(0, `${path}/`.indexOf('node_modules/') + 'node_modules'.length);
++    throw new NotImplementedError(
++      'npm-client.linked-directory',
++      `${found.at} is a link, and ${path} goes there; take ${modules} away and install again`,
++    );
++  }
++}
++
++/**
++ * What to write of a package below a linked directory. The same one that is there is the user's to
++ * edit, as npm leaves it: only what it lacks, for an install that was cut off.
++ */
++export async function lacking<T extends PlacedPackage>(
++  vfs: Vfs,
++  cwd: string,
++  { relativePath, package: pkg }: PreparedInstallPackage<T>,
++): Promise<Record<string, Uint8Array>> {
++  const manifest = pkg.files['package.json'];
++  const wanted = manifest && identity(new TextDecoder().decode(manifest));
++  const dir = joinPath(cwd, relativePath);
++  if (!(await holds(vfs, dir, wanted))) return pkg.files;
++  const isThere = await Promise.all(
++    Object.keys(pkg.files).map((file) => vfs.exists(joinPath(dir, file))),
++  );
++  return Object.fromEntries(Object.entries(pkg.files).filter((_, index) => !isThere[index]));
++}
++
++/** Whether `dir` is a copy of the package `files` make up, by name and version. */
++export async function holds(
++  vfs: Vfs,
++  dir: string,
++  wanted: PackageIdentity | undefined,
++): Promise<boolean> {
++  if (wanted === undefined) return false;
++  const there = await packageIn(vfs, dir);
++  return there?.name === wanted.name && there?.version === wanted.version;
++}
++
++export async function packageIn(vfs: Vfs, dir: string): Promise<PackageIdentity | undefined> {
++  const at = joinPath(dir, 'package.json');
++  return (await vfs.exists(at)) ? identity(await vfs.readFileText(at)) : undefined;
++}
++
++/** Every package placed, substitutes, and what comes in the tarballs the install writes: nothing does
++ * in one of a finished package. Undefined: its manifest names no package. */
++function incomingPackages(
++  installing: readonly PreparedInstallPackage<PlacedPackage>[],
++  shadowPlan: ShadowSubstitutionPlan,
++  finished: ReadonlySet<string>,
++): {
++  readonly incoming: ReadonlyMap<string, PackageIdentity | undefined>;
++  readonly bundled: ReadonlySet<string>;
++} {
++  const incoming = new Map<string, PackageIdentity | undefined>();
++  const bundled = new Set<string>();
++  for (const { materialization } of shadowPlan.substitutions)
++    incoming.set(materialization.installPath, materialization);
++  for (const { relativePath, package: pkg } of installing) {
++    if (!incoming.has(relativePath))
++      incoming.set(
++        relativePath,
++        pkg.isInstalled ? { name: pkg.registryName ?? pkg.name, version: pkg.version } : undefined,
++      );
++    for (const [file, bytes] of Object.entries(pkg.files)) {
++      const nested = file === 'package.json' ? '' : BUNDLED_MANIFEST.exec(file)?.[1];
++      if (nested === undefined || (nested !== '' && finished.has(relativePath))) continue;
++      const path = `${relativePath}/${nested}`.replace(/\/$/, '');
++      incoming.set(path, identity(new TextDecoder().decode(bytes)));
++      if (nested !== '') bundled.add(path);
++    }
++  }
++  return { incoming, bundled };
++}
++
++export function identity(manifest: string): PackageIdentity | undefined {
++  try {
++    return JSON.parse(manifest) ?? undefined;
++  } catch {
++    return undefined;
++  }
++}
++
++/** The names of all packages in `node_modules`, nested ones too; not what is behind a link. */
++export async function installedNames(vfs: Vfs, cwd: string): Promise<ReadonlySet<string>> {
++  const names = new Set<string>();
++  const list = async (dir: string) =>
++    new Map((await vfs.readdir(joinPath(cwd, dir))).map((entry) => [entry.name, entry]));
++  const search = async (modules: string): Promise<void> => {
++    for (const path of await packagesIn(modules, list)) {
++      names.add(path.slice(modules.length + 1));
++      const slash = path.lastIndexOf('/');
++      const entry = (await list(path.slice(0, slash))).get(path.slice(slash + 1));
++      if (!entry?.isDirectory || entry.isSymbolicLink) continue;
++      if ((await list(path)).get('node_modules')?.isDirectory) await search(`${path}/node_modules`);
++    }
++  };
++  if (await vfs.exists(joinPath(cwd, 'node_modules'))) await search('node_modules');
++  return names;
++}
++
++async function packagesIn(
++  modules: string,
++  list: (dir: string) => Promise<ReadonlyMap<string, VfsDirent>>,
++): Promise<string[]> {
++  const found: string[] = [];
++  for (const { name, isDirectory, isSymbolicLink } of (await list(modules)).values()) {
++    if (name.startsWith('.')) continue;
++    const at = `${modules}/${name}`;
++    if (name.startsWith('@') && isDirectory && !isSymbolicLink) {
++      for (const scoped of (await list(at)).keys())
++        if (!scoped.startsWith('.')) found.push(`${at}/${scoped}`);
++    } else found.push(at);
++  }
++  return found;
++}
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/variants/fix2/installed-tree-cleanup.ts b/docs/backlog/npm-client/reference/d18-attempt/variants/fix2/installed-tree-cleanup.ts
+new file mode 100644
+index 0000000000..7b6d236291
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/variants/fix2/installed-tree-cleanup.ts
+@@ -0,0 +1,314 @@
++import { NotImplementedError } from '@riftydev/io/internal/primitives';
++import type { Vfs, VfsDirent } from '@riftydev/vfs';
++import { joinPath, normalizePath } from '@riftydev/vfs/internal';
++import type { PlacedPackage } from './install-packages.ts';
++import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
++import type { Lockfile, LockfileEntry, PreparedInstallPackage } from './linker.ts';
++import { isInTarball } from './lockfile-lookup.ts';
++import type { TreeRemover } from './tree-remover.ts';
++
++export const BUNDLED_MANIFEST = /^((?:node_modules\/(?:@[^/]+\/)?[^/.@][^/]*\/)+)package\.json$/;
++
++export interface PackageIdentity {
++  readonly name?: unknown;
++  readonly version?: unknown;
++}
++
++/**
++ * Clears what the new tree replaces, before it is linked: a package the old lock names and the new
++ * one does not, a directory holding another package or version than the one going there, and inside
++ * an installed package every copy the new tree lacks (Node would find it first). Disk decides, so a
++ * deleted or foreign lock and an interrupted install leave nothing behind. npm also removes top-level
++ * entries no lock names; those may be the user's, so they stay. A link goes, its target never.
++ */
++export async function removeReplacedPackages(
++  vfs: Vfs,
++  cwd: string,
++  before: Readonly<Record<string, Partial<LockfileEntry>>>,
++  next: Lockfile,
++  installing: readonly PreparedInstallPackage<PlacedPackage>[],
++  /** Path → the link's text. */
++  links: ReadonlyMap<string, string>,
++  shadowPlan: ShadowSubstitutionPlan,
++  /** Placed anew though name and version are there. */
++  anew: ReadonlySet<string>,
++  /** Not written again: as in npm, what came in their tarballs stays as it is, whatever it says. */
++  finished: ReadonlySet<string>,
++  /** The commands of unchanged packages: they outlive a new version of the package around them. */
++  commands: readonly string[],
++  checkpoint: () => void | Promise<void>,
++  { targets, isPlace }: TreeRemover,
++  discard: (path: string) => Promise<void>,
++): Promise<void> {
++  const after = next.packages;
++  const { incoming, bundled } = incomingPackages(installing, shadowPlan);
++  const tree = new Set([...Object.keys(after), ...incoming.keys()]);
++  /** What a new version of the package around it leaves in place: not what comes in its tarball. */
++  const kept = new Set([...tree].filter((path) => !bundled.has(path) && !isInTarball(next, path)));
++  for (const path of [...commands, ...targets]) kept.add(path);
++  /** Every directory with one of them somewhere below it. */
++  const above = new Set<string>();
++  for (const path of kept)
++    for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1))
++      above.add(path.slice(0, end));
++
++  const { listed, list, locate } = treeReader(vfs, cwd);
++  const remove = async (path: string) => {
++    await checkpoint();
++    await discard(path);
++    const slash = path.lastIndexOf('/');
++    listed.get(path.slice(0, Math.max(slash, 0)))?.delete(path.slice(slash + 1));
++  };
++  /** Empties `dir` but for the packages placed in it on their own. */
++  const clear = async (dir: string): Promise<void> => {
++    for (const { name, isDirectory } of [...(await list(dir)).values()]) {
++      const at = `${dir}/${name}`;
++      if (kept.has(at)) continue;
++      if (isDirectory && above.has(at)) await clear(at);
++      else await remove(at);
++    }
++  };
++
++  /** It, but not what a link leads to. */
++  const take = (path: string) => (above.has(path) ? clear(path) : remove(path));
++
++  if (!(await vfs.exists(cwd))) return;
++
++  // Sorted: a package comes before what is nested in it.
++  for (const path of [...new Set([...Object.keys(before), ...tree])].sort()) {
++    // An entry outside `node_modules` is a directory of the user's own.
++    if (!isPlace(path) || normalizePath(path) !== path) continue;
++    if (targets.has(path) && !tree.has(path)) continue;
++    await checkpoint();
++    const found = await locate(path);
++    if (found === undefined) continue;
++    const text = links.get(path);
++    if (text !== undefined) {
++      const isThere =
++        found.link && found.at === path && (await vfs.readlink(joinPath(cwd, path))) === text;
++      if (!isThere) await remove(found.at);
++      continue;
++    }
++    const goes = incoming.has(path);
++    if (isInTarball(next, path) && finished.has(bundled.get(path) ?? '')) continue;
++    if (found.link) {
++      // Below a directory of the user's only a link npm made is not theirs.
++      if (!path.startsWith('node_modules/') && !before[path]?.link) continue;
++      if (goes || (found.at === path && !tree.has(path))) await remove(found.at);
++    } else if (!tree.has(path) || (goes && !found.directory)) {
++      await take(path);
++    } else if (goes) {
++      if (anew.has(path) || !(await holds(vfs, joinPath(cwd, path), incoming.get(path))))
++        await clear(path);
++      const modules = `${path}/node_modules`;
++      if (!(await list(path)).get('node_modules')?.isDirectory) continue;
++      const isListed = (nested: string) => path.startsWith('node_modules/') || nested in before;
++      for (const nested of await packagesIn(modules, list))
++        if (!tree.has(nested) && !targets.has(nested) && isListed(nested)) await take(nested);
++    }
++  }
++}
++
++/**
++ * A lock without the packages below a directory that are the directory's own: no link leads there any
++ * more (the lock may be older than the disk), or the user has it elsewhere, behind a link.
++ */
++export async function withoutUnlinked(
++  vfs: Vfs,
++  cwd: string,
++  lock: Lockfile | null,
++): Promise<Lockfile | null> {
++  if (!lock?.packages) return lock;
++  const linked: string[] = [];
++  for (const [path, { link, resolved }] of Object.entries(lock.packages)) {
++    if (!link || !resolved) continue;
++    const at = joinPath(cwd, path);
++    const text = await vfs.readlink(at).catch(() => null);
++    if (text === null || joinPath(at, '..', text) !== joinPath(cwd, resolved)) continue;
++    const parts = resolved.split('/');
++    const above = parts.map((_, index) => joinPath(cwd, ...parts.slice(0, index + 1)));
++    const links = await Promise.all(above.map((dir) => vfs.readlink(dir).catch(() => null)));
++    if (links.every((link) => link === null)) linked.push(resolved);
++  }
++  const packages = Object.fromEntries(
++    Object.entries(lock.packages).filter(
++      ([path]) =>
++        path.startsWith('node_modules/') ||
++        !path.includes('node_modules/') ||
++        linked.some((dir) => path === dir || path.startsWith(`${dir}/`)),
++    ),
++  );
++  return { ...lock, packages };
++}
++
++/** What is on disk below `cwd`, each directory read once. */
++export function treeReader(vfs: Vfs, cwd: string) {
++  const listed = new Map<string, Map<string, VfsDirent>>();
++  /** `dir` is a directory that is there. */
++  const list = async (dir: string) => {
++    let entries = listed.get(dir);
++    if (entries === undefined) {
++      entries = new Map(
++        (await vfs.readdir(joinPath(cwd, dir))).map((entry) => [entry.name, entry]),
++      );
++      listed.set(dir, entries);
++    }
++    return entries;
++  };
++  /** The first link in a `node_modules` on the way to `path`, else `path` itself; undefined when
++   * nothing is there. A link above is a directory as the user keeps it. */
++  const locate = async (path: string) => {
++    let at = '';
++    let entry: VfsDirent | undefined;
++    for (const name of path.split('/')) {
++      if (entry && !entry.isDirectory && !(entry.isSymbolicLink && (await isDirectory(at))))
++        return undefined;
++      entry = (await list(at)).get(name);
++      if (entry === undefined) return undefined;
++      at = joinPath(at, name);
++      if (entry.isSymbolicLink && /(^|\/)node_modules(\/|$)/.test(at)) break;
++    }
++    return { at, link: entry?.isSymbolicLink === true, directory: entry?.isDirectory === true };
++  };
++  const isDirectory = (path: string) =>
++    vfs.stat(joinPath(cwd, path)).then(
++      (stat) => stat.isDirectory,
++      () => false,
++    );
++  return { listed, list, locate };
++}
++
++/**
++ * A link in the `node_modules` of a directory of the user's is of theirs, or of another installer:
++ * nothing goes past it or in its place. Asked before anything is written.
++ */
++export async function assertNoLinkBelow(
++  vfs: Vfs,
++  cwd: string,
++  paths: readonly string[],
++  /** Paths of links npm made or makes, with the text where it is known. */
++  made: ReadonlyMap<string, string | undefined>,
++): Promise<void> {
++  const { locate } = treeReader(vfs, cwd);
++  for (const path of paths) {
++    if (path.startsWith('node_modules/')) continue;
++    const found = await locate(path);
++    if (!found?.link) continue;
++    if (found.at === path && made.has(path)) {
++      const text = made.get(path);
++      if (text === undefined || (await vfs.readlink(joinPath(cwd, path))) === text) continue;
++    }
++    const modules = path.slice(0, `${path}/`.indexOf('node_modules/') + 'node_modules'.length);
++    throw new NotImplementedError(
++      'npm-client.linked-directory',
++      `${found.at} is a link, and ${path} goes there; take ${modules} away and install again`,
++    );
++  }
++}
++
++/**
++ * What to write of a package below a linked directory. The same one that is there is the user's to
++ * edit, as npm leaves it: only what it lacks, for an install that was cut off.
++ */
++export async function lacking<T extends PlacedPackage>(
++  vfs: Vfs,
++  cwd: string,
++  { relativePath, package: pkg }: PreparedInstallPackage<T>,
++): Promise<Record<string, Uint8Array>> {
++  const manifest = pkg.files['package.json'];
++  const wanted = manifest && identity(new TextDecoder().decode(manifest));
++  const dir = joinPath(cwd, relativePath);
++  if (!(await holds(vfs, dir, wanted))) return pkg.files;
++  const isThere = await Promise.all(
++    Object.keys(pkg.files).map((file) => vfs.exists(joinPath(dir, file))),
++  );
++  return Object.fromEntries(Object.entries(pkg.files).filter((_, index) => !isThere[index]));
++}
++
++/** Whether `dir` is a copy of the package `files` make up, by name and version. */
++export async function holds(
++  vfs: Vfs,
++  dir: string,
++  wanted: PackageIdentity | undefined,
++): Promise<boolean> {
++  if (wanted === undefined) return false;
++  const there = await packageIn(vfs, dir);
++  return there?.name === wanted.name && there?.version === wanted.version;
++}
++
++export async function packageIn(vfs: Vfs, dir: string): Promise<PackageIdentity | undefined> {
++  const at = joinPath(dir, 'package.json');
++  return (await vfs.exists(at)) ? identity(await vfs.readFileText(at)) : undefined;
++}
++
++/** Every package directory the install writes: placed ones, those in their tarballs, substitutes.
++ * Undefined: its manifest names no package. */
++function incomingPackages(
++  installing: readonly PreparedInstallPackage<PlacedPackage>[],
++  shadowPlan: ShadowSubstitutionPlan,
++): {
++  readonly incoming: ReadonlyMap<string, PackageIdentity | undefined>;
++  readonly bundled: ReadonlyMap<string, string>;
++} {
++  const incoming = new Map<string, PackageIdentity | undefined>();
++  const bundled = new Map<string, string>();
++  for (const { materialization } of shadowPlan.substitutions)
++    incoming.set(materialization.installPath, materialization);
++  for (const { relativePath, package: pkg } of installing) {
++    if (!incoming.has(relativePath))
++      incoming.set(
++        relativePath,
++        pkg.isInstalled ? { name: pkg.registryName ?? pkg.name, version: pkg.version } : undefined,
++      );
++    for (const [file, bytes] of Object.entries(pkg.files)) {
++      const nested = file === 'package.json' ? '' : BUNDLED_MANIFEST.exec(file)?.[1];
++      if (nested === undefined) continue;
++      const path = `${relativePath}/${nested}`.replace(/\/$/, '');
++      incoming.set(path, identity(new TextDecoder().decode(bytes)));
++      if (nested !== '') bundled.set(path, relativePath);
++    }
++  }
++  return { incoming, bundled };
++}
++
++export function identity(manifest: string): PackageIdentity | undefined {
++  try {
++    return JSON.parse(manifest) ?? undefined;
++  } catch {
++    return undefined;
++  }
++}
++
++/** The names of all packages in `node_modules`, nested ones too; not what is behind a link. */
++export async function installedNames(vfs: Vfs, cwd: string): Promise<ReadonlySet<string>> {
++  const names = new Set<string>();
++  const list = async (dir: string) =>
++    new Map((await vfs.readdir(joinPath(cwd, dir))).map((entry) => [entry.name, entry]));
++  const search = async (modules: string): Promise<void> => {
++    for (const path of await packagesIn(modules, list)) {
++      names.add(path.slice(modules.length + 1));
++      const slash = path.lastIndexOf('/');
++      const entry = (await list(path.slice(0, slash))).get(path.slice(slash + 1));
++      if (!entry?.isDirectory || entry.isSymbolicLink) continue;
++      if ((await list(path)).get('node_modules')?.isDirectory) await search(`${path}/node_modules`);
++    }
++  };
++  if (await vfs.exists(joinPath(cwd, 'node_modules'))) await search('node_modules');
++  return names;
++}
++
++async function packagesIn(
++  modules: string,
++  list: (dir: string) => Promise<ReadonlyMap<string, VfsDirent>>,
++): Promise<string[]> {
++  const found: string[] = [];
++  for (const { name, isDirectory, isSymbolicLink } of (await list(modules)).values()) {
++    if (name.startsWith('.')) continue;
++    const at = `${modules}/${name}`;
++    if (name.startsWith('@') && isDirectory && !isSymbolicLink) {
++      for (const scoped of (await list(at)).keys())
++        if (!scoped.startsWith('.')) found.push(`${at}/${scoped}`);
++    } else found.push(at);
++  }
++  return found;
++}
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/variants/guard/installed-tree-cleanup.ts b/docs/backlog/npm-client/reference/d18-attempt/variants/guard/installed-tree-cleanup.ts
+new file mode 100644
+index 0000000000..c7667ec11b
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/variants/guard/installed-tree-cleanup.ts
+@@ -0,0 +1,316 @@
++import { NotImplementedError } from '@riftydev/io/internal/primitives';
++import type { Vfs, VfsDirent } from '@riftydev/vfs';
++import { joinPath, normalizePath } from '@riftydev/vfs/internal';
++import type { PlacedPackage } from './install-packages.ts';
++import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
++import type { Lockfile, LockfileEntry, PreparedInstallPackage } from './linker.ts';
++import { isInTarball } from './lockfile-lookup.ts';
++import type { TreeRemover } from './tree-remover.ts';
++
++export const BUNDLED_MANIFEST = /^((?:node_modules\/(?:@[^/]+\/)?[^/.@][^/]*\/)+)package\.json$/;
++
++export interface PackageIdentity {
++  readonly name?: unknown;
++  readonly version?: unknown;
++}
++
++/**
++ * Clears what the new tree replaces, before it is linked: a package the old lock names and the new
++ * one does not, a directory holding another package or version than the one going there, and inside
++ * an installed package every copy the new tree lacks (Node would find it first). Disk decides, so a
++ * deleted or foreign lock and an interrupted install leave nothing behind. npm also removes top-level
++ * entries no lock names; those may be the user's, so they stay. A link goes, its target never.
++ */
++export async function removeReplacedPackages(
++  vfs: Vfs,
++  cwd: string,
++  before: Readonly<Record<string, Partial<LockfileEntry>>>,
++  next: Lockfile,
++  installing: readonly PreparedInstallPackage<PlacedPackage>[],
++  /** Path → the link's text. */
++  links: ReadonlyMap<string, string>,
++  shadowPlan: ShadowSubstitutionPlan,
++  /** Placed anew though name and version are there. */
++  anew: ReadonlySet<string>,
++  /** Not written again: what the lock says is bundled in them stays as it is, as in npm. */
++  finished: ReadonlySet<string>,
++  /** The commands of unchanged packages: they outlive a new version of the package around them. */
++  commands: readonly string[],
++  checkpoint: () => void | Promise<void>,
++  { targets, isPlace }: TreeRemover,
++  discard: (path: string) => Promise<void>,
++): Promise<void> {
++  const after = next.packages;
++  const { incoming, bundled } = incomingPackages(installing, shadowPlan);
++  const tree = new Set([...Object.keys(after), ...incoming.keys()]);
++  const placed = new Set([...installing.map(({ relativePath }) => relativePath), ...shadowPlan.substitutions.map(({ materialization }) => materialization.installPath)]);
++  /** What a new version of the package around it leaves in place: not what comes in its tarball. */
++  const kept = new Set([...tree].filter((path) => !bundled.has(path) && !isInTarball(next, path)));
++  for (const path of [...commands, ...targets]) kept.add(path);
++  /** Every directory with one of them somewhere below it. */
++  const above = new Set<string>();
++  for (const path of kept)
++    for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1))
++      above.add(path.slice(0, end));
++
++  const { listed, list, locate } = treeReader(vfs, cwd);
++  const remove = async (path: string) => {
++    await checkpoint();
++    await discard(path);
++    const slash = path.lastIndexOf('/');
++    listed.get(path.slice(0, Math.max(slash, 0)))?.delete(path.slice(slash + 1));
++  };
++  /** Empties `dir` but for the packages placed in it on their own. */
++  const clear = async (dir: string): Promise<void> => {
++    for (const { name, isDirectory } of [...(await list(dir)).values()]) {
++      const at = `${dir}/${name}`;
++      if (kept.has(at)) continue;
++      if (isDirectory && above.has(at)) await clear(at);
++      else await remove(at);
++    }
++  };
++
++  /** It, but not what a link leads to. */
++  const take = (path: string) => (above.has(path) ? clear(path) : remove(path));
++
++  if (!(await vfs.exists(cwd))) return;
++
++  // Sorted: a package comes before what is nested in it.
++  for (const path of [...new Set([...Object.keys(before), ...tree])].sort()) {
++    // An entry outside `node_modules` is a directory of the user's own.
++    if (!isPlace(path) || normalizePath(path) !== path) continue;
++    if (targets.has(path) && !tree.has(path)) continue;
++    await checkpoint();
++    const found = await locate(path);
++    if (found === undefined) continue;
++    const text = links.get(path);
++    if (text !== undefined) {
++      const isThere =
++        found.link && found.at === path && (await vfs.readlink(joinPath(cwd, path))) === text;
++      if (!isThere) await remove(found.at);
++      continue;
++    }
++    const goes = incoming.has(path);
++    if (!placed.has(path) && isInTarball(next, path) && finished.has(bundled.get(path) ?? '')) continue;
++    if (found.link) {
++      // Below a directory of the user's only a link npm made is not theirs.
++      if (!path.startsWith('node_modules/') && !before[path]?.link) continue;
++      if (goes || (found.at === path && !tree.has(path))) await remove(found.at);
++    } else if (!tree.has(path) || (goes && !found.directory)) {
++      await take(path);
++    } else if (goes) {
++      if (anew.has(path) || !(await holds(vfs, joinPath(cwd, path), incoming.get(path))))
++        await clear(path);
++      const modules = `${path}/node_modules`;
++      if (!(await list(path)).get('node_modules')?.isDirectory) continue;
++      const isListed = (nested: string) => path.startsWith('node_modules/') || nested in before;
++      for (const nested of await packagesIn(modules, list))
++        if (!tree.has(nested) && !targets.has(nested) && isListed(nested)) await take(nested);
++    }
++  }
++}
++
++/**
++ * A lock without the packages below a directory that are the directory's own: no link leads there any
++ * more (the lock may be older than the disk), or the user has it elsewhere, behind a link.
++ */
++export async function withoutUnlinked(
++  vfs: Vfs,
++  cwd: string,
++  lock: Lockfile | null,
++): Promise<Lockfile | null> {
++  if (!lock?.packages) return lock;
++  const linked: string[] = [];
++  for (const [path, { link, resolved }] of Object.entries(lock.packages)) {
++    if (!link || !resolved) continue;
++    const at = joinPath(cwd, path);
++    const text = await vfs.readlink(at).catch(() => null);
++    if (text === null || joinPath(at, '..', text) !== joinPath(cwd, resolved)) continue;
++    const parts = resolved.split('/');
++    const above = parts.map((_, index) => joinPath(cwd, ...parts.slice(0, index + 1)));
++    const links = await Promise.all(above.map((dir) => vfs.readlink(dir).catch(() => null)));
++    if (links.every((link) => link === null)) linked.push(resolved);
++  }
++  const packages = Object.fromEntries(
++    Object.entries(lock.packages).filter(
++      ([path]) =>
++        path.startsWith('node_modules/') ||
++        !path.includes('node_modules/') ||
++        linked.some((dir) => path === dir || path.startsWith(`${dir}/`)),
++    ),
++  );
++  return { ...lock, packages };
++}
++
++/** What is on disk below `cwd`, each directory read once. */
++export function treeReader(vfs: Vfs, cwd: string) {
++  const listed = new Map<string, Map<string, VfsDirent>>();
++  /** `dir` is a directory that is there. */
++  const list = async (dir: string) => {
++    let entries = listed.get(dir);
++    if (entries === undefined) {
++      entries = new Map(
++        (await vfs.readdir(joinPath(cwd, dir))).map((entry) => [entry.name, entry]),
++      );
++      listed.set(dir, entries);
++    }
++    return entries;
++  };
++  /** The first link in a `node_modules` on the way to `path`, else `path` itself; undefined when
++   * nothing is there. A link above is a directory as the user keeps it. */
++  const locate = async (path: string) => {
++    let at = '';
++    let entry: VfsDirent | undefined;
++    for (const name of path.split('/')) {
++      if (entry && !entry.isDirectory && !(entry.isSymbolicLink && (await isDirectory(at))))
++        return undefined;
++      entry = (await list(at)).get(name);
++      if (entry === undefined) return undefined;
++      at = joinPath(at, name);
++      if (entry.isSymbolicLink && /(^|\/)node_modules(\/|$)/.test(at)) break;
++    }
++    return { at, link: entry?.isSymbolicLink === true, directory: entry?.isDirectory === true };
++  };
++  const isDirectory = (path: string) =>
++    vfs.stat(joinPath(cwd, path)).then(
++      (stat) => stat.isDirectory,
++      () => false,
++    );
++  return { listed, list, locate };
++}
++
++/**
++ * A link in the `node_modules` of a directory of the user's is of theirs, or of another installer:
++ * nothing goes past it or in its place. Asked before anything is written.
++ */
++export async function assertNoLinkBelow(
++  vfs: Vfs,
++  cwd: string,
++  paths: readonly string[],
++  /** Paths of links npm made or makes, with the text where it is known. */
++  made: ReadonlyMap<string, string | undefined>,
++): Promise<void> {
++  const { locate } = treeReader(vfs, cwd);
++  for (const path of paths) {
++    if (path.startsWith('node_modules/')) continue;
++    const found = await locate(path);
++    if (!found?.link) continue;
++    if (found.at === path && made.has(path)) {
++      const text = made.get(path);
++      if (text === undefined || (await vfs.readlink(joinPath(cwd, path))) === text) continue;
++    }
++    const modules = path.slice(0, `${path}/`.indexOf('node_modules/') + 'node_modules'.length);
++    throw new NotImplementedError(
++      'npm-client.linked-directory',
++      `${found.at} is a link, and ${path} goes there; take ${modules} away and install again`,
++    );
++  }
++}
++
++/**
++ * What to write of a package below a linked directory. The same one that is there is the user's to
++ * edit, as npm leaves it: only what it lacks, for an install that was cut off.
++ */
++export async function lacking<T extends PlacedPackage>(
++  vfs: Vfs,
++  cwd: string,
++  { relativePath, package: pkg }: PreparedInstallPackage<T>,
++): Promise<Record<string, Uint8Array>> {
++  const manifest = pkg.files['package.json'];
++  const wanted = manifest && identity(new TextDecoder().decode(manifest));
++  const dir = joinPath(cwd, relativePath);
++  if (!(await holds(vfs, dir, wanted))) return pkg.files;
++  const isThere = await Promise.all(
++    Object.keys(pkg.files).map((file) => vfs.exists(joinPath(dir, file))),
++  );
++  return Object.fromEntries(Object.entries(pkg.files).filter((_, index) => !isThere[index]));
++}
++
++/** Whether `dir` is a copy of the package `files` make up, by name and version. */
++export async function holds(
++  vfs: Vfs,
++  dir: string,
++  wanted: PackageIdentity | undefined,
++): Promise<boolean> {
++  if (wanted === undefined) return false;
++  const there = await packageIn(vfs, dir);
++  return there?.name === wanted.name && there?.version === wanted.version;
++}
++
++export async function packageIn(vfs: Vfs, dir: string): Promise<PackageIdentity | undefined> {
++  const at = joinPath(dir, 'package.json');
++  return (await vfs.exists(at)) ? identity(await vfs.readFileText(at)) : undefined;
++}
++
++/** Every package directory the install writes: placed ones, those in their tarballs, substitutes.
++ * Undefined: its manifest names no package. */
++function incomingPackages(
++  installing: readonly PreparedInstallPackage<PlacedPackage>[],
++  shadowPlan: ShadowSubstitutionPlan,
++): {
++  readonly incoming: ReadonlyMap<string, PackageIdentity | undefined>;
++  /** Path → the package whose tarball has it. */
++  readonly bundled: ReadonlyMap<string, string>;
++} {
++  const incoming = new Map<string, PackageIdentity | undefined>();
++  const bundled = new Map<string, string>();
++  for (const { materialization } of shadowPlan.substitutions)
++    incoming.set(materialization.installPath, materialization);
++  for (const { relativePath, package: pkg } of installing) {
++    if (!incoming.has(relativePath))
++      incoming.set(
++        relativePath,
++        pkg.isInstalled ? { name: pkg.registryName ?? pkg.name, version: pkg.version } : undefined,
++      );
++    for (const [file, bytes] of Object.entries(pkg.files)) {
++      const nested = file === 'package.json' ? '' : BUNDLED_MANIFEST.exec(file)?.[1];
++      if (nested === undefined) continue;
++      const path = `${relativePath}/${nested}`.replace(/\/$/, '');
++      incoming.set(path, identity(new TextDecoder().decode(bytes)));
++      if (nested !== '') bundled.set(path, relativePath);
++    }
++  }
++  return { incoming, bundled };
++}
++
++export function identity(manifest: string): PackageIdentity | undefined {
++  try {
++    return JSON.parse(manifest) ?? undefined;
++  } catch {
++    return undefined;
++  }
++}
++
++/** The names of all packages in `node_modules`, nested ones too; not what is behind a link. */
++export async function installedNames(vfs: Vfs, cwd: string): Promise<ReadonlySet<string>> {
++  const names = new Set<string>();
++  const list = async (dir: string) =>
++    new Map((await vfs.readdir(joinPath(cwd, dir))).map((entry) => [entry.name, entry]));
++  const search = async (modules: string): Promise<void> => {
++    for (const path of await packagesIn(modules, list)) {
++      names.add(path.slice(modules.length + 1));
++      const slash = path.lastIndexOf('/');
++      const entry = (await list(path.slice(0, slash))).get(path.slice(slash + 1));
++      if (!entry?.isDirectory || entry.isSymbolicLink) continue;
++      if ((await list(path)).get('node_modules')?.isDirectory) await search(`${path}/node_modules`);
++    }
++  };
++  if (await vfs.exists(joinPath(cwd, 'node_modules'))) await search('node_modules');
++  return names;
++}
++
++async function packagesIn(
++  modules: string,
++  list: (dir: string) => Promise<ReadonlyMap<string, VfsDirent>>,
++): Promise<string[]> {
++  const found: string[] = [];
++  for (const { name, isDirectory, isSymbolicLink } of (await list(modules)).values()) {
++    if (name.startsWith('.')) continue;
++    const at = `${modules}/${name}`;
++    if (name.startsWith('@') && isDirectory && !isSymbolicLink) {
++      for (const scoped of (await list(at)).keys())
++        if (!scoped.startsWith('.')) found.push(`${at}/${scoped}`);
++    } else found.push(at);
++  }
++  return found;
++}
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/variants/hook.mjs b/docs/backlog/npm-client/reference/d18-attempt/variants/hook.mjs
+new file mode 100644
+index 0000000000..38db6d42c2
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/variants/hook.mjs
+@@ -0,0 +1,14 @@
++import { registerHooks, stripTypeScriptTypes } from 'node:module';
++import { readFileSync, existsSync } from 'node:fs';
++import { basename, dirname, join } from 'node:path';
++import { fileURLToPath } from 'node:url';
++const V = process.env.VARIANT;
++const dir = dirname(fileURLToPath(import.meta.url));
++if (V && V !== 'head') registerHooks({ load(url, ctx, next) {
++  const clean = url.split('?')[0];
++  if (/packages\/npm-client\/src\/(installed-tree-cleanup|installer)\.ts$/.test(clean)) {
++    const f = join(dir, V, basename(clean));
++    if (existsSync(f)) { console.error(`[hook] ${V} ${basename(clean)}`); return { format: 'module', shortCircuit: true, source: stripTypeScriptTypes(readFileSync(f, 'utf8'), { mode: 'transform' }) }; }
++  }
++  return next(url, ctx);
++} });
+diff --git a/docs/backlog/npm-client/reference/d18-attempt/variants/proto1/installed-tree-cleanup.ts b/docs/backlog/npm-client/reference/d18-attempt/variants/proto1/installed-tree-cleanup.ts
+new file mode 100644
+index 0000000000..c41c94d9da
+--- /dev/null
++++ b/docs/backlog/npm-client/reference/d18-attempt/variants/proto1/installed-tree-cleanup.ts
+@@ -0,0 +1,315 @@
++import { NotImplementedError } from '@riftydev/io/internal/primitives';
++import type { Vfs, VfsDirent } from '@riftydev/vfs';
++import { joinPath, normalizePath } from '@riftydev/vfs/internal';
++import type { PlacedPackage } from './install-packages.ts';
++import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
++import type { Lockfile, LockfileEntry, PreparedInstallPackage } from './linker.ts';
++import { isInTarball } from './lockfile-lookup.ts';
++import type { TreeRemover } from './tree-remover.ts';
++
++export const BUNDLED_MANIFEST = /^((?:node_modules\/(?:@[^/]+\/)?[^/.@][^/]*\/)+)package\.json$/;
++
++export interface PackageIdentity {
++  readonly name?: unknown;
++  readonly version?: unknown;
++}
++
++/**
++ * Clears what the new tree replaces, before it is linked: a package the old lock names and the new
++ * one does not, a directory holding another package or version than the one going there, and inside
++ * an installed package every copy the new tree lacks (Node would find it first). Disk decides, so a
++ * deleted or foreign lock and an interrupted install leave nothing behind. npm also removes top-level
++ * entries no lock names; those may be the user's, so they stay. A link goes, its target never.
++ */
++export async function removeReplacedPackages(
++  vfs: Vfs,
++  cwd: string,
++  before: Readonly<Record<string, Partial<LockfileEntry>>>,
++  next: Lockfile,
++  installing: readonly PreparedInstallPackage<PlacedPackage>[],
++  /** Path → the link's text. */
++  links: ReadonlyMap<string, string>,
++  shadowPlan: ShadowSubstitutionPlan,
++  /** Placed anew though name and version are there. */
++  anew: ReadonlySet<string>,
++  /** Not written again: as in npm, what came in their tarballs stays as it is, whatever it says. */
++  finished: ReadonlySet<string>,
++  /** The commands of unchanged packages: they outlive a new version of the package around them. */
++  commands: readonly string[],
++  checkpoint: () => void | Promise<void>,
++  { targets, isPlace }: TreeRemover,
++  discard: (path: string) => Promise<void>,
++): Promise<void> {
++  const after = next.packages;
++  const { incoming, bundled } = incomingPackages(installing, shadowPlan);
++  const tree = new Set([...Object.keys(after), ...incoming.keys()]);
++  /** What a new version of the package around it leaves in place: not what comes in its tarball. */
++  const kept = new Set([...tree].filter((path) => !bundled.has(path) && !isInTarball(next, path)));
++  for (const path of [...commands, ...targets]) kept.add(path);
++  /** Every directory with one of them somewhere below it. */
++  const above = new Set<string>();
++  for (const path of kept)
++    for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1))
++      above.add(path.slice(0, end));
++
++  const { listed, list, locate } = treeReader(vfs, cwd);
++  const remove = async (path: string) => {
++    await checkpoint();
++    await discard(path);
++    const slash = path.lastIndexOf('/');
++    listed.get(path.slice(0, Math.max(slash, 0)))?.delete(path.slice(slash + 1));
++  };
++  /** Empties `dir` but for the packages placed in it on their own. */
++  const clear = async (dir: string): Promise<void> => {
++    for (const { name, isDirectory } of [...(await list(dir)).values()]) {
++      const at = `${dir}/${name}`;
++      if (kept.has(at)) continue;
++      if (isDirectory && above.has(at)) await clear(at);
++      else await remove(at);
++    }
++  };
++
++  /** It, but not what a link leads to. */
++  const take = (path: string) => (above.has(path) ? clear(path) : remove(path));
++
++  if (!(await vfs.exists(cwd))) return;
++
++  // Sorted: a package comes before what is nested in it.
++  for (const path of [...new Set([...Object.keys(before), ...tree])].sort()) {
++    // An entry outside `node_modules` is a directory of the user's own.
++    if (!isPlace(path) || normalizePath(path) !== path) continue;
++    if (targets.has(path) && !tree.has(path)) continue;
++    await checkpoint();
++    const found = await locate(path);
++    if (found === undefined) continue;
++    const text = links.get(path);
++    if (text !== undefined) {
++      const isThere =
++        found.link && found.at === path && (await vfs.readlink(joinPath(cwd, path))) === text;
++      if (!isThere) await remove(found.at);
++      continue;
++    }
++    const goes = incoming.has(path);
++    if (found.link) {
++      // Below a directory of the user's only a link npm made is not theirs.
++      if (!path.startsWith('node_modules/') && !before[path]?.link) continue;
++      if (goes || (found.at === path && !tree.has(path))) await remove(found.at);
++    } else if (!tree.has(path) || (goes && !found.directory)) {
++      await take(path);
++    } else if (goes) {
++      const owner = bundled.get(path);
++      if (owner !== undefined && finished.has(owner)) continue;
++      if (anew.has(path) || !(await holds(vfs, joinPath(cwd, path), incoming.get(path))))
++        await clear(path);
++      const modules = `${path}/node_modules`;
++      if (!(await list(path)).get('node_modules')?.isDirectory) continue;
++      const isListed = (nested: string) => path.startsWith('node_modules/') || nested in before;
++      for (const nested of await packagesIn(modules, list))
++        if (!tree.has(nested) && !targets.has(nested) && isListed(nested)) await take(nested);
++    }
++  }
++}
++
++/**
++ * A lock without the packages below a directory that are the directory's own: no link leads there any
++ * more (the lock may be older than the disk), or the user has it elsewhere, behind a link.
++ */
++export async function withoutUnlinked(
++  vfs: Vfs,
++  cwd: string,
++  lock: Lockfile | null,
++): Promise<Lockfile | null> {
++  if (!lock?.packages) return lock;
++  const linked: string[] = [];
++  for (const [path, { link, resolved }] of Object.entries(lock.packages)) {
++    if (!link || !resolved) continue;
++    const at = joinPath(cwd, path);
++    const text = await vfs.readlink(at).catch(() => null);
++    if (text === null || joinPath(at, '..', text) !== joinPath(cwd, resolved)) continue;
++    const parts = resolved.split('/');
++    const above = parts.map((_, index) => joinPath(cwd, ...parts.slice(0, index + 1)));
++    const links = await Promise.all(above.map((dir) => vfs.readlink(dir).catch(() => null)));
++    if (links.every((link) => link === null)) linked.push(resolved);
++  }
++  const packages = Object.fromEntries(
++    Object.entries(lock.packages).filter(
++      ([path]) =>
++        path.startsWith('node_modules/') ||
++        !path.includes('node_modules/') ||
++        linked.some((dir) => path === dir || path.startsWith(`${dir}/`)),
++    ),
++  );
++  return { ...lock, packages };
++}
++
++/** What is on disk below `cwd`, each directory read once. */
++export function treeReader(vfs: Vfs, cwd: string) {
++  const listed = new Map<string, Map<string, VfsDirent>>();
++  /** `dir` is a directory that is there. */
++  const list = async (dir: string) => {
++    let entries = listed.get(dir);
++    if (entries === undefined) {
++      entries = new Map(
++        (await vfs.readdir(joinPath(cwd, dir))).map((entry) => [entry.name, entry]),
++      );
++      listed.set(dir, entries);
++    }
++    return entries;
++  };
++  /** The first link in a `node_modules` on the way to `path`, else `path` itself; undefined when
++   * nothing is there. A link above is a directory as the user keeps it. */
++  const locate = async (path: string) => {
++    let at = '';
++    let entry: VfsDirent | undefined;
++    for (const name of path.split('/')) {
++      if (entry && !entry.isDirectory && !(entry.isSymbolicLink && (await isDirectory(at))))
++        return undefined;
++      entry = (await list(at)).get(name);
++      if (entry === undefined) return undefined;
++      at = joinPath(at, name);
++      if (entry.isSymbolicLink && /(^|\/)node_modules(\/|$)/.test(at)) break;
++    }
++    return { at, link: entry?.isSymbolicLink === true, directory: entry?.isDirectory === true };
++  };
++  const isDirectory = (path: string) =>
++    vfs.stat(joinPath(cwd, path)).then(
++      (stat) => stat.isDirectory,
++      () => false,
++    );
++  return { listed, list, locate };
++}
++
++/**
++ * A link in the `node_modules` of a directory of the user's is of theirs, or of another installer:
++ * nothing goes past it or in its place. Asked before anything is written.
++ */
++export async function assertNoLinkBelow(
++  vfs: Vfs,
++  cwd: string,
++  paths: readonly string[],
++  /** Paths of links npm made or makes, with the text where it is known. */
++  made: ReadonlyMap<string, string | undefined>,
++): Promise<void> {
++  const { locate } = treeReader(vfs, cwd);
++  for (const path of paths) {
++    if (path.startsWith('node_modules/')) continue;
++    const found = await locate(path);
++    if (!found?.link) continue;
++    if (found.at === path && made.has(path)) {
++      const text = made.get(path);
++      if (text === undefined || (await vfs.readlink(joinPath(cwd, path))) === text) continue;
++    }
++    const modules = path.slice(0, `${path}/`.indexOf('node_modules/') + 'node_modules'.length);
++    throw new NotImplementedError(
++      'npm-client.linked-directory',
++      `${found.at} is a link, and ${path} goes there; take ${modules} away and install again`,
++    );
++  }
++}
++
++/**
++ * What to write of a package below a linked directory. The same one that is there is the user's to
++ * edit, as npm leaves it: only what it lacks, for an install that was cut off.
++ */
++export async function lacking<T extends PlacedPackage>(
++  vfs: Vfs,
++  cwd: string,
++  { relativePath, package: pkg }: PreparedInstallPackage<T>,
++): Promise<Record<string, Uint8Array>> {
++  const manifest = pkg.files['package.json'];
++  const wanted = manifest && identity(new TextDecoder().decode(manifest));
++  const dir = joinPath(cwd, relativePath);
++  if (!(await holds(vfs, dir, wanted))) return pkg.files;
++  const isThere = await Promise.all(
++    Object.keys(pkg.files).map((file) => vfs.exists(joinPath(dir, file))),
++  );
++  return Object.fromEntries(Object.entries(pkg.files).filter((_, index) => !isThere[index]));
++}
++
++/** Whether `dir` is a copy of the package `files` make up, by name and version. */
++export async function holds(
++  vfs: Vfs,
++  dir: string,
++  wanted: PackageIdentity | undefined,
++): Promise<boolean> {
++  if (wanted === undefined) return false;
++  const there = await packageIn(vfs, dir);
++  return there?.name === wanted.name && there?.version === wanted.version;
++}
++
++export async function packageIn(vfs: Vfs, dir: string): Promise<PackageIdentity | undefined> {
++  const at = joinPath(dir, 'package.json');
++  return (await vfs.exists(at)) ? identity(await vfs.readFileText(at)) : undefined;
++}
++
++/** Every package directory the install writes: placed ones, those in their tarballs, substitutes.
++ * Undefined: its manifest names no package. */
++function incomingPackages(
++  installing: readonly PreparedInstallPackage<PlacedPackage>[],
++  shadowPlan: ShadowSubstitutionPlan,
++): {
++  readonly incoming: ReadonlyMap<string, PackageIdentity | undefined>;
++  readonly bundled: ReadonlyMap<string, string>;
++} {
++  const incoming = new Map<string, PackageIdentity | undefined>();
++  const bundled = new Map<string, string>();
++  for (const { materialization } of shadowPlan.substitutions)
++    incoming.set(materialization.installPath, materialization);
++  for (const { relativePath, package: pkg } of installing) {
++    if (!incoming.has(relativePath))
++      incoming.set(
++        relativePath,
++        pkg.isInstalled ? { name: pkg.registryName ?? pkg.name, version: pkg.version } : undefined,
++      );
++    for (const [file, bytes] of Object.entries(pkg.files)) {
++      const nested = file === 'package.json' ? '' : BUNDLED_MANIFEST.exec(file)?.[1];
++      if (nested === undefined) continue;
++      const path = `${relativePath}/${nested}`.replace(/\/$/, '');
++      incoming.set(path, identity(new TextDecoder().decode(bytes)));
++      if (nested !== '') bundled.set(path, relativePath);
++    }
++  }
++  return { incoming, bundled };
++}
++
++export function identity(manifest: string): PackageIdentity | undefined {
++  try {
++    return JSON.parse(manifest) ?? undefined;
++  } catch {
++    return undefined;
++  }
++}
++
++/** The names of all packages in `node_modules`, nested ones too; not what is behind a link. */
++export async function installedNames(vfs: Vfs, cwd: string): Promise<ReadonlySet<string>> {
++  const names = new Set<string>();
++  const list = async (dir: string) =>
++    new Map((await vfs.readdir(joinPath(cwd, dir))).map((entry) => [entry.name, entry]));
++  const search = async (modules: string): Promise<void> => {
++    for (const path of await packagesIn(modules, list)) {
++      names.add(path.slice(modules.length + 1));
++      const slash = path.lastIndexOf('/');
++      const entry = (await list(path.slice(0, slash))).get(path.slice(slash + 1));
++      if (!entry?.isDirectory || entry.isSymbolicLink) continue;
++      if ((await list(path)).get('node_modules')?.isDirectory) await search(`${path}/node_modules`);
++    }
++  };
++  if (await vfs.exists(joinPath(cwd, 'node_modules'))) await search('node_modules');
++  return names;
++}
++
++async function packagesIn(
++  modules: string,
++  list: (dir: string) => Promise<ReadonlyMap<string, VfsDirent>>,
++): Promise<string[]> {
++  const found: string[] = [];
++  for (const { name, isDirectory, isSymbolicLink } of (await list(modules)).values()) {
++    if (name.startsWith('.')) continue;
++    const at = `${modules}/${name}`;
++    if (name.startsWith('@') && isDirectory && !isSymbolicLink) {
++      for (const scoped of (await list(at)).keys())
++        if (!scoped.startsWith('.')) found.push(`${at}/${scoped}`);
++    } else found.push(at);
++  }
++  return found;
++}
