@@ -4,7 +4,7 @@ status: draft
 title: What an optional `file:` directory needs through another directory is left out without a word
 created: 2027-01-01
 why: npm installs the package and runs its script; rifty installs without it, exit 0, and no warning names it, so the first sign is `Cannot find module`
-sources: [docs/backlog/npm-client/reference/optional-directory-chain/probe.mts, docs/backlog/npm-client/reference/optional-directory-chain/main.txt, docs/public/compat/package-tooling.md]
+sources: [docs/backlog/npm-client/reference/optional-directory-chain/probe.mts, docs/backlog/npm-client/reference/optional-directory-chain/main.txt, docs/backlog/npm-client/reference/optional-directory-chain/a91bbb15e7.txt, docs/public/compat/package-tooling.md]
 code: [packages/npm-client/src/install-packages.ts]
 ---
 
