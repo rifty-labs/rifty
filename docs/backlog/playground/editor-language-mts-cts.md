@@ -22,7 +22,8 @@ shell terminal writes `export default 1;` to four files, each opened from the fi
 | `probe.mjs` | JavaScript |
 
 `languageForPath` (`editor-host-core.ts`) falls to `plaintext` for any extension it does not list; the model is
-created with that language. Not exported, no unit covers it. Probe: `reference/editor-language-mts-cts/probe.spec.ts`
+created with that language. Not exported; units cover it only through `.ts` (`editor-host-core.test.ts`), none
+for `mts`/`cts`. Probe: `reference/editor-language-mts-cts/probe.spec.ts`
 (copy into `tests/e2e/`).
 
 Repair size (estimate, not tried): `case 'mts'` and `case 'cts'` beside `ts`, plus a test.

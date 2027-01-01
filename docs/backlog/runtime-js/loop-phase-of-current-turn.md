@@ -181,7 +181,7 @@ function queues both so that the order matters (a scan of direct calls in one fu
 (first seen on `665023b699` in review of #2274). A timer's callback queues `setTimeout(timer, 5)`,
 `setImmediate(imm1)`, `setImmediate(imm2)`, 20 ms busy: Node and parity runner `imm1,imm2,timer`;
 Workbench and SDK **`imm1,timer,imm2`**. Per context, with three immediates (`I1..I3`, timer `T`,
-delay `d`), Workbench and SDK alike. Bold: an order Node never gave.
+delay `d`), Workbench and SDK alike. Bold: not Node's order for that row.
 
 | queued in | `d` | Node | Workbench / SDK | parity runner |
 |---|---|---|---|---|
@@ -192,12 +192,12 @@ delay `d`), Workbench and SDK alike. Bold: an order Node never gave.
 | a timer, an fs callback | 0 | `I1,I2,I3,T` | **`T,I1,I2,I3`** | = Node |
 | an immediate | 0 | `T,I1,I2,I3` | = Node | = Node |
 
-New here: the timer splits the immediates of one turn. With one immediate the first row reads
-`I,T`, Node's order (equal in the table above). Node runs all immediates of the turn in one check
+New here: the timer splits the immediates of one turn. With one immediate, from a timer callback,
+the order is Node's `I,T` (table above, `d` = 1; not run at `d` = 5). Node runs all immediates of the turn in one check
 phase; rifty's are one `MessageChannel` message each (ADR-0085), so the host may take a due timer
 after the first. Why from a timer and the main module, not from an immediate or an fs callback: not
 analysed. The "due timers first" prototype changes immediates queued by the main module or an
-immediate: the first row would stay. No program that notices is known; none was searched for.
+immediate: the first row would stay (by its shape; not run). No program that notices is known; none was searched for.
 Programs and counts: `reference/loop-phase-immediates-split-by-timer/`.
 
 ### No closing phase: `'close'` beside an immediate

@@ -47,15 +47,15 @@ there too, on `main` as well.
 
 Same class as #2065. Playwright's Chromium, no-COI SDK, main `c0e637055e`, 2027-01-01: `/no-coi-frontend-build-sw.js`
 (no preview routing) active and controlling, a hard reload (CDP `Page.reload`, `ignoreCache`), then a `/sw.js` held
-past the 30 s. The page has no controller, so `taken` calls `awaitServiceWorkerReplacement`, whose `SW_CLAIM` goes to
+past the 30 s; 6 runs at once in one browser, load 17–19. The page has no controller, so `taken` calls `awaitServiceWorkerReplacement`, whose `SW_CLAIM` goes to
 `registration.active`: the outgoing worker. In 3 of 8 such runs the replacement's 5 s bound ran out and `/sw.js` did
-not control the page in the 90–120 s watched (where the states were read, 1 run: the outgoing worker controlled it,
+not control the page in the 90 s (first run) or 120 s (second) watched (where the states were read, 1 run: the outgoing worker controlled it,
 `/sw.js` waited `installed`); the sandbox said
 `working` and `startBin` started (whether its preview loads beside a controller without preview routing: not
 checked). The other 5, and 2 of 2 after an ordinary reload: `/sw.js` controls at once. The
 other way round (a late `/no-coi-frontend-build-sw.js` beside `/sw.js`): held 2 of 2, refused as above. Playwright
-attaches DevTools to service workers, which keeps a restarted outgoing one alive; a page without DevTools waits for
-its 30 s idle (Chromium's mechanism: #2065), not measured here. Probe and rows: `reference/late-answer-after-hard-reload/`.
+attaches DevTools to service workers, which may keep the outgoing one alive (not checked); a page without DevTools
+would wait for its 30 s idle (Chromium's mechanism: #2065), not measured here. Probe and rows: `reference/late-answer-after-hard-reload/`.
 
 ## Next
 

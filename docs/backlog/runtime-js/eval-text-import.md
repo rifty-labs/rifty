@@ -30,11 +30,12 @@ An `eval` inside another's text: routing it means rewriting every text that says
 not. Tried in #2260 and taken out: 2.9 µs a call, error columns, `with (proxy)`, `RegExp.$1`.
 
 Quadratic pre-check (`mayCall`, `source-trivia.ts`) on a contrived composed text: n × `import/*` in one
-comment, then another comment or a run of spaces. Each `import` re-reads what follows that comment (a
-second comment evicts the first's cached end), so the "read once" of `End`'s doc comment does not hold
-there. 2027-01-01, main `c0e637055e`, parity runner (Node host), a module's `eval(t)`, value as Node's:
+comment, then another comment or a run of spaces. Each `import` re-reads the rest of that comment when a
+second comment after it evicts the cached end, or the run of spaces after it (spaces are never cached), so
+the "read once" of `End`'s doc comment does not hold there. 2027-01-01, main `c0e637055e`, parity runner (Node
+host), a module's `eval(t)`, value as Node's:
 `'/* ' + 'import/*'.repeat(20000) + '*/ /*b*/ 1'` (156 KB) 0.8 s, Node 0 ms; with `' '.repeat(160000)` in place of
-`/*b*/` (313 KB) 4 s; n = 10 000 a quarter of that; the comment alone 1 ms.
+`/*b*/` (313 KB) 4 s; n = 10 000 (spaces n × 8) a quarter of that (`mayCall` alone); the comment alone 1 ms.
 
 ## The function such a text makes shows rifty's name
 
