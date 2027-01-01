@@ -1,4 +1,6 @@
 import { type ProcessIO, globalProcessManager } from '@riftydev/kernel';
+// A Workbench's realm has it: its own process has pid 1, as the jobs' parent here (ADR-0749).
+import '@riftydev/runtime-js/builtins/process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   onNpmSignal,

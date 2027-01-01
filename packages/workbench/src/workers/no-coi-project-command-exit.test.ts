@@ -40,7 +40,11 @@ function fixture(files: Record<string, string>) {
   fs.mkdirSync('/project', { recursive: true });
   fs.loadFixture(files);
   setSyncMirror(fs);
-  Object.defineProperty(globalThis, 'process', { configurable: true, value: riftyProcess });
+  Object.defineProperty(globalThis, 'process', {
+    configurable: true,
+    writable: true, // As the realm's own: a same-realm child's turn puts its process there.
+    value: riftyProcess,
+  });
   /** `stop`: aborted at the first output. */
   const run = async (command: string, stop?: AbortController) => {
     let stdout = '';
@@ -82,6 +86,25 @@ describe('no-COI command process terminal (ADR-0445)', () => {
     expect(fs.existsSync('/project/late.txt')).toBe(false);
     expect(await run('node ok.cjs')).toMatchObject({ exitCode: 0, stdout: 'next\n' });
   });
+
+  // ADR-0749: a killed child its parent has not heard of holds the loop, and is in no snapshot.
+  it.each(["require('node:timers').setImmediate(end)", "require('node:fs').stat('.', end)"])(
+    'a program that kills its child, then exits by `%s`, leaves nothing: the next one runs',
+    async (later) => {
+      const { run } = fixture({
+        '/project/kid.cjs':
+          "process.stdout.write('up'); require('node:timers').setInterval(() => {}, 1000);",
+        '/project/kill.cjs': `const kid = require('node:child_process').spawn('node', ['kid.cjs']);
+          const end = () => process.exit(0);
+          kid.on('exit', () => console.log('heard'));
+          kid.stdout.once('data', () => { kid.kill(); ${later}; });`,
+        '/project/ok.cjs': "console.log('next');",
+      });
+      const result = await run('node kill.cjs; node ok.cjs');
+      expect(result).toMatchObject({ status: 'exited', exitCode: 0, stdout: 'next\n', stderr: '' });
+      expect([result.retire, activeRefs()]).toEqual([undefined, 0]);
+    },
+  );
 
   it.each(['process.exit(0)', 'socket.unref()'])(
     'closes the UDP socket a program leaves at %s: the next one starts, its port is free',
@@ -366,7 +389,11 @@ process.on('exit', () => console.log('L|exit'));
 process.on('exit', async () => { await null; console.log('L|job'); });`,
     });
     setSyncMirror(fs);
-    Object.defineProperty(globalThis, 'process', { configurable: true, value: riftyProcess });
+    Object.defineProperty(globalThis, 'process', {
+      configurable: true,
+      writable: true, // As the realm's own: a same-realm child's turn puts its process there.
+      value: riftyProcess,
+    });
     const controller = new AbortController();
     const before = riftyProcess.rawListeners('SIGINT');
     let stdout = '';

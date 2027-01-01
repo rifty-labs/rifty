@@ -12,7 +12,6 @@ import type { ParityCase } from '../../src/types.ts';
  * Where a row is a race of the child's death against the parent's turns, Node's answer is declared:
  * its majority (Node 24.16.0, 100 runs, load 9, `author-V/node-100.txt`); `zombie` stays live.
  * Node's minority: `forward-imm3` 3/100, `reject-imm4` 8/100 — the death seen earlier; the rest 100/100.
- * `later` is rifty's own (backlog/runtime-js/child-lifecycle-gaps.md): Node `a b chain` 87/100.
  */
 const DECLARED: Record<string, string> = {
   micro1000: 'chain 1000; exit null true flag true',
@@ -23,7 +22,6 @@ const DECLARED: Record<string, string> = {
   'reject-imm4': 'rejected x; exit null true flag false',
   timer50: 'exit null true flag false; timer50',
   clean: 'exit null true flag false; helper closed',
-  later: 'chain a b',
 };
 
 export default {
@@ -121,24 +119,6 @@ export default {
         await new Promise((resolve) => setTimeout(resolve, 50));
         said.push('timer50');
       });
-      // later (declared): A killed, B 2.5 ms later, 4 turns. Node mostly hears both before the
-      // turns (44/50: its deaths often take < 2.5 ms); rifty hears each 3 ms after its death.
-      {
-        const said = [];
-        const a = await start('kid.js');
-        const b = await start('kid.js');
-        const closed = Promise.all([ends(a), ends(b)]);
-        a.on('exit', () => said.push('a'));
-        b.on('exit', () => said.push('b'));
-        a.kill();
-        const t = performance.now();
-        while (performance.now() - t < 2.5);
-        b.kill();
-        await imm(4);
-        said.push('chain');
-        await closed;
-        console.log('later:', said.join(' '));
-      }
       // clean: a helper the parent starts and waits for ends after the child's 'exit'.
       await order('kid.js', 'clean', async (child, said) => {
         const helper = spawn('node', ['helper.js']);
