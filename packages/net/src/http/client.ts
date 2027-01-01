@@ -179,7 +179,9 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
   }
   // Sending the headers counts as activity on an idle-timed connection.
   out.socket.activity();
+  // Without a body it goes out at once: nothing waits.
   const waits =
+    out.body &&
     headers.expect &&
     (await strict()).awaitContinue(
       () => !out.begun() && req.listenerCount('continue') + req.listenerCount('information') > 0,
