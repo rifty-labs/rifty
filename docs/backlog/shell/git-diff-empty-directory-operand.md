@@ -22,7 +22,9 @@ As git: with `--` (`src/f.js`, 0); `status --porcelain src`; after `git rm src/f
 both refuse alike; an untracked `src/note.txt` keeping `src/`: both list `src/f.js`.
 
 The same refusal, where git exits 0: `never`, an empty directory without a tracked file ever; an ignored `src/a.log`;
-`src` with that file alone left in it.
+`src` with that file alone left in it. Directories by what they hold, files and links, 43 operands, `rows-diff.mts`,
+output `rows-diff.txt`, same folder: refused where git exits 0 in the 10 with no tracked or new file on the disk in them,
+as git in the other 33.
 
 `reference/git-audit-2026-12-29-b/a24.mts`, output `a24.txt` (git 2.53.0, Node v24.16.0, main `4622f9a03d`). Where:
 `validateImplicitPathspecs`, `packages/shell/src/commands/git.ts`: whether the path is there is read from the status

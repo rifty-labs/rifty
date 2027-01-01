@@ -71,5 +71,9 @@ written (control): rifty too. `getCommitsThatAddFiles` of `@changesets/git` 4.0.
 the commit has no parent and the repository is shallow, with no bound: read in its `dist/index.mjs` (the version
 `tests/registry-locks/nocoi-changesets` locks). `changeset version` (CLI 3.2.0 on host Node, its `git` rifty's) was still
 fetching when cut after 10 s; exit 0 with the id as written, and with host git: `changesets.mts`, `changesets.txt`
-beside `reference/git-audit-2026-12-29-b/a26.mts`, output `a26.txt`. Where: `packages/git/src/shallow.ts` (ids read in any case), isomorphic-git's `_fetch` (the server's
-`unshallow` id is taken out of those of the file as written).
+beside `reference/git-audit-2026-12-29-b/a26.mts`, output `a26.txt`. Where: `packages/git/src/shallow.ts` (ids read in any case),
+isomorphic-git's `_fetch` (the server's `unshallow` id is taken out of those of the file as written).
+
+14 forms of `.git/shallow`, `rows-deepen.mts`, output `rows-deepen.txt`, same folder. One capital: as all. CRLF, a space or
+a tab after the id: git deepens, rifty 128, `Could not find <id>…`. An empty file: git 1, `Could not read <id>`, rifty 0.
+No newline at the end, a line twice, an id that is not here, an empty line or a space before the id (128): as git.

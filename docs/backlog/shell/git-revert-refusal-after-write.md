@@ -27,6 +27,10 @@ Other conflicts, of the host's `git merge`, same script. Renamed here and delete
 nothing), and add/add with our `n` on the disk (git `AA`, rifty nothing): `revert HEAD` writes and stages `f` too.
 Deleted here and changed there (git `DU`, rifty `AM`): `git.revert.dirty-worktree`, `f` unchanged.
 
+DD, AU, UA, UD, DU, AA, UU × the file on the disk, 32 rows, `rows-conflict.mts`, output `rows-conflict.txt`, same folder:
+`status` shows the lowest stage as if it were the index entry; `f` is written before the refusal in the 10 rows where
+that stage is what HEAD has (AU, AA, UD with one text in both stages), in none of the other 22. git writes in none.
+
 Control, same script: `stash pop --index` over a stashed edit of `n` that the branch has moved on leaves `MM n`
 (`Index was not unstashed.`); `revert HEAD` then refuses `git.revert.dirty-worktree`, `f` unchanged.
 

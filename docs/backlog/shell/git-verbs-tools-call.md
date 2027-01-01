@@ -19,6 +19,9 @@ An option git itself does not have is answered with git's words and 129 in `stat
 `commit`, `tag`, `mv`, `clone`, `push` and before the verb (`_git-options.ts`); the other verbs
 refuse it by name with 128.
 
+`git rm -q g`: git 2.53.0 exits 0, silent; rifty 128, `Not implemented: git.rm.q` (`reference/git-audit-2026-12-29-b/other-forms.mts`).
+`git checkout -q`, before a branch, `-b x` or `-- f`: git 2.53.0 exits 0, silent; rifty 128, `Not implemented: git.checkout.q` (same run).
+
 Missing verbs (A15, git 2.53): `symbolic-ref` reads, `rev-list` takes `A`, `^A`, `A..B`, `-n`, `--grep`,
 `--count`; their other forms are refused by name. Every other verb of `git --list-cmds=main` rifty lacks answers
 `git: '<verb>' is not implemented in rifty`, 128. A hook that reads one, or a refused form

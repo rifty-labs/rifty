@@ -30,6 +30,7 @@ Implement only when the state model is real and parity-tested:
   rifty 0. With an edit over the staged `a` too; there git keeps `a` as in HEAD and the stash, rifty's `pop --index`
   drops it. `b` edited and not staged, nothing since, or no `--index`: as git. Audit 2026-12-29 A20, S4, silent.
   `reference/git-audit-2026-12-29-b/a20.mts`, output `a20.txt`. Where: `stagedEdits`, `packages/git/src/stash-index.ts`.
+- `git show stash@{0}:f`: git 2.53.0 prints the file; rifty 128, `git.revspec.reflog`; `stash:f` prints it in both (`reference/git-audit-2026-12-29-b/other-forms.mts`).
 - `stash create` with nothing to save after a file was touched (the same bytes written again, or a `chmod` with
   `core.fileMode=false`): git exits 1 the first time, 0 the next, rifty 0. Both print nothing.
 - Stash conflict detection misses renames inferred from similar content. On
