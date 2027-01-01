@@ -694,7 +694,10 @@ export function createFileHandles(bindings: FileHandleBindings): FileHandles {
         if (!checkBefore) stop();
       }
     };
-    if (isView(data)) return writeAll(data, true);
+    if (isView(data)) {
+      await writeAll(data, true); // not returned: Node's loop is in this function (its settling microtask)
+      return;
+    }
     for await (const item of data as AsyncIterable<unknown>) {
       stop();
       await writeAll(
