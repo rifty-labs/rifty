@@ -10,7 +10,7 @@ code: [packages/shell/src/command-resolver.ts, packages/shell/src/sh-file.ts]
 
 ## Context
 
-bash 5.3.9 beside rifty: rows `declared: …` and `a name with a slash` of
+bash 5.3.9 beside rifty: rows `declared: …` of
 `packages/shell/tests/bash-path-interpreter.test.ts`, `PATH=first:second:…` but for `~`. The hash and
 `~` are measured with a broken and a good first file, the rest with the one file named.
 
@@ -29,9 +29,6 @@ bash 5.3.9 beside rifty: rows `declared: …` and `a name with a slash` of
   interpreter; rifty says `bad interpreter: No such file or directory`, 126. Others are not measured.
 - **`which` of `echo`, `printf`, `pwd`, `true`, `false`, `cd`, `kill`** with a broken file of that name in
   `first`: Linux's `which` prints `first/echo`, rifty's the name `echo`; `env which echo` the same.
-- **`bash -c './first/pick a'`, `#!/usr/bin/no-such-interp`**: bash says `bash: ./first/pick: … bad
-  interpreter: …`, 126; rifty the same without `bash: `, 127. `#!/bin/bash` with CRLF: as bash. In a
-  bash file it is not measured.
 
 ## Challenge
 
