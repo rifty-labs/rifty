@@ -24,7 +24,8 @@ Packages with install scripts (`preinstall`, `install`, `postinstall`) need
 `InstallOptions.scripts`: an `InstallScriptHost` that runs one shell line with a
 cwd and environment and renames a directory. `install()` calls it in npm's order
 and undoes the install when a required package's script fails
-(`InstallScriptError`). Without a host, and without `ignoreScripts`, such a
+(`InstallScriptError`). Its `denies(pkg)` refuses a package's scripts (npm's
+`allowScripts`); `pkg.resolved` is the lock's archive URL npm names a package by. Without a host, and without `ignoreScripts`, such a
 package throws a named `NotImplementedError` (ADR-0649).
 
 `InstallOptions.registry` is optional. All install forms retain local lockfile,
