@@ -405,3 +405,20 @@ await new Promise((listening) => server.listen(0, listening)); globalThis.pagePo
   },
   10_000,
 );
+
+// Called where no frame of the page is: a pool's or a driver's callback. No program has read `AsyncLocalStorage`.
+it.each([false, true])(
+  "what the page's AsyncResource runs during a command is the page's (stopped: %s)",
+  async (stop) => {
+    await evaluate(`globalThis.pageRan = undefined;
+globalThis.pageBound = require('node:async_hooks').AsyncResource.bind(() => setTimeout(() => { globalThis.pageRan = true; }, 600)); void 0`);
+    const page = globalThis as unknown as { pageRan?: true; pageBound(): void };
+    const beside = command(stop);
+    await beside.started;
+    page.pageBound();
+    expect(await beside.finish()).toMatchObject({ retire: false, early: true });
+    expect(page.pageRan).toBeUndefined();
+    await expect.poll(() => page.pageRan, { timeout: 2000 }).toBe(true);
+  },
+  10_000,
+);

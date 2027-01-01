@@ -18,7 +18,7 @@ import {
   ownTarget,
   rootStreamTick,
 } from '@riftydev/io';
-import { clearInterval, runTurn, setInterval } from '@riftydev/io/internal';
+import { bareFrame, clearInterval, runInFrame, runTurn, setInterval } from '@riftydev/io/internal';
 import { AbortController, Response } from '@riftydev/io/internal/web-classes';
 import { REALM, holdChannel, holdRealm, onRealmDeath } from '../cross-realm/realm-life.ts';
 import {
@@ -459,9 +459,14 @@ function serveUpgrades(server: HttpServer, port: number): () => void {
   const ready = holdRealm().then(() => {
     named = true;
   });
+  // A host event has no frame: none of a program's store, but the owner of the `listen()` (ADR-0748).
+  const frame = bareFrame();
+  const hear = (data: WebSocketBridgeFrame): void => {
+    runInFrame(frame, receiveFrame, undefined, [data]);
+  };
   ownTarget(channel).addEventListener('message', ({ data }: MessageEvent): void => {
-    if (named) receiveFrame(data);
-    else void ready.then(() => deferTick(() => receiveFrame(data)));
+    if (named) hear(data);
+    else void ready.then(() => runInFrame(frame, deferTick, undefined, [() => receiveFrame(data)]));
   });
 
   const receiveFrame = (frame: WebSocketBridgeFrame): void => {

@@ -492,22 +492,25 @@ const armedHere = (): Scope => {
   pageTimers ??= createTimerScope(undefined, true);
   return pageTimers;
 };
-export function setTimeout(callback: Callback, after?: number, ...args: unknown[]) {
-  return new Timeout(callback, after, args.length ? args : undefined, false, true, armedHere());
-}
-export function setInterval(callback: Callback, repeat?: number, ...args: unknown[]) {
-  return new Timeout(callback, repeat, args.length ? args : undefined, true, true, armedHere());
-}
-export function clearTimeout(timer: unknown): void {
-  let scope = armedHere();
-  // By its number where the page's frame does not reach, or of a timer armed there.
-  if ((typeof timer === 'number' || typeof timer === 'string') && !(timer in scope.known))
-    scope = scope === root ? (pageTimers ?? root) : root;
-  scope.clearTimeout(timer);
-}
-export function clearInterval(timer: unknown): void {
-  clearTimeout(timer);
-}
+// Methods, as the scope's: a bundler renames a function that shares its name with another (`setTimeout2`).
+export const { setTimeout, setInterval, clearTimeout, clearInterval } = {
+  setTimeout(callback: Callback, after?: number, ...args: unknown[]) {
+    return new Timeout(callback, after, args.length ? args : undefined, false, true, armedHere());
+  },
+  setInterval(callback: Callback, repeat?: number, ...args: unknown[]) {
+    return new Timeout(callback, repeat, args.length ? args : undefined, true, true, armedHere());
+  },
+  clearTimeout(timer: unknown): void {
+    let scope = armedHere();
+    // By its number where the page's frame does not reach, or of a timer armed there.
+    if ((typeof timer === 'number' || typeof timer === 'string') && !(timer in scope.known))
+      scope = scope === root ? (pageTimers ?? root) : root;
+    scope.clearTimeout(timer);
+  },
+  clearInterval(timer: unknown): void {
+    clearTimeout(timer);
+  },
+};
 const loopNow = () => trunc(now());
 const dueReads = createDueReads(root.armed, loopNow);
 /** @internal `read` once the timers due now have run: a signal kept for a loop that goes on. */

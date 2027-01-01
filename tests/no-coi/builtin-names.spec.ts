@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { nodeBuiltinNamesProgram } from '../fixtures/node-builtin-names.ts';
 import { expect, test } from './fixtures/test.ts';
 
@@ -47,4 +48,33 @@ test("every builtin of a program links Node's names", async ({ page }) => {
   expect(names).toMatchObject({ stderr: '', exitCode: 0 });
   const { differ } = JSON.parse(names.stdout);
   expect(differ).toEqual([]);
+});
+
+// A bundler renames a function that shares its name with another of the Worker.
+test("the timers' functions have Node's names and lengths", async ({ page }) => {
+  const source = `for (const name of ['setTimeout', 'setInterval', 'setImmediate', 'clearTimeout', 'clearInterval', 'clearImmediate'])
+  console.log(globalThis[name].name, globalThis[name].length, globalThis[name] === require('timers')[name]);`;
+  const node = spawnSync(process.execPath, ['-e', source], { encoding: 'utf8' });
+  await page.goto('/no-coi-harness.html');
+  const stdout = await page.evaluate(
+    async ({ root, source }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        storage: { persistence: 'ephemeral' },
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        await sandbox.fs.writeFile('/names/main.cjs', source);
+        return (await sandbox.project({ root: '/names' }).run('node main.cjs').completion).stdout;
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, source },
+  );
+  expect(stdout).toBe(node.stdout);
 });
