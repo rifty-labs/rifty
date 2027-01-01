@@ -689,7 +689,8 @@ export class OpfsDrainScheduler {
   private settle(ops: readonly ScheduledOp[], succeeded: boolean, error?: unknown): void {
     for (const op of ops) {
       op.settleReporting();
-      op.settleOp(succeeded ? { ok: true } : { ok: false, error });
+      // Absent when `enqueue` ran out of stack at its executor (`settled` rejected then): the op still ends.
+      op.settleOp?.(succeeded ? { ok: true } : { ok: false, error });
       this.timedOutHolders.delete(op);
       this.pending.delete(op.operation.sequence);
       for (const path of op.operation.paths) {
