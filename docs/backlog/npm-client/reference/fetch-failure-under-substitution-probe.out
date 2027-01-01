@@ -98,6 +98,31 @@ node v24.16.0, npm 11.21.3
   npm : exit 0 | node_modules: lightningcss, detect-libc, plain | lock: detect-libc, lightningcss, plain
   rifty: exit 0 | node_modules: plain | lock: detect-libc, lightningcss, lightningcss-wasm, plain
           optional dependency lightningcss@1.32.0 of app could not be installed: fetch failed
+## V plain + opt lightningcss, zwatch; zwatch+detect-libc fail
+  npm : exit 0 | node_modules: plain | lock: detect-libc, lightningcss, plain, zwatch
+  rifty: exit 0 | node_modules: plain | lock: detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm, plain, zwatch
+          optional dependency lightningcss@1.32.0 of app could not be installed: fetch failed | optional dependency zwatch@1.0.0 of app could not be installed: fetch failed
+## W plain + opt lightningcss, zwatch; detect-libc fails
+  npm : exit 0 | node_modules: plain | lock: detect-libc, lightningcss, plain, zwatch
+  rifty: exit 0 | node_modules: plain | lock: detect-libc, lightningcss, lightningcss-wasm, lightningcss-wasm/node_modules/napi-wasm, plain, zwatch
+          optional dependency lightningcss@1.32.0 of app could not be installed: fetch failed | optional dependency zwatch@1.0.0 of app could not be installed: fetch failed
+## X sass-embedded; sass fails
+  npm : exit 0 | node_modules: sass-embedded, rxjs, tslib | lock: @bufbuild/protobuf, immutable, rxjs, sass-embedded, tslib
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## Y sass-embedded; chokidar (needed by sass) fails
+  npm : exit 0 | node_modules: sass-embedded, rxjs, tslib | lock: @bufbuild/protobuf, immutable, rxjs, sass-embedded, tslib
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## Z sass-embedded + opt needs-rxjs; needs-rxjs+rxjs fail
+  npm : exit 1 | node_modules: - | lock: -
+          npm error code ECONNRESET | npm error network request to http://127.0.0.1:PORT/-/rxjs-7.8.2.tgz failed, reason: socket hang up
+  rifty: exit throw | node_modules: - | lock: -
+          fetch failed
+## O over the lock npm wrote for it, nothing cached
+  npm : exit 0 | node_modules: lightningcss, detect-libc | lock: detect-libc, lightningcss
+  rifty: exit throw | node_modules: - | lock: detect-libc, lightningcss
+          fetch failed
 ## 404 instead of a dropped connection: exit of npm / rifty
   A 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 404
   B 0 / 0
@@ -118,6 +143,11 @@ node v24.16.0, npm 11.21.3
   S 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 404
   T 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 404
   U 0 / 0
+  V 0 / 0
+  W 0 / 0
+  X 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/sass-1.100.0.tgz: 404
+  Y 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/chokidar-5.0.0.tgz: 404
+  Z 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/rxjs-7.8.2.tgz: 404
 ## 500 instead of a dropped connection: exit of npm / rifty
   A 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 500
   B 0 / 0
@@ -138,6 +168,11 @@ node v24.16.0, npm 11.21.3
   S 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 500
   T 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/detect-libc-2.1.2.tgz: 500
   U 0 / 0
+  V 0 / 0
+  W 0 / 0
+  X 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/sass-1.100.0.tgz: 500
+  Y 0 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/chokidar-5.0.0.tgz: 500
+  Z 1 / throw: Failed to fetch tarball http://127.0.0.1:PORT/-/rxjs-7.8.2.tgz: 500
 ## other bytes instead of a dropped connection: exit of npm / rifty
   A 1 / throw: Integrity mismatch for detect-libc@2.1.2: expected sha512-Ev/x3w9es7tfz3QOHh4gTCRs/hPSnrjS5nXqvGWTlZplnJ6tVQg0NdwV5K1U5rsnCoMzhKOBsr1N1V/KERPfPA==, got sha512-Y
   B 0 / 0
@@ -158,3 +193,8 @@ node v24.16.0, npm 11.21.3
   S 1 / throw: Integrity mismatch for detect-libc@2.1.2: expected sha512-Ev/x3w9es7tfz3QOHh4gTCRs/hPSnrjS5nXqvGWTlZplnJ6tVQg0NdwV5K1U5rsnCoMzhKOBsr1N1V/KERPfPA==, got sha512-Y
   T 1 / throw: Integrity mismatch for detect-libc@2.1.2: expected sha512-Ev/x3w9es7tfz3QOHh4gTCRs/hPSnrjS5nXqvGWTlZplnJ6tVQg0NdwV5K1U5rsnCoMzhKOBsr1N1V/KERPfPA==, got sha512-Y
   U 0 / 0
+  V 0 / 0
+  W 0 / 0
+  X 0 / throw: Integrity mismatch for sass@1.100.0 (substitute of sass-embedded@1.100.0, shadow recipe rifty.shadow-substitution.sass-embedded.v2): expected sha512-B5j0rYMlinh
+  Y 0 / throw: Integrity mismatch for chokidar@5.0.0: expected sha512-TQMmc3w+5AxjpL8iIiwebF73dRDF4fBIieAqGn9RGCWaEVwQ6Fb2cGe31Yns0RRIzii5goJ1Y7xbMwo1TxMplw==, got sha512-YQlU
+  Z 1 / throw: Integrity mismatch for rxjs@7.8.2: expected sha512-3adsEGbiYb6zN/vJgBGOnmEPG8Keu3ncmretDb+frN9b4b+bsNmByyF9I5JmRdLSAcEVjAy6dg2y1QHG0+VOIQ==, got sha512-YQlUpVed

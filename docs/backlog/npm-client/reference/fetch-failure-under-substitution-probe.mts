@@ -28,6 +28,7 @@ const WASM = 'lightningcss-wasm';
 const x64 = { os: ['linux'], cpu: ['x64'] };
 const wasm = readFileSync(`${C}tools/shadow-registry/src/fixtures/${WASM}-1.32.0.tgz`);
 const published = [
+  ...(await fx.loadOfficialSassEntries()),
   ...(await Promise.all([
     aux(
       '@parcel/watcher',
@@ -44,6 +45,16 @@ const published = [
     aux('plain', '1.0.0'),
     aux('zwatch', '1.0.0', { 'detect-libc': '^2.0.3' }),
     aux('needy', '1.0.0', { 'detect-libc': '^2.0.3' }),
+    // Its manifest without the optional native packages; `sass` and what it needs are npm's archives.
+    aux('sass-embedded', '1.100.0', {
+      '@bufbuild/protobuf': '^2.5.0',
+      immutable: '^5.1.5',
+      rxjs: '^7.4.0',
+    }),
+    aux('@bufbuild/protobuf', '2.12.0'),
+    aux('rxjs', '7.8.2', { tslib: '^2.1.0' }),
+    aux('tslib', '2.8.1'),
+    aux('needs-rxjs', '1.0.0', { rxjs: '^7.4.0' }),
   ])),
   {
     manifest: {
@@ -70,6 +81,11 @@ const NAMES = [
   'plain',
   'zwatch',
   'needy',
+  'sass-embedded',
+  'sass',
+  'rxjs',
+  'tslib',
+  'needs-rxjs',
 ];
 const lockNames = (lock: { packages?: Record<string, unknown> }) =>
   Object.keys(lock.packages ?? {})
@@ -81,6 +97,7 @@ interface Outcome {
   nm: string;
   lock: string;
   text: string;
+  lockText?: string;
 }
 
 async function rifty(
@@ -88,6 +105,7 @@ async function rifty(
   optional: object,
   failing: readonly string[],
   retry: boolean,
+  lockText?: string,
 ): Promise<Outcome[]> {
   const vfs = new MemoryVfs();
   await vfs.mkdir(ROOT, { recursive: true });
@@ -95,6 +113,7 @@ async function rifty(
     `${ROOT}/package.json`,
     JSON.stringify({ name: 'app', dependencies: deps, optionalDependencies: optional }),
   );
+  if (lockText) await vfs.writeFile(`${ROOT}/package-lock.json`, lockText);
   const tarballCache = new LedgerTarballCache();
   const once = async (fails: readonly string[]): Promise<Outcome> => {
     failingNow = fails;
@@ -181,6 +200,7 @@ async function npm(
   optional: object,
   failing: readonly string[],
   retry: boolean,
+  lockText?: string,
 ): Promise<Outcome[]> {
   const d = mkdtempSync(join(T!, 'fetch-failure-npm-'));
   const app = join(d, 'app');
@@ -191,6 +211,7 @@ async function npm(
     join(app, 'package.json'),
     JSON.stringify({ name: 'app', dependencies: deps, optionalDependencies: optional }),
   );
+  if (lockText) writeFileSync(join(app, 'package-lock.json'), lockText);
   const once = async (fails: readonly string[]): Promise<Outcome> => {
     failingNow = fails;
     let exit = '0';
@@ -225,7 +246,8 @@ async function npm(
       .filter((l) => /npm (error|warn) (code|network request)/.test(l))
       .join(' | ')
       .replaceAll(String(port), 'PORT');
-    return { exit, nm: there.join(', ') || '-', lock, text };
+    const lockText = existsSync(lockPath) ? readFileSync(lockPath, 'utf8') : undefined;
+    return { exit, nm: there.join(', ') || '-', lock, text, ...(lockText && { lockText }) };
   };
   const first = await once(failing);
   return retry ? [first, await once([])] : [first];
@@ -234,6 +256,7 @@ async function npm(
 const lc = { lightningcss: '1.32.0' };
 const watcher = { '@parcel/watcher': '2.5.6' };
 const W = '@parcel/watcher';
+const sass = { 'sass-embedded': '1.100.0' };
 const FORMS: [string, object, object, string[], boolean?][] = [
   [
     'A lightningcss + opt watcher; watcher+detect-libc fail [D04]',
@@ -302,6 +325,26 @@ const FORMS: [string, object, object, string[], boolean?][] = [
     [W, 'detect-libc'],
   ],
   ['U plain + opt lightningcss; lightningcss-wasm fails', { plain: '1.0.0' }, lc, [WASM]],
+  [
+    'V plain + opt lightningcss, zwatch; zwatch+detect-libc fail',
+    { plain: '1.0.0' },
+    { ...lc, zwatch: '1.0.0' },
+    ['zwatch', 'detect-libc'],
+  ],
+  [
+    'W plain + opt lightningcss, zwatch; detect-libc fails',
+    { plain: '1.0.0' },
+    { ...lc, zwatch: '1.0.0' },
+    ['detect-libc'],
+  ],
+  ['X sass-embedded; sass fails', sass, {}, ['sass']],
+  ['Y sass-embedded; chokidar (needed by sass) fails', sass, {}, ['chokidar']],
+  [
+    'Z sass-embedded + opt needs-rxjs; needs-rxjs+rxjs fail',
+    sass,
+    { 'needs-rxjs': '1.0.0' },
+    ['needs-rxjs', 'rxjs'],
+  ],
 ];
 console.log(
   `node ${process.version}, npm ${execFileSync('npm', ['--version'], { encoding: 'utf8' }).trim()}`,
@@ -317,6 +360,13 @@ for (const [label, deps, optional, failing, retry = false] of FORMS) {
   console.log(`## ${label}`);
   if (npmToo) show('npm ', await npm(deps, optional, failing, retry));
   show('rifty', await rifty(deps, optional, failing, retry));
+}
+if (npmToo) {
+  console.log('## O over the lock npm wrote for it, nothing cached');
+  const [{ lockText }] = (await npm(lc, {}, [], false)) as [Outcome];
+  if (!lockText) throw new Error('npm wrote no lock');
+  show('npm ', await npm(lc, {}, [WASM], false, lockText));
+  show('rifty', await rifty(lc, {}, [WASM], false, lockText));
 }
 for (kind of ['404', '500', 'other bytes'] as const) {
   console.log(`## ${kind} instead of a dropped connection: exit of npm / rifty`);
