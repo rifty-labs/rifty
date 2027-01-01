@@ -1,0 +1,22 @@
+-r ./none.cjs --import ./quiet.mjs bad
+  node: [0,"replaced <cwd>/bad\n"]
+  main: as node
+  1a90ff6ba4: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+-r ./none.cjs --import ./quiet.mjs token
+  node: [0,"replaced <cwd>/token\n"]
+  main: as node
+  1a90ff6ba4: [1,"","SyntaxError: Unexpected token '}', \"{\"a\":tru}\" is not valid JSON"]
+-r ./none.cjs --import ./quiet.mjs nested
+  node: [0,"replaced <cwd>/nested\n"]
+  main: as node
+  1a90ff6ba4: [0,"replaced <cwd>/nested/s/a.js\n"]
+-r ./none.cjs --import ./quiet.mjs scope/a
+  node: [0,"replaced <cwd>/scope/a\n"]
+  main: as node
+  1a90ff6ba4: [0,"replaced <cwd>/scope/a.js\n"]
+-r ./none.cjs --import ./quiet.mjs good
+  node: [0,"replaced <cwd>/good\n"]
+  main: [0,"replaced <cwd>/good/a.js\n"]
+  1a90ff6ba4: [0,"replaced <cwd>/good/a.js\n"]
+main: as node 4 of 5, better than main 0, worse 0
+1a90ff6ba4: as node 0 of 5, better than main 0, worse 4

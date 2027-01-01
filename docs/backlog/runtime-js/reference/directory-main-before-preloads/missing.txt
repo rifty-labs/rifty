@@ -1,0 +1,58 @@
+nomain
+  node: [1,"","Error: Cannot find module '<cwd>/nomain/missing.js'. Please verify that the package.json has a valid \"main\" entry","  code: 'MODULE_NOT_FOUND',","  path: '<cwd>/nomain/package.json',","  requestPath: '<cwd>/nomain'"]
+  main: [1,"","Error: Cannot find module '<cwd>/nomain'","  code: 'MODULE_NOT_FOUND',"]
+  1a90ff6ba4: [1,"","Error: Cannot find module '<cwd>/nomain'","  code: 'MODULE_NOT_FOUND',"]
+--import ./listen.mjs nomain
+  node: [1,"","Error: Cannot find module '<cwd>/nomain/missing.js'. Please verify that the package.json has a valid \"main\" entry","  code: 'MODULE_NOT_FOUND',","  path: '<cwd>/nomain/package.json',","  requestPath: '<cwd>/nomain'"]
+  main: [0,"pre\nlistener got ERR_UNSUPPORTED_DIR_IMPORT\n"]
+  1a90ff6ba4: [0,"pre\nlistener got ERR_UNSUPPORTED_DIR_IMPORT\n"]
+--import ./pre.mjs nomain
+  node: [1,"","Error: Cannot find module '<cwd>/nomain/missing.js'. Please verify that the package.json has a valid \"main\" entry","  code: 'MODULE_NOT_FOUND',","  path: '<cwd>/nomain/package.json',","  requestPath: '<cwd>/nomain'"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/nomain' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: [1,"pre\n","Error: Directory import '<cwd>/nomain' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+-r ./listen.cjs nomain
+  node: [0,"pre\nlistener got MODULE_NOT_FOUND\n"]
+  main: as node
+  1a90ff6ba4: as node
+-r ./listen.cjs --import ./pre.mjs nomain
+  node: [0,"pre\nlistener got MODULE_NOT_FOUND\n"]
+  main: [0,"pre\npre\nlistener got ERR_UNSUPPORTED_DIR_IMPORT\n"]
+  1a90ff6ba4: [0,"pre\npre\nlistener got ERR_UNSUPPORTED_DIR_IMPORT\n"]
+./nomain/
+  node: [1,"","Error: Cannot find module '<cwd>/nomain/missing.js'. Please verify that the package.json has a valid \"main\" entry","  code: 'MODULE_NOT_FOUND',","  path: '<cwd>/nomain/package.json',","  requestPath: '<cwd>/nomain'"]
+  main: [1,"","Error: Cannot find module '<cwd>/nomain'","  code: 'MODULE_NOT_FOUND',"]
+  1a90ff6ba4: [1,"","Error: Cannot find module '<cwd>/nomain'","  code: 'MODULE_NOT_FOUND',"]
+--import ./listen.mjs ./nomain/
+  node: [1,"","Error: Cannot find module '<cwd>/nomain/missing.js'. Please verify that the package.json has a valid \"main\" entry","  code: 'MODULE_NOT_FOUND',","  path: '<cwd>/nomain/package.json',","  requestPath: '<cwd>/nomain'"]
+  main: [0,"pre\nlistener got ERR_UNSUPPORTED_DIR_IMPORT\n"]
+  1a90ff6ba4: [0,"pre\nlistener got ERR_UNSUPPORTED_DIR_IMPORT\n"]
+--import ./pre.mjs ./nomain/
+  node: [1,"","Error: Cannot find module '<cwd>/nomain/missing.js'. Please verify that the package.json has a valid \"main\" entry","  code: 'MODULE_NOT_FOUND',","  path: '<cwd>/nomain/package.json',","  requestPath: '<cwd>/nomain'"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/nomain' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: [1,"pre\n","Error: Directory import '<cwd>/nomain' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+-r ./listen.cjs ./nomain/
+  node: [0,"pre\nlistener got MODULE_NOT_FOUND\n"]
+  main: as node
+  1a90ff6ba4: as node
+-r ./listen.cjs --import ./pre.mjs ./nomain/
+  node: [0,"pre\nlistener got MODULE_NOT_FOUND\n"]
+  main: [0,"pre\npre\nlistener got ERR_UNSUPPORTED_DIR_IMPORT\n"]
+  1a90ff6ba4: [0,"pre\npre\nlistener got ERR_UNSUPPORTED_DIR_IMPORT\n"]
+req.cjs
+  node: [0,"MODULE_NOT_FOUND Cannot find module '<cwd>/nomain/missing.js'. Please verify that the package.json has a valid \"main\" entry <cwd>/nomain/package.json ./nomain\n"]
+  main: [0,"MODULE_NOT_FOUND Cannot find module './nomain'\nRequire stack:\n- <cwd>/req.cjs undefined undefined\n"]
+  1a90ff6ba4: [0,"MODULE_NOT_FOUND Cannot find module './nomain'\nRequire stack:\n- <cwd>/req.cjs undefined undefined\n"]
+withindex
+  node: [0,"index\n","(node:PID) [DEP0128] DeprecationWarning: Invalid 'main' field in '<cwd>/withindex/package.json' of './missing.js'. Please either fix that or report it to the module author"]
+  main: [0,"index\n"]
+  1a90ff6ba4: [0,"index\n"]
+--import ./pre.mjs withindex
+  node: [0,"pre\nindex\n","(node:PID) [DEP0128] DeprecationWarning: Invalid 'main' field in '<cwd>/withindex/package.json' of './missing.js'. Please either fix that or report it to the module author"]
+  main: [0,"pre\nindex\n"]
+  1a90ff6ba4: [0,"pre\nindex\n"]
+reqindex.cjs
+  node: [0,"index\n","(node:PID) [DEP0128] DeprecationWarning: Invalid 'main' field in '<cwd>/withindex/package.json' of './missing.js'. Please either fix that or report it to the module author"]
+  main: [0,"index\n"]
+  1a90ff6ba4: [0,"index\n"]
+main: as node 2 of 14, better than main 0, worse 0
+1a90ff6ba4: as node 2 of 14, better than main 0, worse 0
