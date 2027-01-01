@@ -583,6 +583,15 @@ describe('[fault: peer-death] the report after a resident, by storage, by how it
       then: () => exited(image({ links: [{ path: PROG, target: 'x' }] })),
       memory: true,
     },
+    'crashed as it launched': {
+      start: 'sent',
+      then() {
+        for (const listener of worker(0).listeners.error ?? [])
+          listener({ message: 'boom', preventDefault() {} });
+      },
+      memory: true,
+      opfs: true,
+    },
     crashed: {
       start: 'listens',
       then: () => worker(0).emit({ type: 'toolchain-terminal', reason: 'closed' }),
@@ -736,6 +745,52 @@ describe('[fault: peer-death] the report after a resident, by storage, by how it
     await expect(sandbox.toolchain.startBin(START)).rejects.toMatchObject(NOT_RUNNING);
     await expect(sandbox.dispose()).resolves.toEqual({ unflushedWrites: false });
   });
+
+  it('memory: a startBin during restart() is refused and leaves nothing to vouch for', async () => {
+    BoundaryWorker.backend = 'memory';
+    const sandbox = await prepared('never');
+    const restarting = calls['restart()'](sandbox);
+    await expect(sandbox.toolchain.startBin(START)).rejects.toMatchObject({
+      name: 'SandboxRestartBusyError',
+    });
+    await expect(settle(restarting, false)).resolves.toEqual({
+      unflushedWrites: false,
+      resident: null,
+    });
+    await expect(sandbox.dispose()).resolves.toEqual({ unflushedWrites: false });
+  });
+
+  it.each(['runBin', 'project command'])(
+    "memory: a %s keeps main's report, its own rules apart",
+    async (kind) => {
+      BoundaryWorker.backend = 'memory';
+      const sandbox = await prepared('never');
+      worker(0).sent.length = 0;
+      const { port: _, ...bin } = START;
+      const ran =
+        kind === 'runBin'
+          ? sandbox.toolchain.runBin(bin)
+          : sandbox.project({ root: '/app' }).run('node a.js').completion;
+      await idle();
+      const sent = worker(0).sent.findLast((m) => m.type === 'toolchain');
+      if (sent?.type !== 'toolchain') throw new Error('no request');
+      const command = {
+        status: 'exited',
+        exitCode: 0,
+        effects: { applied: 'unknown', persistence: 'memory' },
+      };
+      worker(0).emit({
+        type: 'toolchain-result',
+        result: {
+          id: sent.request.id,
+          ok: true,
+          value: kind === 'runBin' ? { exitCode: 0 } : { command },
+        },
+      } as never);
+      await expect(ran).resolves.toMatchObject({ exitCode: 0 });
+      await expect(sandbox.dispose()).resolves.toEqual({ unflushedWrites: false });
+    },
+  );
 
   /** Two calls in one tick: how each ends is its own. */
   const both = async (first: typeof START) => {

@@ -62,6 +62,13 @@ replaces the directory `out` with a file: `stopResident()` rejects with `ENOTEMP
 the same two outcomes follow a startBin server that ended by itself (before: its files were lost and
 `stopResident()` passed).
 
+And where the program replaced a builtin the image is collected with. Chromium, ephemeral, 1 run each: a program
+that sets `Array.prototype.sort = () => []` leaves an image with times and no files. The page's check takes it, and
+`stopResident()` rejects with `ENOENT: /app`, the next one too; the host's `/app/host.txt` reads `ENOENT`. So after a
+project command on main (6547174043) and since B16, and since B16 after a startBin server that ended by itself
+(before: `stopResident()` passed, the host's file was there). One place for both: `validateActivationState` takes a
+time or a mode of a path the image does not hold.
+
 ## Question
 
 Which bin effects should survive memory restart, including files created
