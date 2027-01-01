@@ -4,7 +4,7 @@
 // `sass-embedded-unknown-all` (os !linux …), each depending on `sass`. W1/W2: the sass-embedded subtree of two
 // public projects' committed locks (sass-alias-override-wild-subtrees.json). Tarballs are generated: what
 // `require('sass')` finds is read from node_modules/sass/package.json, not run. F8b, F12c–F12e, F0 and the
-// `differs` line (whole lock entries and node_modules, integrity / resolved aside): added in review.
+// `differs` line (COI's fresh install: whole lock entries and node_modules, integrity / resolved aside): added in review.
 // Run from the repo root, TMPDIR set (docs/process/rules/temp-files.md):
 //   node_modules/.bin/tsx docs/backlog/npm-client/reference/sass-override-twin-probe.mts
 // Output of 2027-01-01 on main 821a0b47a4: sass-override-twin-probe.out; with

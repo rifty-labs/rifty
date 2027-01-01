@@ -50,12 +50,12 @@ twin entry `sass-embedded/node_modules/sass` (not F0, F12e), F4/F6/F7 also `sass
 the prototype column: npm's `sass` entries and what `require` finds; the twin entry stays extra except in F5/F11.
 F12 rows: `backlog/npm-client/sass-alias-over-twin-name`.
 
-Lines `differs` (whole lock entries, `integrity` / `resolved` aside): with no rule at all (F0) the lock already differs,
-by `riftyShadowRecipe` on `sass-embedded` and no `optional` on `sass` and what it alone brings; both `npm ci` accept it.
+Lines `differs` (rifty COI's fresh lock, none where that install fails; whole entries, `integrity` / `resolved` aside): with no rule at all (F0) the lock already differs,
+by `riftyShadowRecipe` on `sass-embedded` and no `optional` on `sass` and what it alone brings; each `npm ci` accepts the other's lock.
 F12e: lock entries equal, `node_modules` not (npm `sass-embedded-linux-x64`, rifty `sass-embedded-all-unknown`); the
 package is not substituted, its run not measured.
 
-What `require('sass')` finds from the project (x64 host vs rifty) differs in F1, F2, F9, F10: npm
+What `require('sass')` finds from the project (x64 host vs rifty) differs in F0, so without any rule, and in F1, F2, F9, F10: npm
 `MODULE_NOT_FOUND`, rifty `sass@1.100.0` (the twin at `node_modules/sass`); equal in the other forms up to F11, F8b included.
 No form installs another version of a `sass` the project itself asks for.
 
