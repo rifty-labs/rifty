@@ -241,6 +241,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
     '(() => { globalThis.secret = "x"; })();',
     'var require_dep = __commonJS({ "dep.js"(exports) { exports.x = 1; } });',
     'var __secret = "x"; console.log(__secret);',
+    // A bracket in a string: the split is wrong, and a wrong split is code.
+    'var __secret = "("; console.log(__secret);',
+    'var __secret = ")"; console.log(__secret, "(");',
   ])('code behind esbuild helpers and an empty input list: %j → red', (code) => {
     const red = ['@riftydev/pkg dist/b.js: has code and an empty input list'];
     for (const helpers of [
