@@ -1,0 +1,82 @@
+--- a/packages/runtime-js/src/builtins/node-entry.ts
++++ b/packages/runtime-js/src/builtins/node-entry.ts
+@@ -453,21 +453,22 @@
+     }
+   }
+   let main: NodeMain | undefined;
++  let runMainReplaced = false;
+   let checked: { readonly path: string; readonly source: string } | undefined;
+   // Node names the source in `argv` but for a stated module.
+   if (opts.kind === 'worker-eval' && options.inputType === 'module')
+     (process as { argv: string[] }).argv.splice(1, 1);
+   try {
+-    requirePreloads();
++    runMainReplaced = requirePreloads();
+     // Found before the `--import` modules run (Node).
+     if (opts.kind !== 'worker-eval') {
+       if (options.check) checked = readChecked(loader, opts.vfs, opts.entryPath);
+-      else main = findMain(loader, opts.vfs, opts.entryPath, opts.bin === true);
++      else main = findMain(loader, opts.vfs, opts.entryPath, opts.bin === true, runMainReplaced);
+     }
+   } catch (error) {
+     return entryFailed(error, 'uncaughtException');
+   }
+-  if (imports && !(await preloaded(loader))) return;
++  if (imports && !(runMainReplaced && main) && !(await preloaded(loader))) return;
+   /** What the main's own error came to: handled, or what ends the program. */
+   let told: { readonly end?: unknown } | undefined;
+   const onThrow = (error: unknown) => {
+@@ -547,11 +548,18 @@
+   });
+ }
+ 
+-/** ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. No load of `node:module` (ADR-0623). */
+-function requirePreloads(): void {
++/**
++ * ADR-0449 §5: `--require` preloads, in order, from the cwd, before the program. No load of
++ * `node:module` (ADR-0623). True: one replaced `Module.runMain`.
++ */
++function requirePreloads(): boolean {
+   startCpuTime();
+   const { preloads } = nodeStartupOptions();
+-  if (preloads.length > 0) (getBuiltinModule('module') as ModuleTables)._preloadModules(preloads);
++  if (preloads.length === 0) return false;
++  const tables = getBuiltinModule('module') as ModuleTables;
++  const { runMain } = tables;
++  tables._preloadModules(preloads);
++  return tables.runMain !== runMain;
+ }
+ 
+ /** The `--import` modules ran. False: one failed and the program handled it; nothing runs after it. */
+@@ -610,8 +618,17 @@
+   readonly launched: boolean;
+ }
+ 
+-/** The program's file, or its launcher's target. With `--import`, Node's `resolveMainPath`. */
+-function findMain(loader: ModuleLoader, vfs: FsSync, entryPath: string, bin: boolean): NodeMain {
++/**
++ * The program's file, or its launcher's target. With `--import`, Node's `resolveMainPath`; a
++ * replaced `Module.runMain` gets the main as written.
++ */
++function findMain(
++  loader: ModuleLoader,
++  vfs: FsSync,
++  entryPath: string,
++  bin: boolean,
++  runMainReplaced: boolean,
++): NodeMain {
+   let specifier = entryPath;
+   const launched = bin && !binIsNodeLink(linkView(vfs), entryPath);
+   if (launched) {
+@@ -623,9 +640,9 @@
+         `unrecognized node_modules/.bin launcher shim: ${entryPath}`,
+       );
+     }
+-    specifier = target;
++    specifier = runMainReplaced ? new URL(target, `file://${entryPath}`).pathname : target;
+   }
+-  if (nodeStartupOptions().imports.length > 0) {
++  if (nodeStartupOptions().imports.length > 0 && !runMainReplaced) {
+     try {
+       // The path alone: the file and its scope are read after the preloads.
+       const at = { fromFile: entryPath, esm: false, main: true };
