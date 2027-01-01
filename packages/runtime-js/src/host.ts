@@ -134,8 +134,8 @@ export interface ToolchainRuntimeController extends RuntimeController {
   readonly toolchainCapabilities: readonly NoCoiCapability[];
   snapshotToolchainState(): ToolchainActivationState | null;
   snapshotResidentRequest(): ToolchainStartBinRequest | null;
-  /** Its resident ended by itself and left the page its files (memory storage). */
-  residentFilesTaken(): boolean;
+  /** In memory storage: a resident was started here, and the page has not taken its files. */
+  residentUnvouched(): boolean;
   restoreToolchainState(state: ToolchainActivationState): Promise<void>;
   /** As after `dispose()`, calls reject and refuse; the Worker runs on for `ending` only. */
   close(): void;
@@ -223,7 +223,8 @@ function createRuntimeController(
   let readyAt = 0;
   let activationState: ToolchainActivationState | null = null;
   let residentRequest: ToolchainStartBinRequest | null = null;
-  let residentFilesTaken = false;
+  /** Sent, not refused by a Worker that went on, files not taken: its program may have written. */
+  let residentStarts = 0;
   const recordFsOperation = (operation: FsOperation, changed?: FsChange): void => {
     const known = activationState ?? recovery.recoveryStart(toolchainBackend);
     activationState = recovery.applyRecoveryFsOperation(known, operation, changed);
@@ -425,8 +426,10 @@ function createRuntimeController(
           if (msg.activationState !== undefined) {
             const tell = (chunk: string) => emit({ type: 'stderr', chunk });
             const files = recovery.residentRecovery(msg.activationState, tell);
-            residentFilesTaken = files !== null;
-            activationState = files ?? activationState;
+            if (files !== null) {
+              activationState = files;
+              residentStarts = 0;
+            }
           }
           terminateToolchainPeer(
             msg.error === undefined
@@ -670,8 +673,12 @@ function createRuntimeController(
     async startBin(input) {
       const validated = validateStartBinRequest(input);
       await toolchainReady;
+      if (worker !== null) residentStarts += 1;
       const result = await requestToolchain({ id: nextId++, op: 'start-bin', input: validated });
-      if (!result.ok) throw deserializeRuntimeError(result.error);
+      if (!result.ok) {
+        residentStarts -= 1;
+        throw deserializeRuntimeError(result.error);
+      }
       const value = exactInput(result.value, ['port'], 'toolchain start-bin response');
       if (value.port !== validated.port) {
         throw new Error('Invalid toolchain start-bin response');
@@ -759,7 +766,7 @@ function createRuntimeController(
     },
     snapshotToolchainState: () => activationState && recovery.detachedRecovery(activationState),
     snapshotResidentRequest: () => residentRequest,
-    residentFilesTaken: () => residentFilesTaken,
+    residentUnvouched: () => toolchainBackend === 'memory' && residentStarts > 0,
     close() {
       rejectPendingCalls(workerTerminatedError('Worker was disposed'));
       closed = true;

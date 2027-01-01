@@ -34,7 +34,7 @@ request, `/app/prog-late.txt`; `await sandbox.stopResident()` returns
 (`VfsError`), as for the retained runBin above after `restart()`. Files the
 host wrote before and during the run stay. Since B16 that `stopResident()`,
 and `restart()` or `dispose()`, report `unflushedWrites: true` unless the
-page took the server's files as it ended (`sandbox.ts` `residentUnvouched`;
+page took the server's files as it ended (`host.ts` `residentUnvouched`;
 the rule: ADR-0377 2027-01-01; its cells: `sandbox-restart.fault.test.ts`
 "the report after a resident"). The weak spot: it is `true` also for a
 server that wrote nothing, because the page cannot tell whether it wrote.
@@ -49,7 +49,7 @@ Routes seen, undecided:
 
 | Route | Writes kept | Report, server wrote / wrote nothing | Cost |
 |---|---|---|---|
-| B16 | no | `true` / `true` | the `residentLost()` check in `replaceWorker` and `disposeSandbox` |
+| B16 | no | `true` / `true` | the `residentUnvouched()` check in `replaceWorker` and `disposeSandbox` |
 | C: the Worker tells the page once that its resident wrote | no | `true` / `false` | a new Worker→page message, plus a hook on the program's writes kept apart from the host's |
 | A: Stop in memory takes the recovery image before terminate | yes | `false` / `false` | a new page→Worker request, a 1 s liveness bound as on OPFS, and a way past the owner's `fs-result`-only filter after a stop (`no-coi-owner-stop.ts`). Image cost as in `no-coi-command-snapshot-transfer` |
 

@@ -241,9 +241,10 @@ ones a restore takes), `stderr` says `[rifty] the files it wrote are not kept: â
 same, and the page keeps the files it had before. They go with the page.
 
 In memory storage one rule gives what the next `stopResident()`, `restart()` or `dispose()` reports of a `startBin`:
-`unflushedWrites` is `false` only if its program never ran or the page took its files as it ended. Else it is `true`:
-the bin still launches or runs, it ended before it listened, its Worker crashed, its files were not taken. What it
-wrote is lost then; the page cannot tell whether it wrote anything. A retained `runBin`'s files also go with
+`unflushedWrites` is `false` only if the Worker refused the start and went on, or the page took the bin's files as it
+ended. Else it is `true`: the bin still launches or runs, its start ended the Worker (also before its program ran, as
+with a taken port), its Worker crashed, its files were not taken. What it wrote is lost then; the page cannot tell
+whether it wrote anything. A retained `runBin`'s files also go with
 `restart()`, reported `false` (backlog `no-coi-bin-memory-restart`).
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:

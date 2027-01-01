@@ -161,8 +161,8 @@ Candidates:
   old Worker is let go. `close()` returns nothing now: stop and flush are `ending`'s. The whole order of the
   end, and who ends the Worker in each case: ADR-0697, correction 2026-12-29.
 - 2027-01-01 — B16 (coordinator decision). Memory storage, one rule for the report of `restart()`,
-  `stopResident()` and `dispose()`: `false` only if no resident's program ran in the Worker, or the page took
-  its files as it ended. Nothing vouches for its writes otherwise, and the page cannot tell whether it wrote
+  `stopResident()` and `dispose()`: `false` only if the Worker was sent no resident's start but ones it
+  refused and went on, or the page took the resident's files as it ended. Nothing vouches for its writes otherwise, and the page cannot tell whether it wrote
   (routes: backlog `no-coi-bin-memory-restart`). A resident that ends by itself hands its recovery image over
   in its end frame, as a retiring runBin does (ADR-0601). The page checks it as a command's result; one no
   restore takes never replaces the page's own.
