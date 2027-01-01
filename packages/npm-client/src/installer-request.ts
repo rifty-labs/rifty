@@ -284,3 +284,6 @@ export function installScriptRefusal(owner: string, name = 'install'): NotImplem
     `${owner} has an install script ("${name}"); --ignore-scripts installs without running it`,
   );
 }
+
+export const isInstallScriptRefusal = (error: unknown): error is NotImplementedError =>
+  error instanceof NotImplementedError && error.feature.startsWith('npm-client.lifecycle.');
