@@ -441,9 +441,7 @@ export class Shell {
     exec = false,
     bash?: boolean, // command -v's (CommandResolver.locate)
   ): CommandResolution {
-    const env = searchOn(search);
-    if (bash !== undefined) return this.commandResolver.locate(name, cwd, env, { bash, standard });
-    return this.commandResolver.resolve(name, cwd, env, exec, standard);
+    return this.commandResolver.resolve(name, cwd, searchOn(search), { exec, standard, bash });
   }
 
   private host(scope: Scope, syntax?: LineOptions): RunnerHost {

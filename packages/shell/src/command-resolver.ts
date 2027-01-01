@@ -87,11 +87,14 @@ export class CommandResolver {
     name: string,
     cwd: string,
     env: Readonly<Record<string, string>> = {},
-    /** Programs only: `exec`. */
-    exec = false,
-    /** `command -p`: no upward `.bin`. */
-    standard = false,
+    /** `exec`: programs only; `standard`: `command -p`, no upward `.bin`; `bash`: `command -v`'s (`locate`). */
+    {
+      exec = false,
+      standard = false,
+      bash,
+    }: { exec?: boolean; standard?: boolean; bash?: boolean } = {},
   ): CommandResolution {
+    if (bash !== undefined) return this.locate(name, cwd, env, { bash, standard });
     if (this.binSh) return this.resolveBinSh(name, cwd, env, exec);
     // bash is a file on PATH: a project's own may come first, and `$BASH` is the one found.
     const command = name === 'bash' ? undefined : this.registered.get(name);
