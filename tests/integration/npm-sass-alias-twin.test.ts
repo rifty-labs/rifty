@@ -64,6 +64,9 @@ const SE = { 'sass-embedded': '1.100.0' };
 const refusal = (of: string, twin: string, holder: string, version: string, above = '') =>
   `npm: install failed: Not implemented: npm-client.twin-name-taken (${of}@${version} runs on ${twin}@${version}; ${above}node_modules/${twin} is ${holder}@${version} under the name ${twin})`;
 const REFUSED = refusal('sass-embedded', 'sass', 'sass-embedded', '1.100.0');
+/** Its own refusal, older than this one, comes first. */
+const LIGHTNINGCSS =
+  'npm: install failed: Not implemented: lightningcss.acquisition (shadow recipe rifty.shadow-substitution.lightningcss.wasm.v1 registry dependency projection drifted)';
 /** Where the alias sits; what a fresh install and the commands over npm's lock end with: the refusal, or what is installed as `sass`. */
 const FORMS: readonly Readonly<{ id: string; manifest: Fields; fresh: string; over: string }>[] = [
   {
@@ -133,8 +136,8 @@ const FORMS: readonly Readonly<{ id: string; manifest: Fields; fresh: string; ov
     manifest: {
       dependencies: { lightningcss: '1.32.0', 'lightningcss-wasm': 'npm:lightningcss@1.32.0' },
     },
-    fresh: refusal('lightningcss', 'lightningcss-wasm', 'lightningcss', '1.32.0'),
-    over: refusal('lightningcss', 'lightningcss-wasm', 'lightningcss', '1.32.0'),
+    fresh: LIGHTNINGCSS,
+    over: LIGHTNINGCSS,
   },
 ];
 

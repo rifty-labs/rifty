@@ -401,15 +401,15 @@ export async function installPackages(
     const integrity = source?.integrity ?? twin?.integrity;
     if (!twin || !integrity || !(source || installed.has(twin)))
       throw new TypeError(`${node.location} has no twin in the tree`);
+    const projection = assertRegistryShadowProjection(recipe, twin.package, true);
+    if (source)
+      assertTwinTarball(recipe, projection, source.files, `${twin.packageName}@${twin.version}`);
     // npm takes an alias of the same version for the twin (`"sass": "npm:sass-embedded@…"`) and places none.
     if (twin.packageName !== recipe.acquisition.name)
       throw new NotImplementedError(
         'npm-client.twin-name-taken',
         `${node.packageName}@${node.version} runs on ${recipe.acquisition.name}@${recipe.acquisition.version}; ${twin.location} is ${twin.packageName}@${twin.version} under the name ${twin.name}`,
       );
-    const projection = assertRegistryShadowProjection(recipe, twin.package, true);
-    if (source)
-      assertTwinTarball(recipe, projection, source.files, `${twin.packageName}@${twin.version}`);
     const [asker] = [...node.edgesIn].sort((a, b) => (a.from.location < b.from.location ? -1 : 1));
     substitutions.push(
       attestBuiltinShadowSubstitution({
