@@ -95,7 +95,11 @@ export const PACKAGES: Packages = {
   'exits@1.0.0': { fields: { scripts: { install: 'exit 1' } }, files: {} },
   // Its own install drops an optional package: nothing after that in its line.
   'nest-gap@1.0.0': {
-    fields: { scripts: { install: nestedInstall('gap-install') } },
+    fields: { scripts: { install: `${nestedInstall('gap-install')}; echo on > "$INIT_CWD/on"` } },
+    files: {},
+  },
+  'nest-refused@1.0.0': {
+    fields: { scripts: { postinstall: `${nestedInstall('scripted')}; echo on > "$INIT_CWD/on"` } },
     files: {},
   },
   'sleeper@1.0.0': {
@@ -339,7 +343,7 @@ const sleeper = (optional: string) => ({
   line: INSTALL,
   stopAt: 'asleep',
 });
-/** What differs from npm for a reason of its own; beside a gap, the same where a script just fails. */
+/** What else is not npm's: a command and a linked directory (`exit 1` alike), Stop, nested installs. */
 export const KNOWN = {
   commandGap: {
     name: 'a command two packages have, a gap',
@@ -362,11 +366,29 @@ export const KNOWN = {
     dependencies: { ...plain, 'nest-gap': '1.0.0' },
     line: INSTALL,
   },
+  nestedRefused: {
+    name: 'a required script whose own install lost an optional package',
+    dependencies: { ...plain, 'nest-refused': '1.0.0' },
+    optionalDependencies: one,
+    line: INSTALL,
+  },
+  nestedOptional: {
+    name: 'an optional script whose own install met the gap',
+    dependencies: plain,
+    optionalDependencies: { 'nest-gap': '1.0.0' },
+    line: INSTALL,
+  },
+  ownGap: {
+    name: 'the project’s own script whose install met the gap',
+    dependencies: plain,
+    scripts: { postinstall: `${nestedInstall('gap-install')}; echo on > "$INIT_CWD/on"` },
+    line: INSTALL,
+  },
   ownCut: {
     name: 'the project’s own script whose install lost an optional package',
     dependencies: plain,
     optionalDependencies: one,
-    scripts: { postinstall: `${nestedInstall('scripted')} && echo own > "$INIT_CWD/own"` },
+    scripts: { postinstall: `${nestedInstall('scripted')}; echo on > "$INIT_CWD/on"` },
     line: INSTALL,
   },
 } satisfies Record<string, Row>;
@@ -409,7 +431,7 @@ export function projectFiles(row: Row): Record<string, string> {
   };
 }
 
-/** Path → sha256 of the bytes, or `->` for a link; rifty's own install record left out. */
+/** Path → sha256 of the bytes, or `->` for a link to a directory; rifty's own install record left out. */
 export function digest(files: Readonly<Record<string, string | null>>): Record<string, string> {
   return Object.fromEntries(
     Object.entries(files)
@@ -422,6 +444,7 @@ export function digest(files: Readonly<Record<string, string | null>>): Record<s
   );
 }
 
+/** A command of `.bin` is `-> ` and the file it leads to; another link, `null`. */
 export type Files = Record<string, string | null>;
 export interface Npm {
   readonly code: number;
@@ -437,6 +460,8 @@ export interface Rifty {
     readonly error?: { readonly name: string; readonly feature?: string };
   };
   readonly files: Files;
+  /** Stop was sent before the command ended. */
+  readonly stopped: boolean;
 }
 
 async function treeOf(dir: string): Promise<Files> {
@@ -444,9 +469,11 @@ async function treeOf(dir: string): Promise<Files> {
   for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
     if (entry.isDirectory()) continue;
     const path = join(entry.parentPath, entry.name);
-    files[path.slice(dir.length + 1)] = entry.isSymbolicLink()
-      ? null
-      : await readFile(path, 'utf8');
+    files[path.slice(dir.length + 1)] = !entry.isSymbolicLink()
+      ? await readFile(path, 'utf8')
+      : path.includes('.bin/')
+        ? `-> ${await readFile(path, 'utf8')}`
+        : null;
   }
   return files;
 }
@@ -472,9 +499,17 @@ export async function besideNpm(
       { mode: 0o755 },
     );
     const sh = (cwd: string, line: string) =>
-      new Promise<{ code: number; output: string }>((resolve) =>
-        execFile('/bin/sh', ['-c', line], { cwd, env, timeout: 60_000 }, (error, stdout, stderr) =>
-          resolve({ code: error ? Number(error.code) : 0, output: stdout + stderr }),
+      new Promise<{ code: number; output: string }>((resolve, reject) =>
+        execFile(
+          '/bin/sh',
+          ['-c', line],
+          { cwd, env, timeout: 60_000 },
+          (error, stdout, stderr) => {
+            const code = error ? error.code : 0;
+            // Killed at the timeout: no exit code, so no answer of npm's.
+            if (typeof code !== 'number') reject(error);
+            else resolve({ code, output: stdout + stderr });
+          },
         ),
       );
     const locks: Record<string, string> = {};
@@ -525,6 +560,7 @@ export async function besideNpm(
             }
             const run = project.run(line);
             let isOver = false;
+            let stopped = false;
             void run.completion.then(() => {
               isOver = true;
             });
@@ -532,6 +568,7 @@ export async function besideNpm(
               const entries = await project.fs.readdir('.');
               const isThere = entries.some(({ name }: { name: string }) => name === stopAt);
               if (isThere) {
+                stopped = !isOver;
                 await run.stop();
                 break;
               }
@@ -544,13 +581,15 @@ export async function besideNpm(
                 const path = at ? `${at}/${entry.name}` : entry.name;
                 if (entry.isDirectory) await walk(path);
                 else
-                  tree[path] = entry.isSymbolicLink
-                    ? null
-                    : await project.fs.readFile(path, 'utf8');
+                  tree[path] = !entry.isSymbolicLink
+                    ? await project.fs.readFile(path, 'utf8')
+                    : path.includes('.bin/')
+                      ? `-> ${await project.fs.readFile(path, 'utf8')}`
+                      : null;
               }
             };
             await walk('');
-            out[name] = { end, files: tree };
+            out[name] = { end, files: tree, stopped };
           }
           return out as Record<string, Rifty>;
         } finally {

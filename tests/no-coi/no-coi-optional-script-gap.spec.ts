@@ -133,7 +133,8 @@ test('no-COI: an optional package whose install script reaches a gap leaves as w
     .soft(rifty[rebuild.name]!.end, label(rebuild))
     .toMatchObject({ status: 'exited', exitCode: 1 });
   expect.soft(rifty[rebuild.name]!.end.stderr, label(rebuild)).toContain('npm.rebuild');
-  // As on main: what the shell itself refuses fails the install by name, optional or not (npm: 0).
+  // What the shell itself refuses fails the install by name, optional or not (npm: 0): as on main
+  // where no gap came before it.
   const [optional, required, late, lockless] = FAILING.slice(3) as [Row, Row, Row, Row];
   expect
     .soft(rifty[optional.name]!.end, label(optional))
@@ -176,7 +177,7 @@ test('no-COI: what else differs from npm after an optional package’s gap, and 
   ] as const) {
     const { 'node_modules/.bin/plain': launcher, ...rest } = rifty[row.name]!.files;
     expect.soft(rifty[row.name]!.end, label(row)).toMatchObject(end);
-    expect.soft(launcher, label(row)).toBeNull();
+    expect.soft(launcher, label(row)).toBe(`-> ${rest['node_modules/plain/bin/plain.js']}`);
     expect.soft(digest(rest), label(row)).toEqual(digest(npm[row.name]!.files));
   }
 
@@ -195,27 +196,48 @@ test('no-COI: what else differs from npm after an optional package’s gap, and 
     expect.soft(JSON.parse(ours!).packages, label(row)).toEqual(left);
   }
 
-  // Stop undoes the install either way; after a gap the command's end is the gap.
+  // Stop in a package's script undoes the install either way; after a gap the command's end is the gap.
   for (const [row, end] of [
     [KNOWN.stopGap, failed],
     [KNOWN.stopExit, { status: 'cancelled', exitCode: 130 }],
   ] as const) {
-    const { files } = rifty[row.name]!;
+    const { files, stopped } = rifty[row.name]!;
+    expect.soft(npm[row.name]!.files['node_modules/plain/package.json'], label(row)).toBeDefined();
     expect.soft(rifty[row.name]!.end, label(row)).toMatchObject(end);
+    expect.soft(stopped, label(row)).toBe(true);
     expect.soft(files.asleep, label(row)).toBe('asleep\n');
     expect.soft(files['node_modules/plain/package.json'], label(row)).toBeUndefined();
     expect.soft(files['package-lock.json'], label(row)).toBeUndefined();
   }
 
-  // The npm that met the gap ends the script that ran it: a required package's fails the install, as
-  // on main; the project's own stops there, and only the command's end tells why.
-  const nested = rifty[KNOWN.nestedGap.name]!;
-  expect.soft(nested.end, label(KNOWN.nestedGap)).toMatchObject(failed);
-  expect.soft(nested.files['package-lock.json'], label(KNOWN.nestedGap)).toBeUndefined();
-  expect.soft(nested.files['node_modules/plain/package.json']).toBeUndefined();
-  const own = rifty[KNOWN.ownCut.name]!;
-  expect.soft(npm[KNOWN.ownCut.name]!.files.own, label(KNOWN.ownCut)).toBe('own\n');
-  expect.soft(own.end, label(KNOWN.ownCut)).toMatchObject({ ...failed, stderr: '' });
-  expect.soft(own.files.own, label(KNOWN.ownCut)).toBeUndefined();
-  expect.soft(own.files['node_modules/plain/package.json'], label(KNOWN.ownCut)).toBeDefined();
+  // The npm that met the gap, or lost a package to the refusal, ends the script that ran it: a
+  // required package's fails the install, an optional one leaves, the project's own stops there and
+  // only the command's end tells why.
+  for (const [row, lost, outer] of [
+    [KNOWN.nestedGap, 'gap-install', 'undone'],
+    [KNOWN.nestedRefused, 'scripted', 'undone'],
+    [KNOWN.nestedOptional, 'gap-install', 'kept'],
+    [KNOWN.ownGap, 'gap-install', 'kept'],
+    [KNOWN.ownCut, 'scripted', 'kept'],
+  ] as const) {
+    const { end, files } = rifty[row.name]!;
+    expect.soft(npm[row.name]!.files.on, label(row)).toBe('on\n');
+    expect.soft(npm[row.name]!.files['node_modules/plain/package.json'], label(row)).toBeDefined();
+    expect.soft(end, label(row)).toMatchObject(failed);
+    // That npm went to its end: its lock names the package it dropped.
+    expect.soft(files['nested/package-lock.json'], label(row)).toContain(`node_modules/${lost}`);
+    expect.soft(files['nested/node_modules/.package-lock.json'], label(row)).toBeDefined();
+    expect.soft(files[`nested/node_modules/${lost}/package.json`], label(row)).toBeUndefined();
+    expect.soft(files.on, label(row)).toBeUndefined();
+    for (const path of ['node_modules/plain/package.json', 'package-lock.json'])
+      expect.soft(path in files, label(row)).toBe(outer === 'kept');
+  }
+  for (const row of [KNOWN.nestedGap, KNOWN.nestedRefused])
+    expect.soft(rifty[row.name]!.end.stderr, label(row)).toContain('npm error command failed');
+  const optional = KNOWN.nestedOptional;
+  const gone = 'node_modules/nest-gap/package.json';
+  expect.soft(npm[optional.name]!.files[gone], label(optional)).toBeDefined();
+  expect.soft(rifty[optional.name]!.files[gone], label(optional)).toBeUndefined();
+  for (const row of [KNOWN.ownGap, KNOWN.ownCut])
+    expect.soft(rifty[row.name]!.end.stderr, label(row)).toBe('');
 });
