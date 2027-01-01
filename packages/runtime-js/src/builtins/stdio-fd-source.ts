@@ -2,6 +2,7 @@
 import { NotImplementedError, type StdinState, unpooledFromString } from '@riftydev/io';
 import type { KernelProcessOutput, KernelStdioOutputWriter } from '@riftydev/kernel';
 import { assertGuestAlive } from '@riftydev/kernel/internal';
+import type { OutputKinds } from './child_process-output-kind.ts';
 import type { NodeStdioWriter } from './process-stdio-writer.ts';
 
 /** `process[TTY_FDS]`: which of fds 0–2 are the terminal, whatever streams replace them. */
@@ -34,6 +35,8 @@ export type Outputs = readonly [stdout: Output, stderr: Output];
 export interface OutputFdSource {
   /** Absent: this realm was not told. */
   on?: Output;
+  /** Of a same-realm child's, as its `stdio` was: a file or not. */
+  file?: boolean;
   readonly closed: boolean;
   write(bytes: Uint8Array): void;
   close(): void;
@@ -91,11 +94,20 @@ export interface ProcessFdSources {
 }
 
 /** A process's bootstrap told it what its outputs are. */
-export function nameOutputs(process: object, [stdout, stderr]: Outputs): void {
+export function nameOutputs(process: object, [stdout, stderr]: Outputs, kinds?: OutputKinds): void {
   const fds = (process as { [PROCESS_FDS]?: ProcessFdSources })[PROCESS_FDS];
   if (fds?.stdout) fds.stdout.on = stdout;
   if (fds?.stderr) fds.stderr.on = stderr;
+  if (!kinds) return;
+  for (const name of ['stdout', 'stderr'] as const) {
+    const source = fds?.[name];
+    if (source && kinds[name] !== 'unknown') source.file = kinds[name] === 'file';
+  }
 }
+
+/** A file of this filesystem? `undefined`: not known. A host's own output (`on` absent) is none. */
+export const isFileOutput = (source: OutputFdSource): boolean | undefined =>
+  source.file ?? (source.on === 0 ? undefined : typeof source.on === 'object');
 
 interface Stdio {
   stdin?: unknown;

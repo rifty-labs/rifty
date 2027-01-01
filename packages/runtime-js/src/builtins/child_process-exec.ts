@@ -36,6 +36,7 @@ import { type ChildLoaderOwner, sameRealmLoader } from '../internal/same-realm-l
 import { rewriteScript } from '../module-loader/script-rewrite.ts';
 import { javaScriptOf } from '../module-loader/typescript-source.ts';
 import { sameRealmChild } from './child_process-child.ts';
+import { type OutputKinds, outputWay } from './child_process-output-kind.ts';
 import { definePromisified } from './child_process-output.ts';
 import { type SameRealmParent, enterProcess, inProcess } from './child_process-owner.ts';
 import type { SameRealmStdinPipe } from './child_process-same-realm-stdin.ts';
@@ -93,6 +94,7 @@ export interface ExecScriptArgs {
   stdoutPush: (chunk: unknown) => void;
   stderrPush: (chunk: unknown) => void;
   stdinPipe: SameRealmStdinPipe;
+  kinds: OutputKinds;
   outputs: Outputs;
   /** Trusted parent realm authority inherited by this logical child. */
   federated: boolean;
@@ -109,18 +111,23 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
   if (a.parent.abortPending) await new primordials.Promise<void>(enqueueMicrotask);
   if (a.io.signal.aborted) return a.stdinPipe.detach();
   let streamsClosed = false;
-  // Into its pipe now, as an OS's: an end in this turn keeps it. Its parent reads it in a turn (`child_process.ts`).
-  const writeStdout = (chunk: string | Uint8Array): void => {
-    if (!streamsClosed) a.io.write('stdout', chunk);
+  const writer = (name: 'stdout' | 'stderr') => (chunk: string | Uint8Array) => {
+    if (streamsClosed) return;
+    if (outputWay(a.kinds[name]).now) a.io.write(name, chunk);
+    else a.parent.deliverInline(() => a.io.write(name, chunk));
   };
-  const writeStderr = (chunk: string | Uint8Array): void => {
-    if (!streamsClosed) a.io.write('stderr', chunk);
+  const writeStdout = writer('stdout');
+  const writeStderr = writer('stderr');
+  /** The end of an output whose writes keep an order comes in it. */
+  const close = (name: 'stdout' | 'stderr', push: (chunk: null) => void) => {
+    const { ordered } = outputWay(a.kinds[name]);
+    a.parent[ordered ? 'deliverOutput' : 'deliverInline'](() => push(null));
   };
   const closeStreams = (): void => {
     if (streamsClosed) return;
     streamsClosed = true;
-    a.parent.deliverOutput(() => a.stdoutPush(null));
-    a.parent.deliverOutput(() => a.stderrPush(null));
+    close('stdout', a.stdoutPush);
+    close('stderr', a.stderrPush);
   };
   let finished = false;
   const finish = (exitCode: number): void => {
@@ -379,7 +386,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     );
     childProcess.stdin = a.stdinPipe.attach(deferStdio, stream.Duplex);
     captureProcessStdio(childProcess);
-    nameOutputs(childProcess, a.outputs);
+    nameOutputs(childProcess, a.outputs, a.kinds);
     const release = (identity: object) => {
       ownedChildren.delete(identity);
       lifecycleWake();

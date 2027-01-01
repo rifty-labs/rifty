@@ -1,4 +1,5 @@
 import { turnMustWait } from '@riftydev/io/internal';
+import { inFlightIo } from './fs-io-submitted.ts';
 import { runNodeCallback } from './node-callback.ts';
 import {
   type ActiveNodeProcessBootstrap,
@@ -11,6 +12,9 @@ import { isNodeProcessExiting, readNodeProcessTerminal } from './process-lifecyc
 import { publicNodeProcess } from './process-public.ts';
 
 const realm = globalThis as { process?: unknown };
+// Of the load: a program may replace them.
+const { apply } = Reflect;
+const { add, delete: remove } = Set.prototype;
 
 /** Scope only the synchronous call. A public process replacement isn't a bootstrap. */
 export function inProcess<T>(
@@ -71,14 +75,20 @@ export function captureParent() {
   const deliverInline = (fn: () => void) => runNodeCallback(deliverQueued, fn);
   // A child's output and its end, in the order made: none overtakes one still waiting for its turn,
   // as its end from its own tick did its output (B44). Nothing else waits behind them.
+  // `accepted`: no code of the parent's program, done before that one's own end, as its fs requests are.
   let waiting = 0;
-  const deliverOutput = (fn: () => void) => {
+  const deliverOutput = (fn: () => void, accepted = false) => {
+    const inFlight = inFlightIo(owner);
+    const once = (drop?: true) => {
+      if (apply(remove, inFlight, [once]) && !drop) fn();
+    };
     const again = () => {
       waiting--;
-      deliverInline(fn);
+      deliverInline(accepted ? once : fn);
     };
-    if (turnMustWait(again, waiting > 0)) waiting++;
-    else deliverInline(fn);
+    if (!turnMustWait(again, waiting > 0)) return deliverInline(fn);
+    waiting++;
+    if (accepted) apply(add, inFlight, [once]);
   };
   return {
     run,

@@ -56,6 +56,7 @@ import {
   validateChildArgv0,
   validateChildString,
 } from './child_process-options.ts';
+import { outputWay } from './child_process-output-kind.ts';
 import {
   type BufferedExecutionCallback,
   collectChildProcessOutput,
@@ -89,6 +90,7 @@ import {
   resolveWorkerStdio,
   snapshotChildEnvironment,
 } from './child_process-worker.ts';
+import { pushInto } from './node-callback.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { publicNodeProcess } from './process-public.ts';
@@ -472,9 +474,6 @@ function validateSerialization(value: unknown): NodeIpcSerialization {
   );
 }
 
-/** In the frame of now. What a listener throws is the parent's: `deliverOutput` gives it to that process. */
-const into = (stream: Readable) => bindFrame((chunk: unknown) => stream.push(chunk));
-
 function spawnViaSameRealm(
   launch: ChildLaunch,
   command: string,
@@ -490,6 +489,10 @@ function spawnViaSameRealm(
   const { Duplex, Writable } = processStreams(receiver.process);
   const stdout = createChildOutput(Duplex);
   const stderr = createChildOutput(Duplex);
+  // What its listener throws is the parent's. A nested one's owner takes it from `deliverOutput`; a root's is told
+  // in the root's own frame: the process that is current outside it is the child that writes.
+  const into = (stream: Readable) =>
+    receiver.owner ? bindFrame((chunk: unknown) => stream.push(chunk)) : pushInto(stream);
   const input = stdio.expose[0] ? 'pipe' : stdio.stdin ? 'inherit' : 'ignore';
   const stdinPipe = new SameRealmStdinPipe(Writable, receiver, input);
   const parent = activeChildProcessContext();
@@ -525,6 +528,7 @@ function spawnViaSameRealm(
         stdoutPush: into(stdout),
         stderrPush: into(stderr),
         stdinPipe,
+        kinds: stdio.outputs,
         outputs: childOutputs(terminal),
         federated: parent.federated,
       });
@@ -546,10 +550,12 @@ function spawnViaSameRealm(
     ['stdout', stdout, stdio.stdout],
     ['stderr', stderr, stdio.stderr],
   ] as const) {
-    // Read in a turn of the parent's, behind its ticks, ahead of the child's end, which does not drop it
-    // (B44). One order for both: they can be one file.
-    const read = target ? (chunk: unknown) => target.write(chunk) : into(source);
-    handle.on(name, (chunk) => receiver.deliverOutput(() => read(chunk)));
+    const { ordered } = outputWay(stdio.outputs[name]);
+    const take = target ? (chunk: unknown) => target.write(chunk) : into(source);
+    handle.on(
+      name,
+      ordered ? (chunk) => receiver.deliverOutput(() => take(chunk), target !== undefined) : take,
+    );
     if (target?.hold) source.once('close', target.hold());
   }
   return 0;
