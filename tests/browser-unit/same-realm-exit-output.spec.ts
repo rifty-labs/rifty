@@ -307,22 +307,9 @@ test('what a parent gives a same-realm child that has printed reaches it whole',
 });
 
 // Known divergences, each with Node's answer beside rifty's: none is «right as it is».
-// A row red on rifty's side: it became Node's → move it to PROGRAMS, drop it from compat `process.md` and,
-// for an early end, from backlog `child-lifecycle-gaps`; it became a third answer → a regression.
-// Red on Node's side: the row's premise is gone, measure again.
+// A row red on rifty's side: it became Node's → move it to PROGRAMS, drop it from compat `process.md`;
+// it became a third answer → a regression. Red on Node's side: the row's premise is gone, measure again.
 const DIVERGE: Record<string, { node: string | RegExp; rifty: string }> = {
-  // The parent ends the child at once. Its body has run by then, at `spawn`; Node has not started the program.
-  ...Object.fromEntries(
-    ['kill now', 'kill tick', 'kill job', 'kill spawn-event'].map((row) => [
-      row,
-      { node: '[null,"SIGTERM","",""]', rifty: '[null,"SIGTERM","pre","perr"]' },
-    ]),
-  ),
-  'abort job': {
-    node: '[null,"SIGTERM","","","AbortError ABORT_ERR"]',
-    rifty: '[null,"SIGTERM","pre","perr","AbortError ABORT_ERR"]',
-  },
-  'SIGKILL job': { node: '[null,"SIGKILL","",""]', rifty: '[null,"SIGKILL","pre","perr"]' },
   // B45: the signal. Its output arrives.
   'process.abort': {
     node: '[null,"SIGABRT","pre","perr"]',
@@ -344,7 +331,6 @@ const DIVERGE: Record<string, { node: string | RegExp; rifty: string }> = {
   },
 };
 const DIVERGING = {
-  waits: `${SAY} setTimeout(() => {}, 1000);`,
   aborts: `${SAY} process.abort();`,
   large: "process.stdout.write('x'.repeat(4 * 1024 * 1024)); process.exit(0);",
   small: "for (let i = 0; i < 3000; i++) process.stdout.write(i + '\\n'); process.exit(0);",
@@ -359,14 +345,6 @@ const ended = (c) => new Promise((done) => {
   c.on('error', (e) => errors.push(e.name + ' ' + e.code));
   c.on('close', (code, signal) => done([code, signal, line(out), line(err), ...errors]));
 });
-const early = (end) => () => {
-  const abort = new AbortController();
-  const c = cp.spawn('node', ['waits.js'], { signal: abort.signal });
-  const answer = ended(c);
-  end(c, abort);
-  return answer;
-};
-const job = (run) => Promise.resolve().then(run);
 const LARGE = 'x'.repeat(4 * 1024 * 1024), SMALL = Array.from({ length: 3000 }, (_, i) => i + '\\n').join('');
 const part = (got, whole) => [whole.startsWith(got) && got !== '' ? 'in order' : 'broken', got.length === whole.length ? 'whole' : 'cut'];
 const exits = (name, whole) => () => new Promise((done) => {
@@ -376,12 +354,6 @@ const exits = (name, whole) => () => new Promise((done) => {
   c.on('close', (code) => done([code, ...part(out, whole)]));
 });
 const rows = {
-  'kill now': early((c) => c.kill()),
-  'kill tick': early((c) => process.nextTick(() => c.kill())),
-  'kill job': early((c) => job(() => c.kill())),
-  'kill spawn-event': early((c) => c.on('spawn', () => c.kill())),
-  'SIGKILL job': early((c) => job(() => c.kill('SIGKILL'))),
-  'abort job': early((c, abort) => job(() => abort.abort())),
   'process.abort': () => ended(cp.spawn('node', ['aborts.js'])),
   'absent file': () => new Promise((done) => {
     cp.execFile('node', ['absent.js'], (e, out, err) =>
@@ -399,7 +371,7 @@ const rows = {
 })();
 `;
 
-test('where the output of a same-realm child that ends early is known not to be as Node gives it', async ({
+test('where the end of a same-realm child is known not to be as Node gives it', async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -413,4 +385,78 @@ test('where the output of a same-realm child that ends early is known not to be 
     );
   expect(node).toEqual(side('node'));
   expect(rifty).toEqual(side('rifty'));
+});
+
+// One property, backlog `same-realm-child-body-starts-at-spawn` (B50), known and not right: the body of a
+// same-realm child runs right after `spawn`, ahead of its parent's ticks and promise jobs. A child ended before
+// Node would have started the program has run, and what it printed arrives. On `main` it ran in the same cells;
+// its output was lost in 24 of them, which looked like Node's answer.
+// A row red as `no body`: the body starts later now → B50 is (partly) done: make these rows equal to Node, drop
+// the property from compat `process.md`. Red with another status, signal or error: a regression.
+const HOW = ['kill', 'SIGINT', 'SIGKILL', 'process.kill', 'abort'];
+const WHEN = ['now', 'tick', 'job', 'microtask', 'spawn', 'immediate', 'timeout0', '5ms'];
+const ENDS = [
+  ...HOW.flatMap((how) => WHEN.map((when) => `${how} ${when}`)),
+  'aborted before',
+  'timeout 1',
+];
+// These two reach the child ahead of its body.
+const NO_BODY = ['process.kill now', 'abort now'];
+const ENDED = {
+  marks:
+    "require('fs').writeFileSync(process.argv[2], ''); console.log('pre'); console.error('perr'); setTimeout(() => {}, 1000);",
+};
+const ENDED_PARENT = `
+const cp = require('child_process'), fs = require('fs');
+const how = {
+  kill: (c) => c.kill(), SIGINT: (c) => c.kill('SIGINT'), SIGKILL: (c) => c.kill('SIGKILL'),
+  'process.kill': (c) => process.kill(c.pid), abort: (c, abort) => abort.abort(),
+};
+const when = {
+  now: (f) => f(), tick: (f) => process.nextTick(f), job: (f) => Promise.resolve().then(f), microtask: (f) => queueMicrotask(f),
+  spawn: (f, c) => c.on('spawn', f), immediate: (f) => setImmediate(f), timeout0: (f) => setTimeout(f, 0), '5ms': (f) => setTimeout(f, 5),
+};
+const line = (s) => s.split('\\n').filter((l) => l === 'pre' || l === 'perr').join('|');
+const ask = (row) => new Promise((done) => {
+  const mark = 'mark-' + row.replace(' ', '-'), abort = new AbortController(), [by, at] = row.split(' ');
+  if (row === 'aborted before') abort.abort();
+  const c = cp.spawn('node', ['marks.js', mark], { signal: abort.signal, timeout: row === 'timeout 1' ? 1 : undefined });
+  let out = '', err = '', error = '';
+  c.stdout.on('data', (d) => { out += d; });
+  c.stderr.on('data', (d) => { err += d; });
+  c.on('error', (e) => { error += e.name + ' ' + e.code; });
+  c.on('close', (code, signal) => done({
+    end: [code, signal, error].join(),
+    child: [line(out), line(err), fs.existsSync(mark) ? 'body ran' : 'no body'].join(),
+  }));
+  if (how[by]) when[at](() => how[by](c, abort), c);
+});
+(async () => {
+  for (const row of ${JSON.stringify(ENDS)}) console.log('ROW ' + JSON.stringify([row, JSON.stringify(await ask(row))]));
+  console.log('END');
+})();
+`;
+
+test('a same-realm child its parent ends early has run its body by then, and its output arrives', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const { node, rifty } = await bothSides(page, ENDED, ENDED_PARENT);
+  const part = (answers: Answers, name: 'end' | 'child') =>
+    Object.fromEntries(
+      Object.entries(answers).map(([row, answer]) => [
+        row,
+        (JSON.parse(answer) as { end: string; child: string })[name],
+      ]),
+    );
+  expect(Object.keys(node)).toEqual(ENDS);
+  // Status, signal and `AbortError`: Node's in all 42.
+  expect(part(rifty, 'end')).toEqual(part(node, 'end'));
+  expect(part(node, 'child')).toEqual(Object.fromEntries(ENDS.map((row) => [row, ',,no body'])));
+  // Where the body has not run, all of it is Node's; elsewhere the body's output is there, whole.
+  expect(part(rifty, 'child')).toEqual(
+    Object.fromEntries(
+      ENDS.map((row) => [row, NO_BODY.includes(row) ? ',,no body' : 'pre,perr,body ran']),
+    ),
+  );
 });

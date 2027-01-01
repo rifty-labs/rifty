@@ -28,7 +28,8 @@ Candidate exits with no conversion, not reproduced yet: module loader `resolved-
 after resolution), `hooked-loading.ts:267,271`, `twin-substitution.ts:77,136`, `check-syntax.ts:49`;
 `node-entry.ts:208-209,644,668`; `child_process-commands.ts:143`. One more exit is reproduced:
 `child_process-exec.ts:289`, a same-realm `spawn('node', ['nope.js'])` ([spawn-node-eval-arg](spawn-node-eval-arg.md),
-probe 2026-12-09: `VfsError: ENOENT: <cwd>/nope.js`, Node `Cannot find module`).
+probe 2026-12-09: `VfsError: ENOENT: <cwd>/nope.js`, Node `Cannot find module`; the text reaches the parent
+on the SDK without `toolchain` since B44: browser-unit `same-realm-exit-output`, row `absent file`).
 
 Dedup: that item is one exit of this class; no other item, trap or declined concept names it;
 `fs-errors.ts`'s header does ("a raw `VfsError` leaking to user code is a bug").
