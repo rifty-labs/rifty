@@ -251,7 +251,8 @@ export class ChildProcess extends EventEmitter {
       if (receiver?.retired()) receiver.run(run);
       else if (defer) {
         deferTask(() => (receiver?.retired() ? receiver.run(run) : queued(run)), this.ownerProcess);
-      } else inline(run);
+      } else if (receiver) receiver.deliverOutput(run);
+      else run();
     };
     // The end of the channel and the exit are loop events of their own, in this order: a same-realm
     // child ends inside the turn that sent its last messages, a killed one inside `kill()`.

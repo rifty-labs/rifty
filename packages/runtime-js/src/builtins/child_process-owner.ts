@@ -68,21 +68,23 @@ export function captureParent() {
     });
   };
   // A synchronous caller (e.g. a child writing to its parent) must not catch the throw.
-  // In the order the child made them: none overtakes one still waiting for its turn, as its end
-  // from its own tick did its output (B44).
+  const deliverInline = (fn: () => void) => runNodeCallback(deliverQueued, fn);
+  // A child's output and its end, in the order made: none overtakes one still waiting for its turn,
+  // as its end from its own tick did its output (B44). Nothing else waits behind them.
   let waiting = 0;
-  const deliverInline = (fn: () => void) => {
+  const deliverOutput = (fn: () => void) => {
     const again = () => {
       waiting--;
-      runNodeCallback(deliverQueued, fn);
+      deliverInline(fn);
     };
     if (turnMustWait(again, waiting > 0)) waiting++;
-    else runNodeCallback(deliverQueued, fn);
+    else deliverInline(fn);
   };
   return {
     run,
     deliverQueued,
     deliverInline,
+    deliverOutput,
     owner,
     process,
     current,

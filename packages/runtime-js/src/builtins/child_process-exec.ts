@@ -119,8 +119,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
   const closeStreams = (): void => {
     if (streamsClosed) return;
     streamsClosed = true;
-    a.parent.deliverInline(() => a.stdoutPush(null));
-    a.parent.deliverInline(() => a.stderrPush(null));
+    a.parent.deliverOutput(() => a.stdoutPush(null));
+    a.parent.deliverOutput(() => a.stderrPush(null));
   };
   let finished = false;
   const finish = (exitCode: number): void => {
