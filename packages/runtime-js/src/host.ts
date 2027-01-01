@@ -4,12 +4,7 @@ export type { RuntimeFs } from './host-fs.ts';
 import type { RuntimeEvent } from './runtime-event.ts';
 export type { RuntimeEvent } from './runtime-event.ts';
 import { NotImplementedError, type PageMemory, pageMemoryForWorker } from '@riftydev/io';
-import {
-  applyRecoveryFsOperation,
-  detachedRecovery,
-  filesNotKept,
-  recoveryStart,
-} from './host-fs-recovery.ts';
+import * as recovery from './host-fs-recovery.ts';
 import {
   projectFsOperation,
   validateCommandInput,
@@ -230,19 +225,9 @@ function createRuntimeController(
   let residentRequest: ToolchainStartBinRequest | null = null;
   let residentFilesTaken = false;
   const recordFsOperation = (operation: FsOperation, changed?: FsChange): void => {
-    const known = activationState ?? recoveryStart(toolchainBackend);
-    activationState = applyRecoveryFsOperation(known, operation, changed);
+    const known = activationState ?? recovery.recoveryStart(toolchainBackend);
+    activationState = recovery.applyRecoveryFsOperation(known, operation, changed);
   };
-
-  /** Of an ended resident, in memory storage. What no restore takes never replaces the page's own. */
-  function takeResidentFiles(state: unknown): void {
-    try {
-      activationState = validateActivationState(state, 'resident recovery state');
-      residentFilesTaken = true;
-    } catch (error) {
-      emit({ type: 'stderr', chunk: filesNotKept(error) });
-    }
-  }
 
   function toolchainHandshakeError(message: string): NotImplementedError {
     return new NotImplementedError('sandbox.toolchain.worker', message);
@@ -437,7 +422,12 @@ function createRuntimeController(
         }
         case 'toolchain-terminal': {
           if (!toolchainMode) break;
-          if (msg.activationState !== undefined) takeResidentFiles(msg.activationState);
+          if (msg.activationState !== undefined) {
+            const tell = (chunk: string) => emit({ type: 'stderr', chunk });
+            const files = recovery.residentRecovery(msg.activationState, tell);
+            residentFilesTaken = files !== null;
+            activationState = files ?? activationState;
+          }
           terminateToolchainPeer(
             msg.error === undefined
               ? workerTerminatedError('Toolchain Worker closed')
@@ -767,7 +757,7 @@ function createRuntimeController(
       if (toolchainCapabilities === undefined) throw new Error('Toolchain is not ready');
       return toolchainCapabilities;
     },
-    snapshotToolchainState: () => activationState && detachedRecovery(activationState),
+    snapshotToolchainState: () => activationState && recovery.detachedRecovery(activationState),
     snapshotResidentRequest: () => residentRequest,
     residentFilesTaken: () => residentFilesTaken,
     close() {

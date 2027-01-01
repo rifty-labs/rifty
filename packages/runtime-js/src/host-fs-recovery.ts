@@ -1,4 +1,5 @@
 import { dirname } from '@riftydev/vfs/internal/pure';
+import { validateActivationState } from './internal/toolchain-input.ts';
 import {
   type FsChange,
   type FsOperation,
@@ -101,6 +102,16 @@ export function detachedRecovery(state: ToolchainActivationState): ToolchainActi
   });
 }
 
-/** On `stderr`, as its Worker tells one it cannot read or clone. */
-export const filesNotKept = (error: unknown): string =>
-  `[rifty] the files it wrote are not kept: ${(error as Error).message}\n`;
+/** Of a resident that ended, in memory storage. What no restore takes is told on `stderr`, as its Worker
+ * tells what it cannot read or clone, and never replaces the page's own. */
+export function residentRecovery(
+  state: unknown,
+  tell: (chunk: string) => void,
+): ToolchainActivationState | null {
+  try {
+    return validateActivationState(state, 'resident recovery state');
+  } catch (error) {
+    tell(`[rifty] the files it wrote are not kept: ${(error as Error).message}\n`);
+    return null;
+  }
+}
