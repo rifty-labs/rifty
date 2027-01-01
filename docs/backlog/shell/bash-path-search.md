@@ -30,8 +30,8 @@ bash 5.3.9 beside rifty: rows `declared: …` of
 - **`which` of `echo`, `printf`, `pwd`, `true`, `false`, `cd`, `kill`** with a broken file of that name in
   `first`: Linux's `which` prints `first/echo`, rifty's the name `echo`; `env which echo` the same.
 - **An empty entry of `PATH` and one that ends with `/`** (`PATH=:/bin`, `PATH=first/:/bin`): bash names
-  the file `./pick` and `first/pick` (`command -v`, `$0`, `bad interpreter`), rifty `pick` and
-  `first//pick`. Same file, same status (probe 2027-01-01, no test row).
+  the file `./pick` and `first/pick` in `command -v` and `$0`, rifty `pick` and `first//pick`. Same
+  file, same status (probe 2027-01-01, no test row). `bad interpreter` names it as bash.
 
 ## Challenge
 

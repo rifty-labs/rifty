@@ -124,7 +124,10 @@ export async function runFile(
         // What bash reads, without the line (the terminal leaves out bash's `bash: `); the file as
         // named, by `exec` after the cwd, `..` and all.
         const reader = diagnostic.where.replace(/line \d+: $/u, '');
-        const { spelled } = file;
+        // Found on PATH: no second `/` after the entry's own, an empty entry is `.`.
+        const entry = cmd.includes('/') ? undefined : file.spelled.slice(0, -cmd.length);
+        const spelled =
+          entry === undefined ? file.spelled : (entry.replace(/\/\/$/u, '/') || './') + cmd;
         const full = diagnostic.exec && !spelled.startsWith('/');
         const cwd = ctx.cwd === '/' ? '' : ctx.cwd;
         const named = full ? `${cwd}/${spelled.replace(/^\.\//u, '')}` : spelled;
