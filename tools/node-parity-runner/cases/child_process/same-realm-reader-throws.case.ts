@@ -17,7 +17,7 @@ const ON_PARENT = "process.on('uncaughtException', (e) => console.log('PARENT go
 const HANDLERS = ['parent', 'child', 'both', 'none'];
 const ROWS = Object.keys(CHILD).flatMap((when) => HANDLERS.map((handler) => `${when}-${handler}`));
 
-const files = Object.fromEntries(
+const files: Record<string, string> = Object.fromEntries(
   ROWS.flatMap((row) => {
     const [when, handler] = row.split('-') as [keyof typeof CHILD, string];
     const own = handler === 'parent' || handler === 'both' ? ON_PARENT : '';
@@ -34,7 +34,7 @@ const files = Object.fromEntries(
         `third-${row}`,
         `const c = require('child_process').spawn('node', ['nested-${row}.js']); c.stdout.pipe(process.stdout, { end: false }); c.stderr.pipe(process.stderr, { end: false }); c.on('close', (code) => console.log('nested ' + code));`,
       ],
-    ].map(([name, body]) => [`project/${name}.js`, body]);
+    ].map(([name, body]): [string, string] => [`project/${name}.js`, `${body}`]);
   }),
 );
 
