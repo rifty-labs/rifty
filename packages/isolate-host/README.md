@@ -467,8 +467,9 @@ await sandbox.destroy();
   levels (one file under a chain, a tar without directory entries): about 2 s of your event loop (its
   index) of a 4 s registration (2026-12-24, i5-13600KF; watched daily by `scripts/measure-edges.mjs`); the
   same chain with an entry per directory costs the cube of its depth at intake (2 000 levels: 5 s). The
-  thread takes none of your process's command-line options; `NODE_OPTIONS` (its preloads run there too)
-  and V8's flags apply; under `--permission` it needs `--allow-worker`. It holds your process as pending
+  thread takes none of your process's command-line options or `NODE_OPTIONS` (no preload runs there);
+  V8's flags, given either way, apply; under `--permission` it needs `--allow-worker`.
+  It holds your process as pending
   I/O would; `process.exit` ends it. A decode out of heap rejects `ERR_WORKER_OUT_OF_MEMORY`, your
   process lives on. A chain
   costs the square of its depth: its pack holds each entry's whole path, its budget charges each

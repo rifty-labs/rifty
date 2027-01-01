@@ -51,18 +51,20 @@ function decodeOffThread(artifact: Uint8Array): Promise<Decoded> {
     const thread = new Worker(DECODER, {
       workerData: artifact,
       transferList: [artifact.buffer as ArrayBuffer],
-      // None of the process's Node options: a worker refuses some (`--input-type`); V8's apply.
+      // None of the process's Node options, V8's alone apply: a worker refuses some (`--input-type`),
+      // and a `NODE_OPTIONS` preload's pending work (a `dns.lookup`) would hold the thread's end.
       execArgv: [],
+      env: { ...process.env, NODE_OPTIONS: '' },
     });
     // The first outcome stands: a thread failing after its answer does not undo it.
     let settle: (() => void) | undefined;
     const end = (outcome: () => void): void => {
       settle ??= outcome;
-      // Whatever else holds the thread (a preload's handle) does not hold the process.
+      // Whatever else holds the thread does not hold the process.
       void thread.terminate();
     };
     thread.on('message', (message: unknown) => {
-      // Its one answer, by its key; anything else posted (a preload's, `--watch`'s) is not.
+      // Its one answer, by its key; anything else posted (`--watch`'s) is not.
       const m = (message as { [ANSWER]?: Answer } | null)?.[ANSWER];
       if (m === undefined) return;
       end(
