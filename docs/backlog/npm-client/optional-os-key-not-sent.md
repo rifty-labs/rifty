@@ -1,10 +1,10 @@
 ---
 area: npm-client
 status: draft
-title: An optional package whose `os` fits Linux is left out and the terminal does not say so when it needs a package refused for a key that was not sent
+title: An optional package whose `os` fits Linux is left out and the terminal does not say so when the metadata of a package it needs is refused for a key that was not sent
 created: 2027-01-01
 why: exit 0, the lock is written, the package is absent, and only the host console says so, naming its `os`; without an `os` field the same package gives a warning, and `npm install <name>` fails naming the key
-user_story: As a developer with a private package on npmjs.org, I want `npm install <optional package>` to say that it could not be installed, but today it ends with exit code 0 and names neither the package nor the key
+user_story: As a developer with a private package on npmjs.org, I want `npm install <optional package>` to say that it could not be installed, but today it ends with exit code 0 and does not name the key
 sources: [docs/backlog/npm-client/reference/optional-os-key-not-sent/probe.mts, docs/backlog/npm-client/reference/optional-os-key-not-sent/rows.parity.test.ts, docs/backlog/npm-client/reference/optional-os-key-not-sent/inst-d13.mts, docs/public/compat/package-tooling.md]
 code: [packages/npm-client/src/install-packages.ts, packages/npm-client/src/project-tree.ts]
 ---
@@ -28,11 +28,8 @@ Rifty: the same on both tiers. "Key named" = `npm warn` in the terminal for `npm
 | `os: ["!win32"]` | 0, there | 0, absent | 0, absent, key not named | 0, absent, key not named |
 | `os: ["win32"]` | 0, absent | 0, absent | 0, absent, key not named | 0, absent, key not named |
 
-npm gives the same for both commands. In the second row rifty's terminal ends with `npm: installed 0 package(s)`, and
-its host console has `npm: skipped optional dependency linux@1.0.0 (os: ["linux"])`.
-
-`omissionOf` (`packages/npm-client/src/install-packages.ts`) stops at any `os` of a left out package that has no
-error of its own, and does not look at what it needs.
+npm gives the same for both commands. In the second row rifty's host console has
+`npm: skipped optional dependency linux@1.0.0 (os: ["linux"])`.
 
 - `rows.parity.test.ts`: the middle two rows as tests, 4 of 4 red on `main`. In no lane; how to run it is in the file.
 - `inst-d13.mts`: `install()` alone, without the shell and npm; the registry is a stand-in.
