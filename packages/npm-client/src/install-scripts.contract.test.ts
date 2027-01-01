@@ -107,6 +107,16 @@ const packages: Readonly<Record<string, Published>> = {
       }),
     },
   },
+  // Its bundled package has one of its own below it.
+  nester: {
+    manifest: { bundleDependencies: ['mid'] },
+    files: {
+      'node_modules/mid/package.json': JSON.stringify({ name: 'mid', version: '1.0.0' }),
+      'node_modules/mid/node_modules/deep/package.json': JSON.stringify({
+        ...{ name: 'deep', version: '2.0.0', scripts: { preinstall: 'deep pre' } },
+      }),
+    },
+  },
 };
 
 async function project(manifest: Record<string, unknown>) {
@@ -561,5 +571,25 @@ describe('install scripts of packages', () => {
     await expect(p.run({ scripts: undefined })).rejects.toThrow('npm-client.lifecycle.postinstall');
     await p.run({ ignoreScripts: true });
     await expect(p.run({ scripts: undefined })).rejects.toThrow('npm-client.lifecycle.install');
+  });
+
+  it('of a bundled package are refused by name too; its optional owner is left out', async () => {
+    const p = await project({ dependencies: { carrier: '1.0.0' } });
+    // Of the tarball's own package.json: a lock npm may change is read without what is bundled.
+    const named =
+      'lifecycle.postinstall (carried@3.0.0, bundled in carrier@1.0.0, has an install script';
+    await expect(p.run({ scripts: undefined })).rejects.toThrow(named);
+    expect(await p.list(CWD)).toEqual(['package.json']);
+    await p.run({ ignoreScripts: true });
+    await expect(p.run({ scripts: undefined })).rejects.toThrow(named);
+    const nested = await project({ dependencies: { nester: '1.0.0' } });
+    await expect(nested.run({ scripts: undefined })).rejects.toThrow(
+      'lifecycle.preinstall (deep@2.0.0, bundled in nester@1.0.0, has an install script',
+    );
+    await nested.run();
+    expect(nested.ran).toEqual(['nester/node_modules/mid/node_modules/deep preinstall no bins']);
+    const maybe = await project({ optionalDependencies: { carrier: '1.0.0' } });
+    await maybe.run({ scripts: undefined });
+    expect(await maybe.list(`${CWD}/node_modules`)).toEqual([]);
   });
 });
