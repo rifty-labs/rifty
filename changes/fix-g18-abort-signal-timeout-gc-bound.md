@@ -1,0 +1,1 @@
+- Test: the `AbortSignal.timeout` collection row collects with `gc({ type: 'major', execution: 'async' })`, which has no stack to take a stale word from, and requires zero timers left. Called from script, `gc()` kept a few now and then.
