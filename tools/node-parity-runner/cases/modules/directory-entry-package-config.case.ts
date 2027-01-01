@@ -3,8 +3,8 @@ import { RUN_NODE } from '../child_process/node-command-line-program.ts';
 
 /**
  * A directory main whose package.json is broken: Node's `resolveMainPath` refuses it after the
- * `--require` modules, before the `--import` ones. What the path alone does not read (the file's
- * own scope), or a miss, its import reports after them.
+ * `--require` modules, before the `--import` ones. What the path alone does not read (the found
+ * file's own scope, `nested`), or a miss, its import reports after them.
  */
 const listen =
   "console.log('preload ran'); process.on('uncaughtException', (e) => console.log('listener got', e.code));";
@@ -20,7 +20,7 @@ const preloads = [
   ['-r', './listen.cjs', '--import', './plain.mjs'],
 ];
 const runs = [
-  ...['bad', 'bad/'].flatMap((dir) => preloads.map((pre) => [...pre, dir])),
+  ...['bad', 'bad/', 'nested', 'nested/'].flatMap((dir) => preloads.map((pre) => [...pre, dir])),
   ...['scope/a.js', 'nameless', 'absent.js', 'good'].flatMap((main) => [
     ['--import', './listen.mjs', main],
     ['--import', './plain.mjs', main],
@@ -40,6 +40,9 @@ export default {
       'project/plain.mjs': "console.log('preload ran');",
       'project/bad/package.json': '{',
       'project/bad/index.js': "console.log('index ran');",
+      'project/nested/package.json': '{"main":"./sub/app.js"}',
+      'project/nested/sub/package.json': '{',
+      'project/nested/sub/app.js': "console.log('app ran');",
       'project/scope/package.json': '{',
       'project/scope/a.js': "console.log('file ran');",
       'project/nameless/package.json': '{"name":"nameless"}',
