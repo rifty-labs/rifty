@@ -37,7 +37,9 @@ once it has. rifty before #2251: all too, as the process waited for the server t
 this machine's own was not measured: the limit may be lower there.
 
 Why: the process no longer waits for the server, the Worker ends and the browser drops what it has not sent. Only the
-`close` event, after the server's answer to a Close, tells that all was read.
+`close` event, after the server's answer to a Close, tells that all was read. The npm `ws` waits for it 30 s after
+`ws.close()` (`closeTimeout`), then destroys the socket, `close` 1006: a server that first read 35 s after the
+handshake got 1 MiB whole and nothing of 16 MiB, in Node too; at 5 s all, 1000 (`reference/outside-ws-close-30s/`).
 
 The callback of a write runs at once, as soon as the message is given to the browser's `WebSocket` (`_write`), before C34
 too; Node's comes once the kernel has the bytes. Put off until the browser has taken them it would not save 4 MiB. A
