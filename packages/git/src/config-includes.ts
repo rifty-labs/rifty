@@ -52,15 +52,17 @@ async function interpolated(fs: GitFs, path: string, real: boolean): Promise<str
 /** git's `strbuf_realpath`: the last part may be missing, no other. */
 async function realpath(fs: GitFs, path: string, last = true): Promise<string> {
   if (path === '') throw new Error('The empty string is not a valid path');
-  const at = normalizePath(path);
+  const { promises } = fs;
+  if (!promises.realpath) return normalizePath(path);
   try {
-    return (await fs.promises.realpath?.(at)) ?? at;
+    // As it is: `link/..` is where the link leads.
+    return await promises.realpath(path);
   } catch (error) {
     if ((error as { code?: unknown }).code !== 'ENOENT') throw error;
   }
-  const parent = await realpath(fs, dirname(at), false);
-  if (last) return joinPath(parent, basename(at));
-  throw new Error(`Invalid path '${at}': No such file or directory`);
+  const parent = await realpath(fs, dirname(path), false);
+  if (last) return joinPath(parent, basename(path));
+  throw new Error(`Invalid path '${path}': No such file or directory`);
 }
 
 /** WM_PATHNAME, and WM_CASEFOLD for `fold`. */
@@ -107,7 +109,7 @@ async function branchOf({ fs, gitdir }: Read): Promise<string | undefined> {
   let ref = 'HEAD';
   for (let links = 0; links < 5; links++) {
     const text = await fs.promises.readFile(joinPath(gitdir, ref), 'utf8').catch(absentOnProbe);
-    const to = /^ref:[ \t]*(\S+)\s*$/.exec(String(text || ''))?.[1];
+    const to = /^ref:[ \t]*([^\n]*\S)\s*$/.exec(String(text || ''))?.[1];
     if (to === undefined) return links && ref.startsWith('refs/heads/') ? ref.slice(11) : undefined;
     ref = to;
   }

@@ -39,7 +39,8 @@ compare of an entry does not. `core.ignorecase = true` only there: a case-folded
 
 **The Source Control panel and the terminal can differ.** The panel and the first commit of a starter
 (`packages/workbench/src/glue/project-git.ts`) run in the owner's paths, the terminal in the guest's
-(`guest-layout.ts`). `~/` and relative paths lead to one file in both. A guest path in full does not:
+(`guest-layout.ts`). `~/` and a relative path in the project lead to one file in both. A guest path in full does
+not, nor a relative one out of the project (`../../rifty/id`), nor `gitdir:home/`:
 
 ```sh
 printf '[user]\n\tname = Inc\n' > /home/rifty/id
@@ -51,6 +52,11 @@ git config user.name                     # terminal: Inc
 A commit from the panel is by `Own`, without a word of it. What the panel takes from settings:
 `user.name`, `user.email` (`owner-git-commit-identity.ts`), `core.filemode`, `core.symlinks`, `core.autocrlf`
 (status, stage, discard, commit). Before A32 it read no included file at all.
+
+**An include that stops git keeps the project closed.** `git config include.path config` (a cycle), a directory,
+`~bob/x`: each git command stops, as git 2.53. The panel reads `status` while the project opens
+(`createPlaygroundScmAdapter`), and its failure closes the project, with the terminal that could mend the
+setting. So it was before A32 with a bad line in `.git/config` itself.
 
 **Not in scope.** Includes in files rifty does not read at all: global and system files (compat `config`).
 
@@ -76,4 +82,4 @@ compares their paged forms by status). git 2.56.1, beside rifty over the first 1
 
 Aliases: expand `alias.*` before the verb is looked up, a `!` one through the shell. Readers: take the value
 from `getSetting` and hand isomorphic-git the joined config in `isomorphic-config.ts`. Panel: git over the
-guest's view of the project.
+guest's view of the project; a `status` that fails shows in the panel and leaves the project open.
