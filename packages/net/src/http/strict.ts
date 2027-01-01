@@ -202,7 +202,7 @@ export function strictOver(tools: StrictTools) {
         refuse(
           new tools.NotImplementedError(
             'http.request.expect',
-            "a browser tells of no 100, and the program waits for 'continue' to send its body",
+            "a browser tells of no 100, and the program waits for 'continue' or 'information' to send its body",
           ),
         );
     }, 10_000);
