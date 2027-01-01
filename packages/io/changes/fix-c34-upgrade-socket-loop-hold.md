@@ -1,0 +1,1 @@
+- `captureHostWebSocket(Host)` takes the class rifty's own sockets use (`HostWebSocket`); each of its sockets carries its `SocketHold` (C34).
