@@ -26,8 +26,6 @@ export interface NpmHost {
   canStay(at: string, name: unknown, version: string): boolean;
   /** `wanted` is the version, range or tag asked for. */
   packument(name: string, wanted: string): Promise<Packument>;
-  /** Of a package asked for by this name there is no manifest: the registry's error, npm's or ours. */
-  onUnread?(name: string, error: unknown): void;
   /** Arborist has picked this one; it asks for its dependencies one after another. */
   onManifest?(manifest: Readonly<Record<string, unknown>>): void;
   /** npm's own warnings: `npm warn <heading> <text>`. */
@@ -78,8 +76,6 @@ export interface Npm {
   lockText(lock: object): string;
   /** An optional package failed: marks it and all that goes with it `inert`, and names them. */
   dropOptional(node: ArboristNode): ReadonlySet<ArboristNode>;
-  /** Its `engines`, `os`, `cpu` and `libc` let npm install it here, were it optional. */
-  fits(node: ArboristNode): boolean;
 }
 
 type NpmManifest = Record<string, unknown> & {
@@ -90,8 +86,6 @@ type NpmManifest = Record<string, unknown> & {
 
 const NODE_VERSION = 'v24.16.0';
 const NPM_VERSION = '11.21.3';
-/** What npm checks `os`, `cpu` and `libc` against. */
-const PLATFORM = { cpu: 'wasm32', os: 'linux', libc: 'glibc' } as const;
 
 export function createNpm(host: NpmHost): Npm {
   const { cwd, registry } = host;
@@ -100,11 +94,7 @@ export function createNpm(host: NpmHost): Npm {
   // TODO(backlog: npm-client/foreign-lockfiles)
   for (const name of ['npm-shrinkwrap.json', 'yarn.lock']) overlay.set(joinPath(cwd, name), null);
   const omitted = new Map<string, readonly string[]>();
-  const manifestOf = (request: NpaSpec) =>
-    registryManifest(npm, host, request).catch((error) => {
-      host.onUnread?.((request.subSpec ?? request).name ?? '', error);
-      throw error;
-    });
+  const manifestOf = (request: NpaSpec) => registryManifest(npm, host, request);
   const trimmed = async (request: NpaSpec): Promise<NpmManifest> => {
     const manifest = await manifestOf(request);
     const names = omitted.get(manifest._id as string);
@@ -129,7 +119,7 @@ export function createNpm(host: NpmHost): Npm {
       registry,
       nodeVersion: NODE_VERSION,
       npmVersion: NPM_VERSION,
-      ...PLATFORM,
+      ...{ cpu: 'wasm32', os: 'linux', libc: 'glibc' },
       save: host.save ?? true, // the CLI's own default; Arborist alone has none
       ...host.options,
       ...(isOwn && { strictPeerDeps: false }),
@@ -168,16 +158,6 @@ export function createNpm(host: NpmHost): Npm {
       const set = npm.optionalSet(node);
       for (const gone of set) gone.inert = true;
       return set;
-    },
-    fits({ package: pkg }) {
-      // As Arborist's `#checkEngineAndPlatform`: whatever is thrown, a malformed field's TypeError too.
-      try {
-        npm.installChecks.checkEngine(pkg, NPM_VERSION, NODE_VERSION, false);
-        npm.installChecks.checkPlatform(pkg, false, PLATFORM);
-        return true;
-      } catch {
-        return false;
-      }
     },
   };
 }
@@ -361,11 +341,6 @@ async function registryManifest(
     npmVersion: NPM_VERSION,
   });
   const manifest = await normalized(npm, picked);
-  // Arborist's own check, here for `onUnread`.
-  if (!manifest.version)
-    throw Object.assign(new Error(`incomplete manifest for ${spec.name}, missing version`), {
-      code: 'EINCOMPLETEMANIFEST',
-    });
   const dist = manifest.dist as { tarball?: string } | undefined;
   return {
     ...manifest,

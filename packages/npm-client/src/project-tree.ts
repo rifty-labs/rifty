@@ -81,7 +81,12 @@ export function openProject({
   const gateless = replacements(opts.overrides);
   const npmOver = (
     packument: (name: string) => Promise<Packument>,
-    { onUnread, onManifest }: Pick<NpmHost, 'onManifest' | 'onUnread'> = {},
+    {
+      onUnread,
+      onManifest,
+    }: Pick<NpmHost, 'onManifest'> & {
+      readonly onUnread?: (name: string, error: unknown) => void;
+    } = {},
   ) => {
     const read = async (name: string, wanted: string) => {
       const isOriginal = policy.keepsOriginal(name);
@@ -97,8 +102,11 @@ export function openProject({
         name !== at || policy.keepsOriginal(at) || !isOutOfReach(at, version, opts.runtimeTier),
       // Only read back into a lock npm writes; the registry client has the real one.
       registry: 'https://registry.npmjs.org/',
-      packument: read,
-      ...(onUnread && { onUnread }),
+      packument: (name, wanted) =>
+        read(name, wanted).catch((error) => {
+          onUnread?.(name, error);
+          throw error;
+        }),
       ...(onManifest && { onManifest }),
       ...(opts.npmOptions && { options: opts.npmOptions }),
       ...(opts.frozenLockfile && { save: false }),
@@ -197,7 +205,7 @@ export function openProject({
           holds(opts.vfs, joinPath(opts.cwd, location), { name, version }),
       });
       copyIntegrity(tree);
-      const omissions = { dropped: packages.dropped, unread, npm };
+      const omissions = { dropped: packages.dropped, unread };
       // npm with the key would have what the command names, and save it.
       for (const name of named) {
         const edge = tree.root.edgesOut.get(name);
