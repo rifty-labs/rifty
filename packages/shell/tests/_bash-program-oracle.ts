@@ -4,9 +4,9 @@
  * must still give the recorded answer. `RIFTY_CAPTURE_BASH=1` on such a machine records anew.
  */
 import { type SpawnSyncReturns, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { expect } from 'vitest';
 
 type Answer = Pick<SpawnSyncReturns<string>, 'stdout' | 'stderr' | 'status' | 'signal'> & {
@@ -22,7 +22,8 @@ const live = version?.startsWith('5.3.') === true;
 
 /**
  * Recorded by account 1000. `env` is not part of a row's name: a row has one; a row with `files`
- * runs in a directory of them, named with its `env`, and answers their content after.
+ * runs in a directory of them, named with its `env`, and answers their content after. There `/work`
+ * in `env` and `argv` is that directory.
  */
 export function bashAnswer(
   name: string,
@@ -59,10 +60,14 @@ function inDirectory(
   files: Files,
 ): Answer {
   const cwd = mkdtempSync(join(tmpdir(), 'bash-program-'));
+  const here = (text: string) => text.replaceAll('/work', cwd);
   try {
-    for (const [each, text] of Object.entries(files))
+    for (const [each, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(cwd, each)), { recursive: true });
       if (text !== null) writeFileSync(join(cwd, each), text);
-    const { stdout, stderr, ...end } = run(name, argv, env, cwd);
+    }
+    const own = Object.fromEntries(Object.entries(env).map(([key, value]) => [key, here(value)]));
+    const { stdout, stderr, ...end } = run(name, argv.map(here), own, cwd);
     const after = (each: string) => {
       try {
         return readFileSync(join(cwd, each), 'utf8');
@@ -86,4 +91,25 @@ function answer(key: string): Answer {
   const row = recorded[key];
   if (!row) throw new Error(`no recorded answer: ${key}`);
   return { ...row, stdout: row.stdout.replaceAll('1000', String(process.getuid?.())) };
+}
+
+/**
+ * The same tier for another test's rows, recorded in `fixture` by key: `now()` is this machine's
+ * answer, asserted to be the recorded one where bash is 5.3 and `also` holds (the row's other
+ * programs are the recording's), and recorded anew there under `RIFTY_CAPTURE_BASH=1`.
+ */
+export function recordedAnswers<T>(fixture: URL) {
+  const rows = JSON.parse(readFileSync(fixture, 'utf8')) as Record<string, T>;
+  return (key: string, now: () => T, also = true): T => {
+    if (live && also) {
+      const answer = now();
+      if (process.env.RIFTY_CAPTURE_BASH) {
+        rows[key] = answer;
+        writeFileSync(fixture, `${JSON.stringify(rows, null, 2)}\n`);
+      }
+      expect.soft(answer, `the recorded answer: ${key}`).toEqual(rows[key]);
+    }
+    if (!Object.hasOwn(rows, key)) throw new Error(`no recorded answer: ${key}`);
+    return rows[key]!;
+  };
 }

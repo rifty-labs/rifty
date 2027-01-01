@@ -1,0 +1,1 @@
+- Test: browser-unit compares a preview form posted to `http://localhost:<port>` with the same form posted to its own path, which the browser sends itself: listeners of `formdata` (`preview-page-address.spec.ts`), and a form changed or submitted again before its navigation (`preview-form-data.fault.spec.ts`).

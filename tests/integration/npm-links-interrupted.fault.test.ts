@@ -1,7 +1,8 @@
 /**
  * Fault: the user's cancel lands while the second install puts a package below `file:libs/a` anew,
  * after it took away part or all of what was there and before the new files are written. The next
- * install leaves what npm 11.21.3's second install leaves.
+ * install leaves what npm 11.21.3's second install leaves. And a cancel that lands once a file of the
+ * user's at a command of the directory went aside puts it back.
  */
 import { dirname } from 'node:path';
 import { type InstallScriptHost, RegistryClient, install } from '@riftydev/npm-client';
@@ -107,3 +108,84 @@ it.each(
   const record = JSON.parse(await vfs.readFileText('/w/node_modules/.package-lock.json'));
   expect(packagesOf(record)).toEqual(packagesOf(theirs.record));
 });
+
+it.each(['coi', 'no-coi'] as const)("%s: the user's file at a command is back", async (tier) => {
+  const memory = createMemoryFs();
+  const fileSystem = new LinkResolvingFsSync(memory.fsSync);
+  const vfs = new LinkResolvingVfs(memory.vfs, fileSystem);
+  const files = {
+    ...project('absent'),
+    'libs/a/package.json': JSON.stringify({
+      ...{ name: 'a', version: '1.0.0', bin: { a: 'cli.js' } },
+      scripts: { prepare: 'echo ready > ready' },
+    }),
+    'libs/a/cli.js': '#!/usr/bin/env node\n',
+    'node_modules/.bin/a': 'mine',
+  };
+  for (const [path, text] of Object.entries(files)) {
+    await vfs.mkdir(dirname(`/w/${path}`), { recursive: true });
+    await vfs.writeFile(`/w/${path}`, text);
+  }
+  const controller = new AbortController();
+  const launcher = '/w/node_modules/.bin/a';
+  const scripts: InstallScriptHost = {
+    async run({ command, path, env }) {
+      const shell = new Shell({ cwd: path, env: { ...env }, fileSystem, shName: 'sh' });
+      const { exitCode: code, stdout, stderr } = await shell.run(command);
+      return { code, signal: null, stdout, stderr };
+    },
+    async rename(from, to) {
+      fileSystem.renameSync(from, to);
+      if (from === launcher) controller.abort();
+    },
+    remove: (path) => vfs.rm(path, { recursive: true, force: true }),
+  };
+  const failed = install({
+    ...{ vfs, cwd: '/w', runtimeTier: tier, scripts, onSubstitution: () => {} },
+    registry: new RegistryClient({ baseUrl: beside.origin, maxRetries: 0 }),
+    signal: controller.signal,
+  });
+  await expect(failed).rejects.toThrow(/abort/i);
+  expect(controller.signal.aborted, 'the cancel landed').toBe(true);
+  expect(await vfs.readFileText(launcher)).toBe('mine');
+  expect((await vfs.readdir(dirname(launcher))).map(({ name }) => name)).toEqual(['a']);
+});
+
+it.each(['chmod', 'rm'] as const)(
+  "no script to run, cancelled in the `%s` of a command: the user's file or the link is there",
+  async (operation) => {
+    const memory = createMemoryFs();
+    const fileSystem = new LinkResolvingFsSync(memory.fsSync);
+    const vfs = new LinkResolvingVfs(memory.vfs, fileSystem);
+    const files = {
+      ...project('absent'),
+      'libs/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0', bin: { a: 'cli.js' } }),
+      'libs/a/cli.js': '#!/usr/bin/env node\n',
+      'node_modules/.bin/a': 'mine',
+    };
+    for (const [path, text] of Object.entries(files)) {
+      await vfs.mkdir(dirname(`/w/${path}`), { recursive: true });
+      await vfs.writeFile(`/w/${path}`, text);
+    }
+    const launcher = '/w/node_modules/.bin/a';
+    const at = operation === 'rm' ? launcher : '/w/node_modules/a/cli.js';
+    const controller = new AbortController();
+    const cancelAfter =
+      <A extends [string, ...unknown[]]>(run: (...args: A) => Promise<void>) =>
+      async (...args: A) => {
+        await run(...args);
+        if (args[0] === at) controller.abort();
+      };
+    vfs.chmod = cancelAfter(vfs.chmod.bind(vfs));
+    vfs.rm = cancelAfter(vfs.rm.bind(vfs));
+    const failed = install({
+      ...{ vfs, cwd: '/w', runtimeTier: 'coi', onSubstitution: () => {} },
+      registry: new RegistryClient({ baseUrl: beside.origin, maxRetries: 0 }),
+      signal: controller.signal,
+    });
+    await expect(failed).rejects.toThrow(/abort/i);
+    expect(controller.signal.aborted, 'the cancel landed').toBe(true);
+    if (operation === 'rm') expect(await vfs.readlink(launcher)).toBe('../a/cli.js');
+    else expect(await vfs.readFileText(launcher)).toBe('mine');
+  },
+);

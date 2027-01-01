@@ -18,6 +18,9 @@ Probe 2026-12-09, Node v24.16.0, Linux (WSL), uid 1000: `chmodSync('ro', 0o444)`
 `execFileSync('./sh')` of a 0o644 script → `EACCES`. rifty: write and read succeed (compat
 fs.md); exec of a non-x file not probed.
 
+`bash foo` and `bash -l foo`, `foo` 0o000 (bash 5.3.9, `packages/shell/tests/bash-program.test.ts` "a gap with and
+without -l"): bash `Permission denied` (126), on `PATH` the next entry's file or 127; rifty runs it.
+
 Not enforced now: manager decision 2026-12-09 "A". What enforcement breaks:
 
 - trees persisted before ADR-0596 read with defaults 0o644/0o755 (OPFS replica `mode: null`,

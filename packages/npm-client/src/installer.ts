@@ -643,8 +643,7 @@ export async function install(
         ({ nodeModulesDir, owner, isLink = false }) =>
           isLink === linked && isThere(`${nodeModulesDir}/${owner}`),
       );
-      for (const claim of claims) await changes?.vacate(packageBinPath(claim));
-      await linkBinsWith(remover, opts.vfs, opts.cwd, claims, step);
+      await linkBinsWith(remover, opts.vfs, opts.cwd, claims, step, changes?.vacate);
       if (linked) return;
       reportInternalsShims(
         preparedPackages.flatMap(({ package: pkg, relativePath }) =>

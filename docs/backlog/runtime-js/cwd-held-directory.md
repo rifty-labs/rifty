@@ -24,6 +24,10 @@ Renamed (cwd `w/a`, `fs.renameSync('<root>/w/a', '<root>/w/b')`): Node's `proces
 `'<root>/w/b'` and `writeFileSync('x')`/`readdirSync('.')` act in `w/b`; rifty returns `'<root>/w/a'`
 and both `ENOENT`.
 
+The shell keeps its directory by name too. `cd bin`, `mv $HOME/bin $HOME/old`, then `bash foo`, or `bash -l foo` whose
+profile does the `mv`: bash 5.3.9 runs the `foo` of the directory it holds; rifty answers 127, or runs that of a directory
+moved to the old name (`packages/shell/tests/bash-program.test.ts`, "a gap with and without -l").
+
 Pinned both ways in `link-walk-cwd-declared.test.ts` (both); the 12 matrix cells `* * .. rmRf` are
 skipped in `link-walk-cwd.case.ts` for it. compat ⚠️: `docs/public/compat/process.md`.
 

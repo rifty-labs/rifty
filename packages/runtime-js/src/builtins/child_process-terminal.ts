@@ -7,7 +7,7 @@
 import { type ProcessHandle, observeProcessTerminalOutcome } from '@riftydev/kernel';
 import { NO_TERMINAL, type NodeEntryTerminalBootstrap } from './node-entry-runtime-config.ts';
 import { refuseRawMode } from './process-stdin-reader.ts';
-import type { Outputs } from './stdio-fd-source.ts';
+import { type Outputs, PIPE, TTY } from './stdio-fd-source.ts';
 import type { TtyModePost } from './tty-classes.ts';
 
 export interface ChildTerminal {
@@ -147,4 +147,10 @@ export function hostTerminalStdio(
     },
     close,
   };
+}
+
+/** fds 1 and 2 of a child on `terminal`, as a Worker child takes them: a TTY fd is the terminal. */
+export function childOutputs(terminal: ChildTerminal | undefined): Outputs {
+  const { stdoutIsTTY, stderrIsTTY, outputs = [PIPE, PIPE] } = terminal?.bootstrap ?? NO_TERMINAL;
+  return [stdoutIsTTY ? TTY : outputs[0], stderrIsTTY ? TTY : outputs[1]];
 }
