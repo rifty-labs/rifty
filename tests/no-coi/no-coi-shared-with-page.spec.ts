@@ -13,7 +13,8 @@ interface Run {
   readonly evaluated?: string;
   readonly files: Record<string, string>;
   readonly file: string;
-  /** An answer of the page's server is opened: before the command, or once it printed `up`. It ends when asked to. */
+  /** An answer of the page's server is opened: before the command, or once it printed `up`, and then the file `go` is
+   *  written. It ends when asked to. */
   readonly opens?: 'before' | 'beside';
   /** Asked to only after the command printed `done`, its last work, and the server then answered 100 requests. */
   readonly holds?: true;
@@ -73,16 +74,25 @@ function run(page: Page, given: Run) {
             }),
           );
         const done = said(stops ? 'stop me' : 'done');
-        if (opens === 'beside') await said('up');
-        if (opens === 'beside') await open();
-        /** Whether the page's server is there. */
-        const asks = async (path: string) => (await (await fetch(base + path)).text()) === 'serves';
+        if (opens === 'beside') {
+          await said('up');
+          await open();
+          await project.fs.writeFile('go', '');
+        }
+        /** What the page's server answers; what the preview does once it is gone. */
+        const asks = async (path: string) => {
+          const response = await fetch(base + path);
+          return `${response.status} ${response.ok ? await response.text() : ''}`.trim();
+        };
         /** So many of its answers, each a turn of its loop, that what is alive would be over; no clock, for a slow machine. */
         const turns = async (until: () => boolean) => {
-          for (let n = 0; n < 100 && !until(); n++) await asks('ping');
+          for (let n = 0; n < 100 && !until(); n++) {
+            const server = await asks('ping');
+            if (server !== '200 serves') throw new Error(`the page's server: ${server}`);
+          }
         };
         let held: boolean | undefined;
-        let serves: boolean | undefined;
+        let server: string | undefined;
         if (holds) {
           await done;
           let ended = false;
@@ -91,19 +101,20 @@ function run(page: Page, given: Run) {
           });
           await turns(() => ended);
           held = !ended;
-          serves = await asks('finish');
+          server = await asks('finish');
         }
         if (stops) await done;
         const { exitCode, worker } = await (stops ? command.stop() : command.completion);
         if (opens === 'before' && worker === 'retained' && over)
           throw new Error('the answer ended before it was asked to');
-        if (opens) serves ??= await asks('finish');
-        await turns(() => over || !opens);
+        if (opens) server ??= await asks('finish');
+        if (worker === 'replaced') await answer;
+        else if (opens) await turns(() => over);
         return {
           exitCode: exitCode as number | null,
           worker: worker as string,
           ...(holds && { held }),
-          ...(opens && { answer: over ? await answer : 'never ends', serves }),
+          ...(opens && { answer: over ? await answer : 'never ends', server }),
           ...(reads && { text: (await project.fs.readFile(reads, 'utf8')) as string }),
         };
       } finally {
@@ -128,12 +139,15 @@ require('node:http').createServer((q, s) => {
 const WAITS = "s.write('head'); answers.push(s);";
 const TIMERS = "s.write('head'); const go = () => (asked ? s.end('|') : setTimeout(go, 50)); go();";
 const SERVES = "console.log('up'); setInterval(() => {}, 1000);";
-/** `ms`: how long after `up`. */
-const forced = (ms: number) =>
+/** Runs `last` once the page wrote `go`. */
+const onceTold = (last: string) =>
+  `console.log('up'); const t = setInterval(() => { if (require('node:fs').existsSync('go')) { clearInterval(t); ${last} } }, 20);`;
+const after200ms = (last: string) => `${SERVES} setTimeout(() => { ${last} }, 200);`;
+const forced = (when: (last: string) => string) =>
   [
-    ['a Stop', `${SERVES} setTimeout(() => console.log('stop me'), ${ms});`, 130],
-    ['exit()', `${SERVES} setTimeout(() => process.exit(3), ${ms});`, 3],
-    ['a throw', `${SERVES} setTimeout(() => { throw new Error('x'); }, ${ms});`, 1],
+    ['a Stop', when("console.log('stop me'); setInterval(() => {}, 1000);"), 130],
+    ['exit()', when('process.exit(3);'), 3],
+    ['a throw', when("throw new Error('x');"), 1],
   ] as const;
 
 test("declared, no-COI: an answer of the page's server holds the command it was begun beside", async ({
@@ -143,15 +157,15 @@ test("declared, no-COI: an answer of the page's server holds the command it was 
   expect(
     await run(page, {
       evaluated: server(WAITS),
-      files: { 'main.cjs': "console.log('up'); setTimeout(() => console.log('done'), 2000);" },
+      files: { 'main.cjs': onceTold("console.log('done');") },
       file: 'main.cjs',
       opens: 'beside',
       holds: true,
     }),
-  ).toEqual({ exitCode: 0, worker: 'retained', held: true, answer: 'head|', serves: true }); // Node: not held
+  ).toEqual({ exitCode: 0, worker: 'retained', held: true, answer: 'head|', server: '200 serves' }); // Node: not held
 });
 
-for (const [how, source, exitCode] of forced(2000))
+for (const [how, source, exitCode] of forced(onceTold))
   test(`declared, no-COI: ${how} beside an answer of the page's server begun meanwhile replaces the Worker, the server with it`, async ({
     page,
   }) => {
@@ -164,7 +178,7 @@ for (const [how, source, exitCode] of forced(2000))
         opens: 'beside',
         ...(how === 'a Stop' && { stops: true }),
       }),
-    ).toEqual({ exitCode, worker: 'replaced', answer: 'cut', serves: false }); // Node: 'head|', true
+    ).toEqual({ exitCode, worker: 'replaced', answer: 'cut', server: '503' }); // Node: 'head|', '200 serves'
   });
 
 /** What Node leaves of `data.json` and its status. */
@@ -226,35 +240,39 @@ for (const [by, goesOn] of Object.entries(GOES_ON_BY)) {
     ...(by === "a socket's data"
       ? ([['its own end', "console.log('up'); setTimeout(() => {}, 200);", 0]] as const)
       : []),
-    ...forced(200),
+    ...forced(after200ms),
   ];
   test(`${whole ? '' : 'declared, '}no-COI: an answer open before a command goes on by ${by}: ${by === "a socket's data" ? 'its own end, a' : 'a'} Stop, exit() or a throw ${whole ? 'leaves it whole' : 'cuts it in silence'}`, async ({
     page,
   }) => {
     await page.goto('/no-coi-harness.html');
     for (const [how, source, exitCode] of ends)
-      expect(
-        await run(page, {
-          evaluated: server(goesOn),
-          files: { 'main.cjs': source },
-          file: 'main.cjs',
-          opens: 'before',
-          ...(how === 'a Stop' && { stops: true }),
-        }),
-        how,
-      ).toEqual({
-        exitCode,
-        worker: 'retained',
-        answer: whole ? 'head|' : 'never ends', // Node: 'head|'
-        serves: true,
-      });
+      expect
+        .soft(
+          await run(page, {
+            evaluated: server(goesOn),
+            files: { 'main.cjs': source },
+            file: 'main.cjs',
+            opens: 'before',
+            ...(how === 'a Stop' && { stops: true }),
+          }),
+          how,
+        )
+        .toEqual({
+          exitCode,
+          worker: 'retained',
+          answer: whole ? 'head|' : 'never ends', // Node: 'head|'
+          server: '200 serves',
+        });
   });
 }
 
 test('declared, no-COI: a SIGINT listener of the page takes the Stop of a command that has none', async ({
   page,
 }) => {
-  const ends = "console.log('stop me'); setTimeout(() => {}, 500);"; // Half the second a Stop waits.
+  // Ends by itself once the page's listener has run.
+  const ends =
+    "const t = setInterval(() => { if (process.exitCode === 9) clearInterval(t); }, 20); console.log('stop me');";
   const child = spawn(process.execPath, ['-e', ends]);
   child.stdout.once('data', () => child.kill('SIGINT'));
   expect(await new Promise((done) => child.on('exit', (_, signal) => done(signal)))).toBe('SIGINT'); // 130

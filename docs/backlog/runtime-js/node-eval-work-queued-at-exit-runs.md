@@ -113,16 +113,20 @@ of an `'exit'` listener still write files, which are saved; their output is drop
 
 2027-01-01, main 93c2a836ff, no-COI project command, Chromium: **project files overwritten in silence**. Before each, `data.json` is `original`;
 `W` = `require('node:fs').writeFileSync('data.json', 'changed')`. Node v24.16.0 leaves `original` in each, the status is
-the same (`tests/no-coi/no-coi-shared-with-page.spec.ts`).
+the same (`tests/no-coi/no-coi-shared-with-page.spec.ts`, 3 runs a row and more).
+A throw after an `await` at the top level of an ES module: Node runs the test's body too (exit 1, `changed`).
 
 | `node main.cjs` | Exit | `data.json` |
 |---|---|---|
 | `require('node:test')('writes', () => W); throw new Error('load failed')` | 7 | `changed` |
-| the same test, the throw in an ES module (`main.mjs`) | 7 | `changed` |
-| the same test, then `require('./missing.js')` in place of the throw | 7 | `changed` |
-| the same test, then `process.exit(3)` | 3 | `changed` |
+| `main.mjs`: `import test from 'node:test'; import { writeFileSync } from 'node:fs'; test('writes', () => writeFileSync('data.json', 'changed')); throw new Error('load failed')` | 7 | `changed` |
+| the first row's test, then `require('./missing.js')` in place of the throw | 7 | `changed` |
+| the first row's test, then `process.exit(3)` | 3 | `changed` |
 | `Promise.resolve().then(() => W); throw new Error('load failed')` | 1 | `changed` |
 | `Promise.resolve().then(() => W); process.exit(3)` | 3 | `changed` |
+| `setTimeout(() => { Promise.resolve().then(() => W); process.exit(3) }, 5)` (not pinned) | 3 | `changed` |
+| `setTimeout(() => { Promise.resolve().then(() => W); throw new Error('x') }, 5)` (not pinned) | 1 | `changed` |
+| `process.on('exit', () => { Promise.resolve().then(() => W) }); Promise.resolve().then(() => process.exit(3))` (not pinned) | 3 | `changed` |
 
 Dead end: ADR-0651's border (`assertGuestAlive`) raised at the command's terminal (#2172, closed, not merged). It throws to
 every caller in the Worker, and the page is one. Measured then, not a property of main: Chromium, memory storage, 2026-12-31,
