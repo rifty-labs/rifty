@@ -81,10 +81,10 @@ try {
         const said: string[] = [];
         const { warn } = console;
         console.warn = (text) => void said.push(String(text));
-        const { code, output, installed } = await run(files(npmrc), `${line} 2>&1 >/dev/null`);
+        const { code, output, installed } = await run(files(npmrc), `${line} 2>&1`);
         console.warn = warn;
         const there = `node_modules/${name}/package.json` in installed ? 'there' : 'absent';
-        const terminal = output.trim().replaceAll('\n', ' / ') || 'nothing';
+        const terminal = output.trim().replaceAll('\n', ' / ');
         console.log(`  ${who}: ${code}, ${there}; terminal: ${terminal}`);
         if (said.length > 0) console.log(`    host console: ${said.join(' / ')}`);
       }
