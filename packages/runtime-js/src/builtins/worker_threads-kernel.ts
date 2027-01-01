@@ -5,6 +5,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { runInFrame, setTimeout } from '@riftydev/io/internal';
 import {
   type ProcessHandle,
   type SpawnWorkerSpec,
@@ -14,7 +15,6 @@ import {
 import { assertCloneable } from '../internal/clone-marks.ts';
 import { type MovedPort, PortEnds } from '../internal/message-port-link.ts';
 import { type ThreadEnds, cloneLeaving, portLinks } from '../internal/message-port-ref.ts';
-import { hostSetTimeout } from '../internal/node-ipc-inbox.ts';
 import { referenceParentPort } from '../internal/worker-reference.ts';
 import {
   buildConfiguredNodeEntryWorkerEntry,
@@ -213,14 +213,21 @@ export function kernelThreadPort(
     portLinks()?.adopt(ports, portMessageCodec);
     deliver(port, message);
   };
+  let turns = 0;
   const deliverWaiting = (): void => {
+    turns--;
     if (waiting.length > 0 && heard()) give(waiting.shift() as Envelope);
   };
   // A turn for each, as the ones that come later have; a macrotask: Rolldown's `wasi-worker.mjs` listens at
   // its top and sets the handler on its last line. TODO(backlog: runtime-js/ipc-backlog-flush-entry-resolution)
-  referenceParentPort(port, () => {
-    for (const _ of waiting) hostSetTimeout(deliverWaiting, 0);
-  });
+  // Unreferenced: the port holds the thread, not what waits.
+  const armTurns = (): void => {
+    for (; turns < waiting.length; turns++) {
+      const turn = setTimeout(() => runInFrame(null, deliverWaiting, undefined, []), 0);
+      (turn as { unref?(): void }).unref?.();
+    }
+  };
+  referenceParentPort(port, armTurns);
   // What still waits is lost, whoever listens then.
   const { close } = port;
   port.close = () => {
@@ -233,7 +240,7 @@ export function kernelThreadPort(
     if (closed) return portLinks()?.drop((envelope as Envelope)[1] ?? []);
     if (waiting.length === 0 && heard()) return give(envelope as Envelope);
     waiting.push(envelope as Envelope);
-    if (heard()) hostSetTimeout(deliverWaiting, 0);
+    if (heard()) armTurns();
   });
   return port;
 }

@@ -1703,6 +1703,7 @@
     "fs-fd-write-offset-forms": "node",
     "worker-error-paths": "node",
     "worker-messages-before-exit": "node",
+    "worker-early-messages": "node",
     "child-messages-before-exit": "node",
     "worker-error-errors": "node",
     "worker-error-inspected": "node",

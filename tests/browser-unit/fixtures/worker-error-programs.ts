@@ -215,6 +215,50 @@ export const workerErrorPrograms: readonly NodeFileProgram[] = [
   // A thread's messages reach its parent before 'exit', its exit() too (#649: the kernel closed the
   // control port on the Worker's exit message, frames still queued).
   row('worker-messages-before-exit', ['post-then-exit', 'post-then-end']),
+  {
+    // Messages that came before the thread had a listener: a turn each, ticks before promise jobs, no async
+    // context of the one before. Here, not in parity alone: `nextTick` has another queue in a browser.
+    name: 'worker-early-messages',
+    files: {
+      'main.js': `const { Worker } = require('node:worker_threads');
+const path = require('node:path');
+const wait = ['--import', './wait.mjs'];
+const runs = [['order', wait], ['context', wait], ['untouched', []], ['touched', []]];
+const run = (i) => {
+  if (i === runs.length) return;
+  const [name, execArgv] = runs[i];
+  const w = new Worker(path.join(__dirname, name + '.js'), { execArgv });
+  for (const m of ['a', 'b', 'c']) w.postMessage(m);
+  w.on('message', (m) => console.log(name, m));
+  w.on('exit', (code) => { console.log(name, 'exit', code); run(i + 1); });
+};
+run(0);
+`,
+      'wait.mjs': 'await new Promise((resolve) => setTimeout(resolve, 100));\n',
+      'order.js': `const { parentPort: port } = require('node:worker_threads');
+port.on('message', (m) => {
+  port.postMessage(m);
+  Promise.resolve().then(() => port.postMessage('promise ' + m));
+  process.nextTick(() => port.postMessage('tick ' + m));
+  if (m === 'c') setTimeout(() => port.close(), 10);
+});
+`,
+      'context.js': `const { parentPort: port } = require('node:worker_threads');
+const store = new (require('node:async_hooks').AsyncLocalStorage)();
+process.on('uncaughtException', (e) => port.postMessage('caught ' + e.message));
+port.on('message', (m) => {
+  port.postMessage(m + ' in ' + store.getStore());
+  store.enterWith(m);
+  if (m === 'c') port.close();
+  else throw new Error(m);
+});
+`,
+      'untouched.js': "setTimeout(() => require('./order.js'), 100);\n",
+      'touched.js':
+        "require('node:worker_threads').parentPort;\nsetTimeout(() => require('./order.js'), 100);\n",
+    },
+    argv: ['main.js'],
+  },
   // The same kernel handle carries a forked child's IPC: its sends reach the parent before 'exit'
   // (Node v24.16.0: 40 of 40 per mode, #649).
   {
