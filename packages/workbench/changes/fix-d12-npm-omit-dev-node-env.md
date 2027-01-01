@@ -1,0 +1,1 @@
+- `npm run`, `npm test`, `npm start`, local `npx` and install scripts get `NODE_ENV=production`, over the caller's, where a source of npm's settings leaves `dev` out (`omit=dev`, `production`, `only=prod`), as npm 11.21.3 does, a later `include=dev` notwithstanding.

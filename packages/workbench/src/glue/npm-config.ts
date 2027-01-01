@@ -91,11 +91,16 @@ const OMIT_SETTINGS = ['omit', 'include', 'only', 'production', 'also', 'dev', '
 /**
  * What npm leaves out, and the setting that says so: `buildOmitList` of its `definitions.js`, which the
  * bundle has not. npm works it out at each source that has one of these, from the weakest up, and the
- * next inherits the result: `include` below a `production` above still puts back.
+ * next inherits the result: `include` below a `production` above still puts back. `production`: a
+ * source left `dev` out, where npm set `NODE_ENV=production` for good.
  */
-function omitted(config: NpmSettings): ReadonlyMap<string, string> {
+function omitted(config: NpmSettings): {
+  readonly omit: ReadonlyMap<string, string>;
+  readonly production: boolean;
+} {
   let omit = new Map<string, string>();
   let include: string[] = [];
+  let production = false;
   for (const { data } of config.data.values()) {
     if (!OMIT_SETTINGS.some((key) => Object.hasOwn(data, key))) continue;
     if (Object.hasOwn(data, 'omit'))
@@ -108,16 +113,20 @@ function omitted(config: NpmSettings): ReadonlyMap<string, string> {
     if (data.optional === false) omit.set('optional', 'optional');
     else if (data.optional === true) include.push('optional');
     for (const type of include) omit.delete(type);
+    production ||= omit.has('dev');
   }
-  return omit;
+  return { omit, production };
 }
+
+/** npm's `NODE_ENV=production` for what it starts, over the caller's. */
+export const setsProduction = (config: NpmSettings): boolean => omitted(config).production;
 
 /**
  * Of an install: a setting from a file or the environment that npm would act on and rifty's npm does
  * not, refused by name; one from a flag is refused with the other flags. Undefined: none.
  */
 export function refusedInstallSetting(config: NpmSettings): string | undefined {
-  for (const key of omitted(config).values()) {
+  for (const key of omitted(config).omit.values()) {
     const from = config.find(key);
     if (from === null || from === 'cli') continue;
     const { source } = config.data.get(from)!;

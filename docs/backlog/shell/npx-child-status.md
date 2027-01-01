@@ -31,9 +31,8 @@ Measured against the same npm at 6785da32db, local `npx` in both modes:
 - A member whose package.json is not JSON: npm exits 1 in every member, rifty
   runs the program. With `packages/**` a package inside a member's
   `node_modules` counts as a member.
-- `omit=dev`: npm sets `NODE_ENV=production`. A `user-agent` setting reaches
-  npm's child. In a terminal npm sets `COLOR=1`. rifty does none of these, nor
-  under `npm run`.
+- A `user-agent` setting reaches npm's child. In a terminal npm sets
+  `COLOR=1`. rifty does neither, nor under `npm run`.
 - A member's own .npmrc: no `ignoring workspace config` warning. An invalid
   `registry` or `_auth`: exit 1 as npm, in rifty's words (`npx: …`).
 
