@@ -846,6 +846,132 @@ it('an op behind a timed-out one is let go before its report: out of stack in th
   }
 });
 
+/** Runs `call` once, `height` frames and `slots` above the end of the stack; what it threw. */
+function near(height: number, slots: readonly number[], call: () => void): unknown {
+  let error: unknown;
+  atHeight(height, () =>
+    through(
+      () => {
+        try {
+          call();
+        } catch (thrown) {
+          error = thrown;
+        }
+      },
+      ...slots,
+    ),
+  );
+  return error;
+}
+
+it(
+  'per-file, every lane taken and a holder timed out: flush() does not answer clean while a write is neither on the disk nor a failure',
+  { timeout: 120_000 },
+  async () => {
+    vi.stubGlobal(
+      'FileSystemFileHandle',
+      class {
+        createSyncAccessHandle() {}
+        createWritable() {}
+      },
+    );
+    const turns = async (count: number) => {
+      for (let turn = 0; turn < count; turn += 1)
+        await new Promise((resolve) => setImmediate(resolve));
+    };
+    // The calls themselves run at the bottom first: what is compiled at the end of the stack is the drain's own.
+    let current: Pick<OpfsFsSync, 'mkdirSync' | 'writeFileSync'> = {
+      mkdirSync: () => {},
+      writeFileSync: () => {},
+    };
+    const makeParent = () => current.mkdirSync('/p');
+    const writeOther = () => current.writeFileSync('/y', bytes);
+    makeParent();
+    writeOther();
+    const wrong: string[] = [];
+    let reached = 0;
+    for (let height = 1; height < 45; height += 1)
+      for (const slots of SLOTS.filter(({ length }) => length % 2 === 0)) {
+        vi.resetModules(); // cold code: the first report of a blocked op has to be compiled
+        const { OpfsFsSync: Cold } = await import('./opfs-sync.ts');
+        const armed = new Map<number, () => void>();
+        let timer = 0;
+        const timers = {
+          now: () => 0,
+          setTimeout: (run: () => void) => {
+            timer += 1;
+            armed.set(timer, run);
+            return timer as unknown as ReturnType<typeof setTimeout>;
+          },
+          clearTimeout: (id: unknown) => void armed.delete(id as number),
+        };
+        const expire = () => {
+          for (const run of [...armed.values()]) run();
+        };
+        const disk = new Set<string>();
+        let waiting: { readonly path: string; readonly land: () => void }[] = [];
+        const io = (path: string) =>
+          new Promise<never>((resolve) => {
+            waiting.push({
+              path,
+              land: () => {
+                disk.add(path);
+                resolve({} as never);
+              },
+            });
+          });
+        const land = async (...held: string[]) => {
+          for (let turn = 0; turn < 6; turn += 1) {
+            const now = waiting.filter(({ path }) => !held.includes(path));
+            waiting = waiting.filter(({ path }) => held.includes(path));
+            for (const write of now) write.land();
+            await turns(1);
+          }
+        };
+        const fs = new Cold(
+          {
+            getDirectoryHandle: (name: string) => io(`/${name}`),
+          } as unknown as FileSystemDirectoryHandle,
+          { readFile: io, writeFile: io, rm: io },
+          { timers },
+        );
+        mounted.push(fs);
+        fs.isPersistenceClean('/'); // a first read of the ledger, at the bottom
+        fs.mkdirSync('/first'); // compiles all of the call but the report
+        for (let lane = 0; lane < 15; lane += 1) fs.writeFileSync(`/lane${lane}`, bytes);
+        expire();
+        current = fs;
+        // Thrown once it was ready, before it was marked as blocked; then the ledger is read.
+        if (!(near(60, [], makeParent) instanceof RangeError) || !fs.hasPendingInside('/p'))
+          continue;
+        fs.isPersistenceClean('/');
+        fs.writeFileSync('/p/f', bytes); // behind it: returns
+        fs.writeFileSync('/lane0', bytes); // a report at the bottom: compiled
+        const error = near(height, slots, writeOther);
+        if (!/reportBlocked/.test(String((error as Error | undefined)?.stack))) continue;
+        reached += 1;
+        await land('/p', '/p/f'); // the disk answers again, but for the directory and the write in it
+        const flushed = fs.flush();
+        await turns(2);
+        await land('/p/f');
+        let report: Awaited<typeof flushed> | undefined;
+        void flushed.then((answer) => {
+          report = answer;
+        });
+        await turns(4);
+        if (
+          report &&
+          !disk.has('/p/f') &&
+          !report.anyFailure?.((path) => path === '/p/f' || path === '/')
+        )
+          wrong.push(`height ${height}, slots ${slots.length}: ${report.total} failures`);
+        await land();
+      }
+    expect(reached).toBeGreaterThan(0);
+    expect(wrong).toEqual([]);
+  },
+);
+
 const BARRIERS: Record<string, (fs: OpfsFsSync) => Promise<unknown>> = {
   flush: (fs) => fs.flush(),
   fence: (fs) => fs.fence(),
