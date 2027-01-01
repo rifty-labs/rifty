@@ -32,6 +32,27 @@ agent tool call on a 79 MB tree is user-visible. The two series differ in
 date and harness; 3.5× the bytes cost ~80× the time, so how the cost scales
 (bytes, file count, walk) is not established.
 
+Since B16 (2027-01-01) the end frame of a startBin server that ended by
+itself carries the same image, in memory storage only: the same
+`activationSnapshot` a retiring runBin hands over, which the page checks (one
+more copy) as a command's. Measured on Chromium, ephemeral, B16 branch vs
+2227e85790 (main), main twice as control, 4 interleaved rounds of 5, load5
+18-21 on 8 cores. The server changes 1 of N files, then `process.exit(0)`;
+median ms from its last response to the `exit` event, and of a whole
+project command that changes 1 file of the same tree:
+
+| Tree | Image data | `exit`, main / main / B16 | Command, main / main / B16 |
+|---|---|---|---|
+| 1 000 × 100 B | 100 KB | 0 / 0 / 4 | 100 / 97 / 99 |
+| 10 000 × 100 B | 1.0 MB | 0 / 0 / 41 | 134 / 136 / 131 |
+| 2 000 × 50 KB | 100 MB | 0 / 0 / 112 | 190 / 202 / 217 |
+
+The image does not depend on how many files changed. The memory peak is not
+measured: the JS heap peak (CDP `Runtime.getHeapUsage`) does not count the
+image's ArrayBuffer bytes. A tree the browser cannot clone for want of memory
+keeps the page's own image, told on `stderr` (1.8 GB in this Chromium, 1.2 GB
+passed, 1 run each).
+
 ## Options or Next
 
 - Take the file image only when `runtimeBackend === 'memory'`; OPFS skips the
@@ -44,8 +65,9 @@ date and harness; 3.5× the bytes cost ~80× the time, so how the cost scales
   done: ADR-0576, binary `fs.writeChunk` PR #1002) — the larger gain (`echo` isolates ~1 s/command)
   and independent of the range-read API choice; PR 384 numbers are the
   baseline reference, re-measured at pickup.
-- Incremental image from the paths the command's policy view touched: a second
-  mechanism; needs a forcing constraint (`fault-classes.md` §Class-kill).
+- Incremental image from the paths the command's policy view touched (or, for
+  the startBin end frame, the paths the program wrote): a second mechanism;
+  needs a forcing constraint (`fault-classes.md` §Class-kill).
 - Memory backend keeps today's per-command image and cost (no persistence to
   reopen; restart still needs the bytes): not better, not worse.
 - Pickup: ADR-0377 D2 clause "backend flip restores those files" is overturned

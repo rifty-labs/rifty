@@ -574,7 +574,7 @@ async function bootToolchainSandbox(
     if (disposal !== null) return disposal;
     disposed = true;
     const target = current;
-    if (pendingWrites > 0) unflushedMarker = true;
+    if (pendingWrites > 0 || current.residentUnvouched()) unflushedMarker = true;
     // Calls settle and refuse now, as before the wait; the Worker runs on for its flush only.
     target.close();
     const flushed = flushBeforeRestart(target);
@@ -626,6 +626,7 @@ async function bootToolchainSandbox(
       // over by then or not. Read now: none starts past the call (`assertOperable`).
       const flushes = 'stop' in operation || operation.flush;
       if (flushes && commands > 0) unflushedMarker = true;
+      if (current.residentUnvouched()) unflushedMarker = true;
       const flushed = flushes ? flushBeforeRestart(current) : true;
       const landed = flushed === true || (await flushed);
       live();
