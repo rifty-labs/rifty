@@ -19,7 +19,7 @@ the record of its failure. `MemoryFsSync` has one tree of nodes: by the same
 scan each call that threw left it as before the call or as after it, but for `cp -r`, part of the copy made.
 
 Not repeated here: `opfs-sync-rm-throw-mid-recursion-leaves-unlisted-subtree.md` (the same tearing, by a deep tree instead of a deep caller),
-`opfs-sync-rm-root-leaves-listed-orphans.md` (torn with the stack free; left out of the counts below).
+`opfs-sync-rm-root-leaves-listed-orphans.md` (torn with the stack free).
 
 Node v24.16.0, linux x64, 2027-01-01 and -02, the disk a stub; `$S` = `node --no-warnings --experimental-transform-types docs/backlog/vfs/reference/opfs-stack-end`,
 `TREE=<a checkout>`; output: `reference/opfs-stack-end/measured-2027-01-02-tree.txt`. Counts move with the size of a frame, those of cold code most: compare two trees by
@@ -38,7 +38,7 @@ code, its `RangeError` caught; the maps of the store compared; then one of six f
 | per-file, cold | 74 793 | 55 234 | 18 | 0 / 0 / 0 |
 
 Silent counts the change of the call itself too, lost from a whole tree (the E07 item). Per-file, cold: 107 cases of 108; one process ended without output, three runs of that
-case alone did not. Of the 2 068, 495 only leave bytes and times of no entry.
+case alone did not.
 
 Replica, code that ran, the follow-up "nothing", of 1 037 trials each:
 
@@ -81,7 +81,7 @@ programs: silent / the last `flush()` does not answer:
 Why not taken: it trades a silent loss for the refusal of calls that work.
 
 - Calls that return on `main` and throw a `RangeError` with it: 25 540 of 40 868 (in 900 programs of 900), 12 236 of 14 167 (679 of 720), 14 667 of 14 667 (701 of 720).
-  The programs are made to live there; the share says nothing of ordinary ones. The bound: about 820 of the 11 385 short frames of a default stack, 7 %.
+  The programs are made to live there; the share says nothing of ordinary ones. The bound: about 820 short frames.
 - So 1 127 of the 1 440 programs lack on the disk content that `main` has saved: what threw was not applied. In none of them is a
   change lost that `flush()` does not name.
 - The cost of a call with the stack free, the replica, ten runs of each in turn, median (`$S/write-cost.mjs`):

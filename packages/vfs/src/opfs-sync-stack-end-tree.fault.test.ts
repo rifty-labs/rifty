@@ -18,7 +18,7 @@ const CALLS: Record<string, (fs: OpfsFsSync) => void> = {
   copy: (fs) => fs.copyFileSync('/d/f', '/d/c'),
 };
 
-/** In memory only: no native surface, nothing is queued for the disk. */
+/** In memory only: no native surface. */
 function tree(): OpfsFsSync {
   const fs = new OpfsFsSync({} as FileSystemDirectoryHandle);
   fs.mkdirSync('/d/s', { recursive: true });
@@ -26,10 +26,15 @@ function tree(): OpfsFsSync {
   return fs;
 }
 
-/** Paths that the index and the list of their directory do not both have. */
+/** Paths that the index and the list of their directory do not both have, and bytes of no file. */
 function torn(fs: OpfsFsSync): string[] {
-  const { index } = fs as unknown as { index: ReadonlyMap<string, IndexEntry> };
+  const { index, content } = fs as unknown as {
+    index: ReadonlyMap<string, IndexEntry>;
+    content: ReadonlyMap<string, Uint8Array>;
+  };
   const out: string[] = [];
+  for (const path of content.keys())
+    if (index.get(path)?.kind !== 'file') out.push(`${path} bytes of no file`);
   for (const [path, entry] of index) {
     const name = path.slice(path.lastIndexOf('/') + 1);
     if (path !== '/' && !index.get(dirnameNormalized(path))?.children?.has(name)) out.push(path);
@@ -112,7 +117,7 @@ it.each(Object.keys(CALLS))(
 );
 
 it.fails(
-  '[fault: torn-state] out of stack, caught: every path of the index is listed by its directory, and no other — ceiling: vfs/opfs-sync-call-out-of-stack-tears-the-tree',
+  '[fault: torn-state] out of stack, caught: every path of the index is listed by its directory, and no other; no bytes of no file — ceiling: vfs/opfs-sync-call-out-of-stack-tears-the-tree',
   () => {
     expect(
       [...seen].flatMap(([name, { torn: paths }]) => paths.map((path) => `${name} ${path}`)),
