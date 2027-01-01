@@ -51,15 +51,6 @@ export function heardByLoop(child: ProcessHandle, loop: ParentLoop): void {
   loops.set(child, loop);
 }
 
-/**
- * The loop that hears `child`'s end later: a death of a signal, or an end of its own behind its
- * dead siblings. Undefined: it is heard now.
- */
-export function laterLoop(child: ProcessHandle, ofSignal: boolean): ParentLoop | undefined {
-  const loop = loops.get(child);
-  return loop && !loop.ended() && (ofSignal || zombies.has(child.ppid)) ? loop : undefined;
-}
-
 function hearFirst(dead: readonly Waiting[]): void {
   const first = dead[0];
   if (!first?.ripe) return;
@@ -67,13 +58,21 @@ function hearFirst(dead: readonly Waiting[]): void {
   first.cancel = first.loop.deliver(first.reapNow);
 }
 
-/** `hear`: the child's `'exit'`, `'close'`, the end of its pid. */
-export function awaitReap(
-  ppid: number,
-  loop: ParentLoop,
+/**
+ * `hear`: the child's `'exit'`, `'close'`, the end of its pid. Later for a death of a signal, or an
+ * end of its own behind its dead siblings, of a program's own child: the zombie it is until then.
+ */
+export function hearInTurn(
+  child: ProcessHandle,
   ofSignal: boolean,
   hear: () => void,
-): Zombie {
+): Zombie | undefined {
+  const loop = loops.get(child);
+  const { ppid } = child;
+  if (!loop || loop.ended() || !(ofSignal || zombies.has(ppid))) {
+    hear();
+    return undefined;
+  }
   const dead = zombies.get(ppid) ?? [];
   zombies.set(ppid, dead);
   const zombie: Waiting = {

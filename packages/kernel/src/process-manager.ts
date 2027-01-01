@@ -45,7 +45,7 @@ import type {
   SameRealmProcessHandle,
   WorkerProcessHandle,
 } from './process-handle.ts';
-import { awaitReap, laterLoop } from './process-reap.ts';
+import { hearInTurn } from './process-reap.ts';
 import {
   type ProcessFederationLease,
   type ProcessRecord,
@@ -284,14 +284,11 @@ export class ProcessManager {
         );
       };
       // Dead: a zombie until its parent, a Node program with a loop, hears it (ADR-0749).
-      const loop = outcomePublished ? undefined : laterLoop(handle, ofSignal);
-      if (loop === undefined) hear();
-      else {
-        // Nothing of it runs: what its code still writes or is sent goes nowhere.
-        for (const emitter of [parentToChild, childToParent]) retireEventEmitterListeners(emitter);
-        record.zombie = awaitReap(ppid, loop, ofSignal, hear);
-        throwCollectedErrors(`Process PID ${String(pid)} death failed`, errors.splice(0));
-      }
+      record.zombie = hearInTurn(handle, ofSignal && !outcomePublished, hear);
+      if (record.zombie === undefined) return true;
+      // Nothing of it runs: what its code still writes or is sent goes nowhere.
+      for (const emitter of [parentToChild, childToParent]) retireEventEmitterListeners(emitter);
+      throwCollectedErrors(`Process PID ${String(pid)} death failed`, errors.splice(0));
       return true;
     };
     record.terminate = (signal) =>
@@ -300,14 +297,11 @@ export class ProcessManager {
     if (options.childrenOutlive) {
       record.dieAlone = (signal) => {
         record.diedAlone = true;
-        const hear = (): void => {
+        hearInTurn(handle, true, () => {
           if (handle.exitCode !== null || handle.signalCode !== null) return; // With its last child.
           handle.signalCode = signal;
           handle.emit('exit', null, signal);
-        };
-        const loop = laterLoop(handle, true);
-        if (loop === undefined) hear();
-        else awaitReap(ppid, loop, true, hear);
+        });
       };
     }
     record.fail = (code) =>

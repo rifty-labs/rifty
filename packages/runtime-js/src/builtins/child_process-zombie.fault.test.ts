@@ -182,9 +182,11 @@ describe('a zombie (ADR-0749)', () => {
     const parent = manager.spawn('node', untilKilled);
     const said: string[] = [];
     const first = childOf(parent);
-    const shell = manager.spawn('sh', untilKilled, parent.pid, { childrenOutlive: true });
+    const reading = ending(); // It reads its child's output to the end.
+    const shell = manager.spawn('sh', reading.run, parent.pid, { childrenOutlive: true });
     markOwn(shell);
     const below = manager.spawn('node', untilKilled, shell.pid);
+    await Promise.resolve(); // Its program runs.
     first.on('exit', () => said.push('first'));
     shell.on('exit', (_code: unknown, signal: unknown) => said.push(`sh ${signal}`));
     manager.signal(first.pid, 'SIGTERM');
@@ -194,6 +196,7 @@ describe('a zombie (ADR-0749)', () => {
     expect(manager.signal(below.pid, null)).toBe('ok');
     const closed = new Promise((resolve) => shell.once('close', resolve));
     manager.signal(below.pid, 'SIGTERM');
+    reading.end();
     await closed;
     expect(said).toEqual(['first', 'sh SIGTERM']);
   });
