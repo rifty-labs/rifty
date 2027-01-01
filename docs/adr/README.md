@@ -623,6 +623,9 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0665 «Asked again when an optional package fails» | note 2027-01-01 (§Corrections) | can come too late: where that package and a dependency Arborist still has required fail in one download loop, the install can fail, as npm's |
+| 0643 Proof «`beforeClose`: reads started before `closeAll()` in the same turn complete» | note 2027-01-01 (§Corrections) | proved for a direct path with nothing pending only; behind a barrier or through a link: `EPERM` |
+| 0429 «closeAll waits for admitted reads» | note 2027-01-01 (§Corrections) | not for a replica read behind a §7 barrier or through a link: `EPERM` |
 | 0740 §4 «It waits 5 s for that at most» | note 2026-12-31 (§Corrections) | 5 s are the Worker's silence; a single wait may be longer |
 | 0740 §4 «What was open stays deaf: a request whose server lives waits on» | note 2026-12-31 (§Corrections) | an exchange open when the ear is given up ends with a `reset`; a bridge's sockets still want a new bridge |
 | 0688 §3 «A run that is not the port's owner does not answer for it» | note 2026-12-29 (§Corrections) | within a project only; not covered: the port's WebSocket channel, an SDK sandbox on Workbench's page |

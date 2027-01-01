@@ -1,0 +1,194 @@
+-r ./none.cjs --import ./loud.mjs bad
+  node: [0,"replaced /bad\n"]
+  main: [0,"pre\nreplaced /bad\n"]
+  sketch: as node
+-r ./none.cjs --import ./loud.mjs nested
+  node: [0,"replaced /nested\n"]
+  main: [0,"pre\nreplaced /nested\n"]
+  sketch: as node
+-r ./none.cjs --import ./loud.mjs good
+  node: [0,"replaced /good\n"]
+  main: [0,"pre\nreplaced /good/app.js\n"]
+  sketch: as node
+-r ./none.cjs --import ./loud.mjs f.js
+  node: [0,"replaced /f.js\n"]
+  main: [0,"pre\nreplaced /f.js\n"]
+  sketch: as node
+-r ./none.cjs --import ./loud.mjs m.mjs
+  node: [0,"replaced /m.mjs\n"]
+  main: [0,"pre\nreplaced /m.mjs\n"]
+  sketch: as node
+-r ./none.cjs --import ./loud.mjs absent.js
+  node: [0,"replaced /absent.js\n"]
+  main: [0,"pre\nreplaced /absent.js\n"]
+  sketch: as node
+-r ./none.cjs --import ./quiet.mjs bad
+  node: [0,"replaced /bad\n"]
+  main: as node
+  sketch: as node
+-r ./none.cjs --import ./quiet.mjs nested
+  node: [0,"replaced /nested\n"]
+  main: as node
+  sketch: as node
+-r ./none.cjs --import ./quiet.mjs good
+  node: [0,"replaced /good\n"]
+  main: [0,"replaced /good/app.js\n"]
+  sketch: as node
+-r ./none.cjs --import ./quiet.mjs f.js
+  node: [0,"replaced /f.js\n"]
+  main: as node
+  sketch: as node
+-r ./none.cjs --import ./quiet.mjs m.mjs
+  node: [0,"replaced /m.mjs\n"]
+  main: as node
+  sketch: as node
+-r ./none.cjs --import ./quiet.mjs absent.js
+  node: [0,"replaced /absent.js\n"]
+  main: as node
+  sketch: as node
+-r ./silent.cjs --import ./loud.mjs bad
+  node: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/bad' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  sketch: [1,"pre\n","Error: Directory import '<cwd>/bad' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+-r ./silent.cjs --import ./loud.mjs nested
+  node: [1,"pre\n","Error: Invalid package config <cwd>/nested/sub/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/nested' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  sketch: [1,"pre\n","Error: Directory import '<cwd>/nested' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+-r ./silent.cjs --import ./loud.mjs good
+  node: [0,"pre\ngood object /good\n"]
+  main: as node
+  sketch: as node
+-r ./silent.cjs --import ./loud.mjs f.js
+  node: [0,"pre\nf object /f.js\n"]
+  main: as node
+  sketch: as node
+-r ./silent.cjs --import ./loud.mjs m.mjs
+  node: [0,"pre\nm undefined /m.mjs\n"]
+  main: as node
+  sketch: as node
+-r ./silent.cjs --import ./loud.mjs absent.js
+  node: [1,"pre\n","Error: Cannot find module '<cwd>/absent.js' imported from <cwd>/","  code: 'ERR_MODULE_NOT_FOUND',"]
+  main: as node
+  sketch: as node
+-r ./silent.cjs --import ./quiet.mjs bad
+  node: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"","Error: Directory import '<cwd>/bad' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  sketch: [1,"","Error: Directory import '<cwd>/bad' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+-r ./silent.cjs --import ./quiet.mjs nested
+  node: [1,"","Error: Invalid package config <cwd>/nested/sub/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"","Error: Directory import '<cwd>/nested' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  sketch: [1,"","Error: Directory import '<cwd>/nested' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+-r ./silent.cjs --import ./quiet.mjs good
+  node: [0,"good object /good\n"]
+  main: as node
+  sketch: as node
+-r ./silent.cjs --import ./quiet.mjs f.js
+  node: [0,"f object /f.js\n"]
+  main: as node
+  sketch: as node
+-r ./silent.cjs --import ./quiet.mjs m.mjs
+  node: [0,"m undefined /m.mjs\n"]
+  main: as node
+  sketch: as node
+-r ./silent.cjs --import ./quiet.mjs absent.js
+  node: [1,"","Error: Cannot find module '<cwd>/absent.js' imported from <cwd>/","  code: 'ERR_MODULE_NOT_FOUND',"]
+  main: as node
+  sketch: as node
+-r ./wrap.cjs --import ./loud.mjs bad
+  node: [1,"wrap /bad\n","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\nwrap /bad\n","Error: Directory import '<cwd>/bad' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  sketch: [1,"wrap /bad\npre\n","Error: Directory import '<cwd>/bad' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+-r ./wrap.cjs --import ./loud.mjs nested
+  node: [1,"wrap /nested\npre\n","Error: Invalid package config <cwd>/nested/sub/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\nwrap /nested\n","Error: Directory import '<cwd>/nested' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  sketch: [1,"wrap /nested\npre\n","Error: Directory import '<cwd>/nested' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+-r ./wrap.cjs --import ./loud.mjs good
+  node: [0,"wrap /good\npre\ngood object /good\n"]
+  main: [0,"pre\nwrap /good/app.js\ngood object /good\n"]
+  sketch: as node
+-r ./wrap.cjs --import ./loud.mjs f.js
+  node: [0,"wrap /f.js\npre\nf object /f.js\n"]
+  main: [0,"pre\nwrap /f.js\nf object /f.js\n"]
+  sketch: as node
+-r ./wrap.cjs --import ./loud.mjs m.mjs
+  node: [0,"wrap /m.mjs\npre\nm undefined /m.mjs\n"]
+  main: [0,"pre\nwrap /m.mjs\nm undefined /m.mjs\n"]
+  sketch: as node
+-r ./wrap.cjs --import ./loud.mjs absent.js
+  node: [1,"wrap /absent.js\npre\n","Error: Cannot find module '<cwd>/absent.js' imported from <cwd>/","  code: 'ERR_MODULE_NOT_FOUND',"]
+  main: [1,"pre\nwrap /absent.js\n","Error: Cannot find module '<cwd>/absent.js' imported from <cwd>/","  code: 'ERR_MODULE_NOT_FOUND',"]
+  sketch: as node
+-r ./load.cjs --import ./loud.mjs bad
+  node: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  sketch: as node
+-r ./load.cjs --import ./loud.mjs nested
+  node: [1,"","Error: Invalid package config <cwd>/nested/sub/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Invalid package config <cwd>/nested/sub/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  sketch: as node
+-r ./load.cjs --import ./loud.mjs good
+  node: [0,"good object /good\n"]
+  main: [0,"pre\ngood object /good\n"]
+  sketch: as node
+-r ./load.cjs --import ./loud.mjs f.js
+  node: [0,"f object /f.js\n"]
+  main: [0,"pre\nf object /f.js\n"]
+  sketch: as node
+-r ./load.cjs --import ./loud.mjs m.mjs
+  node: [0,"pre\nm undefined /m.mjs\n"]
+  main: as node
+  sketch: as node
+-r ./load.cjs --import ./loud.mjs absent.js
+  node: [1,"","Error: Cannot find module '<cwd>/absent.js'","  code: 'MODULE_NOT_FOUND',"]
+  main: [1,"pre\n","Error: Cannot find module '<cwd>/absent.js'","  code: 'MODULE_NOT_FOUND',"]
+  sketch: as node
+-r ./load.cjs --import ./quiet.mjs bad
+  node: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: as node
+  sketch: as node
+-r ./load.cjs --import ./quiet.mjs nested
+  node: [1,"","Error: Invalid package config <cwd>/nested/sub/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: as node
+  sketch: as node
+-r ./load.cjs --import ./quiet.mjs good
+  node: [0,"good object /good\n"]
+  main: as node
+  sketch: as node
+-r ./load.cjs --import ./quiet.mjs f.js
+  node: [0,"f object /f.js\n"]
+  main: as node
+  sketch: as node
+-r ./load.cjs --import ./quiet.mjs m.mjs
+  node: [0,"m undefined /m.mjs\n"]
+  main: as node
+  sketch: as node
+-r ./load.cjs --import ./quiet.mjs absent.js
+  node: [1,"","Error: Cannot find module '<cwd>/absent.js'","  code: 'MODULE_NOT_FOUND',"]
+  main: as node
+  sketch: as node
+-r ./silent.cjs --import ./relink.mjs relink/l.js
+  node: [0,"pre\na object /relink/l.js\n"]
+  main: as node
+  sketch: as node
+-r ./silent.cjs --import ./unlink.mjs unlink/l.js
+  node: [0,"pre\na object /unlink/l.js\n"]
+  main: as node
+  sketch: as node
+-r ./silent.cjs --import ./shadow.mjs shadow/a
+  node: [0,"pre\na object /shadow/a\n"]
+  main: as node
+  sketch: as node
+-r ./silent.cjs --import ./setmain.mjs setmain
+  node: [0,"pre\na object /setmain\n"]
+  main: as node
+  sketch: as node
+-r ./silent.cjs --import ./breakdir.mjs breakdir
+  node: [0,"pre\na object /breakdir\n"]
+  main: as node
+  sketch: as node
+-r ./silent.cjs --import ./rmdir.mjs rmdir
+  node: [0,"pre\na object /rmdir\n"]
+  main: as node
+  sketch: as node
+main: as node 26 of 48, better than main 0, worse 0
+sketch: as node 42 of 48, better than main 16, worse 0

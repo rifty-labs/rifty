@@ -1,0 +1,15 @@
+diff --git a/packages/npm-client/src/install-packages.ts b/packages/npm-client/src/install-packages.ts
+index 119caa19e2..81c54c5d59 100644
+--- a/packages/npm-client/src/install-packages.ts
++++ b/packages/npm-client/src/install-packages.ts
+@@ -331,6 +331,10 @@ export async function installPackages(
+         ({ from }) => twins.get(from.location)?.[node.name] && !isSubstituted(from, policy),
+       )?.from;
+       if (patched) throw companionError(`${patched.name}@${patched.version}`, node, error);
++      if (!node.optional && dropped.size > refused.size) {
++        leaveOutReplaced();
++        if (node.inert) continue;
++      }
+       leaveOut(
+         node,
+         owner ? twinDownloadError(owner, originOf(node), hasRegistry, error) : error,

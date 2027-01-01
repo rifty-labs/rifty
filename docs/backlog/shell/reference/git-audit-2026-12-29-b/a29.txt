@@ -1,0 +1,17 @@
+# git version 2.53.0, Node v24.16.0, main 4622f9a03d
+
+== RIFTY_GIT_CORS_PROXY=/via/
+ ls-remote 128 "" "Invalid URL"
+ clone 128 "Cloning into 'c_via_'...\nInvalid URL" /c_via_ left false
+
+== RIFTY_GIT_CORS_PROXY=/via
+ ls-remote 128 "" "Invalid URL"
+ clone 128 "Cloning into 'c_via'...\nInvalid URL" /c_via left false
+
+== RIFTY_GIT_CORS_PROXY=<unset>
+ ls-remote 0 "24b04de05b4a9a5a122aee270f35d1d24728dd7c\tHEAD\n24b0" ""
+ clone 0 "Cloning into 'cundefined'..." /cundefined left true
+
+== RIFTY_GIT_CORS_PROXY=via/
+ ls-remote 128 "" "cannot read the address of the git proxy: it must begin with http:// or https://, and a `/` in its login must be written `%2F`"
+ clone 128 "Cloning into 'cvia_'...\ncannot read the address of the git proxy: it must begin with http:// or https://, and a `/` in its login must be written `%2F`" /cvia_ left false

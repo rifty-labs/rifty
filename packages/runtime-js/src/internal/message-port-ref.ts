@@ -455,9 +455,10 @@ export function installMessagePortReference(
     const end = record.end as PortEnd;
     here.set(keyOf(end), record);
     const other = otherOf(end);
+    const came = isOver(other);
     onSettled(other, () => {
       if (record.moved || record.over) return;
-      if (!isLost(other)) return sync.ended(record.port);
+      if (!isLost(other)) return came ? sync.cameEnded(record.port) : sync.ended(record.port);
       here.delete(keyOf(end));
       const waits = (record.referenced && !record.heard) || sync.hearsClose(record.port);
       letGo(record);

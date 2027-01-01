@@ -95,3 +95,11 @@ trace admits a replayed pin.
 - +267 KB (88 KB gzip) in a chunk of its own.
 - An npm upgrade regenerates the bundle; `check:npm-arborist-drift` holds it to the vendored tarball.
 - Removed from npm-client's API: `buildLockfile`, `resolveOverride`, `ResolvedOverrideTarget`.
+
+## Corrections
+
+- 2027-01-01 — «Asked again when an optional package fails»: can come too late, it is asked after the download
+  loop. When the download of that package and of a dependency nothing else here needs fail in one loop, and
+  Arborist still has the dependency required (by a required package that is replaced), its failure can throw
+  before the question is asked; the install then fails, as npm 11.21.3's does. Forms: backlog
+  `npm-client/fetch-failure-beside-replaced-package`.

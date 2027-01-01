@@ -470,8 +470,11 @@ await sandbox.destroy();
   thread takes none of your process's command-line options or `NODE_OPTIONS` (no preload runs there);
   V8's flags, given either way, apply; under `--permission` it needs `--allow-worker`.
   It holds your process as pending
-  I/O would; `process.exit` ends it. A decode out of heap rejects `ERR_WORKER_OUT_OF_MEMORY`, your
-  process lives on. A chain
+  I/O would; `process.exit` ends it. A decode out of heap usually rejects `ERR_WORKER_OUT_OF_MEMORY`,
+  your process living on, but V8's fatal OOM in the thread can end your process instead (`SIGABRT`,
+  `FATAL ERROR: … JavaScript heap out of memory`): one 40 MiB module of small functions does
+  at `--max-old-space-size=20` (`template-decode-thread.test.ts`, «declared ceiling»; ADR-0572
+  Corrections 2027-01-01, audit I02; backlog `distribution/isolate-host-template-decode-oom-ends-process`). A chain
   costs the square of its depth: its pack holds each entry's whole path, its budget charges each
   entry's depth and path (12 000 levels: a 276 MiB pack, a 6.7 GiB budget); no depth or size
   ceiling is declared (backlog `distribution/isolate-host-template-pack-quadratic-in-depth`). br carries no
