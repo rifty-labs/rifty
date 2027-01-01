@@ -22,6 +22,9 @@ bash 5.3.9 beside rifty: rows `declared: …` of
   | `pick; cd sub; pick` | `sub/second/pick` | stops at `first/pick`, 126 | runs `sub/first/pick` |
   | `pick; chmod +x first/pick; pick` | `second/pick` | stops at `first/pick`, 126 | runs `first/pick` |
 
+  A relative entry's broken file named again (`pick; pick`): bash's second message says `./first/pick`,
+  rifty's `first/pick`, 126 both (probe 2027-01-01, no test row).
+
 - **A literal `~` of `PATH`** (`PATH='~/bin':second:/bin`), `pick` in a directory named `~`: bash reads
   `HOME` there and runs `second/pick`; rifty stops at the broken `~/bin/pick`, 126, or runs the good
   one. The other half, a file in `$HOME/bin` not found: `path-tilde-search.md`.
