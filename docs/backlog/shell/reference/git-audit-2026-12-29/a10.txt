@@ -1,0 +1,29 @@
+# git version 2.53.0, Node v24.16.0
+
+== app/s/page.tsx | git mv
+ git   add 0 "" | status "A  app/[slug]/page.tsx\nD  app/s/page.tsx\n"
+ rifty add 128 "Not implemented: git.add.glob-pathspec (app/[slug]/page.tsx is also app/s/page.tsx)\n" | status "AM app/[slug]/page.tsx\nD  app/s/page.tsx\n"
+  then rifty add . 0 | status "A  app/[slug]/page.tsx\nD  app/s/page.tsx\n"
+
+== app/s/page.tsx | mv + git rm --cached
+ git   add 0 "" | status "A  app/[slug]/page.tsx\nD  app/s/page.tsx\n"
+ rifty add 128 "Not implemented: git.add.glob-pathspec (app/[slug]/page.tsx is also app/s/page.tsx)\n" | status "D  app/s/page.tsx\n?? app/\n"
+  then rifty add . 0 | status "A  app/[slug]/page.tsx\nD  app/s/page.tsx\n"
+
+== app/u/page.tsx | git mv
+ git   add 0 "" | status "A  app/[slug]/page.tsx\nD  app/u/page.tsx\n"
+ rifty add 128 "Not implemented: git.add.glob-pathspec (app/[slug]/page.tsx is also app/u/page.tsx)\n" | status "AM app/[slug]/page.tsx\nD  app/u/page.tsx\n"
+  then rifty add . 0 | status "A  app/[slug]/page.tsx\nD  app/u/page.tsx\n"
+
+== app/u/page.tsx | mv + git rm --cached
+ git   add 0 "" | status "A  app/[slug]/page.tsx\nD  app/u/page.tsx\n"
+ rifty add 128 "Not implemented: git.add.glob-pathspec (app/[slug]/page.tsx is also app/u/page.tsx)\n" | status "D  app/u/page.tsx\n?? app/\n"
+  then rifty add . 0 | status "A  app/[slug]/page.tsx\nD  app/u/page.tsx\n"
+
+== app/blog/page.tsx | git mv
+ git   add 0 "" | status "A  app/[slug]/page.tsx\nD  app/blog/page.tsx\n"
+ rifty add 0 "" | status "A  app/[slug]/page.tsx\nD  app/blog/page.tsx\n"
+
+== app/blog/page.tsx | mv + git rm --cached
+ git   add 0 "" | status "A  app/[slug]/page.tsx\nD  app/blog/page.tsx\n"
+ rifty add 0 "" | status "A  app/[slug]/page.tsx\nD  app/blog/page.tsx\n"

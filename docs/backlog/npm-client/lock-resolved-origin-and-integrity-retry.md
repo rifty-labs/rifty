@@ -4,7 +4,7 @@ status: draft
 title: Where may a lock entry's `resolved` point, and does an integrity mismatch earn npm's one re-fetch?
 created: 2026-12-07
 why: A lockfile is user-supplied input, and every lock pin (ordinary, and since ADR-0547 2026-12-07 the shadow-substituted one too) is fetched from its `resolved` URL as-is. Rifty has no rule of its own for that origin, and on an integrity mismatch it fetches once while npm 11 fetches twice.
-sources: [docs/backlog/npm-client/reference/npm-11-cold-cache-lock-replay-probe.mjs, docs/backlog/npm-client/reference/npm-11-cold-cache-lock-replay-probe-output.json, docs/adr/distribution/0547-frozen-prepared-dependency-snapshots.md, docs/adr/toolchain-build/0586-gate-lanes-install-from-committed-lockfiles-no-stored-registry-answers.md]
+sources: [docs/backlog/npm-client/reference/lock-without-urls/probe.mts, docs/backlog/npm-client/reference/npm-11-cold-cache-lock-replay-probe.mjs, docs/backlog/npm-client/reference/npm-11-cold-cache-lock-replay-probe-output.json, docs/adr/distribution/0547-frozen-prepared-dependency-snapshots.md, docs/adr/toolchain-build/0586-gate-lanes-install-from-committed-lockfiles-no-stored-registry-answers.md]
 code:
   - packages/npm-client/src/fetch-and-unpack.ts
   - packages/npm-client/src/registry.ts
@@ -44,6 +44,7 @@ Observed 2026-12-07 (CI-throughput, shadow-pin cold-cache fetch PR; facts, from 
     (replace-registry-host default).
   - On an integrity mismatch or a non-tarball body it GETs twice, then fails `EINTEGRITY`,
     with the cache empty. Rifty GETs once, then `EINTEGRITY`, on both paths.
+- **Next step: leave a lock without `resolved` as it is.** `npm install` writes the URLs into it (`install-tree.ts` `fillBareEntries`), npm 11.21.3 does not, so `allowScripts` answers otherwise from the next install on; through Eddy, whose lock has URLs, from the first one after package.json was edited so that the lock no longer answers it (a dependency added, a range changed; measured 2027-01-01: `TMPDIR=<dir> pnpm exec tsx docs/backlog/npm-client/reference/lock-without-urls/probe.mts eddy`; no row). `npm ci` leaves the lock, but writes the URLs into `node_modules/.package-lock.json`, npm does not: with package-lock.json removed after it, `npm install` takes the URL from there into the new lock, and the next `npm ci` runs a script npm blocks (`moved@1.0.0: false`; the same probe with `record`); so does that `npm install` itself where it lays the package out again (a launcher in `.bin` deleted too; not in the probe). Rows: `declared: npm ci after npm install` of `tests/integration/npm-allow-scripts-identity.parity.test.ts`. Price: `installer-lockfile.test.ts` "makes good no resolved" expects the URL, and each install asks the registry for it again.
 
 ## Question
 

@@ -6,6 +6,7 @@ import {
   type InstallScriptPackage,
 } from '@riftydev/npm-client';
 import type { CommandProcess, ForegroundSignals } from '@riftydev/shell';
+import parseVersion from 'semver/functions/parse.js';
 import { lifecycleEnv, scriptFailureReport } from './npm-lifecycle.ts';
 import { type NpmOutput, npmLog } from './npm-log.ts';
 import type { NpmSignalListener } from './shell-processes.ts';
@@ -145,14 +146,50 @@ function readPolicy(allowScripts: unknown): { entries: Policy[]; warnings: strin
   return { entries, warnings };
 }
 
-/** npm's script-allowed.js: `false` wins; `null`, nobody has said. */
+/** npm's script-allowed.js: `false` wins; `null`, nobody has said. A version nobody can vouch for
+ * a version's `false` names, its `true` not. */
 function allowed(pkg: InstallScriptPackage, policy: readonly Policy[]): boolean | null {
   if (pkg.bundled) return null;
+  const { name, version } = identity(pkg);
   const said = policy.filter(
-    ({ name, versions }) => name === pkg.name && (versions?.includes(pkg.version) ?? true),
+    (entry) =>
+      entry.name === name &&
+      (entry.versions === null ||
+        (version === null ? !entry.allowed : entry.versions.includes(version))),
   );
   if (said.length === 0) return null;
   return said.every((entry) => entry.allowed);
+}
+
+/** npm's getTrustedRegistryIdentity: what the archive URL says; else the name by the registry, no version.
+ * A link has no archive: its own. */
+function identity(pkg: InstallScriptPackage): { name: string; version: string | null } {
+  if (pkg.resolved === undefined) return pkg;
+  const said = archiveIdentity(pkg.resolved);
+  return said?.name ? said : { name: pkg.name, version: null };
+}
+
+/** npm 11.21.3's @npmcli/arborist/lib/version-from-tgz.js, asked with no name. */
+export function archiveIdentity(url: string): { name: string; version: string } | null {
+  const path = url.replace(/\/+$/, '');
+  const base = path.slice(path.lastIndexOf('/') + 1);
+  if (!base.endsWith('.tgz')) return null;
+  if (url.startsWith('http:/') || url.startsWith('https:/')) {
+    const split = new URL(url).pathname.slice(1).split('/-/');
+    if (split.length > 1 && split.pop() === base) {
+      const before = split.pop()!.split(/\/|%2f/i);
+      const name = before.pop()!;
+      return fromBase(base, before.pop(), name);
+    }
+  }
+  return fromBase(base, undefined, '');
+}
+
+function fromBase(base: string, scope: string | undefined, name: string) {
+  if (!base.startsWith(`${name}-`)) return null;
+  const version = parseVersion(base.slice(name.length + 1, -4))?.version;
+  if (version === undefined) return null;
+  return { name: scope?.startsWith('@') ? `${scope}/${name}` : name, version };
 }
 
 /** npm's warning of the packages whose scripts the project has not named. */
@@ -166,9 +203,13 @@ export function unreviewedScripts(
   if (open.length > 0)
     lines.push(
       `${open.length} ${open.length === 1 ? 'package has' : 'packages have'} install scripts not yet covered by allowScripts:`,
-      ...open.map(({ name, version, scripts }) => {
-        const events = Object.entries(scripts).map(([event, command]) => `${event}: ${command}`);
-        return `  ${name}@${version} (${events.join('; ')})`;
+      ...open.map((pkg) => {
+        // npm's trustedDisplay: the URL's, else the registry's.
+        const { name, version } = identity(pkg);
+        const events = Object.entries(pkg.scripts).map(
+          ([event, command]) => `${event}: ${command}`,
+        );
+        return `  ${name}@${version ?? pkg.version} (${events.join('; ')})`;
       }),
       '',
       'Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.',
