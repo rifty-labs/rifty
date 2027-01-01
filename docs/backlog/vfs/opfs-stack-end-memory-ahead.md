@@ -19,20 +19,22 @@ rewritten scheduler (near the end of the stack the drain starts nothing in the c
 
 Counts: Node v24.16.0, the realm's own clock, one call at each of 61 heights × 17 one-slot steps (1 037 trials) above the
 end of the stack, a fresh mount each; `main` → with the accounting. Over 32 cases (calls, both layouts, first calls of a process and after
-200): silent losses 1 966 → 261 positions, after the offer 0 of them; before the offer 249 → 261.
+200): silent losses 1 966 → 261 positions, after the offer 0 of them; before the offer 249 → 261 (a second sweep).
 
 1. **A throw before the offer is not counted.** Every mutation of `OpfsFsSync` changes memory first (`content`,
    `index`, `times`, `attachChild`/`detachChild`), then offers the op. Unreported, first calls of a process: replica
    `rmSync` 69 → 49, `renameSync` of a file 87 → 34, overwriting 103 → 30; per-file `rmSync` 111 → 27, `renameSync` of
    a file 96 → 34, overwriting 130 → 31. After 200 calls: replica `mkdirSync` 84 → 8,
-   the other calls 0. One case of the 32 has more than `main`: replica `chmodSync` on cold code after `mkdirSync`,
-   38 → 43 (in vitest `main` counts 38 or 44 from run to run, this 43–45; 38–40 and 43–46 by the frame size of the sweep); in other orders 71–74 → 43–47. Held as
+   the other calls 0. One case of the 32 loses more in total than `main`:
+   replica `chmodSync` on cold code after `mkdirSync`, 38–40 → 43–46, 3 to 8 positions by the frame size of the sweep (in
+   vitest 38 or 44 → 43–45); in other orders 71–74 → 43–47. Held as
    declared by `opfs-stack-end-before-offer-declared.test.ts`, red once it is gone. Where: the table below.
 2. **The drain stops, `flush()` never settles.** Per-file, `enqueue` and `activate` store, then call what may throw: most often
-   the watchdog's `setTimeout`. Per call: 39–78 → 9–14 trials; in a Chromium Worker on native OPFS 62 → 0
+   the watchdog's `setTimeout`. Per call: 39–78 → 9–14 trials; in a Chromium Worker on native OPFS 52–64 → 0
    of some 700 writes that threw. A replica barrier called there, `flush()` or `fence()`, stops it at 0–2 of 1 173 on both; so
    does the end of a `hold()` (1 of 2 346 on both). `armGather` clears the armed timer before it arms another: if `setTimeout` does
-   not fit, `gatherTimer` keeps the dead one, and the changes before its time wait for a barrier (both; seen with `/a` written, then
+   not fit, `gatherTimer` keeps the dead one, and the changes before its time wait for a barrier or a
+   later change once due (both; seen with `/a` written, then
    `/b` at the end of the stack).
 3. **A rejection nobody handles**, when the executor of a promise the drain makes did not fit: the op is not stored, its
    loss is reported, and the promise gets a handler where it was made. In Chromium, per-file, none is left (`main` 3–4
@@ -44,12 +46,12 @@ end of the stack, a fresh mount each; `main` → with the accounting. Over 32 ca
 5. **The first read of a loss, near the end of the stack**: `isPersistenceClean`, or `syncFile` of a store with a loss,
    throws `RangeError` if `#settleLost` never ran before (it compiles there, some 40 KB). Loud, and the loss is kept for
    the next read.
-6. **A barrier at the end of the stack that arms anew the reporting promise** of an op a timeout had released (read, not seen; both): if
+6. **A replica barrier at the end of the stack that arms anew the reporting promise** of an op a timeout had released (read, not seen; `main` too): if
    its executor does not fit, `flush()` answers before the disk does, with the timeout's failure in its report.
 7. **Worse than `main` in theory, not seen at a real end of the stack** (0 of 7 806 throws in `enqueue`; only with the throw
    injected): a replica op is ready before it is stored, and if `pending.set` itself throws in between, a barrier admits an op no
-   barrier waits for. `flush()` names it and its landing ends the failure, but `fence()`, `idle` and `release()` answer during the
-   commit: a second owner that mounts then can lose what it wrote. On `main` that op is lost silently.
+   barrier waits for. `flush()` names it and its landing ends the failure, but `fence()`, `idle`, `release()` and `closeAll()` do not
+   wait for the commit: a second owner that mounts then can lose what it wrote. On `main` that op is lost silently.
 
 Any line of `enqueue` may be the one that does not fit; positions of 2 too rare to judge, and the one where `flush()` answers
 before the disk does, are counted in `packages/vfs/src/opfs-stack-end-barrier.fault.test.ts` (0 seen).
