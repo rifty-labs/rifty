@@ -736,5 +736,50 @@
       ]
     },
     "method": "measureClientBundles({ injectLeaks: true }); observePackedWorkerBoot; accountPackedBootRequests; current packed io namespace and generated browser compiler retained eagerly"
+  },
+  "bootCap616000": {
+    "source": "c165105f13faf3d851fa9cfe0be0ff66f7eee0ac",
+    "run": 53106619632,
+    "job": 164451256266,
+    "report": {
+      "node": "v24.16.0",
+      "esbuild": "0.28.0",
+      "rows": [
+        {
+          "name": "main",
+          "min": 72488,
+          "gzip": 26546
+        },
+        {
+          "name": "sw",
+          "min": 23948,
+          "gzip": 9156
+        },
+        {
+          "name": "generic",
+          "min": 1462120,
+          "gzip": 485945
+        },
+        {
+          "name": "toolchain",
+          "min": 173547,
+          "gzip": 61447,
+          "runner": {
+            "min": 1595677,
+            "gzip": 546453
+          }
+        }
+      ]
+    },
+    "basis": {
+      "source": "8d12a8fedf50155226417d5125cb1e1a3e76e144",
+      "run": 53095665254,
+      "job": 164417084868,
+      "toolchainWithRunner": {
+        "min": 1769224,
+        "gzip": 607900
+      }
+    },
+    "method": "CI packed-consumer log lines (`<name>: min …; gzip …`, toolchain `+ runner` = start set + runner); runner = that sum − start set. Eager and boot request lists are not printed there, so none here. basis: main's merge-queue run the cap is derived from."
   }
 }

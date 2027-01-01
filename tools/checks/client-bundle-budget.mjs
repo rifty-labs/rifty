@@ -84,6 +84,16 @@
  * `fs.cp` and the JS of zlib and Brotli left for files a program's first use reads (ADR-0640), −21756/−6103:
  * 1780503/599257 (local packed run at c2f3bbc24a; main 30554023ee 1802259/605360, queue 52110613460). Rule:
  * measured + 20000/8000, room for the PRs in work, rounded up to 1000.
+ * 2027-01-01, start set + runner gzip only: 608000 → 616000, the coordinator's decision under the owner's
+ * delegation of technical questions, 2027-01-01. Cause: fixes merged since 2026-12-27, no leak. Queue packed runs:
+ * main with #1802 1784867/601167 (job 161327662981; the cap came from a local run, 599257) → main 8d12a8fedf
+ * 1769224/607900 (job 164417084868; 100 B left), gzip +6733 over 251 steps. Largest: #1965 +3198, #1839 +3186,
+ * #2018 +2297, #1872 +2029, #1890 +1319, #1940 +1306, #1938 +1301, #2027 +1273, #1925 +1135; down: #1930 −6680,
+ * #1711 −5538, #2062 −4719, #1999 −3869, #1726 −3507, #1981 −2115; the other 236 together +16117, none ≥ 1000.
+ * 11 PRs whose queue run skipped packed (change scope) count in the next step. In work, gzip by their managers,
+ * not measured here: #2226 +1990, B16 +112, #2251 +174, #2276 +17, #2293 +16, #2292 +4 (sum 2313). CI probe at
+ * c165105f13 (run 53106619632, job 164451256266): 1769224/607900. Rule above: 607900 + 8000, up to 1000. min
+ * stays: 1801000 ≥ 1769224 + 20000.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
