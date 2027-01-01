@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/u, '');
 
@@ -130,22 +130,33 @@ const rows = {
       const answer = JSON.stringify(await run());
       seen[answer] = (seen[answer] ?? 0) + 1;
     }
-    console.log(row, JSON.stringify(seen));
+    console.log('ROW ' + JSON.stringify([row, JSON.stringify(seen)]));
   }
   console.log('END');
 })();
 `;
 
-test("a same-realm child's output before its end reaches its parent, as Node's", async ({
-  page,
-}) => {
-  test.setTimeout(240_000);
+type Answers = Record<string, string>;
+const answersOf = (stdout: string): Answers =>
+  Object.fromEntries(
+    stdout
+      .split('\n')
+      .filter((line) => line.startsWith('ROW '))
+      .map((line) => JSON.parse(line.slice(4)) as [string, string]),
+  );
+
+/** The same parent program in Node and in the Worker of a `createSandbox` without a toolchain. */
+async function bothSides(
+  page: Page,
+  programs: Record<string, string>,
+  parent: string,
+): Promise<{ node: Answers; rifty: Answers }> {
   const dir = mkdtempSync(join(tmpdir(), 'same-realm-exit-output-'));
   let node: string;
   try {
-    for (const [name, body] of Object.entries(PROGRAMS))
+    for (const [name, body] of Object.entries(programs))
       writeFileSync(join(dir, `${name}.js`), body);
-    writeFileSync(join(dir, 'parent.js'), PARENT);
+    writeFileSync(join(dir, 'parent.js'), parent);
     node = spawnSync(process.execPath, ['parent.js'], { cwd: dir, encoding: 'utf8' }).stdout;
   } finally {
     rmSync(dir, { recursive: true });
@@ -185,7 +196,81 @@ test("a same-realm child's output before its end reaches its parent, as Node's",
         runtime.dispose();
       }
     },
-    { root: repoRoot, programs: PROGRAMS, parent: PARENT },
+    { root: repoRoot, programs, parent },
   );
-  expect(rifty).toBe(node);
+  return { node: answersOf(node), rifty: answersOf(rifty) };
+}
+
+test("a same-realm child's output before its end reaches its parent, as Node's", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const { node, rifty } = await bothSides(page, PROGRAMS, PARENT);
+  expect(Object.keys(node).length).toBeGreaterThan(50);
+  expect(rifty).toEqual(node);
+});
+
+// What a parent gives its child beside the child's own output that waits for the parent's turn: that
+// output is the only thing kept in order. Ordered behind it, the rest of a write over the pipe's
+// capacity never reached a child that had printed: it read 146,176 bytes and waited for ever.
+const SIZES = [1, 64 * 1024, 146_176, 300_000, 4 * 1024 * 1024];
+const GIVEN = ['end', 'open', 'pipe', 'ipc'];
+const SAID = { stdout: "console.log('said');", stderr: "console.error('said');" };
+const readerOf = (said: string, given: string, size: number): string => {
+  if (given === 'ipc')
+    return `${said} process.on('message', (m) => { console.log('n' + m.length); process.disconnect(); });`;
+  // An open stdin: the child ends by itself once it has all.
+  const all =
+    given === 'open' ? `if (n === ${size}) { console.log('n' + n); process.exit(0); }` : '';
+  return `${said} let n = 0; process.stdin.on('data', (b) => { n += b.length; ${all} }); process.stdin.on('end', () => console.log('n' + n));`;
+};
+const READERS = Object.fromEntries(
+  Object.entries(SAID).flatMap(([stream, said]) =>
+    GIVEN.flatMap((given) =>
+      SIZES.map((size) => [`${stream}-${given}-${size}`, readerOf(said, given, size)]),
+    ),
+  ),
+);
+const INPUT_PARENT = `
+const cp = require('child_process'), { Readable } = require('stream');
+const bytes = (n) => Buffer.alloc(n, 'z');
+const pieces = function* (n) { for (let i = 0; i < n; i += 65536) yield bytes(Math.min(65536, n - i)); };
+const give = {
+  end: (c, n) => { c.stdin.write(bytes(n)); c.stdin.end(); },
+  open: (c, n) => { c.stdin.write(bytes(n)); },
+  pipe: (c, n) => { Readable.from(pieces(n), { objectMode: false }).pipe(c.stdin); },
+  ipc: (c, n) => { c.send('z'.repeat(n)); },
+};
+const when = { now: (c, f) => f(), spawn: (c, f) => c.once('spawn', f), '3ms': (c, f) => setTimeout(f, 3) };
+const ask = (name, moment) => new Promise((done) => {
+  const [, given, size] = name.split('-');
+  const c = given === 'ipc' ? cp.fork('./' + name + '.js', [], { silent: true }) : cp.spawn('node', [name + '.js']);
+  let out = '', err = '', stuck = '';
+  // Node answers in tens of ms; a child that waits for ever is ended here.
+  const t = setTimeout(() => { stuck = 'STUCK '; c.kill('SIGKILL'); }, 20000);
+  c.stdout.on('data', (d) => { out += d; });
+  c.stderr.on('data', (d) => { err += d; });
+  c.stdin.on('error', (e) => { err += e.code; });
+  when[moment](c, () => give[given](c, Number(size)));
+  c.on('close', (code) => { clearTimeout(t); done(stuck + JSON.stringify([code, out, err])); });
+});
+(async () => {
+  const cells = ${JSON.stringify(Object.keys(READERS))}.flatMap((name) => Object.keys(when).map((moment) => [name, moment]));
+  // Side by side: a stuck cell costs its own time only.
+  const lane = async () => {
+    for (let cell; (cell = cells.shift()); )
+      console.log('ROW ' + JSON.stringify([cell.join(' '), await ask(...cell)]));
+  };
+  await Promise.all([lane(), lane(), lane(), lane()]);
+  console.log('END');
+})();
+`;
+
+test('what a parent gives a same-realm child that has printed reaches it whole', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const { node, rifty } = await bothSides(page, READERS, INPUT_PARENT);
+  expect(Object.keys(node)).toHaveLength(120);
+  expect(rifty).toEqual(node);
 });
