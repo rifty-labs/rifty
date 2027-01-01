@@ -4,7 +4,9 @@
  */
 import type { NodeCliEvalInvocation, ParityCase } from '../../src/types.ts';
 
-const LOG_THROWS = 'console.log=()=>{throw new Error("log")};';
+/** rifty's own frames count in the default 10 (`backlog/runtime-js/isolate-error-stack-runtime-frames`). */
+const LIMIT = 'Error.stackTraceLimit=50;';
+const LOG_THROWS = `${LIMIT}console.log=()=>{throw new Error("log")};`;
 
 const sequential: readonly NodeCliEvalInvocation[] = [
   {
@@ -19,7 +21,7 @@ const sequential: readonly NodeCliEvalInvocation[] = [
     label: 'inspect-throws',
     nodeArgv: [
       '-p',
-      'queueMicrotask(()=>process.exit(3));({[Symbol.for("nodejs.util.inspect.custom")](){throw new Error("inspect")}})',
+      `${LIMIT}queueMicrotask(()=>process.exit(3));({[Symbol.for("nodejs.util.inspect.custom")](){throw new Error("inspect")}})`,
     ],
   },
 ];
@@ -30,10 +32,9 @@ interface Outcome {
   code: number | null;
 }
 
-/** The report's lines rifty prints: no place, the first frame alone. */
+/** As rifty prints it: no place, no Node-internal frame. */
 function withoutPlace(stderr: string): string {
-  const report = stderr.slice(stderr.indexOf('\n\n') + 2).split('\n');
-  return [...report.slice(0, 2), ...report.slice(report.indexOf(''))].join('\n');
+  return stderr.slice(stderr.indexOf('\n\n') + 2).replace(/^ {4}at .*\(?node:.*\n/gmu, '');
 }
 
 const c: ParityCase = {

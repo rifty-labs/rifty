@@ -16,15 +16,16 @@ Worker in Node), main `4622f9a03d` and the B27 fix alike. `BOOM` = `throw new Er
 | program | Node | rifty |
 |---|---|---|
 | `-p 'console.log=()=>{BOOM};queueMicrotask(()=>process.exit(0));42'`; the same in `process.nextTick` | 0, the report | 1, the report |
-| `-e 'queueMicrotask(()=>{throw Object.defineProperty(new Error("x"),"stack",{get(){process.exit(3)}})})'` | 3, no report | never ends |
+| `-e 'queueMicrotask(()=>{throw Object.defineProperty(new Error("x"),"stack",{get(){process.exit(3)}})})'` | 3, no report | never ends; so with a `message` getter and with `Error.prepareStackTrace` |
 | the same, the getter `try{process.exit(3)}catch{} return "S"` | 3, no report | 1, `[S]` |
 
-Row 1 is declared in parity `process/eval-exit-print-throws`. In a timer (the drain runs) rows 2 and 3 are Node's; row 1
-is 1 there too.
+Row 1 is declared in parity `process/eval-exit-print-throws`. Its report lacks the program's frame that called `exit()`
+unless `Error.stackTraceLimit` is raised: rifty's own frames between take the default 10
+(`isolate-error-stack-runtime-frames`). In a timer (the drain runs) rows 2 and 3 are Node's; row 1 is 1 there too.
 
-Cause of row 2, read: the fatal holds the eval lifecycle's claim (`terminalClaimed`), so `beginNodeEvalExplicitExit`
-answers that the exit is owned and nobody sends it. Trigger: a program that calls `exit()` so, or the next change to
-the eval terminal.
+Cause of row 2: a fatal has begun, so `#terminate`'s guard (`sealsExplicitExit`) throws the getter's exit signal ahead of
+`requestExit`; `completeFatal` passes that signal on and nobody sends the exit. Without `sealOutput` the exit goes out with 3.
+Trigger: a program that calls `exit()` so, or the next change to the eval terminal.
 
 Dedup: `node-eval-queued-exit-overrides-pending-fatal` (an exit queued beside a fatal, in the drain),
 `node-eval-stack-getter-reads` (how many reads), `fatal-report-prepare-stack-trace-moment` (`exitCode` of a hook).
