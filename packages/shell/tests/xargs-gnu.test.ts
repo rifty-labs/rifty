@@ -81,7 +81,15 @@ function slow() {
       });
     });
   });
-  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  /** Until xargs waits for a command or for input: before each start it may yield with a timer. */
+  const settle = async () => {
+    for (let seen = -1; seen < log.length; ) {
+      seen = log.length;
+      await new Promise((resolve) => setImmediate(resolve));
+      // Set after the timer of xargs, so it fires after it.
+      await new Promise((resolve) => setTimeout(resolve));
+    }
+  };
   const end = async (name: string, status = 0) => {
     ends.get(name)!(status);
     await settle();
