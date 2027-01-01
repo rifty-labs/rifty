@@ -17,13 +17,18 @@ Also a local binding named `eval` that holds the real one (`function (eval) { ev
 
 Same for the code of the SDK's `runtime.eval` (`repl/eval.ts` compiles it with the host's
 `Function`): `import('node:fs')` rejects with `Failed to fetch dynamically imported module: node:fs`
-(Chromium 2026-12-31). A program that waits on nothing but such an `import()` ends with code 0 before
-the rejection: the engine's request holds no process.
+(Chromium 2026-12-31). A program that waits on nothing but such an `import()` may end with code 0
+before the rejection: the engine's request holds no process.
 
 Until ADR-0641 a module whose literal text showed such a call was refused at load; composed text
-never was. A direct `eval`'s text, composed too, goes through the loader since 2026-12-31 (F18). No
-runtime check exists: a replaced `globalThis.eval` turns every direct `eval` in the realm into an
-indirect one.
+never was. A direct `eval`'s text, composed too, goes through the loader since 2026-12-31 (F18); a
+replaced `eval` gets the text as written. Left out: `eval(...a)`, `\u0065val(t)` in a module without
+another `eval`, and a composed text acorn does not read (`new.target`, `f()++`).
+
+The text runs with rifty's name for `import`, so what `import-in-function-source-text` says of a module's
+function is true of a function such a text makes: `new Function('return ' + eval(t))()` with
+`t = "(() => import('./x.mjs'))"` loads in Node (and did before F18), and throws `ReferenceError: __import is
+not defined`.
 
 ## Next
 

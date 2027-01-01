@@ -11,11 +11,25 @@ import type { ParityCase } from '../../src/types.ts';
  */
 const ROWS = (exported: string) => `
 const evaluate = (code) => eval(code);
+const replaced = (by, run) => {
+  const real = globalThis.eval;
+  globalThis.eval = by;
+  try { return run(); } finally { globalThis.eval = real; }
+};
 ${exported} [
   ['relative', () => evaluate("import('./dep.mjs')").then((m) => m.default)],
   ['package', () => evaluate("import('twice')").then((m) => m.default(21))],
   ['composed', () => ((token) => eval('im' + token + "('./dep.mjs')"))('port').then((m) => m.default)],
   ['nested', () => evaluate("const t = \\"import('./dep.mjs')\\"; eval(t)").then((m) => m.default)],
+  ['nested, the outer text without the word', () => evaluate('(s) => eval(s)')("import('./dep.mjs')").then((m) => m.default)],
+  ['nested, composed', () => evaluate("eval('im' + \\"port('./dep.mjs')\\")").then((m) => m.default)],
+  ['nested value', () => ((x) => eval("var n = 1; eval('x + n')"))(4)],
+  ['a replaced eval', () => replaced((text) => 'given ' + text, () => evaluate("import('./dep.mjs')"))],
+  ['a replaced eval, nested', () => { const run = evaluate('(s) => eval(s)'); return replaced((text) => 'given ' + text, () => run("import('./dep.mjs')")); }],
+  ['a replaced eval that runs the real one', () => { const real = eval; return replaced((text) => real(text), () => evaluate("import('node:path')")).then((m) => typeof m.join); }],
+  // The engine's own \`import()\`, in a browser too: \`backlog/runtime-js/eval-text-import\`.
+  ['an indirect eval', async () => { const text = "import('node:path')"; return [await (0, eval)(text), await eval?.(text)].map((m) => typeof m.join); }],
+  ['text of a function that calls eval', () => String(function (t, a) { return [eval(t), eval(t, "a").b, eval((a, t)), eval('1')]; })],
   ['in a function', () => evaluate("(async () => (await import('./dep.mjs')).default)")()],
   ['missing', () => evaluate("import('./nope.mjs')").catch((e) => e.code)],
   ['syntax', () => { try { evaluate("import x from './dep.mjs'"); } catch (e) { return e.name + ': ' + e.message; } }],
@@ -24,6 +38,14 @@ ${exported} [
   ['the word in a comment', () => ((x) => eval('x * 2 // import()'))(5)],
   ['sourceURL', () => { try { evaluate("throw new Error('s') // import()\\n//# sourceURL=named.js"); } catch (e) { return e.stack.split('\\n')[1].trim(); } }],
 ];
+`;
+
+/** An `eval` only a CommonJS module can bind where the rewrite does not see it. */
+const SLOPPY = `
+module.exports.push(
+  ['eval of a with object', () => { const text = "import('./dep.mjs')"; with ({ eval: (t) => 'given ' + t }) return eval(text); }],
+  ['eval a text declares', () => { eval("var eval = (t) => 'given ' + t"); const text = "import('./dep.mjs')"; return eval(text); }],
+);
 `;
 
 const c: ParityCase = {
@@ -36,7 +58,7 @@ const c: ParityCase = {
         '{ "name": "twice", "type": "module", "exports": "./index.js" }\n',
       'node_modules/twice/index.js': 'export default (x) => x * 2;\n',
       'lib/rows.mjs': ROWS('export const rows ='),
-      'lib/rows-cjs.cjs': ROWS('module.exports ='),
+      'lib/rows-cjs.cjs': ROWS('module.exports =') + SLOPPY,
       'lib/make-synchronous.mjs': `
 import { compileFunction } from '../node_modules/make-synchronous/shared.js';
 const evaluate = code => eval(code);

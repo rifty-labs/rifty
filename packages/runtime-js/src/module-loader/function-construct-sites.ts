@@ -198,7 +198,7 @@ export interface RoutingHelpers {
   readonly functionConstructor?: string;
   /** Renames `import(…)`, and rewrites a direct `eval` of literal text holding one. */
   readonly dynamicImport?: string | undefined;
-  /** What `import()` in text a direct `eval` builds calls (default `dynamicImport`). */
+  /** What `import()` in text a direct `eval` compiles calls. */
   readonly evalImport?: string | undefined;
   /** The source, to rewrite what its `eval` calls compile (`evalWrap`). */
   readonly evalIn?: string;
@@ -206,8 +206,7 @@ export interface RoutingHelpers {
 }
 
 export function collectRoutingEdits(program: unknown, helpers: RoutingHelpers): EsmEdit[] {
-  const { functionConstructor, dynamicImport, evalIn, sloppy } = helpers;
-  const evalImport = helpers.evalImport ?? dynamicImport;
+  const { functionConstructor, dynamicImport, evalImport, evalIn, sloppy } = helpers;
   let edits: EsmEdit[] = [];
   let evalMayDeclareFunction = false;
   walk(program, 0, false);
@@ -355,7 +354,7 @@ function evalWrap(argument: SiteNode, source: string, dynamicImport?: string): E
   // A comma operand stays one argument.
   const [open, close] =
     argument.type === 'SequenceExpression' ? [`/*${mark}*/(`, `)/*${mark}*/`] : ['', ''];
-  const helper = dynamicImport === undefined ? '' : `,"${dynamicImport}"`;
+  const helper = dynamicImport === undefined ? '' : `,"${dynamicImport}",eval`;
   return { start, end, open: `new(${mark}.e)(${open}`, close: `${close}${helper}).ª` };
 }
 

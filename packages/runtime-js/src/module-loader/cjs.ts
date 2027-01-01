@@ -174,6 +174,7 @@ function cjsEdits(
   }
   const routing = collectRoutingEdits(program, {
     dynamicImport,
+    evalImport: dynamicImport,
     functionConstructor,
     evalIn: source,
     sloppy: true,

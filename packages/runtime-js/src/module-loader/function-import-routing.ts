@@ -94,7 +94,12 @@ function compileRouted(
   }
   let helper = '__riftyDynamicImport';
   for (let n = 1; text.includes(helper); n++) helper = `__riftyDynamicImport${n}`;
-  const edits = collectRoutingEdits(program, { dynamicImport: helper, evalIn: text, sloppy: true });
+  const edits = collectRoutingEdits(program, {
+    dynamicImport: helper,
+    evalImport: helper,
+    evalIn: text,
+    sloppy: true,
+  });
   const { wraps } = collectAsyncContextWraps(suspending, text);
   if (edits.length === 0 && wraps.length === 0) return undefined;
   // One line before the text: the body's lines keep the numbers Node gives them.
