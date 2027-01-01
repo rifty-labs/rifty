@@ -5,7 +5,7 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
-import { headerText, includeItems } from './config-text.ts';
+import { fileEntries, headerText, includeItems } from './config-text.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { byteText, pathText, readPattern, take } from './wildmatch.ts';
@@ -22,9 +22,14 @@ interface Read {
   readonly gitdir: string;
   readonly dir: string;
   readonly load: (path: string) => Promise<string>;
+  readonly files: readonly ConfigSource[];
   /** Read at the first `onbranch:`, once. */
   branch?: Promise<string | undefined>;
+  /** Of every `remote.<name>.url`, gathered at the first `hasconfig:`, once. */
+  urls?: Promise<string[]>;
 }
+/** What a walk gives: the files in order, or the urls of remotes (`populate_remote_urls`). */
+type Pass = { readonly out: ConfigSource[] } | { readonly urls: string[] };
 
 const MAX_DEPTH = 10;
 
@@ -103,7 +108,32 @@ async function onBranch(read: Read, pattern: string): Promise<boolean> {
   return name !== undefined && wildmatch(pattern.endsWith('/') ? `${pattern}**` : pattern, name);
 }
 
-async function holds(read: Read, from: ConfigSource, condition: string): Promise<boolean> {
+/**
+ * `hasconfig:remote.*.url:`: a url of a remote anywhere in the files, each `hasconfig:` taken as true
+ * where they are gathered; a file an `includeIf` includes must not name one there.
+ */
+async function hasUrl(read: Read, pass: Pass, pattern: string): Promise<boolean> {
+  if ('urls' in pass) return true;
+  read.urls ??= (async () => {
+    const urls: string[] = [];
+    for (const file of read.files) await walk(read, file, 0, { urls }, false);
+    return urls;
+  })();
+  return (await read.urls).some((url) => wildmatch(pattern, url));
+}
+
+function gather(from: ConfigSource, urls: string[], forbidden: boolean): void {
+  for (const { section, subsection, name, value } of fileEntries(from.text, from.file)) {
+    if (section !== 'remote' || subsection === undefined || name !== 'url') continue;
+    if (forbidden)
+      throw new Error(
+        'remote URLs cannot be configured in file directly or indirectly included by includeIf.hasconfig:remote.*.url',
+      );
+    if (value !== undefined) urls.push(value);
+  }
+}
+
+async function holds(read: Read, pass: Pass, from: ConfigSource, condition: string) {
   const [, kind, rest = ''] =
     /^(gitdir:|gitdir\/i:|onbranch:|hasconfig:remote\.\*\.url:)?(.*)$/s.exec(
       condition,
@@ -111,8 +141,8 @@ async function holds(read: Read, from: ConfigSource, condition: string): Promise
   if (kind === 'gitdir:' || kind === 'gitdir/i:')
     return inGitdir(read, from, rest, kind !== 'gitdir:');
   if (kind === 'onbranch:') return onBranch(read, rest);
-  if (kind === undefined) return false; // git: an unknown condition is false.
-  throw new NotImplementedError(`git.config.includeIf.${kind.slice(0, -1)}`, condition);
+  if (kind !== undefined) return hasUrl(read, pass, rest);
+  return false; // git: an unknown condition is false.
 }
 
 /** Where the file a directive names is, and the name git prints for it. */
@@ -125,7 +155,9 @@ async function target(read: Read, from: ConfigSource, value: string, line: numbe
   return { file: cut(from.file) + path, path: cut(from.path) + path };
 }
 
-async function walk(read: Read, from: ConfigSource, depth: number, out: ConfigSource[]) {
+async function walk(read: Read, from: ConfigSource, depth: number, pass: Pass, forbidden: boolean) {
+  const out = 'out' in pass ? pass.out : [];
+  if ('urls' in pass) gather(from, pass.urls, forbidden);
   // No directive without the word; most files have none.
   if (!/include/i.test(from.text)) {
     out.push(from);
@@ -133,7 +165,7 @@ async function walk(read: Read, from: ConfigSource, depth: number, out: ConfigSo
   }
   let [start, header] = [0, ''];
   for (const { section, condition, value, end, line } of includeItems(from.text, from.file)) {
-    if (condition !== undefined && !(await holds(read, from, condition))) continue;
+    if (condition !== undefined && !(await holds(read, pass, from, condition))) continue;
     if (value === undefined) throw badLine(line, from.file);
     const { file, path } = await target(read, from, value, line);
     const text = await read.load(path).catch((error: unknown): boolean => {
@@ -147,7 +179,8 @@ async function walk(read: Read, from: ConfigSource, depth: number, out: ConfigSo
       );
     if (text === true) throw badLine(line, from.file);
     out.push({ ...from, text: header + from.text.slice(start, end) });
-    await walk(read, { text, file, path }, depth + 1, out);
+    // Where urls are gathered, a file any `includeIf` names must not set one (git 2.53).
+    await walk(read, { text, file, path }, depth + 1, pass, forbidden || condition !== undefined);
     [start, header] = [end, headerText(section, condition)];
   }
   out.push({ ...from, text: header + from.text.slice(start) });
@@ -164,8 +197,8 @@ export async function withIncludes(
   files: readonly ConfigSource[],
   load: (path: string) => Promise<string>,
 ): Promise<ConfigSource[]> {
-  const read: Read = { fs, dir, gitdir, load };
+  const read: Read = { fs, dir, gitdir, load, files };
   const out: ConfigSource[] = [];
-  for (const file of files) await walk(read, file, 0, out);
+  for (const file of files) await walk(read, file, 0, { out }, false);
   return out;
 }
