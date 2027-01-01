@@ -38,9 +38,9 @@ programs that read neither `Blob` nor `globalThis` themselves, as the sweep's do
 | ends with 1006 | `navigator` c l k f; `var origin` of another site* | the same; `var navigator` empty or of any other value*; `var origin` empty or `0`* (on a page both work) |
 | each `send` throws (in a `SharedWorker` nothing is seen)* | `Blob` c | `Blob` c |
 | asks the page's own server for `undefined` beside the page, whatever the address (by the code; the sweep's server answers any) | `String` f | |
-| a sent `Blob` throws (in a `SharedWorker` nothing is seen) | `Blob` k f | `Blob` k f |
-| a `send` behind a `Blob` throws (in a `SharedWorker` nothing is seen) | `structuredClone` c l k | `structuredClone` c l k and an empty `var` |
-| what is sent behind a `Blob` goes as `undefined`, no word (by the code; the sweep hears nothing) | `structuredClone` f | `structuredClone` f |
+| a `send` of the program's own `new Blob(…)` throws (in a `SharedWorker` nothing is seen) | `Blob` k f | `Blob` k f |
+| a `send` behind a `Blob`, but of a typed array or `DataView`, throws (in a `SharedWorker` nothing is seen) | `structuredClone` c l k | `structuredClone` c l k and an empty `var` |
+| what is sent behind a `Blob`, but a typed array or `DataView`, is lost, no word (by the code it goes as `undefined`, which the server's side drops) | `structuredClone` f | `structuredClone` f |
 
 By the code, where `binaryType` is the default `blob`, a binary message comes in a program's own empty `class` or `function
 Blob`, without its data, and with an empty `let Blob` as an `ArrayBuffer`.
@@ -90,8 +90,7 @@ A start for the next try, measured, not reviewed: "what was taken, or if it is e
 (`navigator || scope.navigator`, as the branch does; for `origin` `new URL(!opaque && (origin || scope.origin) || baseUrl())`).
 +11 characters, 13 877; in the same sweep no row works on main and not there.
 
-Found beside: `preview-address-script.ts` reads the globals as late (by the code); the bridge passes a plain object it is given as it
-is, the browser sends `[object Object]`. Not run on the branch: Vite's HMR, webpack, Next.
+Found beside: `preview-address-script.ts` reads the globals as late (by the code); the bridge's plain object, above. Not run on the branch: Vite's HMR, webpack, Next.
 
 The sweep (scripts, TSV): `fixes-3/evidence/C09/review/sweep-generated/` of the fixes' manager, not in the repo.
 
