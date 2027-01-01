@@ -345,6 +345,7 @@ class Run {
     if (dateNow() - this.turn > TURN) {
       await new Promise<void>((resume) => setTimeout(resume));
       this.turn = dateNow();
+      this.takeIn();
     }
     if (this.stop > 0 || this.thrown || ctx.signal?.aborted || this.died()) throw new Stop(0);
     if (trace) ctx.stderr.write(`${words.map(shellEscape).join(' ')}\n`);

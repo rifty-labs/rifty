@@ -1,7 +1,7 @@
 import { VfsError, linkAt } from './errors.ts';
 import type { IndexEntry } from './opfs-preload.ts';
 import type { ReplicaImage } from './opfs-replica-types.ts';
-import { basenameNormalized, dirnameNormalized } from './path.ts';
+import { basenameNormalized, dirnameNormalized, segments } from './path.ts';
 import {
   DEFAULT_DIR_MODE,
   DEFAULT_FILE_MODE,
@@ -42,13 +42,15 @@ export const linkEntry = (target: string): IndexEntry => ({
   metadata: createStatMetadata(),
 });
 
-/** Put the newly indexed `path` (normalized) in its parent's child set, once; its dirent cache is dropped. */
-export function linkChild(index: ReadonlyMap<string, IndexEntry>, path: string): void {
+/** Put the newly indexed `path` (normalized) in its parent's child set, once; its dirent cache is dropped.
+ * `false`: no directory above it. */
+export function linkChild(index: ReadonlyMap<string, IndexEntry>, path: string): boolean {
   const parent = index.get(dirnameNormalized(path));
-  if (path === '/' || parent?.kind !== 'dir') return;
+  if (path === '/' || parent?.kind !== 'dir') return path === '/';
   parent.children?.add(basenameNormalized(path));
   parent.sortedDirents = null;
   if (index.get(path)?.kind === 'dir') parent.subdirs = (parent.subdirs ?? 0) + 1;
+  return true;
 }
 
 /** Take the still indexed `path` (normalized) out of its parent's child set, as `linkChild` put it. */
@@ -65,6 +67,51 @@ export function uncountChild(index: ReadonlyMap<string, IndexEntry>, path: strin
   const parent = index.get(dirnameNormalized(path));
   if (index.get(path)?.kind === 'dir' && parent?.children?.has(basenameNormalized(path)))
     parent.subdirs = (parent.subdirs ?? 0) - 1;
+}
+
+/** A file a rename moves; `bytes`: what the per-file layout writes at the new path. */
+export interface FileMove {
+  readonly oldPath: string;
+  readonly newPath: string;
+  readonly bytes?: Uint8Array;
+}
+
+/** Parents first, then as the names collate. */
+export const byDepth = (a: string, b: string) =>
+  segments(a).length - segments(b).length || a.localeCompare(b);
+
+/**
+ * `root` (indexed, not `/`) and all below it, parents first. `linked`: every indexed path is among its
+ * parent's children, so only the subtree is walked. Paths that collate alike (`é` in its two
+ * spellings) keep the order of the index, which only the whole index tells.
+ */
+export function subtreePaths(
+  index: ReadonlyMap<string, IndexEntry>,
+  root: string,
+  linked: boolean,
+): string[] {
+  if (linked) {
+    const paths: string[] = [];
+    let alike = false; // two that collate alike meet in any sort
+    // Depth by depth: a depth is found in the order of the one above it, near its own.
+    for (let level = [root]; level.length > 0 && !alike; ) {
+      level.sort((a, b) => {
+        const order = a.localeCompare(b);
+        if (order === 0) alike = true;
+        return order;
+      });
+      const below: string[] = [];
+      for (const path of level) {
+        paths.push(path);
+        for (const name of index.get(path)?.children ?? []) below.push(`${path}/${name}`);
+      }
+      level = below;
+    }
+    if (!alike) return paths;
+  }
+  return [...index.keys()]
+    .filter((path) => path === root || path.startsWith(`${root}/`))
+    .sort(byDepth);
 }
 
 /** The index entry a stored replica image is. */

@@ -8,6 +8,8 @@ import type { FsStat } from '../stat-metadata.ts';
 import {
   CAP,
   ENTRY_WORDS,
+  E_DATA,
+  E_DATA_LEN,
   E_FIRST,
   E_KIND,
   E_NAME,
@@ -108,6 +110,14 @@ export class MirrorWriter {
     this.#place(hashName(parent, name, 0, name.length), entry);
     this.#live++;
     return entry;
+  }
+
+  /** With `STATE` 0 counted: the bytes of the file at `entry`. */
+  setBytes(entry: number, bytes: Uint8Array): void {
+    const at = this.#alloc((bytes.byteLength + 3) >> 2);
+    new Uint8Array(this.buffer, at * 4, bytes.byteLength).set(bytes);
+    Atomics.store(this.#view, entry + E_DATA, at);
+    Atomics.store(this.#view, entry + E_DATA_LEN, bytes.byteLength);
   }
 
   /** Words in use (what the buffer must hold). */

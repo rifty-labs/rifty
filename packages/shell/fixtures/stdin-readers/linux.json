@@ -1,0 +1,966 @@
+{
+  "[\"reader\",\"empty\",\"wc -l\"]": [0, "0\n", ""],
+  "[\"pipe\",\"empty\",\"wc -l\"]": [0, "0\n", ""],
+  "[\"here-doc\",\"empty\",\"wc -l\"]": [0, "0\n", ""],
+  "[\"file\",\"empty\",\"wc -l\"]": [0, "0\n", ""],
+  "[\"reader\",\"empty\",\"wc -w\"]": [0, "0\n", ""],
+  "[\"pipe\",\"empty\",\"wc -w\"]": [0, "0\n", ""],
+  "[\"here-doc\",\"empty\",\"wc -w\"]": [0, "0\n", ""],
+  "[\"file\",\"empty\",\"wc -w\"]": [0, "0\n", ""],
+  "[\"reader\",\"empty\",\"wc -c\"]": [0, "0\n", ""],
+  "[\"pipe\",\"empty\",\"wc -c\"]": [0, "0\n", ""],
+  "[\"here-doc\",\"empty\",\"wc -c\"]": [0, "0\n", ""],
+  "[\"file\",\"empty\",\"wc -c\"]": [0, "0\n", ""],
+  "[\"reader\",\"empty\",\"wc -m\"]": [0, "0\n", ""],
+  "[\"pipe\",\"empty\",\"wc -m\"]": [0, "0\n", ""],
+  "[\"here-doc\",\"empty\",\"wc -m\"]": [0, "0\n", ""],
+  "[\"file\",\"empty\",\"wc -m\"]": [0, "0\n", ""],
+  "[\"reader\",\"empty\",\"head -n 1\"]": [0, "", ""],
+  "[\"pipe\",\"empty\",\"head -n 1\"]": [0, "", ""],
+  "[\"here-doc\",\"empty\",\"head -n 1\"]": [0, "", ""],
+  "[\"file\",\"empty\",\"head -n 1\"]": [0, "", ""],
+  "[\"reader\",\"empty\",\"head -n -1\"]": [0, "", ""],
+  "[\"pipe\",\"empty\",\"head -n -1\"]": [0, "", ""],
+  "[\"here-doc\",\"empty\",\"head -n -1\"]": [0, "", ""],
+  "[\"file\",\"empty\",\"head -n -1\"]": [0, "", ""],
+  "[\"reader\",\"empty\",\"head -c 5\"]": [0, "", ""],
+  "[\"pipe\",\"empty\",\"head -c 5\"]": [0, "", ""],
+  "[\"here-doc\",\"empty\",\"head -c 5\"]": [0, "", ""],
+  "[\"file\",\"empty\",\"head -c 5\"]": [0, "", ""],
+  "[\"reader\",\"empty\",\"tail -n 1\"]": [0, "", ""],
+  "[\"pipe\",\"empty\",\"tail -n 1\"]": [0, "", ""],
+  "[\"here-doc\",\"empty\",\"tail -n 1\"]": [0, "", ""],
+  "[\"file\",\"empty\",\"tail -n 1\"]": [0, "", ""],
+  "[\"reader\",\"empty\",\"tail -n +2\"]": [0, "", ""],
+  "[\"pipe\",\"empty\",\"tail -n +2\"]": [0, "", ""],
+  "[\"here-doc\",\"empty\",\"tail -n +2\"]": [0, "", ""],
+  "[\"file\",\"empty\",\"tail -n +2\"]": [0, "", ""],
+  "[\"reader\",\"empty\",\"tail -c 3\"]": [0, "", ""],
+  "[\"pipe\",\"empty\",\"tail -c 3\"]": [0, "", ""],
+  "[\"here-doc\",\"empty\",\"tail -c 3\"]": [0, "", ""],
+  "[\"file\",\"empty\",\"tail -c 3\"]": [0, "", ""],
+  "[\"reader\",\"empty\",\"grep -n \\\"\\\"\"]": [1, "", ""],
+  "[\"pipe\",\"empty\",\"grep -n \\\"\\\"\"]": [1, "", ""],
+  "[\"here-doc\",\"empty\",\"grep -n \\\"\\\"\"]": [1, "", ""],
+  "[\"file\",\"empty\",\"grep -n \\\"\\\"\"]": [1, "", ""],
+  "[\"reader\",\"empty\",\"grep -c x\"]": [1, "0\n", ""],
+  "[\"pipe\",\"empty\",\"grep -c x\"]": [1, "0\n", ""],
+  "[\"here-doc\",\"empty\",\"grep -c x\"]": [1, "0\n", ""],
+  "[\"file\",\"empty\",\"grep -c x\"]": [1, "0\n", ""],
+  "[\"reader\",\"empty\",\"cat -n\"]": [0, "", ""],
+  "[\"pipe\",\"empty\",\"cat -n\"]": [0, "", ""],
+  "[\"here-doc\",\"empty\",\"cat -n\"]": [0, "", ""],
+  "[\"file\",\"empty\",\"cat -n\"]": [0, "", ""],
+  "[\"reader\",\"empty\",\"cat -v\"]": [0, "", ""],
+  "[\"pipe\",\"empty\",\"cat -v\"]": [0, "", ""],
+  "[\"here-doc\",\"empty\",\"cat -v\"]": [0, "", ""],
+  "[\"file\",\"empty\",\"cat -v\"]": [0, "", ""],
+  "[\"reader\",\"empty\",\"cat\"]": [0, "", ""],
+  "[\"pipe\",\"empty\",\"cat\"]": [0, "", ""],
+  "[\"here-doc\",\"empty\",\"cat\"]": [0, "", ""],
+  "[\"file\",\"empty\",\"cat\"]": [0, "", ""],
+  "[\"reader\",\"empty\",\"cat | wc -l\"]": [0, "0\n", ""],
+  "[\"pipe\",\"empty\",\"cat | wc -l\"]": [0, "0\n", ""],
+  "[\"here-doc\",\"empty\",\"cat | wc -l\"]": [0, "0\n", ""],
+  "[\"file\",\"empty\",\"cat | wc -l\"]": [0, "0\n", ""],
+  "[\"reader\",\"empty\",\"sed -n 'p'\"]": [0, "", ""],
+  "[\"pipe\",\"empty\",\"sed -n 'p'\"]": [0, "", ""],
+  "[\"here-doc\",\"empty\",\"sed -n 'p'\"]": [0, "", ""],
+  "[\"file\",\"empty\",\"sed -n 'p'\"]": [0, "", ""],
+  "[\"reader\",\"empty\",\"sort\"]": [0, "", ""],
+  "[\"pipe\",\"empty\",\"sort\"]": [0, "", ""],
+  "[\"here-doc\",\"empty\",\"sort\"]": [0, "", ""],
+  "[\"file\",\"empty\",\"sort\"]": [0, "", ""],
+  "[\"reader\",\"empty\",\"uniq -c\"]": [0, "", ""],
+  "[\"pipe\",\"empty\",\"uniq -c\"]": [0, "", ""],
+  "[\"here-doc\",\"empty\",\"uniq -c\"]": [0, "", ""],
+  "[\"file\",\"empty\",\"uniq -c\"]": [0, "", ""],
+  "[\"reader\",\"empty\",\"xargs printf '[%s]\\\\n'\"]": [0, "[]\n", ""],
+  "[\"pipe\",\"empty\",\"xargs printf '[%s]\\\\n'\"]": [0, "[]\n", ""],
+  "[\"here-doc\",\"empty\",\"xargs printf '[%s]\\\\n'\"]": [0, "[]\n", ""],
+  "[\"file\",\"empty\",\"xargs printf '[%s]\\\\n'\"]": [0, "[]\n", ""],
+  "[\"reader\",\"empty\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "",
+    ""
+  ],
+  "[\"pipe\",\"empty\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "",
+    ""
+  ],
+  "[\"here-doc\",\"empty\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "",
+    ""
+  ],
+  "[\"file\",\"empty\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "",
+    ""
+  ],
+  "[\"reader\",\"empty\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [0, "[]", ""],
+  "[\"pipe\",\"empty\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [0, "[]", ""],
+  "[\"here-doc\",\"empty\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [0, "[]", ""],
+  "[\"file\",\"empty\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [0, "[]", ""],
+  "[\"reader\",\"empty\",\"timeout 10 wc -l\"]": [0, "0\n", ""],
+  "[\"pipe\",\"empty\",\"timeout 10 wc -l\"]": [0, "0\n", ""],
+  "[\"here-doc\",\"empty\",\"timeout 10 wc -l\"]": [0, "0\n", ""],
+  "[\"file\",\"empty\",\"timeout 10 wc -l\"]": [0, "0\n", ""],
+  "[\"reader\",\"no final newline\",\"wc -l\"]": [0, "1\n", ""],
+  "[\"pipe\",\"no final newline\",\"wc -l\"]": [0, "1\n", ""],
+  "[\"here-doc\",\"no final newline\",\"wc -l\"]": [0, "2\n", ""],
+  "[\"file\",\"no final newline\",\"wc -l\"]": [0, "1\n", ""],
+  "[\"reader\",\"no final newline\",\"wc -w\"]": [0, "2\n", ""],
+  "[\"pipe\",\"no final newline\",\"wc -w\"]": [0, "2\n", ""],
+  "[\"here-doc\",\"no final newline\",\"wc -w\"]": [0, "2\n", ""],
+  "[\"file\",\"no final newline\",\"wc -w\"]": [0, "2\n", ""],
+  "[\"reader\",\"no final newline\",\"wc -c\"]": [0, "7\n", ""],
+  "[\"pipe\",\"no final newline\",\"wc -c\"]": [0, "7\n", ""],
+  "[\"here-doc\",\"no final newline\",\"wc -c\"]": [0, "8\n", ""],
+  "[\"file\",\"no final newline\",\"wc -c\"]": [0, "7\n", ""],
+  "[\"reader\",\"no final newline\",\"wc -m\"]": [0, "7\n", ""],
+  "[\"pipe\",\"no final newline\",\"wc -m\"]": [0, "7\n", ""],
+  "[\"here-doc\",\"no final newline\",\"wc -m\"]": [0, "8\n", ""],
+  "[\"file\",\"no final newline\",\"wc -m\"]": [0, "7\n", ""],
+  "[\"reader\",\"no final newline\",\"head -n 1\"]": [0, "abc\n", ""],
+  "[\"pipe\",\"no final newline\",\"head -n 1\"]": [0, "abc\n", ""],
+  "[\"here-doc\",\"no final newline\",\"head -n 1\"]": [0, "abc\n", ""],
+  "[\"file\",\"no final newline\",\"head -n 1\"]": [0, "abc\n", ""],
+  "[\"reader\",\"no final newline\",\"head -n -1\"]": [0, "abc\n", ""],
+  "[\"pipe\",\"no final newline\",\"head -n -1\"]": [0, "abc\n", ""],
+  "[\"here-doc\",\"no final newline\",\"head -n -1\"]": [0, "abc\n", ""],
+  "[\"file\",\"no final newline\",\"head -n -1\"]": [0, "abc\n", ""],
+  "[\"reader\",\"no final newline\",\"head -c 5\"]": [0, "abc\nx", ""],
+  "[\"pipe\",\"no final newline\",\"head -c 5\"]": [0, "abc\nx", ""],
+  "[\"here-doc\",\"no final newline\",\"head -c 5\"]": [0, "abc\nx", ""],
+  "[\"file\",\"no final newline\",\"head -c 5\"]": [0, "abc\nx", ""],
+  "[\"reader\",\"no final newline\",\"tail -n 1\"]": [0, "xyz", ""],
+  "[\"pipe\",\"no final newline\",\"tail -n 1\"]": [0, "xyz", ""],
+  "[\"here-doc\",\"no final newline\",\"tail -n 1\"]": [0, "xyz\n", ""],
+  "[\"file\",\"no final newline\",\"tail -n 1\"]": [0, "xyz", ""],
+  "[\"reader\",\"no final newline\",\"tail -n +2\"]": [0, "xyz", ""],
+  "[\"pipe\",\"no final newline\",\"tail -n +2\"]": [0, "xyz", ""],
+  "[\"here-doc\",\"no final newline\",\"tail -n +2\"]": [0, "xyz\n", ""],
+  "[\"file\",\"no final newline\",\"tail -n +2\"]": [0, "xyz", ""],
+  "[\"reader\",\"no final newline\",\"tail -c 3\"]": [0, "xyz", ""],
+  "[\"pipe\",\"no final newline\",\"tail -c 3\"]": [0, "xyz", ""],
+  "[\"here-doc\",\"no final newline\",\"tail -c 3\"]": [0, "yz\n", ""],
+  "[\"file\",\"no final newline\",\"tail -c 3\"]": [0, "xyz", ""],
+  "[\"reader\",\"no final newline\",\"grep -n \\\"\\\"\"]": [0, "1:abc\n2:xyz\n", ""],
+  "[\"pipe\",\"no final newline\",\"grep -n \\\"\\\"\"]": [0, "1:abc\n2:xyz\n", ""],
+  "[\"here-doc\",\"no final newline\",\"grep -n \\\"\\\"\"]": [0, "1:abc\n2:xyz\n", ""],
+  "[\"file\",\"no final newline\",\"grep -n \\\"\\\"\"]": [0, "1:abc\n2:xyz\n", ""],
+  "[\"reader\",\"no final newline\",\"grep -c x\"]": [0, "1\n", ""],
+  "[\"pipe\",\"no final newline\",\"grep -c x\"]": [0, "1\n", ""],
+  "[\"here-doc\",\"no final newline\",\"grep -c x\"]": [0, "1\n", ""],
+  "[\"file\",\"no final newline\",\"grep -c x\"]": [0, "1\n", ""],
+  "[\"reader\",\"no final newline\",\"cat -n\"]": [0, "     1\tabc\n     2\txyz", ""],
+  "[\"pipe\",\"no final newline\",\"cat -n\"]": [0, "     1\tabc\n     2\txyz", ""],
+  "[\"here-doc\",\"no final newline\",\"cat -n\"]": [0, "     1\tabc\n     2\txyz\n", ""],
+  "[\"file\",\"no final newline\",\"cat -n\"]": [0, "     1\tabc\n     2\txyz", ""],
+  "[\"reader\",\"no final newline\",\"cat -v\"]": [0, "abc\nxyz", ""],
+  "[\"pipe\",\"no final newline\",\"cat -v\"]": [0, "abc\nxyz", ""],
+  "[\"here-doc\",\"no final newline\",\"cat -v\"]": [0, "abc\nxyz\n", ""],
+  "[\"file\",\"no final newline\",\"cat -v\"]": [0, "abc\nxyz", ""],
+  "[\"reader\",\"no final newline\",\"cat\"]": [0, "abc\nxyz", ""],
+  "[\"pipe\",\"no final newline\",\"cat\"]": [0, "abc\nxyz", ""],
+  "[\"here-doc\",\"no final newline\",\"cat\"]": [0, "abc\nxyz\n", ""],
+  "[\"file\",\"no final newline\",\"cat\"]": [0, "abc\nxyz", ""],
+  "[\"reader\",\"no final newline\",\"cat | wc -l\"]": [0, "1\n", ""],
+  "[\"pipe\",\"no final newline\",\"cat | wc -l\"]": [0, "1\n", ""],
+  "[\"here-doc\",\"no final newline\",\"cat | wc -l\"]": [0, "2\n", ""],
+  "[\"file\",\"no final newline\",\"cat | wc -l\"]": [0, "1\n", ""],
+  "[\"reader\",\"no final newline\",\"sed -n 'p'\"]": [0, "abc\nxyz", ""],
+  "[\"pipe\",\"no final newline\",\"sed -n 'p'\"]": [0, "abc\nxyz", ""],
+  "[\"here-doc\",\"no final newline\",\"sed -n 'p'\"]": [0, "abc\nxyz\n", ""],
+  "[\"file\",\"no final newline\",\"sed -n 'p'\"]": [0, "abc\nxyz", ""],
+  "[\"reader\",\"no final newline\",\"sort\"]": [0, "abc\nxyz\n", ""],
+  "[\"pipe\",\"no final newline\",\"sort\"]": [0, "abc\nxyz\n", ""],
+  "[\"here-doc\",\"no final newline\",\"sort\"]": [0, "abc\nxyz\n", ""],
+  "[\"file\",\"no final newline\",\"sort\"]": [0, "abc\nxyz\n", ""],
+  "[\"reader\",\"no final newline\",\"uniq -c\"]": [0, "      1 abc\n      1 xyz\n", ""],
+  "[\"pipe\",\"no final newline\",\"uniq -c\"]": [0, "      1 abc\n      1 xyz\n", ""],
+  "[\"here-doc\",\"no final newline\",\"uniq -c\"]": [0, "      1 abc\n      1 xyz\n", ""],
+  "[\"file\",\"no final newline\",\"uniq -c\"]": [0, "      1 abc\n      1 xyz\n", ""],
+  "[\"reader\",\"no final newline\",\"xargs printf '[%s]\\\\n'\"]": [0, "[abc]\n[xyz]\n", ""],
+  "[\"pipe\",\"no final newline\",\"xargs printf '[%s]\\\\n'\"]": [0, "[abc]\n[xyz]\n", ""],
+  "[\"here-doc\",\"no final newline\",\"xargs printf '[%s]\\\\n'\"]": [0, "[abc]\n[xyz]\n", ""],
+  "[\"file\",\"no final newline\",\"xargs printf '[%s]\\\\n'\"]": [0, "[abc]\n[xyz]\n", ""],
+  "[\"reader\",\"no final newline\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "[abc]\n",
+    ""
+  ],
+  "[\"pipe\",\"no final newline\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "[abc]\n",
+    ""
+  ],
+  "[\"here-doc\",\"no final newline\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "[abc]\n[xyz]\n",
+    ""
+  ],
+  "[\"file\",\"no final newline\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "[abc]\n",
+    ""
+  ],
+  "[\"reader\",\"no final newline\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [
+    0,
+    "[abc\nxyz]",
+    ""
+  ],
+  "[\"pipe\",\"no final newline\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [
+    0,
+    "[abc\nxyz]",
+    ""
+  ],
+  "[\"here-doc\",\"no final newline\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [
+    0,
+    "[abc\nxyz]",
+    ""
+  ],
+  "[\"file\",\"no final newline\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [
+    0,
+    "[abc\nxyz]",
+    ""
+  ],
+  "[\"reader\",\"no final newline\",\"timeout 10 wc -l\"]": [0, "1\n", ""],
+  "[\"pipe\",\"no final newline\",\"timeout 10 wc -l\"]": [0, "1\n", ""],
+  "[\"here-doc\",\"no final newline\",\"timeout 10 wc -l\"]": [0, "2\n", ""],
+  "[\"file\",\"no final newline\",\"timeout 10 wc -l\"]": [0, "1\n", ""],
+  "[\"reader\",\"crlf\",\"wc -l\"]": [0, "3\n", ""],
+  "[\"pipe\",\"crlf\",\"wc -l\"]": [0, "3\n", ""],
+  "[\"here-doc\",\"crlf\",\"wc -l\"]": [0, "3\n", ""],
+  "[\"file\",\"crlf\",\"wc -l\"]": [0, "3\n", ""],
+  "[\"reader\",\"crlf\",\"wc -w\"]": [0, "2\n", ""],
+  "[\"pipe\",\"crlf\",\"wc -w\"]": [0, "2\n", ""],
+  "[\"here-doc\",\"crlf\",\"wc -w\"]": [0, "2\n", ""],
+  "[\"file\",\"crlf\",\"wc -w\"]": [0, "2\n", ""],
+  "[\"reader\",\"crlf\",\"wc -c\"]": [0, "12\n", ""],
+  "[\"pipe\",\"crlf\",\"wc -c\"]": [0, "12\n", ""],
+  "[\"here-doc\",\"crlf\",\"wc -c\"]": [0, "12\n", ""],
+  "[\"file\",\"crlf\",\"wc -c\"]": [0, "12\n", ""],
+  "[\"reader\",\"crlf\",\"wc -m\"]": [0, "12\n", ""],
+  "[\"pipe\",\"crlf\",\"wc -m\"]": [0, "12\n", ""],
+  "[\"here-doc\",\"crlf\",\"wc -m\"]": [0, "12\n", ""],
+  "[\"file\",\"crlf\",\"wc -m\"]": [0, "12\n", ""],
+  "[\"reader\",\"crlf\",\"head -n 1\"]": [0, "abc\r\n", ""],
+  "[\"pipe\",\"crlf\",\"head -n 1\"]": [0, "abc\r\n", ""],
+  "[\"here-doc\",\"crlf\",\"head -n 1\"]": [0, "abc\r\n", ""],
+  "[\"file\",\"crlf\",\"head -n 1\"]": [0, "abc\r\n", ""],
+  "[\"reader\",\"crlf\",\"head -n -1\"]": [0, "abc\r\nxyz\r\n", ""],
+  "[\"pipe\",\"crlf\",\"head -n -1\"]": [0, "abc\r\nxyz\r\n", ""],
+  "[\"here-doc\",\"crlf\",\"head -n -1\"]": [0, "abc\r\nxyz\r\n", ""],
+  "[\"file\",\"crlf\",\"head -n -1\"]": [0, "abc\r\nxyz\r\n", ""],
+  "[\"reader\",\"crlf\",\"head -c 5\"]": [0, "abc\r\n", ""],
+  "[\"pipe\",\"crlf\",\"head -c 5\"]": [0, "abc\r\n", ""],
+  "[\"here-doc\",\"crlf\",\"head -c 5\"]": [0, "abc\r\n", ""],
+  "[\"file\",\"crlf\",\"head -c 5\"]": [0, "abc\r\n", ""],
+  "[\"reader\",\"crlf\",\"tail -n 1\"]": [0, "\r\n", ""],
+  "[\"pipe\",\"crlf\",\"tail -n 1\"]": [0, "\r\n", ""],
+  "[\"here-doc\",\"crlf\",\"tail -n 1\"]": [0, "\r\n", ""],
+  "[\"file\",\"crlf\",\"tail -n 1\"]": [0, "\r\n", ""],
+  "[\"reader\",\"crlf\",\"tail -n +2\"]": [0, "xyz\r\n\r\n", ""],
+  "[\"pipe\",\"crlf\",\"tail -n +2\"]": [0, "xyz\r\n\r\n", ""],
+  "[\"here-doc\",\"crlf\",\"tail -n +2\"]": [0, "xyz\r\n\r\n", ""],
+  "[\"file\",\"crlf\",\"tail -n +2\"]": [0, "xyz\r\n\r\n", ""],
+  "[\"reader\",\"crlf\",\"tail -c 3\"]": [0, "\n\r\n", ""],
+  "[\"pipe\",\"crlf\",\"tail -c 3\"]": [0, "\n\r\n", ""],
+  "[\"here-doc\",\"crlf\",\"tail -c 3\"]": [0, "\n\r\n", ""],
+  "[\"file\",\"crlf\",\"tail -c 3\"]": [0, "\n\r\n", ""],
+  "[\"reader\",\"crlf\",\"grep -n \\\"\\\"\"]": [0, "1:abc\r\n2:xyz\r\n3:\r\n", ""],
+  "[\"pipe\",\"crlf\",\"grep -n \\\"\\\"\"]": [0, "1:abc\r\n2:xyz\r\n3:\r\n", ""],
+  "[\"here-doc\",\"crlf\",\"grep -n \\\"\\\"\"]": [0, "1:abc\r\n2:xyz\r\n3:\r\n", ""],
+  "[\"file\",\"crlf\",\"grep -n \\\"\\\"\"]": [0, "1:abc\r\n2:xyz\r\n3:\r\n", ""],
+  "[\"reader\",\"crlf\",\"grep -c x\"]": [0, "1\n", ""],
+  "[\"pipe\",\"crlf\",\"grep -c x\"]": [0, "1\n", ""],
+  "[\"here-doc\",\"crlf\",\"grep -c x\"]": [0, "1\n", ""],
+  "[\"file\",\"crlf\",\"grep -c x\"]": [0, "1\n", ""],
+  "[\"reader\",\"crlf\",\"cat -n\"]": [0, "     1\tabc\r\n     2\txyz\r\n     3\t\r\n", ""],
+  "[\"pipe\",\"crlf\",\"cat -n\"]": [0, "     1\tabc\r\n     2\txyz\r\n     3\t\r\n", ""],
+  "[\"here-doc\",\"crlf\",\"cat -n\"]": [0, "     1\tabc\r\n     2\txyz\r\n     3\t\r\n", ""],
+  "[\"file\",\"crlf\",\"cat -n\"]": [0, "     1\tabc\r\n     2\txyz\r\n     3\t\r\n", ""],
+  "[\"reader\",\"crlf\",\"cat -v\"]": [0, "abc^M\nxyz^M\n^M\n", ""],
+  "[\"pipe\",\"crlf\",\"cat -v\"]": [0, "abc^M\nxyz^M\n^M\n", ""],
+  "[\"here-doc\",\"crlf\",\"cat -v\"]": [0, "abc^M\nxyz^M\n^M\n", ""],
+  "[\"file\",\"crlf\",\"cat -v\"]": [0, "abc^M\nxyz^M\n^M\n", ""],
+  "[\"reader\",\"crlf\",\"cat\"]": [0, "abc\r\nxyz\r\n\r\n", ""],
+  "[\"pipe\",\"crlf\",\"cat\"]": [0, "abc\r\nxyz\r\n\r\n", ""],
+  "[\"here-doc\",\"crlf\",\"cat\"]": [0, "abc\r\nxyz\r\n\r\n", ""],
+  "[\"file\",\"crlf\",\"cat\"]": [0, "abc\r\nxyz\r\n\r\n", ""],
+  "[\"reader\",\"crlf\",\"cat | wc -l\"]": [0, "3\n", ""],
+  "[\"pipe\",\"crlf\",\"cat | wc -l\"]": [0, "3\n", ""],
+  "[\"here-doc\",\"crlf\",\"cat | wc -l\"]": [0, "3\n", ""],
+  "[\"file\",\"crlf\",\"cat | wc -l\"]": [0, "3\n", ""],
+  "[\"reader\",\"crlf\",\"sed -n 'p'\"]": [0, "abc\r\nxyz\r\n\r\n", ""],
+  "[\"pipe\",\"crlf\",\"sed -n 'p'\"]": [0, "abc\r\nxyz\r\n\r\n", ""],
+  "[\"here-doc\",\"crlf\",\"sed -n 'p'\"]": [0, "abc\r\nxyz\r\n\r\n", ""],
+  "[\"file\",\"crlf\",\"sed -n 'p'\"]": [0, "abc\r\nxyz\r\n\r\n", ""],
+  "[\"reader\",\"crlf\",\"sort\"]": [0, "\r\nabc\r\nxyz\r\n", ""],
+  "[\"pipe\",\"crlf\",\"sort\"]": [0, "\r\nabc\r\nxyz\r\n", ""],
+  "[\"here-doc\",\"crlf\",\"sort\"]": [0, "\r\nabc\r\nxyz\r\n", ""],
+  "[\"file\",\"crlf\",\"sort\"]": [0, "\r\nabc\r\nxyz\r\n", ""],
+  "[\"reader\",\"crlf\",\"uniq -c\"]": [0, "      1 abc\r\n      1 xyz\r\n      1 \r\n", ""],
+  "[\"pipe\",\"crlf\",\"uniq -c\"]": [0, "      1 abc\r\n      1 xyz\r\n      1 \r\n", ""],
+  "[\"here-doc\",\"crlf\",\"uniq -c\"]": [0, "      1 abc\r\n      1 xyz\r\n      1 \r\n", ""],
+  "[\"file\",\"crlf\",\"uniq -c\"]": [0, "      1 abc\r\n      1 xyz\r\n      1 \r\n", ""],
+  "[\"reader\",\"crlf\",\"xargs printf '[%s]\\\\n'\"]": [0, "[abc\r]\n[xyz\r]\n", ""],
+  "[\"pipe\",\"crlf\",\"xargs printf '[%s]\\\\n'\"]": [0, "[abc\r]\n[xyz\r]\n", ""],
+  "[\"here-doc\",\"crlf\",\"xargs printf '[%s]\\\\n'\"]": [0, "[abc\r]\n[xyz\r]\n", ""],
+  "[\"file\",\"crlf\",\"xargs printf '[%s]\\\\n'\"]": [0, "[abc\r]\n[xyz\r]\n", ""],
+  "[\"reader\",\"crlf\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "[abc\r]\n[xyz\r]\n[\r]\n",
+    ""
+  ],
+  "[\"pipe\",\"crlf\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "[abc\r]\n[xyz\r]\n[\r]\n",
+    ""
+  ],
+  "[\"here-doc\",\"crlf\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "[abc\r]\n[xyz\r]\n[\r]\n",
+    ""
+  ],
+  "[\"file\",\"crlf\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "[abc\r]\n[xyz\r]\n[\r]\n",
+    ""
+  ],
+  "[\"reader\",\"crlf\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [
+    0,
+    "[abc\r\nxyz\r\n\r]",
+    ""
+  ],
+  "[\"pipe\",\"crlf\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [
+    0,
+    "[abc\r\nxyz\r\n\r]",
+    ""
+  ],
+  "[\"here-doc\",\"crlf\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [
+    0,
+    "[abc\r\nxyz\r\n\r]",
+    ""
+  ],
+  "[\"file\",\"crlf\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [
+    0,
+    "[abc\r\nxyz\r\n\r]",
+    ""
+  ],
+  "[\"reader\",\"crlf\",\"timeout 10 wc -l\"]": [0, "3\n", ""],
+  "[\"pipe\",\"crlf\",\"timeout 10 wc -l\"]": [0, "3\n", ""],
+  "[\"here-doc\",\"crlf\",\"timeout 10 wc -l\"]": [0, "3\n", ""],
+  "[\"file\",\"crlf\",\"timeout 10 wc -l\"]": [0, "3\n", ""],
+  "[\"reader\",\"wide characters\",\"wc -l\"]": [0, "3\n", ""],
+  "[\"pipe\",\"wide characters\",\"wc -l\"]": [0, "3\n", ""],
+  "[\"here-doc\",\"wide characters\",\"wc -l\"]": [0, "3\n", ""],
+  "[\"file\",\"wide characters\",\"wc -l\"]": [0, "3\n", ""],
+  "[\"reader\",\"wide characters\",\"wc -w\"]": [0, "4\n", ""],
+  "[\"pipe\",\"wide characters\",\"wc -w\"]": [0, "4\n", ""],
+  "[\"here-doc\",\"wide characters\",\"wc -w\"]": [0, "4\n", ""],
+  "[\"file\",\"wide characters\",\"wc -w\"]": [0, "4\n", ""],
+  "[\"reader\",\"wide characters\",\"wc -c\"]": [0, "26\n", ""],
+  "[\"pipe\",\"wide characters\",\"wc -c\"]": [0, "26\n", ""],
+  "[\"here-doc\",\"wide characters\",\"wc -c\"]": [0, "26\n", ""],
+  "[\"file\",\"wide characters\",\"wc -c\"]": [0, "26\n", ""],
+  "[\"reader\",\"wide characters\",\"wc -m\"]": [0, "14\n", ""],
+  "[\"pipe\",\"wide characters\",\"wc -m\"]": [0, "14\n", ""],
+  "[\"here-doc\",\"wide characters\",\"wc -m\"]": [0, "14\n", ""],
+  "[\"file\",\"wide characters\",\"wc -m\"]": [0, "14\n", ""],
+  "[\"reader\",\"wide characters\",\"head -n 1\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\n", ""],
+  "[\"pipe\",\"wide characters\",\"head -n 1\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\n", ""],
+  "[\"here-doc\",\"wide characters\",\"head -n 1\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\n", ""],
+  "[\"file\",\"wide characters\",\"head -n 1\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\n", ""],
+  "[\"reader\",\"wide characters\",\"head -n -1\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\nðÃ© x\n", ""],
+  "[\"pipe\",\"wide characters\",\"head -n -1\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\nðÃ© x\n", ""],
+  "[\"here-doc\",\"wide characters\",\"head -n -1\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\nðÃ© x\n", ""],
+  "[\"file\",\"wide characters\",\"head -n -1\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\nðÃ© x\n", ""],
+  "[\"reader\",\"wide characters\",\"head -c 5\"]": [0, "Ð¿ÑÐ", ""],
+  "[\"pipe\",\"wide characters\",\"head -c 5\"]": [0, "Ð¿ÑÐ", ""],
+  "[\"here-doc\",\"wide characters\",\"head -c 5\"]": [0, "Ð¿ÑÐ", ""],
+  "[\"file\",\"wide characters\",\"head -c 5\"]": [0, "Ð¿ÑÐ", ""],
+  "[\"reader\",\"wide characters\",\"tail -n 1\"]": [0, "â¬\n", ""],
+  "[\"pipe\",\"wide characters\",\"tail -n 1\"]": [0, "â¬\n", ""],
+  "[\"here-doc\",\"wide characters\",\"tail -n 1\"]": [0, "â¬\n", ""],
+  "[\"file\",\"wide characters\",\"tail -n 1\"]": [0, "â¬\n", ""],
+  "[\"reader\",\"wide characters\",\"tail -n +2\"]": [0, "ðÃ© x\nâ¬\n", ""],
+  "[\"pipe\",\"wide characters\",\"tail -n +2\"]": [0, "ðÃ© x\nâ¬\n", ""],
+  "[\"here-doc\",\"wide characters\",\"tail -n +2\"]": [0, "ðÃ© x\nâ¬\n", ""],
+  "[\"file\",\"wide characters\",\"tail -n +2\"]": [0, "ðÃ© x\nâ¬\n", ""],
+  "[\"reader\",\"wide characters\",\"tail -c 3\"]": [0, "¬\n", ""],
+  "[\"pipe\",\"wide characters\",\"tail -c 3\"]": [0, "¬\n", ""],
+  "[\"here-doc\",\"wide characters\",\"tail -c 3\"]": [0, "¬\n", ""],
+  "[\"file\",\"wide characters\",\"tail -c 3\"]": [0, "¬\n", ""],
+  "[\"reader\",\"wide characters\",\"grep -n \\\"\\\"\"]": [0, "1:Ð¿ÑÐ¸Ð²ÐµÑ\n2:ðÃ© x\n3:â¬\n", ""],
+  "[\"pipe\",\"wide characters\",\"grep -n \\\"\\\"\"]": [0, "1:Ð¿ÑÐ¸Ð²ÐµÑ\n2:ðÃ© x\n3:â¬\n", ""],
+  "[\"here-doc\",\"wide characters\",\"grep -n \\\"\\\"\"]": [
+    0,
+    "1:Ð¿ÑÐ¸Ð²ÐµÑ\n2:ðÃ© x\n3:â¬\n",
+    ""
+  ],
+  "[\"file\",\"wide characters\",\"grep -n \\\"\\\"\"]": [0, "1:Ð¿ÑÐ¸Ð²ÐµÑ\n2:ðÃ© x\n3:â¬\n", ""],
+  "[\"reader\",\"wide characters\",\"grep -c x\"]": [0, "1\n", ""],
+  "[\"pipe\",\"wide characters\",\"grep -c x\"]": [0, "1\n", ""],
+  "[\"here-doc\",\"wide characters\",\"grep -c x\"]": [0, "1\n", ""],
+  "[\"file\",\"wide characters\",\"grep -c x\"]": [0, "1\n", ""],
+  "[\"reader\",\"wide characters\",\"cat -n\"]": [
+    0,
+    "     1\tÐ¿ÑÐ¸Ð²ÐµÑ\n     2\tðÃ© x\n     3\tâ¬\n",
+    ""
+  ],
+  "[\"pipe\",\"wide characters\",\"cat -n\"]": [
+    0,
+    "     1\tÐ¿ÑÐ¸Ð²ÐµÑ\n     2\tðÃ© x\n     3\tâ¬\n",
+    ""
+  ],
+  "[\"here-doc\",\"wide characters\",\"cat -n\"]": [
+    0,
+    "     1\tÐ¿ÑÐ¸Ð²ÐµÑ\n     2\tðÃ© x\n     3\tâ¬\n",
+    ""
+  ],
+  "[\"file\",\"wide characters\",\"cat -n\"]": [
+    0,
+    "     1\tÐ¿ÑÐ¸Ð²ÐµÑ\n     2\tðÃ© x\n     3\tâ¬\n",
+    ""
+  ],
+  "[\"reader\",\"wide characters\",\"cat -v\"]": [
+    0,
+    "M-PM-?M-QM-^@M-PM-8M-PM-2M-PM-5M-QM-^B\nM-pM-^_M-^XM-^@M-CM-) x\nM-bM-^BM-,\n",
+    ""
+  ],
+  "[\"pipe\",\"wide characters\",\"cat -v\"]": [
+    0,
+    "M-PM-?M-QM-^@M-PM-8M-PM-2M-PM-5M-QM-^B\nM-pM-^_M-^XM-^@M-CM-) x\nM-bM-^BM-,\n",
+    ""
+  ],
+  "[\"here-doc\",\"wide characters\",\"cat -v\"]": [
+    0,
+    "M-PM-?M-QM-^@M-PM-8M-PM-2M-PM-5M-QM-^B\nM-pM-^_M-^XM-^@M-CM-) x\nM-bM-^BM-,\n",
+    ""
+  ],
+  "[\"file\",\"wide characters\",\"cat -v\"]": [
+    0,
+    "M-PM-?M-QM-^@M-PM-8M-PM-2M-PM-5M-QM-^B\nM-pM-^_M-^XM-^@M-CM-) x\nM-bM-^BM-,\n",
+    ""
+  ],
+  "[\"reader\",\"wide characters\",\"cat\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\nðÃ© x\nâ¬\n", ""],
+  "[\"pipe\",\"wide characters\",\"cat\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\nðÃ© x\nâ¬\n", ""],
+  "[\"here-doc\",\"wide characters\",\"cat\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\nðÃ© x\nâ¬\n", ""],
+  "[\"file\",\"wide characters\",\"cat\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\nðÃ© x\nâ¬\n", ""],
+  "[\"reader\",\"wide characters\",\"cat | wc -l\"]": [0, "3\n", ""],
+  "[\"pipe\",\"wide characters\",\"cat | wc -l\"]": [0, "3\n", ""],
+  "[\"here-doc\",\"wide characters\",\"cat | wc -l\"]": [0, "3\n", ""],
+  "[\"file\",\"wide characters\",\"cat | wc -l\"]": [0, "3\n", ""],
+  "[\"reader\",\"wide characters\",\"sed -n 'p'\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\nðÃ© x\nâ¬\n", ""],
+  "[\"pipe\",\"wide characters\",\"sed -n 'p'\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\nðÃ© x\nâ¬\n", ""],
+  "[\"here-doc\",\"wide characters\",\"sed -n 'p'\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\nðÃ© x\nâ¬\n", ""],
+  "[\"file\",\"wide characters\",\"sed -n 'p'\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\nðÃ© x\nâ¬\n", ""],
+  "[\"reader\",\"wide characters\",\"sort\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\nâ¬\nðÃ© x\n", ""],
+  "[\"pipe\",\"wide characters\",\"sort\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\nâ¬\nðÃ© x\n", ""],
+  "[\"here-doc\",\"wide characters\",\"sort\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\nâ¬\nðÃ© x\n", ""],
+  "[\"file\",\"wide characters\",\"sort\"]": [0, "Ð¿ÑÐ¸Ð²ÐµÑ\nâ¬\nðÃ© x\n", ""],
+  "[\"reader\",\"wide characters\",\"uniq -c\"]": [
+    0,
+    "      1 Ð¿ÑÐ¸Ð²ÐµÑ\n      1 ðÃ© x\n      1 â¬\n",
+    ""
+  ],
+  "[\"pipe\",\"wide characters\",\"uniq -c\"]": [
+    0,
+    "      1 Ð¿ÑÐ¸Ð²ÐµÑ\n      1 ðÃ© x\n      1 â¬\n",
+    ""
+  ],
+  "[\"here-doc\",\"wide characters\",\"uniq -c\"]": [
+    0,
+    "      1 Ð¿ÑÐ¸Ð²ÐµÑ\n      1 ðÃ© x\n      1 â¬\n",
+    ""
+  ],
+  "[\"file\",\"wide characters\",\"uniq -c\"]": [
+    0,
+    "      1 Ð¿ÑÐ¸Ð²ÐµÑ\n      1 ðÃ© x\n      1 â¬\n",
+    ""
+  ],
+  "[\"reader\",\"wide characters\",\"xargs printf '[%s]\\\\n'\"]": [
+    0,
+    "[Ð¿ÑÐ¸Ð²ÐµÑ]\n[ðÃ©]\n[x]\n[â¬]\n",
+    ""
+  ],
+  "[\"pipe\",\"wide characters\",\"xargs printf '[%s]\\\\n'\"]": [
+    0,
+    "[Ð¿ÑÐ¸Ð²ÐµÑ]\n[ðÃ©]\n[x]\n[â¬]\n",
+    ""
+  ],
+  "[\"here-doc\",\"wide characters\",\"xargs printf '[%s]\\\\n'\"]": [
+    0,
+    "[Ð¿ÑÐ¸Ð²ÐµÑ]\n[ðÃ©]\n[x]\n[â¬]\n",
+    ""
+  ],
+  "[\"file\",\"wide characters\",\"xargs printf '[%s]\\\\n'\"]": [
+    0,
+    "[Ð¿ÑÐ¸Ð²ÐµÑ]\n[ðÃ©]\n[x]\n[â¬]\n",
+    ""
+  ],
+  "[\"reader\",\"wide characters\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "[Ð¿ÑÐ¸Ð²ÐµÑ]\n[ðÃ© x]\n[â¬]\n",
+    ""
+  ],
+  "[\"pipe\",\"wide characters\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "[Ð¿ÑÐ¸Ð²ÐµÑ]\n[ðÃ© x]\n[â¬]\n",
+    ""
+  ],
+  "[\"here-doc\",\"wide characters\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "[Ð¿ÑÐ¸Ð²ÐµÑ]\n[ðÃ© x]\n[â¬]\n",
+    ""
+  ],
+  "[\"file\",\"wide characters\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "[Ð¿ÑÐ¸Ð²ÐµÑ]\n[ðÃ© x]\n[â¬]\n",
+    ""
+  ],
+  "[\"reader\",\"wide characters\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [
+    0,
+    "[Ð¿ÑÐ¸Ð²ÐµÑ\nðÃ© x\nâ¬]",
+    ""
+  ],
+  "[\"pipe\",\"wide characters\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [
+    0,
+    "[Ð¿ÑÐ¸Ð²ÐµÑ\nðÃ© x\nâ¬]",
+    ""
+  ],
+  "[\"here-doc\",\"wide characters\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [
+    0,
+    "[Ð¿ÑÐ¸Ð²ÐµÑ\nðÃ© x\nâ¬]",
+    ""
+  ],
+  "[\"file\",\"wide characters\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [
+    0,
+    "[Ð¿ÑÐ¸Ð²ÐµÑ\nðÃ© x\nâ¬]",
+    ""
+  ],
+  "[\"reader\",\"wide characters\",\"timeout 10 wc -l\"]": [0, "3\n", ""],
+  "[\"pipe\",\"wide characters\",\"timeout 10 wc -l\"]": [0, "3\n", ""],
+  "[\"here-doc\",\"wide characters\",\"timeout 10 wc -l\"]": [0, "3\n", ""],
+  "[\"file\",\"wide characters\",\"timeout 10 wc -l\"]": [0, "3\n", ""],
+  "[\"reader\",\"nul\",\"wc -l\"]": [0, "3\n", ""],
+  "[\"pipe\",\"nul\",\"wc -l\"]": [0, "3\n", ""],
+  "[\"file\",\"nul\",\"wc -l\"]": [0, "3\n", ""],
+  "[\"reader\",\"nul\",\"wc -w\"]": [0, "3\n", ""],
+  "[\"pipe\",\"nul\",\"wc -w\"]": [0, "3\n", ""],
+  "[\"file\",\"nul\",\"wc -w\"]": [0, "3\n", ""],
+  "[\"reader\",\"nul\",\"wc -c\"]": [0, "9\n", ""],
+  "[\"pipe\",\"nul\",\"wc -c\"]": [0, "9\n", ""],
+  "[\"file\",\"nul\",\"wc -c\"]": [0, "9\n", ""],
+  "[\"reader\",\"nul\",\"wc -m\"]": [0, "9\n", ""],
+  "[\"pipe\",\"nul\",\"wc -m\"]": [0, "9\n", ""],
+  "[\"file\",\"nul\",\"wc -m\"]": [0, "9\n", ""],
+  "[\"reader\",\"nul\",\"head -n 1\"]": [0, "a\u0000b\n", ""],
+  "[\"pipe\",\"nul\",\"head -n 1\"]": [0, "a\u0000b\n", ""],
+  "[\"file\",\"nul\",\"head -n 1\"]": [0, "a\u0000b\n", ""],
+  "[\"reader\",\"nul\",\"head -n -1\"]": [0, "a\u0000b\nx\u0000\n", ""],
+  "[\"pipe\",\"nul\",\"head -n -1\"]": [0, "a\u0000b\nx\u0000\n", ""],
+  "[\"file\",\"nul\",\"head -n -1\"]": [0, "a\u0000b\nx\u0000\n", ""],
+  "[\"reader\",\"nul\",\"head -c 5\"]": [0, "a\u0000b\nx", ""],
+  "[\"pipe\",\"nul\",\"head -c 5\"]": [0, "a\u0000b\nx", ""],
+  "[\"file\",\"nul\",\"head -c 5\"]": [0, "a\u0000b\nx", ""],
+  "[\"reader\",\"nul\",\"tail -n 1\"]": [0, "z\n", ""],
+  "[\"pipe\",\"nul\",\"tail -n 1\"]": [0, "z\n", ""],
+  "[\"file\",\"nul\",\"tail -n 1\"]": [0, "z\n", ""],
+  "[\"reader\",\"nul\",\"tail -n +2\"]": [0, "x\u0000\nz\n", ""],
+  "[\"pipe\",\"nul\",\"tail -n +2\"]": [0, "x\u0000\nz\n", ""],
+  "[\"file\",\"nul\",\"tail -n +2\"]": [0, "x\u0000\nz\n", ""],
+  "[\"reader\",\"nul\",\"tail -c 3\"]": [0, "\nz\n", ""],
+  "[\"pipe\",\"nul\",\"tail -c 3\"]": [0, "\nz\n", ""],
+  "[\"file\",\"nul\",\"tail -c 3\"]": [0, "\nz\n", ""],
+  "[\"reader\",\"nul\",\"grep -n \\\"\\\"\"]": [
+    0,
+    "",
+    "grep: (standard input): binary file matches\n"
+  ],
+  "[\"pipe\",\"nul\",\"grep -n \\\"\\\"\"]": [
+    0,
+    "",
+    "grep: (standard input): binary file matches\n"
+  ],
+  "[\"file\",\"nul\",\"grep -n \\\"\\\"\"]": [
+    0,
+    "",
+    "grep: (standard input): binary file matches\n"
+  ],
+  "[\"reader\",\"nul\",\"grep -c x\"]": [0, "1\n", ""],
+  "[\"pipe\",\"nul\",\"grep -c x\"]": [0, "1\n", ""],
+  "[\"file\",\"nul\",\"grep -c x\"]": [0, "1\n", ""],
+  "[\"reader\",\"nul\",\"cat -n\"]": [0, "     1\ta\u0000b\n     2\tx\u0000\n     3\tz\n", ""],
+  "[\"pipe\",\"nul\",\"cat -n\"]": [0, "     1\ta\u0000b\n     2\tx\u0000\n     3\tz\n", ""],
+  "[\"file\",\"nul\",\"cat -n\"]": [0, "     1\ta\u0000b\n     2\tx\u0000\n     3\tz\n", ""],
+  "[\"reader\",\"nul\",\"cat -v\"]": [0, "a^@b\nx^@\nz\n", ""],
+  "[\"pipe\",\"nul\",\"cat -v\"]": [0, "a^@b\nx^@\nz\n", ""],
+  "[\"file\",\"nul\",\"cat -v\"]": [0, "a^@b\nx^@\nz\n", ""],
+  "[\"reader\",\"nul\",\"cat\"]": [0, "a\u0000b\nx\u0000\nz\n", ""],
+  "[\"pipe\",\"nul\",\"cat\"]": [0, "a\u0000b\nx\u0000\nz\n", ""],
+  "[\"file\",\"nul\",\"cat\"]": [0, "a\u0000b\nx\u0000\nz\n", ""],
+  "[\"reader\",\"nul\",\"cat | wc -l\"]": [0, "3\n", ""],
+  "[\"pipe\",\"nul\",\"cat | wc -l\"]": [0, "3\n", ""],
+  "[\"file\",\"nul\",\"cat | wc -l\"]": [0, "3\n", ""],
+  "[\"reader\",\"nul\",\"sed -n 'p'\"]": [0, "a\u0000b\nx\u0000\nz\n", ""],
+  "[\"pipe\",\"nul\",\"sed -n 'p'\"]": [0, "a\u0000b\nx\u0000\nz\n", ""],
+  "[\"file\",\"nul\",\"sed -n 'p'\"]": [0, "a\u0000b\nx\u0000\nz\n", ""],
+  "[\"reader\",\"nul\",\"sort\"]": [0, "a\u0000b\nx\u0000\nz\n", ""],
+  "[\"pipe\",\"nul\",\"sort\"]": [0, "a\u0000b\nx\u0000\nz\n", ""],
+  "[\"file\",\"nul\",\"sort\"]": [0, "a\u0000b\nx\u0000\nz\n", ""],
+  "[\"reader\",\"nul\",\"uniq -c\"]": [0, "      1 a\u0000b\n      1 x\u0000\n      1 z\n", ""],
+  "[\"pipe\",\"nul\",\"uniq -c\"]": [0, "      1 a\u0000b\n      1 x\u0000\n      1 z\n", ""],
+  "[\"file\",\"nul\",\"uniq -c\"]": [0, "      1 a\u0000b\n      1 x\u0000\n      1 z\n", ""],
+  "[\"reader\",\"nul\",\"xargs printf '[%s]\\\\n'\"]": [
+    0,
+    "[a]\n[x]\n[z]\n",
+    "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+  ],
+  "[\"pipe\",\"nul\",\"xargs printf '[%s]\\\\n'\"]": [
+    0,
+    "[a]\n[x]\n[z]\n",
+    "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+  ],
+  "[\"file\",\"nul\",\"xargs printf '[%s]\\\\n'\"]": [
+    0,
+    "[a]\n[x]\n[z]\n",
+    "xargs: WARNING: a NUL character occurred in the input.  It cannot be passed through in the argument list.  Did you mean to use the --null option?\n"
+  ],
+  "[\"reader\",\"nul\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "[ab]\n[x]\n[z]\n",
+    ""
+  ],
+  "[\"pipe\",\"nul\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "[ab]\n[x]\n[z]\n",
+    ""
+  ],
+  "[\"file\",\"nul\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "[ab]\n[x]\n[z]\n",
+    ""
+  ],
+  "[\"reader\",\"nul\",\"timeout 10 wc -l\"]": [0, "3\n", ""],
+  "[\"pipe\",\"nul\",\"timeout 10 wc -l\"]": [0, "3\n", ""],
+  "[\"file\",\"nul\",\"timeout 10 wc -l\"]": [0, "3\n", ""],
+  "[\"reader\",\"over 64 KiB\",\"wc -l\"]": [0, "4000\n", ""],
+  "[\"pipe\",\"over 64 KiB\",\"wc -l\"]": [0, "4000\n", ""],
+  "[\"here-doc\",\"over 64 KiB\",\"wc -l\"]": [0, "4000\n", ""],
+  "[\"file\",\"over 64 KiB\",\"wc -l\"]": [0, "4000\n", ""],
+  "[\"reader\",\"over 64 KiB\",\"wc -w\"]": [0, "12000\n", ""],
+  "[\"pipe\",\"over 64 KiB\",\"wc -w\"]": [0, "12000\n", ""],
+  "[\"here-doc\",\"over 64 KiB\",\"wc -w\"]": [0, "12000\n", ""],
+  "[\"file\",\"over 64 KiB\",\"wc -w\"]": [0, "12000\n", ""],
+  "[\"reader\",\"over 64 KiB\",\"wc -c\"]": [0, "84000\n", ""],
+  "[\"pipe\",\"over 64 KiB\",\"wc -c\"]": [0, "84000\n", ""],
+  "[\"here-doc\",\"over 64 KiB\",\"wc -c\"]": [0, "84000\n", ""],
+  "[\"file\",\"over 64 KiB\",\"wc -c\"]": [0, "84000\n", ""],
+  "[\"reader\",\"over 64 KiB\",\"wc -m\"]": [0, "60000\n", ""],
+  "[\"pipe\",\"over 64 KiB\",\"wc -m\"]": [0, "60000\n", ""],
+  "[\"here-doc\",\"over 64 KiB\",\"wc -m\"]": [0, "60000\n", ""],
+  "[\"file\",\"over 64 KiB\",\"wc -m\"]": [0, "60000\n", ""],
+  "[\"reader\",\"over 64 KiB\",\"head -n 1\"]": [0, "ÑÑÑÐ¾ÐºÐ° 00000 y\n", ""],
+  "[\"pipe\",\"over 64 KiB\",\"head -n 1\"]": [0, "ÑÑÑÐ¾ÐºÐ° 00000 y\n", ""],
+  "[\"here-doc\",\"over 64 KiB\",\"head -n 1\"]": [0, "ÑÑÑÐ¾ÐºÐ° 00000 y\n", ""],
+  "[\"file\",\"over 64 KiB\",\"head -n 1\"]": [0, "ÑÑÑÐ¾ÐºÐ° 00000 y\n", ""],
+  "[\"reader\",\"over 64 KiB\",\"head -n -1\"]": [
+    0,
+    "83979 bytes, sha256 ad7adc7b5b0f86bb4bfdf5a89935453c56dff88c973fbdce4fd69539eee82720",
+    ""
+  ],
+  "[\"pipe\",\"over 64 KiB\",\"head -n -1\"]": [
+    0,
+    "83979 bytes, sha256 ad7adc7b5b0f86bb4bfdf5a89935453c56dff88c973fbdce4fd69539eee82720",
+    ""
+  ],
+  "[\"here-doc\",\"over 64 KiB\",\"head -n -1\"]": [
+    0,
+    "83979 bytes, sha256 ad7adc7b5b0f86bb4bfdf5a89935453c56dff88c973fbdce4fd69539eee82720",
+    ""
+  ],
+  "[\"file\",\"over 64 KiB\",\"head -n -1\"]": [
+    0,
+    "83979 bytes, sha256 ad7adc7b5b0f86bb4bfdf5a89935453c56dff88c973fbdce4fd69539eee82720",
+    ""
+  ],
+  "[\"reader\",\"over 64 KiB\",\"head -c 5\"]": [0, "ÑÑÑ", ""],
+  "[\"pipe\",\"over 64 KiB\",\"head -c 5\"]": [0, "ÑÑÑ", ""],
+  "[\"here-doc\",\"over 64 KiB\",\"head -c 5\"]": [0, "ÑÑÑ", ""],
+  "[\"file\",\"over 64 KiB\",\"head -c 5\"]": [0, "ÑÑÑ", ""],
+  "[\"reader\",\"over 64 KiB\",\"tail -n 1\"]": [0, "ÑÑÑÐ¾ÐºÐ° 03999 x\n", ""],
+  "[\"pipe\",\"over 64 KiB\",\"tail -n 1\"]": [0, "ÑÑÑÐ¾ÐºÐ° 03999 x\n", ""],
+  "[\"here-doc\",\"over 64 KiB\",\"tail -n 1\"]": [0, "ÑÑÑÐ¾ÐºÐ° 03999 x\n", ""],
+  "[\"file\",\"over 64 KiB\",\"tail -n 1\"]": [0, "ÑÑÑÐ¾ÐºÐ° 03999 x\n", ""],
+  "[\"reader\",\"over 64 KiB\",\"tail -n +2\"]": [
+    0,
+    "83979 bytes, sha256 53452b43ed7a89b572155eb1a4372dd11c550caf527cee8502f0501d46710e12",
+    ""
+  ],
+  "[\"pipe\",\"over 64 KiB\",\"tail -n +2\"]": [
+    0,
+    "83979 bytes, sha256 53452b43ed7a89b572155eb1a4372dd11c550caf527cee8502f0501d46710e12",
+    ""
+  ],
+  "[\"here-doc\",\"over 64 KiB\",\"tail -n +2\"]": [
+    0,
+    "83979 bytes, sha256 53452b43ed7a89b572155eb1a4372dd11c550caf527cee8502f0501d46710e12",
+    ""
+  ],
+  "[\"file\",\"over 64 KiB\",\"tail -n +2\"]": [
+    0,
+    "83979 bytes, sha256 53452b43ed7a89b572155eb1a4372dd11c550caf527cee8502f0501d46710e12",
+    ""
+  ],
+  "[\"reader\",\"over 64 KiB\",\"tail -c 3\"]": [0, " x\n", ""],
+  "[\"pipe\",\"over 64 KiB\",\"tail -c 3\"]": [0, " x\n", ""],
+  "[\"here-doc\",\"over 64 KiB\",\"tail -c 3\"]": [0, " x\n", ""],
+  "[\"file\",\"over 64 KiB\",\"tail -c 3\"]": [0, " x\n", ""],
+  "[\"reader\",\"over 64 KiB\",\"grep -n \\\"\\\"\"]": [
+    0,
+    "102893 bytes, sha256 b820435390139455db75c814fac323da2d23ddc9da4079d1608aecd543f6b9f1",
+    ""
+  ],
+  "[\"pipe\",\"over 64 KiB\",\"grep -n \\\"\\\"\"]": [
+    0,
+    "102893 bytes, sha256 b820435390139455db75c814fac323da2d23ddc9da4079d1608aecd543f6b9f1",
+    ""
+  ],
+  "[\"here-doc\",\"over 64 KiB\",\"grep -n \\\"\\\"\"]": [
+    0,
+    "102893 bytes, sha256 b820435390139455db75c814fac323da2d23ddc9da4079d1608aecd543f6b9f1",
+    ""
+  ],
+  "[\"file\",\"over 64 KiB\",\"grep -n \\\"\\\"\"]": [
+    0,
+    "102893 bytes, sha256 b820435390139455db75c814fac323da2d23ddc9da4079d1608aecd543f6b9f1",
+    ""
+  ],
+  "[\"reader\",\"over 64 KiB\",\"grep -c x\"]": [0, "3428\n", ""],
+  "[\"pipe\",\"over 64 KiB\",\"grep -c x\"]": [0, "3428\n", ""],
+  "[\"here-doc\",\"over 64 KiB\",\"grep -c x\"]": [0, "3428\n", ""],
+  "[\"file\",\"over 64 KiB\",\"grep -c x\"]": [0, "3428\n", ""],
+  "[\"reader\",\"over 64 KiB\",\"cat -n\"]": [
+    0,
+    "112000 bytes, sha256 5635895913065261d83d53e154c3da78131383e4c60a11977a2617c6e5a73a13",
+    ""
+  ],
+  "[\"pipe\",\"over 64 KiB\",\"cat -n\"]": [
+    0,
+    "112000 bytes, sha256 5635895913065261d83d53e154c3da78131383e4c60a11977a2617c6e5a73a13",
+    ""
+  ],
+  "[\"here-doc\",\"over 64 KiB\",\"cat -n\"]": [
+    0,
+    "112000 bytes, sha256 5635895913065261d83d53e154c3da78131383e4c60a11977a2617c6e5a73a13",
+    ""
+  ],
+  "[\"file\",\"over 64 KiB\",\"cat -n\"]": [
+    0,
+    "112000 bytes, sha256 5635895913065261d83d53e154c3da78131383e4c60a11977a2617c6e5a73a13",
+    ""
+  ],
+  "[\"reader\",\"over 64 KiB\",\"cat -v\"]": [
+    0,
+    "192000 bytes, sha256 763ebe027d6d4e2d309a92f60e185f8d7c21e0250d7b350d6d4330e8a8ac89cc",
+    ""
+  ],
+  "[\"pipe\",\"over 64 KiB\",\"cat -v\"]": [
+    0,
+    "192000 bytes, sha256 763ebe027d6d4e2d309a92f60e185f8d7c21e0250d7b350d6d4330e8a8ac89cc",
+    ""
+  ],
+  "[\"here-doc\",\"over 64 KiB\",\"cat -v\"]": [
+    0,
+    "192000 bytes, sha256 763ebe027d6d4e2d309a92f60e185f8d7c21e0250d7b350d6d4330e8a8ac89cc",
+    ""
+  ],
+  "[\"file\",\"over 64 KiB\",\"cat -v\"]": [
+    0,
+    "192000 bytes, sha256 763ebe027d6d4e2d309a92f60e185f8d7c21e0250d7b350d6d4330e8a8ac89cc",
+    ""
+  ],
+  "[\"reader\",\"over 64 KiB\",\"cat\"]": [
+    0,
+    "84000 bytes, sha256 2566c20032a36ddf0463ba6da372c889e5b895434b3eba02f16394d9241d3749",
+    ""
+  ],
+  "[\"pipe\",\"over 64 KiB\",\"cat\"]": [
+    0,
+    "84000 bytes, sha256 2566c20032a36ddf0463ba6da372c889e5b895434b3eba02f16394d9241d3749",
+    ""
+  ],
+  "[\"here-doc\",\"over 64 KiB\",\"cat\"]": [
+    0,
+    "84000 bytes, sha256 2566c20032a36ddf0463ba6da372c889e5b895434b3eba02f16394d9241d3749",
+    ""
+  ],
+  "[\"file\",\"over 64 KiB\",\"cat\"]": [
+    0,
+    "84000 bytes, sha256 2566c20032a36ddf0463ba6da372c889e5b895434b3eba02f16394d9241d3749",
+    ""
+  ],
+  "[\"reader\",\"over 64 KiB\",\"cat | wc -l\"]": [0, "4000\n", ""],
+  "[\"pipe\",\"over 64 KiB\",\"cat | wc -l\"]": [0, "4000\n", ""],
+  "[\"here-doc\",\"over 64 KiB\",\"cat | wc -l\"]": [0, "4000\n", ""],
+  "[\"file\",\"over 64 KiB\",\"cat | wc -l\"]": [0, "4000\n", ""],
+  "[\"reader\",\"over 64 KiB\",\"sed -n 'p'\"]": [
+    0,
+    "84000 bytes, sha256 2566c20032a36ddf0463ba6da372c889e5b895434b3eba02f16394d9241d3749",
+    ""
+  ],
+  "[\"pipe\",\"over 64 KiB\",\"sed -n 'p'\"]": [
+    0,
+    "84000 bytes, sha256 2566c20032a36ddf0463ba6da372c889e5b895434b3eba02f16394d9241d3749",
+    ""
+  ],
+  "[\"here-doc\",\"over 64 KiB\",\"sed -n 'p'\"]": [
+    0,
+    "84000 bytes, sha256 2566c20032a36ddf0463ba6da372c889e5b895434b3eba02f16394d9241d3749",
+    ""
+  ],
+  "[\"file\",\"over 64 KiB\",\"sed -n 'p'\"]": [
+    0,
+    "84000 bytes, sha256 2566c20032a36ddf0463ba6da372c889e5b895434b3eba02f16394d9241d3749",
+    ""
+  ],
+  "[\"reader\",\"over 64 KiB\",\"sort\"]": [
+    0,
+    "84000 bytes, sha256 2566c20032a36ddf0463ba6da372c889e5b895434b3eba02f16394d9241d3749",
+    ""
+  ],
+  "[\"pipe\",\"over 64 KiB\",\"sort\"]": [
+    0,
+    "84000 bytes, sha256 2566c20032a36ddf0463ba6da372c889e5b895434b3eba02f16394d9241d3749",
+    ""
+  ],
+  "[\"here-doc\",\"over 64 KiB\",\"sort\"]": [
+    0,
+    "84000 bytes, sha256 2566c20032a36ddf0463ba6da372c889e5b895434b3eba02f16394d9241d3749",
+    ""
+  ],
+  "[\"file\",\"over 64 KiB\",\"sort\"]": [
+    0,
+    "84000 bytes, sha256 2566c20032a36ddf0463ba6da372c889e5b895434b3eba02f16394d9241d3749",
+    ""
+  ],
+  "[\"reader\",\"over 64 KiB\",\"uniq -c\"]": [
+    0,
+    "116000 bytes, sha256 4dbcc9358187314436fb65ea53b01de2c514a43dfb07dcb0114e2c5508bd5f11",
+    ""
+  ],
+  "[\"pipe\",\"over 64 KiB\",\"uniq -c\"]": [
+    0,
+    "116000 bytes, sha256 4dbcc9358187314436fb65ea53b01de2c514a43dfb07dcb0114e2c5508bd5f11",
+    ""
+  ],
+  "[\"here-doc\",\"over 64 KiB\",\"uniq -c\"]": [
+    0,
+    "116000 bytes, sha256 4dbcc9358187314436fb65ea53b01de2c514a43dfb07dcb0114e2c5508bd5f11",
+    ""
+  ],
+  "[\"file\",\"over 64 KiB\",\"uniq -c\"]": [
+    0,
+    "116000 bytes, sha256 4dbcc9358187314436fb65ea53b01de2c514a43dfb07dcb0114e2c5508bd5f11",
+    ""
+  ],
+  "[\"reader\",\"over 64 KiB\",\"xargs printf '[%s]\\\\n'\"]": [
+    0,
+    "108000 bytes, sha256 28047f58f52082ce4af1b784587c510589947bb05aad9fd1097dc8fe02e76a74",
+    ""
+  ],
+  "[\"pipe\",\"over 64 KiB\",\"xargs printf '[%s]\\\\n'\"]": [
+    0,
+    "108000 bytes, sha256 28047f58f52082ce4af1b784587c510589947bb05aad9fd1097dc8fe02e76a74",
+    ""
+  ],
+  "[\"here-doc\",\"over 64 KiB\",\"xargs printf '[%s]\\\\n'\"]": [
+    0,
+    "108000 bytes, sha256 28047f58f52082ce4af1b784587c510589947bb05aad9fd1097dc8fe02e76a74",
+    ""
+  ],
+  "[\"file\",\"over 64 KiB\",\"xargs printf '[%s]\\\\n'\"]": [
+    0,
+    "108000 bytes, sha256 28047f58f52082ce4af1b784587c510589947bb05aad9fd1097dc8fe02e76a74",
+    ""
+  ],
+  "[\"reader\",\"over 64 KiB\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "92000 bytes, sha256 1c2a4e41254ddeada68e91656f94516a510fb5d16056e1e59dc553b44a9d8009",
+    ""
+  ],
+  "[\"pipe\",\"over 64 KiB\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "92000 bytes, sha256 1c2a4e41254ddeada68e91656f94516a510fb5d16056e1e59dc553b44a9d8009",
+    ""
+  ],
+  "[\"here-doc\",\"over 64 KiB\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "92000 bytes, sha256 1c2a4e41254ddeada68e91656f94516a510fb5d16056e1e59dc553b44a9d8009",
+    ""
+  ],
+  "[\"file\",\"over 64 KiB\",\"while IFS= read -r l; do printf '[%s]\\\\n' \\\"$l\\\"; done\"]": [
+    0,
+    "92000 bytes, sha256 1c2a4e41254ddeada68e91656f94516a510fb5d16056e1e59dc553b44a9d8009",
+    ""
+  ],
+  "[\"reader\",\"over 64 KiB\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [
+    0,
+    "84001 bytes, sha256 063245a4bef4abc4dc3af4f62d7e23acdd7e8f6290d3c0ce668c140ca2921d3b",
+    ""
+  ],
+  "[\"pipe\",\"over 64 KiB\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [
+    0,
+    "84001 bytes, sha256 063245a4bef4abc4dc3af4f62d7e23acdd7e8f6290d3c0ce668c140ca2921d3b",
+    ""
+  ],
+  "[\"here-doc\",\"over 64 KiB\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [
+    0,
+    "84001 bytes, sha256 063245a4bef4abc4dc3af4f62d7e23acdd7e8f6290d3c0ce668c140ca2921d3b",
+    ""
+  ],
+  "[\"file\",\"over 64 KiB\",\"x=$(</dev/stdin); printf '[%s]' \\\"$x\\\"\"]": [
+    0,
+    "84001 bytes, sha256 063245a4bef4abc4dc3af4f62d7e23acdd7e8f6290d3c0ce668c140ca2921d3b",
+    ""
+  ],
+  "[\"reader\",\"over 64 KiB\",\"timeout 10 wc -l\"]": [0, "4000\n", ""],
+  "[\"pipe\",\"over 64 KiB\",\"timeout 10 wc -l\"]": [0, "4000\n", ""],
+  "[\"here-doc\",\"over 64 KiB\",\"timeout 10 wc -l\"]": [0, "4000\n", ""],
+  "[\"file\",\"over 64 KiB\",\"timeout 10 wc -l\"]": [0, "4000\n", ""],
+  "[\"reader\",\"no final newline\",\"git init -q && git commit -q --allow-empty -F - && git log -1 --format=%B\"]": [
+    0,
+    "abc\nxyz\n\n",
+    ""
+  ],
+  "[\"reader\",\"crlf\",\"git init -q && git commit -q --allow-empty -F - && git log -1 --format=%B\"]": [
+    0,
+    "abc\nxyz\n\n",
+    ""
+  ],
+  "[\"reader\",\"wide characters\",\"git init -q && git commit -q --allow-empty -F - && git log -1 --format=%B\"]": [
+    0,
+    "Ð¿ÑÐ¸Ð²ÐµÑ\nðÃ© x\nâ¬\n\n",
+    ""
+  ],
+  "[\"reader\",\"over 64 KiB\",\"git init -q && git commit -q --allow-empty -F - && git log -1 --format=%B\"]": [
+    0,
+    "84001 bytes, sha256 aa7c2d05ddf69e0f613d6f6d10aad723cd4d1ebb16fdc7705e1b8028d38e6339",
+    ""
+  ],
+  "[\"reader\",\"patch of wide characters\",\"git init -q && git apply && cat n\"]": [
+    0,
+    "Ð¿ÑÐ¸Ð²ÐµÑ\nðÃ© x\nâ¬\n",
+    ""
+  ],
+  "[\"reader\",\"patch of over 64 KiB\",\"git init -q && git apply && cat n\"]": [
+    0,
+    "84000 bytes, sha256 2566c20032a36ddf0463ba6da372c889e5b895434b3eba02f16394d9241d3749",
+    ""
+  ]
+}

@@ -1,6 +1,6 @@
 /**
- * ADR-0628 mirror against the store it mirrors: after each cover or resync every metadata call a
- * guest Worker makes answers as the RPC path does (its value through JSON, or the same error), on
+ * ADR-0628 mirror against the store it mirrors: after each cover or resync every metadata call
+ * and file read a guest Worker makes answers as the RPC path does (its value through JSON, or the same error), on
  * every store, bare and under the link view `node:fs` reads through. Random operations over a small
  * tree between snapshots: links, loops, files on the way, trailing slashes, `..`, renames over dirs.
  */
@@ -13,9 +13,10 @@ import { normalizePath } from '../path.ts';
 import { MemoryFsSync } from '../sync-mirror.ts';
 import type { VfsDirent } from '../types.ts';
 import { ShmMirrorClient, mirrorReads } from './client.ts';
-import { METADATA, mirrored } from './fixtures/mirrored.ts';
+import { PATH_CALLS, mirrored } from './fixtures/mirrored.ts';
 import {
   CAP,
+  E_DATA_LEN,
   E_FIRST,
   E_NUMS,
   E_TMPL,
@@ -70,6 +71,9 @@ const sized = (initialBytes: number, maxBytes?: number) => ({
 
 /** What a caller sees: a JSON-carried value, or the error's identity. */
 function outcome(call: () => unknown): unknown {
+  // A walk through a link loop makes 40 errors a call: their stacks were half of a seed's time.
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = 0;
   try {
     const value = call();
     return { value: value === undefined ? undefined : JSON.parse(JSON.stringify(value)) };
@@ -79,6 +83,8 @@ function outcome(call: () => unknown): unknown {
     return error instanceof VfsError
       ? { name, message, code: error.code, path: error.path }
       : { name, message };
+  } finally {
+    Error.stackTraceLimit = limit;
   }
 }
 
@@ -99,6 +105,14 @@ const PROBES = [
   ...DEEP,
   ...[ROOT, ...DEEP].flatMap((dir) => NAMES.map((name) => `${dir}/${name}`)),
   ...ODD,
+];
+/** `[position, length]` of range reads: empty, inside, across EOF, past it. */
+const RANGES: ReadonlyArray<[number, number]> = [
+  [0, 0],
+  [0, 2],
+  [1, 2],
+  [1, 9],
+  [9, 1],
 ];
 const TARGETS = ['a', '/r/a', 'l', '../f', 'ghost', '/r/a/b', '.', '/'];
 
@@ -158,12 +172,29 @@ function step(fs: FsSync, pick: (n: number) => number, paths: readonly string[] 
   }
 }
 
+/** The guest's answer is the owner's. Thousands per row: `expect` runs only where their texts differ. */
+function same(guest: unknown, owner: unknown, label: () => string): void {
+  if (JSON.stringify(guest) !== JSON.stringify(owner)) expect(guest, label()).toEqual(owner);
+}
+
+let turn = 0;
+/** Every call on every probe; of the ranges one per probe, the next one at the next comparison. */
 function compare(guest: FsSync, owner: FsSync, probes: readonly string[] = PROBES): void {
-  for (const call of METADATA) {
+  for (const call of PATH_CALLS) {
     for (const path of probes) {
       const read = (fs: FsSync) => () => (fs[call] as (path: string) => unknown)(path);
-      expect(outcome(read(guest)), `${call} ${JSON.stringify(path)}`).toEqual(outcome(read(owner)));
+      same(outcome(read(guest)), outcome(read(owner)), () => `${call} ${JSON.stringify(path)}`);
     }
+  }
+  turn++;
+  for (const [i, path] of probes.entries()) {
+    const [position, length] = RANGES[(i + turn) % RANGES.length] as [number, number];
+    const read = (fs: FsSync) => () => fs.readFileRangeSync(path, position, length);
+    same(
+      outcome(read(guest)),
+      outcome(read(owner)),
+      () => `readFileRangeSync ${JSON.stringify(path)} ${position} ${length}`,
+    );
   }
 }
 
@@ -442,7 +473,8 @@ describe('one reader racing the owner inside a single call', () => {
       value: number,
     ) => {
       const before = add(array, index, value);
-      if (array.buffer === publisher.buffer && index === VER) {
+      // The owner's turns; a reader's look closes by adding 0.
+      if (array.buffer === publisher.buffer && index === VER && value !== 0) {
         seen.push(client.lstatSync(`${ROOT}/d/c`)?.size);
       }
       return before;
@@ -476,6 +508,41 @@ describe('one reader racing the owner inside a single call', () => {
       publisher.resync();
     });
     expect(client.existsSync(`${ROOT}/d/a`)).toBe(true);
+  });
+
+  it('a version that moves in every look: two looks, then the owner, for every call; no wait', () => {
+    const store = new MemoryFsSync();
+    store.mkdirSync(`${ROOT}/d`, { recursive: true });
+    store.writeFileSync(`${ROOT}/d/f`, new Uint8Array(9));
+    const { publisher, client } = mirrored(store, ROOT);
+    const wait = vi.spyOn(Atomics, 'wait');
+    const reads: ReadonlyArray<[string, () => unknown]> = [
+      ...PATH_CALLS.map(
+        (call) => [call, () => client[call](`${ROOT}/d/f`)] as [string, () => unknown],
+      ),
+      ['readFileRangeSync', () => client.readFileRangeSync(`${ROOT}/d/f`, 1, 3)],
+    ];
+    const load = Atomics.load;
+    for (const [call, read] of reads) {
+      let loads = 0;
+      const spy = vi.spyOn(Atomics, 'load').mockImplementation(((
+        array: Int32Array,
+        index: number,
+      ) => {
+        const value = load(array, index);
+        if (array.buffer !== publisher.buffer || index !== VER) return value;
+        // Outside the look's own catch: a reader that keeps looking ends here, not never.
+        if (++loads > 2) throw new Error(`${call}: a third look`);
+        // A look opens with its one load of the version: a turn of the owner inside every look.
+        publisher.resync();
+        return value;
+      }) as typeof Atomics.load);
+      expect(read(), call).toBeUndefined();
+      expect(loads, `${call}: two looks`).toBe(2);
+      spy.mockRestore();
+    }
+    expect(wait).not.toHaveBeenCalled();
+    expect(client.lstatSync(`${ROOT}/d/f`)?.size, 'a quiet version: local again').toBe(9);
   });
 
   it('a template read torn by a resync is not kept for the next read', () => {
@@ -540,7 +607,7 @@ describe('one reader racing the owner inside a single call', () => {
     store.writeFileSync(`${ROOT}/d/f`, new Uint8Array(1));
     const { publisher, client } = mirrored(store, ROOT);
     expect(client.existsSync(`${ROOT}/d/f`)).toBe(true);
-    // After the closing `VER` load of the first look: two looks would see the file, then a miss.
+    // At a second look's opening `VER` load: two looks would see the file, then a miss.
     interleave(
       publisher.buffer,
       VER,
@@ -551,6 +618,183 @@ describe('one reader racing the owner inside a single call', () => {
       2,
     );
     expect(outcome(() => client.statSyncOrNull(`${ROOT}/d/f`))).not.toHaveProperty('code');
+  });
+});
+
+describe('file bytes', () => {
+  const FILE = `${ROOT}/d/f`;
+  /** `size` bytes, no two neighbours equal; another `seed`, another byte at every position. */
+  const pattern = (size: number, seed = 0) =>
+    Uint8Array.from({ length: size }, (_, i) => (i * 7 + seed) % 251);
+  function holding(bytes: Uint8Array): MemoryFsSync {
+    const store = new MemoryFsSync();
+    store.mkdirSync(`${ROOT}/d`, { recursive: true });
+    store.writeFileSync(FILE, bytes);
+    return store;
+  }
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('are the store’s at every length around a word, whole and by range, the owner not asked', () => {
+    const store = new MemoryFsSync();
+    store.mkdirSync(ROOT, {});
+    const sizes = [0, 1, 2, 3, 4, 5, 7, 8, 9, 70_001];
+    for (const size of sizes) store.writeFileSync(`${ROOT}/${size}`, pattern(size, size));
+    const { fs, declined } = mirrored(store, ROOT, sized(4096));
+    for (const size of sizes) {
+      const path = `${ROOT}/${size}`;
+      const bytes = pattern(size, size);
+      expect(Buffer.compare(fs.readFileBytesSync(path), bytes), path).toBe(0);
+      const tail = fs.readFileRangeSync(path, 3, size);
+      expect(Buffer.compare(tail, bytes.subarray(3)), `${path} from 3`).toBe(0);
+    }
+    expect(declined).toEqual([]);
+  });
+
+  it('of a range that is no range: refused as the RPC client refuses it, before the path is looked at', () => {
+    const { fs, declined } = mirrored(holding(pattern(9)), ROOT);
+    for (const [position, length] of [
+      [-1, 1],
+      [0, 1.5],
+    ] as const) {
+      for (const path of [FILE, ROOT, `${FILE}.missing`])
+        expect(() => fs.readFileRangeSync(path, position, length), path).toThrow(TypeError);
+    }
+    expect(declined).toEqual([]);
+  });
+
+  it('are the caller’s own: not shared memory, a write into them reaches no other read', () => {
+    const { fs } = mirrored(holding(pattern(9)), ROOT);
+    for (const read of [() => fs.readFileBytesSync(FILE), () => fs.readFileRangeSync(FILE, 0, 9)]) {
+      const bytes = read();
+      expect(bytes.buffer).toBeInstanceOf(ArrayBuffer);
+      bytes.fill(255);
+      expect([...read()]).toEqual([...pattern(9)]);
+    }
+  });
+
+  it('of the store bound now: the owner’s between two stores, never the first one’s after it', () => {
+    const buffer = mirrorBuffer();
+    const client = new ShmMirrorClient(buffer);
+    const read = () => client.readFileBytesSync(FILE)?.[0];
+    const first = new ShmMirrorPublisher(holding(pattern(9, 1)), { buffer });
+    const second = new ShmMirrorPublisher(holding(pattern(9, 2)), { buffer });
+    expect(read()).toBeUndefined();
+    first.cover(ROOT);
+    expect(read()).toBe(1);
+    first.uncover();
+    expect(read()).toBeUndefined();
+    second.cover(ROOT);
+    expect(read()).toBe(2);
+  });
+
+  it('are the owner’s to answer until the whole tree is published', () => {
+    const store = holding(pattern(9));
+    store.writeFileSync(`${ROOT}/d/g`, pattern(5));
+    const buffer = mirrorBuffer();
+    const client = new ShmMirrorClient(buffer);
+    const during: unknown[] = [];
+    const publisher = new ShmMirrorPublisher(
+      {
+        lstatSync: (path) => store.lstatSync(path),
+        readdirSync: (path) => store.readdirSync(path),
+        readlinkSync: (path) => store.readlinkSync(path),
+        readFileBytesSync: (path) => {
+          for (const file of [FILE, `${ROOT}/d/g`]) during.push(client.readFileBytesSync(file));
+          return store.readFileBytesSync(path);
+        },
+      },
+      { buffer },
+    );
+    publisher.cover(ROOT);
+    expect(during).toEqual([undefined, undefined, undefined, undefined]);
+    expect([...(client.readFileBytesSync(FILE) ?? [])]).toEqual([...pattern(9)]);
+  });
+
+  it('of a read the owner rebinds under: one store’s whole, never the old place of the new bytes', () => {
+    const buffer = mirrorBuffer();
+    const client = new ShmMirrorClient(buffer);
+    const first = new ShmMirrorPublisher(holding(pattern(64, 1)), { buffer });
+    // Longer names before it: the second store's file lies elsewhere.
+    const moved = holding(pattern(64, 2));
+    for (let i = 0; i < 9; i++) moved.writeFileSync(`${ROOT}/d/a${i}`, pattern(400, 3));
+    const second = new ShmMirrorPublisher(moved, { buffer });
+    first.cover(ROOT);
+    const load = Atomics.load;
+    const view = new Int32Array(buffer, 0, buffer.byteLength >> 2);
+    const entry = load(view, load(view, load(view, ROOT_SLOT) + E_FIRST) + E_FIRST);
+    let armed = true;
+    vi.spyOn(Atomics, 'load').mockImplementation(((array: Int32Array, index: number) => {
+      const value = load(array, index);
+      if (armed && array.buffer === buffer && index === entry + E_DATA_LEN) {
+        armed = false;
+        first.uncover();
+        second.cover(ROOT);
+      }
+      return value;
+    }) as typeof Atomics.load);
+    const bytes = client.readFileBytesSync(FILE);
+    expect(armed, 'the rebind ran inside the read').toBe(false);
+    expect([...(bytes ?? [])]).toEqual([...pattern(64, 2)]);
+  });
+
+  it('a read-modify-write of the version closes every look, a file’s copy before it', () => {
+    // A read may complete after a later `Atomics.load` (ARM64), never after a later
+    // read-modify-write: no run on x86 shows the difference, so the order itself is the assertion.
+    const { client, publisher } = mirrored(holding(pattern(9)), ROOT);
+    const ops: string[] = [];
+    const { load, add } = Atomics;
+    const { set } = Uint8Array.prototype;
+    const version = load(new Int32Array(publisher.buffer, 0, 8), VER);
+    vi.spyOn(Uint8Array.prototype, 'set').mockImplementation(function (
+      this: Uint8Array,
+      ...args: Parameters<typeof set>
+    ) {
+      ops.push('copy');
+      set.apply(this, args);
+    });
+    vi.spyOn(Atomics, 'load').mockImplementation(((array: Int32Array, index: number) => {
+      const op = index === VER ? 'open' : 'read';
+      if (op !== ops.at(-1)) ops.push(op);
+      return load(array, index);
+    }) as typeof Atomics.load);
+    vi.spyOn(Atomics, 'add').mockImplementation(((array: Int32Array, index: number, n: number) => {
+      ops.push(`add ${n}`);
+      return add(array, index, n);
+    }) as typeof Atomics.add);
+    const seen = PATH_CALLS.map((call) => {
+      ops.length = 0;
+      outcome(() => client[call](FILE));
+      return [call, ops.join(', ')];
+    });
+    vi.restoreAllMocks();
+    expect(seen).toEqual(
+      PATH_CALLS.map((call) => [
+        call,
+        call === 'readFileBytesSync' ? 'open, read, copy, add 0' : 'open, read, add 0',
+      ]),
+    );
+    expect(load(new Int32Array(publisher.buffer, 0, 8), VER)).toBe(version);
+  });
+
+  it('that do not fit the reservation, or that the store cannot read: off, the owner answers', () => {
+    const big = mirrored(holding(pattern(40_000)), ROOT, sized(16384, 32768));
+    expect(big.publisher.buffer.byteLength).toBe(16384);
+    expect(Buffer.compare(big.fs.readFileBytesSync(FILE), pattern(40_000))).toBe(0);
+    expect(big.declined).toEqual([`readFileBytesSync ${FILE}`]);
+    class Failing extends MemoryFsSync {
+      override readFileBytesSync(path: string): Uint8Array {
+        throw new VfsError('EIO', path);
+      }
+    }
+    const store = new Failing();
+    store.mkdirSync(`${ROOT}/d`, { recursive: true });
+    store.writeFileSync(FILE, pattern(3));
+    const failing = mirrored(store, ROOT);
+    expect(outcome(() => failing.fs.readFileBytesSync(FILE))).toMatchObject({ code: 'EIO' });
+    expect(failing.fs.lstatSync(FILE).size).toBe(3);
+    expect(failing.declined).toEqual([`readFileBytesSync ${FILE}`, `lstatSync ${FILE}`]);
   });
 });
 
@@ -626,7 +870,7 @@ it('a path with NUL or not well-formed UTF-16 is the owner’s, for every call; 
     `${ROOT}/d/a\uD83D`,
     `${ROOT}/d/a\0b`,
   ]) {
-    for (const call of METADATA) expect(client[call](path), `${call} ${path}`).toBeUndefined();
+    for (const call of PATH_CALLS) expect(client[call](path), `${call} ${path}`).toBeUndefined();
   }
   expect(client.lstatSync(`${ROOT}/d/\u{1F600}`)?.size).toBe(2);
 });
@@ -644,7 +888,7 @@ describe('a buffer made before its store', () => {
   it('reads as off until a store is covered in it, and again after uncover', () => {
     const buffer = mirrorBuffer();
     const client = new ShmMirrorClient(buffer);
-    for (const call of METADATA) expect(client[call](`${ROOT}/d/f`), call).toBeUndefined();
+    for (const call of PATH_CALLS) expect(client[call](`${ROOT}/d/f`), call).toBeUndefined();
     const publisher = new ShmMirrorPublisher(store(3, 'x'), { buffer });
     expect(client.lstatSync(`${ROOT}/d/f`)).toBeUndefined();
     publisher.cover(ROOT);
@@ -777,7 +1021,7 @@ it.each([
     store.symlinkSync('/t', '/l');
     for (const root of ['/l', '/l/d']) {
       const { client } = mirrored(store, root);
-      for (const call of METADATA)
+      for (const call of PATH_CALLS)
         expect(client[call]('/l/d/f'), `${root} ${call}`).toBeUndefined();
     }
   },

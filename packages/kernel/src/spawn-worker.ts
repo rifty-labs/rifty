@@ -108,7 +108,7 @@ export function setKernelWorkerUrl(url: string | URL): void {
 let vfsMirrors: readonly SharedArrayBuffer[] | undefined;
 
 /**
- * Sets, once per realm, the VFS metadata mirrors every Worker spawned here inherits
+ * Sets, once per realm, the VFS mirrors (metadata and file bytes) every Worker spawned here inherits
  * (ADR-0628). First call wins; no getter: the buffers leave only inside a spawn spec.
  */
 export function inheritVfsMirrors(buffers: readonly SharedArrayBuffer[]): void {

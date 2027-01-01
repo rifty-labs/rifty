@@ -315,7 +315,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     ioReportTimeoutMs: config.deployment.ioReportTimeoutMs,
   });
   const storage = storageAuthority.snapshot;
-  // ADR-0628: the npm image's metadata mirror; made once, before any guest, every Worker inherits it.
+  // ADR-0628: the npm image's mirror; made once, before any guest, every Worker inherits it.
   const npmImageMirror = config.npmImageUrl && mirrorSupported() ? mirrorBuffer() : null;
   inheritVfsMirrors(npmImageMirror === null ? [] : [npmImageMirror]);
   countWrites(syncStore());

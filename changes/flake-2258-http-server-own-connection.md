@@ -1,0 +1,1 @@
+- Parity: `http/server-own-connection`, section `answered in another order`, ends the client once it has read the last answer, not after a 10 ms step the 8 ms answer could lose; an event that never comes prints `hung` and exits, so its row is red by name (#2258).

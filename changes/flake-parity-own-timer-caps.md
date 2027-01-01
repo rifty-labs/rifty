@@ -1,0 +1,1 @@
+- Test: five parity cases whose program's own timers hold the loop for most of the drain cap (`net/lookup-of-a-request` and its `-replaced` copy, `fs/watch-mode-links`, `http/client-timeout-zero-agent`, `http/client-teardown-matrix`) declare a cap twice the measured hold, as #2249's case does.

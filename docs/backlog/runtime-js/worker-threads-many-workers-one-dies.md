@@ -28,6 +28,12 @@ uncaught Error: Worker stopped with exit code 1
 - The first line is `spawn-worker.ts` `onError` for an `error` event with neither `message` nor `filename`. A Worker script the
   browser failed to load gives such an event; not checked here. The machine was loaded (load average 60–95).
 
+2026-12-29, `main` fe984d80d3, Chromium Workbench under Playwright, the owner's Workers served from sources by vite
+(`sourceWorkerAssets`): a program that starts 8 idle `worker_threads` at once loses 2–3 of them the same way (exit 1, that line on
+stderr, the `Worker`'s `'error'` listener not called), 4 runs of 4 (two on `main`, two on a branch that
+changes only the VFS mirror); 6 at once, reading files, lost none in 2. The same program on the published
+Worker graph: none lost of 8, 2 runs of 2. That fits a script the browser failed to load; which request failed was not looked at.
+
 Unknown: which Worker died first and why; why more Workers live than in Node (slower file calls keep more of pnpm's blocking
 threads busy is a guess); the count at which it starts without pnpm.
 
