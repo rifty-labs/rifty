@@ -29,15 +29,25 @@ const BUNDLED: Files = {
 };
 
 const HOLDER = { dependencies: { inner: '1.0.0' }, bundleDependencies: ['inner'] };
-/** Its tarball has `inner` too, and nothing says so: no package of the tree, only files. */
-const STOW = { dependencies: { inner: '^1.0.0' } };
+/** Each has `leaf@1.0.0` in its tarball and needs it; what it says it bundles decides what the lock says of it. */
+const OWNERS: Readonly<Record<string, object>> = {
+  'says-leaf': { dependencies: { leaf: '^1.0.0' }, bundleDependencies: ['leaf'] },
+  'says-inner': { dependencies: { leaf: '^1.0.0', inner: '1.0.0' }, bundleDependencies: ['inner'] },
+  'says-nothing': { dependencies: { leaf: '^1.0.0' } },
+};
+const LEAF: Files = {
+  'package.json': JSON.stringify({ name: 'leaf', version: '1.0.0' }),
+  'index.js': '',
+};
 
-/** `name@1.0.0` with `inner` in it. */
-const around = (name: string, fields: object): Files => ({
+/** `name@1.0.0` with these in it. */
+const around = (name: string, fields: object, inside: Readonly<Record<string, Files>>): Files => ({
   'package.json': JSON.stringify({ name, version: '1.0.0', ...fields }),
-  'index.js': "module.exports = require('inner');\n",
+  'index.js': '',
   ...Object.fromEntries(
-    Object.entries(BUNDLED).map(([file, text]) => [`node_modules/inner/${file}`, text]),
+    Object.entries(inside).flatMap(([at, files]) =>
+      Object.entries(files).map(([file, text]) => [`node_modules/${at}/${file}`, text]),
+    ),
   ),
 });
 async function tarball(files: Files): Promise<Uint8Array> {
@@ -52,17 +62,26 @@ let beside: NpmBesideRifty;
 beforeAll(async () => {
   beside = await npmBesideRifty(
     {
-      inner: { '1.0.0': {}, '1.1.0': {}, '2.0.0': {} },
+      inner: { '1.0.0': {}, '2.0.0': {} },
+      leaf: { '1.0.0': {}, '1.1.0': {}, '2.0.0': {} },
       holder: { '1.0.0': HOLDER },
-      stow: { '1.0.0': STOW },
+      ...Object.fromEntries(
+        Object.entries(OWNERS).map(([name, says]) => [name, { '1.0.0': says }]),
+      ),
       extra: { '1.0.0': {} },
       more: { '1.0.0': {} },
     },
     {
-      'holder@1.0.0': await tarball(around('holder', HOLDER)),
-      'stow@1.0.0': await tarball(around('stow', STOW)),
-      'inner@1.1.0': await tarball({
-        'package.json': JSON.stringify({ name: 'inner', version: '1.1.0' }),
+      'holder@1.0.0': await tarball(around('holder', HOLDER, { inner: BUNDLED })),
+      'says-leaf@1.0.0': await tarball(around('says-leaf', OWNERS['says-leaf']!, { leaf: LEAF })),
+      'says-inner@1.0.0': await tarball(
+        around('says-inner', OWNERS['says-inner']!, { leaf: LEAF, inner: BUNDLED }),
+      ),
+      'says-nothing@1.0.0': await tarball(
+        around('says-nothing', OWNERS['says-nothing']!, { leaf: LEAF }),
+      ),
+      'leaf@1.1.0': await tarball({
+        'package.json': JSON.stringify({ name: 'leaf', version: '1.1.0' }),
         'only-1.1.0.js': '',
       }),
     },
@@ -165,48 +184,50 @@ it.each(['a link', 'a file'])('%s in the place of the bundled package stays', as
     expect(await run(await beside.riftyProject(tier)), tier).toEqual(npm);
 });
 
-// Not bundled: a package of its own stands where the tarball around it has a copy.
-it('a package placed over a copy in the tarball around it is replaced whole', async () => {
-  const PLACED = 'node_modules/stow/node_modules/inner';
-  const wants = (version: string): Files => ({
+// What the lock says of a package in a tarball decides who puts it there. `says-inner`'s leaf is named, but not as
+// bundled; `says-nothing`'s is a package of its own, placed over the copy.
+it.each([
+  ['says-leaf', 'untouched', 'leaf@2 on top', '1.0.0'],
+  ['says-leaf', 'untouched', 'none on top', '1.0.0'],
+  ['says-leaf', 'edited', 'leaf@2 on top', '9.9.9'],
+  ['says-leaf', 'edited', 'none on top', '9.9.9'],
+  ['says-inner', 'untouched', 'leaf@2 on top', '1.0.0'],
+  ['says-inner', 'untouched', 'none on top', '1.0.0'],
+  ['says-nothing', 'to another version', 'leaf@2 on top', '1.0.0'],
+])('leaf in the tarball of %s, %s, %s', async (owner, change, top, version) => {
+  const at = `node_modules/${owner}/node_modules/leaf`;
+  const wants = (leaf: string): Files => ({
     'package.json': JSON.stringify({
       name: 'app',
       version: '1.0.0',
-      dependencies: { stow: '1.0.0', inner: '2.0.0' },
-      overrides: { stow: { inner: version } },
+      dependencies: { [owner]: '1.0.0', ...(top === 'leaf@2 on top' && { leaf: '2.0.0' }) },
+      ...(change === 'to another version' && { overrides: { [owner]: { leaf } } }),
     }),
+  });
+  /** Its files, and the version it says. */
+  const leaf = ({ code, installed }: Outcome) => ({
+    code,
+    files: Object.keys(installed).filter((path) => path.startsWith(`${at}/`)),
+    version: JSON.parse(installed[`${at}/package.json`] ?? '{}').version,
   });
   const run = async (project: Project) => {
     await project.write(wants('1.1.0'));
-    const first = await project.run('npm install');
-    expect(Object.keys(first.installed)).toContain(`${PLACED}/only-1.1.0.js`);
-    await project.write(wants('1.0.0'));
-    return await left(project, PLACED, 'npm install');
+    expect((await project.run('npm install')).installed).toHaveProperty([`${at}/package.json`]);
+    if (change === 'edited')
+      await project.write({ [`${at}/package.json`]: '{"name":"leaf","version":"9.9.9"}' });
+    if (change === 'to another version') await project.write(wants('1.0.0'));
+    const after = [];
+    for (const line of ['npm install', 'npm install more', 'npm uninstall more'])
+      after.push(leaf(await project.run(line)));
+    return after;
   };
   const npm = await run(await beside.npmProject());
-  expect(npm[0]!.files.map(([path]) => path)).toEqual([
-    `${PLACED}/index.js`,
-    `${PLACED}/package.json`,
-  ]);
-  for (const tier of ['coi', 'no-coi'] as const)
-    expect(await run(await beside.riftyProject(tier)), tier).toEqual(npm);
-});
-
-it('a copy in the tarball that nothing says is bundled leaves with the next install', async () => {
-  const run = async (project: Project) => {
-    await project.write({
-      'package.json': JSON.stringify({
-        name: 'app',
-        version: '1.0.0',
-        dependencies: { stow: '1.0.0', inner: '1.0.0' },
-      }),
-    });
-    return await left(project, 'node_modules/stow/node_modules', 'npm install');
-  };
-  const npm = await run(await beside.npmProject());
-  expect(npm.map(({ files }) => files.length)).toEqual([2, 0]);
-  for (const tier of ['coi', 'no-coi'] as const)
-    expect(await run(await beside.riftyProject(tier)), tier).toEqual(npm);
+  expect(npm.map(({ version }) => version)).toEqual([version, version, version]);
+  expect(npm[0]!.files).not.toContain(`${at}/only-1.1.0.js`);
+  for (const tier of ['coi', 'no-coi'] as const) {
+    const rifty = await run(await beside.riftyProject(tier));
+    expect(rifty, tier).toEqual(npm);
+  }
 });
 
 // Without the record rifty writes the package anew (`hand-patch-without-trusted-record`), npm keeps the
@@ -219,7 +240,7 @@ it('the record gone: the bundled package is as npm leaves it, or as its tarball 
     'lib/package.json': JSON.stringify({
       name: 'lib',
       version: '1.0.0',
-      dependencies: { inner: '1.1.0' },
+      dependencies: { inner: '1.0.0' },
     }),
   };
   const npm = await after(await beside.npmProject(), files, edited, line);
