@@ -5,7 +5,7 @@ title: Ephemeral restart loses files written by a retained bin
 created: 2026-12-17
 why: A successful runBin can leave readable output that disappears on same-page restart.
 sources: [ADR-0377, ADR-0601]
-code: [packages/workbench/src/workers/no-coi-owner-core.ts, packages/runtime-js/src/host.ts, packages/rifty/src/sandbox.ts]
+code: [packages/workbench/src/workers/no-coi-owner-core.ts, packages/runtime-js/src/host.ts, packages/rifty/src/sandbox.ts, packages/rifty/src/sandbox-restart.ts, packages/workbench/src/workers/no-coi-project-fs.ts, packages/workbench/src/workers/no-coi-owner-stop.ts]
 ---
 
 ## Context
@@ -39,19 +39,18 @@ and `restart()` or `dispose()` over a running server, report
 nothing, because the page cannot tell whether it wrote. The files are still
 lost.
 
-Why: memory `flushBeforeRestart` answers `true` without asking the Worker,
-which is then terminated with no frame. The resident's writes are not
-counted (`no-coi-project-fs.ts` `effects()` counts only commands). Past
-`stop` the owner passes only `fs-result` to the page
-(`no-coi-owner-stop.ts`).
+Why: memory `flushBeforeRestart` answers `true` without asking the Worker
+(no stop is sent), and the Worker is then terminated with no frame. The
+resident's writes are not counted (`no-coi-project-fs.ts` `effects()` counts
+only commands).
 
 Routes seen, undecided:
 
 | Route | Writes kept | Report, server wrote / wrote nothing | Cost |
 |---|---|---|---|
-| B16 (main since) | no | `true` / `true` | one line in `replaceWorker` |
+| B16 | no | `true` / `true` | the `runningInMemory` check in `replaceWorker` and `disposeSandbox` |
 | C: the Worker tells the page once that its resident wrote | no | `true` / `false` | a new Worker→page message, plus a hook on the program's writes kept apart from the host's |
-| A: Stop in memory takes the recovery image before terminate | yes | `false` / `false` | a new page→Worker request, a 1 s liveness bound as on OPFS, and a way past the `fs-result`-only filter. Image size is as in `perf/no-coi-recovery-image-whole-tree` |
+| A: Stop in memory takes the recovery image before terminate | yes | `false` / `false` | a new page→Worker request, a 1 s liveness bound as on OPFS, and a way past the owner's `fs-result`-only filter after a stop (`no-coi-owner-stop.ts`). Image cost as in `no-coi-command-snapshot-transfer` |
 
 Also a limit of this recovery: a restart from memory to disk after a `project.run` may give a file saved at `/workspace` or `/tmp` the time of the image's directory; its bytes stay (#1738).
 

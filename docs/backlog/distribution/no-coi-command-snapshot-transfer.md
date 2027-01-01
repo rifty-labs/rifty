@@ -32,6 +32,26 @@ agent tool call on a 79 MB tree is user-visible. The two series differ in
 date and harness; 3.5× the bytes cost ~80× the time, so how the cost scales
 (bytes, file count, walk) is not established.
 
+Since B16 (2027-01-01) the end frame of a startBin server that ended by
+itself carries the same image, in memory storage only: the same
+`activationSnapshot` a retiring runBin hands over. Measured on Chromium,
+ephemeral, B16 head vs 9240e6397c. The server changes 1 or all of N files
+of 100 B, then `process.exit(0)`. The delta is the head-minus-main median
+of the response-to-`exit` time, 3 runs each; the image does not depend on
+how many files changed:
+
+| Tree | Image (data + metadata) | Changed 1 | Changed all |
+|---|---|---|---|
+| 100 files | 10.7 KB + 9.7 KB | +1 ms | +2 ms |
+| 1 000 | 100.7 KB + 90.7 KB | +14 ms | +10 ms |
+| 10 000 | 1.00 MB + 0.92 MB | +67 ms | +84 ms |
+| 2 000 × 50 KB, 2 runs | 100.0 MB | +148 / +173 ms | — |
+
+On the 100 MB tree, a project command changing 1 file carries the same
+image and takes 262–458 ms in total on main. The JS heap peak (CDP
+`Runtime.getHeapUsage`) does not count the image's ArrayBuffer bytes, so the
+peak is not measured. Evidence: the B16 PR description.
+
 ## Options or Next
 
 - Take the file image only when `runtimeBackend === 'memory'`; OPFS skips the
@@ -44,8 +64,9 @@ date and harness; 3.5× the bytes cost ~80× the time, so how the cost scales
   done: ADR-0576, binary `fs.writeChunk` PR #1002) — the larger gain (`echo` isolates ~1 s/command)
   and independent of the range-read API choice; PR 384 numbers are the
   baseline reference, re-measured at pickup.
-- Incremental image from the paths the command's policy view touched: a second
-  mechanism; needs a forcing constraint (`fault-classes.md` §Class-kill).
+- Incremental image from the paths the command's policy view touched (or, for
+  the startBin end frame, the paths the program wrote): a second mechanism;
+  needs a forcing constraint (`fault-classes.md` §Class-kill).
 - Memory backend keeps today's per-command image and cost (no persistence to
   reopen; restart still needs the bytes): not better, not worse.
 - Pickup: ADR-0377 D2 clause "backend flip restores those files" is overturned
