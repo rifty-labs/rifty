@@ -234,7 +234,11 @@ sandbox.runtime.on((event) => {
 process: its `process.exit()` or a rejection nobody handles ends both. `error` has none: the Worker crashed. `restart()` starts the bin again, `stopResident()` gives an empty
 Worker. Without either, calls fail as after a crash, and a `project.run()` that fails so leaves an empty Worker
 to the next one: a bin that ended is started by `restart()` alone, and no more once another `startBin` ran. Files the bin wrote are kept on OPFS if storage takes
-them within 10 s, else `stderr` tells; in memory storage they go with it.
+them within 10 s, else `stderr` tells. In memory storage its Worker hands them to the page as it ends, with every
+other file it holds (as a retiring `runBin`; `stderr` tells `[rifty] the files it wrote are not kept` if that fails), and
+`restart()` or `stopResident()` starts the next Worker over them (`tests/no-coi/no-coi-resident-exit-files.spec.ts`).
+They go with the page, and with a Worker that crashed (`error`); what a bin that still runs wrote goes with
+`stopResident()` (backlog `no-coi-bin-memory-restart`).
 
 Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
 a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name

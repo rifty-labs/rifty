@@ -23,7 +23,16 @@ The report had `unflushedWrites: false`. That marker tracks public writes.
 
 ADR-0377 covers activation and acknowledged public writes. A retained
 runBin returns only exitCode, startBin only port. Neither refreshes the
-host image. A retiring runBin carries a snapshot (ADR-0601).
+host image. A retiring runBin carries a snapshot (ADR-0601), and so does the
+end of a startBin server that ended by itself (B16,
+`tests/no-coi/no-coi-resident-exit-files.spec.ts`).
+
+Same loss for a server still running: Chromium, ephemeral, 9240e6397c,
+5/5 runs. startBin, the server writes `/app/prog-start.txt` and, on a
+request, `/app/prog-late.txt`; `await sandbox.stopResident()` returns
+`{unflushedWrites: false, resident: null}`, and both reads fail with ENOENT
+(`VfsError`), as for the retained runBin above after `restart()`. Files the
+host wrote before and during the run stay.
 
 Also a limit of this recovery: a restart from memory to disk after a `project.run` may give a file saved at `/workspace` or `/tmp` the time of the image's directory; its bytes stay (#1738).
 
