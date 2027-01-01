@@ -110,6 +110,9 @@ describe('Shell command resolution and discovery', () => {
       '/repo/packages/app/node_modules/.bin/vite': '#!/usr/bin/env node\nnear shim\n',
       '/repo/packages/app/src/index.ts': 'export {};\n',
     });
+    // As npm writes them: `which` names a launcher with its execute bit.
+    for (const vite of ['/repo', '/repo/packages/app'])
+      fileSystem.chmodSync(`${vite}/node_modules/.bin/vite`, 0o755);
     const { calls, execBin } = recordingExecutor();
     const shell = new Shell({ cwd: '/repo/packages/app/src', fileSystem, execBin });
 
