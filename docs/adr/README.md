@@ -623,6 +623,7 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0261 note 2026-12-28 «Everything else stays `EPERM`: … copy to/from» | note 2027-01-01 (§Corrections) | copy to a claim path only; copied from a claim, the bytes are an ordinary file |
 | 0643 Proof «`beforeClose`: reads started before `closeAll()` in the same turn complete» | note 2027-01-01 (§Corrections) | proved for a direct path with nothing pending only; behind a barrier or through a link: `EPERM` |
 | 0429 «closeAll waits for admitted reads» | note 2027-01-01 (§Corrections) | not for a replica read behind a §7 barrier or through a link: `EPERM` |
 | 0740 §4 «It waits 5 s for that at most» | note 2026-12-31 (§Corrections) | 5 s are the Worker's silence; a single wait may be longer |

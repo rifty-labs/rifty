@@ -381,7 +381,7 @@ function mutationPaths(intent: VfsMutationIntent): readonly string[] {
   return intent.kind === 'copy' ? [intent.targetPath] : [intent.sourcePath, intent.targetPath];
 }
 
-/** Exact endpoints a host namespace policy must validate before a batch applies. */
+/** Every path `intent` names, a copy's source too. */
 export function vfsMutationIntentPaths(intent: VfsMutationIntent): readonly string[] {
   if ('path' in intent) return [intent.path];
   return [intent.sourcePath, intent.targetPath];

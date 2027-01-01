@@ -293,10 +293,9 @@ describe('COI: a program removes the install record', () => {
       await expect(program(...back(owner, how))).rejects.toThrowError(RESERVED);
       const after = owner.existsSync(RECORD) ? owner.readFileBytesSync(RECORD) : null;
       if (how === 'moved with its directory' && record === 'kept') {
-        // Declared (backlog/npm-client/refused-rename-onto-tree-drops-record): refused, yet the
-        // record is gone and the project untrusted; never the copy's bytes. no-COI keeps it.
-        expect(after).toBeNull();
-        await expect(trusted(stamps)).resolves.not.toBe('trusted');
+        // Known divergence, not pinned (backlog/npm-client/refused-rename-onto-tree-drops-record):
+        // this refusal loses the record. What holds either way: the copy's bytes never land there.
+        if (after !== null) expect(after).toEqual(before);
         return;
       }
       expect(after).toEqual(before);

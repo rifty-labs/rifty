@@ -39,4 +39,10 @@ rename 'emptydir' -> 'node_modules'`, `ls -a node_modules` no longer lists `.rif
 record is back, `picocolors.js` without the edit, `node_modules/mine.txt` gone, health still healthy: the
 open replaced the tree (compat package-tooling, row over an existing `node_modules`).
 
-Declared in `install-record-removal.test.ts` (`moved with its directory … record kept`, COI).
+Not pinned: `install-record-removal.test.ts` (`moved with its directory`, COI) asserts the refusal and that the
+copy's bytes never land at the record, not what is left there.
+
+A call that succeeds on Node and here loses the record the same way, `mkdirSync('node_modules', { recursive:
+true })` over the tree, and so `fs.cpSync(dir, 'node_modules', { recursive: true })`, which starts with it:
+`backlog/npm-client/guest-mkdir-node-modules-revokes-readiness` (one cause: a call at the tree itself is
+classified `tree`).

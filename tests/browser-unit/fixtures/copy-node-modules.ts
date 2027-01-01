@@ -4,7 +4,7 @@
  * alone, then prints what each copy holds against the source.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -97,10 +97,17 @@ export interface Copies {
 
 /** What Node 24.16.0 and GNU cp give over a tree of `shape`. */
 export function nodeCopies(shape: Shape, into: string): Copies {
-  const root = mkdtempSync(join(tmpdir(), 'copy-node-modules-'));
-  const project = join(root, 'project');
-  const base = join(root, 'out');
-  mkdirSync(join(project, 'node_modules'), { recursive: true });
+  const project = mkdtempSync(join(tmpdir(), 'copy-node-modules-'));
+  try {
+    return copiesIn(project, shape, into);
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+}
+
+function copiesIn(project: string, shape: Shape, into: string): Copies {
+  const base = join(project, 'copies');
+  mkdirSync(join(project, 'node_modules'));
   mkdirSync(base);
   for (const [name, kind, target] of shape.entries) {
     const at = join(project, 'node_modules', name);

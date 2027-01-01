@@ -40,7 +40,8 @@ async function riftyCopies(page: Page, into: string) {
           return out.replaceAll('\r', '');
         };
         const shape = JSON.parse(await run('node shape.cjs'));
-        const base = '/tmp/copies';
+        // In the project: the package guard judges the intents too (a copy to `/tmp` goes past it).
+        const base = '/home/project/copies';
         const program = JSON.parse(
           await run(`mkdir -p ${base} && node copy.cjs ${base} '${into}'`),
         );
