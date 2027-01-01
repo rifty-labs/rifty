@@ -139,6 +139,12 @@ const PUBLISHED: Readonly<Record<string, Manifest>> = {
   'scripted-need@1.0.0': { scripts: { install: 'node steal.js' } },
   'failing@1.0.0': { napi: { targets: [THREADS] }, scripts: { postinstall: 'exit 1' } },
   'failing-wasm32-wasi@1.0.0': {},
+  // Its build needs what the project has for another platform alone.
+  'waker@1.0.0': { napi: { targets: [THREADS] } },
+  'waker-wasm32-wasi@1.0.0': { dependencies: { shared: '1.0.0' } },
+  'windows@1.0.0': { os: ['win32'], dependencies: { shared: '1.0.0' } },
+  'shared@1.0.0': { scripts: { install: 'echo' } },
+  'lone@1.0.0': { scripts: { install: 'echo' } },
   // Whatever stands in a published package.json.
   'odd-null@1.0.0': { napi: { targets: [THREADS] }, optionalDependencies: null } as never,
   'odd-name@1.0.0': { napi: { targets: [THREADS], packageName: 'no such/name' } },
@@ -481,6 +487,31 @@ describe('the WebAssembly binding a napi-rs package declares and does not list',
     expect(installScripts).toEqual([]);
     expect(lines).toEqual([]);
   });
+
+  it.each([false, true])(
+    'asks whether a script may run with no URL where the lock had none, frozen: %s',
+    async (frozenLockfile) => {
+      const app = await project({
+        dependencies: { waker: '1.0.0', lone: '1.0.0' },
+        optionalDependencies: { windows: '1.0.0' },
+      });
+      await app.run({ ignoreScripts: true });
+      const lock = await app.lock();
+      Reflect.deleteProperty(lock.packages['node_modules/shared']!, 'resolved');
+      await app.vfs.writeFile(LOCK, JSON.stringify(lock));
+      await app.vfs.rm(`${CWD}/node_modules`, { recursive: true });
+      const asked: Record<string, string | undefined> = {};
+      const scripts = {
+        remove: (path: string) => app.vfs.rm(path, { recursive: true, force: true }),
+        denies: ({ name, resolved }: { name: string; resolved?: string }) => {
+          asked[name] = resolved;
+          return true;
+        },
+      } as never;
+      await app.run({ scripts, frozenLockfile });
+      expect(asked).toEqual({ shared: '', lone: 'https://fake.test/lone@1.0.0' });
+    },
+  );
 
   it('goes with an optional package whose own script fails, and is not told of', async () => {
     const app = await project({ optionalDependencies: { failing: '1.0.0' } });
