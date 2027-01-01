@@ -25,6 +25,7 @@ shell terminal writes `export default 1;` to four files, each opened from the fi
 created with that language. Not exported; units cover it only through `.ts` (`editor-host-core.test.ts`), none
 for `mts`/`cts`. Probe: `reference/editor-language-mts-cts/probe.spec.ts`
 (copy into `tests/e2e/`).
+Not `status-language-before-editor.md`: that label is wrong only until the editor shows the file.
 
 Repair size (estimate, not tried): `case 'mts'` and `case 'cts'` beside `ts`, plus a test.
 

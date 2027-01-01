@@ -28,7 +28,7 @@ writableFinished=true`). rifty's `ClientSocket` is one per request and connects 
 and `*/socket-tick/req.end(cb)/*/close` (`FRESH_SOCKET`); `reusedSocket` always `false` is the same
 class (compat `http.md`, `ClientRequest` members).
 
-### After an aborted `fetch` to the program's own server, rifty's `server.close()` ends 4 s sooner than Node's
+### After an aborted `fetch` to the program's own server and one more, rifty's `server.close()` ends 4 s sooner than Node's
 
 2027-01-01, Node v24.16.0, main `c0e637055e`, `93c2a836ff`. A program's `http.Server`; `fetch` of `/hang` (never
 answered), 50 ms later `fetch` of `/whole` read out, the first aborted, one more `/whole` read out, then

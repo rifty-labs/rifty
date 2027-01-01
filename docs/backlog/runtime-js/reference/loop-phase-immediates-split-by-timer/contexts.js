@@ -1,4 +1,4 @@
-// min.js with three immediates: from each context that can queue them, the timer's delay 5 or 0.
+// Run a copy outside the repository (CommonJS). min.js with three immediates: from each context that can queue them, the timer's delay 5 or 0.
 const fs = require('node:fs');
 const turn = (done) => (delay) => {
   const log = [];
