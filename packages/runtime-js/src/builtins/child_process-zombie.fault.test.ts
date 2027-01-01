@@ -5,7 +5,7 @@ import {
   globalProcessManager as manager,
 } from '@riftydev/kernel';
 import { REAP_AFTER_MS } from '@riftydev/kernel/internal';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import './index.ts';
 import { NodeProcess } from './process.ts';
 
@@ -33,7 +33,7 @@ function program(run: (io: ProcessIO) => Promise<void> = untilKilled): ProcessHa
 }
 
 const pids = () => manager.snapshot().map(({ pid }) => pid);
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const exited = (handle: ProcessHandle) => new Promise((resolve) => handle.once('exit', resolve));
 
 afterEach(() => {
   for (const handle of manager.list()) handle.kill('SIGKILL');
@@ -54,7 +54,7 @@ describe('a zombie (ADR-0749)', () => {
     expect(manager.signal(child.pid, 'SIGINT')).toBe('ok');
     expect(pids()).not.toContain(child.pid);
     expect(manager.list()).not.toContain(child);
-    await wait(REAP_AFTER_MS + 8);
+    await vi.waitFor(() => expect(said).toHaveLength(3));
     expect(said).toEqual(['timer 1', 'exit null SIGTERM', 'timer 5']);
     expect(manager.signal(child.pid, null)).toBe('ESRCH');
   });
@@ -86,10 +86,12 @@ describe('a zombie (ADR-0749)', () => {
     await Promise.resolve(); // Its program runs.
     manager.signal(orphan.pid, 'SIGTERM');
     code.end();
-    await wait(0);
+    await vi.waitFor(() => expect(exits).toHaveLength(3));
     expect(exits).toEqual(['host SIGTERM', 'below SIGTERM', 'orphan SIGTERM']);
-    // A reap done early leaves no timer to hear it twice.
-    await wait(REAP_AFTER_MS + 8);
+    // A reap done early leaves no timer to hear it twice: a later zombie's reap comes after theirs.
+    const sentinel = manager.spawn('node', untilKilled, program().pid);
+    manager.signal(sentinel.pid, 'SIGTERM');
+    await exited(sentinel);
     expect(exits).toHaveLength(3);
   });
 
@@ -111,7 +113,7 @@ describe('a zombie (ADR-0749)', () => {
     manager.signal(second.pid, 'SIGTERM');
     manager.signal(first.pid, 'SIGTERM');
     helper.end();
-    await wait(0);
+    await vi.waitFor(() => expect(said).toHaveLength(3));
     expect(said).toEqual(['first', 'second', 'ends']);
 
     const a = manager.spawn('node', untilKilled, parent.pid);
@@ -120,7 +122,7 @@ describe('a zombie (ADR-0749)', () => {
     b.on('exit', () => said.push('b'));
     manager.signal(b.pid, 'SIGTERM');
     manager.signal(a.pid, 'SIGTERM');
-    await wait(REAP_AFTER_MS + 8);
+    await Promise.all([exited(a), exited(b)]);
     expect(said.slice(3)).toEqual(['a', 'b']);
   });
 
