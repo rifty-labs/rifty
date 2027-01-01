@@ -189,8 +189,8 @@ export function npx(
         execBin && startsNativeNode(fileSystem(), file.path, own)
           ? execBin(file.path, argv, own)
           : run(bin, file, argv, own);
-      // Never deaf: node takes back an INT its parent ignored.
-      const { result: exit, died } = await inGroup(own, start);
+      // A node: it lives through these two, and takes back an INT its parent ignored.
+      const { result: exit, died } = await inGroup(own, start, ['SIGPIPE', 'SIGUSR1']);
       if (died) return { code: null, signal: died };
       // Ctrl-C ends npx itself, whatever the program it runs made of it.
       return oneProcess && ctx.signal?.aborted ? { code: null, signal: 'SIGINT' } : exit;

@@ -108,12 +108,12 @@ export async function runForegroundSh(
 /**
  * A command that waits for a program is of the program's group: a signal the line's foreground gives
  * the program meanwhile is the command's own end, whatever the program makes of it. The program
- * loses nothing by that: the command ends (`died`) once it has. `deaf`: started ignoring INT.
+ * loses nothing by that: the command ends (`died`) once it has. `survives`: what does not end it.
  */
 export async function inGroup<T>(
   ctx: CommandContext,
   wait: (ctx: CommandContext) => Promise<T>,
-  deaf = false,
+  survives: readonly SignalName[] = [],
 ): Promise<{ readonly result: T; readonly died?: SignalName }> {
   const { foreground } = ctx;
   if (!foreground) return { result: await wait(ctx) };
@@ -126,7 +126,7 @@ export async function inGroup<T>(
       },
       join: (deliver) =>
         foreground.join((sent) => {
-          if (!IGNORED.has(sent) && !(deaf && sent === 'SIGINT')) died ??= sent;
+          if (!IGNORED.has(sent) && !survives.includes(sent)) died ??= sent;
           deliver(sent);
         }),
     },
