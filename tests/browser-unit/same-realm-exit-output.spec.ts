@@ -107,7 +107,15 @@ const rows = {
   'spawn tick-order': () => launch('spawn', 'tick-order'),
   'fork tick-order': () => launch('fork', 'tick-order'),
   'execFile tick-order': () => launch('execFile', 'tick-order'),
-  'fork ipc-output': () => launch('fork', 'ipc-output'),
+  // Each message arrives too, in order; against the output their order is the OS's.
+  'fork ipc-output': () => new Promise((done) => {
+    const c = cp.fork('./ipc-output.js', [], { silent: true });
+    let out = '';
+    const messages = [];
+    c.stdout.on('data', (d) => { out += d; });
+    c.on('message', (m) => messages.push(m));
+    c.on('close', (code) => done([code, lines(out), messages.join()]));
+  }),
   // Busy while the output waits for its turn: it comes once the parent is free.
   'busy parent': () => {
     const child = launch('spawn', 'next-tick');
@@ -302,15 +310,19 @@ test('what a parent gives a same-realm child that has printed reaches it whole',
 // A row red on rifty's side: it became Node's → move it to PROGRAMS, drop it from compat `process.md` and,
 // for an early end, from backlog `child-lifecycle-gaps`; it became a third answer → a regression.
 // Red on Node's side: the row's premise is gone, measure again.
-const DIVERGE: Record<string, { node: string; rifty: string }> = {
+const DIVERGE: Record<string, { node: string | RegExp; rifty: string }> = {
   // The parent ends the child at once. Its body has run by then, at `spawn`; Node has not started the program.
   ...Object.fromEntries(
-    ['kill now', 'kill tick', 'kill job', 'kill spawn-event', 'abort job'].map((row) => [
+    ['kill now', 'kill tick', 'kill job', 'kill spawn-event'].map((row) => [
       row,
-      { node: '[null,"SIGTERM","",""]', rifty: `[null,"SIGTERM","pre","perr"]` },
+      { node: '[null,"SIGTERM","",""]', rifty: '[null,"SIGTERM","pre","perr"]' },
     ]),
   ),
-  'SIGKILL job': { node: '[null,"SIGKILL","",""]', rifty: `[null,"SIGKILL","pre","perr"]` },
+  'abort job': {
+    node: '[null,"SIGTERM","","","AbortError ABORT_ERR"]',
+    rifty: '[null,"SIGTERM","pre","perr","AbortError ABORT_ERR"]',
+  },
+  'SIGKILL job': { node: '[null,"SIGKILL","",""]', rifty: '[null,"SIGKILL","pre","perr"]' },
   // B45: the signal. Its output arrives.
   'process.abort': {
     node: '[null,"SIGABRT","pre","perr"]',
@@ -320,7 +332,11 @@ const DIVERGE: Record<string, { node: string; rifty: string }> = {
   'absent file': { node: '[1,"","Cannot find module"]', rifty: '[1,"","VfsError: ENOENT"]' },
   // Written before `exit()`: Node drops what its pipe has not taken, a length that varies; rifty gives all.
   'exit after 4 MiB': { node: '[0,"in order","cut"]', rifty: '[0,"in order","whole"]' },
-  'exit after 3000 writes': { node: '[0,"in order","cut"]', rifty: '[0,"in order","whole"]' },
+  // Short ones: only «a prefix, in order» is Node's. Cut in 299 of 300 runs here, in 39 of 100 beside another child.
+  'exit after 3000 writes': {
+    node: /^\[0,"in order","(?:cut|whole)"\]$/u,
+    rifty: '[0,"in order","whole"]',
+  },
   // So what Node cut below the default `maxBuffer` is over it here, as `over-max-no-exit` is in both.
   'execFile, exit after 4 MiB': {
     node: '[null,"in order","cut"]',
@@ -337,11 +353,11 @@ const DIVERGE_PARENT = `
 const cp = require('child_process');
 const line = (s) => s.split('\\n').filter((l) => l === 'pre' || l === 'perr').join('|');
 const ended = (c) => new Promise((done) => {
-  let out = '', err = '';
+  let out = '', err = ''; const errors = [];
   c.stdout.on('data', (d) => { out += d; });
   c.stderr.on('data', (d) => { err += d; });
-  c.on('error', () => {});
-  c.on('close', (code, signal) => done([code, signal, line(out), line(err)]));
+  c.on('error', (e) => errors.push(e.name + ' ' + e.code));
+  c.on('close', (code, signal) => done([code, signal, line(out), line(err), ...errors]));
 });
 const early = (end) => () => {
   const abort = new AbortController();
@@ -389,7 +405,12 @@ test('where the output of a same-realm child that ends early is known not to be 
   test.setTimeout(240_000);
   const { node, rifty } = await bothSides(page, DIVERGING, DIVERGE_PARENT);
   const side = (name: 'node' | 'rifty') =>
-    Object.fromEntries(Object.entries(DIVERGE).map(([row, answer]) => [row, answer[name]]));
+    Object.fromEntries(
+      Object.entries(DIVERGE).map(([row, { [name]: answer }]) => [
+        row,
+        typeof answer === 'string' ? answer : expect.stringMatching(answer),
+      ]),
+    );
   expect(node).toEqual(side('node'));
   expect(rifty).toEqual(side('rifty'));
 });

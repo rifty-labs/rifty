@@ -55,6 +55,8 @@ const c: ParityCase = {
       let out = '';
       let err = '';
       const events = [];
+      const messages = [];
+      child.on('message', (m) => messages.push(m));
       child.stdout.on('data', (d) => { out += d; });
       child.stderr.on('data', (d) => { err += d; });
       child.stdout.on('end', () => events.push('out-end'));
@@ -62,7 +64,7 @@ const c: ParityCase = {
       child.on('exit', () => events.push('exit'));
       child.on('close', (code, signal) => {
         // Node: each pipe ends and 'exit' comes ahead of 'close'; the order among them is the OS's.
-        console.log(how, name, code, signal, text(out), lines(err), events.sort().join(','));
+        console.log(how, name, code, signal, text(out), lines(err), events.sort().join(','), messages.join());
         done();
       });
     });
