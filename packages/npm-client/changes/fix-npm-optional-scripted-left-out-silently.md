@@ -1,0 +1,1 @@
+- `install()` without `scripts` (nobody runs them): an optional package with an install script, which npm installs and runs, is left out as before, and `onWarning` now says so — `optional <name> is left out: Not implemented: npm-client.lifecycle.<script> (…); npm install in the terminal installs it and runs the script`. Before, only `console.warn` had a line, without the way out.
