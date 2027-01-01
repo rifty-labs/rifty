@@ -630,10 +630,12 @@ function findMain(loader: ModuleLoader, vfs: FsSync, entryPath: string, bin: boo
     try {
       specifier = loader.resolver.resolve(specifier, at).id;
     } catch (error) {
-      // A miss, or the file's own scope: its import reports it, after the preloads. The path alone
-      // failing (a directory's broken package.json) ends the start here.
-      if ((error as { code?: unknown } | null)?.code !== 'MODULE_NOT_FOUND')
-        loader.resolver.resolvePath(specifier, at);
+      // A miss, or the found file's own scope: its import reports it, after the preloads. The path
+      // alone failing (a directory's broken package.json) ends the start here.
+      if ((error as { code?: unknown } | null)?.code !== 'MODULE_NOT_FOUND') {
+        const found = loader.resolver.resolvePath(specifier, at);
+        if (found.kind === 'file') specifier = loader.resolver.realFile(found.path);
+      }
     }
   }
   return { specifier, from: entryPath, launched };
