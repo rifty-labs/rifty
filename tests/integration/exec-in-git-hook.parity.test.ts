@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { globalProcessManager } from '../../packages/kernel/src/index.ts';
 import { installChildCommandExecutor } from '../../packages/runtime-js/src/internal/index.ts';
 import { createShellChildCommands } from '../../packages/shell/src/child-commands.ts';
-import { startGitServer } from '../../packages/shell/tests/_git-http-server.ts';
+import { gitHttpBackend, startGitServer } from '../../packages/shell/tests/_git-http-server.ts';
 import { MemoryFsSync, linkView, setSyncMirror } from '../../packages/vfs/src/internal/index.ts';
 
 /**
@@ -32,7 +32,7 @@ let server: Awaited<ReturnType<typeof startGitServer>>;
 let riftySpawn: Spawn;
 beforeAll(async () => {
   mkdirSync(served);
-  server = await startGitServer(served);
+  server = await startGitServer(served, (env) => gitHttpBackend({ ...env, ...ENV }));
   await import('../../packages/runtime-js/src/builtins/index.ts');
   await import('../../packages/runtime-js/src/module-loader/loader.ts');
   setSyncMirror(view);

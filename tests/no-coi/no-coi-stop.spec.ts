@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
-import { REPLACED, replacedOnNode } from '../fixtures/exec-under-group-signal.ts';
+import { BY_ENV, BY_EXEC, REPLACED, replacedOnNode } from '../fixtures/exec-under-group-signal.ts';
 import { registryLock } from '../registry-locks/locks.ts';
 import { expect, test } from './fixtures/test.ts';
 
@@ -565,33 +565,52 @@ export default { plugins: [{ name: 'gen', configureServer() { fs.appendFileSync(
   });
 });
 
-/** What a program below npm hears of `timeout` (compat shell.md): `unheard`, nothing here; it ends with npm. */
+/**
+ * What a program below npm hears of `timeout` (compat shell.md): not `heard`, nothing here; it ends
+ * with npm. Each group has a page of its own. The time is the program's to start in: a cold npm took
+ * 5 s, one started by another program 10 s, on two CPUs.
+ */
 const BELOW_NPM = [
-  { line: 'timeout -s TERM 8 npm run -s x', unheard: false },
-  { line: 'timeout -s INT 8 npm run -s x', unheard: false },
-  { line: 'timeout -s HUP 8 npm run -s x', unheard: true },
-  { line: 'timeout -s QUIT 8 npm run -s x', unheard: true },
-  { line: 'timeout -s TERM 8 node start.cjs', unheard: true },
-  { line: 'timeout -s INT 8 node start.cjs', unheard: true },
+  [
+    { signal: 'TERM', line: '12 npm run -s x', heard: true },
+    { signal: 'INT', line: '12 npm run -s x', heard: true },
+    { signal: 'HUP', line: '12 npm run -s x', heard: false },
+    { signal: 'QUIT', line: '12 npm run -s x', heard: false },
+  ],
+  [
+    { signal: 'TERM', line: '25 node start.cjs x', heard: false },
+    { signal: 'INT', line: '25 node start.cjs x', heard: false },
+  ],
+  [
+    { signal: 'TERM', line: '25 node start.cjs by-exec', heard: true },
+    { signal: 'INT', line: '25 node start.cjs by-exec', heard: true },
+  ],
 ];
 
-test('no-COI timeout: what a program below npm hears, against Node', async ({ page }) => {
+test('no-COI timeout: what a program below npm hears, against Node', async ({ context }) => {
   test.setTimeout(240_000);
   const each = `for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'])`;
   const files = {
-    'package.json': JSON.stringify({ name: 'p', scripts: { x: 'node k.cjs' } }),
+    'package.json': JSON.stringify({
+      name: 'p',
+      scripts: { x: 'node k.cjs', 'by-exec': 'exec node k.cjs' },
+    }),
     '.npmrc': 'update-notifier=false\naudit=false\nfund=false\nprogress=false\n',
     'k.cjs': `${each} process.on(s, () => { console.log('k: ' + s); process.exit(4); });
 setInterval(() => {}, 1000); console.log('up');`,
     'start.cjs': `${each} process.on(s, () => {});
-require('node:child_process').spawn('npm', ['run', '-s', 'x'], { stdio: 'inherit' });`,
+require('node:child_process').spawn('npm', ['run', '-s', process.argv[2]], { stdio: 'inherit' });`,
   };
   const lines = (text: string) => text.split(/\r?\n/u).filter((line) => line !== '');
   const onNode = async (line: string) => {
     const cwd = await mkdtemp(join(tmpdir(), 'rifty-below-npm-'));
     try {
       for (const [name, source] of Object.entries(files)) await writeFile(join(cwd, name), source);
-      const child = spawn('sh', ['-c', line], { cwd, stdio: ['ignore', 'pipe', 'inherit'] });
+      const child = spawn('sh', ['-c', line], {
+        cwd,
+        env: { ...process.env, HOME: cwd },
+        stdio: ['ignore', 'pipe', 'inherit'],
+      });
       let out = '';
       child.stdout.on('data', (chunk) => {
         out += chunk;
@@ -602,59 +621,68 @@ require('node:child_process').spawn('npm', ['run', '-s', 'x'], { stdio: 'inherit
       await rm(cwd, { recursive: true, force: true });
     }
   };
-  const node = await Promise.all(BELOW_NPM.map(({ line }) => onNode(line)));
-  await page.goto('/no-coi-harness.html');
-  await page
-    .context()
-    .route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
-  const rifty = await page.evaluate(
-    async ({ root, files, run }) => {
-      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
-      const sandbox = await createSandbox({
-        requireCrossOriginIsolation: false,
-        serviceWorkerUrl: '/sw.js',
-        storage: { persistence: 'ephemeral' },
-        toolchain: {
-          npmImageUrl: '/assets/npm.bin',
-          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
-        },
-      });
-      try {
-        const project = sandbox.project({ root: '/app' });
-        for (const [name, source] of Object.entries(files))
-          await project.fs.writeFile(name, source);
-        const ends = [];
-        for (const line of run) {
-          const { exitCode, stdout } = await project.run(line).completion;
-          ends.push({ exitCode, stdout });
+  await context.route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
+  const onRifty = async (run: string[]) => {
+    const page = await context.newPage();
+    await page.goto('/no-coi-harness.html');
+    return page.evaluate(
+      async ({ root, files, run }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { persistence: 'ephemeral' },
+          toolchain: {
+            npmImageUrl: '/assets/npm.bin',
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        try {
+          const project = sandbox.project({ root: '/app' });
+          for (const [name, source] of Object.entries(files))
+            await project.fs.writeFile(name, source);
+          const ends = [];
+          for (const line of run) {
+            const { exitCode, stdout } = await project.run(line).completion;
+            ends.push({ exitCode, stdout });
+          }
+          return ends as { exitCode: number | null; stdout: string }[];
+        } finally {
+          sandbox.dispose();
         }
-        return ends as { exitCode: number | null; stdout: string }[];
-      } finally {
-        sandbox.dispose();
+      },
+      { root, files, run },
+    );
+  };
+  await Promise.all(
+    BELOW_NPM.map(async (group) => {
+      const run = group.map(({ signal, line }) => `timeout -s ${signal} ${line}`);
+      const [node, rifty] = await Promise.all([Promise.all(run.map(onNode)), onRifty(run)]);
+      for (const [at, { signal, heard }] of group.entries()) {
+        const all = { code: 124, lines: ['up', `k: SIG${signal}`] };
+        expect.soft(node[at], `Node: ${run[at]}`).toEqual(all);
+        const { exitCode, stdout } = rifty[at] as (typeof rifty)[number];
+        expect
+          .soft({ code: exitCode, lines: lines(stdout) }, run[at])
+          .toEqual(heard ? all : { code: 124, lines: ['up'] });
       }
-    },
-    { root, files, run: BELOW_NPM.map(({ line }) => line) },
+    }),
   );
-  for (const [at, { line, unheard }] of BELOW_NPM.entries()) {
-    expect
-      .soft(node[at]?.lines, `Node: ${line}`)
-      .toEqual(['up', expect.stringMatching(/^k: SIG/u)]);
-    const { exitCode, stdout } = rifty[at] as (typeof rifty)[number];
-    expect.soft({ code: exitCode, lines: lines(stdout) }, line).toEqual({
-      code: node[at]?.code,
-      lines: unheard ? ['up'] : node[at]?.lines,
-    });
-  }
 });
 
 test('no-COI timeout, declared: after `exec` the parent sees the signal, not the status of the program', async ({
   page,
 }) => {
-  const line = 'timeout 3 node replaced.cjs';
-  expect(await replacedOnNode(line.split(' '), false)).toBe('child RD\nsh ended 4 null\n');
+  const cases = [
+    { line: `timeout 5 ${BY_EXEC}`, signal: 'SIGTERM', heard: true },
+    { line: `timeout 5 ${BY_ENV}`, signal: 'SIGTERM', heard: true },
+    // SIGQUIT ends it before its listener runs.
+    { line: `timeout -s QUIT 5 ${BY_EXEC}`, signal: 'SIGQUIT', heard: false },
+  ];
+  const node = await Promise.all(cases.map(({ line }) => replacedOnNode(line)));
   await page.goto('/no-coi-harness.html');
   const rifty = await page.evaluate(
-    async ({ root, program, line }) => {
+    async ({ root, program, run }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
@@ -667,13 +695,19 @@ test('no-COI timeout, declared: after `exec` the parent sees the signal, not the
       try {
         const project = sandbox.project({ root: '/app' });
         await project.fs.writeFile('replaced.cjs', program);
-        return (await project.run(line).completion).stdout as string;
+        const outs: string[] = [];
+        for (const line of run) outs.push((await project.run(line).completion).stdout);
+        return outs;
       } finally {
         sandbox.dispose();
       }
     },
-    { root, program: REPLACED, line },
+    { root, program: REPLACED, run: cases.map(({ line }) => line) },
   );
-  // parity: none (declared, compat process.md): Node ends it with 4
-  expect(rifty).toBe('child RD\nsh ended null SIGTERM\n');
+  for (const [at, { line, signal, heard }] of cases.entries()) {
+    const said = `child heard ${signal}\n`;
+    expect(node[at], `Node: ${line}`).toBe(`child RD\n${said}ended 4 null\n`);
+    // parity: none (declared, compat process.md): Node ends it with 4
+    expect(rifty[at], line).toBe(`child RD\n${heard ? said : ''}ended null ${signal}\n`);
+  }
 });

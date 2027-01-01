@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { type Page, expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
-import { REPLACED, replacedOnNode } from '../fixtures/exec-under-group-signal.ts';
+import { BY_ENV, BY_EXEC, REPLACED, replacedOnNode } from '../fixtures/exec-under-group-signal.ts';
 import { outsideOrigin } from '../outside-origin.ts';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import {
@@ -819,14 +819,27 @@ for (const npm of ['rifty’s', 'the original'] as const)
 test('declared: after `exec` the parent sees the key, not the status of the program', async ({
   page,
 }) => {
-  const node = await replacedOnNode(['node', 'replaced.cjs'], true);
-  expect(lines(node)).toEqual(['child RD', 'sh ended 4 null']);
   await boot(page, 'terminal-signals-exec');
   try {
     await writeOwnerFile(page, '/scratch/replaced.cjs', REPLACED);
-    const run = await execLineKeys(page, 'node replaced.cjs', [{ after: 'child RD', key: CTRL_C }]);
-    // parity: none (declared, compat process.md): Node ends it with 4
-    expect(lines(run.out)).toEqual(['^C', 'child RD', 'sh ended null SIGINT']);
+    for (const [line, key, signal, heard] of [
+      [BY_EXEC, CTRL_C, 'SIGINT', ['child heard SIGINT']],
+      [BY_ENV, CTRL_C, 'SIGINT', ['child heard SIGINT']],
+      // Ctrl-\ ends it before its listener runs.
+      [BY_EXEC, CTRL_BACKSLASH, 'SIGQUIT', []],
+    ] as const) {
+      const node = await replacedOnNode(line, signal);
+      expect(lines(node), `Node: ${line}`).toEqual([
+        'child RD',
+        `child heard ${signal}`,
+        'ended 4 null',
+      ]);
+      const run = await execLineKeys(page, line, [{ after: 'child RD', key }]);
+      // parity: none (declared, compat process.md): Node ends it with 4
+      expect(lines(run.out), line).toEqual(
+        [key === CTRL_C ? '^C' : '^\\', 'child RD', ...heard, `ended null ${signal}`].sort(),
+      );
+    }
   } finally {
     await closeOwner(page);
   }
