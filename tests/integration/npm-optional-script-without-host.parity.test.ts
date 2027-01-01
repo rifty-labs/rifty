@@ -13,10 +13,22 @@ const one = (fields: object) => ({ '1.0.0': fields });
 let beside: NpmBesideRifty;
 beforeAll(async () => {
   beside = await npmBesideRifty({
-    ...{ pre: one(ran('preinstall')), in: one(ran('install')), post: one(ran('postinstall')) },
+    ...{
+      pre: one(ran('preinstall')),
+      in: one(ran('install')),
+      post: { ...one(ran('postinstall')), '2.0.0': ran('postinstall') },
+    },
     'asks-post': one({ optionalDependencies: { post: '1.0.0' } }),
+    'asks-post-too': one({ optionalDependencies: { post: '1.0.0' } }),
+    'asks-post-2': one({ optionalDependencies: { post: '2.0.0' } }),
+    'needs-post': one({ dependencies: { post: '1.0.0' } }),
+    addon: one({ scripts: { install: 'node-gyp rebuild' } }),
     linux: one({ os: ['linux'], ...ran('postinstall') }),
     aix: one({ os: ['aix'], ...ran('postinstall') }),
+    // rifty refuses this version by another NotImplementedError.
+    rollup: {
+      '99.0.0': { optionalDependencies: { '@rollup/rollup-none': '1.0.0' }, ...ran('postinstall') },
+    },
     fails: one(ran('postinstall', '; exit 3')),
   });
 });
@@ -25,17 +37,32 @@ afterAll(() => beside?.close());
 const manifest = (fields: object) => JSON.stringify({ name: 'app', version: '1.0.0', ...fields });
 const optional = (name: string) => manifest({ optionalDependencies: { [name]: '1.0.0' } });
 
-async function withoutHost(packageJson: string, ignoreScripts = false) {
+async function withoutHost(
+  packageJson: string,
+  {
+    others = {},
+    isHeard = true,
+    ...options
+  }: {
+    others?: Record<string, string>;
+    isHeard?: boolean;
+    ignoreScripts?: boolean;
+    frozenLockfile?: boolean;
+  } = {},
+) {
   const memory = createMemoryFs();
   const vfs = new LinkResolvingVfs(memory.vfs, new LinkResolvingFsSync(memory.fsSync));
   await vfs.mkdir('/project', { recursive: true });
-  await vfs.writeFile('/project/package.json', packageJson);
+  for (const [path, text] of Object.entries({ ...others, 'package.json': packageJson })) {
+    await vfs.mkdir(`/project/${path}`.replace(/\/[^/]+$/, ''), { recursive: true });
+    await vfs.writeFile(`/project/${path}`, text);
+  }
   const warnings: string[] = [];
   const registry = new RegistryClient({ baseUrl: beside.origin, maxRetries: 0 });
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const outcome = await install({
-    ...{ vfs, cwd: '/project', registry, ignoreScripts },
-    onWarning: (line) => warnings.push(line),
+    ...{ vfs, cwd: '/project', registry, ...options },
+    ...(isHeard && { onWarning: (line: string) => void warnings.push(line) }),
   }).then(
     () => 'resolves',
     (error: Error) => error.message,
@@ -54,10 +81,10 @@ async function withoutHost(packageJson: string, ignoreScripts = false) {
   return { outcome, warnings, consoleWarnings, files };
 }
 
-const refusal = (name: string, event: string) =>
-  `Not implemented: npm-client.lifecycle.${event} (${name}@1.0.0 has an install script ("${event}"); --ignore-scripts installs without running it)`;
-const leftOut = (name: string, event: string) =>
-  `optional ${name} is left out: ${refusal(name, event)}; npm install in the terminal installs it and runs the script`;
+const refusal = (id: string, event: string) =>
+  `Not implemented: npm-client.lifecycle.${event} (${id} has an install script ("${event}"); --ignore-scripts installs without running it)`;
+const leftOut = (name: string, event: string, id = `${name}@1.0.0`) =>
+  `optional ${name} is left out: ${refusal(id, event)}; npm install in the terminal runs the script and keeps the package if it succeeds`;
 
 it.each([
   ['preinstall', 'pre', optional('pre')],
@@ -95,6 +122,91 @@ it.each([
   },
 );
 
+const member = {
+  'packages/m/package.json': JSON.stringify({
+    name: 'm',
+    version: '1.0.0',
+    optionalDependencies: { post: '1.0.0' },
+  }),
+};
+it.each<[string, string, string[], Record<string, string>?]>([
+  [
+    'two that ask for one package: one line',
+    manifest({ dependencies: { 'asks-post': '1.0.0', 'asks-post-too': '1.0.0' } }),
+    [leftOut('post', 'postinstall')],
+  ],
+  [
+    'two versions: a line each',
+    manifest({ dependencies: { 'asks-post': '1.0.0', 'asks-post-2': '1.0.0' } }),
+    [leftOut('post', 'postinstall'), leftOut('post', 'postinstall', 'post@2.0.0')],
+  ],
+  [
+    'an alias: the name the program asks for',
+    manifest({ optionalDependencies: { al: 'npm:post@1.0.0' } }),
+    [leftOut('al', 'postinstall', 'post@1.0.0')],
+  ],
+  [
+    'its dependency has the script',
+    optional('needs-post'),
+    [leftOut('needs-post', 'postinstall', 'post@1.0.0')],
+  ],
+  [
+    'optional to a workspace member',
+    manifest({ workspaces: ['packages/*'] }),
+    [leftOut('post', 'postinstall')],
+    member,
+  ],
+  [
+    'optional to a directory',
+    manifest({ dependencies: { m: 'file:packages/m' } }),
+    [leftOut('post', 'postinstall')],
+    member,
+  ],
+])('%s', async (_title, packageJson, lines, others = {}) => {
+  const npm = await beside.npm({ 'package.json': packageJson, ...others }, 'npm install');
+  expect(npm.own).toHaveProperty(['ran']);
+  const ours = await withoutHost(packageJson, { others });
+  expect(ours.outcome).toBe('resolves');
+  expect([...ours.warnings].sort()).toEqual(lines);
+  expect(ours.consoleWarnings).toEqual([]);
+});
+
+it('by the lock, which has no name of the script: npm names the group `install`', async () => {
+  const packageJson = optional('post');
+  const { files } = await withoutHost(packageJson);
+  const others = { 'package-lock.json': files['package-lock.json']! };
+  const ours = await withoutHost(packageJson, { others, frozenLockfile: true });
+  expect(ours.outcome).toBe('resolves');
+  expect(ours.warnings).toEqual([leftOut('post', 'install')]);
+});
+
+it('without `onWarning`: on the console, as before', async () => {
+  const ours = await withoutHost(optional('post'), { isHeard: false });
+  expect(ours.consoleWarnings).toEqual([
+    `optional dependency post@1.0.0 of app could not be installed: ${refusal('post@1.0.0', 'postinstall')}`,
+  ]);
+});
+
+it.each([
+  ['addon', 'install'],
+  ['fails', 'postinstall'],
+])(
+  '%s: its script fails in the terminal too, and the package leaves, as with npm',
+  async (name, event) => {
+    const files = { 'package.json': optional(name) };
+    const ours = await withoutHost(files['package.json']);
+    expect(ours.warnings).toEqual([leftOut(name, event)]);
+    const terminal = await beside.riftyProject('coi');
+    await terminal.write(ours.files);
+    const again = await terminal.run('npm install');
+    const npm = await beside.npm(files, 'npm install');
+    for (const { code, installed } of [again, npm]) {
+      expect(code).toBe(0);
+      expect(installed).not.toHaveProperty([`node_modules/${name}/package.json`]);
+    }
+  },
+);
+
 it('a required one is refused by name', async () => {
   const ours = await withoutHost(manifest({ dependencies: { post: '1.0.0' } }));
   expect(ours.outcome).toMatch(
@@ -116,11 +228,24 @@ it('one for another os is skipped as npm skips it', async () => {
   ]);
 });
 
+it('one left out for another reason is not told to have a script', async () => {
+  const optionalDependencies = { rollup: '99.0.0', nowhere: '1.0.0' };
+  const ours = await withoutHost(manifest({ optionalDependencies }));
+  expect(ours.outcome).toBe('resolves');
+  expect(ours.warnings).toEqual([]);
+  expect([...ours.consoleWarnings].sort()).toEqual([
+    expect.stringMatching(/^optional dependency nowhere@1\.0\.0 .*404$/),
+    expect.stringMatching(
+      /^optional dependency rollup@99\.0\.0 .*Not implemented: shadow-registry/,
+    ),
+  ]);
+});
+
 it('--ignore-scripts installs it, without a warning', async () => {
   const files = { 'package.json': optional('post') };
   const npm = await beside.npm(files, 'npm install --ignore-scripts');
   expect(npm.installed).toHaveProperty(['node_modules/post/package.json']);
-  const ours = await withoutHost(files['package.json'], true);
+  const ours = await withoutHost(files['package.json'], { ignoreScripts: true });
   expect(ours.outcome).toBe('resolves');
   expect(ours.files).toHaveProperty(['node_modules/post/package.json']);
   expect(ours.warnings).toEqual([]);

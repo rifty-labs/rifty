@@ -98,7 +98,7 @@ test('an optional package left out for its script: one line on stderr, with the 
     );
     expect(seen.installed).toBe('resolves');
     expect(seen.stderr.filter((line) => line.includes('scripted@'))).toEqual([
-      'npm warn optional scripted is left out: Not implemented: npm-client.lifecycle.postinstall (scripted@1.0.0 has an install script ("postinstall"); --ignore-scripts installs without running it); npm install in the terminal installs it and runs the script\n',
+      'npm warn optional scripted is left out: Not implemented: npm-client.lifecycle.postinstall (scripted@1.0.0 has an install script ("postinstall"); --ignore-scripts installs without running it); npm install in the terminal runs the script and keeps the package if it succeeds\n',
     ]);
     expect({ asker: seen.asker, scripted: seen.scripted }).toEqual({
       asker: true,
