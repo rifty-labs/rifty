@@ -1,0 +1,1 @@
+- The ES module transform finds a source's line ends without running a pattern on every line: about 3 ms of CPU less for each transform or stored plan of `pnpm.mjs` (277 644 lines). The code that runs, its stacks and errors are the same.

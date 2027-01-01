@@ -5,7 +5,7 @@ title: Runtime lifecycle work after guest code uses guest-replaceable intrinsics
 created: 2026-11-18
 why: The drain, keepalive and exit paths call `Map.prototype.get`, `Function.prototype.bind`, `Promise.prototype.constructor` and `process.emit` through the live globals, so guest code can change or hang its own run's outcome.
 sources: [docs/public/compat/isolate-host.md]
-code: [packages/vfs/src/opfs-drain-scheduler.ts, packages/io/src/builtin-registry.ts, packages/io/src/event-emitter.ts, packages/runtime-js/src/builtins/fs.ts, packages/vfs/src/path.ts, packages/vfs/src/links.ts, packages/runtime-js/src/module-loader/resolver.ts, packages/runtime-js/src/builtins/fs-path.ts, packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/process-lifecycle-events.ts, packages/vfs/src/mirror/client.ts]
+code: [packages/vfs/src/opfs-drain-scheduler.ts, packages/io/src/builtin-registry.ts, packages/io/src/event-emitter.ts, packages/runtime-js/src/builtins/fs.ts, packages/vfs/src/path.ts, packages/vfs/src/links.ts, packages/runtime-js/src/module-loader/resolver.ts, packages/runtime-js/src/module-loader/resolved-module-read.ts, packages/runtime-js/src/ipc/worker-realm-compat.ts, packages/runtime-js/src/builtins/fs-path.ts, packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/process-lifecycle-events.ts, packages/vfs/src/mirror/client.ts]
 ---
 
 ## Context
@@ -183,6 +183,27 @@ In the COI Workbench the realm's `TextDecoder.prototype.decode` is rifty's share
 utf8 rows of parity `string_decoder/encodings-split` «patched Function.prototype.call» print `P`
 there (in-process, SDK, isolate = Node). `ERR_INVALID_ARG_TYPE` (`internal/node-received.ts`) builds
 with `Object.assign`, `Object.is`, `JSON.stringify`.
+
+That wrapper is a defect of its own: rifty's code in the guest's realm, on the way of every module's text, calls a live
+`Function.prototype.call` (2026-12-31, PR #2032: a guest's `call` that edits a returned string changed an imported module's
+export from `x` to `y`, the wrapper installed before the loader or after; through the loader in Node, not in a browser).
+
+Module text (2026-12-31, main `144322d75d`, Node v24.16.0, found in PR #2032). The loader decodes every module file with
+the live `TextDecoder.prototype.decode` (`module-loader/resolved-module-read.ts` `moduleTexts`). Node asks it for
+what `import` loads (equal: parity `modules/esm-own-text-decoder`; a CommonJS file too) and not for what `require` loads.
+As a `child-worker` parity case, `main.cjs` with `c.cjs`, `i.cjs` = `const a = 1;\nmodule.exports = { x: a };\n` and
+`r.mjs` = `const a = 1;\nexport { a as x };\n`:
+
+```js
+const { decode } = TextDecoder.prototype;
+TextDecoder.prototype.decode = function (...args) {
+  return decode.apply(this, args).replace('a as x', 'a as y').replace('{ x: a }', '{ y: a }');
+};
+const names = (m) => Object.keys(m).filter((k) => k !== '__esModule').join();
+console.log('require .cjs', names(require('./c.cjs'))); // Node x, rifty y
+console.log('require .mjs', names(require('./r.mjs'))); // Node x, rifty y
+import('./i.cjs').then((m) => console.log('import .cjs', names(m.default))); // both y
+```
 
 Host-async hold (PR #485 review round 1, finding 5; measured 2026-11-29, Linux x64, `runCode` of
 `fb9823ebd`, Node v24.16.0): `hold()` ran SpeciesConstructor through the guest's

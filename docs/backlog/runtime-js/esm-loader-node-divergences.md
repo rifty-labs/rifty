@@ -106,6 +106,8 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 
 Loud (throws where Node loads, or Node's error under another text):
 
+- `import()` of an ES module that does not parse: `ModuleLoadError` (`SYNTAX_ERROR`, `Failed to parse ESM source for …`); Node
+  `SyntaxError` (2026-12-29, live Node v24.16.0; `main` too).
 - a file without a package `"type"` that runs as an ES module main and is `require`d back in its cycle or by
   itself (`createRequire(import.meta.url)`): `ERR_REQUIRE_CYCLE_MODULE`; Node answers from the main's record in
   `require.cache`. `.js` and `.ts` alike (PR #1208 review).

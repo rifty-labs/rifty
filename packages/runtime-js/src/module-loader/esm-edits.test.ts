@@ -237,12 +237,45 @@ describe('applyEdits: lines', () => {
     expect(cost('abc\n') / cost('abc \n')).toBeLessThan(20);
   });
   it('throws on a text with a line end of its own', () => {
-    for (const edit of [
-      { start: 0, end: 1, text: 'x\n' },
-      { start: 0, end: 1, open: '(\n', close: ')' },
-      { start: 0, end: 1, open: '(', close: '\n)' },
-    ])
-      expect(() => applyEdits('abc', [[edit]])).toThrow(/^internal: ESM edit .* moves lines$/);
+    for (const end of ['\n', '\r', '\u2028', '\u2029'])
+      for (const edit of [
+        { start: 0, end: 1, text: `x${end}` },
+        { start: 0, end: 1, open: `(${end}`, close: ')' },
+        { start: 0, end: 1, open: '(', close: `${end})` },
+      ])
+        expect(() => applyEdits('abc', [[edit]])).toThrow(/^internal: ESM edit .* moves lines$/s);
+  });
+  it('are found when the program has replaced `Number`', () => {
+    const edits: EsmEdit[][] = [[{ start: 0, end: 3, text: 'x' }]];
+    const expected = applyEdits('a\nb', edits);
+    expect(expected.body).toBe('x\n');
+    const { Number: own } = globalThis;
+    let applied: typeof expected;
+    try {
+      globalThis.Number = ((value: unknown) => own(value)) as unknown as typeof Number;
+      applied = applyEdits('a\nb', edits);
+    } finally {
+      globalThis.Number = own;
+    }
+    expect(applied).toEqual(expected);
+  });
+  it('of a replaced range stand when the program’s `slice` gives no line end', () => {
+    const edits: EsmEdit[][] = [[{ start: 0, end: 5, text: 'x' }]];
+    const expected = applyEdits('a\r\nb\nc', edits);
+    expect(expected.body).toBe('x\r\n\nc');
+    const { slice } = String.prototype;
+    let applied: typeof expected;
+    try {
+      String.prototype.slice = function (start, end) {
+        const text = Reflect.apply(slice, this, [start, end]) as string;
+        return text === '\n' || text === '\r\n' ? '' : text;
+      };
+      applied = applyEdits('a\r\nb\nc', edits);
+    } finally {
+      String.prototype.slice = slice;
+    }
+    expect(applied.body).toBe(expected.body);
+    expect(applied).toEqual(expected);
   });
 });
 

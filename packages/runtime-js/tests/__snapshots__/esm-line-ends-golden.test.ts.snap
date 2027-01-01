@@ -1,0 +1,76 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`line ends: the output main gives > a module with every producer’s edit, by line end 1`] = `
+{
+  ""LS"": "e5c61a5bed84c75d6410",
+  ""LS" and 0": "4c83fa99641f96935b67",
+  ""LS" and 1": "37419d0efc4871291894",
+  ""LS" and 2": "aa2807867b9c0bddf892",
+  ""LS" and 4": "38c717304d4bb4bdd4fc",
+  ""LS", a final one": "abebac69daacc0709d83",
+  ""LS", a syntax error on the last line": "358d08cd088a6da67817",
+  ""LS", after a long line": "1d831a19172a539ae100",
+  ""PS"": "4181f5507116cfa6f90c",
+  ""PS" and 0": "aea2e3d4c417c7479097",
+  ""PS" and 1": "d401b83fa3b4c830c623",
+  ""PS" and 2": "f3642dd5921b8e822f59",
+  ""PS" and 3": "c3727a595a3ec8dd17e9",
+  ""PS", a final one": "dfdc2c7a1e2d9dade9e9",
+  ""PS", a syntax error on the last line": "358d08cd088a6da67817",
+  ""PS", after a long line": "3592c2b38d4708cfb7e6",
+  ""\\n"": "7e6f22fb13af2b49fdc0",
+  ""\\n" and 1": "c164139c38611b52271b",
+  ""\\n" and 2": "c3efdb2368c0baa692f2",
+  ""\\n" and 3": "dd5c986a5599e688508a",
+  ""\\n" and 4": "7440e3b5bea0556c238b",
+  ""\\n", a final one": "e05f02ec0126faaba800",
+  ""\\n", a syntax error on the last line": "358d08cd088a6da67817",
+  ""\\n", after a long line": "22ee68fd0eff7ee66653",
+  ""\\r"": "362ea79aab6c48a87960",
+  ""\\r" and 0": "57b3a9f3e469f2d85e3c",
+  ""\\r" and 1": "7cb41da68e061be3d3ca",
+  ""\\r" and 3": "3bba9c38dee07187c69f",
+  ""\\r" and 4": "95a156a3b2b3b9a749af",
+  ""\\r", a final one": "99a2612fcbb172a8947a",
+  ""\\r", a syntax error on the last line": "358d08cd088a6da67817",
+  ""\\r", after a long line": "4dff9ff6ba2a911e7da7",
+  ""\\r\\n"": "775a7c4439f5856b502a",
+  ""\\r\\n" and 0": "1c526774eb82b8b003ca",
+  ""\\r\\n" and 2": "d90415421335eed7fd0a",
+  ""\\r\\n" and 3": "247e8df094ce6148e7fa",
+  ""\\r\\n" and 4": "bc4e0205e60d3efdf41c",
+  ""\\r\\n", a final one": "a4bf9494fb0386b862b2",
+  ""\\r\\n", a syntax error on the last line": "358d08cd088a6da67817",
+  ""\\r\\n", after a long line": "c559be26ff4ec96b1713",
+  "a separator in a string": "b3af3de9555572e83793",
+  "empty": "19ceea2deaaa3185eca4",
+  "one line end": "2660e3ff1f9ec9c2b9d5",
+  "one long line": "6ac1d7fe4b41b1d24290",
+  "replacement characters": "e487d915471bae720411",
+  "surrogates": "ebf6645438a8d1a6526c",
+}
+`;
+
+exports[`line ends: the output main gives > every edit over every text of up to 5 characters 1`] = `
+{
+  "read": "080302e272d50ef9b84d",
+  "removal": "f7621859498f3a4c316f",
+  "replacement": "445abd4c251727252a23",
+  "value": "22acafc745eead9cf27b",
+  "wrap": "edd81618a1bd58005655",
+}
+`;
+
+exports[`line ends: the output main gives > pnpm.mjs 1`] = `"6f52a4a7f447361a3279"`;
+
+exports[`line ends: the output main gives > pnpm’s worker.js, its lines ended by terminator 0 1`] = `"17043fcb0d0876dc18f7"`;
+
+exports[`line ends: the output main gives > pnpm’s worker.js, its lines ended by terminator 1 1`] = `"32e81e765542db7d6ca6"`;
+
+exports[`line ends: the output main gives > pnpm’s worker.js, its lines ended by terminator 2 1`] = `"4927aaf7717a06796a50"`;
+
+exports[`line ends: the output main gives > pnpm’s worker.js, its lines ended by terminator 3 1`] = `"bcc44e4ce06fd4273af3"`;
+
+exports[`line ends: the output main gives > pnpm’s worker.js, its lines ended by terminator 4 1`] = `"dcf1d24875ceb551cb8d"`;
+
+exports[`line ends: the output main gives > two edits over every text of up to 4 characters 1`] = `"e0d98e91234a93a54137652959c15dd97777a25d4faf5f1633e79fb11d568b4b"`;
