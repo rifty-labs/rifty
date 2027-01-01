@@ -1,10 +1,12 @@
 import { dirname } from '@riftydev/vfs/internal/pure';
+import { validateActivationState } from './internal/toolchain-input.ts';
 import {
   type FsChange,
   type FsOperation,
   PROGRAM_DIRS,
   type ToolchainActivationState,
 } from './protocol.ts';
+import type { RuntimeEvent } from './runtime-event.ts';
 
 const contains = (parent: string, path: string): boolean =>
   parent === '/' || parent === path || path.startsWith(`${parent}/`);
@@ -87,4 +89,36 @@ export function applyRecoveryFsOperation(
       : { modes: Object.freeze(Object.fromEntries(modes)) }),
     ...(state.times === undefined ? {} : { times: Object.freeze(Object.fromEntries(times)) }),
   });
+}
+
+/** The page's own copy, for the next realm. */
+export function detachedRecovery(state: ToolchainActivationState): ToolchainActivationState {
+  return Object.freeze({
+    ...state,
+    files: Object.freeze(
+      state.files.map((file) =>
+        Object.freeze({ path: file.path, data: new Uint8Array(file.data) }),
+      ),
+    ),
+  });
+}
+
+/** Of a resident that ended, in memory storage. What the check refuses is told on `stderr`, as its Worker
+ * tells what it cannot read or clone, and never replaces the page's own. Never throws: the exit comes next. */
+export function residentRecovery(
+  state: unknown,
+  emit: (event: RuntimeEvent) => void,
+): ToolchainActivationState | null {
+  const tell = (reason: string) =>
+    emit({ type: 'stderr', chunk: `[rifty] the files it wrote are not kept: ${reason}\n` });
+  try {
+    return validateActivationState(state, 'resident recovery state');
+  } catch (error) {
+    try {
+      tell((error as Error).message);
+    } catch {
+      tell('unknown error'); // it names a path, which may be too long
+    }
+    return null;
+  }
 }

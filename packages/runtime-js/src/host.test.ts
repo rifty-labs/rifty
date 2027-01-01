@@ -127,6 +127,15 @@ describe('runtime-js root surface', () => {
 });
 
 describe('spawnRuntime fs controller', () => {
+  it('has no residents to vouch for: the toolchain controller alone counts them', () => {
+    installFakeWorker();
+    expect(spawnRuntime({ workerUrl: '/worker.js' })).not.toHaveProperty('residentUnvouched');
+    const toolchain = spawnToolchainRuntime({ workerUrl: '/worker.js' });
+    toolchain.toolchainReady.catch(() => {}); // disposed before it is ready
+    expect(toolchain.residentUnvouched()).toBe(false);
+    toolchain.dispose();
+  });
+
   it('posts correlated readFile/writeFile fs messages', async () => {
     installFakeWorker();
     const runtime = spawnRuntime({ workerUrl: '/worker.js' });
