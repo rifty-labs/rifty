@@ -90,6 +90,7 @@ function render(
       out.push(enc.encode(`${pad(n++)}\t`));
     }
     out.push(body);
+    // TODO(backlog: shell/cat-show-ends-last-line): GNU marks no end a last line lacks.
     if (o.showEnds) out.push(DOLLAR);
     if (hasNewline) out.push(LF);
     lineStart = hasNewline ? lineEnd + 1 : bytes.byteLength;
