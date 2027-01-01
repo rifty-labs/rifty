@@ -6,9 +6,11 @@ const native = process.getBuiltinModule('node:crypto');
 const crypto = require('node:crypto');
 assert.notStrictEqual(crypto.createDiffieHellman, native.createDiffieHellman);
 
+const safe = (p) => native.checkPrimeSync(p, { safe: true });
+// An ordinary prime: p ≡ 7 (mod 12), so (p − 1) / 2 is odd and a multiple of 3.
+assert(!safe(native.generatePrimeSync(512, { bigint: true, add: 12n, rem: 7n })), 'not safe');
 const [alice, other] = [crypto.createDiffieHellman(512), crypto.createDiffieHellman(512)];
-for (const dh of [alice, other])
-  assert(native.checkPrimeSync(dh.getPrime(), { safe: true }), 'a safe prime');
+for (const dh of [alice, other]) assert(safe(BigInt(`0x${dh.getPrime('hex')}`)), 'a safe prime');
 assert.notStrictEqual(alice.getPrime('hex'), other.getPrime('hex'));
 const bob = native.createDiffieHellman(alice.getPrime(), alice.getGenerator());
 const [a, b] = [alice.generateKeys(), bob.generateKeys()];
