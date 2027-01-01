@@ -1,0 +1,1 @@
+- Shell: `cd ""` (also `cd -- ""`, `-P`/`-L`, a quoted empty variable) is refused as bash 5.3 does: `cd: null directory`, status 1, `PWD`/`OLDPWD` unchanged. It used to stay put with 0, as bash 5.2, so `cd "$dir" && rm -rf *` with an empty `$dir` emptied the current directory. `sh` (dash) keeps accepting it; `cd $unset` unquoted still goes home.

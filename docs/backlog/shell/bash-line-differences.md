@@ -21,7 +21,8 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   names it. `differs-delimiter-dollar`.
 - **A subscript with blanks** (`a[1 + 2]=x`) is a command name, 127; without blanks: `shell.array`.
   `differs-spaced-subscript`.
-- **`cd ""`** stays put, 0, as bash 5.2; 5.3: `null directory`.
+- **`cd` reads no `CDPATH`** (`bash-program.md`): `sh -c 'CDPATH=sub; cd ""'` goes to `sub` in dash 0.5.12
+  and stays put in rifty; bash 5.3 refuses `""` either way (`null directory`), as rifty.
 - **A syntax error in `eval`'s or `.`'s text**: none of its lines run; bash runs those before it.
 - **`. file x`** gives the file's `$1`… back after it, also where the file did `set -- …` (bash keeps
   the file's then).

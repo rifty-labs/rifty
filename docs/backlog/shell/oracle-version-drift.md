@@ -15,7 +15,7 @@ now run on a recording (bash 5.3.9, the named target; coreutils 9.4, grep 3.11, 
 CI's, runner image ubuntu24/20261129.29 lists coreutils 9.4-3ubuntu6.3, findutils 4.9.0-5build1).
 Dedup: no item or trap names the coreutils target (`docs/backlog/shell/*`, `traps.md`,
 `adr/README.md` §Declined concepts). `cd ""` (bash 5.3 refuses, rifty does not) is a rifty defect
-against the named bash, not drift: audit B46, declared in `empty-operand-declared`.
+against the named bash, not drift: audit B46 (PR t3/fix-b46-cd-empty-operand).
 
 Of the 21 rows red on Ubuntu 26.04 before the recording, 3 differ only by uutils (`env ""`,
 `realpath ""`, `realpath f ""`: GNU 9.7 = 9.4 = rifty), 2 are `cd ""`; rifty answers the other 16
