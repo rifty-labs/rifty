@@ -91,3 +91,26 @@ it('HEAD is read for the first onbranch: alone, and once', async () => {
     await heads('[includeIf "onbranch:a"]\n\tpath = x\n[includeIf "onbranch:b"]\n\tpath = x\n'),
   ).toBe(1);
 });
+
+it('the second pass for remote urls runs at the first hasconfig: alone', async () => {
+  const vfs = memoryVfs();
+  await vfs.mkdir('/r', { recursive: true });
+  await makeGit({ fs: gitFsOf(vfs), dir: '/r' }).init();
+  const config = new TextDecoder().decode(await vfs.readFile('/r/.git/config'));
+  await vfs.writeFile('/r/.git/y', '[remote "o"]\n\turl = /x\n');
+  await vfs.writeFile('/r/.git/x', '[a]\n\tv = x\n');
+  const reads = async (directives: string) => {
+    await vfs.writeFile('/r/.git/config', config + directives);
+    const calls: string[] = [];
+    const g = makeGit({ fs: counted(gitFsOf(vfs), calls), dir: '/r' });
+    const value = await g.getConfig('a.v');
+    return [value, calls.filter((call) => /\/(config|x|y)$/.test(call)).length];
+  };
+  expect(await reads('[include]\n\tpath = y\n[includeIf "gitdir:**"]\n\tpath = x\n')).toEqual([
+    'x',
+    3,
+  ]);
+  const has = '[include]\n\tpath = y\n[includeIf "hasconfig:remote.*.url:/x"]\n\tpath = x\n';
+  // Once: config, y; y and x twice to gather; x, y, x. Twice would be 13.
+  expect(await reads(`${has}${has}`)).toEqual(['x', 9]);
+});

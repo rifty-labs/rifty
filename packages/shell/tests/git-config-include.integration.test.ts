@@ -310,3 +310,52 @@ it('onbranch: the author of a commit on one branch and on another', async () => 
   });
   expect(rifty).toEqual(git);
 });
+
+const HAS = 'includeIf "hasconfig:remote.*.url';
+it.each([
+  [`[${HAS}:https://e.com/**"]\n\tpath = x\n[remote "o"]\n\turl = https://e.com/a/b\n`],
+  [`[${HAS}:https://e.com/*"]\n\tpath = x\n[remote "o"]\n\turl = https://e.com/a/b\n`],
+  [`[${HAS}:https://e.com/*"]\n\tpath = x\n[remote "o"]\n\turl = https://e.com/a\n`],
+  [`[${HAS}:*e.com*"]\n\tpath = x\n[remote "o"]\n\turl = https://e.com/a\n`],
+  [`[${HAS}:https://E.com/a"]\n\tpath = x\n[remote "o"]\n\turl = https://e.com/a\n`],
+  [`[${HAS}:https://e.com/a"]\n\tpath = x\n[remote "o"]\n\tpushurl = https://e.com/a\n`],
+  [
+    `[${HAS}:https://e.com/a"]\n\tpath = x\n[remote "o"]\n\turl = https://z.com/b\n\turl = https://e.com/a\n`,
+  ],
+  [
+    `[${HAS}:https://e.com/a"]\n\tpath = x\n[url "https://e.com/"]\n\tinsteadOf = gh:\n[remote "o"]\n\turl = gh:a\n`,
+  ],
+  [
+    `[${HAS}:gh:a"]\n\tpath = x\n[url "https://e.com/"]\n\tinsteadOf = gh:\n[remote "o"]\n\turl = gh:a\n`,
+  ],
+  [`[include]\n\tpath = y\n[${HAS}:https://e.com/a"]\n\tpath = x\n`],
+  [`[${HAS}:https://e.com/a"]\n\tpath = y\n`],
+  [`[${HAS}:nothing"]\n\tpath = y\n`],
+  [`[${HAS}:nothing"]\n\tpath = z\n`],
+  [`[${HAS}:nothing"]\n\tpath = x\n[${HAS}:nothing"]\n\tpath = y\n`],
+  [`[${HAS}:https://e.com/a"]\n\tpath = x\n[remote]\n\turl = https://e.com/a\n`],
+  [
+    `[includeIf "hasconfig:remote.o.url:https://e.com/a"]\n\tpath = x\n[remote "o"]\n\turl = https://e.com/a\n`,
+  ],
+  [`[include]\n\tpath = w\n[remote "o"]\n\turl = https://e.com/a\n`],
+  [`[remote "o"]\n\turl = https://e.com/a\n[${HAS}:https://e.com/a"]\n\tpath = x\n`],
+  [`[includeIf "gitdir:**"]\n\tpath = y\n[${HAS}:https://e.com/a"]\n\tpath = x\n`],
+  [`[includeIf "gitdir:elsewhere/"]\n\tpath = y\n[${HAS}:https://e.com/a"]\n\tpath = x\n`],
+  // Not here: a bare `url` beside one, where git 2.53 ends on a signal; rifty passes it over.
+])('[includeIf "hasconfig:remote.*.url:…"]: %j', async (config) => {
+  const { git, rifty } = await both({
+    files: {
+      '.git/x': '[a]\n\tv = included\n',
+      '.git/y': '[remote "o"]\n\turl = https://e.com/a\n',
+      '.git/z': '[include]\n\tpath = y\n',
+      '.git/w': `[${HAS}:https://e.com/a"]\n\tpath = x\n`,
+      '.git/more': config,
+    },
+    setup: (r) => r.git('config', 'a.v', 'own').git('config', 'include.path', 'more'),
+    lines: [
+      ['config', 'a.v'],
+      ['config', '--list', '--show-origin'],
+    ],
+  });
+  expect(rifty).toEqual(git);
+});

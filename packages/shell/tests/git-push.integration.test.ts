@@ -324,6 +324,17 @@ const ROWS: Record<string, [setup: (r: Repo, up: Repo) => unknown, lines: string
     },
     [p(), ['checkout', '-b', 'side'], ONE, p()],
   ],
+  'remote.pushDefault in files [includeIf "hasconfig:remote.*.url:…"] names': [
+    (r, up) => {
+      r.git('remote', 'add', 'fork', up.dir).git('config', 'push.default', 'current');
+      r.git('config', 'remote.origin.push', 'refs/heads/main:refs/heads/live');
+      r.git('config', 'includeIf.hasconfig:remote.*.url:**.path', 'extra');
+      r.git('config', 'includeIf.hasconfig:remote.*.url:nothing.path', 'other');
+      r.write('.git/extra', '[remote]\n\tpushDefault = fork\n');
+      r.write('.git/other', '[remote]\n\tpushDefault = origin\n');
+    },
+    [p()],
+  ],
   'extensions.worktreeConfig without core.repositoryformatversion, which git does not go by': [
     (r, up) => {
       r.git('remote', 'add', 'fork', up.dir).git('config', 'push.default', 'current');
