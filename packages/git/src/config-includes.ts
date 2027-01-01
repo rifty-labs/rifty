@@ -156,11 +156,12 @@ async function target(read: Read, from: ConfigSource, value: string, line: numbe
 }
 
 async function walk(read: Read, from: ConfigSource, depth: number, pass: Pass, forbidden: boolean) {
-  const out = 'out' in pass ? pass.out : [];
-  if ('urls' in pass) gather(from, pass.urls, forbidden);
+  // In file order: git reads a file a directive names before the lines after it.
+  const emit = (part: ConfigSource) =>
+    'out' in pass ? pass.out.push(part) : gather(part, pass.urls, forbidden);
   // No directive without the word; most files have none.
   if (!/include/i.test(from.text)) {
-    out.push(from);
+    emit(from);
     return;
   }
   let [start, header] = [0, ''];
@@ -169,7 +170,7 @@ async function walk(read: Read, from: ConfigSource, depth: number, pass: Pass, f
     if (value === undefined) throw badLine(line, from.file);
     const { file, path } = await target(read, from, value, line);
     const text = await read.load(path).catch((error: unknown): boolean => {
-      if ((error as { code?: unknown }).code === 'EISDIR') return true as const;
+      if ((error as { code?: unknown }).code === 'EISDIR') return true;
       return absentOnProbe(error);
     });
     if (text === false) continue;
@@ -178,12 +179,12 @@ async function walk(read: Read, from: ConfigSource, depth: number, pass: Pass, f
         `exceeded maximum include depth (${MAX_DEPTH}) while including\n\t${file}\nfrom\n\t${from.file}\nThis might be due to circular includes.`,
       );
     if (text === true) throw badLine(line, from.file);
-    out.push({ ...from, text: header + from.text.slice(start, end) });
+    emit({ ...from, text: header + from.text.slice(start, end) });
     // Where urls are gathered, a file any `includeIf` names must not set one (git 2.53).
     await walk(read, { text, file, path }, depth + 1, pass, forbidden || condition !== undefined);
     [start, header] = [end, headerText(section, condition)];
   }
-  out.push({ ...from, text: header + from.text.slice(start) });
+  emit({ ...from, text: header + from.text.slice(start) });
 }
 
 /**
