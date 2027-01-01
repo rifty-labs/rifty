@@ -4,7 +4,7 @@ import {
   instantiateAsyncGraph,
   instantiateSyncGraph,
 } from './esm-job-evaluation.ts';
-import { linkPreparedGraph, predeclareLinkedExports } from './esm-job-linker.ts';
+import { linkPreparedGraph, madeNamespace, predeclareLinkedExports } from './esm-job-linker.ts';
 import { type OnResolved, finishPreparation } from './esm-job-preparation.ts';
 import {
   createEsmJob,
@@ -384,6 +384,7 @@ export function executeEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): Promi
       // Each import() is a graph of its own: another graph's rollback never fails it.
       if (job.phase === 'preparing' || job.phase === 'prepared')
         void runAsyncGraph(job, deps, false);
+      else if (job.phase !== 'errored') madeNamespace(job, deps);
       return job.promise;
     }
   }
@@ -408,6 +409,7 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
       const failed = job.phase === 'loaded' && job.cycleRoot?.phase === 'errored';
       if (job.phase === 'loaded' && !failed) {
         if (graphHasTopLevelAwait(job, deps, new Set())) throw requireAsyncModuleError(resolved.id);
+        madeNamespace(job, deps);
         return requireResult(job);
       }
       if (job.phase === 'errored' || failed) {
@@ -420,6 +422,7 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
       if (waits) {
         // Node `job.runSync()`: the import finds it evaluated.
         evaluateSyncJob(job, deps, new Set());
+        madeNamespace(job, deps);
         return requireResult(job);
       }
       if (isActivelyEvaluating(job) || job.mode === 'sync') throw requireCycleError(resolved.id);

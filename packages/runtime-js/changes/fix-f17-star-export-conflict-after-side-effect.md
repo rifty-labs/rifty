@@ -1,0 +1,1 @@
+- A name two `export *` give different bindings of stays refused after a side-effect import (or a named import of another name) linked the module: `import { x }` fails to link as in Node, where it ran another star's `x`. After a namespace of the module was made (`import()`, `require()`, `import * as`) the other star's binding is kept, as before and as V8.

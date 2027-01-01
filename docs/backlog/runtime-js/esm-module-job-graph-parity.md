@@ -27,20 +27,27 @@ Residuals:
 2. Link-error text: one message for every cause
    (`esm-job-linker.ts:147-155`). Node: missing export names the request
    specifier (rifty: absolute id + `(imported by …)`); ambiguity →
-   `contains conflicting star exports for name 'x'`; re-export-only cycle →
+   `contains conflicting star exports for name 'x'`, naming the specifier of
+   the module whose stars disagree (`./AB.mjs` for a name asked of `ABC`); re-export-only cycle →
    `Detected cycle while resolving name 'x' in './b.mjs'` (rifty returns
    `null` at `:100`). TDZ `ReferenceError` names the export key
    (`esm-job-state.ts:283`) or, for a source ES module, the exporter's local
    via its slot getter (`esm-declaration-plan.ts:195`; `export { loc as t }` →
    `'loc'`, 2026-12-09) where Node names the
    importer's local binding.
-3. Nested star ambiguity: V8 resolves `export * from './amb.mjs'` +
-   `export * from './x3.mjs'` order-dependently (namespace `{x:3}`, named
-   import throws naming `./amb.mjs`); rifty follows the spec
-   (`esm-job-linker.ts:139`). Low value; record before claiming parity.
 4. Repeat import after a link error: Node import path rethrows the cached
    error; rifty retries (ADR-0348 D1 "link failures remain retryable"). An
-   ADR-0348 question, not this item's to flip silently.
+   ADR-0348 question, not this item's to flip silently. `require()` path
+   (F17 PR, live Node v24.16.0, main `45f45b5e25` alike): `A`/`B` `export
+   const x`, `T` `export *` of both, `K` `import { x } from './T.mjs'`;
+   `require('./K.mjs')` ×3 then `import('./K.mjs')` → Node `SyntaxError`
+   (conflicting star exports), then `Error [ERR_REQUIRE_ESM_RACE_CONDITION]
+   Cannot require() ES Module <K> because it is not yet fully loaded.` twice,
+   then `ERR_INTERNAL_ASSERTION` (`Unexpected status of a module that is
+   imported again after being required. Status = 0`); rifty the `SyntaxError`
+   every time. The same after a missing name (probed). Node's state there is
+   its own fault, as in residual 7: matching it is no parity goal. Parity
+   `modules/esm-star-conflict-order` loads once per CJS cell for it.
 5. Two `import()`s in one tick, the second of a module the first one's graph
    holds, both failing in top-level await: Node v24.16.0 evaluates the smaller
    graph first, rifty in call order. `R → a, b`, `a → c, d`, `b → c`, a and b
@@ -88,9 +95,14 @@ imports, an evaluation error failing waiting importers at once, importers
 before the module's own `import()`s (ESM graph matrix; parity
 `modules/esm-preparation-errors`, `modules/esm-evaluation-rejection-order`);
 a re-`import()` of a refused `require()`'s module waits for the evaluation
-its own first `import()` started (matrix `diamond+require-*+slow-*`).
+its own first `import()` started (matrix `diamond+require-*+slow-*`); a
+name disputed by two `export *` one level down (`ABC` = `export *` of `AB`,
+`C`): `import { x }` of ABC refused until Node makes a namespace of ABC or
+of a module whose `export *` reach it, then C's `x`, as V8
+(`GetModuleNamespace` adds ABC's star names; a link alone does not), F17,
+parity `modules/esm-star-conflict-order`.
 
 ## Question
 
 Which link-error texts are in scope? Settled at PICKUP with Node RED parity
-for residual 2; 3–7 need a recorded decision before any parity claim.
+for residual 2; 4–7 need a recorded decision before any parity claim.

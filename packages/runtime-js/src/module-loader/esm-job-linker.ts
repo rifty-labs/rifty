@@ -140,4 +140,20 @@ export function linkPreparedGraph(root: EsmJob, deps: EsmLoaderDeps): void {
     }
     rebuildExports(job.record);
   }
+  // Node makes the namespace of what it imports or requires, and each `import * as` one's.
+  graph.madeNamespace(root);
+  for (const job of jobs) {
+    const linked = job.prepared?.transformed.linkedExports;
+    if (!linked) continue;
+    const whole = linked.importBindings.filter(({ imported }) => imported === WHOLE_NAMESPACE);
+    for (const { specifier } of [...whole, ...linked.namespaceReexports]) {
+      const target = graph.dependency(job, specifier)?.job;
+      if (target) graph.madeNamespace(target);
+    }
+  }
+}
+
+/** An `import()` or `require()` of a linked module: Node makes its namespace. */
+export function madeNamespace(job: EsmJob, deps: EsmLoaderDeps): void {
+  new LinkedExportGraph(deps).madeNamespace(job);
 }

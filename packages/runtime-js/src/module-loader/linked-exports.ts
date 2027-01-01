@@ -107,7 +107,13 @@ export class LinkedExportGraph {
   /** Spec ResolveExport: what `import { name }` gets. */
   #resolve(job: EsmJob, name: string, asked: Map<EsmJob, Set<string>>): ExportResolution {
     const named = this.#tables.get(job)?.names.get(name);
-    if (named && named !== AMBIGUOUS_EXPORT) return named;
+    // A star's name is in V8's table once a namespace is made; a link alone leaves it to the stars.
+    if (
+      named &&
+      named !== AMBIGUOUS_EXPORT &&
+      (job.namespaceMade || this.#index(job).exports.has(name))
+    )
+      return named;
     const index = this.#index(job);
     const settled = index.settled.get(name);
     if (settled) return settled;
@@ -133,6 +139,16 @@ export class LinkedExportGraph {
     }
     if (found !== null && found !== AMBIGUOUS_EXPORT) index.settled.set(name, found);
     return found;
+  }
+
+  /** V8 `GetModuleNamespace`: its `FetchStarExports` fills the tables of all `export *` reach. */
+  madeNamespace(job: EsmJob): void {
+    if (job.namespaceMade) return;
+    job.namespaceMade = true;
+    for (const specifier of job.prepared?.transformed.linkedExports.starSpecifiers ?? []) {
+      const star = this.dependency(job, specifier)?.job;
+      if (star) this.madeNamespace(star);
+    }
   }
 
   /**

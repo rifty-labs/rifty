@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import relaunch from '../../tools/node-parity-runner/cases/child_process/relaunch-argv0.case.ts';
+import starConflict from '../../tools/node-parity-runner/cases/modules/esm-star-conflict-order.case.ts';
 import minified from '../../tools/node-parity-runner/cases/modules/minified-esm-forms.case.ts';
 import compileEsm from '../../tools/node-parity-runner/cases/modules/module-compile-esm.case.ts';
 import runMain from '../../tools/node-parity-runner/cases/modules/module-run-main.case.ts';
@@ -21,10 +22,24 @@ const PROGRAMS = {
   'run-main': { entry: 'run-main.cjs', case: runMain, root: 'project/' },
   extensionless: { entry: 'extensionless.cjs', case: extensionless, root: '' },
   'compile-esm': { entry: 'compile.cjs', case: compileEsm, root: '' },
+  // 5664 files: the program writes them, one terminal write instead of thousands.
+  'star-conflict': { entry: 'star-conflict.mjs', case: starConflict, root: '', writes: true },
 } as const;
 
-const filesOf = ({ entry, case: parity, root }: (typeof PROGRAMS)[keyof typeof PROGRAMS]) => {
+type Program = (typeof PROGRAMS)[keyof typeof PROGRAMS];
+
+const filesOf = (program: Program) => {
+  const { entry, case: parity, root } = program;
   const files: Record<string, string> = 'setup' in parity ? parity.setup.files : {};
+  if ('writes' in program) {
+    const write = `import { mkdirSync as __mkdir, writeFileSync as __write } from 'node:fs';
+for (const [path, text] of Object.entries(${JSON.stringify(files)})) {
+  __mkdir(new URL('.', new URL(path, import.meta.url)), { recursive: true });
+  __write(new URL(path, import.meta.url), text);
+}
+`;
+    return { [entry]: write + parity.code };
+  }
   return {
     ...Object.fromEntries(
       Object.entries(files).map(([path, body]) => [path.slice(root.length), body]),
