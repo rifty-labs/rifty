@@ -152,10 +152,7 @@ export class OpfsFsSync implements FsSync {
       {
         bytesOf: (path) => this.content.get(path)?.byteLength ?? 0,
         onTimeout: (operation, error) => this.ledger.recordOperation(operation, error, true),
-        onFailure: (operations, error) =>
-          this.replica
-            ? this.ledger.recordBatch(operations, error, this.scheduler.syncedThrough)
-            : this.ledger.recordFailed(operations, error),
+        onFailure: (operations, error) => this.recordFailure(operations, error),
       },
       options.ioReportTimeoutMs,
       this.replica ? (operations) => this.persistReplicaBatch(operations) : undefined,
@@ -383,11 +380,15 @@ export class OpfsFsSync implements FsSync {
       paths = [path];
     }
     this.enqueuePending({ paths, op: 'mkdir' }, async (operation) => {
-      await this.persistDirectoryPath(path, recursive);
-      this.ledger.heal(path, operation.sequence, true);
-      // A persisted dir proves its ancestors exist on disk too — heal any
-      // stale ancestor mkdir failure.
-      this.ledger.healAncestors(path, operation.sequence);
+      try {
+        await this.persistDirectoryPath(path, recursive);
+        this.ledger.heal(path, operation.sequence, true);
+        // A persisted dir proves its ancestors exist on disk too — heal any
+        // stale ancestor mkdir failure.
+        this.ledger.healAncestors(path, operation.sequence);
+      } catch (err) {
+        throw this.failed([operation], err);
+      }
     });
   }
 
@@ -408,7 +409,7 @@ export class OpfsFsSync implements FsSync {
           this.ledger.clearUnder(path, operation.sequence);
           return;
         }
-        throw err;
+        throw this.failed([operation], err);
       }
     });
   }
@@ -567,13 +568,17 @@ export class OpfsFsSync implements FsSync {
     const surface = this.asyncSurface;
     if (!surface) return;
     this.enqueuePending({ paths: [normalized], op: 'write' }, async (operation) => {
-      await surface.writeFile(normalized, data);
-      this.ledger.heal(normalized, operation.sequence);
-      // A persisted write proves every ANCESTOR directory exists on disk:
-      // OpfsVfs.writeFile no longer creates parents, so success itself is the
-      // proof. Heal stale ancestor mkdir failures, else a durable tree can
-      // wrongly revoke its install stamp.
-      this.ledger.healAncestors(normalized, operation.sequence);
+      try {
+        await surface.writeFile(normalized, data);
+        this.ledger.heal(normalized, operation.sequence);
+        // A persisted write proves every ANCESTOR directory exists on disk:
+        // OpfsVfs.writeFile no longer creates parents, so success itself is the
+        // proof. Heal stale ancestor mkdir failures, else a durable tree can
+        // wrongly revoke its install stamp.
+        this.ledger.healAncestors(normalized, operation.sequence);
+      } catch (err) {
+        throw this.failed([operation], err);
+      }
     });
   }
 
@@ -591,6 +596,18 @@ export class OpfsFsSync implements FsSync {
     }
     this.scheduler.enqueue(operation.op, operation.paths, this.replica ? undefined : task);
     ledger.queued += 1;
+  }
+
+  /** A save failed: recorded in the turn it did, as its caller may ask in the next one. In a hand-off, and where the
+   * record did not fit (the end of the stack, E07), the drain's settle does it. */
+  private failed(operations: readonly PersistOperation[], error: unknown): unknown {
+    if (this.ledger.offered === this.ledger.queued) this.recordFailure(operations, error);
+    return error;
+  }
+
+  private recordFailure(operations: readonly PersistOperation[], error: unknown): void {
+    if (this.replica) this.ledger.recordBatch(operations, error, this.scheduler.syncedThrough);
+    else this.ledger.recordFailed(operations, error);
   }
 
   /** Capture final batch state before any async native work; no queued byte mirror. */
@@ -642,18 +659,22 @@ export class OpfsFsSync implements FsSync {
   private async persistReplicaBatch(operations: readonly PersistOperation[]): Promise<void> {
     const replica = this.replica;
     if (!replica || operations.length === 0) throw new Error('Invalid replica batch');
-    const { records, mutations } = this.captureReplicaRecords(operations, this.ledger.carried());
-    const through = this.scheduler.sequence; // the capture is memory now, what the ledger found lost too (E07)
-    const unsaved = this.ledger.failures.size > 0;
-    const result = await replica.commit(mutations, records, unsaved, (held) =>
-      [...this.index.keys()]
-        .sort((a, b) => a.length - b.length || a.localeCompare(b))
-        .map((path) => held.get(path) ?? this.replicaImage(path)),
-    );
-    if (result.base) {
-      // A complete image also proves absent paths and earlier failed state.
-      for (const path of this.ledger.failures.keys()) this.ledger.heal(path, through);
-    } else this.ledger.healLanded(records, through);
+    try {
+      const { records, mutations } = this.captureReplicaRecords(operations, this.ledger.carried());
+      const through = this.scheduler.sequence; // the capture is memory now, what the ledger found lost too (E07)
+      const unsaved = this.ledger.failures.size > 0;
+      const result = await replica.commit(mutations, records, unsaved, (held) =>
+        [...this.index.keys()]
+          .sort((a, b) => a.length - b.length || a.localeCompare(b))
+          .map((path) => held.get(path) ?? this.replicaImage(path)),
+      );
+      if (result.base) {
+        // A complete image also proves absent paths and earlier failed state.
+        for (const path of this.ledger.failures.keys()) this.ledger.heal(path, through);
+      } else this.ledger.healLanded(records, through);
+    } catch (error) {
+      throw this.failed(operations, error);
+    }
   }
 
   /** Private pairing bridge; errors belong to these admitted operations only. */
@@ -1113,41 +1134,45 @@ export class OpfsFsSync implements FsSync {
         op: 'rename',
       },
       async (operation) => {
-        if (fileMoves.length > 0 && !surface) return;
-        const orderedDirs = [...dirCreates].sort(
-          (a, b) => segments(a).length - segments(b).length || a.localeCompare(b),
-        );
-        for (const dir of orderedDirs) {
-          await this.persistDirectoryPath(dir, true);
-          this.ledger.heal(dir, operation.sequence, true);
-          this.ledger.healAncestors(dir, operation.sequence);
-        }
-        if (surface) {
-          for (const move of fileMoves) {
-            const bytes = move.bytes ?? (await surface.readFile(move.oldPath));
-            await surface.writeFile(move.newPath, bytes);
-          }
-        }
-        // Source removed AFTER the destinations wrote durably; already gone (NotFoundError)
-        // is removed (as persistRmAsync): its durably-written destinations still heal below.
         try {
-          if (surface) {
-            await surface.rm(srcRoot, { recursive: true });
-          } else {
-            const parent = await this.resolveParentCached(srcRoot);
-            await parent.removeEntry(basename(srcRoot), { recursive: true });
+          if (fileMoves.length > 0 && !surface) return;
+          const orderedDirs = [...dirCreates].sort(
+            (a, b) => segments(a).length - segments(b).length || a.localeCompare(b),
+          );
+          for (const dir of orderedDirs) {
+            await this.persistDirectoryPath(dir, true);
+            this.ledger.heal(dir, operation.sequence, true);
+            this.ledger.healAncestors(dir, operation.sequence);
           }
+          if (surface) {
+            for (const move of fileMoves) {
+              const bytes = move.bytes ?? (await surface.readFile(move.oldPath));
+              await surface.writeFile(move.newPath, bytes);
+            }
+          }
+          // Source removed AFTER the destinations wrote durably; already gone (NotFoundError)
+          // is removed (as persistRmAsync): its durably-written destinations still heal below.
+          try {
+            if (surface) {
+              await surface.rm(srcRoot, { recursive: true });
+            } else {
+              const parent = await this.resolveParentCached(srcRoot);
+              await parent.removeEntry(basename(srcRoot), { recursive: true });
+            }
+          } catch (err) {
+            if ((err as { name?: string }).name !== 'NotFoundError') throw err;
+          }
+          // A fully-persisted move heals both ledger sides (as `persistRmAsync`): else a
+          // pre-rename write failure on a moved path would read as torn forever.
+          for (const path of operation.paths) {
+            if (path === srcRoot) continue;
+            this.ledger.heal(path, operation.sequence, dirCreates.has(path));
+            this.ledger.healAncestors(path, operation.sequence);
+          }
+          this.ledger.clearUnder(srcRoot, operation.sequence);
         } catch (err) {
-          if ((err as { name?: string }).name !== 'NotFoundError') throw err;
+          throw this.failed([operation], err);
         }
-        // A fully-persisted move heals both ledger sides (as `persistRmAsync`): else a
-        // pre-rename write failure on a moved path would read as torn forever.
-        for (const path of operation.paths) {
-          if (path === srcRoot) continue;
-          this.ledger.heal(path, operation.sequence, dirCreates.has(path));
-          this.ledger.healAncestors(path, operation.sequence);
-        }
-        this.ledger.clearUnder(srcRoot, operation.sequence);
       },
     );
   }

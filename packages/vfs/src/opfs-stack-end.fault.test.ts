@@ -581,6 +581,35 @@ it('replica: a refused rename, then a refused synced chmod of its target: the la
   expect((await mount(new Map(files))).existsSync('/g/old')).toBe(true);
 });
 
+it('replica: a refused save is a failure in the turn it is refused, not in the one its op ends: a sync fsync in between is EIO', async () => {
+  let held = false;
+  let refuse: (() => void) | undefined;
+  const fs = await mount(new Map(), async () => {
+    if (held)
+      await new Promise<void>((_, reject) => {
+        refuse = () => reject(new DOMException('full', 'QuotaExceededError'));
+      });
+  });
+  fs.writeFileSync('/x', bytes);
+  await fs.flush();
+  held = true;
+  fs.writeFileSync('/x', new Uint8Array([8]));
+  void fs.flush();
+  await vi.waitFor(() => expect(refuse).toBeDefined());
+  refuse?.();
+  let code: unknown;
+  for (let turn = 0; turn < 100 && code === undefined; turn += 1) {
+    await null;
+    try {
+      fs.syncFile('/x', true);
+    } catch (error) {
+      code = (error as { code?: unknown }).code;
+    }
+  }
+  expect(code).toBe('EIO');
+  expect(fs.hasPendingInside('/x')).toBe(true); // as on `main`: the drain has not let the op go yet
+});
+
 /** Per-file: a disk of paths (a directory's value is `dir`), and a mount over it. `landing`: what a write waits for. */
 function perFile(
   timers?: DrainTimers,

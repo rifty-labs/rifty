@@ -22,6 +22,9 @@ export class PersistLedger {
   offer: Pick<PersistOperation, 'paths' | 'op'> = { paths: [], op: 'write' };
   offerSequence = 0;
 
+  /** Ops whose failure is recorded, whole: a second report of it changes nothing. */
+  readonly #recorded = new WeakSet<PersistOperation>();
+
   constructor(private readonly drain: { sequence: number } = { sequence: 0 }) {}
 
   /** With the ops lost since the last read, carried: the next replica batch writes them from memory. */
@@ -108,23 +111,29 @@ export class PersistLedger {
    * caller that promises durability (install stamp) can see it. A mkdir names its leaf; a rename all it
    * moved: any of it can differ now, and a cross-root move must not be missed. */
   recordFailed(operations: readonly PersistOperation[], err: unknown): void {
-    for (const operation of operations)
+    for (const operation of operations) {
+      if (this.#recorded.has(operation)) continue;
       if (operation.op === 'mkdir')
         this.record(operation.paths.at(-1) ?? '/', 'mkdir', err, operation.sequence);
       else this.recordOperation(operation, err);
+      this.#recorded.add(operation);
+    }
   }
 
   /** A failed replica batch: carried if a sync request covered one of its ops or one is carried. */
   recordBatch(operations: readonly PersistOperation[], err: unknown, syncedThrough: number): void {
+    const last = operations.at(-1);
+    if (!last || this.#recorded.has(last)) return;
     let carry = operations.some(({ sequence }) => sequence <= syncedThrough);
     for (const { carried } of this.failures.values()) carry ||= carried !== undefined;
     for (const operation of operations) this.recordOperation(operation, err);
-    if (!carry) return;
-    for (const { paths, sequence } of operations)
-      for (const path of paths) {
-        const tracked = this.failures.get(path);
-        if (tracked) tracked.carried = Math.max(tracked.carried ?? 0, sequence);
-      }
+    if (carry)
+      for (const { paths, sequence } of operations)
+        for (const path of paths) {
+          const tracked = this.failures.get(path);
+          if (tracked) tracked.carried = Math.max(tracked.carried ?? 0, sequence);
+        }
+    this.#recorded.add(last);
   }
 
   record(
