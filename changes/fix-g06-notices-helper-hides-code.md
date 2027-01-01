@@ -1,1 +1,0 @@
-- Publish gate: a packed file with code and an empty input list is red when the code follows esbuild's helpers too, or is merged into their `var`; the fallback split the text only before `var`, so a function, a `const` or a call after a helper passed as part of it.
