@@ -4,11 +4,11 @@
  * findutils 4.9.0 / git 2.53.0 as recorded (`fixtures/empty-operand/linux.json`; live where the
  * row's tools are those versions, `_gnu-recorded.ts`; bash in a temp dir, `LC_ALL=C`): exit status,
  * stdout, stderr, the tree after.
- * GNU's own per-command answers stay theirs (`rm -f ""` 0, `wc` its zero-length check, `cd ""` no
- * error, `mv f ""` reading the destination as `.`). Root-operand `rm` rows pin GNU's coreutils 9.4
- * output measured inside an isolated `unshare -Urm` pure tmpfs chroot so neither host nor CI ever
- * runs recursive `rm` against `/`. Cells rifty answers otherwise are declared with rifty's row and
- * the reason: pinned both ways, a fix reds its row.
+ * GNU's own per-command answers stay theirs (`rm -f ""` 0, `wc` its zero-length check, `cd ""`
+ * `null directory`, `mv f ""` reading the destination as `.`). Root-operand `rm` rows pin GNU's
+ * coreutils 9.4 output measured inside an isolated `unshare -Urm` pure tmpfs chroot so neither host
+ * nor CI ever runs recursive `rm` against `/`. Cells rifty answers otherwise are declared with
+ * rifty's row and the reason: pinned both ways, a fix reds its row.
  *
  *   /t/d/g "g"  /t/f "f"  /t/l -> f
  */

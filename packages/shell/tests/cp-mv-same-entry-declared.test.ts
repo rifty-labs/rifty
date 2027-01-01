@@ -646,7 +646,12 @@ function dump(
 }
 
 /** GNU bash/coreutils rows, live or recorded (`_gnu-recorded.ts`). */
-const reference = gnuRecorded<Row>('cp-mv-same-entry');
+// `cp` into itself: what it copied before the error follows readdir order, another on each run.
+const reference = gnuRecorded<Row>('cp-mv-same-entry', (row) =>
+  /cannot copy a directory, .*, into itself, /u.test(row.stderr)
+    ? { exit: row.exit, stderr: row.stderr }
+    : row,
+);
 const linux = (command: string): Row => reference.row(command, () => liveLinux(command));
 
 function liveLinux(command: string): Row {
@@ -1403,7 +1408,7 @@ describe('intent-equals-mutated property: every mutated entry is covered by decl
   }
 });
 
-describe('declared gaps owned by backlog shell/cp-mv-per-operand-plan (pinned against live GNU)', () => {
+describe('declared gaps owned by backlog shell/cp-mv-per-operand-plan (pinned against GNU)', () => {
   const PLAN_GAP_SPEC: CustomTreeSpec = {
     D: ['d', 0o755],
     'D/f': ['f', 'old', 0o600],
@@ -1510,7 +1515,7 @@ describe('declared gaps owned by backlog shell/cp-mv-per-operand-plan (pinned ag
   }
 });
 
-describe('multi-operand continuation on refusal: first, middle, and last (live GNU tree + exit)', () => {
+describe('multi-operand continuation on refusal: first, middle, and last (GNU tree + exit)', () => {
   for (const command of ['cp a z e', 'mv a z e']) {
     it(`${command} does not yield between synchronous operands`, async () => {
       const fs = seedCustom({ a: ['f', 'A', 0o644], z: ['f', 'Z', 0o644], e: ['d', 0o755] });
@@ -1624,7 +1629,7 @@ describe('fault: -n re-evaluates inside apply after async mutationGuard wait', (
   }
 });
 
-describe('symlink-to-self replacement and destination directory target_dirfd pinning (live GNU)', () => {
+describe('symlink-to-self replacement and destination directory target_dirfd pinning (GNU)', () => {
   const SELF_LINK_SPEC: CustomTreeSpec = {
     D: ['d', 0o755],
     'D/f': ['f', 'Df', 0o644],
@@ -1656,7 +1661,7 @@ describe('symlink-to-self replacement and destination directory target_dirfd pin
   }
 });
 
-describe('slashed source links after expansion, against live GNU', () => {
+describe('slashed source links after expansion, against GNU', () => {
   const source: CustomTreeSpec = {
     d: ['d', 0o750],
     'd/g': ['f', 'G', 0o644],
