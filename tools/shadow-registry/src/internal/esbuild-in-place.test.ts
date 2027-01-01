@@ -32,13 +32,13 @@ const DEADLINE = 42_000;
 // This process's live children (a zombie ran its course), from `ps`: each older than `deadline`
 // named, then killed. A `ps` that fails is named too, and asked again.
 const WATCHDOG = `
-const { workerData: { deadline, port } } = require('node:worker_threads');
+const { workerData: { deadline, patience, port } } = require('node:worker_threads');
 const { spawnSync } = require('node:child_process');
 const seen = new Map();
 setInterval(() => {
   const ps = spawnSync('ps', ['-ww', '-A', '-o', 'pid=,ppid=,stat=,args='], {
     encoding: 'utf8',
-    timeout: 10_000,
+    timeout: patience,
   });
   if (ps.status !== 0) return port.postMessage('ps: ' + (ps.error ?? ps.stderr));
   for (const line of ps.stdout.split('\\n')) {
@@ -58,11 +58,11 @@ setInterval(() => {
 }, deadline / 10);
 `;
 /** Cuts at `deadline` each process this one starts, from a thread of its own: the test's may wait on one. */
-function watchdog(deadline: number): { cut(): string[]; stop(): void } {
+function watchdog(deadline: number, patience = 10_000): { cut(): string[]; stop(): void } {
   const { port1, port2 } = new MessageChannel();
   const worker = new Worker(WATCHDOG, {
     eval: true,
-    workerData: { deadline, port: port2 },
+    workerData: { deadline, patience, port: port2 },
     transferList: [port2],
   });
   worker.unref();
@@ -412,13 +412,22 @@ describe('the processes this file starts', () => {
   const ended = (pid: number, name: string) => `echo "${2 ** 22 + pid} ${process.pid} S ${name}"`;
   it.each([
     ['a child that ended before the kill', [ended(1, 'one'), ended(2, 'two')], ['one', 'two']],
+    [
+      'a `ps` that hangs, deaf to SIGTERM as the real one',
+      // Once, for 25 s: uncut, past the 20 s below.
+      [
+        'if [ ! -e "$0.hung" ]; then : > "$0.hung"; trap "" TERM; exec /bin/sleep 25; fi',
+        ended(1, 'one'),
+      ],
+      ['ps: Error: spawnSync ps ETIMEDOUT', 'one'],
+    ],
     ['a `ps` that fails', ['echo broken >&2', 'exit 3'], ['ps: broken\n', 'ps: broken\n']],
   ])('are watched on after %s', async (_name, script, names) => {
     const bin = mkdtempSync(join(tmpdir(), 'esbuild-in-place-ps-'));
     roots.push(bin);
     writeFileSync(join(bin, 'ps'), ['#!/bin/sh', ...script, ''].join('\n'), { mode: 0o755 });
     vi.stubEnv('PATH', bin);
-    const dog = watchdog(100);
+    const dog = watchdog(100, 2_000);
     const cut: string[] = [];
     try {
       await vi.waitFor(() => {
