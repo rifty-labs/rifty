@@ -127,13 +127,6 @@ export async function doConfig(
       return 1;
     }
     const found = entries.filter((entry) => matches(entry.key));
-    // Unscoped queries follow includes in Git. Never report a partial list.
-    if (
-      !local &&
-      (action !== 'get' || origin || !found.length) &&
-      entries.some(({ key }) => /^(include\.path|includeif\..*\.path)$/.test(key))
-    )
-      throw new NotImplementedError('git.config.include');
     if (action !== 'list' && !found.length) return 1;
     const separator = nul ? '\n' : action === 'list' ? '=' : ' ';
     for (const entry of action === 'get' ? found.slice(-1) : found) {

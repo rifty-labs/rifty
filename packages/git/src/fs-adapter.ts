@@ -39,6 +39,9 @@ export interface GitStat {
 /** The `fs` object isomorphic-git binds to (`.promises` API only). */
 export interface GitFs {
   readonly commandConfig?: string;
+  /** HOME and PWD of the command: `~/` and a link to the worktree in `[include]` paths. */
+  readonly home?: string;
+  readonly pwd?: string;
   /** Where `promises` shows isomorphic-git another `.git/config`: the fs with the file itself. */
   readonly unshown?: GitFs;
   promises: {
@@ -271,6 +274,7 @@ export function worktreeLinksAsLeaves(fs: GitFs, dir: string): GitFs {
       stat: (p) => inner.stat(p),
       lstat: (p) => (normalizePath(p) === root ? inner.stat(p) : inner.lstat(p)),
       readlink: (p) => inner.readlink(p),
+      realpath: inner.realpath && ((p) => inner.realpath!(p)),
       symlink: (target, p) => inner.symlink(target, p),
       chmod: (p, mode) => inner.chmod(p, mode),
       rename: (from, to) => inner.rename(from, to),

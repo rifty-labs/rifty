@@ -130,8 +130,15 @@ function makeShellGit(
   fs = gitFs(ctx),
 ): ShellGit {
   const hostAssertion = ctx.assertPortablePaths;
-  const { commandConfig } = ctx;
-  const options = { fs, dir, commandConfig, corsProxy: ctx.env.RIFTY_GIT_CORS_PROXY };
+  const { commandConfig, env } = ctx;
+  const options = {
+    fs,
+    dir,
+    commandConfig,
+    home: env.HOME,
+    pwd: env.PWD,
+    corsProxy: env.RIFTY_GIT_CORS_PROXY,
+  };
   if (hostAssertion === undefined) return { client: makeGit(options) };
 
   let accepted: Set<string> | undefined;
