@@ -1,0 +1,4 @@
+### Fixed
+
+- Ctrl-C in the terminal ends `git commit` and `git push` as it ends live Git: a bash hook that `exec`s a program which catches the key and exits 0 no longer lets the commit or push through, and one that exits 130 ends the line with 130 instead of a hook failure. The same under a `sh -c` with `trap … INT`, under `env` and in a pipeline stage. Every command of the shell that is a program elsewhere (`git`, `ls`, `sleep`, …) now dies of its line's foreground signal, and writes nothing more, to its output or its files.
+- Not fixed yet: a `sh -c` a program starts through `child_process` (isolate-host, a hook under a guest's Git) keeps a trapped line's command alive after Ctrl-C — `kill -INT` to the sh's pid reaching a git hook's program, a sh killed by pid ending its command at once, `timeout` without `--foreground` passing the key on, `sh -c 'exec …'` under `env` dying of it.

@@ -119,6 +119,9 @@ export const DASH_SH_BUILTINS: ReadonlySet<string> = new Set(
   ),
 );
 
+/** Builtins that are programs too: `exec` runs the builtin. */
+export const TEST: ReadonlySet<string> = new Set(['test', '[']);
+
 /** dash's special builtins (a line's): their assignments stay, a failed redirect ends the shell. */
 export const SPECIAL = new Set(
   '. : break continue eval exec exit export local return set shift trap unset'.split(' '),

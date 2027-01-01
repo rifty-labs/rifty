@@ -18,9 +18,11 @@ import {
   DASH_SH_BUILTINS,
   JOB_COMMAND_NAMES,
   SPECIAL,
+  TEST,
   isLineBuiltin,
   isMissingBuiltin,
 } from './command-names.ts';
+import { asProcesses } from './command-process.ts';
 import { type CommandResolution, CommandResolver } from './command-resolver.ts';
 import { syncVfs } from './commands/_sync-vfs.ts';
 import { envCmd } from './commands/env.ts';
@@ -236,6 +238,7 @@ export class Shell {
         'sh',
         shCmd(this.execSh, () => this.activeFileSystem(), runLine),
       );
+    asProcesses(this.commands, (ctx) => this.states.get(ctx)?.ignoresInt === true);
     if (!options.externalNpx)
       this.commands.set('npx', async (args, ctx) => {
         const { npx } = await import('./commands/npx.ts');
@@ -791,9 +794,6 @@ export class Shell {
     return runFile(fs, this.execBin, this.execSh, own, cmd, file, args, ctx, npx, diagnostic);
   }
 }
-
-/** Builtins that are programs too: `exec` runs the builtin. */
-const TEST = new Set(['test', '[']);
 
 const searchOn = (path: string | undefined): Record<string, string> =>
   path === undefined ? {} : { PATH: path };
