@@ -39,7 +39,7 @@ An ordinary request on a connected socket, `tick` and `job` the program's own, q
 Telling `end()` by a tick brings all 360 rows to Node. Tried three times in PR #2257, each under a narrower condition, not merged:
 each broke a program that is as Node now. Node's own condition is that its socket took every byte at once, and rifty has no such
 state. What a change must keep (the late write here is `write('z')` from a tick; `end('z')` from a promise job is silent on rifty in
-most rows of 5 MB, where Node gives the error):
+7 of the 12 rows of 5 MB where Node gives the error, 8 MB the same):
 
 | program | Node, rifty now | `end()` told by a tick |
 |---|---|---|
