@@ -3,6 +3,7 @@
  * (`fixtures/xargs/linux.json`, `capture.mjs`), and what a recording cannot hold.
  */
 import { readFileSync } from 'node:fs';
+import { keepTimers } from '@riftydev/io/internal';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
 import { Shell, type ShellOptions } from '../src/index.ts';
@@ -118,6 +119,54 @@ it('255 starts nothing more and waits for what runs', async () => {
     stderr: 'xargs: slow: exited with status 255; aborting\n',
   });
   expect(log.join(' ')).toBe('+a +b -b -a');
+});
+
+// Live: `{ echo a; sleep .3; echo b; echo c; } | xargs -P N -n1 sh -c …`, `a` exiting 255 at once: only
+// `a` starts, for -P 1, 2 and 0 — what ended it reaps right before it starts the next. Here `a` ends
+// while xargs yields to the event loop before `b`.
+it('255 that ended before the next starts stops it, in the yield too', async () => {
+  for (const procs of [1, 2, 0]) {
+    const sh = shell();
+    const log: string[] = [];
+    let endA = (): void => {};
+    sh.registerCommand('job', ([name]) => {
+      log.push(`+${name}`);
+      if (name !== 'a') return Promise.resolve(0);
+      return new Promise((resolve) => {
+        endA = () => {
+          log.push('-a');
+          resolve(255);
+        };
+      });
+    });
+    // The input is slow: longer than xargs holds the event loop (50 ms).
+    let clock = 0;
+    const chunks = ['a ', 'b c'];
+    const read = async () => {
+      if (chunks.length === 1) {
+        clock += 100;
+        setTimeout(endA);
+      }
+      return chunks.length > 0 ? enc.encode(chunks.shift()!) : null;
+    };
+    const { setTimeout: later, clearTimeout, setInterval, clearInterval } = globalThis;
+    keepTimers({
+      setTimeout: later,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      dateNow: () => clock,
+    });
+    const run = await sh
+      .run(`xargs -n1 -P ${procs} job`, { stdin: { read } })
+      .finally(() => keepTimers(undefined));
+    expect([procs, run.exitCode, run.stderr, log.join(' ')]).toEqual([
+      procs,
+      124,
+      'xargs: job: exited with status 255; aborting\n',
+      '+a -a',
+    ]);
+  }
 });
 
 // Live: `printf "1 bad'x" | xargs -n1 false`; `… 'exit 255' 'sleep 1; exit 3' | xargs -P2 -d '\\n' -n1 sh -c`,
