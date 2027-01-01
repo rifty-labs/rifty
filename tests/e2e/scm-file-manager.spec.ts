@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { type Page, expect, test } from '@playwright/test';
 import {
   type TerminalSessionTarget,
+  commandOutputAfterEcho,
   expectViteDevServerReady,
   insertTerminalLineSettled,
   openLauncher,
@@ -437,6 +438,61 @@ test.describe('GIT file manager', () => {
       `test -f src/${file} && test -d src/${dir} && echo context-crud-ok-${seq}`,
     );
     await expectShellContains(page, shell, `context-crud-ok-${seq}`);
+  });
+
+  test('New File and rename onto an occupied name refuse and keep the existing file (H01)', async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated - chromium only');
+    test.setTimeout(180_000);
+
+    await bootScmFileManager(page);
+    await openSrcFolder(page, OWNER_DURABLE_TIMEOUT);
+
+    const seq = Date.now().toString(36);
+    const keep = `keep-${seq}.txt`;
+    const move = `move-${seq}.txt`;
+    const shell = await openShellTerminal(page);
+    await runShellLine(
+      page,
+      shell,
+      `echo keep-${seq} > src/${keep} && echo move-${seq} > src/${move}`,
+    );
+    await expect(explorerRow(page, keep, 'file')).toBeVisible({ timeout: 30_000 });
+    await expect(explorerRow(page, move, 'file')).toBeVisible({ timeout: 30_000 });
+    const refused = page.locator('.rf-toast[data-tone="error"]', {
+      hasText: `Project path already exists: /src/${keep}`,
+    });
+
+    await openExplorerContextMenu(page, 'src', 'dir');
+    await page.getByRole('menuitem', { name: 'New File' }).click();
+    await page.locator('.rf-row__input').fill(keep);
+    await page.locator('.rf-row__input').press('Enter');
+    await expect(refused).toBeVisible({ timeout: 30_000 });
+    // The typed name stays editable: the user picks another name or cancels.
+    await expect(page.locator('.rf-row__input')).toHaveValue(keep);
+    await page.locator('.rf-row__input').press('Escape');
+    await expect(page.locator('.rf-row__input')).toHaveCount(0);
+    await expect(refused).toHaveCount(0, { timeout: 15_000 });
+
+    await explorerRow(page, move, 'file').focus();
+    await page.keyboard.press('F2');
+    await page.locator('.rf-row__input').fill(keep);
+    await page.locator('.rf-row__input').press('Enter');
+    await expect(refused).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.rf-row__input')).toHaveValue(keep);
+    await page.locator('.rf-row__input').press('Escape');
+    await expect(explorerRow(page, move, 'file')).toBeVisible();
+
+    // Only the output counts: the echoed command line names both files.
+    const readBoth = `cat src/${keep} src/${move}`;
+    await runShellLine(page, shell, readBoth);
+    await expect
+      .poll(async () => commandOutputAfterEcho(await terminalBuffer(page, shell), readBoth), {
+        timeout: 15_000,
+      })
+      .toMatch(new RegExp(`^keep-${seq}\\nmove-${seq}\\n`, 'u'));
   });
 
   test('GIT stage uses the latest pending editor bytes', async ({ page, browserName }) => {

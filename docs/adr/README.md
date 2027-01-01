@@ -633,6 +633,7 @@ superseded.
 | 0576 note 2026-12-09 «`OpfsFsSync`: the drain of every op before the call», the owner realm's `fsyncSync` refusal | 0682 / note 2026-12-26 (§Corrections) | replica with nothing unsaved: `undefined`; after a failed save the async forms wait, `fsyncSync` answers in the call (`EIO` for that file); `files` layout unchanged |
 | 0309 note 2026-12-24 «without `fsync` a tab closed before the scripts loses it» | 0682 / note 2026-12-26 (§Corrections) | a program's fsync lifts the hold for the ops before it: the next spaced batch, partial tree with it |
 | 0399 §3 «Ordinary transitive children receive no addition exemption» | note 2026-12-26 (§Corrections) | a lock entry not on disk that only rifty's twins and picks ask for is admitted; on disk, still refused |
+| 0425 §6 «Failed append/compaction retains the prior HEAD» | note 2026-12-31 (§Correction) | not when a read finds a listed segment damaged or unreadable during an append: HEAD may be replaced all the same, the batch is reported unsaved |
 | 0387 «New paths are permitted only for …» | 0399 / note 2026-12-26 (§Corrections) | plus that entry; caller pins stay exact |
 | 0294 «Relative resolution and source identity use `filename`» | 0708 / note 2026-12-27 (§Corrections) | the source's name is `filename`; a relative request resolves beside the module |
 | 0387 (unwritten: install scripts) | note 2026-12-28 (§Corrections) | they do not run and refuse nothing, as `npm ci --ignore-scripts` (ADR-0649 has no script host there) |

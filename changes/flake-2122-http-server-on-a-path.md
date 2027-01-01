@@ -1,0 +1,1 @@
+- Parity: `http/server-on-a-path` waits for the answers, throws and closes it prints, not for deadlines; `held back` now always follows `all went`; an event that never comes prints `hung` and exits, so its row is red by name (#2122).

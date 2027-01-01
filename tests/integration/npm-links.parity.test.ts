@@ -750,6 +750,51 @@ describe('the npm command', () => {
       ['npm install'],
     ],
     [
+      'a command whose file is not there, over a file of the user, and a script ran',
+      {
+        ...files(linked, { bin: { a: 'none.js' }, scripts: { prepare: step('prepare') } }),
+        'node_modules/.bin/a': 'mine',
+      },
+      ['npm install', 'npm install', 'cat node_modules/.bin/a > seen'],
+    ],
+    [
+      'a command over a file of the user, and a script ran',
+      {
+        ...files(linked, { scripts: { prepare: step('prepare') } }),
+        'node_modules/.bin/a': 'mine',
+      },
+      ['npm install', 'npm install', 'cat node_modules/.bin/a > seen'],
+    ],
+    [
+      'a command over a file of the user',
+      { ...files(linked), 'node_modules/.bin/a': 'mine' },
+      ['npm install', 'npm install', 'cat node_modules/.bin/a > seen'],
+    ],
+    [
+      'a command its `prepare` makes, over a file of the user',
+      {
+        ...files(linked, { bin: { a: 'built.js' }, scripts: { prepare: 'cp cli.js built.js' } }),
+        'node_modules/.bin/a': 'mine',
+      },
+      ['npm install', 'npm install', 'cat node_modules/.bin/a > seen'],
+    ],
+    ...['', ', and a script ran'].flatMap((ran): [string, Record<string, string>, string[]][] => {
+      const a = ran ? { scripts: { prepare: step('prepare') } } : {};
+      const seen = 'cat node_modules/.bin/a > seen';
+      return [
+        [
+          `a command over a directory of the user${ran}`,
+          { ...files(linked, a), 'node_modules/.bin/a/x': 'mine' },
+          ['npm install', 'npm install', seen],
+        ],
+        [
+          `a command whose file has gone since${ran}`,
+          files(linked, a),
+          ['npm install', 'rm libs/a/cli.js && npm install', 'ls node_modules/.bin > seen'],
+        ],
+      ];
+    }),
+    [
       'the command of a package below it, gone with it',
       files(
         { dependencies: { a: 'file:libs/a', leaf: '1.0.0' } },

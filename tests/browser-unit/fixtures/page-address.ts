@@ -1220,6 +1220,98 @@ export async function proveLocalhostAddresses(page: Page, url: string): Promise<
   }
 }
 
+/** `[name, how]`: `form` is in the page, `how` sends it. Its `formdata` listeners add, count, clear. */
+export const FORM_LISTENERS: [string, string][] = [
+  [
+    'once',
+    "form.addEventListener('formdata', (e) => e.formData.append('csrf', 'token'), { once: true }); form.requestSubmit()",
+  ],
+  [
+    'counter',
+    "let n = 0; form.addEventListener('formdata', (e) => e.formData.append('n', ++n)); form.requestSubmit()",
+  ],
+  [
+    'clear',
+    "form.addEventListener('formdata', () => { form.word.value = ''; }); form.requestSubmit()",
+  ],
+];
+
+/** The form changes once the browser took its data, before the navigation: no `formdata` listener. */
+export const FORM_CHANGES_AFTER_SUBMIT: [string, string][] = [
+  [
+    'timer',
+    "form.addEventListener('submit', () => setTimeout(() => { form.word.disabled = true; })); form.requestSubmit()",
+  ],
+  ['after submit()', "form.submit(); form.word.value = ''"],
+  [
+    'after a click',
+    "form.addEventListener('click', () => setTimeout(() => { form.word.value = ''; })); form.lastChild.click()",
+  ],
+];
+
+/** Several submits of a form before the navigation: the browser sends the last one no handler cancelled. */
+export const FORM_SUBMITS_AT_ONCE: [string, string][] = [
+  [
+    'the second cancelled',
+    "let n = 0; form.addEventListener('submit', (e) => { if (n++) e.preventDefault(); }); form.requestSubmit(); form.word.value = 'late'; form.requestSubmit(); new FormData(form)",
+  ],
+  [
+    'submit() in a handler of submit',
+    "form.addEventListener('submit', () => { form.submit(); form.word.value = 'changed'; }); form.requestSubmit()",
+  ],
+  [
+    'cancelled once sent, then a cancelled one',
+    "let n = 0; form.addEventListener('submit', async (e) => { if (n++) return e.preventDefault(); await 0; e.preventDefault(); form.word.value = 'late'; form.requestSubmit(); }); form.requestSubmit()",
+  ],
+  [
+    'the first of a form out of the page',
+    "form.addEventListener('submit', () => form.remove(), { once: true }); form.requestSubmit(); document.body.append(form); form.requestSubmit(); form.word.value = 'late'; new FormData(form)",
+  ],
+  [
+    'a dialog closed, then a cancelled one',
+    "form.submit(); form.method = 'dialog'; form.submit(); form.method = 'post'; form.addEventListener('submit', (e) => e.preventDefault()); form.requestSubmit()",
+  ],
+  [
+    'one out of the page, then a cancelled one',
+    "form.submit(); form.remove(); form.submit(); document.body.append(form); form.addEventListener('submit', (e) => e.preventDefault()); form.requestSubmit()",
+  ],
+  [
+    'an event of the program next',
+    "form.submit(); form.word.value = 'late'; form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))",
+  ],
+];
+
+/**
+ * A form sent to `http://localhost:<port>` carries the data the browser took as it was submitted, as
+ * the same form to its own path does: that one the browser sends to the Service Worker itself.
+ */
+export async function proveFormsAsCollected(
+  page: Page,
+  url: string,
+  cases: [string, string][],
+): Promise<void> {
+  const sent = async (to: string, how: string) => {
+    await openFrame(page, `${url}a?q=1`, 'program');
+    await act(
+      frameOf(page, 'program'),
+      `const form = document.createElement('form'); form.method = 'post'; form.action = '${to}';
+       form.innerHTML = '<input name="word" value="good"><button>s</button>'; document.body.append(form); ${how}`,
+    );
+    const message = `${to}: ${how}`;
+    await expect
+      .poll(async () => (await shown(page, 'program'))?.seen ?? '', { message, timeout: 15_000 })
+      .toMatch(/^\d+ POST \/x/);
+    return (await seen(frameOf(page, 'program'))).seen;
+  };
+  for (const [name, how] of cases) {
+    const native = await sent('/x', how);
+    for (const port of [5173, 3000])
+      expect(await sent(`http://localhost:${port}/x`, how), name).toBe(
+        native?.replace(/^5173/, String(port)),
+      );
+  }
+}
+
 /** A page that sends no referrer keeps its frames and windows. */
 export async function proveNoReferrer(page: Page, url: string): Promise<void> {
   const frame = await openFrame(page, `${url}unsaid`, 'program');
