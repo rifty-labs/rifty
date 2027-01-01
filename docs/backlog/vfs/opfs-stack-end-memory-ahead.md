@@ -30,7 +30,10 @@ end of the stack, a fresh mount each; `main` → with the accounting. Over 32 ca
    declared by `opfs-stack-end-before-offer-declared.test.ts`, red once it is gone. Where: the table below.
 2. **The drain stops, `flush()` never settles.** Per-file, `enqueue` and `activate` store, then call what may throw: most often
    the watchdog's `setTimeout`. Per call: 39–78 → 9–14 trials; in a Chromium Worker on native OPFS 62 → 0
-   of some 700 writes that threw. A replica barrier called there, `flush()` or `fence()`, stops it at 0–2 of 1 173 on both.
+   of some 700 writes that threw. A replica barrier called there, `flush()` or `fence()`, stops it at 0–2 of 1 173 on both; so
+   does the end of a `hold()` (1 of 2 346 on both). `armGather` clears the armed timer before it arms another: if `setTimeout` does
+   not fit, `gatherTimer` keeps the dead one, and the changes before its time wait for a barrier (both; seen with `/a` written, then
+   `/b` at the end of the stack).
 3. **A rejection nobody handles**, when the executor of a promise the drain makes did not fit: the op is not stored, its
    loss is reported, and the promise gets a handler where it was made. In Chromium, per-file, none is left (`main` 3–4
    per sweep, without that handler 8–11); they go to the host page's console, a program in a plain sandbox does not
@@ -41,6 +44,8 @@ end of the stack, a fresh mount each; `main` → with the accounting. Over 32 ca
 5. **The first read of a loss, near the end of the stack**: `isPersistenceClean`, or `syncFile` of a store with a loss,
    throws `RangeError` if `#settleLost` never ran before (it compiles there, some 40 KB). Loud, and the loss is kept for
    the next read.
+6. **A barrier at the end of the stack that arms anew the reporting promise** of an op a timeout had released (read, not seen; both): if
+   its executor does not fit, `flush()` answers before the disk does, with the timeout's failure in its report.
 
 Any line of `enqueue` may be the one that does not fit; positions of 2 too rare to judge, and the one where `flush()` answers
 before the disk does, are counted in `packages/vfs/src/opfs-stack-end-barrier.fault.test.ts` (0 seen).
