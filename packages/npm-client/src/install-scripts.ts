@@ -7,8 +7,9 @@ import type { Vfs } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs/internal';
 import { type PlacedLink, optionalAskers } from './install-packages.ts';
 import { placedPackages } from './install-tree.ts';
-import { BUNDLED_MANIFEST, isLinkedTo } from './installed-tree-cleanup.ts';
+import { BUNDLED_MANIFEST } from './installed-tree-cleanup.ts';
 import { installScriptRefusal, leftOutForScript } from './installer-request.ts';
+import type { InstallOptions } from './installer.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import type { Lockfile, LockfileEntry, PreparedInstallPackage, ResolvedPackage } from './linker.ts';
 import { isOwnPlace } from './lockfile-lookup.ts';
@@ -239,29 +240,43 @@ export async function runInstallScripts(
 const kindsOf = (marks: LockfileEntry) =>
   marks.extraneous ? { optional: true, dev: true, peer: true } : marks;
 
-/** Where nobody runs scripts: a required directory with one is refused, and one that is there, whose
- * script npm runs again; another optional one goes, as one whose script failed. What goes. */
+/** Where nobody runs scripts: a required directory with one is refused; an optional one goes, as one
+ * whose script failed, but takes nothing away: with something in its place, or in that of what goes
+ * with it, it is refused too. What goes. */
 export async function leaveUnrun(
-  vfs: Vfs,
-  cwd: string,
   linked: readonly ScriptedPackage[],
   project: ResolvedProject,
-  onWarning: (line: string) => void = (line) => console.warn(line),
+  { vfs, cwd, foreignTree, onWarning = (line) => console.warn(line) }: InstallOptions,
 ): Promise<ReadonlySet<string>> {
   const { root, lockfile } = project.tree;
-  const lines = new Set<string>();
-  for (const { name, owner, installPath, scripts } of linked) {
+  const own = new Set(linked.map(({ owner }) => owner));
+  const refused = linked.map(({ name, owner, installPath, scripts }) => {
     const error = installScriptRefusal(name, Object.keys(scripts)[0]);
-    const { optional } = kindsOf(lockfile.packages[installPath]!);
-    if (!optional || (await isLinkedTo(vfs, cwd, owner, installPath))) throw error;
-    const asked = optionalAskers(root.inventory.get(owner));
-    for (const subject of asked.size > 0 ? asked : [`optional ${name}`])
-      lines.add(leftOutForScript(subject, error));
+    if (!kindsOf(lockfile.packages[installPath]!).optional) throw error;
+    const asked = optionalAskers(root.inventory.get(owner), ({ location }) => !own.has(location));
+    return { owner, error, subjects: asked.size > 0 ? asked : [`optional ${name}`] };
+  });
+  const gone = new Set<string>();
+  const lines = new Set<string>();
+  for (const { owner, error, subjects } of refused) {
+    for (const path of optionalPaths(project, owner)) {
+      gone.add(path);
+      // Of another project's tree nothing stays.
+      if (!foreignTree && (await isTaken(vfs, joinPath(cwd, path)))) throw error;
+    }
+    for (const subject of subjects) lines.add(leftOutForScript(subject, error));
   }
-  const gone = new Set(linked.flatMap(({ owner }) => optionalPaths(project, owner)));
   for (const line of lines) onWarning(line);
   return gone;
 }
+
+/** By anything, a link to nothing too. */
+const isTaken = async (vfs: Vfs, path: string): Promise<boolean> =>
+  (await vfs.exists(path)) ||
+  (await vfs.readlink(path).then(
+    () => true,
+    () => false,
+  ));
 
 /** What goes with an optional package whose script failed. */
 export function optionalPaths({ tree, npm }: ResolvedProject, path: string): readonly string[] {

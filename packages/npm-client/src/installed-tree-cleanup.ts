@@ -118,7 +118,10 @@ export async function withoutUnlinked(
   if (!lock?.packages) return lock;
   const linked: string[] = [];
   for (const [path, { link, resolved }] of Object.entries(lock.packages)) {
-    if (!link || !resolved || !(await isLinkedTo(vfs, cwd, path, resolved))) continue;
+    if (!link || !resolved) continue;
+    const at = joinPath(cwd, path);
+    const text = await vfs.readlink(at).catch(() => null);
+    if (text === null || joinPath(at, '..', text) !== joinPath(cwd, resolved)) continue;
     const parts = resolved.split('/');
     const above = parts.map((_, index) => joinPath(cwd, ...parts.slice(0, index + 1)));
     const links = await Promise.all(above.map((dir) => vfs.readlink(dir).catch(() => null)));
@@ -133,18 +136,6 @@ export async function withoutUnlinked(
     ),
   );
   return { ...lock, packages };
-}
-
-/** Whether a link to `target` is at `path`, both from `cwd`. */
-export async function isLinkedTo(
-  vfs: Vfs,
-  cwd: string,
-  path: string,
-  target: string,
-): Promise<boolean> {
-  const at = joinPath(cwd, path);
-  const text = await vfs.readlink(at).catch(() => null);
-  return text !== null && joinPath(at, '..', text) === joinPath(cwd, target);
 }
 
 /** What is on disk below `cwd`, each directory read once. */

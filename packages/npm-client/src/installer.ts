@@ -111,7 +111,8 @@ export interface InstallOptions {
   /** npm `--legacy-peer-deps`, `--strict-peer-deps`, `--force`. No resolver is asked: it knows none. */
   npmOptions?: NpmTreeOptions;
   /** Runs the packages' install scripts; the caller runs the project's own. Absent: a required package
-   * or a project with some is refused by name, an optional one left out (`onWarning`). */
+   * or a project with some is refused by name, an optional one left out (`onWarning`); an optional
+   * directory, where something stands in its place, refused too. */
   scripts?: InstallScriptHost;
   /**
    * `npm uninstall`: the names that left package.json, and `node_modules` with it unless another
@@ -458,9 +459,7 @@ export async function install(
           (pkg) => !scripts?.denies?.(pkg),
         );
   const linkedToRun = scripts ? linkedScripted : [];
-  const unrun = scripts
-    ? new Set<string>()
-    : await leaveUnrun(opts.vfs, opts.cwd, linkedScripted, resolved, opts.onWarning);
+  const unrun = scripts ? new Set<string>() : await leaveUnrun(linkedScripted, resolved, opts);
   const packages = resolved.packages.filter(({ installPath }) => !unrun.has(installPath));
   const links = resolved.links.filter(({ relativePath }) => !unrun.has(relativePath));
   const linked = resolved.links.map(({ target }) => target);
