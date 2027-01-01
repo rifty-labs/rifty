@@ -63,7 +63,9 @@ const c: ParityCase = {
     const runs = [];
     for (const name of names)
       runs.push(['execFile node ' + name, (done) => cp.execFile('node', [name, 'a'], callback(done))]);
-    for (const file of ['sb-noext', 'sb.js', 'sb-direct.js'])
+    // An interpreter by its absolute path: where this machine has it (execPath, not a fixed /usr/bin/node).
+    fs.writeFileSync('sb-exec-path', '#!' + process.execPath + '\\n' + ${JSON.stringify(BODY)}, { mode: 0o755 });
+    for (const file of ['sb-noext', 'sb.js', 'sb-exec-path'])
       runs.push(['execFile ./' + file, (done) => cp.execFile('./' + file, ['a'], callback(done))]);
     runs.push(
       ['spawn node sb.cjs', (done) => streamed(cp.spawn('node', ['sb.cjs', 'a']), done)],
