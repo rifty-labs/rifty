@@ -6,9 +6,9 @@ import { Buffer, NotImplementedError, loadBuiltin } from '@riftydev/io';
 import { connectedRegistry } from '@riftydev/net';
 import { NODE_PROCESS_IDENTITY, RIFTY_ACCOUNT } from '@riftydev/runtime-js/internal';
 import type { Vfs } from '@riftydev/vfs';
-import type { NpmConfigSource, NpmOmitted, NpmSettings } from '../npm-config.ts';
+import type { NpmConfigSource, NpmSettings } from '../npm-config.ts';
 import { NPM_ROOT, NPM_VERSION } from '../npm-entry.ts';
-import createNpmConfig, { type NpmConfig } from './generated/npm-config.js';
+import createNpmConfig from './generated/npm-config.js';
 
 const NODE_GYP = `${NPM_ROOT}/node_modules/node-gyp/bin/node-gyp.js`;
 
@@ -28,42 +28,10 @@ function parseUrl(text: string): object {
   }
 }
 
-const OMIT_SETTINGS = ['omit', 'include', 'only', 'production', 'also', 'dev', 'optional'];
-/** An install of npm's looks for no other in `omit`. */
-const OMITTED_TYPES = ['dev', 'optional', 'peer'];
-
-/**
- * `buildOmitList` of npm's `definitions.js`, which the bundle has not. npm works it out at each source
- * that has one of these, from the weakest up, and the next inherits the result: `include` below a
- * `production` above still puts back, and `NODE_ENV` stays set.
- */
-function omitted(config: NpmConfig): NpmOmitted {
-  let keys = new Map<string, string>();
-  let include: string[] = [];
-  let production = false;
-  for (const { data } of config.data.values()) {
-    if (!OMIT_SETTINGS.some((key) => Object.hasOwn(data, key))) continue;
-    // `null` and `false` are no list, and no error to npm.
-    if (Object.hasOwn(data, 'omit')) {
-      const own = (data.omit || []) as string[];
-      keys = new Map(
-        OMITTED_TYPES.filter((type) => own.includes(type)).map((type) => [type, 'omit']),
-      );
-    }
-    if (Object.hasOwn(data, 'include')) include = [...((data.include || []) as string[])];
-    const isOnly = /^prod(uction)?$/.test(String(data.only));
-    if (isOnly || data.production) keys.set('dev', isOnly ? 'only' : 'production');
-    else if (data.production === false) include.push('dev');
-    if (/^dev/.test(String(data.also)) || data.dev) include.push('dev');
-    if (data.optional === false) keys.set('optional', 'optional');
-    else if (data.optional === true) include.push('optional');
-    for (const type of include) keys.delete(type);
-    production ||= keys.has('dev');
-  }
-  return { keys, production };
-}
-
-export async function loadNpmConfig(vfs: Vfs, source: NpmConfigSource): Promise<NpmSettings> {
+export async function loadNpmConfig(
+  vfs: Vfs,
+  source: NpmConfigSource,
+): Promise<Omit<NpmSettings, 'production'>> {
   const {
     cwd,
     env = {},
@@ -138,7 +106,6 @@ export async function loadNpmConfig(vfs: Vfs, source: NpmConfigSource): Promise<
   await config.load();
   // npm's display asks for them here, so a value `validate` drops still counts, bar the next line.
   void config.flat;
-  const leftOut = omitted(config);
   const scope = config.get('scope') as string | undefined;
   if (scope && !scope.startsWith('@')) config.set('scope', `@${scope}`, config.find('scope')!);
   if (config.get('force'))
@@ -146,5 +113,5 @@ export async function loadNpmConfig(vfs: Vfs, source: NpmConfigSource): Promise<
       level: 'warn',
       text: 'npm warn using --force Recommended protections disabled.\n',
     });
-  return Object.assign(config, { npm, said, omitted: leftOut });
+  return Object.assign(config, { npm, said });
 }

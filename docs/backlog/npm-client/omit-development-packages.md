@@ -21,6 +21,21 @@ rifty: `npm install`, `npm ci` and `npm uninstall` refuse `omit` (and `productio
 whose `omit` default the bundled npm config does not take, and the install of an opened project, which
 refuses nothing.
 
+npm works `omit` out before it checks the values, rifty after. `npm install` of `plain`, a development
+`dev` and an optional `opt`, both modes; the settings are lines of one `.npmrc`, `npm_config_audit` unset:
+
+| Settings | npm | rifty |
+|---|---|---|
+| `production=0` | `plain`, `opt` | all |
+| `omit=dev`, `production=0` or `=undefined` | `plain`, `opt` | all |
+| `omit=optional`, `optional=1` or `=foo` | `plain`, `dev` | all |
+| `optional=0` or `=undefined` | all | refuses `optional` |
+| `omit=dev`, `dev=0` or `also=devx` | all | refuses `omit` |
+| `omit=true`, `omit`, `include=true`, `[omit]`, `[only]` | exit 1 | all |
+
+npm works it out again after the check where it sets a setting itself: a `scope` without its `@`,
+`location=user`, no `package.json`. There `production=0` is all to npm too, and `optional=0` leaves `opt` out.
+
 ## Next
 
 One setting, `omit`, in npm's precedence (flag, environment, `.npmrc`, `NODE_ENV`), applied where

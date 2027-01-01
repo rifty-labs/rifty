@@ -21,7 +21,7 @@ export function npmCommandEnv(
   const { version, platform, arch } = NODE_PROCESS_IDENTITY;
   return {
     ...config.env,
-    ...(config.omitted.production && { NODE_ENV: 'production' }),
+    ...(config.production && { NODE_ENV: 'production' }),
     COLOR: '0',
     npm_command: command,
     npm_config_user_agent: `npm/${NPM_VERSION} node/${version} ${platform} ${arch} workspaces/${workspace}`,

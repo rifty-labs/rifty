@@ -24,13 +24,7 @@ export interface NpmSettings extends NpmConfig {
   /** What npm said while it read them. */
   readonly said: readonly { readonly level: 'warn' | 'error'; readonly text: string }[];
   readonly npm: Pick<NpmConfigModules, 'getAuth' | 'redact' | 'redactLog'>;
-  readonly omitted: NpmOmitted;
-}
-/** What npm leaves out of an install. */
-export interface NpmOmitted {
-  /** Each type, and the setting that says so. */
-  readonly keys: ReadonlyMap<string, string>;
-  /** A source left `dev` out: npm gives what it starts `NODE_ENV=production`, over the caller's. */
+  /** npm gives what it starts `NODE_ENV=production`, over the caller's. */
   readonly production: boolean;
 }
 export type NpmContext = CommandContext & {
@@ -44,7 +38,9 @@ export type NpmContext = CommandContext & {
 /** On demand: only a command that is npm reads them. */
 export async function npmSettings(vfs: Vfs, source: NpmConfigSource): Promise<NpmSettings> {
   const { loadNpmConfig } = await import('./npm-config/npm-config-loader.ts');
-  return await loadNpmConfig(vfs, source);
+  const config = await loadNpmConfig(vfs, source);
+  // Before `validate`, as npm: what it drops or makes false still counts.
+  return Object.assign(config, { production: omitted(config).production });
 }
 
 const READ = new Set([
@@ -94,12 +90,46 @@ export function savesExact(config: NpmSettings): boolean {
   return prefix === '';
 }
 
+const OMIT_SETTINGS = ['omit', 'include', 'only', 'production', 'also', 'dev', 'optional'];
+
+/**
+ * What npm leaves out, and the setting that says so: `buildOmitList` of its `definitions.js`, which the
+ * bundle has not. npm works it out at each source that has one of these, from the weakest up, and the
+ * next inherits the result: `include` below a `production` above still puts back. `production`: a
+ * source left `dev` out, where npm set its `NODE_ENV` for good.
+ */
+function omitted(config: NpmConfig): {
+  readonly omit: ReadonlyMap<string, string>;
+  readonly production: boolean;
+} {
+  let omit = new Map<string, string>();
+  let include: string[] = [];
+  let production = false;
+  // Not checked yet: `omit=null` is no list, a section `[only]` no word.
+  const list = (value: unknown): string[] => (Array.isArray(value) ? value : []);
+  const word = (value: unknown) => (typeof value === 'string' ? value : list(value).join());
+  for (const { data } of config.data.values()) {
+    if (!OMIT_SETTINGS.some((key) => Object.hasOwn(data, key))) continue;
+    if (Object.hasOwn(data, 'omit')) omit = new Map(list(data.omit).map((type) => [type, 'omit']));
+    if (Object.hasOwn(data, 'include')) include = [...list(data.include)];
+    const isOnly = /^prod(uction)?$/.test(word(data.only));
+    if (isOnly || data.production) omit.set('dev', isOnly ? 'only' : 'production');
+    else if (data.production === false) include.push('dev');
+    if (/^dev/.test(word(data.also)) || data.dev) include.push('dev');
+    if (data.optional === false) omit.set('optional', 'optional');
+    else if (data.optional === true) include.push('optional');
+    for (const type of include) omit.delete(type);
+    production ||= omit.has('dev');
+  }
+  return { omit, production };
+}
+
 /**
  * Of an install: a setting from a file or the environment that npm would act on and rifty's npm does
  * not, refused by name; one from a flag is refused with the other flags. Undefined: none.
  */
 export function refusedInstallSetting(config: NpmSettings): string | undefined {
-  for (const key of config.omitted.keys.values()) {
+  for (const key of omitted(config).omit.values()) {
     const from = config.find(key);
     if (from === null || from === 'cli') continue;
     const { source } = config.data.get(from)!;
