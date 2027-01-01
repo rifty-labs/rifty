@@ -111,6 +111,31 @@ listener (a `MessagePort`'s too) Node runs the tick before `'exit'`, the job nev
 2026-12-27 (ADR-0691 review): a no-COI `startBin` server. After `process.exit()` in a request a `finally` and a promise job
 of an `'exit'` listener still write files, which are saved; their output is dropped. Node 24.16.0 writes neither.
 
+2027-01-01, no-COI project command, Chromium: **project files overwritten in silence**. Before each, `data.json` is `original`;
+`W` = `require('node:fs').writeFileSync('data.json', 'changed')`. Node v24.16.0 leaves `original` in all four, the status is
+the same (`tests/no-coi/no-coi-shared-with-page.spec.ts`).
+
+| `node main.cjs` | Exit | `data.json` |
+|---|---|---|
+| `require('node:test')('writes', () => W); throw new Error('load failed')` | 7 | `changed` |
+| the same, then `require('./missing.js')` in place of the throw | 7 | `changed` |
+| `Promise.resolve().then(() => W); throw new Error('load failed')` | 1 | `changed` |
+| `Promise.resolve().then(() => W); process.exit(3)` | 3 | `changed` |
+
+Dead end: ADR-0651's border (`assertGuestAlive`) raised at the command's terminal (#2172, not merged). It throws to every
+caller in the Worker, and the page is one. Chromium, 2026-12-31, #2172 at 253faa2074 against its base 646d7f41be:
+
+- the page's server, whose handler writes a file, 15 commands of each kind, one client every 50 ms: base 0 failures of 45
+  commands; #2172 answers 502 at the 4th `exit()` command, then 503 to the end;
+- the page writes a file at each `MessagePort` message, 10 commands of each kind: base 0 lost; #2172 3365 (`exit()`), 2061
+  (a throw in a timer), 10 (a synchronous `exit()`);
+- a program that tries its write again in `catch` beside `process.exit(0)`: base ends, 7 of 7 forms; #2172 never ends in 3
+  (`for (;;)` with `try`, the same with `await`, `save().catch(save)`), and `runtime.eval`, files and the page's server do
+  not answer until a Stop.
+
+So what stops a dead program's jobs must tell them from the page's. These three are acceptance for the next attempt
+(specs and logs: the B12 evidence, `b12-owner/b18-page-writes/`, kept outside the repo).
+
 ## Challenge
 
 challenge: 2026-11-22 — finding capture; no premise critic (README §Challenge)
