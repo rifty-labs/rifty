@@ -29,6 +29,8 @@ export interface StdinReader {
    * `length`: the reader's buffer; a source that honors it keeps the rest.
    * Once ended, every read resolves `null` (a terminal's `^D` is `null` for one read).
    * A command's `ctx.stdin`: a read with no `signal` rejects once `ctx.signal` aborts.
+   * The bytes are the reader's only until its next read: a source may fill the same buffer again;
+   * whoever keeps them longer copies.
    */
   read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null>;
   /** What a read would find now, taking nothing. Absent: a program that polls this input fails loudly. */
