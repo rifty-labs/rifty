@@ -29,9 +29,9 @@ documentation-only `Change scope`.
 The fallback itself rests on a run of another tree. `headProof` (`ci-change-scope.mjs:154-159`)
 takes a `pull_request` run by `head_sha`, workflow path and event; the run's base is not read.
 `ci.yml:11` has no `edited`: a retarget runs nothing and the head's green `CI gate` stays (#1887,
-#1878, #1885, #1794 were enqueued with no PR run after their retarget). A stacked PR green on its
-ready mark against base B, retargeted to `main` with no push: its candidate skips the browser lanes
-on that run. The lanes saw head ⊕ B, the candidate is head ⊕ `main`; a change in B that is in
+#1878, #1885 were enqueued with no PR run after their retarget; before #1943, when the ready mark ran
+nothing either). A stacked PR green on its ready mark against base B, retargeted to `main` with no
+push: its candidate skips the browser lanes on that run. The lanes saw head ⊕ B, the candidate is head ⊕ `main`; a change in B that is in
 neither is gone from the landed tree, and a break only a browser lane sees reds `main`'s push run
 (`docs/process/rules/flake-incidents.md` §A red on `main`). A red probe on the head newer than that
 run changes nothing: the green `pull_request` run still wins.
@@ -44,19 +44,22 @@ between two PRs green apart, reaches `main` … The probe tests the head, not it
 The difference: here the removed change is B's, landed by no PR in the queue.
 
 December 2026 (`node docs/backlog/toolchain-build/reference/queue-browser-fallback-drop/recount.mjs
-2026-12` → `reference/queue-browser-fallback-drop/recount-2026-12.txt`): 875 PRs merged, 67 with a
-base change, 64 retargeted onto `main`; 16 with no PR run at the merged head after the retarget — 14
-over an old base landed before the retarget (its commits in `main`), 2 (#1897, #1907) whose old base
-landed after the retarget and before the candidate was created (`git merge-base --is-ancestor`),
-both candidates resting on a probe. Cases of the condition: 0. The usual order is a retarget, then
-the ready mark 4–11 s later (#1938, #1990, #2009): a new full run against `main`. Open stacked PRs
-on 2027-01-01: 12 (`gh pr list --state open --limit 300 --json baseRefName --jq
-'[.[]|select(.baseRefName!="main")]|length'`).
+2026-12` → `reference/queue-browser-fallback-drop/recount-2026-12.txt`): 875 PRs merged, 91 with a
+base change, 89 retargeted onto `main` (25 by GitHub, its old base merged and deleted); 21 with no PR
+run at the merged head after the retarget — 19 over an old base landed by the retarget, 2 (#1897,
+#1907) whose old base landed after it and before the candidate was created (`git merge-base
+--is-ancestor`), both candidates resting on a probe. Cases of the condition: 0 — no PR run before a
+retarget had its browser lanes green. That is a reading of three days, not of a month: a PR run has
+browser lanes, and `headProof` reads it, only since #1943 (2026-12-28T21:00Z); 19 of the 89 merged
+after it. The usual order is a retarget, then the ready mark 1–8 s later (#1938, #1990, #2009): a new
+full run against `main`. Open stacked PRs on 2027-01-01: 12 (`gh pr list --state open --limit 300
+--json baseRefName --jq '[.[]|select(.baseRefName!="main")]|length'`).
 
-No single source for a run's base: `github.event.pull_request.base.sha` exists in the run and in
-its `Change scope` log (`BASE_SHA:`) only, and logs expire (run 52336938174 on 2027-01-01: `Change
-scope` readable, `static-queue` BlobNotFound); the run object carries `head_sha`, and its
-`pull_requests` is empty once the PR merged (run 52301557474) — live, not a record of the run.
+No single source for a run's base: `github.event.pull_request.base.sha` exists in the run and in its
+logs only (`BASE_SHA:` in `Change scope` and `lint-and-typecheck`, the checkout's `Merge … into …`),
+and logs expire after 90 days (job 110063643898 of 2026-09-30: HTTP 410); the run object carries
+`head_sha`, and its `pull_requests` is empty once the PR merged (run 52301557474) — live, not a record
+of the run.
 
 ## Question
 
@@ -70,7 +73,8 @@ And a green run on another base (above) — what refuses it, at what cost? Measu
   the run (#1940's run base `e107d1df1e` is in `main`); a new record and API read in the gate;
 - `headProof` reads the PR's timeline for a base change after the run: needs the PR number from the
   head (reading it off the queue's branch name is rejected, ADR-0588 correction 2026-12-28); refuses
-  14 of December's 16, whose old base had landed — those candidates run the browser lanes;
+  a sound run too, over an old base that has landed (the shape of all 21 above): without a green
+  probe that candidate runs the browser lanes;
 - `edited` (base change) in `ci.yml`: a lanes-by-event change of ADR-0588. Closes it only if that
   run runs every lane (a full run per retarget of a ready PR); with a draft's lanes the old `CI gate`
   stays green and `headProof` takes the pre-retarget run.

@@ -1,7 +1,10 @@
-// PRs merged in a month that were retargeted onto `main`: whether the old base had landed before the
-// retarget, whether a PR run followed it at the merged head, what the queue candidate did with its
-// browser lanes. Read-only `gh api`. `node <this file> [YYYY-MM]` (default 2026-12), minutes.
-import { execFileSync } from 'node:child_process';
+// PRs merged in a month that were retargeted onto `main`, by hand or by GitHub (a deleted base
+// branch): whether the old base had landed before the retarget, whether a PR run followed it at the
+// merged head, whether a PR run before it had the browser lanes green (the condition), what the
+// queue candidate did with its own. Read-only `gh api`, 8 at a time. `node <this file> [YYYY-MM]`
+// (default 2026-12), about a minute.
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 const REPO = 'rifty-labs/rifty';
 const R = `repos/${REPO}`;
@@ -13,77 +16,102 @@ const BROWSER = [
   'no-coi-chromium',
   'browser-floor-chromium',
 ];
-const gh = (...a) =>
-  JSON.parse(execFileSync('gh', ['api', ...a], { encoding: 'utf8', maxBuffer: 1 << 26 }));
+const exec = promisify(execFile);
+const gh = async (...a) =>
+  JSON.parse((await exec('gh', ['api', ...a], { encoding: 'utf8', maxBuffer: 1 << 26 })).stdout);
+/** `f` over `xs`, 8 at a time, results in order. */
+const pool = async (xs, f) => {
+  const out = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < xs.length) {
+      const i = next++;
+      out[i] = await f(xs[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, worker));
+  return out;
+};
 const Q = `query($q:String!,$c:String){search(query:$q,type:ISSUE,first:50,after:$c){
   pageInfo{hasNextPage endCursor} nodes{... on PullRequest{number mergedAt baseRefName
-  timelineItems(first:100,itemTypes:[BASE_REF_CHANGED_EVENT]){nodes{
-  ... on BaseRefChangedEvent{createdAt previousRefName currentRefName}}}}}}}`;
+  timelineItems(first:100,itemTypes:[BASE_REF_CHANGED_EVENT,AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]){
+  pageInfo{hasNextPage} nodes{
+  ... on BaseRefChangedEvent{createdAt from:previousRefName to:currentRefName}
+  ... on AutomaticBaseChangeSucceededEvent{createdAt from:oldBase to:newBase auto:__typename}}}}}}}`;
 
-const merged = [];
 const days = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate();
-for (let d = 1; d <= days; d++) {
+const mergedOn = async (d) => {
   const q = `repo:${REPO} is:pr is:merged merged:${month}-${String(d).padStart(2, '0')}`;
+  const prs = [];
   let c = null;
   do {
-    const s = gh('graphql', '-f', `q=${q}`, ...(c ? ['-f', `c=${c}`] : []), '-f', `query=${Q}`).data
-      .search;
-    merged.push(...s.nodes);
+    const args = ['-f', `q=${q}`, ...(c ? ['-f', `c=${c}`] : []), '-f', `query=${Q}`];
+    const s = (await gh('graphql', ...args)).data.search;
+    prs.push(...s.nodes);
     c = s.pageInfo.hasNextPage ? s.pageInfo.endCursor : null;
   } while (c);
-}
+  return prs;
+};
+const merged = (
+  await pool(
+    Array.from({ length: days }, (_, i) => i + 1),
+    mergedOn,
+  )
+).flat();
+if (merged.some((p) => p.timelineItems.pageInfo.hasNextPage)) throw new Error('timeline cut');
 const changed = merged.filter((p) => p.timelineItems.nodes.length > 0);
 const onMain = changed.filter(
-  (p) => p.baseRefName === 'main' && p.timelineItems.nodes.at(-1).currentRefName === 'main',
+  (p) => p.baseRefName === 'main' && p.timelineItems.nodes.at(-1).to === 'main',
 );
+const auto = onMain.filter((p) => p.timelineItems.nodes.at(-1).auto).length;
 console.log(
-  `merged ${merged.length}, base changed ${changed.length}, retargeted onto main ${onMain.length}`,
+  `merged ${merged.length}, base changed ${changed.length}, retargeted onto main ${onMain.length} (${auto} by GitHub)`,
 );
 
-const landed = new Map();
-const landedAt = (ref) => {
-  if (!landed.has(ref)) {
-    const l = gh(`${R}/pulls?state=closed&head=${REPO.split('/')[0]}:${ref}&per_page=10`);
-    landed.set(
-      ref,
-      l
-        .map((p) => p.merged_at)
-        .filter(Boolean)
-        .sort()[0] ?? null,
-    );
-  }
-  return landed.get(ref);
+/** When the branch first landed on `main`. */
+const landedAt = async (ref) => {
+  const l = await gh(`${R}/pulls?state=closed&head=${REPO.split('/')[0]}:${ref}&per_page=100`);
+  const at = l.filter((p) => p.merged_at && p.base.ref === 'main').map((p) => p.merged_at);
+  return at.sort()[0] ?? null;
 };
-const browserOf = (id) => {
-  const jobs = gh(`${R}/actions/runs/${id}/jobs?per_page=100`).jobs.filter((j) =>
+const browserOf = async (id) => {
+  const r = await gh(`${R}/actions/runs/${id}/jobs?per_page=100`);
+  if (r.total_count > r.jobs.length) throw new Error(`run ${id}: jobs cut`);
+  const jobs = r.jobs.filter((j) =>
     BROWSER.some((n) => j.name === n || j.name.startsWith(`${n} (`)),
   );
-  return jobs.length ? [...new Set(jobs.map((j) => j.conclusion))].join('/') : 'none';
+  return [...new Set(jobs.map((j) => j.conclusion))].sort().join('/') || 'none';
 };
+const runsAt = async (sha, event) =>
+  (await gh(`${R}/actions/workflows/ci.yml/runs?head_sha=${sha}&event=${event}&per_page=100`))
+    .workflow_runs;
 let noRun = 0;
-for (const p of onMain) {
+let green = 0;
+const rows = await pool(onMain, async (p) => {
   const rt = p.timelineItems.nodes.at(-1);
-  const pr = gh(`${R}/pulls/${p.number}`);
-  const runs = gh(
-    `${R}/actions/workflows/ci.yml/runs?head_sha=${pr.head.sha}&per_page=100`,
-  ).workflow_runs.filter((r) => r.event === 'pull_request');
-  const after = runs.filter((r) => r.created_at >= rt.createdAt).length;
-  const base = landedAt(rt.previousRefName);
-  const mg = gh(
-    `${R}/actions/workflows/ci.yml/runs?head_sha=${pr.merge_commit_sha}&event=merge_group&per_page=10`,
-  ).workflow_runs[0];
+  const pr = await gh(`${R}/pulls/${p.number}`);
+  const runs = await runsAt(pr.head.sha, 'pull_request');
+  const before = runs.filter((r) => r.created_at < rt.createdAt);
+  const lanes = await Promise.all(before.map((r) => browserOf(r.id)));
+  const base = await landedAt(rt.from);
+  // an automatic retarget is stamped up to 1 s before the merge that caused it
+  const first = base && Date.parse(base) <= Date.parse(rt.createdAt) + 5000;
+  const mg = (await runsAt(pr.merge_commit_sha, 'merge_group'))[0];
+  const after = runs.length - before.length;
   if (after === 0) noRun++;
-  console.log(
-    [
-      `#${p.number}`,
-      `merged ${p.mergedAt}`,
-      `retarget ${rt.createdAt} from ${rt.previousRefName}`,
-      `old base landed ${base ?? 'never'}${base && base <= rt.createdAt ? ' (before retarget)' : ''}`,
-      `PR runs at head before/after retarget ${runs.length - after}/${after}`,
-      mg
-        ? `candidate ${mg.id} created ${mg.created_at} browser=${browserOf(mg.id)}`
-        : 'no candidate',
-    ].join(' | '),
-  );
-}
+  if (lanes.includes('success')) green++;
+  return [
+    `#${p.number}`,
+    `merged ${p.mergedAt}`,
+    `retarget ${rt.createdAt}${rt.auto ? ' by GitHub' : ''} from ${rt.from}`,
+    `old base landed ${base ?? 'never'}${first ? ' (before retarget)' : ''}`,
+    `PR runs at head before/after retarget ${before.length}/${after}`,
+    `browser lanes before ${lanes.join(', ') || '-'}`,
+    mg
+      ? `candidate ${mg.id} created ${mg.created_at} browser=${await browserOf(mg.id)}`
+      : 'no candidate',
+  ].join(' | ');
+});
+console.log(rows.join('\n'));
 console.log(`no PR run at the merged head after the retarget: ${noRun}`);
+console.log(`a PR run before the retarget with every browser lane green: ${green}`);
