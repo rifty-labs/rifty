@@ -17,10 +17,12 @@ import {
 const bin = (name: string) =>
   `#!/usr/bin/env node\nconsole.log('${name}', process.argv.slice(2).join(), process.env.npm_lifecycle_event);\n`;
 
-/** `name@version` → package.json fields and files (mode 0o644 in the archive: npm makes a command's 0o755). */
-const PACKAGES: Readonly<
+export type Packages = Readonly<
   Record<string, { readonly fields: object; readonly files: Readonly<Record<string, string>> }>
-> = {
+>;
+
+/** `name@version` → package.json fields and files (mode 0o644 in the archive: npm makes a command's 0o755). */
+const PACKAGES: Packages = {
   'optional-build@1.0.0': {
     fields: { scripts: { install: 'node ../../a.js' } },
     files: {},
@@ -54,44 +56,48 @@ const PACKAGES: Readonly<
 };
 
 const UPSTREAM = 'https://registry.npmjs.org';
-const published = Object.entries(PACKAGES).map(([key, { fields, files }]) => {
-  const at = key.lastIndexOf('@');
-  const [name, version] = [key.slice(0, at), key.slice(at + 1)];
-  const manifest = { name, version, ...fields };
-  const all = { 'package.json': JSON.stringify(manifest), 'README.md': `# ${name}\n`, ...files };
-  const members = Object.entries(all).flatMap(([path, text]) => {
-    const body = new TextEncoder().encode(text);
-    return [buildHeader(`package/${path}`, body.length, '0', { mode: 0o644 }), padToBlock(body)];
-  });
-  const tarball = gzipSync(concat(...members, TAR_TRAILER));
-  const path = `/${name}/-/${name.split('/').at(-1)}-${version}.tgz`;
-  const integrity = `sha512-${createHash('sha512').update(tarball).digest('base64')}`;
-  return {
-    name,
-    version,
-    path,
-    tarball,
-    entry: { ...manifest, dist: { tarball: `${UPSTREAM}${path}`, integrity } },
-  };
-});
 
 /** The registry both ask; npm on Node fetches the upstream's tarballs from it (`replace-registry-host`). */
-export const registry: RequestListener = (request, response) => {
-  const path = decodeURIComponent(request.url ?? '/');
-  request.resume();
-  const file = published.find((entry) => entry.path === path);
-  if (file) return response.end(file.tarball);
-  const versions = published.filter(({ name }) => path === `/${name}`);
-  if (versions.length === 0) return response.writeHead(404).end('{"error":"Not found"}');
-  response.setHeader('content-type', 'application/json');
-  response.end(
-    JSON.stringify({
-      name: versions[0]!.name,
-      'dist-tags': { latest: versions.at(-1)!.version },
-      versions: Object.fromEntries(versions.map(({ version, entry }) => [version, entry])),
-    }),
-  );
-};
+export function registryOf(packages: Packages): RequestListener {
+  const published = Object.entries(packages).map(([key, { fields, files }]) => {
+    const at = key.lastIndexOf('@');
+    const [name, version] = [key.slice(0, at), key.slice(at + 1)];
+    const manifest = { name, version, ...fields };
+    const all = { 'package.json': JSON.stringify(manifest), 'README.md': `# ${name}\n`, ...files };
+    const members = Object.entries(all).flatMap(([path, text]) => {
+      const body = new TextEncoder().encode(text);
+      return [buildHeader(`package/${path}`, body.length, '0', { mode: 0o644 }), padToBlock(body)];
+    });
+    const tarball = gzipSync(concat(...members, TAR_TRAILER));
+    const path = `/${name}/-/${name.split('/').at(-1)}-${version}.tgz`;
+    const integrity = `sha512-${createHash('sha512').update(tarball).digest('base64')}`;
+    return {
+      name,
+      version,
+      path,
+      tarball,
+      entry: { ...manifest, dist: { tarball: `${UPSTREAM}${path}`, integrity } },
+    };
+  });
+  return (request, response) => {
+    const path = decodeURIComponent(request.url ?? '/');
+    request.resume();
+    const file = published.find((entry) => entry.path === path);
+    if (file) return response.end(file.tarball);
+    const versions = published.filter(({ name }) => path === `/${name}`);
+    if (versions.length === 0) return response.writeHead(404).end('{"error":"Not found"}');
+    response.setHeader('content-type', 'application/json');
+    response.end(
+      JSON.stringify({
+        name: versions[0]!.name,
+        'dist-tags': { latest: versions.at(-1)!.version },
+        versions: Object.fromEntries(versions.map(({ version, entry }) => [version, entry])),
+      }),
+    );
+  };
+}
+
+export const registry = registryOf(PACKAGES);
 
 export const PROJECT = {
   'package.json': `${JSON.stringify(

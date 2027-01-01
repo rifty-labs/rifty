@@ -1,0 +1,359 @@
+/**
+ * Packages whose install scripts reach a rifty gap without COI (`worker_threads.Worker`), the rows
+ * that install them, and what a project holds after a command — for npm 11.21.3 and for rifty.
+ */
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+import type { ToolchainSandbox } from '../../../packages/rifty/src/index.ts';
+import { withRegistry } from '../../browser-unit/fixtures/npm-express/oracle.ts';
+import { type Packages, registryOf } from '../../browser-unit/fixtures/npm-two-installers.ts';
+
+// The script leaves a mark in the project, then constructs a Worker.
+const mark =
+  "require('node:fs').writeFileSync(`${process.env.INIT_CWD}/ran-${process.env.npm_package_name}-${process.env.npm_lifecycle_event}`, '');";
+/** Node: `ERR_WORKER_INVALID_EXEC_ARGV`, exit 1. */
+const GAP = `${mark}\nnew (require('node:worker_threads').Worker)('./w.js', { execArgv: ['--invalid-option'] });\n`;
+/** Node: the Worker runs, exit 0. */
+const GAP_NODE_PASSES = `${mark}\nnew (require('node:worker_threads').Worker)('process.exit(0)', { eval: true });\n`;
+/** Node and rifty: exit 0. */
+const OK = `${mark}\n`;
+
+const gap = (scripts: Record<string, string>, script = GAP) => ({
+  fields: { scripts },
+  files: { 'gap.js': script, 'ok.js': OK },
+});
+
+export const PACKAGES: Packages = {
+  'plain@1.0.0': {
+    fields: { bin: { plain: 'bin/plain.js' } },
+    files: { 'bin/plain.js': "#!/usr/bin/env node\nconsole.log('plain');\n" },
+  },
+  'gap-install@1.0.0': gap({ install: 'node gap.js' }),
+  'gap-other@1.0.0': gap({ install: 'node gap.js' }),
+  'gap-preinstall@1.0.0': gap({ preinstall: 'node gap.js' }),
+  'gap-postinstall@1.0.0': gap({ postinstall: 'node gap.js' }),
+  // The gap in its second script.
+  'gap-second@1.0.0': gap({ preinstall: 'node ok.js', install: 'node gap.js' }),
+  // The gap in its first script: npm runs none of its others.
+  'gap-first@1.0.0': gap({ preinstall: 'node gap.js', postinstall: 'node ok.js' }),
+  'gap-node-passes@1.0.0': gap({ install: 'node gap.js' }, GAP_NODE_PASSES),
+  // A required package whose script runs after the optional ones' `install`.
+  'scripted@1.0.0': { fields: { scripts: { postinstall: 'node ok.js' } }, files: { 'ok.js': OK } },
+  // Host failures, not the script's (Node: exit 0). The realm cannot give `__dirname` back.
+  'unrestorable@1.0.0': {
+    fields: {
+      scripts: {
+        install: `node -e "Object.defineProperty(globalThis, '__dirname', { configurable: false })"`,
+      },
+    },
+    files: {},
+  },
+  // A slot's value the realm cannot put back (ADR-0581): the next node is refused by name.
+  'freezer@1.0.0': {
+    fields: { scripts: { install: 'node freeze.js' } },
+    files: {
+      'freeze.js': `${mark}\nError.prepareStackTrace = () => 'BAD';\nObject.freeze(Error);\n`,
+    },
+  },
+  'then-ok@1.0.0': { fields: { scripts: { install: 'node ok.js' } }, files: { 'ok.js': OK } },
+  'carrier@1.0.0': { fields: { optionalDependencies: { 'gap-install': '1.0.0' } }, files: {} },
+  'bundler@1.0.0': {
+    fields: {
+      optionalDependencies: { 'gap-bundled': '1.0.0' },
+      bundleDependencies: ['gap-bundled'],
+    },
+    files: {
+      'node_modules/gap-bundled/package.json': JSON.stringify({
+        name: 'gap-bundled',
+        version: '1.0.0',
+        scripts: { install: 'node gap.js' },
+      }),
+      'node_modules/gap-bundled/gap.js': GAP,
+    },
+  },
+};
+
+export interface Row {
+  readonly name: string;
+  readonly dependencies?: Readonly<Record<string, string>>;
+  readonly optionalDependencies?: Readonly<Record<string, string>>;
+  readonly line: string;
+  /** npm's lock, made first with `--package-lock-only`, is written to both. */
+  readonly lock?: true;
+  /** No script runs: rifty ends with npm's code. */
+  readonly scriptless?: true;
+}
+
+const INSTALL = 'npm install --no-audit --no-fund';
+const one = { 'gap-install': '1.0.0' };
+const plain = { plain: '1.0.0' };
+export const ROWS: readonly Row[] = [
+  { name: 'top-level install', dependencies: plain, optionalDependencies: one, line: INSTALL },
+  {
+    name: 'top-level preinstall',
+    dependencies: plain,
+    optionalDependencies: { 'gap-preinstall': '1.0.0' },
+    line: INSTALL,
+  },
+  {
+    name: 'top-level postinstall',
+    dependencies: plain,
+    optionalDependencies: { 'gap-postinstall': '1.0.0' },
+    line: INSTALL,
+  },
+  {
+    name: 'gap in the second script',
+    dependencies: plain,
+    optionalDependencies: { 'gap-second': '1.0.0' },
+    line: INSTALL,
+  },
+  {
+    name: 'gap in the first script',
+    dependencies: plain,
+    optionalDependencies: { 'gap-first': '1.0.0' },
+    line: INSTALL,
+  },
+  { name: 'transitive', dependencies: { ...plain, carrier: '1.0.0' }, line: INSTALL },
+  { name: 'bundled', dependencies: { ...plain, bundler: '1.0.0' }, line: INSTALL },
+  {
+    name: 'npm ci',
+    dependencies: plain,
+    optionalDependencies: one,
+    line: 'npm ci --no-audit --no-fund',
+    lock: true,
+  },
+  {
+    name: '--ignore-scripts',
+    dependencies: plain,
+    optionalDependencies: one,
+    line: `${INSTALL} --ignore-scripts`,
+    scriptless: true,
+  },
+];
+
+/** Rows where rifty's tree is not npm's: what rifty leaves instead. */
+export const DECLARED: readonly Row[] = [
+  // Later scripts of the command are refused (`no-coi.nodeAfterLiveExit`): the required one fails.
+  {
+    name: 'a required script after the gap',
+    dependencies: { ...plain, scripted: '1.0.0' },
+    optionalDependencies: one,
+    line: INSTALL,
+  },
+  // Node runs the Worker: npm keeps the package, rifty drops it.
+  {
+    name: 'a script Node passes',
+    dependencies: plain,
+    optionalDependencies: { 'gap-node-passes': '1.0.0' },
+    line: INSTALL,
+  },
+  {
+    name: 'the rest of the line',
+    dependencies: plain,
+    optionalDependencies: one,
+    line: `${INSTALL} && echo after`,
+  },
+  // The second one's script is refused before it runs: it leaves no mark; the tree is npm's.
+  {
+    name: 'two optional, both with the gap',
+    dependencies: plain,
+    optionalDependencies: { ...one, 'gap-other': '1.0.0' },
+    line: INSTALL,
+  },
+];
+
+/** As on main: a required package's gap, a gap in the line itself, `npm rebuild`. */
+export const FAILING: readonly Row[] = [
+  { name: 'required', dependencies: { ...plain, ...one }, line: INSTALL },
+  {
+    name: 'a gap in the line',
+    dependencies: plain,
+    optionalDependencies: one,
+    line: `node gap.js && ${INSTALL}`,
+  },
+  {
+    name: 'npm rebuild',
+    dependencies: plain,
+    optionalDependencies: one,
+    line: `${INSTALL} --ignore-scripts && npm rebuild`,
+  },
+];
+
+/** The host could not run an optional package's script: the install fails, as on main. */
+export const FAULTS: readonly Row[] = [
+  {
+    name: 'globals not restored',
+    dependencies: plain,
+    optionalDependencies: { unrestorable: '1.0.0' },
+    line: INSTALL,
+  },
+  {
+    name: 'a retired realm',
+    dependencies: plain,
+    optionalDependencies: { freezer: '1.0.0', 'then-ok': '1.0.0' },
+    line: INSTALL,
+  },
+];
+
+/** A project's files; the line's own `gap.js` for the row that runs it. */
+export function projectFiles(row: Row): Record<string, string> {
+  return {
+    'package.json': `${JSON.stringify(
+      {
+        name: 'app',
+        version: '1.0.0',
+        ...(row.dependencies ? { dependencies: row.dependencies } : {}),
+        ...(row.optionalDependencies ? { optionalDependencies: row.optionalDependencies } : {}),
+      },
+      null,
+      2,
+    )}\n`,
+    'gap.js': GAP.replace('${process.env.INIT_CWD}', '.').replace(
+      '${process.env.npm_package_name}-${process.env.npm_lifecycle_event}',
+      'line',
+    ),
+  };
+}
+
+/** Path → sha256 of the bytes, or `->` for a link; rifty's own install record left out. */
+export function digest(files: Readonly<Record<string, string | null>>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(files)
+      .filter(([path]) => path !== 'node_modules/.rifty-install-stamp.json')
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([path, text]) => [
+        path,
+        text === null ? '->' : createHash('sha256').update(text).digest('hex').slice(0, 16),
+      ]),
+  );
+}
+
+export type Files = Record<string, string | null>;
+export interface Npm {
+  readonly code: number;
+  readonly output: string;
+  readonly files: Files;
+}
+export interface Rifty {
+  readonly end: {
+    readonly status: string;
+    readonly exitCode: number | null;
+    readonly stdout: string;
+    readonly stderr: string;
+    readonly error?: { readonly name: string; readonly feature?: string };
+  };
+  readonly files: Files;
+}
+
+async function treeOf(dir: string): Promise<Files> {
+  const files: Files = {};
+  for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
+    if (entry.isDirectory()) continue;
+    const path = join(entry.parentPath, entry.name);
+    files[path.slice(dir.length + 1)] = entry.isSymbolicLink()
+      ? null
+      : await readFile(path, 'utf8');
+  }
+  return files;
+}
+
+/** `rows` with npm 11.21.3 on Node, then in a no-COI SDK sandbox: each its own project. */
+export async function besideNpm(
+  page: Page,
+  rows: readonly Row[],
+): Promise<{ npm: Record<string, Npm>; rifty: Record<string, Rifty> }> {
+  let result: { npm: Record<string, Npm>; rifty: Record<string, Rifty> } | undefined;
+  await withRegistry(registryOf(PACKAGES), async (dir, origin) => {
+    const env = {
+      PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+      HOME: dir,
+      TMPDIR: dir,
+      npm_config_registry: `${origin}/`,
+      npm_config_update_notifier: 'false',
+    };
+    await mkdir(join(dir, 'bin'));
+    await writeFile(
+      join(dir, 'bin/npm'),
+      `#!/bin/sh\nexec ${process.execPath} ${join(dir, 'package/bin/npm-cli.js')} "$@"\n`,
+      { mode: 0o755 },
+    );
+    const sh = (cwd: string, line: string) =>
+      new Promise<{ code: number; output: string }>((resolve) =>
+        execFile('/bin/sh', ['-c', line], { cwd, env, timeout: 60_000 }, (error, stdout, stderr) =>
+          resolve({ code: error ? Number(error.code) : 0, output: stdout + stderr }),
+        ),
+      );
+    const locks: Record<string, string> = {};
+    const npm: Record<string, Npm> = {};
+    for (const [index, row] of rows.entries()) {
+      const cwd = join(dir, `row${index}`);
+      await mkdir(cwd);
+      for (const [path, text] of Object.entries(projectFiles(row)))
+        await writeFile(join(cwd, path), text);
+      if (row.lock) {
+        const { code, output } = await sh(cwd, 'npm install --package-lock-only --ignore-scripts');
+        if (code !== 0) throw new Error(output);
+        locks[row.name] = await readFile(join(cwd, 'package-lock.json'), 'utf8');
+      }
+      const { code, output } = await sh(cwd, row.line);
+      npm[row.name] = { code, output, files: await treeOf(cwd) };
+    }
+    await page.context().route('**/npm-registry/**', (route) => {
+      const { pathname, search } = new URL(route.request().url());
+      return route.continue({ url: origin + pathname.slice('/npm-registry'.length) + search });
+    });
+    await page.goto('/no-coi-harness.html');
+    const rifty: Record<string, Rifty> = await page.evaluate(
+      async ({ root, rows, locks }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = (await createSandbox({
+          requireCrossOriginIsolation: false,
+          skipServiceWorker: true,
+          storage: { persistence: 'ephemeral' },
+          toolchain: {
+            registryUrl: '/npm-registry',
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        })) as ToolchainSandbox;
+        const out: Record<string, unknown> = {};
+        try {
+          for (const [index, { name, files, line }] of rows.entries()) {
+            const project = sandbox.project({ root: `/row${index}` });
+            for (const [path, text] of Object.entries({
+              ...files,
+              ...(locks[name] === undefined ? {} : { 'package-lock.json': locks[name] }),
+            }))
+              await project.fs.writeFile(path, text);
+            const end = await project.run(line).completion;
+            const tree: Record<string, string | null> = {};
+            const walk = async (at: string): Promise<void> => {
+              for (const entry of await project.fs.readdir(at || '.')) {
+                const path = at ? `${at}/${entry.name}` : entry.name;
+                if (entry.isDirectory) await walk(path);
+                else
+                  tree[path] = entry.isSymbolicLink
+                    ? null
+                    : await project.fs.readFile(path, 'utf8');
+              }
+            };
+            await walk('');
+            out[name] = { end, files: tree };
+          }
+          return out as Record<string, Rifty>;
+        } finally {
+          await sandbox.dispose();
+        }
+      },
+      {
+        root: process.cwd(),
+        rows: rows.map((row) => ({ name: row.name, line: row.line, files: projectFiles(row) })),
+        locks,
+      },
+    );
+    result = { npm, rifty };
+  });
+  return result!;
+}
