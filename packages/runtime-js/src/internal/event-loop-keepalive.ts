@@ -502,6 +502,7 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
   const now = opts.now ?? hostNow;
   let start = now();
   let { emptied } = initialState;
+  let entryOpen = opts.entryPending !== undefined;
   return new PromiseConstructorPrimordial<void>((resolve, reject) => {
     let terminal = false;
     let idleConfirmed = false;
@@ -611,9 +612,11 @@ export function awaitDrain(opts: DrainOptions = {}): Promise<void> {
         beforeExitDue = true;
         loop.goOn();
       }
-      if (state.emptied !== emptied || opts.entryPending?.()) {
+      if (state.emptied !== emptied || entryOpen) {
         emptied = state.emptied;
         start = now();
+        // An entry ends between two ticks, a synchronous one before the first: the next counts from there.
+        entryOpen = opts.entryPending?.() === true;
       }
       if (capMs !== undefined && now() - start > capMs) {
         if (state.nodeEvalDrainOwner === nodeEvalDrainLease) {

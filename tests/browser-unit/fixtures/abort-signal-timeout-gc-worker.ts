@@ -1,5 +1,7 @@
 /** `abort-signal-timeout-gc.spec.ts`: rifty's own module over this Worker's timers, under forced GC. */
-const g = globalThis as unknown as { gc(): void };
+const g = globalThis as unknown as {
+  gc(options: { type: 'major'; execution: 'async' }): Promise<void>;
+};
 const { setTimeout: arm, clearTimeout: clear } = globalThis;
 const armed = new Set<unknown>();
 // Before the module takes them: what the browser holds for it.
@@ -16,9 +18,10 @@ globalThis.clearTimeout = ((id) => {
   clear(id);
 }) as typeof clearTimeout;
 
+// Called from script, `gc()` takes a stale word on the stack for a reference: a task of its own has none.
 const collected = async () => {
   for (let i = 0; i < 4; i++) {
-    g.gc();
+    await g.gc({ type: 'major', execution: 'async' });
     await new Promise((resolve) => arm(resolve, 30));
   }
 };

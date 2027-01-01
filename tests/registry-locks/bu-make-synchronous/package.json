@@ -1,0 +1,8 @@
+{
+  "name": "bu-make-synchronous",
+  "private": true,
+  "dependencies": {
+    "delay": "7.0.0",
+    "make-synchronous": "3.0.0"
+  }
+}
