@@ -22,6 +22,17 @@ can report to the root. Other fs callback adapters, promise jobs and
 native await are outside the direct callback boundary. See `child-lifecycle-gaps`
 for stdin and disconnect ordering.
 
+### A bare microtask
+
+A child's `queueMicrotask(() => { throw … })` is its parent's (B27 audit, 2027-01-01; Node v24.16.0, main
+`45f45b5e25`; `reference/same-realm-child-microtask-throw/`). Parent `node -e` spawning `node micro.js` over pipes:
+Node parent 0, child 1 with the report; rifty parent 1, the report on the parent's stderr. With the child's own
+`uncaughtException` listener Node prints `child heard boom`, both 0; rifty calls no listener and the parent exits 1.
+A sync or timer throw of the child is the child's. Kernel-Worker children (`child-worker` kind) are Node's. The `-e`
+parent's report comes out of its eval terminal (`nodeEvalLifecycle`, one per realm:
+`internal/event-loop-keepalive.ts`). Same-realm route for `worker_threads`: `worker-same-realm-fallback-shares-process`.
+Chromium generic SDK sandbox (`createSandbox({ workerUrl })`): not measured, no fixture in the repo runs a `node` command there.
+
 ### Directory callbacks
 
 `fs.opendir` and `fs.Dir` run some callbacks without the child's binding that `deliver`
