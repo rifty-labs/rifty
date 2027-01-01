@@ -37,7 +37,12 @@ assert.notStrictEqual(dsa.publicKey, dsa2.publicKey);
 const signature = native.sign('sha256', Buffer.from('text'), dsa.privateKey);
 assert(native.verify('sha256', Buffer.from('text'), dsa.publicKey, signature));
 
-let generated = false;
+let calls = 0;
+process.on('exit', () => {
+  // A throw here leaves the code of process.exit(0) at 0.
+  if (calls !== 1) process.exitCode = 1;
+  assert.strictEqual(calls, 1, 'generateKeyPair called back once');
+});
 crypto.generateKeyPair('dsa', size, (error, publicKey, privateKey) => {
   assert.ifError(error);
   for (const [type, key] of Object.entries({ public: publicKey, private: privateKey })) {
@@ -45,10 +50,5 @@ crypto.generateKeyPair('dsa', size, (error, publicKey, privateKey) => {
     assert.strictEqual(key.asymmetricKeyType, 'dsa');
     assert.deepStrictEqual(key.asymmetricKeyDetails, size);
   }
-  generated = true;
-});
-process.on('exit', () => {
-  // A throw here leaves the code of process.exit(0) at 0.
-  if (!generated) process.exitCode = 1;
-  assert(generated, 'generateKeyPair called back');
+  calls += 1;
 });
