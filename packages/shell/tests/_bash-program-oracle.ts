@@ -92,3 +92,24 @@ function answer(key: string): Answer {
   if (!row) throw new Error(`no recorded answer: ${key}`);
   return { ...row, stdout: row.stdout.replaceAll('1000', String(process.getuid?.())) };
 }
+
+/**
+ * The same tier for another test's rows, recorded in `fixture` by key: `now()` is this machine's
+ * answer, asserted to be the recorded one where bash is 5.3 and `also` holds (the row's other
+ * programs are the recording's), and recorded anew there under `RIFTY_CAPTURE_BASH=1`.
+ */
+export function recordedAnswers<T>(fixture: URL) {
+  const rows = JSON.parse(readFileSync(fixture, 'utf8')) as Record<string, T>;
+  return (key: string, now: () => T, also = true): T => {
+    if (live && also) {
+      const answer = now();
+      if (process.env.RIFTY_CAPTURE_BASH) {
+        rows[key] = answer;
+        writeFileSync(fixture, `${JSON.stringify(rows, null, 2)}\n`);
+      }
+      expect.soft(answer, `the recorded answer: ${key}`).toEqual(rows[key]);
+    }
+    if (!Object.hasOwn(rows, key)) throw new Error(`no recorded answer: ${key}`);
+    return rows[key]!;
+  };
+}
