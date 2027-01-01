@@ -39,14 +39,17 @@ setInterval(() => {
   const ps = spawnSync('ps', ['-ww', '-A', '-o', 'pid=,ppid=,stat=,args='], {
     encoding: 'utf8',
     timeout: patience,
+    killSignal: 'SIGKILL', // it catches SIGTERM
+    maxBuffer: Infinity,
   });
   if (ps.status !== 0) return port.postMessage('ps: ' + (ps.error ?? ps.stderr));
+  const now = performance.now();
   for (const line of ps.stdout.split('\\n')) {
     const [, pid, ppid, stat, args] = /^ *(\\d+) +(\\d+) +(\\S+) +(.*)$/.exec(line) ?? [];
     if (Number(ppid) !== process.pid || Number(pid) === ps.pid || stat?.startsWith('Z')) continue;
-    const since = seen.get(pid + args) ?? performance.now();
+    const since = seen.get(pid + args) ?? now;
     seen.set(pid + args, since);
-    if (performance.now() - since < deadline) continue;
+    if (now - since < deadline) continue;
     seen.set(pid + args, Infinity);
     port.postMessage(args);
     try {
