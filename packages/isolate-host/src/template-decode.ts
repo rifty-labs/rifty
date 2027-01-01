@@ -14,6 +14,14 @@ export interface Decoded {
   readonly budget: number;
 }
 
+/**
+ * The key the decode thread's answer is posted under (`{ [ANSWER]: answer }`): whatever else its
+ * parent gets from the thread (`--watch`'s `watch:import`) is not it.
+ */
+export const ANSWER = 'isolate-host:template-decode';
+/** The decode thread's answer: the decode, or its refusal as thrown there. */
+export type Answer = Decoded | { readonly error: Error; readonly code?: unknown };
+
 const MOUNT = '/node_modules';
 const PAYLOAD = 'payload/node_modules';
 

@@ -1,0 +1,40 @@
+## none protocol: red 0/67, of them test timeout 0
+## none limits: red 0/15, of them test timeout 0
+## none child-trust: red 0/16, of them test timeout 0
+## none host-functions-acceptance: red 0/108, of them test timeout 0
+## late-req8 protocol: red 6/67, of them test timeout 0
+  - a terminal frame never followed by gone: the worker is retired after the stuck grace [16.1 s]: AssertionError: expected 7.540041089057922 to be greater than or equal to 1000
+  - accepted output is copied, never kept as views into received buffers [6.2 s]: AssertionError: expected +0 to be 65536 // Object.is equality
+  - a starved consumer: a result sent after the deadline loses to it (timeout) [10.0 s]: AssertionError: expected undefined to deeply equal { stdout: '', stderr: '', …(2) }
+  - a starved consumer: a rerun that finishes after the deadline is a lost call (F1) [20.0 s]: AssertionError: expected { uncaught: 'no ready' } to deeply equal { …(2) }
+  - a starved consumer: a result sent before the deadline but read after it is timeout (declared, compat ⚠️) [10.0 s]: AssertionError: expected undefined to deeply equal { stdout: '', stderr: '', …(2) }
+  - a starved consumer: a worker lost before the deadline but read after it is timeout, no rerun (declared, compat [10.1 s]: AssertionError: expected undefined to deeply equal { stdout: '', stderr: '', …(2) }
+## late-req8 limits: red 3/15, of them test timeout 0
+  - a synchronous busy loop is killed at the deadline without blocking the host [9.6 s]: AssertionError: expected { stdout: '', stderr: '', …(2) } to deeply equal { stdout: 'spin\n', stderr: '', …(2) }
+  - a never-draining event loop is killed at the deadline [9.1 s]: AssertionError: expected { stdout: '', stderr: '', …(2) } to deeply equal { stdout: 'armed\n', stderr: '', …(2) }
+  - truncation survives a timeout kill [9.0 s]: AssertionError: expected { stdout: '', stderr: '', …(2) } to deeply equal { …(5) }
+## late-req8 child-trust: red 15/16, of them test timeout 0
+  - status not a number [2.0 s]: AssertionError: expected { stdout: '', stderr: '', …(2) } to deeply equal { stdout: '', stderr: '', exitCode: 1 }
+  - status out of range [2.0 s]: AssertionError: expected { stdout: '', stderr: '', …(2) } to deeply equal { stdout: '', stderr: '', exitCode: 1 }
+  - status negative [2.0 s]: AssertionError: expected { stdout: '', stderr: '', …(2) } to deeply equal { stdout: '', stderr: '', exitCode: 1 }
+  - status fractional [2.0 s]: AssertionError: expected { stdout: '', stderr: '', …(2) } to deeply equal { stdout: '', stderr: '', exitCode: 1 }
+  - status fractional below 1 [2.0 s]: AssertionError: expected { stdout: '', stderr: '', …(2) } to deeply equal { stdout: '', stderr: '', exitCode: 1 }
+  - status NaN [2.0 s]: AssertionError: expected { stdout: '', stderr: '', …(2) } to deeply equal { stdout: '', stderr: '', exitCode: 1 }
+  - status not finite [2.0 s]: AssertionError: expected { stdout: '', stderr: '', …(2) } to deeply equal { stdout: '', stderr: '', exitCode: 1 }
+  - no status at all [2.0 s]: AssertionError: expected { stdout: '', stderr: '', …(2) } to deeply equal { stdout: '', stderr: '', exitCode: 1 }
+  - null instead of a status [2.0 s]: AssertionError: expected { stdout: '', stderr: '', …(2) } to deeply equal { stdout: '', stderr: '', exitCode: 1 }
+  - an object instead of the primitive [2.0 s]: AssertionError: expected { stdout: '', stderr: '', …(2) } to deeply equal { stdout: '', stderr: '', exitCode: 1 }
+  - a thenable instead of the primitive [2.0 s]: AssertionError: expected { stdout: '', stderr: '', …(2) } to deeply equal { stdout: '', stderr: '', exitCode: 1 }
+  - a rejected promise [2.0 s]: AssertionError: expected { stdout: '', stderr: '', …(2) } to deeply equal { stdout: '', stderr: '', exitCode: 1 }
+  - a throw [2.0 s]: AssertionError: expected { stdout: '', stderr: '', …(2) } to deeply equal { stdout: '', stderr: '', exitCode: 1 }
+  - a status the child accepts is the run's, so the stubs above are judged, not ignored [2.0 s]: AssertionError: expected { stdout: '', stderr: '', …(2) } to deeply equal { stdout: '', stderr: '', exitCode: 7 }
+  - a guest bundle with no entry at all is the child's own failure, not a clean run [2.0 s]: AssertionError: expected { stdout: '', stderr: '', …(2) } to be undefined
+## late-req8 host-functions-acceptance: red 3/108, of them test timeout 0
+  - timeout with a call pending: termination timeout, the signal aborted, files of before [3.0 s]: AssertionError: expected '' to be 'called\n' // Object.is equality
+  - abort and destroy with a call pending: AbortError / DESTROYED, the signal aborted, the sandbox as before [2.1 s]: AssertionError: expected +0 to be 1 // Object.is equality
+  - in a rerun: out of time after a call, said so [6.0 s]: AssertionError: expected 'ERR_ISOLATE_HOST_WORKER_LOST' to be 'ERR_ISOLATE_HOST_FUNCTION_CALLED' // Object.is equality
+## late-codec8 protocol: red 0/67, of them test timeout 0
+## late-codec8 limits: red 0/15, of them test timeout 0
+## late-codec8 child-trust: red 0/16, of them test timeout 0
+## late-codec8 host-functions-acceptance: red 0/108, of them test timeout 0
+## late-codec8 packed-consumer: red 0/4, of them test timeout 0

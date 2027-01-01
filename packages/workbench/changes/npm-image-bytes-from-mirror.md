@@ -1,0 +1,1 @@
+- The original npm starts faster where the page is cross-origin isolated: a program reads npm's own files from shared memory instead of one request to the owner per file (ADR-0628). Without shared memory nothing changes.

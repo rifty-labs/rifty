@@ -18,6 +18,14 @@ export const ESM_STORE_PUT = 'esmStore.put';
 export const ESM_STORE_MIN_SOURCE = 64 * 1024;
 /** A put is one ring frame: method header + key + record stay under the 1 MiB ring payload. */
 export const ESM_STORE_MAX_FRAME = 1024 * 1024 - 64 * 1024;
+/**
+ * A record over one frame is put as parts of this size, each under {@link partName}, then the list
+ * of their names under the record's key: a list is there only after its parts (ADR-0631).
+ */
+export const ESM_STORE_PART = 896 * 1024;
+const MAX_PARTS = 8;
+/** A larger record is not offered. Two of this size, in flight or whole, fit the owner's 16 MiB. */
+export const ESM_STORE_MAX_RECORD = MAX_PARTS * ESM_STORE_PART;
 
 /** The loader's seam (`ModuleLoaderOptions.esmTransformStore`). Neither method throws. */
 export interface EsmTransformStore {
@@ -73,10 +81,22 @@ function hex(bytes: Uint8Array): string {
   return out;
 }
 
+function sha512(bytes: Uint8Array): string {
+  const hash = new Sha512(64);
+  hash.update(bytes);
+  return hex(hash.digest());
+}
+
+/**
+ * By content: parts of two puts are never mixed. `p`: a key space of its own (a record's key starts
+ * with its marking, 0 or 1), and what tells a list of names from a record (JSON, `[`).
+ */
+const partName = (part: Uint8Array): string => `p${sha512(part)}`;
+
 /** Frame of a put: u32 key length, key UTF-8, record UTF-8. */
-export function encodeEsmStorePut(key: string, record: string): Uint8Array {
+export function encodeEsmStorePut(key: string, record: string | Uint8Array): Uint8Array {
   const keyBytes = encoder.encode(key);
-  const recordBytes = encoder.encode(record);
+  const recordBytes = typeof record === 'string' ? encoder.encode(record) : record;
   const out = new Uint8ArrayCtor(4 + keyBytes.length + recordBytes.length);
   new DataView(out.buffer).setUint32(0, keyBytes.length, true);
   out.set(keyBytes, 4);
@@ -115,38 +135,64 @@ export function createEsmTransformStoreClient(
     if (last?.source === source) return `${tla ? 1 : 0}${last.key}`;
     const bytes = encoder.encode(source);
     if (!wellFormed(source, bytes)) return undefined;
-    const hash = new Sha512(64);
-    hash.update(bytes);
-    const key = `\n${source.length}\n${hex(hash.digest())}\n${codeId}`;
+    const key = `\n${source.length}\n${sha512(bytes)}\n${codeId}`;
     last = { source, key };
     return `${tla ? 1 : 0}${key}`;
+  };
+
+  /** The entry under `key`; empty = none. */
+  const read = (key: string): Uint8Array | undefined => {
+    try {
+      const reply = call(ESM_STORE_GET, { key });
+      if (reply instanceof Uint8ArrayCtor) return reply;
+    } catch {
+      // Off, as for a reply of another kind.
+    }
+    on = false;
+    return undefined;
+  };
+
+  /** The record whose parts `names` lists, or `undefined` when one is gone or is not its name's. */
+  const join = (names: readonly string[]): string | undefined => {
+    if (names.length > MAX_PARTS) return undefined;
+    const whole = new Uint8ArrayCtor(names.length * ESM_STORE_PART);
+    let length = 0;
+    for (const name of names) {
+      const part = read(name);
+      if (!part || part.length > ESM_STORE_PART || partName(part) !== name) return undefined;
+      whole.set(part, length);
+      length += part.length;
+    }
+    return decoder.decode(whole.subarray(0, length));
   };
 
   return {
     get(id, source, markTopLevelAwaits) {
       const key = keyOf(id, source, markTopLevelAwaits);
       if (key === undefined) return undefined;
-      let reply: unknown;
-      try {
-        reply = call(ESM_STORE_GET, { key });
-      } catch {
-        on = false;
-        return undefined;
-      }
-      if (!(reply instanceof Uint8ArrayCtor)) {
-        on = false;
-        return undefined;
-      }
-      return reply.length === 0
-        ? undefined
-        : (decodeEsmPlanRecord(decoder.decode(reply)) ?? undefined);
+      const reply = read(key);
+      if (!reply?.length) return undefined;
+      let text: string | undefined = decoder.decode(reply);
+      if (text[0] === 'p') text = join(text.split('\n'));
+      return text === undefined ? undefined : (decodeEsmPlanRecord(text) ?? undefined);
     },
     put(id, source, markTopLevelAwaits, record) {
       const key = keyOf(id, source, markTopLevelAwaits);
       if (key === undefined) return;
-      const frame = encodeEsmStorePut(key, encodeEsmPlanRecord(record));
-      if (frame.length > ESM_STORE_MAX_FRAME) return;
+      const bytes = encoder.encode(encodeEsmPlanRecord(record));
+      if (bytes.length > ESM_STORE_MAX_RECORD) return;
+      let frame = encodeEsmStorePut(key, bytes);
       try {
+        if (frame.length > ESM_STORE_MAX_FRAME) {
+          const names: string[] = [];
+          for (let at = 0; at < bytes.length; at += ESM_STORE_PART) {
+            const part = bytes.subarray(at, at + ESM_STORE_PART);
+            const name = partName(part);
+            callBinary(ESM_STORE_PUT, encodeEsmStorePut(name, part));
+            names.push(name);
+          }
+          frame = encodeEsmStorePut(key, names.join('\n'));
+        }
         callBinary(ESM_STORE_PUT, frame);
       } catch {
         on = false;

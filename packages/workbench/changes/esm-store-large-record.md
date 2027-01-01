@@ -1,0 +1,1 @@
+- `pnpm` 11.28 and 11.29 start about a second sooner from the second command of a session on: the session's store of rewritten ES modules now takes plans over 960 KiB, up to 7 MiB each, within the same 16 MiB.

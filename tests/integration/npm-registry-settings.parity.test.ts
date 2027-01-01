@@ -19,7 +19,16 @@ const DEPENDENCIES = { '@acme/secret': '1.0.0', plain: '1.0.0' };
 /** The fixture gives npm the common registry by this variable, which is over any file. */
 const FROM_FILES = 'npm_config_registry= ';
 
-type Name = 'own' | 'files' | 'split' | 'moved' | 'closed' | 'toHost' | 'toPort';
+type Name =
+  | 'own'
+  | 'files'
+  | 'split'
+  | 'moved'
+  | 'closed'
+  | 'toHost'
+  | 'toPort'
+  | 'within'
+  | 'closedPort';
 /** Each by its address; `asked` gets `<name> <path> <key>`. */
 const at = {} as Record<Name, string>;
 const asked: string[] = [];
@@ -30,6 +39,8 @@ interface Rules {
   readonly needsKey?: true;
   readonly tarballs?: Name;
   readonly movedTo?: Name;
+  /** `movedTo` is asked by the same host's name: another port of it, or the same origin. */
+  readonly sameHost?: true;
   /** All of it is at another origin. */
   readonly goesTo?: () => string;
 }
@@ -45,9 +56,14 @@ async function serve(name: Name, rules: Rules) {
       return response.writeHead(401).end('{"error":"no key"}');
     const { movedTo, goesTo } = rules;
     if (goesTo) return response.writeHead(302, { location: `${goesTo()}${request.url}` }).end();
-    if (movedTo && path.endsWith('.tgz')) {
-      // Another host by its name: npm keeps the key on another port of the same one.
-      const location = `${elsewhere(movedTo)}/${path.replace(`/${name}-`, `/${movedTo}-`)}`;
+    if (movedTo && path.startsWith('npm/') && path.endsWith('.tgz')) {
+      // `elsewhere` is another host by its name: npm keeps the key on another port of the same one.
+      const to = rules.sameHost ? at[movedTo] : elsewhere(movedTo);
+      const moved =
+        movedTo === name
+          ? path.replace(/^npm\//, 'old/')
+          : path.replace(`/${name}-`, `/${movedTo}-`);
+      const location = `${to}/${moved}`;
       return response.writeHead(302, { location }).end();
     }
     if (path.startsWith('page/')) return response.end('<html>');
@@ -81,6 +97,8 @@ beforeAll(async () => {
   await serve('closed', { needsKey: true, movedTo: 'own' });
   await serve('toHost', { needsKey: true, goesTo: () => elsewhere('files') });
   await serve('toPort', { needsKey: true, goesTo: () => at.files });
+  await serve('within', { needsKey: true, movedTo: 'within', sameHost: true });
+  await serve('closedPort', { needsKey: true, movedTo: 'own', sameHost: true });
 });
 afterAll(async () => {
   for (const server of servers) {
@@ -500,6 +518,67 @@ it.each(Object.keys(ROWS))('%s', async (name) => {
   if (row.says) {
     expect(coi.output).toMatch(row.says);
     expect(noCoi.output).toMatch(row.says);
+  }
+});
+
+it('the registry sends within its origin, which wants a key: npm and rifty send it', async () => {
+  const row = {
+    files: { '.npmrc': scope('within') + keyed('within', `_authToken=${TOKEN}`) },
+    lines: ['npm install'],
+  };
+  const npm = await play('npm', row);
+  expect(npm.steps).toEqual([
+    expect.objectContaining({
+      code: 0,
+      from: ['from within', 'from common'],
+      asked: [
+        'within npm/@acme/secret Bearer <token>',
+        'within npm/@acme/secret/-/within-1.0.0.tgz Bearer <token>',
+        'within old/@acme/secret/-/within-1.0.0.tgz Bearer <token>',
+      ],
+      leaks: [],
+    }),
+  ]);
+  for (const tier of ['coi', 'no-coi'] as const)
+    expect((await play(tier, row)).steps).toEqual(npm.steps);
+});
+
+it('the registry sends to another port of its host, which wants a key: npm sends it, rifty does not', async () => {
+  const row = {
+    files: { '.npmrc': scope('closedPort') + keyed('closedPort', `_authToken=${TOKEN}`) },
+    lines: ['npm install || (code=$?; ls -A >&2; exit $code)'],
+  };
+  const archive = 'own npm/@acme/secret/-/own-1.0.0.tgz';
+  const asks = [
+    'closedPort npm/@acme/secret Bearer <token>',
+    'closedPort npm/@acme/secret/-/closedPort-1.0.0.tgz Bearer <token>',
+  ];
+  const npm = await play('npm', row);
+  expect(npm.steps).toEqual([
+    expect.objectContaining({
+      code: 0,
+      from: ['from own', 'from common'],
+      asked: [...asks, `${archive} Bearer <token>`],
+    }),
+  ]);
+  // The browser's fetch, as Node's, drops `authorization` on a change of origin (compat
+  // package-tooling.md, Registries and keys): installed → drop that ⚠️.
+  for (const tier of ['coi', 'no-coi'] as const) {
+    const rifty = await play(tier, row);
+    expect(rifty.steps).toEqual([
+      {
+        code: 1,
+        from: [undefined, undefined],
+        asked: [...asks, archive],
+        isSecretAskedOfCommon: false,
+        resolved: [],
+        leaks: [],
+      },
+    ]);
+    // And nothing is left, an empty node_modules neither.
+    expect(rifty.output).toMatch(
+      /(?:^|\n)npm: install failed: .*: 401: <closedPort>\/ sends to <own>\/, which gets no key\n\.npmrc\npackage\.json\n$/,
+    );
   }
 });
 

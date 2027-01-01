@@ -1,0 +1,14 @@
+  ✗ repro.case.ts
+    diff (- node / + rifty):
+      - domain: a false, caught a, b false, caught b, c false
+      + domain: a true, domain a, b true, domain b, c true
+      - domainHeardLate: a false, caught a, b false, caught b, c false
+      + domainHeardLate: a true, domain a, b true, domain b, c true
+      - unreferenced: 
+      + unreferenced: written abc
+      - unreferencedHeardLate: 
+      + unreferencedHeardLate: written abc
+      - closed: written abc
+      + closed: written a
+      - closedHeardLate: written abc
+      + closedHeardLate: written a

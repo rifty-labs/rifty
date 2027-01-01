@@ -24,7 +24,14 @@ Node's line (`cp-replaced-fd-program.ts`, node-file rows on every host; `fs-cp.f
 |---|---|---|
 | `ino` / `birthtimeMs` of the destination after each unlinking form (`cpIdentity`) | new | same |
 | the old fd, same realm, sync and callback forms (`cpReplacedFd`) | the old bytes | `ENOENT` |
-| `fs.fstat(1)` after a `cp` over the file of `> f`, same realm (`fstat-stdio.spec.ts`) | the old file | `NotImplementedError` |
+| `fs.fstat(1)` after a `cp` over the file of `> f`, by that program (`fstat-stdio.spec.ts`, `copied.cjs`) | the old file | `NotImplementedError` |
+| `fs.fstat(1)` of a child whose fd 1 is the file a `cp` goes over (`cpChildOutput`: a same-realm child in parity `child_process/same-realm-output-cp`, a Worker child in `fstat-stdio.spec.ts`; other combinations are not measured): | | |
+| – the child made the `cpSync` | the old file | `NotImplementedError` |
+| – the child made the `cpSync`, then started a child with `inherit`: that one | the old file | `NotImplementedError` |
+| – its parent made the `cpSync` while it ran, the parent's fd closed or open | the old file | the new file |
+| – its parent made the `promises.cp` while it ran, the parent's fd closed | the old file | the new file |
+| – its parent made the `cpSync` before the spawn, on an fd opened before the copy | the old file | the new file |
+| `fs.fstat(1)` of a thread running when the main thread made a `cpSync` over the program's stdout (`fstat-stdio.spec.ts`, `thread-output.cjs`) | the old file | the new file; the main thread `NotImplementedError` |
 | the same bytes copied again over a file an fd reads | `SAME` | `ENOENT` |
 | a copy the store refuses or fails (quota, a claim path's `EPERM`, a refused single file, a tree stopped midway, an owner that applied and then failed) | the fd keeps the old bytes (the files not reached: their fds) | every held fd `ENOENT` (main: kept reading the untouched file) |
 | an install-stamp file the owner's tree copy excludes, held by a guest fd | fd kept (no claims in Node) | `ENOENT` |

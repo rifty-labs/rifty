@@ -64,6 +64,75 @@ const CHANGES = {
 })();
 `;
 
+/**
+ * Two processes over one directory (ADR-0645, `fs.openForWrite`), each loop until done, no order assumed: of
+ * two `wx` of one name one succeeds; a lock file taken by `wx` and let go has one holder at a time; a file
+ * renamed over a name another process just made is not written by it.
+ */
+export const OPEN_RACES = `const fs = require('node:fs');
+const { spawn } = require('node:child_process');
+fs.writeFileSync('racer.js', \`const fs = require('node:fs');
+const me = process.argv[2], other = me === 'a' ? 'b' : 'a';
+const taken = (path) => {
+  try { return fs.openSync(path, 'wx'); } catch (e) { if (e.code === 'EEXIST') return null; throw e; }
+};
+const meet = (at) => { fs.writeFileSync(at + me, ''); while (!fs.existsSync(at + other)); };
+meet('names-');
+let won = 0;
+for (let i = 0; i < 60; i++) {
+  const fd = taken('name' + i);
+  if (fd !== null) { won++; fs.closeSync(fd); }
+}
+meet('lock-');
+let alone = 0;
+for (let i = 0; i < 30; i++) {
+  let fd;
+  while ((fd = taken('lock')) === null);
+  fs.writeSync(fd, me);
+  const count = Number(fs.readFileSync('count', 'latin1'));
+  fs.writeFileSync('count', String(count + 1));
+  if (fs.readFileSync('lock', 'latin1') === me) alone++;
+  fs.closeSync(fd);
+  fs.unlinkSync('lock');
+}
+meet('rename-');
+if (me === 'a') {
+  const fds = [];
+  for (let i = 0; i < 60; i++) fds.push(fs.openSync('made' + i, 'wx+'));
+  while (!fs.existsSync('renamed'));
+  for (const fd of fds) { fs.writeSync(fd, 'Z'); fs.closeSync(fd); }
+} else {
+  for (let i = 0; i < 60; i++) fs.writeFileSync('new' + i, 'other');
+  for (let i = 0; i < 60; i++) { while (!fs.existsSync('made' + i)); fs.renameSync('new' + i, 'made' + i); }
+  fs.writeFileSync('renamed', '');
+}
+console.log(won, alone);
+\`);
+fs.writeFileSync('count', '0');
+const racers = [];
+const run = (name) => new Promise((done) => {
+  const child = spawn('node', ['racer.js', name], { stdio: ['ignore', 'pipe', 'pipe'] });
+  racers.push(child);
+  let out = '', failure = '';
+  child.stdout.on('data', (c) => { out += c; });
+  child.stderr.on('data', (c) => { failure += c; });
+  child.on('close', (code) => {
+    // The other one would wait for it for ever.
+    if (code !== 0) for (const racer of racers) racer.kill('SIGKILL');
+    if (failure) console.log(name, /^E?[A-Z]\\w*: .*/m.exec(failure)?.[0]);
+    done([code, ...out.trim().split(' ').map(Number)]);
+  });
+});
+Promise.all([run('a'), run('b')]).then(([a, b]) => {
+  console.log('exits', a[0], b[0]);
+  console.log('names won', a[1] + b[1], 'of 60');
+  console.log('lock held alone', a[2] + b[2], 'counted', fs.readFileSync('count', 'latin1'));
+  let kept = 0;
+  for (let i = 0; i < 60; i++) if (fs.readFileSync('made' + i, 'latin1') === 'other') kept++;
+  console.log('renamed files kept', kept);
+});
+`;
+
 // The fixture learns from 'beforeExit' that nothing is in flight; rifty emits none and counts turns
 // (backlog runtime-js/process-before-exit-event).
 const MAIN = `process.argv[2] = Symbol.for('rifty.realm.v1') in globalThis ? '50' : '0';
@@ -95,4 +164,5 @@ export const openFilePrograms: readonly NodeFileProgram[] = [
 /** no-COI children need the Service Worker: `tests/no-coi/no-coi-child-processes.spec.ts` runs it there. */
 export const openFileCoiPrograms: readonly NodeFileProgram[] = [
   { name: 'fs-open-file-other-process', files: { 'main.js': OTHER_PROCESS }, argv: ['main.js'] },
+  { name: 'fs-open-races', files: { 'main.js': OPEN_RACES }, argv: ['main.js'] },
 ];

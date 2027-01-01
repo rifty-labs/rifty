@@ -3,6 +3,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Page, expect, test } from '@playwright/test';
+import {
+  cpChildOutput,
+  cpChildOutputNode,
+  cpChildOutputRifty,
+} from '../../tools/node-parity-runner/cases/fs/cp-replaced-fd-program.ts';
 import { FSTAT_STDIO_FILES, fstatStdioLines } from '../fixtures/fstat-stdio/program.ts';
 import { terminalLineSync } from '../fixtures/terminal-oracle.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, readOwnerFile } from './fixtures.ts';
@@ -44,6 +49,19 @@ require('./say.cjs');
   'copied.cjs': `require('node:fs').cpSync('old.txt', 'd');
 require('./say.cjs');
 `,
+  'child-output.cjs': cpChildOutput,
+  // The main thread copies over its stdout; a thread running since before says what it is told.
+  'thread-output.cjs': `const fs = require('node:fs');
+const { Worker } = require('node:worker_threads');
+const size = () => { try { return fs.fstatSync(1).size; } catch (e) { return e.name; } };
+const thread = new Worker("const { parentPort } = require('node:worker_threads');" +
+  "const size = () => require('node:fs').fstatSync(1).size; const before = size();" +
+  "parentPort.once('message', () => parentPort.postMessage(before + ' ' + size())); parentPort.postMessage('ready');", { eval: true });
+thread.on('message', (message) => {
+  if (message === 'ready') { fs.cpSync('old.txt', 'th'); thread.postMessage('copied'); return; }
+  fs.writeFileSync('t1', 'thread ' + message + ', main ' + size());
+});
+`,
   'wrapped.cjs': `const out = require('node:fs').createWriteStream(null, { fd: 1, autoClose: false });
 require('node:child_process').spawn('node', ['say.cjs', 's3'], { stdio: ['ignore', out, process.stderr] });
 `,
@@ -78,6 +96,9 @@ const UNKNOWN = [
   'node copied.cjs s2 > d',
   'node wrapped.cjs > e',
 ];
+/** A Worker child's stdout under a `cp`, its parent's or its own (`runtime-js/fs-cp-replaced-file-identity`). */
+const CP_CHILD = 'node child-output.cjs > t0';
+const CP_THREAD = 'node thread-output.cjs > th';
 
 async function boot(page: Page, kind: 'node-cli' | 'node-server'): Promise<void> {
   await gotoHarness(page);
@@ -118,6 +139,10 @@ test('fs.fstat(1) and (2) are what the line connects them to', async ({ page }) 
       node(line);
       expect(result(`s${n}`), line).toBe('a file');
     }
+    node(CP_CHILD);
+    expect(result('t0')).toBe(cpChildOutputNode);
+    node(CP_THREAD);
+    expect(result('t1')).toBe('thread 0 0, main 0');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -133,6 +158,10 @@ test('fs.fstat(1) and (2) are what the line connects them to', async ({ page }) 
       await execLine(page, line);
       expect.soft(await read(page, `s${n}`), line).toContain('Not implemented: fs.fstat');
     }
+    await execLine(page, CP_CHILD);
+    expect.soft(await read(page, 't0')).toBe(cpChildOutputRifty);
+    await execLine(page, CP_THREAD);
+    expect.soft(await read(page, 't1')).toBe('thread 0 8, main NotImplementedError');
   } finally {
     await closeOwner(page);
   }

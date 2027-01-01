@@ -81,7 +81,15 @@ function slow() {
       });
     });
   });
-  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  /** Until xargs waits for a command or for input: before each start it may yield with a timer. */
+  const settle = async () => {
+    for (let seen = -1; seen < log.length; ) {
+      seen = log.length;
+      await new Promise((resolve) => setImmediate(resolve));
+      // Set after the timer of xargs, so it fires after it.
+      await new Promise((resolve) => setTimeout(resolve));
+    }
+  };
   const end = async (name: string, status = 0) => {
     ends.get(name)!(status);
     await settle();
@@ -118,6 +126,50 @@ it('255 starts nothing more and waits for what runs', async () => {
     stderr: 'xargs: slow: exited with status 255; aborting\n',
   });
   expect(log.join(' ')).toBe('+a +b -b -a');
+});
+
+// Live: `{ printf '%s\\n' 'sleep .3; exit 3' 'sleep .1; exit 255'; sleep .6; echo 'echo more'; } |
+// xargs -P3 -n1 -d '\\n' sh -c`, and so each row, whichever ends first: what has ended it reaps right before
+// it starts the next, by the order they started in.
+it('what ends while it yields to the event loop has ended before the next starts', async () => {
+  const killed = { code: null, signal: 'SIGKILL' } as const;
+  const said255 = 'xargs: job: exited with status 255; aborting\n';
+  const said9 = 'xargs: job: terminated by signal 9\n';
+  for (const [procs, ends, status, stderr] of [
+    [1, [255], 124, said255],
+    [2, [255], 124, said255],
+    [0, [255], 124, said255],
+    [3, [3, 255], 124, said255],
+    [0, [3, 255], 124, said255],
+    [3, [255, 3], 123, said255],
+    [3, [killed, 255], 124, said9 + said255],
+    [3, [255, killed], 125, said255 + said9],
+  ] as const) {
+    const sh = shell();
+    let running = 0;
+    let late = 0;
+    const resolves: (() => void)[] = [];
+    sh.registerCommand('job', ([name]) => {
+      if (name === 'more') {
+        if (running === 0) late++;
+        return Promise.resolve(0);
+      }
+      running++;
+      return new Promise((resolve) => {
+        resolves.push(() => {
+          running--;
+          resolve(ends[Number(name)]!);
+        });
+        // The last to start ends first. Input and `more` take no turn of the event loop: these
+        // timers fire in the yield of xargs.
+        if (running === ends.length) for (const end of resolves.reverse()) setTimeout(end);
+      });
+    });
+    const chunks = ends.map((_, i) => `${i} `);
+    const read = async () => enc.encode(chunks.shift() ?? 'more ');
+    const run = await sh.run(`xargs -n1 -P ${procs} job`, { stdin: { read } });
+    expect([procs, ends, run.exitCode, run.stderr, late]).toEqual([procs, ends, status, stderr, 0]);
+  }
 });
 
 // Live: `printf "1 bad'x" | xargs -n1 false`; `… 'exit 255' 'sleep 1; exit 3' | xargs -P2 -d '\\n' -n1 sh -c`,
@@ -199,13 +251,13 @@ it('a command that cannot start is its status only when no other failed', async 
     const chunks = ['a ', 'b'];
     const read = async () => {
       if (chunks.length === 1) fileSystem.rmSync('/w/job', {});
-      if (chunks.length === 0) end();
       return chunks.length > 0 ? enc.encode(chunks.shift()!) : null;
     };
-    const run = shell({ fileSystem, execBin }).run('xargs -n1 -P2 ./job', { stdin: { read } });
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    end();
-    const { exitCode, stderr } = await run;
+    // The first ends once xargs has said that the next one did not start.
+    const { exitCode, stderr } = await shell({ fileSystem, execBin }).run('xargs -n1 -P2 ./job', {
+      stdin: { read },
+      onOutput: () => end(),
+    });
     expect([exitCode, stderr]).toEqual([
       whole,
       `xargs: ./job: No such file or directory\n${status === 255 ? 'xargs: ./job: exited with status 255; aborting\n' : ''}`,

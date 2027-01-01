@@ -66,6 +66,7 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
 | `fork` / `worker_threads.Worker` `execArgv`: `-r`/`--require`, `-C`/`--conditions`, `--experimental-import-meta-resolve` | ✅ | Separate and `--flag=value` spellings; the child's exact `process.execArgv`. Preloads run in order from the child's cwd before the entry (`require.main` unset; a missing one exits 1 with `Cannot find module` and `internal/preload` on stderr); conditions reach require, `require.resolve`, static/dynamic import, `import.meta.resolve`, package `imports` and the preloads; the flag makes `import.meta.resolve` honour its parent. Worker: a falsy/omitted `execArgv` inherits the parent thread's launch options (a mutated public `process.execArgv` is ignored); a truthy non-array is `ERR_INVALID_ARG_TYPE`, a flag without operand `ERR_WORKER_INVALID_EXEC_ARGV`. `fork`: default is the public `process.execArgv` at the call, minus the eval pair when the effective array is that array itself. vitest 4.1.11's pool `execArgv`. Parity `worker_threads/{exec-argv-startup,exec-argv-validation,vitest-pool-shape}`, `child_process/{fork-exec-argv,vitest-pool-shape}`; browser-unit `worker-stdio-exec-argv` (nested inheritance, eval parent); prod `worker-stdio-exec-argv` (ADR-0449) |
 | `fork` / `Worker` other startup options | ⚠️ | The options and gaps of the `node` command line (process.md); `fork` with an `execArgv` that starts no file (`-e`, `-v`, a non-string) throws `NotImplementedError('child_process.fork.execArgv')`. A Worker's own process-wide option is Node's `ERR_WORKER_INVALID_EXEC_ARGV` (ADR-0632) |
 | Same-realm `fork` / `Worker` startup options and Worker streams | ⚠️ | Without SAB or a kernel Worker URL a child shares its parent's realm: a non-empty effective `execArgv` throws `NotImplementedError('worker_threads.Worker.execArgv.same-realm' \| 'child_process.fork.execArgv.same-realm')`; `stdout: true`/`stderr: true` and reading a Worker's `stdout`/`stderr` throw `NotImplementedError('worker_threads.Worker.stdio.same-realm')` (its output already shares the parent's streams) (ADR-0449 §6) |
+| `parentPort`: messages that came before the program reached it or had a listener | ⚠️ | They wait and come in order. Not Node, which gives each a turn, its ticks before its promise jobs: those that came before the program reached it (an `--import` preload waited, or the program did) come all in one turn, the handlers' ticks and promise jobs after the last, and a throw in the first, taken by `'uncaughtException'`, loses the rest and hangs the thread; those that waited for a listener run promise jobs before ticks in Chromium; `parentPort.close()` in a handler loses those still waiting (Node gives them), and an `unref()`ed port gives them before the thread ends (Node does not). Parity `worker_threads/{parent-port-preload-wait,parent-port-waiting}`; node-file `worker-early-messages`; `backlog/runtime-js/parent-port-early-messages-one-turn` |
 | `worker_threads.Worker` `stdout` / `stderr` / `stdin` | ✅ | Prototype getters: `stdout`/`stderr` are `node:stream` Readables, piped into the parent's `process.stdout`/`stderr` (never ended) unless `stdout: true` / `stderr: true`; every chunk is on the stream before `'exit'` and `'end'` follows it (also `terminate()`); an unread captured stream holds nothing; `stdin` is `null`. The non-Node `'stdout'`/`'stderr'` Worker events are gone. Parity `worker_threads/{stdio-streams,stdio-exit-order,vitest-pool-shape}`; browser-unit, prod `worker-stdio-exec-argv` (ADR-0449) |
 | `worker_threads.Worker` `stdin: true` | ❌ | Throws `NotImplementedError('worker_threads.Worker.stdin')` before a thread id or hold: no parent-to-worker stdin stream (ADR-0449). Stops ava 8 (`backlog/runtime-js/worker-threads-worker-stdin`) |
 | Worker stdout vs `'message'` order; read `stdout: true` stream of an `unref()`'d Worker | ⚠️ | Not claimed: Node's order of a worker's stdout chunks and `'message'` events varies run to run, and Node's port hold for a read captured stream depends on loop timing (ADR-0449) |
@@ -175,9 +176,30 @@ call is a `TypeError`. A named import links. Checked: `tests/conformance/builtin
 - ❌ `toString()` of a module's function that holds `import()` gives rifty's helper name in its place, and code
   built from that text throws `ReferenceError: __import is not defined`. Stops `.less` files in Vite 8
   (`docs/backlog/runtime-js/import-in-function-source-text.md`).
-- A direct `eval` of literal text resolves its `import()` from the module.
-  ❌ `import()` in text an indirect, aliased, nested or composed `eval` compiles is the browser's:
-  a relative specifier fails with Chromium's error (`docs/backlog/runtime-js/eval-text-import.md`).
+- A direct `eval` resolves its text's `import()` from the module, the text literal or built at run time
+  (make-synchronous 3 given a string; 2026-12-31; parity `modules/eval-composed-text-import`, browser spec
+  `make-synchronous`). A text without the substring `import` runs as written; around an `eval` of text built at run
+  time, V8's message that quotes a function over 128 characters cuts it sooner, and a column after it in a
+  `new Function` body is 28 more too big.
+  ⚠️ A text built at run time where a parenthesis follows the word `import`, comments between them too, is parsed at
+  every call, nothing is kept: 2.5 µs for a short one, more with its length. That resets `RegExp.$1` and
+  `RegExp.lastMatch`, also where it is no call (`// import ()`, a method named `import`).
+  ❌ A text with `import(` runs with rifty's name for `import` (`__import`, `__riftyDynamicImport` in CommonJS).
+  `const f = eval(t)` with `t = "(function f() { return import('./x.mjs') })"`: `f()` loads, `f.toString()` shows
+  the name, and `new Function('return ' + f)()()` or `(0, eval)('(' + f + ')')()` throws `ReferenceError: __import
+  is not defined` (a `data:` URL too; pinned: `tests/conformance/modules/eval-text-function-source.test.ts`). The
+  engine's messages that quote the call or `f` quote that name; an error's column after the `import()` on its line
+  is 2 too big (14 in CommonJS); a text that declares that very name gets its own value for `import`. An `eval` of the program's own gets such a text as written, but for two: one a
+  text declares in a CommonJS function (`eval("var eval = …")`) and one its call's argument replaces get that name.
+  ❌ The browser's own stays `import()` in the text of: an indirect `eval` (`(0, eval)`, `eval?.()`,
+  `globalThis.eval`, an alias), a locally bound one, an `eval` inside another `eval`'s text (`eval("eval(t)")`,
+  `eval("(s) => eval(s)")(t)`), one inside a `with` or an `import()` inside a `with` of a text built at run time,
+  `eval(...a)`, `\u0065val(t)` in a module without another `eval`, an `eval` in a function a passed or nested
+  `Function` built, one while `globalThis.eval` is an accessor, an `eval` of a CommonJS `node -e`, `-p` or stdin program (text built at run time), the
+  SDK's `runtime.eval`, and a text acorn does not read (`new.target`, `super()`, `f()++`, an HTML-like comment before
+  the parenthesis). It rejects with Chromium's `TypeError` (`Failed to fetch dynamically imported module:
+  node:fs`), and a program that waits on nothing else may end with code 0 and no output before that
+  (`docs/backlog/runtime-js/eval-text-import.md`).
   ❌ A CommonJS module whose text holds the word `import`, `eval` or `Function` throws `ModuleLoadError`
   when it also has a top-level `new.target`, reads `await` as a top-level name, or assigns to a call
   (`f()++`, legal until it runs); a `new Function` body with `import` or `eval` does for the last one

@@ -623,6 +623,8 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0643 Proof «`beforeClose`: reads started before `closeAll()` in the same turn complete» | note 2027-01-01 (§Corrections) | proved for a direct path with nothing pending only; behind a barrier or through a link: `EPERM` |
+| 0429 «closeAll waits for admitted reads» | note 2027-01-01 (§Corrections) | not for a replica read behind a §7 barrier or through a link: `EPERM` |
 | 0740 §4 «It waits 5 s for that at most» | note 2026-12-31 (§Corrections) | 5 s are the Worker's silence; a single wait may be longer |
 | 0740 §4 «What was open stays deaf: a request whose server lives waits on» | note 2026-12-31 (§Corrections) | an exchange open when the ear is given up ends with a `reset`; a bridge's sockets still want a new bridge |
 | 0688 §7 «its rule for the first 512 bytes … Until they tell, the body waits» | notes 2026-12-28, 2026-12-31 (§Corrections) | HTML by 512 bytes; text waits for 1024 or the end, a break before gives no byte; a body Chromium knows by its start goes at once |

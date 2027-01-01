@@ -1,0 +1,1 @@
+- `registerTemplate` and `createSandbox({ template: bytes })` work under `node --watch`: the loader's `watch:import` message from the decode thread was taken for its answer, so every registration rejected. Only the decode's own message is taken for its answer.

@@ -3,12 +3,14 @@
  * `registerTemplate` / `createSandbox({ template: bytes })` decode on a thread of their own. The
  * result is the synchronous decode's (`decodeArtifact` on this thread), byte for byte, its refusals
  * too; the event loop runs other work meanwhile; the faults of a thread (two at once, a race with
- * `createSandbox`, the thread out of heap or failing before it decodes, the process ending mid-decode).
+ * `createSandbox`, the thread out of heap or failing before it decodes, the process ending mid-decode,
+ * what else the thread posts: `--watch`'s); what of `NODE_OPTIONS` reaches it: V8's flags, no preload.
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
 import { loadCodec } from '../src/codec-loader.ts';
@@ -20,7 +22,8 @@ import { consumer, nodeRun } from './support.ts';
 import { closeRegistry, libraryArtifact } from './template-artifact.ts';
 
 const LONG = { timeout: 600_000 };
-const DIST = fileURLToPath(new URL('../dist/index.js', import.meta.url));
+const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
+const DIST = join(PACKAGE_DIR, 'dist', 'index.js');
 afterAll(closeRegistry);
 const work = mkdtempSync(join(tmpdir(), 'isolate-host-decode-thread-'));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
@@ -29,6 +32,24 @@ afterAll(() => rmSync(work, { recursive: true, force: true }));
 let level = 0;
 const freshLibraries = async (): Promise<Uint8Array> =>
   gzipSync(gunzipSync((await libraryArtifact()).archive), { level: ++level });
+
+/**
+ * A copy of the built package whose decode thread runs `code` (a module) first: one `import` ahead of
+ * the built `template-worker.js`, its text as shipped. Other code gets into that thread no other way: a
+ * `NODE_OPTIONS` preload does not. Never a module importing the built one: the decoder has a top-level
+ * await, and a thread terminated while its importer waits aborts Node 24.16 (28 of 60). Returns the
+ * copy's directory.
+ */
+function withThreadCode(name: string, code: string): string {
+  const dir = join(work, `pkg-${name}`);
+  for (const part of ['dist', 'src', 'package.json'])
+    cpSync(join(PACKAGE_DIR, part), join(dir, part), { recursive: true });
+  symlinkSync(join(PACKAGE_DIR, 'node_modules'), join(dir, 'node_modules'));
+  const worker = join(dir, 'dist', 'template-worker.js');
+  writeFileSync(join(dir, 'dist', 'thread-code.mjs'), code);
+  writeFileSync(worker, `import './thread-code.mjs';\n${readFileSync(worker, 'utf8')}`);
+  return dir;
+}
 
 const sync = async (bytes: Uint8Array) => decodeArtifact(await loadCodec(), bytes);
 
@@ -91,12 +112,13 @@ describe('the same result as the synchronous decode', () => {
       );
       const fixture = (name: string) =>
         fileURLToPath(new URL(`fixtures/fixed-clock/${name}`, import.meta.url));
-      // NODE_OPTIONS, not `--import`: the decode thread takes none of the process's options.
-      const r = await nodeRun([fixture('same-pack.ts'), ...files.map((f) => f.file)], {
-        env: { PATH: process.env.PATH ?? '', NODE_OPTIONS: `--import=${fixture('preload.mjs')}` },
-        stdin: 'ignore',
-        timeout: 300_000,
-      });
+      const clock = pathToFileURL(fixture('clock.mjs')).href;
+      // The same clock on both threads: `--import` sets this process's, the thread takes no preload.
+      const root = withThreadCode('fixed-clock', `import ${JSON.stringify(clock)};\n`);
+      const r = await nodeRun(
+        ['--import', clock, fixture('same-pack.ts'), root, ...files.map((f) => f.file)],
+        { env: { PATH: process.env.PATH ?? '' }, stdin: 'ignore', timeout: 300_000 },
+      );
       expect(r).toMatchObject({ status: 0, stderr: '' });
       const rows = JSON.parse(r.stdout) as { bytes: number }[];
       expect(rows.map((row, i) => ({ name: files[i]?.name, ...row }))).toEqual(
@@ -259,49 +281,165 @@ describe('faults', () => {
     },
   );
 
+  it(
+    'declared ceiling: 40 MiB of small functions at a 20 MiB heap end the process',
+    LONG,
+    async () => {
+      // V8's fatal OOM in the decode thread ends every thread. This module rejects at 44 MiB (Node
+      // 24.16.0: ADR-0572 Corrections 2027-01-01, audit I02); 20 is 2.2x under it. Red = this module
+      // no longer does it, not that no decode can: measure again before lifting compat
+      // isolate-host.md's row, the README's clause, backlog
+      // `distribution/isolate-host-template-decode-oom-ends-process`.
+      let text = '';
+      for (let k = 0; text.length < 40 * 2 ** 20; k++)
+        text += `exports.f${k} = function (a) { return a + ${k} + 'x${k}'; };\n`;
+      const file = join(work, 'big-module.tgz');
+      writeFileSync(file, smallArtifact({ 'big/index.js': text }, 'big'));
+      const script = join(work, 'big-module.mjs');
+      // The small template first: this process and a decode thread live at this heap.
+      writeFileSync(
+        script,
+        `const { registerTemplate } = await import(${JSON.stringify(DIST)});
+const { readFileSync } = await import('node:fs');
+const outcome = (bytes) => registerTemplate(bytes).then(({ id }) => ({ id }), (e) => ({ code: e.code }));
+console.log(JSON.stringify(await outcome(new Uint8Array(${JSON.stringify([...ONE])}))));
+console.log(JSON.stringify(await outcome(readFileSync(${JSON.stringify(file)}))));`,
+      );
+      const r = await nodeRun(['--max-old-space-size=20', script], {
+        env: { PATH: process.env.PATH ?? '' },
+        stdin: 'ignore',
+        timeout: 120_000,
+      });
+      expect({ status: r.status, signal: r.signal, stdout: r.stdout }).toEqual({
+        status: null,
+        signal: 'SIGABRT',
+        stdout: '{"id":"one"}\n',
+      });
+      expect(r.stderr).toContain('FATAL ERROR: Reached heap limit');
+    },
+  );
+
   it('the decode thread failing before it decodes: both calls reject with its error, the stack bare', async () => {
-    // A `NODE_OPTIONS` preload runs in the decode thread too: there `process.chdir` throws.
+    const root = withThreadCode('throws', 'process.chdir(process.cwd());');
     const file = join(work, 'thread-throws.mjs');
     writeFileSync(
       file,
-      `const { createSandbox, registerTemplate } = await import(${JSON.stringify(DIST)});
+      `const { createSandbox, registerTemplate } = await import(${JSON.stringify(join(root, 'dist/index.js'))});
 const bytes = new Uint8Array(${JSON.stringify([...ONE])});
-const settle = (p) => p.then(() => ({ resolved: true }), (e) => ({ message: e.message, stack: e.stack, name: e.name }));
+const ports = () => process.getActiveResourcesInfo().filter((k) => k === 'MessagePort');
+const settle = (p) => p.then(() => ({ resolved: true }), (e) => ({ message: e.message, stack: e.stack, name: e.name, left: ports() }));
 console.log(JSON.stringify([await settle(registerTemplate(bytes)), await settle(createSandbox({ template: bytes }))]));`,
     );
     const r = await nodeRun([file], {
-      env: {
-        PATH: process.env.PATH ?? '',
-        NODE_OPTIONS: '--import=data:text/javascript,process.chdir(process.cwd())',
-      },
+      env: { PATH: process.env.PATH ?? '' },
       stdin: 'ignore',
       timeout: 60_000,
     });
     expect(r).toMatchObject({ status: 0 });
     const message = 'process.chdir() is not supported in workers';
-    const expected = { message, stack: `TypeError: ${message}`, name: 'TypeError' };
+    // `left`: the thread has ended by then, as after an answer (the row "nothing of it is left active").
+    const expected = { message, stack: `TypeError: ${message}`, name: 'TypeError', left: [] };
     expect(JSON.parse(r.stdout)).toEqual([expected, expected]);
   });
 
   it('a decode thread something else keeps alive is ended once it posted: the process ends', async () => {
-    // A `NODE_OPTIONS` preload runs in the decode thread too: there it arms an interval.
+    const root = withThreadCode('kept', 'setInterval(() => {}, 1e3);');
     const file = join(work, 'thread-kept.mjs');
     writeFileSync(
       file,
-      `const { registerTemplate } = await import(${JSON.stringify(DIST)});
+      `const { registerTemplate } = await import(${JSON.stringify(join(root, 'dist/index.js'))});
 console.log(JSON.stringify(await registerTemplate(new Uint8Array(${JSON.stringify([...ONE])}))));`,
     );
     const r = await nodeRun([file], {
-      env: {
-        PATH: process.env.PATH ?? '',
-        NODE_OPTIONS:
-          "--import=data:text/javascript,import{isMainThread}from'node:worker_threads';if(!isMainThread)setInterval(()=>{},1e3)",
-      },
+      env: { PATH: process.env.PATH ?? '' },
       stdin: 'ignore',
       timeout: 30_000,
     });
     expect(r).toMatchObject({ status: 0, signal: null });
     expect(JSON.parse(r.stdout)).toMatchObject({ id: 'one' });
+  });
+
+  it('a decode thread answering and failing: the first of the two to arrive is the outcome', async () => {
+    // The thread throws once it has answered and has nothing left to do. This one is blocked until that
+    // thread has ended (Node closes its FIFO then), so both wait. Node delivers them in either order: in a
+    // process's first registration mostly the answer first, in a later one mostly the failure.
+    const root = withThreadCode(
+      'throws-late',
+      `import { openSync } from 'node:fs';
+openSync(process.env.ENDED, 'w');
+process.on('beforeExit', () => { throw new Error('late'); });`,
+    );
+    const ended = join(work, 'ended');
+    execFileSync('mkfifo', [ended]);
+    const file = join(work, 'thread-throws-late.mjs');
+    writeFileSync(
+      file,
+      `import { readFileSync } from 'node:fs';
+const { registerTemplate } = await import(${JSON.stringify(join(root, 'dist/index.js'))});
+let arrived;
+process.on('worker', (thread) => {
+  for (const event of ['message', 'error']) thread.on(event, () => arrived.push(event));
+});
+const outcome = async (bytes) => {
+  arrived = [];
+  const settled = registerTemplate(bytes).then(({ id }) => id, (e) => e.code ?? e.message);
+  readFileSync(process.env.ENDED);
+  return { outcome: await settled, arrived };
+};
+const rows = [await outcome(new Uint8Array(${JSON.stringify([...ONE])}))];
+for (const last of [3, 4, 5]) rows.push(await outcome(new Uint8Array([1, 2, last])));
+console.log(JSON.stringify(rows));`,
+    );
+    const r = await nodeRun([file], {
+      env: { PATH: process.env.PATH ?? '', ENDED: ended },
+      stdin: 'ignore',
+      timeout: 60_000,
+    });
+    expect(r).toMatchObject({ status: 0 });
+    const rows = JSON.parse(r.stdout) as { outcome: string; arrived: string[] }[];
+    const answers = ['one', ...Array(3).fill('ERR_ISOLATE_HOST_TEMPLATE_ARTIFACT')];
+    expect(rows.map((row) => [...row.arrived].sort())).toEqual(
+      answers.map(() => ['error', 'message']),
+    );
+    expect(rows.map((row) => row.outcome)).toEqual(
+      answers.map((answer, i) => (rows[i]?.arrived[0] === 'message' ? answer : 'late')),
+    );
+  });
+
+  it('a registration settles once its decode thread has ended: nothing of it is left active', async () => {
+    // At the answer the thread is still being torn down; a `process.exit` then can hang Node (next row).
+    // The thread's resource: its MessagePort, active until the thread has ended (nothing else here has one).
+    const r = await consumer(
+      `const { registerTemplate } = await import(${JSON.stringify(DIST)});
+       const ports = () => process.getActiveResourcesInfo().filter((k) => k === 'MessagePort');
+       const before = ports();
+       await registerTemplate(new Uint8Array(${JSON.stringify([...ONE])}));
+       const registered = ports();
+       await settle(registerTemplate(new Uint8Array([1, 2, 3])));
+       out({ before, registered, refused: ports() });`,
+      { timeoutMs: 60_000 },
+    );
+    expect(r).toMatchObject({ exitCode: 0, value: { before: [], registered: [], refused: [] } });
+  });
+
+  it('two registrations at once, then process.exit: the process really ends', LONG, async () => {
+    // The end itself, not a guard of how often it hung: the row above holds the cause, each run.
+    const [a, b] = ['parallel-a.tgz', 'parallel-b.tgz'].map((name) => join(work, name));
+    writeFileSync(a as string, await freshLibraries());
+    writeFileSync(b as string, await freshLibraries());
+    const ends: unknown[] = [];
+    for (let run = 0; run < 4; run++) {
+      const r = await consumer(
+        `const { registerTemplate } = await import(${JSON.stringify(DIST)});
+         const both = await Promise.all([${JSON.stringify(a)}, ${JSON.stringify(b)}].map((f) => registerTemplate(readFileSync(f))));
+         out(both.length);`,
+        // A run takes ~3 s; a hung one never ends.
+        { timeoutMs: 60_000 },
+      );
+      ends.push({ registered: r.value, exitCode: r.exitCode });
+      if (r.exitCode !== 0) break;
+    }
+    expect(ends).toEqual(Array.from({ length: 4 }, () => ({ registered: 2, exitCode: 0 })));
   });
 
   it('the process ending with a decode in flight ends at once', LONG, async () => {
@@ -328,5 +466,137 @@ console.log(JSON.stringify(await registerTemplate(new Uint8Array(${JSON.stringif
       exitCode: 0,
       value: { id: 'one', version: expect.stringMatching(/^sha256:/) },
     });
+  });
+});
+
+describe('what else the decode thread posts is not its answer', () => {
+  /** A consumer registering `ONE`: its one stdout line is the identity or `{ rejected }`. */
+  const registering = (name: string, root = PACKAGE_DIR): string => {
+    const file = join(work, `${name}.mjs`);
+    writeFileSync(
+      file,
+      `const { registerTemplate } = await import(${JSON.stringify(join(root, 'dist/index.js'))});
+const r = await registerTemplate(new Uint8Array(${JSON.stringify([...ONE])})).then((v) => v, (e) => ({ rejected: e.message }));
+console.log(JSON.stringify(r));`,
+    );
+    return file;
+  };
+  /** `registering(name)` run, the decode thread posting `message` before it decodes. */
+  const posting = async (name: string, message: string) => {
+    const root = withThreadCode(
+      name,
+      `import { parentPort } from 'node:worker_threads';\nparentPort.postMessage(${message});\n`,
+    );
+    return nodeRun([registering(name, root)], {
+      env: { PATH: process.env.PATH ?? '' },
+      stdin: 'ignore',
+      timeout: 30_000,
+    });
+  };
+  const identity = async () => {
+    const { id, version } = await sync(ONE);
+    return { id, version };
+  };
+
+  for (const message of ["'ready'", '1', 'null'])
+    it(`the thread posting ${message}: the registration is the decode's, the process lives`, async () => {
+      const r = await posting(`primitive-${message.length}`, message);
+      expect(r).toMatchObject({ status: 0, signal: null, stderr: '' });
+      expect(JSON.parse(r.stdout)).toEqual(await identity());
+    });
+
+  for (const message of [
+    "{ kind: 'worker-started', pid: process.pid }",
+    "{ error: new Error('not the decoder') }",
+    "{ id: 'forged', version: 'sha256:0', pack: new Uint8Array(8), budget: 0 }",
+  ])
+    it(`the thread posting ${message}: the registration is the decode's`, async () => {
+      const r = await posting(`object-${message.length}`, message);
+      expect(r).toMatchObject({ status: 0, signal: null, stderr: '' });
+      expect(JSON.parse(r.stdout)).toEqual(await identity());
+    });
+
+  it("under `node --watch` (its loader posts `watch:import` from the thread): the decode's", async () => {
+    const r = await nodeRun(['--watch', registering('watch')], {
+      env: { PATH: process.env.PATH ?? '' },
+      stdin: 'ignore',
+      timeout: 30_000,
+      endAtLine: true,
+    });
+    expect(r.stderr).toBe('');
+    expect(r.stdout.split('\n')[0]).toBe(JSON.stringify(await identity()));
+  });
+});
+
+describe('what of `NODE_OPTIONS` reaches the decode thread', () => {
+  const script = join(work, 'node-options.mjs');
+  /** `script` registers `ONE` from the package at argv 2, prints its id, exits. */
+  const register = (root: string, options: string, flags: readonly string[] = []) => {
+    writeFileSync(
+      script,
+      `const { registerTemplate } = await import(process.argv[2]);
+console.log((await registerTemplate(new Uint8Array(${JSON.stringify([...ONE])}))).id);
+process.exit(0);`,
+    );
+    return nodeRun([...flags, script, join(root, 'dist/index.js')], {
+      env: {
+        PATH: process.env.PATH ?? '',
+        NODE_OPTIONS: options,
+        FIFO: join(work, 'fifo'),
+      },
+      stdin: 'ignore',
+      timeout: 30_000,
+    });
+  };
+
+  // Work on libuv's pool, which ending a thread waits for: a telemetry agent's `dns.lookup` is that.
+  for (const [name, poolWork] of [
+    ['never ends (a FIFO nobody writes to)', "fs.open(process.env.FIFO, 'r', () => {})"],
+    ['takes minutes (`pbkdf2`)', "crypto.pbkdf2('a', 'b', 2 ** 31 - 1, 64, 'sha512', () => {})"],
+  ] as const)
+    it(`no preload: one whose work in a worker ${name} holds neither the registration nor the exit`, async () => {
+      rmSync(join(work, 'fifo'), { force: true });
+      execFileSync('mkfifo', [join(work, 'fifo')]);
+      const preload = join(work, 'pool-work.mjs');
+      writeFileSync(
+        preload,
+        `import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { isMainThread } from 'node:worker_threads';
+if (!isMainThread) ${poolWork};`,
+      );
+      expect(await register(PACKAGE_DIR, `--import=${preload}`)).toEqual({
+        status: 0,
+        signal: null,
+        stdout: 'one\n',
+        stderr: '',
+      });
+    });
+
+  it("V8's flags: the thread's heap limit is the one the command line gives", async () => {
+    // They hold because V8's flags are the process's; the thread parses no `NODE_OPTIONS`. No mutant of
+    // the product reds this row today: it pins the engine, and would red a decode moved to a process
+    // without the flags.
+    const root = withThreadCode(
+      'heap-limit',
+      `import { writeSync } from 'node:fs';
+import { getHeapStatistics } from 'node:v8';
+writeSync(2, String(getHeapStatistics().heap_size_limit));`,
+    );
+    const limit = async (options: string, flags: readonly string[] = []): Promise<number> => {
+      const r = await register(root, options, flags);
+      expect(r).toMatchObject({
+        status: 0,
+        stdout: 'one\n',
+        stderr: expect.stringMatching(/^\d+$/),
+      });
+      return Number(r.stderr);
+    };
+    const none = await limit('');
+    for (const flag of ['--max-old-space-size=300', '--max-semi-space-size=8']) {
+      const given = await limit(flag);
+      expect(given, flag).toBe(await limit('', [flag]));
+      expect(given, flag).toBeLessThan(none);
+    }
   });
 });
