@@ -10,7 +10,11 @@ import {
 } from './fetch-and-unpack.ts';
 import type { Npm } from './ideal-tree.ts';
 import { type InstallTree, type TreePolicy, placedPackages } from './install-tree.ts';
-import { installScriptOf, installScriptRefusal } from './installer-request.ts';
+import {
+  installScriptOf,
+  installScriptRefusal,
+  isInstallScriptRefusal,
+} from './installer-request.ts';
 import type { ArboristEdge, ArboristNode } from './internal/arborist/arborist-types.ts';
 import { substitutionRecipe } from './internal/shadow/admission.ts';
 import {
@@ -206,6 +210,8 @@ export function warnThreaded(
     onWarning?.(`rolldown will not run on this page: ${threadsRefused(name)}`);
 }
 
+const SCRIPTS_RUN_THERE = 'npm install in the terminal installs it and runs the script';
+
 /** npm says nothing of them; rifty has reasons of its own. */
 export function warnLeftOut(
   { root, leftOut, bindings }: InstallTree,
@@ -213,7 +219,7 @@ export function warnLeftOut(
   omissions: Omissions,
   onWarning?: (line: string) => void,
 ): void {
-  const withoutKey = new Map<string, string>();
+  const told = new Map<string, string>();
   for (const from of [root, ...placedPackages(root)]) {
     if (from.inert || isSubstituted(from, policy)) continue;
     for (const edge of from.edgesOut.values()) {
@@ -221,8 +227,9 @@ export function warnLeftOut(
       if (type !== 'optional' || (to && leftOut.has(to.location))) continue;
       if (bindings.get(from.location)?.name === name) continue; // told of its package
       const error = omissionOf(edge, omissions);
-      if (error instanceof KeyNotSentError && onWarning)
-        withoutKey.set(error.packageName, error.message);
+      if (error instanceof KeyNotSentError && onWarning) told.set(error.packageName, error.message);
+      else if (isInstallScriptRefusal(error) && onWarning)
+        told.set(to?.packageName ?? name, `${error.message}; ${SCRIPTS_RUN_THERE}`);
       else if (error !== undefined)
         console.warn(
           `optional dependency ${name}@${spec} of ${from.packageName} could not be installed: ${error instanceof Error ? error.message : error}`,
@@ -237,7 +244,7 @@ export function warnLeftOut(
         );
     }
   }
-  for (const [name, reason] of withoutKey) onWarning?.(`optional ${name} is left out: ${reason}`);
+  for (const [name, reason] of told) onWarning?.(`optional ${name} is left out: ${reason}`);
 }
 
 function refusal(node: ArboristNode, policy: PackagePolicy): unknown {
