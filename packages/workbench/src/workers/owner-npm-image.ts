@@ -1,6 +1,6 @@
 // The active project's npm image overlay, mounted on its first shell line, or in the `fallback` mode by the
 // first command rifty's own npm does not have; with a mirror buffer, the image's
-// metadata published for guest Workers at its owned root (ADR-0628).
+// metadata and file bytes published for guest Workers at its owned root (ADR-0628).
 import type { SyncRpcDispatcher } from '@riftydev/kernel';
 import { ShmMirrorPublisher } from '@riftydev/vfs/internal';
 import { NPM_ANALYSIS, NPM_MOUNT } from '../glue/npm-entry.ts';
