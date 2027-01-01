@@ -210,7 +210,8 @@ export function warnThreaded(
     onWarning?.(`rolldown will not run on this page: ${threadsRefused(name)}`);
 }
 
-const SCRIPTS_RUN_THERE = 'npm install in the terminal installs it and runs the script';
+const SCRIPTS_RUN_THERE =
+  'npm install in the terminal runs the script and keeps the package if it succeeds';
 
 /** npm says nothing of them; rifty has reasons of its own. */
 export function warnLeftOut(
@@ -219,17 +220,19 @@ export function warnLeftOut(
   omissions: Omissions,
   onWarning?: (line: string) => void,
 ): void {
-  const told = new Map<string, string>();
-  for (const from of [root, ...placedPackages(root)]) {
-    if (from.inert || isSubstituted(from, policy)) continue;
+  const told = new Set<string>();
+  for (const place of [root, ...placedPackages(root)]) {
+    if (place.inert || isSubstituted(place, policy)) continue;
+    const from = place.isLink ? place.target : place; // a link asks for nothing itself
     for (const edge of from.edgesOut.values()) {
       const { name, spec, type, to } = edge;
       if (type !== 'optional' || (to && leftOut.has(to.location))) continue;
       if (bindings.get(from.location)?.name === name) continue; // told of its package
       const error = omissionOf(edge, omissions);
-      if (error instanceof KeyNotSentError && onWarning) told.set(error.packageName, error.message);
+      if (error instanceof KeyNotSentError && onWarning)
+        told.add(`optional ${error.packageName} is left out: ${error.message}`);
       else if (isInstallScriptRefusal(error) && onWarning)
-        told.set(to?.packageName ?? name, `${error.message}; ${SCRIPTS_RUN_THERE}`);
+        told.add(`optional ${name} is left out: ${error.message}; ${SCRIPTS_RUN_THERE}`);
       else if (error !== undefined)
         console.warn(
           `optional dependency ${name}@${spec} of ${from.packageName} could not be installed: ${error instanceof Error ? error.message : error}`,
@@ -244,7 +247,7 @@ export function warnLeftOut(
         );
     }
   }
-  for (const [name, reason] of told) onWarning?.(`optional ${name} is left out: ${reason}`);
+  for (const line of told) onWarning?.(line);
 }
 
 function refusal(node: ArboristNode, policy: PackagePolicy): unknown {

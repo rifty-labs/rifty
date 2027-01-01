@@ -123,8 +123,8 @@ npm runs that script and, if it fails, removes the bundled package alone: exit 0
 ## Beside it, on `main`
 
 - "Left out" in the two rows "optional, with a tarball of its own": since 2027-01-01 with a warning in `onWarning`
-  (`optional <name> is left out: … npm-client.lifecycle.<script> …; npm install in the terminal installs it and runs
-  the script`), `tests/integration/npm-optional-script-without-host.parity.test.ts`. What is bundled still says nothing.
+  (`optional <name> is left out: … npm-client.lifecycle.<script> …; npm install in the terminal runs the script
+  and keeps the package if it succeeds`), `tests/integration/npm-optional-script-without-host.parity.test.ts`. What is bundled still says nothing.
 - A package with a tarball of its own and `"install": ""` is refused where nobody runs scripts and there is no lock. npm
   runs nothing for it, and by npm's lock rifty installs it: `forms "of its own"`.
 - With scripts run, rifty runs the script and npm does not in the four forms of the table with "does not run | runs". In
