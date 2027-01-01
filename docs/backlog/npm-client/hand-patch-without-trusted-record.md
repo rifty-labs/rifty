@@ -56,7 +56,7 @@ run at 18887f8d88, with the branch's tests or a probe.
 |---|---|---|---|---|
 | A package of 8,000 files in one install | - | 4 `readdir`; `lacking()` in a `file:` directory: one `exists` a file, 13 `readdir` | 24,007 `readdir`, 6.5 million entries: each file read its directory | closed, 18 `readdir` |
 | A file in a package is the user's link to their source | link and source stay | the source is overwritten in `node_modules/<pkg>` (`install-writes-through-link-in-package`), not in a `file:` directory | overwritten in both | closed where the package stays; as `main` where it is written anew |
-| `package.json` of a bundled package names another version, or is torn | stays | no trusted record: put back from the tarball. Trusted record: **removed and not put back** | removed and not put back in both | closed |
+| `package.json` of a bundled package names another version, or is torn | stays | no trusted record: put back from the tarball, but not in a `file:` directory (below). Trusted record: **removed and not put back**, `edited-bundled-package-erased` | removed and not put back in both | closed |
 | The record names another integrity than the lock, same version | put anew whole | the published files are right; a file only the old one had stays | old bytes stay, the new record names the new integrity | closed |
 | The record names no integrity, the lock does | put anew whole | as above | old bytes stay | closed |
 | An update cut off between a file and its mode (0755) | not measured | `node_modules`: right at each of 39 cuts. A `file:` directory: **the mode is lost** at 2 of 75, and at 2 of 51 of a first install | lost in `node_modules` at 2 of 39 | closed in both |
@@ -83,12 +83,32 @@ run at 18887f8d88, with the branch's tests or a probe.
 
 ## Faults of `main` found on the way
 
-Apart from this limit, they stay whatever becomes of it. Run on `main` 18887f8d88, coi and no-coi for the first two:
+Apart from this limit, they stay whatever becomes of it. Run on `main` 18887f8d88.
 
-- A bundled package whose `package.json` names another version or is torn, the record trusted: `npm install` removes it and does not put
-  it back, exit 0; npm leaves it.
+- A bundled package whose `package.json` names another version or is torn, the record trusted, is removed: `edited-bundled-package-erased`.
 - A link of the user in the place of a package's file is written through: `install-writes-through-link-in-package`.
 - In the `node_modules` of a `file:` directory an install cut off loses a mode, or a file of a bundled package, for good (the table).
+
+## Worse than this limit: a bundled package in a `file:` directory
+
+The limit above is "the tarball is put back". Here it is not: **files are lost, and the next `npm install` does not bring
+them back** (`npm ci` does), exit 0, the package not named. `lib` is a
+`file:` directory with `holder` in its own `node_modules`, `inner` (`package.json`, `index.js`, `lib.js`) bundled in `holder`; no
+trusted record; `npm install`:
+
+| On disk | npm 11.21.3 leaves | rifty leaves |
+|---|---|---|
+| `inner/package.json` gone | `index.js`, `lib.js` | `package.json` |
+| `inner/package.json` edited, or torn | all three, as they were | nothing |
+| edited, and a file of `holder` gone | all three, as they were | nothing |
+| edited, and `inner/index.js` gone | `package.json`, as it was, `lib.js` | `index.js`, and after the next install nothing |
+
+The same with the record deleted and with the tree copied in. After an install cut off: by the code, not measured. An undamaged
+tree stays whole. Cause: `installer.ts` has `lacking()` pick the missing files before the cleanup; the cleanup then empties the
+bundled directory, and only the picked ones are written.
+
+`main` 821a0b47a4, coi and no-coi: `reference/bundled-package-in-file-directory/main.txt`, printed by `probe.mts` beside it. Its
+rows "trusted" and "reopened" are `edited-bundled-package-erased`.
 
 Probes, outputs and the marker patch are with the audit's evidence, `d01/` and `d01-a-review/`, not in the repository.
 
