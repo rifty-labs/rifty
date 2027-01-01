@@ -140,9 +140,13 @@ export async function inGroup<T>(
       own.close();
     }
   }
-  if (!foreground) return { result: await wait(ctx) };
+  // The program is a child of the command's process, whole as it may be: it takes no place there.
+  const own: CommandContext = process?.replace
+    ? { ...ctx, process: { ...process, replace: false } }
+    : ctx;
+  if (!foreground) return { result: await wait(own) };
   const result = await wait({
-    ...ctx,
+    ...own,
     foreground: {
       get ending() {
         return foreground.ending;
