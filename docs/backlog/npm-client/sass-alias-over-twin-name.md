@@ -3,7 +3,7 @@ area: npm-client
 status: draft
 title: "`sass` as an `npm:` alias of `sass-embedded` is not replaced: it does not run, and beside `sass-embedded` the install can end with a raw TypeError"
 created: 2027-01-01
-why: The alias installs as npm's but runs the real `sass-embedded` without its compiler (undeclared, one silent path); beside `sass-embedded` npm ends 0 where rifty ends 1 with `shadow substitution acquisition coordinates drifted` — neither npm's behavior nor a declared NotImplementedError
+why: The alias installs as npm's but runs the real `sass-embedded` without its compiler (one silent path); beside `sass-embedded` npm ends 0 where rifty ends 1 with `shadow substitution acquisition coordinates drifted` — neither npm's behavior nor a declared NotImplementedError
 user_story: As a developer opening redis/RedisInsight (`"sass": "npm:sass-embedded@1.75.0"` in devDependencies) or a Hugo site that pins `sass` to `sass-embedded` in `overrides`, I want its install and its Sass to work as on my machine, but today Sass throws or the install ends 1 with an internal error
 sources: [docs/backlog/npm-client/reference/sass-alias-runtime-table.md, docs/backlog/npm-client/reference/sass-alias-runtime-table.mjs, docs/backlog/npm-client/reference/sass-alias-runtime.spec.ts, docs/backlog/npm-client/reference/sass-alias-runtime-node.mjs, docs/backlog/npm-client/reference/sass-alias-table.md, docs/backlog/npm-client/reference/sass-alias-table.mjs, docs/backlog/npm-client/reference/sass-alias-probe.mts, docs/backlog/npm-client/reference/sass-alias-prototype-a.diff, docs/backlog/npm-client/reference/sass-alias-prototype-b.diff, docs/backlog/npm-client/reference/sass-alias-frequency.out, docs/backlog/npm-client/reference/sass-override-twin-evidence.md, docs/backlog/npm-client/reference/sass-override-twin-prototype.diff, docs/backlog/npm-client/reference/sass-alias-override-wild-subtrees.json, docs/backlog/npm-client/reference/sass-override-frequency.out, docs/public/compat/sass-embedded.md, docs/public/compat/package-tooling.md]
 code: [packages/npm-client/src/install-tree.ts, packages/npm-client/src/install-packages.ts, packages/npm-client/src/internal/shadow/planner.ts, packages/npm-client/src/overrides.ts]
@@ -31,9 +31,9 @@ aside), then:
   bin of sass-embedded does `if (error.code) throw error; else process.exitCode = error.status`.
 
 Why: rifty replaces a package only under its own name (`install-packages.ts` `recipeAt`, `install-tree.ts` `recipeOf`:
-`name === packageName`), so `node_modules/sass` is the real `sass-embedded`, and none of its platform packages is for rifty's platform
-(the 1.75.0 message names `sass-embedded-rifty-wasm32`). Declared nowhere before this item: compat `sass-embedded.md` said "runs as a
-facade over `sass`", `package-tooling.md` "npm registry aliases ✅". Now `sass-embedded.md` has the ❌ row.
+`name === packageName`), so `node_modules/sass` is the real `sass-embedded`. Declared nowhere before this item: compat
+`sass-embedded.md` said "runs as a facade over `sass`", `package-tooling.md` "npm registry aliases ✅". Now
+`sass-embedded.md` has the ❌ row.
 
 ### Beside `sass-embedded`: raw TypeError
 
@@ -71,13 +71,12 @@ and the rules for `sass` without it (F0–F11, controls).
 - (a) `sass-alias-prototype-a.diff`, one point, `addTwins`: when the twin's place holds an alias of another package
   at the same version (the lock entry's `name`, npm's own alias mark), rifty writes a bare entry
   `<package>/node_modules/sass` and `fillBareEntries` fills it — the place Arborist itself gives the twin when the
-  top-level `sass` is another version (`sass-override-twin-table.md`, F0b: `+sass-embedded/sass`). Every form then
-  installs; the host's `npm ci` takes rifty's lock; worse than main: 0. **Alone, (a) turns the install refusal of
-  F12d / F12g into the F12e state: installed, and `sass` under the alias does not run** (`require` column of the
-  table). With the D16 prototype (`sass-override-twin-prototype.diff`, `overrides-rifty-dialect-vs-npm` case 4): D16
-  alone is worse than main in 16 rows (F12 / F12b / W1 / W2: fresh install, repeated install, rifty's and the host's
-  `npm ci` on rifty's lock),
-  D16 + (a) in 0, and `require('sass')` of F12 is then npm's (`MODULE_NOT_FOUND`).
+  top-level `sass` is another version (`sass-override-twin-table.md`, F0b: `+sass-embedded/sass`). Worse than main: 0.
+  **Alone, (a) turns the install refusal of F12d / F12g into the F12e state** (`require` column of the table:
+  `sass-embedded@1.100.0`). With the D16 prototype (`sass-override-twin-prototype.diff`,
+  `overrides-rifty-dialect-vs-npm` case 4): D16 alone is worse than main in 16 rows (F12 / F12b / W1 / W2: fresh
+  install, repeated install, rifty's and the host's `npm ci` on rifty's lock), D16 + (a) in 0, and `require('sass')`
+  of F12 is then npm's (`MODULE_NOT_FOUND`).
 - (b) `sass-alias-prototype-b.diff`: `NotImplementedError('npm-client.twin-name-taken')` in `installPackages`
   before the attestation. Outcome other than main: 0 — only the error's type and text change, where main already
   ends 1; a fresh F12 still passes.
