@@ -2,11 +2,10 @@ import {
   type GitIdentity,
   type LogEntry,
   isGitNotFound,
-  makeGit,
   requireSupportedStatusEntries,
-  vfsToGitFs,
 } from '@riftydev/git';
 import type { FsSync } from '@riftydev/vfs';
+import { projectGit } from './project-git.ts';
 
 const INITIAL_COMMIT_MESSAGE = 'Initial commit';
 const GENERATED_BASELINE_FILE = 'package-lock.json';
@@ -25,7 +24,7 @@ function initialCommitAuthor(): GitIdentity {
  * ADR-0357: the facade surfaces a storage read failure as the exact `VfsError`,
  * so git absence is proven, never inferred from a swallowed failure.
  */
-async function headCommitOid(g: ReturnType<typeof makeGit>): Promise<string | null> {
+async function headCommitOid(g: ReturnType<typeof projectGit>): Promise<string | null> {
   try {
     return await g.resolveRef('HEAD');
   } catch (error) {
@@ -43,7 +42,7 @@ async function resetInterruptedStarterIndex(fs: FsSync, root: string): Promise<v
   fs.rmSync(`${root}/.git/index`, { force: true });
 }
 
-async function stageInitialTree(g: ReturnType<typeof makeGit>): Promise<boolean> {
+async function stageInitialTree(g: ReturnType<typeof projectGit>): Promise<boolean> {
   const changed = requireSupportedStatusEntries(
     (await g.status()).filter((entry) => !isInsideNodeModules(entry.filepath)),
   );
@@ -64,7 +63,7 @@ function isRiftyInitialIdentity(identity: GitIdentity): boolean {
 }
 
 async function matchingRiftyInitialCommit(
-  g: ReturnType<typeof makeGit>,
+  g: ReturnType<typeof projectGit>,
   expectedOid: string,
 ): Promise<LogEntry | null> {
   const log = await g.log({ depth: 2 });
@@ -88,7 +87,7 @@ function isPackageManifest(filepath: string): boolean {
 }
 
 async function generatedBaselineBlobOid(
-  g: ReturnType<typeof makeGit>,
+  g: ReturnType<typeof projectGit>,
   treeOid: string,
 ): Promise<string | null> {
   const shown = await g.show(treeOid);
@@ -105,7 +104,7 @@ async function generatedBaselineBlobOid(
  */
 export async function ensureStarterInitialCommit(fs: FsSync, root: string): Promise<string | null> {
   // The sync adapter: git sees links (120000) and the x bit (100755), ADR-0596.
-  const g = makeGit({ fs: vfsToGitFs(fs), dir: root });
+  const g = projectGit(fs, root);
   if (!fs.existsSync(`${root}/.git/HEAD`)) await g.init();
   if ((await headCommitOid(g)) !== null) return null;
   await resetInterruptedStarterIndex(fs, root);
@@ -128,7 +127,7 @@ export async function amendStarterGeneratedBaseline(
   expectedInitialOid: string,
   lockfile: Uint8Array,
 ): Promise<boolean> {
-  const g = makeGit({ fs: vfsToGitFs(fs), dir: root });
+  const g = projectGit(fs, root);
   if ((await g.currentBranch()) !== 'main') return false;
   if ((await headCommitOid(g)) !== expectedInitialOid) return false;
 
