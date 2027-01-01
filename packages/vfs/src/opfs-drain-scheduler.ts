@@ -153,6 +153,7 @@ const noop = () => {};
 
 function resetReporting(op: ScheduledOp): void {
   op.reportingSettled = false;
+  const before = op.settleReporting;
   op.reporting = new HostPromise<void>((resolve) => {
     op.settleReporting = () => {
       if (op.reportingSettled) return;
@@ -160,7 +161,7 @@ function resetReporting(op: ScheduledOp): void {
       resolve();
     };
   });
-  op.reporting.catch(noop);
+  if (op.settleReporting === before) op.reporting.catch(noop); // its executor did not fit
 }
 
 /** Yields '/a', '/a/b', … up to and including `path` itself ('/' yields '/'). */
