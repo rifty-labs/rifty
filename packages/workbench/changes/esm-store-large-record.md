@@ -1,1 +1,1 @@
-- `pnpm` 11.28 and 11.29 start about a second sooner from the second command of a session on: the session's store of rewritten ES modules now takes plans over 960 KiB, up to 7 MiB each, within the same 16 MiB.
+- The second `pnpm --version` of a session takes 0.53 s instead of 1.73 s with pnpm 11.28.12 (medians of 10 pairs, MacBook M2); pnpm 11.29.1 reuses its rewrite too, not timed. The session's store of rewritten ES modules now takes plans over 960 KiB, up to 7 MiB each, within the same 16 MiB.

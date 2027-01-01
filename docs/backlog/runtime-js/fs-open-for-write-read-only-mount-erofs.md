@@ -22,7 +22,7 @@ Workbench namespace with a read-only twin mount, in the program's own realm and 
 | `appendFileSync(f, '')` | `EROFS` `open` | ok |
 | `accessSync(f, W_OK)` | `EROFS` `access` | ok |
 
-Equal already: `w`, `O_TRUNC`, `wx` and `ax` on `f`, every flag on a free name and on `f/x`, `appendFileSync` with bytes. Nothing
+Equal already: `w`, `O_WRONLY|O_TRUNC`, `wx` and `ax` on `f`, every flag on a free name and on `f/x`, `appendFileSync` with bytes. Nothing
 is ever written: the difference is when the program learns.
 
 Not measured: the npm image and `/bin` themselves (the probe's mount is a twin; `ProjectTerminalFsSync` treats twin and `system`
