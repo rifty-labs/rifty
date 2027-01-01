@@ -33,4 +33,3 @@ rifty: `rifty.mts` on 746e7d5b3d. `/work` is the tree's directory.
 - `abs dir|x|none|npx|run`: `.bin/pick` is `#!/work/idir`, no second
   - real: status=126 stderr="sh: 1: pick: Permission denied\n"
   - rifty: status=127 stderr="pick: /work/idir: bad interpreter: No such file or directory\n"
-

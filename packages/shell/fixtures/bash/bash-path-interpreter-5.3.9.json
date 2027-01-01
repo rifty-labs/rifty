@@ -2134,5 +2134,10 @@
     "stdout": "127\n",
     "stderr": "sh: 1: ./first/pick: not found\n",
     "status": 0
+  },
+  "exec, as written|bash -c cd /; exec ./work/first/pick": {
+    "stdout": "",
+    "stderr": "bash: /work/first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n",
+    "status": 126
   }
 }

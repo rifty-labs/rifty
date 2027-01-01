@@ -416,6 +416,7 @@ describe.runIf(process.platform === 'linux')('a PATH hit whose interpreter does 
       'exec deep/../pick',
       'exec /work/idir/../first/pick',
       'cd idir; exec ../first/pick',
+      'cd /; exec ./work/first/pick',
       'PATH=./idir/../first:/bin; exec pick',
     ];
     await same(
@@ -425,7 +426,7 @@ describe.runIf(process.platform === 'linux')('a PATH hit whose interpreter does 
     );
   });
 
-  // dash's words are not its: it writes bash's (`command not found`).
+  // Its words are not dash's: status and stdout.
   it.each(['./first/pick a', './first/pick; echo $?'])(
     'a Shell of `binSh` without a name, a name with a slash: %s',
     async (line) => {
@@ -459,7 +460,6 @@ describe.runIf(process.platform === 'linux')('a PATH hit whose interpreter does 
         const tree: Files = {
           ...AROUND,
           'first/pick': [text, 0o755],
-          'file.sh': ['#!/bin/bash\npick a\n', 0o755],
         };
         if (second) tree['second/pick'] = SECOND;
         const live = host(tree);
