@@ -25,7 +25,7 @@ Rare, found in review, each beside git:
 - `-c push.default=invalid`: git refuses `restore a`, `checkout -- a` and `reset --hard` (128), here they run and the
   edit of `a` is gone, as the command asked; so with `-c checkout.guess=invalid` and `restore a`, and with
   `push.default = invalid` in the file and `restore a`; `status` with it: git 128, here 0. `-c diff.renameLimit=oops` or
-  `-c diff.renames=oops` with `commit`: git 128, here the commit is made (also `shell/git-verbs-tools-call`). Silent. Audit 2026-12-29 A16, S4; `reference/git-audit-2026-12-29/a16.mts`, output `a16.txt`. Where: `commandSettings`,
+  `-c diff.renames=oops` with `commit`: git 128, here the commit is made (also `shell/git-verbs-tools-call`). Silent. Audit 2026-12-29 A16, S4; `reference/git-audit-2026-12-29/a16.mts`, output `a16.txt`. Where, for `-c`: `commandSettings`,
   `packages/shell/src/commands/_git-settings.ts`;
 - lines with UTF-8 and a byte outside it, `[remote "café"] # x` and `name = Zoë # x`, each followed by 0xFF: here
   `git remote` gives `caf` and two U+FFFD; `remote add café <url>` passes, exit 0, where git says `remote café already exists` (3), and

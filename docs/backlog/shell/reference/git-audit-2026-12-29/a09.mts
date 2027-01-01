@@ -54,6 +54,34 @@ const line = (r: Pair, label: string, g: Run, x: Run) => {
     await r.rifty(['add', '-A']),
   );
 }
+{
+  const r = await pair('a09', { base: true });
+  r.link('target', 'f');
+  r.oracle(['add', 'f']);
+  r.oracle(['commit', '-qm', 'f']);
+  r.remove('f');
+  r.write('f', 'target');
+  r.oracle(['add', 'f']);
+  r.takeOver();
+  line(
+    r,
+    'rm f (f held -> target, a file "target" staged)',
+    r.oracle(['rm', 'f']),
+    await r.rifty(['rm', 'f']),
+  );
+}
+{
+  const r = await pair('a09', { base: true });
+  r.oracle(['update-index', '--add', '--cacheinfo', `160000,${'2'.repeat(40)},s`]);
+  r.takeOver();
+  r.write('s/x', 'x\n');
+  line(
+    r,
+    'rm --cached s (submodule staged, none in HEAD)',
+    r.oracle(['rm', '--cached', 's']),
+    await r.rifty(['rm', '--cached', 's']),
+  );
+}
 for (const staged of [true, false]) {
   const r = await pair('a09', { base: true });
   r.oracle(['update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},s`]);

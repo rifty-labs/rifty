@@ -12,17 +12,19 @@ code: [packages/git/src/repo-config.ts, packages/git/src/stash-log.ts]
 
 Two `makeGit({ fs: vfsToGitFs(…), dir: '/r' })` over one VFS. Silent, both. In `a12.mts` three shell commands at once
 (`remote add one`, `remote add two`, `config t.x 1`) keep all three, and one client's own two `addRemote` calls keep
-both. The shell's `stash` beside another client: not checked (the audit read it as out of reach).
+both. `PUSH=shell` with `a13.mts`: the shell's `git stash` in place of client B's push is lost the same way. `stash drop` and
+`stash push` both of the shell: not checked (the audit read them as out of reach, under the repository's lock).
 
 - `addRemote('one', 'url1')` of one client and `addRemote('two', 'url2')` of the other at once: both fulfilled,
   `remote -v` lists `two` alone. Audit 2026-12-29 A12, S4. Beside it, `.git/config.lock`
   left there: git 2.53.0 `remote add one url1` → `could not lock config file .git/config: File exists`, 128, nothing
-  written; rifty's `git remote add` writes, 0 (compat «Two writers at once»; for an upstream `shell/git-branch-other-forms`). Where: `writeSetting`,
+  written; rifty's `git remote add` writes, 0 (compat «Two writers at once»; for an upstream `shell/git-branch-other-forms`). Where: `addRemote`,
   `packages/git/src/repo-config.ts`.
 - `stash('drop')` of the only entry by client A, held by the script at its unlink of `logs/refs/stash`; client B's
   `stash('push')` completes meanwhile (its list shows two). Then A resolves; the list is empty, neither `refs/stash` nor
   `logs/refs/stash` is there, B's push has reset the worktree; its commit is read by its id (`log -1 <id>`), no ref names it. Audit
-  2026-12-29 A13, S4. git: not checked. Where: `dropStash`, `publish`, `packages/git/src/stash-log.ts`.
+  2026-12-29 A13, S4. git 2.53.0 held at the same unlink (`a13-git.sh`, by strace): the other process's
+  `git stash push` says `Cannot save the current status`, exit 1, and its edit stays on the disk. Where: `dropStash`, `publish`, `packages/git/src/stash-log.ts`.
 
-`reference/git-audit-2026-12-29/a12.mts`, `a13.mts`, outputs `a12.txt`, `a13.txt` (git 2.53.0, Node v24.16.0, main
+`reference/git-audit-2026-12-29/a12.mts`, `a13.mts`, `a13-git.sh`, outputs `a12.txt`, `a13.txt`, `a13-git.txt` (git 2.53.0, Node v24.16.0, main
 `45f45b5e25`).

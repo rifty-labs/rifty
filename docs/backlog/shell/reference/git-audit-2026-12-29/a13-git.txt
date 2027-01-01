@@ -1,0 +1,6 @@
+git version 2.53.0
+Cannot save the current status
+[in the window] push: 1 | drop still running: 1
+Dropped refs/stash@{0} (6dfd28aaccad53da9067b02047ae70fb88091bbc)
+drop: 0 | list after: [] | g on disk: second stash
+unlink(".git/logs/refs/stash")          = 0 (DELAYED)

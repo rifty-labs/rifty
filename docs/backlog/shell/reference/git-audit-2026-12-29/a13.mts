@@ -1,6 +1,7 @@
 import { makeGit, vfsToGitFs } from '../../../../../packages/git/src/index.ts';
 // A13: two makeGit clients over one VFS. A's `stash drop` of the last entry is held at the unlink of
-// logs/refs/stash; meanwhile B's `stash push` completes.
+// logs/refs/stash; meanwhile B's `stash push` completes. PUSH=shell: the shell's `git stash` in B's place.
+// The host's git held at the same unlink: a13-git.sh.
 import { syncMirror } from '../../../../../packages/vfs/src/index.ts';
 import { J, pair } from './h.mts';
 
@@ -26,7 +27,10 @@ fsA.promises.unlink = async (path: string) => {
   if (!fired && path.endsWith('/logs/refs/stash')) {
     fired = true;
     r.disk.writeFileSync('/r/g', enc('second stash\n'));
-    pushed = await B.stash('push');
+    if (process.env.PUSH === 'shell') {
+      console.log(` shell stash: ${(await r.rifty(['stash'])).status}`);
+      pushed = (await r.rifty(['rev-parse', 'refs/stash'])).stdout.trim();
+    } else pushed = await B.stash('push');
     console.log(
       ` [in the window] B pushed ${J(pushed)} | B's list ${J((await B.stash('list')).map((e) => e.message))}`,
     );

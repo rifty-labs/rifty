@@ -78,7 +78,7 @@ Smaller differences, same table:
 | a branch in the way of a new one | `cannot lock ref` is said over a loose branch, not over a packed one | always said |
 | a new upstream for a branch that `-M` left with two (`branch.<x>.remote`, `.merge`) | warns and leaves them | replaces the last of each, no warning |
 
-`-d side` where `side` is not merged to HEAD and `refs/remotes/origin/side` holds it, with both fetch lines
+`-d side` where `side` follows `side` of `origin` (`branch.side.remote`, `.merge`), is not merged to HEAD and `refs/remotes/origin/side` holds it, with both fetch lines
 `refs/heads/side:refs/remotes/origin/side` and `^refs/heads/side`: git 2.53.0 refuses (`the branch 'side' is not fully
 merged`, exit 1); rifty takes `origin/side` for it, warns `deleting branch 'side' that
 has been merged to 'refs/remotes/origin/side', but not yet merged to HEAD`, deletes, exit 0. Loud: the warning and
