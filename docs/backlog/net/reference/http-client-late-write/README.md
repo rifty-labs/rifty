@@ -28,7 +28,7 @@ spec `tests/browser-unit/http-early-answer-keep-alive.fault.spec.ts`:
 
 | | told by a tick | programs broken: as Node on main, not there |
 |---|---|---|
-| `e657d7eb3f` | every `end()` on a connected socket | `stores.cjs` 9 rows, `domains.cjs` 12, `at-connect.cjs` 2, 5 MB or more of body, `connection-ends-answer.cjs` 6, `writes-after.cjs` 5, `writes-before.cjs` 6 |
+| `e657d7eb3f` | every `end()` on a connected socket | `stores.cjs` 9 rows, `domains.cjs` 12, `at-connect.cjs` 2, 5 MB or more of body the server has not taken, `connection-ends-answer.cjs` 6, `writes-after.cjs` 5, `writes-before.cjs` 6 |
 | `2ee0bb2179` | `end()` after the answer's end, under 64 KiB sent | `domains.cjs` 3, `connection-ends-answer.cjs` 6, `writes-after.cjs` 5, `writes-before.cjs` 6 |
 | `a1c35b461c` | the same, nothing written since the answer came, which says `keep-alive` and its length | `writes-before.cjs` 6, `write-untold.cjs` 3 (the callback never comes; on main it does, behind `'response'`, on Node ahead of it) |
 

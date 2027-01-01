@@ -9,10 +9,12 @@ def rows(path):
 
 n1, n2, n3, main, branch = map(rows, sys.argv[1:6])
 count = dict.fromkeys(("all as Node", "brought to Node", "as main, not Node", "changed, not Node", "BROKEN", "Node varies", "missing"), 0)
-for key, node in n1.items():
-    if any(key not in run for run in (n2, n3, main, branch)):
+runs = (n1, n2, n3, main, branch)
+for key in dict.fromkeys(key for run in runs for key in run):
+    if any(key not in run for run in runs):
         count["missing"] += 1
         continue
+    node = n1[key]
     if not node == n2[key] == n3[key]:
         count["Node varies"] += 1
         continue
