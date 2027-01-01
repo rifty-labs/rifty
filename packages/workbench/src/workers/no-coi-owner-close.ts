@@ -11,31 +11,40 @@ declare const self: DedicatedWorkerGlobalScope;
 export function installToolchainCloseSignal(send: (message: unknown) => void) {
   const nativeClose = self.close.bind(self);
   let signalled = false;
-  /** With the files the page keeps for the next realm; one it cannot read or clone is told on `stderr`. */
-  const sentWith = (frame: object, image: () => ToolchainActivationState): boolean => {
-    try {
-      send({ ...frame, activationState: image() });
-      return true;
-    } catch (error) {
-      let reason = 'unknown error';
-      try {
-        reason = `${(error as Error).message ?? error}`;
-      } catch {} // what a program threw may refuse to be text; its end is told all the same
+  const tellNotKept = (error: unknown): void => {
+    const tell = (reason: string) =>
       send({ type: 'stderr', chunk: `[rifty] the files it wrote are not kept: ${reason}\n` });
-      return false;
+    try {
+      tell(`${(error as Error).message ?? error}`);
+    } catch {
+      tell('unknown error'); // what a program threw may refuse to be text, or be too long
     }
   };
+  /** `image`: the files the page keeps for the next realm. One it cannot read or clone is told on `stderr`. */
   const close = (
     end: { error?: SerializedRuntimeError; exitCode?: number } = {},
     image: (() => ToolchainActivationState) | null = null,
   ): void => {
     if (ownerStopped()) return; // its program's end there (`exited`: its port went) awaits the flush
-    if (!signalled) {
-      signalled = true;
-      const frame = { type: 'toolchain-terminal', reason: 'closed', ...end };
-      if (image === null || !sentWith(frame, image)) send(frame);
+    if (signalled) {
+      nativeClose();
+      return;
     }
-    nativeClose();
+    signalled = true;
+    const frame = { type: 'toolchain-terminal', reason: 'closed', ...end };
+    let sent = false;
+    try {
+      if (image !== null) {
+        send({ ...frame, activationState: image() });
+        sent = true;
+      }
+    } catch (error) {
+      tellNotKept(error);
+    } finally {
+      // Whatever threw above, the page hears the end.
+      if (!sent) send(frame);
+      nativeClose();
+    }
   };
   Object.defineProperty(self, 'close', {
     configurable: true,

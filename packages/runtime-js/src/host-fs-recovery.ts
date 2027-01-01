@@ -104,16 +104,21 @@ export function detachedRecovery(state: ToolchainActivationState): ToolchainActi
 }
 
 /** Of a resident that ended, in memory storage. What the check refuses is told on `stderr`, as its Worker
- * tells what it cannot read or clone, and never replaces the page's own. */
+ * tells what it cannot read or clone, and never replaces the page's own. Never throws: the exit comes next. */
 export function residentRecovery(
   state: unknown,
   emit: (event: RuntimeEvent) => void,
 ): ToolchainActivationState | null {
+  const tell = (reason: string) =>
+    emit({ type: 'stderr', chunk: `[rifty] the files it wrote are not kept: ${reason}\n` });
   try {
     return validateActivationState(state, 'resident recovery state');
   } catch (error) {
-    const chunk = `[rifty] the files it wrote are not kept: ${(error as Error).message}\n`;
-    emit({ type: 'stderr', chunk });
+    try {
+      tell((error as Error).message);
+    } catch {
+      tell('unknown error'); // it names a path, which may be too long
+    }
     return null;
   }
 }
