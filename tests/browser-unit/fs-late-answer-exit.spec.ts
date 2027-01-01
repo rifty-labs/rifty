@@ -111,7 +111,8 @@ test('SDK runtime Worker without storage: nothing runs or lands after an exit in
           await printed(run, /^exit \d+$/mu);
           // What the end's job left runs before the Worker takes the next message; then the late writes'
           // own drain. A runtime a fatal error ended answers neither.
-          await run.runtime.eval('0').catch(() => {});
+          // The REPL echoes the barrier's value: the program's output ends at it.
+          await run.runtime.eval("'b05-barrier'").catch(() => {});
           await run.runtime.fs.flush().catch(() => {});
         } finally {
           run.runtime.dispose();
@@ -121,7 +122,7 @@ test('SDK runtime Worker without storage: nothing runs or lands after an exit in
         rows.push({
           name: one.name,
           // The runtime's stdout event ends each write with its own line break: blank lines dropped.
-          stdout: `${run.out.replace(/\n+/gu, '\n')}witness=${late[0] ?? 'absent'}\n${late[1] === null ? '' : 'marker3 landed\n'}`,
+          stdout: `${run.out.split(/^.*b05-barrier.*$/mu)[0]?.replace(/\n+/gu, '\n')}witness=${late[0] ?? 'absent'}\n${late[1] === null ? '' : 'marker3 landed\n'}`,
         });
       }
       return { layout: probe.out.trim(), rows };
