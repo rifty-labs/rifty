@@ -24,7 +24,8 @@ both. `PUSH=shell` with `a13.mts`: the shell's `git stash` in place of client B'
   `stash('push')` completes meanwhile (its list shows two). Then A resolves; the list is empty, neither `refs/stash` nor
   `logs/refs/stash` is there, B's push has reset the worktree; its commit is read by its id (`log -1 <id>`), no ref names it. Audit
   2026-12-29 A13, S4. git 2.53.0 held at the same unlink (`a13-git.sh`, by strace): the other process's
-  `git stash push` says `Cannot save the current status`, exit 1, and its edit stays on the disk. Where: `dropStash`, `publish`, `packages/git/src/stash-log.ts`.
+  `git stash push` says `Cannot save the current status`, exit 1, and its edit stays on the disk. Held earlier in the same drop, between its two locks of
+  `refs/stash` (same script), git loses the other's push too: exit 0, the list empty. Where: `dropStash`, `publish`, `packages/git/src/stash-log.ts`.
 
 `reference/git-audit-2026-12-29/a12.mts`, `a13.mts`, `a13-git.sh`, outputs `a12.txt`, `a13.txt`, `a13-git.txt` (git 2.53.0, Node v24.16.0, main
 `45f45b5e25`).
