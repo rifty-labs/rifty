@@ -260,7 +260,7 @@ export class ChildProcess extends EventEmitter {
       } else inline(run);
     };
     // The end of the channel and the exit are loop events of their own, in this order: a same-realm
-    // child ends inside the turn that sent its last messages, a killed one inside `kill()`.
+    // child ends inside the turn that sent its last messages, a killed one of the glue inside `kill()`.
     let channelRead = ipc === null;
     const behindChannel = (run: () => void, deferEvent = false): void => {
       const report = () => terminal(run, deferEvent);

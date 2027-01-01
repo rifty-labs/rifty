@@ -17,7 +17,7 @@ export interface ParentLoop {
 
 /**
  * Stands for the time a process takes to die, an OS reading in Node (~1 ms on a quiet machine): the
- * smallest value no gated row sees earlier than Node (ADR-0749). Counted from the death.
+ * smallest value no gated row saw earlier than Node before the floor below (ADR-0749). From the death.
  */
 export const REAP_AFTER_MS = 3;
 /**
@@ -109,7 +109,7 @@ export function awaitReap(
   return zombie;
 }
 
-/** `ppid`, which has no record of its own to end, ends: its zombies go with it. */
+/** `ppid`, which has no record of its own to end, ends: its zombies go with it. A realm that outlives its process owes this call. */
 export function reapChildren(ppid: number): void {
   for (const zombie of [...(zombies.get(ppid) ?? [])]) zombie.reapNow();
 }

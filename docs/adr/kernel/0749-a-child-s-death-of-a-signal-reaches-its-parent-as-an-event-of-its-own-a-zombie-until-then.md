@@ -26,7 +26,8 @@ comes after. COI Worker children (ADR-0666) have a zombie already; B13(a) Stop t
    glue, the SDK — has no mark and hears at once, as on main (Linux `sh`: `kill -0` of a killed
    child succeeds until its `wait`; declared). A pid cannot tell them apart: on no-COI pid 1 is both the
    program and the terminal's shell. COI Worker children keep their own zombie (ADR-0666), untouched.
-   A `sh` killed while a child of it lives (`dieAlone`) is told at once, as on main (declared).
+   rifty's npm inside a guest's npm process starts its `sh` by `spawn`: a program's own child there (read).
+   A `sh` killed while a child of it lives (`dieAlone`) is heard in the same way; its record stays for that child.
 2. Zombie = the record with `zombie` set (`process-reap.ts`). `kill(pid[, 0])` answer `ok` through
    the existing `terminationRequested` path of `SignalDelivery.one`; `snapshot()`/`list()` omit it:
 
@@ -53,7 +54,8 @@ comes after. COI Worker children (ADR-0666) have a zombie already; B13(a) Stop t
    2.9 ms after it, or together with a helper's end, as gone before one `setImmediate` (Node: alive),
    and ran two `'exit'` with no tick between. Two killed in one turn: Node's order is a race (younger
    killed first: spawn order 35/50; first and third of three: `three one` 41/50).
-   What its code writes after the death goes nowhere. A fork's channel ends first, an event before the `'exit'`, its
+   What its code writes after the death goes nowhere; its stdin takes what the parent writes until
+   the `'exit'` (Node: 12 one-off writes a microtask after the kill, 7 taken, 5 `EPIPE`, racing the death). A fork's channel ends first, an event before the `'exit'`, its
    pid answering.
 6. The dead is heard behind the parent's own signal by host-timer order, no ledger: a parent's
    caught signal is dispatched synchronously (`ProcessSignals.receive`, loop held) or by a host
@@ -77,7 +79,8 @@ matches Node on every row. Node 24.16.0, `kill` → `'exit'` (min / median / p90
 | shared host, load5 19 | idle: no quota / CPUQuota 50 % / 20 % | 50 each | 2.07/4.82/50.3/76.6 · 0.51/2.90/4.66/6.67 · 0.40/2.70/3.66/63.0 |
 | same | listener: no quota / 50 % / 20 % | 50 each | 2.06/8.91/52.6/57.4 · 0.81/2.98/4.97/6.57 · 2.02/3.66/5.22/61.8 |
 
-rifty in-process, before the floor, the 9 gated rows of parity `child-death-event` (Node 20/20 each) and `later` (A
+rifty in-process, before the floor (with it the gated chains no longer tell 3 ms from 1: 0 of 180 early at
+1 ms; the number stands for the time of a death alone), the 9 gated rows of parity `child-death-event` (Node 20/20 each) and `later` (A
 killed, B 2.5 ms later, 4 `setImmediate`: Node `a b chain` 44/50); load5 21–24:
 
 | reap | gated rows: death seen earlier than Node | `later` | side of the error |
@@ -128,7 +131,8 @@ six series 12.5 / 16.1 / 17.3 / 42.9 / 39.3 / 21.4, others' work included. Earli
 | `timer50` | 0/0/40 | 0/0/40 | 0/1/39 | 0/1/39 | 0/3/37 | 0/1/39 |
 
 rifty earlier than Node: 0 of 840 (the seven rows that can show it). `timer50` is rifty's own race too, on the
-safe side: a parent starved for 50 ms hears the timer first, 4 of 120; its declared answer covers Node's side only.
+safe side: a parent starved for 50 ms hears the timer first, 4 of 120. The gate's row has a 500 ms timer since:
+it still reds on a death heard late or never, not on a starved runner.
 
 ## Alternatives
 
@@ -149,6 +153,8 @@ safe side: a parent starved for 50 ms hears the timer first, 4 of 120; its decla
 - `kill(pid[, 0])` answers a just-killed child until its `'exit'`, as Node; a second signal is taken.
 - Existing expectations changed with Node parity: `child_process-exit-hook` (1); kernel's untouched.
 - ADR-0347 stands: `ProcessManager.kill` of a zombie is `true` and reaps it now.
+- Declared, by the floor: a parent whose turns take T hears no sooner than 5 T, after a 50 ms timer too: turns of
+  15 ms, Node and main `exit timer50` (10/10 each), rifty `timer50 exit` (10/10); of 5 and 9 ms as Node.
 - Declared: `ps` omits a zombie (Linux `<defunct>`); `later` (above); a parent busy for 10 ms after the
   kill, from a timer's callback, then 2 `setImmediate`: Node and main `exit imm1 imm2` (20/20, 10/10), rifty
   `imm1 imm2 exit` (10/10), with the floor too. Not mended by a reap of the ripe ahead of the immediates:

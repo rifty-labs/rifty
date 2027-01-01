@@ -69,6 +69,8 @@ export interface ProcessRecord {
   zombie?: Zombie;
   /** It died of this signal; it stays in the table until the descendants that go on are gone. */
   dyingOf?: SignalName;
+  /** `dieAlone` ran: its parent hears of it now or later. */
+  diedAlone?: boolean;
   /** Tells its parent of its death; its children live on (`SpawnOptions.childrenOutlive`). */
   dieAlone?(signal: SignalName): void;
   /** The program `exec` gave this one's place to: what is sent here is its (`SignalDelivery.one`). */

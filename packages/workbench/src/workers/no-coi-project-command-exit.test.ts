@@ -100,6 +100,9 @@ describe('no-COI command process terminal (ADR-0445)', () => {
     await new Promise((resolve) => kid.stdout.once('data', resolve));
     expect(globalProcessManager.signal(kid.pid, 'SIGTERM')).toBe('ok');
     expect(globalProcessManager.signal(kid.pid, null)).toBe('ok');
+    // Its stdin is open until its 'exit': a write is no error of the program's.
+    const wrote = await new Promise((resolve) => kid.stdin.write('x', resolve));
+    expect([wrote ?? null, globalProcessManager.signal(kid.pid, null)]).toEqual([null, 'ok']);
     scope.killChildren();
     expect([globalProcessManager.signal(kid.pid, null), activeRefs()]).toEqual(['ESRCH', held]);
     scope.end();

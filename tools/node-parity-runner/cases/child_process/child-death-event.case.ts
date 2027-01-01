@@ -2,7 +2,7 @@
  * A child killed by a signal dies now; its parent hears it later, as Node's SIGCHLD read by a later
  * poll (ADR-0749). Until its `'exit'` the pid is a zombie: `kill` answers as for a live one. Its
  * `'exit'` comes after any microtask and `nextTick` chain of the sender (by construction in Node)
- * and after a few `setImmediate` turns; a 50 ms timer, a helper's start, come after it.
+ * and after a few `setImmediate` turns; a 500 ms timer, a helper's start, come after it.
  * A helper started after the death ends after it: Node hears every dead child with a child's end.
  * Lines only Node's real time orders (timers 0/1 ms, chains of thousands of turns) stay out.
  */
@@ -11,15 +11,15 @@ import type { ParityCase } from '../../src/types.ts';
 /**
  * Where a row is a race of the child's death against the parent's turns, Node's answer is declared:
  * its majority. Node 24.16.0, 100 runs at load 9 / 120 under CPU quotas (ADR-0749), not the majority:
- * the death earlier — `flag-imm4` 0 / 1, `forward-imm3` 3 / 8, `reject-imm4` 8 / 3; later — `timer50` 0 / 2;
- * `imm1`, `clean` 0 / 0. `zombie`, `micro1000`, `tick1000` stay live (0 / 0).
+ * the death earlier — `flag-imm4` 0 / 1, `forward-imm3` 3 / 8, `reject-imm4` 8 / 3;
+ * `imm1`, `clean` 0 / 0. `zombie`, `micro1000`, `tick1000` stay live (0 / 0), `timer500` too
+ * (a 50 ms timer came first in 2 of 120 under quotas).
  */
 const DECLARED: Record<string, string> = {
   'flag-imm4': 'chain 4; exit null true flag true',
   imm1: 'chain 1; exit null true flag true',
   'forward-imm3': 'forward true; exit null true flag false',
   'reject-imm4': 'rejected x; exit null true flag false',
-  timer50: 'exit null true flag false; timer50',
   clean: 'exit null true flag false; helper closed',
 };
 
@@ -113,10 +113,10 @@ export default {
         const failed = imm(4).then(() => { throw new Error('x'); });
         await failed.catch((error) => said.push('rejected ' + error.message));
       });
-      // timer50: the child's 'exit' comes before a 50 ms timer.
-      await order('kid.js', 'timer50', async (child, said) => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        said.push('timer50');
+      // timer500: the child's 'exit' comes, and not late.
+      await order('kid.js', 'timer500', async (child, said) => {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        said.push('timer500');
       });
       // clean: a helper the parent starts and waits for ends after the child's 'exit'.
       await order('kid.js', 'clean', async (child, said) => {

@@ -250,7 +250,8 @@ export class ProcessManager {
       }
       const hear = (): void => {
         record.zombie = undefined;
-        if (!outcomePublished) {
+        const heard = handle.exitCode !== null || handle.signalCode !== null;
+        if (!heard) {
           handle.exitCode = exitCode;
           handle.signalCode = signalCode;
           try {
@@ -259,7 +260,7 @@ export class ProcessManager {
             errors.push(error);
           }
         }
-        if (!outcomePublished || record.dyingOf !== undefined) {
+        if (!heard || record.dyingOf !== undefined) {
           try {
             handle.emit('close', exitCode, signalCode);
           } catch (error) {
@@ -298,8 +299,15 @@ export class ProcessManager {
       settle(null, signal, true);
     if (options.childrenOutlive) {
       record.dieAlone = (signal) => {
-        handle.signalCode = signal;
-        handle.emit('exit', null, signal);
+        record.diedAlone = true;
+        const hear = (): void => {
+          if (handle.exitCode !== null || handle.signalCode !== null) return; // With its last child.
+          handle.signalCode = signal;
+          handle.emit('exit', null, signal);
+        };
+        const loop = laterLoop(handle, true);
+        if (loop === undefined) hear();
+        else awaitReap(ppid, loop, true, hear);
       };
     }
     record.fail = (code) =>

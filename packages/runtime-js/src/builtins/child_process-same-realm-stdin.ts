@@ -28,6 +28,7 @@ export class SameRealmStdinPipe {
   #reading = false;
   #ended = false;
   #detached = false;
+  #killed = false;
   readonly #parent: SameRealmParent;
 
   constructor(
@@ -42,7 +43,7 @@ export class SameRealmStdinPipe {
     this.writable = new Writable({
       emitClose: false,
       write: (chunk: Uint8Array, _encoding: string, done: WriteDone) => {
-        if (this.#detached) return done(pipeError('EPIPE'));
+        if (this.#detached) return done(this.#killed ? null : pipeError('EPIPE'));
         this.#admit(chunk, done);
         this.#schedule?.();
       },
@@ -133,7 +134,9 @@ export class SameRealmStdinPipe {
     }
   }
 
-  detach(): void {
+  /** `killed`: until its parent hears of the death its socket takes what is written (ADR-0749). */
+  detach(killed = false): void {
+    this.#killed ||= killed && !this.#detached;
     this.#detached = true;
     this.#child = undefined;
     this.#pending.length = 0;

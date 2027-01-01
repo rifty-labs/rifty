@@ -70,7 +70,7 @@ export class SignalDelivery {
    * died alone ends with its program, which reads its children's output to the end.
    */
   isWaiting(record: ProcessRecord): boolean {
-    if (record.dyingOf === undefined || record.handle?.signalCode) return false;
+    if (record.dyingOf === undefined || record.diedAlone) return false;
     return this.#descendants(record).length > 1;
   }
 

@@ -107,7 +107,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
   // Only an observed cancellation yields to the pre-abort tick and its queued
   // kill. A live fork must install its IPC listener before an immediate send.
   if (a.parent.abortPending) await new primordials.Promise<void>(enqueueMicrotask);
-  if (a.io.signal.aborted) return a.stdinPipe.detach();
+  if (a.io.signal.aborted) return a.stdinPipe.detach(true);
   let streamsClosed = false;
   const writeStdout = (chunk: string | Uint8Array): void => {
     if (!streamsClosed) a.parent.deliverInline(() => a.io.write('stdout', chunk));
@@ -245,7 +245,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       () => {
         a.inboundIpc.off('childMessage', onChildMessage);
         a.inboundIpc.off('childDisconnect', onParentDisconnect);
-        a.stdinPipe.detach();
+        a.stdinPipe.detach(true); // `finish` has, of an end of its own.
         // A signal cancels pending turns. A normal exit already joined them.
         if (submitted.size) completeSubmittedIo(childProcess);
         closeFdsOf(sameRealmCallbacks(childProcess) as object);

@@ -32,6 +32,7 @@ export default {
   setup: {
     files: {
       'project/kid.js': `process.stdout.write('up'); setInterval(() => {}, 1000);`,
+      'project/brief.js': `process.stdout.write('up'); setTimeout(() => {}, 300);`,
       'project/quit.js': 'process.exit(0);',
       'project/helper.js': `process.stdout.write('up'); process.stdin.once('data', () => process.exit(0));`,
       'project/parent.js': `${HEAD}${PAIR}
@@ -114,6 +115,20 @@ export default {
         }
         console.log('turns with no process and no exit:', gone);
         await closed;
+      }
+
+      // A sh killed while its child lives: its pid answers until its 'exit'.
+      {
+        const shell = spawn('sh', ['-c', 'node brief.js; echo after']);
+        await new Promise((resolve) => shell.stdout.once('data', resolve));
+        const order = [];
+        shell.on('exit', (code, signal) => order.push('exit ' + signal + ' ' + probe(shell.pid)));
+        const closed = ends(shell);
+        process.kill(shell.pid);
+        await null;
+        order.push('then ' + probe(shell.pid));
+        await closed;
+        console.log('sh:', order.join('; '));
       }
 
       // Started while the program has no global process.

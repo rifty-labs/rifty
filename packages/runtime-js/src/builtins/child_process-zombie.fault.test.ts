@@ -34,17 +34,21 @@ function ending(): { run: (io: ProcessIO) => Promise<void>; end: () => void } {
   return { run, end: () => done() };
 }
 
-/** A child of `parent`, a program whose loop runs, started as `ChildProcess` starts its own. */
-function childOf(
-  parent: ProcessHandle,
-  run: (io: ProcessIO) => Promise<void> = untilKilled,
-): ProcessHandle {
-  const handle = manager.spawn('node', run, parent.pid);
+/** Its parent is a program whose loop runs, as `ChildProcess` marks its own. */
+function markOwn(handle: ProcessHandle): void {
   heardByLoop(handle, {
     ended: () => false,
     deliver: (hear) => queueIoCompletion(hear),
     turn: (then) => void queueRequestTurn(then).unref(),
   });
+}
+
+function childOf(
+  parent: ProcessHandle,
+  run: (io: ProcessIO) => Promise<void> = untilKilled,
+): ProcessHandle {
+  const handle = manager.spawn('node', run, parent.pid);
+  markOwn(handle);
   return handle;
 }
 
@@ -172,6 +176,26 @@ describe('a zombie (ADR-0749)', () => {
       ])
       .map(([, length]) => Number(length));
     expect(Math.max(...chains)).toBe(longest);
+  });
+
+  it('a `sh` killed while its child lives is heard behind a sibling killed before it, once', async () => {
+    const parent = manager.spawn('node', untilKilled);
+    const said: string[] = [];
+    const first = childOf(parent);
+    const shell = manager.spawn('sh', untilKilled, parent.pid, { childrenOutlive: true });
+    markOwn(shell);
+    const below = manager.spawn('node', untilKilled, shell.pid);
+    first.on('exit', () => said.push('first'));
+    shell.on('exit', (_code: unknown, signal: unknown) => said.push(`sh ${signal}`));
+    manager.signal(first.pid, 'SIGTERM');
+    manager.signal(shell.pid, 'SIGTERM');
+    expect([said, manager.signal(shell.pid, null)]).toEqual([[], 'ok']);
+    await exited(shell);
+    expect(manager.signal(below.pid, null)).toBe('ok');
+    const closed = new Promise((resolve) => shell.once('close', resolve));
+    manager.signal(below.pid, 'SIGTERM');
+    await closed;
+    expect(said).toEqual(['first', 'sh SIGTERM']);
   });
 
   it('prints nothing after its death, if its code had not started or goes on', async () => {
