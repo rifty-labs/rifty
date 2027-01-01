@@ -1,6 +1,6 @@
 /**
  * The dead is heard behind its parent's own signal (ADR-0749 §6): a Ctrl-C to the group (`timeout`),
- * and a child killed with the parent's own SIGINT from a callback of nested timers (HTML clamps them).
+ * and a child killed with the parent's own SIGINT from a callback of nested timers (no clamp here, as HTML's).
  * A race of the death against the listener's dispatch in Node: its answer is declared, its majority
  * (the listener first, 100/100; Node 24.16.0, load 9).
  */

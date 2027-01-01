@@ -58,8 +58,11 @@ comes after. COI Worker children (ADR-0666) have a zombie already; B13(a) Stop t
 6. The dead is heard behind the parent's own signal by host-timer order, no ledger: a parent's
    caught signal is dispatched synchronously (`ProcessSignals.receive`, loop held) or by a host
    timer 0 (same-realm `catchSignal`) armed in the same task before the death
-   (`SignalDelivery.tree` runs listeners before ends). Host timers fire by timeout then start order:
-   HTML timers (a clamp of nesting ≥ 5 makes both 4 ms; the earlier-started fires first), libuv.
+   (`SignalDelivery.tree` runs listeners before ends), ahead of the 3 ms one; a clamp of nested HTML
+   timers makes both 4 ms and keeps the order of their start. Not held where the program kills its child first
+   and then itself, from nested timers: under the clamp the reap's timer is the earlier one. Chromium, no-COI,
+   ×20: `int exit` 19, `exit int` 1 (the signal first: 20; Node 20 and 20). Parity `child-death-order` runs on
+   Node's timers, which have no clamp.
 
 ### The number
 
@@ -74,7 +77,7 @@ matches Node on every row. Node 24.16.0, `kill` → `'exit'` (min / median / p90
 | shared host, load5 19 | idle: no quota / CPUQuota 50 % / 20 % | 50 each | 2.07/4.82/50.3/76.6 · 0.51/2.90/4.66/6.67 · 0.40/2.70/3.66/63.0 |
 | same | listener: no quota / 50 % / 20 % | 50 each | 2.06/8.91/52.6/57.4 · 0.81/2.98/4.97/6.57 · 2.02/3.66/5.22/61.8 |
 
-rifty in-process, the 9 gated rows of parity `child-death-event` (Node 20/20 each) and `later` (A
+rifty in-process, before the floor, the 9 gated rows of parity `child-death-event` (Node 20/20 each) and `later` (A
 killed, B 2.5 ms later, 4 `setImmediate`: Node `a b chain` 44/50); load5 21–24:
 
 | reap | gated rows: death seen earlier than Node | `later` | side of the error |
@@ -87,7 +90,8 @@ killed, B 2.5 ms later, 4 `setImmediate`: Node `a b chain` 44/50); load5 21–24
 | 10 ms | prototype: 2000-turn chains (`kill` after 2000 `true`, Node `ESRCH`) | — | later |
 
 Chromium, no-COI project command, ×20 (`zombie`, `reject-imm4` / `later`): 3 ms — as Node 20/20 each /
-`chain a b` 17/20; 2 ms — 20/20 each / 18/20; main — both red 20/20 / `a b chain` 20/20.
+`chain a b` 17/20; 2 ms — 20/20 each / 18/20; main — both red 20/20 / `a b chain` 20/20. With the floor and
+one queue of ends, `a01796593b`: 20/20 each / `chain a b` 20/20.
 
 Node's own answer on a row that races the death against the parent's turns is declared as its majority
 (`nodeDeclared`): a live comparison would red the gate on Node's minority; no non-blocking parity lane exists
