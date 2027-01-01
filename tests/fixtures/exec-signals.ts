@@ -34,6 +34,13 @@ const cases: Readonly<Record<string, string>> = {
   'sh-above-trap-no-exec': sh(`trap 'echo outer trapped' INT; sh -c 'node k.cjs'; echo st=$?`),
   'sh-above': sh(`sh -c 'exec node k.cjs'; echo st=$?`),
   grandchild: sh('exec node grand.cjs'),
+  /** Not the `sh`'s own `exec`: a pipeline's stage gives its place, a nested bash its own; the `sh` ends by the signal. */
+  'stage-function': sh('f() { exec node k.cjs; }; echo t | f; echo st=$?'),
+  'nested-bash': sh(`bash -c 'exec node k.cjs'; echo st=$?`),
+  /** A `sh` file is a process of the machine's; with a redirect its program starts below it. */
+  'sh-file': parent('sh', ['start.sh']),
+  'sh-file-plain': parent('sh', ['plain.sh']),
+  'sh-file-exec-sh': parent('sh', ['twice.sh']),
 };
 export const CASES = Object.keys(cases);
 
@@ -60,6 +67,9 @@ g.on('exit', (code, signal) => { console.log('g ' + code + ' ' + signal); proces
   '.npmrc': 'update-notifier=false\naudit=false\nfund=false\nprogress=false\n',
   /** pnpm's kind of bin: a sh file that `exec`s node. */
   'node_modules/.bin/kbin': `#!/bin/sh\nbasedir=$(dirname "$0")\nexec node "$basedir/../../k.cjs" "$@"\n`,
+  'start.sh': 'exec node k.cjs 2>&1\n',
+  'plain.sh': 'exec node plain.cjs 2>&1\n',
+  'twice.sh': `exec sh -c 'exec node k.cjs'\n`,
   'old-pid.cjs': `const c = require('node:child_process').spawn('sh', ['-c', 'exec node k.cjs'], { stdio: ['inherit', 'pipe', 'inherit'] });
 c.stdout.on('data', (d) => { process.stdout.write(d); if (!String(d).includes('child up')) return; console.log('alive ' + process.kill(c.pid, 0)); console.log('sent ' + c.kill('SIGTERM')); });
 c.on('exit', (code, signal) => { console.log('sh ' + code + ' ' + signal); try { process.kill(c.pid, 0); console.log('still there'); } catch (e) { console.log('gone ' + e.code); } });`,
