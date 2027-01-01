@@ -1,7 +1,7 @@
 // The project of sass-alias-runtime-node.mjs and sass-alias-runtime.spec.ts: `sass` is `npm:sass-embedded@<v>`, alone
 // in devDependencies (as redis/RedisInsight@1a54db7b has it, 1.75.0). Probe, not a lane test.
 export const VERSIONS = ['1.75.0', '1.100.0'];
-/** Each version fresh; 1.75.0 also by `npm ci` on npm's lock (sass-alias-runtime-npm-lock-1.75.0.json). */
+/** Each version fresh; 1.75.0 also by `npm ci` on npm's lock (sass-alias-runtime-npm-lock-1.75.0.fixture). */
 export const INSTALLS = [
   { version: '1.75.0', install: 'npm install', npmLock: false },
   { version: '1.75.0', install: 'npm ci', npmLock: true },
@@ -38,5 +38,8 @@ export const LINES = [
 /** One run, as every side prints it. */
 export const block = (title, runs) =>
   `===== ${title}\n${runs
-    .map(({ line, exit, stdout, stderr }) => `$ ${line}\nexit ${exit}\n--- stdout\n${stdout}--- stderr\n${stderr}`)
+    .map(
+      ({ line, exit, stdout, stderr }) =>
+        `$ ${line}\nexit ${exit}\n--- stdout\n${stdout}--- stderr\n${stderr}`,
+    )
     .join('\n')}\n`;

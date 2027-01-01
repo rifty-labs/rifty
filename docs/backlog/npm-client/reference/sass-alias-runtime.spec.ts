@@ -18,7 +18,7 @@ const coiPort = process.env.RIFTY_NO_COI_ORACLE_PORT ?? '5412';
 type Install = { version: string; install: string; npmLock: boolean };
 type Run = { line: string; exit: number | null; stdout: string; stderr: string };
 const npmLock = (version: string) =>
-  readFileSync(join(REFERENCE, `sass-alias-runtime-npm-lock-${version}.json`), 'utf8');
+  readFileSync(join(REFERENCE, `sass-alias-runtime-npm-lock-${version}.fixture`), 'utf8');
 const filesOf = ({ version, npmLock: withLock }: Install): Record<string, string> => ({
   'package.json': manifest(version),
   ...FILES,
@@ -72,7 +72,9 @@ test('no-COI', async ({ page }) => {
       { root: process.cwd(), files: filesOf(install), command: install.install, lines: LINES },
     );
     expect(result.isolated).toBe(false);
-    out.push(block(`${title('no-COI', install)}; ${sameAsNpm(install.version, result.lock)}`, result.runs));
+    out.push(
+      block(`${title('no-COI', install)}; ${sameAsNpm(install.version, result.lock)}`, result.runs),
+    );
   }
   writeFileSync(join(REFERENCE, 'sass-alias-runtime-no-coi.out'), out.join('\n'));
 });

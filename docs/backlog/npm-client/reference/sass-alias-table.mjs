@@ -32,9 +32,18 @@ const WHERE = {
 };
 const short = (text) =>
   text
-    .replace('npm: install failed: shadow substitution acquisition coordinates drifted', 'TypeError drifted')
-    .replace(/npm: install failed: Not implemented: npm-client\.twin-name-taken \([^)]*\)/, 'NIE twin-name-taken')
-    .replace(/npm: install failed: Not implemented: npm-client\.twin-placement \([^)]*\)/, 'NIE twin-placement');
+    .replace(
+      'npm: install failed: shadow substitution acquisition coordinates drifted',
+      'TypeError drifted',
+    )
+    .replace(
+      /npm: install failed: Not implemented: npm-client\.twin-name-taken \([^)]*\)/,
+      'NIE twin-name-taken',
+    )
+    .replace(
+      /npm: install failed: Not implemented: npm-client\.twin-placement \([^)]*\)/,
+      'NIE twin-placement',
+    );
 function read(name) {
   const rows = {};
   let id;
@@ -47,18 +56,29 @@ function read(name) {
     }
     const npm = /^ {2}npm: install ok, lock (.*); npm ci (.*); require (.*)$/.exec(line);
     if (npm) Object.assign(rows[id], { npmRequire: npm[3] });
-    const own = /^ {2}rifty coi: over its own lock: npm install (.*?)(?:, lock \w+)?; npm ci (.*)$/.exec(line);
+    const own =
+      /^ {2}rifty coi: over its own lock: npm install (.*?)(?:, lock \w+)?; npm ci (.*)$/.exec(
+        line,
+      );
     if (own) Object.assign(rows[id], { again: own[1], ownCi: own[2] });
-    const fresh = /^ {2}rifty coi: npm install (ok|exit 1 \(.*?\)), lock .*, require (.*); host npm ci on that lock (.*)$/.exec(line);
-    if (fresh) Object.assign(rows[id], { fresh: short(fresh[1]), require: fresh[2], hostCi: fresh[3] });
-    const over = /^ {2}rifty coi: over npm's lock: npm install (ok|exit 1 \(.*?\)), lock .*?; npm ci (.*)$/.exec(line);
+    const fresh =
+      /^ {2}rifty coi: npm install (ok|exit 1 \(.*?\)), lock .*, require (.*); host npm ci on that lock (.*)$/.exec(
+        line,
+      );
+    if (fresh)
+      Object.assign(rows[id], { fresh: short(fresh[1]), require: fresh[2], hostCi: fresh[3] });
+    const over =
+      /^ {2}rifty coi: over npm's lock: npm install (ok|exit 1 \(.*?\)), lock .*?; npm ci (.*)$/.exec(
+        line,
+      );
     if (over) Object.assign(rows[id], { over: short(over[1]), npmCi: short(over[2]) });
     // COI = no-COI is asserted by reading both and comparing.
     const tier = /^ {2}rifty (coi|no-coi): (.*)$/.exec(line);
-    if (tier) (rows[id][tier[1]] ??= []).push(tier[2]);
+    if (tier) rows[id][tier[1]] = [...(rows[id][tier[1]] ?? []), tier[2]];
   }
   for (const [form, row] of Object.entries(rows))
-    if (JSON.stringify(row.coi) !== JSON.stringify(row['no-coi'])) throw new Error(`${name} ${form}: COI ≠ no-COI`);
+    if (JSON.stringify(row.coi) !== JSON.stringify(row['no-coi']))
+      throw new Error(`${name} ${form}: COI ≠ no-COI`);
   return rows;
 }
 const runs = {
@@ -76,21 +96,43 @@ const COMMANDS = [
   ['over', "npm install over npm's lock"],
   ['npmCi', "npm ci on npm's lock"],
 ];
-console.log('# The alias `sass` → `npm:sass-embedded@…`, npm 11.21.3 against rifty (COI = no-COI, checked)\n');
-console.log('npm itself: install and `npm ci` ok in every form. "-": no rifty lock to run it on. F0–F11 (rules for `sass`, no alias): the forms of sass-override-twin-table.md, here as controls.\n');
+console.log(
+  '# The alias `sass` → `npm:sass-embedded@…`, npm 11.21.3 against rifty (COI = no-COI, checked)\n',
+);
+console.log(
+  'npm itself: install and `npm ci` ok in every form. "-": no rifty lock to run it on. F0–F11 (rules for `sass`, no alias): the forms of sass-override-twin-table.md, here as controls.\n',
+);
 for (const [key, title] of COMMANDS) {
   console.log(`## ${title}\n`);
   console.log(`| form | alias in | sass-embedded beside | ${Object.keys(runs).join(' | ')} |`);
-  console.log(`| --- | --- | --- | ${Object.keys(runs).map(() => '---').join(' | ')} |`);
+  console.log(
+    `| --- | --- | --- | ${Object.keys(runs)
+      .map(() => '---')
+      .join(' | ')} |`,
+  );
   for (const [form, [where, beside]] of Object.entries(WHERE))
-    console.log(`| ${form} | ${where} | ${beside} | ${Object.values(runs).map((r) => r[form]?.[key] ?? '?').join(' | ')} |`);
+    console.log(
+      `| ${form} | ${where} | ${beside} | ${Object.values(runs)
+        .map((r) => r[form]?.[key] ?? '?')
+        .join(' | ')} |`,
+    );
   console.log();
 }
-console.log("## what `require('sass')` finds after a fresh install (package.json read, no code run)\n");
+console.log(
+  "## what `require('sass')` finds after a fresh install (package.json read, no code run)\n",
+);
 console.log(`| form | npm | ${Object.keys(runs).join(' | ')} |`);
-console.log(`| --- | --- | ${Object.keys(runs).map(() => '---').join(' | ')} |`);
+console.log(
+  `| --- | --- | ${Object.keys(runs)
+    .map(() => '---')
+    .join(' | ')} |`,
+);
 for (const form of Object.keys(WHERE))
-  console.log(`| ${form} | ${runs.main[form].npmRequire} | ${Object.values(runs).map((r) => (r[form].fresh === 'ok' ? r[form].require : '-')).join(' | ')} |`);
+  console.log(
+    `| ${form} | ${runs.main[form].npmRequire} | ${Object.values(runs)
+      .map((r) => (r[form].fresh === 'ok' ? r[form].require : '-'))
+      .join(' | ')} |`,
+  );
 const worse = (base, other) =>
   Object.keys(WHERE).flatMap((form) =>
     COMMANDS.flatMap(([key]) =>
@@ -99,7 +141,9 @@ const worse = (base, other) =>
   );
 console.log('\n## ok on main, not ok here');
 for (const name of ['(a)', '(b)', 'D16', 'D16+(a)'])
-  console.log(`- ${name}: ${worse(runs.main, runs[name]).length} ${JSON.stringify(worse(runs.main, runs[name]))}`);
+  console.log(
+    `- ${name}: ${worse(runs.main, runs[name]).length} ${JSON.stringify(worse(runs.main, runs[name]))}`,
+  );
 /** Outcome without the error's text: ok, exit code, or "-". */
 const outcome = (value) => (value ?? '?').replace(/ \(.*\)$/, '');
 const changed = (base, other) =>
@@ -110,4 +154,6 @@ const changed = (base, other) =>
   );
 console.log('\n## outcome other than main (error text aside)');
 for (const name of ['(a)', '(b)', 'D16', 'D16+(a)'])
-  console.log(`- ${name}: ${changed(runs.main, runs[name]).length} ${JSON.stringify(changed(runs.main, runs[name]))}`);
+  console.log(
+    `- ${name}: ${changed(runs.main, runs[name]).length} ${JSON.stringify(changed(runs.main, runs[name]))}`,
+  );

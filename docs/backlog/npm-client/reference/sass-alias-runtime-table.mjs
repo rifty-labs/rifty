@@ -11,15 +11,26 @@ const read = (name) =>
     .map((text) => {
       const [title, ...rest] = text.split('\n');
       // A run: `$ line`, `exit N`, `--- stdout`; the terminal echoes its own `$ line` inside stdout.
-      const parts = rest.join('\n').split(/^\$ (.*)\nexit (.*)\n--- stdout\n/m).slice(1);
+      const parts = rest
+        .join('\n')
+        .split(/^\$ (.*)\nexit (.*)\n--- stdout\n/m)
+        .slice(1);
       const runs = {};
       for (let at = 0; at < parts.length; at += 3) {
         const [stdout, stderr = ''] = parts[at + 2].split(/^--- stderr\n/m);
-        runs[parts[at].replace(/ --no-audit --no-fund$/, '')] = { exit: parts[at + 1], stdout, stderr };
+        runs[parts[at].replace(/ --no-audit --no-fund$/, '')] = {
+          exit: parts[at + 1],
+          stdout,
+          stderr,
+        };
       }
       return { title, runs };
     });
-const first = (text, pattern) => text.split('\n').find((line) => pattern.test(line))?.trim();
+const first = (text, pattern) =>
+  text
+    .split('\n')
+    .find((line) => pattern.test(line))
+    ?.trim();
 const cut = (text) => (text.length > 110 ? `${text.slice(0, 110)}…` : text);
 function steps({ runs }) {
   const probe = runs['node probe.cjs'];
@@ -51,9 +62,15 @@ function steps({ runs }) {
     ),
   };
 }
-const sides = { Node: read('sass-alias-runtime-node.out'), COI: read('sass-alias-runtime-coi.out'), 'no-COI': read('sass-alias-runtime-no-coi.out') };
-console.log("# `\"sass\": \"npm:sass-embedded@<v>\"` alone in devDependencies: what a program gets\n");
-console.log('Node: npm 11.21.3, Node 24.16.0 (`sass-alias-runtime-node.mjs`); COI, no-COI: rifty (`sass-alias-runtime.spec.ts`). Real tarballs, package code runs.\n');
+const sides = {
+  Node: read('sass-alias-runtime-node.out'),
+  COI: read('sass-alias-runtime-coi.out'),
+  'no-COI': read('sass-alias-runtime-no-coi.out'),
+};
+console.log('# `"sass": "npm:sass-embedded@<v>"` alone in devDependencies: what a program gets\n');
+console.log(
+  'Node: npm 11.21.3, Node 24.16.0 (`sass-alias-runtime-node.mjs`); COI, no-COI: rifty (`sass-alias-runtime.spec.ts`). Real tarballs, package code runs.\n',
+);
 for (const [index, node] of sides.Node.entries()) {
   const at = (side) => sides[side][index];
   console.log(`## ${node.title.replace(/^Node /, '')}\n`);
@@ -67,6 +84,10 @@ for (const [index, node] of sides.Node.entries()) {
   console.log(`| install | ${['Node', 'COI', 'no-COI'].map(install).join(' | ')} |`);
   const rows = Object.fromEntries(Object.keys(sides).map((side) => [side, steps(at(side))]));
   for (const step of Object.keys(rows.Node))
-    console.log(`| ${step} | ${Object.keys(sides).map((side) => rows[side][step].replaceAll('|', '\\|')).join(' | ')} |`);
+    console.log(
+      `| ${step} | ${Object.keys(sides)
+        .map((side) => rows[side][step].replaceAll('|', '\\|'))
+        .join(' | ')} |`,
+    );
   console.log();
 }

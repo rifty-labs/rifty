@@ -48,7 +48,10 @@ const read = async (item) => {
       ['api', `repos/${item.repo}/git/blobs/${item.sha}`],
       { encoding: 'utf8', maxBuffer: 1 << 26 },
     );
-    return { ...item, manifest: JSON.parse(Buffer.from(JSON.parse(stdout).content, 'base64').toString('utf8')) };
+    return {
+      ...item,
+      manifest: JSON.parse(Buffer.from(JSON.parse(stdout).content, 'base64').toString('utf8')),
+    };
   } catch (error) {
     return { ...item, unreadable: String(error.message).split('\n')[0] };
   }
@@ -64,10 +67,11 @@ const classified = rows.map((row) => {
   for (const field of FIELDS)
     for (const [name, value] of Object.entries(m[field] ?? {}))
       if (typeof value === 'string' && ALIAS.test(value)) where.push(`${field}:${name}`);
-  for (const r of aliasRules(m.overrides))
-    where.push(`overrides:${[...r.path, r.key].join('>')}`);
-  for (const r of aliasRules(m.resolutions)) where.push(`resolutions:${[...r.path, r.key].join('>')}`);
-  for (const r of aliasRules(m.pnpm?.overrides)) where.push(`pnpm.overrides:${[...r.path, r.key].join('>')}`);
+  for (const r of aliasRules(m.overrides)) where.push(`overrides:${[...r.path, r.key].join('>')}`);
+  for (const r of aliasRules(m.resolutions))
+    where.push(`resolutions:${[...r.path, r.key].join('>')}`);
+  for (const r of aliasRules(m.pnpm?.overrides))
+    where.push(`pnpm.overrides:${[...r.path, r.key].join('>')}`);
   const beside = FIELDS.some((field) => m[field] && 'sass-embedded' in m[field]);
   return { ...row, where, beside };
 });
@@ -81,25 +85,42 @@ const sassKeyed = (w) => {
 };
 const buckets = new Map();
 for (const row of classified) {
-  const kinds = row.where.length === 0 ? ['no alias value (text only)'] : row.where.map((w) => {
-    const field = w.split(':')[0];
-    const nested = field.startsWith('overrides') && w.includes('>') ? ' (nested)' : '';
-    return `${field}${nested} ${sassKeyed(w) ? 'keyed sass' : `keyed ${w.split(':')[1]}`}`;
-  });
+  const kinds =
+    row.where.length === 0
+      ? ['no alias value (text only)']
+      : row.where.map((w) => {
+          const field = w.split(':')[0];
+          const nested = field.startsWith('overrides') && w.includes('>') ? ' (nested)' : '';
+          return `${field}${nested} ${sassKeyed(w) ? 'keyed sass' : `keyed ${w.split(':')[1]}`}`;
+        });
   for (const kind of new Set(kinds)) {
     const key = `${kind}; sass-embedded beside: ${row.beside ? 'yes' : 'no'}`;
     buckets.set(key, [...(buckets.get(key) ?? []), row]);
   }
 }
-console.log(`distinct blobs ${rows.length}; unreadable ${rows.filter((r) => r.unreadable).length}; in forks ${rows.filter((r) => r.fork).length}; distinct repos ${new Set(rows.map((r) => r.repo)).size}`);
-console.log('\n## by place of the alias × sass-embedded beside (a manifest may count in several rows)');
-for (const [key, list] of [...buckets].sort()) console.log(`${String(list.length).padStart(3)}  ${key}`);
+console.log(
+  `distinct blobs ${rows.length}; unreadable ${rows.filter((r) => r.unreadable).length}; in forks ${rows.filter((r) => r.fork).length}; distinct repos ${new Set(rows.map((r) => r.repo)).size}`,
+);
+console.log(
+  '\n## by place of the alias × sass-embedded beside (a manifest may count in several rows)',
+);
+for (const [key, list] of [...buckets].sort())
+  console.log(`${String(list.length).padStart(3)}  ${key}`);
 const count = (pick) => classified.filter(pick).length;
-const anySass = (r, fields) => r.where.some((w) => fields.some((f) => w.startsWith(`${f}:`)) && sassKeyed(w));
+const anySass = (r, fields) =>
+  r.where.some((w) => fields.some((f) => w.startsWith(`${f}:`)) && sassKeyed(w));
 console.log('\n## the alias keyed `sass`, manifests');
-console.log(`npm dependency fields (dependencies/devDependencies/optional/peer): beside ${count((r) => r.beside && anySass(r, FIELDS))}, alone ${count((r) => !r.beside && anySass(r, FIELDS))}`);
-console.log(`npm overrides (any depth): beside ${count((r) => r.beside && anySass(r, ['overrides']))}, alone ${count((r) => !r.beside && anySass(r, ['overrides']))}`);
-console.log(`yarn resolutions / pnpm.overrides (not npm's): ${count((r) => anySass(r, ['resolutions', 'pnpm.overrides']))}`);
+console.log(
+  `npm dependency fields (dependencies/devDependencies/optional/peer): beside ${count((r) => r.beside && anySass(r, FIELDS))}, alone ${count((r) => !r.beside && anySass(r, FIELDS))}`,
+);
+console.log(
+  `npm overrides (any depth): beside ${count((r) => r.beside && anySass(r, ['overrides']))}, alone ${count((r) => !r.beside && anySass(r, ['overrides']))}`,
+);
+console.log(
+  `yarn resolutions / pnpm.overrides (not npm's): ${count((r) => anySass(r, ['resolutions', 'pnpm.overrides']))}`,
+);
 console.log('\n## every manifest');
 for (const r of classified)
-  console.log(`  ${r.repo}/${r.path}${r.fork ? ' [fork]' : ''}: ${r.where.join(', ') || '-'}; sass-embedded beside ${r.beside}${r.manifest?.packageManager ? `; packageManager ${r.manifest.packageManager}` : ''}`);
+  console.log(
+    `  ${r.repo}/${r.path}${r.fork ? ' [fork]' : ''}: ${r.where.join(', ') || '-'}; sass-embedded beside ${r.beside}${r.manifest?.packageManager ? `; packageManager ${r.manifest.packageManager}` : ''}`,
+  );
