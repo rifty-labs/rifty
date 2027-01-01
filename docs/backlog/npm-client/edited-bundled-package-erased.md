@@ -16,7 +16,7 @@ tree; without a trusted one it is `hand-patch-without-trusted-record`, another c
 
 `inner` is bundled in `holder`, `holder` does not change. On disk the `package.json` of `inner` names another version or another
 package, is torn or is gone, or a file stands in the place of `inner`. The next `npm install`, with a name or without, or
-`npm uninstall <name>` empties the directory, its code too: exit 0, `not named`. Only `npm ci` in the probe
+`npm uninstall <name>` empties the directory, its code too: exit 0. Only `npm ci` in the probe
 brings it back. npm 11.21.3 leaves what is there. A field more in the same `package.json`, or edited code, removes nothing.
 
 The same **with nothing changed on disk** where that `package.json` is torn in the tarball itself: gone with the second install,
@@ -49,8 +49,8 @@ probes: branch `t3/d18-attempt-kept-aside`, efdceea6f0.
 | Head | What it did | Where it was worse than `main` |
 |---|---|---|
 | dbda8060ff | passes over each directory that is in the tarball of a finished package; a file or a link in its place still goes | a package placed on its own over a copy in that tarball gets its new version written over the old one's files; and a copy the owner does not name in `bundleDependencies` stays in forms where `main` ends as npm |
-| eaf1ae9125 | nothing in the tarball of a finished package counts as coming | a needed package there that `bundleDependencies` does not name, though it names another, so the lock has it without `inBundle`, goes with the second install; nothing was changed on disk. |
-| 846d9e2413 | `if (isInTarball(next, path) && finished.has(bundled.get(path) ?? '')) continue;` before `if (found.link)` | `placed on its own over a copy in a tarball, inBundle in the lock since the project bundles a package above`: with the user's link in its place the install writes through it, **over the user's source, exit 0**; with a file or a link to nothing it fails; a file more stays |
+| eaf1ae9125 | nothing in the tarball of a finished package counts as coming | a needed package there that `bundleDependencies` does not name, though it names another, so the lock has it without `inBundle`, goes with the second install; nothing was changed on disk |
+| 846d9e2413 | `if (isInTarball(next, path) && finished.has(bundled.get(path) ?? '')) continue;` before `if (found.link)` | `placed on its own over a copy in a tarball, inBundle in the lock since the project bundles a package above`: with the user's link in its place the install writes through it, **over the user's source**; with a file or a link to nothing it fails; a file more stays |
 
 `attempts.mts` runs the three shapes, `attempts.main.txt` is `main`: what the next try has to keep. Each head differs from it in
 its own shape; dbda8060ff leaves the file more of the third too.
@@ -59,13 +59,11 @@ A fourth, 846d9e2413 but not for a package placed on its own, is **not measured*
 
 `forms.mts` generates what decides it: what the owner says it bundles, whether it needs the copy, what is on top, whether the
 `package.json` in the tarball is whole, an edit, a `file:` directory, another version, the owner anew, the project bundling the
-owner. `forms.main.txt` is `main`. Run on the heads, against `main` at each step (the evidence, `D18/record-review/heads/compare.out`, has each form):
+owner. `forms.main.txt` is `main`. Run on the heads, against `main` at each step (the evidence, `D18/record-review/heads/compare.out`):
 
 - dbda8060ff: `changed 123 worse at some step 62`
 - eaf1ae9125: `changed 121 worse at some step 54`
 - 846d9e2413: `changed 27 worse at some step 0`. The table is not complete: the third shape is not in it.
-
-The sums in its last line count more than this limit: forms with nothing edited are unlike npm too.
 
 ## Question
 
