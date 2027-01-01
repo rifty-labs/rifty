@@ -35,8 +35,8 @@ dialect (documented divergence), or become a named loud gap? Cases:
    F1 0, top-level `sass` 3 (1 `$sass`, 2 the alias of `backlog/npm-client/sass-alias-over-twin-name`). Not a
    dialect choice: a defect, cost of a fix not measured — the decision point is `exemptTwin`, but the names below
    `sass-embedded` come from its manifest, which `withNpmOverrides` lacks (an edge spec of rifty's own is an
-   untested idea; evidence §Cost). On the prototype the alias gets worse (fresh install then fails too). `esbuild-wasm`, `@rollup/wasm-node`, `bcryptjs` and `lightningcss-wasm`
-   have no such second edge.
+   untested idea; evidence §Cost). On the prototype the alias gets worse (fresh install then fails too).
+   `esbuild-wasm`, `@rollup/wasm-node`, `bcryptjs` and `lightningcss-wasm` have no such second edge.
 5. `npm uninstall zdep` where a rule says `$zdep`: npm keeps the tree it had, and its own `npm ci` then
    refuses that lock; rifty gives at once the tree npm's next `npm install` makes (PR #2013 review).
 
