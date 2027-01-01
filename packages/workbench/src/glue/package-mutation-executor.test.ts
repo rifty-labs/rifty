@@ -345,7 +345,7 @@ describe('package mutation routing', () => {
     ).toEqual([{ mode: 'demote', project: nested }]);
   });
 
-  it.each(['rm', 'replace'] as const)(
+  it.each(['write', 'rm', 'replace'] as const)(
     'recursively discovers an inactive nested trusted claim for a broad %s',
     async (kind) => {
       const { vfs, fsSync } = createMemoryFs();
@@ -370,30 +370,6 @@ describe('package mutation routing', () => {
       ]);
     },
   );
-
-  // A write at a directory that is there is EISDIR; it replaces nothing, the claim stays.
-  it('a broad write at a directory holding an inactive nested trusted claim moves no claim', async () => {
-    const { vfs, fsSync } = createMemoryFs();
-    const nested: PackageAcquisitionProject = {
-      ...PROJECT,
-      projectId: 'inactive-tool',
-      root: '/repo/tools/inactive',
-      slug: 'inactive-tool',
-    };
-    fsSync.mkdirSync(`${nested.root}/node_modules/pkg`, { recursive: true });
-    fsSync.writeFileSync(`${nested.root}/package.json`, enc.encode(PACKAGE_JSON));
-    const stamps = createInstallStampAuthority({ vfs, fsSync });
-    const claim = await stamps.demote(nested);
-    const promoted = await stamps.promote(
-      { ...nested, packageJsonText: PACKAGE_JSON },
-      { epoch: claim.epoch, packages: 1 },
-    );
-    if (promoted.status !== 'trusted') throw new Error('test setup failed to trust nested tree');
-
-    expect(
-      discoverPackageMutationTransitions(fsSync, [], [{ kind: 'write', path: '/repo' }]),
-    ).toEqual([]);
-  });
 
   it('resolves a whole-root reset at the FIFO head and revokes nested project claims', async () => {
     const pair = createMemoryFs();
@@ -1086,7 +1062,6 @@ describe('physical install stamp discovery', () => {
       ),
       [installStampPath(invalid)]: '{',
     });
-
     expect(discoverPackageMutationTransitions(fsSync, [], [intent])).toEqual([
       { mode: 'revoke', root: valid },
       { mode: 'revoke', root: invalid },

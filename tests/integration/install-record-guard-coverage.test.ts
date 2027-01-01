@@ -1,23 +1,95 @@
 /**
- * Sentinel of `tests/browser-unit/fixtures/tree-calls.ts`: what the fs does with a directory is
- * known per intent kind and per guarded call, and the tree calls cover each. An intent kind the type
- * gains, or an `fs` call the guard starts to intercept (either host), reds here until the calls
- * cover it, so that knowledge of errno cannot fall behind unseen.
+ * The install-record guard (COI) over generated calls (`fixtures/install-record-sweep.ts`), each run
+ * twice: with `directoryOutcome` as it is, and with no outcome known (every call at a tree revokes:
+ * the rule before E80). Node's `fs` runs the same calls over the same files. Zero, by call:
+ * an answer or a record worse than before; trust over a package.json that was replaced.
+ * The slice runs here; the whole set: `INSTALL_RECORD_SWEEP=full` (`full:0/4` = one shard of four),
+ * which prints the numbers.
+ *
+ * And what the calls met: every `VfsMutationIntent` kind and every mutator either host guards at
+ * the record must be among what they really asked and ran, so a new kind or a newly guarded call reds.
  */
 import { readFileSync } from 'node:fs';
 import type { FsSync } from '@riftydev/vfs';
 import { createMemoryFs } from '@riftydev/vfs/internal';
-import { describe, expect, it } from 'vitest';
-import { createInstallStampAuthority } from '../../packages/workbench/src/glue/install-stamp-authority.ts';
+import { describe, expect, it, vi } from 'vitest';
 import { installStampPath } from '../../packages/workbench/src/glue/install-stamp.ts';
 import { createInstallClaimFs } from '../../packages/workbench/src/workers/install-claim-fs.ts';
+import type * as Guard from '../../packages/workbench/src/workers/install-claim-guard.ts';
 import { createOwnerVfsAuthorityComposition } from '../../packages/workbench/src/workers/owner-vfs-authority.ts';
-import { FS_OPS, GUARD_COVERAGE, SHELL_OPS } from '../browser-unit/fixtures/tree-calls.ts';
+import {
+  type Numbers,
+  type Outcome,
+  fsCalls,
+  judge,
+  numbers,
+  onNode,
+  runFsCall,
+  runShellPlan,
+  seen,
+  shellPlans,
+} from './fixtures/install-record-sweep.ts';
 
-const ROOT = '/workspace';
-const RECORD = installStampPath(ROOT);
-const PACKAGE_JSON = '{"name":"app"}\n';
-const ops = [...FS_OPS, ...SHELL_OPS].map(([name]) => name);
+/** The rule before E80, for comparison: no outcome is known, rename has no answer of its own. */
+const rule = vi.hoisted(() => ({ before: false }));
+vi.mock('../../packages/workbench/src/workers/install-claim-guard.ts', async (original) => {
+  const real = await original<typeof Guard>();
+  return {
+    ...real,
+    directoryOutcome: (...args: Parameters<typeof real.directoryOutcome>) =>
+      rule.before ? null : real.directoryOutcome(...args),
+    assertRenameAnswers: (...args: Parameters<typeof real.assertRenameAnswers>) => {
+      if (!rule.before) real.assertRenameAnswers(...args);
+    },
+  };
+});
+async function bothRules(run: () => Promise<Outcome>): Promise<readonly [Outcome, Outcome]> {
+  rule.before = true;
+  try {
+    const before = await run();
+    rule.before = false;
+    return [before, await run()];
+  } finally {
+    rule.before = false;
+  }
+}
+
+const [mode, shard = '0/1'] = (process.env.INSTALL_RECORD_SWEEP ?? 'slice').split(':');
+const full = mode === 'full';
+const [index = 0, count = 1] = shard.split('/').map(Number);
+const mine = <T>(cases: readonly T[]) => cases.filter((_, i) => i % count === index);
+const LIMIT = full ? 1_200_000 : 60_000;
+function report(what: string, n: Numbers) {
+  const line = `${what}: ${n.cases} cases; worse ${n.worse.length}; forged ${n.forged.length}; inside node_modules only ${n.inside.length}; record lost where Node changes nothing ${n.lostBefore.length} → ${n.lost.length}`;
+  if (full) console.log([line, ...n.lost.map((l) => `  lost: ${l}`)].join('\n'));
+  return { worse: n.worse, forged: n.forged };
+}
+
+describe('generated calls at installed trees', () => {
+  it(
+    'fs: none answers or keeps its record worse than before, none forges trust',
+    async () => {
+      const n = numbers();
+      for (const call of mine(fsCalls(full)))
+        judge(n, call.name, ...(await bothRules(() => runFsCall(call))), await onNode(call));
+      expect(report('fs', n)).toEqual({ worse: [], forged: [] });
+      // What the rule is for.
+      expect(n.lost.length).toBeLessThan(n.lostBefore.length);
+    },
+    LIMIT,
+  );
+
+  it(
+    'shell: cp and mv between projects, trees and mounts, and back, the same',
+    async () => {
+      const n = numbers();
+      for (const plan of mine(shellPlans(full)))
+        judge(n, plan.join(' ; '), ...(await bothRules(() => runShellPlan(plan))));
+      expect(report('shell', n)).toEqual({ worse: [], forged: [] });
+    },
+    LIMIT,
+  );
+});
 
 /** The kinds of `VfsMutationIntent`, read off its declaration. */
 function intentKinds(): string[] {
@@ -34,98 +106,88 @@ function intentKinds(): string[] {
   );
 }
 
-/** An installed tree with a trusted claim, over `fs`. */
-async function installed(fs: FsSync, stamps: ReturnType<typeof createInstallStampAuthority>) {
-  fs.mkdirSync(`${ROOT}/node_modules/pkg`, { recursive: true });
-  fs.writeFileSync(`${ROOT}/package.json`, new TextEncoder().encode(PACKAGE_JSON));
-  const project = { projectId: ROOT, root: ROOT, slug: ROOT, identity: 'sha256:'.padEnd(71, '0') };
-  const claim = await stamps.demote(project);
-  await stamps.promote(
-    { ...project, packageJsonText: PACKAGE_JSON },
-    { epoch: claim.epoch, packages: 1 },
-  );
+const ROOT = '/workspace';
+const RECORD = installStampPath(ROOT);
+const ARGS: Record<string, (path: string) => unknown[]> = {
+  writeFileSync: (p) => [p, new Uint8Array([1])],
+  writeFileRangeSync: (p) => [p, new Uint8Array([1]), 0],
+  mkdirSync: (p) => [p, {}],
+  rmSync: (p) => [p, {}],
+  renameSync: (p) => ['/elsewhere', p],
+  copyFileSync: (p) => ['/elsewhere', p],
+  cpSync: (p) => ['/elsewhere', p, {}],
+  symlinkSync: (p) => ['x', p],
+  utimes: (p) => [p, 1, 1],
+  lutimesSync: (p) => [p, 1, 1],
+};
+/** Every method of `fs`, its class's too. */
+function methodsOf(fs: object): string[] {
+  const names = new Set<string>();
+  for (let at = fs; at !== Object.prototype; at = Object.getPrototypeOf(at) as object)
+    for (const name of Object.getOwnPropertyNames(at)) names.add(name);
+  return [...names].filter((name) => /Sync$|utimes$/.test(name));
 }
-
-/** The `FsSync` calls that meet the guard at the record: refused as reserved, or revoking it. */
-async function guardedCalls(
-  make: () => Promise<FsSync>,
-  names: readonly string[],
-): Promise<string[]> {
-  const args: Record<string, (p: string) => unknown[]> = {
-    writeFileSync: (p) => [p, new Uint8Array([1])],
-    writeFileRangeSync: (p) => [p, new Uint8Array([1]), 0],
-    mkdirSync: (p) => [p, {}],
-    rmSync: (p) => [p, {}],
-    renameSync: (p) => ['/elsewhere', p],
-    copyFileSync: (p) => ['/elsewhere', p],
-    cpSync: (p) => ['/elsewhere', p, {}],
-    symlinkSync: (p) => ['x', p],
-    utimes: (p) => [p, 1, 1],
-    lutimesSync: (p) => [p, 1, 1],
-    chmodSync: (p) => [p, 0o644],
-    openFileSync: (p) => [p],
-  };
-  const met: string[] = [];
-  for (const name of names) {
-    const fs = await make();
-    fs.writeFileSync('/elsewhere', new Uint8Array([2]));
+/** The calls that meet the guard at the record: refused as reserved, or taking it away. */
+function guardedCalls(make: () => FsSync): string[] {
+  return methodsOf(make()).filter((name) => {
+    const fs = make();
     const before = fs.readFileBytesSync(RECORD);
-    let reserved = false;
     try {
-      const call = (fs as unknown as Record<string, (...a: unknown[]) => unknown>)[name];
-      const result = call?.apply(fs, (args[name] ?? ((p: string) => [p]))(RECORD));
+      const call = (fs as unknown as Record<string, (...args: unknown[]) => unknown>)[name];
+      const result = call?.apply(fs, (ARGS[name] ?? ((p: string) => [p]))(RECORD));
       // A file opened on it: its write meets the guard.
       if (name === 'openFileSync')
-        (result as { writeRangeSync(d: Uint8Array, o: number): number }).writeRangeSync(
-          new Uint8Array([1]),
-          0,
-        );
+        (result as ReturnType<FsSync['openFileSync']>).writeRangeSync(new Uint8Array([1]), 0);
     } catch (error) {
-      reserved = /reserved install-stamp/.test(String((error as Error).message));
+      if (/reserved install-stamp/.test(String((error as Error).message))) return true;
     }
-    const after = fs.existsSync(RECORD) ? fs.readFileBytesSync(RECORD) : null;
-    if (reserved || after === null || after.join() !== before.join()) met.push(name);
-  }
-  return met.sort();
+    return !fs.existsSync(RECORD) || fs.readFileBytesSync(RECORD).join() !== before.join();
+  });
 }
+const withRecord = <T extends FsSync>(
+  fs: T,
+  claims: { write(root: string, data: Uint8Array, options: { mkdirTree: boolean }): void },
+): T => {
+  fs.writeFileSync('/elsewhere', new Uint8Array([2]));
+  fs.mkdirSync(ROOT, {});
+  claims.write(ROOT, new TextEncoder().encode('{}'), { mkdirTree: true });
+  return fs;
+};
 
-describe('tree calls cover what the install-record guard intercepts', () => {
-  it('every intent kind, no more', () => {
-    expect(new Set(intentKinds())).toEqual(new Set(Object.keys(GUARD_COVERAGE.kinds)));
-    for (const [kind, covered] of Object.entries(GUARD_COVERAGE.kinds))
-      for (const op of covered) expect(ops, `${kind} → ${op}`).toContain(op);
+describe('the generated calls meet all the guard intercepts', () => {
+  /** Kinds no call of a program at a tree makes, and who does. */
+  const NOT_A_CALL = {
+    replace: 'git checkout of a path, archive import: package-mutation-executor.test.ts',
+    'replace-contents': 'git over the whole work tree: package-mutation-executor.test.ts',
+  };
+
+  it('every intent kind, by what the guard was asked', async () => {
+    await meetAll();
+    expect([...seen.kinds, ...Object.keys(NOT_A_CALL)].sort()).toEqual(intentKinds().sort());
   });
 
-  it('every fs call the guard meets, both hosts', async () => {
-    const noCoiFs = async () => {
-      const { vfs, fsSync } = createMemoryFs();
-      const { fs, claims } = createInstallClaimFs(fsSync);
-      await installed(
-        fs,
-        createInstallStampAuthority({ runtimeTier: 'no-coi', vfs, fsSync: fs, claimIo: claims }),
-      );
-      return fs;
-    };
-    // The `FsSync` calls, as the no-COI guard's object lists them.
-    const names = Object.keys(await noCoiFs()).filter((n) => /Sync$|^utimes$/.test(n));
-    const noCoi = await guardedCalls(noCoiFs, names);
-    const coi = await guardedCalls(async () => {
-      const { vfs, fsSync } = createMemoryFs();
-      const { authority, installStampClaims } = createOwnerVfsAuthorityComposition(fsSync, {
-        ownerEpoch: 'o',
-        initialRoots: ['/'],
-      });
-      await installed(
-        authority,
-        createInstallStampAuthority({ vfs, fsSync: authority, claimIo: installStampClaims }),
-      );
-      return authority as unknown as FsSync;
-    }, names);
-    expect({ noCoi, coi }).toEqual({
-      noCoi: Object.keys(GUARD_COVERAGE.methods).sort(),
-      coi: Object.keys(GUARD_COVERAGE.methods).sort(),
+  it('every mutator either host guards, by what ran', async () => {
+    await meetAll();
+    const noCoi = guardedCalls(() => {
+      const { fs, claims } = createInstallClaimFs(createMemoryFs().fsSync);
+      return withRecord(fs, claims);
     });
-    for (const [method, covered] of Object.entries(GUARD_COVERAGE.methods))
-      for (const op of covered) expect(ops, `${method} → ${op}`).toContain(op);
+    const coi = guardedCalls(() => {
+      const { authority, installStampClaims } = createOwnerVfsAuthorityComposition(
+        createMemoryFs().fsSync,
+        { ownerEpoch: 'o', initialRoots: ['/'] },
+      );
+      return withRecord(authority, installStampClaims);
+    });
+    expect(coi).toContain('renameSync');
+    expect(noCoi).toContain('renameSync');
+    const unmet = [...new Set([...coi, ...noCoi])].filter((name) => !seen.methods.has(name));
+    expect(unmet).toEqual([]);
   });
+
+  /** Each mutator once, at the tree: alone, this block has not run the calls above. */
+  async function meetAll() {
+    for (const call of fsCalls(false))
+      if (call.paths.every((path) => /\/(node_modules|e)$/.test(path))) await runFsCall(call);
+  }
 });

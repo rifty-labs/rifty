@@ -360,9 +360,12 @@ describe('COI: a program removes the install record', () => {
 });
 
 /** Typed in the project terminal over the owner, its guard the package FIFO. */
-async function terminal(line: string, before?: (claims: InstallStampClaimIo) => void) {
+async function terminal(
+  line: string,
+  before?: (claims: InstallStampClaimIo, owner: FsSync, stamps: InstallStampAuthority) => unknown,
+) {
   const { owner, stamps, mutations, claims } = await coi();
-  before?.(claims);
+  await before?.(claims, owner, stamps);
   const namespace = createProjectTerminalNamespace({
     layout: createGuestLayout('/home/project', ROOT),
     fileSystem: owner,
@@ -670,9 +673,10 @@ const TREE_CALLS: readonly TreeCall[] = [
     run: (fs, t, at) => fs.renameSync(at('h.txt'), t),
   },
 ];
+/** A write at a directory above a tree may be a copy of one from another mount: it revokes, as before. */
 const TARGETS = [
-  ['the tree', `${ROOT}/node_modules`],
-  ['the project', ROOT],
+  ['the tree', `${ROOT}/node_modules`, TREE_CALLS],
+  ['the project', ROOT, TREE_CALLS.filter(({ name }) => name !== 'writeFileSync')],
 ] as const;
 
 /** Node 24.16.0 over `<tmp>/workspace` as rifty's tree, no record: the call's code, or 'ok'. */
@@ -718,8 +722,8 @@ const codeOf = async (run: () => unknown) => {
 };
 
 describe('a call the fs refuses at the tree, or that leaves it as it is, keeps the record', () => {
-  for (const [where, target] of TARGETS) {
-    it.each(TREE_CALLS.map((call) => [call.name, call] as const))(
+  for (const [where, target, calls] of TARGETS) {
+    it.each(calls.map((call) => [call.name, call] as const))(
       `COI: %s at ${where} answers as Node; the record stays, trusted`,
       async (_name, call) => {
         const { owner, stamps, program } = await coi();
@@ -753,6 +757,93 @@ describe('a call the fs refuses at the tree, or that leaves it as it is, keeps t
       },
     );
   }
+
+  // rename(2) judges the source before the directory it is to replace.
+  it.each([
+    ['a missing source', 'scratch/none', 'workspace/node_modules', 'ENOENT'],
+    ['a missing source', 'scratch/none', 'scratch/e', 'ENOENT'],
+    ['a source below a file', 'scratch/h.txt/x', 'scratch/e', 'ENOTDIR'],
+    [
+      'a file of the tree',
+      'workspace/node_modules/pkg/index.js',
+      'workspace/node_modules',
+      'ENOTEMPTY',
+    ],
+    [
+      'a directory of the tree',
+      'workspace/node_modules/pkg',
+      'workspace/node_modules',
+      'ENOTEMPTY',
+    ],
+  ])(
+    'COI: renameSync of %s (%s) onto the directory %s: %s as on Node, the record stays',
+    async (_what, from, to, expected) => {
+      const prep = (fs: PlainFs, at: (p: string) => string) => {
+        fs.mkdirSync(at('e'), {});
+        fs.writeFileSync(at('h.txt'), enc.encode('h'));
+      };
+      const node = onNode(
+        {
+          name: 'rename',
+          prep,
+          intents: () => [],
+          run: (fs, _target, at) => fs.renameSync(at(`../${from}`), at(`../${to}`)),
+        },
+        ROOT,
+      );
+      expect(node).toBe(expected);
+      const { owner, stamps, program } = await coi();
+      owner.mkdirSync(S, {});
+      prep(owner as unknown as PlainFs, (p) => `${S}/${p}`);
+      const before = owner.readFileBytesSync(RECORD);
+      const code = await codeOf(() =>
+        program([{ kind: 'rename', sourcePath: `/${from}`, targetPath: `/${to}` }], () =>
+          owner.renameSync(`/${from}`, `/${to}`),
+        ),
+      );
+      expect(code).toBe(expected);
+      expect(owner.readFileBytesSync(RECORD)).toEqual(before);
+      await expect(trusted(stamps)).resolves.toBe('trusted');
+    },
+  );
+
+  // GNU mv removes an empty directory the other mount's one replaces; Node's tree is empty here.
+  it('COI: mv of a node_modules from another mount onto one holding only the record: exit 0, revoked', async () => {
+    const { exitCode, stderr, owner, stamps } = await terminal(
+      'mkdir -p /tmp/b/node_modules/pkg; echo new > /tmp/b/node_modules/pkg/index.js; rm -rf node_modules/* node_modules/.bin; mv /tmp/b/node_modules .',
+    );
+    expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: '' });
+    expect(dec.decode(owner.readFileBytesSync(`${ROOT}/node_modules/pkg/index.js`))).toBe('new\n');
+    expect(owner.existsSync(RECORD)).toBe(false);
+    await expect(trusted(stamps)).resolves.not.toBe('trusted');
+  });
+
+  // `cp -r` of a directory names only the directory: what it holds (package.json) is not known.
+  it.each([
+    ['a nested project', 'app', '.', '/home/project'],
+    ['a nested project', 'app', '.', '/tmp'],
+    ['a package installed in the tree', 'node_modules', '.', '/home/project'],
+    ['a package installed in the tree', 'node_modules', '.', '/tmp'],
+  ])(
+    'COI: %s: cp -r of another %s over it, then of the first, into %s from %s: not trusted',
+    async (_what, dir, into, base) => {
+      const nested = dir === 'app' ? `${ROOT}/app` : `${ROOT}/node_modules/app`;
+      const inner = dir === 'app' ? 'app' : 'node_modules/app';
+      const version = (v: string, json: string) =>
+        `mkdir -p ${base}/${v}/${inner}/node_modules/pkg; echo '${json}' > ${base}/${v}/${inner}/package.json; echo ${v} > ${base}/${v}/${inner}/node_modules/pkg/index.js`;
+      const same = PACKAGE_JSON.trimEnd();
+      const { exitCode, stderr, owner, stamps } = await terminal(
+        `${version('v1', same)}; ${version('v2', same.replace('1.0.0', '2.0.0'))}; rm ${base}/v1/${inner}/node_modules/pkg/index.js; cp -r ${base}/v2/${dir} ${into}; cp -r ${base}/v1/${dir} ${into}`,
+        (_claims, fs, authority) => install(fs, authority, nested),
+      );
+      expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: '' });
+      expect(dec.decode(owner.readFileBytesSync(`${nested}/package.json`))).toBe(PACKAGE_JSON);
+      expect(dec.decode(owner.readFileBytesSync(`${nested}/node_modules/pkg/index.js`))).toBe(
+        'v2\n',
+      );
+      await expect(trusted(stamps, nested)).resolves.not.toBe('trusted');
+    },
+  );
 
   it('COI: a directory holding a copy of the record renamed onto the tree: ENOTEMPTY as Node, the record stays', async () => {
     const { owner, stamps, program } = await coi();
