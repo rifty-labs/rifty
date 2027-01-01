@@ -1703,6 +1703,11 @@
     "fs-fd-write-offset-forms": "node",
     "worker-error-paths": "node",
     "worker-messages-before-exit": "node",
+    "worker-early-messages": {
+      "stdout": "order a\norder b\norder c\norder tick a\norder tick b\norder tick c\norder promise a\norder promise b\norder promise c\norder exit 0\nuntouched a\nuntouched b\nuntouched c\nuntouched tick a\nuntouched tick b\nuntouched tick c\nuntouched promise a\nuntouched promise b\nuntouched promise c\nuntouched exit 0\ntouched a\ntouched promise a\ntouched tick a\ntouched b\ntouched promise b\ntouched tick b\ntouched c\ntouched promise c\ntouched tick c\ntouched exit 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "child-messages-before-exit": "node",
     "worker-error-errors": "node",
     "worker-error-inspected": "node",
