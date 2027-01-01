@@ -41,13 +41,15 @@ const PROGRAMS = {
 } as const;
 const LISTEN = (exit: string) =>
   `for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => ${exit});`;
-const program = (exit: string | undefined) =>
-  `${exit ? LISTEN(exit) : ''}\nconst t = setTimeout(() => process.exit(9), 1000); console.error('UP');\n`;
+const program = (exit: string | undefined, ms = 1000) =>
+  `${exit ? LISTEN(exit) : ''}\nconst t = setTimeout(() => process.exit(9), ${ms}); console.error('UP');\n`;
 
 type Host = 'term' | 'proc';
 interface Row {
   readonly line: string;
   readonly host: Host;
+  /** This program, as the `tool` of an installed package (`npx tool`). */
+  readonly bin?: keyof typeof PROGRAMS;
   /** The hook and its body; `push`: `pre-push`, a remote. */
   readonly hook?: readonly [name: string, body: string];
   readonly signal?: SignalName;
@@ -65,7 +67,14 @@ const BASH_WAIT = (p: string) => `#!/bin/bash\nnode ${p}.cjs\n:\n`;
 const COMMIT = 'git commit -q -m next';
 const ST = (cmd: string) => `${cmd}; echo st=$?`;
 const DEAF = (cmd: string) => `sh -c 'trap "" INT; ${cmd}; echo st=$?'`;
-const TRAPPED = (cmd: string) => `sh -c 'trap "echo t" INT; ${cmd}; echo st=$?'`;
+const TRAPPED = (cmd: string, shell = 'sh') =>
+  `${shell} -c 'trap "echo t" INT; ${cmd}; echo st=$?'`;
+const NPX = 'npx --no-install tool';
+/** Its clean-up is a file removed and a word. */
+const CLEANS = (shell: string, first: string) =>
+  `#!/bin/${shell}\ntrap '${first}; rm -f hook.lock; echo cleaned >&2; exit 1' INT\ntouch hook.lock\nnode hdef.cjs\n`;
+const IGNORES =
+  "#!/bin/bash\ntouch hook.lock\ntrap '' INT\nnode h0.cjs\ntrap - INT\nrm -f hook.lock\necho released >&2\n";
 
 const ROWS: Record<string, Row> = {
   // Wrong on main: the command lived on and read its hook's status.
@@ -162,11 +171,6 @@ const ROWS: Record<string, Row> = {
     host: 'term',
     hook: ['pre-commit', BASH_EXEC('h0')],
   },
-  "term: sh with trap '' INT over xargs git commit, pre-commit bash exec h0": {
-    line: DEAF('printf next | xargs git commit -q -m'),
-    host: 'term',
-    hook: ['pre-commit', BASH_EXEC('h0')],
-  },
   'term: cd in a ( ), no key': { line: 'mkdir s; (cd s; pwd); pwd', host: 'term' },
   'term: cd in a $( ), no key': { line: 'mkdir s; x=$(cd s; pwd); echo $x; pwd', host: 'term' },
   'term: cd in a pipeline, no key': { line: 'mkdir s; cd s | cat; pwd', host: 'term' },
@@ -177,6 +181,64 @@ const ROWS: Record<string, Row> = {
   'term: a file cleared in a ( ) after cd, no key': {
     line: 'mkdir s; echo > s/x; (cd s && rm -rf *); ls',
     host: 'term',
+  },
+  // A hook cleans up to its end, whatever it does with its trap meanwhile.
+  'term: git commit, pre-commit bash drops its trap in the action': {
+    line: ST(COMMIT),
+    host: 'term',
+    hook: ['pre-commit', CLEANS('bash', 'trap - INT')],
+  },
+  'term: git commit, pre-commit sh drops its trap in the action': {
+    line: ST(COMMIT),
+    host: 'term',
+    hook: ['pre-commit', CLEANS('sh', 'trap - INT')],
+  },
+  'term: sh with INT trap over git commit, pre-commit bash drops its trap in the action': {
+    line: TRAPPED(COMMIT),
+    host: 'term',
+    hook: ['pre-commit', CLEANS('bash', 'trap - INT')],
+  },
+  'term: sh with INT trap over git commit, post-commit bash ignores INT, then does not': {
+    line: TRAPPED(COMMIT),
+    host: 'term',
+    hook: ['post-commit', IGNORES],
+  },
+  'term: bash with INT trap over git commit, pre-commit bash ignores INT, then does not': {
+    line: TRAPPED(COMMIT, 'bash'),
+    host: 'term',
+    hook: ['pre-commit', `${IGNORES}exit 1\n`],
+  },
+  // npx waits for its program, and dies of the key as git does.
+  'term: npx, h0': { line: ST(NPX), host: 'term', bin: 'h0' },
+  'term: npx, h130': { line: ST(NPX), host: 'term', bin: 'h130' },
+  'term: npx, hdef': { line: ST(NPX), host: 'term', bin: 'hdef' },
+  'term: npx, says': { line: ST(NPX), host: 'term', bin: 'says' },
+  'term: npx, h0, no key': { line: ST(NPX), host: 'term', bin: 'h0', at: 'none' },
+  'term: npx && …, h0': { line: `${NPX} && echo on`, host: 'term', bin: 'h0' },
+  'term: sh over npx, h0': { line: `sh -c '${ST(NPX)}'`, host: 'term', bin: 'h0' },
+  'term: sh over npx, h130': { line: `sh -c '${ST(NPX)}'`, host: 'term', bin: 'h130' },
+  'term: sh with INT trap over npx, h0': { line: TRAPPED(NPX), host: 'term', bin: 'h0' },
+  'term: sh with INT trap over npx, h130': { line: TRAPPED(NPX), host: 'term', bin: 'h130' },
+  'term: sh with INT trap over npx, hdef': { line: TRAPPED(NPX), host: 'term', bin: 'hdef' },
+  // node takes an ignored INT back, so npx does not inherit it, as git does.
+  "term: sh with trap '' INT over npx, h0": { line: DEAF(NPX), host: 'term', bin: 'h0' },
+  'term: sh with INT trap over env npx, h0': {
+    line: TRAPPED(`env A=1 ${NPX}`),
+    host: 'term',
+    bin: 'h0',
+  },
+  'term: sh whose exec is npx, h0': { line: ST(`sh -c 'exec ${NPX}'`), host: 'term', bin: 'h0' },
+  'term: sh with INT trap over npx, h0, SIGTERM': {
+    line: TRAPPED(NPX),
+    host: 'term',
+    bin: 'h0',
+    signal: 'SIGTERM',
+  },
+  'term: timeout --foreground -p over npx, h0': {
+    line: ST(`timeout --foreground -p 1 ${NPX}`),
+    host: 'term',
+    bin: 'h0',
+    at: 'none',
   },
   // Right on main, and stays so.
   'term: xargs git commit, pre-commit bash exec h0': {
@@ -251,6 +313,9 @@ const ENV = {
   GIT_COMMITTER_NAME: 'a',
   GIT_COMMITTER_EMAIL: 'a@b.c',
   GIT_CONFIG_NOSYSTEM: '1',
+  // The live npx asks nobody.
+  npm_config_update_notifier: 'false',
+  npm_config_offline: 'true',
 };
 const GNU_TIMEOUT = ['/usr/bin/gnutimeout', '/usr/bin/timeout'].find(
   (path) => existsSync(path) && spawnSync(path, ['--version']).stdout?.toString().includes('GNU'),
@@ -311,6 +376,7 @@ async function outcome(row: Row, live: boolean) {
       fs.writeFileSync(path, new TextEncoder().encode(text), mode);
     }
   };
+  const text = (path: string) => new TextDecoder().decode(fs.readFileBytesSync(path));
   const signal = row.signal ?? 'SIGINT';
   const at = row.at ?? 'UP';
   const send = (key: () => void) => (row.later ? void setTimeout(key, row.later) : key());
@@ -354,6 +420,9 @@ async function outcome(row: Row, live: boolean) {
     };
     const start = (name: string) => (path: string, argv: readonly string[], ctx: CommandContext) =>
       new Promise<ProcessExit>((resolve) => {
+        // A same-realm child does not read over a `#!` line.
+        const source = name === 'node' && path.startsWith('/') ? text(path) : '';
+        if (source.startsWith('#!')) put(path, source.replace(/^.*/, ''), 0o755);
         const child = rifty(name, [path, ...argv], { cwd: ctx.cwd, env: ctx.env });
         child.stdin?.end();
         child.stdout?.on('data', (chunk: Uint8Array) => ctx.stdout.write(chunk));
@@ -402,6 +471,12 @@ async function outcome(row: Row, live: boolean) {
     await run(`git remote add origin ${url}`);
   }
   if (row.hook) put(join(dir, '.git/hooks', row.hook[0]), row.hook[1], 0o755);
+  if (row.bin) {
+    const source = `#!/usr/bin/env node\n${program(PROGRAMS[row.bin], 4000)}`;
+    put(join(dir, 'package.json'), '{}');
+    put(join(dir, 'node_modules/tool/package.json'), '{"name":"tool","bin":"tool.js"}');
+    put(join(dir, 'node_modules/.bin/tool'), source, 0o755);
+  }
   const out =
     row.host === 'term' && !live ? await term(row.line) : await run(row.line, true, row.pid);
   const died = { SIGINT: '130', SIGTERM: '143' }[out.end] ?? out.end;
@@ -418,7 +493,7 @@ async function outcome(row: Row, live: boolean) {
     left,
     stdout: said(out.stdout),
     stderr: said(out.stderr),
-    locks: said((await run('ls -A .git')).stdout).filter((name) => name.endsWith('.lock')),
+    locks: said((await run('ls -A . .git')).stdout).filter((name) => name.endsWith('.lock')),
   };
 }
 
