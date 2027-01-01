@@ -41,7 +41,7 @@ Other hands and orders, `main` too:
 - A CommonJS main under `-r ./pre.cjs`, which wraps `Module._load` in `try`/`catch`: Node's wrapper catches the main's throw,
   an error it throws instead is the one told. rifty tells the error as the file throws, before the wrapper.
 - A `process.nextTick` queued before an ES module's throw runs before the error is told (Node: after).
-- Under `--import`, a `Module.runMain` replaced by `-r` is called behind the `--import` modules (Node: ahead of them).
+- Under `--import`, a `Module.runMain` replaced by `-r`: `replaced-run-main-under-import`.
 - `node:test`: two `run({ isolation: 'none' })` started together, the second's file is its own main (Node: the first's is,
   for both); after `node --import ./x.mjs --test --test-isolation=none a.cjs`, where `x.mjs` imported `a.cjs`, that is the main
   (Node: none); a `resolve` hook that itself starts a main ends the runner's first file being one.

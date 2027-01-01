@@ -1780,6 +1780,8 @@
     "worker-threads-port-between-hung": "node",
     "worker-threads-port-between-here-closes": "node",
     "worker-threads-port-between-moves": "node",
+    "worker-threads-port-between-unread": "node",
+    "worker-threads-port-between-closed-first": "node",
     "worker-threads-port-between-closed-already": "node",
     "worker-threads-port-between-dying": "node",
     "worker-threads-port-between-two-threads": "node",
