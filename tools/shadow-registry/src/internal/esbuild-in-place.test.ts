@@ -1,4 +1,5 @@
 import childProcess, { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import {
   cpSync,
   mkdirSync,
@@ -71,6 +72,17 @@ function watchdog(deadline: number): { cut(): string[]; stop(): void } {
   };
 }
 let guard: ReturnType<typeof watchdog>;
+/** `node -e` script: starts its arguments detached (a session of its own), prints the pid, ends. */
+const DETACHED = `const decoy = require('node:child_process').spawn(process.execPath, process.argv.slice(1), { detached: true, stdio: 'ignore' });
+decoy.unref();
+process.stdout.write(String(decoy.pid));`;
+function alive(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
 
 const archives = '../../../../tests/integration/fixtures/registry/esbuild-upstream/';
 /** The published esbuild-wasm of another version. */
@@ -368,12 +380,11 @@ describe('the processes this file starts', () => {
     const { load, bin } = project();
     // Silent past the deadline, then gone: uncut, the call ends in 20 s.
     writeFileSync(bin, 'setTimeout(() => {}, Number(process.argv.at(-1)) || 20_000);');
-    // The same program, for 60 s, no child of this process.
-    const foreign = Number(
-      execFileSync('sh', ['-c', 'node "$0" --service=0.28.0 60000 <&- >&- 2>&- & echo $!', bin], {
-        encoding: 'utf8',
-      }),
-    );
+    // A decoy: the same program, for 60 s, under a name no other process has, in a session of its
+    // own, no child of this process.
+    const decoy = join(dirname(bin), `decoy-${randomUUID()}`);
+    cpSync(bin, decoy);
+    const foreign = Number(execFileSync(process.execPath, ['-e', DETACHED, decoy, '60000']));
     const dog = watchdog(1_000);
     try {
       const start = performance.now();
@@ -382,10 +393,10 @@ describe('the processes this file starts', () => {
       // physical: observed 4100 ms under a 15% CPU quota (1346 ms unlimited), margin 2.1× (linux-x64, Node v24.16.0, 2027-01-01)
       expect(performance.now() - start).toBeLessThan(9_000);
       expect(dog.cut()).toEqual([`node ${realpathSync(bin)} --service=0.28.0${ping}`]);
-      expect(process.kill(foreign, 0)).toBe(true);
+      expect(alive(foreign), 'the decoy').toBe(true);
     } finally {
       dog.stop();
-      process.kill(foreign, 'SIGKILL');
+      if (alive(foreign)) process.kill(foreign, 'SIGKILL');
     }
   });
 });
