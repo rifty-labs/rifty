@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as main from '../fixtures/main-apply-patch-004c01d4a.ts';
+import * as before683 from '../fixtures/main-apply-patch-a629885eb.ts';
 import { ProjectToolError } from './files.ts';
 import {
   canonicalPatchPath,
@@ -18,7 +19,10 @@ import {
 //   its rejection, unless the patch cut before it already fails;
 // - the four gates (copy, repeated path, rename onto an existing file, path spelling), by their
 //   priority, for inputs in neither of the above.
-// A difference no class claims fails. Output paths are compared after canonicalising: that a
+// Two passes (#683): against the frozen engine before it (a629885eb), every input it applies or
+// rejects as other than malformed keeps its result exactly; one it rejects as malformed is read
+// again (class `second pass`: its exact result is `patch-recount.test.ts`'s). A difference no class
+// claims fails. Output paths are compared after canonicalising: that a
 // change keeps the diff's own spelling is `apply.test.ts`'s, on a real VFS. The property below is
 // independent of zones: every `@@` line of an accepted patch is a hunk that took exactly its counts,
 // and the lines after a hunk's body that read as body hold no `-`/`+` line and are not followed by
@@ -918,6 +922,14 @@ const sample = (label: string, input: Input, head: Outcome, extra = '') =>
 /** One input against the contract; a class may check a derived input the same way. */
 function check(input: Input, label: string): void {
   const head = run(planUnifiedPatch, input);
+  const pass1 = run(before683.planUnifiedPatch, input);
+  if (!('text' in pass1 && pass1.text.startsWith('Error: apply_patch: malformed patch'))) {
+    if (JSON.stringify(head) !== JSON.stringify(pass1))
+      failures.push(sample(label, input, head, ` pass 1 expected ${JSON.stringify(pass1)}`));
+  } else if (JSON.stringify(head) !== JSON.stringify(pass1)) {
+    claim('second pass');
+    return;
+  }
   const differs =
     JSON.stringify(changed(head)) !== JSON.stringify(changed(run(main.planUnifiedPatch, input)));
   const { violation } = scan(input.patch);
@@ -973,7 +985,7 @@ describe('patch engine against main (differential)', () => {
       check(input, `seed ${Math.floor(k / COUNT) + 1} #${k % COUNT}`);
     }
     expect(failures.slice(0, 6)).toEqual([]);
-    const names = [...Object.keys(REASONS), ...CLASSES.map((entry) => entry.name)];
+    const names = [...Object.keys(REASONS), ...CLASSES.map((entry) => entry.name), 'second pass'];
     expect(names.filter((name) => !claims.has(name))).toEqual([]);
     console.log('differential claims per class:', Object.fromEntries(claims));
   }, 15_000);
@@ -988,8 +1000,14 @@ describe('patch engine against main (differential)', () => {
     for (const [k, input] of inputs.entries()) {
       if (k % TURN_EVERY === 0) await turn();
       if ('text' in run(planUnifiedPatch, input)) continue;
+      // Main's reading only: a patch it rejects is the second pass's (#683, `patch-recount.test.ts`).
+      let roles: ReturnType<typeof patchLineRoles>;
+      try {
+        roles = patchLineRoles(input.patch);
+      } catch {
+        continue;
+      }
       accepted += 1;
-      const roles = patchLineRoles(input.patch);
       const lines = input.patch.split('\n');
       for (const [k, line] of lines.entries()) {
         if (!line.startsWith('@@')) continue;

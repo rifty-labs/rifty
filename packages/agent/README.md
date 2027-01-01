@@ -277,6 +277,43 @@ const outcome = await applyPatch(project, diff);
   else is prose, as on main: text before the patch, after a line that ends a
   hunk's tail (a fence, a commit header, a sentence), after a `git format-patch`
   signature (`-- ` + git's version line), after a non-git `diff -…` line.
+- Wrong `@@ -a,b +c,d @@` counts (#683, ADR-0582 §3 "Two passes"). A patch
+  the reading above rejects as malformed is read once more with the counts
+  ignored; everything it applied before applies the same. Applies now: a
+  model's patch whose old and new text are right and counts wrong — too few or
+  too many, either side, `@@ -3 +3 @@`; several hunks and files, with or without
+  `diff --git`; an empty line inside a body as empty context; the whole patch in
+  one Markdown fence (closed by a bare line of its own character, as long,
+  nothing after it); a blank line after a file's last hunk. Any refusal of the second
+  reading leaves the first reading's error, nothing written (its repair — fix the
+  counts, or remove the line it names — reads under the first): any other line —
+  prose, a signature, `Index:`, `diff -u`, text after the closing fence, a lone
+  `+++` line, a `---`/`+++` pair with no `@@` after it; `@@` without numbers; an
+  `@@` right after an empty line (a file header may have been dropped there); a
+  hunk with no body; a header counting no old line over a body with some, or
+  some over none; two or more blank lines after a file's last hunk (in effect
+  always: only the readings "none of the run is context" and "all of it is" are
+  planned, and a file ending in a newline holds an empty line — follow-up
+  `distribution/agent-apply-patch-grammar-hardening` slice 10). A second reading that is read but does not fit, or reads two
+  ways, is that error's `cause` (`patch-hunk-mismatch`, `patch-hunk-ambiguous`).
+  Two ways: a line that reads both as the patch's and as a line of the file
+  before it (context that lost its leading space) is read both ways when the
+  file holds it — an `@@`, `\ `, `-` or `+` line; the closing fence, which may
+  be a fence line of the file with the patch's own fence left unclosed; a blank
+  line at the end of a file's diff (before the next file or the end) as context
+  — and both readings fit with different results; or, unplanned: two or more
+  such blank lines whose first is in the file (one ending in a newline holds an
+  empty line, matched past its last line as on main), a `---`/`+++` pair
+  after a hunk whose file has a line `-- x` or `--- x` (one reading puts the
+  next hunk in another file), a `diff --git` line that is itself a line of the
+  file. One reading fits → it. Accepted: `+` and `-` lines right after a body
+  are body — a `+` bullet glued to the patch's last hunk, counted right or wrong,
+  is written into the file (read two ways if the file holds it); a `-` line is deleted where it matches (an empty
+  line in between is empty context and must match). `git apply --recount` reads
+  them the same but rejects a hunk with no trailing context away from the file's
+  end; here, as on main, the hunk goes where its old text matches.
+  `parseUnifiedPatch` gives the second reading as read without the files;
+  `planUnifiedPatch` may read such a line the other way (same file) or reject.
 - Known limitations of the patch engine (main's; each an edit misplaced or not
   done, with `ok: true`; ADR-0582 §3, follow-up
   `distribution/agent-apply-patch-grammar-hardening`): an edit after a line that

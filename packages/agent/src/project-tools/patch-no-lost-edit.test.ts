@@ -163,7 +163,13 @@ describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
     // A blank line between hunks: main dropped the next hunk, and nothing says whose it is (A).
     ['L1 blank line between hunks', two('\n'), xFirst, orphan('@@ -5,2 +5,2 @@')],
     ['L2 prose line between hunks', two('and then\n'), xFirst, orphan('@@ -5,2 +5,2 @@')],
-    ['context over the count, then the next hunk', two(' c\n'), xFirst, orphan('@@ -5,2 +5,2 @@')],
+    // #683: main rejected it (malformed); the second pass recounts the body: the next hunk follows.
+    [
+      'context over the count, then the next hunk',
+      two(' c\n'),
+      xFirst,
+      write('x.txt', 'A\nb\nc\nd\nE\nf\n'),
+    ],
     [
       'L4 invalid @@ line',
       two('@@ invalid @@\n'),
@@ -194,18 +200,19 @@ describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
       yPWritten,
       orphan('@@ -1,0 +1,1 @@'),
     ],
-    // Rule 2: an edit right after a hunk's counted body.
+    // Rule 2: an edit right after a hunk's counted body. #683: main rejected these (malformed);
+    // the second pass recounts the body — applied where it matches, else main's error.
     [
       'L3 header counts smaller than the body',
       '--- a/x.txt\n+++ b/x.txt\n@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\n',
       write('x.txt', 'a\nb\nc\nd\ne\nf\n'),
-      counts('-c', '@@ -2,1 +2,1 @@'),
+      write('x.txt', 'a\nb\nC\nd\ne\nf\n'),
     ],
     [
-      'F5 a bare `-- ` right after a hunk: a deletion of `- `',
+      'F5 a bare `-- ` right after a hunk: a deletion of `- ` (in the file: deleted)',
       '--- a/m.txt\n+++ b/m.txt\n@@ -1 +1 @@\n-a\n+A\n-- \n',
       write('m.txt', 'A\n- \nb\n'),
-      counts('-- ', '@@ -1 +1 @@'),
+      write('m.txt', 'A\nb\n'),
     ],
     [
       'a bare `-- ` then a line that is no git version (N2)',
@@ -403,12 +410,12 @@ describe('review round 2', () => {
       { changes: [{ path: 'n.txt', action: 'write', content: 'n\n' }] },
     ],
     [
-      'C undercount, a blank line, an edit',
+      "C undercount, a blank line, an edit (#683: recounted, no match: main's error)",
       '--- a/w.txt\n+++ b/w.txt\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n\n-d\n+D\n',
       { error: 'patch-malformed' },
     ],
     [
-      'C uncounted context, a blank line, an addition',
+      "C uncounted context, a blank line, an addition (#683: recounted, no match: main's error)",
       '--- a/w.txt\n+++ b/w.txt\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n c\n\n+X\n',
       { error: 'patch-malformed' },
     ],
@@ -442,17 +449,24 @@ describe('review round 3', () => {
     }
   }
   const head = '--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n';
+  // #683: main rejected the D/N-a rows (malformed); the second pass recounts each body — applied
+  // where the whole body matches, else main's error, never an edit dropped.
+  const mismatched = { error: 'patch-malformed' };
   it.each<[string, string, unknown]>([
-    ['D blank, context, edit', `${head}\n c\n-d\n+D\n`, { error: 'patch-malformed' }],
-    ['D context, blank, context, edit', `${head} \n\n c\n-d\n+D\n`, { error: 'patch-malformed' }],
-    ['D blank, blank, context, edit', `${head}\n\n c\n-d\n+D\n`, { error: 'patch-malformed' }],
-    ['D blank, context, context, addition', `${head}\n c\n d\n+X\n`, { error: 'patch-malformed' }],
     [
-      'D blank, marker, edit',
-      `${head}\n\\ No newline at end of file\n-d\n`,
-      { error: 'patch-malformed' },
+      'D blank, context, edit',
+      `${head}\n c\n-d\n+D\n`,
+      { changes: [{ path: 'x', action: 'write', content: 'a\nB\n\nc\nD\ne\n' }] },
     ],
-    ['N-a blank, blank, edit', `${head}\n\n-d\n`, { error: 'patch-malformed' }],
+    ['D context, blank, context, edit', `${head} \n\n c\n-d\n+D\n`, mismatched],
+    ['D blank, blank, context, edit', `${head}\n\n c\n-d\n+D\n`, mismatched],
+    [
+      'D blank, context, context, addition',
+      `${head}\n c\n d\n+X\n`,
+      { changes: [{ path: 'x', action: 'write', content: 'a\nB\n\nc\nd\nX\ne\n' }] },
+    ],
+    ['D blank, marker, edit', `${head}\n\\ No newline at end of file\n-d\n`, mismatched],
+    ['N-a blank, blank, edit', `${head}\n\n-d\n`, mismatched],
     ['N-a blank, blank, hunk', `${head}\n\n@@ -5 +5 @@\n-d\n+D\n`, { error: 'patch-malformed' }],
     [
       'S-2 git log -p: a pure-rename commit, then another commit',

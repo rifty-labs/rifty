@@ -314,3 +314,16 @@ L18–L21 and F5 (L1/L2 rejected) and keeps the F2a, F2c, F3a–c guards
 - Expected: reject (NotImplementedError), x.txt kept
 - git: rejects: error: n.txt: No such file or directory
 - Known limitation of the copy gate (it reads copy lines for the next file diff only): the later rename deletes the source, as on main.
+
+### L23 — An empty context line matches past the file's last newline
+
+- File `f`: `"a\n b\n"`
+- Patch: `"--- a/f\n+++ b/f\n@@ -2,1 +2,2 @@\n \n+x\n"`
+- main (frozen a629885eb and 004c01d4a): `f = "a\n b\n\nx"`
+- Expected: reject, nothing written (the file has no empty line)
+- git: rejects: error: patch failed: f:2
+- Known limitation (found reviewing #975, 2026-12-20): `applyHunks` splits on `\n` and keeps the
+  `''` after the last newline as a line; an empty context line matches it, the hunk lands past
+  the end and the final newline goes. Reached by a context line `"  "` (file line `" "`) that lost
+  one space; and #683's second pass counts that `''` as "the file holds an empty line", so two or
+  more blank lines after a file's last hunk always reject there.

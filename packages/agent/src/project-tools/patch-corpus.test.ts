@@ -6,7 +6,8 @@ import { canonicalPatchPath, planUnifiedPatch } from './patch.ts';
 // model-style patches with the result main's engine (`generatedFrom`, the frozen copy in
 // `fixtures/`) produced. Every row equals main — changes and rejection text — except the rows of
 // the four gate classes and of the no-lost-edit classes (ADR-0582 §3), which state the result now
-// and why main's was wrong.
+// and why main's was wrong, and the rows main rejected as malformed that the second pass reads
+// (#683).
 type Result = { changes: unknown[] } | { error: string };
 
 const P3: Record<string, { readonly why: string; readonly now: Result }> = {
@@ -32,8 +33,12 @@ const P3: Record<string, { readonly why: string; readonly now: Result }> = {
   },
   // No hunk lost or misapplied, no miscounted edit dropped (ADR-0582 §3).
   'wrong counts in header, too small (body continues)': {
-    why: 'main dropped `-c +C d` after the counted body: a no-op with ok',
-    now: { error: 'patch-malformed' },
+    why: 'main dropped `-c +C d` after the counted body: a no-op with ok; recounted (#683)',
+    now: { changes: [{ path: 'src/x.ts', action: 'write', content: 'a\nb\nC\nd\ne\nf\ng\nh\n' }] },
+  },
+  'wrong counts in header, too large': {
+    why: 'main rejected a body whose old and new text are right: recounted (#683)',
+    now: { changes: [{ path: 'src/x.ts', action: 'write', content: 'a\nb\nC\nd\ne\nf\ng\nh\n' }] },
   },
   'blank line between hunks': {
     why: 'main dropped the hunk after the blank line; nothing says which file it belongs to',
