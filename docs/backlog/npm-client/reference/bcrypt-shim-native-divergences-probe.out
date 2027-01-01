@@ -1,0 +1,106 @@
+lone surrogate hashSync | native | ok $2b$04$abcdefghijklmnopqrstuuubq4By60y05tjUY9lQYIgocJ/GauB3W
+lone surrogate hashSync | shim | ok $2b$04$abcdefghijklmnopqrstuuC3Ae3zgho0eZWLdNV5df1fa/AGqaPmG
+Uint8Array hashSync | native | throws data must be a string or Buffer and salt must either be a salt string or a number of rounds
+Uint8Array hashSync | shim | throws Illegal arguments: object, string
+null hashSync | native | throws data and salt arguments required
+null hashSync | shim | throws Illegal arguments: object, string
+number compareSync | native | throws data must be a string or Buffer and hash must be a string
+number compareSync | shim | throws Illegal arguments: number, string
+bad salt hashSync | native | throws Invalid salt. Salt must be in the form of: $Vers$log2(NumRounds)$saltvalue
+bad salt hashSync | shim | throws Invalid salt version: no
+lone surrogate == Buffer 61 EF BF BD 62 | native | ok true
+lone surrogate == Buffer 61 EF BF BD 62 | shim | ok false
+lone surrogate == Buffer 61 ED A0 80 62 | native | ok false
+lone surrogate == Buffer 61 ED A0 80 62 | shim | ok true
+genSaltSync(4, a) prefix | native | ok $2a$04$
+genSaltSync(4, a) prefix | shim | ok $2b$04$
+genSaltSync(4, y) prefix | native | throws minor must be either "a" or "b"
+genSaltSync(4, y) prefix | shim | ok $2b$04$
+compareSync('a', shim's $2y$ hash) | native | ok false
+compareSync('a', shim's $2y$ hash) | shim | ok true
+$2y$ hashSync | native | throws Invalid salt. Salt must be in the form of: $Vers$log2(NumRounds)$saltvalue
+$2y$ hashSync | shim | ok $2y$04$abcdefghijklmnopqrstuuMFdJu9yVgmagVAIC24fOZkaFqd3s9JC
+$2a$ 254 unlike chars hashSync | native | ok $2a$04$abcdefghijklmnopqrstuuRp1NUc1x3qElKIZdAOlSOxWQ3U78pQG
+$2a$ 254 unlike chars hashSync | shim | ok $2a$04$abcdefghijklmnopqrstuuRp1NUc1x3qElKIZdAOlSOxWQ3U78pQG
+$2a$ 255 unlike chars hashSync | native | ok $2a$04$abcdefghijklmnopqrstuuM3Xr2YrU5dn20m.aE9N8Q674gj70zmK
+$2a$ 255 unlike chars hashSync | shim | ok $2a$04$abcdefghijklmnopqrstuuRp1NUc1x3qElKIZdAOlSOxWQ3U78pQG
+$2a$ 255 unlike bytes hashSync | native | ok $2a$04$abcdefghijklmnopqrstuuM3Xr2YrU5dn20m.aE9N8Q674gj70zmK
+$2a$ 255 unlike bytes hashSync | shim | ok $2a$04$abcdefghijklmnopqrstuuM3Xr2YrU5dn20m.aE9N8Q674gj70zmK
+compareSync('a', 60 x) | native | ok false
+compareSync('a', 60 x) | shim | throws Invalid salt version: xx
+compare('a', 60 x) | native | resolves false
+compare('a', 60 x) | shim | rejects Invalid salt version: xx
+compareSync('a', $2x$ hash) | native | ok false
+compareSync('a', $2x$ hash) | shim | throws Invalid salt revision: x$
+compareSync('a', its $2$ hash) | native | ok true
+compareSync('a', its $2$ hash) | shim | ok false
+hashSync('a') | native | throws data and salt arguments required
+hashSync('a') | shim | ok $2b$10$
+hash('a', cb) | native | resolves callback(data must be a string or Buffer and salt must either be a salt string or a number of rounds)
+hash('a', cb) | shim | resolves callback never called
+compare('a', cb) | native | resolves callback(data and hash arguments required)
+compare('a', cb) | shim | resolves callback never called
+hash('a', salt, 5) | native | rejects cb must be a function or null to return a Promise
+hash('a', salt, 5) | shim | throws Illegal callback: number
+genSaltSync(4.5) | native | ok $2b$04$
+genSaltSync(4.5) | shim | ok $2b$04.5$
+hashSync('a', 4.5) | native | ok $2b$04$
+hashSync('a', 4.5) | shim | throws Missing salt rounds
+genSaltSync(-1) | native | ok $2b$31$
+genSaltSync(-1) | shim | ok $2b$04$
+hashSync('a', -1) | native | throws Invalid salt. Salt must be in the form of: $Vers$log2(NumRounds)$saltvalue
+hashSync('a', -1) | shim | ok $2b$04$
+genSaltSync(Infinity) | native | ok $2b$04$
+genSaltSync(Infinity) | shim | ok $2b$31$
+genSalt(4, 'a') | native | resolves $2a$04$
+genSalt(4, 'a') | shim | resolves $2b$04$
+genSalt('4') | native | rejects rounds must be a number
+genSalt('4') | shim | throws illegal arguments: string
+genSalt(null) | native | resolves $2b$10$
+genSalt(null) | shim | throws illegal arguments: object
+hashSync('a', $2b$0a$ salt) | native | throws Invalid salt. Salt must be in the form of: $Vers$log2(NumRounds)$saltvalue
+hashSync('a', $2b$0a$ salt) | shim | ok $2b$NaN$abcdefghijklmnopqrstuu2is4iMH42p2wuNs7El8dwehXYG5mCO.
+hashSync('a', salt not base64) | native | ok $2b$04$
+hashSync('a', salt not base64) | shim | throws Illegal salt length: 0 != 16
+getRounds('no') | native | throws invalid hash provided
+getRounds('no') | shim | ok NaN
+getRounds('$2b$00$') | native | throws invalid hash provided
+getRounds('$2b$00$') | shim | ok 0
+genSalt('4', cb) | native | resolves callback(rounds must be a number)
+genSalt('4', cb) | shim | resolves throw at the call: illegal arguments: string
+$2$ 256 unlike chars hashSync | native | ok $2$04$abcdefghijklmnopqrstuuM3Xr2YrU5dn20m.aE9N8Q674gj70zmK
+$2$ 256 unlike chars hashSync | shim | ok $2$04$abcdefghijklmnopqrstuuRp1NUc1x3qElKIZdAOlSOxWQ3U78pQG
+$2$ 256 unlike bytes hashSync | native | ok $2$04$abcdefghijklmnopqrstuuM3Xr2YrU5dn20m.aE9N8Q674gj70zmK
+$2$ 256 unlike bytes hashSync | shim | ok $2$04$abcdefghijklmnopqrstuuM3Xr2YrU5dn20m.aE9N8Q674gj70zmK
+$1$ hashSync | native | ok $2$04$abcdefghijklmnopqrstuuBzzIgyKkz7xMWYSzkIjUSnxEQFQ0WNe
+$1$ hashSync | shim | throws Invalid salt version: $1
+hash(buffer, 4), the buffer then changed: hash of | native | resolves b
+hash(buffer, 4), the buffer then changed: hash of | shim | resolves a
+genSaltSync(260) | native | ok $2b$04$
+genSaltSync(260) | shim | ok $2b$31$
+genSaltSync(287) | native | ok $2b$31$
+genSaltSync(287) | shim | ok $2b$31$
+hashSync('a', $2b$4a$ salt) | native | ok $2b$04$abcdefghijklmnopqrstuuMFdJu9yVgmagVAIC24fOZkaFqd3s9JC
+hashSync('a', $2b$4a$ salt) | shim | ok $2b$NaN$abcdefghijklmnopqrstuu2is4iMH42p2wuNs7El8dwehXYG5mCO.
+compareSync('a', its $2b$ hash + NUL x) | native | ok true
+compareSync('a', its $2b$ hash + NUL x) | shim | ok false
+$2b$ 128 MiB - 1 Buffer hashSync | native | ok $2b$04$abcdefghijklmnopqrstuuOXg89pgYxYFU0P08NmF9aBrMU8l11va
+$2b$ 128 MiB - 1 Buffer hashSync | shim | ok $2b$04$abcdefghijklmnopqrstuuOXg89pgYxYFU0P08NmF9aBrMU8l11va
+$2b$ 128 MiB Buffer hashSync | native | ok $2b$04$abcdefghijklmnopqrstuuOXg89pgYxYFU0P08NmF9aBrMU8l11va
+$2b$ 128 MiB Buffer hashSync | shim | throws Invalid array length
+128 MiB Buffer hashSync, 4 rounds | native | ok $2b$04$
+128 MiB Buffer hashSync, 4 rounds | shim | throws Invalid array length
+128 MiB Buffer compareSync | native | ok false
+128 MiB Buffer compareSync | shim | throws Invalid array length
+$2a$ 128 MiB Buffer hashSync | native | ok $2a$04$abcdefghijklmnopqrstuuOXg89pgYxYFU0P08NmF9aBrMU8l11va
+$2a$ 128 MiB Buffer hashSync | shim | ok $2a$04$abcdefghijklmnopqrstuuOXg89pgYxYFU0P08NmF9aBrMU8l11va
+$2b$ 128 MiB - 1 string hashSync | native | ok $2b$04$abcdefghijklmnopqrstuuBzzIgyKkz7xMWYSzkIjUSnxEQFQ0WNe
+$2b$ 128 MiB - 1 string hashSync | shim | ok $2b$04$abcdefghijklmnopqrstuuBzzIgyKkz7xMWYSzkIjUSnxEQFQ0WNe
+$2b$ 128 MiB string hashSync | native | ok $2b$04$abcdefghijklmnopqrstuuBzzIgyKkz7xMWYSzkIjUSnxEQFQ0WNe
+$2b$ 128 MiB string hashSync | shim | throws Invalid array length
+compareSync('a', $2b$31$ hash) | native | ok false
+compareSync('a', $2b$31$ hash) | shim | ok not run, 2^31 rounds
+hashSync('a', 32) | native | throws Invalid salt. Salt must be in the form of: $Vers$log2(NumRounds)$saltvalue
+hashSync('a', 32) | shim | ok not run, 2^31 rounds
+hashSync('a', 260) | native | ok $2b$04$
+hashSync('a', 260) | shim | ok not run, 2^31 rounds

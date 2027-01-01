@@ -5,6 +5,13 @@ import { runRuntimeSmokeChild } from '../../packages/runtime-js/src/internal/run
 
 const fixture = fileURLToPath(new URL('./fixtures/runtime-smoke-child-fault.ts', import.meta.url));
 const marker = 'RIFTY_RUNTIME_SMOKE_CHILD_OK';
+// Child must print before the deadline, and the helper counts it from spawn. Start-up readings: 826 ms
+// locally (24 busy loops / 8 cores, cold tsx; spawn → first line); runner 770 and 1513 ms (runs
+// 52979464805, 52985514035; whole `signal` row, spawn → close: upper bound). 4000 = 2.6× the largest.
+// A row red because its child took > 4 s to start is an incident to put the row on an event, never a
+// new number: docs/backlog/toolchain-build/smoke-child-deadline-counts-start-up.md.
+const TIMEOUT_ROW_MS = 4_000;
+const timedOutMessage = new RegExp(`timed out after ${TIMEOUT_ROW_MS}ms`, 'i');
 
 function run(mode: string, timeoutMs = 5_000): Promise<string> {
   return runRuntimeSmokeChild({
@@ -18,13 +25,13 @@ function run(mode: string, timeoutMs = 5_000): Promise<string> {
 async function expectTimedOutAndGone(mode: string, diagnostic: RegExp): Promise<void> {
   let failure: unknown;
   try {
-    await run(mode, 500);
+    await run(mode, TIMEOUT_ROW_MS);
   } catch (error) {
     failure = error;
   }
   expect(failure).toBeInstanceOf(Error);
   const message = (failure as Error).message;
-  expect(message).toMatch(/timed out after 500ms/i);
+  expect(message).toMatch(timedOutMessage);
   expect(message).toMatch(diagnostic);
   const pid = Number(/(?:TIMEOUT|MARKER_LEAK)_PID:(\d+)/.exec(message)?.[1]);
   expect(Number.isInteger(pid)).toBe(true);
@@ -117,7 +124,7 @@ describe('runtime-global smoke child boundary', () => {
     let aliveAtRejection = false;
     try {
       try {
-        await run('timeout-ignore-term', 500);
+        await run('timeout-ignore-term', TIMEOUT_ROW_MS);
       } catch (error) {
         failure = error;
       }
@@ -130,7 +137,7 @@ describe('runtime-global smoke child boundary', () => {
       if (Number.isInteger(pid) && processIsAlive(pid)) process.kill(pid, 'SIGKILL');
     }
     expect(failure).toBeInstanceOf(Error);
-    expect((failure as Error).message).toMatch(/timed out after 500ms/i);
+    expect((failure as Error).message).toMatch(timedOutMessage);
     expect((failure as Error).message).toMatch(/injected timeout kill error/i);
     expect(aliveAtRejection).toBe(false);
   });

@@ -1,0 +1,69 @@
+diff --git a/packages/runtime-js/src/internal/message-port-log.ts b/packages/runtime-js/src/internal/message-port-log.ts
+index 351a7aef18..f7491b7735 100644
+--- a/packages/runtime-js/src/internal/message-port-log.ts
++++ b/packages/runtime-js/src/internal/message-port-log.ts
+@@ -5,7 +5,8 @@
+  * lies here, so an end that moves on takes it along.
+  *
+  * Reserved at 64 MiB (more is GC pressure: ADR-0628 §Limit), committed as messages come: the first
+- * one grows it. A ring: what is read is written over, so only unread bytes count.
++ * one grows it. A ring: what is read is written over, so only unread bytes count. A record past what
++ * is committed goes to the start instead, if what is unread left room there (`WRAP`).
+  */
+ 
+ /** Messages written; by the writer, after their bytes. */
+@@ -27,6 +28,8 @@ const MAX_BYTES = HEADER_BYTES + (1 << 26);
+ const GROWTH = 1 << 16;
+ /** The length word of a message bytes cannot carry. */
+ const OPAQUE = -1;
++/** The length word that sends the reader to the ring's start: the writer went on there. */
++const WRAP = -2;
+ 
+ interface GrowableSharedArrayBuffer extends SharedArrayBuffer {
+   readonly growable: boolean;
+@@ -100,14 +103,26 @@ export class PortLogWriter {
+   #write(parts: readonly (Uint8Array | null)[]): boolean {
+     const buffer = this.#buffer;
+     const head = this.#head;
+-    const written = head[WRITTEN] as number;
++    let written = head[WRITTEN] as number;
+     const max = buffer.maxByteLength;
++    const span = max - HEADER_BYTES;
+     const length = parts.reduce((sum: number, part) => sum + (part?.length ?? 0), 0);
+     const size = recordBytes(length);
+-    const unread = (written - Atomics.load(head, READ)) | 0;
+-    if (unread + size > max - HEADER_BYTES) return false;
+-    const at = placeOf(buffer, written);
+-    const end = Math.min(at + size, max);
++    const read = Atomics.load(head, READ);
++    if (((written - read) | 0) + size > span) return false;
++    let at = placeOf(buffer, written);
++    let end = Math.min(at + size, max);
++    // Over what was heard, once a growth step is committed: a wrap per record or two costs the post.
++    if (end > buffer.byteLength && at + 4 <= buffer.byteLength && buffer.byteLength >= GROWTH) {
++      // The count skips to the next lap: its bytes count as unread until the reader passes the word.
++      const lap = (written + span - ((written >>> 0) % span)) | 0;
++      if (((lap - read) | 0) + size <= span) {
++        new Int32Array(buffer, at, 1)[0] = WRAP;
++        written = lap;
++        at = HEADER_BYTES;
++        end = at + size;
++      }
++    }
+     if (end > buffer.byteLength) {
+       try {
+         // Copies nothing: small ones double, a port that says one word keeps a page.
+@@ -189,7 +204,12 @@ export class PortLogReader {
+       return Atomics.load(head, GAP) === taken + 1 ? 'gap' : 'none';
+     const gap = Atomics.load(head, GAP);
+     if (gap !== 0 && gap <= taken + 1) return 'gap';
+-    return new Int32Array(this.#buffer, this.#at(), 1)[0] as number;
++    const length = new Int32Array(this.#buffer, this.#at(), 1)[0] as number;
++    if (length !== WRAP) return length;
++    const ring = this.#buffer.maxByteLength - HEADER_BYTES;
++    const read = Atomics.load(head, READ);
++    Atomics.store(head, READ, (read + ring - ((read >>> 0) % ring)) | 0);
++    return new Int32Array(this.#buffer, HEADER_BYTES, 1)[0] as number;
+   }
+ 
+   #consume(length: number | null): void {

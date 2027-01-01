@@ -43,7 +43,8 @@ async function run(on: (both: ParityCase) => Promise<string>, both: ParityCase) 
 it.each(FOREIGN_CLASSES)(
   'an abort with %s as the global AbortController ends a stalled fetch as in Node',
   async (_name, classes) => {
-    const both = foreignSignalProgram(classes, outside.base, ROWS);
+    // `timeout in the body` holds the loop for its `AbortSignal.timeout(1000)` alone: its cap is twice that.
+    const both = { ...foreignSignalProgram(classes, outside.base, ROWS), drainCapMs: 2_000 };
     const node = await run((c) => runInNode(c), both);
     expect(node.outside).toEqual([
       '/half closed false',
