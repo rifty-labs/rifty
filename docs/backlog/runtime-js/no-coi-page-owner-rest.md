@@ -19,18 +19,24 @@ reached, so the running command's as before (compat process.md "The page's work 
   evaluates it after awaits of its own: probed 2026-12-31, an owner around `runNodeEntry` reaches a
   CommonJS entry's top level, timers and continuations, none of an ES module entry); an `eval` under another name; a function with
   `for (await using …;;)`;
-- a frame, another counter: `fs`/`crypto`/`zlib` callbacks and pool requests (`queueRequestTurn`,
-  `queueIoCompletion`, `fs-io-turn.ts`), a server it opens during a command (`registrations`,
-  `openProgramNet`'s `before`);
-- not checked: the page's own `http` requests to a server of the realm (a proxy), its `https` servers
-  (`servePage` asks itself over TLS; a probe of B12 round 2).
+- a frame, another counter: an `import()` under way (`pending-imports.ts`), a server it opens during a
+  command (`registrations`, `openProgramNet`'s `before`), its `http`/`fetch` requests to a server of the realm
+  (a proxy: the command waits, Stop replaces the Worker; both reviews of PR #2226 ran it), its children;
+- cut by a command's end: its servers at a path (`closePaths`, where a command used one), its outward
+  requests during an `npm` command (`commandHttpEnd`); by the code, not run;
+- not checked: its `https` servers (`servePage` asks itself over TLS; a probe of B12 round 2), `WebSocket` clients.
 
-Also open, same root, by the code: the page's console during a command writes to the command's output
+The command's own, the page pays: stopped, or exiting, with its request to the page's server unanswered, it
+costs the Worker and that server (as before ADR-0748; its dead code could still be called: B18).
+
+Also open, same root: an uncaught error, rejection or `process.exit()` of the page ends the running command;
+`getActiveResourcesInfo()` of a command loses `Timeout`s of its own beside a client request of the page
+(`clientConnections`); by the code: the page's console during a command writes to the command's output
 (`installConsole` per command).
 
 ## Question
 
 Which of these does the frame's owner settle (a creation frame for `MessagePort`, web streams,
-`WebSocket`; the page's owner on the loader's own continuation; holds of `fs-io-turn` and
+`WebSocket`; the page's owner on the loader's own continuation; holds of
 `registrations` by the frame), and which needs a carrier of its own? RED first, per row, against Node with
 the page as another process.

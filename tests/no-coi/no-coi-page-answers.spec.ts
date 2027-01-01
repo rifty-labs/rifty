@@ -177,3 +177,48 @@ for (const [name, end] of Object.entries(ENDS))
       own: { asked: all, ok: all, other: [] },
     });
   });
+
+// Its dead code would still be called with the answer, so the realm goes, and the page's server with it (compat process.md).
+for (const how of ['is stopped', 'exits'] as const)
+  test(`no-COI: a command that ${how} with its request to the page's server unanswered costs the Worker`, async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.goto('/no-coi-harness.html');
+    const seen = await page.evaluate(
+      async ({ root, how, source }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { persistence: 'ephemeral' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        try {
+          const project = sandbox.project({ root: '/app' });
+          await project.fs.writeFile('main.cjs', source);
+          await sandbox.runtime.eval(
+            "require('node:http').createServer((q, s) => s.write('head')).listen(4589); void 0",
+          );
+          const run = project.run('node main.cjs');
+          await new Promise<void>((up) =>
+            run.onOutput(({ chunk }: { chunk: string }) => {
+              if (chunk.includes('up')) up();
+            }),
+          );
+          const { exitCode, worker } = await (how === 'is stopped' ? run.stop() : run.completion);
+          return { exitCode, worker };
+        } finally {
+          sandbox.dispose();
+        }
+      },
+      {
+        root: process.cwd().replaceAll('\\', '/'),
+        how,
+        source: `require('node:http').get({ port: 4589 }, (r) => { console.log('up'); r.resume(); ${how === 'exits' ? 'setTimeout(() => process.exit(3), 20);' : ''} });`,
+      },
+    );
+    expect(seen).toEqual({ exitCode: how === 'exits' ? 3 : 130, worker: 'replaced' });
+  });
