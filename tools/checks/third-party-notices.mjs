@@ -156,10 +156,11 @@ export function copyleftTags(text) {
 }
 
 /**
- * Split at `;` outside brackets; null if unbalanced. No string lexing: esbuild's helpers hold no
- * bracket in a string, so the first statement after them starts its own part; a wrong split is red.
+ * Split at `separator` outside brackets; null if unbalanced. No string lexing: esbuild's helpers hold
+ * no bracket in a string, so the first statement after them starts its own part. Unseen: code between
+ * two `var __x` strings that hold a bracket pair.
  */
-function statements(code) {
+function split(code, separator) {
   const out = [];
   let depth = 0;
   let start = 0;
@@ -167,7 +168,7 @@ function statements(code) {
     const c = code[i];
     if ('([{'.includes(c)) depth++;
     else if (')]}'.includes(c) && --depth < 0) return null;
-    else if (c === ';' && depth === 0) {
+    else if (c === separator && depth === 0) {
       out.push(code.slice(start, i).trim());
       start = i + 1;
     }
@@ -176,15 +177,17 @@ function statements(code) {
 }
 
 /**
- * What a file with no input may be: re-exports of other files, esbuild's own helpers — each its own
- * top-level `var __x = …;`. Any other statement, or text that does not split into statements, is code.
+ * What a file with no input may be: re-exports of other files, esbuild's own helpers — top-level
+ * `var __x = …;`, or several merged by minifySyntax. Any other statement or name, or unbalanced text, is code.
  */
 function hasCode(js) {
   const code = js
     .replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gmu, '')
     .replace(/(?:import|export)\s*(?:[\w$*{},\s]*?from\s*)?["'][^"']+["'];?/gu, '')
     .replace(/export\s*\{[^}]*\};?/gu, '');
-  return !statements(code)?.every((s) => /^var __\w+\s*=/u.test(s));
+  const helpers = (s) =>
+    s.startsWith('var ') && split(s.slice(4), ',').every((d) => /^__\w+\s*=/u.test(d));
+  return !split(code, ';')?.every(helpers);
 }
 
 /**

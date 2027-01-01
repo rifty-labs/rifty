@@ -224,6 +224,11 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
     ['one helper, same line', 'var __defProp=Object.defineProperty;'],
     ['the helper lead', lead],
     ['a file of helpers alone', minified],
+    // A second esbuild pass with minifySyntax merges adjacent `var`s: helpers, and the code behind them.
+    [
+      'helpers merged into one var',
+      'var __defProp=Object.defineProperty,__name=(target,value)=>__defProp(target,"name",{value,configurable:!0});',
+    ],
   ])('esbuild helpers alone (%s) and an empty input list → green', (_, helpers) => {
     expect(emptyList(helpers)).toEqual([]);
     expect(emptyList(`${helpers}export { __toESM };\n`)).toEqual([]);
@@ -241,9 +246,11 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
     '(() => { globalThis.secret = "x"; })();',
     'var require_dep = __commonJS({ "dep.js"(exports) { exports.x = 1; } });',
     'var __secret = "x"; console.log(__secret);',
-    // A bracket in a string: the split is wrong, and a wrong split is code.
+    'var __secret = "x", join = (a, b) => a + "/" + b;',
+    '__secret = "x";',
+    // A bracket in a string: the text is unbalanced, and unbalanced text is code.
     'var __secret = "("; console.log(__secret);',
-    'var __secret = ")"; console.log(__secret, "(");',
+    'var __secret = ")"; console.log("(" + __secret);',
   ])('code behind esbuild helpers and an empty input list: %j → red', (code) => {
     const red = ['@riftydev/pkg dist/b.js: has code and an empty input list'];
     for (const helpers of [
