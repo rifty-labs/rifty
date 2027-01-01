@@ -56,24 +56,21 @@ function decodeOffThread(artifact: Uint8Array): Promise<Decoded> {
       execArgv: [],
       env: { ...process.env, NODE_OPTIONS: '' },
     });
-    // The first outcome stands: a thread failing after its answer does not undo it.
+    // The first outcome to arrive stands: a thread failing after its answer does not undo it.
     let settle: (() => void) | undefined;
-    const end = (outcome: () => void): void => {
-      settle ??= outcome;
-      // Whatever else holds the thread does not hold the process.
-      void thread.terminate();
-    };
     thread.on('message', (message: unknown) => {
       // Its one answer, by its key; anything else posted (`--watch`'s) is not.
       const m = (message as { [ANSWER]?: Answer } | null)?.[ANSWER];
       if (m === undefined) return;
-      end(
-        !('error' in m)
-          ? () => resolve(m)
-          : () => reject(m.code === undefined ? m.error : coded(m.error, String(m.code))),
-      );
+      settle ??= !('error' in m)
+        ? () => resolve(m)
+        : () => reject(m.code === undefined ? m.error : coded(m.error, String(m.code)));
+      // Whatever else holds the thread does not hold the process.
+      void thread.terminate();
     });
-    thread.on('error', (error) => end(() => reject(error)));
+    thread.on('error', (error) => {
+      settle ??= () => reject(error);
+    });
     thread.on('exit', (code) =>
       settle === undefined
         ? reject(

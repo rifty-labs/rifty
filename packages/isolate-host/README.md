@@ -457,7 +457,7 @@ await sandbox.destroy();
   (the same bytes again cost a sha256 of them); your buffer is read at the call. The artifact is
   your CI's output, trusted input: no decompression bound beyond Node's own. The decode runs on a
   thread of its own — a `worker_threads` worker of your process per artifact, terminated once it
-  answered (ADR-0572 Corrections 2026-12-24) — so your event loop keeps running; on it stay the
+  answered (ADR-0572 Corrections 2026-12-24, 2027-01-01) — so your event loop keeps running; on it stay the
   artifact's sha256 and copy and the pack's index. The four libraries: your event loop's longest gap
   about 40 ms, the registration about 3.5 s, your process's peak RSS about 620 MiB; two such artifacts at
   once decode side by side (no queue: about 3.6 s for both, their memory adds up, about 1.1 GiB)

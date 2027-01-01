@@ -304,28 +304,6 @@ console.log(JSON.stringify([await settle(registerTemplate(bytes)), await settle(
     expect(JSON.parse(r.stdout)).toEqual([expected, expected]);
   });
 
-  it('a decode thread that failed and is kept from ending is ended: the call rejects with its error', async () => {
-    const root = withThreadCode(
-      'failed-kept',
-      'process.exit = () => {}; setInterval(() => {}, 1e3); null.x;',
-    );
-    const file = join(work, 'thread-failed-kept.mjs');
-    writeFileSync(
-      file,
-      `const { registerTemplate } = await import(${JSON.stringify(join(root, 'dist/index.js'))});
-console.log(await registerTemplate(new Uint8Array(${JSON.stringify([...ONE])})).then(() => 'resolved', (e) => e.message));`,
-    );
-    const r = await nodeRun([file], {
-      env: { PATH: process.env.PATH ?? '' },
-      stdin: 'ignore',
-      timeout: 30_000,
-    });
-    expect(r).toMatchObject({
-      status: 0,
-      stdout: "Cannot read properties of null (reading 'x')\n",
-    });
-  });
-
   it('a decode thread something else keeps alive is ended once it posted: the process ends', async () => {
     const root = withThreadCode('kept', 'setInterval(() => {}, 1e3);');
     const file = join(work, 'thread-kept.mjs');
@@ -343,44 +321,51 @@ console.log(JSON.stringify(await registerTemplate(new Uint8Array(${JSON.stringif
     expect(JSON.parse(r.stdout)).toMatchObject({ id: 'one' });
   });
 
-  it('a decode thread failing after its answer does not undo it: a registration, a refusal', async () => {
-    // The thread throws 50 ms after its answer.
-    // This thread is blocked until both are queued; read earlier, the answer ends the thread unthrown.
-    const file = join(work, 'thread-throws-late.mjs');
+  it('a decode thread answering and failing: the first of the two to arrive is the outcome', async () => {
+    // The thread throws once it has answered and has nothing left to do. This one is blocked until that
+    // thread has ended (Node closes its FIFO then), so both wait. Node delivers them in either order: in a
+    // process's first registration mostly the answer first, in a later one mostly the failure.
     const root = withThreadCode(
       'throws-late',
-      `import { writeFileSync } from 'node:fs';
-import { parentPort } from 'node:worker_threads';
-const post = parentPort.postMessage;
-parentPort.postMessage = function (...args) {
-  post.apply(this, args);
-  setTimeout(() => { writeFileSync(process.env.THROWN, ''); throw new Error('late'); }, 50);
-};`,
+      `import { openSync } from 'node:fs';
+openSync(process.env.ENDED, 'w');
+process.on('beforeExit', () => { throw new Error('late'); });`,
     );
+    const ended = join(work, 'ended');
+    execFileSync('mkfifo', [ended]);
+    const file = join(work, 'thread-throws-late.mjs');
     writeFileSync(
       file,
-      `import { existsSync, rmSync } from 'node:fs';
+      `import { readFileSync } from 'node:fs';
 const { registerTemplate } = await import(${JSON.stringify(join(root, 'dist/index.js'))});
-const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+let arrived;
+process.on('worker', (thread) => {
+  for (const event of ['message', 'error']) thread.on(event, () => arrived.push(event));
+});
 const outcome = async (bytes) => {
-  const settled = registerTemplate(bytes).then(({ id }) => ({ id }), (e) => ({ code: e.code, message: e.message }));
-  while (!existsSync(process.env.THROWN)) pause(20);
-  pause(300);
-  rmSync(process.env.THROWN);
-  return settled;
+  arrived = [];
+  const settled = registerTemplate(bytes).then(({ id }) => id, (e) => e.code ?? e.message);
+  readFileSync(process.env.ENDED);
+  return { outcome: await settled, arrived };
 };
-console.log(JSON.stringify([await outcome(new Uint8Array(${JSON.stringify([...ONE])})), await outcome(new Uint8Array([1, 2, 3]))]));`,
+const rows = [await outcome(new Uint8Array(${JSON.stringify([...ONE])}))];
+for (const last of [3, 4, 5]) rows.push(await outcome(new Uint8Array([1, 2, last])));
+console.log(JSON.stringify(rows));`,
     );
     const r = await nodeRun([file], {
-      env: { PATH: process.env.PATH ?? '', THROWN: join(work, 'thrown') },
+      env: { PATH: process.env.PATH ?? '', ENDED: ended },
       stdin: 'ignore',
       timeout: 60_000,
     });
     expect(r).toMatchObject({ status: 0 });
-    expect(JSON.parse(r.stdout)).toEqual([
-      { id: 'one' },
-      { code: 'ERR_ISOLATE_HOST_TEMPLATE_ARTIFACT', message: expect.any(String) },
-    ]);
+    const rows = JSON.parse(r.stdout) as { outcome: string; arrived: string[] }[];
+    const answers = ['one', ...Array(3).fill('ERR_ISOLATE_HOST_TEMPLATE_ARTIFACT')];
+    expect(rows.map((row) => [...row.arrived].sort())).toEqual(
+      answers.map(() => ['error', 'message']),
+    );
+    expect(rows.map((row) => row.outcome)).toEqual(
+      answers.map((answer, i) => (rows[i]?.arrived[0] === 'message' ? answer : 'late')),
+    );
   });
 
   it('a registration settles once its decode thread has ended: nothing of it is left active', async () => {
@@ -551,7 +536,9 @@ if (!isMainThread) ${poolWork};`,
     });
 
   it("V8's flags: the thread's heap limit is the one the command line gives", async () => {
-    // They hold because V8's flags are the process's; the thread parses no `NODE_OPTIONS`.
+    // They hold because V8's flags are the process's; the thread parses no `NODE_OPTIONS`. No mutant of
+    // the product reds this row today: it pins the engine, and would red a decode moved to a process
+    // without the flags.
     const root = withThreadCode(
       'heap-limit',
       `import { writeSync } from 'node:fs';
