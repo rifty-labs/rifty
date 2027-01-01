@@ -1,0 +1,1 @@
+- A same-realm `node` child (SDK `createSandbox()` without `toolchain`) runs a file that starts with `#!` (any npm bin) as Node does, where it ended with `SyntaxError: Invalid or unexpected token` and status 1: by `node <file>`, its path, `spawn`, `exec`, `fork` or a `node_modules/.bin` link; a BOM or a line before the `#!` is still Node's `SyntaxError`.

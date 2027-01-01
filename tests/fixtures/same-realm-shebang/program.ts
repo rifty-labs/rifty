@@ -1,0 +1,54 @@
+/**
+ * A same-realm `node` child running `#!` files (B09): per launcher and file kind its status, output
+ * and error line, then `END`. Each line in one write: the Worker's own `process.stdout.write` adds a
+ * newline (`backlog/runtime-js/default-realm-stdout-console-sink`). Parity
+ * `child_process/same-realm-shebang`.
+ */
+export const PARENT = String.raw`const cp = require('node:child_process');
+const fs = require('node:fs');
+const body = "console.log('ran', typeof require, require('node:path').basename(process.argv[1]), process.argv.slice(2).join(','));\n";
+const sb = '#!/usr/bin/env node\n';
+const stack = "\n  const e = new Error('boom');\n  console.log(e.stack.split('\\n')[1].trim().replace(/\\(.*\\//, '('));\n";
+const files = {
+  'sb.js': sb + body,
+  'sb-noext': sb + body,
+  'sb.ts': sb + 'const n: number = 1;\n' + body,
+  'sb-crlf.js': '#!/usr/bin/env node\r\n' + body,
+  'sb-only.js': '#!',
+  'bom-sb.js': '\uFEFF' + sb + body,
+  'line2-sb.js': '\n' + sb + body,
+  'sb-stack.js': sb + stack,
+  'cm-stack.js': '//' + sb.slice(2) + stack,
+  'node_modules/tool/cli.js': sb + body,
+};
+fs.mkdirSync('node_modules/tool', { recursive: true });
+fs.mkdirSync('node_modules/.bin');
+for (const [name, text] of Object.entries(files)) fs.writeFileSync(name, text, { mode: 0o755 });
+fs.symlinkSync('../tool/cli.js', 'node_modules/.bin/tool');
+const said = (code, out, err) => {
+  const fault = String(err).split('\n').find((line) => /^\w*Error\b/.test(line));
+  return code + ' ' + JSON.stringify(out.replace(/\(\/(?:.*\/)?/g, '(')) + (fault === undefined ? '' : ' ' + fault);
+};
+const callback = (done) => (e, out, err) => done(said(e ? e.code : 0, out, err));
+const streamed = (child, done) => {
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (chunk) => { out += chunk; });
+  child.stderr.on('data', (chunk) => { err += chunk; });
+  child.on('close', (code) => done(said(code, out, err)));
+};
+const runs = [];
+for (const name of Object.keys(files).filter((name) => !name.includes('/')))
+  runs.push(['execFile node ' + name, (done) => cp.execFile('node', [name, 'a'], callback(done))]);
+runs.push(
+  ['execFile ./sb-noext', (done) => cp.execFile('./sb-noext', ['a'], callback(done))],
+  ['spawn ./sb-noext', (done) => streamed(cp.spawn('./sb-noext', ['a']), done)],
+  ['fork sb.js', (done) => streamed(cp.fork('sb.js', ['a'], { silent: true }), done)],
+  ['execFile node_modules/.bin/tool', (done) => cp.execFile('node_modules/.bin/tool', ['a'], callback(done))],
+);
+(async () => {
+  const lines = [];
+  for (const [label, start] of runs) lines.push(label + ' -> ' + (await new Promise(start)));
+  process.stdout.write(lines.join('\n') + '\nEND\n');
+})();
+`;
