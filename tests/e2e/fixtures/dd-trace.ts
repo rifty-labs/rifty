@@ -62,8 +62,8 @@ require('http').createServer((req, res) => {
     if (!req.url.endsWith('/traces')) return;
     try {
       for (const chunk of unpackr.unpack(Buffer.concat(parts))) {
-        // None: a 64-bit id, its upper half 0.
-        const high = chunk[0].meta['_dd.p.tid'] ?? '0'.repeat(16);
+        const high = chunk[0].meta['_dd.p.tid'];
+        if (!/^[0-9a-f]{16}$/.test(high)) throw new Error('_dd.p.tid ' + high);
         for (const { name, trace_id, meta } of chunk) {
           const url = meta['http.url'];
           spans.push({ name, id: high + BigInt(trace_id).toString(16).padStart(16, '0'), said: [meta['http.method'], url && new URL(url).pathname] });
