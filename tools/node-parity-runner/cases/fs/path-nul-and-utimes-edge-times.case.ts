@@ -27,18 +27,21 @@ const c: ParityCase = {
     fs.utimesSync('f', 1000, 2000);
     fs.utimesSync('f', new Date(NaN), new Date(NaN));
     console.log('invalid date keeps', fs.statSync('f').mtimeMs === 2000000);
-    const before = Date.now();
-    fs.utimesSync('f', -5, -5);
-    console.log('negative is now', fs.statSync('f').mtimeMs >= before);
+    // Now on either clock Node takes it from: a negative number is Date.now(), an infinite string
+    // libuv UTIME_NOW, stamped by the kernel's coarser clock (up to a tick behind Date.now()).
+    const stamp = (p) => { fs.writeFileSync(p, 'x'); return fs.statSync(p).mtimeMs; };
+    const setsNow = (v) => {
+      const from = Math.min(Date.now(), stamp('from'));
+      fs.utimesSync('f', v, v);
+      const ms = fs.statSync('f').mtimeMs;
+      return from <= ms && ms <= Math.max(stamp('to'), Date.now());
+    };
+    console.log('negative is now', setsNow(-5));
     for (const [label, v] of [['negative string', '-5'], ['empty string', ''], ['decimal string', '12.5']]) {
       fs.utimesSync('f', v, v);
       console.log(label, fs.statSync('f').mtimeMs);
     }
-    const t0 = Date.now();
-    for (const v of ['Infinity', '-Infinity']) {
-      fs.utimesSync('f', v, v);
-      console.log(v, 'string is now', fs.statSync('f').mtimeMs >= t0);
-    }
+    for (const v of ['Infinity', '-Infinity']) console.log(v, 'string is now', setsNow(v));
     try { fs.utimesSync('f', 'abc', 'abc'); } catch (e) { console.log('abc', e.code); }
     // Past a 64-bit nanosecond clock Node's answer is the host's: darwin stores libuv's
     // saturated (or wrapped) time, Linux refuses with EINVAL (compat ⚠️, rifty keeps darwin's).
