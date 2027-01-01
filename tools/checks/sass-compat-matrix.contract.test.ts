@@ -19,7 +19,7 @@ interface SassPolicy {
   readonly divergence: Readonly<{ surface: string }>;
   readonly unsupported: readonly Readonly<
     | { surface: string; kind: 'runtime-throw'; feature: string; notes: string }
-    | { surface: string; kind: 'not-published'; notes: string }
+    | { surface: string; kind: 'not-published' | 'not-replaced'; notes: string }
   >[];
 }
 

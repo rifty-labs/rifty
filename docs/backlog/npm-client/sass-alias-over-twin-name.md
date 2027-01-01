@@ -3,7 +3,7 @@ area: npm-client
 status: draft
 title: "`sass` as an `npm:` alias of `sass-embedded` is not replaced: it does not run, and beside `sass-embedded` the install can end with a raw TypeError"
 created: 2027-01-01
-why: The alias installs as npm's but runs the real `sass-embedded` without its compiler (one silent path); beside `sass-embedded` npm ends 0 where rifty ends 1 with `shadow substitution acquisition coordinates drifted` — neither npm's behavior nor a declared NotImplementedError
+why: The alias installs with npm's lock but runs the real `sass-embedded` without its compiler (one silent path); beside `sass-embedded` npm ends 0 where rifty ends 1 with `shadow substitution acquisition coordinates drifted` — neither npm's behavior nor a declared NotImplementedError
 user_story: As a developer opening redis/RedisInsight (`"sass": "npm:sass-embedded@1.75.0"` in devDependencies) or a Hugo site that pins `sass` to `sass-embedded` in `overrides`, I want its install and its Sass to work as on my machine, but today Sass throws or the install ends 1 with an internal error
 sources: [docs/backlog/npm-client/reference/sass-alias-runtime-table.md, docs/backlog/npm-client/reference/sass-alias-runtime-table.mjs, docs/backlog/npm-client/reference/sass-alias-runtime.spec.ts, docs/backlog/npm-client/reference/sass-alias-runtime-node.mjs, docs/backlog/npm-client/reference/sass-alias-table.md, docs/backlog/npm-client/reference/sass-alias-table.mjs, docs/backlog/npm-client/reference/sass-alias-probe.mts, docs/backlog/npm-client/reference/sass-alias-prototype-a.diff, docs/backlog/npm-client/reference/sass-alias-prototype-b.diff, docs/backlog/npm-client/reference/sass-alias-frequency.out, docs/backlog/npm-client/reference/sass-override-twin-evidence.md, docs/backlog/npm-client/reference/sass-override-twin-prototype.diff, docs/backlog/npm-client/reference/sass-alias-override-wild-subtrees.json, docs/backlog/npm-client/reference/sass-override-frequency.out, docs/public/compat/sass-embedded.md, docs/public/compat/package-tooling.md]
 code: [packages/npm-client/src/install-tree.ts, packages/npm-client/src/install-packages.ts, packages/npm-client/src/internal/shadow/planner.ts, packages/npm-client/src/overrides.ts]
@@ -14,7 +14,7 @@ code: [packages/npm-client/src/install-tree.ts, packages/npm-client/src/install-
 Finding (audit D16 probe, F12; manager's task D83, step 1 on main ef7d00636f). Probes, not lane tests; every table
 below is printed by its script from the probe's output.
 
-### The alias alone (F12e): installs as npm's, does not run
+### The alias alone (F12e): installs with npm's lock, does not run
 
 `sass-alias-runtime-table.md` (`sass-alias-runtime-node.mjs`: npm 11.21.3, Node 24.16.0; `sass-alias-runtime.spec.ts`:
 rifty COI through the Workbench terminal, no-COI through `createSandbox`; real tarballs, package code runs). The
@@ -28,7 +28,7 @@ aside), then:
   on a `SharedArrayBuffer` transfer); `compileAsync` ends the program (`spawn /usr/local/bin/node ENOENT`, exit 1). The
   CLI ends 1 with COI (`Cannot find module …/node_modules/sass/dist/lib/sass.js`) and **0 with no output without COI**:
   there `execFileSync` throws a `NotImplementedError` with neither `code` nor `status` (table row "cause"), and the
-  bin of sass-embedded does `if (error.code) throw error; else process.exitCode = error.status`.
+  bin of sass-embedded (1.100.0, `dist/bin/sass.js`) does `if (error.code) throw error; else process.exitCode = error.status`.
 
 Why: rifty replaces a package only under its own name (`install-packages.ts` `recipeAt`, `install-tree.ts` `recipeOf`:
 `name === packageName`), so `node_modules/sass` is the real `sass-embedded`. Declared nowhere before this item: compat
@@ -43,8 +43,8 @@ drifted` (a `TypeError` of `planner.ts` `acquisitionFact`):
 
 - alias in `overrides` (F12, F12b; W1/W2, the `sass-embedded` subtrees of opensubsonic and Interlisp,
   `sass-alias-override-wild-subtrees.json`): `npm install` over npm's lock and `npm ci` on it; a fresh install passes
-  only because `overrides.ts` `exemptTwin` puts `sass: "*"` below `sass-embedded`, and then `node_modules/sass` is
-  rifty's pure `sass` where npm has the alias (row "rules naming `sass`" of `package-tooling.md`);
+  only because `overrides.ts` `exemptTwin` puts `sass: "*"` below `sass-embedded`, and then `require('sass')`
+  finds rifty's pure `sass` where npm's is `MODULE_NOT_FOUND` (row "rules naming `sass`" of `package-tooling.md`);
 - alias in `dependencies` beside `sass-embedded` (F12d), alias alone while a dependency asks for `sass-embedded`
   (F12g), alias under the two fallback packages (F12c): a fresh install, and both commands over npm's lock.
 
