@@ -6,7 +6,7 @@
  * a link points at its target resolved against the source (absolute) unless `verbatimSymlinks`.
  * In `fs-cp.js`, the file the first copy reads (ADR-0640): `index.ts`.
  */
-import { isInstallRecordPath } from '@riftydev/io/internal/install-record';
+import { isInstallRecordCopy } from '@riftydev/io/internal/install-record';
 import { VfsError, normalizePath } from '@riftydev/vfs/internal';
 import { mkdirSync, rmdirSync } from '../fs-entry-ops.ts';
 import { fsError, toNodeFsError, withSyscall } from '../fs-errors.ts';
@@ -436,12 +436,12 @@ function cpEntry(
     else copy();
   } catch (error) {
     const code = (error as { code?: string }).code;
-    // A tree's copy leaves out an install record where its place is guarded (ADR-0261): the EPERM a
-    // copy from a record's place to another one gets. The top of the copy is the program's own call.
+    // A tree's copy leaves out an install record where its place is guarded (ADR-0261): the guard's
+    // EPERM names that place. The top of the copy is the program's own call.
     if (
       !top &&
       code === 'EPERM' &&
-      [srcAbs, dstAbs].every((p) => isInstallRecordPath(normalizePath(p)))
+      isInstallRecordCopy(entryOf(srcAbs, false) ?? '', (error as VfsError).path)
     )
       return;
     // Node's JS walk fails in `copyFileSync(src, dest)`, naming both.

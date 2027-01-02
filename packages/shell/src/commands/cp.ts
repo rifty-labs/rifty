@@ -1,5 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
-import { isInstallRecordPath } from '@riftydev/io/internal/install-record';
+import { isInstallRecordCopy } from '@riftydev/io/internal/install-record';
 import type { FsStat, VfsMutationIntent } from '@riftydev/vfs';
 import { VfsError, joinPath } from '@riftydev/vfs/internal';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
@@ -24,10 +24,6 @@ interface Opts {
   verbose: boolean; // -v
   preserve: boolean; // -p: mode (set-id bits too) and atime/mtime; no owners in VFS
 }
-
-/** From an install record's place to another: what a tree's copy leaves out where it is guarded. */
-const recordToRecord = (src: string, dst: string) =>
-  isInstallRecordPath(src) && isInstallRecordPath(dst);
 
 /** A GNU refusal worded by cp itself, not a `strerror`. */
 class CpRefusal extends Error {}
@@ -188,8 +184,14 @@ function copyNode(
   try {
     fs.copyFileSync(src, dst);
   } catch (error) {
-    // A tree's copy leaves out an install record where its place is guarded (ADR-0261).
-    if (nested && error instanceof VfsError && error.code === 'EPERM' && recordToRecord(src, dst))
+    // A tree's copy leaves out an install record where its place is guarded (ADR-0261): the guard's
+    // EPERM names that place. `src` is a walked directory's child: its place on disk.
+    if (
+      nested &&
+      error instanceof VfsError &&
+      error.code === 'EPERM' &&
+      isInstallRecordCopy(src, error.path)
+    )
       return 0;
     throw error;
   }
@@ -286,17 +288,19 @@ export const cp: ShellCommand = async (args, ctx) => {
       // Use the same top-level names for this batch and traversal, even across a guard wait.
       const contents = (item.name === '.' || item.name === '..') && pre.existing?.isDirectory;
       const names = contents && ctx.mutationGuard ? childNames(fs, pre.src) : undefined;
+      // The record the walk leaves out, by the walk's own paths, is no part of the batch: the guard
+      // would refuse it whole.
+      const walked = names && { from: fs.realpathSync(pre.src), into: fs.canonical(pre.dst, true) };
+      const leftOut = (name: string) =>
+        !!walked && isInstallRecordCopy(joinPath(walked.from, name), joinPath(walked.into, name));
       const intents: VfsMutationIntent[] = names
         ? names
-            .map(
-              (name): VfsMutationIntent => ({
-                kind: 'copy',
-                sourcePath: resolve(pre.src, name),
-                targetPath: resolve(pre.dst, name),
-              }),
-            )
-            // The record the walk leaves out is no part of the batch (the guard would refuse it whole).
-            .filter((i) => i.kind !== 'copy' || !recordToRecord(i.sourcePath, i.targetPath))
+            .filter((name) => !leftOut(name))
+            .map((name) => ({
+              kind: 'copy',
+              sourcePath: resolve(pre.src, name),
+              targetPath: resolve(pre.dst, name),
+            }))
         : [{ kind: 'copy', sourcePath: pre.src, targetPath: pre.dst }];
       if (names && opts.preserve) {
         if (pre.st.mode !== undefined) intents.push({ kind: 'chmod', path: pre.dst });

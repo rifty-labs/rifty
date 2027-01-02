@@ -6,7 +6,7 @@ import { generateHostScript } from './generate-host-script.mjs';
 
 /** Names `fs-cp/index.ts` hands over, by the module they are imported from. */
 const HOST = {
-  '@riftydev/io/internal/install-record': ['isInstallRecordPath'],
+  '@riftydev/io/internal/install-record': ['isInstallRecordCopy'],
   '@riftydev/vfs/internal': ['VfsError', 'normalizePath'],
   '../fs-entry-ops.ts': ['mkdirSync', 'rmdirSync'],
   '../fs-errors.ts': ['fsError', 'toNodeFsError', 'withSyscall'],
