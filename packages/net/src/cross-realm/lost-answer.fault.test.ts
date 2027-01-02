@@ -4,6 +4,7 @@ import { createPortTable, realmRecord, takePort } from '@riftydev/io';
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { createServer } from '../http/server.ts';
 import net from '../net.ts';
+import { openHandles, portsHoldLoop } from '../port-registrations.ts';
 import {
   askSiblingRealm,
   exchangeName,
@@ -555,4 +556,149 @@ it('an interim head tells whose the request is: its upload goes on without an `a
   );
   expect(heard).toEqual([103]);
   expect((await new Response(answer.body as ReadableStream).text()).length).toBe(200_000);
+});
+
+it.each([
+  ['with a body', false, 'end'],
+  ['without a body', true, 'head'],
+])(
+  'a closing server holds its loop until the client receives an answer %s, while server.close() finishes at once',
+  async (_, empty, heldType) => {
+    createPortTable();
+    const before = new Set(openHandles());
+    const { postMessage } = BroadcastChannel.prototype;
+    const held: (() => void)[] = [];
+    const spy = vi.spyOn(BroadcastChannel.prototype, 'postMessage');
+    onTestFinished(() => spy.mockRestore());
+    spy.mockImplementation(function (this: BroadcastChannel, frame) {
+      if (Object(frame).type === heldType) {
+        held.push(() => postMessage.call(this, frame));
+        return;
+      }
+      postMessage.call(this, frame);
+    });
+    let closed = false;
+    const server = createServer((_req, res) => {
+      server.close(() => {
+        closed = true;
+      });
+      if (empty) res.writeHead(204).end();
+      else res.end('delivered');
+    });
+    server.listen(++port);
+    onTestFinished(() => void server.close());
+    await once(server as never, 'listening');
+
+    const response = send(port);
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    await vi.waitFor(() => expect(closed).toBe(true));
+    // The answer is still in flight on BroadcastChannel: the server process stays alive.
+    expect(portsHoldLoop(before)).toBe(true);
+
+    // Deliver the held frame to the client; its `received` ack releases the server's loop hold.
+    for (const flush of held.splice(0)) flush();
+    const res = await response;
+    expect(res.status).toBe(empty ? 204 : 200);
+    expect(await res.text()).toBe(empty ? '' : 'delivered');
+    await vi.waitFor(() => expect(portsHoldLoop(before)).toBe(false));
+  },
+);
+
+it('an unreading client still acknowledges receipt so a closing server never hangs (ADR-0644)', async () => {
+  createPortTable();
+  const before = new Set(openHandles());
+  const frames: string[] = [];
+  const { postMessage } = BroadcastChannel.prototype;
+  const spy = vi.spyOn(BroadcastChannel.prototype, 'postMessage');
+  onTestFinished(() => spy.mockRestore());
+  spy.mockImplementation(function (this: BroadcastChannel, frame) {
+    const { type } = Object(frame) as { type?: string };
+    if (type) frames.push(type);
+    postMessage.call(this, frame);
+  });
+  let closed = false;
+  const server = createServer((_req, res) => {
+    server.close(() => {
+      closed = true;
+    });
+    res.end('unread-body');
+  });
+  server.listen(++port);
+  onTestFinished(() => void server.close());
+  await once(server as never, 'listening');
+
+  // Client receives Response but NEVER reads or cancels its body.
+  const response = await send(port);
+  expect(response.status).toBe(200);
+  await vi.waitFor(() => expect(closed).toBe(true));
+  await vi.waitFor(() => expect(portsHoldLoop(before)).toBe(false));
+  expect(frames).toContain('received');
+});
+
+it('a client that cancels mid-stream releases the server loop hold immediately via reset', async () => {
+  createPortTable();
+  const before = new Set(openHandles());
+  const server = createServer((_req, res) => {
+    res.writeHead(200);
+    res.write('part-1');
+    server.close();
+  });
+  server.listen(++port);
+  onTestFinished(() => void server.close());
+  await once(server as never, 'listening');
+
+  const response = await send(port);
+  expect(portsHoldLoop(before)).toBe(true);
+  await response.body?.cancel();
+  await vi.waitFor(() => expect(portsHoldLoop(before)).toBe(false));
+});
+
+it.each(['received', 'end'])(
+  'a dropped `%s` frame never hangs the server loop hold forever',
+  async (dropped) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => void vi.useRealTimers());
+    createPortTable();
+    const before = new Set(openHandles());
+    const server = createServer((_req, res) => {
+      server.close();
+      res.end('done');
+    });
+    server.listen(++port);
+    onTestFinished(() => void server.close());
+    await once(server as never, 'listening');
+    drop(({ type }) => type === dropped);
+
+    const response = await send(port);
+    if (dropped === 'received') expect(await response.text()).toBe('done');
+    else expect(response.status).toBe(200);
+    expect(portsHoldLoop(before)).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.waitFor(() => expect(portsHoldLoop(before)).toBe(false));
+  },
+);
+
+it('a peer whose realm dies before acknowledging releases the server loop hold via onRealmDeath', async () => {
+  createPortTable();
+  const before = new Set(openHandles());
+  const to = ++port;
+  let closed = false;
+  const server = createServer((_req, res) => {
+    server.close(() => {
+      closed = true;
+    });
+    res.end('done');
+  });
+  server.listen(to);
+  onTestFinished(() => void server.close());
+  await once(server as never, 'listening');
+
+  const peer = await client(to, `dying-${to}`);
+  peer.post(request(to, `req-${to}`, 1));
+  await vi.waitFor(() => expect(closed).toBe(true));
+  expect(portsHoldLoop(before)).toBe(true);
+
+  await peer.die();
+  await vi.waitFor(() => expect(portsHoldLoop(before)).toBe(false));
 });

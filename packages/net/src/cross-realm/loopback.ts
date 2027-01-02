@@ -12,7 +12,7 @@ import {
   portBind,
   registerSocketEnd,
 } from '@riftydev/io';
-import { clearInterval, setInterval, setTimeout } from '@riftydev/io/internal/timers';
+import { clearInterval, clearTimeout, setInterval, setTimeout } from '@riftydev/io/internal/timers';
 import { AbortController } from '@riftydev/io/internal/web-classes';
 import type { Inflow, PipeFrame } from '../pipe.ts';
 import {
@@ -79,6 +79,8 @@ type ExchangeFrame =
   | { readonly type: 'end' }
   /** The reader wants no more of this body; the exchange goes on. */
   | { readonly type: 'stop' }
+  /** The client received the whole answer: the server may leave its loop behind it. */
+  | { readonly type: 'received' }
   /** The sender's connection is gone, with its error when it has one to tell. */
   | { readonly type: 'reset'; readonly error?: WireError };
 
@@ -95,6 +97,11 @@ const MAX_CHUNK_BYTES = 64 * 1024;
  * answer is done, and its process may end.
  */
 const WINDOW_BYTES = 2.5 * 1024 * 1024;
+/**
+ * Bounds waiting for the client's `received` ack when a frame is dropped or a raw peer never
+ * acknowledges, so a server never hangs on a lost ack.
+ */
+const DELIVERY_TIMEOUT_MS = 2_000;
 
 /** Also of a connection's bytes, at a port or a path. */
 export const exchangeName = (requestId: string): string => `rifty:loopback:${requestId}`;
@@ -159,6 +166,9 @@ class RealmExchange {
   /** Bytes the peer's reader has room for. */
   #credits = 0;
   #credited: (() => void) | undefined;
+  /** The client acknowledged receiving the whole answer. */
+  #peerReceived = false;
+  #delivered: (() => void) | undefined;
   onAccept: ((realm: string) => void) | undefined;
   onUnseen: ((sent: number) => void) | undefined;
   /** Of a client without its `head`. */
@@ -271,6 +281,26 @@ class RealmExchange {
   received(): void {
     this.#receiving = false;
     this.#finish();
+  }
+
+  /**
+   * Waits until the client acknowledges receipt of the answer, the exchange ends (`reset` / peer
+   * death), or `DELIVERY_TIMEOUT_MS` elapses on a dropped frame.
+   */
+  delivered(): Promise<void> {
+    if (this.#peerReceived || this.#over.signal.aborted) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const done = (): void => {
+        clearTimeout(timer);
+        this.#over.signal.removeEventListener('abort', done);
+        this.#delivered = undefined;
+        resolve();
+      };
+      const timer = setTimeout(done, DELIVERY_TIMEOUT_MS);
+      (timer as SocketTimer).unref?.();
+      this.#delivered = done;
+      this.#over.signal.addEventListener('abort', done, { once: true });
+    });
   }
 
   async send(body: ReadableStream<Uint8Array> | null): Promise<void> {
@@ -395,8 +425,13 @@ class RealmExchange {
           this.onAnswered();
           return;
         }
+        if (this.#socket) this.post({ type: 'received' });
         this.received();
         this.#arrived?.();
+        break;
+      case 'received':
+        this.#peerReceived = true;
+        this.#delivered?.();
         break;
       case 'stop':
         this.#stopSending();
@@ -589,6 +624,7 @@ async function answer(
     head(answer, answer.body !== null);
     unanswered.delete(frame.requestId);
     await exchange.send(answer.body);
+    await exchange.delivered();
   } catch (err) {
     exchange.reset(err);
   } finally {
@@ -706,7 +742,10 @@ export async function askSiblingRealm(
       knock.stop();
       // A client that drops the response closes the connection.
       const answer = head.body ? exchange.receive(() => exchange.reset()) : null;
-      if (!head.body) exchange.received();
+      if (!head.body) {
+        exchange.post({ type: 'received' });
+        exchange.received();
+      }
       resolve({ ...head, body: answer });
     };
     knock.send();
