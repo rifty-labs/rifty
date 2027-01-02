@@ -90,7 +90,7 @@ replaced at the installer's `beforeLink`: everything resolved, fetched and check
 before that, at open or in the terminal, leaves the old tree."
 
 Two files: npm's record, `node_modules/.package-lock.json`, and rifty's install record, `node_modules/.rifty-install-stamp.json`.
-Today an open replaces the tree where the install record is gone (rows 2 and 6) or `package.json` has changed since the install
+Today an open replaces the tree where the install record is gone (rows 2, 6 and 7) or `package.json` has changed since the install
 (row 3), also while npm's record is there. A cell says what its item measured.
 
 | | what happens | what the user sees | how often | what it runs into |
@@ -101,19 +101,19 @@ Today an open replaces the tree where the install record is gone (rows 2 and 6) 
 | `hand-patch-without-trusted-record.md`, `reference/hand-patch-after-open/` | the tree installed at an open has no `node_modules/.package-lock.json`; an edit by hand in a package is lost at the first `npm install` in the terminal; npm keeps it | exit 0, the lines of any `npm install`, none of the edit | not measured | whether the tree installed at an open gets npm's record: ADR-0635 "Its own are `node_modules` and the install claim" (the claim is `.rifty-install-stamp.json`), ADR-0261 "This is not a `node_modules` content hash" |
 | this item, required | all is there, and the install is refused after an edit of package.json | `degraded`, the refusal | such a package in 70 of 187 (not a random sample) and 17 of 192 lock files; none of them was run | ADR-0635, and npm's record, `node_modules/.package-lock.json`, is not asked in `refusal()`; no-COI: only that npm's record is not asked |
 | `pnpm-tree-replaced-at-open.md` | after `pnpm install` the next open puts rifty's tree in place of pnpm's; 14 paths not as on Node, with a dependency added 21; an edit in a package does not load ("none, Node: loads"), its file stays in `node_modules/.pnpm`; a file of one's own, `node_modules/mine.txt`, is gone ("absent, Node: there") | `healthy`; the next `pnpm install`: exit 0, "Already up to date", and the 14 stay | not measured | ADR-0635, and the install record, `.rifty-install-stamp.json`, is gone after `pnpm install` |
+| `install-record-visible-in-node-modules.md`, `reference/scripted-package-taken-away-without-a-host/copied-tree.txt` | with COI the `node_modules` of another installed project, `a`, is copied over the project's own: `cp -r a/node_modules .`, typed in the terminal or by a program's `execSync`, ends with exit 1, the packages are copied and the install record, `.rifty-install-stamp.json`, is gone; the next open puts the project's own tree back, what was copied is gone. `fs.cpSync` of the same: EPERM, nothing copied, the install record gone too. By `spawn` and `fs.promises.cp` it stays | `healthy`, issues 0 | not measured | ADR-0261, ADR-0307 |
 
-The question: when an open replaces `node_modules`, what does it go by, and is the user told? Three answers, and which of the six
+The question: when an open replaces `node_modules`, what does it go by, and is the user told? Three answers, and which of the seven
 rows each settles by what was measured:
 
-- (a) The open trusts npm's record, `node_modules/.package-lock.json`. Settles none of the six by what was
-  measured: no such open was run. Prototype 1 is not that: it asks the file while an install is resolved, and left the optional
-  package of this item gone at a Workbench's open. The tree installed at an
-  open has no such file (`reference/hand-patch-after-open/main.txt`).
-- (b) The tree is replaced, and the user is told. Settles none by what was measured: not run. It is about the three rows where an open
-  changes the tree and the user sees `healthy`:
-  `refused-rename-onto-tree-drops-record.md`, this item, optional, and `pnpm-tree-replaced-at-open.md`. In "this item, required" all
-  is there, and the user sees `degraded`, the refusal, today. A warning of the install at open goes nowhere today (the first row).
-- (c) As now. Settles none: all six stay as in the table.
+- (a) The open trusts npm's record, `node_modules/.package-lock.json`. Settles none by what was measured: no such open was run.
+  Prototype 1 is not that: it asks the file while an install is resolved, and left the optional package of this item gone at a
+  Workbench's open. The tree installed at an open has no such file (`reference/hand-patch-after-open/main.txt`).
+- (b) The tree is replaced, and the user is told. Settles none by what was measured: not run. It is about the four rows where an open
+  changes the tree and the user sees `healthy`: `refused-rename-onto-tree-drops-record.md`, this item, optional,
+  `pnpm-tree-replaced-at-open.md` and `install-record-visible-in-node-modules.md`. In "this item, required" all is there, and the
+  user sees `degraded`, the refusal, today. A warning of the install at open goes nowhere today (the first row).
+- (c) As now. Settles none: all seven stay as in the table.
 
 ## Beside it
 
