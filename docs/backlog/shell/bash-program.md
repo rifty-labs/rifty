@@ -1,16 +1,17 @@
 ---
 area: shell
 status: draft
-title: "Bash regex conditions, arrays and stdin programs"
+title: "Bash programs: stdin, `BASH_ENV`, other options and readings still not bash's"
 created: 2026-12-26
-why: "Project builds using [[ … =~ … ]] or arrays stop before the first command."
+why: "A bash program read from stdin, with `BASH_ENV` or an option rifty lacks is refused by name; some readings of the ones it runs differ from bash 5.3.9"
 sources: [docs/public/compat/shell.md, docs/public/compat/process.md, bash 5.3.9]
 code: [packages/shell/src/exec-commands.ts, packages/shell/src/sh-file.ts]
 ---
 
 ## Remaining
 
-- `[[ … =~ … ]]` and `BASH_REMATCH`, indexed arrays, `declare`. Then `pushd/popd` and process substitution by program.
+- Arrays, `[[ … =~ … ]]` and `BASH_REMATCH`, `read -a`, `declare`: `bash-indexed-arrays.md`. Then `pushd/popd` and
+  process substitution by program.
 - `bash -s` and stdin with no file. A `read` in the program consumes input from the same descriptor.
   `BASH_ENV`, other invocation options and `BASH_VERSINFO` remain named refusals, so do `SHELLOPTS` and `BASHOPTS` names
   that change what a program does (`noclobber`, `posix`, `nullglob` …: `bash-program.ts`).
@@ -28,22 +29,3 @@ code: [packages/shell/src/exec-commands.ts, packages/shell/src/sh-file.ts]
 - `ls -t` orders a link to a file by its target's time, GNU by the link's own.
 - No-COI with the npm image: projects of one sandbox keep the bash launchers of the first project's root (`/app`, then `/`:
   `/bin` still holds `bash` and cannot be renamed).
-
-## Original evidence
-
-Workbench terminal (Chromium COI, `d6eca04747`) against Linux (Node 24.16.0, bash 5.3.9):
-
-`require('child_process').spawn('bash', ['-c', 'echo x'])` emits `error` with
-`spawn bash ENOENT`. On Linux the child writes `x` to its stdout pipe and exits 0.
-
-Save these lines as `run.sh` (executable on Linux):
-
-```sh
-#!/bin/bash
-set -e
-for i in 1 2; do echo hi $i; done
-```
-
-`./run.sh` reports `/bin/bash: bad interpreter: No such file or directory` (127),
-`bash run.sh` reports `bash: command not found` (127). `sh run.sh` prints `hi 1` and
-`hi 2` (0), as do all three invocations on Linux.

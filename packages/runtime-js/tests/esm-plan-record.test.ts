@@ -118,21 +118,118 @@ describe('ESM plan record (ADR-0631)', () => {
       [[[], [], [], []], ...good.slice(1)],
       [[[[0, 1]], [], [], [], []], ...good.slice(1)],
       [[[[-1, 1, 'x']], [], [], [], []], ...good.slice(1)],
+      [[[[0.5, 1, 'x']], [], [], [], []], ...good.slice(1)],
+      [[[[0, 9007199254740992, 'x']], [], [], [], []], ...good.slice(1)],
       [[[[0, 1, 'x', -1]], [], [], [], []], ...good.slice(1)],
+      [[[[0, 1, 'x', 1, 'bad']], [], [], [], []], ...good.slice(1)],
       [[[[0, 1, 'x', 'y', 2]], [], [], [], []], ...good.slice(1)],
+      [[[[0, 1, 'x', 'y', 1, 'extra']], [], [], [], []], ...good.slice(1)],
       [...good.slice(0, 1), [1], ...good.slice(2)],
       [...good.slice(0, 2), 'yes', ...good.slice(3)],
       // A record of another version: a list of the link's too few, one too many.
       withLists(lists.slice(0, -1)),
       withLists([...lists, []]),
       ...lists.map((_, at) => withLists(lists.with(at, [1]))),
+      withLists(lists.with(1, [['only-one']])),
+      withLists(lists.with(2, [['a', 'b']])),
+      withLists(lists.with(3, [['a', 'b', 3]])),
+      withLists(lists.with(4, [['a', 'b', 'c']])),
       [...good.slice(0, 6), ['a'], ...good.slice(7)],
       [...good.slice(0, 7), 3, ...good.slice(8)],
       [...good.slice(0, 8), ['a']],
+      [...good.slice(0, 8), ['a', 'b', 'c']],
     ];
     for (const variant of variants)
       expect(
         decodeEsmPlanRecord(typeof variant === 'string' ? variant : JSON.stringify(variant)),
       ).toBeNull();
+  });
+
+  it('decodes cleanly and rejects malformed records under Object.prototype / Array.prototype / Set.prototype pollution', () => {
+    const source = [
+      "import def, { a as aLocal } from './dep.mjs';",
+      "import * as ns from './ns.mjs';",
+      "export { a as reA } from './dep.mjs';",
+      "export * as reNs from './ns.mjs';",
+      "export * from './star.mjs';",
+      'export const sum = def + aLocal + ns.x;',
+      'export const f = await Promise.resolve(sum);',
+    ].join('\n');
+    let plan: EsmTransformPlan | undefined;
+    transformEsm(source, '/polluted.mjs', true, undefined, (p) => {
+      plan = p;
+    });
+    const record = { plan: plan as EsmTransformPlan, functionHelper: '__fn' };
+    const encoded = encodeEsmPlanRecord(record);
+
+    const objProto = Object.prototype as Record<string, unknown>;
+    const arrProto = Array.prototype as unknown as Record<string | symbol, unknown>;
+    const origPush = Array.prototype.push;
+    const origMap = Array.prototype.map;
+    const origForEach = Array.prototype.forEach;
+    const origIter = Array.prototype[Symbol.iterator];
+    const origSetAdd = Set.prototype.add;
+    const origIsSafeInteger = Number.isSafeInteger;
+    const origIsArray = Array.isArray;
+    const origJsonParse = JSON.parse;
+    const trap = (): never => {
+      throw new Error('polluted prototype invoked');
+    };
+    const pollutedObjKeys = [
+      '0',
+      'start',
+      'end',
+      'text',
+      'open',
+      'close',
+      'read',
+      'call',
+      'value',
+      'local',
+      'exported',
+      'specifier',
+      'imported',
+      'dynamicImport',
+    ];
+    let decoded: ReturnType<typeof decodeEsmPlanRecord>;
+    let malformed: ReturnType<typeof decodeEsmPlanRecord>;
+    try {
+      const desc = Object.assign(Object.create(null), {
+        configurable: true,
+        get: trap,
+        set: trap,
+      }) as PropertyDescriptor;
+      for (let i = 0; i < pollutedObjKeys.length; i++) {
+        Object.defineProperty(objProto, pollutedObjKeys[i] as string, desc);
+      }
+      Object.defineProperty(arrProto, '0', desc);
+      Array.prototype.push = trap;
+      Array.prototype.map = trap;
+      Array.prototype.forEach = trap;
+      Array.prototype[Symbol.iterator] = trap;
+      Set.prototype.add = trap;
+      Number.isSafeInteger = trap;
+      Array.isArray = trap;
+      JSON.parse = trap;
+      decoded = decodeEsmPlanRecord(encoded);
+      malformed = decodeEsmPlanRecord(
+        '[[[[0,1,"x","y",2]],[],[],[],[]],[],false,[[],[],[],[],[],[]],"",false,[],"",[]]',
+      );
+    } finally {
+      Array.prototype[Symbol.iterator] = origIter;
+      Array.prototype.push = origPush;
+      Array.prototype.map = origMap;
+      Array.prototype.forEach = origForEach;
+      Set.prototype.add = origSetAdd;
+      Number.isSafeInteger = origIsSafeInteger;
+      Array.isArray = origIsArray;
+      JSON.parse = origJsonParse;
+      Reflect.deleteProperty(arrProto, '0');
+      for (let i = 0; i < pollutedObjKeys.length; i++) {
+        Reflect.deleteProperty(objProto, pollutedObjKeys[i] as string);
+      }
+    }
+    expect(decoded).toStrictEqual(record);
+    expect(malformed).toBeNull();
   });
 });

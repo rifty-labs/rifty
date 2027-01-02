@@ -1,0 +1,67 @@
+rifty shell on the memory VFS (packages/shell); setup: git init -q -b main; git commit -q --allow-empty -m one; then the state: garbage = `echo garbage > .git/refs/heads/main`; empty = `: > .git/refs/heads/main`; cut = the first 20 characters of the oid and a newline; removed = `rm .git/refs/heads/main`
+=== ref garbage
+$ git status
+On branch main
+
+No commits yet
+
+nothing to commit (create/copy files and use "git add" to track)
+[exit 0]
+$ git status --short --branch
+## No commits yet on main
+[exit 0]
+$ git log --oneline
+fatal: your current branch 'main' does not have any commits yet
+[exit 128]
+$ git branch
+* main
+[exit 0]
+=== ref empty
+$ git status
+On branch main
+
+No commits yet
+
+nothing to commit (create/copy files and use "git add" to track)
+[exit 0]
+$ git status --short --branch
+## No commits yet on main
+[exit 0]
+$ git log --oneline
+fatal: your current branch 'main' does not have any commits yet
+[exit 128]
+$ git branch
+[exit 0]
+=== ref cut
+$ git status
+On branch main
+
+No commits yet
+
+nothing to commit (create/copy files and use "git add" to track)
+[exit 0]
+$ git status --short --branch
+## No commits yet on main
+[exit 0]
+$ git log --oneline
+fatal: your current branch 'main' does not have any commits yet
+[exit 128]
+$ git branch
+* main
+[exit 0]
+=== ref removed
+$ git status
+On branch main
+
+No commits yet
+
+nothing to commit (create/copy files and use "git add" to track)
+[exit 0]
+$ git status --short --branch
+## No commits yet on main
+[exit 0]
+$ git log --oneline
+fatal: your current branch 'main' does not have any commits yet
+[exit 128]
+$ git branch
+[exit 0]

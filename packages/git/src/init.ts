@@ -1,15 +1,18 @@
 /** `git init`: a new repository, or the one that is there once more. */
-import { joinPath } from '@riftydev/vfs/internal';
-import git from 'isomorphic-git';
+import { dirname, joinPath } from '@riftydev/vfs/internal';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { setSettings } from './repo-config.ts';
 import { assertNewName } from './switch-ref.ts';
 
-/** What git finds out about the disk; isomorphic-git writes the opposite of both. */
-const DISK = [
-  ['core.ignorecase', 'false'],
+/** A `config` of rifty's own; one that is there stays as it is. */
+const CONFIG = [
+  ['core.repositoryformatversion', '0'],
   ['core.filemode', 'true'],
+  ['core.bare', 'false'],
+  ['core.logallrefupdates', 'true'],
+  ['core.symlinks', 'false'],
+  ['core.ignorecase', 'false'],
 ] as const;
 
 /** `gitdir`: the repository, which a file `.git` can name elsewhere; git leaves that one as it is. */
@@ -28,9 +31,19 @@ export async function initRepository(
     await io.lstat(`${gitdir}/HEAD`);
     return { fresh: false, gitdir };
   }
-  const fresh = (await io.lstat(`${dotgit}/config`).catch(absentOnProbe)) === false;
+  const present = async (path: string) => (await io.lstat(path).catch(absentOnProbe)) !== false;
+  const make = async (path: string): Promise<void> => {
+    if (await present(path)) return;
+    await make(dirname(path));
+    await io.mkdir(path);
+  };
+  // As git: no HEAD is a new repository. What is missing is made; a HEAD or config there stays.
+  const fresh = !(await present(`${dotgit}/HEAD`));
   if (fresh) assertNewName(branch);
-  await git.init({ fs, dir, defaultBranch: branch });
-  if (fresh) await (await setSettings(fs, dir, DISK))();
+  for (const sub of ['hooks', 'info', 'objects/info', 'objects/pack', 'refs/heads', 'refs/tags'])
+    await make(`${dotgit}/${sub}`);
+  // In one write, and HEAD last: an init that ended early is made again, whole.
+  if (!(await present(`${dotgit}/config`))) await (await setSettings(fs, dir, CONFIG))();
+  if (fresh) await io.writeFile(`${dotgit}/HEAD`, `ref: refs/heads/${branch}\n`);
   return { fresh, gitdir: dotgit };
 }

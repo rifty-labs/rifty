@@ -5,7 +5,7 @@ title: Builtins a line still refuses (`type`, `umask` …) run as the shell's
 created: 2026-12-09
 why: "`type` and `read -n 1` refuse the whole line by name where bash and dash run it"
 sources: [docs/public/compat/shell.md, docs/backlog/shell/shell-script-support-surface.md]
-code: [packages/shell/src/line-builtins.ts, packages/shell/src/builtin-options.ts, packages/shell/src/command-names.ts]
+code: [packages/shell/src/line-builtins.ts, packages/shell/src/builtin-options.ts, packages/shell/src/command-names.ts, packages/shell/src/commands/cd.ts]
 ---
 
 ## Context
@@ -57,6 +57,14 @@ prints help beginning with `exit: exit [n]`, then `after:2`, and ends with 0. In
 `Shell.run`, `exit` in `line-builtins.ts` diagnoses `--help: numeric argument required` and
 ends the line with 2. Outside EXIT, `exit x; echo after:$?` also ends the line with 2
 where bash 5.3.9 diagnoses `x`, prints `after:2` and ends with 0.
+
+`cd -e`, `cd -@` in bash (2027-01-02, review of #2321; GNU bash 5.3.9, `bash -c` from `d2`):
+`commands/cd.ts:40-41` throws `NotImplementedError('shell.cd.-e')` / `('shell.cd.-@')`, `cd: Not
+implemented: …`, 1, for every such line. bash takes `-e` with or without `-P` (`cd -e ../d`,
+`cd -Pe ../d`: 0, moves; `cd -e ""`: `cd: null directory`, 1; `cd -Pe nope`: `cd: nope: No such file
+or directory`, 1); `-@` is invalid on Linux (`cd: -@: invalid option` + `cd: usage: cd [-L|[-P [-e]]]
+[-@] [dir]`, 2, the branch `cd.ts` already has for other letters). sh (dash) says `Illegal option -e`,
+2, as rifty.
 
 Counted 2026-12-24 (uses of a construct, one per line):
 

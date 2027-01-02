@@ -24,16 +24,17 @@ Chain, read from code: `workbench-owner-runtime.ts` (Playground branch of projec
 line …')` on such a file (`config-text.ts`). The `catch` closes runtime and project VFS; the open
 fails. H60 guards only the panel's first read (`playground-scm.ts`).
 
-**User data first.** `resetInterruptedStarterIndex` runs before anything can refuse: every such open,
-failed or not, has deleted `.git/index`; content staged but not in the worktree stays only as an
-unnamed blob. HEAD stays without a commit, so the next open repeats the same steps.
+**User data first.** `resetInterruptedStarterIndex` runs before git's refusal of a damaged HEAD,
+ref or config (a link loop fails earlier and keeps the index): every such open, failed or not, has
+deleted `.git/index`; content staged but not in the worktree stays only as an unnamed blob. After a
+failed open HEAD stays without a commit, so the next open repeats the same steps.
 
 States that reach it (2027-01-02, real facade + owner VFS, main `a2e57ba5bf`; three commits, one
 staged edit, then the damage):
 
 | State | Open |
 |---|---|
-| branch ref garbage, empty, cut short, a directory or gone (`main` or another branch); `refs/` gone; `packed-refs` garbage with no loose ref; HEAD names a branch with no commit | index dropped, **new root `Initial commit` on the branch**; the old commits are in `.git/objects`, no ref or log names them |
+| branch ref garbage, empty (with no line in `packed-refs`), cut short, a directory or gone (`main` or another branch); `refs/` gone; `packed-refs` garbage with no loose ref; HEAD names a branch with no commit | index dropped, **new root `Initial commit` on the branch**; the old commits are in `.git/objects`, no ref or log names them |
 | `.git/HEAD` garbage, empty, a directory or gone | index dropped, `NotFoundError`, project closed |
 | no commit + `.git/config` git refuses | index dropped, `NotImplementedError`, project closed |
 | link loop in `HEAD`, the ref, `refs`, `packed-refs` or `.git`; `.git` file with no or a missing `gitdir:` | index kept, `VfsError` / `EINVAL`, project closed |
@@ -42,10 +43,26 @@ staged edit, then the damage):
 git 2.53 on a garbage or empty ref: `log` → `fatal: your current branch appears to be broken`,
 `commit` → `fatal: cannot lock ref 'HEAD': … reference broken`; it starts no new history there.
 
+## Since H61
+
+The starter commit commits only what a starter leaves: no HEAD yet or HEAD on a branch, no branch
+ref, no object of others (`packages/workbench/src/glue/git-initial-baseline.contract.test.ts`; "stops
+there" = returns before the index, no error). By row:
+
+- 1 and 2: stops there. Left: a removed ref beside the starter commit alone is still committed
+  (declared: `starter-commit-user-repository-without-commits.md`); beside it a `HEAD` naming a branch git
+  refuses (`ref: refs/heads/a..b`): index rebuilt, project closed, as before; text refs in a circle
+  (`HEAD` holding `ref: HEAD`): index kept, project closed, as before.
+- 3: stops there beside commits of the user's; the project opens and Source Control shows git's refusal
+  (H60; browser row in `tests/e2e/starter-commit-keeps-broken-branch.spec.ts`). Left: beside no commit
+  but the starter's own (ref of a starter removed, `config` broken) index dropped, project closed.
+- 4: a loop in `HEAD` or `.git` and every `.git` file: stops there. Left: a loop in the branch ref,
+  `refs` or `packed-refs`, as in the table, and one in place of an object under a removed ref.
+
 ## Question
 
-What the baseline does when git refuses the repository at open: fail the open (today), skip the
-baseline and leave the project open, or something else; how it tells a fresh starter from a
-repository that lost its ref; and, separately, whether a failing disk (ADR-0357's exact `VfsError`
+What the baseline does when git refuses the repository at open beside no commit but its own: fail
+the open (today), skip the baseline and leave the project open, or something else; the same for a
+link loop under the branch ref; and, separately, whether a failing disk (ADR-0357's exact `VfsError`
 with a storage code, which still fails the open for the panel after H60) keeps failing it here. Dedup: no item on the starter baseline at open (searched `ensureStarterInitialCommit`,
 `unborn`, `initial commit` in `docs/backlog/`, traps, §Declined).
