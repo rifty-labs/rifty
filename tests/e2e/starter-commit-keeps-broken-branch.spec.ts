@@ -58,3 +58,58 @@ for (const [state, spoil] of [
     expect(errors).toEqual([]);
   });
 }
+
+// H61 as first filed: the branch ref gone and a .git/config git refuses. The starter commit leaves
+// the branch; the project opens with Source Control degraded (H60); repaired, the history is back.
+test('a removed branch ref beside a .git/config git refuses: the project opens with Source Control degraded', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Workbench targets fresh Chromium');
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/');
+  await pickStarter(page, 'project-files');
+  await expectViteDevServerReady(page, 5174, 90_000);
+  let shell = await openShellTerminal(page);
+  for (const line of [
+    'git config user.name U && git config user.email u@x',
+    'echo one >> README.md && git commit -am one',
+    'git log -1 --format=%H > .git/h61-tip',
+    'rm .git/refs/heads/main',
+    "echo '[broken' >> .git/config",
+  ])
+    await insertTerminalLineSettled(page, line, 60_000, shell);
+  await page.keyboard.press('ControlOrMeta+KeyS');
+  await expect(
+    page.locator('.rf-toast[data-tone="success"]').filter({ hasText: /^Saved$/ }),
+  ).toBeVisible({ timeout: 90_000 });
+
+  await page.reload();
+  await expectViteDevServerReady(page, 5174, 90_000);
+  await expect(page.locator('[data-testid="launcher"]')).toHaveCount(0);
+  const warning = page.locator('[data-health-scope="scm"]');
+  await expect(warning).toContainText('Source control refresh failed', { timeout: 90_000 });
+  // The panel's reads run together: it names one of the two refusals; the terminal names the config.
+  await warning.getByRole('button', { name: 'Retry scm' }).click();
+  await expect(page.locator('.rf-toast[data-tone="error"]')).toContainText(
+    /scm recovery failed: (Could not find HEAD\.|.*bad config line \d+ in file \.git\/config)/,
+    { timeout: 30_000 },
+  );
+  expect(await output(page, 'git status')).toMatch(/bad config line \d+ in file \.git\/config/);
+
+  shell = await openShellTerminal(page);
+  await insertTerminalLineSettled(
+    page,
+    `node -e "const fs=require('fs');fs.writeFileSync('.git/config',fs.readFileSync('.git/config','utf8').split('[broken')[0])"`,
+    60_000,
+    shell,
+  );
+  await insertTerminalLineSettled(page, 'cat .git/h61-tip > .git/refs/heads/main', 60_000, shell);
+  await expect(warning).toHaveCount(0, { timeout: 30_000 });
+  const log = await output(page, 'git log --format=%s');
+  expect(log).toMatch(/one\s+Initial commit/);
+  expect(log.match(/Initial commit/g)).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
