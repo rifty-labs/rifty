@@ -148,7 +148,7 @@ export function stillInFlight<T>(later: Promise<T>, ownTurn = false): Promise<T>
       }
       if (!apply(setHas, inFlight, [release])) return;
       // No name: the request keeps its own until `release`. A quick answer's is listed beside the name of
-      // `ioTurn`'s turn: TODO(backlog: runtime-js/quick-fsync-request-listed-twice)
+      // `ioTurn`'s turn: TODO(backlog: runtime-js/late-fs-request-listed-twice)
       cancelCompletion = queueIoCompletion(() => {
         if (release()) step();
       });

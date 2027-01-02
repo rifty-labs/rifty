@@ -135,7 +135,7 @@ it('a late callback is a poll-phase one: its immediate runs before its timer, ri
   expect(heard).toEqual(['immediate', 'timer']);
 });
 
-/** Requests listed in the callbacks of three fsyncs the store answers at once (`backlog/runtime-js/quick-fsync-request-listed-twice`). */
+/** Requests listed in the callbacks of three fsyncs the store answers at once (`backlog/runtime-js/late-fs-request-listed-twice`). */
 const LISTED = {
   node: [3, 2, 1], // v24.16.0, 60 runs: the request whose callback runs too
   beforeB05: [2, 1, 0], // as every fs call here
