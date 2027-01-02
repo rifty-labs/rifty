@@ -244,8 +244,11 @@ function shorthandText(name: string, binding: ImportBinding): string {
 // --- walk -----------------------------------------------------------------------------------
 
 function walkStatements(list: readonly AnyNode[], ctx: Ctx): void {
-  for (const child of list) {
-    if (child.type === 'ExpressionStatement') ctx.listStatementStarts.add(child.start);
+  const trackStarts = ctx.imports.size > 0;
+  for (let i = 0; i < list.length; i++) {
+    const child = list[i]!;
+    if (trackStarts && child.type === 'ExpressionStatement')
+      ctx.listStatementStarts.add(child.start);
     walk(child, ctx);
   }
 }
@@ -262,7 +265,7 @@ function walk(node: unknown, ctx: Ctx): void {
 
     case 'BlockStatement': {
       const body = n.body as AnyNode[];
-      const entered = enter(ctx, lexicalNames(body, []));
+      const entered = ctx.imports.size > 0 ? enter(ctx, lexicalNames(body, [])) : false;
       walkStatements(body, ctx);
       leave(ctx, entered);
       return;
@@ -270,7 +273,7 @@ function walk(node: unknown, ctx: Ctx): void {
 
     case 'StaticBlock': {
       const body = n.body as AnyNode[];
-      const entered = enter(ctx, bodyNames(body));
+      const entered = ctx.imports.size > 0 ? enter(ctx, bodyNames(body)) : false;
       walkStatements(body, ctx);
       leave(ctx, entered);
       return;
@@ -280,10 +283,15 @@ function walk(node: unknown, ctx: Ctx): void {
       const sw = n as unknown as SwitchStatement;
       walk(sw.discriminant, ctx);
       const cases = sw.cases as unknown as AnyNode[];
-      const names: string[] = [];
-      for (const c of cases) lexicalNames(c.consequent as AnyNode[], names);
-      const entered = enter(ctx, names);
-      for (const c of cases) {
+      let entered = false;
+      if (ctx.imports.size > 0) {
+        const names: string[] = [];
+        for (let i = 0; i < cases.length; i++)
+          lexicalNames(cases[i]!.consequent as AnyNode[], names);
+        entered = enter(ctx, names);
+      }
+      for (let i = 0; i < cases.length; i++) {
+        const c = cases[i]!;
         walk(c.test, ctx);
         walkStatements(c.consequent as AnyNode[], ctx);
       }
@@ -294,7 +302,7 @@ function walk(node: unknown, ctx: Ctx): void {
     case 'ForStatement': {
       const fs = n as unknown as ForStatement;
       const init = fs.init as unknown as AnyNode | null;
-      const entered = enter(ctx, lexicalNames(init ? [init] : [], []));
+      const entered = ctx.imports.size > 0 && init ? enter(ctx, lexicalNames([init], [])) : false;
       walk(init, ctx);
       walk(fs.test, ctx);
       walk(fs.update, ctx);
@@ -307,7 +315,7 @@ function walk(node: unknown, ctx: Ctx): void {
     case 'ForOfStatement': {
       const fs = n as unknown as ForInStatement | ForOfStatement;
       const left = fs.left as unknown as AnyNode;
-      const entered = enter(ctx, lexicalNames([left], []));
+      const entered = ctx.imports.size > 0 ? enter(ctx, lexicalNames([left], [])) : false;
       walk(fs.right, ctx);
       if (left.type === 'VariableDeclaration') walk(left, ctx);
       else walkTarget(fs.left as Pattern, ctx);
@@ -318,9 +326,12 @@ function walk(node: unknown, ctx: Ctx): void {
 
     case 'CatchClause': {
       const cc = n as unknown as CatchClause;
-      const names: string[] = [];
-      if (cc.param) patternNames(cc.param, names);
-      const entered = enter(ctx, names);
+      let entered = false;
+      if (ctx.imports.size > 0 && cc.param) {
+        const names: string[] = [];
+        patternNames(cc.param, names);
+        entered = enter(ctx, names);
+      }
       if (cc.param) walkPatternExpressions(cc.param, ctx);
       walk(cc.body, ctx);
       leave(ctx, entered);
@@ -336,19 +347,22 @@ function walk(node: unknown, ctx: Ctx): void {
     case 'ClassDeclaration':
     case 'ClassExpression': {
       const c = n as unknown as ClassDeclaration | ClassExpression;
-      const entered = enter(ctx, c.id ? [c.id.name] : []);
+      const entered = ctx.imports.size > 0 && c.id ? enter(ctx, [c.id.name]) : false;
       walk(c.superClass, ctx);
       walk(c.body, ctx);
       leave(ctx, entered);
       return;
     }
 
-    case 'VariableDeclaration':
-      for (const d of (n as unknown as VariableDeclaration).declarations) {
+    case 'VariableDeclaration': {
+      const decls = (n as unknown as VariableDeclaration).declarations;
+      for (let i = 0; i < decls.length; i++) {
+        const d = decls[i]!;
         walkPatternExpressions(d.id, ctx);
         walk(d.init, ctx);
       }
       return;
+    }
 
     case 'AssignmentExpression':
       walkTarget(n.left as Pattern, ctx);
@@ -419,11 +433,12 @@ function walk(node: unknown, ctx: Ctx): void {
         ? rewriteDirectEvalImportArgument(call.arguments[0], ctx.helpers.dynamicImport)
         : null;
       walkCallee(call.callee, ctx);
-      call.arguments.forEach((argument, index) => {
-        if (index === 0 && replacement !== null)
-          emit(ctx, argument.start, argument.end, replacement);
+      const args = call.arguments;
+      for (let i = 0; i < args.length; i++) {
+        const argument = args[i]!;
+        if (i === 0 && replacement !== null) emit(ctx, argument.start, argument.end, replacement);
         else walk(argument, ctx);
-      });
+      }
       return;
     }
 
@@ -445,6 +460,82 @@ function walk(node: unknown, ctx: Ctx): void {
     case 'ExportDefaultDeclaration':
       walk(n.declaration, ctx);
       return;
+
+    case 'ExpressionStatement':
+    case 'ChainExpression':
+      walk(n.expression, ctx);
+      return;
+
+    case 'BinaryExpression':
+    case 'LogicalExpression':
+      walk(n.left, ctx);
+      walk(n.right, ctx);
+      return;
+
+    case 'UnaryExpression':
+    case 'UpdateExpression':
+    case 'AwaitExpression':
+    case 'YieldExpression':
+    case 'ReturnStatement':
+    case 'ThrowStatement':
+    case 'SpreadElement':
+      walk(n.argument, ctx);
+      return;
+
+    case 'ConditionalExpression':
+    case 'IfStatement':
+      walk(n.test, ctx);
+      walk(n.consequent, ctx);
+      walk(n.alternate, ctx);
+      return;
+
+    case 'WhileStatement':
+      walk(n.test, ctx);
+      walk(n.body, ctx);
+      return;
+
+    case 'DoWhileStatement':
+      walk(n.body, ctx);
+      walk(n.test, ctx);
+      return;
+
+    case 'TryStatement':
+      walk(n.block, ctx);
+      walk(n.handler, ctx);
+      walk(n.finalizer, ctx);
+      return;
+
+    case 'NewExpression': {
+      walk(n.callee, ctx);
+      const args = n.arguments as AnyNode[];
+      for (let i = 0; i < args.length; i++) walk(args[i], ctx);
+      return;
+    }
+
+    case 'ArrayExpression': {
+      const elements = n.elements as (AnyNode | null)[];
+      for (let i = 0; i < elements.length; i++) walk(elements[i], ctx);
+      return;
+    }
+
+    case 'ObjectExpression': {
+      const properties = n.properties as AnyNode[];
+      for (let i = 0; i < properties.length; i++) walk(properties[i], ctx);
+      return;
+    }
+
+    case 'SequenceExpression':
+    case 'TemplateLiteral': {
+      const expressions = n.expressions as AnyNode[];
+      for (let i = 0; i < expressions.length; i++) walk(expressions[i], ctx);
+      return;
+    }
+
+    case 'ClassBody': {
+      const body = n.body as AnyNode[];
+      for (let i = 0; i < body.length; i++) walk(body[i], ctx);
+      return;
+    }
 
     case 'BreakStatement':
     case 'ContinueStatement':
@@ -482,14 +573,19 @@ function walkCallee(callee: AnyNode, ctx: Ctx): void {
 }
 
 function walkFunction(fn: AcornFunction, ctx: Ctx): void {
-  const ownName = fn.type === 'FunctionExpression' && fn.id ? enter(ctx, [fn.id.name]) : false;
-  const paramNames: string[] = [];
-  for (const p of fn.params) patternNames(p, paramNames);
-  const params = enter(ctx, paramNames);
-  for (const p of fn.params) walkPatternExpressions(p, ctx);
+  const hasImports = ctx.imports.size > 0;
+  const ownName =
+    hasImports && fn.type === 'FunctionExpression' && fn.id ? enter(ctx, [fn.id.name]) : false;
+  let params = false;
+  if (hasImports && fn.params.length > 0) {
+    const paramNames: string[] = [];
+    for (let i = 0; i < fn.params.length; i++) patternNames(fn.params[i]!, paramNames);
+    params = enter(ctx, paramNames);
+  }
+  for (let i = 0; i < fn.params.length; i++) walkPatternExpressions(fn.params[i]!, ctx);
   if (fn.body.type === 'BlockStatement') {
     const body = fn.body.body as unknown as AnyNode[];
-    const entered = enter(ctx, bodyNames(body));
+    const entered = hasImports ? enter(ctx, bodyNames(body)) : false;
     walkStatements(body, ctx);
     leave(ctx, entered);
   } else {

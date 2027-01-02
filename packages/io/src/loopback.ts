@@ -3,17 +3,20 @@
  * transport; Node's fetch (runtime-js, which cannot import net) sends through what net registers here.
  */
 import { loopbackHost } from './loopback-host.ts';
-import { isIPv6 } from './util/ip-address.ts';
+import { bareHost, isIPv4, isIPv6 } from './util/ip-address.ts';
 
 // Before a program replaces it.
 const { URL } = globalThis;
 
-/** Of a host as a program wrote it: IPv6 has many spellings, with brackets or without. */
+/** Of a host as a program wrote it: IPv6 has many spellings, with brackets or without; IPv4 those of `inet_aton`. */
 export function isLoopbackHost(hostname: string): boolean {
   const literal = hostname.replace(/^\[(.*)\]$/, '$1');
   // No URL has a zone.
-  const host = isIPv6(literal) ? new URL(`http://[${literal.split('%')[0]}]`).hostname : hostname;
-  return loopbackHost.test(host);
+  if (isIPv6(literal))
+    return loopbackHost.test(new URL(`http://[${literal.split('%')[0]}]`).hostname);
+  const host = bareHost(hostname);
+  // Digits and dots that are no address are a name to ask a resolver for (`127.0.0.256`).
+  return loopbackHost.test(host) && (isIPv4(host) || /[^\d.]/.test(host));
 }
 
 /**

@@ -27,7 +27,7 @@ the whole subtree, so `*` reaches the `sass` of `sass-embedded-all-unknown` / `-
 what each side does with the other's lock, whole-lock differences, what `require('sass')` finds, the prototype, counts.
 Form numbers below are its. The alias rows: `backlog/npm-client/sass-alias-over-twin-name`.
 
-In F12e the package is not substituted and its platform package is skipped; its run is not measured.
+In F12e the package is not substituted and its platform package is skipped.
 
 ## Output of the silent rewrite
 

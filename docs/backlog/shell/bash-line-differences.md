@@ -50,9 +50,28 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   `differs-dev-stdout-reopens`.
 - **Globs match before a later word's `$(…)` runs** (`echo *.js $(touch out.js)`).
   `differs-glob-after-substitution`.
-- **Bash's other own variables** (`$PPID`, `$SHLVL`, `$HOSTNAME`, `$BASH_VERSION`) are empty;
-  in an expression, where that would be a wrong number, a named refusal (`shell.special-parameter`)
-  when reached; `~+` and `~user` stay text. `differs-shell-variables`.
+- **Bash's other own variables** are empty as text (`[[ -z $BASH_VERSION ]]` is true) and `[ -v PPID ]` is false. At
+  the terminal: `_`, `BASH`, `BASHOPTS`, `BASHPID`, `BASH_ARGC`, `BASH_ARGV0`, `BASH_COMMAND`,
+  `BASH_ARGV` with positional parameters, `BASH_LINENO` in a function, `BASH_LOADABLES_PATH`, `BASH_MONOSECONDS`, `BASH_SUBSHELL`, `BASH_VERSINFO`,
+  `BASH_VERSION`, `COMP_WORDBREAKS`, `DIRSTACK`, `EPOCHREALTIME`, `GROUPS`, `HISTCMD`, `HISTFILE`,
+  `HISTFILESIZE`, `HISTSIZE`, `HOSTNAME`, `HOSTTYPE`, `MACHTYPE`, `MAILCHECK`, `OPTERR`, `OPTIND`, `PIPESTATUS`,
+  `PPID`, `PS1`, `PS2`, `SHELLOPTS`, `SHLVL`, `SRANDOM`, and `SHELL`, `TERM`, `COLUMNS`, `LINES` the environment
+  lacks; in `bash -c` and a bash file `BASH_LOADABLES_PATH`, `BASH_MONOSECONDS`, `COMP_WORDBREAKS`, `HISTCMD`,
+  `OPTERR`, and `SHELL`, `TERM` the same way. An arithmetic operand of `[[ … ]]` refuses each by name
+  (`shell.special-parameter`), `((…))` and `$((…))` those that are numbers, but for a terminal's `MAILCHECK`,
+  `HISTSIZE`, `HISTFILESIZE`, `HISTCMD`, `BASH_ARGC` and `_`, which count as 0;
+  `~+`, `~-` and `~user` stay text. `differs-shell-variables`.
+- **A wrong number, not told**:
+  - At the terminal `${COLUMNS:-80}`, `${LINES:-24}` and their `:=` take the operand's word where bash has the window's size, and
+    `:+` is empty where bash takes the word, in `[[ … -lt … ]]` and `$((…))`: `[[ ${COLUMNS:-80} -lt 100 ]]` is true
+    in a window of 120, bash: false (`asks` in `expansion.ts`). `:?` ends the line with its message, bash goes on.
+  - `$((…))` and `${x:…:…}` inside an operand of `[[ … -lt … ]]` read a name bash holds as empty: at the terminal
+    `[[ $((${BASH_VERSION%%.*})) -lt 4 ]]` is true, bash: false; in `bash -c` a `TERM` or `SHELL` the environment lacks.
+    Proposed: `sum: from.sum ?? true` in `Expansion.number`, which now drops the operand's `'test'`. Tried on this
+    line alone: it is refused by name then.
+- **Assigning a name bash keeps to itself** makes an ordinary variable: `SHELLOPTS=3`, `BASHOPTS=3` (bash:
+  readonly, the line ends), `BASH_ARGC=3`, `BASH_ARGV=3`, `BASH_LINENO=3`, `BASH_COMMAND=3`, `HISTCMD=3`,
+  `DIRSTACK=3`, `GROUPS=3`, `_=3` (bash: no effect), `((GROUPS = 3))` (bash: no effect, status 1).
 - **How many numbers of a seed** some forms take: `${RANDOM:0:2}`, `${RANDOM#1}`, `${RANDOM/1/x}` and
   `${RANDOM^}` one, bash three; `RANDOM=7 cmd` and `export -n RANDOM` none, bash one; `local RANDOM` none, bash four. `RANDOM+=1` adds
   to the seed or the number the shell itself read last, not to one read in `x=$RANDOM cmd` or
@@ -65,8 +84,7 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   `EPOCHSECONDS` is not passed on. `RANDOM=7 export RANDOM` leaves an ordinary variable, and
   `SECONDS+=5 cmd` gives `cmd` 5.
 - **A refused `UID` under `set -e`**: a plain `UID=3` ends the line, as in bash; `UID=3 cmd`, a `for`,
-  and a tested `export UID=3`, `read UID` or `((UID = 3))` (left of `||`, in an `if`) do not. bash
-  always ends it.
+  and a tested `export UID=3` or `read UID` (left of `||`, in an `if`) do not. bash always ends it.
 - **A job of several commands that ends in `exec`** (`(echo s; exec node srv.cjs) & kill $!; wait $!`):
   the program is a child of the job, not the job: its `process.pid` is not `$!`, and `wait` gives 143
   where bash gives what the program's listener exits with. A lone `exec node srv.cjs &` is the job.

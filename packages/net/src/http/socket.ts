@@ -17,7 +17,7 @@ import {
   portBind,
   unpooledConcat,
 } from '@riftydev/io';
-import { asyncContext, bindFrame, isIPv4, runInFrame } from '@riftydev/io/internal';
+import { asyncContext, bindFrame, runInFrame } from '@riftydev/io/internal';
 import { wholeBody } from '@riftydev/io/internal/primitives';
 import { portHolder, realmIsHeld } from '../cross-realm/realm-life.ts';
 import { type PathPeer, knockAtPath } from '../path-socket.ts';
@@ -402,9 +402,8 @@ export class Socket extends ClientSocket {
    * that moment, whatever comes until this side hears: a destroyed one's server hears of it too.
    */
   #dialPort(peer: Peer): void {
-    const { port, url } = peer;
+    const { port, literal } = peer;
     let { asked } = peer;
-    const literal = url.hostname.startsWith('[') || isIPv4(url.hostname);
     this.#server = localServer(port); // A `ClientRequest` asks for it at once.
     const connected = bindFrame((pipe?: PipeClass) => {
       const reset = connectError('ECONNRESET', -104, asked, port);

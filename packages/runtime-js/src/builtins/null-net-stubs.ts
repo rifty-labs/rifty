@@ -15,7 +15,7 @@ import {
   noteDnsLookup,
   primordials,
 } from '@riftydev/io';
-import { isIP } from '@riftydev/io/internal';
+import { bareHost, isIP } from '@riftydev/io/internal';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { kCustomPromisifyArgs } from '../internal/promisify-args.ts';
 import { wrapFunction } from './host-async-hold.ts';
@@ -91,15 +91,28 @@ function lookupOptions(options: unknown, names: boolean): Asked {
 }
 
 /**
- * This machine's name and an address, which is its own answer; any other name nobody here can be asked
- * (Vite's `server.listen()` looks `localhost` up).
+ * This machine's name (any case, its dot, IDNA's spellings) and an address, which is its own answer, as is a number
+ * of `inet_aton` (`127.1`); any other name nobody here can be asked (Vite's `server.listen()` looks `localhost` up).
  */
 function lookupLocal(hostname: string, { family, all }: Asked): Found | Found[] {
   const own = { address: family === 6 ? '::1' : '127.0.0.1', family: family === 6 ? 6 : 4 };
   if (!hostname) return all ? [] : { address: null, family: own.family };
-  const found = hostname === 'localhost' ? own : { address: hostname, family: isIP(hostname) };
+  const host = isIP(hostname) ? hostname : bareHost(hostname);
+  const found = /^localhost\.?$/i.test(host) ? own : { address: host, family: isIP(host) };
   if (!found.family) throw new NotImplementedError(`dns.lookup('${hostname}')`);
+  // `getaddrinfo` asked for IPv6 of an IPv4 number.
+  if (family === 6 && found.family === 4 && host !== hostname) throw addressFamily(hostname);
   return all ? [found] : found;
+}
+
+/** Node's `dnsException` of `getaddrinfo`'s `EAI_ADDRFAMILY`. */
+function addressFamily(hostname: string): Error {
+  return Object.assign(new Error(`getaddrinfo EAI_ADDRFAMILY ${hostname}`), {
+    errno: -3000,
+    code: 'EAI_ADDRFAMILY',
+    syscall: 'getaddrinfo',
+    hostname,
+  });
 }
 
 /** Node asks nobody: an address, or no name, which it warns of. */

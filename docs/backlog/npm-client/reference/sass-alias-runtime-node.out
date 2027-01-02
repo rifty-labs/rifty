@@ -1,0 +1,178 @@
+node v24.16.0, npm 11.21.3
+
+===== Node sass-embedded@1.75.0, npm install
+$ npm install --no-audit --no-fund
+exit 0
+--- stdout
+
+added 11 packages in 2s
+--- stderr
+
+$ node probe.cjs
+exit 0
+--- stdout
+info "sass-embedded\t1.75.0"
+compile ".card{border:1px solid #369;color:#4785c2}.card .title{font-weight:bold}"
+compileAsync ".card{border:1px solid #369;color:#4785c2}.card .title{font-weight:bold}"
+--- stderr
+
+$ npx sass --no-source-map in.scss
+exit 0
+--- stdout
+.card {
+  border: 1px solid #336699;
+  color: #4785c2;
+}
+.card .title {
+  font-weight: bold;
+}
+--- stderr
+
+$ node_modules/.bin/sass --version
+exit 0
+--- stdout
+1.75.0
+--- stderr
+
+$ node cause.cjs
+exit 0
+--- stdout
+execFileSync threw Error code undefined status 1
+--- stderr
+node:internal/modules/cjs/loader:1503
+  throw err;
+  ^
+
+Error: Cannot find module '<project>/missing.js'
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1500:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1071:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1095:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1116:12)
+    at Module._load (node:internal/modules/cjs/loader:1285:25)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:255:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v24.16.0
+
+
+===== Node sass-embedded@1.75.0, npm ci on npm's lock
+$ npm ci --no-audit --no-fund
+exit 0
+--- stdout
+
+added 11 packages in 977ms
+--- stderr
+
+$ node probe.cjs
+exit 0
+--- stdout
+info "sass-embedded\t1.75.0"
+compile ".card{border:1px solid #369;color:#4785c2}.card .title{font-weight:bold}"
+compileAsync ".card{border:1px solid #369;color:#4785c2}.card .title{font-weight:bold}"
+--- stderr
+
+$ npx sass --no-source-map in.scss
+exit 0
+--- stdout
+.card {
+  border: 1px solid #336699;
+  color: #4785c2;
+}
+.card .title {
+  font-weight: bold;
+}
+--- stderr
+
+$ node_modules/.bin/sass --version
+exit 0
+--- stdout
+1.75.0
+--- stderr
+
+$ node cause.cjs
+exit 0
+--- stdout
+execFileSync threw Error code undefined status 1
+--- stderr
+node:internal/modules/cjs/loader:1503
+  throw err;
+  ^
+
+Error: Cannot find module '<project>/missing.js'
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1500:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1071:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1095:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1116:12)
+    at Module._load (node:internal/modules/cjs/loader:1285:25)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:255:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v24.16.0
+
+
+===== Node sass-embedded@1.100.0, npm install
+$ npm install --no-audit --no-fund
+exit 0
+--- stdout
+
+added 12 packages in 2s
+--- stderr
+
+$ node probe.cjs
+exit 0
+--- stdout
+info "sass-embedded\t1.100.0"
+compile ".card{border:1px solid #369;color:hsl(210,50%,52%)}.card .title{font-weight:bold}"
+compileAsync ".card{border:1px solid #369;color:hsl(210,50%,52%)}.card .title{font-weight:bold}"
+--- stderr
+
+$ npx sass --no-source-map in.scss
+exit 0
+--- stdout
+.card {
+  border: 1px solid #336699;
+  color: rgb(71.4, 132.6, 193.8);
+}
+.card .title {
+  font-weight: bold;
+}
+--- stderr
+
+$ node_modules/.bin/sass --version
+exit 0
+--- stdout
+1.100.0
+--- stderr
+
+$ node cause.cjs
+exit 0
+--- stdout
+execFileSync threw Error code undefined status 1
+--- stderr
+node:internal/modules/cjs/loader:1503
+  throw err;
+  ^
+
+Error: Cannot find module '<project>/missing.js'
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1500:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1071:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1095:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1116:12)
+    at Module._load (node:internal/modules/cjs/loader:1285:25)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:255:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v24.16.0
+

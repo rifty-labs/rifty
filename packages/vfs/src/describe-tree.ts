@@ -109,6 +109,7 @@ export interface LayeredTreeState {
   readonly lazy: WeakSet<DirNode>;
   readonly dirty: WeakSet<DirNode>;
   readonly bytes: WeakMap<Uint8Array, string>;
+  readonly inos?: Map<string, number>;
 }
 
 /** Fast-mode null-prototype records (no `Object.prototype`, no V8 dictionary mode). */
@@ -315,10 +316,11 @@ export function describeMemoryTree(
 export function makeTemplateNode(
   lowerPath: string,
   e: LayeredTemplateEntry,
-  state: Pick<LayeredTreeState, 'bytes' | 'origin' | 'lazy'>,
+  state: Pick<LayeredTreeState, 'bytes' | 'origin' | 'lazy' | 'inos'>,
 ): Node {
-  const metadata = createStatMetadata(0);
-  const ownMeta = cloneStatMetadata(metadata.ino, e.birthtimeMs, e.ctimeMs);
+  const cachedIno = state.inos !== undefined ? VFS_P.mapGet(state.inos, lowerPath) : undefined;
+  const ino = cachedIno ?? createStatMetadata(0).ino;
+  const ownMeta = cloneStatMetadata(ino, e.birthtimeMs, e.ctimeMs);
   if (e.link !== undefined) {
     return new LinkNode(e.link, e.mtimeMs, e.atimeMs, ownMeta);
   }

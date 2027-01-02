@@ -115,15 +115,15 @@ export class MemoryFsSync implements FsSync {
   }
 
   statSyncOrNull(path: string): FsStat | null {
-    // One normalize, no throw: exists() gates stat() so a miss returns null
-    // (ADR-0083). The wrapper's statSync normalizes twice (here + via exists);
-    // this path normalizes once.
-    const np = normalizeAbsolute(path);
-    return this.#backend.exists(np) ? this.#backend.stat(np) : null;
+    return this.#backend.statOrNull(normalizeAbsolute(path));
   }
 
   lstatSync(path: string): FsStat {
     return this.#backend.lstat(normalizeAbsolute(path));
+  }
+
+  lstatSyncOrNull(path: string): FsStat | null {
+    return this.#backend.lstatOrNull(normalizeAbsolute(path));
   }
 
   readlinkSync(path: string): string {
@@ -307,6 +307,9 @@ export function copyOnReadFs(store: FsSync): FsSync {
     cpSync: (s, d, opts) => store.cpSync(s, d, opts),
     renameSync: (s, d) => store.renameSync(s, d),
     lstatSync: (p) => store.lstatSync(p),
+    ...(store.lstatSyncOrNull
+      ? { lstatSyncOrNull: (p: string) => store.lstatSyncOrNull?.(p) ?? null }
+      : {}),
     readlinkSync: (p) => store.readlinkSync(p),
     symlinkSync: (t, p) => store.symlinkSync(t, p),
     chmodSync: (p, m) => store.chmodSync(p, m),

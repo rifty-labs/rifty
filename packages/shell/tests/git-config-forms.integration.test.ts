@@ -208,42 +208,43 @@ it('a list redirected to a file retains non-UTF-8 bytes', async () => {
   );
 });
 
-it('local reads stay in one file, an unscoped list cannot silently omit an include', async () => {
-  const { config, write, run, oracle } = await pair();
-  config('[include]\n path = ../conf\n[user]\n name = Local\n');
-  write('conf', '[user]\n name = Included\n email = included@example.invalid\n');
-  await run('config', '--local', '--list', '--show-origin');
-  expect(oracle('config', '--get-all', 'user.name').stdout).toContain('Included\n');
-  const shell = new Shell({ cwd: '/r' });
-  expect((await shell.run('git config user.name')).stdout).toBe('Local\n');
-  expect((await shell.run('git config --local user.email')).exitCode).toBe(1);
-  for (const args of [
-    'user.email',
-    '--get user.email',
-    '--list',
-    '--get-all user.name',
-    '--get-regexp ^user',
-  ]) {
-    const result = await shell.run(`git config ${args}`);
-    expect(result.exitCode).toBe(128);
-    expect(result.stdout).toBe('');
-    expect(result.stderr).toContain('Not implemented: git.config.include');
-  }
+it('local reads stay in one file, unscoped reads follow an include', async () => {
+  const { git, rifty } = await session(
+    (r) =>
+      r
+        .write('.git/config', '[include]\n path = ../conf\n[user]\n name = Local\n')
+        .write('conf', '[user]\n name = Included\n email = included@example.invalid\n'),
+    [
+      ['config', '--local', '--list', '--show-origin'],
+      ['config', '--local', 'user.email'],
+      ['config', 'user.name'],
+      ['config', 'user.email'],
+      ['config', '--get', 'user.email'],
+      ['config', '--list'],
+      ['config', '--get-all', 'user.name'],
+      ['config', '--get-regexp', '^user'],
+    ],
+    '',
+    clean,
+  );
+  expect(rifty).toEqual(git);
 });
 
-it('an origin is not named when a later include can hold the value in force', async () => {
-  const { config, write, oracle } = await pair();
-  config('[a]\n key = Local\n[include]\n path = ../conf\n');
-  write('conf', '[a]\n key = Included\n');
-  expect(oracle('config', '--show-origin', '--get', 'a.key').stdout).toContain('../conf');
-  const shell = new Shell({ cwd: '/r' });
-  for (const args of ['--show-origin a.key', '--show-origin --get a.key']) {
-    const result = await shell.run(`git config ${args}`);
-    expect([result.exitCode, result.stdout], args).toEqual([128, '']);
-    expect(result.stderr).toContain('Not implemented: git.config.include');
-  }
-  const local = await shell.run('git config --local --show-origin a.key');
-  expect(local.stdout).toBe('file:.git/config\tLocal\n');
+it('the origin of a value a later include holds is the included file', async () => {
+  const { git, rifty } = await session(
+    (r) =>
+      r
+        .write('.git/config', '[a]\n key = Local\n[include]\n path = ../conf\n')
+        .write('conf', '[a]\n key = Included\n'),
+    [
+      ['config', '--show-origin', 'a.key'],
+      ['config', '--show-origin', '--get', 'a.key'],
+      ['config', '--local', '--show-origin', 'a.key'],
+    ],
+    '',
+    clean,
+  );
+  expect(rifty).toEqual(git);
 });
 
 it('GIT_CONFIG names another file: nothing is read or written in its place', async () => {

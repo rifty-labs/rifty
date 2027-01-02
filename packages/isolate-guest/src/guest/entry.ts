@@ -479,7 +479,11 @@ function setUp(): void {
   installCeilingGlobals();
   // Browser hosts' hold (ADR-0529) on the one host-async Node surface here: async WebAssembly.
   if (typeof WebAssembly !== 'undefined')
-    installWebAssemblyHold({ Function, WebAssembly }, () => isNodeProcessExiting(riftyProcess));
+    installWebAssemblyHold(
+      { Function, WebAssembly },
+      () => isNodeProcessExiting(riftyProcess),
+      true,
+    );
   gatePlatformTasks(riftyProcess);
   setFileBackedBlobScope(asFileBacked);
   const { webidl, blob, file } = installBlobGlobals();

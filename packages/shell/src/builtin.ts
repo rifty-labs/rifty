@@ -39,6 +39,8 @@ export interface RunnerHost {
   readonly name: string;
   readonly fs: FsSync;
   readonly guard?: VfsMutationGuard;
+  /** `path` is a program of this machine without a file. */
+  program(path: string): boolean;
   /** Its assignments stay in the shell; a failed redirect of it ends a dash. */
   special(name: string): boolean;
   /** Throws for a command that may not run; none of its effects happened. */

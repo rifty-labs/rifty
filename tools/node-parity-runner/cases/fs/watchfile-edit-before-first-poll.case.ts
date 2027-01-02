@@ -7,7 +7,7 @@ import type { ParityCase } from '../../src/types.ts';
  * untold.
  * No step waits out a time. Node's first stat is asynchronous: the edit waits for the zeroed call of
  * a missing file watched after it, made by Node after that file's first stat (one pool thread: in the
- * order asked), by rifty at its first poll, the earlier timer. The second edit waits for the call the
+ * order asked), by rifty before any poll. The second edit waits for the call the
  * first one made; its own call ends the case, two polls of the untouched file later. An unchanged
  * stat reported adds a call, a base not moved on changes the second. Appended: no poll meets a
  * truncated file.

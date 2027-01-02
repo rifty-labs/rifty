@@ -52,7 +52,7 @@ describe('RUNTIME_JS_GLOBAL_KEYS', () => {
   it('exposes every documented key', () => {
     expect(RUNTIME_JS_GLOBAL_KEYS.require).toBe('require');
     expect(RUNTIME_JS_GLOBAL_KEYS.import).toBe('import');
-    expect(RUNTIME_JS_GLOBAL_KEYS.esmStash).toBe('esmStash');
+    expect('esmStash' in RUNTIME_JS_GLOBAL_KEYS).toBe(false);
     expect(RUNTIME_JS_GLOBAL_KEYS.esmLastBody).toBe('esmLastBody');
     expect(RUNTIME_JS_GLOBAL_KEYS.esmLastFile).toBe('esmLastFile');
     expect(RUNTIME_JS_GLOBAL_KEYS.createRequireImpl).toBe('createRequireImpl');
@@ -68,7 +68,7 @@ describe('RUNTIME_JS_GLOBAL_KEYS', () => {
     const keys = runtimeGlobalKeys();
     expect(keys).toContain('require');
     expect(keys).toContain('import');
-    expect(keys).toContain('esmStash');
+    expect(keys).not.toContain('esmStash');
     expect(keys).toContain('esmLastBody');
     expect(keys).toContain('esmLastFile');
     expect(keys).toContain('createRequireImpl');
@@ -94,16 +94,6 @@ describe('publish/read roundtrip', () => {
       publishRuntimeGlobal('import', fn);
       const got = readRuntimeGlobal('import');
       expect(got).toBe(fn);
-    });
-  });
-
-  it('publishes and reads a Record value (esmStash)', () => {
-    withClean(() => {
-      const stash: Record<string, string> = { '/a.js': 'body-a', '/b.js': 'body-b' };
-      publishRuntimeGlobal('esmStash', stash);
-      const got = readRuntimeGlobal('esmStash');
-      expect(got).toBe(stash);
-      expect(got?.['/a.js']).toBe('body-a');
     });
   });
 
@@ -137,7 +127,6 @@ describe('publish/read roundtrip', () => {
     withClean(() => {
       expect(readRuntimeGlobal('require')).toBeNull();
       expect(readRuntimeGlobal('import')).toBeNull();
-      expect(readRuntimeGlobal('esmStash')).toBeNull();
       expect(readRuntimeGlobal('esmLastBody')).toBeNull();
       expect(readRuntimeGlobal('esmLastFile')).toBeNull();
       expect(readRuntimeGlobal('createRequireImpl')).toBeNull();
@@ -168,8 +157,8 @@ describe('unpublish', () => {
 
   it('is a no-op on a key that was never published (does not throw)', () => {
     withClean(() => {
-      expect(() => unpublishRuntimeGlobal('esmStash')).not.toThrow();
-      expect(readRuntimeGlobal('esmStash')).toBeNull();
+      expect(() => unpublishRuntimeGlobal('esmLastBody')).not.toThrow();
+      expect(readRuntimeGlobal('esmLastBody')).toBeNull();
     });
   });
 
@@ -216,7 +205,7 @@ describe('namespace isolation', () => {
       const sentinel = { sentinel: true };
       realmRecord.__riftyKernelSyncCall = sentinel;
       publishRuntimeGlobal('require', () => undefined);
-      publishRuntimeGlobal('esmStash', {});
+      publishRuntimeGlobal('esmLastBody', 'body');
       // Re-confirm the kernel-owned flat key was not clobbered.
       expect(realmRecord.__riftyKernelSyncCall).toBe(sentinel);
       // Clean up the sentinel since we set it manually.
