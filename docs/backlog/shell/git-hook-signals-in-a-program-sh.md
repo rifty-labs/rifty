@@ -33,8 +33,9 @@ A bash hook whose `exec` is not its own (`sh -c 'exec node h.cjs'`) reads as liv
 (live: git exits 1; no commit in either).
 
 14 differ by a word alone: rifty reports a hook that died of INT or QUIT (`error: … died of signal 2`, in a push `failed to push
-some refs` too), git 2.53 says nothing of INT, QUIT and PIPE, `trap '' INT` or not. A task of its own (A60); done in `34220d11de` of the
-reference branch. 28 are other records' (the end of this one).
+some refs` too), git 2.53 says nothing of INT, QUIT and PIPE, `trap '' INT` or not: record `git-hook-died-of-int-quit-pipe-told`
+(A60; done in `34220d11de` of the reference branch). Its fix leaves the 2 pre-push rows off by `failed to push some refs`: git
+writes it for any failed pre-push, live git itself died of the group's INT there. 28 are other records' (the end of this one).
 
 Random lines (shell form × hook × program × signal × to whom), the product of this record: 320, 97 differ; in 8 rifty
 commits where git does not, in 13 the other way: 11 a signal to the `sh`'s pid

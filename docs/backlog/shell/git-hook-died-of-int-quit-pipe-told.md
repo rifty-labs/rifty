@@ -4,7 +4,7 @@ status: draft
 title: "git says nothing of a hook that died of INT, QUIT or PIPE, as git 2.53"
 created: 2027-01-02
 why: "rifty adds `error: .git/hooks/<hook> died of signal 2` (3, 13) to stderr where git 2.53 is silent. Status and commit as in git"
-sources: [tests/integration/shell-command-group-signal.parity.test.ts, tests/integration/fixtures/shell-command-group-signal.json, https://github.com/rifty-labs/rifty/pull/2331]
+sources: [tests/integration/shell-command-group-signal.parity.test.ts, tests/integration/fixtures/shell-command-group-signal.json, tests/integration/shell-command-in-child-sh.parity.test.ts, tests/integration/fixtures/shell-command-in-child-sh.json]
 code: [packages/shell/src/commands/_git-hooks.ts]
 ---
 
@@ -25,7 +25,7 @@ commit`'s stderr and status. rifty: by the code, and the declared rows below (IN
 A node hook does not die of USR1 (Node's debugger opens); a bash one does, and git tells of it (10).
 
 Declared rows: on main one, `npx: trap '' INT, git commit, pre-commit exec npx, hdef` in
-`fixtures/shell-command-group-signal.json` (live `UP` alone, rifty `UP` and the line). PR #2331 adds 14 in
+`fixtures/shell-command-group-signal.json` (live `UP` alone, rifty `UP` and the line). 14 more in
 `fixtures/shell-command-in-child-sh.json`; its record `git-hook-signals-in-a-program-sh` counts them as this task's.
 12 are off live by this line alone. 2 (`pre-push … under a sh with an INT trap`) add `error: failed to push some
 refs`: git 2.53 writes it for a pre-push that fails (exit 1 too), and live there git itself died of the group's INT,
