@@ -28,9 +28,17 @@ export async function initRepository(
     await io.lstat(`${gitdir}/HEAD`);
     return { fresh: false, gitdir };
   }
-  const fresh = (await io.lstat(`${dotgit}/config`).catch(absentOnProbe)) === false;
+  const present = async (path: string) => (await io.lstat(path).catch(absentOnProbe)) !== false;
+  // As git: no HEAD is a new repository. What is missing is made; a HEAD or config there stays.
+  const fresh = !(await present(`${dotgit}/HEAD`));
   if (fresh) assertNewName(branch);
+  const configured = await present(`${dotgit}/config`);
+  // isomorphic-git makes nothing once `config` is there.
   await git.init({ fs, dir, defaultBranch: branch });
-  if (fresh) await (await setSettings(fs, dir, DISK))();
+  for (const sub of ['objects', 'objects/info', 'objects/pack', 'refs', 'refs/heads', 'refs/tags'])
+    if (!(await present(`${dotgit}/${sub}`))) await io.mkdir(`${dotgit}/${sub}`);
+  if (fresh && !(await present(`${dotgit}/HEAD`)))
+    await io.writeFile(`${dotgit}/HEAD`, `ref: refs/heads/${branch}\n`);
+  if (!configured) await (await setSettings(fs, dir, DISK))();
   return { fresh, gitdir: dotgit };
 }
