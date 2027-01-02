@@ -46,7 +46,7 @@ import {
 import { downloadBlob, projectFileName } from '../glue/download.ts';
 import { initialEditorFilesForPreset } from '../glue/initial-editor-files.ts';
 import { initialLauncherTab, loadLauncherTab, saveLauncherTab } from '../glue/launcher-prefs.ts';
-import { createPageStore } from '../glue/page-store.ts';
+import { type SwitchDialog, createPageStore } from '../glue/page-store.ts';
 import {
   fetchPresetLock,
   parsePresetDeepLink,
@@ -200,10 +200,7 @@ export function App(props: AppProps) {
   const { chatOpen, toggleChat } = layout;
   const [saveName, setSaveName] = createSignal('');
   const [renameName, setRenameName] = createSignal('');
-  const [pendingSwitch, setPendingSwitch] = createSignal<{
-    readonly starterId?: string;
-    readonly projectId?: string;
-  } | null>(null);
+  const [pendingSwitch, setPendingSwitch] = createSignal<SwitchDialog | null>(null);
   const healthUi = createPlaygroundHealthUi();
 
   const store = createPageStore();
@@ -683,8 +680,7 @@ export function App(props: AppProps) {
         return;
       }
       const preset = presetForId(starterId);
-      const lockfile = lock === undefined ? lock : await fetchPresetLock(lock, location, fetch);
-      const plan = planFor('scratch', starterId, lockfile);
+      const plan = await scratchPlan(starterId, lock);
       await transition(
         (app) => app.createScratch(plan, { preserveDirtySameStarter: true }),
         preset,
@@ -695,6 +691,11 @@ export function App(props: AppProps) {
     } catch (error) {
       flashError(`Starter open failed: ${errorMessage(error)}`);
     }
+  }
+
+  async function scratchPlan(starterId: string, lock?: string): Promise<PlaygroundProjectPlan> {
+    const lockfile = lock === undefined ? lock : await fetchPresetLock(lock, location, fetch);
+    return planFor('scratch', starterId, lockfile);
   }
 
   async function activateTarget(id: ActiveId): Promise<void> {
@@ -750,7 +751,9 @@ export function App(props: AppProps) {
     });
     setWorkbenchReady(true);
     if (deepLinkStarterId !== undefined) {
-      await createScratch(deepLinkStarterId, presetDeepLink.lock);
+      const lock = presetDeepLink.lock;
+      await leaveScratch({ kind: 'switch', pendingStarter: deepLinkStarterId, lock });
+      if (bound() === undefined) store.openLauncher(); // declined or failed: choose there
       return;
     }
     const plan = activePlan();
@@ -836,23 +839,17 @@ export function App(props: AppProps) {
     if (bound() !== undefined) store.closeLauncher();
   }
 
-  function onPickStarter(starterId: string): void {
-    const current = bound()?.context.plan;
-    // Same-starter re-pick preserves dirty Scratch; prompt only for replacement.
-    if (store.dirty() && current?.id === 'scratch' && current.starterId !== starterId) {
-      store.openDialog({ kind: 'switch', pendingStarter: starterId });
-      return;
-    }
-    void createScratch(starterId);
+  /** The one way off a dirty scratch, bound or not (ADR-0165 §9); same-starter re-pick keeps it. */
+  async function leaveScratch(next: SwitchDialog, confirmed = false): Promise<void> {
+    const keeps = next.pendingId === 'scratch' || next.pendingStarter === store.scratch()?.starter;
+    if (store.dirty() && !keeps && !confirmed) store.openDialog(next);
+    else if (next.pendingStarter !== undefined) await createScratch(next.pendingStarter, next.lock);
+    else if (next.pendingId !== undefined) await activateTarget(next.pendingId);
   }
-
-  function onLauncherSwitch(id: ActiveId): void {
-    if (store.dirty() && bound()?.context.plan.id === 'scratch' && id !== 'scratch') {
-      store.openDialog({ kind: 'switch', pendingId: id });
-      return;
-    }
-    void activateTarget(id);
-  }
+  const onPickStarter = (pendingStarter: string) =>
+    void leaveScratch({ kind: 'switch', pendingStarter });
+  const onLauncherSwitch = (pendingId: ActiveId) =>
+    void leaveScratch({ kind: 'switch', pendingId });
 
   function openSaveDialog(): void {
     const label = presetForId(activeStarterId()).label;
@@ -863,16 +860,17 @@ export function App(props: AppProps) {
 
   async function confirmSave(): Promise<void> {
     const name = saveName().trim();
-    if (name.length === 0 || bound()?.context.plan.id !== 'scratch') return;
+    // Owner-side: the scratch need not be open (a failed reopen keeps it saveable).
+    if (name.length === 0 || store.activeId() !== 'scratch') return;
     const id = `project-${globalThis.crypto.randomUUID()}`;
     let saved = false;
     try {
       const plan = planFor(id, activeStarterId());
       const pending = pendingSwitch();
-      const target = pending?.starterId
-        ? planFor('scratch', pending.starterId)
-        : pending?.projectId
-          ? planForTarget(pending.projectId)
+      const target = pending?.pendingStarter
+        ? await scratchPlan(pending.pendingStarter, pending.lock)
+        : pending?.pendingId
+          ? planForTarget(pending.pendingId)
           : undefined;
       // Only the final destination should mount an editor and start its project.
       await transition(async (app) => {
@@ -885,6 +883,8 @@ export function App(props: AppProps) {
           ? app.createScratch(target, { preserveDirtySameStarter: true })
           : app.activate(target);
       }, target && presetForId(target.starterId));
+      if (pending?.lock !== undefined)
+        history.replaceState(null, '', withoutPresetDeepLink(location.href));
       if (target) store.closeLauncher();
       flashToast(
         saveAffordance(storageMode()).ephemeral
@@ -893,6 +893,13 @@ export function App(props: AppProps) {
         'success',
       );
     } catch (error) {
+      // saveScratch opens what it saved; that open failing (a scratch that failed to reopen) still saved.
+      const { projects } = currentRuntime().catalog.snapshot();
+      saved ||= projects.some((project) => project.id === id);
+      if (saved) {
+        store.setDialog(null);
+        setPendingSwitch(null);
+      }
       flashError(
         `${saved ? 'Saved, but project open failed' : 'Save failed'}: ${errorMessage(error)}`,
       );
@@ -980,19 +987,14 @@ export function App(props: AppProps) {
   function switchSaveThen(): void {
     const dialog = store.dialog();
     if (dialog?.kind !== 'switch') return;
-    setPendingSwitch({
-      ...(dialog.pendingStarter === undefined ? {} : { starterId: dialog.pendingStarter }),
-      ...(dialog.pendingId === undefined ? {} : { projectId: dialog.pendingId }),
-    });
+    setPendingSwitch(dialog);
     openSaveDialog();
   }
 
   function switchDiscardThen(): void {
     const dialog = store.dialog();
     store.setDialog(null);
-    if (dialog?.kind !== 'switch') return;
-    if (dialog.pendingStarter !== undefined) void createScratch(dialog.pendingStarter);
-    else if (dialog.pendingId !== undefined) void activateTarget(dialog.pendingId);
+    if (dialog?.kind === 'switch') void leaveScratch(dialog, true);
   }
 
   async function resetBrowserSandbox(): Promise<void> {
