@@ -37,9 +37,15 @@ test('public spawnRuntime owns a real Worker crash exactly once', async ({ page 
       try {
         const failure = runtime
           .eval(`
+            // An error thrown by the realm's own 'error' listener: nothing takes it, the Worker
+            // crashes. A program's uncaught throw is its process's, no crash (B45): the row
+            // 'waiting for ever, timer throw' of bare-worker-realm-errors.spec.ts.
+            globalThis.addEventListener('error', () => {
+              throw new Error('runtime-host-real-crash');
+            });
             await new Promise(() => {
               setTimeout(() => {
-                throw new Error('runtime-host-real-crash');
+                throw new Error('first');
               }, 0);
             });
           `)
