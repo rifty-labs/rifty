@@ -1,0 +1,1 @@
+- Docs: compat says that where a registry does not allow a page to read it (CORS), an optional package that is or needs one of its packages may be left out with exit code 0 and no word in the terminal (`docs/backlog/npm-client/registry-without-cors-optional-silent.md`).
