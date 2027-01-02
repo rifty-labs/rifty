@@ -65,18 +65,15 @@ export class ModuleRegistry {
   private readonly records: Map<string, ModuleRecord> = new Map();
   /** Of the ES modules linked so far. None outlives a dropped ES module: which of them lead to it is not known. */
   linkedExports: LinkedExports = new Map();
-  /** ES modules whose transitive ESM closure is present, prepared, and instantiated. */
+  /** ES modules whose transitive ESM closure is present, prepared, instantiated, and evaluated. */
   readyEsm: Set<EsmJob> = new Set();
   /** Transitive top-level-await reachability per ES module. */
   esmHasTla: Map<EsmJob, boolean> = new Map();
-  /** Incremented whenever an ES module record is dropped, guarding async graph commits. */
-  esmEpoch = 0;
 
   private resetEsmGraphCaches(): void {
     this.linkedExports = new Map();
     this.readyEsm = new Set();
     this.esmHasTla = new Map();
-    this.esmEpoch += 1;
   }
 
   has(id: string): boolean {

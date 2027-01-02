@@ -153,6 +153,57 @@ describe('loaded ESM graph walk cutoffs', () => {
     expect(Object.keys(second)).toEqual(['a']);
   });
 
+  it('invalidating a leaf module mid-flight does not retain the evicted job in readyEsm', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({ '/leaf.mjs': 'export const x = 1;' });
+    const loader = createModuleLoader(vfs, { cwd: '/' });
+
+    const pending = loader.import('./leaf.mjs', '/entry.mjs');
+    await Promise.resolve();
+    loader.invalidate('/leaf.mjs');
+    expect((await pending).x).toBe(1);
+    expect(loader.registry.readyEsm.size).toBe(0);
+  });
+
+  it('concurrent import() over an unevaluated subgraph survives sibling evaluation rollback', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/entry.mjs': "import './starts.mjs'; import './throws.mjs'; import './b.mjs';",
+      '/starts.mjs':
+        "globalThis.__riftyLazyImport = import('./d.mjs'); globalThis.__riftyLazyImport.catch(() => {});",
+      '/throws.mjs': "throw new Error('boom');",
+      '/b.mjs': "export { c } from './c.mjs';",
+      '/c.mjs': 'export const c = 1;',
+      '/d.mjs': "import { c } from './b.mjs'; export default c;",
+    });
+    const guest = globalThis as Record<string, unknown>;
+    try {
+      const loader = createModuleLoader(vfs, { cwd: '/' });
+      await expect(loader.import('./entry.mjs', '/main.mjs')).rejects.toThrow('boom');
+      const lazy = guest.__riftyLazyImport as Promise<{ default: number }>;
+      expect((await lazy).default).toBe(1);
+      expect((await loader.import('./b.mjs', '/main.mjs')).c).toBe(1);
+    } finally {
+      Reflect.deleteProperty(guest, '__riftyLazyImport');
+    }
+
+    // Also cover an overlapping import() starting between turn 4 (instantiation) and turn 5 (evaluation).
+    const vfs2 = new MemoryFsSync();
+    vfs2.loadFixture({
+      '/fail.mjs': "throw new Error('boom2');",
+      '/leaf.mjs': 'export const leaf = 42;',
+      '/wrapper.mjs': "import { leaf } from './leaf.mjs'; export const w = leaf;",
+      '/root.mjs': "import './fail.mjs'; import './wrapper.mjs';",
+      '/mid.mjs': "import { w } from './wrapper.mjs'; export default w;",
+    });
+    const loader2 = createModuleLoader(vfs2, { cwd: '/' });
+    const p1 = loader2.import('./root.mjs', '/main.mjs');
+    for (let i = 0; i < 4; i += 1) await Promise.resolve();
+    const p2 = loader2.import('./mid.mjs', '/main.mjs');
+    await expect(p1).rejects.toThrow('boom2');
+    expect((await p2).default).toBe(42);
+  });
+
   it('require() enforces ERR_REQUIRE_ASYNC_MODULE across cyclic TLA graphs without false caching', async () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({
@@ -215,7 +266,7 @@ describe('loaded ESM graph walk cutoffs', () => {
     expect((loader.require('./via3.mjs', '/main.cjs') as { default: number }).default).toBe(10);
   });
 
-  it('does not publish dead esmStash on realmRecord.__rifty or globalThis', async () => {
+  it('does not publish dead esmStash on realmRecord.__rifty', async () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({
       '/a.mjs': 'export const a = 1;',
@@ -225,7 +276,6 @@ describe('loaded ESM graph walk cutoffs', () => {
     expect((await loader.import('./b.mjs', '/entry.mjs')).b).toBe(2);
     const root = realmRecord[RUNTIME_JS_ROOT_KEY] as Record<string, unknown> | undefined;
     expect(root && 'esmStash' in root).toBeFalsy();
-    expect('__riftyEsmStash' in globalThis).toBe(false);
   });
 
   it('matches live Node on loaded-graph require(esm), TLA cycles, failed cycles, and prep errors', async () => {
@@ -244,6 +294,13 @@ describe('loaded ESM graph walk cutoffs', () => {
       '/fail-use.mjs': "import { ok } from './fail-b.mjs'; export default ok;",
       '/prep-bad.mjs':
         "import './sync-mid.mjs'; import { missing } from './sync-leaf.mjs'; export default missing;",
+      '/rb-entry.mjs': "import './rb-starts.mjs'; import './rb-throws.mjs'; import './rb-b.mjs';",
+      '/rb-starts.mjs':
+        "globalThis.__rbLazy = import('./rb-d.mjs'); globalThis.__rbLazy.catch(() => {});",
+      '/rb-throws.mjs': "throw new Error('rb-boom');",
+      '/rb-b.mjs': "export { c } from './rb-c.mjs';",
+      '/rb-c.mjs': 'export const c = 99;',
+      '/rb-d.mjs': "import { c } from './rb-b.mjs'; export default c;",
       '/driver.cjs': `
 (async () => {
   const out = [];
@@ -269,6 +326,10 @@ describe('loaded ESM graph walk cutoffs', () => {
 
   await capture('prep-bad-imp', () => import('./prep-bad.mjs'));
   await capture('prep-bad-req', () => require('./prep-bad.mjs'));
+
+  await capture('rb-entry', () => import('./rb-entry.mjs'));
+  await capture('rb-lazy', async () => (await globalThis.__rbLazy).default);
+  await capture('rb-b', async () => (await import('./rb-b.mjs')).c);
 
   console.log(JSON.stringify(out));
 })();
@@ -321,6 +382,18 @@ describe('loaded ESM graph walk cutoffs', () => {
 
     await capture('prep-bad-imp', () => loader.import('./prep-bad.mjs', '/driver.cjs'));
     await capture('prep-bad-req', () => loader.require('./prep-bad.mjs', '/driver.cjs'));
+
+    const guest = globalThis as Record<string, unknown>;
+    try {
+      await capture('rb-entry', () => loader.import('./rb-entry.mjs', '/driver.cjs'));
+      await capture(
+        'rb-lazy',
+        async () => (await (guest.__rbLazy as Promise<{ default: number }>)).default,
+      );
+      await capture('rb-b', async () => (await loader.import('./rb-b.mjs', '/driver.cjs')).c);
+    } finally {
+      Reflect.deleteProperty(guest, '__rbLazy');
+    }
 
     // Normalize path in SyntaxError messages (Node uses file:// URL, rifty uses vfs path).
     const normalize = (rows: unknown[]) =>

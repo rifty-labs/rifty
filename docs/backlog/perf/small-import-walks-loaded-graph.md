@@ -33,8 +33,10 @@ Another cost of the link, first load only: a barrel whose every leaf has `export
 
 ## Status note (2027-01-02)
 
-The four loaded-subgraph walks (`gatherClosure`, `firstPreparationFailure`, `instantiateSyncGraph`/`instantiateAsyncGraph`, and `graphHasTopLevelAwait`) now stop at already-ready loaded ESM subgraphs (reset on ESM invalidation). Remaining open here: the first-load cyclic `export *` barrel quadratic cost above (250 / 500 / 1 000 leaves).
+The four loaded-subgraph walks (`gatherClosure`, `firstPreparationFailure`, `instantiateSyncGraph`/`instantiateAsyncGraph`, and `graphHasTopLevelAwait`) now stop at already-ready loaded ESM subgraphs (reset on ESM invalidation). Remaining open here:
+- Any rolled-back ESM job (e.g. a refused `require()` throwing `ERR_REQUIRE_ASYNC_MODULE` before falling back to `import()`, or a preparation/link failure) drops its record via `registry.invalidate(id)`, resetting the ESM graph caches so the immediate next `import()` re-walks once to repopulate them.
+- The synthetic first-load cyclic `export *` barrel quadratic cost above (250 / 500 / 1 000 leaves).
 
 ## Question
 
-Is the synthetic first-load cyclic `export *` barrel edge case worth addressing if no real package hits it?
+Are either the rollback cache-reset (`require()` → `ERR_REQUIRE_ASYNC_MODULE` → `import()` fallback) or the synthetic first-load cyclic `export *` barrel edge case worth addressing?

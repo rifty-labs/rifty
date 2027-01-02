@@ -213,21 +213,18 @@ function prepareSyncGraph(job: EsmJob, deps: EsmLoaderDeps, graph: SyncGraph): v
 }
 
 /**
- * Marks jobs whose transitive ESM closure is intact in the registry, prepared without error,
- * and instantiated. Callers guard this with `deps.registry.esmEpoch` across async turns.
+ * Marks jobs whose transitive ESM closure is current in the registry, prepared without error,
+ * instantiated, and evaluated (`loaded` or `errored`, so rollback can never evict them).
  */
-function markClosureReady(
-  jobs: Iterable<EsmJob>,
-  deps: EsmLoaderDeps,
-  requireEvaluated: boolean,
-): void {
+function markClosureReady(jobs: Iterable<EsmJob>, deps: EsmLoaderDeps): void {
   const { registry } = deps;
   const { readyEsm } = registry;
   const fresh = new Set<EsmJob>();
   for (const job of jobs) {
     if (readyEsm.has(job)) continue;
+    if (currentJob(job.record, deps) !== job) return;
     if (!job.prepared || !job.preparationSettled || job.preparationError) return;
-    if (requireEvaluated && job.phase !== 'loaded' && job.phase !== 'errored') return;
+    if (job.phase !== 'loaded' && job.phase !== 'errored') return;
     fresh.add(job);
   }
   if (fresh.size === 0) return;
@@ -350,7 +347,6 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
     root.ownerLinked = graph.linked;
   }
   observeAsyncJob(graph, root);
-  const epoch = deps.registry.esmEpoch;
   let crossedAsyncBoundary = false;
   try {
     if (own) startPreparation(root, deps, graph);
@@ -386,9 +382,9 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
     // the jobs queued since it began.
     if (!crossedAsyncBoundary) for (let turn = 0; turn < 4; turn += 1) await undefined;
     for (const job of graph.jobs.values()) job.instantiated = true;
-    if (deps.registry.esmEpoch === epoch) markClosureReady(graph.jobs.values(), deps, false);
     if (!crossedAsyncBoundary) await undefined;
     await evaluatePreparedAsyncGraph(root, deps, graph);
+    markClosureReady(graph.jobs.values(), deps);
   } finally {
     releaseAsyncGraph(graph);
   }
@@ -504,7 +500,6 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
   const record = existing ?? deps.registry.getOrCreate(moduleKey(resolved), 'esm');
   const root = createEsmJob(record, requiredOf(deps).get(record.id) ?? resolved, 'sync');
   const graph: SyncGraph = { owned: new Set([root]), visiting: new Set() };
-  const epoch = deps.registry.esmEpoch;
   try {
     prepareSyncGraph(root, deps, graph);
     linkPreparedGraph(root, deps);
@@ -520,6 +515,6 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
   }
   const instantiated = instantiateSyncGraph(root, deps);
   evaluateSyncJob(root, deps, new Set());
-  if (deps.registry.esmEpoch === epoch) markClosureReady(instantiated, deps, true);
+  markClosureReady(instantiated, deps);
   return requireResult(root);
 }
