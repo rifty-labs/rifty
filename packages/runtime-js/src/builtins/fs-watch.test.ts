@@ -851,6 +851,75 @@ describe('nothing was written: a poll reads nothing (ADR-0701)', () => {
       watchFile(FILE, { interval: 100 }, () => {});
       expect(asked()).toBe(1);
     });
+
+    /** The next `n` reads, whatever their path, get no answer: the owner blocked for `n` waits. */
+    const blockFor = (n: number) => {
+      const error = noAnswer();
+      let refused = 0;
+      for (const name of ['readdirSync', 'statSync', 'lstatSync'] as const) {
+        const read = store[name].bind(store) as (path: string) => never;
+        store[name] = (asking: string) => {
+          if (refused >= n) return read(asking);
+          refused += 1;
+          throw error;
+        };
+      }
+      return { error, refused: () => refused };
+    };
+    const WATCHED = [
+      ['a tree', '/w', { recursive: true }, 'change deep/a.txt'],
+      ['a directory', '/w/deep', {}, 'change a.txt'],
+      ['a file', FILE, {}, 'change a.txt'],
+    ] as const;
+
+    // Node v24: the watcher tells the edit. A no-COI child whose owner is blocked at the watch for
+    // longer than one wait (no-coi-watchfile-first-stat.spec.ts): the repeat is answered.
+    it.each(WATCHED)(
+      'fs.watch of %s, its first read got no answer: an edit before the first poll is told',
+      (_, path, options, told) => {
+        const { refused } = blockFor(1);
+        const seen: string[] = [];
+        open.push(
+          watch(path, { ...options, interval: 100 }, (event, name) =>
+            seen.push(`${event} ${name}`),
+          ),
+        );
+        expect(refused()).toBe(1);
+        store.writeFileSync(FILE, new Uint8Array([1, 2]));
+        vi.advanceTimersByTime(101);
+        expect(seen).toEqual([told]);
+      },
+    );
+
+    it.each(WATCHED)(
+      'fs.watch of %s, its first read and the repeat got no answer: it throws what statSync throws',
+      (_, path, options) => {
+        const timers = vi.getTimerCount();
+        const { error, refused } = blockFor(2);
+        let thrown: unknown;
+        try {
+          open.push(watch(path, { ...options, interval: 100 }, () => {}));
+        } catch (caught) {
+          thrown = caught;
+        }
+        // No answer is no "missing": never a watcher that tells nothing.
+        expect(thrown).toBe(error);
+        // Each is a wait of 30 s: the first and one repeat.
+        expect(refused()).toBe(2);
+        expect(vi.getTimerCount()).toBe(timers);
+      },
+    );
+
+    it('fs.watch of a missing path, its first read got no answer: ENOENT, as Node', () => {
+      blockFor(1);
+      let thrown: unknown;
+      try {
+        watch('/w/none', { interval: 100 }, () => {});
+      } catch (caught) {
+        thrown = caught;
+      }
+      expect(thrown).toMatchObject({ code: 'ENOENT', syscall: 'watch' });
+    });
   });
 
   it('a write between the watch and its first poll is reported', () => {
