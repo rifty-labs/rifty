@@ -1,0 +1,32 @@
+main bbd24cd9be, Node v24.16.0 linux-x64, parity runner node-cli-eval, 2027-01-02. Kernel bundle paths shortened to kernel.mjs.
+
+exit-micro
+  node : 3 "" "[eval]:1\nconsole.log=()=>{throw new Error(\"log\")};queueMicrotask(()=>{process.exit(3)});42\n                       ^\n\nError: log\n    at console.log ([eval]:1:24)\n    at process.printResult (node:internal/process/execution:458:31)\n    at process.emit (node:events:509:28)\n    at process.exit (node:internal/process/per_thread:236:15)\n    at [eval]:1:70\n\nNode.js v24.16.0\n"
+  rifty: 1 "" "Error: log\n    at console.log ([eval]:1:24)\n\nNode.js v24.16.0\n"
+caught-micro
+  node : 3 "" "caught log\ncaught log\ncaught log\n"
+  rifty: 1 "" "Error: log\n    at console.log ([eval]:1:106)\n\nNode.js v24.16.0\n"
+caught-timer
+  node : 3 "" "caught log\ncaught log\ncaught log\n"
+  rifty: 1 "" "Error: log\n    at console.log ([eval]:1:106)\n    at kernel.mjs\n    at Object.beforeExit (kernel.mjs)\n    at startNodeEvalFlush (kernel.mjs)\n    at beginNodeEvalExplicitExit (kernel.mjs)\n    at Object.requestExit (kernel.mjs)\n    at #terminate (kernel.mjs)\n    at NodeProcessExit.reallyExit (kernel.mjs)\n    at kernel.mjs\n    at process.reallyExit (kernel.mjs)\n"
+caught-natural
+  node : 0 "" "caught log\ncaught log\n"
+  rifty: 1 "" "Error: log\n    at console.log ([eval]:1:106)\n    at kernel.mjs\n    at Object.beforeExit (kernel.mjs)\n    at startNodeEvalFlush (kernel.mjs)\n    at flushNodeEvalDrainLifecycle (kernel.mjs)\n    at finish (kernel.mjs)\n    at tick (kernel.mjs)\n    at kernel.mjs\n    at Timeout.runTick [as _onTimeout] (kernel.mjs)\n    at listOnTimeout (node:internal/timers:605:17)\n"
+exitcode-listener
+  node : 9 "" "[eval]:1\nprocess.on(\"exit\",()=>{process.exitCode=9});console.log=()=>{throw new Error(\"log\")};queueMicrotask(()=>{process.exit(3)});42\n                                                                   ^\n\nError: log\n    at console.log ([eval]:1:68)\n    at process.printResult (node:internal/process/execution:458:31)\n    at process.emit (node:events:521:24)\n    at process.exit (node:internal/process/per_thread:236:15)\n    at [eval]:1:114\n\nNode.js v24.16.0\n"
+  rifty: 1 "" "Error: log\n    at console.log ([eval]:1:68)\n\nNode.js v24.16.0\n"
+exit-listener-exits
+  node : 5 "" ""
+  rifty: 1 "" "Error: log\n    at console.log ([eval]:1:63)\n\nNode.js v24.16.0\n"
+exit-listener-throws
+  node : 3 "" "[eval]:1\nprocess.on(\"exit\",()=>{throw new Error(\"le\")});console.log=()=>{throw new Error(\"log\")};queueMicrotask(()=>{process.exit(3)});42\n                             ^\n\nError: le\n    at process.<anonymous> ([eval]:1:30)\n    at process.emit (node:events:521:24)\n    at process.exit (node:internal/process/per_thread:236:15)\n    at [eval]:1:117\n\nNode.js v24.16.0\n"
+  rifty: 3 "" "Error: log\n    at console.log ([eval]:1:71)\n\nNode.js v24.16.0\n"
+throw-micro
+  node : 1 "" "[eval]:1\nconsole.log=()=>{throw new Error(\"log\")};queueMicrotask(()=>{throw new Error(\"boom\")});42\n                                                                   ^\n\nError: boom\n    at [eval]:1:68\n\nNode.js v24.16.0\n"
+  rifty: 1 "" "Error: log\n    at console.log ([eval]:1:24)\n\nNode.js v24.16.0\n"
+log-only
+  node : 1 "" "[eval]:1\nconsole.log=()=>{throw new Error(\"log\")};42\n                 ^\n\nError: log\n    at console.log ([eval]:1:24)\n    at printResult (node:internal/process/execution:458:31)\n    at process.<anonymous> (node:internal/process/execution:462:7)\n    at Object.onceWrapper (node:events:631:26)\n    at process.emit (node:events:509:28)\n\nNode.js v24.16.0\n"
+  rifty: 1 "" "Error: log\n    at console.log ([eval]:1:24)\n    at kernel.mjs\n    at Object.beforeExit (kernel.mjs)\n    at startNodeEvalFlush (kernel.mjs)\n    at flushNodeEvalDrainLifecycle (kernel.mjs)\n    at finish (kernel.mjs)\n    at tick (kernel.mjs)\n    at kernel.mjs\n    at Timeout.runTick [as _onTimeout] (kernel.mjs)\n    at listOnTimeout (node:internal/timers:605:17)\n"
+really-micro
+  node : 3 "" ""
+  rifty: 3 "42\n" ""

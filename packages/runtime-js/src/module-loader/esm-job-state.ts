@@ -25,6 +25,7 @@ const captureStackTrace = primordials.ErrorCaptureStackTrace as (
 const isPrototypeOf = primordials.ObjectPrototypeIsPrototypeOf;
 const getOwnPropertyDescriptor =
   primordials.ObjectGetOwnPropertyDescriptor as typeof Object.getOwnPropertyDescriptor;
+const objectHasOwn = Object.hasOwn;
 const ReferenceError = primordials.ReferenceError as ReferenceErrorConstructor;
 const ReferenceErrorPrototype = primordials.ReferenceErrorPrototype as object;
 /** Getters of slots that read what is no ES module: what a guest's getter throws there is the guest's. */
@@ -237,7 +238,6 @@ export function failEvaluation(job: EsmJob, error: unknown): void {
 }
 
 export function finishEvaluation(job: EsmJob): Record<string, unknown> {
-  rebuildExports(job.record);
   job.record.state = 'loaded';
   job.phase = 'loaded';
   job.asyncParents = undefined;
@@ -282,8 +282,11 @@ export function requireResult(job: EsmJob): unknown {
 /** Mutate the live namespace in place from the record's export slots. */
 export function rebuildExports(record: ModuleRecord): void {
   const namespace = markModuleNamespace(record.exports ?? Object.create(null));
-  for (const key of Object.keys(namespace)) delete namespace[key];
-  for (const key of Object.keys(record.slots).sort()) {
+  const existing = Object.keys(namespace);
+  for (let i = 0; i < existing.length; i++) delete namespace[existing[i] as string];
+  const keys = Object.keys(record.slots).sort();
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i] as string;
     const get = (): unknown => {
       let value: unknown;
       try {
@@ -299,7 +302,7 @@ export function rebuildExports(record: ModuleRecord): void {
     };
     Object.defineProperty(namespace, key, { configurable: true, enumerable: true, get });
   }
-  if (!Object.getOwnPropertyDescriptor(namespace, Symbol.toStringTag)) {
+  if (!objectHasOwn(namespace, Symbol.toStringTag)) {
     Object.defineProperty(namespace, Symbol.toStringTag, { value: 'Module' });
   }
   record.exports = namespace;

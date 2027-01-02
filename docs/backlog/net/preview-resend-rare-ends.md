@@ -28,3 +28,10 @@ preview asks every request on a connection of its own (the server sees `new` eac
 `preview-port.ts` asks a page's `GET`/`HEAD` once more on `LostAnswer` "as its browser does …; never a form".
 Chromium resends a form too, and never on a new connection. The rule itself is rifty's: the server may have run
 the request, only the answer's frame was lost. Its comment names the wrong reason.
+
+Left by the review of #2211 (head `51756252`):
+
+- To go again, `askTlsForPage` reads a page's whole upload first (`https-page.ts:61`) and writes it in one: a 64 MB
+  upload keeps the server's thread ~0.55 s, 0.06 s before #2211 (the review's measure in Node; not repeated here).
+- `ENDED` (`https-page.ts:18`) holds `EPIPE`, which `pipe.ts` gives a write after the peer's end and Chromium counts
+  as `ERR_CONNECTION_RESET`; the review saw none in its probes, and no row turns red without it.
