@@ -282,6 +282,16 @@
       "stderr": "",
       "status": 0
     },
+    "[[ \"a [0]\" -eq 0 ]]; echo $?; (( ++a [0] )); echo $? ${a-unset}": {
+      "stdout": "1\n1 unset\n",
+      "stderr": "bash: line 1: [[: a [0]: arithmetic syntax error: invalid arithmetic operator (error token is \"[0]\")\nbash: line 1: ((: ++a [0] : arithmetic syntax error: invalid arithmetic operator (error token is \"[0] \")\n",
+      "status": 0
+    },
+    "[[ \"a [0]\" -eq 0 ]]; echo $?; (( ++a [0] )); echo $? ${a-unset} file": {
+      "stdout": "1\n1 unset\n",
+      "stderr": "s.sh: line 1: [[: a [0]: arithmetic syntax error: invalid arithmetic operator (error token is \"[0]\")\ns.sh: line 1: ((: ++a [0] : arithmetic syntax error: invalid arithmetic operator (error token is \"[0] \")\n",
+      "status": 0
+    },
     "[[ \"a b\" == a\\ b ]] && echo spaceesc": {
       "stdout": "spaceesc\n",
       "stderr": "",

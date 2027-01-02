@@ -200,7 +200,8 @@ class Evaluation {
   /** Past a name: bash sees what follows before it asks for the value. */
   private named(name: string): void {
     if (!this.bash) return;
-    if (this.rest.startsWith('['))
+    // `a [0]` is no element.
+    if (this.rest.startsWith('[') && !/\s/u.test(this.text[this.i - 1]!))
       throw new NotImplementedError('shell.array', `\`${name}[\`: arrays are not supported yet`);
     if (/^[^\w\s()+\-*/%<>=!&|^~?:,]/u.test(this.rest))
       this.fail('arithmetic syntax error: invalid arithmetic operator');

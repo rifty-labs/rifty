@@ -202,6 +202,7 @@ const AS_BASH = [
   "p='PPID=2'; set -e; [[ $p -eq 2 ]] || echo on; echo leaked",
   "p='PPID=2'; set -e; if [[ $p -eq 2 ]]; then :; fi; echo leaked",
   'set -u; [[ 1 -eq a#b ]]; echo $?; [[ ++a#b -eq 1 ]]; echo $? ${a-unset}',
+  '[[ "a [0]" -eq 0 ]]; echo $?; (( ++a [0] )); echo $? ${a-unset}',
   'x=my_; my_PPID=1; [[ ${x}PPID -eq 1 ]]; echo $?; x=_x; PPID_x=1; [[ PPID$x -eq 1 ]]; echo $?',
   // The line of an error, and `$LINENO`: where the whole condition ends
   '[[ a &&\n-t x ]]; echo $?',

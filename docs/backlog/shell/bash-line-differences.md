@@ -51,7 +51,8 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
 - **Bash's other own variables** (`$PPID`, `$SHLVL`, `$HOSTNAME`, `$BASH_VERSION`, `$PS1`; `$OPTERR`, `$HISTCMD`,
   `$BASH_MONOSECONDS` and `$TERM`, `$SHELL` the environment lacks in `bash -c` too) are empty, `[ -v PPID ]` is false;
   in an expression, where that would be a wrong number, a named refusal (`shell.special-parameter`)
-  when reached; `~+`, `~-` and `~user` stay text. `differs-shell-variables`.
+  when reached, but for a terminal's `MAILCHECK`, `HISTSIZE`, `HISTFILESIZE` and `HISTCMD`, which count as 0;
+  `~+`, `~-` and `~user` stay text. `differs-shell-variables`.
 - **Assigning a name bash keeps to itself** makes an ordinary variable: `SHELLOPTS=3`, `BASHOPTS=3` (bash:
   readonly, the line ends), `BASH_ARGC=3`, `BASH_ARGV=3`, `BASH_LINENO=3`, `_=3` (bash: no effect).
 - **How many numbers of a seed** some forms take: `${RANDOM:0:2}`, `${RANDOM#1}`, `${RANDOM/1/x}` and
