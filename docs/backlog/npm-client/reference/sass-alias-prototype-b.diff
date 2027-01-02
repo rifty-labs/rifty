@@ -1,0 +1,23 @@
+diff --git a/packages/npm-client/src/install-packages.ts b/packages/npm-client/src/install-packages.ts
+index 8da226c718..8fa112efe1 100644
+--- a/packages/npm-client/src/install-packages.ts
++++ b/packages/npm-client/src/install-packages.ts
+@@ -1,4 +1,5 @@
+ /** Downloads the packages of a tree and settles which of them reach the disk. */
++import { NotImplementedError } from '@riftydev/io/internal/primitives';
+ import {
+   isThreadedPackage,
+   threadsRefused,
+@@ -400,6 +401,12 @@ export async function installPackages(
+     const integrity = source?.integrity ?? twin?.integrity;
+     if (!twin || !integrity || !(source || installed.has(twin)))
+       throw new TypeError(`${node.location} has no twin in the tree`);
++    // PROTOTYPE D83 (b), not for commit: the twin's place holds the alias of another package.
++    if (twin.packageName !== recipe.acquisition.name)
++      throw new NotImplementedError(
++        'npm-client.twin-name-taken',
++        `${node.packageName}@${node.version} runs on ${recipe.acquisition.name}@${recipe.acquisition.version}; ${twin.location} is ${twin.packageName}@${twin.version} under the name ${twin.name}`,
++      );
+     const projection = assertRegistryShadowProjection(recipe, twin.package, true);
+     if (source)
+       assertTwinTarball(recipe, projection, source.files, `${twin.packageName}@${twin.version}`);
