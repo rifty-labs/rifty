@@ -96,6 +96,7 @@ export const FILES = {
   ],
   // Sandbox end-state capture and its full import closure (`primordials-only.test.ts` derives both).
   'packages/isolate-guest/src/guest/capture.ts': ['capturePrimordials'],
+  'packages/isolate-guest/src/guest/template-records.ts': ['capturePrimordials'],
   'packages/isolate-guest/src/snapshot-encode.ts': ['capturePrimordials'],
   'packages/isolate-guest/src/template-layer-encode.ts': ['capturePrimordials'],
   'packages/isolate-guest/src/template-pack.ts': ['capturePrimordials'],

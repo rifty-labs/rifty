@@ -338,9 +338,13 @@ function createModuleLoaderCore(
     // Own only: a guest's `Object.prototype.analysis`/`esmPlan` is no record.
     const analysis = objectHasOwnPrimordial(resolved, 'analysis') ? resolved.analysis : undefined;
     const esmPlan = objectHasOwnPrimordial(resolved, 'esmPlan') ? resolved.esmPlan : undefined;
-    if (analysis !== undefined || esmPlan !== undefined)
-      pendingRecord = { source: resolved.source, analysis, esmPlan };
-    module._compile(text, filename, format);
+    const hasRec = analysis !== undefined || esmPlan !== undefined;
+    pendingRecord = hasRec ? { source: resolved.source, analysis, esmPlan } : undefined;
+    try {
+      module._compile(text, filename, format);
+    } finally {
+      pendingRecord = undefined;
+    }
   };
   const defaultJsonExtension: CjsExtensionHook = (module, filename) => {
     const text = hooks.active
@@ -778,13 +782,12 @@ export function createModuleLoaderWithBuiltinOverrides(
 export function createNodeEvalScriptRunner(
   opts: NodeEvalScriptRunnerOptions,
 ): NodeEvalScriptRunner {
+  const { twinSubstitution, precomputedAnalysis, onEsmTransform } = opts;
   const core = createModuleLoaderCore(opts.vfs, {
     cwd: opts.cwd,
-    ...(opts.twinSubstitution !== undefined && { twinSubstitution: opts.twinSubstitution }),
-    ...(opts.precomputedAnalysis !== undefined && {
-      precomputedAnalysis: opts.precomputedAnalysis,
-    }),
-    ...(opts.onEsmTransform !== undefined && { onEsmTransform: opts.onEsmTransform }),
+    ...(twinSubstitution !== undefined && { twinSubstitution }),
+    ...(precomputedAnalysis !== undefined && { precomputedAnalysis }),
+    ...(onEsmTransform !== undefined && { onEsmTransform }),
   });
   return {
     registry: core.loader.registry,

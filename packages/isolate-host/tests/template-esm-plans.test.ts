@@ -11,7 +11,7 @@
  * - Flipping `package.json` `"type"` between `"module"` and `"commonjs"` on a writable template
  *   matches Node 24 in both directions.
  * - Syntax error in a template `.mjs` file does not break template registration and still throws
- *   Node's `SyntaxError` on load.
+ *   the same parse error as live load (`ModuleLoadError` `SYNTAX_ERROR`).
  * - Prototype pollution (`Object.prototype`, `Array.prototype`, `Array.prototype[Symbol.iterator]`,
  *   `JSON.parse`, `WeakMap.prototype.get`, `Set.prototype.add`, `String.fromCharCode`) cannot
  *   poison or crash ESM plan lookup or decoding.
@@ -448,5 +448,102 @@ import('/node_modules/esm-suite/tla.mjs').then((ns) => {
     // tla.mjs, counter.mjs, dynamic-target.mjs all decoded and rendered through primordial-safe path!
     expect(records?.esmPlanHits).toBe(3);
     expect(records?.liveEsmTransforms).toBe(0);
+  }, 120_000);
+
+  it('misses precomputed ESM plan on truncateSync, appendFileSync, copyFileSync, and module.registerHooks load rewrites; preserves ?query/#hash URLs before and after write', async () => {
+    const files: Record<string, string> = {
+      'edge/trunc.mjs': "export const v = 'ORIG';//extra\n",
+      'edge/append.mjs': "export let v = 'A';\n",
+      'edge/copy.mjs': "export const v = 'COPY_ORIG';\n",
+      'edge/hooked.mjs': "export const v = 'UNHOOKED';\n",
+      'edge/query.mjs': "export const url = import.meta.url; export const tag = 'V1';\n",
+    };
+    const template = await registerTemplate(smallArtifact(files, 'esm-plans-edges'));
+
+    // 1. truncateSync, appendFileSync, and copyFileSync all produce new bytes -> 0 precomputed hits, 3 live transforms.
+    const fsMut = await runInIsolateWithRecords(
+      template,
+      {
+        'fs-mut.cjs': `const fs = require('node:fs');
+fs.truncateSync('/node_modules/edge/trunc.mjs', "export const v = 'ORIG';".length);
+fs.appendFileSync('/node_modules/edge/append.mjs', "v += 'B';\\n");
+fs.writeFileSync('/workspace/src.mjs', "export const v = 'COPIED';\\n");
+fs.copyFileSync('/workspace/src.mjs', '/node_modules/edge/copy.mjs');
+Promise.all([
+  import('/node_modules/edge/trunc.mjs'),
+  import('/node_modules/edge/append.mjs'),
+  import('/node_modules/edge/copy.mjs'),
+]).then(([t, a, c]) => console.log(t.v, a.v, c.v));
+`,
+      },
+      '/workspace/fs-mut.cjs',
+      'edge-fs-mut',
+    );
+    expect(fsMut.run).toMatchObject({ exitCode: 0, stdout: 'ORIG AB COPIED\n', stderr: '' });
+    expect(fsMut.records?.esmPlanHits).toBe(0);
+    expect(fsMut.records?.liveEsmTransforms).toBe(3);
+
+    // 2. module.registerHooks load hook rewriting an untouched template .mjs must NOT apply the precomputed plan.
+    const hooked = await runInIsolateWithRecords(
+      template,
+      {
+        'hooked.cjs': `const { registerHooks } = require('node:module');
+const hook = registerHooks({
+  load(url, context, nextLoad) {
+    const res = nextLoad(url, context);
+    if (url.endsWith('/edge/hooked.mjs')) {
+      return { ...res, source: "export const v = 'HOOKED_REWRITE';\\n" };
+    }
+    return res;
+  },
+});
+import('/node_modules/edge/hooked.mjs').then((m) => {
+  hook.deregister();
+  console.log(m.v);
+});
+`,
+      },
+      '/workspace/hooked.cjs',
+      'edge-register-hooks',
+    );
+    expect(hooked.run).toMatchObject({ exitCode: 0, stdout: 'HOOKED_REWRITE\n', stderr: '' });
+    expect(hooked.records?.esmPlanHits).toBe(0);
+    expect(hooked.records?.liveEsmTransforms).toBe(1);
+
+    // 3. ?query and #hash on untouched template .mjs produce distinct instances with suffixes and hit precomputed plan;
+    // writing new content and importing with a fresh ?query misses precomputed plan and runs live transform.
+    const queryHash = await runInIsolateWithRecords(
+      template,
+      {
+        'query-hash.cjs': `const fs = require('node:fs');
+(async () => {
+  const q1 = await import('/node_modules/edge/query.mjs?a=1');
+  const h1 = await import('/node_modules/edge/query.mjs#sec');
+  fs.writeFileSync('/node_modules/edge/query.mjs', "export const url = import.meta.url; export const tag = 'V2';\\n");
+  const q2 = await import('/node_modules/edge/query.mjs?a=2');
+  console.log(JSON.stringify({
+    distinct: q1 !== h1 && q1 !== q2,
+    q1End: q1.url.split('/node_modules/')[1],
+    h1End: h1.url.split('/node_modules/')[1],
+    q2End: q2.url.split('/node_modules/')[1],
+    tags: [q1.tag, h1.tag, q2.tag],
+  }));
+})();
+`,
+      },
+      '/workspace/query-hash.cjs',
+      'edge-query-hash',
+    );
+    expect(queryHash.run).toMatchObject({ exitCode: 0, stderr: '' });
+    expect(JSON.parse(queryHash.run?.stdout ?? '')).toEqual({
+      distinct: true,
+      q1End: 'edge/query.mjs?a=1',
+      h1End: 'edge/query.mjs#sec',
+      q2End: 'edge/query.mjs?a=2',
+      tags: ['V1', 'V1', 'V2'],
+    });
+    // First ?a=1 hits precomputed plan (and caches transform by id+source for #sec); post-write ?a=2 misses and runs live.
+    expect(queryHash.records?.esmPlanHits).toBe(1);
+    expect(queryHash.records?.liveEsmTransforms).toBe(1);
   }, 120_000);
 });

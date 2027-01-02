@@ -227,7 +227,7 @@ describe('templateIndex.analysis chunked UTF-16 decode & caching', () => {
       "export { x as y } from './re.mjs';",
       "export * as starNs from './star-ns.mjs';",
       "export * from './star.mjs';",
-      'export let live = a + c;',
+      'export let live = a() + c;',
       'export const fn = new Function("return 1");',
       'export const res = await Promise.resolve(ns.val);',
       'export function bump() { live += 1; return live; }',
@@ -236,8 +236,13 @@ describe('templateIndex.analysis chunked UTF-16 decode & caching', () => {
     const bytes = enc.encode(source);
     const planBytes = planEsmModule(bytes, true);
     expect(planBytes).toBeDefined();
-
+    // Ensure the 5-element `[start, end, text, read, call]` replacement tuple is actually exercised.
     const expected = decodeEsmPlanRecord(new TextDecoder().decode(planBytes))!;
+    expect(
+      expected.plan.producers.some((edits) =>
+        edits.some((e) => 'call' in e && typeof e.call === 'number'),
+      ),
+    ).toBe(true);
     const pack = packTemplate([
       { path: '/', dir: true, times: TIMES },
       { path: '/mod.mjs', dir: false, bytes, times: TIMES, esmPlanBytes: planBytes },
@@ -323,5 +328,51 @@ describe('templateIndex.analysis chunked UTF-16 decode & caching', () => {
     expect(decodeEsmPlanBytes(enc.encode('not json'))).toBeNull();
     expect(decodeEsmPlanBytes(enc.encode('[]'))).toBeNull();
     expect(decodeEsmPlanBytes(enc.encode('[1,2,3,4,5,6,7,8,9]'))).toBeNull();
+  });
+
+  it('rejects invalid UTF-8 bytes in plan strings instead of substituting U+FFFD', () => {
+    const planBytes = planEsmModule(enc.encode("export const tag = 'hello';\n"), true)!;
+    // Splice an invalid UTF-8 lead byte (0xff) inside an encoded JSON string value.
+    const needle = enc.encode('__import');
+    const at = planBytes.findIndex((_, i) => needle.every((b, j) => planBytes[i + j] === b));
+    expect(at).toBeGreaterThan(-1);
+    const corrupt = new Uint8Array(planBytes);
+    corrupt[at] = 0xff;
+    expect(decodeEsmPlanBytes(corrupt)).toBeNull();
+  });
+
+  it('returns null without triggering polluted Array.prototype getters on short malformed edit tuples', () => {
+    const poison = () => {
+      throw new Error('Array.prototype index getter ran');
+    };
+    const orig0 = Object.getOwnPropertyDescriptor(Array.prototype, 0);
+    const orig1 = Object.getOwnPropertyDescriptor(Array.prototype, 1);
+    const orig2 = Object.getOwnPropertyDescriptor(Array.prototype, 2);
+    const shortTuples = [
+      '[[[[]],[],[],[],[]],[],false,[[],[],[],[],[],[]],"",false,["a","b","c","d","e","f","g","h","i","j","k","l"],"fn",[]]',
+      '[[[[0]],[],[],[],[]],[],false,[[],[],[],[],[],[]],"",false,["a","b","c","d","e","f","g","h","i","j","k","l"],"fn",[]]',
+      '[[[[0,1]],[],[],[],[]],[],false,[[],[],[],[],[],[]],"",false,["a","b","c","d","e","f","g","h","i","j","k","l"],"fn",[]]',
+    ];
+    try {
+      for (const idx of [0, 1, 2]) {
+        Object.defineProperty(Array.prototype, idx, {
+          configurable: true,
+          get: poison,
+          set: poison,
+        });
+      }
+      for (const raw of shortTuples) {
+        expect(decodeEsmPlanBytes(enc.encode(raw))).toBeNull();
+      }
+    } finally {
+      for (const [idx, orig] of [
+        [0, orig0],
+        [1, orig1],
+        [2, orig2],
+      ] as const) {
+        if (orig) Object.defineProperty(Array.prototype, idx, orig);
+        else Reflect.deleteProperty(Array.prototype, idx);
+      }
+    }
   });
 });

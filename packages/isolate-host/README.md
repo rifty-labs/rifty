@@ -462,8 +462,10 @@ await sandbox.destroy();
   about 40 ms, the registration about 3.5 s, your process's peak RSS about 620 MiB; two such artifacts at
   once decode side by side (no queue: about 3.6 s for both, their memory adds up, about 1.1 GiB)
   (2026-12-24, i5-13600KF; watched daily by `scripts/measure-edges.mjs`). Most of the decode is the guest
-  loader's analysis of each template `.js` / `.cjs`, run once here so that no `exec` runs it again
-  (ADR-0572 Corrections 2026-12-21; the rows `registerTemplate` below predate it). A template of 12 000
+  loader's analysis of each template `.js` / `.cjs` plus precomputed ESM transform plans for `.mjs` and
+  ESM `.js` files (pack v5; adds ~0.7 s on the decode thread and +1.7 % pack bytes on the four-library
+  artifact), run once here so that no `exec` runs them again
+  (ADR-0572 Corrections 2026-12-21, 2027-01-02; the rows `registerTemplate` below predate it). A template of 12 000
   levels (one file under a chain, a tar without directory entries): about 2 s of your event loop (its
   index) of a 4 s registration (2026-12-24, i5-13600KF; watched daily by `scripts/measure-edges.mjs`); the
   same chain with an entry per directory costs the cube of its depth at intake (2 000 levels: 5 s). The

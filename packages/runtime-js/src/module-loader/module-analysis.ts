@@ -40,7 +40,7 @@ export function analyzeModule(path: string, bytes: Uint8Array): ModuleAnalysis |
 /**
  * Computes and UTF-8 encodes the ESM transform plan record for template module `bytes` without
  * rendering the body (pack v5). Returns `undefined` if parsing or planning throws so live load
- * still throws Node's exact `SyntaxError`.
+ * still throws its parse error.
  */
 export function planEsmModule(
   bytes: Uint8Array,

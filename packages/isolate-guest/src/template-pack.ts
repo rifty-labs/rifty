@@ -164,6 +164,7 @@ export interface PackEntry {
 }
 
 const PACK_VERSION = 5;
+const MAX_U32 = 0xffff_ffff;
 const DIR = 1;
 const FILE = 2;
 const LINK = 3;
@@ -292,6 +293,7 @@ const sortEntries = P.arraySort as unknown as (
  */
 export function packTemplate(given: readonly PackEntry[]): Uint8Array {
   const entries = new P.NullArray<PackEntry>();
+  if (given.length > MAX_U32) throw new P.TypeError('packTemplate: exceeds uint32 pack bounds');
   for (let i = 0; i < given.length; i++) entries[i] = given[i] as PackEntry;
   sortEntries(entries, byPath);
 
@@ -384,9 +386,19 @@ export function packTemplate(given: readonly PackEntry[]): Uint8Array {
     const own = link === undefined ? bytesLen : 2 * link.length;
     const esmPlan = e.dir || link !== undefined ? undefined : e.esmPlanBytes;
     const esmPlanLen = esmPlan === undefined ? 0 : P.taByteLength(esmPlan);
-    P.dvSetUint32(view, o, analysis.length === 0 ? 0 : at + own, true);
+    const analysisOff = analysis.length === 0 ? 0 : at + own;
+    const esmPlanOff = esmPlanLen === 0 ? 0 : at + own + 2 * analysis.length;
+    if (
+      e.path.length > MAX_U32 ||
+      analysisOff > MAX_U32 ||
+      analysis.length > MAX_U32 ||
+      esmPlanOff > MAX_U32 ||
+      esmPlanLen > MAX_U32
+    )
+      throw new P.TypeError('packTemplate: exceeds uint32 pack bounds');
+    P.dvSetUint32(view, o, analysisOff, true);
     P.dvSetUint32(view, o + 4, analysis.length, true);
-    P.dvSetUint32(view, o + 8, esmPlanLen === 0 ? 0 : at + own + 2 * analysis.length, true);
+    P.dvSetUint32(view, o + 8, esmPlanOff, true);
     P.dvSetUint32(view, o + 12, esmPlanLen, true);
     o += 16;
     if (e.dir) continue;
