@@ -3,7 +3,7 @@
  * {@link ./fd.test.ts} so each file stays under the ADR-0024 line budget.
  */
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setupFdCtx } from './fd-test-fixture.ts';
 import {
   E_BADF,
@@ -171,6 +171,74 @@ describe('fd_readdir', () => {
     // One whole record (24 + 5) and 10 bytes of the next one's header.
     expect(t.ns.fd_readdir(5, 100, 39, 0n, 400)).toBe(E_SUCCESS);
     expect(new DataView(t.memory.buffer).getUint32(400, true)).toBe(39);
+
+    // Resume at b.txt. Preserve rifty's partial header (backlog runtime-wasi/fd-readdir-partial-header)
+    // and partial name without writing past the page.
+    const bytes = t.ctx.bytes();
+    for (const size of [4, 27]) {
+      bytes.fill(255, 100, 130);
+      expect(t.ns.fd_readdir(5, 100, size, 1n, 400)).toBe(E_SUCCESS);
+      expect(t.ctx.view().getUint32(400, true)).toBe(size);
+      expect(t.ctx.view().getUint32(100, true)).toBe(2);
+      if (size === 27) expect(new TextDecoder().decode(bytes.slice(124, 127))).toBe('b.t');
+      expect(bytes[100 + size]).toBe(255);
+    }
+  });
+
+  it('does no extra BigInt conversions for the prefix of a late page', () => {
+    const t = setupFdCtx();
+    const mirror = new MemoryFsSync();
+    for (let i = 0; i < 100; i++) mirror.writeFileSync(`/f${100 + i}`, new Uint8Array());
+    setSyncMirror(mirror);
+    t.fds.set(5, { type: 'dir', path: '/' });
+    const conversions = (cookie: bigint) => {
+      // Count real conversions for one complete record, independent of machine speed.
+      const spy = vi.spyOn(globalThis, 'BigInt');
+      try {
+        const rc = t.ns.fd_readdir(5, 100, 28, cookie, 400);
+        const count = spy.mock.calls.length;
+        expect(rc).toBe(E_SUCCESS);
+        expect(t.ctx.view().getBigUint64(100, true)).toBe(cookie + 1n);
+        return count;
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    expect(conversions(99n)).toBe(conversions(0n));
+  });
+
+  it('fault: negative cookies restart and oversized cookies give EOF without wrapping', () => {
+    const t = setupFdCtx();
+    const mirror = new MemoryFsSync();
+    mirror.loadFixture({ '/a': 'a' });
+    setSyncMirror(mirror);
+    t.fds.set(5, { type: 'dir', path: '/' });
+    const view = t.ctx.view();
+    for (const cookie of [-1n, -(1n << 63n), 1n, 1n << 32n, (1n << 63n) - 1n]) {
+      view.setUint32(400, 123, true);
+      expect(t.ns.fd_readdir(5, 100, 64, cookie, 400)).toBe(E_SUCCESS);
+      expect(view.getUint32(400, true)).toBe(cookie < 0n ? 25 : 0);
+    }
+  });
+
+  it('fault: resumes against the live directory after replacement and shrinkage', () => {
+    const t = setupFdCtx();
+    const mirror = new MemoryFsSync();
+    mirror.loadFixture({ '/a': 'a', '/b': 'b' });
+    setSyncMirror(mirror);
+    t.fds.set(5, { type: 'dir', path: '/' });
+    const view = t.ctx.view();
+    expect(t.ns.fd_readdir(5, 100, 25, 0n, 400)).toBe(E_SUCCESS);
+    const cookie = view.getBigUint64(100, true);
+    mirror.rmSync('/b', {});
+    mirror.writeFileSync('/c', new Uint8Array());
+    expect(t.ns.fd_readdir(5, 100, 64, cookie, 400)).toBe(E_SUCCESS);
+    expect(view.getUint32(400, true)).toBe(25);
+    expect(view.getBigUint64(100, true)).toBe(2n);
+    expect(view.getUint8(124)).toBe('c'.charCodeAt(0));
+    mirror.rmSync('/c', {});
+    expect(t.ns.fd_readdir(5, 100, 64, cookie, 400)).toBe(E_SUCCESS);
+    expect(view.getUint32(400, true)).toBe(0);
   });
 
   it('honours the cookie across paginated calls (no duplicates, no skips)', () => {
