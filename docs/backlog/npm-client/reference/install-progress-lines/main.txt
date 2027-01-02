@@ -4,16 +4,14 @@
 3 alias, tarball under /old/, key of /npm/ | npm | exit 1 | output: npm error code E401 / npm error 401 Unauthorized - GET <own>/old/@acme/secret/-/secret-1.0.0.tgz - no key / npm error A complete log of this run can be found in: <log>
 3 alias, tarball under /old/, key of /npm/ | rifty coi | exit 1 | output: npm: installing all from package-lock.json… / npm: install failed: Failed to fetch tarball <own>/old/@acme/secret/-/secret-1.0.0.tgz: 401
 3 alias, tarball under /old/, key of /npm/ | rifty no-coi | exit 1 | output: npm: installing all from package-lock.json… / npm: install failed: Failed to fetch tarball <own>/old/@acme/secret/-/secret-1.0.0.tgz: 401
-3 control: no alias, tarball under /old/, key of /npm/ | npm | exit 0 | output:  / added 1 package in 173ms
+3 control: no alias, tarball under /old/, key of /npm/ | npm | exit 0 | output:  / added 1 package in 127ms
 3 control: no alias, tarball under /old/, key of /npm/ | rifty coi | exit 0 | output: npm: installing all from package-lock.json… / npm: + @acme/secret@1.0.0 / npm: installed 1 package(s) in 11ms
-3 control: no alias, tarball under /old/, key of /npm/ | rifty no-coi | exit 0 | output: npm: installing all from package-lock.json… / npm: + @acme/secret@1.0.0 / npm: installed 1 package(s) in 11ms
-2 sixteen packages, order of the + lines | rifty coi | 27 of 30 | exit 0: a1 a10 a11 a12 a13 a14 a15 a16 a2 a3 a4 a5 a6 a7 a8 a9
-2 sixteen packages, order of the + lines | rifty coi | 1 of 30 | exit 0: a1 a10 a11 a12 a13 a14 a15 a16 a2 a5 a4 a6 a3 a7 a8 a9
-2 sixteen packages, order of the + lines | rifty coi | 1 of 30 | exit 0: a1 a10 a11 a13 a12 a14 a15 a16 a2 a3 a4 a5 a6 a7 a9 a8
+3 control: no alias, tarball under /old/, key of /npm/ | rifty no-coi | exit 0 | output: npm: installing all from package-lock.json… / npm: + @acme/secret@1.0.0 / npm: installed 1 package(s) in 7ms
+2 sixteen packages, order of the + lines | rifty coi | 28 of 30 | exit 0: a1 a10 a11 a12 a13 a14 a15 a16 a2 a3 a4 a5 a6 a7 a8 a9
+2 sixteen packages, order of the + lines | rifty coi | 1 of 30 | exit 0: a1 a11 a10 a12 a13 a14 a15 a16 a2 a3 a4 a5 a6 a7 a8 a9
 2 sixteen packages, order of the + lines | rifty coi | 1 of 30 | exit 0: a1 a10 a11 a13 a12 a14 a15 a16 a2 a3 a4 a5 a6 a7 a8 a9
-2 sixteen packages, order of the + lines | rifty no-coi | 19 of 30 | exit 0: a1 a10 a11 a12 a13 a14 a15 a16 a2 a3 a4 a5 a6 a7 a8 a9
-2 sixteen packages, order of the + lines | rifty no-coi | 3 of 30 | exit 0: a1 a10 a11 a12 a13 a14 a15 a16 a2 a3 a4 a5 a7 a6 a8 a9
-2 sixteen packages, order of the + lines | rifty no-coi | 2 of 30 | exit 0: a1 a11 a10 a12 a13 a14 a15 a16 a2 a3 a4 a5 a6 a7 a8 a9
-2 sixteen packages, order of the + lines | rifty no-coi | 4 of 30 | exit 0: a1 a10 a11 a13 a12 a14 a15 a16 a2 a3 a4 a5 a6 a7 a8 a9
+2 sixteen packages, order of the + lines | rifty no-coi | 26 of 30 | exit 0: a1 a10 a11 a12 a13 a14 a15 a16 a2 a3 a4 a5 a6 a7 a8 a9
+2 sixteen packages, order of the + lines | rifty no-coi | 1 of 30 | exit 0: a1 a10 a11 a12 a13 a14 a15 a16 a2 a3 a4 a5 a7 a6 a8 a9
+2 sixteen packages, order of the + lines | rifty no-coi | 1 of 30 | exit 0: a1 a10 a11 a13 a12 a14 a15 a16 a2 a3 a4 a5 a6 a7 a8 a9
+2 sixteen packages, order of the + lines | rifty no-coi | 1 of 30 | exit 0: a1 a10 a11 a12 a13 a14 a15 a16 a2 a3 a5 a4 a6 a7 a8 a9
 2 sixteen packages, order of the + lines | rifty no-coi | 1 of 30 | exit 0: a1 a10 a11 a12 a13 a14 a15 a16 a3 a2 a4 a5 a6 a7 a8 a9
-2 sixteen packages, order of the + lines | rifty no-coi | 1 of 30 | exit 0: a1 a10 a11 a13 a14 a15 a12 a16 a2 a3 a4 a5 a7 a6 a8 a9

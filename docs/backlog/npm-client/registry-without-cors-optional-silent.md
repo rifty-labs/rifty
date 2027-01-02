@@ -3,7 +3,7 @@ area: npm-client
 status: draft
 title: An optional package that needs, or is, a package of a registry without CORS is left out and the terminal does not say so
 created: 2027-01-02
-why: npm installs it; rifty ends with exit 0, the package absent, and names the reason only in the console of the page, so the first sign is `Cannot find module`
+why: npm installs it; rifty ends with exit 0, the package absent, and names the reason only in the console
 user_story: As a developer whose optional package comes from a company registry that sends no CORS headers, I want `npm install` to tell me that it was left out, but today the terminal says nothing
 sources: [docs/backlog/npm-client/reference/registry-without-cors-optional-silent/probe.mts, docs/backlog/npm-client/reference/registry-without-cors-optional-silent/main.txt, docs/backlog/npm-client/reference/registry-without-cors-optional-silent/terminal.spec.ts, docs/backlog/npm-client/reference/registry-without-cors-optional-silent/terminal.main.json, docs/public/compat/package-tooling.md]
 code: [packages/npm-client/src/install-packages.ts, packages/workbench/src/glue/npm-registries.ts]
@@ -21,15 +21,16 @@ keys": the registry has to allow CORS).
 
 Node, `pnpm exec tsx docs/backlog/npm-client/reference/registry-without-cors-optional-silent/probe.mts`, `main` a2e57ba5bf,
 2027-01-02, Node v24.16.0, npm 11.21.3: npm against rifty's `npm` shell command in Node (`npm-beside-rifty.ts`, COI and
-no-COI tiers the same). The registry cuts off each request but npm's, as a browser makes the request fail. stderr only.
+no-COI tiers the same). The registry cuts off each request but npm's, as a browser makes the request fail. stderr only;
+there / absent: `@acme/closed`.
 
-| The package that needs it | Command | npm | rifty |
+| What needs `@acme/closed` | Command | npm | rifty |
 |---|---|---|---|
 | optional `file:./local` | `npm install`, `npm install ./local` | 0, there | 0, absent, stderr empty |
 | optional `reg-opt` of the registry | `npm install`, `npm install reg-opt` | 0, there | 0, absent, stderr empty |
-| `@acme/closed` itself, optional | `npm install` | 0, there | 0, absent, stderr empty |
-| `@acme/closed` itself, optional | `npm install @acme/closed` | 0, there | 0, absent, stderr empty, package.json `"npm:null@*"` |
-| `@acme/closed` itself, required | `npm install` | 0, there | 1, `npm: install failed: http://<port>/ is down, or does not let this page read it (CORS)` |
+| the project, optional | `npm install` | 0, there | 0, absent, stderr empty |
+| the project, optional | `npm install @acme/closed` | 0, there | 0, absent, stderr empty, package.json `"npm:null@*"` |
+| the project, required | `npm install` | 0, there | 1, `npm: install failed: http://<port>/ is down, or does not let this page read it (CORS)` |
 
 In each silent row the reason is a `console.warn` of the process: `optional dependency local@file:./local of app could not
 be installed: http://<port>/ is down, or does not let this page read it (CORS)`. Control, the registry answers 404 to all
@@ -46,8 +47,9 @@ registry sends no `access-control-allow-origin`. `npm install` and then `npm ins
 of the owner's worker and of the page has the `could not be installed … (CORS)` line. Not run: the Workbench's install at
 open, no-COI `toolchain.install`.
 
-Dedup: `optional-os-key-not-sent.md` (a key that was not sent, with `os`), `optional-directory-chain-silent.md` (a
-directory behind a directory): neither names a registry without CORS.
+Dedup: `optional-os-key-not-sent.md` (a key that was not sent, with `os`; a registry without CORS only in a row of its
+attempt, beside a key that was not sent), `optional-directory-chain-silent.md` (a directory behind a directory): neither
+is this form.
 
 ## Next
 

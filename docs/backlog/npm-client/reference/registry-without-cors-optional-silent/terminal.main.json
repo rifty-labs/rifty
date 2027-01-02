@@ -40,8 +40,5 @@
     "GET /@acme/closed",
     "GET /@acme/closed"
   ],
-  "proxied": [
-    "/npm-registry/@priv/secret",
-    "/npm-registry/@priv/secret"
-  ]
+  "proxied": ["/npm-registry/@priv/secret", "/npm-registry/@priv/secret"]
 }
