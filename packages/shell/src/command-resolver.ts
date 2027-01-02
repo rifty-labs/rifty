@@ -189,8 +189,9 @@ export class CommandResolver {
     const lax = bash && (!this.binSh || this.bash);
     if (name.includes('/')) {
       const direct = this.resolveDirect(name, cwd);
-      const any = direct.kind !== 'file' || (bash !== undefined && !lax);
-      return any || executable(fs.statSync(direct.path)) ? direct : miss;
+      if (direct.kind !== 'file') return direct;
+      const named = (bash !== undefined && !lax) || executable(fs.statSync(direct.path));
+      return named ? { ...direct, denied: false } : miss; // `denied` is a start's error
     }
     let first: CommandResolution | undefined;
     const found = (

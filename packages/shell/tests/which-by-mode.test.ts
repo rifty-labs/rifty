@@ -70,8 +70,12 @@ function fileSystem(tree: Files) {
 }
 
 /** `tree` in rifty: `child_process`'s start of `argv`. */
-async function child(tree: Files, argv: readonly string[], env = ENV): Promise<Result> {
-  const fs = fileSystem(tree);
+async function child(
+  tree: Files,
+  argv: readonly string[],
+  env = ENV,
+  fs = fileSystem(tree),
+): Promise<Result> {
   const at = { cwd: '/work', env, programs: [] };
   const io = (stdio: ChildCommandStdio): ChildCommandIo => ({
     ...stdio,
@@ -205,14 +209,14 @@ describe.runIf(process.platform === 'linux')('which and command -v by the file m
         }
       });
 
-  it('a `binSh` shell without `shName` is a dash: its `command -v` prints a path whatever the mode', async () => {
-    const tree: Files = { 'first/pick': [NO_BIT.node!, 0o644] };
-    const shell = new Shell({ cwd: '/work', env: ENV, fileSystem: fileSystem(tree), binSh: true });
-    expect(await shell.run('command -v ./first/pick')).toMatchObject({
-      stdout: './first/pick\n', // dash's: «a name with /: no bit, node», `sh -c`
-      exitCode: 0,
+  for (const [kind, text] of Object.entries(NO_BIT))
+    it(`a \`binSh\` shell without \`shName\`: \`command -v\` prints a path as dash, no bit, ${kind}`, async () => {
+      const fs = fileSystem({ 'first/pick': [text, 0o644] });
+      const shell = new Shell({ cwd: '/work', env: ENV, fileSystem: fs, binSh: true });
+      // dash's recorded row: «a name with /|no bit, …|sh -c command -v ./first/pick».
+      const answer = { stdout: './first/pick\n', exitCode: 0 };
+      expect(await shell.run('command -v ./first/pick')).toMatchObject(answer);
     });
-  });
 
   it('a directory of the name in a nearer .bin: bash names no file without its bit after it', async () => {
     const tree: Files = {
@@ -268,6 +272,8 @@ describe.runIf(process.platform === 'linux')('which and command -v by the file m
         exitCode: 0,
       });
     expect.soft(await typed(fs, 'which script')).toEqual({ stdout: '', stderr: '', status: 1 });
+    const spawned = await child(tree, ['which', 'pick'], ENV, fs);
+    expect.soft(spawned, 'spawn which').toEqual({ stdout: 'first/pick\n', stderr: '', status: 0 });
     for (const name of ['eslint', './node_modules/.bin/eslint'])
       for (const ask of ['which', 'command -v']) {
         const stdout = `${name.startsWith('.') ? name : '/work/node_modules/.bin/eslint'}\n`;
