@@ -20,6 +20,8 @@ its head), output in `main.txt`, the product of `main` a6dc13fb0c, 2027-01-02, C
 | `npm install`, as the refusal says | "exit 0, npm: installed 11 package(s)" | "link to .pnpm/vite@7.3.6/node_modules/vite" | "exit 1 NotImplementedError: Not implemented: twin-catalogue.rollup@4.71.1.delivery (@rollup/wasm-node@4.71.1: Error: no connected HTTP registry: set registryOrigin, or run rifty's npm install)" |
 | `rm -rf node_modules package-lock.json && npm install` | "exit 0, npm: installed 12 package(s)" | "a directory" | "exit 0" |
 
+Beside it, one run each on 2027-01-02 in the review of #2392, not printed by this probe (the first line is):
+
 - `npm install` leaves `node_modules/vite` the link pnpm made, into `.pnpm`, where `rollup` has no WebAssembly build beside it.
 - An open did not help either, on `main` before #2392 (it installed again: exit 1, the same text) or since (it leaves the tree).
 - With `registryOrigin` the WebAssembly build comes while the program runs: `vite build` exit 0, nothing to repair.

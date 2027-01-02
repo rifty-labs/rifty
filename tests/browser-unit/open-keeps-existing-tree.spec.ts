@@ -264,7 +264,7 @@ test('a new project whose definition puts a file in node_modules is installed, a
         const seen = JSON.parse(await typed(LOOK));
         const acme = await typed('cat node_modules/@acme/types/index.d.ts');
         await typed(call);
-        const left = JSON.parse(await typed(LOOK)).picocolors;
+        const left = `${JSON.parse(await typed(LOOK)).picocolors}, ${await typed('cat node_modules/@acme/types/index.d.ts')}`;
         await session.close();
         await workbench.close();
         return { disposition, picocolors: seen.picocolors, record: seen.record, acme, left };
@@ -281,9 +281,9 @@ test('a new project whose definition puts a file in node_modules is installed, a
   // As an install of the open that failed leaves it: the definition's file, no package.
   const alone =
     'mv node_modules/@acme /tmp/acme && rm -rf node_modules && mkdir node_modules && mv /tmp/acme node_modules/@acme';
-  expect(await open(alone)).toEqual({ ...installed, left: 'MODULE_NOT_FOUND' });
+  expect(await open(alone)).toEqual({ ...installed, left: 'MODULE_NOT_FOUND, export {};' });
   await gotoHarness(page);
-  expect(await open('true')).toEqual({ ...installed, left: 'loads' });
+  expect(await open('true')).toEqual({ ...installed, left: 'loads, export {};' });
 });
 
 /** The project `id` opened in this page, and a line typed in a terminal of it. */
@@ -324,7 +324,11 @@ function terminals(page: import('@playwright/test').Page, id: string) {
           await terminal.close();
           return { code, text: text.replaceAll('\r', '').trim() };
         };
-        Object.assign(globalThis, { typed });
+        const end = async () => {
+          await session.close();
+          await workbench.close();
+        };
+        Object.assign(globalThis, { typed, end });
         return workbench.health.snapshot().disposition;
       },
       { id, lock: registryLockFile('/package-lock.json', 'bu-vite-7.3.6-dev') },
@@ -339,7 +343,9 @@ function terminals(page: import('@playwright/test').Page, id: string) {
         ).typed(line!, until),
       [line, until] as const,
     );
-  return { open, typed };
+  /** What the lines wrote is in storage after it. */
+  const end = () => page.evaluate(() => (globalThis as unknown as { end(): Promise<void> }).end());
+  return { open, typed, end };
 }
 
 test('npm install whose packages storage refused says to run it again; the next open installs nothing', async ({
@@ -374,7 +380,7 @@ test('a tree without rollup’s WebAssembly build, as npm’s of Linux x64, no r
   page,
 }) => {
   test.setTimeout(240_000);
-  const { open, typed } = terminals(page, name());
+  const { open, typed, end } = terminals(page, name());
   const REFUSED =
     /NotImplementedError: Not implemented: twin-catalogue\.rollup@4\.\d+\.\d+\.delivery \(@rollup\/wasm-node@4\.\d+\.\d+: Error: no connected HTTP registry: set registryOrigin, or run rifty's npm install\)/;
   await gotoHarness(page);
@@ -391,6 +397,7 @@ test('a tree without rollup’s WebAssembly build, as npm’s of Linux x64, no r
     `node -e "fs.writeFileSync('node_modules/rollup/dist/native.js', Buffer.from('${published.toString('base64')}', 'base64'))" && rm -rf node_modules/@rollup node_modules/esbuild-wasm && rm node_modules/.rifty-install-stamp.json`,
   );
   expect(made.code, made.text).toBe(0);
+  await end();
   await gotoHarness(page);
   expect(await open()).toBe('healthy');
   const refused = await typed('npx vite build');

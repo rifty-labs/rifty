@@ -51,8 +51,8 @@ top@2.0.0`, run to its end: the record gone, and the open put `top 1` back; sinc
 
 An install of the open itself that fails after its first write is the same: `degraded` at that open, and the next leaves what
 was written and says nothing (on `main` before 2027-01-02 it installed again). Got only by a write made to fail in the unit
-harness (`owner-package-restore-failure.fault.test.ts`'s, 2027-01-02); in Chromium a page closed at over 60 moments of the
-first open and storage with room for 2, 6, 12 and 20 MB left the whole tree or none.
+harness (`owner-package-restore-failure.fault.test.ts`'s, 2027-01-02); in Chromium a page closed at 45 moments of the
+first open and 22 after it, and storage with room for 2, 6, 12 and 20 MB left the whole tree or none.
 
 A `npm install` with nothing to do keeps the record; it writes package-lock.json anew, and the next open replaced the tree all the
 same; since 2027-01-02 it keeps it.
