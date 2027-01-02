@@ -127,11 +127,14 @@ function sources(having: RegExp): [file: string, count: number][] {
 
 describe('FsStat.modeKept through every FsSync', () => {
   it('each implementation is in the list', () => {
-    // `openFileSync`: required of an `FsSync`, no other type has it; the interface itself declares it.
-    const defines = /^ *(?:override )?openFileSync\b *[(:=](?!.*\): OpenFile;)/gmu;
+    // `openFileSync`: required of an `FsSync`, no other type has it; the interface's own ends in `;`.
+    const defines =
+      /(?<![.\w'"])openFileSync\s*(?:[:=,]|(?:<[^>]*>)?\([^)]*\)\s*(?::\s*[\w.]+\s*)?\{)/gu;
     const extend =
-      /\bextends (?:\w*(?:MemoryFs|OpfsFs|LayeredFs|LinkResolvingFs|RpcFs|TerminalFs)Sync)\b/gu;
-    const own = Object.fromEntries([...sources(defines), ...sources(extend)]);
+      /\bclass \w+ extends \w*(?:MemoryFs|OpfsFs|LayeredFs|LinkResolvingFs|RpcFs|TerminalFs)Sync\b/gu;
+    const own: Record<string, number> = {};
+    for (const [file, count] of [...sources(defines), ...sources(extend)])
+      own[file] = (own[file] ?? 0) + count;
     const listed = Object.entries(IMPLEMENTATIONS).map(([file, all]) => [file, all.length]);
     expect(own).toEqual(Object.fromEntries(listed));
   });

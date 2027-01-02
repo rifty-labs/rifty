@@ -161,7 +161,7 @@ export class CommandResolver {
    * first file, unless a directory of the name comes before it; the terminal's upward `.bin` after
    * `PATH`, not for `command -p` (`standard`). A name with `/`: that file by the same bit, to dash's
    * `command -v` whatever its mode. From a file whose mode is not kept (`FsStat.modeKept`) on: what a
-   * start finds. `bash`: `command -v`'s, whether its shell is a bash; `which`: absent.
+   * start finds, to bash's `command -v` the first file before it where that does not start. `bash`: `command -v`'s, whether its shell is a bash; `which`: absent.
    */
   locate(
     name: string,

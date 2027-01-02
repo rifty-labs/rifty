@@ -24,6 +24,16 @@ in-memory table (`opfs.ts`), lost on reload as well. Two tables also split one s
 fs.md ⚠️. Not built now: manager decision 2026-12-09 "B". `FsStat.modeKept` (`false` in this layout's stats) has `which`/`command -v` search as a start does, not by the bit (B39); it goes with this item. Same class (metadata not persisted
 by the per-file layout): `vfs/opfs-mtime-atime-cross-reload-persistence`.
 
+Declared with that field (B39, review of #2330): one `PATH` with files of both kinds, which only an embedder's own
+`FsSync` over this layout and memory can have. `PATH=a:b:c`, every `x` 0o644, `a/x` and `c/x` with a kept
+mode, `b/x` with `modeKept: false`. From `b/x` on the search is a start's (`CommandResolver.locate`), which
+reads no bit but a bash script's:
+
+- `b/x` a bash script: `command -v x` and `which x` print `c/x` in every shell. bash 5.3.9's `command -v`
+  prints `a/x` (main too), dash's and `which` nothing (main `a/x`).
+- `b/x` with an absent interpreter: the same, but the terminal prints `b/x`.
+- without `c/x`, `b/x` a bash script: as the real tools.
+
 ## Challenge
 
 challenge: 2026-12-09 — finding capture; no premise critic (README §Challenge)
