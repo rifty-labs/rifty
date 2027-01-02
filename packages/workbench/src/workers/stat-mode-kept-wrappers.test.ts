@@ -1,7 +1,9 @@
 /**
  * `FsStat.modeKept` (B39) reaches `which` and `command -v` through every `FsSync` wrapper: over the
  * OPFS per-file layout after a reload (a launcher reads 0o644) they search as a start does, as before
- * B39. A new implementation of `FsSync` is not in the list below: put it there, with its view.
+ * B39. A new implementation of `FsSync` in the sources (its own `openFileSync`, or a subclass of a
+ * store) is not in the list below: put it there, with its view. Not seen: an object that spreads a
+ * store and defines no `openFileSync`.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -67,12 +69,11 @@ function calls(owner: () => FsSync) {
   ] as const;
 }
 
-/** Each implementation of `FsSync` in the sources: a store's own answer, or a wrapper's view of `files()`. */
-const IMPLEMENTATIONS: Record<string, 'store' | ((store: FsSync) => FsSync)[]> = {
-  'packages/vfs/src/layered-fs-sync.ts': 'store',
-  'packages/vfs/src/opfs-sync.ts': 'store',
-  // `MemoryFsSync` is a store, `copyOnReadFs` a wrapper.
-  'packages/vfs/src/sync-mirror.ts': [copyOnReadFs],
+/** Each implementation of `FsSync` in the sources, by file: a store, or a wrapper as its view of one. */
+const IMPLEMENTATIONS: Record<string, ('store' | ((store: FsSync) => FsSync))[]> = {
+  'packages/vfs/src/layered-fs-sync.ts': ['store'],
+  'packages/vfs/src/opfs-sync.ts': ['store'],
+  'packages/vfs/src/sync-mirror.ts': ['store', copyOnReadFs],
   'packages/vfs/src/links.ts': [linkView],
   'packages/runtime-js/src/ipc/sync-rpc-fs.ts': [
     (store) => new SyncRpcFsSync(...(calls(() => store) as never as [never, never])),
@@ -105,8 +106,9 @@ const MIRROR: typeof IMPLEMENTATIONS = {
   ],
 };
 const ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
-function sources(having: RegExp): string[] {
-  const found: string[] = [];
+/** Source files with what `having` matches, and how often. */
+function sources(having: RegExp): [file: string, count: number][] {
+  const found: [string, number][] = [];
   for (const group of ['packages', 'apps'])
     for (const owner of readdirSync(join(ROOT, group))) {
       let names: string[] = [];
@@ -116,21 +118,26 @@ function sources(having: RegExp): string[] {
       for (const name of names) {
         if (!/\.tsx?$/.test(name) || /\.test\.|\.test-|fixtures\//.test(name)) continue;
         const file = `${group}/${owner}/src/${name}`;
-        if (having.test(readFileSync(join(ROOT, file), 'utf8'))) found.push(file);
+        const count = readFileSync(join(ROOT, file), 'utf8').match(having)?.length ?? 0;
+        if (count > 0) found.push([file, count]);
       }
     }
-  return found.sort();
+  return found;
 }
 
 describe('FsStat.modeKept through every FsSync', () => {
   it('each implementation is in the list', () => {
     // `openFileSync`: required of an `FsSync`, no other type has it; the interface itself declares it.
-    const own = sources(/^ *openFileSync(\(path: string\): OpenFile \{|: \()/mu);
-    expect(own).toEqual(Object.keys(IMPLEMENTATIONS).sort());
+    const defines = /^ *(?:override )?openFileSync\b *[(:=](?!.*\): OpenFile;)/gmu;
+    const extend =
+      /\bextends (?:\w*(?:MemoryFs|OpfsFs|LayeredFs|LinkResolvingFs|RpcFs|TerminalFs)Sync)\b/gu;
+    const own = Object.fromEntries([...sources(defines), ...sources(extend)]);
+    const listed = Object.entries(IMPLEMENTATIONS).map(([file, all]) => [file, all.length]);
+    expect(own).toEqual(Object.fromEntries(listed));
   });
 
   for (const [file, views] of [...Object.entries(IMPLEMENTATIONS), ...Object.entries(MIRROR)])
-    for (const view of views === 'store' ? [] : views)
+    for (const view of views.filter((each) => each !== 'store'))
       it(`${file}: a launcher is found as before`, async () => {
         const fs = view(files());
         for (const stat of [
