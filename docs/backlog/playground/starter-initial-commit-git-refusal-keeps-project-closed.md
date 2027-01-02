@@ -1,10 +1,10 @@
 ---
 area: playground
 status: draft
-title: A repository git refuses keeps a Playground project with an unborn HEAD closed at open
+title: The starter initial commit takes a damaged HEAD or branch ref for an unborn one — drops the index, then locks the project or starts a new history
 created: 2027-01-02
-why: With HEAD naming no commit, the starter initial commit runs status() at open; a .git/config git refuses there fails the open as H60 fixed for the Source Control panel, with the terminal that could repair the file
-user_story: As a developer whose branch has no commit yet, I want a bad line in .git/config to leave the project open so I can fix it in the terminal, but today the project does not reopen after a reload.
+why: At open, a HEAD that resolves to no commit counts as a fresh starter. The user's .git/index (staged content) is deleted first; then either git refuses and the project stays closed, or a new root commit goes on the branch and the earlier history is reachable from nothing
+user_story: As a developer whose .git/HEAD, branch ref or config got damaged, I want the project to open with my index and history as they were so I can repair the file in the terminal, but today a reload deletes the index and either does not open the project or replaces the branch's history with a new Initial commit.
 sources: [docs/backlog/playground/reference/h60-failed-reopen-evidence.md, H60 (fix manager 2, 2027-01-02)]
 code: [packages/workbench/src/workers/workbench-owner-runtime.ts, packages/workbench/src/glue/git-initial-baseline.ts]
 ---
@@ -24,14 +24,28 @@ Chain, read from code: `workbench-owner-runtime.ts` (Playground branch of projec
 line …')` on such a file (`config-text.ts`). The `catch` closes runtime and project VFS; the open
 fails. H60 guards only the panel's first read (`playground-scm.ts`).
 
-Also from code: every such failed open has already deleted the user's `.git/index` (staged
-state) before `status()` throws, and records no initial OID, so the next open repeats the same
-steps.
+**User data first.** `resetInterruptedStarterIndex` runs before anything can refuse: every such open,
+failed or not, has deleted `.git/index`; content staged but not in the worktree stays only as an
+unnamed blob. HEAD stays without a commit, so the next open repeats the same steps.
+
+States that reach it (2027-01-02, real facade + owner VFS, main `a2e57ba5bf`; three commits, one
+staged edit, then the damage):
+
+| State | Open |
+|---|---|
+| branch ref garbage, empty, cut short, a directory or gone (`main` or another branch); `refs/` gone; `packed-refs` garbage with no loose ref; HEAD names a branch with no commit | index dropped, **new root `Initial commit` on the branch**; the old commits are in `.git/objects`, no ref or log names them |
+| `.git/HEAD` garbage, empty, a directory or gone | index dropped, `NotFoundError`, project closed |
+| no commit + `.git/config` git refuses | index dropped, `NotImplementedError`, project closed |
+| link loop in `HEAD`, the ref, `refs`, `packed-refs` or `.git`; `.git` file with no or a missing `gitdir:` | index kept, `VfsError` / `EINVAL`, project closed |
+| detached HEAD; ref only in `packed-refs`; ref or HEAD naming a missing object | untouched |
+
+git 2.53 on a garbage or empty ref: `log` → `fatal: your current branch appears to be broken`,
+`commit` → `fatal: cannot lock ref 'HEAD': … reference broken`; it starts no new history there.
 
 ## Question
 
 What the baseline does when git refuses the repository at open: fail the open (today), skip the
-baseline and leave the project open, or something else — and, separately, whether a failing disk
-(ADR-0357's exact `VfsError`, which still fails the open for the panel after H60) keeps failing
-it here. Dedup: no item on the starter baseline at open (searched `ensureStarterInitialCommit`,
+baseline and leave the project open, or something else; how it tells a fresh starter from a
+repository that lost its ref; and, separately, whether a failing disk (ADR-0357's exact `VfsError`
+with a storage code, which still fails the open for the panel after H60) keeps failing it here. Dedup: no item on the starter baseline at open (searched `ensureStarterInitialCommit`,
 `unborn`, `initial commit` in `docs/backlog/`, traps, §Declined).

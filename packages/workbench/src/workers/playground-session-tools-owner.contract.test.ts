@@ -1,6 +1,6 @@
 import { type GitIdentity, type StatusEntry, makeGit, vfsToGitFs } from '@riftydev/git';
 import { RegistryClient } from '@riftydev/npm-client';
-import { VfsError, syncMirror } from '@riftydev/vfs';
+import { type FsSync, VfsError, syncMirror } from '@riftydev/vfs';
 import { MemoryFsSync, setSyncMirror } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -1385,6 +1385,57 @@ describe('the first SCM read at project open', () => {
         }),
       }),
     );
+    await tools.close();
+    await close();
+  });
+
+  // The store names these with a VfsError too, and the disk is whole: the repository is what is broken.
+  it.each<[string, string, (fs: FsSync) => void]>([
+    [
+      'a link loop in place of .git/config',
+      'ELOOP',
+      (fs) => {
+        fs.rmSync(CONFIG, {});
+        fs.symlinkSync('config', CONFIG);
+      },
+    ],
+    [
+      'a link loop in place of .git/index',
+      'ELOOP',
+      (fs) => {
+        fs.rmSync(`${PROJECT_ROOT}/.git/index`, {});
+        fs.symlinkSync('index', `${PROJECT_ROOT}/.git/index`);
+      },
+    ],
+    [
+      'a .git file that names a missing directory',
+      'ENOENT',
+      (fs) => {
+        fs.rmSync(`${PROJECT_ROOT}/.git`, { recursive: true });
+        fs.writeFileSync(`${PROJECT_ROOT}/.git`, encoder.encode('gitdir: /nowhere\n'));
+      },
+    ],
+    [
+      'a .git file that names a path through a file',
+      'ENOTDIR',
+      (fs) => {
+        fs.rmSync(`${PROJECT_ROOT}/.git`, { recursive: true });
+        fs.writeFileSync(`${PROJECT_ROOT}/.git`, encoder.encode('gitdir: package.json/git\n'));
+      },
+    ],
+  ])('opens on %s and reports it (%s)', async (_name, code, spoil) => {
+    const { frames, service, close } = await openAfter((owner) => spoil(owner.authority));
+    const tools = await service;
+    tools.publishInitialFailure();
+    expect(health(frames)).toEqual([
+      expect.objectContaining({
+        health: {
+          scope: 'scm',
+          status: 'degraded',
+          error: { name: 'VfsError', message: expect.stringContaining(code) },
+        },
+      }),
+    ]);
     await tools.close();
     await close();
   });

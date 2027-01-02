@@ -161,6 +161,10 @@ function frozenBlob(
   return Object.freeze({ source, bytes: new Uint8Array(bytes) });
 }
 
+/** ADR-0357: storage fails with its exact `VfsError`. These codes say what a name holds: a link loop, a `gitdir:` to nothing. */
+const isFailingDisk = (error: unknown): boolean =>
+  error instanceof VfsError && !['ENOENT', 'ENOTDIR', 'EISDIR', 'ELOOP'].includes(error.code);
+
 /** Real Git + VFS adapter; text decoding never participates in SCM semantics. */
 export async function createPlaygroundScmAdapter(
   authority: PlaygroundScmAuthority,
@@ -272,8 +276,7 @@ export async function createPlaygroundScmAdapter(
     current = await readSnapshot();
   } catch (error) {
     // Git refusing the repository leaves the project open: its terminal repairs the file.
-    // A failing disk (ADR-0357: the exact VfsError) still fails the open.
-    if (!authority.onRefreshFailure || error instanceof VfsError) throw error;
+    if (!authority.onRefreshFailure || isFailingDisk(error)) throw error;
     current = inspectPlaygroundScmSnapshot({ history: [], changes: [] });
     authority.onRefreshFailure(error);
   }

@@ -6,7 +6,7 @@ created: 2027-01-02
 why: With no bound project the page's project actions either no-op silently or skip the Discard guard; a scratch that cannot open can be neither saved nor exported, and another starter replaces it without a prompt
 user_story: As a developer whose scratch project fails to reopen, I want to keep a copy of it, but today Save as project does nothing, export is unavailable, and picking another starter replaces the scratch without warning.
 sources: [docs/backlog/playground/reference/h60-failed-reopen-evidence.md, H60 (fix manager 2, 2027-01-02)]
-code: [apps/playground/src/adapters/playground-app.tsx, apps/playground/src/components/ProjectsTab.tsx]
+code: [apps/playground/src/adapters/playground-app.tsx, apps/playground/src/components/ProjectsTab.tsx, packages/workbench/src/workers/playground-project-authority.ts]
 ---
 
 ## Context
@@ -20,7 +20,8 @@ made unopenable (a `.git/config` line git refuses), reload → launcher, scratch
   returns when `bound()?.context.plan.id !== 'scratch'`.
 - New from starter with another starter (`node-worker`): opens with no Discard dialog; Projects
   then lists only the new scratch and its terminal sees only its own files — the edited scratch is
-  gone from the UI. Whether its bytes left storage was not checked. Code: `onPickStarter` opens
+  gone. Code: `createScratch` of `playground-project-authority.ts` writes the new starter's tree
+  over `scratch` (`role: 'replace'`) and retains no copy: **the edits are lost**. `onPickStarter` opens
   the `switch` dialog only when `store.dirty() && current?.id === 'scratch'` with
   `current = bound()?.context.plan`; unbound, it calls `createScratch` directly.
 - Footer `Export archive`: disabled. Code: `archiveBlock` returns `Project unavailable` when

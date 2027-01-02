@@ -30,8 +30,9 @@ Two defects (code):
   `message`, not `AggregateError.errors` nor `cause` (the runtime's phase errors carry theirs in
   `cause`, `workbench-project-runtime.ts`).
 
-Only both together hide the cause: when cleanup succeeds, the `catch` rethrows the single original
-failure (for a `.git/config` line, its message names the file and line).
+On a healthy disk only both together hide the cause: when cleanup succeeds, the `catch` rethrows the
+single original failure (for a `.git/config` line, its message names the file and line). On a failing
+one the cleanup's own flush can fail too (`assertCleanFlush`), and the second defect alone hides it.
 
 Reach after H60, user path: unborn HEAD + a `.git/config` line git refuses still lands here
 through the starter initial commit in the same `try`
