@@ -239,18 +239,17 @@ const DECLARED: readonly {
     why: 'the Workbench project root is a mount (ADR-0531)',
   },
 ];
-/** The call the guard still cannot tell from one that replaces the tree: the record may go. */
-const RECORD_NOT_ASSERTED: readonly {
-  readonly name: string;
-  readonly host: 'coi';
-  readonly why: string;
-}[] = [
-  {
-    name: 'rmdirSync · tree',
-    host: 'coi',
-    why: 'an `rm` intent does not say recursive: rmdir of a full tree revokes (backlog npm-client/refused-call-at-tree-drops-record)',
-  },
-];
+/**
+ * Calls that leave the tree there and still drop the record with COI, as before E80: the answer is
+ * asserted, the record not (`backlog/npm-client/refused-call-at-tree-drops-record`). Only `mkdir`,
+ * `utimes` and `rename` onto the tree keep it. At the project's directory all revoke, on purpose: npm
+ * begins an install with `mkdir -p` of it, and a cut one must be installed again.
+ */
+const RECORD_NOT_ASSERTED = {
+  host: 'coi',
+  names:
+    /^(rmdirSync|writeFileSync|copyFileSync file onto T|symlinkSync at T|sh redirect >) · tree$|^(copyFileSync file onto T|utimesSync|sh mkdir|sh mkdir -p|sh touch) · ancestor$/,
+} as const;
 
 export interface Judged {
   readonly name: string;
@@ -277,7 +276,7 @@ export function judge(
       `result ${rifty[0]}, Node ${node[0]}${declared ? ` (declared ${declared.code}: ${declared.why})` : ''}`,
     );
   const refused = expected !== codeOf(node[0]);
-  const skip = RECORD_NOT_ASSERTED.some((r) => r.name === name && r.host === host);
+  const skip = host === RECORD_NOT_ASSERTED.host && RECORD_NOT_ASSERTED.names.test(name);
   // Node removes its tree (or the record's plain file); a call refused by decision changes nothing.
   const nodeRemoves = recordGone(node[1]) && !refused;
   if (!skip) {

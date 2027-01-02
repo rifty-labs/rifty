@@ -4,7 +4,7 @@ import { linkView, walkPath } from '@riftydev/vfs/internal';
 import {
   InstallClaimGuard,
   claimIngressPaths,
-  directoryOutcome,
+  treeOutcome,
 } from '../workers/install-claim-guard.ts';
 import { type MaybeSync, chain, later } from '../workers/maybe-sync.ts';
 import type { OwnerVfsAuthority } from '../workers/owner-vfs-authority.ts';
@@ -535,7 +535,7 @@ export function discoverPackageMutationTransitions(
     // A rename beside other intents may meet what they left: its outcome is not known yet.
     .filter(
       (intent, _, { length }) =>
-        (intent.kind === 'rename' && length > 1) || directoryOutcome(fs, intent) === null,
+        (intent.kind === 'rename' && length > 1) || treeOutcome(fs, intent) === null,
     );
   for (const intent of intents) {
     for (const path of mutationPaths(intent)) addPathDerivedStampRoots(path, candidateRoots);

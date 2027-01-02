@@ -945,63 +945,23 @@ describe('physical install stamp discovery', () => {
     expect(dec.decode(owner.readFileBytesSync(`${ROOT}/package.json`))).toBe('{}');
   });
 
-  it.each(['package.json'])('revokes a corrupt known claim exactly once for %s', (name) => {
-    const { fsSync } = createMemoryFs();
-    fsSync.loadFixture({ [installStampPath(ROOT)]: '{' });
-    expect(
-      discoverPackageMutationTransitions(
-        fsSync,
-        [PROJECT],
-        [
-          { kind: 'write', path: `${ROOT}/src.js` },
-          { kind: 'write', path: `${ROOT}/${name}` },
-        ],
-      ),
-    ).toEqual([{ mode: 'revoke', root: ROOT }]);
-  });
-
-  // A write at the node_modules directory is EISDIR: no transition, the corrupt claim left as it is.
-  it('moves no corrupt known claim for a write at node_modules', () => {
-    const { fsSync } = createMemoryFs();
-    fsSync.loadFixture({ [installStampPath(ROOT)]: '{' });
-    expect(
-      discoverPackageMutationTransitions(
-        fsSync,
-        [PROJECT],
-        [
-          { kind: 'write', path: `${ROOT}/src.js` },
-          { kind: 'write', path: `${ROOT}/node_modules` },
-        ],
-      ),
-    ).toEqual([]);
-    expect(fsSync.readFileBytesSync(installStampPath(ROOT))).toEqual(enc.encode('{'));
-  });
-
-  // Beside the row above: a corrupt claim a refused write leaves is trusted by nothing, and the first
-  // call that can replace the tree revokes it.
-  it('a corrupt claim left by a refused write at node_modules vouches for nothing', async () => {
-    const { vfs, fsSync } = createMemoryFs();
-    fsSync.loadFixture({
-      [installStampPath(ROOT)]: '{',
-      [`${ROOT}/package.json`]: PACKAGE_JSON,
-    });
-    const stamps = createInstallStampAuthority({ vfs, fsSync });
-    await expect(stamps.check(PROJECT)).resolves.not.toMatchObject({ status: 'trusted' });
-    expect(
-      discoverPackageMutationTransitions(
-        fsSync,
-        [PROJECT],
-        [{ kind: 'rm', path: `${ROOT}/node_modules` }],
-      ),
-    ).toEqual([{ mode: 'revoke', root: ROOT }]);
-    expect(
-      discoverPackageMutationTransitions(
-        fsSync,
-        [PROJECT],
-        [{ kind: 'rename', sourcePath: `${ROOT}/node_modules`, targetPath: '/moved' }],
-      ),
-    ).toEqual([{ mode: 'revoke', root: ROOT }]);
-  });
+  it.each(['package.json', 'node_modules'])(
+    'revokes a corrupt known claim exactly once for %s',
+    (name) => {
+      const { fsSync } = createMemoryFs();
+      fsSync.loadFixture({ [installStampPath(ROOT)]: '{' });
+      expect(
+        discoverPackageMutationTransitions(
+          fsSync,
+          [PROJECT],
+          [
+            { kind: 'write', path: `${ROOT}/src.js` },
+            { kind: 'write', path: `${ROOT}/${name}` },
+          ],
+        ),
+      ).toEqual([{ mode: 'revoke', root: ROOT }]);
+    },
+  );
 
   it('does not follow an unrelated stamp path into an unbacked guest directory', () => {
     const { fsSync } = createMemoryFs();
@@ -1051,6 +1011,7 @@ describe('physical install stamp discovery', () => {
     { kind: 'rm', path: '/repo' },
     { kind: 'replace', path: '/repo' },
     { kind: 'rename', sourcePath: '/repo', targetPath: '/moved' },
+    { kind: 'rename', sourcePath: '/other', targetPath: '/repo' },
   ] as const)('revokes nested claims before %j on an ancestor', (intent) => {
     const { fsSync } = createMemoryFs();
     const valid = '/repo/tools/a';
@@ -1091,27 +1052,6 @@ describe('physical install stamp discovery', () => {
       { mode: 'revoke', root: '/new' },
       { mode: 'revoke', root: '/old' },
     ]);
-  });
-
-  // As rename(2), a directory onto one that holds entries is ENOTEMPTY: nothing moves.
-  it('moves no nested claim for a rename of a directory onto an ancestor that holds entries', () => {
-    const { fsSync } = createMemoryFs();
-    const valid = '/repo/tools/a';
-    const invalid = '/repo/tools/b';
-    fsSync.mkdirSync('/other', {});
-    fsSync.loadFixture({
-      [installStampPath(valid)]: JSON.stringify(
-        createInstallStamp(valid, PACKAGE_JSON, { slug: 'a', packages: 1 }),
-      ),
-      [installStampPath(invalid)]: '{',
-    });
-    expect(
-      discoverPackageMutationTransitions(
-        fsSync,
-        [],
-        [{ kind: 'rename', sourcePath: '/other', targetPath: '/repo' }],
-      ),
-    ).toEqual([]);
   });
 });
 
@@ -1291,60 +1231,17 @@ describe('package mutation routing over links (ADR-0596)', () => {
     expect(dec.decode(owner.readFileBytesSync(`${ROOT}/package.json`))).toBe('{}');
   });
 
-  // The write meets a directory that is there (EISDIR): nothing of the tree changes, nor the claim.
-  it('a write through a final link to node_modules itself is EISDIR and keeps the claim', async () => {
+  it('revokes before a write through a final link to node_modules itself', async () => {
     const { owner, stamps, mutations } = await harness();
     const path = `${ROOT}/deps`;
     owner.symlinkSync('node_modules', path);
-    const before = owner.readFileBytesSync(installStampPath(ROOT));
     await expect(
       mutations.guardedMutation([{ kind: 'write', path }], async () => {
-        await expect(stamps.check(PROJECT)).resolves.toMatchObject({ status: 'trusted' });
+        await expect(stamps.check(PROJECT)).resolves.toEqual({ status: 'absent' });
         linkView(owner).writeFileSync(path, enc.encode('x'));
       }),
     ).rejects.toMatchObject({ code: 'EISDIR' });
-    expect(owner.readFileBytesSync(installStampPath(ROOT))).toEqual(before);
-    await expect(stamps.check(PROJECT)).resolves.toMatchObject({ status: 'trusted' });
-  });
-
-  // Beside the row above: a write through a link to what the write does replace answers as before.
-  it('a write through a link to the record itself stays EPERM and keeps the record', async () => {
-    const { owner, stamps, mutations } = await harness();
-    const path = `${ROOT}/record-link`;
-    owner.symlinkSync('node_modules/.rifty-install-stamp.json', path);
-    const before = owner.readFileBytesSync(installStampPath(ROOT));
-    await expect(
-      mutations.guardedMutation([{ kind: 'write', path }], async () =>
-        linkView(owner).writeFileSync(path, enc.encode('x')),
-      ),
-    ).rejects.toMatchObject({ code: 'EPERM' });
-    expect(owner.readFileBytesSync(installStampPath(ROOT))).toEqual(before);
-    await expect(stamps.check(PROJECT)).resolves.toMatchObject({ status: 'trusted' });
-  });
-
-  it('a write through a link to a file in the tree writes it and keeps the claim (ADR-0307)', async () => {
-    const { owner, stamps, mutations } = await harness();
-    const path = `${ROOT}/index-link`;
-    owner.symlinkSync('node_modules/pkg/index.js', path);
-    await mutations.guardedMutation([{ kind: 'write', path }], async () =>
-      linkView(owner).writeFileSync(path, enc.encode('edited')),
-    );
-    expect(dec.decode(owner.readFileBytesSync(`${ROOT}/node_modules/pkg/index.js`))).toBe('edited');
-    await expect(stamps.check(PROJECT)).resolves.toMatchObject({ status: 'trusted' });
-  });
-
-  it('a write through a link to an absent node_modules of a known project revokes its root', () => {
-    const { fsSync } = createMemoryFs();
-    fsSync.mkdirSync(ROOT, {});
-    fsSync.writeFileSync(`${ROOT}/package.json`, enc.encode(PACKAGE_JSON));
-    fsSync.symlinkSync('node_modules', `${ROOT}/deps`);
-    expect(
-      discoverPackageMutationTransitions(
-        fsSync,
-        [PROJECT],
-        [{ kind: 'write', path: `${ROOT}/deps` }],
-      ),
-    ).toEqual([{ mode: 'revoke', root: ROOT }]);
+    expect(owner.existsSync(installStampPath(ROOT))).toBe(false);
   });
 
   it('scans a pnpm link path where its bytes live and never walks a link', () => {

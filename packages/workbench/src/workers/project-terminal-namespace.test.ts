@@ -231,34 +231,6 @@ describe('project terminal namespace', () => {
     expect(owner.mutationGuard).toBe(guard);
   });
 
-  // The guard may take a write at a directory for EISDIR; what goes below one must not look so.
-  it('marks a copy of a directory from another mount onto a directory, no other copy', async () => {
-    const { calls, guard } = trackedApplyingGuard();
-    const { fileSystem, mutationGuard } = createProjectTerminalNamespace({
-      layout: createGuestLayout('/home/project', ROOT),
-      fileSystem: seededProject(),
-      mutationGuard: guard,
-    });
-    for (const dir of ['/tmp/dir', '/home/project/dir'])
-      fileSystem.mkdirSync(dir, { recursive: true });
-    fileSystem.writeFileSync('/tmp/file', bytes('x'));
-    const asked = async (sourcePath: string, targetPath: string) => {
-      await mutationGuard?.([{ kind: 'copy', sourcePath, targetPath }], () => undefined);
-      return (calls.mock.lastCall as unknown as [readonly VfsMutationIntent[]])[0][0];
-    };
-    const path = `${ROOT}/dir`;
-    await expect(asked('/tmp/dir', '/home/project/dir')).resolves.toEqual({
-      kind: 'write',
-      path,
-      crossMount: true,
-    });
-    await expect(asked('/tmp/file', '/home/project/dir')).resolves.toEqual({ kind: 'write', path });
-    await expect(asked('/tmp/dir', '/home/project/new')).resolves.toEqual({
-      kind: 'write',
-      path: `${ROOT}/new`,
-    });
-  });
-
   const rawRootOperations: readonly [
     string,
     (fileSystem: FsSync) => ReturnType<typeof vi.spyOn>,

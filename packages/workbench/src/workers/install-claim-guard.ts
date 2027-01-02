@@ -47,48 +47,34 @@ export function claimIngressPaths(intent: VfsMutationIntent): readonly string[] 
   return intent.kind === 'copy' ? [intent.targetPath] : [intent.sourcePath, intent.targetPath];
 }
 
-/** What the fs does with a directory at a call's target, where it leaves that directory there. */
-export type DirectoryOutcome = 'noop' | 'EEXIST' | 'EISDIR' | 'ENOTEMPTY';
-
 /**
- * The one rule (E80): a call revokes no claim only where the fs's outcome is known without applying
- * it and the directory at its target surely stays as it is; every other cell is `null`: it revokes,
- * as before. A copy of a directory is such a cell: it may write a package.json below its target, or
- * through a link there. The record is not counted: Node's tree has none.
+ * The one rule (E80): only a call at a `node_modules` itself whose outcome is known without applying
+ * it, by what is there when its turn comes, revokes no claim: `mkdir`, `utimes`, `rename` onto one that
+ * holds entries. Everything else is `null`, as before: it revokes. So do all calls at a project's
+ * directory: npm begins an install with `mkdir -p` of it, and a cut one must not leave the claim.
+ * The record is not counted: Node's tree has none.
  */
-export function directoryOutcome(fs: FsSync, intent: VfsMutationIntent): DirectoryOutcome | null {
+export function treeOutcome(
+  fs: FsSync,
+  intent: VfsMutationIntent,
+): 'noop' | 'EISDIR' | 'ENOTEMPTY' | null {
   const at = 'path' in intent ? intent.path : intent.targetPath;
   const isDirectory = (path: string) => lstatOrNull(fs, path)?.isDirectory === true;
-  if (!isDirectory(at)) return null;
-  switch (intent.kind) {
-    case 'mkdir':
-    case 'utimes':
-    case 'chmod':
-      return 'noop';
-    case 'symlink':
-      return 'EEXIST';
-    case 'write':
-      // `crossMount`: a directory moved or copied there. Above a tree the other side is not named.
-      return !intent.crossMount && basename(at) === 'node_modules' ? 'EISDIR' : null;
-    case 'copy':
-      return isDirectory(intent.sourcePath) ? null : 'noop';
-    case 'rename':
-      // In rename(2)'s order; a source that is not there is the fs's to answer.
-      if (intent.sourcePath === at || lstatOrNull(fs, intent.sourcePath) === null) return 'noop';
-      if (contains(intent.sourcePath, at)) return null;
-      if (contains(at, intent.sourcePath)) return 'ENOTEMPTY';
-      if (!isDirectory(intent.sourcePath)) return 'EISDIR';
-      return fs.readdirSync(at).some(({ name }) => !isInstallStampPath(joinPath(at, name)))
-        ? 'ENOTEMPTY'
-        : null;
-    default:
-      return null;
-  }
+  if (basename(at) !== 'node_modules' || !isDirectory(at)) return null;
+  if (intent.kind === 'mkdir' || intent.kind === 'utimes') return 'noop';
+  if (intent.kind !== 'rename') return null;
+  const { sourcePath } = intent;
+  // In rename(2)'s order; a source that is not there is the fs's to answer.
+  if (sourcePath === at || lstatOrNull(fs, sourcePath) === null) return 'noop';
+  if (contains(sourcePath, at)) return null;
+  const held = fs.readdirSync(at).some(({ name }) => !isInstallStampPath(joinPath(at, name)));
+  if (!held) return null;
+  return contains(at, sourcePath) || isDirectory(sourcePath) ? 'ENOTEMPTY' : 'EISDIR';
 }
 
-/** rename(2)'s own refusal by {@link directoryOutcome}, thrown before any claim is judged. */
+/** rename(2)'s own refusal by {@link treeOutcome}, thrown before any claim is judged. */
 export function assertRenameAnswers(fs: FsSync, sourcePath: string, targetPath: string): void {
-  const outcome = directoryOutcome(fs, { kind: 'rename', sourcePath, targetPath });
+  const outcome = treeOutcome(fs, { kind: 'rename', sourcePath, targetPath });
   if (outcome === 'EISDIR' || outcome === 'ENOTEMPTY') throw new VfsError(outcome, targetPath);
 }
 

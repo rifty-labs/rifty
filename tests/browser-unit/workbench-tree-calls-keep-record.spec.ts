@@ -1,6 +1,6 @@
 /**
- * The Workbench (COI): a call the fs refuses at an installed tree, or one that leaves it as it is,
- * keeps the install record, as Node keeps its tree; what Node removes takes the record. And no
+ * The Workbench (COI): `mkdir`, `utimes` and a refused `rename` at an installed tree keep the install
+ * record, as Node keeps its tree; what Node removes takes the record. And no
  * way of the forge probe puts bytes at the record's place (ADR-0261). Numbers: the first line of each;
  * which calls the guard meets: `tests/integration/install-record-guard-coverage.test.ts`.
  */
@@ -94,7 +94,7 @@ test('no way of the forge probe puts bytes at the record or takes its trust', as
 });
 
 // What the record is for: without it the next open installs over the tree, the user's edits with it.
-test('an edit in node_modules outlives mkdir -p, touch and a refused rename, then a reopen', async ({
+test('an edit in node_modules outlives mkdir -p, touch, utimes and a refused rename, then a reopen', async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -140,7 +140,7 @@ test('an edit in node_modules outlives mkdir -p, touch and a refused rename, the
           'echo "// USER EDIT" >> node_modules/picocolors/picocolors.js; echo mine > node_modules/mine.txt; mkdir emptydir',
           'mkdir -p node_modules',
           'touch node_modules',
-          'mkdir -p /home/project',
+          `node -e "require('fs').utimesSync('node_modules', 1, 1)"`,
           `node -e "try { require('fs').renameSync('emptydir', 'node_modules') } catch (e) { console.log(e.code) }"`,
         ];
         const answers: string[] = [];

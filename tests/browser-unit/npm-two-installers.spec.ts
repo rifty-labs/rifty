@@ -64,14 +64,14 @@ async function bothSides(
 }
 
 /**
- * rifty's install writes its record. npm's reify starts with `mkdir -p` of the project (arborist
- * reify.js), a directory that is there: it keeps the record, as writes inside the tree do. One
- * that also edits package.json leaves it demoted (no packages, no lockfile digest). Reads keep it. `npm
- * ci` removes it (ADR-0261).
+ * rifty's install writes its record. npm's reify starts with `mkdir -p` of the project
+ * (arborist reify.js), an ancestor of node_modules: the guest's write classified as the tree's
+ * (package-mutation-executor.ts) revokes the record; one that also edits package.json leaves it
+ * demoted (no packages, no lockfile digest). Reads keep it. `npm ci` removes it (ADR-0261).
  */
 const recordInCoi = (_name: Scenario, line: string, before: boolean): boolean =>
   line.startsWith('rifty ') ||
-  (/^npm ci\b/.test(line) ? false : /^npm (install|rm) \S/.test(line) || before);
+  (/^npm (install|rm|ci)\b/.test(line) ? /^npm (install|rm) \S/.test(line) : before);
 
 test('one node_modules, two installers: each goes on as npm over its own tree', async ({
   page,

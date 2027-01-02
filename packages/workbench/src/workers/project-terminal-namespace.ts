@@ -509,11 +509,7 @@ const MOUNT_POINT = (guest: string, operation: string): VfsError =>
  * the FS operation itself refuses virtual or absent targets). Mount points and
  * cross-mount renames refuse before any filesystem or package-state effect.
  */
-function projectIntent(
-  layout: GuestLayout,
-  intent: VfsMutationIntent,
-  entryAt: (guest: string) => FsStat | null,
-): VfsMutationIntent | null {
+function projectIntent(layout: GuestLayout, intent: VfsMutationIntent): VfsMutationIntent | null {
   const at = (path: string): MountResolution | null => {
     const guest = normalizePath(path);
     const resolved = resolveGuestPath(layout, guest);
@@ -582,14 +578,10 @@ function projectIntent(
         }
       }
       if (target.mount.area !== 'project') return null;
-      if (source.mount.area === 'project')
-        return { kind: intent.kind, sourcePath: source.owner, targetPath: target.owner };
-      // A copy from a private area publishes only its project target; of a directory (or a link,
-      // maybe to one) onto what may be one, its entries go below it: no write(2) at it.
-      const fills = [intent.sourcePath, intent.targetPath].every(
-        (path) => entryAt(path)?.isFile === false,
-      );
-      return { kind: 'write', path: target.owner, ...(fills && { crossMount: true as const }) };
+      // A copy from a private area publishes only its project target.
+      return source.mount.area === 'project'
+        ? { kind: intent.kind, sourcePath: source.owner, targetPath: target.owner }
+        : { kind: 'write', path: target.owner };
     }
   }
 }
@@ -702,11 +694,7 @@ export function createProjectTerminalNamespace(options: {
           try {
             const project = intents
               .map((intent) => guestPhysical(fileSystem, intent))
-              .map((intent) =>
-                intent === null
-                  ? null
-                  : projectIntent(layout, intent, (path) => lstatOrNull(fileSystem, path)),
-              )
+              .map((intent) => (intent === null ? null : projectIntent(layout, intent)))
               .filter((intent): intent is VfsMutationIntent => intent !== null);
             // Private areas persist in the owner authority without project publication.
             if (project.length === 0) return apply();
