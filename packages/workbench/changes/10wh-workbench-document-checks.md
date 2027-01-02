@@ -1,0 +1,1 @@
+- SCM, archive and project close checks no longer copy open document or conflict bytes to check for unsaved edits.

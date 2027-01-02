@@ -622,6 +622,34 @@ describe.each(['rename', 'remove'] as const)(
 );
 
 describe('ProjectSession content failure mapping', () => {
+  it('prioritizes saving on close and rechecks every same-path handle after a save', async () => {
+    const { controller } = immediateHarness();
+    const path = '/src/main.ts';
+    const older = await controller.documents.open(path);
+    const writer = await controller.documents.open(path);
+    const sibling = await controller.documents.open(path);
+    older.replace('discard me');
+    writer.replace('committed');
+    const saving = writer.save();
+    expect(() => controller.preflightClose()).toThrow(ProjectDocumentSaveInProgressError);
+
+    const closing = older.close({ dirty: 'discard' });
+    const admission = controller.awaitOwnerByteAdmission({ kind: 'path', path });
+    expect(await isPending(admission)).toBe(true);
+    sibling.replace('edited while waiting');
+    await Promise.all([closing, saving]);
+    await expect(admission).rejects.toBeInstanceOf(DirtyProjectDocumentError);
+    await sibling.close({ dirty: 'discard' });
+    const project = controller.awaitOwnerByteAdmission({ kind: 'project' });
+    writer.replace('next save');
+    const nextSave = writer.save();
+    await expect(project).rejects.toBeInstanceOf(ProjectDocumentSaveInProgressError);
+    await nextSave;
+    await controller.awaitOwnerByteAdmission({ kind: 'project' });
+    await controller.close();
+    expect(writer.snapshot()).toMatchObject({ closed: true, bytes: encoder.encode('next save') });
+  });
+
   it('keeps a document dirty and reports applied after generic durability rejection', async () => {
     const h = harness();
     const document = await h.controller.documents.open('/src/main.ts');

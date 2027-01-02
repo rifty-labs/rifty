@@ -288,6 +288,7 @@ describe('ProjectDocument fault contract', () => {
     'rejects a save owner-serialized after %s and preserves owner conflict evidence',
     async (reason) => {
       const harness = await openWithRealOwner({ applySaveImmediately: false });
+      const version = harness.authority.versionOf('/src/main.ts');
       harness.document.replace('stale draft');
       const saving = harness.document.save();
       const outcome = expect(saving).rejects.toMatchObject({
@@ -306,6 +307,12 @@ describe('ProjectDocument fault contract', () => {
       }
 
       await outcome;
+      expect(harness.document.metadata()).toStrictEqual({
+        version,
+        dirty: true,
+        closed: false,
+        staleReason: reason,
+      });
       expect(harness.document.snapshot()).toMatchObject({
         dirty: true,
         staleReason: reason,

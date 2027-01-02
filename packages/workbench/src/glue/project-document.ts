@@ -70,13 +70,16 @@ export interface ProjectDocumentConflict {
   readonly treeRevision: number;
 }
 
-export interface ProjectDocumentSnapshot {
-  readonly path: string;
-  readonly bytes: Uint8Array;
+interface ProjectDocumentMetadata {
   readonly version: PathVersion | null;
   readonly dirty: boolean;
   readonly closed: boolean;
   readonly staleReason: ProjectDocumentInvalidation | null;
+}
+
+export interface ProjectDocumentSnapshot extends ProjectDocumentMetadata {
+  readonly path: string;
+  readonly bytes: Uint8Array;
   readonly conflict: ProjectDocumentConflict | null;
 }
 
@@ -86,6 +89,7 @@ export interface ProjectDocumentCloseOptions {
 
 export interface ProjectDocument {
   readonly path: string;
+  metadata(): ProjectDocumentMetadata;
   snapshot(): ProjectDocumentSnapshot;
   replace(data: string | Uint8Array): void;
   save(): Promise<void>;
@@ -151,6 +155,10 @@ export async function openProjectDocument(
 
   const document: ProjectDocument = {
     path,
+
+    metadata() {
+      return { version, dirty, closed, staleReason };
+    },
 
     snapshot() {
       return {

@@ -295,12 +295,12 @@ export function createProjectDocumentsController(
 
   const preflightClose = (): void => {
     for (const document of tracked) {
-      if (!document.internalDocument.snapshot().closed && document.isSaving()) {
+      if (document.isSaving() && !document.internalDocument.metadata().closed) {
         throw new ProjectDocumentSaveInProgressError(document.path);
       }
     }
     for (const document of tracked) {
-      const state = document.internalDocument.snapshot();
+      const state = document.internalDocument.metadata();
       if (!state.closed && state.dirty) {
         throw new DirtyProjectDocumentError(document.path);
       }
@@ -373,7 +373,7 @@ export function createProjectDocumentsController(
           },
         },
       );
-      baseVersion = internalDocument.snapshot().version;
+      baseVersion = internalDocument.metadata().version;
     } catch (error) {
       throw projectFileFailure(options.projectRoot, options.versions, error, {
         operation: 'openDocument',
@@ -448,7 +448,7 @@ export function createProjectDocumentsController(
     };
 
     const save = (): Promise<void> => {
-      const before = internalDocument.snapshot();
+      const before = internalDocument.metadata();
       let internalSave: Promise<void>;
       try {
         internalSave = internalDocument.save();
@@ -458,7 +458,7 @@ export function createProjectDocumentsController(
 
       const saving = internalSave.then(
         () => {
-          baseVersion = internalDocument.snapshot().version;
+          baseVersion = internalDocument.metadata().version;
           publicConflict = null;
         },
         (error: unknown) => {
@@ -508,7 +508,7 @@ export function createProjectDocumentsController(
         } catch (error) {
           return Promise.reject(error);
         }
-        const state = internalDocument.snapshot();
+        const state = internalDocument.metadata();
         closeSaving =
           dirtyChoice === 'save' && !state.closed && (state.dirty || pendingSave !== null);
 
@@ -518,7 +518,7 @@ export function createProjectDocumentsController(
             : internalDocument.close({ dirty: dirtyChoice });
         const closing = internalClose.then(
           () => {
-            baseVersion = internalDocument.snapshot().version;
+            baseVersion = internalDocument.metadata().version;
             if (closeSaving) publicConflict = null;
             tracked.delete(record);
           },
@@ -640,17 +640,19 @@ export function createProjectDocumentsController(
     async awaitOwnerByteAdmission(scope) {
       assertControllerOpen();
       const admittedPath = scope.kind === 'path' ? assertProjectPath(scope.path) : null;
-      const relevant = (document: TrackedDocument): boolean => {
-        const state = document.internalDocument.snapshot();
-        return !state.closed && (admittedPath === null || document.path === admittedPath);
+      const relevantState = (document: TrackedDocument) => {
+        if (admittedPath !== null && document.path !== admittedPath) return null;
+        const state = document.internalDocument.metadata();
+        return state.closed ? null : state;
       };
 
       const captured: Promise<void>[] = [];
       for (const document of tracked) {
-        if (!relevant(document)) continue;
+        const state = relevantState(document);
+        if (state === null) continue;
         const saving = document.pendingSave();
         if (saving !== null) captured.push(saving);
-        else if (document.internalDocument.snapshot().dirty) {
+        else if (state.dirty) {
           throw new DirtyProjectDocumentError(document.path);
         }
       }
@@ -659,11 +661,12 @@ export function createProjectDocumentsController(
       assertControllerOpen();
 
       for (const document of tracked) {
-        if (!relevant(document)) continue;
+        const state = relevantState(document);
+        if (state === null) continue;
         if (document.pendingSave() !== null || document.isSaving()) {
           throw new ProjectDocumentSaveInProgressError(document.path);
         }
-        if (document.internalDocument.snapshot().dirty) {
+        if (state.dirty) {
           throw new DirtyProjectDocumentError(document.path);
         }
       }
@@ -682,7 +685,7 @@ export function createProjectDocumentsController(
       fenced = true;
       const admitted = [...admittedOpens.keys()];
       const closingDocuments = [...tracked]
-        .filter((document) => !document.internalDocument.snapshot().closed)
+        .filter((document) => !document.internalDocument.metadata().closed)
         .map((document) => document.closeClean());
       closePromise = Promise.all([
         Promise.allSettled(admitted),
