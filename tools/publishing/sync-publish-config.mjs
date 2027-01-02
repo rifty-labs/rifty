@@ -93,6 +93,8 @@ const SPEC = {
       './internal/web-classes': './src/util/realm-web-classes.ts',
       // Rifty's own timers, for the same half: a page's start reads `internal` and needs none.
       './internal/timers': './src/util/realm-timers.ts',
+      // The install record's name, for the no-COI owner's start and the lazy `fs.cp` alike: no more of io.
+      './internal/install-record': './src/install-record-name.ts',
     },
     // Private split point. Preview-only consumers can discard the stream core.
     privateEntries: { 'stream-host': 'src/streams/host.ts' },

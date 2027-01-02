@@ -42,19 +42,18 @@ export function lstatImpl(
   p: string,
   options: (StatOptions & { throwIfNoEntry?: boolean }) | undefined,
 ): Stats | BigIntStats | undefined {
-  try {
-    const vs = withSyscall('lstat', p, () => linked().lookup(asked(p), false));
-    return shapeStats(new Stats(vs), options);
-  } catch (err) {
-    // Node 24: `lstat` swallows `ENOENT` only (`stat` `ENOTDIR` too).
-    if (options?.throwIfNoEntry === false && (err as { code?: string } | null)?.code === 'ENOENT')
-      return undefined;
-    throw err;
+  const raw = typeof p === 'string' && !p.includes('\0') ? p : validatedPath(p);
+  if (options?.throwIfNoEntry === false) {
+    if (raw === '') return undefined;
+    const vs = withSyscall('lstat', raw, () => linked().lookupOrNull(asked(raw), false));
+    return vs === null ? undefined : shapeStats(new Stats(vs), options);
   }
+  const vs = withSyscall('lstat', raw, () => linked().lookup(asked(raw), false));
+  return shapeStats(new Stats(vs), options);
 }
 
 export function lstatSync(p: string, options?: StatOptions & { throwIfNoEntry?: boolean }) {
-  return lstatImpl(validatedPath(p), options) as Stats | BigIntStats;
+  return lstatImpl(p, options) as Stats | BigIntStats;
 }
 
 export function readlinkSync(p: PathLike, options?: unknown): Encoded {

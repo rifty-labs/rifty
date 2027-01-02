@@ -80,7 +80,7 @@ function programs(): string[] {
   return out;
 }
 
-/** One name in a scope of `size` others, on both sides of the size that puts a scope's names in a `Set`. */
+/** One name in a scope of `size` others, on both sides of the size that puts a scope's names in a `Map`. */
 function crowded(size: number): string[] {
   const out: string[] = [];
   const kinds = [
@@ -104,10 +104,19 @@ function crowded(size: number): string[] {
         out.push(`try {} catch ([${name}]) { ${crowd} ${b} }`);
       }
   }
+  const constCrowd = Array.from({ length: size }, (_, i) => `const v${i} = ${i};`).join(' ');
+  const allExports = Array.from({ length: size }, (_, i) => `v${i}`).join(', ');
+  out.push(
+    `${constCrowd} export { ${allExports} };`,
+    `export { ${allExports} }; ${constCrowd}`,
+    `${constCrowd} export { v0, v0 };`,
+    `${constCrowd} export { __proto__, constructor, toString, hasOwnProperty, valueOf };`,
+    `${constCrowd} const __proto__ = 1, constructor = 2, toString = 3, hasOwnProperty = 4, valueOf = 5; export { __proto__, constructor, toString, hasOwnProperty, valueOf };`,
+  );
   return out;
 }
 
-describe("acorn's parse with its scopes' names in a Set", () => {
+describe("acorn's parse with its scopes' names in a Map", () => {
   const all = programs();
   const differing = (codes: string[], sourceType: 'script' | 'module') =>
     codes.filter(

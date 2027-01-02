@@ -31,7 +31,7 @@ import {
   registeredExtension,
 } from './cjs.ts';
 import { createDynamicImport } from './dynamic-import.ts';
-import { currentJob, hasEsmJob, requireCycleError } from './esm-job-state.ts';
+import { currentJob, hasEsmJob, loadedEsmResolved, requireCycleError } from './esm-job-state.ts';
 import { executeEsm, forgetRefusedRequires, refusedRequire } from './esm-job.ts';
 import { createEsmTransformCache } from './esm-transform-cache.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
@@ -357,12 +357,13 @@ function createModuleLoaderCore(
     const isCode = found.kind === 'esm' || found.kind === 'typescript';
     return { ...found, typescript: false, kind: isCode ? 'cjs' : found.kind };
   };
+  const loadedEsm = (key: string): ResolvedModule | undefined => loadedEsmResolved(registry, key);
   const resolveModuleUnhooked = (
     specifier: string,
     fromFile: string,
     esm: boolean,
   ): ResolvedModule => {
-    const found = resolver.resolve(specifier, { fromFile, esm });
+    const found = resolver.resolve(specifier, { fromFile, esm }, esm ? loadedEsm : undefined);
     if (!esm || found.kind === 'builtin') return found;
     return imported(found) ?? typeScript.read(found, 'import');
   };
@@ -617,11 +618,7 @@ function createModuleLoaderCore(
       typeScript.forget(id);
       cjsInterop.invalidate(id);
       hooks.invalidate(id);
-      // Resolver caches (package.json parses #5 + resolution memo #15) are
-      // input-keyed and cannot be pruned by module id, so ANY invalidate —
-      // full OR targeted — clears them whole. A stale package.json (load-fixture
-      // reload) or a stale resolution would silently mis-classify / mis-route a
-      // module.
+      // Resolver caches are input-keyed; any invalidate clears them whole.
       resolver.clearCaches();
     },
     registry,

@@ -31,6 +31,12 @@ Each visits every ES module below the new one, on every call (`graphHasTopLevelA
 
 Another cost of the link, first load only: a barrel whose every leaf has `export *` of the barrel back takes 0.18 / 0.69 / 3.05 s for 250 / 500 / 1 000 leaves (review, 2026-12-28), four times for twice the leaves. No package seen does it.
 
+## Status note (2027-01-02)
+
+The four loaded-subgraph walks (`gatherClosure`, `firstPreparationFailure`, `instantiateSyncGraph`/`instantiateAsyncGraph`, and `graphHasTopLevelAwait`) now stop at already-ready loaded ESM subgraphs (reset on ESM invalidation). Remaining open here:
+- Any rolled-back ESM job (e.g. a refused `require()` throwing `ERR_REQUIRE_ASYNC_MODULE` before falling back to `import()`, or a preparation/link failure) drops its record via `registry.invalidate(id)`, resetting the ESM graph caches so the immediate next `import()` re-walks once to repopulate them.
+- The synthetic first-load cyclic `export *` barrel quadratic cost above (250 / 500 / 1 000 leaves).
+
 ## Question
 
-Which of these walks are needed over modules already `loaded`, and is a real program slowed by them? Lazy routes of an application that uses such a package are the candidate; not measured in the browser. Any change has to keep three things: a new module over a loaded importer whose dependency was dropped by `loader.invalidate(id)` still links by `import()` (the walk prepares the dropped file again, from the text held, and does not run it; `require()` does not prepare it: a name asked of it is a SyntaxError, `export *` of it gives nothing, where the names of the time before would do); an importer whose cycle failed gives that error; `require()` of a graph with top-level `await` refuses.
+Are either the rollback cache-reset (`require()` → `ERR_REQUIRE_ASYNC_MODULE` → `import()` fallback) or the synthetic first-load cyclic `export *` barrel edge case worth addressing?

@@ -118,6 +118,7 @@ export function renderEsmTransform(
   const applied = applyEdits(
     source,
     counters ? [counters[0], ...plan.producers, counters[1]] : plan.producers,
+    false,
   );
   installMark(source, plan.producers[1]);
   installMark(source, plan.producers[2]);

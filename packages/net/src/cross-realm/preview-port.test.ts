@@ -490,9 +490,14 @@ describe('cross-realm preview port — a body in parts', () => {
       './preview-html.ts',
       './preview-request-headers.ts',
     ];
-    afterEach(() => {
+    // A row's mocks go once its imports are over, and are gone before the next row's come: Vitest
+    // queues a mock and an unmock alike, and an import applies each when its own resolve ends.
+    afterEach(async () => {
+      await vi.dynamicImportSettled();
       for (const part of PARTS) vi.doUnmock(part);
       vi.resetModules();
+      // Applies them.
+      await import('./preview-port.ts');
     });
 
     it('a bridge disposed asks nobody: its port can be another server’s', async () => {
