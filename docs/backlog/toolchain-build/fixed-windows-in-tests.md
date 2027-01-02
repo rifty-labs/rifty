@@ -72,6 +72,20 @@ I = `packages/isolate-host/tests`.
 | `tests/integration/stdin-ownership.fault.test`:451 | 20 × 5 ms (~100 ms): the child input's `'end'` |
 | E/`playground-focus.spec`:87; `tools/landing/render-og-image.mjs`:31 | no clock: a plain `evaluate` of `document.fonts.ready`, the CDP race "Promise was collected" #2246 fixed with `fontsReady` (`tests/e2e/helpers/playground.ts`) |
 
+### Left beside the preview-port flakes (#2340, #2354, #2356)
+
+Not seen red in CI; reproduced by a delay probe (one `resolvePath` of Vitest's mocker, or of the row's own
+`real()`, held N ms) or under `systemd-run … CPUQuota=20%`. N = `packages/net/src`; evidence in the fixes-3
+folders `C71/` and `flake-preview-port/` (main `38f0daacff`, `c53422fccf`; the files unchanged on main since,
+but for `preview-port.test.ts`'s `while they load` hook, #2356).
+
+| row | why it can red |
+|---|---|
+| N/`cross-realm/page-ear.test`:383 `the Worker ends in the middle of a request…` | 1 red of 30 at `CPUQuota=20%` (load5 9–13), `Test timed out in 15000ms`; every run with `first = late('accept')`. The row's `die` ends the server's realm lock only; the port stays with the test's own `holdPort` (`byHand`), which a dead realm would let go. Terminated before it passed `accept` on (under the quota 93–100 ms late), the ear is never asked (ADR-0740 §4: a held port waits). With the port let go at `die`, the late row is green in 5.8 s (`C71/trace-late-port-goes.log`; tried in a scratch tree, not made). Other `byHand` rows call `die` too. |
+| N/`http/client-upgrade-hold.fault.test`:93 | `never opened` after 400 000 `setImmediate` turns (about 1 s), turns, not time: both rows red when the row's own `real()` is 1000 ms late, 2 of 229; green at 0–200 ms (`flake-preview-port/before/client-upgrade-hold.fault.txt`, the author's runs). Nothing crosses rows. The guard is the row's hang guard: a longer one is a deadline for the user. |
+| N/`http/client-upgrade-load.fault.test`, third row | The second row's factory (`await arrived; return real()`) can end after the third row registered its mock; Vitest 3.2.7 (`callFunctionMock`) caches the old factory's module under the same `mock:` key, the third row's factory is never called, `vi.waitFor(asked)` fails: 5 red of 150 (5 steps × 0/5/20/60/200/1000 ms × 5), all at step 3, 20 and 60 ms. Tried in #2356, taken back: an `afterEach` awaiting `Promise.allSettled(factories.splice(0))`, then `vi.dynamicImportSettled()`: 0 of 150, but the row after a red one hangs (second row's import 1200 ms late: one red row in 2.2 s before, two red rows and `Hook timed out in 10000ms` in 12.6 s after; 900 ms: 3 of 3 green both). `dynamicImportSettled` does not see a factory still running; the factory's `arrive()` is past the failed assertion. By reading, a row failing between `asked` and `arrive()` hangs its hook the same way (`flake-preview-port/review/runs/hang.txt`). |
+| N/`cross-realm/preview-port.test`:375 `a port given up while a request is answered` | Row order: both rows expect `portsHoldLoop()` false; `a request its page aborted ends at the server` (:542) leaves it true, its handler never answers (`new Promise<Response>(() => {})`). In file order it comes later. `--sequence.shuffle --sequence.seed=1` (also 6, 7, 10, 11 of 1–12): `expected true to be false`, with and without #2356; skipping the aborted-request row: 0 red (`flake-preview-port/review/runs/order*.txt`). Open: whether an aborted request should go on holding the server's process while its handler never answers. Node closes the client's socket; if Node lets the process go, this is a product gap, not a test defect. |
+
 ## Next
 
 A fix removes the wait: the row's last event in its place, Node's answer unchanged, green with

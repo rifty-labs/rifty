@@ -70,6 +70,26 @@ Residuals:
    2000-star barrel several times slower (`b32cf15284`); a table that
    remembers the names disputed further down, and asks the stars for those
    alone, costs about as main (`5158fb8511`).
+   Beside it, the same on main and the second try (its second review; rerun
+   on Node v24.16.0 twice and main `6221840470`,
+   `reference/esm-star-conflict-order/neighbours.mts`):
+   - a failed link of another module drops ABC's table where Node keeps the
+     names: ABC linked by `import * as`, not yet evaluated
+     (`Promise.all` of it, a failing module and K; or `import()` of it, a
+     failing `require()`, `import(K)`), and ABC (its C throwing) failed in
+     evaluation after an `import * as` of it: K → Node C's `x` (in the second
+     case K's evaluation error), rifty `SyntaxError`;
+   - C's `x` where Node made no namespace: `import()` of the ABC that throws,
+     then K: Node `SyntaxError`, rifty the evaluation error; the entry module
+     `export * from './ABC.mjs'` and `await import('./K.mjs')` in its body:
+     Node `SyntaxError`, rifty 3 (Node 3 too once the entry ran, in a timer);
+     `require()` of a CommonJS file in a cycle with an ES module that
+     `import * as` ABC (`ERR_REQUIRE_CYCLE_MODULE` in both), then K: Node
+     `SyntaxError`, rifty 3;
+   - loads at once, no earlier load: `import(K)` and, in the same turn,
+     `require()` of a module `import * as` ABC: Node 3, rifty `SyntaxError`;
+     after `import './ABC.mjs'`, `import(ABC)` and in the same turn
+     `require(K)`: Node `SyntaxError`, rifty 3.
    Back only with random graphs against live Node that also load at once
    (`--at-once`), and with `--deep`, not in turn alone: the second try broke
    0 of 26405 loads in turn, 127 at once. Generator, programs, numbers:
