@@ -52,7 +52,7 @@ spawn one before dispose | no-dispose | 50/50 | ACT undefined; exit null SIGTERM
 spawn one before streams | output-ends | 47/50, main's 0/50 | ACT -; stderr-end; stdout-end; stdout-close; stderr-close; exit null SIGTERM; close null SIGTERM; stdin-close | ACT -; stdout-end; exit null SIGTERM; stderr-end; stdin-close; stdout-close; stderr-close; close null SIGTERM
 spawn one micro read | heard-at-once | 50/50 | ACT pid true killed false code null sig null conn false chan false; exit null SIGTERM; close null SIGTERM | exit null SIGTERM; ACT pid ESRCH killed false code null sig SIGTERM conn false chan false; close null SIGTERM
 spawn one micro kill | heard-at-once | 50/50 | ACT true killed true; exit null SIGTERM; close null SIGTERM | exit null SIGTERM; ACT false killed false; close null SIGTERM
-spawn one micro kill0 | heard-at-once | 50/50 | ACT true; exit null SIGTERM; close null SIGTERM | exit null SIGTERM; ACT false; close null SIGTERM
+spawn one micro kill0 | heard-at-once | 50/50 | ACT true; exit null SIGTERM; close null SIGTERM | exit null SIGTERM; ACT true; close null SIGTERM
 spawn one micro pidkill | heard-at-once | 50/50 | ACT true; exit null SIGTERM; close null SIGTERM | exit null SIGTERM; ACT ESRCH; close null SIGTERM
 spawn one micro dispose | no-dispose+heard-at-once | 50/50 | ACT undefined; exit null SIGTERM; close null SIGTERM | exit null SIGTERM; ACT threw TypeError; close null SIGTERM
 spawn one micro wsmall | heard-at-once+dead-stdin | 50/50 | ACT true; cb ok; exit null SIGTERM; close null SIGTERM | exit null SIGTERM; ACT false; cb ERR_STREAM_DESTROYED; close null SIGTERM
