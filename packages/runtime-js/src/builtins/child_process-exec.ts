@@ -33,6 +33,7 @@ import {
 import { NodeIpcInbox, startNodeProcessIpc } from '../internal/node-ipc-inbox.ts';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import { type ChildLoaderOwner, sameRealmLoader } from '../internal/same-realm-loader.ts';
+import { withoutShebang } from '../module-loader/resolved-module-read.ts';
 import { rewriteScript } from '../module-loader/script-rewrite.ts';
 import { javaScriptOf } from '../module-loader/typescript-source.ts';
 import { sameRealmChild } from './child_process-child.ts';
@@ -145,7 +146,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
   try {
     const store = syncMirror();
     const source = store.readFileBytesSync(scriptPath);
-    const code = javaScriptOf(bytesToString(source, 'utf8'), scriptPath);
+    // Compiled as a function body, where a `#!` line is no comment: the loader's rule.
+    const code = withoutShebang(javaScriptOf(bytesToString(source, 'utf8'), scriptPath));
     patchPromiseForNextTick();
     let wakeLifecycle = (): void => {};
     const lifecycleWake = (): void => wakeLifecycle();
