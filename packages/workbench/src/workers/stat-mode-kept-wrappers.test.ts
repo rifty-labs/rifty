@@ -129,9 +129,9 @@ describe('FsStat.modeKept through every FsSync', () => {
   it('each implementation is in the list', () => {
     // `openFileSync`: required of an `FsSync`, no other type has it; the interface's own ends in `;`.
     const defines =
-      /(?<![.\w'"])openFileSync\s*(?:[:=,]|(?:<[^>]*>)?\([^)]*\)\s*(?::\s*[\w.]+\s*)?\{)/gu;
+      /(?<![.\w'"])openFileSync\s*(?:[:=,}]|(?:<[^>]*>)?\([^)]*\)\s*(?::\s*[\w.]+\s*)?\{)/gu;
     const extend =
-      /\bclass \w+ extends \w*(?:MemoryFs|OpfsFs|LayeredFs|LinkResolvingFs|RpcFs|TerminalFs)Sync\b/gu;
+      /\bclass(?: \w+(?:<[^>]*>)?)? extends \w*(?:MemoryFs|OpfsFs|LayeredFs|LinkResolvingFs|RpcFs|TerminalFs)Sync\b/gu;
     const own: Record<string, number> = {};
     for (const [file, count] of [...sources(defines), ...sources(extend)])
       own[file] = (own[file] ?? 0) + count;

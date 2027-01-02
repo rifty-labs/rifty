@@ -25,14 +25,19 @@ fs.md ⚠️. Not built now: manager decision 2026-12-09 "B". `FsStat.modeKept` 
 by the per-file layout): `vfs/opfs-mtime-atime-cross-reload-persistence`.
 
 Declared with that field (B39, review of #2330): one `PATH` with files of both kinds, which only an embedder's own
-`FsSync` over this layout and memory can have. `PATH=a:b:c`, every `x` 0o644, `a/x` and `c/x` with a kept
-mode, `b/x` with `modeKept: false`. From `b/x` on the search is a start's (`CommandResolver.locate`), which
-reads no bit but a bash script's:
+`FsSync` over this layout and memory can have; no rifty host does. From the first file with
+`modeKept: false` on the search is a start's (`CommandResolver.locate`), which reads no bit but a bash
+script's, so `which` and `command -v` may name a later file without its bit, or one that does not start,
+where bash 5.3.9's `command -v` names the first file and `which` and dash none. Measured, every `x` 0o644,
+`b/x` the one not kept (main names `a/x` in each, but in the last the nearer `.bin/x`):
 
-- `b/x` a bash script: `command -v x` and `which x` print `c/x` in every shell. bash 5.3.9's `command -v`
-  prints `a/x` (main too), dash's and `which` nothing (main `a/x`).
-- `b/x` with an absent interpreter: the same, but the terminal prints `b/x`.
-- without `c/x`, `b/x` a bash script: as the real tools.
+- `PATH=a:b:c`, `b/x` a bash script: `c/x` in every shell; an absent interpreter: the same, in the
+  terminal `b/x`, without `c/x` too.
+- `PATH=dir:a:b`, `dir/x` a directory, `b/x` a bash script: bash's `command -v` `b/x` (bash 5.3.9: none).
+- a `Shell` with `binSh` and no `shName`, `PATH=a:b`, `b/x` a bash script: `command -v` `b/x`.
+- the terminal's upward `.bin`, `x` there a bash script not kept after one kept: the bash script.
+
+With two files, `PATH=a:b` and `b/x` a bash script, the rest is as the real tools.
 
 ## Challenge
 
