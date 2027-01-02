@@ -3,13 +3,13 @@
  * moment × scenario × `spawn`/`fork`. A line `<cell> => <what the parent saw>`; the whole line is
  * judged: the return, the callback, `'error'`, and `'disconnect'`/`'exit'`/`'close'` around the act.
  * Declared cells: `child-death-facets-declared.ts`. Every kid ends by its own timer (4 s): Node
- * leaves no orphan; real signals go only to pids `spawn`/`fork` gave this program (`pidkill` in and 10 ms
- * past `'exit'`: to one just gone).
+ * leaves no orphan. A signal other than 0 goes only to this program's own child whose `'exit'` has not
+ * come, and to none from inside a sibling's `'exit'`: Node has reaped the other dead by then (`sig`).
  */
 export const FILES = {
   'project/kid.js': `process.stdout.write('up'); if (process.send) process.on('message', () => {}); setTimeout(() => process.exit(0), 4000);`,
   'project/ends.js': `process.stdout.write('up'); const end = () => process.exit(5); if (process.send) process.on('message', (m) => m === 'go' && end()); let s = ''; process.stdin.on('data', (d) => { s = s.slice(-1) + d; if (s.includes('go')) end(); }); setTimeout(() => process.exit(0), 4000);`,
-  'project/holder.js': `const { spawn } = require('node:child_process'); const k = spawn('node', ['kid.js']); k.on('exit', () => process.stdout.write('heard ')); k.stdout.once('data', () => setTimeout(() => { process.kill(k.pid); if (process.argv[2] === 'unref') { k.unref(); for (const s of k.stdio) s.destroy(); } }, 30)); process.on('exit', () => process.stdout.write('end'));`,
+  'project/holder.js': `const { spawn } = require('node:child_process'); const k = spawn('node', ['kid.js']); k.on('exit', () => process.stdout.write('heard ')); k.stdout.once('data', () => setTimeout(() => { if (k.exitCode === null && k.signalCode === null) process.kill(k.pid); if (process.argv[2] === 'unref') { k.unref(); for (const s of k.stdio) s.destroy(); } }, 30)); process.on('exit', () => process.stdout.write('end'));`,
 };
 
 /** What a row acts on or reads, per public member. `same`: nothing of it depends on the child's life. */
@@ -53,7 +53,8 @@ export const MOMENTS = ['before', 'micro', 'imm', 'exit', 'after'] as const;
 export type Api = 'spawn' | 'fork';
 export type Scenario = 'one' | 'pair' | 'helper';
 
-// `probe` returns the code a signal by pid throws. `before` acts, then kills; `micro`/`imm` act after
+// `probe` returns the code a signal by pid throws; `sig`: 0 where the child may be reaped (`dispose` then
+// answers `there`, uncalled). `before` acts, then kills; `micro`/`imm` act after
 // a microtask / a `setImmediate`; `exit` in the first child's `'exit'`; `after` 10 ms past `'close'`.
 // `pair`: a second kid killed first; `helper`: a kid killed, the target ends by itself (exit 5) at a `'go'`
 // on stdin or IPC; `before end`/`before disconnect` close that way: it lives, `NO-CLOSE`.
@@ -61,12 +62,14 @@ const SRC = `
 const { spawn, fork } = require('node:child_process');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const imm = () => new Promise((r) => setImmediate(r));
 const imms = async (n) => { for (let i = 0; i < n; i++) await imm(); };
-const probe = (p, s = 0) => { try { return process.kill(p, s); } catch (e) { return e.code; } };
+let inExit = false; const sig = (c, s) => (inExit || c.exitCode !== null || c.signalCode !== null ? 0 : s);
+const probe = (c, s = 0) => { try { return process.kill(c.pid, sig(c, s)); } catch (e) { return e.code; } };
 const start = (api, f) => new Promise((r) => { const c = api === 'fork' ? fork(f, { silent: true }) : spawn('node', [f]); c.stdout.once('data', () => r(c)); });
 const code = (e) => (e ? e.code || e.name : 'ok');
 const ACT = {
-  read: (t) => 'pid ' + probe(t.pid) + ' killed ' + t.killed + ' code ' + t.exitCode + ' sig ' + t.signalCode + ' conn ' + t.connected + ' chan ' + (t.channel != null),
-  kill: (t) => t.kill() + ' killed ' + t.killed, kill0: (t) => t.kill(0), pidkill: (t) => probe(t.pid, 'SIGTERM'), dispose: (t) => String(t[Symbol.dispose]()),
+  read: (t) => 'pid ' + probe(t) + ' killed ' + t.killed + ' code ' + t.exitCode + ' sig ' + t.signalCode + ' conn ' + t.connected + ' chan ' + (t.channel != null),
+  kill: (t) => t.kill(sig(t, 'SIGTERM')) + ' killed ' + t.killed, kill0: (t) => t.kill(0), pidkill: (t) => probe(t, 'SIGTERM'),
+  dispose: (t) => (sig(t, 1) || !t[Symbol.dispose] ? String(t[Symbol.dispose]()) : 'there'),
   send: (t, l) => (t.send ? t.send('x', (e) => l.push('cb ' + code(e))) : 'none'), disconnect: (t) => (t.disconnect ? String(t.disconnect()) : 'none'),
   wsmall: (t, l) => t.stdin.write('x', (e) => l.push('cb ' + code(e))), wbig: (t, l) => t.stdin.write(Buffer.alloc(1 << 20), (e) => l.push('cb ' + code(e))), end: (t, l) => { t.stdin.end('x', (e) => l.push('cb ' + code(e))); return 'ended'; },
   refs: (t) => t.unref() + ' ' + t.ref(), streams: () => '-',
@@ -83,9 +86,9 @@ async function cell(api, scen, action, moment) {
   if (action === 'streams') { for (const n of ['stdout', 'stderr']) for (const e of ['end', 'close']) t[n].on(e, () => log.push(n + '-' + e)); t.stdin.on('close', () => log.push('stdin-close')); t.stderr.resume(); }
   const act = () => { let r; try { r = ACT[action](t, log); } catch (e) { r = 'threw ' + code(e); } log.push('ACT ' + r); };
   t.on('disconnect', () => log.push('disconnect'));
-  (a || t).once('exit', () => { if (moment === 'exit') act(); });
+  (a || t).once('exit', () => { inExit = true; if (moment === 'exit') act(); inExit = false; });
   t.on('exit', (c, s) => log.push('exit ' + c + ' ' + s)); t.on('close', (c, s) => log.push('close ' + c + ' ' + s));
-  const kill = () => { if (a) process.kill(a.pid); if (scen === 'helper') { if (api === 'fork') t.connected && t.send('go'); else t.stdin.writable && t.stdin.write('go'); } else probe(t.pid, 'SIGTERM'); };
+  const kill = () => { if (a) probe(a, 'SIGTERM'); if (scen === 'helper') { if (api === 'fork') t.connected && t.send('go'); else t.stdin.writable && t.stdin.write('go'); } else probe(t, 'SIGTERM'); };
   if (moment === 'before') { act(); kill(); } else { kill(); await null; if (moment === 'micro') act(); else if (moment === 'imm') { await imm(); act(); } }
   const done = await settled;
   if (moment === 'after') { await wait(10); act(); }
@@ -98,7 +101,7 @@ async function afterEnd(api, scen, moment) {
   const kids = [a, t].filter(Boolean); let read; const readDone = new Promise((r) => (read = r)); const settled = settle(kids, [readDone]);
   t.on('disconnect', () => log.push('disconnect')); t.on('exit', (c, s) => log.push('exit ' + c + ' ' + s)); t.on('close', (c, s) => log.push('close ' + c + ' ' + s));
   t.stdout.on('end', async () => { log.push('end'); if (moment === 'end-t2') await wait(2); else await imms(moment === 'end-imm2' ? 2 : 4); log.push('ACT ' + ACT.read(t)); read(); });
-  if (a) process.kill(a.pid); probe(t.pid, 'SIGTERM');
+  if (a) probe(a, 'SIGTERM'); probe(t, 'SIGTERM');
   await reapHung(log, await settled, kids);
   return log.join('; ');
 }
@@ -107,7 +110,7 @@ async function ownEnd(api) {
   const log = []; const a = await start(api, 'kid.js'), b = await start(api, 'ends.js'); await wait(70);
   a.on('exit', () => log.push('kid')); b.on('exit', (c) => log.push('own ' + c)); const settled = settle([a, b]);
   if (api === 'fork') b.send('go'); else b.stdin.write('go');
-  process.kill(a.pid);
+  probe(a, 'SIGTERM');
   let spin = true; setTimeout(() => log.push('timer50'), 50);
   const turn = () => { const t0 = performance.now(); while (performance.now() - t0 < 15); if (spin) setImmediate(turn); }; setImmediate(turn);
   const done = await settled; spin = false; await wait(60);
