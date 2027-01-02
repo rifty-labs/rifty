@@ -1,0 +1,63 @@
+git version 2.53.0
+setup: git init -q -b main r; git -c user.name=a -c user.email=a@b commit -q --allow-empty -m one; then the state: garbage = `echo garbage > .git/refs/heads/main`; empty = `: > .git/refs/heads/main`; cut = the first 20 characters of the oid and a newline; removed = `rm .git/refs/heads/main`
+=== ref garbage
+$ git status
+
+No commits yet
+
+nothing to commit (create/copy files and use "git add" to track)
+[exit 0]
+$ git status --short --branch
+## [exit 0]
+$ git log --oneline
+fatal: your current branch appears to be broken
+[exit 128]
+$ git branch
+fatal: failed to resolve HEAD as a valid ref
+[exit 128]
+=== ref empty
+$ git status
+
+No commits yet
+
+nothing to commit (create/copy files and use "git add" to track)
+[exit 0]
+$ git status --short --branch
+## [exit 0]
+$ git log --oneline
+fatal: your current branch appears to be broken
+[exit 128]
+$ git branch
+fatal: failed to resolve HEAD as a valid ref
+[exit 128]
+=== ref cut
+$ git status
+
+No commits yet
+
+nothing to commit (create/copy files and use "git add" to track)
+[exit 0]
+$ git status --short --branch
+## [exit 0]
+$ git log --oneline
+fatal: your current branch appears to be broken
+[exit 128]
+$ git branch
+fatal: failed to resolve HEAD as a valid ref
+[exit 128]
+=== ref removed
+$ git status
+On branch main
+
+No commits yet
+
+nothing to commit (create/copy files and use "git add" to track)
+[exit 0]
+$ git status --short --branch
+## No commits yet on main
+[exit 0]
+$ git log --oneline
+fatal: your current branch 'main' does not have any commits yet
+[exit 128]
+$ git branch
+[exit 0]

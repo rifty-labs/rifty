@@ -397,7 +397,7 @@ const SETUPS: Record<string, [line: string, setup: (r: Repo) => void]> = {
     'branch -u origin/far side',
     (r) => r.git('config', 'remote.two.url', 'x').git('config', 'remote.two.fetch', PULLS),
   ],
-  'a format with the text of a field, in a config rifty does not read': [
+  'a format with the text of a field, in a config that includes a file': [
     'branch --format=%%(upstream)',
     (r) => r.git('config', 'include.path', 'more'),
   ],
@@ -518,14 +518,11 @@ it.each([
     r.git('config', '--remove-section', 'branch.side').write('.git/more', SIDE);
     r.write('.git/config', readFileSync(join(r.dir, '.git/config'), 'utf8') + text);
   };
-  const { git: before } = await both(setup, 'rev-parse HEAD');
   const lines = ['-d side', '-m side x', '-M side old', '-D side', '-f side origin/far', '-vv'];
   lines.push('-u origin/far side', '--track new origin/far', '-a --format=%(upstream)');
   for (const line of lines) {
     const { git, rifty } = await both(setup, `branch ${line}`);
-    if (!text.startsWith('[include]') || !rifty.err.startsWith('Not implemented: git.config ')) {
-      expect([line, plain(rifty)]).toEqual([line, plain(git)]);
-    } else expect([line, rifty]).toEqual([line, { ...before, code: 128, out: '', err: rifty.err }]);
+    expect([line, plain(rifty)]).toEqual([line, plain(git)]);
   }
 });
 it.each(['refs', 'logs/refs'])(
@@ -556,17 +553,15 @@ it.each(['refs', 'logs/refs'])(
   },
 );
 it.each(['-u origin/far side', '--track new origin/far'])(
-  'branch %s, the remote in another file: refused as a config that is not read',
+  'branch %s, the remote in a file [include] names: read as git reads it',
   async (line) => {
     const setup = (r: Repo) => {
       r.git('config', '--remove-section', 'remote.origin').git('config', 'include.path', 'more');
       r.write('.git/more', '[remote "origin"]\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n');
     };
-    const { git: before } = await both(setup, 'rev-parse HEAD');
     const { git, rifty } = await both(setup, `branch ${line}`);
     expect(git.code).toBe(0);
-    const err = expect.stringContaining('Not implemented: git.config ');
-    expect(rifty).toEqual({ ...before, code: 128, out: '', err });
+    expect(byKey(rifty)).toEqual(byKey(git));
   },
 );
 it.each([

@@ -28,8 +28,8 @@ only the text differs. Measured live (bash 5.2.21, coreutils 9.4, `LC_ALL=C`, cw
 
 The `''` name alone is quoted today (`_shared.ts` `bareName`, coreutils `quotef`); every other
 name needing GNU's shell-escape quoting prints bare. cp's `CpRefusal` messages are built from the
-absolute paths too. Declared cells: `cp f d ""`, `mv f d ""`, `cp -rn l ""`, `cp -rnv l ""`,
-`cp -r . .` in `packages/shell/tests/empty-operand-declared.test.ts`.
+absolute paths too. Declared cells: `cp f d ""`, `mv f d ""`, `cp -rn l ""`, `cp -rnv l ""` in
+`packages/shell/tests/empty-operand-declared.test.ts` (`cp -r . .` answers as GNU since 7415c01ff6).
 
 Owner: shell. Trigger: any failing cp/mv/cat/realpath. Compat: ⚠️ `docs/public/compat/shell.md`.
 

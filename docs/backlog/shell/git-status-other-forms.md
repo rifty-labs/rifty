@@ -24,8 +24,6 @@ code: [packages/shell/src/commands/_git-status.ts]
 - A file replaced by a link: git ` T a`, `typechange:`, rifty ` M a`, `modified:`. Where the file held just the link's
   target (`printf target > f`, `ln -s target f`), rifty shows nothing, and `git add -A` leaves it; `git diff` lists it.
 - `status --long -z`: git refuses with 128, rifty prints the long text.
-- A branch whose upstream stands in a file `.git/config` includes: git names the upstream, rifty says
-  nothing of it (`git branch -vv` refuses).
 - An upstream git itself does not write, a short `branch.x.merge` (`dev`): rifty says gone. A local upstream
   `up` beside `refs/remotes/up/HEAD`: git `up`, rifty `heads/up` (`git branch -vv` is right there).
 - `fetch = ^refs/heads/x` beside an exact `+refs/heads/x:…`: git names no upstream, rifty does.
@@ -36,8 +34,10 @@ code: [packages/shell/src/commands/_git-status.ts]
 - Names past U+FFFF sort before U+E000–U+FFFF: rifty compares UTF-16 units, git bytes.
 - `git update-index --assume-unchanged a` by another git, then an edit or `chmod +x a`: git reports nothing and `add -A`
   leaves `a`, rifty reports ` M a` and stages it (`commit -a` passes over it).
-- `git init`: `link/../new` goes to `new`, git follows the link first. A repository without
-  `.git/config` gets a new HEAD; one without HEAD does not get it back. `-b HEAD`, `-b @` are refused,
+- `git init`: `link/../new` goes to `new`, git follows the link first. In a `config` that is there,
+  with `HEAD` or without, git sets `core.repositoryformatversion`, `core.filemode`, `core.bare` and, where unset,
+  `core.logallrefupdates`, and stops (128) at a format past 1 or a value it cannot read; rifty leaves the file as it
+  is, status 0 (so a `filemode = false` of an init that an earlier rifty left half made stays). `-b HEAD`, `-b @` are refused,
   git takes them. Onto a file: status 1 and other words.
 - Detached: git names what was checked out (`HEAD detached at v1`, `from …`), rifty the commit HEAD is
   at. Needs a reflog.

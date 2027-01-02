@@ -100,6 +100,17 @@ export function joinedConfig(files: readonly (readonly [text: string, file?: str
     })
     .join('\n\n');
 }
+/** `include.path` and `includeif.<condition>.path`; `end`: where the setting ends, `line`: its last line. */
+export function includeItems(config: string, file: string) {
+  return configItems(config, file).flatMap(({ section, subsection, name, value, end }) => {
+    const include = section === 'include' ? subsection === undefined : section === 'includeif';
+    if (!include || name !== 'path' || (section === 'includeif' && subsection === undefined))
+      return [];
+    const at = Math.min(end, config.length);
+    const line = config.slice(0, at).split('\n').length;
+    return [{ section, condition: subsection, value, end: at, line }];
+  });
+}
 const settingsOf = (items: ConfigItem[]): ConfigEntry[] =>
   items.flatMap(({ section, subsection, name, value }) =>
     name === undefined ? [] : [{ section, subsection, name, value }],

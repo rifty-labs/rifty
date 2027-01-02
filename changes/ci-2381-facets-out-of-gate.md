@@ -1,0 +1,1 @@
+- CI: the child-death facets table no longer runs in CI (matrix element `parity-facets` removed): a live cell raced Node itself on a runner and failed a merge-queue candidate (#2381).

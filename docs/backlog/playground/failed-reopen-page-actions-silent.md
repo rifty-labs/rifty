@@ -5,7 +5,7 @@ title: After a failed reopen, Save as project does nothing and another starter r
 created: 2027-01-02
 why: With no bound project the page's project actions either no-op silently or skip the Discard guard; a scratch that cannot open can be neither saved nor exported, and another starter replaces it without a prompt
 user_story: As a developer whose scratch project fails to reopen, I want to keep a copy of it, but today Save as project does nothing, export is unavailable, and picking another starter replaces the scratch without warning.
-sources: [docs/backlog/playground/reference/h60-failed-reopen-evidence.md, H60 (fix manager 2, 2027-01-02)]
+sources: [docs/backlog/playground/reference/h60-failed-reopen-evidence.md, H60 (fix manager 2, 2027-01-02), review of #2353]
 code: [apps/playground/src/adapters/playground-app.tsx, apps/playground/src/components/ProjectsTab.tsx, packages/workbench/src/workers/playground-project-authority.ts]
 ---
 
@@ -28,6 +28,13 @@ made unopenable (a `.git/config` line git refuses), reload → launcher, scratch
   `!bound()`; the scratch row has no row menu (`ProjectsTab.tsx`). So the unopenable scratch
   cannot be exported. (A closed saved project's row menu shows a separate declared gap: "Direct
   export of a closed project is unavailable…", `soon`.)
+- Row menu of a saved project that is active but failed to open (review of #2353, read from code on
+  main `bbd24cd9be`, not run): `Export archive` is disabled with the wrong reason — subtitle `Stop
+  the server in Terminal`, title `Stop the separate server in Terminal before exporting.`
+  (`ProjectsTab.tsx:268-282`). The page passes only `archiveBlocked={exportBlocked()}`
+  (`playground-app.tsx:1808`), a boolean; the reason `archiveBlock` returns first here, `Project
+  unavailable` (`:1134`), is dropped, and `ownerBlocked` (`projectAdmissionBlocked()`) is false once
+  the owner is ready.
 - `Escape` leaves the launcher open, no close button. Code: `closeLauncher` needs
   `bound() !== undefined`.
 

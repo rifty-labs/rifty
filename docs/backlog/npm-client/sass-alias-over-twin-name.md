@@ -1,11 +1,11 @@
 ---
 area: npm-client
 status: draft
-title: "`sass` as an `npm:` alias of `sass-embedded` is not replaced: it does not run, and beside `sass-embedded` the install can end with a raw TypeError"
+title: "`sass` as an `npm:` alias of `sass-embedded` is not replaced: it does not run, and beside `sass-embedded` the install can be refused"
 created: 2027-01-01
-why: The alias installs with npm's lock but runs the real `sass-embedded` without its compiler (one silent path); beside `sass-embedded` npm ends 0 where rifty ends 1 with `shadow substitution acquisition coordinates drifted` — neither npm's behavior nor a declared NotImplementedError
-user_story: As a developer opening redis/RedisInsight (`"sass": "npm:sass-embedded@1.75.0"` in devDependencies) or a Hugo site that pins `sass` to `sass-embedded` in `overrides`, I want its install and its Sass to work as on my machine, but today Sass throws or the install ends 1 with an internal error
-sources: [docs/backlog/npm-client/reference/sass-alias-runtime-table.md, docs/backlog/npm-client/reference/sass-alias-runtime-table.mjs, docs/backlog/npm-client/reference/sass-alias-runtime.spec.ts, docs/backlog/npm-client/reference/sass-alias-runtime-node.mjs, docs/backlog/npm-client/reference/sass-alias-table.md, docs/backlog/npm-client/reference/sass-alias-table.mjs, docs/backlog/npm-client/reference/sass-alias-probe.mts, docs/backlog/npm-client/reference/sass-alias-prototype-a.diff, docs/backlog/npm-client/reference/sass-alias-prototype-b.diff, docs/backlog/npm-client/reference/sass-alias-frequency.out, docs/backlog/npm-client/reference/sass-override-twin-evidence.md, docs/backlog/npm-client/reference/sass-override-twin-prototype.diff, docs/backlog/npm-client/reference/sass-alias-override-wild-subtrees.json, docs/backlog/npm-client/reference/sass-override-frequency.out, docs/public/compat/sass-embedded.md, docs/public/compat/package-tooling.md]
+why: The alias installs with npm's lock but runs the real `sass-embedded` without its compiler (one silent path); beside `sass-embedded` npm ends 0 where rifty ends 1 with `NotImplementedError('npm-client.twin-name-taken')`
+user_story: As a developer opening redis/RedisInsight (`"sass": "npm:sass-embedded@1.75.0"` in devDependencies) or a Hugo site that pins `sass` to `sass-embedded` in `overrides`, I want its install and its Sass to work as on my machine, but today Sass throws or the install is refused
+sources: [docs/backlog/npm-client/reference/sass-alias-runtime-table.md, docs/backlog/npm-client/reference/sass-alias-runtime-table.mjs, docs/backlog/npm-client/reference/sass-alias-runtime.spec.ts, docs/backlog/npm-client/reference/sass-alias-runtime-node.mjs, docs/backlog/npm-client/reference/sass-alias-table.md, docs/backlog/npm-client/reference/sass-alias-table.mjs, docs/backlog/npm-client/reference/sass-alias-probe.mts, docs/backlog/npm-client/reference/sass-alias-prototype-a.diff, docs/backlog/npm-client/reference/sass-alias-prototype-b.diff, docs/backlog/npm-client/reference/sass-alias-frequency.out, docs/backlog/npm-client/reference/sass-override-twin-evidence.md, docs/backlog/npm-client/reference/sass-override-twin-prototype.diff, docs/backlog/npm-client/reference/sass-alias-override-wild-subtrees.json, docs/backlog/npm-client/reference/sass-override-frequency.out, docs/public/compat/sass-embedded.md, docs/public/compat/package-tooling.md, tests/integration/npm-sass-alias-twin.test.ts]
 code: [packages/npm-client/src/install-tree.ts, packages/npm-client/src/install-packages.ts, packages/npm-client/src/internal/shadow/planner.ts, packages/npm-client/src/overrides.ts]
 ---
 
@@ -36,24 +36,28 @@ Why: rifty replaces a package only under its own name (`install-packages.ts` `re
 `sass-embedded.md` said "runs as a facade over `sass`", `package-tooling.md` "npm registry aliases ✅". Now
 `sass-embedded.md` has the ❌ row.
 
-### Beside `sass-embedded`: raw TypeError
+### Beside `sass-embedded`: refused by name
 
 `sass-alias-table.md` (`sass-alias-probe.mts`: generated tarballs, npm 11.21.3 against rifty, COI = no-COI checked):
-npm ends 0 in every form. rifty ends 1 with `npm: install failed: shadow substitution acquisition coordinates
-drifted` (a `TypeError` of `planner.ts` `acquisitionFact`):
+npm ends 0 in every form. rifty ends 1 — on main ef7d00636f (the outputs of the table) with `npm: install failed:
+shadow substitution acquisition coordinates drifted`, a `TypeError` of `planner.ts` `acquisitionFact`; now with
+`NotImplementedError('npm-client.twin-name-taken')` of `install-packages.ts`, exit, lock and tree as before
+(`tests/integration/npm-sass-alias-twin.test.ts`):
 
 - alias in `overrides` (F12, F12b; W1/W2, the `sass-embedded` subtrees of opensubsonic and Interlisp,
   `sass-alias-override-wild-subtrees.json`): `npm install` over npm's lock and `npm ci` on it; a fresh install passes
   only because `overrides.ts` `exemptTwin` puts `sass: "*"` below `sass-embedded`, and then `require('sass')`
-  finds rifty's pure `sass` where npm's is `MODULE_NOT_FOUND` (row "rules naming `sass`" of `package-tooling.md`);
+  finds rifty's pure `sass` where npm's is `MODULE_NOT_FOUND` (row "rules naming `sass`" of `package-tooling.md`). Where a
+  package npm places before `sass-embedded` asks for `sass`, the alias is there first and the fresh install is refused
+  too (the same test);
 - alias in `dependencies` beside `sass-embedded` (F12d), alias alone while a dependency asks for `sass-embedded`
   (F12g), alias under the two fallback packages (F12c): a fresh install, and both commands over npm's lock.
 
 Where: `install-tree.ts` `addTwins` checks the twin's place by version only
 (`pinnedEntryForParent(lock, name, path)?.entry.version !== version`), and npm's Arborist takes the alias node for
 `sass@<v>` as well (`@npmcli/arborist/lib/dep-valid.js` of npm 11.21.3: a `version` spec is `semver.satisfies` only, no
-package name). So the twin of `sass-embedded` is never placed, and `planner.ts` `acquisitionFact` meets
-`sass-embedded@<v>` where it expects `sass@<v>`.
+package name). So the twin of `sass-embedded` is never placed: where it should be, `installPackages` finds
+`sass-embedded@<v>` under the name `sass`.
 
 ### Frequency
 
@@ -80,7 +84,8 @@ and the rules for `sass` without it (F0–F11, controls).
   of F12 is then npm's (`MODULE_NOT_FOUND`).
 - (b) `sass-alias-prototype-b.diff`: `NotImplementedError('npm-client.twin-name-taken')` in `installPackages`
   before the attestation. Outcome other than main: 0 — only the error's type and text change, where main already
-  ends 1; a fresh F12 still passes.
+  ends 1; a fresh F12 still passes. Landed after the recipe's own checks, so
+  `lightningcss-wasm` → `lightningcss` keeps `lightningcss.acquisition`; what is left is (a) and F12e.
 - F12e (replacing `sass-embedded` under another name): `recipeAt` / `recipeOf`, the install path check of
   `planner.ts` `materializationFact` (it must end in `node_modules/sass-embedded`), and the bounds of ADR-0344 (the
   facade is materialized as `sass-embedded`). Not measured.

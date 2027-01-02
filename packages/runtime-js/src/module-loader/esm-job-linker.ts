@@ -9,7 +9,7 @@ import {
 import { type ExportBinding, LinkedExportGraph, type Request } from './linked-exports.ts';
 import { type ResolvedModule, moduleKey } from './resolved-module-read.ts';
 
-export function predeclareLinkedExports(job: EsmJob): void {
+function predeclareLinkedExports(job: EsmJob): void {
   const linked = job.prepared?.transformed.linkedExports;
   if (!linked) return;
   for (const name of linked.explicitNames) {

@@ -14,9 +14,9 @@ export function readGlobalPaths(): string[] {
   return paths;
 }
 
-/** Those directories from the cwd of the moment. */
-export const atCwd = (paths: readonly string[]): string[] =>
-  paths.map((dir) => (dir.startsWith('/') ? dir : joinPath(getProcessCwd(), dir)));
+/** One global search directory resolved against the cwd of the moment if relative. */
+export const resolveGlobalDir = (dir: string): string =>
+  dir.charCodeAt(0) === 47 ? dir : joinPath(getProcessCwd(), dir);
 
 export function nodeModulesPaths(fromDir: string): readonly string[] {
   const paths: string[] = [];

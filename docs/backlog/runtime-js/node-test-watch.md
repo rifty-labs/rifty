@@ -15,6 +15,11 @@ changed file (`owners`), tells `'changed'` with the event's type, watches the wh
 file, drops the files of one owner (`unfilterFilesOwnedBy`) and ends by an abort signal. The watcher of `node --watch`
 (#1890) restarts one program: it has the reports of loaded files and a watcher for each, none of the rest.
 
+A program that catches the refusal and then declares its tests loses their failures: `try { run({ files: ['./x.js'], isolation:
+'none', watch: true }); } catch {}` (or `rerunFailuresFilePath`), then `test('fails', () => { throw new Error('boom'); })`: the body
+runs, no report, exit 0. Without the `run()` call: the report, exit 1; a fallback to `run()` without `watch` reports, exit 1. rifty
+only, `node` children in the kernel Worker (parity runner `child-worker`), `main` 3bf532dad0, 3 runs, 2027-01-02.
+
 ## Next
 
 Those members in `watch-mode/files-watcher.ts`, given to the runner in place of the refusal; `test:watch:drained` and

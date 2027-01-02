@@ -259,8 +259,8 @@ export function makeGit(opts: MakeGitOptions): Git {
     useConfig: opts.corsProxy === undefined,
     cache: {},
   };
-  const commandConfig = opts.commandConfig ?? '';
-  const scoped = (fs: GitFs) => ({ promises: fs.promises, commandConfig });
+  const { commandConfig = '', home, pwd } = opts;
+  const scoped = (fs: GitFs) => ({ promises: fs.promises, commandConfig, home, pwd });
   return guardSurface(
     (own) => gitOver(opts, bound, { fs: scoped(own.fs), statusFs: () => scoped(own.statusFs()) }),
     carryExactReadFailures(worktreeLinksAsLeaves(opts.fs, opts.dir)),

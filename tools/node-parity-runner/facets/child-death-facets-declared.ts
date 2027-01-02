@@ -5,13 +5,19 @@
  * 8 cores at load 10–60, 2027-01-02. One declaration for every line: Node's
  * order of a fork's `'exit'` and `'disconnect'` is a race, `'exit'` first in 56 of the 6769 lines where
  * one follows the other (39 cells); its majority, `'disconnect'` first, is declared (`main`: always).
+ * Node side again, 100 runs a point, WSL2 with 20 logical CPUs, 2027-01-02: `CPUQuota` 25/50/100/200 %,
+ * 1/2/4 CPUs, no limit 16 at once: a live cell with a second answer became a `race` of 800 runs; `spawn pair
+ * before wbig` gave none, declared from CI. Frequencies are those of the machine and load taken: under
+ * another the most frequent is at times another (listed in PR #2387).
+ * `fork pair end-t2 read` (declared): rifty itself answered another way in 1 of 30 runs on 2 CPUs (load 14 at
+ * its end; the same host timers as the `facets-races/` cells); the table run by command can red on it.
  * A row: `cell | state | Node's runs | Node's answer[ | main's answer]`.
  * - `race`: Node gave more than one answer; its most frequent is declared, rifty must give it.
  * - otherwise a known difference of `main` (kinds joined by `+`): rifty must give `main`'s answer,
  *   so the row reds when `main` starts answering as Node (the log's `-` line is then `main`'s old answer,
  *   not Node's). The change takes the row out where Node was unanimous; a row with `main's m/N` becomes
- *   a `race`: compared live it would flip. Node's live answer is not checked here: a cell unanimous in
- *   25 runs gave another at load 40.
+ *   a `race`: compared live it would flip. So does one of the 35 rows (of 114 unanimous in their own runs)
+ *   that gave another answer in the 800 runs (listed in PR #2387). Node's live answer is not checked here.
  *   `main's m/N`: how often Node gave `main`'s answer, where Node gave more than one.
  * Most frequent is not always over half (12 rows), and a near tie is not settled: `fork one exit`
  * `send`, `wsmall`, `wbig`, `end` (the callback before or after `'close'`) are one race of two answers,
@@ -78,6 +84,7 @@ spawn one exit streams | output-ends | 49/50, main's 0/50 | stderr-end; stdout-e
 spawn one after dispose | no-dispose | 50/50 | exit null SIGTERM; close null SIGTERM; ACT there | exit null SIGTERM; close null SIGTERM; ACT threw TypeError
 spawn one after streams | output-ends | 47/50, main's 0/50 | stderr-end; stdout-end; stdout-close; stderr-close; exit null SIGTERM; close null SIGTERM; stdin-close; ACT - | stdout-end; exit null SIGTERM; stderr-end; stdin-close; stdout-close; stderr-close; close null SIGTERM; ACT -
 spawn pair before dispose | no-dispose | 50/50 | ACT undefined; exit null SIGTERM; close null SIGTERM | ACT threw TypeError; exit null SIGTERM; close null SIGTERM
+spawn pair before wbig | race | 800/800, ECANCELED on CI run 53274949919 | ACT false; cb EPIPE; stdin EPIPE; exit null SIGTERM; close null SIGTERM
 spawn pair before streams | output-ends | 36/50, main's 0/50 | ACT -; stderr-end; stdout-end; stdout-close; stderr-close; exit null SIGTERM; close null SIGTERM; stdin-close | ACT -; stdout-end; exit null SIGTERM; stderr-end; stdin-close; stdout-close; stderr-close; close null SIGTERM
 spawn pair micro read | heard-at-once | 50/50 | ACT pid true killed false code null sig null conn false chan false; exit null SIGTERM; close null SIGTERM | exit null SIGTERM; ACT pid ESRCH killed false code null sig SIGTERM conn false chan false; close null SIGTERM
 spawn pair micro kill | heard-at-once | 50/50 | ACT true killed true; exit null SIGTERM; close null SIGTERM | exit null SIGTERM; ACT false killed false; close null SIGTERM
@@ -111,6 +118,7 @@ spawn pair exit refs | race | 33/50 | ACT undefined undefined; exit null SIGTERM
 spawn pair exit streams | output-ends | 23/50, main's 0/50 | stderr-end; stdout-end; stdout-close; stderr-close; ACT -; exit null SIGTERM; close null SIGTERM; stdin-close | ACT -; stdout-end; exit null SIGTERM; stderr-end; stdin-close; stdout-close; stderr-close; close null SIGTERM
 spawn pair after dispose | no-dispose | 50/50 | exit null SIGTERM; close null SIGTERM; ACT there | exit null SIGTERM; close null SIGTERM; ACT threw TypeError
 spawn pair after streams | output-ends | 39/50, main's 0/50 | stderr-end; stdout-end; stdout-close; stderr-close; exit null SIGTERM; close null SIGTERM; stdin-close; ACT - | stdout-end; exit null SIGTERM; stderr-end; stdin-close; stdout-close; stderr-close; close null SIGTERM; ACT -
+spawn helper before kill | race | 769/800 | ACT true killed true; exit null SIGTERM; close null SIGTERM
 spawn helper before pidkill | dead-stdin | 50/50 | ACT true; exit null SIGTERM; close null SIGTERM | ACT true; stdin EPIPE; exit null SIGTERM; close null SIGTERM
 spawn helper before dispose | no-dispose | 50/50 | ACT undefined; exit null SIGTERM; close null SIGTERM | ACT threw TypeError; exit 5 null; close 5 null
 spawn helper before streams | output-ends | 44/50, main's 0/50 | ACT -; stderr-end; stdout-end; stdout-close; stderr-close; exit 5 null; close 5 null; stdin-close | ACT -; exit 5 null; stdin-close; stdout-end; stderr-end; stdout-close; stderr-close; close 5 null
@@ -160,6 +168,7 @@ fork one micro streams | output-ends | 33/50, main's 0/50 | ACT -; disconnect; s
 fork one imm read | pid-gone-first | 49/50, main's 0/50 | ACT pid true killed false code null sig null conn true chan true; disconnect; exit null SIGTERM; close null SIGTERM | ACT pid ESRCH killed false code null sig null conn true chan true; disconnect; exit null SIGTERM; close null SIGTERM
 fork one imm pidkill | pid-gone-first | 50/50 | ACT true; disconnect; exit null SIGTERM; close null SIGTERM | ACT ESRCH; disconnect; exit null SIGTERM; close null SIGTERM
 fork one imm dispose | no-dispose | 50/50 | ACT undefined; disconnect; exit null SIGTERM; close null SIGTERM | ACT threw TypeError; disconnect; exit null SIGTERM; close null SIGTERM
+fork one imm send | race | 799/800 | ACT true; cb ok; disconnect; exit null SIGTERM; close null SIGTERM
 fork one imm disconnect | disconnect-close | 50/50 | ACT undefined; disconnect; exit null SIGTERM; NO-CLOSE | ACT undefined; disconnect; exit null SIGTERM; close null SIGTERM
 fork one imm wsmall | dead-stdin | 50/50 | ACT true; cb ok; disconnect; exit null SIGTERM; close null SIGTERM | ACT false; cb EPIPE; stdin EPIPE; disconnect; exit null SIGTERM; close null SIGTERM
 fork one imm wbig | dead-stdin | 50/50 | ACT false; disconnect; cb EPIPE; stdin EPIPE; exit null SIGTERM; close null SIGTERM | ACT false; cb EPIPE; stdin EPIPE; disconnect; exit null SIGTERM; close null SIGTERM
@@ -179,14 +188,17 @@ fork pair before streams | output-ends | 24/50, main's 0/50 | ACT -; disconnect;
 fork pair micro read | pid-gone-first | 50/50 | ACT pid true killed false code null sig null conn true chan true; disconnect; exit null SIGTERM; close null SIGTERM | ACT pid ESRCH killed false code null sig null conn true chan true; disconnect; exit null SIGTERM; close null SIGTERM
 fork pair micro pidkill | pid-gone-first | 50/50 | ACT true; disconnect; exit null SIGTERM; close null SIGTERM | ACT ESRCH; disconnect; exit null SIGTERM; close null SIGTERM
 fork pair micro dispose | no-dispose | 50/50 | ACT undefined; disconnect; exit null SIGTERM; close null SIGTERM | ACT threw TypeError; disconnect; exit null SIGTERM; close null SIGTERM
+fork pair micro send | race | 799/800 | ACT true; cb ok; disconnect; exit null SIGTERM; close null SIGTERM
 fork pair micro disconnect | disconnect-close | 50/50 | ACT undefined; disconnect; exit null SIGTERM; NO-CLOSE | ACT undefined; disconnect; exit null SIGTERM; close null SIGTERM
 fork pair micro wsmall | dead-stdin | 50/50 | ACT true; cb ok; disconnect; exit null SIGTERM; close null SIGTERM | ACT false; cb EPIPE; stdin EPIPE; disconnect; exit null SIGTERM; close null SIGTERM
 fork pair micro wbig | dead-stdin | 50/50 | ACT false; disconnect; cb EPIPE; stdin EPIPE; exit null SIGTERM; close null SIGTERM | ACT false; cb EPIPE; stdin EPIPE; disconnect; exit null SIGTERM; close null SIGTERM
 fork pair micro end | dead-stdin | 50/50 | ACT ended; cb ok; disconnect; exit null SIGTERM; close null SIGTERM | ACT ended; cb EPIPE; stdin EPIPE; disconnect; exit null SIGTERM; close null SIGTERM
 fork pair micro streams | output-ends | 27/50, main's 0/50 | ACT -; disconnect; stderr-end; stdout-end; stdout-close; stderr-close; exit null SIGTERM; close null SIGTERM; stdin-close | stdout-end; ACT -; stderr-end; stdout-close; stderr-close; disconnect; exit null SIGTERM; stdin-close; close null SIGTERM
 fork pair imm read | pid-gone-first | 50/50 | ACT pid true killed false code null sig null conn true chan true; disconnect; exit null SIGTERM; close null SIGTERM | ACT pid ESRCH killed false code null sig null conn true chan true; disconnect; exit null SIGTERM; close null SIGTERM
+fork pair imm kill | race | 799/800 | ACT true killed true; disconnect; exit null SIGTERM; close null SIGTERM
 fork pair imm pidkill | pid-gone-first | 50/50 | ACT true; disconnect; exit null SIGTERM; close null SIGTERM | ACT ESRCH; disconnect; exit null SIGTERM; close null SIGTERM
 fork pair imm dispose | no-dispose | 50/50 | ACT undefined; disconnect; exit null SIGTERM; close null SIGTERM | ACT threw TypeError; disconnect; exit null SIGTERM; close null SIGTERM
+fork pair imm send | race | 778/800 | ACT true; cb ok; disconnect; exit null SIGTERM; close null SIGTERM
 fork pair imm disconnect | disconnect-close | 50/50 | ACT undefined; disconnect; exit null SIGTERM; NO-CLOSE | ACT undefined; disconnect; exit null SIGTERM; close null SIGTERM
 fork pair imm wsmall | dead-stdin | 50/50 | ACT true; cb ok; disconnect; exit null SIGTERM; close null SIGTERM | ACT false; cb EPIPE; stdin EPIPE; disconnect; exit null SIGTERM; close null SIGTERM
 fork pair imm wbig | dead-stdin | 50/50 | ACT false; disconnect; cb EPIPE; stdin EPIPE; exit null SIGTERM; close null SIGTERM | ACT false; cb EPIPE; stdin EPIPE; disconnect; exit null SIGTERM; close null SIGTERM
@@ -206,6 +218,7 @@ fork pair exit refs | race | 29/50 | disconnect; ACT undefined undefined; exit n
 fork pair exit streams | output-ends | 12/50, main's 0/50 | disconnect; stderr-end; stdout-end; stdout-close; stderr-close; ACT -; exit null SIGTERM; close null SIGTERM; stdin-close | stdout-end; stderr-end; stdout-close; stderr-close; disconnect; ACT -; exit null SIGTERM; stdin-close; close null SIGTERM
 fork pair after dispose | no-dispose | 50/50 | disconnect; exit null SIGTERM; close null SIGTERM; ACT there | disconnect; exit null SIGTERM; close null SIGTERM; ACT threw TypeError
 fork pair after streams | output-ends | 27/50, main's 0/50 | disconnect; stderr-end; stdout-end; stdout-close; stderr-close; exit null SIGTERM; close null SIGTERM; stdin-close; ACT - | stdout-end; stderr-end; stdout-close; stderr-close; disconnect; exit null SIGTERM; stdin-close; close null SIGTERM; ACT -
+fork helper before kill | race | 796/800 | ACT true killed true; disconnect; exit null SIGTERM; close null SIGTERM
 fork helper before dispose | no-dispose | 50/50 | ACT undefined; disconnect; exit null SIGTERM; close null SIGTERM | ACT threw TypeError; disconnect; exit 5 null; close 5 null
 fork helper before wbig | dead-stdin | 50/50 | ACT false; disconnect; cb EPIPE; stdin EPIPE; exit 5 null; close 5 null | ACT false; cb ok; disconnect; exit 5 null; close 5 null
 fork helper before streams | output-ends | 25/50, main's 0/50 | ACT -; disconnect; stderr-end; stderr-close; stdout-end; exit 5 null; stdin-close; close 5 null; stdout-close | ACT -; stdout-end; stderr-end; stdout-close; stderr-close; disconnect; exit 5 null; stdin-close; close 5 null

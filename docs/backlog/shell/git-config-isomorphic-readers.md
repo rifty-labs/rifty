@@ -4,8 +4,8 @@ status: draft
 title: a few settings of .git/config still count otherwise than in git
 created: 2026-12-24
 why: an invalid boolean or a second url passes without a word where git refuses or uses both
-sources: [review of PR 1440, "audit 2026-12-29 A14", "audit 2026-12-29 A16", docs/backlog/shell/reference/git-audit-2026-12-29/a14.mts, docs/backlog/shell/reference/git-audit-2026-12-29/a16.mts]
-code: [packages/git/src/config-text.ts, packages/git/src/repo-config.ts, packages/git/src/isomorphic-config.ts, packages/git/src/switch-ref.ts, packages/shell/src/commands/_git-settings.ts]
+sources: [review of PR 1440, "audit 2026-12-29 A14", "audit 2026-12-29 A16", docs/backlog/shell/reference/git-audit-2026-12-29/a14.mts, docs/backlog/shell/reference/git-audit-2026-12-29/a16.mts, docs/backlog/shell/reference/git-records-2027-01-02.mts]
+code: [packages/git/src/config-text.ts, packages/git/src/repo-config.ts, packages/git/src/isomorphic-config.ts, packages/git/src/switch-ref.ts, packages/shell/src/commands/_git-settings.ts, packages/shell/src/commands/git.ts, packages/git/src/git-push.ts]
 ---
 
 ## Context
@@ -34,7 +34,11 @@ Rare, found in review, each beside git:
   UTF-8: as git. Silent. Audit 2026-12-29 A14, S4; `reference/git-audit-2026-12-29/a14.mts`, output `a14.txt`.
   Where: `configFile`, `packages/git/src/repo-config.ts`;
 - `remote`, `merge`, `fetch` or `url` without a value stops the commands that read it; in git `switch` too, after
-  it has switched; `remote -v` does not show `pushurl`;
+  it has switched;
+- `remote -v` lists the `url` for `(push)` where a `pushurl` is set; `push` goes to the `pushurl` (`git-push.ts:125`).
+  `remote.origin.url = …/a.git`, `pushurl = …/b.git`: git 2.53.0 `…/b.git (push)`, rifty `…/a.git (push)`; git
+  lists each of several `pushurl`s. Silent, S4; `reference/git-records-2027-01-02.mts`. Where: `doRemote`,
+  `packages/shell/src/commands/git.ts:662`. Found by the review of #2320, the same before it;
 - newer git (2.53, not 2.43) refuses `remote add o/x` beside `o`;
 - `remote remove` takes out a remote whose header has a `]` in the name and a comment, where git refuses;
 - `clone` of a remote whose HEAD is a commit that a branch names too stands on the branch, git on the commit;

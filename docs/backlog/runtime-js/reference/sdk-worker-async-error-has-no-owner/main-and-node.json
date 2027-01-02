@@ -1,0 +1,534 @@
+{
+  "main": "5910f7eec20381826e6944f6f79a4db4c40ea872",
+  "node": "v24.16.0",
+  "browser": "Chromium 148.0.7778.96",
+  "runsPerSide": 5,
+  "legend": "A<n> = answer of evaluation n; o: stdout; e: stderr; EXIT = the host exit event; PAGEERROR = Playwright pageerror; NO ANSWER = none in 2.5 s",
+  "rows": [
+    {
+      "name": "root microtask throw",
+      "evals": ["queueMicrotask(() => { throw new Error('boom'); });", "console.log('alive');"],
+      "main": [
+        "e:[worker error] Uncaught Error: boom",
+        "EXIT:error",
+        "A0=rejected:WORKER_CRASHED:Error: Worker crashed: Uncaught Error: boom",
+        "A1=rejected::Error: Runtime is not running"
+      ],
+      "nodeProgram": "queueMicrotask(() => { throw new Error('boom'); });",
+      "node": ["status 1", "report on stderr"]
+    },
+    {
+      "name": "root microtask exit(3)",
+      "evals": ["queueMicrotask(() => { process.exit(3); });", "console.log('alive');"],
+      "main": [
+        "e:[worker error] Uncaught Error: process.exit(3)",
+        "EXIT:error",
+        "A0=rejected:WORKER_CRASHED:Error: Worker crashed: Uncaught Error: process.exit(3)",
+        "A1=rejected::Error: Runtime is not running"
+      ],
+      "nodeProgram": "queueMicrotask(() => { process.exit(3); });",
+      "node": ["status 3", "stderr empty"]
+    },
+    {
+      "name": "root timer throw",
+      "evals": ["setTimeout(() => { throw new Error('boom'); }, 0);", "console.log('alive');"],
+      "main": [
+        "A0=true",
+        "e:[worker error] Uncaught Error: boom",
+        "EXIT:error",
+        "A1=rejected::Error: Runtime is not running"
+      ],
+      "nodeProgram": "setTimeout(() => { throw new Error('boom'); }, 0);",
+      "node": ["status 1", "report on stderr"]
+    },
+    {
+      "name": "root timer exit(3)",
+      "evals": ["setTimeout(() => { process.exit(3); }, 0);", "console.log('alive');"],
+      "main": [
+        "A0=true",
+        "e:[worker error] Uncaught Error: process.exit(3)",
+        "EXIT:error",
+        "A1=rejected::Error: Runtime is not running"
+      ],
+      "nodeProgram": "setTimeout(() => { process.exit(3); }, 0);",
+      "node": ["status 3", "stderr empty"]
+    },
+    {
+      "name": "root setImmediate throw",
+      "evals": ["setImmediate(() => { throw new Error('boom'); });", "console.log('alive');"],
+      "main": [
+        "A0=true",
+        "e:[worker error] Uncaught Error: boom",
+        "EXIT:error",
+        "A1=rejected::Error: Runtime is not running"
+      ],
+      "nodeProgram": "setImmediate(() => { throw new Error('boom'); });",
+      "node": ["status 1", "report on stderr"]
+    },
+    {
+      "name": "root setImmediate exit(3)",
+      "evals": ["setImmediate(() => { process.exit(3); });", "console.log('alive');"],
+      "main": [
+        "A0=true",
+        "e:[worker error] Uncaught Error: process.exit(3)",
+        "EXIT:error",
+        "A1=rejected::Error: Runtime is not running"
+      ],
+      "nodeProgram": "setImmediate(() => { process.exit(3); });",
+      "node": ["status 3", "stderr empty"]
+    },
+    {
+      "name": "root nextTick throw",
+      "evals": ["process.nextTick(() => { throw new Error('boom'); });", "console.log('alive');"],
+      "main": [
+        "A0=true",
+        "e:[worker error] Uncaught Error: boom",
+        "EXIT:error",
+        "A1=rejected::Error: Runtime is not running"
+      ],
+      "nodeProgram": "process.nextTick(() => { throw new Error('boom'); });",
+      "node": ["status 1", "report on stderr"]
+    },
+    {
+      "name": "root nextTick exit(3)",
+      "evals": ["process.nextTick(() => { process.exit(3); });", "console.log('alive');"],
+      "main": ["A0=true", "o:alive", "A1=true"],
+      "nodeProgram": "process.nextTick(() => { process.exit(3); });",
+      "node": ["status 3", "stderr empty"]
+    },
+    {
+      "name": "root fs callback throw",
+      "evals": [
+        "require('fs').readFile('/nope', () => { throw new Error('boom'); });",
+        "console.log('alive');"
+      ],
+      "main": [
+        "A0=true",
+        "e:[worker error] Uncaught Error: boom",
+        "EXIT:error",
+        "A1=rejected::Error: Runtime is not running"
+      ],
+      "nodeProgram": "require('fs').readFile('/nope', () => { throw new Error('boom'); });",
+      "node": ["status 1", "report on stderr"]
+    },
+    {
+      "name": "root fs callback exit(3)",
+      "evals": [
+        "require('fs').readFile('/nope', () => { process.exit(3); });",
+        "console.log('alive');"
+      ],
+      "main": ["A0=true", "o:alive", "A1=true"],
+      "nodeProgram": "require('fs').readFile('/nope', () => { process.exit(3); });",
+      "node": ["status 3", "stderr empty"]
+    },
+    {
+      "name": "root promise job throw",
+      "evals": [
+        "Promise.resolve().then(() => { throw new Error('boom'); });",
+        "console.log('alive');"
+      ],
+      "main": ["A0=true", "o:alive", "A1=true", "PAGEERROR"],
+      "nodeProgram": "Promise.resolve().then(() => { throw new Error('boom'); });",
+      "node": ["status 1", "report on stderr"]
+    },
+    {
+      "name": "root promise job exit(3)",
+      "evals": ["Promise.resolve().then(() => { process.exit(3); });", "console.log('alive');"],
+      "main": ["A0=true", "o:alive", "A1=true", "PAGEERROR"],
+      "nodeProgram": "Promise.resolve().then(() => { process.exit(3); });",
+      "node": ["status 3", "stderr empty"]
+    },
+    {
+      "name": "root async function after await throw",
+      "evals": [
+        "(async () => { await null; throw new Error('boom'); })();",
+        "console.log('alive');"
+      ],
+      "main": ["A0=true", "o:alive", "A1=true", "PAGEERROR"],
+      "nodeProgram": "(async () => { await null; throw new Error('boom'); })();",
+      "node": ["status 1", "report on stderr"]
+    },
+    {
+      "name": "root async function after await exit(3)",
+      "evals": ["(async () => { await null; process.exit(3); })();", "console.log('alive');"],
+      "main": ["A0=true", "o:alive", "A1=true", "PAGEERROR"],
+      "nodeProgram": "(async () => { await null; process.exit(3); })();",
+      "node": ["status 3", "stderr empty"]
+    },
+    {
+      "name": "root body rejection",
+      "evals": ["Promise.reject(new Error('boom'));", "console.log('alive');"],
+      "main": ["A0=true", "o:alive", "A1=true", "PAGEERROR"],
+      "nodeProgram": "Promise.reject(new Error('boom'));",
+      "node": ["status 1", "report on stderr"]
+    },
+    {
+      "name": "root timer rejection",
+      "evals": [
+        "setTimeout(() => { Promise.reject(new Error('boom')); }, 0);",
+        "console.log('alive');"
+      ],
+      "main": ["A0=true", "o:alive", "A1=true", "PAGEERROR"],
+      "nodeProgram": "setTimeout(() => { Promise.reject(new Error('boom')); }, 0);",
+      "node": ["status 1", "report on stderr"]
+    },
+    {
+      "name": "root exitCode = 4",
+      "evals": ["process.exitCode = 4;", "console.log('alive');"],
+      "main": ["A0=true", "o:alive", "A1=true"],
+      "nodeProgram": "process.exitCode = 4;",
+      "node": ["status 4", "stderr empty"]
+    },
+    {
+      "name": "root sync exit(3)",
+      "evals": ["process.exit(3);", "console.log('alive');"],
+      "main": ["e:Error: process.exit(3)", "A0=false:process.exit(3)", "o:alive", "A1=true"],
+      "nodeProgram": "process.exit(3);",
+      "node": ["status 3", "stderr empty"]
+    },
+    {
+      "name": "root timer throw, own uncaughtException listener",
+      "evals": [
+        "process.on('uncaughtException', (e) => console.log('heard')); setTimeout(() => { throw new Error('boom'); }, 0);",
+        "console.log('alive');"
+      ],
+      "main": [
+        "A0=true",
+        "e:[worker error] Uncaught Error: boom",
+        "EXIT:error",
+        "A1=rejected::Error: Runtime is not running"
+      ],
+      "nodeProgram": "process.on('uncaughtException', (e) => console.log('heard')); setTimeout(() => { throw new Error('boom'); }, 0);",
+      "node": ["status 0", "o:heard", "stderr empty"]
+    },
+    {
+      "name": "root microtask throw, own uncaughtException listener",
+      "evals": [
+        "process.on('uncaughtException', (e) => console.log('heard')); queueMicrotask(() => { throw new Error('boom'); });",
+        "console.log('alive');"
+      ],
+      "main": [
+        "e:[worker error] Uncaught Error: boom",
+        "EXIT:error",
+        "A0=rejected:WORKER_CRASHED:Error: Worker crashed: Uncaught Error: boom",
+        "A1=rejected::Error: Runtime is not running"
+      ],
+      "nodeProgram": "process.on('uncaughtException', (e) => console.log('heard')); queueMicrotask(() => { throw new Error('boom'); });",
+      "node": ["status 0", "o:heard", "stderr empty"]
+    },
+    {
+      "name": "root rejection, own unhandledRejection listener",
+      "evals": [
+        "process.on('unhandledRejection', (e) => console.log('heard')); Promise.reject(new Error('boom'));",
+        "console.log('alive');"
+      ],
+      "main": ["A0=true", "o:alive", "A1=true", "PAGEERROR"],
+      "nodeProgram": "process.on('unhandledRejection', (e) => console.log('heard')); Promise.reject(new Error('boom'));",
+      "node": ["status 0", "o:heard", "stderr empty"]
+    },
+    {
+      "name": "root waiting for ever, timer throw",
+      "evals": [
+        "await new Promise(() => setTimeout(() => { throw new Error('boom'); }, 0));",
+        "console.log('alive');"
+      ],
+      "main": [
+        "e:[worker error] Uncaught Error: boom",
+        "EXIT:error",
+        "A0=rejected:WORKER_CRASHED:Error: Worker crashed: Uncaught Error: boom",
+        "A1=rejected::Error: Runtime is not running"
+      ],
+      "nodeProgram": "(async () => { await new Promise(() => setTimeout(() => { throw new Error('boom'); }, 0)); })();",
+      "node": ["status 1", "report on stderr"]
+    },
+    {
+      "name": "root waiting for ever, timer exit(3)",
+      "evals": [
+        "await new Promise(() => setTimeout(() => { process.exit(3); }, 0));",
+        "console.log('alive');"
+      ],
+      "main": [
+        "e:[worker error] Uncaught Error: process.exit(3)",
+        "EXIT:error",
+        "A0=rejected:WORKER_CRASHED:Error: Worker crashed: Uncaught Error: process.exit(3)",
+        "A1=rejected::Error: Runtime is not running"
+      ],
+      "nodeProgram": "(async () => { await new Promise(() => setTimeout(() => { process.exit(3); }, 0)); })();",
+      "node": ["status 3", "stderr empty"]
+    },
+    {
+      "name": "child microtask throw",
+      "evals": [
+        " const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"queueMicrotask(() => { throw new Error('boom'); });\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); });",
+        "console.log('alive');"
+      ],
+      "main": [
+        "e:[worker error] Uncaught Error: boom",
+        "EXIT:error",
+        "A0=rejected:WORKER_CRASHED:Error: Worker crashed: Uncaught Error: boom",
+        "A1=rejected::Error: Runtime is not running"
+      ],
+      "nodeProgram": "(async () => {  const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"queueMicrotask(() => { throw new Error('boom'); });\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); }); })();",
+      "node": ["status 0", "o:child 1 its report on its stderr", "stderr empty"]
+    },
+    {
+      "name": "child timer throw",
+      "evals": [
+        " const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"setTimeout(() => { throw new Error('boom'); }, 0);\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); });",
+        "console.log('alive');"
+      ],
+      "main": ["o:child 1 its report on its stderr", "A0=true", "o:alive", "A1=true"],
+      "nodeProgram": "(async () => {  const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"setTimeout(() => { throw new Error('boom'); }, 0);\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); }); })();",
+      "node": ["status 0", "o:child 1 its report on its stderr", "stderr empty"]
+    },
+    {
+      "name": "child promise job throw",
+      "evals": [
+        " const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"Promise.resolve().then(() => { throw new Error('boom'); });\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); });",
+        "console.log('alive');"
+      ],
+      "main": ["o:child 0 stderr empty", "A0=true", "o:alive", "A1=true", "PAGEERROR"],
+      "nodeProgram": "(async () => {  const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"Promise.resolve().then(() => { throw new Error('boom'); });\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); }); })();",
+      "node": ["status 0", "o:child 1 its report on its stderr", "stderr empty"]
+    },
+    {
+      "name": "child async function after await throw",
+      "evals": [
+        " const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"(async () => { await null; throw new Error('boom'); })();\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); });",
+        "console.log('alive');"
+      ],
+      "main": ["o:child 0 stderr empty", "A0=true", "o:alive", "A1=true", "PAGEERROR"],
+      "nodeProgram": "(async () => {  const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"(async () => { await null; throw new Error('boom'); })();\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); }); })();",
+      "node": ["status 0", "o:child 1 its report on its stderr", "stderr empty"]
+    },
+    {
+      "name": "child body rejection",
+      "evals": [
+        " const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"Promise.reject(new Error('boom'));\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); });",
+        "console.log('alive');"
+      ],
+      "main": ["o:child 0 stderr empty", "A0=true", "o:alive", "A1=true", "PAGEERROR"],
+      "nodeProgram": "(async () => {  const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"Promise.reject(new Error('boom'));\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); }); })();",
+      "node": ["status 0", "o:child 1 its report on its stderr", "stderr empty"]
+    },
+    {
+      "name": "child microtask exit(3)",
+      "evals": [
+        " const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"queueMicrotask(() => { process.exit(3); });\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); });",
+        "console.log('alive');"
+      ],
+      "main": [
+        "e:[worker error] Uncaught Error: process.exit(3)",
+        "EXIT:error",
+        "A0=rejected:WORKER_CRASHED:Error: Worker crashed: Uncaught Error: process.exit(3)",
+        "A1=rejected::Error: Runtime is not running"
+      ],
+      "nodeProgram": "(async () => {  const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"queueMicrotask(() => { process.exit(3); });\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); }); })();",
+      "node": ["status 0", "o:child 3 stderr empty", "stderr empty"]
+    },
+    {
+      "name": "child timer exit(3)",
+      "evals": [
+        " const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"setTimeout(() => { process.exit(3); }, 0);\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); });",
+        "console.log('alive');"
+      ],
+      "main": ["o:child 3 stderr empty", "A0=true", "o:alive", "A1=true"],
+      "nodeProgram": "(async () => {  const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"setTimeout(() => { process.exit(3); }, 0);\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); }); })();",
+      "node": ["status 0", "o:child 3 stderr empty", "stderr empty"]
+    },
+    {
+      "name": "child microtask throw, own uncaughtException listener",
+      "evals": [
+        " const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"process.on('uncaughtException', () => console.log('child heard')); queueMicrotask(() => { throw new Error('boom'); });\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); });",
+        "console.log('alive');"
+      ],
+      "main": [
+        "e:[worker error] Uncaught Error: boom",
+        "EXIT:error",
+        "A0=rejected:WORKER_CRASHED:Error: Worker crashed: Uncaught Error: boom",
+        "A1=rejected::Error: Runtime is not running"
+      ],
+      "nodeProgram": "(async () => {  const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"process.on('uncaughtException', () => console.log('child heard')); queueMicrotask(() => { throw new Error('boom'); });\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); }); })();",
+      "node": ["status 0", "o:child out: child heard", "o:child 0 stderr empty", "stderr empty"]
+    },
+    {
+      "name": "child rejection, own unhandledRejection listener",
+      "evals": [
+        " const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"process.on('unhandledRejection', () => console.log('child heard')); Promise.reject(new Error('boom'));\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); });",
+        "console.log('alive');"
+      ],
+      "main": ["o:child 0 stderr empty", "A0=true", "o:alive", "A1=true", "PAGEERROR"],
+      "nodeProgram": "(async () => {  const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"process.on('unhandledRejection', () => console.log('child heard')); Promise.reject(new Error('boom'));\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); }); })();",
+      "node": ["status 0", "o:child out: child heard", "o:child 0 stderr empty", "stderr empty"]
+    },
+    {
+      "name": "child rejection, the parent's unhandledRejection listener",
+      "evals": [
+        "process.on('unhandledRejection', () => console.log('parent heard')); const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"Promise.reject(new Error('boom'));\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); });",
+        "console.log('alive');"
+      ],
+      "main": ["o:child 0 stderr empty", "A0=true", "o:alive", "A1=true", "PAGEERROR"],
+      "nodeProgram": "(async () => { process.on('unhandledRejection', () => console.log('parent heard')); const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"Promise.reject(new Error('boom'));\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); }); })();",
+      "node": ["status 0", "o:child 1 its report on its stderr", "stderr empty"]
+    },
+    {
+      "name": "child rejection after its exit(0)",
+      "evals": [
+        " const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"setTimeout(() => {}, 0); (async () => { for (let i = 0; i < 40; i++) await new Blob([new Uint8Array(200000)]).arrayBuffer(); Promise.reject(new Error('boom')); })(); process.exit(0);\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); });",
+        "console.log('alive');"
+      ],
+      "main": ["o:child 0 stderr empty", "A0=true", "o:alive", "A1=true", "PAGEERROR"],
+      "nodeProgram": "(async () => {  const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"setTimeout(() => {}, 0); (async () => { for (let i = 0; i < 40; i++) await new Blob([new Uint8Array(200000)]).arrayBuffer(); Promise.reject(new Error('boom')); })(); process.exit(0);\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); }); })();",
+      "node": ["status 0", "o:child 0 stderr empty", "stderr empty"]
+    },
+    {
+      "name": "two evaluations wait, a timer of the first throws",
+      "evals": [
+        "await new Promise(() => setTimeout(() => { throw new Error('boom'); }, 200));",
+        "await new Promise((r) => setTimeout(r, 600)); console.log('two');",
+        "console.log('alive');"
+      ],
+      "sentAtOnce": true,
+      "main": [
+        "e:[worker error] Uncaught Error: boom",
+        "EXIT:error",
+        "A0=rejected:WORKER_CRASHED:Error: Worker crashed: Uncaught Error: boom",
+        "A1=rejected:WORKER_CRASHED:Error: Worker crashed: Uncaught Error: boom",
+        "A2=rejected::Error: Runtime is not running"
+      ]
+    },
+    {
+      "name": "a timer of an answered evaluation throws while the next waits",
+      "evals": [
+        "setTimeout(() => { throw new Error('boom'); }, 200);",
+        "await new Promise((r) => setTimeout(r, 600)); console.log('two');",
+        "console.log('alive');"
+      ],
+      "main": [
+        "A0=true",
+        "e:[worker error] Uncaught Error: boom",
+        "EXIT:error",
+        "A1=rejected:WORKER_CRASHED:Error: Worker crashed: Uncaught Error: boom",
+        "A2=rejected::Error: Runtime is not running"
+      ]
+    },
+    {
+      "name": "a timer of an answered evaluation rejects while the next waits",
+      "evals": [
+        "setTimeout(() => { Promise.reject(new Error('boom')); }, 200);",
+        "await new Promise((r) => setTimeout(r, 600)); console.log('two');",
+        "console.log('alive');"
+      ],
+      "main": ["A0=true", "o:two", "A1=true", "o:alive", "A2=true", "PAGEERROR"]
+    },
+    {
+      "name": "thread timer throw",
+      "evals": [
+        "require('fs').writeFileSync('/t.js', \"setTimeout(() => { throw new Error('boom'); }, 0);\"); new (require('worker_threads').Worker)('/t.js').on('error', () => console.log('worker error event')).on('exit', (c) => console.log('worker exit ' + c));",
+        "console.log('alive');"
+      ],
+      "main": [
+        "e:[rifty:worker_threads] fallback note",
+        "o:worker exit 0",
+        "e:[worker error] Uncaught Error: boom",
+        "EXIT:error",
+        "A0=rejected:WORKER_CRASHED:Error: Worker crashed: Uncaught Error: boom",
+        "A1=rejected::Error: Runtime is not running"
+      ],
+      "node": ["worker error event", "worker exit 1", "status 0"]
+    },
+    {
+      "name": "thread rejection",
+      "evals": [
+        "require('fs').writeFileSync('/t.js', \"Promise.reject(new Error('boom'));\"); new (require('worker_threads').Worker)('/t.js').on('error', () => console.log('worker error event')).on('exit', (c) => console.log('worker exit ' + c));",
+        "console.log('alive');"
+      ],
+      "main": [
+        "e:[rifty:worker_threads] fallback note",
+        "o:worker exit 0",
+        "A0=true",
+        "o:alive",
+        "A1=true",
+        "PAGEERROR"
+      ],
+      "node": ["worker error event", "worker exit 1", "status 0"]
+    },
+    {
+      "name": "globalThis.close() in the body",
+      "evals": ["console.log('pre'); globalThis.close();", "console.log('alive');"],
+      "main": ["o:pre", "A0=true", "A1=NO ANSWER"]
+    },
+    {
+      "name": "globalThis.close() in a timer",
+      "evals": ["setTimeout(() => globalThis.close(), 0);", "console.log('alive');"],
+      "main": ["A0=true", "A1=NO ANSWER"]
+    },
+    {
+      "name": "SDK createSandbox: root microtask throw",
+      "evals": ["queueMicrotask(() => { throw new Error('boom'); });", "console.log('alive');"],
+      "main": [
+        "e:[worker error] Uncaught Error: boom",
+        "EXIT:error",
+        "A0=rejected:WORKER_CRASHED:Error: Worker crashed: Uncaught Error: boom",
+        "A1=rejected::Error: Runtime is not running"
+      ]
+    },
+    {
+      "name": "SDK createSandbox: root timer throw",
+      "evals": ["setTimeout(() => { throw new Error('boom'); }, 0);", "console.log('alive');"],
+      "main": [
+        "A0=true",
+        "e:[worker error] Uncaught Error: boom",
+        "EXIT:error",
+        "A1=rejected::Error: Runtime is not running"
+      ]
+    },
+    {
+      "name": "SDK createSandbox: root body rejection",
+      "evals": ["Promise.reject(new Error('boom'));", "console.log('alive');"],
+      "main": ["A0=true", "o:alive", "A1=true", "PAGEERROR"]
+    },
+    {
+      "name": "SDK createSandbox: child microtask throw",
+      "evals": [
+        " const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"queueMicrotask(() => { throw new Error('boom'); });\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); });",
+        "console.log('alive');"
+      ],
+      "main": [
+        "e:[worker error] Uncaught Error: boom",
+        "EXIT:error",
+        "A0=rejected:WORKER_CRASHED:Error: Worker crashed: Uncaught Error: boom",
+        "A1=rejected::Error: Runtime is not running"
+      ]
+    },
+    {
+      "name": "SDK createSandbox: child body rejection",
+      "evals": [
+        " const fs = require('fs'), cp = require('child_process'); fs.writeFileSync('/c.js', \"Promise.reject(new Error('boom'));\");\nawait new Promise((done) => { const c = cp.spawn('node', ['/c.js']); let e = ''; c.stdout.on('data', (d) => console.log('child out: ' + String(d).trim())); c.stderr.on('data', (d) => { e += d; });\n  c.on('close', (code) => { console.log('child ' + code + ' ' + (e === '' ? 'stderr empty' : e.includes('boom') ? 'its report on its stderr' : 'stderr: ' + e.slice(0, 80))); done(); }); });",
+        "console.log('alive');"
+      ],
+      "main": ["o:child 0 stderr empty", "A0=true", "o:alive", "A1=true", "PAGEERROR"]
+    },
+    {
+      "name": "close() in the body, after another eval",
+      "evals": ["console.log('pre'); globalThis.close();", "console.log('alive');"],
+      "main": ["o:pre", "A0=true", "A1=NO ANSWER"]
+    },
+    {
+      "name": "close(), then an await of a timer, after another eval",
+      "evals": [
+        "console.log('pre'); globalThis.close(); await new Promise((r) => setTimeout(r, 10)); console.log('post');",
+        "console.log('alive');"
+      ],
+      "main": ["o:pre", "A0=NO ANSWER", "A1=NO ANSWER"]
+    },
+    {
+      "name": "fs write, then close()",
+      "evals": [
+        "require('fs').writeFileSync('/a', 'a'); globalThis.close();",
+        "console.log('alive');"
+      ],
+      "main": ["A0=NO ANSWER", "A1=NO ANSWER"]
+    }
+  ]
+}

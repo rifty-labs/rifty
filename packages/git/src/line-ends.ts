@@ -209,6 +209,7 @@ function readsBy(how: 'toGit' | 'toCompare', disk: OperationFs, dir: string): Op
   const written = new Set<string>();
   const over = (fs: GitFs): GitFs => ({
     ...fs,
+    unshown: fs,
     promises: {
       ...fs.promises,
       async writeFile(path, data, options) {

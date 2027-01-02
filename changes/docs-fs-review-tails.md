@@ -1,0 +1,4 @@
+- Docs: compat says that in the Workbench a write of `package.json` in a directory of the project whose `node_modules` is a link a program made to an installed `node_modules` may fail with `ELINK` (`docs/backlog/npm-client/package-json-beside-a-linked-tree-elink.md`).
+- Docs: compat says that `fs.cp*` may answer another code than Node's, succeed where Node refuses or the other way round, when a directory meets a non-directory inside the tree it copies (`docs/backlog/runtime-js/fs-cp-nested-type-clash-codes.md`).
+- Docs: compat says that in the isolate host a stream destroyed under a `tls.TLSSocket` may not be heard either, and `end()` may not end the stream under the socket (`docs/backlog/runtime-js/isolate-tls-socket-peer-eof.md`).
+- Docs: compat says that what a background job (`cmd &`) prints may not be shown once another line is typed on its terminal (`docs/backlog/terminal/background-output-after-next-line.md`).
