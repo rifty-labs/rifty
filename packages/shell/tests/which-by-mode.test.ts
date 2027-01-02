@@ -69,6 +69,16 @@ function fileSystem(tree: Files) {
   return fs;
 }
 
+/** `tree` in a store that says of the files `which` picks that their mode is not kept. */
+function unkept(tree: Files, which: (path: string) => boolean) {
+  const fs = fileSystem(tree);
+  for (const call of ['statSync', 'lstatSync'] as const) {
+    const stat = fs[call].bind(fs);
+    fs[call] = (path: string) => (which(path) ? { ...stat(path), modeKept: false } : stat(path));
+  }
+  return fs;
+}
+
 /** `tree` in rifty: `child_process`'s start of `argv`. */
 async function child(
   tree: Files,
@@ -257,14 +267,15 @@ describe.runIf(process.platform === 'linux')('which and command -v by the file m
       }
     });
 
-  // The OPFS per-file layout (`FsSync.modesKept`), in the browser: tests/browser-unit/which-files-layout.spec.ts.
+  // The OPFS per-file layout (`FsStat.modeKept`), in the browser: tests/browser-unit/which-files-layout.spec.ts;
+  // through each wrapper: workbench `stat-mode-kept-wrappers.test.ts`.
   it('a store that keeps no modes: what a start finds, by no bit but a bash script’s', async () => {
     const tree: Files = {
       'node_modules/.bin/eslint': [NO_BIT.node!, 0o644],
       'first/pick': [NO_BIT.node!, 0o644],
       'first/script': [NO_BIT.bash!, 0o644],
     };
-    const fs = Object.assign(fileSystem(tree), { modesKept: false });
+    const fs = unkept(tree, () => true);
     const sh = new Shell({ cwd: '/work', env: ENV, fileSystem: fs, binSh: true, shName: 'sh' });
     for (const ask of ['which', 'command -v'])
       expect.soft(await sh.run(`${ask} pick`), `sh ${ask}`).toMatchObject({
@@ -280,6 +291,30 @@ describe.runIf(process.platform === 'linux')('which and command -v by the file m
         const answer = { stdout, stderr: '', status: 0 };
         expect.soft(await typed(fs, `${ask} ${name}`), `${ask} ${name}`).toEqual(answer);
       }
+  });
+
+  // No store mixes them today; the rule is the file's: a kept mode is read, from the first file without
+  // one on the search is a start's.
+  it.each([
+    ['kept without its bit, then not kept', 0o644, 0o644, 'second', 'second/pick'],
+    ['not kept, then kept with its bit', 0o644, 0o755, 'first', 'first/pick'],
+    ['kept with its bit, then not kept', 0o755, 0o644, 'second', 'first/pick'],
+    ['a chmod -x of this session, not kept', 0o600, 0o644, 'first', 'first/pick'],
+  ])('by the file: %s', async (_case, first, second, not, named) => {
+    const tree: Files = {
+      'first/pick': [NO_BIT.node!, first],
+      'second/pick': [NO_BIT.node!, second],
+    };
+    const answer = { stdout: `${named}\n`, stderr: '', status: 0 };
+    const fs = () => unkept(tree, (path) => path.startsWith(`/work/${not}/`));
+    for (const line of ASKED) {
+      expect.soft(await typed(fs(), line), `typed ${line}`).toEqual(answer);
+      for (const shell of ['bash', 'sh'])
+        expect.soft(await child(tree, [shell, '-c', line], ENV, fs()), line).toEqual(answer);
+    }
+    expect.soft(await child(tree, ['which', 'pick'], ENV, fs()), 'spawn which').toEqual(answer);
+    const all = await typed(fs(), 'which -a pick');
+    expect.soft(all.stderr).toContain('Not implemented: shell.which.-a');
   });
 
   // Declared (compat «Finding a command», `vfs/mode-enforcement`): a tree saved before ADR-0596 reads
