@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: In the SDK Worker without a toolchain an asynchronous error or exit has no process to go to
 created: 2027-01-02
-why: A program's `process.exit(n)` in a tick or an fs callback does nothing; a late throw or exit crashes the whole `runtime.eval` Worker; an unhandled rejection is reported nowhere the embedder looks; a same-realm child's do the same to its parent
+why: A program's `process.exit(n)` in a tick or an fs callback does nothing; a late throw or exit crashes the whole `runtime.eval` Worker; an unhandled rejection is in neither the answer nor stdout nor stderr; a same-realm child's do the same to its parent
 sources: [docs/public/compat/process.md, docs/backlog/runtime-js/reference/sdk-worker-async-error-has-no-owner/main-and-node.json, "closed PR #2351 (the runs)"]
 code: [packages/runtime-js/src/runtime-worker.ts, packages/runtime-js/src/worker-entry.ts, packages/runtime-js/src/builtins/child_process.ts]
 ---
@@ -16,7 +16,7 @@ v24.16.0, every program 5 times a side, all 5 alike: programs and answers in
 [main-and-node.json](reference/sdk-worker-async-error-has-no-owner/main-and-node.json). Five of them through `createSandbox`, the
 rest through `spawnRuntime` with the same Worker; a cross-origin isolated page.
 
-### Silent: an exit that does nothing (S2)
+### Silent: an exit that does nothing
 
 | Program | Node | main |
 |---|---|---|
@@ -47,21 +47,20 @@ The answer is `ok: true`, stdout and stderr have nothing of it, the next evaluat
 
 | Program | Node | main |
 |---|---|---|
-| a rejection in the body, in `setTimeout`, a throw in a `.then` callback or after an `await` | status 1, report | `ok: true`; Playwright's `pageerror`; the page's `window` gets neither `error` nor `unhandledrejection` (looked at for the body's) |
+| a rejection in the body, in `setTimeout`, a throw in a `.then` callback or after an `await` | status 1, report | `ok: true`; Playwright's `pageerror` |
 | a body rejection with the program's `unhandledRejection` listener | the listener, status 0 | as above, the listener is not called |
 | a same-realm child: a rejection in its body, a throw in a `.then` callback or after an `await` | child 1, its report on its stderr | child 0, its stderr empty; `pageerror` |
 | the child's rejection with its own or its parent's `unhandledRejection` listener | its own is called, child 0; the parent's is not, child 1 | neither is called, child 0 |
-| a child's rejection that comes after its `process.exit(0)` | nothing, child 0 | child 0; `pageerror` |
 | `process.exit(3)` in a `.then` callback or after an `await` | status 3 | `ok: true`; `pageerror` |
 
-### `worker_threads` (same-realm fallback) (S3)
+### `worker_threads` (same-realm fallback)
 
 | Program | Node | main |
 |---|---|---|
 | a thread's throw in `setTimeout` | the Worker's `'error'`, its `'exit'` 1, the program goes on | its `'exit'` 0, then the crash above |
 | a thread's rejection | the Worker's `'error'`, its `'exit'` 1 | its `'exit'` 0; `pageerror` |
 
-In a shared realm nothing tells whose an asynchronous error is: that needs an owner carried by the continuation, or a process in a
+Two ways to give such an error its process: an owner carried by the continuation, or a process in a
 realm of its own (`kernel/process-equals-web-worker`; the same cause: `same-realm-child-after-await`,
 `same-realm-child-async-throw-ownership`, `worker-same-realm-fallback-shares-process`).
 

@@ -1,9 +1,9 @@
 ---
 area: runtime-js
 status: draft
-title: "An async `'beforeExit'` listener that arms a timer and clears it after more than 64 microtask hops is called again for ever"
+title: "An async `'beforeExit'` listener that arms a timer and clears it after 65 microtask hops is called again after each call"
 created: 2027-01-02
-why: "a CLI that flushes in `'beforeExit'` this way never exits, where Node calls the listener once and ends"
+why: "a CLI that flushes in `'beforeExit'` this way flushes again and again and does not end, where Node calls the listener once and ends"
 sources: [docs/public/compat/process.md]
 code: [packages/runtime-js/src/internal/event-loop-keepalive.ts]
 ---

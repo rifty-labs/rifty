@@ -292,13 +292,8 @@ A parent that checks it by `process.kill(pid, 0)` reads it gone, by `signalCode`
 or a `setImmediate` later: Node 24.16.0 pid answers, `null`, connected, 120 of 120 (after `setImmediate` 119, 1 `'exit'` already heard);
 `main` `ESRCH`, `null`, connected, 120 of 120 each (`main` 080cf6650b 70 runs, 3b44a6bb6e 10, 2490aa86ed 30, 1727b2566e 10; in-process).
 The same fork read 2 or 4 `setImmediate` after its stdout's `'end'` (`facets-races/`; program without the table:
-[fork-killed-after-immediates.js](reference/child-lifecycle-gaps/fork-killed-after-immediates.js)): on `main` one program reads it connected
-in most runs and disconnected in some — `main` 1727b2566e, in-process, 20 runs each: 2 immediates 19 connected, 1 not; 4 immediates 20
-connected. Node's answer there: the cells' (`facets-races/` header).
-`fork pair end-t2 read` (declared `pid-gone-first`), on 2 cores (`taskset -c 0-1` on `pnpm test:parity ''
-tools/node-parity-runner/facets`, load 14): 1 of 30 runs `end; disconnect; exit null SIGTERM; close null SIGTERM; ACT pid ESRCH
-killed false code null sig SIGTERM conn false chan false` in place of `end; disconnect; ACT pid ESRCH … sig null …; exit; close`;
-0 of 30 unbound, 0 of 15 under `CPUQuota=25%` (`a758374d73`, `main`'s `src`).
+[fork-killed-after-immediates.js](reference/child-lifecycle-gaps/fork-killed-after-immediates.js)): `main` 1727b2566e,
+in-process, 20 runs each: 2 immediates 19 connected, 1 not; 4 immediates 20 connected. Node's answer there: the cells' (`facets-races/` header).
 
 What the table does not judge:
 - a real signal: in and after `'exit'` `kill()` and `kill(pid)` send 0;
@@ -312,8 +307,8 @@ Declared in the same table, `main` 080cf6650b, 40 of 40 runs in-process (`own-en
 `members`). In the `helper` rows a sibling is killed beside it:
 - a `spawn`ed child that ends by itself is heard by the parent's next microtask after the `child.stdin.write('go')`
   that ended it: `'exit'` has come, `kill()` is `false`; Node: `true`, `'exit'` later (`spawn helper micro kill`);
-  a `fork`ed one, ended by `send('go')`, is `ESRCH` by the next `setImmediate`, its `'exit'` later; with a `kill()` after one microtask it
-  is `kill()` `true`, then `exit 5` (Node: `exit null SIGTERM`; `fork helper micro kill`); 120 of 120 each side, `main` 080cf6650b (70 runs),
+  a `fork`ed one, ended by `send('go')`, with a `kill()` after one microtask: `kill()` `true`, then `exit 5` (Node: `exit null SIGTERM`;
+  `fork helper micro kill`); 120 of 120 each side, `main` 080cf6650b (70 runs),
   3b44a6bb6e (10), 2490aa86ed (30), 1727b2566e (10). Without a sibling ([own-end.js](reference/child-lifecycle-gaps/own-end.js)), Node 24.16.0
   and `main` 1727b2566e, 20 runs each: Node pid answers, `exitCode` `null` after a microtask and after a `setImmediate`, `spawn` and `fork`;
   `main` `spawn`: `'exit'` before the microtask, `ESRCH`, `exitCode` 5; `fork`: pid answers after the microtask, `ESRCH` and `null`

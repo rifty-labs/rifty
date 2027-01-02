@@ -1,4 +1,4 @@
-// What a same-realm child that ends early leaves its parent × where the parent starts it from × how it ends × where the output goes. <runs> <cell-regexp>
+// What a same-realm child that ends early leaves its parent × where the parent starts it from × how it ends × where the output goes. Run a copy in an empty directory: `node early-end.js <runs> <cell-regexp>`.
 // Answer: [status or signal, stdout lines, stderr lines (the report as its first line), 'pipe' only: was stdout's data read by 'exit'].
 const cp = require('node:child_process');
 const fs = require('node:fs');

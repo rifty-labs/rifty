@@ -1,4 +1,4 @@
-// A same-realm child records its own side effects (appends to a file, prints nothing); beside it, what a parent reads of a child that prints the same. <runs> <cell-regexp>
+// A same-realm child records its own side effects (appends to a file, prints nothing); beside it, what a parent reads of a child that prints the same. Run a copy in an empty directory: `node own-order.js <runs> <cell-regexp>`.
 // own …: the file the child wrote. read …: [what the parent read, the child's own record, taken before it prints each line].
 const cp = require('node:child_process');
 const fs = require('node:fs');

@@ -1,3 +1,4 @@
+// Two files: save each part under its name in an empty directory, then `node main.js`.
 // ends.js
 process.stdout.write('up');
 const end = () => process.exit(5);

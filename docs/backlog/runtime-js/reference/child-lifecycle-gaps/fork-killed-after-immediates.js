@@ -1,3 +1,4 @@
+// Two files: save each part under its name in an empty directory, then `node main.js`.
 // kid.js
 process.stdout.write('up');
 if (process.send) process.on('message', () => {});

@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: "`unref()` and `hasRef()` of a `MessagePort` through a `Proxy` answer without effect, and the port keeps the program alive"
 created: 2027-01-02
-why: "a wrapper that falls back to the real port when the call throws, as it does in Node, gets no throw here: the port stays ref'd and the program never ends"
+why: "a wrapper that falls back to the real port when the call throws, as it does in Node, gets no throw here: the port stays ref'd and the program does not end"
 sources: [docs/public/compat/process.md]
 code: [packages/runtime-js/src/internal/message-port-ref.ts, packages/runtime-js/src/internal/turn-events.ts]
 ---

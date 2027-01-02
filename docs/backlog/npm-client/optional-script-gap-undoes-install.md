@@ -3,7 +3,7 @@ area: npm-client
 status: draft
 title: Without COI a gap in a package's install script undoes the shell's install; in an install a program starts, and after an undone one, packages and files go missing with exit 0
 created: 2027-01-02
-why: npm completes these installs; rifty ends `failed` with nothing installed, or ends 0 without an optional package, its command or a file a script builds, and later installs do not mend it
+why: npm completes these installs; rifty ends `failed` with nothing installed, or ends 0 without an optional package, its command or a file a script builds, and the next `npm install` does not mend it
 user_story: As a developer whose dependency has an optional package that starts a Worker when installed, I want `npm install` to finish, but without COI it ends `failed` and nothing is installed until I find `--ignore-scripts`, which then leaves another package without the file its script builds
 sources: [docs/public/compat/package-tooling.md, docs/backlog/npm-client/launcher-of-a-failed-optional-claimant.md, docs/backlog/shell/line-end-known-by-replaceable-built-ins.md, PR #2345]
 code: [packages/workbench/src/workers/no-coi-project-command.ts, packages/npm-client/src/install-scripts.ts, packages/npm-client/src/installer.ts, packages/shell/src/fds.ts]
@@ -75,7 +75,7 @@ To 3:
 To 4, the same replacement in other projects, `npm install; echo after > after`:
 
 - the script PASSES: the package is not there, npm has it;
-- the package is required: undone;
+- the script PASSES and the package is required: undone;
 - another optional package has a script with `node`: that package is not there either, npm has it;
 - a required package has a `postinstall` with `node`: undone.
 
@@ -85,4 +85,4 @@ To 5: the same where the script looks for `../plain/ready`, which another packag
 
 ## Reproduction
 
-The packages above, both sides, as chains (not on `main`): branch `t3/docs-d03b-declared-chain-map` at e1e385e020 (PR #2345, closed), `tests/no-coi/no-coi-optional-script-gap-chains.spec.ts`.
+The packages above, both sides, as chains (not on `main`): PR #2345, closed, at e1e385e020, `tests/no-coi/no-coi-optional-script-gap-chains.spec.ts`.

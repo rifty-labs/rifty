@@ -17,7 +17,7 @@ Found by B09 (2027-01-01) in Chromium (Playwright 1.60.0 headless shell), `spawn
 
 Every row: the parent starts the child from its top level or after an `await`. Started from `setTimeout` by `execFile` or
 `spawn`, the body's `process.exit(0)` and `null.f` rows are as Node but for the report's head, and the `queueMicrotask` exit ends the
-Worker too (5 of 5 each). From a tick, an immediate or another callback, and `fork` from anywhere: [below](#where-the-parent-starts-it).
+Worker too (5 of 5 each). From a tick, an immediate or another callback, and `fork` from these and a timer: [below](#where-the-parent-starts-it).
 
 | `f` | Node 24.16.0: status, `out`, `err` | rifty |
 |---|---|---|
@@ -51,7 +51,7 @@ Hosts whose `node` child has a Worker keep the output, 20 of 20 per program (the
 Chromium 148, same host, main `aee92ae4ff`, Node v24.16.0, 504 cells, 5 runs a cell and side, one answer each
 ([early-end.js](reference/same-realm-child-fatal-report-browser/early-end.js) `<runs> <cell-regexp>`; answers `early-end-node.txt`,
 `early-end-main.txt`; grid `early-end-table.txt`). The child writes `o1` and `e1`, then ends as the column says; the parent starts it
-from where the row says and reads its output through the sink (`stdin` = another child's stdin, a reader started in the same callback;
+from where the row says (six places for a program at the root: after `await`, a tick, a timer, an immediate, an `fs` callback, another child's `'close'`) and reads its output through the sink (`stdin` = another child's stdin, a reader started in the same callback;
 `nested` = a child that is itself a parent, from its top level). `=` Node's answer; `0` nothing of the output; `p` a part (the tick's
 line, and its report, arrive, the body's do not); `O` all of it, the tick's line first; `L` all of it, `'exit'` before `'data'` (Node:
 `'data'` first). Status is Node's in every cell.
@@ -60,16 +60,16 @@ line, and its report, arrive, the body's do not); `O` all of it, the tick's line
 |---|---|---|---|---|
 | `'pipe'` (`spawn`) × after `await` | 0 | p | 0 | O |
 | `'pipe'` (`spawn`) × a tick, a timer, an immediate, an `fs` callback, another child's `'close'` | L, L, = | = | = | = |
-| `fork` × anywhere | 0 | p | 0 | O |
+| `fork` × all six | 0 | p | 0 | O |
 | `execFile`, an fd of a file × after `await` | 0 | p | 0 | O |
 | `execFile`, an fd of a file × a tick … `'close'` | = | = | = | = |
-| `stdin` × anywhere | 0 | p | 0 | O |
+| `stdin` × all six | 0 | p | 0 | O |
 | `nested`: `'pipe'`, `fork`, `execFile`, a file, `stdin`, `'inherit'` × its top level; `'inherit'` × after `await` | 0 | p | 0 | O |
 | `nested` `'inherit'` × a tick … `'close'` | = | = | = | = |
 
 Ends in `setImmediate`, `setTimeout` and at the body's end: `=` in every row.
 
-`execFile` of a child that writes and calls `process.exit(0)` in the write's callback (main `aee92ae4ff`, 10 runs; Node 3 runs):
+`execFile` of a child that writes more than `maxBuffer` and calls `process.exit(0)` (main `aee92ae4ff`, 10 runs; Node 3 runs):
 
 | child | Node | main |
 |---|---|---|
