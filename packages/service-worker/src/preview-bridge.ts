@@ -48,6 +48,7 @@ import {
   DEFAULT_PREVIEW_PREFIX,
   PREVIEW_ADDRESS_TIMING,
   buildPreviewPath,
+  isLoopbackUrl,
   normalizePreviewPrefix,
   parsePreviewPath,
 } from '@riftydev/io';
@@ -70,7 +71,7 @@ import {
   type SwProtocolVersionMismatchError,
   createTransportErrorToken,
 } from './protocol.ts';
-import { forEventSource, routePreview } from './route-preview.ts';
+import { type PreviewMatch, forEventSource, routePreview } from './route-preview.ts';
 
 export { canTransferReadableStream, packSerializedResponse } from './body-transport.ts';
 export { FirstWindowOwnerBinding } from './owner-binding-window.ts';
@@ -149,6 +150,16 @@ function matchPreviewReferrer(
 function markPreviewAddress(response: Response): Response {
   response.headers.append('server-timing', PREVIEW_ADDRESS_TIMING);
   return response;
+}
+
+/** Where a loopback server's redirect leads: the browser asks for it, from the same client. */
+function loopbackHop(location: string | null, base: string): string | undefined {
+  try {
+    const next = location ? new URL(location, base) : undefined;
+    return next && isLoopbackUrl(next) ? next.href : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function getScopeOrigin(scope: ServiceWorkerGlobalScope, requestUrl: URL): string {
@@ -244,15 +255,19 @@ export function createPreviewInterceptor(
     const file = downloadUrl(request);
     const url = file ?? new URL(request.url);
     const scopeOrigin = getScopeOrigin(scope, url);
-    if (url.origin !== scopeOrigin) return;
-    const direct = matchPreviewUrl(url.pathname, previewPrefix);
+    // A program's page names its project's ports by their loopback address, as it would on localhost.
+    const loopback =
+      url.origin !== scopeOrigin &&
+      url.protocol === 'http:' &&
+      isLoopbackUrl(url) &&
+      !frames.none &&
+      frames.get(clientId) !== 'host';
+    if (url.origin !== scopeOrigin && !loopback) return;
+    const direct = loopback ? null : matchPreviewUrl(url.pathname, previewPrefix);
     const navigates = request.mode === 'navigate';
     // Under a narrower scope a page without its prefix leaves the SW with its first navigation.
     const wholeOrigin = scope.registration?.scope === `${scopeOrigin}/`;
-    const route = (
-      match: { port: number; path: string },
-      ownerClientId: () => string | null,
-    ): Promise<Response> => {
+    const route = (match: PreviewMatch, ownerClientId: () => string | null): Promise<Response> => {
       const answer = async (): Promise<Response> => {
         const author = redirected.has(resultingClientId)
           ? redirected.get(resultingClientId)
@@ -268,6 +283,8 @@ export function createPreviewInterceptor(
           binding,
           transportErrorToken,
           (port, path, relative) => {
+            // Its server's address is the one the page asked: the browser follows it here again.
+            if (loopback) return null;
             const names = matchPreviewUrl(path, previewPrefix) !== null;
             if (!file && direct && relative && (names || (navigates && wholeOrigin))) return null;
             // A page gets no prefix it can do without: a tab, or a CSP, keeps it from taking it off.
@@ -283,13 +300,15 @@ export function createPreviewInterceptor(
         );
         const leads = REDIRECTS.has(response.status) && request.redirect === 'follow';
         const to = response.headers.get('location');
+        const next = loopback ? loopbackHop(to, request.url) : to;
         if (
           request.credentials === 'same-origin' &&
           (wasLedOn || author !== match.port) &&
           leads &&
-          to?.startsWith(scopeOrigin)
+          (loopback || to?.startsWith(scopeOrigin)) &&
+          next
         )
-          ledOn.add(`${clientId} ${to}`);
+          ledOn.add(`${clientId} ${next}`);
         // One that goes to another site comes back as another client (Chromium): it leaves an entry, an id and
         // a number, until the browser stops this idle worker.
         if (resultingClientId !== '' && REDIRECTS.has(response.status))
@@ -326,6 +345,31 @@ export function createPreviewInterceptor(
       if (clientId === '') return referrerPort;
       return frames.none ? undefined : (await frames.identify(event))?.port;
     };
+
+    if (loopback) {
+      const port = Number(url.port || 80);
+      const asking = frames.get(clientId);
+      // Another port the page's project does not listen on, and a page of the host, go where they went.
+      const answer = async (): Promise<Response> => {
+        const frame = typeof asking === 'object' ? asking : await frames.identify(event);
+        const owner = frame && (await binding.resolveOwner(scope, request, '', frame.port));
+        if (!owner || !(await binding.ownsTogether?.(scope, owner.id, frame.port, port)))
+          return fetch(request);
+        // A site with TLS drops it to `http:`; the page is on `http://localhost`, which drops none. A `blob:` has none.
+        const dropped =
+          request.referrer === '' &&
+          scopeOrigin.startsWith('https:') &&
+          request.referrerPolicy !== 'no-referrer'
+            ? (await scope.clients.get(clientId))?.url
+            : undefined;
+        const referrer = dropped?.startsWith(`${scopeOrigin}/`) ? dropped : undefined;
+        return route({ port, path: url.pathname, address: request.url, referrer }, () =>
+          frame.copiedTopLevel ? null : '',
+        );
+      };
+      event.respondWith(answer());
+      return;
+    }
 
     if (direct) {
       const frameClientId = resultingClientId || clientId;

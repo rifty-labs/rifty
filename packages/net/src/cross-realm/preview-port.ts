@@ -106,10 +106,22 @@ export function bridgeCrossRealmPreview(
       const sent = new Map(headers);
       let onHead: ((headers: readonly (readonly [string, string])[]) => void) | undefined;
       if (browser) {
-        const added = browserHeaders(port, method, sent.get('origin'), browser, prefix);
+        const { hostname } = new URL(url);
+        const added = browserHeaders(
+          port,
+          method,
+          sent.get('origin'),
+          { ...browser, host: hostname },
+          prefix,
+        );
         for (const [name, value] of Object.entries(added)) sent.set(name, value);
         const { credentials, from } = browser;
-        if (credentials === 'include' || (credentials === 'same-origin' && from === port)) {
+        // The project's cookies are those of `localhost`: `127.0.0.1` has none of them.
+        const named = hostname === 'localhost';
+        if (
+          named &&
+          (credentials === 'include' || (credentials === 'same-origin' && from === port))
+        ) {
           const cookies = cookiesOf(project);
           const { pathname } = new URL(url);
           // Only a page of another site is named without a port. One that hides itself may be the program's.

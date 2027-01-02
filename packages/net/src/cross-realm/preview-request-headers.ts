@@ -13,6 +13,8 @@ export interface PreviewRequestFacts {
   readonly referrer?: string | undefined;
   readonly policy?: string | undefined;
   readonly credentials?: string | undefined;
+  /** The host the page named: a loopback address of its project may be another than `localhost`. */
+  readonly host?: string | undefined;
 }
 
 const FULL_ACROSS = ['unsafe-url', 'no-referrer-when-downgrade'];
@@ -21,15 +23,28 @@ export function browserHeaders(
   port: number,
   method: string,
   sent: string | undefined,
-  { mode, destination, from, referrer, policy }: PreviewRequestFacts,
+  { mode, destination, from, referrer, policy, host = 'localhost' }: PreviewRequestFacts,
   prefix: string,
   site = globalThis.location?.origin,
 ): Record<string, string> {
-  const headers: Record<string, string> = {
-    'sec-fetch-site': from === port ? 'same-origin' : from === undefined ? 'none' : 'same-site',
-    'sec-fetch-mode': mode,
-    'sec-fetch-dest': destination || 'empty',
-  };
+  // `127.0.0.1` is another site than `localhost`. `0.0.0.0`, `[::]` and the mapped addresses are no trustworthy
+  // origin: Chromium tells them no `Sec-Fetch-*`.
+  const named = host === 'localhost';
+  const trustworthy = named || /^(localhost\.|\[::1\]|127\..*)$/.test(host);
+  const headers: Record<string, string> = !trustworthy
+    ? {}
+    : {
+        'sec-fetch-site':
+          from === undefined
+            ? 'none'
+            : !named
+              ? 'cross-site'
+              : from === port
+                ? 'same-origin'
+                : 'same-site',
+        'sec-fetch-mode': mode,
+        'sec-fetch-dest': destination || 'empty',
+      };
   if (from === undefined) {
     // Another site's page says who it is; the host's frame is an address typed.
     const outside = Boolean(referrer) && new URL(referrer as string).origin !== site;
@@ -38,7 +53,7 @@ export function browserHeaders(
     return headers;
   }
   const own = `http://localhost:${from}`;
-  const across = from !== port;
+  const across = from !== port || !named;
   if (referrer && !(across && policy === 'same-origin')) {
     const { pathname, search } = new URL(referrer);
     const root = buildPreviewPath(from, prefix);

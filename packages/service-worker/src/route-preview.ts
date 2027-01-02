@@ -67,6 +67,17 @@ export function forEventSource(request: Request, answer: Response, token: string
 }
 
 /**
+ * `address`: the loopback URL the page asked, which its server is told as it is (`Host`); `referrer`, the page's
+ * where the browser dropped it.
+ */
+export interface PreviewMatch {
+  readonly port: number;
+  readonly path: string;
+  readonly address?: string;
+  readonly referrer?: string | undefined;
+}
+
+/**
  * Forward a matched preview fetch to the owning client and translate the
  * reply back into a {@link Response}. Returns 503 when the owner cannot be
  * resolved, the handshake times out, the client posts a mismatched protocol
@@ -80,7 +91,7 @@ export function forEventSource(request: Request, answer: Response, token: string
 export async function routePreview(
   scope: ServiceWorkerGlobalScope,
   request: Request,
-  match: { port: number; path: string },
+  match: PreviewMatch,
   readiness: ReadinessSignal,
   timeoutMs: number,
   clientId: string | null,
@@ -178,7 +189,8 @@ export async function routePreview(
   // scheme on both peers in lockstep.
   const serialised: SerializedRequest = {
     port: match.port,
-    url: `${synthesizePreviewUrl(match.path, match.port)}${(file ?? ownUrl).search}`,
+    url:
+      match.address ?? `${synthesizePreviewUrl(match.path, match.port)}${(file ?? ownUrl).search}`,
     method: request.method,
     headers,
     body: bodyBytes,
@@ -186,7 +198,7 @@ export async function routePreview(
       mode: request.mode,
       destination: file ? '' : request.destination,
       from,
-      referrer: request.referrer,
+      referrer: match.referrer ?? request.referrer,
       policy: request.referrerPolicy,
       credentials,
     },

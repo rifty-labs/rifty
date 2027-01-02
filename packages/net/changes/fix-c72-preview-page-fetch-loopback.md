@@ -1,0 +1,1 @@
+- Preview: a page's request by `127.0.0.1`, `[::1]` or another loopback address tells its server `Host` as written and `Sec-Fetch-Site: cross-site`, with none of the project's cookies; one no browser trusts (`0.0.0.0`, `[::]`) gets no `Sec-Fetch-*`, as from Chromium (C72).
