@@ -46,7 +46,7 @@ function syncLater(fd: number, syscall: 'fsync' | 'fdatasync', cb: unknown): voi
   validatedFd(fd);
   const synced = ioTurn(() => {
     const later = durability(fd, syscall);
-    return later && stillInFlight(later);
+    return later && stillInFlight(later, true);
   });
   deliver(done, synced, true);
 }

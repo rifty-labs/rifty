@@ -780,7 +780,7 @@ export class OpfsFsSync implements FsSync {
       throw new VfsError('ENOENT', path);
     }
     // OPFS exposes no native mtime to the sync surface (ADR-0029).
-    return opfsStat(entry, this.timesOf(normalized));
+    return opfsStat(entry, this.timesOf(normalized), this.replica !== undefined);
   }
 
   statSyncOrNull(path: string): FsStat | null {

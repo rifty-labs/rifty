@@ -437,6 +437,7 @@ export function createWorkbenchOwnerController(
           initialScmSnapshot: runtime.playgroundTools.initialScmSnapshot,
           ...(initialTerminalState === undefined ? {} : { initialTerminalState }),
         });
+        runtime.playgroundTools.publishInitialFailure();
       } catch (error) {
         fenceProjectInput(project);
         try {

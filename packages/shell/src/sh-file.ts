@@ -70,8 +70,8 @@ export async function runFile(
   args: string[],
   ctx: CommandContext,
   externalNpx: boolean,
-  /** `name`: the bash process (`$0`) that starts it; `exec`: by its `exec`. */
-  diagnostic?: { where: string; name?: string; exec?: boolean },
+  /** `bash`: a bash (the terminal too) starts it; `exec`: by its `exec`. */
+  diagnostic?: { where: string; bash: boolean; exec: boolean },
 ): Promise<ShellCommandResult> {
   const { path } = file;
   const noExecutor = () => {
@@ -120,21 +120,25 @@ export async function runFile(
       ctx.stderr.write(envMissMessage(started.program, started.denied));
       return started.denied ? 126 : 127;
     case 'no-interpreter':
-      if (diagnostic?.name !== undefined && !cmd.includes('/')) {
-        // bash at a PATH hit: what it reads, without the line; the file found, by `exec` in full.
+      if (diagnostic?.bash) {
+        // What bash reads, without the line (the terminal leaves out bash's `bash: `); the file as
+        // named, by `exec` after the cwd, `..` and all.
         const reader = diagnostic.where.replace(/line \d+: $/u, '');
-        const { spelled } = file;
+        // Found on PATH: no second `/` after the entry's own, an empty entry is `.`.
+        const entry = cmd.includes('/') ? undefined : file.spelled.slice(0, -cmd.length);
+        const spelled =
+          entry === undefined ? file.spelled : (entry.replace(/\/\/$/u, '/') || './') + cmd;
         const full = diagnostic.exec && !spelled.startsWith('/');
-        const named = full ? joinPath(ctx.cwd, spelled) : spelled;
+        const cwd = ctx.cwd === '/' ? '' : ctx.cwd;
+        const named = full ? `${cwd}/${spelled.replace(/^\.\//u, '')}` : spelled;
         const shown = started.interpreter.replace(/\r$/u, '^M');
         const why = interpreterError(fs, ctx.cwd, started.interpreter);
         ctx.stderr.write(`${reader}${named}: ${shown}: bad interpreter: ${why}\n`);
         return 126;
       }
       if (started.interpreter.endsWith('\r')) {
-        const prefix = diagnostic?.name ? `${diagnostic.name}: ` : '';
         ctx.stderr.write(
-          `${prefix}${cmd}: ${started.interpreter.slice(0, -1)}^M: bad interpreter: No such file or directory\n`,
+          `${cmd}: ${started.interpreter.slice(0, -1)}^M: bad interpreter: No such file or directory\n`,
         );
         return 126;
       }

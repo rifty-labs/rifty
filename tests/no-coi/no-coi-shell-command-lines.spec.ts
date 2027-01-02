@@ -35,6 +35,7 @@ const LINES = [
   'gap-umask-in-function',
   'gap-verbose',
   'compound-double-bracket',
+  'compound-select',
 ];
 
 function pick(id: string): BashCase {

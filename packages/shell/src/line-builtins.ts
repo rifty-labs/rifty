@@ -5,6 +5,7 @@
  */
 import { NotImplementedError, shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import { VfsError } from '@riftydev/vfs/internal';
+import { optionOn } from './bash-program.ts';
 import { bashNumber } from './bash-variables.ts';
 import {
   type Flag,
@@ -466,7 +467,7 @@ const test: Builtin = ({ name, args, state, fds, report, value }, { bash, fs, pr
     program,
     terminal: (fd) => fds.get(fd)?.tty === true,
     variable: (variable) => value(variable) !== undefined,
-    option: (option) => SET_NAMES.has(option) && state[option as Flag],
+    option: (option) => optionOn(option, state, state.bash),
   });
   if (message !== undefined) report(message);
   return status;

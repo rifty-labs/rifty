@@ -1,0 +1,325 @@
+main ca27583546 with attempt-<n>.diff (git apply): PR #2342 at e48eb62668, 87f5b2f977, 0faca26d87, 2027-01-02, Node v24.16.0, Linux x64, npm 11.21.3, Chromium of Playwright 1.60
+
+# attempt 1: calls.spec.ts
+calls after which Node has its tree: 34; of them the record is gone here: 1
+by | the call | T | Node | here
+node | writeFileSync(T, 'x') | node_modules | EISDIR, the tree stays | EISDIR, the record there
+node | mkdirSync(T) | node_modules | EEXIST, the tree stays | EEXIST, the record there
+node | mkdirSync(T, { recursive: true }) | node_modules | ok, the tree stays | ok, the record there
+node | rmdirSync(T) | node_modules | ENOTEMPTY, the tree stays | ENOTEMPTY, the record gone
+node | renameSync('s/e', T) | node_modules | ENOTEMPTY, the tree stays | ENOTEMPTY, the record there
+node | renameSync('s/f', T) | node_modules | ENOTEMPTY, the tree stays | ENOTEMPTY, the record there
+node | renameSync('s/h', T) | node_modules | EISDIR, the tree stays | EISDIR, the record there
+node | renameSync('s/none', T) | node_modules | ENOENT, the tree stays | EISDIR, the record there
+node | copyFileSync('s/h', T) | node_modules | EISDIR, the tree stays | EISDIR, the record there
+node | symlinkSync('nowhere', T) | node_modules | EEXIST, the tree stays | EEXIST, the record there
+node | utimesSync(T, 1, 1) | node_modules | ok, the tree stays | ok, the record there
+node | chmodSync(T, 0o755) | node_modules | ok, the tree stays | ok, the record there
+typed | mkdir T | node_modules | exit 1, the tree stays | exit 1, the record there
+typed | mkdir -p T | node_modules | exit 0, the tree stays | exit 0, the record there
+typed | touch T | node_modules | exit 0, the tree stays | exit 0, the record there
+typed | echo x > T | node_modules | exit 1, the tree stays | bash: node_modules: Is a directory exit 1, the record there
+typed | chmod 755 T | node_modules | exit 0, the tree stays | exit 0, the record there
+node | writeFileSync(T, 'x') | the project | EISDIR, the tree stays | EISDIR, the record there
+node | mkdirSync(T) | the project | EEXIST, the tree stays | EEXIST, the record there
+node | mkdirSync(T, { recursive: true }) | the project | ok, the tree stays | ok, the record there
+node | rmdirSync(T) | the project | ENOTEMPTY, the tree stays | EPERM, the record there
+node | renameSync('s/e', T) | the project | ENOTEMPTY, the tree stays | EPERM, the record there
+node | renameSync('s/f', T) | the project | ENOTEMPTY, the tree stays | EPERM, the record there
+node | renameSync('s/h', T) | the project | ENOTEMPTY, the tree stays | EPERM, the record there
+node | renameSync('s/none', T) | the project | ENOENT, the tree stays | EPERM, the record there
+node | copyFileSync('s/h', T) | the project | EISDIR, the tree stays | EISDIR, the record there
+node | symlinkSync('nowhere', T) | the project | EEXIST, the tree stays | EEXIST, the record there
+node | utimesSync(T, 1, 1) | the project | ok, the tree stays | ok, the record there
+node | chmodSync(T, 0o755) | the project | ok, the tree stays | ok, the record there
+typed | mkdir T | the project | exit 1, the tree stays | exit 1, the record there
+typed | mkdir -p T | the project | exit 0, the tree stays | exit 0, the record there
+typed | touch T | the project | exit 0, the tree stays | exit 0, the record there
+typed | echo x > T | the project | exit 1, the tree stays | bash: /home/project: Is a directory exit 1, the record there
+typed | chmod 755 T | the project | exit 0, the tree stays | exit 0, the record there
+
+# attempt 1: finds.mts
+1: the kind of call | mv /tmp/v2/sub/node_modules solo | exit 1 Directory not empty | trusted | the same
+1: the kind of call | cp -r /tmp/v2/sub . ; rm -r /tmp/v1/sub/node_modules/pkg ; cp -r /tmp/v1/sub . | exit 0, exit 0, exit 0 | trusted | changed
+3: several in one | cp -r /tmp/nm/. node_modules | exit 0 | trusted | changed
+3: several in one | cp -rp /tmp/nm/. node_modules | exit 0 | trusted | changed
+2: when | the first install alone |  | trusted | the same
+2: when | cp -r /tmp/v2/sub/node_modules ., while the first install runs | exit 0 | trusted | changed
+
+# attempt 1: npm-cut.spec.ts
+## node: fs.mkdirSync('/home/project', { recursive: true })
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+## terminal: mkdir -p /home/project
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+## node: fs.mkdirSync('node_modules', { recursive: true })
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+## npm install, nothing to do
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0, up to date in 588ms
+after: the record trusted, package-lock.json 82dfdbf, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: top vite, top: top 1
+## npm install --no-save top@2.0.0
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0, changed 1 package in 553ms
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 2
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 2
+## npm install top@2.0.0, ended after its mkdir of the project
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+## npm install top@2.0.0, ended after its mkdir of node_modules
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+## npm install top@2.0.0, ended after it moved top aside
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json .top-7HQIISUd vite, top: MODULE_NOT_FOUND
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json .top-7HQIISUd vite, top: MODULE_NOT_FOUND
+## npm install top@2.0.0, ended after it made the directory of the new top
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json .top-7HQIISUd top vite, top: MODULE_NOT_FOUND
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json .top-7HQIISUd top vite, top: MODULE_NOT_FOUND
+## npm install top@2.0.0, ended after it wrote package.json
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record pending, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 2
+opened: the record trusted, package-lock.json 88b6a6c, node_modules: top vite, top: top 2
+## npm install top@2.0.0, ended after it wrote package-lock.json
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record pending, package-lock.json 12853d5, node_modules: .package-lock.json top vite, top: top 2
+opened: the record trusted, package-lock.json 88b6a6c, node_modules: top vite, top: top 2
+## npm install top@2.0.0, ended after it wrote node_modules/.package-lock.json
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record pending, package-lock.json 12853d5, node_modules: .package-lock.json top vite, top: top 2
+opened: the record trusted, package-lock.json 88b6a6c, node_modules: top vite, top: top 2
+
+# attempt 2: calls.spec.ts
+calls after which Node has its tree: 34; of them the record is gone here: 1
+by | the call | T | Node | here
+node | writeFileSync(T, 'x') | node_modules | EISDIR, the tree stays | EISDIR, the record there
+node | mkdirSync(T) | node_modules | EEXIST, the tree stays | EEXIST, the record there
+node | mkdirSync(T, { recursive: true }) | node_modules | ok, the tree stays | ok, the record there
+node | rmdirSync(T) | node_modules | ENOTEMPTY, the tree stays | ENOTEMPTY, the record gone
+node | renameSync('s/e', T) | node_modules | ENOTEMPTY, the tree stays | ENOTEMPTY, the record there
+node | renameSync('s/f', T) | node_modules | ENOTEMPTY, the tree stays | ENOTEMPTY, the record there
+node | renameSync('s/h', T) | node_modules | EISDIR, the tree stays | EISDIR, the record there
+node | renameSync('s/none', T) | node_modules | ENOENT, the tree stays | ENOENT, the record there
+node | copyFileSync('s/h', T) | node_modules | EISDIR, the tree stays | EISDIR, the record there
+node | symlinkSync('nowhere', T) | node_modules | EEXIST, the tree stays | EEXIST, the record there
+node | utimesSync(T, 1, 1) | node_modules | ok, the tree stays | ok, the record there
+node | chmodSync(T, 0o755) | node_modules | ok, the tree stays | ok, the record there
+typed | mkdir T | node_modules | exit 1, the tree stays | exit 1, the record there
+typed | mkdir -p T | node_modules | exit 0, the tree stays | exit 0, the record there
+typed | touch T | node_modules | exit 0, the tree stays | exit 0, the record there
+typed | echo x > T | node_modules | exit 1, the tree stays | bash: node_modules: Is a directory exit 1, the record there
+typed | chmod 755 T | node_modules | exit 0, the tree stays | exit 0, the record there
+node | writeFileSync(T, 'x') | the project | EISDIR, the tree stays | EISDIR, the record there
+node | mkdirSync(T) | the project | EEXIST, the tree stays | EEXIST, the record there
+node | mkdirSync(T, { recursive: true }) | the project | ok, the tree stays | ok, the record there
+node | rmdirSync(T) | the project | ENOTEMPTY, the tree stays | EPERM, the record there
+node | renameSync('s/e', T) | the project | ENOTEMPTY, the tree stays | EPERM, the record there
+node | renameSync('s/f', T) | the project | ENOTEMPTY, the tree stays | EPERM, the record there
+node | renameSync('s/h', T) | the project | ENOTEMPTY, the tree stays | EPERM, the record there
+node | renameSync('s/none', T) | the project | ENOENT, the tree stays | EPERM, the record there
+node | copyFileSync('s/h', T) | the project | EISDIR, the tree stays | EISDIR, the record there
+node | symlinkSync('nowhere', T) | the project | EEXIST, the tree stays | EEXIST, the record there
+node | utimesSync(T, 1, 1) | the project | ok, the tree stays | ok, the record there
+node | chmodSync(T, 0o755) | the project | ok, the tree stays | ok, the record there
+typed | mkdir T | the project | exit 1, the tree stays | exit 1, the record there
+typed | mkdir -p T | the project | exit 0, the tree stays | exit 0, the record there
+typed | touch T | the project | exit 0, the tree stays | exit 0, the record there
+typed | echo x > T | the project | exit 1, the tree stays | bash: /home/project: Is a directory exit 1, the record there
+typed | chmod 755 T | the project | exit 0, the tree stays | exit 0, the record there
+
+# attempt 2: finds.mts
+1: the kind of call | mv /tmp/v2/sub/node_modules solo | exit 0 | not trusted | changed
+1: the kind of call | cp -r /tmp/v2/sub . ; rm -r /tmp/v1/sub/node_modules/pkg ; cp -r /tmp/v1/sub . | exit 0, exit 0, exit 0 | not trusted | changed
+3: several in one | cp -r /tmp/nm/. node_modules | exit 0 | trusted | changed
+3: several in one | cp -rp /tmp/nm/. node_modules | exit 0 | trusted | changed
+2: when | the first install alone |  | trusted | the same
+2: when | cp -r /tmp/v2/sub/node_modules ., while the first install runs | exit 0 | trusted | changed
+
+# attempt 2: npm-cut.spec.ts
+## node: fs.mkdirSync('/home/project', { recursive: true })
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+## terminal: mkdir -p /home/project
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+## node: fs.mkdirSync('node_modules', { recursive: true })
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+## npm install, nothing to do
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0, up to date in 576ms
+after: the record trusted, package-lock.json 82dfdbf, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: top vite, top: top 1
+## npm install --no-save top@2.0.0
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0, changed 1 package in 619ms
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 2
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 2
+## npm install top@2.0.0, ended after its mkdir of the project
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+## npm install top@2.0.0, ended after its mkdir of node_modules
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+## npm install top@2.0.0, ended after it moved top aside
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json .top-7HQIISUd vite, top: MODULE_NOT_FOUND
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json .top-7HQIISUd vite, top: MODULE_NOT_FOUND
+## npm install top@2.0.0, ended after it made the directory of the new top
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json .top-7HQIISUd top vite, top: MODULE_NOT_FOUND
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json .top-7HQIISUd top vite, top: MODULE_NOT_FOUND
+## npm install top@2.0.0, ended after it wrote package.json
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record pending, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 2
+opened: the record trusted, package-lock.json 88b6a6c, node_modules: top vite, top: top 2
+## npm install top@2.0.0, ended after it wrote package-lock.json
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record pending, package-lock.json 12853d5, node_modules: .package-lock.json top vite, top: top 2
+opened: the record trusted, package-lock.json 88b6a6c, node_modules: top vite, top: top 2
+## npm install top@2.0.0, ended after it wrote node_modules/.package-lock.json
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record pending, package-lock.json 12853d5, node_modules: .package-lock.json top vite, top: top 2
+opened: the record trusted, package-lock.json 88b6a6c, node_modules: top vite, top: top 2
+
+# attempt 3: calls.spec.ts
+calls after which Node has its tree: 34; of them the record is gone here: 10
+by | the call | T | Node | here
+node | writeFileSync(T, 'x') | node_modules | EISDIR, the tree stays | EISDIR, the record gone
+node | mkdirSync(T) | node_modules | EEXIST, the tree stays | EEXIST, the record there
+node | mkdirSync(T, { recursive: true }) | node_modules | ok, the tree stays | ok, the record there
+node | rmdirSync(T) | node_modules | ENOTEMPTY, the tree stays | ENOTEMPTY, the record gone
+node | renameSync('s/e', T) | node_modules | ENOTEMPTY, the tree stays | ENOTEMPTY, the record there
+node | renameSync('s/f', T) | node_modules | ENOTEMPTY, the tree stays | ENOTEMPTY, the record there
+node | renameSync('s/h', T) | node_modules | EISDIR, the tree stays | EISDIR, the record there
+node | renameSync('s/none', T) | node_modules | ENOENT, the tree stays | ENOENT, the record there
+node | copyFileSync('s/h', T) | node_modules | EISDIR, the tree stays | EISDIR, the record gone
+node | symlinkSync('nowhere', T) | node_modules | EEXIST, the tree stays | EEXIST, the record gone
+node | utimesSync(T, 1, 1) | node_modules | ok, the tree stays | ok, the record there
+node | chmodSync(T, 0o755) | node_modules | ok, the tree stays | ok, the record there
+typed | mkdir T | node_modules | exit 1, the tree stays | exit 1, the record there
+typed | mkdir -p T | node_modules | exit 0, the tree stays | exit 0, the record there
+typed | touch T | node_modules | exit 0, the tree stays | exit 0, the record there
+typed | echo x > T | node_modules | exit 1, the tree stays | bash: node_modules: Is a directory exit 1, the record gone
+typed | chmod 755 T | node_modules | exit 0, the tree stays | exit 0, the record there
+node | writeFileSync(T, 'x') | the project | EISDIR, the tree stays | EISDIR, the record there
+node | mkdirSync(T) | the project | EEXIST, the tree stays | EEXIST, the record there
+node | mkdirSync(T, { recursive: true }) | the project | ok, the tree stays | ok, the record there
+node | rmdirSync(T) | the project | ENOTEMPTY, the tree stays | EPERM, the record there
+node | renameSync('s/e', T) | the project | ENOTEMPTY, the tree stays | EPERM, the record there
+node | renameSync('s/f', T) | the project | ENOTEMPTY, the tree stays | EPERM, the record there
+node | renameSync('s/h', T) | the project | ENOTEMPTY, the tree stays | EPERM, the record there
+node | renameSync('s/none', T) | the project | ENOENT, the tree stays | EPERM, the record there
+node | copyFileSync('s/h', T) | the project | EISDIR, the tree stays | EISDIR, the record gone
+node | symlinkSync('nowhere', T) | the project | EEXIST, the tree stays | EEXIST, the record there
+node | utimesSync(T, 1, 1) | the project | ok, the tree stays | ok, the record gone
+node | chmodSync(T, 0o755) | the project | ok, the tree stays | ok, the record there
+typed | mkdir T | the project | exit 1, the tree stays | exit 1, the record gone
+typed | mkdir -p T | the project | exit 0, the tree stays | exit 0, the record gone
+typed | touch T | the project | exit 0, the tree stays | exit 0, the record gone
+typed | echo x > T | the project | exit 1, the tree stays | bash: /home/project: Is a directory exit 1, the record there
+typed | chmod 755 T | the project | exit 0, the tree stays | exit 0, the record there
+
+# attempt 3: finds.mts
+1: the kind of call | mv /tmp/v2/sub/node_modules solo | exit 0 | not trusted | changed
+1: the kind of call | cp -r /tmp/v2/sub . ; rm -r /tmp/v1/sub/node_modules/pkg ; cp -r /tmp/v1/sub . | exit 0, exit 0, exit 0 | not trusted | changed
+3: several in one | cp -r /tmp/nm/. node_modules | exit 0 | trusted | changed
+3: several in one | cp -rp /tmp/nm/. node_modules | exit 0 | trusted | changed
+2: when | the first install alone |  | trusted | the same
+2: when | cp -r /tmp/v2/sub/node_modules ., while the first install runs | exit 0 | not trusted | changed
+
+# attempt 3: npm-cut.spec.ts
+## node: fs.mkdirSync('/home/project', { recursive: true })
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+## terminal: mkdir -p /home/project
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0
+after: the record absent, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: top vite, top: top 1
+## node: fs.mkdirSync('node_modules', { recursive: true })
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+## npm install, nothing to do
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0, up to date in 734ms
+after: the record trusted, package-lock.json 82dfdbf, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: top vite, top: top 1
+## npm install --no-save top@2.0.0
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 0, changed 1 package in 766ms
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 2
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 2
+## npm install top@2.0.0, ended after its mkdir of the project
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+## npm install top@2.0.0, ended after its mkdir of node_modules
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+## npm install top@2.0.0, ended after it moved top aside
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json .top-7HQIISUd vite, top: MODULE_NOT_FOUND
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json .top-7HQIISUd vite, top: MODULE_NOT_FOUND
+## npm install top@2.0.0, ended after it made the directory of the new top
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json .top-7HQIISUd top vite, top: MODULE_NOT_FOUND
+opened: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json .top-7HQIISUd top vite, top: MODULE_NOT_FOUND
+## npm install top@2.0.0, ended after it wrote package.json
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record pending, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 2
+opened: the record trusted, package-lock.json 88b6a6c, node_modules: top vite, top: top 2
+## npm install top@2.0.0, ended after it wrote package-lock.json
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record pending, package-lock.json 12853d5, node_modules: .package-lock.json top vite, top: top 2
+opened: the record trusted, package-lock.json 88b6a6c, node_modules: top vite, top: top 2
+## npm install top@2.0.0, ended after it wrote node_modules/.package-lock.json
+before: the record trusted, package-lock.json 45e5074, node_modules: .package-lock.json top vite, top: top 1
+exit 9
+after: the record pending, package-lock.json 12853d5, node_modules: .package-lock.json top vite, top: top 2
+opened: the record trusted, package-lock.json 88b6a6c, node_modules: top vite, top: top 2

@@ -1,8 +1,8 @@
 /**
  * `which NAME...` — report which of the NAMEs are runnable commands.
  *
- * Factory closure takes the shell's live resolution sink so selection and the
- * reported location are projections of the same result.
+ * Factory closure takes the shell's live search by the file's mode
+ * (`CommandResolver.locate`): not what a start finds, which reads the bit of a bash script only.
  *
  * A builtin has no filesystem location, so its honest "location" is just its
  * name — we print NAME, not a path. An installed CLI prints its absolute
