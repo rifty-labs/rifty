@@ -1,0 +1,1 @@
+- Compat `package-tooling.md`: `--ignore-scripts` is ⚠️. No-COI `toolchain.install` does not act on `ignore-scripts=true` of an `.npmrc`: it refuses a required package with an install script and a project with its own `postinstall`, and leaves an optional package out with a warning, where npm 11.21.3 and `npm install` in the terminal install them without running the script.
