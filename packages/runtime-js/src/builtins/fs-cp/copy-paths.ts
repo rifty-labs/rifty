@@ -440,8 +440,9 @@ function cpEntry(
     // EPERM names that place. The top of the copy is the program's own call.
     if (
       !top &&
+      error instanceof VfsError &&
       code === 'EPERM' &&
-      isInstallRecordCopy(entryOf(srcAbs, false) ?? '', (error as VfsError).path)
+      isInstallRecordCopy(entryOf(srcAbs, false) ?? '', error.path)
     )
       return;
     // Node's JS walk fails in `copyFileSync(src, dest)`, naming both.

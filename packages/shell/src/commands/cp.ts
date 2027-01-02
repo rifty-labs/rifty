@@ -289,18 +289,19 @@ export const cp: ShellCommand = async (args, ctx) => {
       const contents = (item.name === '.' || item.name === '..') && pre.existing?.isDirectory;
       const names = contents && ctx.mutationGuard ? childNames(fs, pre.src) : undefined;
       // The record the walk leaves out, by the walk's own paths, is no part of the batch: the guard
-      // would refuse it whole.
-      const walked = names && { from: fs.realpathSync(pre.src), into: fs.canonical(pre.dst, true) };
-      const leftOut = (name: string) =>
-        !!walked && isInstallRecordCopy(joinPath(walked.from, name), joinPath(walked.into, name));
+      // would refuse it whole. Asked again at the walk: a link may have moved while the batch waited.
+      const copied = (all: string[]): string[] => {
+        const [from, into] = [fs.realpathSync(pre.src), fs.canonical(pre.dst, true)];
+        return all.filter(
+          (name) => !isInstallRecordCopy(joinPath(from, name), joinPath(into, name)),
+        );
+      };
       const intents: VfsMutationIntent[] = names
-        ? names
-            .filter((name) => !leftOut(name))
-            .map((name) => ({
-              kind: 'copy',
-              sourcePath: resolve(pre.src, name),
-              targetPath: resolve(pre.dst, name),
-            }))
+        ? copied(names).map((name) => ({
+            kind: 'copy',
+            sourcePath: resolve(pre.src, name),
+            targetPath: resolve(pre.dst, name),
+          }))
         : [{ kind: 'copy', sourcePath: pre.src, targetPath: pre.dst }];
       if (names && opts.preserve) {
         if (pre.st.mode !== undefined) intents.push({ kind: 'chmod', path: pre.dst });
@@ -311,7 +312,7 @@ export const cp: ShellCommand = async (args, ctx) => {
           const entry = intents.length && ctx.mutationGuard ? planOne(item) : pre;
           if (!entry) return 0;
           if (names && !entry.existing) throw new VfsError('ENOENT', entry.dst);
-          const exit = copyNode(fs, entry, opts, ctx.stderr, names);
+          const exit = copyNode(fs, entry, opts, ctx.stderr, names && copied(names));
           if (exit === 0 && opts.verbose) ctx.stdout.write(`'${entry.src}' -> '${entry.dst}'\n`);
           return exit;
         } catch (error) {
