@@ -505,8 +505,13 @@ describe('[fault: torn-state] a starter commit that ended at any write', () => {
     '.gitignore': 'node_modules/\n',
     'package.json': '{"name":"torn"}\n',
     'src/main.js': 'console.log("torn");\n',
+    'run.sh': '#!/bin/sh\n',
   };
   const ROOT = '/torn';
+  const configOf = (fs: ReturnType<typeof createMemoryFs>['fsSync']) =>
+    new TextDecoder().decode(fs.readFileBytesSync(`${ROOT}/.git/config`));
+  const treeOid = async (fs: ReturnType<typeof createMemoryFs>['fsSync']) =>
+    (await makeGit({ fs: vfsToGitFs(fs), dir: ROOT }).log())[0]?.tree;
 
   function treeOf(fs: ReturnType<typeof createMemoryFs>['fsSync']): Tree {
     const out = new Map<string, Uint8Array | 'dir'>();
@@ -530,6 +535,7 @@ describe('[fault: torn-state] a starter commit that ended at any write', () => {
       await vfs.mkdir(dirname(`${ROOT}/${path}`), { recursive: true });
       await vfs.writeFile(`${ROOT}/${path}`, content);
     }
+    fsSync.chmodSync(`${ROOT}/run.sh`, 0o755);
     const states: Tree[] = [];
     const tracing = new Proxy(fsSync, {
       get(target, prop, receiver) {
@@ -545,6 +551,7 @@ describe('[fault: torn-state] a starter commit that ended at any write', () => {
     });
     await ensureStarterInitialCommit(tracing, ROOT);
     expect(states.length).toBeGreaterThan(5);
+    const whole = { config: configOf(fsSync), tree: await treeOid(fsSync) };
     for (const state of states) {
       const reopened = createMemoryFs();
       reopened.fsSync.mkdirSync(ROOT, { recursive: true });
@@ -552,7 +559,12 @@ describe('[fault: torn-state] a starter commit that ended at any write', () => {
         if (entry === 'dir') reopened.fsSync.mkdirSync(path, { recursive: true });
         else reopened.fsSync.writeFileSync(path, entry);
       }
+      reopened.fsSync.chmodSync(`${ROOT}/run.sh`, 0o755);
       await ensureStarterInitialCommit(reopened.fsSync, ROOT);
+      // The settings and the x bit too: isomorphic-git's own config has `filemode = false`.
+      expect({ config: configOf(reopened.fsSync), tree: await treeOid(reopened.fsSync) }).toEqual(
+        whole,
+      );
       const git = makeGit({ fs: vfsToGitFs(reopened.fsSync), dir: ROOT });
       const log = await git.log();
       expect(log.map((commit) => commit.message.trim())).toEqual(['Initial commit']);
@@ -563,5 +575,26 @@ describe('[fault: torn-state] a starter commit that ended at any write', () => {
         expect(blob.type).toBe('blob');
       }
     }
+  });
+
+  // git's "cannot read it" leaves the repository as it is; a disk that fails is no such answer.
+  it('a failing disk under an object of an unborn branch stays loud', async () => {
+    const { vfs, fsSync } = createMemoryFs();
+    await vfs.mkdir(ROOT, { recursive: true });
+    await vfs.writeFile(`${ROOT}/a`, 'a\n');
+    const oid = String(await ensureStarterInitialCommit(fsSync, ROOT));
+    fsSync.rmSync(`${ROOT}/.git/refs/heads/main`);
+    const object = `${ROOT}/.git/objects/${oid.slice(0, 2)}/${oid.slice(2)}`;
+    const failing = new Proxy(fsSync, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver) as unknown;
+        if (typeof value !== 'function') return value;
+        return (...args: unknown[]) => {
+          if (prop === 'readFileBytesSync' && args[0] === object) throw new VfsError('EIO', object);
+          return (value as (...a: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
+    await expect(ensureStarterInitialCommit(failing, ROOT)).rejects.toMatchObject({ code: 'EIO' });
   });
 });

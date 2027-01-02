@@ -11,6 +11,13 @@
       ],
       "head": "ref: refs/heads/main\n",
       "userName": "1 ",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 true"
+      },
+      "ignoresCase": "0 false",
       "symbolicHead": "0 refs/heads/main",
       "dirs": "objects refs/heads refs/tags"
     },
@@ -24,6 +31,13 @@
       ],
       "head": "ref: refs/heads/x\n",
       "userName": "1 ",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 true"
+      },
+      "ignoresCase": "0 false",
       "symbolicHead": "0 refs/heads/x",
       "dirs": "objects refs/heads refs/tags"
     },
@@ -42,6 +56,13 @@
       ],
       "head": "ref: refs/heads/main\n",
       "userName": "1 ",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 true"
+      },
+      "ignoresCase": "0 false",
       "symbolicHead": "0 refs/heads/main",
       "dirs": "objects refs/heads refs/tags"
     },
@@ -55,6 +76,13 @@
       ],
       "head": "ref: refs/heads/main\n",
       "userName": "1 ",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 true"
+      },
+      "ignoresCase": "0 false",
       "symbolicHead": "0 refs/heads/main",
       "dirs": "objects refs/heads refs/tags"
     },
@@ -68,6 +96,13 @@
       ],
       "head": "ref: refs/heads/x\n",
       "userName": "1 ",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 true"
+      },
+      "ignoresCase": "0 false",
       "symbolicHead": "0 refs/heads/x",
       "dirs": "objects refs/heads refs/tags"
     },
@@ -86,6 +121,13 @@
       ],
       "head": "ref: refs/heads/main\n",
       "userName": "1 ",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 true"
+      },
+      "ignoresCase": "0 false",
       "symbolicHead": "0 refs/heads/main",
       "dirs": "objects refs/heads refs/tags"
     },
@@ -265,6 +307,136 @@
       "symbolicHead": "0 refs/heads/other",
       "dirs": "objects refs/heads refs/tags"
     },
+    "config turned, HEAD absent, objects+refs no | git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/main\n",
+      "userName": "0 Keep",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 false"
+      },
+      "ignoresCase": "0 true",
+      "symbolicHead": "0 refs/heads/main",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config turned, HEAD absent, objects+refs no | git init -b x": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/x\n",
+      "userName": "0 Keep",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 false"
+      },
+      "ignoresCase": "0 true",
+      "symbolicHead": "0 refs/heads/x",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config turned, HEAD absent, objects+refs no | git init; git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/main\n",
+      "userName": "0 Keep",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 false"
+      },
+      "ignoresCase": "0 true",
+      "symbolicHead": "0 refs/heads/main",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config turned, HEAD absent, objects+refs yes | git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/main\n",
+      "userName": "0 Keep",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 false"
+      },
+      "ignoresCase": "0 true",
+      "symbolicHead": "0 refs/heads/main",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config turned, HEAD absent, objects+refs yes | git init -b x": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/x\n",
+      "userName": "0 Keep",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 false"
+      },
+      "ignoresCase": "0 true",
+      "symbolicHead": "0 refs/heads/x",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config turned, HEAD absent, objects+refs yes | git init; git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/main\n",
+      "userName": "0 Keep",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 false"
+      },
+      "ignoresCase": "0 true",
+      "symbolicHead": "0 refs/heads/main",
+      "dirs": "objects refs/heads refs/tags"
+    },
     "config yes, HEAD absent, objects+refs no | git init": {
       "said": [
         {
@@ -275,6 +447,13 @@
       ],
       "head": "ref: refs/heads/main\n",
       "userName": "0 Keep",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 true"
+      },
+      "ignoresCase": "0 false",
       "symbolicHead": "0 refs/heads/main",
       "dirs": "objects refs/heads refs/tags"
     },
@@ -288,6 +467,13 @@
       ],
       "head": "ref: refs/heads/x\n",
       "userName": "0 Keep",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 true"
+      },
+      "ignoresCase": "0 false",
       "symbolicHead": "0 refs/heads/x",
       "dirs": "objects refs/heads refs/tags"
     },
@@ -306,6 +492,13 @@
       ],
       "head": "ref: refs/heads/main\n",
       "userName": "0 Keep",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 true"
+      },
+      "ignoresCase": "0 false",
       "symbolicHead": "0 refs/heads/main",
       "dirs": "objects refs/heads refs/tags"
     },
@@ -319,6 +512,13 @@
       ],
       "head": "ref: refs/heads/main\n",
       "userName": "0 Keep",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 true"
+      },
+      "ignoresCase": "0 false",
       "symbolicHead": "0 refs/heads/main",
       "dirs": "objects refs/heads refs/tags"
     },
@@ -332,6 +532,13 @@
       ],
       "head": "ref: refs/heads/x\n",
       "userName": "0 Keep",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 true"
+      },
+      "ignoresCase": "0 false",
       "symbolicHead": "0 refs/heads/x",
       "dirs": "objects refs/heads refs/tags"
     },
@@ -350,6 +557,13 @@
       ],
       "head": "ref: refs/heads/main\n",
       "userName": "0 Keep",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 true"
+      },
+      "ignoresCase": "0 false",
       "symbolicHead": "0 refs/heads/main",
       "dirs": "objects refs/heads refs/tags"
     },
@@ -539,6 +753,13 @@
       ],
       "head": "ref: refs/heads/main\n",
       "userName": "1 ",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 true"
+      },
+      "ignoresCase": "0 false",
       "symbolicHead": "0 refs/heads/main",
       "dirs": "objects refs/heads refs/tags"
     },
@@ -552,6 +773,13 @@
       ],
       "head": "ref: refs/heads/x\n",
       "userName": "1 ",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 true"
+      },
+      "ignoresCase": "0 false",
       "symbolicHead": "0 refs/heads/x",
       "dirs": "objects refs/heads refs/tags"
     },
@@ -570,6 +798,13 @@
       ],
       "head": "ref: refs/heads/main\n",
       "userName": "1 ",
+      "core": {
+        "repositoryformatversion": "0 0",
+        "filemode": "0 true",
+        "bare": "0 false",
+        "logallrefupdates": "0 true"
+      },
+      "ignoresCase": "0 false",
       "symbolicHead": "0 refs/heads/main",
       "dirs": "objects refs/heads refs/tags"
     }

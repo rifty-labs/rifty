@@ -35,10 +35,14 @@ const BRANCH = {
   GIT_CONFIG_VALUE_1: 'main',
 };
 const USER_CONFIG = '[core]\n\trepositoryformatversion = 0\n[user]\n\tname = Keep\n';
+/** Every setting git makes in a new repository, the other way round; then what it leaves. */
+const TURNED_CONFIG =
+  '[core]\n\trepositoryformatversion = 1\n\tfilemode = false\n\tbare = true\n' +
+  '\tlogallrefupdates = false\n\tignorecase = true\n[user]\n\tname = Keep\n';
 const HEADS = { other: 'ref: refs/heads/other\n', absent: null, garbage: 'garbage\n' } as const;
 
 interface Layout {
-  readonly config: boolean;
+  readonly config: boolean | 'turned';
   readonly head: keyof typeof HEADS;
   readonly dirs: boolean;
 }
@@ -46,13 +50,15 @@ const LAYOUTS: (Layout | null)[] = [null];
 for (const config of [true, false])
   for (const head of Object.keys(HEADS) as (keyof typeof HEADS)[])
     for (const dirs of [true, false]) LAYOUTS.push({ config, head, dirs });
+for (const dirs of [true, false]) LAYOUTS.push({ config: 'turned', head: 'absent', dirs });
 
 function build(dir: string, layout: Layout | null): void {
   mkdirSync(dir, { recursive: true });
   if (layout === null) return;
   const git = join(dir, '.git');
   mkdirSync(git);
-  if (layout.config) writeFileSync(join(git, 'config'), USER_CONFIG);
+  if (layout.config)
+    writeFileSync(join(git, 'config'), layout.config === 'turned' ? TURNED_CONFIG : USER_CONFIG);
   const head = HEADS[layout.head];
   if (head !== null) writeFileSync(join(git, 'HEAD'), head);
   if (layout.dirs)
@@ -60,8 +66,12 @@ function build(dir: string, layout: Layout | null): void {
       mkdirSync(join(git, sub), { recursive: true });
 }
 
-/** What git reads of the repository left at `dir`. */
-function left(dir: string) {
+/**
+ * What git reads of the repository left at `dir`; of a new one (no `HEAD` before) also each setting
+ * git makes. Over a repository that is there git makes them once more, rifty does not (backlog
+ * `shell/git-status-other-forms`).
+ */
+function left(dir: string, fresh: boolean) {
   const git = join(dir, '.git');
   const read = (...args: string[]) => {
     const run = native(dir, args);
@@ -70,6 +80,15 @@ function left(dir: string) {
   return {
     head: existsSync(join(git, 'HEAD')) ? readFileSync(join(git, 'HEAD'), 'utf8') : null,
     userName: read('config', '--local', 'user.name'),
+    ...(fresh && {
+      core: Object.fromEntries(
+        ['repositoryformatversion', 'filemode', 'bare', 'logallrefupdates'].map((key) => [
+          key,
+          read('config', '--local', '--get-all', `core.${key}`),
+        ]),
+      ),
+      ignoresCase: read('config', '--local', '--type=bool', '--default=false', 'core.ignorecase'),
+    }),
     symbolicHead: read('symbolic-ref', '-q', 'HEAD'),
     dirs: ['objects', 'refs/heads', 'refs/tags']
       .filter((sub) => existsSync(join(git, sub)))
@@ -86,7 +105,8 @@ let serial = 0;
 
 for (const layout of LAYOUTS)
   for (const lines of LINES) {
-    const name = `${layout === null ? 'no .git' : `config ${layout.config ? 'yes' : 'no'}, HEAD ${layout.head}, objects+refs ${layout.dirs ? 'yes' : 'no'}`} | ${lines.map((line) => `git ${line.join(' ')}`).join('; ')}`;
+    const name = `${layout === null ? 'no .git' : `config ${layout.config === 'turned' ? 'turned' : layout.config ? 'yes' : 'no'}, HEAD ${layout.head}, objects+refs ${layout.dirs ? 'yes' : 'no'}`} | ${lines.map((line) => `git ${line.join(' ')}`).join('; ')}`;
+    const fresh = layout === null || layout.head === 'absent';
     it(name, async () => {
       const dir = join(root, `init${String(serial++)}`);
       const [host, back] = [join(dir, 'host'), join(dir, 'back')];
@@ -100,7 +120,7 @@ for (const layout of LAYOUTS)
         rifty.push({ code: res.exitCode, out: res.stdout, err: res.stderr });
       }
       save('/r', back);
-      const mine = { said: rifty, ...left(back) };
+      const mine = { said: rifty, ...left(back, fresh) };
       if (LIVE) {
         const said = lines.map((line) => {
           const run = native(host, [...line], BRANCH);
@@ -110,7 +130,7 @@ for (const layout of LAYOUTS)
             err: run.err.replaceAll(host, '/r'),
           };
         });
-        taken[name] = { said, ...left(host) };
+        taken[name] = { said, ...left(host, fresh) };
       }
       rmSync(dir, { recursive: true, force: true });
       expect(taken[name], `no record of ${name}`).toBeDefined();

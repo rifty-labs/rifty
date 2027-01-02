@@ -76,6 +76,12 @@ const put = (fs: Fs, path: string, text: string) => {
   fs.mkdirSync(dirname(path), { recursive: true });
   fs.writeFileSync(path, encoder.encode(text));
 };
+const objectAt = (git: string, oid: string) => `${git}/objects/${oid.slice(0, 2)}/${oid.slice(2)}`;
+/** What `git init --separate-git-dir` leaves. */
+const separate = (fs: Fs, git: string) => {
+  fs.renameSync(git, `${dirname(git)}/repository`);
+  put(fs, git, `gitdir: ${dirname(git)}/repository\n`);
+};
 const MISSING = 'a'.repeat(40);
 const packed = (tip: string) =>
   `# pack-refs with: peeled fully-peeled sorted \n${tip} refs/heads/main\n`;
@@ -146,6 +152,30 @@ const STATES: readonly (readonly [string, (fs: Fs, git: string, tip: string) => 
   ['HEAD on a branch without commits', (fs, g) => put(fs, `${g}/HEAD`, 'ref: refs/heads/fresh\n')],
   ['refs directory removed', (fs, g) => rm(fs, `${g}/refs`)],
   ['objects directory removed', (fs, g) => rm(fs, `${g}/objects`)],
+  ['.git a file naming the repository', (fs, g) => separate(fs, g)],
+  [
+    '.git a file, the branch ref removed',
+    (fs, g) => {
+      rm(fs, `${g}/refs/heads/main`);
+      separate(fs, g);
+    },
+  ],
+  [
+    'ref removed, its commit cut short',
+    (fs, g, t) => {
+      rm(fs, `${g}/refs/heads/main`);
+      const cut = fs.readFileBytesSync(objectAt(g, t)).slice(0, 20);
+      fs.writeFileSync(objectAt(g, t), cut);
+    },
+  ],
+  [
+    'ref removed, every object in an alternate',
+    (fs, g) => {
+      rm(fs, `${g}/refs/heads/main`);
+      fs.renameSync(`${g}/objects`, `${dirname(g)}/alternate`);
+      put(fs, `${g}/objects/info/alternates`, `${dirname(g)}/alternate\n`);
+    },
+  ],
 ];
 
 describe('the starter commit leaves a repository with commits of the user as it is', () => {
@@ -154,9 +184,9 @@ describe('the starter commit leaves a repository with commits of the user as it 
     async (_state, spoil) => {
       const { fsSync, root, tip } = await withHistory();
       spoil(fsSync, `${root}/.git`, tip);
-      const before = snapshot(fsSync, `${root}/.git`);
+      const before = snapshot(fsSync, root);
       await expect(ensureStarterInitialCommit(fsSync, root)).resolves.toBeNull();
-      expect(snapshot(fsSync, `${root}/.git`)).toEqual(before);
+      expect(snapshot(fsSync, root)).toEqual(before);
     },
   );
 
@@ -181,23 +211,47 @@ describe('the starter commit leaves a repository with commits of the user as it 
     },
   );
 
-  // A broken ref or HEAD is git's refusal even beside the starter commit alone.
-  it.each([
-    ['branch ref garbage', 'refs/heads/main', 'garbage\n'],
-    ['HEAD garbage', 'HEAD', 'garbage\n'],
-  ] as const)(
-    'only the starter commit, %s: no commit, .git unchanged',
-    async (_state, path, text) => {
-      const { vfs, fsSync } = createMemoryFs();
-      const root = '/starter-broken';
-      await seed(vfs, root);
-      await ensureStarterInitialCommit(fsSync, root);
-      put(fsSync, `${root}/.git/${path}`, text);
-      const before = snapshot(fsSync, `${root}/.git`);
-      await expect(ensureStarterInitialCommit(fsSync, root)).resolves.toBeNull();
-      expect(snapshot(fsSync, `${root}/.git`)).toEqual(before);
-    },
-  );
+  // An open that ended early leaves no ref, and every object whole.
+  it.each<readonly [string, (fs: Fs, git: string, tip: string) => void]>([
+    ['branch ref garbage', (fs, g) => put(fs, `${g}/refs/heads/main`, 'garbage\n')],
+    ['HEAD garbage', (fs, g) => put(fs, `${g}/HEAD`, 'garbage\n')],
+    ['HEAD removed', (fs, g) => rm(fs, `${g}/HEAD`)],
+    [
+      'HEAD and config removed',
+      (fs, g) => {
+        rm(fs, `${g}/HEAD`);
+        rm(fs, `${g}/config`);
+      },
+    ],
+    [
+      'HEAD on a branch without commits, main there',
+      (fs, g) => put(fs, `${g}/HEAD`, 'ref: refs/heads/fresh\n'),
+    ],
+    [
+      'packed-refs garbage, no loose ref',
+      (fs, g) => {
+        rm(fs, `${g}/refs/heads/main`);
+        put(fs, `${g}/packed-refs`, 'garbage\n');
+      },
+    ],
+    [
+      'ref removed, an empty object',
+      (fs, g, tip) => {
+        rm(fs, `${g}/refs/heads/main`);
+        fs.writeFileSync(objectAt(g, tip), new Uint8Array());
+      },
+    ],
+  ])('only the starter commit, %s: no commit, .git unchanged', async (_state, spoil) => {
+    const { vfs, fsSync } = createMemoryFs();
+    const root = '/starter-broken';
+    await seed(vfs, root);
+    const tip = await ensureStarterInitialCommit(fsSync, root);
+    await vfs.writeFile(`${root}/src/main.js`, 'console.log("edited");\n');
+    spoil(fsSync, `${root}/.git`, String(tip));
+    const before = snapshot(fsSync, `${root}/.git`);
+    await expect(ensureStarterInitialCommit(fsSync, root)).resolves.toBeNull();
+    expect(snapshot(fsSync, `${root}/.git`)).toEqual(before);
+  });
 
   it('an open of a repository with history lists no object', async () => {
     const { fsSync, root } = await withHistory();
