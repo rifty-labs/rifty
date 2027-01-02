@@ -711,6 +711,14 @@ export function watchFile(
     for (const { callback } of entry.listeners.slice())
       callback(toStats(curr, entry.bigint), toStats(prev, entry.bigint));
   };
+  // Missing at the first stat: Node's zeroed call comes after it, not at the first interval. Armed
+  // before the poll: an interval of 0 or 1 is due as soon.
+  if (!initial.exists)
+    setTimeout(() => {
+      if (pollers.get(target) !== entry) return;
+      entry.missing = true;
+      tell(initial, initial);
+    }, 0);
   const entry: PollEntry = {
     timer: setInterval(() => {
       const looked = unwritten();
@@ -742,13 +750,6 @@ export function watchFile(
   nameTimer(entry.timer, 'StatWatcher');
   pollers.set(target, entry);
   addPollListener(target, entry, cb);
-  // Missing at the first stat: Node's zeroed call comes after it, not at the first interval.
-  if (!initial.exists)
-    setTimeout(() => {
-      if (pollers.get(target) !== entry || entry.missing) return;
-      entry.missing = true;
-      tell(initial, initial);
-    }, 0);
 }
 
 /**
