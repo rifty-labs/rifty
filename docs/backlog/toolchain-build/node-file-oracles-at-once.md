@@ -23,7 +23,7 @@ Finding, record only (no fix asked).
 What of live Node the verdict reads (`nodeFileVerdict`; the spec's 581 programs on main `4fa6782312`, `counts.mts`):
 440 pinned `"node"` (equality), 140 exact pins («pinned row equals Node — pin it `node`», except a row with
 `nodeInvariant`: it returns before that clause), 1 `host-delay-order`; besides, 50 carry `nodeStdout` (Node vs its
-recorded line) and 2 `nodeInvariant`. A Node-side race errs the verdict toward red only: a `"node"` row red on an
+recorded line) and 2 `nodeInvariant`. A `"node"` row is red on an
 odd Node line, an exact pin red when Node happens to print it. A false green needs rifty to equal a rare Node outcome; this probe runs no rifty
 and cannot see that.
 
@@ -43,11 +43,11 @@ pin change in #2358).
 
 | condition | N | R | oracle phase, median s | rows > 1 outcome | same, pid in warnings aside | rows red by Node | rounds an exact pin equals Node |
 |---|---|---|---|---|---|---|---|
-| quiet, 20 CPUs | all (spec today) | 5 | 6.4 | 2 | 0 | 0 | 0 |
-| quiet, 20 CPUs | 16 | 5 | 7.0 | 2 | 0 | 0 | 0 |
-| quiet, 20 CPUs | 8 | 5 | 8.3 | 2 | 0 | 0 | 0 |
-| quiet, 20 CPUs | 4 | 5 | 12.4 | 2 | 0 | 0 | 0 |
-| quiet, 20 CPUs | 1 (as COI) | — | not measured | | | | |
+| no limit, 20 CPUs | all (spec today) | 5 | 6.4 | 2 | 0 | 0 | 0 |
+| no limit, 20 CPUs | 16 | 5 | 7.0 | 2 | 0 | 0 | 0 |
+| no limit, 20 CPUs | 8 | 5 | 8.3 | 2 | 0 | 0 | 0 |
+| no limit, 20 CPUs | 4 | 5 | 12.4 | 2 | 0 | 0 | 0 |
+| no limit, 20 CPUs | 1 (as COI) | — | not measured | | | | |
 | 4 CPUs (`taskset -c 0-3`) | all | 1 | 7.5 | — (R = 1) | — (R = 1) | 0 | 0 |
 | 4 CPUs (`taskset -c 0-3`) | 16, 8, 4, 1 | — | not measured | | | | |
 | 4 CPUs + `CPUQuota=30%` | any | — | not measured | | | | |
@@ -55,8 +55,8 @@ pin change in #2358).
 The two rows with > 1 outcome (`esm-wasm-import-gap`, `rejection-store-of-one-error-late`) differ only by the pid
 in Node's warning lines. The series stopped at 2027-01-02T04:33 for another series on the machine; the empty cells
 were not run; one round is no rate. The CI job runs on `ubuntu-24.04` (`.github/workflows/ci.yml`); its CPU count
-is not recorded here. In CI the whole test took 2.0 min (run 53212504827, `no-coi-chromium (4)`, line in
-`output.txt`).
+is not recorded here. Run 53212504827, `no-coi-chromium (4)` (`output.txt`), #2348's red: `✘  357 [chromium] ›
+tests/no-coi/node-file-parity.spec.ts:37:1 › node <file> matches Node (no-COI SDK) (2.0m)`.
 
 ## What can be done
 
@@ -64,9 +64,9 @@ Options, each with its cost as measured; none is chosen here.
 
 - Keep all at once: lane time as today; no race seen in the measured cells; #2348's race was measured at 40 at a
   time under `CPUQuota=30%`, how N changes its rate is not measured.
-- Cap N at 16 / 8 / 4: oracle phase, median, 7.0 / 8.3 / 12.4 s against 6.4 s all at once (quiet, 20 CPUs); on
+- Cap N at 16 / 8 / 4: oracle phase, median, 7.0 / 8.3 / 12.4 s against 6.4 s all at once (no limit, 20 CPUs); on
   4 CPUs not measured; effect on Node-side races: not measured.
 - One by one (N = 1, as COI): not measured; effect on Node-side races: not measured.
 - Leave the oracle alone, fix each racing row where it races (as #2358): cost per row, not in the table;
   #2358's: the row moves to an exact pin + `nodeInvariant`, its mutant «watchFile never reports the removal» reds
-  only by the 900 s test timeout.
+  by the 900 s test timeout.
