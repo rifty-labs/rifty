@@ -569,7 +569,7 @@ it.each(['[[ ${COLUMNS:-80} -lt 100 ]]', '[[ $((${BASH_VERSION%%.*})) -lt 4 ]]']
   'a terminal answers %s from the empty name (declared)',
   async (line) => {
     const sh = new Shell({ fileSystem: new MemoryFsSync(), env: ENV });
-    expect(await sh.run(line)).toMatchObject({ stderr: '', exitCode: 0 });
+    expect(await sh.run(line, { cols: 120, rows: 40 })).toMatchObject({ stderr: '', exitCode: 0 });
   },
 );
 

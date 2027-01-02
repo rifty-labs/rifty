@@ -50,7 +50,7 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   `differs-glob-after-substitution`.
 - **Bash's other own variables** are empty as text (`[[ -z $BASH_VERSION ]]` is true) and `[ -v PPID ]` is false. At
   the terminal: `_`, `BASH`, `BASHOPTS`, `BASHPID`, `BASH_ARGC`, `BASH_ARGV0`, `BASH_COMMAND`,
-  `BASH_ARGV`, `BASH_LINENO` in a function, `BASH_LOADABLES_PATH`, `BASH_MONOSECONDS`, `BASH_SUBSHELL`, `BASH_VERSINFO`,
+  `BASH_ARGV` with positional parameters, `BASH_LINENO` in a function, `BASH_LOADABLES_PATH`, `BASH_MONOSECONDS`, `BASH_SUBSHELL`, `BASH_VERSINFO`,
   `BASH_VERSION`, `COMP_WORDBREAKS`, `DIRSTACK`, `EPOCHREALTIME`, `GROUPS`, `HISTCMD`, `HISTFILE`,
   `HISTFILESIZE`, `HISTSIZE`, `HOSTNAME`, `HOSTTYPE`, `MACHTYPE`, `MAILCHECK`, `OPTERR`, `OPTIND`, `PIPESTATUS`,
   `PPID`, `PS1`, `PS2`, `SHELLOPTS`, `SHLVL`, `SRANDOM`, and `SHELL`, `TERM`, `COLUMNS`, `LINES` the environment
@@ -59,17 +59,17 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   (`shell.special-parameter`), `((…))` and `$((…))` those that are numbers, but for a terminal's `MAILCHECK`,
   `HISTSIZE`, `HISTFILESIZE`, `HISTCMD`, `BASH_ARGC` and `_`, which count as 0;
   `~+`, `~-` and `~user` stay text. `differs-shell-variables`.
-- **A wrong number, not told**, at the terminal:
-  - `${COLUMNS:-80}`, `${LINES:-24}` and their `:+`, `:=`, `:?` take the operand's word where bash has the window's
-    size, in `[[ … -lt … ]]` and `$((…))`: `[[ ${COLUMNS:-80} -lt 100 ]]` is true in a window of 120 (`asks` in
-    `expansion.ts`).
-  - `$((…))` and `${x:…:…}` inside an operand of `[[ … -lt … ]]` read a name bash holds as empty, so in `bash -c`
-    a `TERM` or `SHELL` the environment lacks: `[[ $((${BASH_VERSION%%.*})) -lt 4 ]]` is true, bash: false.
+- **A wrong number, not told**:
+  - At the terminal `${COLUMNS:-80}`, `${LINES:-24}` and their `:=` take the operand's word where bash has the window's size, and
+    `:+` is empty where bash takes the word, in `[[ … -lt … ]]` and `$((…))`: `[[ ${COLUMNS:-80} -lt 100 ]]` is true
+    in a window of 120, bash: false (`asks` in `expansion.ts`). `:?` ends the line with its message, bash goes on.
+  - `$((…))` and `${x:…:…}` inside an operand of `[[ … -lt … ]]` read a name bash holds as empty: at the terminal
+    `[[ $((${BASH_VERSION%%.*})) -lt 4 ]]` is true, bash: false; in `bash -c` a `TERM` or `SHELL` the environment lacks.
     Proposed: `sum: from.sum ?? true` in `Expansion.number`, which now drops the operand's `'test'`. Tried on this
     line alone: it is refused by name then.
 - **Assigning a name bash keeps to itself** makes an ordinary variable: `SHELLOPTS=3`, `BASHOPTS=3` (bash:
   readonly, the line ends), `BASH_ARGC=3`, `BASH_ARGV=3`, `BASH_LINENO=3`, `BASH_COMMAND=3`, `HISTCMD=3`,
-  `DIRSTACK=3`, `((GROUPS = 3))`, `_=3` (bash: no effect).
+  `DIRSTACK=3`, `GROUPS=3`, `_=3` (bash: no effect), `((GROUPS = 3))` (bash: no effect, status 1).
 - **How many numbers of a seed** some forms take: `${RANDOM:0:2}`, `${RANDOM#1}`, `${RANDOM/1/x}` and
   `${RANDOM^}` one, bash three; `RANDOM=7 cmd` and `export -n RANDOM` none, bash one; `local RANDOM` none, bash four. `RANDOM+=1` adds
   to the seed or the number the shell itself read last, not to one read in `x=$RANDOM cmd` or
