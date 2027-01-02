@@ -20,9 +20,6 @@
  *                          for REPL code (Node convention).
  *  - `import`            — published by `worker-entry.ts`, read by the
  *                          public-mirror exposing it on `self.__riftyImport`.
- *  - `esmStash`          — published by `module-loader/esm-job-preparation.ts` per transformed
- *                          body; read by Playwright diagnostics needing the
- *                          original body on internal error.
  *  - `esmLastBody`       — published by `module-loader/esm-job-preparation.ts` on the
  *                          `new Function(...)` wrap-failure path so a
  *                          diagnostic snippet survives the throw; read by
@@ -61,7 +58,6 @@ export const RUNTIME_JS_ROOT_KEY = '__rifty' as const;
 export const RUNTIME_JS_GLOBAL_KEYS = {
   require: 'require',
   import: 'import',
-  esmStash: 'esmStash',
   esmLastBody: 'esmLastBody',
   esmLastFile: 'esmLastFile',
   createRequireImpl: 'createRequireImpl',
@@ -96,7 +92,6 @@ export type CreateRequireImpl = (from: string) => RuntimeRequire;
 export interface RuntimeJsGlobalRecord {
   require: RuntimeRequire;
   import: RuntimeImport;
-  esmStash: Record<string, string>;
   esmLastBody: string;
   esmLastFile: string;
   createRequireImpl: CreateRequireImpl;

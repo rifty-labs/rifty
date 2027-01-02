@@ -31,6 +31,10 @@ Each visits every ES module below the new one, on every call (`graphHasTopLevelA
 
 Another cost of the link, first load only: a barrel whose every leaf has `export *` of the barrel back takes 0.18 / 0.69 / 3.05 s for 250 / 500 / 1 000 leaves (review, 2026-12-28), four times for twice the leaves. No package seen does it.
 
+## Status note (2027-01-02)
+
+The four loaded-subgraph walks (`gatherClosure`, `firstPreparationFailure`, `instantiateSyncGraph`/`instantiateAsyncGraph`, and `graphHasTopLevelAwait`) now stop at already-ready loaded ESM subgraphs (reset on ESM invalidation). Remaining open here: the first-load cyclic `export *` barrel quadratic cost above (250 / 500 / 1 000 leaves).
+
 ## Question
 
-Which of these walks are needed over modules already `loaded`, and is a real program slowed by them? Lazy routes of an application that uses such a package are the candidate; not measured in the browser. Any change has to keep three things: a new module over a loaded importer whose dependency was dropped by `loader.invalidate(id)` still links by `import()` (the walk prepares the dropped file again, from the text held, and does not run it; `require()` does not prepare it: a name asked of it is a SyntaxError, `export *` of it gives nothing, where the names of the time before would do); an importer whose cycle failed gives that error; `require()` of a graph with top-level `await` refuses.
+Is the synthetic first-load cyclic `export *` barrel edge case worth addressing if no real package hits it?

@@ -79,7 +79,7 @@ export function evaluateAsyncJob(
           continue;
         }
         if (child.phase !== 'evaluating' && child.phase !== 'loaded' && child.phase !== 'errored') {
-          void evaluateAsyncJob(child, deps, new Set(stack), dfs).catch(() => undefined);
+          void evaluateAsyncJob(child, deps, stack, dfs).catch(() => undefined);
         }
         // Inside this DFS's open cycle a job waits for the member's own run; outside it, for
         // the member's cycle root (`promise`, which every importer of any graph observes).
@@ -412,15 +412,18 @@ function instantiateAsyncJob(job: EsmJob, deps: EsmLoaderDeps): void {
   rebuildExports(job.record);
 }
 
-export function instantiateSyncGraph(root: EsmJob, deps: EsmLoaderDeps): void {
+export function instantiateSyncGraph(root: EsmJob, deps: EsmLoaderDeps): EsmJob[] {
   const jobs: EsmJob[] = [];
-  collectLinkedJobs(root, deps, new Set(), jobs);
+  const { readyEsm } = deps.registry;
+  collectLinkedJobs(root, deps, new Set(), jobs, undefined, (job) => readyEsm.has(job));
   for (const job of jobs) instantiateSyncJob(job, deps);
+  return jobs;
 }
 
 export function instantiateAsyncGraph(root: EsmJob, deps: EsmLoaderDeps): void {
   const jobs: EsmJob[] = [];
-  collectLinkedJobs(root, deps, new Set(), jobs);
+  const { readyEsm } = deps.registry;
+  collectLinkedJobs(root, deps, new Set(), jobs, undefined, (job) => readyEsm.has(job));
   for (const job of jobs) instantiateAsyncJob(job, deps);
 }
 

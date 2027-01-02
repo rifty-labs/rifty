@@ -102,6 +102,7 @@ function startPreparation(job: EsmJob, deps: EsmLoaderDeps, graph: AsyncGraph): 
  * completion order. Nothing here decides the outcome (`firstPreparationFailure` does).
  */
 function gatherClosure(job: EsmJob, deps: EsmLoaderDeps, graph: AsyncGraph): void {
+  if (deps.registry.readyEsm.has(job)) return;
   if (graph.owned.has(job) && !job.preparationSettled && job.phase === 'preparing') {
     startPreparation(job, deps, graph);
   }
@@ -131,21 +132,23 @@ type Failure = { readonly error: unknown } | undefined;
  */
 function firstPreparationFailure(
   job: EsmJob,
+  deps: EsmLoaderDeps,
   graph: AsyncGraph,
   seen: Set<EsmJob>,
 ): Failure | Promise<Failure> {
-  if (seen.has(job)) return undefined;
+  if (seen.has(job) || deps.registry.readyEsm.has(job)) return undefined;
   seen.add(job);
   // `gatherClosure` reacted first: the job's dependencies are joined when this runs.
   if (!job.preparationSettled) {
-    const settled = (): Failure | Promise<Failure> => settledFailure(job, graph, seen);
+    const settled = (): Failure | Promise<Failure> => settledFailure(job, deps, graph, seen);
     return job.preparedPromise.then(settled, settled);
   }
-  return settledFailure(job, graph, seen);
+  return settledFailure(job, deps, graph, seen);
 }
 
 function settledFailure(
   job: EsmJob,
+  deps: EsmLoaderDeps,
   graph: AsyncGraph,
   seen: Set<EsmJob>,
 ): Failure | Promise<Failure> {
@@ -161,7 +164,7 @@ function settledFailure(
   }
   const walk = (from: number): Failure | Promise<Failure> => {
     for (let i = from; i < children.length; i++) {
-      const failure = firstPreparationFailure(children[i] as EsmJob, graph, seen);
+      const failure = firstPreparationFailure(children[i] as EsmJob, deps, graph, seen);
       if (failure instanceof Promise) return failure.then((found) => found ?? walk(i + 1));
       if (failure) return failure;
     }
@@ -209,15 +212,81 @@ function prepareSyncGraph(job: EsmJob, deps: EsmLoaderDeps, graph: SyncGraph): v
   }
 }
 
-function graphHasTopLevelAwait(job: EsmJob, deps: EsmLoaderDeps, seen: Set<EsmJob>): boolean {
-  if (seen.has(job)) return false;
-  seen.add(job);
-  if (job.prepared?.transformed.hasTopLevelAwait) return true;
-  for (const dependency of job.prepared?.dependencies ?? []) {
-    if (dependency.resolved.kind !== 'esm') continue;
-    const record = deps.registry.get(moduleKey(dependency.resolved));
-    const child = record ? currentJob(record, deps) : undefined;
-    if (child && graphHasTopLevelAwait(child, deps, seen)) return true;
+/**
+ * Marks jobs whose transitive ESM closure is intact in the registry, prepared without error,
+ * and instantiated. Callers guard this with `deps.registry.esmEpoch` across async turns.
+ */
+function markClosureReady(
+  jobs: Iterable<EsmJob>,
+  deps: EsmLoaderDeps,
+  requireEvaluated: boolean,
+): void {
+  const { registry } = deps;
+  const { readyEsm } = registry;
+  const fresh = new Set<EsmJob>();
+  for (const job of jobs) {
+    if (readyEsm.has(job)) continue;
+    if (!job.prepared || !job.preparationSettled || job.preparationError) return;
+    if (requireEvaluated && job.phase !== 'loaded' && job.phase !== 'errored') return;
+    fresh.add(job);
+  }
+  if (fresh.size === 0) return;
+  let syncOnly = true;
+  for (const job of fresh) {
+    if (job.prepared?.transformed.hasTopLevelAwait) syncOnly = false;
+    for (const dependency of job.prepared?.dependencies ?? []) {
+      if (dependency.resolved.kind !== 'esm') continue;
+      const record = registry.get(moduleKey(dependency.resolved));
+      const child = record ? currentJob(record, deps) : undefined;
+      if (!child || (!readyEsm.has(child) && !fresh.has(child))) return;
+      if (!fresh.has(child) && registry.esmHasTla.get(child) !== false) syncOnly = false;
+    }
+  }
+  for (const job of fresh) {
+    readyEsm.add(job);
+    if (syncOnly) registry.esmHasTla.set(job, false);
+  }
+}
+
+function graphHasTopLevelAwait(root: EsmJob, deps: EsmLoaderDeps): boolean {
+  const cache = deps.registry.esmHasTla;
+  const cached = cache.get(root);
+  if (cached !== undefined) return cached;
+
+  const seen = new Set<EsmJob>();
+  let complete = true;
+  const visit = (job: EsmJob): boolean => {
+    const known = cache.get(job);
+    if (known !== undefined) return known;
+    if (seen.has(job)) return false;
+    seen.add(job);
+    if (!job.prepared) {
+      complete = false;
+      return false;
+    }
+    if (job.prepared.transformed.hasTopLevelAwait) {
+      cache.set(job, true);
+      return true;
+    }
+    for (const dependency of job.prepared.dependencies) {
+      if (dependency.resolved.kind !== 'esm') continue;
+      const record = deps.registry.get(moduleKey(dependency.resolved));
+      const child = record ? currentJob(record, deps) : undefined;
+      if (!child) {
+        complete = false;
+        continue;
+      }
+      if (visit(child)) {
+        cache.set(job, true);
+        return true;
+      }
+    }
+    return false;
+  };
+
+  if (visit(root)) return true;
+  if (complete) {
+    for (const job of seen) cache.set(job, false);
   }
   return false;
 }
@@ -281,11 +350,12 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
     root.ownerLinked = graph.linked;
   }
   observeAsyncJob(graph, root);
+  const epoch = deps.registry.esmEpoch;
   let crossedAsyncBoundary = false;
   try {
     if (own) startPreparation(root, deps, graph);
     gatherClosure(root, deps, graph);
-    let failure = firstPreparationFailure(root, graph, new Set());
+    let failure = firstPreparationFailure(root, deps, graph, new Set());
     if (failure instanceof Promise) {
       crossedAsyncBoundary = true;
       failure = await failure;
@@ -316,6 +386,7 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps, own: boolean): P
     // the jobs queued since it began.
     if (!crossedAsyncBoundary) for (let turn = 0; turn < 4; turn += 1) await undefined;
     for (const job of graph.jobs.values()) job.instantiated = true;
+    if (deps.registry.esmEpoch === epoch) markClosureReady(graph.jobs.values(), deps, false);
     if (!crossedAsyncBoundary) await undefined;
     await evaluatePreparedAsyncGraph(root, deps, graph);
   } finally {
@@ -402,21 +473,21 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
       // A member of a failed cycle carries the root's error (Node: one [[EvaluationError]]).
       // A member whose cycle is still open (its evaluation DFS on the stack) is a require cycle.
       if (job.phase === 'loaded' && !job.cycleRoot) {
-        if (graphHasTopLevelAwait(job, deps, new Set())) throw requireAsyncModuleError(resolved.id);
+        if (graphHasTopLevelAwait(job, deps)) throw requireAsyncModuleError(resolved.id);
         throw requireCycleError(resolved.id);
       }
       const failed = job.phase === 'loaded' && job.cycleRoot?.phase === 'errored';
       if (job.phase === 'loaded' && !failed) {
-        if (graphHasTopLevelAwait(job, deps, new Set())) throw requireAsyncModuleError(resolved.id);
+        if (graphHasTopLevelAwait(job, deps)) throw requireAsyncModuleError(resolved.id);
         return requireResult(job);
       }
       if (job.phase === 'errored' || failed) {
-        if (graphHasTopLevelAwait(job, deps, new Set())) throw requireAsyncModuleError(resolved.id);
+        if (graphHasTopLevelAwait(job, deps)) throw requireAsyncModuleError(resolved.id);
         throw failed ? job.cycleRoot?.error : job.error;
       }
       const waits = job.mode === 'async' && (job.phase === 'preparing' || job.phase === 'prepared');
       if (waits && !job.instantiated) throw requireRaceError(resolved.id);
-      if (graphHasTopLevelAwait(job, deps, new Set())) throw requireAsyncModuleError(resolved.id);
+      if (graphHasTopLevelAwait(job, deps)) throw requireAsyncModuleError(resolved.id);
       if (waits) {
         // Node `job.runSync()`: the import finds it evaluated.
         evaluateSyncJob(job, deps, new Set());
@@ -433,6 +504,7 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
   const record = existing ?? deps.registry.getOrCreate(moduleKey(resolved), 'esm');
   const root = createEsmJob(record, requiredOf(deps).get(record.id) ?? resolved, 'sync');
   const graph: SyncGraph = { owned: new Set([root]), visiting: new Set() };
+  const epoch = deps.registry.esmEpoch;
   try {
     prepareSyncGraph(root, deps, graph);
     linkPreparedGraph(root, deps);
@@ -440,13 +512,14 @@ export function requireEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): unkno
     rollbackJobs(graph.owned, deps, error);
     throw error;
   }
-  if (graphHasTopLevelAwait(root, deps, new Set())) {
+  if (graphHasTopLevelAwait(root, deps)) {
     const error = requireAsyncModuleError(resolved.id);
     for (const job of graph.owned) requiredOf(deps).set(moduleKey(job.resolved), job.resolved);
     rollbackJobs(graph.owned, deps, error);
     throw error;
   }
-  instantiateSyncGraph(root, deps);
+  const instantiated = instantiateSyncGraph(root, deps);
   evaluateSyncJob(root, deps, new Set());
+  if (deps.registry.esmEpoch === epoch) markClosureReady(instantiated, deps, true);
   return requireResult(root);
 }
