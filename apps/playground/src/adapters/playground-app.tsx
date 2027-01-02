@@ -872,24 +872,22 @@ export function App(props: AppProps) {
       const target =
         pending?.pendingId === undefined ? undefined : planForTarget(pending.pendingId);
       const nextStarter = target?.starterId ?? pending?.pendingStarter;
+      const preset = nextStarter === undefined ? undefined : presetForId(nextStarter);
       // Only the final destination should mount an editor and start its project.
-      await transition(
-        async (app) => {
-          const context = await app.saveScratch(plan, name).catch((error: unknown) => {
-            // It opens what it saved: a scratch that failed to reopen fails again, yet is saved.
-            saved = app.catalog.snapshot().projects.some((project) => project.id === id);
-            if (!saved || nextStarter === undefined) throw error;
-            return null;
-          });
-          saved = true;
-          store.setDialog(null);
-          setPendingSwitch(null);
-          if (nextStarter === undefined) return context;
-          if (target) return app.activate(target);
-          return app.createScratch(await scratchPlan(nextStarter, pending?.lock));
-        },
-        nextStarter === undefined ? undefined : presetForId(nextStarter),
-      );
+      await transition(async (app) => {
+        const context = await app.saveScratch(plan, name).catch((error: unknown) => {
+          // It opens what it saved: a scratch that failed to reopen fails again, yet is saved.
+          saved = app.catalog.snapshot().projects.some((project) => project.id === id);
+          if (!saved || nextStarter === undefined) throw error;
+          return null;
+        });
+        saved = true;
+        store.setDialog(null);
+        setPendingSwitch(null);
+        if (nextStarter === undefined) return context;
+        if (target) return app.activate(target);
+        return app.createScratch(await scratchPlan(nextStarter, pending?.lock));
+      }, preset);
       if (pending?.lock !== undefined)
         history.replaceState(null, '', withoutPresetDeepLink(location.href));
       if (pending) store.closeLauncher();
