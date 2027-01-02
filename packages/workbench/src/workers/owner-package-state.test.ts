@@ -6,7 +6,7 @@ import {
 } from '@riftydev/npm-client';
 import { type CommandContext, Shell } from '@riftydev/shell';
 import { createMemoryFs, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { installArtifactIdentityForTier } from '../glue/install-artifact-identity.ts';
 import { createInstallStampAuthority } from '../glue/install-stamp-authority.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -979,4 +979,48 @@ it('fault: binds back-to-back activation manifests to their FIFO registration sl
   await state.quiesce();
 
   expect(installedManifests).toEqual([firstConfig.cfg.packageJson, secondConfig.cfg.packageJson]);
+});
+
+it('an open asks the resolver for nothing where a node_modules stands', async () => {
+  const pair = createMemoryFs();
+  const { authority, installStampClaims } = createOwnerVfsAuthorityComposition(pair.fsSync, {
+    ownerEpoch: 'owner-open-prefetch',
+    initialRoots: ['/'],
+  });
+  setSyncMirror(authority, { async: pair.vfs });
+  const asked: string[] = [];
+  vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+    asked.push(String(init?.body));
+    return new Response('', { status: 503 });
+  });
+  onTestFinished(() => void vi.unstubAllGlobals());
+  const state = createOwnerPackageState({
+    vfs: new SyncMirrorVfs(),
+    fsSync: authority,
+    installStampClaims,
+    flush: async () => ({ failures: [], total: 0 }),
+    nodeWorkerRuntimeEnv: {},
+    log: () => {},
+    registry: new RegistryClient(),
+    install: installResult,
+    resolverUrl: () => 'https://resolver.test',
+    resolverBundleBaseUrl: () => undefined,
+    resolverPin: () => undefined,
+  });
+  const open = async (slug: string, vite: string, tree: boolean) => {
+    const root = `/${slug}`;
+    const packageJson = JSON.stringify({ name: slug, version: '1.0.0', dependencies: { vite } });
+    authority.mkdirSync(tree ? `${root}/node_modules/vite` : root, { recursive: true });
+    authority.writeFileSync(`${root}/package.json`, new TextEncoder().encode(packageJson));
+    const cfg = { ...config, root, packageName: slug, packageJson };
+    await state.activateAndEnsure({ cfg, templateId: 'vite', slug, fromScratch: true });
+    await state.quiesce();
+  };
+
+  await open('stands', '5.4.21', true);
+  await open('absent', '5.4.20', false);
+
+  // By the request of the second the first would have made its own.
+  await vi.waitFor(() => expect(asked.join()).toContain('5.4.20'));
+  expect(asked.join()).not.toContain('5.4.21');
 });

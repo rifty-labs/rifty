@@ -220,3 +220,81 @@ for (const [state, call] of Object.entries({
     expect(after.health, why).toBe('healthy');
   });
 }
+
+test('npm install whose packages storage refused says to run it again; the next open installs nothing', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const storage = await page.context().newCDPSession(page);
+  const id = name();
+  const open = () =>
+    page.evaluate(
+      async ({ id, lock }) => {
+        const load = (url: string) => import(/* @vite-ignore */ url);
+        const { openWorkbench, projects }: typeof import('../../packages/workbench/src/index.ts') =
+          await load('/src/browser-unit/workbench-public-entry.ts');
+        const { workbenchViteHostAssets: assets } = await load(
+          '/src/browser-unit/workbench-vite-host-assets.ts',
+        );
+        const workbench = await openWorkbench({
+          deployment: { ...assets, serviceWorker: { url: '/sw.js', scope: '/' } },
+          packageAcquisition: { registryUrl: '/npm-registry' },
+          storage: { persistence: 'required', namespace: id },
+        });
+        const session = await workbench.openProject(
+          projects.vite({
+            id,
+            viteVersion: '7.3.6',
+            files: { '/index.html': '<h1>opened</h1>', ...lock },
+          }),
+        );
+        const typed = async (line: string, until = '') => {
+          const terminal = session.terminals.open();
+          let text = '';
+          const said = new Promise<void>((resolve) => {
+            terminal.attach((chunk) => {
+              text += chunk;
+              if (text.includes(until)) resolve();
+            });
+          });
+          const { code } = await terminal.run(line).exited;
+          // What storage kept is known after the command has ended.
+          if (until) await said;
+          await terminal.close();
+          return { code, text: text.replaceAll('\r', '').trim() };
+        };
+        Object.assign(globalThis, { typed });
+        return workbench.health.snapshot().disposition;
+      },
+      { id, lock: registryLockFile('/package-lock.json', 'bu-vite-7.3.6-dev') },
+    );
+  const typed = (line: string, until?: string) =>
+    page.evaluate(
+      ([line, until]) =>
+        (
+          globalThis as unknown as {
+            typed(line: string, until?: string): Promise<{ code: number; text: string }>;
+          }
+        ).typed(line!, until),
+      [line, until] as const,
+    );
+  const seen = async () => JSON.parse((await typed(LOOK)).text.split('\n').at(-1) ?? '') as Seen;
+
+  await gotoHarness(page);
+  expect(await open()).toBe('healthy');
+  await typed('rm -rf node_modules/picocolors');
+  const { origin } = new URL(page.url());
+  const { usage } = await storage.send('Storage.getUsageAndQuota', { origin });
+  // Room for the install's claim, none for the packages.
+  await storage.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: usage + 3_000_000 });
+  const install = await typed('npm install', 'WARNING');
+  expect(install.code, install.text).toBe(0);
+  expect((await seen()).picocolors).toBe('loads');
+
+  await page.goto('about:blank');
+  await storage.send('Storage.overrideQuotaForOrigin', { origin });
+  await gotoHarness(page);
+  expect(await open()).toBe('healthy');
+  expect((await seen()).picocolors).toBe('MODULE_NOT_FOUND');
+  expect(install.text).toMatch(/NOT durable; skipping the install stamp \(run npm install again\)/);
+});

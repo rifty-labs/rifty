@@ -164,12 +164,8 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
   const primePrefetch = (config: OwnerPackageConfig): void => {
     if (registry === undefined || originalNpm) return;
     const url = resolverUrl?.();
-    const identity = JSON.stringify([
-      config.templateId,
-      config.cfg.root,
-      config.slug,
-      config.cfg.packageJson,
-    ]);
+    const { cfg, slug } = config;
+    const identity = JSON.stringify([config.templateId, cfg.root, slug, cfg.packageJson]);
     const decision = decideInstallPrefetch({
       devFromScratch: config.fromScratch,
       resolverUrl: url,
@@ -177,10 +173,13 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
       hasHandle: installPrefetch !== undefined,
       prevConfig: installPrefetchConfig,
       isStamped: () => {
+        // An open leaves a tree that stands and installs nothing (ADR-0635).
+        if (!hasFirstMaterialization(config) && hasDependencyTree(options.fsSync, cfg.root))
+          return true;
         const checked = stamps.checkSync({
-          root: config.cfg.root,
-          slug: config.slug,
-          expectedPackageJsonText: config.cfg.packageJson,
+          root: cfg.root,
+          slug,
+          expectedPackageJsonText: cfg.packageJson,
         });
         return (
           checked.status === 'trusted' &&
@@ -655,7 +654,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           replaceTreeOnMiss: true,
           treeStands: () => hasDependencyTree(options.fsSync, root),
           onPromotion: (result) => {
-            notKept = installNotKeptReason(result, root)?.replaceAll(root, '');
+            notKept = installNotKeptReason(result, root, 'open')?.replaceAll(root, '');
           },
         })
         .then((acquired) => {

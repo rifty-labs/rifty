@@ -13,13 +13,16 @@ function persistFailureLine(report: PersistFailureReport): string {
 }
 
 /** Why an install that completed is not the next boot's, or undefined when nothing is lost.
- * The authority owns drain gates, epochs, identity, and every stamp write. */
+ * The authority owns drain gates, epochs, identity, and every stamp write. An open installs only where
+ * there is no tree (ADR-0635): storage that refused the packages of `'open'` has none, the next installs. */
 export function installNotKeptReason(
   result: InstallStampPromotionResult,
   root: string,
+  by: 'npm install' | 'open' = 'npm install',
 ): string | undefined {
+  const next = by === 'open' ? 'the next boot re-installs' : 'run npm install again';
   const notDurable = (cause: string): string =>
-    `${cause} — the install works in this session but is NOT durable; skipping the install stamp (the next boot re-installs)`;
+    `${cause} — the install works in this session but is NOT durable; skipping the install stamp (${next})`;
   if (result.status === 'trusted' || result.status === 'stale') return undefined;
   switch (result.reason) {
     case 'guarded-scope-not-durable': {
@@ -32,15 +35,15 @@ export function installNotKeptReason(
     }
     case 'claim-not-durable': {
       const failed = result.report?.failures.find(({ path }) => path === installStampPath(root));
-      return `the install stamp failed to persist${failed ? ` (${failed.message})` : ''} — the next boot re-installs`;
+      return `the install stamp failed to persist${failed ? ` (${failed.message})` : ''} — run npm install again`;
     }
     case 'identity-drift':
-      return 'package.json changed during the install — install stamp skipped; the next boot re-installs';
+      return 'package.json changed during the install — install stamp skipped; run npm install again';
     case 'tree-missing':
       return undefined;
     case 'claim-replaced':
     case 'write-failed':
-      return `install stamp write failed (${result.error ?? result.reason}) — the next boot re-installs`;
+      return `install stamp write failed (${result.error ?? result.reason}) — run npm install again`;
     case 'flush-failed':
       return notDurable(`install flush failed: ${result.error ?? 'unknown durability error'}`);
     case 'revocation-not-durable':

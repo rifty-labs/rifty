@@ -258,7 +258,7 @@ test('install scripts of a typed npm run as those of a program’s', async ({ pa
   }
 });
 
-test('an install whose script changes package.json is as npm’s, and says the next boot re-installs', async ({
+test('an install whose script changes package.json is as npm’s, and says to run npm install again', async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -285,7 +285,7 @@ test('an install whose script changes package.json is as npm’s, and says the n
   // rifty's own (the no-COI core, its install part's module): the tree is not stamped as of a
   // package.json that changed under it.
   expect(typed!.stderr).toContain(
-    'npm: WARNING: package.json changed during the install — install stamp skipped; the next boot re-installs\n',
+    'npm: WARNING: package.json changed during the install — install stamp skipped; run npm install again\n',
   );
 });
 

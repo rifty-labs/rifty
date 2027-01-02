@@ -1023,6 +1023,39 @@ describe('a saved project whose packages cannot be restored', () => {
     },
   );
 
+  it('a node_modules with nothing but the install record of an install that failed is empty: the open installs', async () => {
+    const project = await savedProject();
+    const record = JSON.parse(decode(project.claims.read(ROOT)!));
+    bare(project);
+    project.authority.mkdirSync(`${ROOT}/node_modules`, {});
+    const pending = { ...record, durability: 'pending', epoch: 'failed' };
+    project.claims.write(ROOT, encode(JSON.stringify(pending)), { mkdirTree: false });
+
+    expect(await project.open()).toMatchObject({ outcome: 'installed' });
+    expect(project.tree()).toHaveProperty(['/node_modules/kleur/index.js']);
+  });
+
+  it('an open over a tree its install record vouches for counts its packages', async () => {
+    const project = await savedProject();
+    expect(await project.open()).toMatchObject({ outcome: 'existing', packages: 1 });
+  });
+
+  it.each(['a file', 'a link to nowhere'])(
+    '%s in place of node_modules is the user’s: the open leaves it',
+    async (what) => {
+      const project = await savedProject();
+      bare(project);
+      if (what === 'a file') project.write('/node_modules', 'mine\n');
+      else project.authority.symlinkSync('gone', `${ROOT}/node_modules`);
+      const before = project.tree();
+
+      const opened = await project.open();
+      expect(packageRestoreFailure(opened)).toBeUndefined();
+      expect(opened).toMatchObject({ outcome: 'existing' });
+      expect(project.tree()).toEqual(before);
+    },
+  );
+
   // Storage faults meet an install; an open makes one only where there is no tree.
   it('storage that cannot take the claim, over the old tree: the open installs nothing and says nothing', async () => {
     const project = await savedProject();
