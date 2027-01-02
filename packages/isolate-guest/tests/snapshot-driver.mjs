@@ -63,6 +63,7 @@ async function fresh(memoryLimit = 128) {
   guest = {};
   for (const name of [
     'run',
+    'runFile',
     'status',
     'fire',
     'rejection',
@@ -92,17 +93,24 @@ for (const step of steps) {
     if (step.op === 'isolate') {
       await fresh(step.memoryLimit);
       result = { ok: true };
-    } else if (step.op === 'run' || step.op === 'settle') {
-      if (step.op === 'run') {
+    } else if (step.op === 'run' || step.op === 'runFile' || step.op === 'settle') {
+      if (step.op === 'run' || step.op === 'runFile') {
         current.out[1] = [];
         current.out[2] = [];
         current.held = step.holdRejections ? [] : null;
-        current.pending = current.guest.run.apply(undefined, [step.code], {
-          arguments: { copy: true },
-          result: { promise: true, copy: true },
-        });
+        current.pending =
+          step.op === 'run'
+            ? current.guest.run.apply(undefined, [step.code], {
+                arguments: { copy: true },
+                result: { promise: true, copy: true },
+              })
+            : current.guest.runFile.apply(undefined, [step.path, step.args ?? []], {
+                arguments: { copy: true },
+                result: { promise: true, copy: true },
+              });
       }
-      if (step.op === 'run' && step.wait === false) result = { ok: true };
+      if ((step.op === 'run' || step.op === 'runFile') && step.wait === false)
+        result = { ok: true };
       else {
         let status = await current.pending;
         const settled = status;

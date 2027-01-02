@@ -289,10 +289,15 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
       );
       expect(run).toMatchObject({ exitCode: 0, stderr: '' });
       const cached = split(run?.stdout ?? '');
-      // `ES_MODULES` and `.json` files skip `precomputedAnalysis` (0 misses); the import in each
-      // of the two `ES_MODULES` reads its package's `index.js` once more (a hit each).
+      // `.json` skips `precomputedAnalysis` (0 misses); the 2 `ES_MODULES` `.mjs` files now hit
+      // precomputed ESM plans (pack v5), and each imports its package's `index.js` once more.
       expect(cached).toEqual({ hits: 800, misses: 17 });
-      expect(records).toEqual({ hits: cached.hits + 2, misses: 0 });
+      expect(records).toEqual({
+        hits: cached.hits + 4,
+        misses: 0,
+        esmPlanHits: 2,
+        liveEsmTransforms: 0,
+      });
     },
     LONG,
   );
@@ -311,7 +316,12 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
       expect(ids).not.toContain('/workspace/p.js');
       // `require.resolve` reads the file too (rifty's resolver reads what it resolves): the +1; the
       // `require` through the link reads it once (it runs once, as in Node).
-      expect(linked.records).toEqual({ hits: split(ids).hits + 1, misses: 0 });
+      expect(linked.records).toEqual({
+        hits: split(ids).hits + 1,
+        misses: 0,
+        esmPlanHits: 0,
+        liveEsmTransforms: 0,
+      });
       expect(split(ids).hits).toBeGreaterThan(10);
       // Node v24.16.0 prints `object` (the file's own text, compiled from it).
       const main = '/node_modules/pptxgenjs/dist/pptxgen.cjs.js';
@@ -321,7 +331,12 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
       );
       expect(rewritten.run).toMatchObject({ exitCode: 0, stderr: '' });
       expect(rewritten.run?.stdout?.startsWith('object\n')).toBe(true);
-      expect(rewritten.records).toEqual({ hits: 0, misses: 1 });
+      expect(rewritten.records).toEqual({
+        hits: 0,
+        misses: 1,
+        esmPlanHits: 0,
+        liveEsmTransforms: 0,
+      });
     },
     LONG,
   );
@@ -352,7 +367,7 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
       );
       // Node v24.16.0 prints `own`.
       expect(run).toMatchObject({ exitCode: 0, stdout: 'own\n', stderr: '' });
-      expect(records).toEqual({ hits: 0, misses: 1 });
+      expect(records).toEqual({ hits: 0, misses: 1, esmPlanHits: 0, liveEsmTransforms: 0 });
 
       // Same invariant when a guest hooks `String.prototype.endsWith` during `findScope`.
       const byEndsWith = await lookups(
@@ -375,7 +390,12 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
          console.log(r, armed);`,
       );
       expect(byEndsWith.run).toMatchObject({ exitCode: 0, stdout: 'own false\n', stderr: '' });
-      expect(byEndsWith.records).toEqual({ hits: 0, misses: 1 });
+      expect(byEndsWith.records).toEqual({
+        hits: 0,
+        misses: 1,
+        esmPlanHits: 0,
+        liveEsmTransforms: 0,
+      });
     },
     LONG,
   );

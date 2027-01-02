@@ -1,0 +1,1 @@
+- Template decode (`template-decode.ts`, `codec.ts`): precompute UTF-8 ESM transform plans (`planEsmModule`) during template pack v5 build for `.mjs`, `.js` under nearest `package.json` `"type": "module"`, and type-less `.js` with detected `syntax === 'esm'` (skipping files with syntax errors so live load still throws Node's parse error).

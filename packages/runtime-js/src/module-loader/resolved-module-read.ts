@@ -2,6 +2,7 @@ import { primordials } from '@riftydev/io';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import type { CjsAnalysis } from './cjs-source-rewrite.ts';
+import type { EsmPlanRecord } from './esm-plan-record.ts';
 import { twinEntrySource } from './lightningcss-twin.ts';
 import { type ExportsField, readWhole } from './package-config.ts';
 import { detectJavaScriptKind } from './resolver-profile.ts';
@@ -10,6 +11,7 @@ import { tscTwinSource } from './typescript-twin.ts';
 
 const { RegExpPrototypeExec: exec } = primordials;
 const safeReflectApply = Reflect.apply.bind(Reflect);
+const objectHasOwn = Object.hasOwn;
 const stringEndsWithPrimordial = String.prototype.endsWith;
 const stringCharCodeAt = String.prototype.charCodeAt;
 const stringSlice = String.prototype.slice;
@@ -95,6 +97,11 @@ export interface ResolvedModule {
   readonly hooked?: boolean;
   /** `compileCjsSource`'s analysis of exactly {@link source}, computed ahead ({@link ModuleAnalysis}). */
   readonly analysis?: CjsAnalysis;
+  /**
+   * Precomputed ESM transform plan (or lazy decoder) for exactly {@link source}, computed ahead
+   * (pack v5). Only valid when `markTopLevelAwaits === true` (`isSharedRealm() === false`).
+   */
+  readonly esmPlan?: EsmPlanRecord | (() => EsmPlanRecord | undefined);
 }
 
 /**
@@ -106,6 +113,10 @@ export interface ModuleAnalysis {
   readonly syntax?: 'cjs' | 'esm';
   /** `compileCjsSource`'s; absent where it throws. */
   readonly cjs?: CjsAnalysis;
+  /** Precomputed ESM transform plan for these exact bytes (eager form). */
+  readonly esmPlan?: EsmPlanRecord;
+  /** Lazy precomputed ESM transform plan decoder for these exact bytes (pack v5). */
+  readonly esmPlanRecord?: () => EsmPlanRecord | undefined;
 }
 /**
  * The analysis of the text a read just returned, if computed ahead: `bytes` as read from the real
@@ -191,10 +202,24 @@ export function readResolvedModule(
 ): ResolvedModule {
   // The module is its real path: its id, file name and URL, its deps' base.
   const { bytes, path: filePath } = vfs.readFileReal(resolvedPath);
-  // Before any guest code runs: only `.js` / `.cjs` files have `ModuleAnalysis` records.
+  // Before any guest code runs: `.mjs`, `.cjs`, `.js` files may have precomputed records.
   const known =
-    precomputed !== undefined && (safeEndsWith(filePath, '.cjs') || safeEndsWith(filePath, '.js'))
+    precomputed !== undefined &&
+    (safeEndsWith(filePath, '.mjs') ||
+      safeEndsWith(filePath, '.cjs') ||
+      safeEndsWith(filePath, '.js'))
       ? precomputed(bytes, filePath)
+      : undefined;
+  const knownSyntax =
+    known !== undefined && objectHasOwn(known, 'syntax') ? known.syntax : undefined;
+  const knownCjs = known !== undefined && objectHasOwn(known, 'cjs') ? known.cjs : undefined;
+  const knownEsmPlan =
+    known !== undefined
+      ? objectHasOwn(known, 'esmPlanRecord')
+        ? known.esmPlanRecord
+        : objectHasOwn(known, 'esmPlan')
+          ? known.esmPlan
+          : undefined
       : undefined;
   const scope = findScope(filePath);
   const type = route === 'require' ? scope?.pkg.type : packageTypeOf(scope, filePath, route);
@@ -219,7 +244,7 @@ export function readResolvedModule(
   }
   // CJS keeps a BOM. JSON, ESM and TypeScript strip it.
   const { raw, compiled, cjs } = moduleTexts(bytes);
-  const kind = detectKind(filePath, type, compiled, bytes, route, known?.syntax);
+  const kind = detectKind(filePath, type, compiled, bytes, route, knownSyntax);
   // An ES module main is loaded as `import` loads one.
   if (route === 'main' && kind === 'esm') packageTypeOf(scope, filePath, 'import');
   const typescript = isTypeScriptFile(filePath);
@@ -235,7 +260,11 @@ export function readResolvedModule(
     kind,
     source,
     packageRoot: scope ? scope.dir : null,
-    ...(kind === 'cjs' && source === cjs && known?.cjs !== undefined && { analysis: known.cjs }),
+    ...(kind === 'cjs' && source === cjs && knownCjs !== undefined && { analysis: knownCjs }),
+    ...(kind === 'esm' &&
+      source === compiled &&
+      !typescript &&
+      knownEsmPlan !== undefined && { esmPlan: knownEsmPlan }),
     ...(kind === 'cjs' &&
       route === 'require' &&
       type === 'module' &&

@@ -32,6 +32,7 @@ import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { forgetUncountedSources, isSharedRealm } from '../internal/pending-imports.ts';
 import { noteRejection } from '../internal/throw-place.ts';
 import { checkNodeSyntax } from '../module-loader/check-syntax.ts';
+import type { EsmTransformSource } from '../module-loader/esm-transform-cache.ts';
 import type { EsmTransformStore } from '../module-loader/esm-transform-store.ts';
 import {
   type ModuleLoader,
@@ -176,6 +177,7 @@ export interface RunNodeProgramEntryOptions {
       twinSubstitution?: TwinSubstitution;
       esmTransformStore?: EsmTransformStore;
       precomputedAnalysis?: ModuleAnalysisLookup;
+      onEsmTransform?: (source: EsmTransformSource) => void;
     },
   ) => ModuleLoader;
   /** Optional load-time native-package → twin redirect hook. */
@@ -184,6 +186,8 @@ export interface RunNodeProgramEntryOptions {
   readonly esmTransformStore?: EsmTransformStore;
   /** The loader's analyses computed ahead (`ModuleLoaderOptions.precomputedAnalysis`). */
   readonly precomputedAnalysis?: ModuleAnalysisLookup;
+  /** Observation hook for ESM transform cache outcomes (`ModuleLoaderOptions.onEsmTransform`). */
+  readonly onEsmTransform?: (source: EsmTransformSource) => void;
 }
 
 export interface RunNodeEvalEntryOptions {
@@ -207,6 +211,8 @@ export interface RunNodeEvalEntryOptions {
   readonly twinSubstitution?: TwinSubstitution;
   /** The loader's analyses computed ahead (`ModuleLoaderOptions.precomputedAnalysis`). */
   readonly precomputedAnalysis?: ModuleAnalysisLookup;
+  /** Observation hook for ESM transform cache outcomes (`ModuleLoaderOptions.onEsmTransform`). */
+  readonly onEsmTransform?: (source: EsmTransformSource) => void;
 }
 
 /** A worker thread's `new Worker(source, { eval: true })` program. */
@@ -313,6 +319,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       ...(opts.precomputedAnalysis === undefined
         ? {}
         : { precomputedAnalysis: opts.precomputedAnalysis }),
+      ...(opts.onEsmTransform === undefined ? {} : { onEsmTransform: opts.onEsmTransform }),
     });
     groupHooks.programLoader = runner.loader;
     try {
@@ -439,6 +446,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
           ...(opts.precomputedAnalysis === undefined
             ? {}
             : { precomputedAnalysis: opts.precomputedAnalysis }),
+          ...(opts.onEsmTransform === undefined ? {} : { onEsmTransform: opts.onEsmTransform }),
         });
   // Use the original resolution. Looking up a failed entry again can retry a download.
   const onEsm = () => {

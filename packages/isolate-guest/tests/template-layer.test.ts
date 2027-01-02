@@ -620,11 +620,88 @@ describe('modes and links in the pack and the state (ADR-0596)', () => {
     expect(refused(v1, BIG, LINKED)).toBe('ERR_FS_SNAPSHOT_VERSION');
   });
 
-  it('refuses a pack of version 3: its records hold no context wraps, so a module would lose its store', () => {
-    const v3 = PACK.slice();
-    expect(new DataView(v3.buffer).getUint32(8, true)).toBe(4);
-    new DataView(v3.buffer).setUint32(8, 3, true);
-    expect(() => templateIndex(v3)).toThrow('templateIndex: pack version');
+  it('refuses packs of versions 3 and 4 (pack v5 required for UTF-8 ESM transform plans)', () => {
+    const v5 = PACK.slice();
+    expect(new DataView(v5.buffer).getUint32(8, true)).toBe(5);
+    for (const oldVersion of [3, 4]) {
+      const bad = PACK.slice();
+      new DataView(bad.buffer).setUint32(8, oldVersion, true);
+      expect(() => templateIndex(bad)).toThrow('templateIndex: pack version');
+    }
+  });
+
+  it('stores UTF-8 ESM plan bytes per untouched view and rejects corrupt v5 offsets/lengths', () => {
+    const planPayload = enc.encode(
+      '[[[],[],[],[],[]],[],false,[[],[],[],[],[],[]],"",false,[],"",[]]',
+    );
+    const unicodePayload = enc.encode('["日本語-🚀-é"]');
+    const pack = packTemplate([
+      { path: '/', dir: true, times: TIMES },
+      {
+        path: '/mod.mjs',
+        dir: false,
+        bytes: enc.encode('export const x = 1;'),
+        times: TIMES,
+        esmPlanBytes: planPayload,
+      },
+      {
+        path: '/uni.mjs',
+        dir: false,
+        bytes: enc.encode('export const λ = 2;'),
+        times: TIMES,
+        esmPlanBytes: unicodePayload,
+      },
+      { path: '/plain.cjs', dir: false, bytes: enc.encode('module.exports = 3;'), times: TIMES },
+    ]);
+    const index = templateIndex(pack);
+    const modBytes = index.get('/mod.mjs')!.bytes;
+    const uniBytes = index.get('/uni.mjs')!.bytes;
+    const plainBytes = index.get('/plain.cjs')!.bytes;
+
+    expect(dec.decode(index.esmPlanBytes(modBytes))).toBe(dec.decode(planPayload));
+    expect(dec.decode(index.esmPlanBytes(uniBytes))).toBe(dec.decode(unicodePayload));
+    expect(index.esmPlanBytes(plainBytes)).toBeUndefined();
+    // Copy with identical bytes has a distinct identity and must miss.
+    expect(index.esmPlanBytes(new Uint8Array(modBytes))).toBeUndefined();
+
+    // Locate the `/mod.mjs` record's `(esmPlanOffset, esmPlanBytes)` u32 pair in the pack.
+    // Record layout: kind(1) + mode(2) + pathUnits(4) + path(2*units) + times(32) + ab(16) + analysis(8) + esmPlan(8).
+    // Entry 0 is `/` (units=1 -> 71+2=73 B), entry 1 is `/mod.mjs` (units=8 -> 71+16=87 B).
+    const modRecStart = 32 + 73;
+    const esmPlanFieldOffset = modRecStart + 1 + 2 + 4 + 2 * '/mod.mjs'.length + 32 + 16 + 8;
+
+    // 1. Truncated pack header / records.
+    expect(() => templateIndex(pack.subarray(0, 16))).toThrow('templateIndex: truncated pack');
+    expect(() => templateIndex(pack.subarray(0, 60))).toThrow('templateIndex: truncated pack');
+
+    // 2. Corrupt esmPlanBytes extending past data end.
+    const pastEndLen = pack.slice();
+    new DataView(pastEndLen.buffer).setUint32(esmPlanFieldOffset + 4, 0x00ff_ffff, true);
+    expect(() => templateIndex(pastEndLen)).toThrow('templateIndex: corrupt esm plan bounds');
+
+    // 3. Corrupt esmPlanOffset past data end.
+    const pastEndOff = pack.slice();
+    new DataView(pastEndOff.buffer).setUint32(esmPlanFieldOffset, 0x00ff_ffff, true);
+    expect(() => templateIndex(pastEndOff)).toThrow('templateIndex: corrupt esm plan bounds');
+
+    // 4. Corrupt esmPlanOffset + esmPlanBytes past pack slice even when underlying ArrayBuffer has extra bytes.
+    const padded = new Uint8Array(pack.byteLength + 1024);
+    padded.set(pack, 64);
+    const sliced = padded.subarray(64, 64 + pack.byteLength);
+    const dvSliced = new DataView(sliced.buffer, sliced.byteOffset, sliced.byteLength);
+    dvSliced.setUint32(esmPlanFieldOffset + 4, planPayload.byteLength + 200, true);
+    expect(() => templateIndex(sliced)).toThrow('templateIndex: corrupt esm plan bounds');
+
+    // 5. Non-file (directory) record claiming non-zero esmPlanBytes is refused.
+    const dirWithPlan = pack.slice();
+    const dirEsmPlanFieldOffset = 32 + 1 + 2 + 4 + 2 * '/'.length + 32 + 16 + 8;
+    new DataView(dirWithPlan.buffer).setUint32(dirEsmPlanFieldOffset + 4, 4, true);
+    expect(() => templateIndex(dirWithPlan)).toThrow('templateIndex: corrupt esm plan bounds');
+
+    // 6. Truncated data section cuts off file/plan bytes.
+    expect(() => templateIndex(pack.subarray(0, pack.byteLength - 5))).toThrow(
+      /templateIndex: corrupt (file|esm plan) bounds/,
+    );
   });
 });
 

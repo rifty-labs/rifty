@@ -26,6 +26,7 @@ import type { ResolvedModule } from './resolver.ts';
 
 // biome-ignore lint/security/noGlobalEval: the module's body needs native source coordinates.
 const indirectEval = eval;
+const objectHasOwn = Object.hasOwn;
 
 /**
  * Under hooks a dependency is prepared before the next one is resolved, as Node links (their call
@@ -40,9 +41,11 @@ export function finishPreparation(
   onResolved?: OnResolved,
 ): PreparedEsm {
   const { source } = resolved;
+  // Own only: a guest's `Object.prototype.esmPlan` is no record.
+  const precomputedPlan = objectHasOwn(resolved, 'esmPlan') ? resolved.esmPlan : undefined;
   // Call detached to keep V8's `at cachedTransformEsm` frame on syntax errors.
   const { prepareEsmTransform } = deps;
-  const { transformed, functionHelper } = prepareEsmTransform(source, resolved.id);
+  const { transformed, functionHelper } = prepareEsmTransform(source, resolved.id, precomputedPlan);
   // Before a dependency's hooks run, as Node, which has compiled it by now.
   // Node keeps none of a URL that is no file's.
   if (resolved.url !== resolved.id) keepSourceMap(urlOf(resolved), source);

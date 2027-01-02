@@ -434,8 +434,13 @@ for (let i = 0; i < 80; i++) fs.copyFileSync('/node_modules/${name}', '/tmp/' + 
     expect(await sb.exec('b.cjs')).toMatchObject({ exitCode: 0, stdout: 'ran\n' });
   }, 60_000);
 
-  it('a template of 12 000 levels registers and opens', async () => {
-    const template = await registerTemplate(smallArtifact({ [`${'d/'.repeat(12_000)}f`]: 'x' }));
+  it('a template of 12 000 levels registers and opens (including a deep .js file)', async () => {
+    const template = await registerTemplate(
+      smallArtifact({
+        [`${'d/'.repeat(12_000)}f`]: 'x',
+        [`${'d/'.repeat(12_000)}f.js`]: 'export const x = 1;\n',
+      }),
+    );
     const sb = await createSandbox({ template });
     open.push(sb);
     await sb.writeFile('/workspace/a', 'a');
@@ -444,7 +449,8 @@ for (let i = 0; i < 80; i++) fs.copyFileSync('/node_modules/${name}', '/tmp/' + 
 
   // A path-addressed call resolves its path from `/`: one per level made registration quadratic in
   // depth with a heavy constant (30 s at 12 000 levels). Counted on the codec's own class, passed
-  // through: the same calls for 3 000 and 12 000 levels. The decode a registration runs on its
+  // through: the same calls for 3 000 and 12 000 levels, including a `.js` file at the bottom whose
+  // package scope is resolved for pack v5 ESM planning. The decode a registration runs on its
   // thread (`template-worker.ts`), run here: that thread's codec is out of this one's reach.
   it('decoding a deeper template makes no more path-addressed calls on its fs', async () => {
     const c = await loadCodec();
@@ -464,14 +470,23 @@ for (let i = 0; i < 80; i++) fs.copyFileSync('/node_modules/${name}', '/tmp/' + 
     try {
       for (const levels of [3_000, 12_000]) {
         for (const m of Object.keys(calls)) delete calls[m];
-        decodeArtifact(c, smallArtifact({ [`${'d/'.repeat(levels)}f`]: 'x' }, `calls-${levels}`));
+        decodeArtifact(
+          c,
+          smallArtifact(
+            {
+              [`${'d/'.repeat(levels)}f`]: 'x',
+              [`${'d/'.repeat(levels)}f.js`]: 'export const x = 1;\n',
+            },
+            `calls-${levels}`,
+          ),
+        );
         seen[levels] = { ...calls };
       }
     } finally {
       for (const [m, f] of own) proto[m] = f as (...args: unknown[]) => unknown;
     }
     // Per tar entry: the guest dirs and the mount made, each entry made, its mode and times restored.
-    const per = { mkdirSync: 5, writeFileSync: 1, chmodSync: 2, restoreStatSync: 2 };
+    const per = { mkdirSync: 6, writeFileSync: 2, chmodSync: 3, restoreStatSync: 3 };
     expect(seen).toEqual({ 3000: per, 12000: per });
   }, 120_000);
 

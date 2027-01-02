@@ -1,8 +1,11 @@
+import type { FsSync } from '@riftydev/vfs';
+import type { CjsAnalysis } from './cjs-source-rewrite.ts';
+import type { EsmTransformSource } from './esm-transform-cache.ts';
 import type { EsmTransformStore } from './esm-transform-store.ts';
 import type { NamespaceBox } from './namespace-box.ts';
 import type { NodeEvalName } from './node-eval-error.ts';
 import type { ModuleRegistry } from './registry.ts';
-import type { ModuleAnalysisLookup } from './resolved-module-read.ts';
+import type { ModuleAnalysisLookup, ResolvedModule } from './resolved-module-read.ts';
 import type { PathAliases, Resolver } from './resolver.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
 
@@ -23,6 +26,8 @@ export interface ModuleLoaderOptions {
   readonly esmTransformStore?: EsmTransformStore;
   /** Analyses of files computed ahead, by the bytes a read returns (an isolate's template, ADR-0572). */
   readonly precomputedAnalysis?: ModuleAnalysisLookup;
+  /** Observation hook for ESM transform cache outcomes (precomputed / store / live). */
+  readonly onEsmTransform?: (source: EsmTransformSource) => void;
 }
 
 export interface ModuleLoader {
@@ -55,6 +60,23 @@ export interface ModuleLoader {
    */
   readonly registry: ModuleRegistry;
   readonly resolver: Resolver;
+}
+
+export interface PendingPrecomputedRecord {
+  readonly source: string;
+  readonly analysis?: CjsAnalysis;
+  readonly esmPlan?: ResolvedModule['esmPlan'];
+}
+
+export interface NodeEvalScriptRunnerOptions {
+  readonly vfs: FsSync;
+  readonly cwd: string;
+  readonly name?: NodeEvalName;
+  /** `import()` in the source loads through this loader; else it is the host's own. */
+  readonly imports?: boolean;
+  readonly twinSubstitution?: TwinSubstitution;
+  readonly precomputedAnalysis?: ModuleAnalysisLookup;
+  readonly onEsmTransform?: (source: EsmTransformSource) => void;
 }
 
 export interface NodeEvalScriptRunner {

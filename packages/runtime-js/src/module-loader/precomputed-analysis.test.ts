@@ -4,10 +4,13 @@
  * here are made by hand, unlike any real one, so a row tells which analysis was compiled.
  */
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cjsHelperNames } from './cjs-source-rewrite.ts';
+import { coverage } from './coverage-edits.ts';
+import * as esmAst from './esm-ast.ts';
+import { decodeEsmPlanRecord } from './esm-plan-record.ts';
 import { createModuleLoader } from './loader.ts';
-import { analyzeModule } from './module-analysis.ts';
+import { analyzeModule, planEsmModule } from './module-analysis.ts';
 import type { ModuleAnalysis } from './resolved-module-read.ts';
 import '../builtins/index.ts';
 
@@ -285,7 +288,7 @@ describe('precomputed module analysis', () => {
     }
   });
 
-  it('skips precomputedAnalysis for .mjs and .json, but uses it for .cjs and .js', async () => {
+  it('skips precomputedAnalysis for .json, and uses it for .mjs, .cjs, and .js', async () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({
       '/work/esm-pkg/package.json': JSON.stringify({ name: 'esm-pkg', type: 'module' }),
@@ -310,21 +313,216 @@ describe('precomputed module analysis', () => {
       },
     });
 
-    expect((await loader.import('./esm-pkg/explicit.mjs', '/work/entry.mjs')).v).toBe(2);
     expect(loader.require('./esm-pkg/data.json', '/work/entry.cjs')).toEqual({ ok: true });
     expect(asked).toEqual([]);
 
-    // `.cjs` and `.js` (including `"type": "module"` `.js`, because lookup runs before `findScope`)
+    // `.mjs`, `.cjs`, and `.js` (including `"type": "module"` `.js`, because lookup runs before `findScope`)
     // invoke `precomputedAnalysis`; CJS modules compile the returned record.
+    expect((await loader.import('./esm-pkg/explicit.mjs', '/work/entry.mjs')).v).toBe(2);
     expect((await loader.import('./esm-pkg/mod.js', '/work/entry.mjs')).v).toBe(1);
     expect(loader.require('./esm-pkg/override.cjs', '/work/entry.cjs')).toBe('from record');
     expect(loader.require('./cjs-pkg/mod.js', '/work/entry.cjs')).toBe('from record');
     expect(loader.require('./untyped/mod.js', '/work/entry.cjs')).toBe('from record');
     expect(asked).toEqual([
+      '/work/esm-pkg/explicit.mjs',
       '/work/esm-pkg/mod.js',
       '/work/esm-pkg/override.cjs',
       '/work/cjs-pkg/mod.js',
       '/work/untyped/mod.js',
     ]);
+  });
+
+  it('uses lazy precomputed ESM plans without calling transformEsm, and falls back on mutated bytes or polluted Object.prototype', async () => {
+    const vfs = new MemoryFsSync();
+    const mjsSource = 'export const a = 40; export function add(b) { return a + b; }\n';
+    const modJsSource = "import { add } from './dep.mjs'; export const total = add(2);\n";
+    const syntaxEsmSource = 'export default await Promise.resolve(99);\n';
+    vfs.loadFixture({
+      '/work/pkg/package.json': JSON.stringify({ name: 'pkg', type: 'module' }),
+      '/work/pkg/dep.mjs': mjsSource,
+      '/work/pkg/mod.js': modJsSource,
+      '/work/untyped/esm.js': syntaxEsmSource,
+      '/work/untyped/cjs.js': TEXT,
+    });
+    const utf8 = new TextDecoder();
+    const planOf = (path: string) => {
+      const b = vfs.readFileBytesSync(path);
+      const encoded = planEsmModule(b, true);
+      expect(encoded).toBeDefined();
+      return { bytes: b, plan: decodeEsmPlanRecord(utf8.decode(encoded))! };
+    };
+    const dep = planOf('/work/pkg/dep.mjs');
+    const mod = planOf('/work/pkg/mod.js');
+    const syn = planOf('/work/untyped/esm.js');
+    const cjsBytes = vfs.readFileBytesSync('/work/untyped/cjs.js');
+    let cjsPlanCalls = 0;
+    const sources: string[] = [];
+    const spy = vi.spyOn(esmAst, 'transformEsm');
+    try {
+      const loader = createModuleLoader(vfs, {
+        cwd: '/work',
+        onEsmTransform: (src) => sources.push(src),
+        precomputedAnalysis: (b) => {
+          if (b === dep.bytes) return { esmPlanRecord: () => dep.plan };
+          if (b === mod.bytes) return { esmPlanRecord: () => mod.plan };
+          if (b === syn.bytes) return { syntax: 'esm', esmPlanRecord: () => syn.plan };
+          if (b === cjsBytes)
+            return {
+              syntax: 'cjs',
+              esmPlanRecord: () => {
+                cjsPlanCalls++;
+                return dep.plan;
+              },
+            };
+          return undefined;
+        },
+      });
+      expect((await loader.import('/work/pkg/mod.js', '/work/entry.mjs')).total).toBe(42);
+      expect((await loader.import('/work/untyped/esm.js', '/work/entry.mjs')).default).toBe(99);
+      expect(loader.require('/work/untyped/cjs.js', '/work/entry.cjs')).toBe('from file');
+      expect(spy).not.toHaveBeenCalled();
+      expect(sources).toEqual(['precomputed', 'precomputed', 'precomputed']);
+      expect(cjsPlanCalls).toBe(0);
+
+      // Mutated bytes (even identical text written fresh) miss precomputed plan and run live transformEsm.
+      vfs.writeFileSync('/work/pkg/dep.mjs', new TextEncoder().encode(mjsSource));
+      loader.invalidate('/work/pkg/dep.mjs');
+      expect((await loader.import('/work/pkg/dep.mjs', '/work/entry.mjs')).a).toBe(40);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(sources.at(-1)).toBe('live');
+
+      // Polluting Object.prototype.esmPlan / esmPlanRecord cannot inject a foreign plan.
+      const proto = Object.prototype as Record<string, unknown>;
+      proto.esmPlan = dep.plan;
+      proto.esmPlanRecord = () => dep.plan;
+      try {
+        vfs.writeFileSync('/work/pkg/fresh.mjs', new TextEncoder().encode('export const z = 7;\n'));
+        expect((await loader.import('/work/pkg/fresh.mjs', '/work/entry.mjs')).z).toBe(7);
+        expect(sources.at(-1)).toBe('live');
+      } finally {
+        Reflect.deleteProperty(proto, 'esmPlan');
+        Reflect.deleteProperty(proto, 'esmPlanRecord');
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('does not leak pendingRecord across an aborted _compile onto a subsequent non-template file with identical source', () => {
+    const vfs = new MemoryFsSync();
+    const sharedSource = 'export const tag = "same-text";\n';
+    vfs.loadFixture({
+      '/work/tpl.mjs': sharedSource,
+      '/work/own.mjs': sharedSource,
+      '/work/main.cjs': `
+        const Module = require('node:module');
+        const origCompile = Module.prototype._compile;
+        let threw = false;
+        Module.prototype._compile = function () {
+          throw new Error('aborted compile');
+        };
+        try {
+          require('./tpl.mjs');
+        } catch (err) {
+          threw = err.message === 'aborted compile';
+        } finally {
+          Module.prototype._compile = origCompile;
+        }
+        const own = require('./own.mjs');
+        module.exports = { threw, tag: own.tag };
+      `,
+    });
+    const tplBytes = vfs.readFileBytesSync('/work/tpl.mjs');
+    const encoded = planEsmModule(tplBytes, true)!;
+    const plan = decodeEsmPlanRecord(new TextDecoder().decode(encoded))!;
+    const sources: string[] = [];
+    const loader = createModuleLoader(vfs, {
+      cwd: '/work',
+      onEsmTransform: (src) => sources.push(src),
+      precomputedAnalysis: (b) => (b === tplBytes ? { esmPlanRecord: () => plan } : undefined),
+    });
+    expect(loader.require('./main.cjs', '/work/entry.cjs')).toEqual({
+      threw: true,
+      tag: 'same-text',
+    });
+    // own.mjs has non-template bytes; aborted tpl.mjs _compile must not leak its pending esmPlan.
+    expect(sources).toEqual(['live']);
+  });
+
+  it('ignores precomputed ESM plan when a twin hook substitutes the ESM source text', async () => {
+    const vfs = new MemoryFsSync();
+    const diskSource = 'export const from = "disk";\n';
+    const twinSource = 'export const from = "twin";\n';
+    vfs.loadFixture({
+      '/work/node_modules/fake-twin/package.json': JSON.stringify({
+        name: 'fake-twin',
+        type: 'module',
+        main: './index.mjs',
+      }),
+      '/work/node_modules/fake-twin/index.mjs': diskSource,
+    });
+    const diskBytes = vfs.readFileBytesSync('/work/node_modules/fake-twin/index.mjs');
+    const encoded = planEsmModule(diskBytes, true)!;
+    const diskPlan = decodeEsmPlanRecord(new TextDecoder().decode(encoded))!;
+    const sources: string[] = [];
+    const loader = createModuleLoader(vfs, {
+      cwd: '/work',
+      onEsmTransform: (src) => sources.push(src),
+      precomputedAnalysis: (b) => (b === diskBytes ? { esmPlanRecord: () => diskPlan } : undefined),
+      twinSubstitution: () => ({
+        matches: (_path, pkgName) => pkgName === 'fake-twin',
+        redirect: () => undefined,
+        sourceFor: () => twinSource,
+      }),
+    });
+    const ns = await loader.import('fake-twin', '/work/entry.mjs');
+    expect(ns.from).toBe('twin');
+    expect(sources).toEqual(['live']);
+  });
+
+  it('renders coverage edits over a precomputed ESM plan identically to live transformEsm', async () => {
+    const vfs = new MemoryFsSync();
+    const src = 'export function add(a, b) { return a + b; }\n';
+    vfs.loadFixture({ '/work/cov.mjs': src });
+    const bytes = vfs.readFileBytesSync('/work/cov.mjs');
+    const plan = decodeEsmPlanRecord(new TextDecoder().decode(planEsmModule(bytes, true)!))!;
+    const prevEdits = coverage.edits;
+    let hits = 0;
+    const g = globalThis as Record<string, unknown>;
+    g.__testCovHit = () => {
+      hits++;
+    };
+    coverage.edits = (text, _file, isModule) => {
+      if (!isModule) return undefined;
+      const atReturn = text.indexOf('return');
+      return [
+        [],
+        [
+          {
+            start: atReturn,
+            end: atReturn + 'return'.length,
+            open: 'globalThis.__testCovHit();',
+            close: '',
+          },
+        ],
+      ];
+    };
+    try {
+      const sources: string[] = [];
+      const loader = createModuleLoader(vfs, {
+        cwd: '/work',
+        onEsmTransform: (s) => sources.push(s),
+        precomputedAnalysis: (b) => (b === bytes ? { esmPlanRecord: () => plan } : undefined),
+      });
+      const ns = (await loader.import('/work/cov.mjs', '/work/entry.mjs')) as {
+        add: (a: number, b: number) => number;
+      };
+      expect(ns.add(20, 22)).toBe(42);
+      expect(hits).toBe(1);
+      expect(sources).toEqual(['precomputed']);
+    } finally {
+      coverage.edits = prevEdits;
+      Reflect.deleteProperty(g, '__testCovHit');
+    }
   });
 });

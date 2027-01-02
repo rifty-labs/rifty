@@ -57,7 +57,7 @@ import {
   terminateNodeProcess,
   unref,
 } from '@riftydev/runtime-js/internal';
-import type { ModuleAnalysisLookup } from '@riftydev/runtime-js/internal';
+import type { EsmTransformSource, ModuleAnalysisLookup } from '@riftydev/runtime-js/internal';
 import { type Vfs, syncMirror } from '@riftydev/vfs';
 import {
   LayeredFsSync,
@@ -97,7 +97,7 @@ import { refuseStdinRead } from './stdin-fd.ts';
 import { installStdioStreams, writeToHost } from './stdio-streams.ts';
 import { defineStreamMembers } from './stream-members.ts';
 import { installStructuredClone } from './structured-clone/install.ts';
-import { recordLookup, records } from './template-records.ts';
+import { recordEsmTransform, recordLookup, records } from './template-records.ts';
 import {
   InternalCryptoKey,
   bindEventClasses,
@@ -132,7 +132,10 @@ const bindFn = Function.prototype.bind;
 let layeredFs: LayeredFsSync | undefined;
 let describeLayeredFs: ((visit: (node: DescribedNode, depth: number) => void) => void) | undefined;
 /** Its template's loader analyses (ADR-0572 Corrections 2026-12-21), for each run's loader. */
-let precomputed: { precomputedAnalysis?: ModuleAnalysisLookup } = {};
+let precomputed: {
+  precomputedAnalysis?: ModuleAnalysisLookup;
+  onEsmTransform?: (source: EsmTransformSource) => void;
+} = {};
 /** Guest code has started in this realm: no restore from here on. */
 let started = false;
 /** A restore failed after it began writing: the FS is partial, the isolate is done (ADR-0567 §6). */
@@ -696,7 +699,10 @@ function restoreLayered(pack: ArrayBuffer, bytes: Uint8Array, options: SnapshotO
   describeLayeredFs = Reflect.apply(bindFn, layeredDescribeProto, [fs]) as (
     visit: (node: DescribedNode, depth: number) => void,
   ) => void;
-  precomputed = { precomputedAnalysis: recordLookup(index, fs) };
+  precomputed = {
+    precomputedAnalysis: recordLookup(index, fs),
+    onEsmTransform: recordEsmTransform,
+  };
 }
 
 Object.defineProperty(globalThis, '__riftyGuest', {

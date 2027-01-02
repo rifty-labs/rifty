@@ -97,22 +97,101 @@ export function decodeArtifact(c: Codec, artifact: Uint8Array): Decoded {
   }
 }
 
+const utf8Decoder = new TextDecoder('utf-8');
+
+type NearestPkgType = 'module' | 'commonjs' | 'none' | 'broken';
+
+function dirOf(path: string): string {
+  const slash = path.lastIndexOf('/');
+  return slash <= 0 ? '/' : path.slice(0, slash);
+}
+
+function isNodeModulesDir(dir: string): boolean {
+  return dir === '/node_modules' || dir.endsWith('/node_modules');
+}
+
+function parsePackageType(bytes: Uint8Array): NearestPkgType {
+  try {
+    const parsed = JSON.parse(utf8Decoder.decode(bytes)) as { type?: unknown };
+    if (parsed !== null && typeof parsed === 'object') {
+      return parsed.type === 'module' ? 'module' : parsed.type === 'commonjs' ? 'commonjs' : 'none';
+    }
+    return 'none';
+  } catch {
+    return 'broken';
+  }
+}
+
 /**
  * Every entry of `fs`, a directory before its children, with its times and mode (the pack's input),
- * a file with the loader's analysis of it (ADR-0572 Corrections 2026-12-21: computed here once, not
- * in each run).
+ * a file with the loader's analysis of it (ADR-0572 Corrections 2026-12-21) and precomputed ESM
+ * transform plan where loaded as ESM (pack v5: `.mjs`, `.js` under `"type": "module"`, and
+ * type-less `.js` with detected `syntax === 'esm'`).
+ *
+ * Resolves nearest `package.json` `"type"` in two linear `fs.describe` passes (O(N), zero recursion,
+ * zero per-directory path-addressed FS calls on directories without a symlinked `package.json`),
+ * stopping at `node_modules` boundaries and the first `package.json` encountered.
  */
 function packEntries(c: Codec, fs: MemoryFs): PackEntry[] {
-  const out: PackEntry[] = [];
+  const ownPkgType = new Map<string, NearestPkgType>();
+  let view: ReturnType<Codec['linkView']> | undefined;
   fs.describe((node) => {
-    const { path, times } = node;
-    if (node.kind === 'link') out.push({ path, dir: false, link: node.target, times });
-    else if (node.kind === 'dir') out.push({ path, dir: true, mode: node.mode, times });
-    else {
-      const analysis = c.analyzeModule(path, node.bytes);
-      const file = { path, dir: false, bytes: node.bytes, mode: node.mode, times };
-      out.push(analysis === undefined ? file : { ...file, analysis });
+    if (node.kind === 'dir' || !node.path.endsWith('/package.json')) return;
+    const dir = dirOf(node.path);
+    if (dir === '/' || isNodeModulesDir(dir)) return;
+    if (node.kind === 'file') {
+      ownPkgType.set(dir, parsePackageType(node.bytes));
+      return;
     }
+    view ??= c.linkView(fs);
+    try {
+      if (view.existsSync(node.path) && view.statSync(node.path).isFile) {
+        ownPkgType.set(dir, parsePackageType(view.readFileBytesSync(node.path)));
+      }
+    } catch {
+      // Broken or cyclic symlink: ignored so lookup continues to enclosing scope.
+    }
+  });
+
+  const out: PackEntry[] = [];
+  const typeAtDepth: NearestPkgType[] = ['none'];
+  fs.describe((node, depth) => {
+    const { path, times } = node;
+    if (node.kind === 'dir') {
+      const dirType: NearestPkgType =
+        path === '/' || isNodeModulesDir(path)
+          ? 'none'
+          : (ownPkgType.get(path) ?? typeAtDepth[depth - 1] ?? 'none');
+      typeAtDepth[depth] = dirType;
+      out.push({ path, dir: true, mode: node.mode, times });
+      return;
+    }
+    if (node.kind === 'link') {
+      out.push({ path, dir: false, link: node.target, times });
+      return;
+    }
+    const analysis = c.analyzeModule(path, node.bytes) as
+      | ({ readonly syntax?: 'cjs' | 'esm' } & Record<string, unknown>)
+      | undefined;
+    let esmPlanBytes: Uint8Array | undefined;
+    if (path.endsWith('.mjs')) {
+      esmPlanBytes = c.planEsmModule(node.bytes, true);
+    } else if (path.endsWith('.js')) {
+      const pkgType = typeAtDepth[depth - 1] ?? 'none';
+      if (pkgType === 'module' || (pkgType === 'none' && analysis?.syntax === 'esm')) {
+        esmPlanBytes = c.planEsmModule(node.bytes, true);
+      }
+    }
+    const file: PackEntry = {
+      path,
+      dir: false,
+      bytes: node.bytes,
+      mode: node.mode,
+      times,
+      ...(analysis === undefined ? {} : { analysis }),
+      ...(esmPlanBytes === undefined ? {} : { esmPlanBytes }),
+    };
+    out.push(file);
   });
   return out;
 }

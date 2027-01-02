@@ -26,6 +26,7 @@ import {
 import { type EsmEdit, applyEdits } from './esm-edits.ts';
 import { collectImportReferenceRewrites } from './esm-import-references.ts';
 import { topLevelAwaitEdits, topLevelAwaitSites } from './esm-tla-sites.ts';
+import { collectRoutingEdits } from './function-construct-sites.ts';
 
 export type {
   LinkedExports,
@@ -137,40 +138,45 @@ export function renderEsmTransform(
   };
 }
 
+const ESM_PARSE_OPTIONS = {
+  ecmaVersion: 'latest',
+  sourceType: 'module',
+  allowAwaitOutsideFunction: true,
+  allowHashBang: true,
+  allowImportExportEverywhere: false,
+  locations: false,
+} as const;
+
+const routingToken = /\b(?:Function|eval)\b/;
+
 /**
- * Transforms an ESM source into an async-function body. Parse failures throw here
- * (`ModuleLoadError` `SYNTAX_ERROR`): this frame is in the error's stack, as before the split.
- * `markTopLevelAwaits` false: no site record (a shared realm reports no unsettled entry).
- * `onPlanned` receives the plan the result is rendered from.
+ * The loader's ESM Function/eval routing pass (`cachedTransformEsm` and template precomputation).
+ * Shared so precomputed plans and live transforms choose identical helper names and edits.
  */
-export function transformEsm(
+export function esmRoutingOnParsed(
   source: string,
-  id: string,
-  markTopLevelAwaits = true,
+  onFunctionHelper: (name: string) => void,
+): TransformEsmOnParsed {
+  return (program, helperNames, helpers) => {
+    const functionHelper = helperNames.sameLength('Function'.length);
+    onFunctionHelper(functionHelper);
+    if (!routingToken.test(source)) return [];
+    return collectRoutingEdits(program, {
+      functionConstructor: functionHelper,
+      evalIn: source,
+      evalImport: helpers.dynamicImport,
+      sloppy: false,
+    });
+  };
+}
+
+function buildEsmPlan(
+  program: Program,
+  suspending: readonly object[],
+  source: string,
+  markTopLevelAwaits: boolean,
   onParsed?: TransformEsmOnParsed,
-  onPlanned?: (plan: EsmTransformPlan) => void,
-): TransformResult {
-  let program: Program;
-  let suspending: readonly object[];
-  try {
-    ({ program, suspending } = parseNotingAsync(source, {
-      ecmaVersion: 'latest',
-      sourceType: 'module',
-      allowAwaitOutsideFunction: true,
-      allowHashBang: true,
-      allowImportExportEverywhere: false,
-      locations: false,
-    }));
-  } catch (err) {
-    const msg = (err as Error).message ?? String(err);
-    throw new ModuleLoadError(
-      'SYNTAX_ERROR',
-      id,
-      `Failed to parse ESM source for ${id}: ${msg}`,
-      id,
-    );
-  }
-  // Planned here, not in a helper: a guard or planning throw keeps main's frames.
+): EsmTransformPlan {
   const helperNames = createSourceHelperNames(source);
   const helpers = createHelperNames(helperNames);
   const extraEdits = onParsed?.(program, helperNames, helpers) ?? [];
@@ -188,7 +194,7 @@ export function transformEsm(
       ? topLevelAwaitEdits(topLevelAwaitSites(program, source), helpers.topLevelAwait)
       : [];
   const context = collectAsyncContextWraps(suspending, source);
-  const plan: EsmTransformPlan = {
+  return {
     // At an equal range the declaration plan's wrap is outermost, then context wraps, then guards.
     producers: [declarationPlan.edits, context.wraps, extraEdits, references, awaitSites],
     staticImports: declarationPlan.staticImports,
@@ -199,6 +205,48 @@ export function transformEsm(
     needsGeneratorInstantiation: declarationPlan.needsGeneratorInstantiation,
     helpers,
   };
+}
+
+/**
+ * Plans an ESM transform without rendering the body (template pack v5 precomputation).
+ * Throws raw parse/planning errors so template build skips invalid files and live load throws.
+ */
+export function planEsm(
+  source: string,
+  markTopLevelAwaits = true,
+  onParsed?: TransformEsmOnParsed,
+): EsmTransformPlan {
+  const { program, suspending } = parseNotingAsync(source, ESM_PARSE_OPTIONS);
+  return buildEsmPlan(program, suspending, source, markTopLevelAwaits, onParsed);
+}
+
+/**
+ * Transforms an ESM source into an async-function body. Parse failures throw here
+ * (`ModuleLoadError` `SYNTAX_ERROR`): this frame is in the error's stack, as before the split.
+ * `markTopLevelAwaits` false: no site record (a shared realm reports no unsettled entry).
+ * `onPlanned` receives the plan the result is rendered from.
+ */
+export function transformEsm(
+  source: string,
+  id: string,
+  markTopLevelAwaits = true,
+  onParsed?: TransformEsmOnParsed,
+  onPlanned?: (plan: EsmTransformPlan) => void,
+): TransformResult {
+  let program: Program;
+  let suspending: readonly object[];
+  try {
+    ({ program, suspending } = parseNotingAsync(source, ESM_PARSE_OPTIONS));
+  } catch (err) {
+    const msg = (err as Error).message ?? String(err);
+    throw new ModuleLoadError(
+      'SYNTAX_ERROR',
+      id,
+      `Failed to parse ESM source for ${id}: ${msg}`,
+      id,
+    );
+  }
+  const plan = buildEsmPlan(program, suspending, source, markTopLevelAwaits, onParsed);
   onPlanned?.(plan);
   return renderEsmTransform(source, plan, id);
 }
