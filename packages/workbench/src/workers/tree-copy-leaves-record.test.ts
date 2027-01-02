@@ -9,7 +9,14 @@ import { loadBuiltin } from '@riftydev/io';
 import { SyncRpcFsSync, installRuntimeJsFsHandlers } from '@riftydev/runtime-js';
 import { Shell } from '@riftydev/shell';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
-import { createMemoryFs, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
+import {
+  MemoryFsSync,
+  VfsError,
+  type VfsErrorCode,
+  createMemoryFs,
+  resetSyncMirror,
+  setSyncMirror,
+} from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import { installArtifactIdentity } from '../glue/install-artifact-identity.ts';
 import {
@@ -29,8 +36,10 @@ import {
 
 afterEach(() => resetSyncMirror());
 
-const ROOT = '/workspace';
+// Below a directory, as the owner keeps projects: the guest's other mounts are beside it.
+const ROOT = '/owner/workspace';
 const P = '/home/project';
+const GUEST_TMP = '/owner/guest/tmp';
 const RECORD = installStampPath(ROOT);
 const PACKAGE_JSON = '{"name":"app","dependencies":{"pkg":"1.0.0"}}\n';
 const enc = new TextEncoder();
@@ -100,7 +109,7 @@ async function guest(host: Host): Promise<Guest> {
     { epoch: claim.epoch, packages: 1 },
   );
   if (promoted.status !== 'trusted') throw new Error(`setup: ${JSON.stringify(promoted)}`);
-  owner.mkdirSync('/guest/tmp', { recursive: true });
+  owner.mkdirSync(GUEST_TMP, { recursive: true });
   const handlers = new Map<
     string,
     { handler: (p: unknown) => unknown; decode?: (p: Uint8Array) => unknown }
@@ -191,7 +200,7 @@ for (const host of ['coi', 'no-coi'] as const) {
       async (_way, copy) => {
         const { fs, owner, stamps } = await guest(host);
         expect(await codeOf(() => copy(fs, P, '/tmp/p'))).toBe('ok');
-        expect(names(owner, '/guest/tmp/p')).toEqual(
+        expect(names(owner, `${GUEST_TMP}/p`)).toEqual(
           names(owner, ROOT).filter((n) => n !== 'node_modules/.rifty-install-stamp.json'),
         );
         await expect(trusted(stamps)).resolves.toBe('trusted');
@@ -233,6 +242,49 @@ for (const host of ['coi', 'no-coi'] as const) {
         expect(names(owner, `${ROOT}/x/node_modules`)).toEqual([]);
       },
     );
+
+    // Where the copy goes and what it reads are places on disk, whatever links name them.
+    it.each([
+      ['through a link', 'nm', 'x/node_modules', { dereference: true }],
+      ['through a link and a dot', 'nm/.', 'x/node_modules', {}],
+      ['up from a package', 'node_modules/pkg/..', 'x/node_modules', {}],
+      ['into a link', 'node_modules', 'to-x/', {}],
+    ] as const)('node_modules %s: every entry but the record', async (_name, from, to, options) => {
+      for (const cp of ['cpSync', 'promises.cp'] as const) {
+        const { fs, owner } = await guest(host);
+        owner.mkdirSync(`${ROOT}/x/node_modules`, { recursive: true });
+        owner.symlinkSync(`${P}/node_modules`, `${ROOT}/nm`);
+        owner.symlinkSync(`${P}/x/node_modules`, `${ROOT}/to-x`);
+        const all = { recursive: true, ...options };
+        const copy = () =>
+          cp === 'cpSync'
+            ? fs.cpSync(`${P}/${from}`, `${P}/${to}`, all)
+            : fs.promises.cp(`${P}/${from}`, `${P}/${to}`, {
+                ...all,
+                dereference: 'dereference' in options || to === 'to-x/',
+              });
+        expect([cp, await codeOf(copy)]).toEqual([cp, 'ok']);
+        expect(names(owner, `${ROOT}/x/node_modules`)).toEqual(['.bin/', 'pkg/', 'pkg/index.js']);
+      }
+    });
+
+    it.each([
+      ['a link named node_modules', 'a/node_modules', { dereference: true }],
+      ['up from a link in node_modules', 'node_modules/sub/..', {}],
+    ] as const)('a plain copy reached by %s is no record: EPERM', async (_name, from, options) => {
+      const { fs, owner } = await guest(host);
+      for (const at of ['plain/dir', 'a', 'x'])
+        owner.mkdirSync(`${ROOT}/${at}`, { recursive: true });
+      owner.writeFileSync(
+        `${ROOT}/plain/.rifty-install-stamp.json`,
+        owner.readFileBytesSync(RECORD),
+      );
+      owner.symlinkSync(`${P}/plain`, `${ROOT}/a/node_modules`);
+      owner.symlinkSync(`${P}/plain/dir`, `${ROOT}/node_modules/sub`);
+      const copy = () =>
+        fs.cpSync(`${P}/${from}`, `${P}/x/node_modules`, { recursive: true, ...options });
+      expect(await codeOf(copy)).toBe('EPERM copyfile');
+    });
 
     // Another entry's error in the same walk is the one the same walk gives without a record.
     it.each(TREE_WAYS)(
@@ -327,6 +379,59 @@ for (const host of ['coi', 'no-coi'] as const) {
       expect(owner.existsSync(`${ROOT}/x/node_modules/.rifty-install-stamp.json`)).toBe(false);
     });
 
+    // The batch and the walk leave out the same child: by where it is on disk.
+    it.each([
+      ['a link', 'nm/.'],
+      ['up from a package', 'node_modules/pkg/..'],
+      ['up from a package, dotted', 'node_modules/pkg/../.'],
+    ])('cp -r of node_modules by %s: exit 0, every entry but the record', async (_name, from) => {
+      const { exitCode, stderr, owner } = await typed(`cp -r ${from} x/node_modules`, (o) => {
+        o.mkdirSync(`${ROOT}/x/node_modules`, { recursive: true });
+        o.symlinkSync(`${P}/node_modules`, `${ROOT}/nm`);
+      });
+      expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: '' });
+      expect(names(owner, `${ROOT}/x/node_modules`)).toEqual(['.bin/', 'pkg/', 'pkg/index.js']);
+    });
+
+    it('cp -r of a plain copy by a link named node_modules: refused as the directory itself', async () => {
+      const { exitCode, owner } = await typed('cp -r a/node_modules/. x/node_modules', (o) => {
+        for (const at of ['plain', 'a', 'x/node_modules'])
+          o.mkdirSync(`${ROOT}/${at}`, { recursive: true });
+        o.writeFileSync(`${ROOT}/plain/.rifty-install-stamp.json`, o.readFileBytesSync(RECORD));
+        o.writeFileSync(`${ROOT}/plain/aa.txt`, enc.encode('a'));
+        o.symlinkSync(`${P}/plain`, `${ROOT}/a/node_modules`);
+      });
+      expect(exitCode).toBe(1);
+      expect(names(owner, `${ROOT}/x/node_modules`)).toEqual(host === 'coi' ? [] : ['aa.txt']);
+    });
+
+    it('cp -r node_modules/. into another name: the record goes with the rest, in the batch too', async () => {
+      const { fs: _fs, owner, guard } = await guest(host);
+      owner.mkdirSync(`${ROOT}/backup`, {});
+      const batches: string[][] = [];
+      const namespace = createProjectTerminalNamespace({
+        layout: createGuestLayout(P, ROOT),
+        fileSystem: owner,
+        ...(guard
+          ? {
+              mutationGuard: ((batch, run) => {
+                batches.push(batch.map((i) => ('path' in i ? i.path : i.targetPath)));
+                return guard(batch, run);
+              }) as VfsMutationGuard,
+            }
+          : {}),
+      });
+      const shell = new Shell({
+        cwd: P,
+        fileSystem: namespace.fileSystem,
+        ...(namespace.mutationGuard ? { mutationGuard: namespace.mutationGuard } : {}),
+      });
+      expect((await shell.run('cp -r node_modules/. backup')).exitCode).toBe(0);
+      expect(owner.existsSync(`${ROOT}/backup/.rifty-install-stamp.json`)).toBe(true);
+      if (host === 'coi')
+        expect(batches.flat()).toContain(`${ROOT}/backup/.rifty-install-stamp.json`);
+    });
+
     it('cp -r whose other entry cannot be copied: exit 1, that entry named, not the record', async () => {
       const { exitCode, stderr } = await typed('cp -r node_modules/. x/node_modules', (o) => {
         o.mkdirSync(`${ROOT}/x/node_modules`, { recursive: true });
@@ -338,3 +443,36 @@ for (const host of ['coi', 'no-coi'] as const) {
     });
   });
 }
+
+// Only the guard's refusal, which names the record's place, leaves a record out: any other answer of
+// the store for the same pair is the copy's error (a closed OPFS replica answers EPERM at `/`).
+describe('a store that refuses the record itself', () => {
+  const CODES: readonly VfsErrorCode[] = [
+    ...(['EPERM', 'EACCES', 'EROFS', 'EBUSY', 'EIO', 'ENOSPC', 'ENOENT', 'EINVAL'] as const),
+  ];
+  const FROM = '/a/node_modules';
+  const TO = '/b/node_modules';
+  const NAME = '.rifty-install-stamp.json';
+  const answers = CODES.flatMap((code) =>
+    ['/', `${FROM}/${NAME}`, `${TO}/${NAME}`].map((at) => [code, at] as const),
+  ).filter(([code, at]) => code !== 'EPERM' || at === '/');
+
+  function store(code: VfsErrorCode, at: string): void {
+    const fs = new MemoryFsSync();
+    for (const dir of [FROM, TO]) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(`${FROM}/${NAME}`, enc.encode('{}'));
+    fs.copyFileSync = () => {
+      throw new VfsError(code, at);
+    };
+    setSyncMirror(fs);
+  }
+
+  it.each(answers)('%s at %s: the error of fs.cp* and cp -r', async (code, at) => {
+    store(code, at);
+    const fs = loadBuiltin('fs') as unknown as Guest['fs'];
+    for (const [, copy] of TREE_WAYS) expect(await codeOf(() => copy(fs, FROM, TO))).toMatch(code);
+    const { exitCode, stderr } = await new Shell({ cwd: '/' }).run(`cp -r ${FROM}/. ${TO}`);
+    expect(exitCode).toBe(1);
+    expect(stderr).toMatch(/^cp: ./);
+  });
+});
