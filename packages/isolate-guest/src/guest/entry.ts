@@ -332,7 +332,7 @@ function runToExit(
     };
     const drain = (): void =>
       onSettled(
-        awaitDrain(),
+        awaitDrain({ immediateTick: true }),
         () => {
           if (over) return;
           over = true;

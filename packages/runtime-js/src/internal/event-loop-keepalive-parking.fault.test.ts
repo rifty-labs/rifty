@@ -17,8 +17,8 @@ afterEach(() => {
   resetKeepalive();
 });
 
-/** Yield one real host turn so a newly opened drain runs its first tick and parks. */
-const hostTurn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+/** Yield one real host timer turn so a newly opened drain runs its first tick and parks. */
+const hostTurn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('event-driven DrainController parking and adaptive platform-task pump', () => {
   it('parks with zero timers while held and wakes on demand', () => {
@@ -343,5 +343,23 @@ describe('event-loop keepalive parking fault tests', () => {
     recordRejection(new Error('parked-rejection'));
     await expect(d1).rejects.toThrow('parked-rejection');
     await expect(d2).rejects.toThrow('parked-rejection');
+  });
+
+  it('default awaitDrain yields to timers-phase callbacks queued before unref (e.g. signal delivery)', async () => {
+    ref();
+    const events: string[] = [];
+    const drain = awaitDrain();
+    await hostTurn();
+
+    // Models `process-kill.ts` (`setTimeout(() => emit(signal), 0).unref()`) racing with `unref()`:
+    // default drain ticks stay on `setTimeout(..., 0)` so timers queued before `unref()` run first.
+    const sig = setTimeout(() => {
+      events.push('signal');
+    }, 0);
+    sig.unref();
+    unref();
+
+    await drain;
+    expect(events).toEqual(['signal']);
   });
 });

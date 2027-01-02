@@ -512,7 +512,7 @@ function awaitDrainCore(opts: DrainOptions, onEntry?: (cb: () => void) => void):
     const ctrl = createDrainController(
       initialState,
       canPark,
-      resolveHostTimers(initialState, moduleHostTimers),
+      resolveHostTimers(initialState, moduleHostTimers, opts.immediateTick === true),
       opts.scheduleMacrotask,
       () => tick(),
       () => {

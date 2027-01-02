@@ -49,15 +49,15 @@ export function resolveHostTimers(
     readonly hostTimers?: HostTimers;
   },
   fallback: HostTimers,
+  immediateTick = false,
 ): HostTimers {
-  return (
-    state.hostTimers ?? {
-      setTimeout: state.hostSetTimeout,
-      clearTimeout: fallback.clearTimeout,
-      setImmediate: fallback.setImmediate,
-      clearImmediate: fallback.clearImmediate,
-    }
-  );
+  const base = state.hostTimers ?? fallback;
+  return {
+    setTimeout: state.hostSetTimeout,
+    clearTimeout: base.clearTimeout,
+    setImmediate: immediateTick ? base.setImmediate : undefined,
+    clearImmediate: immediateTick ? base.clearImmediate : undefined,
+  };
 }
 
 /**
@@ -118,6 +118,8 @@ export interface DrainOptions {
   released?: () => boolean;
   /** The launcher drains the same loop after this: that one emits `'beforeExit'`. */
   followed?: true;
+  /** Use load-time `setImmediate` for 0-delay drain turns when available (isolate guest). */
+  immediateTick?: true;
 }
 
 /** A parked drain waiting for loop-state transitions instead of 1ms polling. */
