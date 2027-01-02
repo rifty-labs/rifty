@@ -1,5 +1,5 @@
 // The 21 rows red on Ubuntu 26.04 before the recording: host live (/usr/bin), GNU coreutils 9.7 + bash 5.3.9 (gnu* shim),
-// the recording (coreutils 9.4 + bash 5.3.9 in ubuntu:24.04; rifty answers it but the two declared `cd ""` rows).
+// the recording (coreutils 9.4 + bash 5.3.9 in ubuntu:24.04; rifty answers it; the two `cd ""` rows since audit B46).
 // node three-columns.mjs <worktree> <tmpdir>
 import { spawnSync } from 'node:child_process';
 import {

@@ -1,0 +1,118 @@
+--- a/packages/vfs/src/opfs-drain-scheduler.ts
++++ b/packages/vfs/src/opfs-drain-scheduler.ts
+@@ -53,6 +53,7 @@
+  */
+ 
+ import { dirnameNormalized } from './path.ts';
++import { reserve } from './reserve.ts';
+ 
+ export type PersistOperationKind = 'write' | 'mkdir' | 'rm' | 'rename';
+ 
+@@ -538,6 +539,7 @@
+   /** Replica barrier: every op enqueued so far is due — admitted now, or when the commit in flight settles. */
+   private hurry(): void {
+     if (!this.batch) return;
++    reserve();
+     this.dueThrough = this.sequence;
+     if (this.activeCount === 0) this.admitBatch();
+   }
+--- a/packages/vfs/src/opfs-sync.ts
++++ b/packages/vfs/src/opfs-sync.ts
+@@ -10,6 +10,7 @@
+  * atime/mtime overrides are memory-only (ADR-0029), lost on reload.
+  */
+ 
++import { reserve } from './reserve.ts';
+ import { NotImplementedError, VfsError, linkAt } from './errors.ts';
+ import {
+   type FsSync,
+@@ -478,6 +479,7 @@
+   writeFileRangeSync(path: string, data: Uint8Array, position: number | null): number {
+     assertWriteRange(position);
+     this.replica?.assertWritable();
++    reserve();
+     const normalized = normalizeAbsolute(path);
+     const current = this.fileContent(path);
+     const start = position ?? current.byteLength;
+@@ -538,6 +540,7 @@
+ 
+   writeFileSync(path: string, data: Uint8Array, mode?: number): void {
+     this.replica?.assertWritable();
++    reserve();
+     const normalized = normalizeAbsolute(path);
+     assertNotCrswapReserved(normalized);
+     // `normalized` (#10) — skip dirname's redundant normalize.
+@@ -815,6 +818,7 @@
+   symlinkSync(target: string, path: string): void {
+     if (!this.replica) throw new NotImplementedError('opfs.files.symlink');
+     this.replica.assertWritable();
++    reserve();
+     const normalized = normalizeAbsolute(path);
+     assertNotCrswapReserved(normalized);
+     const parent = dirnameNormalized(normalized);
+@@ -835,6 +839,7 @@
+   /** Permission bits; on the per-file layout memory-only, as its times (ADR-0029). */
+   chmodSync(path: string, mode: number): void {
+     this.replica?.assertWritable();
++    reserve();
+     const normalized = normalizeAbsolute(path);
+     const entry = followed(this.index.get(normalized), normalized);
+     if (!entry) assertMissWalk(this.index, normalized, path);
+@@ -854,6 +859,7 @@
+ 
+   utimes(path: string, atimeMs: number, mtimeMs: number, follow = true): void {
+     this.replica?.assertWritable();
++    reserve();
+     const normalized = normalizeAbsolute(path);
+     if (follow) followed(this.index.get(normalized), normalized);
+     if (!this.index.has(normalized)) {
+@@ -901,6 +907,7 @@
+   /** Apply mkdir synchronously, then register its persistence footprint. */
+   mkdirSync(path: string, options: { recursive?: boolean; mode?: number } = {}): void {
+     this.replica?.assertWritable();
++    reserve();
+     const recursive = options.recursive ?? false;
+     const normalized = normalizeAbsolute(path);
+     assertNotCrswapReserved(normalized);
+@@ -939,6 +946,7 @@
+   /** Apply removal synchronously, preserving the mounted root. */
+   rmSync(path: string, options: { recursive?: boolean; force?: boolean } = {}): void {
+     this.replica?.assertWritable();
++    reserve();
+     const recursive = options.recursive ?? false;
+     const force = options.force ?? false;
+     const normalized = normalizeAbsolute(path);
+@@ -984,6 +992,7 @@
+ 
+   copyFileSync(src: string, dst: string): void {
+     this.replica?.assertWritable();
++    reserve();
+     const s = normalizeAbsolute(src);
+     const d = normalizeAbsolute(dst);
+     const srcEntry = followed(this.index.get(s), s);
+@@ -1014,6 +1023,7 @@
+ 
+   cpSync(src: string, dst: string, options: { recursive?: boolean } = {}): void {
+     this.replica?.assertWritable();
++    reserve();
+     const recursive = options.recursive ?? false;
+     const s = normalizeAbsolute(src);
+     const d = normalizeAbsolute(dst);
+@@ -1048,6 +1058,7 @@
+ 
+   renameSync(src: string, dst: string): void {
+     this.replica?.assertWritable();
++    reserve();
+     const s = normalizeAbsolute(src);
+     const d = normalizeAbsolute(dst);
+     assertNotCrswapReserved(d);
+--- /dev/null
++++ b/packages/vfs/src/reserve.ts
+@@ -0,0 +1,7 @@
++/** PROTOTYPE. Stack a change or a barrier may take, by its bytes: 33 arguments a frame are 264 bytes in any tier of the engine.
++ * Out of stack here, nothing has changed yet. */
++const LEVELS = 200;
++function down(level: number, a0: number, a1: number, a2: number, a3: number, a4: number, a5: number, a6: number, a7: number, a8: number, a9: number, a10: number, a11: number, a12: number, a13: number, a14: number, a15: number, a16: number, a17: number, a18: number, a19: number, a20: number, a21: number, a22: number, a23: number, a24: number, a25: number, a26: number, a27: number, a28: number, a29: number, a30: number, a31: number): number {
++  return level === 0 ? a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11 + a12 + a13 + a14 + a15 + a16 + a17 + a18 + a19 + a20 + a21 + a22 + a23 + a24 + a25 + a26 + a27 + a28 + a29 + a30 + a31 : down(level - 1, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21, a22, a23, a24, a25, a26, a27, a28, a29, a30, a31) + 1;
++}
++export const reserve = (): number => down(LEVELS, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);

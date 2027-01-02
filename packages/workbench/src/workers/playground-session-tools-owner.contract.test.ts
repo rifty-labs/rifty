@@ -1,6 +1,6 @@
 import { type GitIdentity, type StatusEntry, makeGit, vfsToGitFs } from '@riftydev/git';
 import { RegistryClient } from '@riftydev/npm-client';
-import { syncMirror } from '@riftydev/vfs';
+import { type FsSync, VfsError, syncMirror } from '@riftydev/vfs';
 import { MemoryFsSync, setSyncMirror } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -1268,5 +1268,197 @@ describe('owner-resident Playground session tools', () => {
     await service.close();
     await packages.quiesce();
     await expect(projectVfs.close()).rejects.toBeInstanceOf(ClosedHandleError);
+  });
+});
+
+describe('the first SCM read at project open', () => {
+  async function openAfter(
+    breakRepository: (owner: ReturnType<typeof createOwnerVfsAuthorityComposition>) => void,
+  ) {
+    const fs = new MemoryFsSync();
+    const vfs = new SyncMirrorVfs();
+    const owner = createOwnerVfsAuthorityComposition(fs, {
+      ownerEpoch: 'session-tools-first-read',
+      initialRoots: ['/', '/.rifty'],
+    });
+    setSyncMirror(owner.authority, { async: vfs });
+    write(owner.authority, `${PROJECT_ROOT}/package.json`, PACKAGE_JSON);
+    write(owner.authority, SOURCE, 'export const value = 1;\n');
+    const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: PROJECT_ROOT });
+    await git.init();
+    await git.add('package.json');
+    await git.add('src/main.ts');
+    await git.commit({ message: 'initial', author: COMMIT_IDENTITY, committer: COMMIT_IDENTITY });
+    breakRepository(owner);
+
+    const packages = createActivePackageState(owner, vfs);
+    const vfsFailures: Error[] = [];
+    const projectVfs = createWorkbenchProjectVfs({
+      projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
+      authority: owner.authority,
+      appliedMutations: owner.appliedMutations,
+      packageMutations: packages.mutations,
+      durability: 'ephemeral',
+      emit: () => {},
+      fatal: (error) => vfsFailures.push(error),
+    });
+    projectVfs.publishSnapshot();
+    const frames: OwnerPlaygroundSessionToolsFrame[] = [];
+    const backgroundFailures: Error[] = [];
+    const service = createOwnerPlaygroundSessionTools({
+      projectRoot: PROJECT_ROOT,
+      publicRoot: '/home/project',
+      owner,
+      packages,
+      projectVfs,
+      vfs,
+      git,
+      commitIdentity: async () => COMMIT_IDENTITY,
+      tsWorkerUrl: 'ts-lsp-worker.js',
+      nodeWorkerRuntimeEnv: {},
+      spawnTsWorker: () => {
+        throw new Error('TS worker must remain lazy in the first-read contract');
+      },
+      send(frame) {
+        frames.push(structuredClone(frame));
+        return undefined;
+      },
+      fatal: (error) => backgroundFailures.push(error),
+      log: () => {},
+    });
+    const close = async () => {
+      await packages.quiesce();
+      await projectVfs.close();
+      expect(backgroundFailures).toEqual([]);
+      expect(vfsFailures).toEqual([]);
+    };
+    return { owner, projectVfs, frames, service, close };
+  }
+
+  const CONFIG = `${PROJECT_ROOT}/.git/config`;
+  const health = (frames: readonly OwnerPlaygroundSessionToolsFrame[]) =>
+    frames.filter(
+      (frame) => frame.type === 'workbench:playground-session-tools-operational-health',
+    );
+
+  it('opens when git refuses .git/config, reports the refusal once the page has the project, and recovers after repair', async () => {
+    let config = '';
+    const { owner, projectVfs, frames, service, close } = await openAfter((owner) => {
+      config = decoder.decode(owner.authority.readFileBytesSync(CONFIG));
+      owner.authority.writeFileSync(CONFIG, encoder.encode(`${config}[broken\n`));
+    });
+    const tools = await service;
+    expect(tools.initialScmSnapshot).toEqual({ history: [], changes: [] });
+    // The page takes no frame before the project is opened.
+    expect(frames).toEqual([]);
+
+    tools.publishInitialFailure();
+    const line = config.split('\n').length;
+    expect(health(frames)).toEqual([
+      {
+        type: 'workbench:playground-session-tools-operational-health',
+        health: {
+          scope: 'scm',
+          status: 'degraded',
+          error: {
+            name: 'NotImplementedError',
+            message: `Not implemented: git.config (bad config line ${String(line)} in file .git/config)`,
+          },
+        },
+      },
+    ]);
+
+    owner.authority.writeFileSync(CONFIG, encoder.encode(config));
+    projectVfs.publishSnapshot();
+    await vi.waitFor(() => {
+      expect(health(frames).at(-1)).toEqual({
+        type: 'workbench:playground-session-tools-operational-health',
+        health: { scope: 'scm', status: 'healthy' },
+      });
+    });
+    expect(frames).toContainEqual(
+      expect.objectContaining({
+        type: 'workbench:playground-session-tools-scm-snapshot',
+        snapshot: expect.objectContaining({
+          history: [expect.objectContaining({ message: 'initial\n' })],
+        }),
+      }),
+    );
+    await tools.close();
+    await close();
+  });
+
+  // The store names these with a VfsError too, and the disk is whole: the repository is what is broken.
+  it.each<[string, string, (fs: FsSync) => void]>([
+    [
+      'a link loop in place of .git/config',
+      'ELOOP',
+      (fs) => {
+        fs.rmSync(CONFIG, {});
+        fs.symlinkSync('config', CONFIG);
+      },
+    ],
+    [
+      'a link loop in place of .git/index',
+      'ELOOP',
+      (fs) => {
+        fs.rmSync(`${PROJECT_ROOT}/.git/index`, {});
+        fs.symlinkSync('index', `${PROJECT_ROOT}/.git/index`);
+      },
+    ],
+    [
+      'a .git file that names a missing directory',
+      'ENOENT',
+      (fs) => {
+        fs.rmSync(`${PROJECT_ROOT}/.git`, { recursive: true });
+        fs.writeFileSync(`${PROJECT_ROOT}/.git`, encoder.encode('gitdir: /nowhere\n'));
+      },
+    ],
+    [
+      'a .git file that names a path through a file',
+      'ENOTDIR',
+      (fs) => {
+        fs.rmSync(`${PROJECT_ROOT}/.git`, { recursive: true });
+        fs.writeFileSync(`${PROJECT_ROOT}/.git`, encoder.encode('gitdir: package.json/git\n'));
+      },
+    ],
+  ])('opens on %s and reports it (%s)', async (_name, code, spoil) => {
+    const { frames, service, close } = await openAfter((owner) => spoil(owner.authority));
+    const tools = await service;
+    tools.publishInitialFailure();
+    expect(health(frames)).toEqual([
+      expect.objectContaining({
+        health: {
+          scope: 'scm',
+          status: 'degraded',
+          error: { name: 'VfsError', message: expect.stringContaining(code) },
+        },
+      }),
+    ]);
+    await tools.close();
+    await close();
+  });
+
+  // Fault class: quota-perm-fail. A disk that fails under git is not git's answer about the
+  // repository: the open fails with the exact storage error, as before.
+  it('[fault: quota-perm-fail] refuses the open with the exact storage failure under the first read', async () => {
+    const failure = new VfsError('EIO', CONFIG, 'injected .git/config read failure');
+    let read: { mockRestore(): void } | undefined;
+    const { frames, service, close } = await openAfter((owner) => {
+      const readFile = owner.authority.readFileBytesSync.bind(owner.authority);
+      read = vi.spyOn(owner.authority, 'readFileBytesSync').mockImplementation((path) => {
+        if (path === failure.path) throw failure;
+        return readFile(path);
+      });
+    });
+    const settled = await service.then(
+      (tools) => ({ rejected: false as const, tools }),
+      (error: unknown) => ({ rejected: true as const, error }),
+    );
+    read?.mockRestore();
+    expect(settled.rejected && settled.error).toBe(failure);
+    expect(frames).toEqual([]);
+    await close();
   });
 });

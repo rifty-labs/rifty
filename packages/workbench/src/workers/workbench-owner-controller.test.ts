@@ -227,6 +227,12 @@ describe('Workbench owner controller', () => {
     const playgroundTools = {
       closing: false,
       initialScmSnapshot: Object.freeze({ history: Object.freeze([]), changes: Object.freeze([]) }),
+      // After the opened frame: the page takes no session-tools frame before it.
+      publishInitialFailure: vi.fn(() => {
+        expect(companionMessages.map((message) => message.type)).toEqual([
+          'workbench:playground-project-opened',
+        ]);
+      }),
       handle: vi.fn(async () => {}),
     };
     const closeAuthority = vi.fn(async () => {
@@ -284,6 +290,7 @@ describe('Workbench owner controller', () => {
         },
       },
     ]);
+    expect(playgroundTools.publishInitialFailure).toHaveBeenCalledOnce();
     expect(coreMessages).toEqual([]);
 
     if (createdInput === undefined) throw new Error('Companion project input was not captured');

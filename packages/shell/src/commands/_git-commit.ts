@@ -21,7 +21,7 @@ import { type PathspecMapper, renderCheckoutError } from './_git-checkout.ts';
 import { type CommitIndex, commitIndex } from './_git-commit-index.ts';
 import { type CommitSteps, commitTurns, watchHead } from './_git-commit-turn.ts';
 import { storageFailureOr } from './_git-errors.ts';
-import { commitHooks, warnSkippedHooks } from './_git-hooks.ts';
+import { Killed, commitHooks, warnSkippedHooks } from './_git-hooks.ts';
 import { authorFrom, committerFrom, formatDate } from './_git-identity.ts';
 import { isEmptyMessage, tidy } from './_git-message.ts';
 import { GitUsageError, type VerbOptions, lacking, parseOptions } from './_git-options.ts';
@@ -371,7 +371,7 @@ async function* commit(
       if (!on.quiet) ctx.stdout.write(await summary(g, oid, amend, high));
       return 0;
     } catch (error) {
-      throw madeBut(oid, error);
+      throw error instanceof Killed ? error : madeBut(oid, error);
     }
   };
 }

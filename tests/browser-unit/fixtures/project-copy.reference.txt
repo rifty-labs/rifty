@@ -1,0 +1,125 @@
+# Node v24.16.0, cp (GNU coreutils) 9.4
+project → named node_modules · fs.cpSync: ok; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/node_modules/.rifty-install-stamp.json
+project → named node_modules · fs.cp: ok; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/node_modules/.rifty-install-stamp.json
+project → named node_modules · fs.promises.cp: ok; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/node_modules/.rifty-install-stamp.json
+project → named node_modules · copyFileSync: ok; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/node_modules/.rifty-install-stamp.json
+project → named node_modules · streams: ok; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/node_modules/.rifty-install-stamp.json
+project → named node_modules · cp -r: exit 0; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/node_modules/.rifty-install-stamp.json
+project → named node_modules · cp -a: exit 0; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/node_modules/.rifty-install-stamp.json
+project → named node_modules · fs.cpSync filter-out-record: ok; 21/21 non-record; record absent; P record same; q record n/a; record-named files arrived none
+project → other name · fs.cpSync: ok; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived copy/node_modules/.rifty-install-stamp.json
+project → other name · fs.cp: ok; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived copy/node_modules/.rifty-install-stamp.json
+project → other name · fs.promises.cp: ok; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived copy/node_modules/.rifty-install-stamp.json
+project → other name · copyFileSync: ok; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived copy/node_modules/.rifty-install-stamp.json
+project → other name · streams: ok; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived copy/node_modules/.rifty-install-stamp.json
+project → other name · cp -r: exit 0; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived copy/node_modules/.rifty-install-stamp.json
+project → other name · cp -a: exit 0; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived copy/node_modules/.rifty-install-stamp.json
+project → other name · fs.cpSync filter-out-record: ok; 21/21 non-record; record absent; P record same; q record n/a; record-named files arrived none
+project → inside another project · fs.cpSync: ok; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived q/p/node_modules/.rifty-install-stamp.json
+project → inside another project · fs.cp: ok; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived q/p/node_modules/.rifty-install-stamp.json
+project → inside another project · fs.promises.cp: ok; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived q/p/node_modules/.rifty-install-stamp.json
+project → inside another project · copyFileSync: ok; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived q/p/node_modules/.rifty-install-stamp.json
+project → inside another project · streams: ok; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived q/p/node_modules/.rifty-install-stamp.json
+project → inside another project · cp -r: exit 0; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived q/p/node_modules/.rifty-install-stamp.json
+project → inside another project · cp -a: exit 0; 21/21 non-record; record copied; P record same; q record n/a; record-named files arrived q/p/node_modules/.rifty-install-stamp.json
+project → inside another project · fs.cpSync filter-out-record: ok; 21/21 non-record; record absent; P record same; q record n/a; record-named files arrived none
+project → over existing · fs.cpSync: ok; 21/21 non-record; record copied; P record same; q record changed; record-named files arrived none
+project → over existing · fs.cp: ok; 21/21 non-record; record copied; P record same; q record changed; record-named files arrived none
+project → over existing · fs.promises.cp: ok; 21/21 non-record; record copied; P record same; q record changed; record-named files arrived none
+project → over existing · copyFileSync: ok; 21/21 non-record; record copied; P record same; q record changed; record-named files arrived none
+project → over existing · streams: ok; 21/21 non-record; record copied; P record same; q record changed; record-named files arrived none
+project → over existing · cp -r: exit 0; 21/21 non-record; record copied; P record same; q record changed; record-named files arrived none
+project → over existing · cp -a: exit 0; 21/21 non-record; record copied; P record same; q record changed; record-named files arrived none
+project → over existing · fs.cpSync filter-out-record: ok; 21/21 non-record; record other bytes; P record same; q record same; record-named files arrived none
+node_modules → named node_modules · fs.cpSync: ok; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/.rifty-install-stamp.json
+node_modules → named node_modules · fs.cp: ok; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/.rifty-install-stamp.json
+node_modules → named node_modules · fs.promises.cp: ok; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/.rifty-install-stamp.json
+node_modules → named node_modules · copyFileSync: ok; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/.rifty-install-stamp.json
+node_modules → named node_modules · streams: ok; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/.rifty-install-stamp.json
+node_modules → named node_modules · cp -r: exit 0; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/.rifty-install-stamp.json
+node_modules → named node_modules · cp -a: exit 0; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/.rifty-install-stamp.json
+node_modules → named node_modules · fs.cpSync filter-out-record: ok; 12/12 non-record; record absent; P record same; q record n/a; record-named files arrived none
+node_modules → other name · fs.cpSync: ok; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived none
+node_modules → other name · fs.cp: ok; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived none
+node_modules → other name · fs.promises.cp: ok; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived none
+node_modules → other name · copyFileSync: ok; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived none
+node_modules → other name · streams: ok; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived none
+node_modules → other name · cp -r: exit 0; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived none
+node_modules → other name · cp -a: exit 0; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived none
+node_modules → other name · fs.cpSync filter-out-record: ok; 12/12 non-record; record absent; P record same; q record n/a; record-named files arrived none
+node_modules → inside another project · fs.cpSync: ok; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived q/node_modules/.rifty-install-stamp.json
+node_modules → inside another project · fs.cp: ok; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived q/node_modules/.rifty-install-stamp.json
+node_modules → inside another project · fs.promises.cp: ok; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived q/node_modules/.rifty-install-stamp.json
+node_modules → inside another project · copyFileSync: ok; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived q/node_modules/.rifty-install-stamp.json
+node_modules → inside another project · streams: ok; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived q/node_modules/.rifty-install-stamp.json
+node_modules → inside another project · cp -r: exit 0; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived q/node_modules/.rifty-install-stamp.json
+node_modules → inside another project · cp -a: exit 0; 12/12 non-record; record copied; P record same; q record n/a; record-named files arrived q/node_modules/.rifty-install-stamp.json
+node_modules → inside another project · fs.cpSync filter-out-record: ok; 12/12 non-record; record absent; P record same; q record n/a; record-named files arrived none
+node_modules → over existing · fs.cpSync: ok; 12/12 non-record; record copied; P record same; q record changed; record-named files arrived none
+node_modules → over existing · fs.cp: ok; 12/12 non-record; record copied; P record same; q record changed; record-named files arrived none
+node_modules → over existing · fs.promises.cp: ok; 12/12 non-record; record copied; P record same; q record changed; record-named files arrived none
+node_modules → over existing · copyFileSync: ok; 12/12 non-record; record copied; P record same; q record changed; record-named files arrived none
+node_modules → over existing · streams: ok; 12/12 non-record; record copied; P record same; q record changed; record-named files arrived none
+node_modules → over existing · cp -r: exit 0; 12/12 non-record; record copied; P record same; q record changed; record-named files arrived none
+node_modules → over existing · cp -a: exit 0; 12/12 non-record; record copied; P record same; q record changed; record-named files arrived none
+node_modules → over existing · fs.cpSync filter-out-record: ok; 12/12 non-record; record other bytes; P record same; q record same; record-named files arrived none
+package → named node_modules · fs.cpSync: ok; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → named node_modules · fs.cp: ok; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → named node_modules · fs.promises.cp: ok; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → named node_modules · copyFileSync: ok; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → named node_modules · streams: ok; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → named node_modules · cp -r: exit 0; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → named node_modules · cp -a: exit 0; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → named node_modules · fs.cpSync filter-out-record: ok; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → other name · fs.cpSync: ok; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → other name · fs.cp: ok; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → other name · fs.promises.cp: ok; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → other name · copyFileSync: ok; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → other name · streams: ok; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → other name · cp -r: exit 0; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → other name · cp -a: exit 0; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → other name · fs.cpSync filter-out-record: ok; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → inside another project · fs.cpSync: ok; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → inside another project · fs.cp: ok; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → inside another project · fs.promises.cp: ok; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → inside another project · copyFileSync: ok; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → inside another project · streams: ok; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → inside another project · cp -r: exit 0; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → inside another project · cp -a: exit 0; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → inside another project · fs.cpSync filter-out-record: ok; 2/2 non-record; record none in source; P record same; q record n/a; record-named files arrived none
+package → over existing · fs.cpSync: ok; 2/2 non-record; record none in source; P record same; q record same; record-named files arrived none
+package → over existing · fs.cp: ok; 2/2 non-record; record none in source; P record same; q record same; record-named files arrived none
+package → over existing · fs.promises.cp: ok; 2/2 non-record; record none in source; P record same; q record same; record-named files arrived none
+package → over existing · copyFileSync: ok; 2/2 non-record; record none in source; P record same; q record same; record-named files arrived none
+package → over existing · streams: ok; 2/2 non-record; record none in source; P record same; q record same; record-named files arrived none
+package → over existing · cp -r: exit 0; 2/2 non-record; record none in source; P record same; q record same; record-named files arrived none
+package → over existing · cp -a: exit 0; 2/2 non-record; record none in source; P record same; q record same; record-named files arrived none
+package → over existing · fs.cpSync filter-out-record: ok; 2/2 non-record; record none in source; P record same; q record same; record-named files arrived none
+record → named node_modules · fs.cpSync: ok; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/.rifty-install-stamp.json
+record → named node_modules · fs.cp: ok; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/.rifty-install-stamp.json
+record → named node_modules · fs.promises.cp: ok; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/.rifty-install-stamp.json
+record → named node_modules · copyFileSync: ok; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/.rifty-install-stamp.json
+record → named node_modules · streams: ok; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/.rifty-install-stamp.json
+record → named node_modules · cp -r: exit 0; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/.rifty-install-stamp.json
+record → named node_modules · cp -a: exit 0; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived node_modules/.rifty-install-stamp.json
+record → other name · fs.cpSync: ok; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived none
+record → other name · fs.cp: ok; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived none
+record → other name · fs.promises.cp: ok; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived none
+record → other name · copyFileSync: ok; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived none
+record → other name · streams: ok; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived none
+record → other name · cp -r: exit 0; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived none
+record → other name · cp -a: exit 0; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived none
+record → inside another project · fs.cpSync: ok; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived q/node_modules/.rifty-install-stamp.json
+record → inside another project · fs.cp: ok; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived q/node_modules/.rifty-install-stamp.json
+record → inside another project · fs.promises.cp: ok; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived q/node_modules/.rifty-install-stamp.json
+record → inside another project · copyFileSync: ok; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived q/node_modules/.rifty-install-stamp.json
+record → inside another project · streams: ok; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived q/node_modules/.rifty-install-stamp.json
+record → inside another project · cp -r: exit 0; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived q/node_modules/.rifty-install-stamp.json
+record → inside another project · cp -a: exit 0; 0/0 non-record; record copied; P record same; q record n/a; record-named files arrived q/node_modules/.rifty-install-stamp.json
+record → over existing · fs.cpSync: ok; 0/0 non-record; record copied; P record same; q record changed; record-named files arrived none
+record → over existing · fs.cp: ok; 0/0 non-record; record copied; P record same; q record changed; record-named files arrived none
+record → over existing · fs.promises.cp: ok; 0/0 non-record; record copied; P record same; q record changed; record-named files arrived none
+record → over existing · copyFileSync: ok; 0/0 non-record; record copied; P record same; q record changed; record-named files arrived none
+record → over existing · streams: ok; 0/0 non-record; record copied; P record same; q record changed; record-named files arrived none
+record → over existing · cp -r: exit 0; 0/0 non-record; record copied; P record same; q record changed; record-named files arrived none
+record → over existing · cp -a: exit 0; 0/0 non-record; record copied; P record same; q record changed; record-named files arrived none

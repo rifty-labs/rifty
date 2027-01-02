@@ -71,6 +71,10 @@ export interface InstallPackages {
   readonly substitutions: readonly AppliedShadowSubstitution[];
   /** Twins nobody but rifty asked for: they bring no commands (their `bin` is in the lock). */
   readonly ownTwins: ReadonlySet<string>;
+  /** A twin that only what has since left the tree asked for: an optional package's script failed.
+   * As in npm, an optional peer keeps what is there. So does a package in another's tarball: npm did not
+   * install the twin for it, and the command it has may be the twin's here. TODO(backlog: npm-client/bundled-package-asks-for-a-twin) */
+  isLeftTwin(location: string): boolean;
   /** They stay in the lock and not on disk. */
   readonly dropped: Dropped;
 }
@@ -360,6 +364,8 @@ export async function installPackages(
   const links: PlacedLink[] = [];
   const substitutions: AppliedShadowSubstitution[] = [];
   const ownTwins = new Set<string>();
+  const isTwinEdge = ({ from, name }: ArboristEdge) =>
+    twins.get(from.location)?.[name] !== undefined;
   for (const node of kept) {
     if (node.isLink) {
       const { name, version, location, target } = node;
@@ -372,11 +378,10 @@ export async function installPackages(
     const got = unpacked.get(node);
     if (got !== undefined || installed.has(node)) {
       const { name, packageName, version, location } = node;
-      const isTwinOf = ({ from }: ArboristEdge) => twins.get(from.location)?.[name] !== undefined;
       const edges = [...node.edgesIn];
       const isOwn =
-        edges.some(isTwinOf) &&
-        edges.every((edge) => isTwinOf(edge) || edge.type === 'peerOptional' || edge.from.inert);
+        edges.some(isTwinEdge) &&
+        edges.every((edge) => isTwinEdge(edge) || edge.type === 'peerOptional' || edge.from.inert);
       if (isOwn) ownTwins.add(location);
       const bin = normalizePackageBin(packageName, node.package.bin);
       const { files, modes } = got ?? { files: {}, modes: {} };
@@ -428,7 +433,12 @@ export async function installPackages(
       }),
     );
   }
-  return { packages, links, substitutions, ownTwins, dropped };
+  const isLeftTwin = (location: string) => {
+    const edges = [...(root.inventory.get(location)?.edgesIn ?? [])];
+    const isGone = ({ inert, inDepBundle }: ArboristNode) => inert && !inDepBundle;
+    return edges.some(isTwinEdge) && edges.every((edge) => isTwinEdge(edge) || isGone(edge.from));
+  };
+  return { packages, links, substitutions, ownTwins, isLeftTwin, dropped };
 }
 
 /**

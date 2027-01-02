@@ -1,0 +1,37 @@
+# sum.mjs over 20 runs per program and host; main c0e637055e, Node v24.16.0, 2027-01-01
+## node
+ 20 min.js | imm1,imm2,timer
+ 20 contexts.js | main, 5: T,I1,I2,I3
+ 20 contexts.js | a timer, 5: I1,I2,I3,T
+ 20 contexts.js | an immediate, 5: T,I1,I2,I3
+ 20 contexts.js | an fs callback, 5: I1,I2,I3,T
+ 20 contexts.js | a timer, 0: I1,I2,I3,T
+ 20 contexts.js | an immediate, 0: T,I1,I2,I3
+ 20 contexts.js | an fs callback, 0: I1,I2,I3,T
+## parity
+ 20 min.js | imm1,imm2,timer
+ 20 contexts.js | main, 5: I1,I2,I3,T
+ 20 contexts.js | a timer, 5: I1,I2,I3,T
+ 20 contexts.js | an immediate, 5: T,I1,I2,I3
+ 20 contexts.js | an fs callback, 5: I1,I2,I3,T
+ 20 contexts.js | a timer, 0: I1,I2,I3,T
+ 20 contexts.js | an immediate, 0: T,I1,I2,I3
+ 20 contexts.js | an fs callback, 0: I1,I2,I3,T
+## coi
+ 20 min.js | imm1,timer,imm2
+ 20 contexts.js | main, 5: I1,T,I2,I3
+ 20 contexts.js | a timer, 5: I1,T,I2,I3
+ 20 contexts.js | an immediate, 5: I1,I2,I3,T
+ 20 contexts.js | an fs callback, 5: I1,I2,I3,T
+ 20 contexts.js | a timer, 0: T,I1,I2,I3
+ 20 contexts.js | an immediate, 0: T,I1,I2,I3
+ 20 contexts.js | an fs callback, 0: T,I1,I2,I3
+## no-coi
+ 20 min.js | imm1,timer,imm2
+ 20 contexts.js | main, 5: I1,T,I2,I3
+ 20 contexts.js | a timer, 5: I1,T,I2,I3
+ 20 contexts.js | an immediate, 5: I1,I2,I3,T
+ 20 contexts.js | an fs callback, 5: I1,I2,I3,T
+ 20 contexts.js | a timer, 0: T,I1,I2,I3
+ 20 contexts.js | an immediate, 0: T,I1,I2,I3
+ 20 contexts.js | an fs callback, 0: T,I1,I2,I3
