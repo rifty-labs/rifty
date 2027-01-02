@@ -191,10 +191,14 @@ export function readResolvedModule(
 ): ResolvedModule {
   // The module is its real path: its id, file name and URL, its deps' base.
   const { bytes, path: filePath } = vfs.readFileReal(resolvedPath);
-  // Before any other read: no code runs between the read and its lookup.
-  const known = precomputed?.(bytes, filePath);
   const scope = findScope(filePath);
   const type = route === 'require' ? scope?.pkg.type : packageTypeOf(scope, filePath, route);
+  // Before any guest code runs: only .cjs or non-module .js consume ModuleAnalysis.
+  const known =
+    precomputed !== undefined &&
+    (safeEndsWith(filePath, '.cjs') || (safeEndsWith(filePath, '.js') && type !== 'module'))
+      ? precomputed(bytes, filePath)
+      : undefined;
   // Module format follows the nearest scope. Type markers inherit package ownership.
   let owner = scope;
   let twinCandidate = redirected;

@@ -118,19 +118,18 @@ export type ResolvedPath = (
 };
 
 export interface Resolver {
-  resolve(specifier: string, opts: ResolveOptions): ResolvedModule;
+  resolve(
+    specifier: string,
+    opts: ResolveOptions,
+    loaded?: (key: string) => ResolvedModule | undefined,
+  ): ResolvedModule;
   resolvePath(specifier: string, opts: ResolveOptions): ResolvedPath;
   readResolved(filePath: string, route?: ModuleRoute): ResolvedModule;
   scopeOf(filePath: string): PackageScopeRecord | null;
   readonly hasTwins: boolean;
   /** `NODE_PATH` and Node's own, as the process started. */
   readonly globalPaths: readonly string[];
-  /**
-   * Drop the resolver-internal caches (package.json parses + resolution memo).
-   * Called by `loader.invalidate()` on BOTH the full-clear and targeted arms —
-   * the caches are input-keyed and cannot be pruned by module id, so any
-   * invalidate clears them whole (perf #5/#15). See Q-2026-06-06-320/321.
-   */
+  /** Drop resolver caches (pkg parse + resolution memo + canonical caches); called on any invalidate (Q-2026-06-06-320/321). */
   clearCaches(): void;
   /** The twin hook's replacement for a resolved CommonJS main, if any. */
   mainSource?(id: string, dir: string | null): string | undefined;
@@ -151,22 +150,12 @@ export function createResolver(
   const autoDiscoverTsconfigPaths = resolverOpts.autoDiscoverTsconfigPaths === true;
   const tsconfig =
     autoDiscoverTsconfigPaths && explicitPaths === undefined ? requireTsconfigPaths() : undefined;
-  // package.json parse cache (perf #5). N sibling imports from one package
-  // re-decoded+re-parsed its package.json N times; cache by absolute path.
-  // Cleared whole in `loader.invalidate()` (both arms) — `load-fixture` reload
-  // overwrites package.json then invalidates, so a stale `type`/`main`/`exports`
-  // would silently flip ESM/CJS classification.
-  // Node's own maps: a guest's `Map.prototype.get` run mid-lookup could move the file about to be read.
+  // package.json parse cache (perf #5) + resolution memo (perf #15, successes only); cleared on any invalidate.
+  // SafeMap: guest `Map.prototype.get` mid-lookup must not move the file about to be read.
   const pkgCache = createPkgCache();
   const stats = createStatCache(vfs);
-  // Resolution memo (perf #15): key `esm\0fromDir\0specifier` -> resolved
-  // file-id. NEVER caches not-found (guest writes / npm install create files
-  // without firing invalidate) nor the ERR_PACKAGE_PATH_NOT_EXPORTED throw.
-  // Cleared whole on ANY invalidate (input-keyed; cannot prune by resolved id).
   const resolveCache = new SafeMap<string, string>();
-  // Directories `require` asked from whose package.json is whole: kept as the parse is.
   const askedFrom = new SafeMap<string, true>();
-  // Files read as modules: one asks from its directory without a look whether it is one.
   const modules = new SafeMap<string, true>();
   const forgetProgram = () => {
     stats.clear();
@@ -174,6 +163,7 @@ export function createResolver(
     askedFrom.clear();
   };
   let canonicalPathCache = objectCreate(null) as Record<string, string>;
+  let esmCanonicalPathCache = objectCreate(null) as Record<string, string>;
   const nearestTsconfigCache = new SafeMap<string, string | null>();
   const tsconfigResolutionCache = new SafeMap<string, TsconfigPathResolution | null>();
   const twinHook = resolverOpts.twinSubstitution?.(vfs);
@@ -186,13 +176,16 @@ export function createResolver(
   const finish = (p: string, route: ModuleRoute = 'require'): ResolvedModule => {
     const resolved = readResolvedModule(vfs, p, findScope, twinHook, route, false, precomputed);
     modules.set(resolved.id, true);
-    if (route === 'require' && !resolved.twinCandidate) canonicalPathCache[p] = resolved.id;
+    if (!resolved.twinCandidate) {
+      if (route === 'require') canonicalPathCache[p] = resolved.id;
+      else if (route === 'import' && resolved.id === p) esmCanonicalPathCache[p] = p;
+    }
     return resolved;
   };
   // Allocate once: tsx's function-name descriptor can inherit a guest's get/set.
   const fileTarget = (p: string, esm: boolean): ResolvedPath => {
-    // A first-seen spelling may be a symlink. Only the real filename keys require.cache.
-    const id = esm ? undefined : canonicalPathCache[p];
+    // Keep CJS and ESM canonical caches independent so retargeted symlinks never cross-contaminate.
+    const id = esm ? esmCanonicalPathCache[p] : canonicalPathCache[p];
     return { kind: 'file', path: id ?? p, canonical: id !== undefined };
   };
   const dirOf = (file: string): string =>
@@ -345,6 +338,7 @@ export function createResolver(
       resolveCache.clear();
       modules.clear();
       canonicalPathCache = objectCreate(null) as Record<string, string>;
+      esmCanonicalPathCache = objectCreate(null) as Record<string, string>;
       nearestTsconfigCache.clear();
       tsconfigResolutionCache.clear();
       twinHook?.clearCaches?.();
@@ -357,13 +351,19 @@ export function createResolver(
     scopeOf: findScope,
     hasTwins: twinHook !== undefined,
     globalPaths,
-    resolve(specifier, opts) {
+    resolve(specifier, opts, loaded) {
       // A URL for `import` alone: `require` takes every string for a name or a path.
       const data = opts.esm ? dataUrlImport(specifier, opts.fromFile) : undefined;
       if (data) return data;
       const target = resolvePath(specifier, opts);
       if (target.kind === 'builtin') {
         return { id: target.id, kind: 'builtin', source: '', packageRoot: null };
+      }
+      if (opts.esm && target.canonical && loaded) {
+        const hit = loaded(
+          target.suffix === undefined ? target.path : `${target.path}\0${target.suffix}`,
+        );
+        if (hit !== undefined) return hit;
       }
       const found = finish(target.path, opts.main ? 'main' : opts.esm ? 'import' : 'require');
       const { suffix } = target;

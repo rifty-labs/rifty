@@ -289,10 +289,10 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
       );
       expect(run).toMatchObject({ exitCode: 0, stderr: '' });
       const cached = split(run?.stdout ?? '');
-      // `ES_MODULES` are two of the misses; the import in each reads its package's `index.js` once
-      // more (a hit each).
+      // `ES_MODULES` and `.json` files skip `precomputedAnalysis` (0 misses); the import in each
+      // of the two `ES_MODULES` reads its package's `index.js` once more (a hit each).
       expect(cached).toEqual({ hits: 800, misses: 17 });
-      expect(records).toEqual({ hits: cached.hits + 2, misses: cached.misses });
+      expect(records).toEqual({ hits: cached.hits + 2, misses: 0 });
     },
     LONG,
   );

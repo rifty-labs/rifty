@@ -253,4 +253,46 @@ describe('precomputed module analysis', () => {
       /Failed to compile CJS module \/work\/esm\.js/,
     );
   });
+
+  it('skips precomputedAnalysis for .mjs, type:module .js, and .json, but uses it for .cjs and CJS-scope .js', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/esm-pkg/package.json': JSON.stringify({ name: 'esm-pkg', type: 'module' }),
+      '/work/esm-pkg/mod.js': 'export const v = 1;\n',
+      '/work/esm-pkg/explicit.mjs': 'export const v = 2;\n',
+      '/work/esm-pkg/data.json': '{"ok":true}\n',
+      '/work/esm-pkg/override.cjs': TEXT,
+      '/work/cjs-pkg/package.json': JSON.stringify({ name: 'cjs-pkg', type: 'commonjs' }),
+      '/work/cjs-pkg/mod.js': TEXT,
+      '/work/untyped/mod.js': TEXT,
+    });
+    const cjsOverrideBytes = vfs.readFileBytesSync('/work/esm-pkg/override.cjs');
+    const cjsPkgBytes = vfs.readFileBytesSync('/work/cjs-pkg/mod.js');
+    const untypedBytes = vfs.readFileBytesSync('/work/untyped/mod.js');
+    const asked: string[] = [];
+    const loader = createModuleLoader(vfs, {
+      cwd: '/work',
+      precomputedAnalysis: (b, path) => {
+        asked.push(path);
+        if (b === cjsOverrideBytes || b === cjsPkgBytes || b === untypedBytes) return RECORD;
+        return undefined;
+      },
+    });
+
+    expect((await loader.import('./esm-pkg/mod.js', '/work/entry.mjs')).v).toBe(1);
+    expect((await loader.import('./esm-pkg/explicit.mjs', '/work/entry.mjs')).v).toBe(2);
+    expect(loader.require('./esm-pkg/data.json', '/work/entry.cjs')).toEqual({ ok: true });
+    expect(asked).toEqual([]);
+
+    // `.cjs` inside a `"type": "module"` package, `.js` under `"type": "commonjs"`, and untyped `.js`
+    // all invoke `precomputedAnalysis` and compile the returned record.
+    expect(loader.require('./esm-pkg/override.cjs', '/work/entry.cjs')).toBe('from record');
+    expect(loader.require('./cjs-pkg/mod.js', '/work/entry.cjs')).toBe('from record');
+    expect(loader.require('./untyped/mod.js', '/work/entry.cjs')).toBe('from record');
+    expect(asked).toEqual([
+      '/work/esm-pkg/override.cjs',
+      '/work/cjs-pkg/mod.js',
+      '/work/untyped/mod.js',
+    ]);
+  });
 });
