@@ -122,7 +122,7 @@ const DECLARED: readonly {
     rows: /^ignore-scripts \| an optional script \| -$/,
     shows: {
       asked: [...ALL, `${NPMJS}scripted -`],
-      said: /^npm warn optional scripted is left out: .*$/,
+      said: /^npm warn optional scripted is left out: .*npm-client\.lifecycle\.postinstall.*$/,
       left: ['@acme', 'plain'],
     },
   },
@@ -130,8 +130,13 @@ const DECLARED: readonly {
   // commands beside rifty's install": `--omit` too.
   {
     ways: ['typed', 'program'],
-    rows: /^omit \| (?!-$|cli$)/,
-    shows: { ...NOTHING, fails: /does not do the setting '(?:omit|production)'/ },
+    rows: /^omit \| (?!-$|cli$|production )/,
+    shows: { ...NOTHING, fails: /does not do the setting 'omit'/ },
+  },
+  {
+    ways: ['typed', 'program'],
+    rows: /^omit \| production /,
+    shows: { ...NOTHING, fails: /does not do the setting 'production'/ },
   },
   {
     ways: ['typed', 'program'],
@@ -189,11 +194,11 @@ describe.each(WAYS)('%s', (way) => {
       for (const key of READ) {
         const due = key in shows ? shows[key] : npm[key];
         const [mine, its, here] = [ours[key], npm[key], due].map((one) =>
-          one instanceof RegExp ? String(one) : [one ?? []].flat().join('\n    '),
+          one instanceof RegExp ? String(one) : JSON.stringify(one, null, 1),
         );
         if (key in shows && mine === its)
           differs.push(`${id}: ${key} as npm now, no gap to declare`);
-        else if (due instanceof RegExp ? !due.test(mine!) : mine !== here)
+        else if (due instanceof RegExp ? !due.test([ours[key]].flat().join('\n')) : mine !== here)
           differs.push(
             `${id}: ${key}\n  rifty\n    ${mine}\n  due\n    ${here}\n  npm\n    ${its}`,
           );
