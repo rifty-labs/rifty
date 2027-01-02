@@ -297,6 +297,7 @@ export class DirNode {
   parent: DirNode | undefined = undefined;
   name: string | undefined = undefined;
   readonly children: Map<string, Node>;
+  subdirCount = 0;
   sortedDirents: readonly VfsDirentRecord[] | null = null;
   constructor(
     public mtime: number,
@@ -350,8 +351,28 @@ export type Node = FileNode | DirNode | LinkNode;
 
 /** `node` is `dir`'s child `name`: the one way a node gets its place. */
 export function place(dir: DirNode, name: string, node: Node): void {
+  const prev = VFS_P.mapGet(dir.children, name);
+  if (prev?.kind === 'dir') dir.subdirCount--;
+  if (node.kind === 'dir') dir.subdirCount++;
   VFS_P.mapSet(dir.children, name, node);
   dir.sortedDirents = null;
   node.parent = dir;
   node.name = name;
+}
+
+/** Remove `name` from `dir`'s children, keeping `subdirCount` and `sortedDirents` in sync. */
+export function unplace(dir: DirNode, name: string): Node | undefined {
+  const prev = VFS_P.mapGet(dir.children, name);
+  if (prev === undefined) return undefined;
+  VFS_P.mapDelete(dir.children, name);
+  if (prev.kind === 'dir') dir.subdirCount--;
+  dir.sortedDirents = null;
+  return prev;
+}
+
+/** Clear all children of `dir`, resetting `subdirCount` and `sortedDirents`. */
+export function clearChildren(dir: DirNode): void {
+  VFS_P.mapClear(dir.children);
+  dir.subdirCount = 0;
+  dir.sortedDirents = null;
 }

@@ -34,9 +34,11 @@ import {
   type Node,
   VFS_P,
   type VfsDirentRecord,
+  clearChildren,
   isRealUint8Array,
   place,
   readFileNodeBytes,
+  unplace,
 } from './vfs-nodes.ts';
 
 export { DirNode, FileNode, LinkNode, type Node };
@@ -121,17 +123,13 @@ export function statOf(node: Node): MemoryStat {
       ...common,
     };
   }
-  let dirs = 0;
-  VFS_P.mapForEach(node.children, (child) => {
-    if (child.kind === 'dir') dirs++;
-  });
   return {
     isFile: false,
     isDirectory: true,
     isSymbolicLink: false,
     size: 0,
     mode: node.mode,
-    nlink: 2 + dirs,
+    nlink: 2 + node.subdirCount,
     ...common,
   };
 }
@@ -197,8 +195,7 @@ export class MemoryBackend {
       const node = inside[i] as Node;
       node.parent = undefined;
       if (node.kind !== 'dir') continue;
-      VFS_P.mapClear(node.children);
-      node.sortedDirents = null;
+      clearChildren(node);
     }
   }
 
@@ -400,8 +397,7 @@ export class MemoryBackend {
     if (normalized === '/') {
       if (recursive) {
         this.#letGo(this.root);
-        VFS_P.mapClear(this.root.children);
-        this.root.sortedDirents = null; // children cleared — invalidate
+        clearChildren(this.root);
         return;
       }
       throw new VfsError('EPERM', '/');
@@ -431,9 +427,8 @@ export class MemoryBackend {
       throw new VfsError('ENOTEMPTY', path, `ENOTEMPTY: directory not empty, rmdir '${path}'`);
     }
     // A link is removed itself, never what it names; a removed directory's links go with it.
-    VFS_P.mapDelete(parentNode.children, name);
+    unplace(parentNode, name);
     if (target.kind === 'dir' && VFS_P.mapSize(target.children) > 0) this.#letGo(target);
-    parentNode.sortedDirents = null; // child removed — invalidate dirent cache
     parentNode.mtime = VFS_P.DateNow();
   }
 
@@ -443,10 +438,24 @@ export class MemoryBackend {
     return statOf(node);
   }
 
+  /** Single-walk non-throwing stat: `null` on a miss or file mid-path; `ELINK` on a link. */
+  statOrNull(path: string): MemoryStat | null {
+    const node = this.resolve(path);
+    if (!node) return null;
+    if (node.kind === 'link') throw linkAt(normalizeAbsolute(path));
+    return statOf(node);
+  }
+
   lstat(path: string): MemoryStat {
     const node = this.resolveStrict(path);
     if (!node) throw new VfsError('ENOENT', path);
     return statOf(node);
+  }
+
+  /** Single-walk non-throwing lstat: `null` on `ENOENT`; `ENOTDIR` on file mid-path; `ELINK` on mid-path link. */
+  lstatOrNull(path: string): MemoryStat | null {
+    const node = this.resolveStrict(path);
+    return node ? statOf(node) : null;
   }
 
   readlink(path: string): string {
@@ -586,8 +595,7 @@ export class MemoryBackend {
         throw new VfsError('ENOTEMPTY', dst);
     }
     // Move the live node reference — O(1) on the memory backend, mtime untouched.
-    VFS_P.mapDelete(srcParent.children, srcName);
-    srcParent.sortedDirents = null;
+    unplace(srcParent, srcName);
     place(dstParent, dstName, srcNode);
     const now = VFS_P.DateNow();
     srcParent.mtime = now;
