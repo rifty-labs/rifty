@@ -165,11 +165,26 @@ export async function readPlaygroundGitOriginalText(
   return decodeProjectText(`HEAD:${path}`, original.bytes);
 }
 
+function entriesByPath(snapshot: ProjectFilesSnapshot): Map<string, ProjectFileEntry> {
+  return new Map(snapshot.entries.map((entry) => [entry.path, entry] as const));
+}
+
+function indexChildren(entries: Iterable<ProjectFileEntry>): Map<string, ProjectFileEntry[]> {
+  const index = new Map<string, ProjectFileEntry[]>();
+  for (const entry of entries) {
+    const parent = dirname(entry.path);
+    const siblings = index.get(parent);
+    if (siblings) siblings.push(entry);
+    else index.set(parent, [entry]);
+  }
+  return index;
+}
+
 /** Sync read view for existing UI components; bytes enter only after an exact public read. */
 export function createPlaygroundProjectMirror(files: ProjectFiles): PlaygroundProjectMirror {
   const listeners = new Set<() => void>();
-  let snapshot = files.snapshot();
-  let entries = new Map(snapshot.entries.map((entry) => [entry.path, entry] as const));
+  let entries: Map<string, ProjectFileEntry>;
+  let childrenByParent: Map<string, ProjectFileEntry[]> | undefined;
   const cache = new Map<string, CachedFile>();
   let disposed = false;
 
@@ -185,8 +200,8 @@ export function createPlaygroundProjectMirror(files: ProjectFiles): PlaygroundPr
 
   const apply = (next: ProjectFilesSnapshot): void => {
     if (disposed) return;
-    snapshot = next;
-    entries = new Map(next.entries.map((entry) => [entry.path, entry] as const));
+    entries = entriesByPath(next);
+    childrenByParent = undefined;
     for (const [path, cached] of cache) {
       if (entries.get(path)?.version !== cached.version) cache.delete(path);
     }
@@ -194,6 +209,13 @@ export function createPlaygroundProjectMirror(files: ProjectFiles): PlaygroundPr
   };
 
   const unsubscribe = files.subscribe(apply);
+  try {
+    // Workbench delivers synchronously, including an empty tree.
+    entries ??= entriesByPath(files.snapshot());
+  } catch (error) {
+    unsubscribe();
+    throw error;
+  }
 
   const mirror: PlaygroundProjectMirror = {
     root: '/',
@@ -275,9 +297,9 @@ export function createPlaygroundProjectMirror(files: ProjectFiles): PlaygroundPr
       if (logical !== '/' && entries.get(logical)?.kind !== 'dir') {
         throw new Error(`ENOENT: no such project directory ${logical}`);
       }
+      childrenByParent ??= indexChildren(entries.values());
       const children: VfsDirent[] = [];
-      for (const entry of entries.values()) {
-        if (dirname(entry.path) !== logical) continue;
+      for (const entry of childrenByParent.get(logical) ?? []) {
         children.push({
           name: entry.path.slice(entry.path.lastIndexOf('/') + 1),
           isFile: entry.kind === 'file',
@@ -333,10 +355,7 @@ export function createPlaygroundProjectMirror(files: ProjectFiles): PlaygroundPr
       unsubscribe();
       listeners.clear();
       cache.clear();
-      snapshot = Object.freeze({
-        excludedDirectoryNames: snapshot.excludedDirectoryNames,
-        entries: Object.freeze([]),
-      });
+      childrenByParent = undefined;
       entries.clear();
     },
   };
