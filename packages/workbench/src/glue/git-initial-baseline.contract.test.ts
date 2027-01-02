@@ -238,6 +238,31 @@ describe('the starter commit leaves a repository with commits of the user as it 
         rm(fs, `${g}/config`);
       },
     ],
+    ...(
+      [
+        ['garbage', 'garbage\n'],
+        ['empty', ''],
+        ['on a tag', 'ref: refs/tags/v1\n'],
+      ] as const
+    ).map(
+      ([what, text]) =>
+        [
+          `ref removed, HEAD ${what}`,
+          (fs: Fs, g: string) => {
+            rm(fs, `${g}/refs/heads/main`);
+            put(fs, `${g}/HEAD`, text);
+          },
+        ] as const,
+    ),
+    ['refs a file', (fs, g) => put(fs, `${g}/refs`, 'x')],
+    ['refs/heads a file', (fs, g) => put(fs, `${g}/refs/heads`, 'x')],
+    [
+      'ref removed, a file beside the objects',
+      (fs, g) => {
+        rm(fs, `${g}/refs/heads/main`);
+        put(fs, `${g}/objects/stray`, 'x');
+      },
+    ],
     [
       'HEAD on a branch without commits, main there',
       (fs, g) => put(fs, `${g}/HEAD`, 'ref: refs/heads/fresh\n'),
