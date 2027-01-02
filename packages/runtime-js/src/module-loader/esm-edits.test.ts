@@ -277,6 +277,6 @@ describe('applyEdits: trackUndo=false', () => {
     expect(untracked.body).toBe(tracked.body);
     expect(untracked.columnShifts).toEqual(tracked.columnShifts);
     expect(tracked.undo.length).toBeGreaterThan(0);
-    expect(untracked.undo).toEqual([]);
+    expect('undo' in untracked).toBe(false);
   });
 });

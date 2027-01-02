@@ -1,34 +1,46 @@
+import { primordials } from '@riftydev/io';
 import { type Identifier, type Options, Parser, type Program } from 'acorn';
 
 /** A scope of more names is searched through a `Map`; for fewer acorn's own arrays are faster. */
 export const MANY_NAMES = 64;
 
+const { ObjectGetPrototypeOf, SafeMap } = primordials;
+const arrayPush = primordials.ArrayPrototypePush as (self: string[], name: string) => number;
+const arrayIndexOf = primordials.ArrayPrototypeIndexOf as (
+  self: string[],
+  name: string,
+  from?: number,
+) => number;
+
 /**
- * acorn's names of a scope, which it reads by `indexOf`: a `Map` finds the first index in O(1),
+ * acorn's names of a scope, which it reads by `indexOf`: a `SafeMap` finds the first index in O(1),
  * else N declarations or `export { … }` specifiers cost N².
  */
 class Names extends Array<string> {
-  readonly #first = new Map<string, number>();
+  readonly #first = new SafeMap<string, number>();
 
   override push(...names: string[]): number {
     let index = this.length;
     for (let i = 0; i < names.length; i++) {
       const name = names[i] as string;
       if (!this.#first.has(name)) this.#first.set(name, index);
+      arrayPush(this, name);
       index++;
     }
-    return super.push(...names);
+    return this.length;
   }
 
   override indexOf(name: string, from?: number): number {
     const first = this.#first.get(name);
     if (first === undefined) return -1;
-    return from === undefined || from === 0 ? first : super.indexOf(name, from);
+    return from === undefined || from === 0 ? first : arrayIndexOf(this, name, from);
   }
 }
 
+const namesPrototype = Names.prototype;
+
 function searchable(names: string[]): string[] {
-  if (!(names.length > MANY_NAMES) || names instanceof Names) return names;
+  if (!(names.length > MANY_NAMES) || ObjectGetPrototypeOf(names) === namesPrototype) return names;
   const many = new Names();
   for (let i = 0; i < names.length; i++) many.push(names[i] as string);
   return many;

@@ -80,7 +80,6 @@ const arrayPrototype = Array.prototype;
  * `Array.prototype`, has no part in it.
  */
 const list = <T>(): T[] => setPrototypeOf([], null);
-const EMPTY_UNDO: Undo = Object.freeze(list<number | string>());
 const asArray = <T>(built: T[]): T[] => setPrototypeOf(built, arrayPrototype);
 const isWrap = (edit: EsmEdit): edit is EsmWrap => objectHasOwn(edit, 'open');
 
@@ -92,8 +91,18 @@ function describe(edit: EsmEdit): string {
 export function applyEdits(
   source: string,
   producers: readonly (readonly EsmEdit[])[],
+  trackUndo?: true,
+): AppliedEdits;
+export function applyEdits(
+  source: string,
+  producers: readonly (readonly EsmEdit[])[],
+  trackUndo: false,
+): Omit<AppliedEdits, 'undo'>;
+export function applyEdits(
+  source: string,
+  producers: readonly (readonly EsmEdit[])[],
   trackUndo = true,
-): AppliedEdits {
+): AppliedEdits | Omit<AppliedEdits, 'undo'> {
   const ranked = list<Ranked>();
   for (let rank = 0; rank < producers.length; rank++) {
     const edits = producers[rank] as readonly EsmEdit[];
@@ -138,11 +147,11 @@ export function applyEdits(
   }
   while (open !== undefined) closeTop();
   out.source(source.length);
-  return {
+  const result = {
     body: out.body,
     columnShifts: asArray(out.columnShifts),
-    undo: out.undo ?? EMPTY_UNDO,
   };
+  return out.undo !== undefined ? { ...result, undo: out.undo } : result;
 }
 
 const { apply } = Reflect;

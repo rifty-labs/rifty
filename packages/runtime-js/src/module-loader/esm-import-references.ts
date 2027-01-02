@@ -463,13 +463,11 @@ function walk(node: unknown, ctx: Ctx): void {
 
     case 'ExpressionStatement':
     case 'ChainExpression':
-    case 'ParenthesizedExpression':
       walk(n.expression, ctx);
       return;
 
     case 'BinaryExpression':
     case 'LogicalExpression':
-    case 'AssignmentPattern':
       walk(n.left, ctx);
       walk(n.right, ctx);
       return;
@@ -481,7 +479,6 @@ function walk(node: unknown, ctx: Ctx): void {
     case 'ReturnStatement':
     case 'ThrowStatement':
     case 'SpreadElement':
-    case 'RestElement':
       walk(n.argument, ctx);
       return;
 
@@ -502,20 +499,10 @@ function walk(node: unknown, ctx: Ctx): void {
       walk(n.test, ctx);
       return;
 
-    case 'SwitchCase':
-      walk(n.test, ctx);
-      walkStatements(n.consequent as AnyNode[], ctx);
-      return;
-
     case 'TryStatement':
       walk(n.block, ctx);
       walk(n.handler, ctx);
       walk(n.finalizer, ctx);
-      return;
-
-    case 'WithStatement':
-      walk(n.object, ctx);
-      walk(n.body, ctx);
       return;
 
     case 'NewExpression': {
@@ -525,15 +512,13 @@ function walk(node: unknown, ctx: Ctx): void {
       return;
     }
 
-    case 'ArrayExpression':
-    case 'ArrayPattern': {
+    case 'ArrayExpression': {
       const elements = n.elements as (AnyNode | null)[];
       for (let i = 0; i < elements.length; i++) walk(elements[i], ctx);
       return;
     }
 
-    case 'ObjectExpression':
-    case 'ObjectPattern': {
+    case 'ObjectExpression': {
       const properties = n.properties as AnyNode[];
       for (let i = 0; i < properties.length; i++) walk(properties[i], ctx);
       return;

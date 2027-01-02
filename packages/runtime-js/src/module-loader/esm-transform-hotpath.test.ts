@@ -52,14 +52,21 @@ export class Box extends Base {
     for (let i = 0; i < 3; i++) acc += i + a;
     for (const item of [a, bb]) acc += item;
     for (const key in obj) if (key) acc++;
-    let n = 2;
-    while (n > 0) {
+    let n = 0;
+    while (n < a) {
       acc += a;
-      n--;
+      n++;
     }
+    let d = 0;
     do {
       acc += bb;
-    } while (false);
+      d++;
+    } while (d < a);
+    if (a < 0) {
+      acc += 100;
+    } else {
+      acc += bb;
+    }
     switch (a) {
       case 2:
         acc += bb;
@@ -73,7 +80,7 @@ export class Box extends Base {
       } catch ({ message = String(bb) }) {
         acc += Number(message);
       } finally {
-        acc = (acc++, acc + (#priv in this ? 1 : 0));
+        acc = (acc++, acc + (#priv in this ? a : bb));
       }
       break outer;
     }
@@ -247,6 +254,10 @@ describe('Linear AsyncParser: >64 declarations parity and O(N) scaling', () => {
       esmDupWithFunction: `${crowd}\nfunction v10() {}\nexport { v0 };\n`,
       esmDupWithVar: `${crowd}\nvar v10 = 1;\nexport { v0 };\n`,
       esmValidExportList: `${crowd}\nexport { ${Array.from({ length: size }, (_, i) => `v${i}`).join(', ')} };\n`,
+      esmForwardExportList: `export { ${Array.from({ length: size }, (_, i) => `v${i}`).join(', ')} };\n${crowd}\n`,
+      esmDupExportSpecifier: `${crowd}\nexport { v0, v0 };\n`,
+      esmProtoExportDefined: `${crowd}\nconst constructor = 1; const toString = 2; const hasOwnProperty = 3; const __proto__ = 4;\nexport { constructor, toString, hasOwnProperty, __proto__ };\n`,
+      esmProtoExportMissing: `${crowd}\nexport { constructor, toString, hasOwnProperty, __proto__ };\n`,
       esmUndefinedExport: `${crowd}\nexport { missingExport };\n`,
       cjsDupAsync: `async function f() { return await 1; }\n${crowd}\nconst v0 = 999;\n`,
       cjsDupImport: `const load = () => import('./x.mjs');\n${crowd}\nlet v${size - 1} = 999;\n`,
@@ -269,6 +280,10 @@ describe('Linear AsyncParser: >64 declarations parity and O(N) scaling', () => {
         ['esmDupWithFunction', cases.esmDupWithFunction],
         ['esmDupWithVar', cases.esmDupWithVar],
         ['esmValidExportList', cases.esmValidExportList],
+        ['esmForwardExportList', cases.esmForwardExportList],
+        ['esmDupExportSpecifier', cases.esmDupExportSpecifier],
+        ['esmProtoExportDefined', cases.esmProtoExportDefined],
+        ['esmProtoExportMissing', cases.esmProtoExportMissing],
         ['esmUndefinedExport', cases.esmUndefinedExport],
       ] as const) {
         let acornOk = true;
@@ -377,5 +392,76 @@ describe('Linear AsyncParser: >64 declarations parity and O(N) scaling', () => {
     const el750 = countIndexOf(() => transformEsm(exportList(750), '/el-750.mjs'));
     const el1500 = countIndexOf(() => transformEsm(exportList(1500), '/el-1500.mjs'));
     expect(el1500).toBe(el750);
+  });
+
+  it('ignores guest-mutated Map.prototype and Array.prototype[Symbol.iterator] when parsing >64 bindings', () => {
+    const decls = Array.from({ length: MANY_NAMES + 36 }, (_, i) => `const v${i} = ${i};`).join(
+      '\n',
+    );
+    const bigCjs = `async function f() { return await 1; }\n${decls}\nmodule.exports = v${MANY_NAMES + 35};\n`;
+    const dupCjs = `async function f() { return await 1; }\n${decls}\nconst v0 = 999;\nmodule.exports = v0;\n`;
+    const bigEsm = `${decls}\nexport { v0, v${MANY_NAMES + 35} };\n`;
+    const loader = createGuestLoader({
+      'big.cjs': bigCjs,
+      'dup.cjs': dupCjs,
+    });
+
+    const origHas = Map.prototype.has;
+    const origGet = Map.prototype.get;
+    const origSet = Map.prototype.set;
+    const origIter = Array.prototype[Symbol.iterator];
+    const fail = (): never => {
+      throw new Error('guest prototype called');
+    };
+    let reqResult: unknown;
+    let dupParseErr: unknown;
+    let dupAnalyzeErr: unknown;
+    let bigTransformOk = false;
+    let bigParseOk = false;
+    try {
+      // End-to-end require through module-loader with guest-sabotaged Map.prototype.has.
+      Map.prototype.has = fail;
+      reqResult = loader.require('./big.cjs');
+
+      // Direct parse paths under sabotaged Map.prototype.{has,get,set} and Array.prototype[Symbol.iterator].
+      Map.prototype.set = fail;
+      Map.prototype.get = fail;
+      Array.prototype[Symbol.iterator] = fail;
+      parseNotingAsync(bigEsm, { ecmaVersion: 'latest', sourceType: 'module' });
+      bigParseOk = true;
+      try {
+        parseNotingAsync(dupCjs, {
+          ecmaVersion: 'latest',
+          sourceType: 'script',
+          allowReturnOutsideFunction: true,
+        });
+      } catch (err) {
+        dupParseErr = err;
+      }
+
+      // No-op Map.prototype.set + always-0 Map.prototype.get must not hide duplicate declarations
+      // or break valid ESM exports.
+      Array.prototype[Symbol.iterator] = origIter;
+      Map.prototype.has = origHas;
+      Map.prototype.set = () => Map.prototype;
+      Map.prototype.get = () => 0;
+      try {
+        analyzeCjsSource(dupCjs, '/work/dup.cjs');
+      } catch (err) {
+        dupAnalyzeErr = err;
+      }
+      transformEsm(bigEsm, '/work/big.mjs');
+      bigTransformOk = true;
+    } finally {
+      Map.prototype.has = origHas;
+      Map.prototype.get = origGet;
+      Map.prototype.set = origSet;
+      Array.prototype[Symbol.iterator] = origIter;
+    }
+    expect(reqResult).toBe(MANY_NAMES + 35);
+    expect(bigParseOk).toBe(true);
+    expect(String(dupParseErr)).toMatch(/already been declared/);
+    expect(String(dupAnalyzeErr)).toMatch(/already been declared/);
+    expect(bigTransformOk).toBe(true);
   });
 });

@@ -1,9 +1,9 @@
 ---
 area: perf
 status: draft
-title: acorn's parse is quadratic in the names one scope declares, so module code with many top-level `const`s transforms in N²
+title: remaining plain acorn.parse sites are quadratic in the names one scope declares
 created: 2026-12-23
-why: a module of 20 000–40 000 `export const` lines takes 2.4–12 s to transform (Node 24, one run each); acorn's `pp$3.declareName` searches a scope's names by `indexOf`, and every rifty parse but `node:vm`'s engine is acorn's own
+why: acorn's `pp$3.declareName` and `checkLocalExport` search a scope's names by `indexOf`; `node:vm`'s engine and `AsyncParser` (ESM/CJS/script-rewrite) now use `LinearParser`, leaving only secondary/error-path `acorn.parse` sites quadratic on huge single-scope files
 sources: [PR #1070 review (ADR-0631), measured 2026-12-23, https://github.com/rifty-labs/rifty/issues/2199]
 code: [packages/runtime-js/src/module-loader/esm-ast.ts, packages/runtime-js/src/module-loader/async-context-rewrite.ts, packages/runtime-js/src/builtins/vm/acorn-parse.ts]
 ---
@@ -45,14 +45,15 @@ O(1) via a `Map`, keeping acorn's arrays and duplicate-declaration checks; `acor
 `esm-transform-hotpath.test.ts`). Remaining plain `acorn.parse` sites, read in code, not run:
 
 - whole-source plain `acorn.parse`: `import-attributes.ts:27` (ESM with `with {`), `esm-unsettled-report.ts:46`
-  (unsettled TLA warning), `node-eval-error.ts:17` (`-e`/stdin), `resolver-profile.ts:160` (string
-  compilation off), `fatal-source.ts`, `source-maps/mapping-url.ts:36`, `--check`
-  (`internal/node-options/check-syntax.ts` with `module-loader/check-syntax.ts`'s `Parser`);
+  (unsettled TLA warning), `node-eval-error.ts:17` (`-e`/stdin), `source-place.ts:44` (syntax-error
+  caret placement), `direct-eval-import.ts:33` (static direct-`eval` string with `import()`),
+  `resolver-profile.ts:160` (string compilation off), `fatal-source.ts`, `source-maps/mapping-url.ts:36`,
+  `--check` (`internal/node-options/check-syntax.ts` with `module-loader/check-syntax.ts`'s `Parser`);
 - under coverage only: `v8-coverage/ranges.ts:60`, `node-members` (`planCoverage`).
 
-Heaviest user case: a large generated ESM bundle with tens of thousands of top-level `const`/`let`/`class`
-in its one module scope, paid on its first load per loader generation (ADR-0631 reuses the plan of a
-≥ 64 KiB file from the second process on).
+Remaining heaviest user case: a large generated ESM bundle with tens of thousands of top-level
+`const`/`let`/`class` that also triggers one of the secondary plain `acorn.parse` paths above (e.g.
+`with {` import attributes, `--check`, coverage, or syntax-error caret reporting).
 
 ## Question
 
