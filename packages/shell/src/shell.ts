@@ -318,9 +318,6 @@ export class Shell {
    * Execute one shell input: a line, or several with their heredocs, after a login bash's profiles.
    * What the shell lacks and what is no syntax, in any of them, is told before anything runs; in a
    * login bash's file, which it opens after the profiles, before the file runs.
-   *
-   * @param options per-call hooks (`onChunk` for live streaming — see {@link RunOptions})
-   * @returns exit code of the last executed command plus captured stdout/stderr
    */
   async run(line: string, options: RunOptions = {}): Promise<RunResult> {
     const { state } = this;
@@ -455,6 +452,7 @@ export class Shell {
       fs: this.activeFileSystem(),
       ...(this.mutationGuard ? { guard: this.mutationGuard } : {}),
       special: (name) => SPECIAL.has(name),
+      program: (path) => this.builtinHost(scope, this.bash, this.state).program(path),
       check: (name, args) => this.assertCommand?.(name, args),
       run: (call) =>
         interruptibleCommand(call, this.bash, scope, (inner) => this.execute(call, inner)),
@@ -659,6 +657,7 @@ export class Shell {
       ...(options.terminalInput && stdin?.tty ? { terminalInput: options.terminalInput } : {}),
       signal,
       foreground: (becomes && foreground?.outer) || foreground,
+      ignoresInt: state.ignoresInt,
       ...process,
       hostRun: options.hostRun,
       fileSystem: this.fileSystem,
@@ -694,9 +693,8 @@ export class Shell {
       if (err instanceof Interrupted || err instanceof Replaced) throw err;
       if (isShellCommandLifecycleFailure(err)) throw err;
       if (signal.aborted && err === signal.reason) throw new Interrupted();
-      // Clean shell diagnostic — never dump a JS stack trace to the terminal.
-      // Commands throw NotImplementedError for unsupported flags/features; its
-      // message ("Not implemented: shell.X.flag (…)") is the right altitude.
+      // Never a JS stack trace on the terminal; a refusal's own words say enough
+      // ("Not implemented: shell.X.flag (…)").
       stderr.write(`${cmd}: ${(err as Error).message}\n`);
       return 1;
     }

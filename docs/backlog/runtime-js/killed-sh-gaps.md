@@ -5,7 +5,7 @@ title: What a killed `sh` leaves behind differs from Node's in a few cases
 created: 2026-12-26
 why: "a signal ends `sh` alone since PR #1492; where rifty's `sh` is not dash's process, or does not know who holds its pipes, the parent sees another end"
 user_story: "As a program that runs `spawn('node server.js > server.log 2>&1', {shell: true})`, I want `'close'` right after `kill()`, but today it waits for the server."
-sources: [docs/public/compat/process.md, docs/adr/kernel/0634-a-pid-names-a-live-process-of-the-project-and-is-not-used-again-in-a-stored-one.md]
+sources: [docs/public/compat/process.md, docs/backlog/shell/reference/a33-signal-readings.md, docs/adr/kernel/0634-a-pid-names-a-live-process-of-the-project-and-is-not-used-again-in-a-stored-one.md]
 code: [packages/runtime-js/src/builtins/child_process-child.ts, packages/runtime-js/src/ipc/exec-sync-handler.ts, packages/shell/src/fds.ts]
 ---
 
@@ -19,6 +19,8 @@ Found by the review of PR #1492 (2026-12-26) against Node 24.16.0 and dash 0.5.1
 | `spawn('sh', ['script.sh'])` killed, COI | the program under it goes on | ends with it: the `sh` is a Worker (`child_process-worker-route.ts`), no `childrenOutlive` |
 | `spawnSync(line, {shell: true, stdio: 'ignore', timeout: 1700})`, the program kills its `sh` | returns at once, no error | returns at the timeout with `ETIMEDOUT` |
 | `child.kill('SIGINT')` on `node plain.js; echo after` | dash waits for its program, no `'exit'` yet | `'exit'` SIGINT at once |
+| `kill(pid, 'SIGINT')` on `bash -c "sh -c 'CMD'; echo st=$?"` (CMD `sleep 2`, `env X=1 node h.cjs`, `printf '1\n2\n' \| xargs -n1 node h.cjs`), 2027-01-01 | bash waits for its child, which never got the signal, and goes on: `st=0`, `st=9`, `st=123` | `bash` dies of SIGINT; under xargs the second program still starts (`shell/reference/a33-signal-readings.md`) |
+| `kill(pid, 'SIGINT')` on `sh -c 'printf "1\n2\n" \| xargs -n1 node h.cjs; …'`, 2027-01-01 | dash waits: xargs runs both programs, then dash dies of SIGINT | `sh` dies of SIGINT, xargs starts no second program (same file) |
 | the program probes its dead `sh` with `process.kill(pid, 0)`, COI | `ESRCH` | `true`: the root ledger keeps the record for the tree's end |
 | `spawn('exec node server.js', {shell: true})`, then `pkill -f server.js` | one process: `SIGTERM` once | `ps` lists `sh` and the program, both match: `SIGTERM` twice, so a `once('SIGTERM')` listener is cut by the second. `pkill -x sh` ends the program too; `exec pkill -f x` finds the `sh` it replaced, itself |
 | `npm run server &`, then `pkill -f server` (or `kill $(pgrep -f server)`), the script `node server.js` | `SIGTERM` once: npm's own goes to the script's `sh` | twice: the job passes its signal to its programs (`shell-processes.ts`), and `pkill` sends them their own. A `once` listener was not cut in 3 runs of 3 |

@@ -64,6 +64,8 @@ export interface CreateOwnerPlaygroundSessionToolsOptions {
 export interface OwnerPlaygroundSessionTools {
   readonly closing: boolean;
   readonly initialScmSnapshot: PlaygroundScmSnapshot;
+  /** Once the page has the project: it takes no frame before. */
+  publishInitialFailure(): void;
   handle(frame: PagePlaygroundSessionToolsFrame): Promise<void>;
   close(): Promise<void>;
 }
@@ -109,13 +111,13 @@ export async function createOwnerPlaygroundSessionTools(
     owner: options.owner,
     packages: options.packages,
   });
-  let scmRefreshFailure: Error | null = null;
+  let scmRefreshFailure = null as Error | null;
   const scm: PlaygroundScm = await createPlaygroundScmAdapter({
     projectRoot: options.projectRoot,
     vfs: options.vfs,
     git: options.git,
     commitIdentity: options.commitIdentity,
-    onMutationRefreshFailure(error) {
+    onRefreshFailure(error) {
       scmRefreshFailure = errorFrom(error);
     },
   });
@@ -161,9 +163,12 @@ export async function createOwnerPlaygroundSessionTools(
   });
 
   const initialScmSnapshot = scm.snapshot();
+  const initialScmFailure = scmRefreshFailure;
+  // Its first call is the initial snapshot: it must not clear the initial failure.
   const unsubscribeScm = scm.subscribe(() => {
     scmRefreshFailure = null;
   });
+  scmRefreshFailure = initialScmFailure;
   const seenRequestIds = new Set<string>();
   let accepting = true;
   let draining = false;
@@ -549,6 +554,12 @@ export async function createOwnerPlaygroundSessionTools(
       return draining || !accepting;
     },
     initialScmSnapshot,
+    publishInitialFailure() {
+      // A refresh that already answered owns the health.
+      if (initialScmFailure !== null && scmRefreshFailure === initialScmFailure) {
+        publishDegradedScm(initialScmFailure);
+      }
+    },
     handle,
     close: () => beginClose(tail),
   });
