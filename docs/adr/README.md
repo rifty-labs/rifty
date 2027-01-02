@@ -628,6 +628,8 @@ superseded.
 | 0429 «closeAll waits for admitted reads» | note 2027-01-01 (§Corrections) | not for a replica read behind a §7 barrier or through a link: `EPERM` |
 | 0740 §4 «It waits 5 s for that at most» | note 2026-12-31 (§Corrections) | 5 s are the Worker's silence; a single wait may be longer |
 | 0740 §4 «What was open stays deaf: a request whose server lives waits on» | note 2026-12-31 (§Corrections) | an exchange open when the ear is given up ends with a `reset`; a bridge's sockets still want a new bridge |
+| 0688 §3 «A run that is not the port's owner does not answer for it» | note 2026-12-29 (§Corrections) | within a project only; not covered: the port's WebSocket channel, an SDK sandbox on Workbench's page |
+| 0688 §6 «A `fetch` with the same `accept` and `cache: 'no-store'` … has them too» | note 2026-12-31 (§Corrections) | the end of stream for GET alone, another method gets its stream as it came; the network error for a 502 for every method |
 | 0688 §7 «its rule for the first 512 bytes … Until they tell, the body waits» | notes 2026-12-28, 2026-12-31 (§Corrections) | HTML by 512 bytes; text waits for 1024 or the end, a break before gives no byte; a body Chromium knows by its start goes at once |
 | 0689 §4 «outside another `Host`» refuses | 0704 / note 2026-12-27 (§Corrections) | the request goes out, stderr names both hosts |
 | 0651 Consequences «channels to other realms» (its code: one opened later "takes a timer to be of use"), «not widened» | 0697 / note 2026-12-27 (§Corrections) | one more user, the no-COI owner's program at the stop; a rifty channel opened after a death is refused |

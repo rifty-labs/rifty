@@ -676,9 +676,12 @@ export async function install(
         await run('postinstall', linkedToRun);
       };
       await (scripts!.during ? scripts!.during(shadowPlan, work) : work());
-      for (const { nodeModulesDir, owner, command } of bins.links)
-        if (!isThere(`${nodeModulesDir}/${owner}`))
+      // Only now: while scripts run, another package's may call the command (npm has it there too).
+      for (const { nodeModulesDir, owner, command } of bins.links) {
+        const path = `${nodeModulesDir}/${owner}`;
+        if (!isThere(path) || resolved.isLeftTwin(path))
           await remover.removeFile(`${nodeModulesDir}/.bin/${command}`);
+      }
     }
     // Last: an install that fails above keeps every launcher it found.
     for (const path of bins.removed) {

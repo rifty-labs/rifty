@@ -1,0 +1,1 @@
+- CI: Linux workflows that launch Chromium preset `FC_FONTATIONS=1`, the value Chromium 148 writes itself at start-up, so its `setenv` no longer reallocates `environ` under another thread's `getenv` on glibc 2.39 — a rare SIGSEGV in `browserType.launch` (#2328).
