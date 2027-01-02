@@ -15,6 +15,9 @@ Found by B09 (2027-01-01) in Chromium (Playwright 1.60.0 headless shell), `spawn
 `cp.execFile('node', [f], (e, out, err) => …)`, each `f` with a `#!` and with a `//` first line (same on both; the
 `//` ones the same on main 2d2a9d4be3, where a `#!` file is status 1, `""`, `""`):
 
+Every row: the parent starts the child from its top level or after an `await`. From a tick, a timer, an immediate or a
+callback: not measured here.
+
 | `f` | Node 24.16.0: status, `out`, `err` | rifty |
 |---|---|---|
 | `SAY process.exit(0)` | 0, `pre\n`, `perr\n` | 0, `""`, `""` |
