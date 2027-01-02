@@ -68,6 +68,12 @@ export interface FsStat {
   readonly socket?: string;
   /** Permission bits (no type bits); absent from a provider that keeps none. */
   readonly mode?: number;
+  /**
+   * `false`: `mode` lives in memory, a reload drops it (the OPFS per-file layout, compat fs.md), so
+   * `which` and `command -v` search as a start does, not by its execute bit; absent: kept. Goes when
+   * that layout stores modes (`backlog/vfs/opfs-files-layout-modes-links`). Not in a guest's `Stats`.
+   */
+  readonly modeKept?: false;
   readonly size?: number;
   readonly mtime?: number;
   readonly atime?: number;

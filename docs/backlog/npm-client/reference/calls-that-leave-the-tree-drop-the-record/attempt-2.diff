@@ -1,0 +1,185 @@
+diff --git a/packages/vfs/src/mutation-intent.ts b/packages/vfs/src/mutation-intent.ts
+index 1e0b8add8c..590fb85c17 100644
+--- a/packages/vfs/src/mutation-intent.ts
++++ b/packages/vfs/src/mutation-intent.ts
+@@ -3,7 +3,8 @@ export type VfsMutationIntent =
+   | {
+       readonly kind: 'write' | 'mkdir' | 'rm' | 'utimes' | 'symlink' | 'chmod';
+       readonly path: string;
+-      /** The project side of a move to or from another mount; the other side is not named. */
++      /** The project side of a move to or from another mount, or of a copy of a directory from one
++       * onto a directory; the other side is not named. */
+       readonly crossMount?: true;
+     }
+   | {
+diff --git a/packages/workbench/src/glue/package-mutation-executor.ts b/packages/workbench/src/glue/package-mutation-executor.ts
+index c70cca4a23..0a610eee0c 100644
+--- a/packages/workbench/src/glue/package-mutation-executor.ts
++++ b/packages/workbench/src/glue/package-mutation-executor.ts
+@@ -1,7 +1,11 @@
+ import type { FsSync, VfsMutationIntent, VfsPathPreflight } from '@riftydev/vfs';
+ import { VfsError, basename, dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
+ import { linkView, walkPath } from '@riftydev/vfs/internal';
+-import { InstallClaimGuard, claimIngressPaths } from '../workers/install-claim-guard.ts';
++import {
++  InstallClaimGuard,
++  claimIngressPaths,
++  directoryOutcome,
++} from '../workers/install-claim-guard.ts';
+ import { type MaybeSync, chain, later } from '../workers/maybe-sync.ts';
+ import type { OwnerVfsAuthority } from '../workers/owner-vfs-authority.ts';
+ import type {
+@@ -527,7 +531,12 @@ export function discoverPackageMutationTransitions(
+   }
+   const intents = requested
+     .map((intent) => physicalIntent(fs, intent))
+-    .filter((intent): intent is VfsMutationIntent => intent !== null);
++    .filter((intent): intent is VfsMutationIntent => intent !== null)
++    // A rename beside other intents may meet what they left: its outcome is not known yet.
++    .filter(
++      (intent, _, { length }) =>
++        (intent.kind === 'rename' && length > 1) || directoryOutcome(fs, intent) === null,
++    );
+   for (const intent of intents) {
+     for (const path of mutationPaths(intent)) addPathDerivedStampRoots(path, candidateRoots);
+     for (const path of mutationScanPaths(intent)) scanStampRoots(fs, path, candidateRoots);
+diff --git a/packages/workbench/src/workers/install-claim-guard.ts b/packages/workbench/src/workers/install-claim-guard.ts
+index 59208cdb06..f208bb44cf 100644
+--- a/packages/workbench/src/workers/install-claim-guard.ts
++++ b/packages/workbench/src/workers/install-claim-guard.ts
+@@ -1,5 +1,12 @@
+ import type { FsSync, VfsMutationIntent, VfsPathPreflight } from '@riftydev/vfs';
+-import { VfsError, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
++import {
++  VfsError,
++  basename,
++  dirname,
++  isAbsolute,
++  joinPath,
++  normalizePath,
++} from '@riftydev/vfs/internal';
+ import type { InstallStampClaimIo } from '../glue/install-stamp-authority.ts';
+ import { installStampPath, isInstallStampPath } from '../glue/install-stamp.ts';
+ import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
+@@ -40,6 +47,51 @@ export function claimIngressPaths(intent: VfsMutationIntent): readonly string[]
+   return intent.kind === 'copy' ? [intent.targetPath] : [intent.sourcePath, intent.targetPath];
+ }
+ 
++/** What the fs does with a directory at a call's target, where it leaves that directory there. */
++export type DirectoryOutcome = 'noop' | 'EEXIST' | 'EISDIR' | 'ENOTEMPTY';
++
++/**
++ * The one rule (E80): a call revokes no claim only where the fs's outcome is known without applying
++ * it and the directory at its target surely stays as it is; every other cell is `null`: it revokes,
++ * as before. A copy of a directory is such a cell: it may write a package.json below its target, or
++ * through a link there. The record is not counted: Node's tree has none.
++ */
++export function directoryOutcome(fs: FsSync, intent: VfsMutationIntent): DirectoryOutcome | null {
++  const at = 'path' in intent ? intent.path : intent.targetPath;
++  const isDirectory = (path: string) => lstatOrNull(fs, path)?.isDirectory === true;
++  if (!isDirectory(at)) return null;
++  switch (intent.kind) {
++    case 'mkdir':
++    case 'utimes':
++    case 'chmod':
++      return 'noop';
++    case 'symlink':
++      return 'EEXIST';
++    case 'write':
++      // `crossMount`: a directory moved or copied there. Above a tree the other side is not named.
++      return !intent.crossMount && basename(at) === 'node_modules' ? 'EISDIR' : null;
++    case 'copy':
++      return isDirectory(intent.sourcePath) ? null : 'noop';
++    case 'rename':
++      // In rename(2)'s order; a source that is not there is the fs's to answer.
++      if (intent.sourcePath === at || lstatOrNull(fs, intent.sourcePath) === null) return 'noop';
++      if (contains(intent.sourcePath, at)) return null;
++      if (contains(at, intent.sourcePath)) return 'ENOTEMPTY';
++      if (!isDirectory(intent.sourcePath)) return 'EISDIR';
++      return fs.readdirSync(at).some(({ name }) => !isInstallStampPath(joinPath(at, name)))
++        ? 'ENOTEMPTY'
++        : null;
++    default:
++      return null;
++  }
++}
++
++/** rename(2)'s own refusal by {@link directoryOutcome}, thrown before any claim is judged. */
++export function assertRenameAnswers(fs: FsSync, sourcePath: string, targetPath: string): void {
++  const outcome = directoryOutcome(fs, { kind: 'rename', sourcePath, targetPath });
++  if (outcome === 'EISDIR' || outcome === 'ENOTEMPTY') throw new VfsError(outcome, targetPath);
++}
++
+ export function reservedInstallClaimError(path: string): VfsError {
+   return new VfsError('EPERM', path, `EPERM: reserved install-stamp authority claim path: ${path}`);
+ }
+diff --git a/packages/workbench/src/workers/owner-vfs-authority.ts b/packages/workbench/src/workers/owner-vfs-authority.ts
+index 071afe1651..4fcc9364a6 100644
+--- a/packages/workbench/src/workers/owner-vfs-authority.ts
++++ b/packages/workbench/src/workers/owner-vfs-authority.ts
+@@ -36,6 +36,7 @@ import { type VfsEntryKind, descendantOf, entryKind, lstatOrNull } from '../glue
+ import {
+   InstallClaimGuard,
+   applyCopyEntry,
++  assertRenameAnswers,
+   reservedInstallClaimError,
+ } from './install-claim-guard.ts';
+ import { claimsKeepingTreeTime } from './install-claim-time.ts';
+@@ -378,6 +379,8 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
+       this.#fs.renameSync(source, target);
+       return;
+     }
++    // What the fs refuses anyway answers first, as rename(2): the record is not counted.
++    assertRenameAnswers(this.#fs, source, target);
+     const carriedClaim =
+       this.#claimGuard.firstInTransfer(source, target) ?? this.#claimGuard.firstInSubtree(target);
+     if (carriedClaim) throw reservedInstallClaimError(carriedClaim);
+diff --git a/packages/workbench/src/workers/project-terminal-namespace.ts b/packages/workbench/src/workers/project-terminal-namespace.ts
+index 6fc0a536f0..08b45eca7e 100644
+--- a/packages/workbench/src/workers/project-terminal-namespace.ts
++++ b/packages/workbench/src/workers/project-terminal-namespace.ts
+@@ -509,7 +509,11 @@ const MOUNT_POINT = (guest: string, operation: string): VfsError =>
+  * the FS operation itself refuses virtual or absent targets). Mount points and
+  * cross-mount renames refuse before any filesystem or package-state effect.
+  */
+-function projectIntent(layout: GuestLayout, intent: VfsMutationIntent): VfsMutationIntent | null {
++function projectIntent(
++  layout: GuestLayout,
++  intent: VfsMutationIntent,
++  entryAt: (guest: string) => FsStat | null,
++): VfsMutationIntent | null {
+   const at = (path: string): MountResolution | null => {
+     const guest = normalizePath(path);
+     const resolved = resolveGuestPath(layout, guest);
+@@ -578,10 +582,14 @@ function projectIntent(layout: GuestLayout, intent: VfsMutationIntent): VfsMutat
+         }
+       }
+       if (target.mount.area !== 'project') return null;
+-      // A copy from a private area publishes only its project target.
+-      return source.mount.area === 'project'
+-        ? { kind: intent.kind, sourcePath: source.owner, targetPath: target.owner }
+-        : { kind: 'write', path: target.owner };
++      if (source.mount.area === 'project')
++        return { kind: intent.kind, sourcePath: source.owner, targetPath: target.owner };
++      // A copy from a private area publishes only its project target; of a directory (or a link,
++      // maybe to one) onto what may be one, its entries go below it: no write(2) at it.
++      const fills = [intent.sourcePath, intent.targetPath].every(
++        (path) => entryAt(path)?.isFile === false,
++      );
++      return { kind: 'write', path: target.owner, ...(fills && { crossMount: true as const }) };
+     }
+   }
+ }
+@@ -694,7 +702,11 @@ export function createProjectTerminalNamespace(options: {
+           try {
+             const project = intents
+               .map((intent) => guestPhysical(fileSystem, intent))
+-              .map((intent) => (intent === null ? null : projectIntent(layout, intent)))
++              .map((intent) =>
++                intent === null
++                  ? null
++                  : projectIntent(layout, intent, (path) => lstatOrNull(fileSystem, path)),
++              )
+               .filter((intent): intent is VfsMutationIntent => intent !== null);
+             // Private areas persist in the owner authority without project publication.
+             if (project.length === 0) return apply();

@@ -99,3 +99,12 @@ existing completion sequence remains the sole stale-edit guard.
 - Direct non-Node files fail through the real Node-entry loader; no success stub
   or host fallback is introduced.
 - Builds on ADR-0104, ADR-0137, ADR-0146, ADR-0150, and ADR-0155; supersedes none.
+
+## Corrections
+
+- 2027-01-02 — §Decision «two entry points … Execution, `which` … query this module» (B39): `which` and `command -v`
+  have a third, `locate`: by the file's execute bit (the VFS has one since ADR-0596), as debianutils `which`,
+  dash and bash, not by what a start finds — a file without its bit runs (bar a bash script) and `which` does not
+  name it; one whose interpreter is absent is named and does not start. From a file whose mode the store does not
+  keep (`FsStat.modeKept: false`) on they answer by execution's search; where that finds on `PATH` nothing or a
+  bash script without its bit, bash's `command -v` names the first file before it, if no directory of the name came first.

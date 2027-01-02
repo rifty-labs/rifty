@@ -265,11 +265,13 @@ it('where there is no page nothing starts, and nothing is said', async () => {
 const get = { method: 'GET', headers: {}, body: null };
 
 it('a file of the bridge that does not come leaves no Worker behind', async () => {
-  const { bridgeCrossRealmPreview } = await page();
+  // Before the page: Vitest registers a mock in every import that starts while it waits, each
+  // when its own resolve ends; one of the bridge's late, after the next test's unmock, mocks it there.
   vi.doMock('./preview-html.ts', () => {
     throw new Error('did not come');
   });
   onTestFinished(() => void vi.doUnmock('./preview-html.ts'));
+  const { bridgeCrossRealmPreview } = await page();
   const bridge = bridgeCrossRealmPreview(19_472, { table: false });
   const answer = await bridge.dispatchStruct({ ...get, url: 'http://localhost:19472/' });
   expect(answer.status).toBe(502);

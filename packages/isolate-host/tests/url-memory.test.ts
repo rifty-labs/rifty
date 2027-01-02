@@ -7,7 +7,7 @@
  * allocation the engine's wasm memory cannot serve calls `exhausted` (isolate-guest `url-engine.test.ts`).
  */
 import { describe, expect, it } from 'vitest';
-import { runCode } from '../src/index.ts';
+import { createSandbox, runCode } from '../src/index.ts';
 import { nodeEval } from './support.ts';
 
 /**
@@ -117,6 +117,44 @@ describe('URL engine memory in the isolate guest', () => {
           exitCode: null,
           termination: 'memory',
         });
+      }
+    },
+  );
+
+  it(
+    'loading clean POSIX ESM modules does not eagerly compile ada.wasm',
+    { timeout: 60_000 },
+    async () => {
+      // Control: if a script calls `new URL` before filling the heap, ada.wasm is already built
+      // and a post-fill `new URL` succeeds. Without `new URL` before the fill, ESM loading alone
+      // must leave ada.wasm unbuilt so the post-fill `new URL` hits `'memory'`.
+      for (const [warmUrl, expectedTermination, expectedExitCode] of [
+        [true, undefined, 0],
+        [false, 'memory', null],
+      ] as const) {
+        const sb = await createSandbox();
+        try {
+          await sb.writeFile(
+            'dep.mjs',
+            'export const depUrl = import.meta.url;\nexport const value = 42;\n',
+          );
+          await sb.writeFile(
+            'entry.mjs',
+            `import { depUrl, value } from './dep.mjs';
+if (depUrl !== 'file:///workspace/dep.mjs' || value !== 42) process.exit(9);
+${warmUrl ? "if (new URL('http://a/warm').href !== 'http://a/warm') process.exit(8);\n" : ''}${FILL}
+console.log(new URL('http://a/b').href);
+`,
+          );
+          const r = await sb.exec('entry.mjs', { timeoutMs: 30_000 });
+          expect(r.stderr).toBe('');
+          expect(r.exitCode).toBe(expectedExitCode);
+          expect(r.termination).toBe(expectedTermination);
+          if (warmUrl) expect(r.stdout).toBe('start\nhttp://a/b\n');
+          else expect(r.stdout).toBe('start\n');
+        } finally {
+          await sb.destroy();
+        }
       }
     },
   );

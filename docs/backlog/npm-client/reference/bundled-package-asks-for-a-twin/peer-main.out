@@ -1,0 +1,6 @@
+node v24.16.0
+needs                    npm none, none      rifty @rollup/wasm-node, @rollup/wasm-node
+needs-and-peer           npm none, none      rifty @rollup/wasm-node, @rollup/wasm-node
+needs-and-optional-peer  npm none, none      rifty @rollup/wasm-node, @rollup/wasm-node
+needs + optional-peer    npm none, none      rifty @rollup/wasm-node, @rollup/wasm-node
+optional-peer            npm rollup, rollup  rifty rollup, rollup

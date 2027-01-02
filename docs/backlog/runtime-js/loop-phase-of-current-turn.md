@@ -175,6 +175,31 @@ function queues both so that the order matters (a scan of direct calls in one fu
 - Not checked: Workbench over #1400, timers of same-realm children (the prototype reads the root
   scope's only), the isolate, the node-file carrier on Workbench.
 
+### A due timer among several immediates of one turn
+
+2027-01-01, Linux x64, Node v24.16.0, main `c0e637055e`, 20 runs per row and host, no row varied
+(first seen on `665023b699` in review of #2274). A timer's callback queues `setTimeout(timer, 5)`,
+`setImmediate(imm1)`, `setImmediate(imm2)`, 20 ms busy: Node and parity runner `imm1,imm2,timer`;
+Workbench and SDK **`imm1,timer,imm2`**. Per context, with three immediates (`I1..I3`, timer `T`,
+delay `d`), Workbench and SDK alike. Bold: not Node's order for that row.
+
+| queued in | `d` | Node | Workbench / SDK | parity runner |
+|---|---|---|---|---|
+| a timer callback | 5 | `I1,I2,I3,T` | **`I1,T,I2,I3`** | = Node |
+| the main module | 5 | `T,I1,I2,I3` | **`I1,T,I2,I3`** | **`I1,I2,I3,T`** |
+| an immediate | 5 | `T,I1,I2,I3` | **`I1,I2,I3,T`** | = Node |
+| an fs callback | 5 | `I1,I2,I3,T` | = Node | = Node |
+| a timer, an fs callback | 0 | `I1,I2,I3,T` | **`T,I1,I2,I3`** | = Node |
+| an immediate | 0 | `T,I1,I2,I3` | = Node | = Node |
+
+New here: the timer splits the immediates of one turn. With one immediate, from a timer callback,
+the order is Node's `I,T` (table above, `d` = 1; not run at `d` = 5). Node runs all immediates of the turn in one check
+phase; rifty's are one `MessageChannel` message each (ADR-0085), so the host may take a due timer
+after the first. Why from a timer and the main module, not from an immediate or an fs callback: not
+analysed. The "due timers first" prototype changes immediates queued by the main module or an
+immediate: the first row would stay (by its shape; not run). No program that notices is known; none was searched for.
+Programs and counts: `reference/loop-phase-immediates-split-by-timer/`.
+
 ### No closing phase: `'close'` beside an immediate
 
 2026-12-28 (#1735). libuv closes handles behind every immediate of the turn and ahead of the next
@@ -236,6 +261,32 @@ no `end()` Node lets through.
 2026-12-28, found in the review of #1927, before it too. An immediate queues a tick and a promise job, then
 throws; `'uncaughtException'` hears it, a second immediate waits. Node: heard, second immediate, tick, job.
 Chromium, both hosts: heard, tick, job, second immediate.
+
+### A throw in an fs callback: the handler's ticks against the next completion
+
+2027-01-01, B05 (`t3/fix-b05-fsync-callback-after-exit`). Two `fs.fsync` on one fd; the first callback throws,
+an `'uncaughtException'` listener queues a tick, a promise job, an immediate (left out below: a 0 ms timer, it
+races the immediate in both, and the `write` line, a race of its own in Node). Node 24.16.0, 30 runs: `after:tick | after:job | after:imm | cb 2` 20, `cb 2 |
+after:tick | after:job | after:imm` 10 — the second callback comes before the handler's ticks (its completion in
+the same poll) or after the immediate, never between. rifty, every store (in-process Memory and replica, COI
+kernel child): `after:tick | after:job | cb 2 | after:imm`. Changed by B05 for fsync/fdatasync waits one drain
+answers, on OPFS `files` (the SDK without `storage`) and on `replica` after a failed save: before (9 of 10 runs each), `cb 2 | after:tick |
+after:job | after:imm`, one of Node's two, given by the shared job that also ran `cb 2` after an `exit()`; since,
+as every other store and call here. What a program sees: after a throw its listener heard, the listener's ticks
+and promise jobs run before the next fsync callback, its immediates after. Accepted as B05's cost (2027-01-02);
+pinned in `fs-late-answer-exit.fault.test.ts` with Node's two (118 and 182 of 300). Of 64 programs (throw in the
+callback or in a `.then` of `FileHandle.sync` × `uncaughtException`/`unhandledRejection` × what the listener does ×
+`exitCode` × 2–3 waits) only this form left Node's set. The program (`log` =
+`fs.writeSync(1, s + '\n')`):
+
+```js
+const fd = fs.openSync('g', 'w'); let n = 0;
+process.on('uncaughtException', (e) => { log('uncaught ' + e.message);
+  setImmediate(() => log('after:imm')); process.nextTick(() => log('after:tick'));
+  Promise.resolve().then(() => log('after:job')); });
+const cb = () => { const i = ++n; log('cb ' + i); if (i === 1) throw new Error('boom'); };
+fs.fsync(fd, cb); fs.fsync(fd, cb); fs.write(fd, 'x', () => log('write'));
+```
 
 ### Stdin and an immediate pause
 

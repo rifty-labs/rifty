@@ -1,0 +1,134 @@
+main d6488c5f3f, 2027-01-01, Node v24.16.0, Linux x64, npm 11.21.3
+
+# probe.mts forms
+## optional to the project; the script succeeds
+npm | exit 0, d there, script runs 1
+rifty, terminal | exit 0, d there, script runs 1
+rifty, nobody runs scripts | rejects: Not implemented: npm-client.lifecycle.postinstall, d absent, plain absent, lock absent, told []
+## optional to a registry package; the script succeeds
+npm | exit 0, d there, script runs 1
+rifty, terminal | exit 0, d there, script runs 1
+rifty, nobody runs scripts | rejects: Not implemented: npm-client.lifecycle.postinstall, d absent, plain absent, lock absent, told []
+## optional to a workspace member; the script succeeds
+npm | exit 0, d there, script runs 1
+rifty, terminal | exit 0, d there, script runs 1
+rifty, nobody runs scripts | rejects: Not implemented: npm-client.lifecycle.postinstall, d absent, plain absent, lock absent, told []
+## needed by an optional directory; the script succeeds
+npm | exit 0, d there, script runs 1
+rifty, terminal | exit 0, d there, script runs 1
+rifty, nobody runs scripts | rejects: Not implemented: npm-client.lifecycle.postinstall, d absent, plain absent, lock absent, told []
+## optional, beside an optional registry package with a script; the script succeeds
+npm | exit 0, d there, script runs 2
+rifty, terminal | exit 0, d there, script runs 2
+rifty, nobody runs scripts | rejects: Not implemented: npm-client.lifecycle.postinstall, d absent, plain absent, lock absent, told ["optional post is left out: Not implemented: npm-client.lifecycle.postinstall"]
+## needed by an optional registry package with a script of its own; the script succeeds
+npm | exit 0, d there, script runs 2
+rifty, terminal | exit 0, d there, script runs 2
+rifty, nobody runs scripts | resolves, d absent, plain there, lock there, told ["optional post-needs-d is left out: Not implemented: npm-client.lifecycle.postinstall"]
+## required; the script succeeds
+npm | exit 0, d there, script runs 1
+rifty, terminal | exit 0, d there, script runs 1
+rifty, nobody runs scripts | rejects: Not implemented: npm-client.lifecycle.postinstall, d absent, plain absent, lock absent, told []
+## optional to the project; the script fails
+npm | exit 0, d absent, script runs 1
+rifty, terminal | exit 0, d absent, script runs 1
+rifty, nobody runs scripts | rejects: Not implemented: npm-client.lifecycle.postinstall, d absent, plain absent, lock absent, told []
+## optional to a registry package; the script fails
+npm | exit 0, d absent, script runs 1
+rifty, terminal | exit 0, d absent, script runs 1
+rifty, nobody runs scripts | rejects: Not implemented: npm-client.lifecycle.postinstall, d absent, plain absent, lock absent, told []
+## optional to a workspace member; the script fails
+npm | exit 0, d absent, script runs 1
+rifty, terminal | exit 0, d absent, script runs 1
+rifty, nobody runs scripts | rejects: Not implemented: npm-client.lifecycle.postinstall, d absent, plain absent, lock absent, told []
+## needed by an optional directory; the script fails
+npm | exit 0, d absent, script runs 1
+rifty, terminal | exit 0, d absent, script runs 1
+rifty, nobody runs scripts | rejects: Not implemented: npm-client.lifecycle.postinstall, d absent, plain absent, lock absent, told []
+## optional, beside an optional registry package with a script; the script fails
+npm | exit 0, d absent, script runs 2
+rifty, terminal | exit 0, d absent, script runs 2
+rifty, nobody runs scripts | rejects: Not implemented: npm-client.lifecycle.postinstall, d absent, plain absent, lock absent, told ["optional post is left out: Not implemented: npm-client.lifecycle.postinstall"]
+## needed by an optional registry package with a script of its own; the script fails
+npm | exit 0, d absent, script runs 2
+rifty, terminal | exit 0, d absent, script runs 2
+rifty, nobody runs scripts | resolves, d absent, plain there, lock there, told ["optional post-needs-d is left out: Not implemented: npm-client.lifecycle.postinstall"]
+## required; the script fails
+npm | exit 3, d absent, script runs 1
+rifty, terminal | exit 3, d absent, script runs 1
+rifty, nobody runs scripts | rejects: Not implemented: npm-client.lifecycle.postinstall, d absent, plain absent, lock absent, told []
+
+# probe.mts again
+npm install, the first | exit 0, d there, script runs 1
+npm install, the second | exit 0, d there, script runs 2
+npm install, the third | exit 0, d there, script runs 3
+
+# probe.mts moved
+## d is there; the project asks the registry for another d
+npm | exit 0 | node_modules/d: a package | node_modules/carrier/node_modules/d: ../../../d
+rifty, nobody runs scripts | rejects: Not implemented: npm-client.lifecycle.postinstall | node_modules/d: ../d | node_modules/carrier/node_modules/d: absent | told []
+## d is there; the project gives the directory another name
+npm | exit 0 | node_modules/d: absent | node_modules/e: ../d
+rifty, nobody runs scripts | rejects: Not implemented: npm-client.lifecycle.postinstall | node_modules/d: ../d | node_modules/e: absent | told []
+
+# probe.mts gyp
+## directory with a binding.gyp and no scripts, in dependencies
+npm | exit 1, g there, script runs 0 | runs node-gyp rebuild
+rifty, terminal | exit 0, g there, script runs 0 | says nothing
+rifty, nobody runs scripts | resolves, g there, its build absent, told []
+## directory with a binding.gyp and no scripts, in optionalDependencies
+npm | exit 0, g absent, script runs 0 | runs node-gyp rebuild
+rifty, terminal | exit 0, g there, script runs 0 | says nothing
+rifty, nobody runs scripts | resolves, g there, its build absent, told []
+## registry package with a binding.gyp and no scripts, in dependencies
+npm | exit 1, g absent, script runs 0 | runs node-gyp rebuild
+rifty, terminal | exit 127, g absent, script runs 0 | says why
+rifty, nobody runs scripts | rejects: Not implemented: npm-client.lifecycle.install, g absent, its build absent, told []
+## registry package with a binding.gyp and no scripts, in optionalDependencies
+npm | exit 0, g absent, script runs 0 | runs node-gyp rebuild
+rifty, terminal | exit 0, g absent, script runs 0 | says nothing
+rifty, nobody runs scripts | resolves, g absent, its build absent, told ["optional g is left out: Not implemented: npm-client.lifecycle.install"]
+## registry package, its metadata without a script, with a binding.gyp and no scripts, in dependencies
+npm | exit 1, g-untold absent, script runs 0 | runs node-gyp rebuild
+rifty, terminal | exit 127, g-untold absent, script runs 0 | says why
+rifty, nobody runs scripts | resolves, g-untold there, its build absent, told []
+## registry package, its metadata without a script, with a binding.gyp and no scripts, in optionalDependencies
+npm | exit 0, g-untold absent, script runs 0 | runs node-gyp rebuild
+rifty, terminal | exit 0, g-untold absent, script runs 0 | says nothing
+rifty, nobody runs scripts | resolves, g-untold there, its build absent, told []
+
+# npm view <it> scripts.install gypfile --json: packages whose tarball has a binding.gyp, its package.json no install script
+heapdump@0.3.15 | scripts.install: node-gyp rebuild, gypfile: true
+hiredis@0.5.0 | scripts.install: node-gyp rebuild, gypfile: true
+iconv@3.0.1 | scripts.install: node-gyp rebuild, gypfile: true
+node-expat@2.4.1 | scripts.install: node-gyp rebuild, gypfile: true
+node-pty@1.0.0 | scripts.install: node-gyp rebuild, gypfile: true
+posix@4.2.0 | scripts.install: node-gyp rebuild, gypfile: true
+ref@1.3.5 | scripts.install: node-gyp rebuild, gypfile: true
+segfault-handler@1.3.0 | scripts.install: node-gyp rebuild, gypfile: true
+sleep@6.3.0 | scripts.install: node-gyp rebuild, gypfile: true
+time@0.12.0 | scripts.install: node-gyp rebuild, gypfile: true
+unix-dgram@2.0.7 | scripts.install: node-gyp rebuild, gypfile: true
+ursa@0.9.4 | scripts.install: node-gyp rebuild, gypfile: true
+weak@1.0.1 | scripts.install: node-gyp rebuild, gypfile: true
+
+# table.mts summary
+forms 297 {"steps":1485,"refused":1320,"of them, npm exit 0":1040,"installed":165}
+forms where d has a script and an install went through: 0
+
+# probe.spec.ts
+{
+  "health": {
+    "disposition": "degraded",
+    "issues": [
+      {
+        "kind": "degraded",
+        "scope": "packages",
+        "summary": "Not implemented: npm-client.lifecycle.postinstall (d has an install script (\"postinstall\"); --ignore-scripts installs without running it). In the terminal: npm install, once that is fixed. If package-lock.json is at fault: rm -f package-lock.json && npm install (installed versions may change).",
+        "recovery": "none"
+      }
+    ]
+  },
+  "vite": false,
+  "d": false
+}

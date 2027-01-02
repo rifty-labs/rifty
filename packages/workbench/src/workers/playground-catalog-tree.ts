@@ -1,11 +1,11 @@
 /** Catalog-owned tree copies, claims and durability; no catalog state. */
 import { dirname } from '@riftydev/vfs/internal';
 import type { InstallStampClaimIo } from '../glue/install-stamp-authority.ts';
+import { INSTALL_STAMP_BASENAME as INSTALL_CLAIM_NAME } from '../glue/install-stamp.ts';
 import { lstatOrNull } from '../glue/vfs-entries.ts';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
 import { applyTreeLinksAndModes, keepMode, sameLinksAndModes } from './tree-image-links.ts';
 
-const INSTALL_CLAIM_NAME = '.rifty-install-stamp.json';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
 

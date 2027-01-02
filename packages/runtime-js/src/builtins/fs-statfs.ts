@@ -48,6 +48,7 @@ function statfsLater(name: string, path: string, bigint: boolean): Promise<StatF
     if (there === null) throw fsError('ENOENT', path, 'statfs');
     const space = storeSpace();
     if (!(space instanceof PromisePrimordial)) return shaped(space);
+    // No own turn (B05): an estimate answers a task later, a `write` asked after it would overtake it more often.
     return stillInFlight((async () => shaped(await space))());
   }) as Promise<StatFs>;
 }

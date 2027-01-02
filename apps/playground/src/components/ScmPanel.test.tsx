@@ -59,6 +59,47 @@ describe('ScmPanel', () => {
     expect(html).not.toContain('Timeline');
   });
 
+  it.each<[string, boolean, readonly LogEntry[], readonly string[], readonly string[]]>([
+    [
+      'a refused first read is unknown, not clean',
+      true,
+      [],
+      ['Git status unavailable', 'History unavailable'],
+      ['Working tree clean', 'No commits'],
+    ],
+    [
+      'a failed refresh keeps the last read',
+      true,
+      history,
+      ['Working tree clean', 'Tighten project file manager'],
+      ['unavailable'],
+    ],
+    [
+      'an empty repository that was read',
+      false,
+      [],
+      ['Working tree clean', 'No commits'],
+      ['unavailable'],
+    ],
+  ])('%s', (_name, degraded, log, shown, absent) => {
+    const html = renderToString(() =>
+      ScmPanel({
+        root: '/workspace',
+        changes: [],
+        history: log,
+        degraded,
+        onOpenChange: () => {},
+        onStage: () => Promise.resolve(),
+        onUnstage: () => Promise.resolve(),
+        onDiscard: () => Promise.resolve(),
+        onCommit: () => Promise.resolve(),
+      }),
+    );
+    for (const text of shown) expect(html).toContain(text);
+    for (const text of absent) expect(html).not.toContain(text);
+    expect(html).toMatch(/rf-scm__commitbtn"[^>]* disabled/);
+  });
+
   it('marks an unsupported status path without exposing mutating or diff controls', () => {
     const html = renderToString(() =>
       ScmPanel({

@@ -1,0 +1,1 @@
+- `cp -r` (and `cp -r X/. T`) of a tree leaves out an install record whose copy would land at a record's place and exits 0, where it exited 1. `cp` of the record itself onto such a place stays exit 1.

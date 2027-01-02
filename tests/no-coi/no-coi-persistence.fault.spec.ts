@@ -1,3 +1,7 @@
+import {
+  type NodeFileProgram,
+  runNodeFileOracle,
+} from '../browser-unit/fixtures/node-file-programs.ts';
 import { nativeReplicaProbeSource } from './fixtures/native-replica-page.ts';
 import { expect, test } from './fixtures/test.ts';
 
@@ -321,3 +325,74 @@ setTimeout(() => {
     stdout: 'first ok; bad EIO fsync; fsync EIO; good ok\n',
   });
 });
+
+// After a refused save (of `other`, a file of its own) a sync request waits for the drain before it, and one
+// drain answers both fsyncs: an `exit()` or an uncaught throw in the first callback ends the program there,
+// as live Node's process: no second callback, no late write saved (B05).
+for (const [name, end] of [
+  ['an exit()', 'process.exit(3)'],
+  ['an uncaught throw', "throw new Error('first')"],
+] as const)
+  test(`after a refused save, two fsyncs one drain answers: ${name} in the first callback ends the program`, async ({
+    page,
+  }) => {
+    const program: NodeFileProgram = {
+      name,
+      files: {
+        'main.js': `const fs = require('node:fs'); const log = (s) => fs.writeSync(1, s + '\\n'); let n = 0;
+process.on('exit', (c) => log('exit ' + c));
+fs.writeFileSync('other', 'x');
+setTimeout(() => {
+  let save = 'kept'; try { fs.fsyncSync(fs.openSync('other', 'r+')); } catch (e) { save = e.code; }
+  fs.writeFileSync('save', save);
+  const fd = fs.openSync('f', 'w'); fs.writeSync(fd, 'x');
+  const cb = (e) => { const i = ++n; log('cb ' + (e ? e.code : null)); if (i === 1) ${end};
+    fs.writeFileSync('marker' + i, 'late'); };
+  fs.fsync(fd, cb); fs.fsync(fd, cb);
+}, 1000);
+`,
+      },
+      argv: ['main.js'],
+      witness: 'marker2',
+    };
+    const oracle = await runNodeFileOracle(program);
+    await page.goto('/no-coi-harness.html');
+    const result = await page.evaluate(
+      async ({ root, nativeReplicaProbeSource, source }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          skipServiceWorker: true,
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        try {
+          while (!sandbox.runtime.isReady())
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          await sandbox.fs.writeFile('/late/main.js', source);
+          const injected = await sandbox.runtime.eval(`
+            ${nativeReplicaProbeSource}
+            const detach = observeNativeReplicaWrites(records => {
+              if (records.some(record => record.path === '/late/other' && record.kind === 'file')) {
+                detach();
+                throw new DOMException('quota probe', 'QuotaExceededError');
+              }
+            });
+          `);
+          if (!injected.ok) throw Error('fault setup failed');
+          const done = await sandbox.project({ root: '/late' }).run('node main.js').completion;
+          const read = async (name: string) =>
+            new TextDecoder().decode(await sandbox.fs.readFile(`/late/${name}`));
+          const witness = await read('marker2').catch(() => 'absent');
+          // The path under test: the save was refused before the program asked.
+          const save = await read('save');
+          return { save, stdout: `${done.stdout}witness=${witness}\n`, exitCode: done.exitCode };
+        } finally {
+          sandbox.dispose();
+        }
+      },
+      { root, nativeReplicaProbeSource, source: program.files['main.js'] },
+    );
+    expect(result).toEqual({ save: 'EIO', stdout: oracle.stdout, exitCode: oracle.exitCode });
+  });

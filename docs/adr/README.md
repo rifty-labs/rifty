@@ -623,11 +623,14 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0362 §Decision «two entry points», «`which` … query this module» | note 2027-01-02 (§Corrections) | `which` and `command -v` answer by the file's execute bit (`locate`), not by what a start finds |
 | 0665 «Asked again when an optional package fails» | note 2027-01-01 (§Corrections) | can come too late: where that package and a dependency Arborist still has required fail in one download loop, the install can fail, as npm's |
 | 0643 Proof «`beforeClose`: reads started before `closeAll()` in the same turn complete» | note 2027-01-01 (§Corrections) | proved for a direct path with nothing pending only; behind a barrier or through a link: `EPERM` |
 | 0429 «closeAll waits for admitted reads» | note 2027-01-01 (§Corrections) | not for a replica read behind a §7 barrier or through a link: `EPERM` |
 | 0740 §4 «It waits 5 s for that at most» | note 2026-12-31 (§Corrections) | 5 s are the Worker's silence; a single wait may be longer |
 | 0740 §4 «What was open stays deaf: a request whose server lives waits on» | note 2026-12-31 (§Corrections) | an exchange open when the ear is given up ends with a `reset`; a bridge's sockets still want a new bridge |
+| 0688 §3 «A run that is not the port's owner does not answer for it» | note 2026-12-29 (§Corrections) | within a project only; not covered: the port's WebSocket channel, an SDK sandbox on Workbench's page |
+| 0688 §6 «A `fetch` with the same `accept` and `cache: 'no-store'` … has them too» | note 2026-12-31 (§Corrections) | the end of stream for GET alone, another method gets its stream as it came; the network error for a 502 for every method |
 | 0688 §7 «its rule for the first 512 bytes … Until they tell, the body waits» | notes 2026-12-28, 2026-12-31 (§Corrections) | HTML by 512 bytes; text waits for 1024 or the end, a break before gives no byte; a body Chromium knows by its start goes at once |
 | 0689 §4 «outside another `Host`» refuses | 0704 / note 2026-12-27 (§Corrections) | the request goes out, stderr names both hosts |
 | 0651 Consequences «channels to other realms» (its code: one opened later "takes a timer to be of use"), «not widened» | 0697 / note 2026-12-27 (§Corrections) | one more user, the no-COI owner's program at the stop; a rifty channel opened after a death is refused |
@@ -839,6 +842,7 @@ superseded.
 | 0261 "0187 persist-ledger/checked-drain/FIFO/pending-boot rules stand" scope note | 0358 / note 2026-08-15 | ADR-0187 fully superseded; the FIFO clause falls to per-path lanes + explicit stamp fence; ledger, checked-drain, and pending-boot rules continue in 0358 |
 | 0261 whole-tree-rename "removal-before-rename via write-through FIFO" proof | 0358 / note 2026-08-16 | the ordering proof now rides ADR-0358's structural subtree fences (rm/rename fence pins); the removal-before-rename conclusion stands, only its mechanism changed |
 | 0261 note 2026-12-28 «Everything else stays `EPERM`: … copy to/from» | note 2027-01-01 (§Corrections) | copy to a claim path only; copied from a claim, the bytes are an ordinary file |
+| 0261 note 2027-01-01 «A guest's copy … still meets a claim path … `fs.cp*` stops at it … `cp -r` … exit 1» | note 2027-01-02 (§Corrections) | a tree's copy leaves out a claim bound for a claim path and copies the rest |
 | 0359 plumbing "existing owner→page durability channel" clause | 0359 note 2026-08-16 (#256 first-open unit) | that channel is per-project token-gated — mute for the first-open materialization drain; progress rides an owner-level `workbench:durability-progress` control message on the same ipc; per-project vfs frame hop removed; shape/surface/reach/honesty stand |
 | 0311 manager/capability/CAS runtime-source clauses | 0371 / note 2026-08-31 | exact installed esbuild-wasm twin + local size/hash verification; no-host and single-authority clauses stand |
 | 0346 separate runtime-asset CAS clause | 0371 / note 2026-08-31 | exact member rides ordinary snapshot node_modules; replay tarball cache stands |

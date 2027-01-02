@@ -15,6 +15,7 @@ const esmJobs = new WeakMap<ModuleRecord, EsmJob>();
 // Every import of a file not read as ESM asks `hasEsmJob`: guest code may have replaced WeakMap's.
 const safeReflectApply = Reflect.apply.bind(Reflect);
 const weakMapHas = WeakMap.prototype.has;
+const weakMapGet = WeakMap.prototype.get;
 const activeEsmEvaluations: EsmJob[] = [];
 // A guest's `Error`, `instanceof` must not reach an export's read.
 const captureStackTrace = primordials.ErrorCaptureStackTrace as (
@@ -33,12 +34,23 @@ export const foreignReads = new (primordials.SafeWeakSet as unknown as WeakSetCo
 
 export function currentJob(record: ModuleRecord, deps: EsmLoaderDeps): EsmJob | undefined {
   if (deps.registry.get(record.id) !== record) return undefined;
-  return esmJobs.get(record);
+  return safeReflectApply(weakMapGet, esmJobs, [record]) as EsmJob | undefined;
 }
 
 /** The module's record is an ES module job's (never trusts the guest-writable `kind`). */
 export function hasEsmJob(registry: ModuleRegistry, id: string): boolean {
   return safeReflectApply(weakMapHas, esmJobs, [registry.get(id)]) as boolean;
+}
+
+/** The `ResolvedModule` of an active ES module job without calling guest `WeakMap.prototype`. */
+export function loadedEsmResolved(
+  registry: ModuleRegistry,
+  id: string,
+): ResolvedModule | undefined {
+  const record = registry.get(id);
+  return record === undefined
+    ? undefined
+    : (safeReflectApply(weakMapGet, esmJobs, [record]) as EsmJob | undefined)?.resolved;
 }
 
 export function createEsmJob(

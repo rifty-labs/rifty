@@ -4,6 +4,7 @@
     "git": "git version 2.53.0",
     "find": "find (GNU findutils) 4.9.0",
     "grep": "grep (GNU grep) 3.11",
+    "sh": "dash 0.5.12-6ubuntu5",
     "which": "debianutils 5.17build1",
     "basename": "basename (GNU coreutils) 9.4",
     "cat": "cat (GNU coreutils) 9.4",
@@ -52,6 +53,12 @@
       "stderr": ": No such file or directory\n",
       "tree": "d/ d/g=\"g\" f=\"f\" l@f"
     },
+    "HOME=; cd; echo \"$? $PWD\"": {
+      "exit": 0,
+      "stdout": "0 /t\n",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
     "X=1 > \"\"": {
       "exit": 1,
       "stdout": "",
@@ -97,6 +104,48 @@
     "cd \"\" && rm -rf *": {
       "exit": 1,
       "stdout": "",
+      "stderr": "cd: null directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cd \"\" d; echo \"$? $PWD\"": {
+      "exit": 0,
+      "stdout": "2 /t\n",
+      "stderr": "cd: too many arguments\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cd \"\"; echo \"$? $PWD ${OLDPWD-unset}\"": {
+      "exit": 0,
+      "stdout": "1 /t unset\n",
+      "stderr": "cd: null directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cd \"$UNSET\" && pwd": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cd: null directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cd -- \"\" && pwd": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cd: null directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cd -L \"\" && pwd": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cd: null directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cd -P \"\" && pwd": {
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cd: null directory\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "cd d; cd \"\"; echo \"$? $PWD $OLDPWD\"": {
+      "exit": 0,
+      "stdout": "1 /t/d /t\n",
       "stderr": "cd: null directory\n",
       "tree": "d/ d/g=\"g\" f=\"f\" l@f"
     },
@@ -704,6 +753,24 @@
       "exit": 1,
       "stdout": "",
       "stderr": "rm: refusing to remove '.' or '..' directory: skipping './'\n",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "sh -c 'cd \"\"; echo \"$? $PWD ${OLDPWD-unset}\"'": {
+      "exit": 0,
+      "stdout": "0 /t /t\n",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "sh -c 'cd -- \"\" && pwd'": {
+      "exit": 0,
+      "stdout": "/t\n",
+      "stderr": "",
+      "tree": "d/ d/g=\"g\" f=\"f\" l@f"
+    },
+    "sh -c 'cd d; cd \"\"; echo \"$? $PWD $OLDPWD\"'": {
+      "exit": 0,
+      "stdout": "0 /t/d /t/d\n",
+      "stderr": "",
       "tree": "d/ d/g=\"g\" f=\"f\" l@f"
     },
     "tail \"\"": {
