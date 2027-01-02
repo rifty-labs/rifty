@@ -34,9 +34,9 @@ Node 5 repeats). After the PR that fixed the recursive row and `watchFile`, the 
 ## Question
 
 The E05 repeat for the directory (`reference/.../p1.diff`: ask the listing once more; none again =
-the transport's error) gives, against the same main (script line `proto-p2-wf → proto-all`):
-`changed 42, became as Node 9, worse … (was match) 9, false event 0, … told an event and proto-all
-none 16`. The 16 are all `reg-readdir2`: owner busy ≥ 60 s between the stat and the listing; main keeps
+the transport's error) gives (script line `main → proto-p1`, `main` the tree with that fix):
+`changed 42, became as Node 9, worse than main (was match) 9, false event (no Node repeat has it) 0,
+main told an event and proto-p1 none 16`. The 16 are all `reg-readdir2`: owner busy ≥ 60 s between the stat and the listing; main keeps
 a watcher that tells the edits after its first answered poll, the repeat throws the 504 instead.
 
 For a file (`fs.watchFile`, E05, PR #2255; compat `fs.md` row `fs.watchFile`: "none again throws the
