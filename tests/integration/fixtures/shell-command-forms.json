@@ -1,0 +1,3301 @@
+{
+  "tools": {
+    "bash": "5.3.9(1)-release",
+    "dash": "0.5.12-6ubuntu5",
+    "git": "2.53.0",
+    "coreutils": "9.4",
+    "findutils": "4.9.0",
+    "node": "v24.16.0",
+    "npm": "11.21.3"
+  },
+  "live": {
+    "bash: cd sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: cd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: pwd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo hi; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: false; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: export V=2; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=2\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: V=3; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=3\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: read V < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=x\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: test -f a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ls; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: cat a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: cp a z; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "bash: mv c d; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: rm -r sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "bash: mkdir m; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: grep q a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: find . -name a -exec cat {} \\;; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: sort a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: git add c; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "bash: git log -1 --format=%s; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "bash: env V=9 sh -c \"echo \\$V\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: xargs echo < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: sh -c \"cd sub; pwd; exit 3\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=3 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ( cd sub ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ( cd ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ( pwd ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ( echo hi ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ( false ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ( export V=2 ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ( V=3 ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ( read V < a ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ( test -f a ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ( ls ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ( cat a ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ( cp a z ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "bash: ( mv c d ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ( rm -r sub ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "bash: ( mkdir m ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ( grep q a ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ( find . -name a -exec cat {} \\; ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ( sort a ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ( git add c ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "bash: ( git log -1 --format=%s ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "bash: ( env V=9 sh -c \"echo \\$V\" ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ( xargs echo < a ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ( sh -c \"cd sub; pwd; exit 3\" ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=3 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: x=$( cd sub ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: x=$( cd ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: x=$( pwd ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "</w>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: x=$( echo hi ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<hi>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: x=$( false ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: x=$( export V=2 ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: x=$( V=3 ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: x=$( read V < a ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: x=$( test -f a ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: x=$( ls ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<a\nc\nsub>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: x=$( cat a ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<x\nx\nz>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: x=$( cp a z ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "bash: x=$( mv c d ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: x=$( rm -r sub ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "bash: x=$( mkdir m ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: x=$( grep q a ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: x=$( find . -name a -exec cat {} \\; ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<x\nx\nz>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: x=$( sort a ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<x\nx\nz>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: x=$( git add c ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "bash: x=$( git log -1 --format=%s ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<first>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "bash: x=$( env V=9 sh -c \"echo \\$V\" ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<9>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: x=$( xargs echo < a ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<x x z>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: x=$( sh -c \"cd sub; pwd; exit 3\" ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "</w/sub>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: f() { cd sub; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: f() { cd; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: f() { pwd; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: f() { echo hi; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: f() { false; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: f() { export V=2; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=2\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: f() { V=3; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=3\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: f() { read V < a; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=x\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: f() { test -f a; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: f() { ls; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: f() { cat a; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: f() { cp a z; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "bash: f() { mv c d; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: f() { rm -r sub; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "bash: f() { mkdir m; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: f() { grep q a; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: f() { find . -name a -exec cat {} \\;; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: f() { sort a; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: f() { git add c; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "bash: f() { git log -1 --format=%s; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "bash: f() { env V=9 sh -c \"echo \\$V\"; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: f() { xargs echo < a; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: f() { sh -c \"cd sub; pwd; exit 3\"; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=3 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; cd sub); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; cd); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; pwd); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; echo hi); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; false); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; export V=2); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; V=3); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; read V < a); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; test -f a); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; ls); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; cat a); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; cp a z); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; mv c d); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; rm -r sub); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; mkdir m); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; grep q a); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; find . -name a -exec cat {} \\;); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; sort a); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; git add c); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "bash: (cd sub; cd ..; git log -1 --format=%s); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "bash: (cd sub; cd ..; env V=9 sh -c \"echo \\$V\"); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; xargs echo < a); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: (cd sub; cd ..; sh -c \"cd sub; pwd; exit 3\"); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=3 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: env W=1 cd sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=127 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: env W=1 cd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=127 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: env W=1 pwd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: env W=1 echo hi; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: env W=1 false; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: env W=1 export V=2; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=127 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: env W=1 read V < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=127 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: env W=1 ls; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: env W=1 cat a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: env W=1 cp a z; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "bash: env W=1 mv c d; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: env W=1 rm -r sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "bash: env W=1 mkdir m; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: env W=1 grep q a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: env W=1 find . -name a -exec cat {} \\;; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: env W=1 sort a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: env W=1 git add c; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "bash: env W=1 git log -1 --format=%s; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "bash: env W=1 env V=9 sh -c \"echo \\$V\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: env W=1 xargs echo < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: env W=1 sh -c \"cd sub; pwd; exit 3\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=3 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: command cd sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: command cd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: command pwd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: command echo hi; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: command false; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: command export V=2; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=2\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: command V=3; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=127 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: command read V < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=x\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: command test -f a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: command ls; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: command cat a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: command cp a z; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "bash: command mv c d; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: command rm -r sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "bash: command mkdir m; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: command grep q a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: command find . -name a -exec cat {} \\;; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: command sort a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: command git add c; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "bash: command git log -1 --format=%s; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "bash: command env V=9 sh -c \"echo \\$V\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: command xargs echo < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: command sh -c \"cd sub; pwd; exit 3\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=3 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: cd sub | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: cd | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: pwd | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo hi | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: false | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: export V=2 | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: V=3 | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: read V < a | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: test -f a | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ls | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: cat a | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: cp a z | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "bash: mv c d | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: rm -r sub | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "bash: mkdir m | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: grep q a | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: find . -name a -exec cat {} \\; | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: sort a | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: git add c | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "bash: git log -1 --format=%s | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "bash: env V=9 sh -c \"echo \\$V\" | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: xargs echo < a | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: sh -c \"cd sub; pwd; exit 3\" | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo in | cd sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo in | cd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo in | pwd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo in | echo hi; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo in | false; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo in | export V=2; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo in | V=3; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo in | read V < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo in | test -f a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo in | ls; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo in | cat a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo in | cp a z; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "bash: echo in | mv c d; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo in | rm -r sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "bash: echo in | mkdir m; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo in | grep q a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo in | find . -name a -exec cat {} \\;; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo in | sort a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo in | git add c; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "bash: echo in | git log -1 --format=%s; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "bash: echo in | env V=9 sh -c \"echo \\$V\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo in | xargs echo < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo in | sh -c \"cd sub; pwd; exit 3\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=3 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: cd sub && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: cd && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: pwd && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nyes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo hi && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nyes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: false && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "no\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: export V=2 && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=2\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: V=3 && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=3\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: read V < a && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=x\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: test -f a && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ls && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nyes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: cat a && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nyes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: cp a z && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "bash: mv c d && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: rm -r sub && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "bash: mkdir m && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: grep q a && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "no\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: find . -name a -exec cat {} \\; && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nyes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: sort a && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nyes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: git add c && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "bash: git log -1 --format=%s && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nyes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "bash: env V=9 sh -c \"echo \\$V\" && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nyes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: xargs echo < a && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nyes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: sh -c \"cd sub; pwd; exit 3\" && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nno\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: cd sub & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: cd & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: pwd & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: echo hi & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: false & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: export V=2 & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: V=3 & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: read V < a & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: test -f a & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: ls & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: cat a & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: cp a z & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "bash: mv c d & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: rm -r sub & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "bash: mkdir m & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: grep q a & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: find . -name a -exec cat {} \\; & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: sort a & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: git add c & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "bash: git log -1 --format=%s & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "bash: env V=9 sh -c \"echo \\$V\" & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: xargs echo < a & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: sh -c \"cd sub; pwd; exit 3\" & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; cd sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; cd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; pwd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; echo hi; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; false; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; export V=2; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=2\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; V=3; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=3\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; read V < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=x\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; test -f a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; ls; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; cat a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; cp a z; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; mv c d; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; rm -r sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; mkdir m; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; grep q a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; find . -name a -exec cat {} \\;; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; sort a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; git add c; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "bash: trap '' INT; git log -1 --format=%s; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "bash: trap '' INT; env V=9 sh -c \"echo \\$V\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; xargs echo < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "bash: trap '' INT; sh -c \"cd sub; pwd; exit 3\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=3 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: cd sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: cd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: pwd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo hi; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: false; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: export V=2; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=2\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: V=3; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=3\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: read V < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=x\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: test -f a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ls; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: cat a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: cp a z; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "sh: mv c d; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: rm -r sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "sh: mkdir m; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: grep q a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: find . -name a -exec cat {} \\;; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: sort a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: git add c; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "sh: git log -1 --format=%s; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "sh: env V=9 sh -c \"echo \\$V\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: xargs echo < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: sh -c \"cd sub; pwd; exit 3\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=3 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ( cd sub ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ( cd ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ( pwd ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ( echo hi ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ( false ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ( export V=2 ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ( V=3 ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ( read V < a ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ( test -f a ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ( ls ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ( cat a ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ( cp a z ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "sh: ( mv c d ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ( rm -r sub ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "sh: ( mkdir m ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ( grep q a ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ( find . -name a -exec cat {} \\; ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ( sort a ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ( git add c ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "sh: ( git log -1 --format=%s ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "sh: ( env V=9 sh -c \"echo \\$V\" ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ( xargs echo < a ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ( sh -c \"cd sub; pwd; exit 3\" ); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=3 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: x=$( cd sub ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: x=$( cd ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: x=$( pwd ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "</w>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: x=$( echo hi ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<hi>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: x=$( false ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: x=$( export V=2 ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: x=$( V=3 ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: x=$( read V < a ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: x=$( test -f a ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: x=$( ls ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<a\nc\nsub>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: x=$( cat a ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<x\nx\nz>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: x=$( cp a z ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "sh: x=$( mv c d ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: x=$( rm -r sub ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "sh: x=$( mkdir m ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: x=$( grep q a ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: x=$( find . -name a -exec cat {} \\; ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<x\nx\nz>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: x=$( sort a ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<x\nx\nz>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: x=$( git add c ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "sh: x=$( git log -1 --format=%s ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<first>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "sh: x=$( env V=9 sh -c \"echo \\$V\" ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<9>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: x=$( xargs echo < a ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "<x x z>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: x=$( sh -c \"cd sub; pwd; exit 3\" ); echo \"<$x>\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "</w/sub>\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: f() { cd sub; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: f() { cd; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: f() { pwd; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: f() { echo hi; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: f() { false; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: f() { export V=2; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=2\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: f() { V=3; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=3\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: f() { read V < a; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=x\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: f() { test -f a; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: f() { ls; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: f() { cat a; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: f() { cp a z; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "sh: f() { mv c d; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: f() { rm -r sub; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "sh: f() { mkdir m; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: f() { grep q a; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: f() { find . -name a -exec cat {} \\;; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: f() { sort a; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: f() { git add c; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "sh: f() { git log -1 --format=%s; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "sh: f() { env V=9 sh -c \"echo \\$V\"; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: f() { xargs echo < a; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: f() { sh -c \"cd sub; pwd; exit 3\"; }; f; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=3 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; cd sub); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; cd); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; pwd); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; echo hi); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; false); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; export V=2); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; V=3); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; read V < a); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; test -f a); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; ls); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; cat a); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; cp a z); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; mv c d); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; rm -r sub); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; mkdir m); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; grep q a); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; find . -name a -exec cat {} \\;); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; sort a); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; git add c); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "sh: (cd sub; cd ..; git log -1 --format=%s); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "sh: (cd sub; cd ..; env V=9 sh -c \"echo \\$V\"); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; xargs echo < a); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: (cd sub; cd ..; sh -c \"cd sub; pwd; exit 3\"); echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=3 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: env W=1 cd sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=127 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: env W=1 cd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=127 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: env W=1 pwd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: env W=1 echo hi; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: env W=1 false; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: env W=1 export V=2; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=127 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: env W=1 read V < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=127 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: env W=1 ls; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: env W=1 cat a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: env W=1 cp a z; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "sh: env W=1 mv c d; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: env W=1 rm -r sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "sh: env W=1 mkdir m; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: env W=1 grep q a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: env W=1 find . -name a -exec cat {} \\;; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: env W=1 sort a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: env W=1 git add c; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "sh: env W=1 git log -1 --format=%s; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "sh: env W=1 env V=9 sh -c \"echo \\$V\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: env W=1 xargs echo < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: env W=1 sh -c \"cd sub; pwd; exit 3\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=3 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: command cd sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: command cd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: command pwd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: command echo hi; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: command false; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: command export V=2; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=2\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: command V=3; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=127 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: command read V < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=x\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: command test -f a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: command ls; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: command cat a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: command cp a z; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "sh: command mv c d; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: command rm -r sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "sh: command mkdir m; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: command grep q a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: command find . -name a -exec cat {} \\;; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: command sort a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: command git add c; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "sh: command git log -1 --format=%s; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "sh: command env V=9 sh -c \"echo \\$V\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: command xargs echo < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: command sh -c \"cd sub; pwd; exit 3\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=3 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: cd sub | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: cd | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: pwd | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo hi | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: false | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: export V=2 | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: V=3 | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: read V < a | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: test -f a | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ls | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: cat a | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: cp a z | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "sh: mv c d | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: rm -r sub | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "sh: mkdir m | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: grep q a | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: find . -name a -exec cat {} \\; | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: sort a | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: git add c | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "sh: git log -1 --format=%s | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "sh: env V=9 sh -c \"echo \\$V\" | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: xargs echo < a | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: sh -c \"cd sub; pwd; exit 3\" | cat; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo in | cd sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo in | cd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo in | pwd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo in | echo hi; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo in | false; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo in | export V=2; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo in | V=3; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo in | read V < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo in | test -f a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo in | ls; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo in | cat a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo in | cp a z; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "sh: echo in | mv c d; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo in | rm -r sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "sh: echo in | mkdir m; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo in | grep q a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo in | find . -name a -exec cat {} \\;; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo in | sort a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo in | git add c; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "sh: echo in | git log -1 --format=%s; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "sh: echo in | env V=9 sh -c \"echo \\$V\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo in | xargs echo < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo in | sh -c \"cd sub; pwd; exit 3\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=3 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: cd sub && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: cd && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: pwd && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nyes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo hi && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nyes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: false && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "no\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: export V=2 && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=2\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: V=3 && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=3\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: read V < a && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=x\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: test -f a && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ls && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nyes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: cat a && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nyes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: cp a z && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "sh: mv c d && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: rm -r sub && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "sh: mkdir m && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: grep q a && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "no\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: find . -name a -exec cat {} \\; && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nyes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: sort a && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nyes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: git add c && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "yes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "sh: git log -1 --format=%s && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nyes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "sh: env V=9 sh -c \"echo \\$V\" && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nyes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: xargs echo < a && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nyes\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: sh -c \"cd sub; pwd; exit 3\" && echo yes || echo no; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nno\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: cd sub & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: cd & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: pwd & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: echo hi & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: false & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: export V=2 & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: V=3 & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: read V < a & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: test -f a & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: ls & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: cat a & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: cp a z & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "sh: mv c d & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: rm -r sub & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "sh: mkdir m & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: grep q a & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: find . -name a -exec cat {} \\; & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: sort a & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: git add c & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "sh: git log -1 --format=%s & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "sh: env V=9 sh -c \"echo \\$V\" & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: xargs echo < a & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: sh -c \"cd sub; pwd; exit 3\" & wait; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; cd sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; cd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w/sub\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; pwd; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; echo hi; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "hi\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; false; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; export V=2; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=2\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; V=3; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=3\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; read V < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=x\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; test -f a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; ls; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "a\nc\nsub\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; cat a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; cp a z; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n", "/z: x\nx\nz\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; mv c d; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/d: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; rm -r sub; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; mkdir m; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/m/", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; grep q a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=1 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; find . -name a -exec cat {} \\;; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; sort a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x\nx\nz\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; git add c; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "st=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "A  c\n"
+    },
+    "sh: trap '' INT; git log -1 --format=%s; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "first\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": "?? c\n"
+    },
+    "sh: trap '' INT; env V=9 sh -c \"echo \\$V\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "9\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; xargs echo < a; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "x x z\nst=0 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    },
+    "sh: trap '' INT; sh -c \"cd sub; pwd; exit 3\"; echo \"st=$? V=$V\"; pwd": {
+      "stdout": "/w/sub\nst=3 V=1\n/w\n",
+      "status": 0,
+      "files": ["/a: x\nx\nz\n", "/c: c\n", "/sub/", "/sub/s: s\n"],
+      "staged": ""
+    }
+  }
+}
