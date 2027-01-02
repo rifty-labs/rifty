@@ -1,6 +1,6 @@
 /**
  * The declared cells of the child-death facets (`child-death-facets-program.ts`); any cell not here
- * is compared live with Node 24.16.0. Node 24.16.0: 50 runs a cell (55–58 for kinds 4 and 5), `main`
+ * is compared live with Node 24.16.0. Node 24.16.0: 50 runs a cell (55–85 for kinds 4 and 5), `main`
  * 080cf6650b: 40 (55); `kill`/`pidkill`/`dispose` in and after `'exit'`: 50 a side, `main` a67e8dc1ca;
  * 8 cores at load 10–60, 2027-01-02. One declaration for every line: Node's
  * order of a fork's `'exit'` and `'disconnect'` is a race, `'exit'` first in 56 of the 6769 lines where
@@ -43,8 +43,8 @@ spawn one end-imm4 read | race | 54/58 | end; exit null SIGTERM; close null SIGT
 spawn pair end-imm2 read | race | 55/58 | end; exit null SIGTERM; close null SIGTERM; ACT pid ESRCH killed false code null sig SIGTERM conn false chan false
 spawn pair end-imm4 read | race | 54/58 | end; exit null SIGTERM; close null SIGTERM; ACT pid ESRCH killed false code null sig SIGTERM conn false chan false
 spawn helper turns15 order | own-end-order | 55/55 | kid; own 5; timer50 | own 5; kid; timer50
-fork one end-t2 read | pid-gone-first | 55/55 | disconnect; end; exit null SIGTERM; close null SIGTERM; ACT pid ESRCH killed false code null sig SIGTERM conn false chan false | end; disconnect; ACT pid ESRCH killed false code null sig null conn false chan false; exit null SIGTERM; close null SIGTERM
-fork pair end-t2 read | pid-gone-first | 55/55 | disconnect; end; exit null SIGTERM; close null SIGTERM; ACT pid ESRCH killed false code null sig SIGTERM conn false chan false | end; disconnect; ACT pid ESRCH killed false code null sig null conn false chan false; exit null SIGTERM; close null SIGTERM
+fork one end-t2 read | pid-gone-first | 82/85, main's 0/85 | disconnect; end; exit null SIGTERM; close null SIGTERM; ACT pid ESRCH killed false code null sig SIGTERM conn false chan false | end; disconnect; ACT pid ESRCH killed false code null sig null conn false chan false; exit null SIGTERM; close null SIGTERM
+fork pair end-t2 read | pid-gone-first | 84/85, main's 0/85 | disconnect; end; exit null SIGTERM; close null SIGTERM; ACT pid ESRCH killed false code null sig SIGTERM conn false chan false | end; disconnect; ACT pid ESRCH killed false code null sig null conn false chan false; exit null SIGTERM; close null SIGTERM
 spawn one before dispose | no-dispose | 50/50 | ACT undefined; exit null SIGTERM; close null SIGTERM | ACT threw TypeError; exit null SIGTERM; close null SIGTERM
 spawn one before streams | output-ends | 47/50, main's 0/50 | ACT -; stderr-end; stdout-end; stdout-close; stderr-close; exit null SIGTERM; close null SIGTERM; stdin-close | ACT -; stdout-end; exit null SIGTERM; stderr-end; stdin-close; stdout-close; stderr-close; close null SIGTERM
 spawn one micro read | heard-at-once | 50/50 | ACT pid true killed false code null sig null conn false chan false; exit null SIGTERM; close null SIGTERM | exit null SIGTERM; ACT pid ESRCH killed false code null sig SIGTERM conn false chan false; close null SIGTERM
