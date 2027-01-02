@@ -30,10 +30,21 @@ same program, stdin `/dev/null`, rifty in-process (parity runner, seeded process
 
 In-process, Node 24.16.0 vs PR #1046 (2026-12-23), signals to a same-realm child:
 
-- `child.kill('SIGTERM')` in the turn of the `spawn`: the child's main script still runs first. Node ends it before.
+- `child.kill('SIGTERM')` in the turn of the `spawn`: the child's main script still runs first. Node ends it before. Chromium, SDK without
+  `toolchain`: [same-realm-child-body-starts-at-spawn](same-realm-child-body-starts-at-spawn.md).
 - `process.kill(child.pid)`, then `process.kill(child.pid, 0)` in the same turn: `ESRCH`. Node: `true` until `'exit'`.
 - A caught signal with only a `setImmediate` left can go unheard.
 - `process.on('SIGKILL', …)` in the child is accepted. Node throws `uv_signal_start EINVAL`.
+
+Chromium, SDK without `toolchain`, main `ed02364895` and the B44 pipe fix alike, 3 of 3 runs, 2027-01-02: a child whose body calls
+`process.stdin.read()` and then listens to `'data'`, given `child.stdin.end(Buffer.alloc(300000))` at once, has not ended 10 s later,
+its stdout `'pipe'` or `'ignore'`, and its stdin then errors `EPIPE` (Node, 20 of 20: it ends at once, code 0; with stdout `'pipe'` it
+printed all 300000 bytes read). Probe `stdin-read.js`, out of tree (evidence b44-pipe); compat `process.md` does not name it yet.
+
+Same host, main `ed02364895` and the B44 pipe fix alike, 20 of 20 runs a cell: a throw in the root program's own `'end'` listener of a
+same-realm child's `'pipe'` stdout, with the root's `uncaughtException` handler set, ends the sandbox Worker (`Worker crashed: Uncaught
+Error`), the child ending by `exit(3)` in its body, a tick or a 5 ms timer. Node: the handler takes it; no `'close'` within 30 ms of
+`'exit'`. Probe `pipe.js`, rows `throws root end`, out of tree (evidence b44-pipe).
 
 In-process, Node 24.16.0 vs main `650a7269c` and PR #803
 (`child_process-retirement.test.ts`):
