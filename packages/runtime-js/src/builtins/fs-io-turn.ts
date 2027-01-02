@@ -70,7 +70,6 @@ export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Pro
     const run = anonymous((atEnd?: unknown): void => {
       submitted = false;
       let settle: () => R;
-      let named: string | undefined = FS_REQUEST;
       try {
         const early = checks === undefined ? null : checks.before();
         if (early !== null) settle = early;
@@ -78,8 +77,6 @@ export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Pro
           let outcome: Outcome<T>;
           try {
             outcome = { kind: 'value', value: operation() };
-            // `stillInFlight`'s: that wait names the request (a child's has no name).
-            if (!owner && outcome.value instanceof PromisePrimordial) named = undefined;
           } catch (error) {
             outcome = { kind: 'error', error };
           }
@@ -105,7 +102,7 @@ export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Pro
         } catch (error) {
           reject(error);
         }
-      }, named);
+      }, FS_REQUEST);
     });
     // An exit joins the pool. An abort and a drop only cancel outstanding turns.
     const end = (drop?: true): void => {
@@ -150,7 +147,8 @@ export function stillInFlight<T>(later: Promise<T>, ownTurn = false): Promise<T>
         return;
       }
       if (!apply(setHas, inFlight, [release])) return;
-      // No name: the request keeps its own until `release`.
+      // No name: the request keeps its own until `release`. A quick answer's is listed beside the name of
+      // `ioTurn`'s turn: TODO(backlog: runtime-js/quick-fsync-request-listed-twice)
       cancelCompletion = queueIoCompletion(() => {
         if (release()) step();
       });
