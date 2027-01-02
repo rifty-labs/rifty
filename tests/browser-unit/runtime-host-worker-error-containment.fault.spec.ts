@@ -126,7 +126,14 @@ test('public spawnRuntime owns a Worker that crashes as it loads exactly once', 
         workerUrl: `/@fs${root}/tests/browser-unit/fixtures/runtime-worker-load-crash.ts`,
       });
       const events: RuntimeEvent[] = [];
-      const detach = runtime.on((event) => events.push(event));
+      let exited!: () => void;
+      const exit = new Promise<void>((resolve) => {
+        exited = resolve;
+      });
+      const detach = runtime.on((event) => {
+        events.push(event);
+        if (event.type === 'exit') exited();
+      });
       try {
         const outcome = await Promise.race([
           runtime.eval('1').then(
@@ -144,7 +151,8 @@ test('public spawnRuntime owns a Worker that crashes as it loads exactly once', 
             setTimeout(() => reject(new Error('timed out waiting for runtime crash')), 10_000);
           }),
         ]);
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        // The crash's last report: a second one would come in the same task.
+        await exit;
         return { creatorErrors, events, outcome };
       } finally {
         detach();

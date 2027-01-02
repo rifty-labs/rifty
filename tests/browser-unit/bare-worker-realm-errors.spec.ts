@@ -205,7 +205,6 @@ const rows: readonly Row[] = [
 const AT_ONCE = {
   name: 'rejection, the next evaluation at once',
   steps: [`${SAY} Promise.reject(new Error('boom'));`],
-  atOnce: true,
 };
 
 // Known lines only: a report's other lines are its stack.
@@ -213,7 +212,9 @@ const LINE =
   /^(pre|root got .*|child .*|second|third .*|Error: .*|null|\{ message: \[Getter\] \}|UnhandledPromiseRejection: .*|rifty: .*|\(Use `node --trace-uncaught .*)$/;
 
 type Step = { answer: string; stdout: string[]; stderr: string[]; exits: string[] };
-type Chain = { name: string; steps: readonly string[]; atOnce?: boolean };
+/** `until`: lines (by prefix) the chain must have printed, counted from its start, before the next step. */
+type Stage = string | { readonly code: string; readonly until: readonly string[] };
+type Chain = { name: string; steps: readonly Stage[] };
 
 const SECOND = "console.log('second');";
 const THIRD =
@@ -226,30 +227,59 @@ function runChains(page: Page, chains: readonly Chain[]): Promise<Record<string,
       const host = await import(/* @vite-ignore */ `/@fs${root}/packages/runtime-js/src/host.ts`);
       const keep = new RegExp(line);
       const out: Record<string, Step[]> = {};
-      for (const { name, steps, atOnce } of chains) {
+      for (const { name, steps } of chains) {
         const rt = host.spawnRuntime({
           workerUrl: `/@fs${root}/packages/runtime-js/src/worker-entry.ts`,
         });
         let step: Step = { answer: '', stdout: [], stderr: [], exits: [] };
+        const seen: string[] = [];
+        let waiter: { until: readonly string[]; resolve: () => void } | undefined;
+        // Every line wanted, as often as wanted: what comes after an answer (a timer's end) is waited for.
+        const check = () => {
+          if (waiter === undefined) return;
+          // A Worker that crashed prints no more: nothing to wait for.
+          if (step.exits.length > 0) {
+            const { resolve } = waiter;
+            waiter = undefined;
+            return resolve();
+          }
+          const left = [...waiter.until];
+          for (const l of seen) {
+            const at = left.findIndex((want) => l.startsWith(want));
+            if (at >= 0) left.splice(at, 1);
+          }
+          if (left.length > 0) return;
+          const { resolve } = waiter;
+          waiter = undefined;
+          resolve();
+        };
         rt.on((e: { type: string; chunk?: string; reason?: string }) => {
-          if (e.type === 'exit') step.exits.push(String(e.reason));
+          if (e.type === 'exit') {
+            step.exits.push(String(e.reason));
+            return check();
+          }
           if (e.type !== 'stdout' && e.type !== 'stderr') return;
-          for (const l of (e.chunk ?? '').split('\n')) if (keep.test(l)) step[e.type].push(l);
+          for (const l of (e.chunk ?? '').split('\n')) {
+            if (!keep.test(l)) continue;
+            step[e.type].push(l);
+            seen.push(l);
+          }
+          check();
         });
         const done: Step[] = [];
-        for (const code of steps) {
-          step.answer = await Promise.race([
-            Promise.resolve()
-              .then(() => rt.eval(`${code}\nvoid 0`, { cwd: '/' }))
-              .then(
-                (r: { ok: boolean; error?: { message: string } }) =>
-                  r.ok ? 'true' : `false:${r.error?.message}`,
-                (e: unknown) => `rejected:${String(e).slice(0, 80)}`,
-              ),
-            new Promise<string>((r) => setTimeout(() => r('no answer'), 5000)),
-          ]);
-          // What comes after the answer (a timer's end) belongs to it: a few of the Worker's turns.
-          if (!atOnce || done.length > 0) await new Promise((r) => setTimeout(r, 100));
+        for (const stage of steps) {
+          const { code, until } = typeof stage === 'string' ? { code: stage, until: [] } : stage;
+          step.answer = await Promise.resolve()
+            .then(() => rt.eval(`${code}\nvoid 0`, { cwd: '/' }))
+            .then(
+              (r: { ok: boolean; error?: { message: string } }) =>
+                r.ok ? 'true' : `false:${r.error?.message}`,
+              (e: unknown) => `rejected:${String(e).slice(0, 80)}`,
+            );
+          await new Promise<void>((resolve) => {
+            waiter = { until, resolve };
+            check();
+          });
           done.push(step);
           step = { answer: '', stdout: [], stderr: [], exits: [] };
         }
@@ -276,8 +306,25 @@ test("the runtime Worker's unowned errors and exits, in a chain of three evaluat
   page.on('pageerror', (e) => pageErrors.push(e.message));
   await page.goto('/unit-harness.html');
   const results = await runChains(page, [
-    ...rows.map((r) => ({ name: r.name, steps: [r.code, SECOND, THIRD] })),
-    { ...AT_ONCE, steps: [...AT_ONCE.steps, SECOND, THIRD] },
+    ...rows.map((r) => {
+      const first = [...r.stdout, ...r.stderr];
+      return {
+        name: r.name,
+        steps: [
+          { code: r.code, until: first },
+          { code: SECOND, until: [...first, 'second'] },
+          { code: THIRD, until: [...first, 'second', 'third'] },
+        ],
+      };
+    }),
+    {
+      name: AT_ONCE.name,
+      steps: [
+        AT_ONCE.steps[0]!,
+        { code: SECOND, until: ['second'] },
+        { code: THIRD, until: ['Error: boom', 'second', 'third'] },
+      ],
+    },
   ]);
   for (const row of rows) {
     const [first, second, last] = results[row.name]!;
@@ -407,9 +454,22 @@ test('a Worker where a same-realm child has run: its later evaluations, and one 
   const results = await runChains(page, [
     ...later.map((l) => ({
       name: `after a child: ${l.name}`,
-      steps: [RAN, l.code, l.code, THIRD],
+      steps: [
+        { code: RAN, until: ['child 0'] },
+        { code: l.code, until: ['child 0', ...l.stderr] },
+        { code: l.code, until: ['child 0', ...l.stderr, ...l.stderr] },
+        { code: THIRD, until: ['child 0', ...l.stderr, ...l.stderr, 'third'] },
+      ],
     })),
-    ...later.map((l) => ({ name: `no child: ${l.name}`, steps: [SAY, l.code, l.code, THIRD] })),
+    ...later.map((l) => ({
+      name: `no child: ${l.name}`,
+      steps: [
+        { code: SAY, until: ['pre'] },
+        { code: l.code, until: ['pre', ...l.lines] },
+        { code: l.code, until: ['pre', ...l.lines, ...l.lines] },
+        { code: THIRD, until: ['pre', ...l.lines, ...l.lines, 'third'] },
+      ],
+    })),
   ]);
   for (const l of later) {
     const [ran, second, third, last] = results[`after a child: ${l.name}`]!;
@@ -461,8 +521,21 @@ test("a child's continuation rejecting in the next evaluation is not that progra
   await page.goto('/unit-harness.html');
   const chains: Chain[] = [];
   for (let i = 0; i < 20; i++) {
-    chains.push({ name: `heard ${i}`, steps: [LATE, `${ROOT_HEARS} ${WAIT}`] });
-    chains.push({ name: `unheard ${i}`, steps: [LATE, WAIT] });
+    const next = ['child 0', 'second', UNOWNED_REJECTION];
+    chains.push({
+      name: `heard ${i}`,
+      steps: [
+        { code: LATE, until: ['child 0'] },
+        { code: `${ROOT_HEARS} ${WAIT}`, until: next },
+      ],
+    });
+    chains.push({
+      name: `unheard ${i}`,
+      steps: [
+        { code: LATE, until: ['child 0'] },
+        { code: WAIT, until: next },
+      ],
+    });
   }
   const results = await runChains(page, chains);
   const seen: Record<string, number> = {};
