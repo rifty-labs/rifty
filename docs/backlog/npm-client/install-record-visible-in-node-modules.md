@@ -46,23 +46,25 @@ Left:
     anew, a hand edit in them lost (`backlog/npm-client/hand-patch-without-trusted-record`, "the tree is
     copied in");
   - another project's `node_modules` copied over an installed project's own replaces its packages, as on Node.
-    Without `-p` the record stays trusted (ADR-0307), with `-p` it goes: `-p` sets the time of `node_modules`
-    itself, a change of the tree. Chromium, Workbench (COI), the project closed and opened after each
-    (`reference/open-after-copy/`, `main` ed02364895):
+    After `cp -r X/node_modules/. node_modules` the record stays trusted (ADR-0307); with COI `-p` ends that: it
+    sets the time of `node_modules` itself, a change of the tree. Without COI the record stays with `-p` too (unit
+    row; the opening not measured). Chromium, Workbench (COI), the project closed and opened after each copy; one
+    changed line and one added package looked at (`reference/open-after-copy/`, `main` ed02364895):
 
-    | copy, by | main | now | opened again, now |
-    |---|---|---|---|
-    | `cp -r X/node_modules/. node_modules`, terminal | refused, nothing copied | copied, record there | the copied packages |
-    | `cp -rp X/node_modules/. node_modules`, terminal | refused, nothing copied | copied, record gone | the project's own, what was copied gone |
-    | the same, `spawn` | exit 1, copied, record gone | exit 0, the same | the same |
-    | `cp -r X/node_modules .`, terminal and `execSync` | exit 1, copied, record gone | exit 0, the same | the same |
-    | the same, `spawn` | exit 1, copied, record there | exit 0, the same | the copied packages |
-    | `fs.cpSync(X/node_modules, node_modules)` | EPERM, no package copied, record gone | copied, record gone | the project's own, what was copied gone |
-    | `fs.promises.cp`, the same | EPERM, no package copied, record there | copied, record there | the copied packages |
+    | copy | by | main | now | opened again, now |
+    |---|---|---|---|---|
+    | `cp -r X/node_modules/. node_modules` | terminal, `execSync` | exit 1, not copied, record there | exit 0, copied, record there | the copied packages |
+    | the same | `spawn` | exit 1, copied, record there | exit 0, the same | the copied packages |
+    | `cp -rp X/node_modules/. node_modules` | terminal, `execSync` | exit 1, not copied, record there | exit 0, copied, record gone | what was copied gone, record there |
+    | the same | `spawn` | exit 1, copied, record gone | exit 0, the same | what was copied gone, record there |
+    | `cp -r X/node_modules .` | terminal, `execSync` | exit 1, copied, record gone | exit 0, the same | what was copied gone, record there |
+    | the same | `spawn` | exit 1, copied, record there | exit 0, the same | the copied packages |
+    | `fs.cpSync`, `recursive` | a Node process | EPERM, not copied, record gone | ok, copied, record gone | what was copied gone, record there |
+    | `fs.promises.cp`, `recursive` | a Node process | EPERM, not copied, record there | ok, copied, record there | the copied packages |
 
-    What the user sees at such an opening: health `healthy`, no issue; Run's lines are Vite's alone. One more
-    way in to "when a project opens, the Workbench changes the tree without a word and stays healthy"
-    (`scripted-package-taken-away-without-a-host`, "The question above it");
+    What the user sees at an opening that installs again: health `healthy`, no issue; Run's lines are Vite's, none
+    about the install. One more way in to "when a project opens, the Workbench changes the tree without a word and
+    stays healthy" (`scripted-package-taken-away-without-a-host`, "The question above it");
 - a removal resolved inside a contents scope (`git rm`) → EPERM;
 - the page's removal of it (HostCommit: a delete the page commits into the VFS) → EPERM. Only a
   program's removal is a revocation: its FIFO slot rewrites the record in place, then that same

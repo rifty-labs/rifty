@@ -1,18 +1,21 @@
 // Probe, not a lane row: another installed project's node_modules copied over an installed project's own, then the project
 // closed and opened (Workbench, COI). Copy to tests/browser-unit/, run `OPEN_OUT=<file> pnpm exec playwright test --config
-// playwright.browser-unit.config.ts <it>`; `head.txt` at 31341df7df, `main.txt` at ed02364895.
+// playwright.browser-unit.config.ts <it>`; `head.txt` at e73c33069d, `main.txt` at ed02364895.
 import { appendFileSync } from 'node:fs';
 import { test } from '@playwright/test';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { gotoHarness } from './fixtures.ts';
 const CASES = [
+  ['terminal', 'cp -r a/node_modules/. node_modules', false],
+  ['execSync', 'cp -r a/node_modules/. node_modules', false],
+  ['spawn', 'cp -r a/node_modules/. node_modules', false],
   ['terminal', 'cp -rp a/node_modules/. node_modules', false],
   ['terminal', 'cp -rp a/node_modules/. node_modules', true],
-  ['terminal', 'cp -r a/node_modules/. node_modules', false],
+  ['execSync', 'cp -rp a/node_modules/. node_modules', false],
+  ['spawn', 'cp -rp a/node_modules/. node_modules', false],
   ['terminal', 'cp -r a/node_modules .', false],
   ['execSync', 'cp -r a/node_modules .', false],
   ['spawn', 'cp -r a/node_modules .', false],
-  ['spawn', 'cp -rp a/node_modules/. node_modules', false],
   ['cpSync', "'a/node_modules', 'node_modules', { recursive: true }", false],
   ['promises.cp', "'a/node_modules', 'node_modules', { recursive: true }", false],
 ] as const;
@@ -101,13 +104,12 @@ test('open after cp', async ({ page }) => {
           await session.close();
           await taken();
           health.length = 0;
-          const t0 = performance.now();
           session = await workbench.openProject(def);
           rows.push(
-            `opened in ${Math.round(performance.now() - t0)} ms, registry requests ${await taken()}, health ${health.length ? health.join(' ') : 'unchanged'}`,
+            `opened, registry requests ${await taken()}, health ${health.length ? health.join(' ') : 'unchanged'}`,
             `after opening: ${await look()}`,
           );
-          if (line.includes('-rp') && how === 'terminal') {
+          {
             const run = session.run();
             let out = '';
             run.terminal.attach((c: string) => {
@@ -123,8 +125,7 @@ test('open after cp', async ({ page }) => {
                 out
                   .replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, 'g'), '')
                   .split(/\r?\n/)
-                  .filter(Boolean)
-                  .slice(0, 12),
+                  .filter(Boolean),
               )}`,
               `after Run: ${await look()}`,
             );

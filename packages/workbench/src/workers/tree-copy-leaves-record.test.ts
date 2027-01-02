@@ -467,6 +467,9 @@ for (const host of ['coi', 'no-coi'] as const) {
       );
       expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: '' });
       expect(names(owner, `${ROOT}/store`)).toEqual(names(owner, `${ROOT}/node_modules`));
+      expect(owner.readFileBytesSync(`${ROOT}/store/.rifty-install-stamp.json`)).toEqual(
+        owner.readFileBytesSync(RECORD),
+      );
     });
 
     it('cp -r nm/. whose link moves to a plain copy while it waits: that copy is refused, not left out', async () => {
@@ -499,8 +502,9 @@ for (const host of ['coi', 'no-coi'] as const) {
       expect(owner.existsSync(`${ROOT}/x/node_modules/.rifty-install-stamp.json`)).toBe(false);
     });
 
-    // Known difference from before this rule (main ed02364895): with COI the batch was refused whole, exit
-    // 1, nothing copied, the record kept. `-p` sets the time of `node_modules` itself: a change of the tree.
+    // Known difference from before this rule (main ed02364895): with COI this batch (the terminal's, execSync's)
+    // was refused whole, exit 1, nothing copied, the record kept. With COI `-p` ends the install: it sets the
+    // time of `node_modules` itself, a change of the tree.
     it.each([
       ['-r', 'trusted'],
       ['-rp', host === 'coi' ? 'absent' : 'trusted'],
