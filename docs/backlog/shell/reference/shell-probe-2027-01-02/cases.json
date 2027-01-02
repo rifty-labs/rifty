@@ -1,1 +1,553 @@
-[{"name":"exec bad interpreter","lines":["V=kept; cd d","exec ../x","echo \"st=$? pwd=$PWD v=$V\""]},{"name":"exec no bit","lines":["V=kept; cd d","exec ../nox","echo \"st=$? pwd=$PWD v=$V\""]},{"name":"exec not found","lines":["V=kept; cd d","exec nosuch","echo \"st=$? pwd=$PWD v=$V\""]},{"name":"exec missing file","lines":["V=kept; cd d","exec ..//nofile","echo \"st=$? pwd=$PWD v=$V\""]},{"name":"exec dir","lines":["V=kept; cd d","exec ../d","echo \"st=$? pwd=$PWD v=$V\""]},{"name":"exec ok","lines":["V=kept; cd d","exec ../ok","echo \"st=$? pwd=$PWD v=$V\""]},{"name":"run","lines":["./d","./nofile",".//nofile","./cre","./crsp","./cr","exec ./cre","exec ./crsp","exec .//x",".//x"]},{"name":"bash -c forms","lines":["bash -c ./d","bash -c ./nofile","bash -c ./cre","bash -c ./crsp","bash -c 'exec .//x'","bash -c 'exec .//nofile'","bash -c 'exec ./d'","sh -c ./cre","sh -c ./crsp","sh -c ./d"]},{"name":"typed exec then state","lines":["V=kept; cd d","exec ../d; echo same-line","echo \"st=$? pwd=$PWD v=$V\""]},{"name":"typed exec in subshell","lines":["V=kept; cd d","(exec ../d); echo \"st=$? pwd=$PWD v=$V\""]},{"name":"bash -c spellings","lines":["bash -c 'exec ./nofile'","bash -c 'exec .//nofile'","bash -c 'exec ./d/../nofile'","bash -c 'exec d//nofile'","bash -c 'exec /work//nofile'","bash -c 'exec .//d'","bash -c 'exec ./d/../d'","bash -c './d'","bash -c 'd/'","bash -c './d/../d'"]},{"name":"nohup","lines":["nohup echo hi; echo \"st=$?\"","sh -c 'nohup echo hi; echo \"st=$?\"'","nohup sh -c 'echo bg' > log 2>&1 & wait $!; echo \"st=$?\"; cat log","command -v nohup; echo \"st=$?\"","which nohup; echo \"st=$?\""]},{"name":"sh: OLDPWD=; cd -","lines":["sh -c 'cd d2; OLDPWD=; cd -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"bash: OLDPWD=; cd -","lines":["bash -c 'cd d2; OLDPWD=; cd -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"typed: OLDPWD=; cd -","lines":["cd d2","OLDPWD=; cd -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]},{"name":"sh: OLDPWD=; cd -P -","lines":["sh -c 'cd d2; OLDPWD=; cd -P -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"bash: OLDPWD=; cd -P -","lines":["bash -c 'cd d2; OLDPWD=; cd -P -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"typed: OLDPWD=; cd -P -","lines":["cd d2","OLDPWD=; cd -P -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]},{"name":"sh: OLDPWD=; cd -L -","lines":["sh -c 'cd d2; OLDPWD=; cd -L -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"bash: OLDPWD=; cd -L -","lines":["bash -c 'cd d2; OLDPWD=; cd -L -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"typed: OLDPWD=; cd -L -","lines":["cd d2","OLDPWD=; cd -L -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]},{"name":"sh: unset OLDPWD; cd -","lines":["sh -c 'cd d2; unset OLDPWD; cd -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"bash: unset OLDPWD; cd -","lines":["bash -c 'cd d2; unset OLDPWD; cd -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"typed: unset OLDPWD; cd -","lines":["cd d2","unset OLDPWD; cd -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]},{"name":"sh: unset OLDPWD; cd -P -","lines":["sh -c 'cd d2; unset OLDPWD; cd -P -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"bash: unset OLDPWD; cd -P -","lines":["bash -c 'cd d2; unset OLDPWD; cd -P -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"typed: unset OLDPWD; cd -P -","lines":["cd d2","unset OLDPWD; cd -P -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]},{"name":"sh: unset HOME; cd","lines":["sh -c 'cd d2; unset HOME; cd; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"bash: unset HOME; cd","lines":["bash -c 'cd d2; unset HOME; cd; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"typed: unset HOME; cd","lines":["cd d2","unset HOME; cd; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]},{"name":"sh: unset HOME; cd -P","lines":["sh -c 'cd d2; unset HOME; cd -P; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"bash: unset HOME; cd -P","lines":["bash -c 'cd d2; unset HOME; cd -P; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"typed: unset HOME; cd -P","lines":["cd d2","unset HOME; cd -P; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]},{"name":"sh: HOME=; cd","lines":["sh -c 'cd d2; HOME=; cd; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"bash: HOME=; cd","lines":["bash -c 'cd d2; HOME=; cd; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"typed: HOME=; cd","lines":["cd d2","HOME=; cd; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]},{"name":"sh: HOME=; cd -P","lines":["sh -c 'cd d2; HOME=; cd -P; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"bash: HOME=; cd -P","lines":["bash -c 'cd d2; HOME=; cd -P; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"typed: HOME=; cd -P","lines":["cd d2","HOME=; cd -P; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]},{"name":"sh: cd -e \"\"","lines":["sh -c 'cd d2; cd -e \"\"; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"bash: cd -e \"\"","lines":["bash -c 'cd d2; cd -e \"\"; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"typed: cd -e \"\"","lines":["cd d2","cd -e \"\"; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]},{"name":"sh: cd -@ \"\"","lines":["sh -c 'cd d2; cd -@ \"\"; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"bash: cd -@ \"\"","lines":["bash -c 'cd d2; cd -@ \"\"; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"typed: cd -@ \"\"","lines":["cd d2","cd -@ \"\"; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]},{"name":"sh: cd -e d","lines":["sh -c 'cd d2; cd -e d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"bash: cd -e d","lines":["bash -c 'cd d2; cd -e d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"typed: cd -e d","lines":["cd d2","cd -e d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]},{"name":"sh: cd -P -e d","lines":["sh -c 'cd d2; cd -P -e d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"bash: cd -P -e d","lines":["bash -c 'cd d2; cd -P -e d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"typed: cd -P -e d","lines":["cd d2","cd -P -e d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]},{"name":"sh: cd -@ d","lines":["sh -c 'cd d2; cd -@ d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"bash: cd -@ d","lines":["bash -c 'cd d2; cd -@ d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"typed: cd -@ d","lines":["cd d2","cd -@ d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]},{"name":"sh: cd -Pe nope","lines":["sh -c 'cd d2; cd -Pe nope; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"bash: cd -Pe nope","lines":["bash -c 'cd d2; cd -Pe nope; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"typed: cd -Pe nope","lines":["cd d2","cd -Pe nope; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]},{"name":"sh: cd -x d","lines":["sh -c 'cd d2; cd -x d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"bash: cd -x d","lines":["bash -c 'cd d2; cd -x d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]},{"name":"typed: cd -x d","lines":["cd d2","cd -x d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]},{"name":"sh: which --; echo \"st=$?\"","lines":["sh -c 'which --; echo \"st=$?\"'"]},{"name":"bash: which --; echo \"st=$?\"","lines":["bash -c 'which --; echo \"st=$?\"'"]},{"name":"typed: which --; echo \"st=$?\"","lines":["which --; echo \"st=$?\""]},{"name":"sh: which -- tool; echo \"st=$?\"","lines":["sh -c 'which -- tool; echo \"st=$?\"'"]},{"name":"bash: which -- tool; echo \"st=$?\"","lines":["bash -c 'which -- tool; echo \"st=$?\"'"]},{"name":"typed: which -- tool; echo \"st=$?\"","lines":["which -- tool; echo \"st=$?\""]},{"name":"sh: which -x; echo \"st=$?\"","lines":["sh -c 'which -x; echo \"st=$?\"'"]},{"name":"bash: which -x; echo \"st=$?\"","lines":["bash -c 'which -x; echo \"st=$?\"'"]},{"name":"typed: which -x; echo \"st=$?\"","lines":["which -x; echo \"st=$?\""]},{"name":"sh: which -x tool; echo \"st=$?\"","lines":["sh -c 'which -x tool; echo \"st=$?\"'"]},{"name":"bash: which -x tool; echo \"st=$?\"","lines":["bash -c 'which -x tool; echo \"st=$?\"'"]},{"name":"typed: which -x tool; echo \"st=$?\"","lines":["which -x tool; echo \"st=$?\""]},{"name":"sh: which; echo \"st=$?\"","lines":["sh -c 'which; echo \"st=$?\"'"]},{"name":"bash: which; echo \"st=$?\"","lines":["bash -c 'which; echo \"st=$?\"'"]},{"name":"typed: which; echo \"st=$?\"","lines":["which; echo \"st=$?\""]},{"name":"sh: which test; echo \"st=$?\"","lines":["sh -c 'which test; echo \"st=$?\"'"]},{"name":"bash: which test; echo \"st=$?\"","lines":["bash -c 'which test; echo \"st=$?\"'"]},{"name":"typed: which test; echo \"st=$?\"","lines":["which test; echo \"st=$?\""]},{"name":"sh: which [; echo \"st=$?\"","lines":["sh -c 'which [; echo \"st=$?\"'"]},{"name":"bash: which [; echo \"st=$?\"","lines":["bash -c 'which [; echo \"st=$?\"'"]},{"name":"typed: which [; echo \"st=$?\"","lines":["which [; echo \"st=$?\""]},{"name":"sh: which cd; echo \"st=$?\"","lines":["sh -c 'which cd; echo \"st=$?\"'"]},{"name":"bash: which cd; echo \"st=$?\"","lines":["bash -c 'which cd; echo \"st=$?\"'"]},{"name":"typed: which cd; echo \"st=$?\"","lines":["which cd; echo \"st=$?\""]},{"name":"sh: which echo; echo \"st=$?\"","lines":["sh -c 'which echo; echo \"st=$?\"'"]},{"name":"bash: which echo; echo \"st=$?\"","lines":["bash -c 'which echo; echo \"st=$?\"'"]},{"name":"typed: which echo; echo \"st=$?\"","lines":["which echo; echo \"st=$?\""]},{"name":"sh: which ls; echo \"st=$?\"","lines":["sh -c 'which ls; echo \"st=$?\"'"]},{"name":"bash: which ls; echo \"st=$?\"","lines":["bash -c 'which ls; echo \"st=$?\"'"]},{"name":"typed: which ls; echo \"st=$?\"","lines":["which ls; echo \"st=$?\""]},{"name":"sh: PATH=/work/bin; which ls; echo \"st=$?\"","lines":["sh -c 'PATH=/work/bin; which ls; echo \"st=$?\"'"]},{"name":"bash: PATH=/work/bin; which ls; echo \"st=$?\"","lines":["bash -c 'PATH=/work/bin; which ls; echo \"st=$?\"'"]},{"name":"typed: PATH=/work/bin; which ls; echo \"st=$?\"","lines":["PATH=/work/bin; which ls; echo \"st=$?\""]},{"name":"sh: PATH=/work/bin; ls -d /work/d; echo \"st=$?\"","lines":["sh -c 'PATH=/work/bin; ls -d /work/d; echo \"st=$?\"'"]},{"name":"bash: PATH=/work/bin; ls -d /work/d; echo \"st=$?\"","lines":["bash -c 'PATH=/work/bin; ls -d /work/d; echo \"st=$?\"'"]},{"name":"typed: PATH=/work/bin; ls -d /work/d; echo \"st=$?\"","lines":["PATH=/work/bin; ls -d /work/d; echo \"st=$?\""]},{"name":"sh: PATH=/work/bin; which mytest; echo \"st=$?\"","lines":["sh -c 'PATH=/work/bin; which mytest; echo \"st=$?\"'"]},{"name":"bash: PATH=/work/bin; which mytest; echo \"st=$?\"","lines":["bash -c 'PATH=/work/bin; which mytest; echo \"st=$?\"'"]},{"name":"typed: PATH=/work/bin; which mytest; echo \"st=$?\"","lines":["PATH=/work/bin; which mytest; echo \"st=$?\""]},{"name":"sh: PATH=/work/bin; mytest -d /work/d; echo \"st=$?\"","lines":["sh -c 'PATH=/work/bin; mytest -d /work/d; echo \"st=$?\"'"]},{"name":"bash: PATH=/work/bin; mytest -d /work/d; echo \"st=$?\"","lines":["bash -c 'PATH=/work/bin; mytest -d /work/d; echo \"st=$?\"'"]},{"name":"typed: PATH=/work/bin; mytest -d /work/d; echo \"st=$?\"","lines":["PATH=/work/bin; mytest -d /work/d; echo \"st=$?\""]},{"name":"sh: command -v ./d; echo \"st=$?\"","lines":["sh -c 'command -v ./d; echo \"st=$?\"'"]},{"name":"bash: command -v ./d; echo \"st=$?\"","lines":["bash -c 'command -v ./d; echo \"st=$?\"'"]},{"name":"typed: command -v ./d; echo \"st=$?\"","lines":["command -v ./d; echo \"st=$?\""]},{"name":"sh: command -v d/; echo \"st=$?\"","lines":["sh -c 'command -v d/; echo \"st=$?\"'"]},{"name":"bash: command -v d/; echo \"st=$?\"","lines":["bash -c 'command -v d/; echo \"st=$?\"'"]},{"name":"typed: command -v d/; echo \"st=$?\"","lines":["command -v d/; echo \"st=$?\""]},{"name":"sh: command -v /work/d; echo \"st=$?\"","lines":["sh -c 'command -v /work/d; echo \"st=$?\"'"]},{"name":"bash: command -v /work/d; echo \"st=$?\"","lines":["bash -c 'command -v /work/d; echo \"st=$?\"'"]},{"name":"typed: command -v /work/d; echo \"st=$?\"","lines":["command -v /work/d; echo \"st=$?\""]},{"name":"sh: unset PATH; command -v tool; echo \"st=$?\"","lines":["sh -c 'unset PATH; command -v tool; echo \"st=$?\"'"]},{"name":"bash: unset PATH; command -v tool; echo \"st=$?\"","lines":["bash -c 'unset PATH; command -v tool; echo \"st=$?\"'"]},{"name":"typed: unset PATH; command -v tool; echo \"st=$?\"","lines":["unset PATH; command -v tool; echo \"st=$?\""]},{"name":"sh: unset PATH; command -v ls; echo \"st=$?\"","lines":["sh -c 'unset PATH; command -v ls; echo \"st=$?\"'"]},{"name":"bash: unset PATH; command -v ls; echo \"st=$?\"","lines":["bash -c 'unset PATH; command -v ls; echo \"st=$?\"'"]},{"name":"typed: unset PATH; command -v ls; echo \"st=$?\"","lines":["unset PATH; command -v ls; echo \"st=$?\""]},{"name":"sh: unset PATH; cd bin; command -v tool; echo \"st=$?\"","lines":["sh -c 'unset PATH; cd bin; command -v tool; echo \"st=$?\"'"]},{"name":"bash: unset PATH; cd bin; command -v tool; echo \"st=$?\"","lines":["bash -c 'unset PATH; cd bin; command -v tool; echo \"st=$?\"'"]},{"name":"typed: unset PATH; cd bin; command -v tool; echo \"st=$?\"","lines":["unset PATH; cd bin; command -v tool; echo \"st=$?\""]},{"name":"sh: unset PATH; cd bin; tool; echo \"st=$?\"","lines":["sh -c 'unset PATH; cd bin; tool; echo \"st=$?\"'"]},{"name":"bash: unset PATH; cd bin; tool; echo \"st=$?\"","lines":["bash -c 'unset PATH; cd bin; tool; echo \"st=$?\"'"]},{"name":"typed: unset PATH; cd bin; tool; echo \"st=$?\"","lines":["unset PATH; cd bin; tool; echo \"st=$?\""]},{"name":"sh: unset PATH; ls -d /work; echo \"st=$?\"","lines":["sh -c 'unset PATH; ls -d /work; echo \"st=$?\"'"]},{"name":"bash: unset PATH; ls -d /work; echo \"st=$?\"","lines":["bash -c 'unset PATH; ls -d /work; echo \"st=$?\"'"]},{"name":"typed: unset PATH; ls -d /work; echo \"st=$?\"","lines":["unset PATH; ls -d /work; echo \"st=$?\""]},{"name":"sh: command -p -v ls; echo \"st=$?\"","lines":["sh -c 'command -p -v ls; echo \"st=$?\"'"]},{"name":"bash: command -p -v ls; echo \"st=$?\"","lines":["bash -c 'command -p -v ls; echo \"st=$?\"'"]},{"name":"typed: command -p -v ls; echo \"st=$?\"","lines":["command -p -v ls; echo \"st=$?\""]},{"name":"sh: command -p -v tool; echo \"st=$?\"","lines":["sh -c 'command -p -v tool; echo \"st=$?\"'"]},{"name":"bash: command -p -v tool; echo \"st=$?\"","lines":["bash -c 'command -p -v tool; echo \"st=$?\"'"]},{"name":"typed: command -p -v tool; echo \"st=$?\"","lines":["command -p -v tool; echo \"st=$?\""]},{"name":"sh: PATH=/work/bin; command -p -v ls; echo \"st=$?\"","lines":["sh -c 'PATH=/work/bin; command -p -v ls; echo \"st=$?\"'"]},{"name":"bash: PATH=/work/bin; command -p -v ls; echo \"st=$?\"","lines":["bash -c 'PATH=/work/bin; command -p -v ls; echo \"st=$?\"'"]},{"name":"typed: PATH=/work/bin; command -p -v ls; echo \"st=$?\"","lines":["PATH=/work/bin; command -p -v ls; echo \"st=$?\""]},{"name":"sh: PATH=/work/bin:/usr/bin:/bin; which -- tool; echo \"st=$?\"","lines":["sh -c 'PATH=/work/bin:/usr/bin:/bin; which -- tool; echo \"st=$?\"'"]},{"name":"typed: PATH=/work/bin:/usr/bin:/bin; which -- tool; echo \"st=$?\"","lines":["PATH=/work/bin:/usr/bin:/bin; which -- tool; echo \"st=$?\""]},{"name":"sh: /usr/bin/test -d /work/d; echo \"st=$?\"","lines":["sh -c '/usr/bin/test -d /work/d; echo \"st=$?\"'"]},{"name":"typed: /usr/bin/test -d /work/d; echo \"st=$?\"","lines":["/usr/bin/test -d /work/d; echo \"st=$?\""]},{"name":"sh: /work/bin/mytest -d /work/d; echo \"st=$?\"","lines":["sh -c '/work/bin/mytest -d /work/d; echo \"st=$?\"'"]},{"name":"typed: /work/bin/mytest -d /work/d; echo \"st=$?\"","lines":["/work/bin/mytest -d /work/d; echo \"st=$?\""]},{"name":"sh: PATH=/work/bin; ls /work/d2; echo \"st=$?\"","lines":["sh -c 'PATH=/work/bin; ls /work/d2; echo \"st=$?\"'"]},{"name":"typed: PATH=/work/bin; ls /work/d2; echo \"st=$?\"","lines":["PATH=/work/bin; ls /work/d2; echo \"st=$?\""]},{"name":"sh: PATH=/work/bin; mytest -d /work/d; echo \"st=$?\"","lines":["sh -c 'PATH=/work/bin; mytest -d /work/d; echo \"st=$?\"'"]},{"name":"typed: PATH=/work/bin; mytest -d /work/d; echo \"st=$?\"","lines":["PATH=/work/bin; mytest -d /work/d; echo \"st=$?\""]},{"name":"sh: PATH=/work/bin:/usr/bin:/bin; which mytest; echo \"st=$?\"","lines":["sh -c 'PATH=/work/bin:/usr/bin:/bin; which mytest; echo \"st=$?\"'"]},{"name":"typed: PATH=/work/bin:/usr/bin:/bin; which mytest; echo \"st=$?\"","lines":["PATH=/work/bin:/usr/bin:/bin; which mytest; echo \"st=$?\""]},{"name":"links to program dirs","lines":["PATH=/work/bin; echo hi | mycat; echo \"st=$?\"","PATH=/work/bin:/usr/bin:/bin; which mycat; echo \"st=$?\"","sh -c 'PATH=/work/bin; echo hi | mycat; echo \"st=$?\"'","/usr/bin/test -d /work/d; echo \"st=$?\"","echo hi | /usr/bin/cat; echo \"st=$?\""]}]
+[
+  {
+    "name": "exec bad interpreter",
+    "lines": ["V=kept; cd d", "exec ../x", "echo \"st=$? pwd=$PWD v=$V\""]
+  },
+  {
+    "name": "exec no bit",
+    "lines": ["V=kept; cd d", "exec ../nox", "echo \"st=$? pwd=$PWD v=$V\""]
+  },
+  {
+    "name": "exec not found",
+    "lines": ["V=kept; cd d", "exec nosuch", "echo \"st=$? pwd=$PWD v=$V\""]
+  },
+  {
+    "name": "exec missing file",
+    "lines": ["V=kept; cd d", "exec ..//nofile", "echo \"st=$? pwd=$PWD v=$V\""]
+  },
+  { "name": "exec dir", "lines": ["V=kept; cd d", "exec ../d", "echo \"st=$? pwd=$PWD v=$V\""] },
+  { "name": "exec ok", "lines": ["V=kept; cd d", "exec ../ok", "echo \"st=$? pwd=$PWD v=$V\""] },
+  {
+    "name": "run",
+    "lines": [
+      "./d",
+      "./nofile",
+      ".//nofile",
+      "./cre",
+      "./crsp",
+      "./cr",
+      "exec ./cre",
+      "exec ./crsp",
+      "exec .//x",
+      ".//x"
+    ]
+  },
+  {
+    "name": "bash -c forms",
+    "lines": [
+      "bash -c ./d",
+      "bash -c ./nofile",
+      "bash -c ./cre",
+      "bash -c ./crsp",
+      "bash -c 'exec .//x'",
+      "bash -c 'exec .//nofile'",
+      "bash -c 'exec ./d'",
+      "sh -c ./cre",
+      "sh -c ./crsp",
+      "sh -c ./d"
+    ]
+  },
+  {
+    "name": "typed exec then state",
+    "lines": ["V=kept; cd d", "exec ../d; echo same-line", "echo \"st=$? pwd=$PWD v=$V\""]
+  },
+  {
+    "name": "typed exec in subshell",
+    "lines": ["V=kept; cd d", "(exec ../d); echo \"st=$? pwd=$PWD v=$V\""]
+  },
+  {
+    "name": "bash -c spellings",
+    "lines": [
+      "bash -c 'exec ./nofile'",
+      "bash -c 'exec .//nofile'",
+      "bash -c 'exec ./d/../nofile'",
+      "bash -c 'exec d//nofile'",
+      "bash -c 'exec /work//nofile'",
+      "bash -c 'exec .//d'",
+      "bash -c 'exec ./d/../d'",
+      "bash -c './d'",
+      "bash -c 'd/'",
+      "bash -c './d/../d'"
+    ]
+  },
+  {
+    "name": "nohup",
+    "lines": [
+      "nohup echo hi; echo \"st=$?\"",
+      "sh -c 'nohup echo hi; echo \"st=$?\"'",
+      "nohup sh -c 'echo bg' > log 2>&1 & wait $!; echo \"st=$?\"; cat log",
+      "command -v nohup; echo \"st=$?\"",
+      "which nohup; echo \"st=$?\""
+    ]
+  },
+  {
+    "name": "sh: OLDPWD=; cd -",
+    "lines": ["sh -c 'cd d2; OLDPWD=; cd -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "bash: OLDPWD=; cd -",
+    "lines": ["bash -c 'cd d2; OLDPWD=; cd -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "typed: OLDPWD=; cd -",
+    "lines": ["cd d2", "OLDPWD=; cd -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]
+  },
+  {
+    "name": "sh: OLDPWD=; cd -P -",
+    "lines": ["sh -c 'cd d2; OLDPWD=; cd -P -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "bash: OLDPWD=; cd -P -",
+    "lines": ["bash -c 'cd d2; OLDPWD=; cd -P -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "typed: OLDPWD=; cd -P -",
+    "lines": ["cd d2", "OLDPWD=; cd -P -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]
+  },
+  {
+    "name": "sh: OLDPWD=; cd -L -",
+    "lines": ["sh -c 'cd d2; OLDPWD=; cd -L -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "bash: OLDPWD=; cd -L -",
+    "lines": ["bash -c 'cd d2; OLDPWD=; cd -L -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "typed: OLDPWD=; cd -L -",
+    "lines": ["cd d2", "OLDPWD=; cd -L -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]
+  },
+  {
+    "name": "sh: unset OLDPWD; cd -",
+    "lines": ["sh -c 'cd d2; unset OLDPWD; cd -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "bash: unset OLDPWD; cd -",
+    "lines": ["bash -c 'cd d2; unset OLDPWD; cd -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "typed: unset OLDPWD; cd -",
+    "lines": ["cd d2", "unset OLDPWD; cd -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]
+  },
+  {
+    "name": "sh: unset OLDPWD; cd -P -",
+    "lines": [
+      "sh -c 'cd d2; unset OLDPWD; cd -P -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"
+    ]
+  },
+  {
+    "name": "bash: unset OLDPWD; cd -P -",
+    "lines": [
+      "bash -c 'cd d2; unset OLDPWD; cd -P -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"
+    ]
+  },
+  {
+    "name": "typed: unset OLDPWD; cd -P -",
+    "lines": ["cd d2", "unset OLDPWD; cd -P -; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]
+  },
+  {
+    "name": "sh: unset HOME; cd",
+    "lines": ["sh -c 'cd d2; unset HOME; cd; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "bash: unset HOME; cd",
+    "lines": ["bash -c 'cd d2; unset HOME; cd; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "typed: unset HOME; cd",
+    "lines": ["cd d2", "unset HOME; cd; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]
+  },
+  {
+    "name": "sh: unset HOME; cd -P",
+    "lines": ["sh -c 'cd d2; unset HOME; cd -P; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "bash: unset HOME; cd -P",
+    "lines": ["bash -c 'cd d2; unset HOME; cd -P; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "typed: unset HOME; cd -P",
+    "lines": ["cd d2", "unset HOME; cd -P; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]
+  },
+  {
+    "name": "sh: HOME=; cd",
+    "lines": ["sh -c 'cd d2; HOME=; cd; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "bash: HOME=; cd",
+    "lines": ["bash -c 'cd d2; HOME=; cd; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "typed: HOME=; cd",
+    "lines": ["cd d2", "HOME=; cd; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]
+  },
+  {
+    "name": "sh: HOME=; cd -P",
+    "lines": ["sh -c 'cd d2; HOME=; cd -P; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "bash: HOME=; cd -P",
+    "lines": ["bash -c 'cd d2; HOME=; cd -P; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "typed: HOME=; cd -P",
+    "lines": ["cd d2", "HOME=; cd -P; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]
+  },
+  {
+    "name": "sh: cd -e \"\"",
+    "lines": ["sh -c 'cd d2; cd -e \"\"; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "bash: cd -e \"\"",
+    "lines": ["bash -c 'cd d2; cd -e \"\"; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "typed: cd -e \"\"",
+    "lines": ["cd d2", "cd -e \"\"; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]
+  },
+  {
+    "name": "sh: cd -@ \"\"",
+    "lines": ["sh -c 'cd d2; cd -@ \"\"; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "bash: cd -@ \"\"",
+    "lines": ["bash -c 'cd d2; cd -@ \"\"; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "typed: cd -@ \"\"",
+    "lines": ["cd d2", "cd -@ \"\"; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]
+  },
+  {
+    "name": "sh: cd -e d",
+    "lines": ["sh -c 'cd d2; cd -e d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "bash: cd -e d",
+    "lines": ["bash -c 'cd d2; cd -e d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "typed: cd -e d",
+    "lines": ["cd d2", "cd -e d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]
+  },
+  {
+    "name": "sh: cd -P -e d",
+    "lines": ["sh -c 'cd d2; cd -P -e d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "bash: cd -P -e d",
+    "lines": ["bash -c 'cd d2; cd -P -e d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "typed: cd -P -e d",
+    "lines": ["cd d2", "cd -P -e d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]
+  },
+  {
+    "name": "sh: cd -@ d",
+    "lines": ["sh -c 'cd d2; cd -@ d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "bash: cd -@ d",
+    "lines": ["bash -c 'cd d2; cd -@ d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "typed: cd -@ d",
+    "lines": ["cd d2", "cd -@ d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]
+  },
+  {
+    "name": "sh: cd -Pe nope",
+    "lines": ["sh -c 'cd d2; cd -Pe nope; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "bash: cd -Pe nope",
+    "lines": ["bash -c 'cd d2; cd -Pe nope; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "typed: cd -Pe nope",
+    "lines": ["cd d2", "cd -Pe nope; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]
+  },
+  {
+    "name": "sh: cd -x d",
+    "lines": ["sh -c 'cd d2; cd -x d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "bash: cd -x d",
+    "lines": ["bash -c 'cd d2; cd -x d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\"'"]
+  },
+  {
+    "name": "typed: cd -x d",
+    "lines": ["cd d2", "cd -x d; echo \"st=$? PWD=$PWD OLDPWD=${OLDPWD-unset}\""]
+  },
+  { "name": "sh: which --; echo \"st=$?\"", "lines": ["sh -c 'which --; echo \"st=$?\"'"] },
+  { "name": "bash: which --; echo \"st=$?\"", "lines": ["bash -c 'which --; echo \"st=$?\"'"] },
+  { "name": "typed: which --; echo \"st=$?\"", "lines": ["which --; echo \"st=$?\""] },
+  {
+    "name": "sh: which -- tool; echo \"st=$?\"",
+    "lines": ["sh -c 'which -- tool; echo \"st=$?\"'"]
+  },
+  {
+    "name": "bash: which -- tool; echo \"st=$?\"",
+    "lines": ["bash -c 'which -- tool; echo \"st=$?\"'"]
+  },
+  { "name": "typed: which -- tool; echo \"st=$?\"", "lines": ["which -- tool; echo \"st=$?\""] },
+  { "name": "sh: which -x; echo \"st=$?\"", "lines": ["sh -c 'which -x; echo \"st=$?\"'"] },
+  { "name": "bash: which -x; echo \"st=$?\"", "lines": ["bash -c 'which -x; echo \"st=$?\"'"] },
+  { "name": "typed: which -x; echo \"st=$?\"", "lines": ["which -x; echo \"st=$?\""] },
+  {
+    "name": "sh: which -x tool; echo \"st=$?\"",
+    "lines": ["sh -c 'which -x tool; echo \"st=$?\"'"]
+  },
+  {
+    "name": "bash: which -x tool; echo \"st=$?\"",
+    "lines": ["bash -c 'which -x tool; echo \"st=$?\"'"]
+  },
+  { "name": "typed: which -x tool; echo \"st=$?\"", "lines": ["which -x tool; echo \"st=$?\""] },
+  { "name": "sh: which; echo \"st=$?\"", "lines": ["sh -c 'which; echo \"st=$?\"'"] },
+  { "name": "bash: which; echo \"st=$?\"", "lines": ["bash -c 'which; echo \"st=$?\"'"] },
+  { "name": "typed: which; echo \"st=$?\"", "lines": ["which; echo \"st=$?\""] },
+  { "name": "sh: which test; echo \"st=$?\"", "lines": ["sh -c 'which test; echo \"st=$?\"'"] },
+  { "name": "bash: which test; echo \"st=$?\"", "lines": ["bash -c 'which test; echo \"st=$?\"'"] },
+  { "name": "typed: which test; echo \"st=$?\"", "lines": ["which test; echo \"st=$?\""] },
+  { "name": "sh: which [; echo \"st=$?\"", "lines": ["sh -c 'which [; echo \"st=$?\"'"] },
+  { "name": "bash: which [; echo \"st=$?\"", "lines": ["bash -c 'which [; echo \"st=$?\"'"] },
+  { "name": "typed: which [; echo \"st=$?\"", "lines": ["which [; echo \"st=$?\""] },
+  { "name": "sh: which cd; echo \"st=$?\"", "lines": ["sh -c 'which cd; echo \"st=$?\"'"] },
+  { "name": "bash: which cd; echo \"st=$?\"", "lines": ["bash -c 'which cd; echo \"st=$?\"'"] },
+  { "name": "typed: which cd; echo \"st=$?\"", "lines": ["which cd; echo \"st=$?\""] },
+  { "name": "sh: which echo; echo \"st=$?\"", "lines": ["sh -c 'which echo; echo \"st=$?\"'"] },
+  { "name": "bash: which echo; echo \"st=$?\"", "lines": ["bash -c 'which echo; echo \"st=$?\"'"] },
+  { "name": "typed: which echo; echo \"st=$?\"", "lines": ["which echo; echo \"st=$?\""] },
+  { "name": "sh: which ls; echo \"st=$?\"", "lines": ["sh -c 'which ls; echo \"st=$?\"'"] },
+  { "name": "bash: which ls; echo \"st=$?\"", "lines": ["bash -c 'which ls; echo \"st=$?\"'"] },
+  { "name": "typed: which ls; echo \"st=$?\"", "lines": ["which ls; echo \"st=$?\""] },
+  {
+    "name": "sh: PATH=/work/bin; which ls; echo \"st=$?\"",
+    "lines": ["sh -c 'PATH=/work/bin; which ls; echo \"st=$?\"'"]
+  },
+  {
+    "name": "bash: PATH=/work/bin; which ls; echo \"st=$?\"",
+    "lines": ["bash -c 'PATH=/work/bin; which ls; echo \"st=$?\"'"]
+  },
+  {
+    "name": "typed: PATH=/work/bin; which ls; echo \"st=$?\"",
+    "lines": ["PATH=/work/bin; which ls; echo \"st=$?\""]
+  },
+  {
+    "name": "sh: PATH=/work/bin; ls -d /work/d; echo \"st=$?\"",
+    "lines": ["sh -c 'PATH=/work/bin; ls -d /work/d; echo \"st=$?\"'"]
+  },
+  {
+    "name": "bash: PATH=/work/bin; ls -d /work/d; echo \"st=$?\"",
+    "lines": ["bash -c 'PATH=/work/bin; ls -d /work/d; echo \"st=$?\"'"]
+  },
+  {
+    "name": "typed: PATH=/work/bin; ls -d /work/d; echo \"st=$?\"",
+    "lines": ["PATH=/work/bin; ls -d /work/d; echo \"st=$?\""]
+  },
+  {
+    "name": "sh: PATH=/work/bin; which mytest; echo \"st=$?\"",
+    "lines": ["sh -c 'PATH=/work/bin; which mytest; echo \"st=$?\"'"]
+  },
+  {
+    "name": "bash: PATH=/work/bin; which mytest; echo \"st=$?\"",
+    "lines": ["bash -c 'PATH=/work/bin; which mytest; echo \"st=$?\"'"]
+  },
+  {
+    "name": "typed: PATH=/work/bin; which mytest; echo \"st=$?\"",
+    "lines": ["PATH=/work/bin; which mytest; echo \"st=$?\""]
+  },
+  {
+    "name": "sh: PATH=/work/bin; mytest -d /work/d; echo \"st=$?\"",
+    "lines": ["sh -c 'PATH=/work/bin; mytest -d /work/d; echo \"st=$?\"'"]
+  },
+  {
+    "name": "bash: PATH=/work/bin; mytest -d /work/d; echo \"st=$?\"",
+    "lines": ["bash -c 'PATH=/work/bin; mytest -d /work/d; echo \"st=$?\"'"]
+  },
+  {
+    "name": "typed: PATH=/work/bin; mytest -d /work/d; echo \"st=$?\"",
+    "lines": ["PATH=/work/bin; mytest -d /work/d; echo \"st=$?\""]
+  },
+  {
+    "name": "sh: command -v ./d; echo \"st=$?\"",
+    "lines": ["sh -c 'command -v ./d; echo \"st=$?\"'"]
+  },
+  {
+    "name": "bash: command -v ./d; echo \"st=$?\"",
+    "lines": ["bash -c 'command -v ./d; echo \"st=$?\"'"]
+  },
+  { "name": "typed: command -v ./d; echo \"st=$?\"", "lines": ["command -v ./d; echo \"st=$?\""] },
+  {
+    "name": "sh: command -v d/; echo \"st=$?\"",
+    "lines": ["sh -c 'command -v d/; echo \"st=$?\"'"]
+  },
+  {
+    "name": "bash: command -v d/; echo \"st=$?\"",
+    "lines": ["bash -c 'command -v d/; echo \"st=$?\"'"]
+  },
+  { "name": "typed: command -v d/; echo \"st=$?\"", "lines": ["command -v d/; echo \"st=$?\""] },
+  {
+    "name": "sh: command -v /work/d; echo \"st=$?\"",
+    "lines": ["sh -c 'command -v /work/d; echo \"st=$?\"'"]
+  },
+  {
+    "name": "bash: command -v /work/d; echo \"st=$?\"",
+    "lines": ["bash -c 'command -v /work/d; echo \"st=$?\"'"]
+  },
+  {
+    "name": "typed: command -v /work/d; echo \"st=$?\"",
+    "lines": ["command -v /work/d; echo \"st=$?\""]
+  },
+  {
+    "name": "sh: unset PATH; command -v tool; echo \"st=$?\"",
+    "lines": ["sh -c 'unset PATH; command -v tool; echo \"st=$?\"'"]
+  },
+  {
+    "name": "bash: unset PATH; command -v tool; echo \"st=$?\"",
+    "lines": ["bash -c 'unset PATH; command -v tool; echo \"st=$?\"'"]
+  },
+  {
+    "name": "typed: unset PATH; command -v tool; echo \"st=$?\"",
+    "lines": ["unset PATH; command -v tool; echo \"st=$?\""]
+  },
+  {
+    "name": "sh: unset PATH; command -v ls; echo \"st=$?\"",
+    "lines": ["sh -c 'unset PATH; command -v ls; echo \"st=$?\"'"]
+  },
+  {
+    "name": "bash: unset PATH; command -v ls; echo \"st=$?\"",
+    "lines": ["bash -c 'unset PATH; command -v ls; echo \"st=$?\"'"]
+  },
+  {
+    "name": "typed: unset PATH; command -v ls; echo \"st=$?\"",
+    "lines": ["unset PATH; command -v ls; echo \"st=$?\""]
+  },
+  {
+    "name": "sh: unset PATH; cd bin; command -v tool; echo \"st=$?\"",
+    "lines": ["sh -c 'unset PATH; cd bin; command -v tool; echo \"st=$?\"'"]
+  },
+  {
+    "name": "bash: unset PATH; cd bin; command -v tool; echo \"st=$?\"",
+    "lines": ["bash -c 'unset PATH; cd bin; command -v tool; echo \"st=$?\"'"]
+  },
+  {
+    "name": "typed: unset PATH; cd bin; command -v tool; echo \"st=$?\"",
+    "lines": ["unset PATH; cd bin; command -v tool; echo \"st=$?\""]
+  },
+  {
+    "name": "sh: unset PATH; cd bin; tool; echo \"st=$?\"",
+    "lines": ["sh -c 'unset PATH; cd bin; tool; echo \"st=$?\"'"]
+  },
+  {
+    "name": "bash: unset PATH; cd bin; tool; echo \"st=$?\"",
+    "lines": ["bash -c 'unset PATH; cd bin; tool; echo \"st=$?\"'"]
+  },
+  {
+    "name": "typed: unset PATH; cd bin; tool; echo \"st=$?\"",
+    "lines": ["unset PATH; cd bin; tool; echo \"st=$?\""]
+  },
+  {
+    "name": "sh: unset PATH; ls -d /work; echo \"st=$?\"",
+    "lines": ["sh -c 'unset PATH; ls -d /work; echo \"st=$?\"'"]
+  },
+  {
+    "name": "bash: unset PATH; ls -d /work; echo \"st=$?\"",
+    "lines": ["bash -c 'unset PATH; ls -d /work; echo \"st=$?\"'"]
+  },
+  {
+    "name": "typed: unset PATH; ls -d /work; echo \"st=$?\"",
+    "lines": ["unset PATH; ls -d /work; echo \"st=$?\""]
+  },
+  {
+    "name": "sh: command -p -v ls; echo \"st=$?\"",
+    "lines": ["sh -c 'command -p -v ls; echo \"st=$?\"'"]
+  },
+  {
+    "name": "bash: command -p -v ls; echo \"st=$?\"",
+    "lines": ["bash -c 'command -p -v ls; echo \"st=$?\"'"]
+  },
+  {
+    "name": "typed: command -p -v ls; echo \"st=$?\"",
+    "lines": ["command -p -v ls; echo \"st=$?\""]
+  },
+  {
+    "name": "sh: command -p -v tool; echo \"st=$?\"",
+    "lines": ["sh -c 'command -p -v tool; echo \"st=$?\"'"]
+  },
+  {
+    "name": "bash: command -p -v tool; echo \"st=$?\"",
+    "lines": ["bash -c 'command -p -v tool; echo \"st=$?\"'"]
+  },
+  {
+    "name": "typed: command -p -v tool; echo \"st=$?\"",
+    "lines": ["command -p -v tool; echo \"st=$?\""]
+  },
+  {
+    "name": "sh: PATH=/work/bin; command -p -v ls; echo \"st=$?\"",
+    "lines": ["sh -c 'PATH=/work/bin; command -p -v ls; echo \"st=$?\"'"]
+  },
+  {
+    "name": "bash: PATH=/work/bin; command -p -v ls; echo \"st=$?\"",
+    "lines": ["bash -c 'PATH=/work/bin; command -p -v ls; echo \"st=$?\"'"]
+  },
+  {
+    "name": "typed: PATH=/work/bin; command -p -v ls; echo \"st=$?\"",
+    "lines": ["PATH=/work/bin; command -p -v ls; echo \"st=$?\""]
+  },
+  {
+    "name": "sh: PATH=/work/bin:/usr/bin:/bin; which -- tool; echo \"st=$?\"",
+    "lines": ["sh -c 'PATH=/work/bin:/usr/bin:/bin; which -- tool; echo \"st=$?\"'"]
+  },
+  {
+    "name": "typed: PATH=/work/bin:/usr/bin:/bin; which -- tool; echo \"st=$?\"",
+    "lines": ["PATH=/work/bin:/usr/bin:/bin; which -- tool; echo \"st=$?\""]
+  },
+  {
+    "name": "sh: /usr/bin/test -d /work/d; echo \"st=$?\"",
+    "lines": ["sh -c '/usr/bin/test -d /work/d; echo \"st=$?\"'"]
+  },
+  {
+    "name": "typed: /usr/bin/test -d /work/d; echo \"st=$?\"",
+    "lines": ["/usr/bin/test -d /work/d; echo \"st=$?\""]
+  },
+  {
+    "name": "sh: /work/bin/mytest -d /work/d; echo \"st=$?\"",
+    "lines": ["sh -c '/work/bin/mytest -d /work/d; echo \"st=$?\"'"]
+  },
+  {
+    "name": "typed: /work/bin/mytest -d /work/d; echo \"st=$?\"",
+    "lines": ["/work/bin/mytest -d /work/d; echo \"st=$?\""]
+  },
+  {
+    "name": "sh: PATH=/work/bin; ls /work/d2; echo \"st=$?\"",
+    "lines": ["sh -c 'PATH=/work/bin; ls /work/d2; echo \"st=$?\"'"]
+  },
+  {
+    "name": "typed: PATH=/work/bin; ls /work/d2; echo \"st=$?\"",
+    "lines": ["PATH=/work/bin; ls /work/d2; echo \"st=$?\""]
+  },
+  {
+    "name": "sh: PATH=/work/bin; mytest -d /work/d; echo \"st=$?\"",
+    "lines": ["sh -c 'PATH=/work/bin; mytest -d /work/d; echo \"st=$?\"'"]
+  },
+  {
+    "name": "typed: PATH=/work/bin; mytest -d /work/d; echo \"st=$?\"",
+    "lines": ["PATH=/work/bin; mytest -d /work/d; echo \"st=$?\""]
+  },
+  {
+    "name": "sh: PATH=/work/bin:/usr/bin:/bin; which mytest; echo \"st=$?\"",
+    "lines": ["sh -c 'PATH=/work/bin:/usr/bin:/bin; which mytest; echo \"st=$?\"'"]
+  },
+  {
+    "name": "typed: PATH=/work/bin:/usr/bin:/bin; which mytest; echo \"st=$?\"",
+    "lines": ["PATH=/work/bin:/usr/bin:/bin; which mytest; echo \"st=$?\""]
+  },
+  {
+    "name": "links to program dirs",
+    "lines": [
+      "PATH=/work/bin; echo hi | mycat; echo \"st=$?\"",
+      "PATH=/work/bin:/usr/bin:/bin; which mycat; echo \"st=$?\"",
+      "sh -c 'PATH=/work/bin; echo hi | mycat; echo \"st=$?\"'",
+      "/usr/bin/test -d /work/d; echo \"st=$?\"",
+      "echo hi | /usr/bin/cat; echo \"st=$?\""
+    ]
+  }
+]

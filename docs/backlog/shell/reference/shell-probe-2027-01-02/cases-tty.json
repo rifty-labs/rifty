@@ -1,1 +1,39 @@
-[{"name":"exec bad interpreter","lines":["V=kept; cd d","exec ../x","echo \"st=$? pwd=$PWD v=$V\""]},{"name":"exec not found","lines":["V=kept; cd d","exec nosuch","echo \"st=$? pwd=$PWD v=$V\""]},{"name":"exec missing file","lines":["V=kept; cd d","exec ..//nofile","echo \"st=$? pwd=$PWD v=$V\""]},{"name":"exec dir","lines":["V=kept; cd d","exec ../d; echo same-line $?","echo \"st=$? pwd=$PWD v=$V\""]},{"name":"exec cr","lines":["V=kept; cd d","exec ../cr","echo \"st=$? pwd=$PWD v=$V\""]},{"name":"exec env-miss","lines":["printf '#!/usr/bin/env python3\\nprint(1)\\n' > py; chmod +x py","V=kept; cd d","exec ../py","echo \"st=$? pwd=$PWD v=$V\""]},{"name":"exec env-miss real check","lines":["cat py"]},{"name":"nohup","lines":["nohup echo hi; echo \"st=$?\"","sh -c 'nohup echo hi; echo \"st=$?\"'","nohup sh -c 'echo bg' > log 2>&1 & wait $!; echo \"st=$?\"; cat log","command -v nohup; echo \"st=$?\"","which nohup; echo \"st=$?\""]}]
+[
+  {
+    "name": "exec bad interpreter",
+    "lines": ["V=kept; cd d", "exec ../x", "echo \"st=$? pwd=$PWD v=$V\""]
+  },
+  {
+    "name": "exec not found",
+    "lines": ["V=kept; cd d", "exec nosuch", "echo \"st=$? pwd=$PWD v=$V\""]
+  },
+  {
+    "name": "exec missing file",
+    "lines": ["V=kept; cd d", "exec ..//nofile", "echo \"st=$? pwd=$PWD v=$V\""]
+  },
+  {
+    "name": "exec dir",
+    "lines": ["V=kept; cd d", "exec ../d; echo same-line $?", "echo \"st=$? pwd=$PWD v=$V\""]
+  },
+  { "name": "exec cr", "lines": ["V=kept; cd d", "exec ../cr", "echo \"st=$? pwd=$PWD v=$V\""] },
+  {
+    "name": "exec env-miss",
+    "lines": [
+      "printf '#!/usr/bin/env python3\\nprint(1)\\n' > py; chmod +x py",
+      "V=kept; cd d",
+      "exec ../py",
+      "echo \"st=$? pwd=$PWD v=$V\""
+    ]
+  },
+  { "name": "exec env-miss real check", "lines": ["cat py"] },
+  {
+    "name": "nohup",
+    "lines": [
+      "nohup echo hi; echo \"st=$?\"",
+      "sh -c 'nohup echo hi; echo \"st=$?\"'",
+      "nohup sh -c 'echo bg' > log 2>&1 & wait $!; echo \"st=$?\"; cat log",
+      "command -v nohup; echo \"st=$?\"",
+      "which nohup; echo \"st=$?\""
+    ]
+  }
+]
