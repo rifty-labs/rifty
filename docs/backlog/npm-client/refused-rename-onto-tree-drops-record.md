@@ -12,19 +12,18 @@ code: [packages/workbench/src/glue/package-mutation-executor.ts, packages/workbe
 ## Context
 
 E80, S2. The record is `node_modules/.rifty-install-stamp.json`. With
-COI the guard judges what a call asks for (`VfsMutationIntent`) before the call runs, and drops the record for any
-at `node_modules` or above it. no-COI kept it at three refused renames and a
+COI the guard judges what a call asks for (`VfsMutationIntent`) before the call runs. no-COI kept it at three refused renames and a
 refused copy (`main` 9dfe8248, 2027-01-01, a scratch test).
 
 `main` ca27583546, 2027-01-02; `<ref>` = `docs/backlog/npm-client/reference/calls-that-leave-the-tree-drop-the-record`,
-output in `<ref>/main.txt`. Each line there says who made the call: `node`, a process of its own, or the terminal.
+output in `<ref>/main.txt`.
 
 - `calls.spec.ts`: "calls after which Node has its tree: 34; of them the record is gone here: 20". By `node` at `node_modules`:
   `writeFileSync`, `mkdirSync`, `mkdirSync` recursive, `rmdirSync`, four `renameSync`, `copyFileSync`, `symlinkSync`, `utimesSync`; typed:
   `mkdir`, `mkdir -p`, `touch`, `echo >`. At the project's directory: `copyFileSync` and `utimesSync` by `node`, `mkdir`, `mkdir -p`
   and `touch` typed. The answer is Node's at `node_modules`.
 - `open.spec.ts`: an edit in a package and a file of one's own in `node_modules`, then one call, then the project opened again.
-  After `mkdir -p node_modules`, `touch node_modules`, `utimesSync`, a `renameSync` refused with ENOTEMPTY and a typed
+  After `mkdir -p node_modules`, `touch node_modules`, `utimesSync`, a `renameSync` refused with ENOTEMPTY, `cpSync` of an empty directory and a typed
   `mkdir -p /home/project` both are gone, health `healthy`. After `true` and after `mkdirSync('/home/project', { recursive:
   true })` by `node` both are there.
 
@@ -34,9 +33,9 @@ output in `<ref>/main.txt`. Each line there says who made the call: `node`, a pr
 
 | `npm install top@2.0.0` over `top@1.0.0`, ended after | the record | opened again |
 |---|---|---|
-| its `mkdir` of the project, the first call | trusted | `top 1`, the same tree |
-| its `mkdir` of `node_modules`, the second | gone | `top 1`, a new tree |
-| it moved `top` aside; it made the new directory | gone, `require` of `top`: MODULE_NOT_FOUND | `top 1`: repaired |
+| its `mkdir` of the project | trusted | `top 1`, the same tree |
+| its `mkdir` of `node_modules` | gone | `top 1`, a new tree |
+| it moved `top` aside; it made the new directory | gone, `require` of `top`: MODULE_NOT_FOUND | `top 1`; `.top-7HQIISUd` stays |
 | it wrote package.json, either lock | pending | `top 2` |
 
 So what drops the record for npm in the open project is `mkdir` of `node_modules`, the call this item is about: the
@@ -54,26 +53,26 @@ rifty did not install and `main` drops it. The code: branch `t3/e80-attempt-kept
 
 | | `main` | 1 | 2 | 3 |
 |---|---|---|---|---|
-| what keeps the record | nothing | what the fs refuses or leaves, at the tree and at the project | the same, but for copies of a directory, moves from another mount, writes above a tree | `mkdir`, `utimes` and a refused `rename` at `node_modules` alone |
 | of 34 calls after which Node has its tree, the record gone | 20 | 1 | 1 | 10 |
-| npm ended after it moved `top` aside, opened again | repaired | MODULE_NOT_FOUND | MODULE_NOT_FOUND | MODULE_NOT_FOUND |
+| npm ended after it moved `top` aside, opened again | `top 1` | MODULE_NOT_FOUND | MODULE_NOT_FOUND | MODULE_NOT_FOUND |
 
-What the rounds found, each along an axis the one before had not looked at:
+What the rounds found, each along an axis the one before had not looked at. The `cp` and `mv` lines are of `finds.mts`, "Commands as typed in
+the terminal (rifty's shell over the guard, no browser)":
 
-1. The kind of call. `cp -r` of another version over a nested project, then of the first: trusted over the other's tree. And
-   answers: `renameSync` of a source that is not there EISDIR, Node ENOENT; `mv` of a `node_modules` from `/tmp` onto one
+1. The kind of call. `cp -r /tmp/v2/sub . ; rm -r /tmp/v1/sub/node_modules/pkg ; cp -r /tmp/v1/sub .`, `sub` a nested project: trusted over the
+   other's tree. And answers: `renameSync` of a source that is not there EISDIR, Node ENOENT; `mv` of a `node_modules` from `/tmp` onto one
    holding only the record refused, `main` exit 0.
-2. When it runs. `cp -r` of a tree from `/tmp` typed while the first install runs: trusted over the copied tree.
+2. When it runs. `cp -r /tmp/v2/sub/node_modules .`, while the first install (a stand-in, held before its first write) runs: trusted over
+   the copied tree.
 3. Several calls in one. `cp -rp <another tree>/. node_modules` asks for the copies and for the time of `node_modules` at once:
    trusted over the copied tree. Without `-p` `main` trusts it too. In the same round, the cut npm above.
 
-Why it did not converge: the guard judges by what is asked for, and that does not say what else the command will do. Each
-relief opened an input on a new axis.
+Why it did not converge: the guard judges by what is asked for, and that does not say what else the command will do.
 
 Found in the third attempt and left there, by reading unless said: a `pnpm add` cut between its `mkdir` of `node_modules` and its
 write of package.json kept the record (its calls traced on Node, replayed by the terminal's path); the forge probe of that branch tests the answer `ok` only for
-writes at the record; its generated calls take the guard replaced in the test for `main`, go by the terminal's path alone and let
-ENOENT and ENOTEMPTY pass; its table of declared answers takes both outcomes.
+writes at the record; its generated calls take the guard replaced in the test for `main` and go by the terminal's path alone; its table of
+declared answers takes both outcomes.
 
 Judging by what changed in the tree instead of by what was asked for: not measured.
 

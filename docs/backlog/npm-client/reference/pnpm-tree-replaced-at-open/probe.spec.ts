@@ -119,10 +119,13 @@ console.log('STATE ' + JSON.stringify({ tree, pnpmLock: text('pnpm-lock.yaml'), 
   record: record === null ? 'absent' : JSON.parse(record).durability ?? 'trusted' }));
 `;
 const ADD = `node -e "const fs=require('fs');const j=JSON.parse(fs.readFileSync('package.json'));j.dependencies.added='1.0.0';fs.writeFileSync('package.json',JSON.stringify(j,null,2)+String.fromCharCode(10))"`;
+/** A file of one's own at the root of the tree; it has its own column, outside the count of paths. */
+const MINE = 'node_modules/mine.txt';
 const LINES: Readonly<Record<string, string>> = {
-  'pnpm install, typed': 'CI=true node ${PNPM:-/tmp/pnpm/bin/pnpm.mjs} install',
+  'pnpm install, typed, CI=true': 'CI=true node ${PNPM:-/tmp/pnpm/bin/pnpm.mjs} install',
+  'pnpm install, typed': 'node ${PNPM:-/tmp/pnpm/bin/pnpm.mjs} install',
   'add a dependency to package.json': ADD,
-  'edit a package': `echo '// USER EDIT' >> node_modules/top/index.js`,
+  'edit a package': `echo '// USER EDIT' >> node_modules/top/index.js; echo mine > ${MINE}`,
 };
 const REOPEN = 'open again';
 
@@ -157,8 +160,10 @@ async function take(
   for (const step of steps) {
     let ran = {};
     if (step === REOPEN) ran = { health: await reopen?.() };
-    else if (LINES[step]) await line(LINES[step]);
-    else ran = tagged(await line(`node ${files.run} ${step}`), 'RUN ');
+    else if (LINES[step]) {
+      const output = await line(`${LINES[step]}; echo "exit $?"`);
+      ran = { code: Number(/exit (\d+)\s*$/.exec(output)?.[1]), output };
+    } else ran = tagged(await line(`node ${files.run} ${step}`), 'RUN ');
     rows.push({ step, ...ran, state: tagged(await line(`node ${files.state}`), 'STATE ') });
   }
   return rows;
@@ -310,7 +315,7 @@ const asNode = ({ record: _, ...state }: State) => state;
 /** Paths of the tree where the two differ. */
 const differing = (a: State, b: State) =>
   [...new Set([...Object.keys(a.tree), ...Object.keys(b.tree)])]
-    .filter((path) => a.tree[path] !== b.tree[path])
+    .filter((path) => path !== MINE && a.tree[path] !== b.tree[path])
     .sort();
 /** Whether the edit is in the file `require('top')` loads (pnpm's store may hold another). */
 const editLoads = ({ tree }: State) => {
@@ -319,31 +324,51 @@ const editLoads = ({ tree }: State) => {
   return tree[`node_modules/${dir}/index.js`]?.includes('USER EDIT') === true;
 };
 
+/** The files of the tree the edit is in, loaded or not. */
+const editedFiles = ({ tree }: State) =>
+  Object.keys(tree)
+    .filter((path) => tree[path]?.includes('USER EDIT'))
+    .join(' ') || 'no file';
+/** The exit code, and pnpm's line that it had nothing to do. */
+const ending = ({ code, output }: Row) =>
+  code === undefined
+    ? '-'
+    : `exit ${code}${/^Already up to date$/m.test(output ?? '') ? ', "Already up to date"' : ''}`;
+
 const AFTER = ['edit a package', REOPEN];
 const WAYS: readonly (readonly string[])[] = [
   ['pnpm install', ...AFTER, 'pnpm install', 'npm install'],
   ['pnpm install', ...AFTER, 'npm install', 'pnpm install'],
   ['add a dependency to package.json', 'pnpm install', ...AFTER, 'npm install', 'pnpm install'],
   ['pnpm add added@1.0.0', ...AFTER, 'npm install', 'pnpm install'],
-  // The terminal starts pnpm's own file itself; above, a program does (`run.cjs`, to take its output apart).
-  ['pnpm install, typed', ...AFTER],
+  // The terminal starts pnpm's own file itself; above, a program does, with CI=true (`run.cjs`, to take its output apart).
+  ['pnpm install, typed, CI=true', ...AFTER, 'pnpm install, typed, CI=true'],
+  ['pnpm install, typed', ...AFTER, 'pnpm install, typed'],
 ];
 test('pnpm over a tree rifty installed, then an open', async ({ page }) => {
   test.setTimeout(600_000);
   const lines: string[] = [];
   for (const [i, steps] of WAYS.entries()) {
     const { rifty, node } = await pnpmReopened(page, `way-${i}`, steps);
-    lines.push('', 'step | record | tree: paths not as on Node | the edit in a package | the rest');
-    for (const [k, { step, state, health }] of rifty.entries()) {
+    lines.push(
+      '',
+      'step | its end | record | tree: paths not as on Node | the edit in a package | the edit is in | mine.txt | the rest',
+    );
+    for (const [k, row] of rifty.entries()) {
+      const { step, state, health } = row;
       const native = node[k]!.state;
-      const [here, there] = [state, native].map((s) => (editLoads(s) ? 'loads' : 'none'));
+      const both = (a: string, b: string) => (a === b ? a : `${a}, Node: ${b}`);
+      const [here = '', there = ''] = [state, native].map((s) => (editLoads(s) ? 'loads' : 'none'));
       const rest = (s: typeof state) => JSON.stringify({ ...asNode(s), tree: undefined });
       lines.push(
         [
           step,
+          both(ending(row), ending(node[k]!)),
           state.record,
           differing(state, native).length,
-          here === there ? here : `${here}, Node: ${there}`,
+          both(here, there),
+          both(editedFiles(state), editedFiles(native)),
+          both(state.tree[MINE] ? 'there' : 'absent', native.tree[MINE] ? 'there' : 'absent'),
           `${rest(state) === rest(native) ? 'as Node' : 'not as Node'}${health ? `; health ${(health as { disposition: string }).disposition}` : ''}`,
         ].join(' | '),
       );

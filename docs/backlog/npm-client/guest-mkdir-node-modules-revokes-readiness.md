@@ -38,11 +38,13 @@ refusal. `owner-reaction-scope.spec.ts` (PR #761) runs the rifty `npm install` f
 
 ### Over an existing tree
 
-A call at a `node_modules` that is there drops the install record too, whether or not it changes anything:
-`refused-rename-onto-tree-drops-record.md` has the calls, who makes them, and three attempts at it. Traced 2026-12-28 in a project
-that is a directory of the Workbench's (`/home/project/app`): npm 11.21.3's `npm install` with nothing to do starts with `mkdir -p`
+`refused-rename-onto-tree-drops-record.md` has the calls at a `node_modules` that is there, who makes them, and three attempts at it.
+Traced 2026-12-28 in a project that is a directory of the Workbench's: npm 11.21.3's `npm install` with nothing to do starts with `mkdir -p`
 of the project, and the record is gone after it (`recordInCoi` in `tests/browser-unit/npm-two-installers.spec.ts`); at the
-Workbench's own project, `/home/project`, it stays.
+Workbench's own project, `/home/project`, it stays. Same-byte writes of `package.json`, `package-lock.json`, `.package-lock.json` keep
+it. no-COI keeps the record through the rows of that spec, npm's no-op install included (guest `mkdir`/`utimes` alone not probed there): guest writes are
+not classified there (only `install-claim-fs.ts` recursive rm / rename revoke). Evidence:
+`/home/user/rifty-npm-pnpm-research/stamp-removal-2026-12-28/`.
 
 ## Question
 

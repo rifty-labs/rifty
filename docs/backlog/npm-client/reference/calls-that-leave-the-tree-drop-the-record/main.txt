@@ -47,6 +47,7 @@ node -e "fs.mkdirSync('e'); try { fs.renameSync('e', 'node_modules') } catch (e)
 mkdir -p /home/project | exit 0 | the edit there, mine.txt there, the record absent | opened: the edit absent, mine.txt absent, the record there, healthy
 node -e "fs.mkdirSync('node_modules', { recursive: true })" | exit 0 | the edit there, mine.txt there, the record absent | opened: the edit absent, mine.txt absent, the record there, healthy
 node -e "fs.mkdirSync('/home/project', { recursive: true })" | exit 0 | the edit there, mine.txt there, the record there | opened: the edit there, mine.txt there, the record there, healthy
+node -e "fs.mkdirSync('e'); fs.cpSync('e', 'node_modules', { recursive: true })" | exit 0 | the edit there, mine.txt there, the record absent | opened: the edit absent, mine.txt absent, the record there, healthy
 
 # npm-cut.spec.ts
 ## node: fs.mkdirSync('/home/project', { recursive: true })

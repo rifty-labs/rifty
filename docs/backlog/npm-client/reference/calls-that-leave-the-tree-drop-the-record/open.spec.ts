@@ -15,6 +15,7 @@ const CALLS = [
   'mkdir -p /home/project',
   `node -e "fs.mkdirSync('node_modules', { recursive: true })"`,
   `node -e "fs.mkdirSync('/home/project', { recursive: true })"`,
+  `node -e "fs.mkdirSync('e'); fs.cpSync('e', 'node_modules', { recursive: true })"`,
 ];
 const EDIT =
   "echo '// user edit' >> node_modules/picocolors/picocolors.js; echo mine > node_modules/mine.txt";
