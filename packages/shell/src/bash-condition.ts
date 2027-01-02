@@ -35,7 +35,7 @@ export async function condition(
     variable: (name) => {
       const value = expand.value(name, from);
       // A name bash keeps itself answers as its literal spelling does: refused, never unset.
-      if (value === undefined && !state.dropped.has(name) && unknownBashVariable(name))
+      if (value === undefined && !state.gone(name) && unknownBashVariable(name))
         throw new NotImplementedError('shell.special-parameter', name);
       if (name === 'BASH_VERSINFO') throw new NotImplementedError('shell.array', name);
       return value !== undefined;
@@ -61,7 +61,10 @@ export async function condition(
       return (status === 0) === (node.kind === 'and') ? run(node.right) : status;
     }
     const { op, operand, right } = node;
-    const { value: left } = await expand.operandOf(operand, from);
+    const sum = /^-(?:eq|ne|lt|le|gt|ge)$/u.test(op);
+    // `$PPID -eq 1`: refused as in `((…))`, where rifty has no value it would count as 0.
+    const reading: Reading = sum ? { ...from, sum } : from;
+    const { value: left } = await expand.operandOf(operand, reading);
     const tell = (...parts: string[]) =>
       trace.line(`[[ ${inverted ? '! ' : ''}${parts.map((p) => p || "''").join(' ')} ]]`, from);
     if (!right) {
@@ -72,14 +75,14 @@ export async function condition(
       if (op === '-v' && !/^(?:\w+|[a-zA-Z_]\w*\[.+\])$/su.test(name)) return 1;
       return answer(() => unary(op, name, context));
     }
-    const { value, pattern } = await expand.operandOf(right, from);
+    const { value, pattern } = await expand.operandOf(right, reading);
     if (op === '=' || op === '==' || op === '!=') {
       if (state.xtrace) await tell(left, op, pattern);
       return Number(conditionalPattern(left, pattern) === (op === '!='));
     }
     if (state.xtrace) await tell(left, op, value);
     return answer(() => {
-      if (!/^-(eq|ne|lt|le|gt|ge)$/u.test(op)) return binary(left, op, value, context);
+      if (!sum) return binary(left, op, value, context);
       const [a, b] = [expand.integer(left, from), expand.integer(value, from)];
       return binary(String(a), op, String(b), context);
     });

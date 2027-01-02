@@ -312,6 +312,16 @@
       "stderr": "",
       "status": 0
     },
+    "[[ $OPTERR -eq 0 ]]; echo $?": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ $OPTERR -eq 0 ]]; echo $? file": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
     "[[ $OSTYPE == linux* ]] && echo linux": {
       "stdout": "linux\n",
       "stderr": "",
@@ -962,6 +972,16 @@
       "stderr": "",
       "status": 0
     },
+    "[[ 1 -lt \"${OPTERR}\" ]]; echo $?": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ 1 -lt \"${OPTERR}\" ]]; echo $? file": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
     "[[ 1+1 -eq 2 ]] && echo arith": {
       "stdout": "arith\n",
       "stderr": "",
@@ -1019,6 +1039,16 @@
     },
     "[[ 36#PPID -eq 1199461 ]]; echo $? file": {
       "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ 64#a@PPID -eq 0 ]]; echo $?; [[ \"0(a)\" == $?(a) ]]; echo $?": {
+      "stdout": "1\n0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "[[ 64#a@PPID -eq 0 ]]; echo $?; [[ \"0(a)\" == $?(a) ]]; echo $? file": {
+      "stdout": "1\n0\n",
       "stderr": "",
       "status": 0
     },
@@ -1982,6 +2012,36 @@
       "stderr": "",
       "status": 0
     },
+    "f() { local OPTERR; g; }; g() { [[ OPTERR -eq 0 ]]; echo $? $((OPTERR)); }; f": {
+      "stdout": "0 0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "f() { local OPTERR; g; }; g() { [[ OPTERR -eq 0 ]]; echo $? $((OPTERR)); }; f file": {
+      "stdout": "0 0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "f() { local OPTERR=2; unset OPTERR; [[ $OPTERR -eq 0 ]]; echo $?; }; f": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "f() { local OPTERR=2; unset OPTERR; [[ $OPTERR -eq 0 ]]; echo $?; }; f file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "f() { local OPTIND TERM; [[ -v OPTIND || -v TERM ]]; echo $?; }; f": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
+    "f() { local OPTIND TERM; [[ -v OPTIND || -v TERM ]]; echo $?; }; f file": {
+      "stdout": "1\n",
+      "stderr": "",
+      "status": 0
+    },
     "for f in a.js b.ts c.md; do [[ $f == *.@(js|ts) ]] && echo $f; done": {
       "stdout": "a.js\nb.ts\n",
       "stderr": "",
@@ -2637,6 +2697,16 @@
       "stderr": "",
       "status": 0
     },
+    "unset BASHOPTS; p=BASHOPTS; [[ -v $p ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "bash: line 1: unset: BASHOPTS: cannot unset: readonly variable\n",
+      "status": 0
+    },
+    "unset BASHOPTS; p=BASHOPTS; [[ -v $p ]]; echo $? file": {
+      "stdout": "0\n",
+      "stderr": "s.sh: line 1: unset: BASHOPTS: cannot unset: readonly variable\n",
+      "status": 0
+    },
     "unset BASH_VERSION SHLVL; [[ -v BASH_VERSION || -v SHLVL ]]; echo $?": {
       "stdout": "1\n",
       "stderr": "",
@@ -2665,6 +2735,36 @@
     "unset OSTYPE; echo \"[$OSTYPE]\" file": {
       "stdout": "[]\n",
       "stderr": "",
+      "status": 0
+    },
+    "unset PIPESTATUS; p=PIPESTATUS; [[ -v $p ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "unset PIPESTATUS; p=PIPESTATUS; [[ -v $p ]]; echo $? file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "unset SHELLOPTS; p=SHELLOPTS; [[ -v $p ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "bash: line 1: unset: SHELLOPTS: cannot unset: readonly variable\n",
+      "status": 0
+    },
+    "unset SHELLOPTS; p=SHELLOPTS; [[ -v $p ]]; echo $? file": {
+      "stdout": "0\n",
+      "stderr": "s.sh: line 1: unset: SHELLOPTS: cannot unset: readonly variable\n",
+      "status": 0
+    },
+    "unset UID; p=UID; [[ -v $p ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "bash: line 1: unset: UID: cannot unset: readonly variable\n",
+      "status": 0
+    },
+    "unset UID; p=UID; [[ -v $p ]]; echo $? file": {
+      "stdout": "0\n",
+      "stderr": "s.sh: line 1: unset: UID: cannot unset: readonly variable\n",
       "status": 0
     },
     "unset x; [[ -v x ]]; echo $?": {

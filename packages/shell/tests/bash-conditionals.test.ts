@@ -220,6 +220,10 @@ const AS_BASH = [
   'TERM=x; unset TERM; [[ -v TERM ]]; echo $?; ( [[ -v TERM ]]; echo $? )',
   'unset GROUPS; GROUPS=3; n=GROUPS; [[ n -eq 3 ]]; echo $? $((n + 1))',
   'OPTERR=0; [[ OPTERR -eq 0 ]]; echo $?',
+  'f() { local OPTIND TERM; [[ -v OPTIND || -v TERM ]]; echo $?; }; f',
+  'f() { local OPTERR; g; }; g() { [[ OPTERR -eq 0 ]]; echo $? $((OPTERR)); }; f',
+  'f() { local OPTERR=2; unset OPTERR; [[ $OPTERR -eq 0 ]]; echo $?; }; f',
+  '[[ 64#a@PPID -eq 0 ]]; echo $?; [[ "0(a)" == $?(a) ]]; echo $?',
   // Patterns: globs, classes, quoting, extended globs
   '[[ abc == a* ]] && echo 1; [[ abc == a? ]]; echo $?',
   '[[ abc == "a*" ]]; echo $?; [[ "a*" == "a*" ]] && echo lit',
@@ -334,7 +338,6 @@ const REFUSED: readonly Refusal[] = [
   ['[[ -v "x"[0] ]]; echo $?', 'shell.array'],
   ['[[ 1 -eq x"[0]" ]]; echo $?', 'shell.array'],
   ['[[ P"PID" -eq 1 ]]; echo $?', 'shell.special-parameter'],
-  ['[[ -v BASH_MONOSECONDS ]]; echo $?', 'shell.special-parameter'],
 ];
 /** Known only when it is reached. */
 const REACHED: readonly Refusal[] = [
@@ -349,6 +352,15 @@ const REACHED: readonly Refusal[] = [
   ['p=BASH_VERSINFO; [[ -v $p ]]; echo $?', 'shell.array'],
   ['p=GROUPS; [[ $p -eq 0 ]]; echo $?', 'shell.special-parameter'],
   ['p=OPTERR; [[ $p -eq 0 ]]; echo $?', 'shell.special-parameter'],
+  ['[[ $OPTERR -eq 0 ]]; echo $?', 'shell.special-parameter'],
+  ['[[ 1 -lt "${OPTERR}" ]]; echo $?', 'shell.special-parameter'],
+  // `unset` takes none of these from bash.
+  ...'SHELLOPTS BASHOPTS PIPESTATUS UID'
+    .split(' ')
+    .map(
+      (name) =>
+        [`unset ${name}; p=${name}; [[ -v $p ]]; echo $?`, 'shell.special-parameter'] as const,
+    ),
   ['p=BASH_VERSINFO; [[ p -eq 0 ]]; echo $?', 'shell.special-parameter'],
 ];
 
@@ -481,6 +493,15 @@ it.each(['BASH', 'BASH_VERSION', 'OPTIND', 'SHLVL'])(
     await expect(sh.run(`[[ -v ${name} ]]`)).rejects.toMatchObject({
       feature: 'shell.special-parameter',
     });
+  },
+);
+
+it.each('BASHPID BASH_SUBSHELL COLUMNS GROUPS OPTIND PIPESTATUS PPID SHLVL UID'.split(' '))(
+  'a terminal refuses $%s in an arithmetic operand: it would count as 0',
+  async (name) => {
+    const sh = new Shell({ fileSystem: new MemoryFsSync(), env: ENV });
+    for (const line of [`[[ $${name} -gt 0 ]]`, `[[ 0 -lt "\${${name}}" ]]`])
+      await expect(sh.run(line)).rejects.toMatchObject({ feature: 'shell.special-parameter' });
   },
 );
 

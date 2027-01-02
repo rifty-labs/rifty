@@ -96,6 +96,10 @@ type Options = Pick<State, Flag>;
 /** An assignment the shell does not make; the message is its diagnostic. */
 export class Unassignable extends Error {}
 
+/** bash refuses to unset these, or makes them again. */
+const STAYS =
+  /^(?:_|BASH_(?:ARGC|ARGV|LINENO|SOURCE|VERSINFO)|BASHOPTS|E?UID|PIPESTATUS|PPID|SHELLOPTS)$/u;
+
 export class State {
   /** The invoking shell's pid, unchanged in ( ) and substitutions. */
   pid: () => number = () => 1;
@@ -260,8 +264,8 @@ export class State {
   private computed: ReadonlySet<string> = new Set();
   private numbers?: BashNumbers;
   readonly: ReadonlySet<string> = new Set();
-  /** Names `unset` took: bash holds them no more. */
-  readonly dropped = new Set<string>();
+  /** Names `unset` took. */
+  private readonly dropped = new Set<string>();
   constructor(
     readonly vars: Map<string, string>,
     readonly exported: Set<string>,
@@ -443,6 +447,14 @@ export class State {
     hidden.delete(name);
     this.change(path, { hidden });
     return true;
+  }
+
+  /** The line itself left it unset, by `unset` or as a function's own: bash holds it no more. */
+  gone(name: string): boolean {
+    if (STAYS.test(name)) return false;
+    const own = this.upTo(({ assigned, hidden }) => !assigned && hidden.has(name));
+    // bash takes no `local GROUPS`.
+    return this.dropped.has(name) || (own.length > 0 && name !== 'GROUPS');
   }
 
   private restore(hidden: Iterable<readonly [string, Variable]>): void {
