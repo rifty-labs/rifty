@@ -90,6 +90,8 @@ export class NodeProcessExit {
   readonly uncaught: UncaughtHooks = { capture: null, domains: null };
   /** Told once the process has ended: an error, an `exit()`, a signal; one invocation's (`reset`). */
   onEnd: (() => void) | null = null;
+  /** Told at each end of an idle process (the realm's listener, not an invocation's): `reset` keeps it. */
+  onIdleEnd: ((signal: RiftyProcessExitSignal) => void) | null = null;
   /**
    * No program runs, so nothing is ending: what the page or an ended program left behind ends nothing,
    * as in Node's REPL, and the realm's own work (the shell's) has its timers, immediates and ticks.
@@ -336,7 +338,13 @@ export class NodeProcessExit {
     this.#host.requestExit(signal, explicit, died !== undefined);
     this.#terminal ??= signal;
     this.onEnd?.();
-    if (this.#idle) this.reset(true);
+    if (this.#idle) {
+      try {
+        this.onIdleEnd?.(signal);
+      } finally {
+        this.reset(true);
+      }
+    }
     throw signal;
   }
 }
@@ -446,6 +454,14 @@ export function forgetNodeProcessFatal(): void {
   lifecycleTarget(undefined)?.exit.forgetFatal();
 }
 
+/** `ended` is called at each end of `process` while it is idle, with the end's exit signal. */
+export function hearIdleNodeProcessEnds(
+  process: unknown,
+  ended: (signal: RiftyProcessExitSignal) => void,
+): void {
+  naturalExitState(process).onIdleEnd = ended;
+}
+
 /** `ended` is called as `process` ends. */
 export function hearNodeProcessEnd(process: unknown, ended: () => void): void {
   naturalExitState(process).onEnd = ended;
@@ -552,7 +568,13 @@ export function dispatchUnhandledRejection(
     return dispatchUncaughtException(thrown, 'uncaughtException', target);
   }
   restoreThrow();
-  const error = isErrorLike(reason) ? reason : new UnhandledPromiseRejection(reason);
+  let error: unknown;
+  try {
+    error = isErrorLike(reason) ? reason : new UnhandledPromiseRejection(reason);
+  } catch (thrown) {
+    // A trap of the reason threw while it was read: that is the uncaught exception, as in Node.
+    return dispatchUncaughtException(thrown, 'uncaughtException', target);
+  }
   return dispatchUncaughtException(error, 'unhandledRejection', target);
 }
 

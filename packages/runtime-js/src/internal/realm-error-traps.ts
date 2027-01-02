@@ -85,9 +85,21 @@ function endBy(
   return 'ended';
 }
 
+/**
+ * A realm where the process an error is dispatched to may not be its own (a same-realm child's
+ * continuation runs as its parent, `same-realm-child-after-await`): true, the host told of it itself.
+ */
+let unowned: ((reason: unknown, kind: 'error' | 'rejection') => boolean) | undefined;
+export function claimUnownedErrors(
+  claim: (reason: unknown, kind: 'error' | 'rejection') => boolean,
+): void {
+  unowned = claim;
+}
+
 /** A realm-uncaught error. True = cancel the browser's report. */
 export function handleRealmUncaughtError(reason: unknown, guestValue = false): boolean {
   if (!guestValue && takeNodeProcessExitSignal(reason)) return true;
+  if (unowned?.(reason, 'error')) return true;
   // Asked just now: a Proxy's trap runs no second time.
   if (endByUncaughtError(reason, undefined, true) !== 'not-ours') return true;
   return beginNodeEvalUnhandled(reason, 'uncaught-error');
@@ -123,6 +135,7 @@ function unhandled(reason: unknown, promise: unknown): boolean {
   // terminal belongs to an earlier invocation of a reused process (no-COI) and
   // must not end the current one. Node's exit() never rejects anything.
   if (isRiftyProcessExit(reason) && readNodeProcessTerminal() !== reason) return true;
+  if (!isRiftyProcessExit(reason) && unowned?.(reason, 'rejection')) return true;
   const outcome = isRiftyProcessExit(reason) ? null : dispatchUnhandledRejection(reason, promise);
   if (outcome?.kind === 'handled' || outcome?.kind === 'exited') return true;
   // Node's fatal reason: an `Error` as is, any other value wrapped as

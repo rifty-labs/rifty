@@ -17,6 +17,7 @@ import {
 } from '../internal/node-ipc-serialization.ts';
 import { ERR_INVALID_ARG_TYPE, validators } from '../internal/node-validators.ts';
 import type { ChildLoaderOwner } from '../internal/same-realm-loader.ts';
+import { noteSameRealmStart } from '../internal/same-realm-starts.ts';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import { giveSpawnMethod } from '../internal/spawn-methods.ts';
 import { spawnNoCoiChild } from '../ipc/no-coi-child-process.ts';
@@ -481,6 +482,7 @@ function spawnViaSameRealm(
   ipc: NodeIpcSerialization | null,
   terminal: ChildTerminal | undefined,
 ): number {
+  noteSameRealmStart();
   const receiver = captureParent();
   const wiring: { handle?: ProcessHandle } = {};
   const { child } = launch;

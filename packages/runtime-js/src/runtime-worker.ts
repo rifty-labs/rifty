@@ -8,8 +8,13 @@ import type { OpfsStorage } from '@riftydev/vfs/internal/opfs';
 import type { NodeFetch } from './builtins/fetch-globals.ts';
 import { installGuestHardwareConcurrency } from './builtins/guest-cpus.ts';
 import { writeProcessStdin } from './builtins/process.ts';
+import {
+  installUnhandledErrorTrap,
+  installUnhandledRejectionTrap,
+} from './internal/realm-error-traps.ts';
 import { createRuntimeProgram, installRuntimeGlobals } from './runtime-program.ts';
 import { bootRuntimeWorker } from './runtime-worker-boot.ts';
+import { answerRootEnds } from './runtime-worker-root.ts';
 
 export { bootRuntimeWorker, type RuntimeProgramSource } from './runtime-worker-boot.ts';
 // Where a program has shared memory and rifty started the realm: the no-COI owner.
@@ -45,12 +50,15 @@ export function startRuntimeWorker(
   return bootRuntimeWorker(
     {
       installGlobals: () => {
+        // Its realm's errors are its processes', not the browser's (B45).
+        installUnhandledRejectionTrap();
+        installUnhandledErrorTrap();
         installRuntimeGlobals(fetch);
         // The generic Worker's realm is the guest's (ADR-0629); the no-COI toolchain's is shared.
         installGuestHardwareConcurrency();
       },
       writeStdin: writeProcessStdin,
-      create: createRuntimeProgram,
+      create: () => answerRootEnds(createRuntimeProgram()),
     },
     handed[0],
   );
