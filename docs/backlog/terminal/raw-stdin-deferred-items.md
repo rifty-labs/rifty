@@ -95,6 +95,14 @@ Smaller TTY deltas found in the #915 review (none in its parity rows yet):
     for a key or the session close;
   - the prompt column (`noteOutput`, canon column) has no test of its own.
 
+- An embedder's own command or stdin (`@riftydev/shell`, `main` 3bf532dad0, 3 runs, 2027-01-02; `timeout 9 cat`,
+  `timeout 9 sh -c "read x"` end 130 and leave the next line):
+  - a `shell.registerCommand` command that awaits `ctx.stdin.read()` without a signal, as `timeout 9 <command>` at the terminal:
+    Ctrl-C does not end the line; the next line typed goes to that read, nothing is left for the prompt, then the line ends 130
+    (`timeout 0.03`: 124). Without `timeout` and under `timeout 9 env` it ends 130 at once;
+  - `Shell.run` with a stdin source whose `read()` ignores the read's signal: Stop does not end `cat` or such a command, not
+    in 1 s, until the source closes; then 130.
+
 ## Options or Next
 
 Job control needs background jobs with stopped state (`shell/background-job-*`)

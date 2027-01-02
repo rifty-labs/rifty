@@ -4,7 +4,7 @@ status: draft
 title: "In Chromium a same-realm `node` child that ends before its loop's next task loses what its body wrote; in `queueMicrotask` it ends the whole Worker"
 created: 2027-01-01
 why: a program that prints and calls `process.exit()`, as many CLIs do, ends with status 0 and no output; one that dies of an error, with status 1 and no message
-sources: [tests/browser-unit/same-realm-shebang.spec.ts, PR-2276]
+sources: [tests/browser-unit/same-realm-shebang.spec.ts, PR-2276, docs/backlog/runtime-js/reference/same-realm-child-fatal-report-browser/early-end.js, "closed PR #2349 (the runs)"]
 code: [packages/runtime-js/src/builtins/child_process-exec.ts, packages/runtime-js/src/builtins/child_process-child.ts]
 ---
 
@@ -17,7 +17,7 @@ Found by B09 (2027-01-01) in Chromium (Playwright 1.60.0 headless shell), `spawn
 
 Every row: the parent starts the child from its top level or after an `await`. Started from `setTimeout` by `execFile` or
 `spawn`, the body's `process.exit(0)` and `null.f` rows are as Node but for the report's head, and the `queueMicrotask` exit ends the
-Worker too (5 of 5 each). From a tick, an immediate or another callback, and `fork` from a timer: not measured here.
+Worker too (5 of 5 each). From a tick, an immediate or another callback, and `fork` from these and a timer: [below](#where-the-parent-starts-it).
 
 | `f` | Node 24.16.0: status, `out`, `err` | rifty |
 |---|---|---|
@@ -45,6 +45,36 @@ gives `'end'` and `'close'` and no `'data'`; the same after `process.reallyExit(
 
 Hosts whose `node` child has a Worker keep the output, 20 of 20 per program (the first, the `await null` and the
 `setTimeout` one) and launcher: Workbench (COI) and the SDK's `createSandbox({ toolchain })` without COI, with a Service Worker.
+
+## Where the parent starts it
+
+Chromium 148, same host, main `aee92ae4ff`, Node v24.16.0, 504 cells, 5 runs a cell and side, one answer each
+([early-end.js](reference/same-realm-child-fatal-report-browser/early-end.js) `<runs> <cell-regexp>`; answers `early-end-node.txt`,
+`early-end-main.txt`; grid `early-end-table.txt`). The child writes `o1` and `e1`, then ends as the column says; the parent starts it
+from where the row says (six places for a program at the root: after `await`, a tick, a timer, an immediate, an `fs` callback, another child's `'close'`) and reads its output through the sink (`stdin` = another child's stdin, a reader started in the same callback;
+`nested` = a child that is itself a parent, from its top level). `=` Node's answer; `0` nothing of the output; `p` a part (the tick's
+line, and its report, arrive, the body's do not); `O` all of it, the tick's line first; `L` all of it, `'exit'` before `'data'` (Node:
+`'data'` first). Status is Node's in every cell.
+
+| sink × from | exit, throw, `SIGKILL` in the body | exit, throw in a tick | exit in a job, after `await`, in a write callback | ends after a tick |
+|---|---|---|---|---|
+| `'pipe'` (`spawn`) × after `await` | 0 | p | 0 | O |
+| `'pipe'` (`spawn`) × a tick, a timer, an immediate, an `fs` callback, another child's `'close'` | L, L, = | = | = | = |
+| `fork` × all six | 0 | p | 0 | O |
+| `execFile`, an fd of a file × after `await` | 0 | p | 0 | O |
+| `execFile`, an fd of a file × a tick … `'close'` | = | = | = | = |
+| `stdin` × all six | 0 | p | 0 | O |
+| `nested`: `'pipe'`, `fork`, `execFile`, a file, `stdin`, `'inherit'` × its top level; `'inherit'` × after `await` | 0 | p | 0 | O |
+| `nested` `'inherit'` × a tick … `'close'` | = | = | = | = |
+
+Ends in `setImmediate`, `setTimeout` and at the body's end: `=` in every row.
+
+`execFile` of a child that writes more than `maxBuffer` and calls `process.exit(0)` (main `aee92ae4ff`, 10 runs; Node 3 runs):
+
+| child | Node | main |
+|---|---|---|
+| `process.stdout.write('x'.repeat(1024 * 1024) + 'y', () => process.exit(0))` | `ERR_CHILD_PROCESS_STDIO_MAXBUFFER`, 1 MiB of output | no error, empty output |
+| `process.stdout.write('12345'); process.exit(0)`, `{ maxBuffer: 3 }` (or stderr) | `RangeError` `ERR_CHILD_PROCESS_STDIO_MAXBUFFER`, `123`, `killed` | no error, empty output, not `killed` |
 
 Where it may go, by reading, not tested: `finish` in `child_process-exec.ts` ends the kernel process at once
 (`a.io.complete`), while `deliverInline` (`node-callback.ts` `runNodeCallback` → `turnMustWait`, `io/src/util/turn.ts`) may put

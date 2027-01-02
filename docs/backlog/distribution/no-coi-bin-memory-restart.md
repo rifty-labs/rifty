@@ -69,6 +69,10 @@ project command on main (6547174043) and since B16, and since B16 after a startB
 (before: `stopResident()` passed, the host's file was there). One place for both: `validateActivationState` takes a
 time or a mode of a path the image does not hold.
 
+A `sort` that never returns (`Array.prototype.sort = () => { for (;;); }`): the end of a startBin server that exits by itself is
+never told, no `exit` in 15 s; `stopResident()` works, `unflushedWrites: true`, the host's file stays (Chromium, memory, 81b220013e,
+1 run; on the earlier main 24ad7aee0f: `exit`, code 3). A project command that does so never completes, on both.
+
 ## Question
 
 Which bin effects should survive memory restart, including files created
