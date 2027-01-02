@@ -1,0 +1,49 @@
+main ca27583546, 2027-01-02, Node v24.16.0, Linux x64, npm 11.21.3, Chromium of Playwright 1.60, pnpm 11.5.2
+
+# probe.spec.ts
+step | its end | record | tree: paths not as on Node | the edit in a package | the edit is in | mine.txt | the rest
+npm install | exit 0 | trusted | 0 | none | no file | absent | as Node
+pnpm install | exit 0 | absent | 0 | none | no file | absent | as Node
+edit a package | exit 0 | absent | 0 | loads | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | there | as Node
+open again | - | trusted | 14 | none, Node: loads | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | absent, Node: there | as Node; health healthy
+pnpm install | exit 0, "Already up to date" | trusted | 14 | none, Node: loads | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | absent, Node: there | as Node
+npm install | exit 0 | trusted | 0 | none | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | absent | as Node
+
+step | its end | record | tree: paths not as on Node | the edit in a package | the edit is in | mine.txt | the rest
+npm install | exit 0 | trusted | 0 | none | no file | absent | as Node
+pnpm install | exit 0 | absent | 0 | none | no file | absent | as Node
+edit a package | exit 0 | absent | 0 | loads | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | there | as Node
+open again | - | trusted | 14 | none, Node: loads | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | absent, Node: there | as Node; health healthy
+npm install | exit 0 | trusted | 0 | none | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | absent | as Node
+pnpm install | exit 0, "Already up to date" | trusted | 0 | none | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | absent | as Node
+
+step | its end | record | tree: paths not as on Node | the edit in a package | the edit is in | mine.txt | the rest
+npm install | exit 0 | trusted | 0 | none | no file | absent | as Node
+add a dependency to package.json | exit 0 | pending | 0 | none | no file | absent | as Node
+pnpm install | exit 0 | absent | 0 | none | no file | absent | as Node
+edit a package | exit 0 | absent | 0 | loads | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | there | as Node
+open again | - | trusted | 21 | none, Node: loads | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | absent, Node: there | as Node; health healthy
+npm install | exit 0 | trusted | 0 | none | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | absent | as Node
+pnpm install | exit 0, "Already up to date" | trusted | 0 | none | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | absent | as Node
+
+step | its end | record | tree: paths not as on Node | the edit in a package | the edit is in | mine.txt | the rest
+npm install | exit 0 | trusted | 0 | none | no file | absent | as Node
+pnpm add added@1.0.0 | exit 0 | absent | 0 | none | no file | absent | as Node
+edit a package | exit 0 | absent | 0 | loads | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | there | as Node
+open again | - | trusted | 21 | none, Node: loads | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | absent, Node: there | as Node; health healthy
+npm install | exit 0 | trusted | 0 | none | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | absent | as Node
+pnpm install | exit 0, "Already up to date" | trusted | 0 | none | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | absent | as Node
+
+step | its end | record | tree: paths not as on Node | the edit in a package | the edit is in | mine.txt | the rest
+npm install | exit 0 | trusted | 0 | none | no file | absent | as Node
+pnpm install, typed, CI=true | exit 0 | absent | 0 | none | no file | absent | as Node
+edit a package | exit 0 | absent | 0 | loads | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | there | as Node
+open again | - | trusted | 14 | none, Node: loads | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | absent, Node: there | as Node; health healthy
+pnpm install, typed, CI=true | exit 0, "Already up to date" | trusted | 14 | none, Node: loads | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | absent, Node: there | as Node
+
+step | its end | record | tree: paths not as on Node | the edit in a package | the edit is in | mine.txt | the rest
+npm install | exit 0 | trusted | 0 | none | no file | absent | as Node
+pnpm install, typed | exit 0 | absent | 0 | none | no file | absent | as Node
+edit a package | exit 0 | absent | 0 | loads | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | there | as Node
+open again | - | trusted | 14 | none, Node: loads | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | absent, Node: there | as Node; health healthy
+pnpm install, typed | exit 0, "Already up to date" | trusted | 14 | none, Node: loads | node_modules/.pnpm/top@1.0.0/node_modules/top/index.js | absent, Node: there | as Node

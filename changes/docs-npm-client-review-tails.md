@@ -1,0 +1,2 @@
+- Docs: compat says that where a registry does not allow a page to read it (CORS), an optional package that is or needs one of its packages, or what an optional directory needs of it, may be left out with exit code 0 and no word in the terminal (`docs/backlog/npm-client/registry-without-cors-optional-silent.md`).
+- Docs: compat says that the banner of a script may print control characters of its command as they are, where npm shows them in a visible form (`docs/backlog/npm-client/npm-output-control-characters.md`).

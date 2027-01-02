@@ -1,0 +1,108 @@
+diff --git a/packages/workbench/src/glue/package-mutation-executor.ts b/packages/workbench/src/glue/package-mutation-executor.ts
+index c70cca4a23..4419955ddc 100644
+--- a/packages/workbench/src/glue/package-mutation-executor.ts
++++ b/packages/workbench/src/glue/package-mutation-executor.ts
+@@ -1,7 +1,11 @@
+ import type { FsSync, VfsMutationIntent, VfsPathPreflight } from '@riftydev/vfs';
+ import { VfsError, basename, dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
+ import { linkView, walkPath } from '@riftydev/vfs/internal';
+-import { InstallClaimGuard, claimIngressPaths } from '../workers/install-claim-guard.ts';
++import {
++  InstallClaimGuard,
++  claimIngressPaths,
++  treeOutcome,
++} from '../workers/install-claim-guard.ts';
+ import { type MaybeSync, chain, later } from '../workers/maybe-sync.ts';
+ import type { OwnerVfsAuthority } from '../workers/owner-vfs-authority.ts';
+ import type {
+@@ -527,7 +531,12 @@ export function discoverPackageMutationTransitions(
+   }
+   const intents = requested
+     .map((intent) => physicalIntent(fs, intent))
+-    .filter((intent): intent is VfsMutationIntent => intent !== null);
++    .filter((intent): intent is VfsMutationIntent => intent !== null)
++    // A rename beside other intents may meet what they left: its outcome is not known yet.
++    .filter(
++      (intent, _, { length }) =>
++        (intent.kind === 'rename' && length > 1) || treeOutcome(fs, intent) === null,
++    );
+   for (const intent of intents) {
+     for (const path of mutationPaths(intent)) addPathDerivedStampRoots(path, candidateRoots);
+     for (const path of mutationScanPaths(intent)) scanStampRoots(fs, path, candidateRoots);
+diff --git a/packages/workbench/src/workers/install-claim-guard.ts b/packages/workbench/src/workers/install-claim-guard.ts
+index 59208cdb06..e75be72a2f 100644
+--- a/packages/workbench/src/workers/install-claim-guard.ts
++++ b/packages/workbench/src/workers/install-claim-guard.ts
+@@ -1,5 +1,12 @@
+ import type { FsSync, VfsMutationIntent, VfsPathPreflight } from '@riftydev/vfs';
+-import { VfsError, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
++import {
++  VfsError,
++  basename,
++  dirname,
++  isAbsolute,
++  joinPath,
++  normalizePath,
++} from '@riftydev/vfs/internal';
+ import type { InstallStampClaimIo } from '../glue/install-stamp-authority.ts';
+ import { installStampPath, isInstallStampPath } from '../glue/install-stamp.ts';
+ import type { PackageScriptStarter } from '../glue/npm-install-scripts.ts';
+@@ -40,6 +47,37 @@ export function claimIngressPaths(intent: VfsMutationIntent): readonly string[]
+   return intent.kind === 'copy' ? [intent.targetPath] : [intent.sourcePath, intent.targetPath];
+ }
+ 
++/**
++ * The one rule (E80): only a call at a `node_modules` itself whose outcome is known without applying
++ * it, by what is there when its turn comes, revokes no claim: `mkdir`, `utimes`, `rename` onto one that
++ * holds entries. Everything else is `null`, as before: it revokes. So do all calls at a project's
++ * directory: npm begins an install with `mkdir -p` of it, and a cut one must not leave the claim.
++ * The record is not counted: Node's tree has none.
++ */
++export function treeOutcome(
++  fs: FsSync,
++  intent: VfsMutationIntent,
++): 'noop' | 'EISDIR' | 'ENOTEMPTY' | null {
++  const at = 'path' in intent ? intent.path : intent.targetPath;
++  const isDirectory = (path: string) => lstatOrNull(fs, path)?.isDirectory === true;
++  if (basename(at) !== 'node_modules' || !isDirectory(at)) return null;
++  if (intent.kind === 'mkdir' || intent.kind === 'utimes') return 'noop';
++  if (intent.kind !== 'rename') return null;
++  const { sourcePath } = intent;
++  // In rename(2)'s order; a source that is not there is the fs's to answer.
++  if (sourcePath === at || lstatOrNull(fs, sourcePath) === null) return 'noop';
++  if (contains(sourcePath, at)) return null;
++  const held = fs.readdirSync(at).some(({ name }) => !isInstallStampPath(joinPath(at, name)));
++  if (!held) return null;
++  return contains(at, sourcePath) || isDirectory(sourcePath) ? 'ENOTEMPTY' : 'EISDIR';
++}
++
++/** rename(2)'s own refusal by {@link treeOutcome}, thrown before any claim is judged. */
++export function assertRenameAnswers(fs: FsSync, sourcePath: string, targetPath: string): void {
++  const outcome = treeOutcome(fs, { kind: 'rename', sourcePath, targetPath });
++  if (outcome === 'EISDIR' || outcome === 'ENOTEMPTY') throw new VfsError(outcome, targetPath);
++}
++
+ export function reservedInstallClaimError(path: string): VfsError {
+   return new VfsError('EPERM', path, `EPERM: reserved install-stamp authority claim path: ${path}`);
+ }
+diff --git a/packages/workbench/src/workers/owner-vfs-authority.ts b/packages/workbench/src/workers/owner-vfs-authority.ts
+index 071afe1651..4fcc9364a6 100644
+--- a/packages/workbench/src/workers/owner-vfs-authority.ts
++++ b/packages/workbench/src/workers/owner-vfs-authority.ts
+@@ -36,6 +36,7 @@ import { type VfsEntryKind, descendantOf, entryKind, lstatOrNull } from '../glue
+ import {
+   InstallClaimGuard,
+   applyCopyEntry,
++  assertRenameAnswers,
+   reservedInstallClaimError,
+ } from './install-claim-guard.ts';
+ import { claimsKeepingTreeTime } from './install-claim-time.ts';
+@@ -378,6 +379,8 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
+       this.#fs.renameSync(source, target);
+       return;
+     }
++    // What the fs refuses anyway answers first, as rename(2): the record is not counted.
++    assertRenameAnswers(this.#fs, source, target);
+     const carriedClaim =
+       this.#claimGuard.firstInTransfer(source, target) ?? this.#claimGuard.firstInSubtree(target);
+     if (carriedClaim) throw reservedInstallClaimError(carriedClaim);
