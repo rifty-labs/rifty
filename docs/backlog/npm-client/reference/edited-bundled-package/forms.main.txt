@@ -1,0 +1,236 @@
+steps: npm install, the change, npm install, npm install more, npm uninstall more, npm ci, npm install
+says leaf | needs dependency | top leaf@2 | manifest whole | none | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs dependency | top leaf@2 | manifest whole | none | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs dependency | top leaf@2 | manifest whole | edited | node_modules | - | unlike 0 2 2 2 0 0 | missing 0 2 2 2 0 0
+says leaf | needs dependency | top leaf@2 | manifest whole | edited | file: directory | - | unlike 0 2 2 2 0 0 | missing 0 2 2 2 0 0
+says leaf | needs dependency | top none | manifest whole | none | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs dependency | top none | manifest whole | none | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs dependency | top none | manifest whole | edited | node_modules | - | unlike 0 2 2 2 0 0 | missing 0 2 2 2 0 0
+says leaf | needs dependency | top none | manifest whole | edited | file: directory | - | unlike 0 2 2 2 0 0 | missing 0 2 2 2 0 0
+says leaf | needs dependency | top leaf@2 | manifest whole | none | node_modules | the project bundles the owner | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says leaf | needs dependency | top leaf@2 | manifest whole | none | node_modules | leaf to another version | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs dependency | top leaf@2 | manifest whole | none | node_modules | the project bundles the owner, leaf to another version | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says leaf | needs dependency | top leaf@2 | manifest whole | none | node_modules | the owner anew | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs dependency | top leaf@2 | manifest whole | none | node_modules | the owner to another version | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs dependency | top leaf@2 | manifest whole | edited | node_modules | the project bundles the owner | unlike 2 2 2 2 2 2 | missing 0 2 2 2 0 0
+says leaf | needs dependency | top leaf@2 | manifest whole | edited | node_modules | leaf to another version | unlike 0 2 2 2 0 0 | missing 0 2 2 2 0 0
+says leaf | needs dependency | top leaf@2 | manifest whole | edited | node_modules | the project bundles the owner, leaf to another version | unlike 2 2 2 2 2 2 | missing 0 2 2 2 0 0
+says leaf | needs dependency | top leaf@2 | manifest whole | edited | node_modules | the owner anew | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs dependency | top leaf@2 | manifest whole | edited | node_modules | the owner to another version | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs dependency | top leaf@2 | manifest torn | none | node_modules | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs dependency | top leaf@2 | manifest torn | none | file: directory | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs dependency | top leaf@2 | manifest torn | edited | node_modules | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs dependency | top leaf@2 | manifest torn | edited | file: directory | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs dependency | top none | manifest torn | none | node_modules | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs dependency | top none | manifest torn | none | file: directory | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs dependency | top none | manifest torn | edited | node_modules | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs dependency | top none | manifest torn | edited | file: directory | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs optional | top leaf@2 | manifest whole | none | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs optional | top leaf@2 | manifest whole | none | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs optional | top leaf@2 | manifest whole | edited | node_modules | - | unlike 0 2 2 2 0 0 | missing 0 2 2 2 0 0
+says leaf | needs optional | top leaf@2 | manifest whole | edited | file: directory | - | unlike 0 2 2 2 0 0 | missing 0 2 2 2 0 0
+says leaf | needs optional | top none | manifest whole | none | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs optional | top none | manifest whole | none | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs optional | top none | manifest whole | edited | node_modules | - | unlike 0 2 2 2 0 0 | missing 0 2 2 2 0 0
+says leaf | needs optional | top none | manifest whole | edited | file: directory | - | unlike 0 2 2 2 0 0 | missing 0 2 2 2 0 0
+says leaf | needs optional | top leaf@2 | manifest whole | none | node_modules | the project bundles the owner | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says leaf | needs optional | top leaf@2 | manifest whole | none | node_modules | leaf to another version | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs optional | top leaf@2 | manifest whole | none | node_modules | the project bundles the owner, leaf to another version | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says leaf | needs optional | top leaf@2 | manifest whole | none | node_modules | the owner anew | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs optional | top leaf@2 | manifest whole | none | node_modules | the owner to another version | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs optional | top leaf@2 | manifest whole | edited | node_modules | the project bundles the owner | unlike 2 2 2 2 2 2 | missing 0 2 2 2 0 0
+says leaf | needs optional | top leaf@2 | manifest whole | edited | node_modules | leaf to another version | unlike 0 2 2 2 0 0 | missing 0 2 2 2 0 0
+says leaf | needs optional | top leaf@2 | manifest whole | edited | node_modules | the project bundles the owner, leaf to another version | unlike 2 2 2 2 2 2 | missing 0 2 2 2 0 0
+says leaf | needs optional | top leaf@2 | manifest whole | edited | node_modules | the owner anew | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs optional | top leaf@2 | manifest whole | edited | node_modules | the owner to another version | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs optional | top leaf@2 | manifest torn | none | node_modules | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs optional | top leaf@2 | manifest torn | none | file: directory | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs optional | top leaf@2 | manifest torn | edited | node_modules | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs optional | top leaf@2 | manifest torn | edited | file: directory | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs optional | top none | manifest torn | none | node_modules | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs optional | top none | manifest torn | none | file: directory | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs optional | top none | manifest torn | edited | node_modules | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs optional | top none | manifest torn | edited | file: directory | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs no | top leaf@2 | manifest whole | none | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs no | top leaf@2 | manifest whole | none | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs no | top leaf@2 | manifest whole | edited | node_modules | - | unlike 0 2 2 2 0 0 | missing 0 2 2 2 0 0
+says leaf | needs no | top leaf@2 | manifest whole | edited | file: directory | - | unlike 0 2 2 2 0 0 | missing 0 2 2 2 0 0
+says leaf | needs no | top none | manifest whole | none | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs no | top none | manifest whole | none | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs no | top none | manifest whole | edited | node_modules | - | unlike 0 2 2 2 0 0 | missing 0 2 2 2 0 0
+says leaf | needs no | top none | manifest whole | edited | file: directory | - | unlike 0 2 2 2 0 0 | missing 0 2 2 2 0 0
+says leaf | needs no | top leaf@2 | manifest whole | none | node_modules | the project bundles the owner | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says leaf | needs no | top leaf@2 | manifest whole | none | node_modules | leaf to another version | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs no | top leaf@2 | manifest whole | none | node_modules | the project bundles the owner, leaf to another version | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says leaf | needs no | top leaf@2 | manifest whole | none | node_modules | the owner anew | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs no | top leaf@2 | manifest whole | none | node_modules | the owner to another version | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs no | top leaf@2 | manifest whole | edited | node_modules | the project bundles the owner | unlike 2 2 2 2 2 2 | missing 0 2 2 2 0 0
+says leaf | needs no | top leaf@2 | manifest whole | edited | node_modules | leaf to another version | unlike 0 2 2 2 0 0 | missing 0 2 2 2 0 0
+says leaf | needs no | top leaf@2 | manifest whole | edited | node_modules | the project bundles the owner, leaf to another version | unlike 2 2 2 2 2 2 | missing 0 2 2 2 0 0
+says leaf | needs no | top leaf@2 | manifest whole | edited | node_modules | the owner anew | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs no | top leaf@2 | manifest whole | edited | node_modules | the owner to another version | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says leaf | needs no | top leaf@2 | manifest torn | none | node_modules | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs no | top leaf@2 | manifest torn | none | file: directory | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs no | top leaf@2 | manifest torn | edited | node_modules | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs no | top leaf@2 | manifest torn | edited | file: directory | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs no | top none | manifest torn | none | node_modules | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs no | top none | manifest torn | none | file: directory | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs no | top none | manifest torn | edited | node_modules | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says leaf | needs no | top none | manifest torn | edited | file: directory | - | unlike 0 2 2 2 0 2 | missing 0 2 2 2 0 2
+says inner | needs dependency | top leaf@2 | manifest whole | none | node_modules | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs dependency | top leaf@2 | manifest whole | none | file: directory | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs dependency | top leaf@2 | manifest whole | edited | node_modules | - | unlike 2 2 2 2 2 2 | missing 0 2 2 2 0 0
+says inner | needs dependency | top leaf@2 | manifest whole | edited | file: directory | - | unlike 2 2 2 2 2 2 | missing 0 2 2 2 0 0
+says inner | needs dependency | top none | manifest whole | none | node_modules | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs dependency | top none | manifest whole | none | file: directory | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs dependency | top none | manifest whole | edited | node_modules | - | unlike 2 2 2 2 2 2 | missing 0 2 2 2 0 0
+says inner | needs dependency | top none | manifest whole | edited | file: directory | - | unlike 2 2 2 2 2 2 | missing 0 2 2 2 0 0
+says inner | needs dependency | top leaf@2 | manifest whole | none | node_modules | the project bundles the owner | unlike 3 3 3 3 3 3 | missing 0 0 0 0 0 0
+says inner | needs dependency | top leaf@2 | manifest whole | none | node_modules | leaf to another version | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs dependency | top leaf@2 | manifest whole | none | node_modules | the project bundles the owner, leaf to another version | unlike 3 3 3 3 3 3 | missing 0 0 0 0 0 0
+says inner | needs dependency | top leaf@2 | manifest whole | none | node_modules | the owner anew | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs dependency | top leaf@2 | manifest whole | none | node_modules | the owner to another version | unlike 2 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs dependency | top leaf@2 | manifest whole | edited | node_modules | the project bundles the owner | unlike 3 3 3 3 3 3 | missing 0 2 2 2 0 0
+says inner | needs dependency | top leaf@2 | manifest whole | edited | node_modules | leaf to another version | unlike 2 2 2 2 2 2 | missing 0 2 2 2 0 0
+says inner | needs dependency | top leaf@2 | manifest whole | edited | node_modules | the project bundles the owner, leaf to another version | unlike 3 3 3 3 3 3 | missing 0 2 2 2 0 0
+says inner | needs dependency | top leaf@2 | manifest whole | edited | node_modules | the owner anew | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs dependency | top leaf@2 | manifest whole | edited | node_modules | the owner to another version | unlike 2 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs dependency | top leaf@2 | manifest torn | none | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs dependency | top leaf@2 | manifest torn | none | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs dependency | top leaf@2 | manifest torn | edited | node_modules | - | unlike 0 1 1 1 0 0 | missing 0 0 0 0 0 0
+says inner | needs dependency | top leaf@2 | manifest torn | edited | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs dependency | top none | manifest torn | none | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs dependency | top none | manifest torn | none | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs dependency | top none | manifest torn | edited | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs dependency | top none | manifest torn | edited | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs optional | top leaf@2 | manifest whole | none | node_modules | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs optional | top leaf@2 | manifest whole | none | file: directory | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs optional | top leaf@2 | manifest whole | edited | node_modules | - | unlike 2 2 2 2 2 2 | missing 0 2 2 2 0 0
+says inner | needs optional | top leaf@2 | manifest whole | edited | file: directory | - | unlike 2 2 2 2 2 2 | missing 0 2 2 2 0 0
+says inner | needs optional | top none | manifest whole | none | node_modules | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs optional | top none | manifest whole | none | file: directory | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs optional | top none | manifest whole | edited | node_modules | - | unlike 2 2 2 2 2 2 | missing 0 2 2 2 0 0
+says inner | needs optional | top none | manifest whole | edited | file: directory | - | unlike 2 2 2 2 2 2 | missing 0 2 2 2 0 0
+says inner | needs optional | top leaf@2 | manifest whole | none | node_modules | the project bundles the owner | unlike 3 3 3 3 3 3 | missing 0 0 0 0 0 0
+says inner | needs optional | top leaf@2 | manifest whole | none | node_modules | leaf to another version | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs optional | top leaf@2 | manifest whole | none | node_modules | the project bundles the owner, leaf to another version | unlike 3 3 3 3 3 3 | missing 0 0 0 0 0 0
+says inner | needs optional | top leaf@2 | manifest whole | none | node_modules | the owner anew | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs optional | top leaf@2 | manifest whole | none | node_modules | the owner to another version | unlike 2 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs optional | top leaf@2 | manifest whole | edited | node_modules | the project bundles the owner | unlike 3 3 3 3 3 3 | missing 0 2 2 2 0 0
+says inner | needs optional | top leaf@2 | manifest whole | edited | node_modules | leaf to another version | unlike 2 2 2 2 2 2 | missing 0 2 2 2 0 0
+says inner | needs optional | top leaf@2 | manifest whole | edited | node_modules | the project bundles the owner, leaf to another version | unlike 3 3 3 3 3 3 | missing 0 2 2 2 0 0
+says inner | needs optional | top leaf@2 | manifest whole | edited | node_modules | the owner anew | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs optional | top leaf@2 | manifest whole | edited | node_modules | the owner to another version | unlike 2 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs optional | top leaf@2 | manifest torn | none | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs optional | top leaf@2 | manifest torn | none | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs optional | top leaf@2 | manifest torn | edited | node_modules | - | unlike 0 1 1 1 0 0 | missing 0 0 0 0 0 0
+says inner | needs optional | top leaf@2 | manifest torn | edited | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs optional | top none | manifest torn | none | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs optional | top none | manifest torn | none | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs optional | top none | manifest torn | edited | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs optional | top none | manifest torn | edited | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs no | top leaf@2 | manifest whole | none | node_modules | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs no | top leaf@2 | manifest whole | none | file: directory | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs no | top leaf@2 | manifest whole | edited | node_modules | - | unlike 2 0 0 0 2 2 | missing 0 0 0 0 0 0
+says inner | needs no | top leaf@2 | manifest whole | edited | file: directory | - | unlike 2 0 0 0 2 2 | missing 0 0 0 0 0 0
+says inner | needs no | top none | manifest whole | none | node_modules | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs no | top none | manifest whole | none | file: directory | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs no | top none | manifest whole | edited | node_modules | - | unlike 2 0 0 0 2 2 | missing 0 0 0 0 0 0
+says inner | needs no | top none | manifest whole | edited | file: directory | - | unlike 2 0 0 0 2 2 | missing 0 0 0 0 0 0
+says inner | needs no | top leaf@2 | manifest whole | none | node_modules | the project bundles the owner | unlike 3 3 3 3 3 3 | missing 0 0 0 0 0 0
+says inner | needs no | top leaf@2 | manifest whole | none | node_modules | leaf to another version | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs no | top leaf@2 | manifest whole | none | node_modules | the project bundles the owner, leaf to another version | unlike 3 3 3 3 3 3 | missing 0 0 0 0 0 0
+says inner | needs no | top leaf@2 | manifest whole | none | node_modules | the owner anew | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs no | top leaf@2 | manifest whole | none | node_modules | the owner to another version | unlike 2 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs no | top leaf@2 | manifest whole | edited | node_modules | the project bundles the owner | unlike 3 3 3 3 3 3 | missing 0 2 2 2 0 0
+says inner | needs no | top leaf@2 | manifest whole | edited | node_modules | leaf to another version | unlike 2 0 0 0 2 2 | missing 0 0 0 0 0 0
+says inner | needs no | top leaf@2 | manifest whole | edited | node_modules | the project bundles the owner, leaf to another version | unlike 3 3 3 3 3 3 | missing 0 2 2 2 0 0
+says inner | needs no | top leaf@2 | manifest whole | edited | node_modules | the owner anew | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says inner | needs no | top leaf@2 | manifest whole | edited | node_modules | the owner to another version | unlike 2 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs no | top leaf@2 | manifest torn | none | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs no | top leaf@2 | manifest torn | none | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs no | top leaf@2 | manifest torn | edited | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs no | top leaf@2 | manifest torn | edited | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs no | top none | manifest torn | none | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs no | top none | manifest torn | none | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs no | top none | manifest torn | edited | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says inner | needs no | top none | manifest torn | edited | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top leaf@2 | manifest whole | none | node_modules | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top leaf@2 | manifest whole | none | file: directory | - | unlike 0 2 2 2 0 2 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top leaf@2 | manifest whole | edited | node_modules | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top leaf@2 | manifest whole | edited | file: directory | - | unlike 0 0 0 0 0 2 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top none | manifest whole | none | node_modules | - | unlike 0 2 2 2 0 2 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top none | manifest whole | none | file: directory | - | unlike 0 2 2 2 0 2 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top none | manifest whole | edited | node_modules | - | unlike 0 0 0 0 0 2 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top none | manifest whole | edited | file: directory | - | unlike 0 0 0 0 0 2 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top leaf@2 | manifest whole | none | node_modules | the project bundles the owner | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top leaf@2 | manifest whole | none | node_modules | leaf to another version | unlike 2 0 0 0 2 2 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top leaf@2 | manifest whole | none | node_modules | the project bundles the owner, leaf to another version | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top leaf@2 | manifest whole | none | node_modules | the owner anew | unlike 2 1 2 2 2 2 | missing 0 1 0 0 0 0
+says nothing | needs dependency | top leaf@2 | manifest whole | none | node_modules | the owner to another version | unlike 2 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top leaf@2 | manifest whole | edited | node_modules | the project bundles the owner | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top leaf@2 | manifest whole | edited | node_modules | leaf to another version | unlike 2 0 0 0 2 2 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top leaf@2 | manifest whole | edited | node_modules | the project bundles the owner, leaf to another version | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top leaf@2 | manifest whole | edited | node_modules | the owner anew | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top leaf@2 | manifest whole | edited | node_modules | the owner to another version | unlike 2 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top leaf@2 | manifest torn | none | node_modules | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top leaf@2 | manifest torn | none | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top leaf@2 | manifest torn | edited | node_modules | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top leaf@2 | manifest torn | edited | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top none | manifest torn | none | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top none | manifest torn | none | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top none | manifest torn | edited | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs dependency | top none | manifest torn | edited | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs optional | top leaf@2 | manifest whole | none | node_modules | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says nothing | needs optional | top leaf@2 | manifest whole | none | file: directory | - | unlike 0 2 2 2 0 2 | missing 0 0 0 0 0 0
+says nothing | needs optional | top leaf@2 | manifest whole | edited | node_modules | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says nothing | needs optional | top leaf@2 | manifest whole | edited | file: directory | - | unlike 0 0 0 0 0 2 | missing 0 0 0 0 0 0
+says nothing | needs optional | top none | manifest whole | none | node_modules | - | unlike 0 2 2 2 0 2 | missing 0 0 0 0 0 0
+says nothing | needs optional | top none | manifest whole | none | file: directory | - | unlike 0 2 2 2 0 2 | missing 0 0 0 0 0 0
+says nothing | needs optional | top none | manifest whole | edited | node_modules | - | unlike 0 0 0 0 0 2 | missing 0 0 0 0 0 0
+says nothing | needs optional | top none | manifest whole | edited | file: directory | - | unlike 0 0 0 0 0 2 | missing 0 0 0 0 0 0
+says nothing | needs optional | top leaf@2 | manifest whole | none | node_modules | the project bundles the owner | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says nothing | needs optional | top leaf@2 | manifest whole | none | node_modules | leaf to another version | unlike 2 0 0 0 2 2 | missing 0 0 0 0 0 0
+says nothing | needs optional | top leaf@2 | manifest whole | none | node_modules | the project bundles the owner, leaf to another version | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says nothing | needs optional | top leaf@2 | manifest whole | none | node_modules | the owner anew | unlike 2 1 2 2 2 2 | missing 0 1 0 0 0 0
+says nothing | needs optional | top leaf@2 | manifest whole | none | node_modules | the owner to another version | unlike 2 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs optional | top leaf@2 | manifest whole | edited | node_modules | the project bundles the owner | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says nothing | needs optional | top leaf@2 | manifest whole | edited | node_modules | leaf to another version | unlike 2 0 0 0 2 2 | missing 0 0 0 0 0 0
+says nothing | needs optional | top leaf@2 | manifest whole | edited | node_modules | the project bundles the owner, leaf to another version | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says nothing | needs optional | top leaf@2 | manifest whole | edited | node_modules | the owner anew | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says nothing | needs optional | top leaf@2 | manifest whole | edited | node_modules | the owner to another version | unlike 2 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs optional | top leaf@2 | manifest torn | none | node_modules | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says nothing | needs optional | top leaf@2 | manifest torn | none | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs optional | top leaf@2 | manifest torn | edited | node_modules | - | unlike 2 2 2 2 2 2 | missing 0 0 0 0 0 0
+says nothing | needs optional | top leaf@2 | manifest torn | edited | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs optional | top none | manifest torn | none | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs optional | top none | manifest torn | none | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs optional | top none | manifest torn | edited | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs optional | top none | manifest torn | edited | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs no | top leaf@2 | manifest whole | none | node_modules | - | unlike 0 2 2 2 0 2 | missing 0 0 0 0 0 0
+says nothing | needs no | top leaf@2 | manifest whole | none | file: directory | - | unlike 0 2 2 2 0 2 | missing 0 0 0 0 0 0
+says nothing | needs no | top leaf@2 | manifest whole | edited | node_modules | - | unlike 0 0 0 0 0 2 | missing 0 0 0 0 0 0
+says nothing | needs no | top leaf@2 | manifest whole | edited | file: directory | - | unlike 0 0 0 0 0 2 | missing 0 0 0 0 0 0
+says nothing | needs no | top none | manifest whole | none | node_modules | - | unlike 0 2 2 2 0 2 | missing 0 0 0 0 0 0
+says nothing | needs no | top none | manifest whole | none | file: directory | - | unlike 0 2 2 2 0 2 | missing 0 0 0 0 0 0
+says nothing | needs no | top none | manifest whole | edited | node_modules | - | unlike 0 0 0 0 0 2 | missing 0 0 0 0 0 0
+says nothing | needs no | top none | manifest whole | edited | file: directory | - | unlike 0 0 0 0 0 2 | missing 0 0 0 0 0 0
+says nothing | needs no | top leaf@2 | manifest whole | none | node_modules | the project bundles the owner | unlike 0 2 2 2 0 2 | missing 0 0 0 0 0 0
+says nothing | needs no | top leaf@2 | manifest whole | none | node_modules | leaf to another version | unlike 0 2 2 2 0 2 | missing 0 0 0 0 0 0
+says nothing | needs no | top leaf@2 | manifest whole | none | node_modules | the project bundles the owner, leaf to another version | unlike 0 2 2 2 0 2 | missing 0 0 0 0 0 0
+says nothing | needs no | top leaf@2 | manifest whole | none | node_modules | the owner anew | unlike 0 0 2 2 0 2 | missing 0 0 0 0 0 0
+says nothing | needs no | top leaf@2 | manifest whole | none | node_modules | the owner to another version | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs no | top leaf@2 | manifest whole | edited | node_modules | the project bundles the owner | unlike 0 0 0 0 0 2 | missing 0 0 0 0 0 0
+says nothing | needs no | top leaf@2 | manifest whole | edited | node_modules | leaf to another version | unlike 0 0 0 0 0 2 | missing 0 0 0 0 0 0
+says nothing | needs no | top leaf@2 | manifest whole | edited | node_modules | the project bundles the owner, leaf to another version | unlike 0 0 0 0 0 2 | missing 0 0 0 0 0 0
+says nothing | needs no | top leaf@2 | manifest whole | edited | node_modules | the owner anew | unlike 0 0 2 2 0 2 | missing 0 0 0 0 0 0
+says nothing | needs no | top leaf@2 | manifest whole | edited | node_modules | the owner to another version | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs no | top leaf@2 | manifest torn | none | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs no | top leaf@2 | manifest torn | none | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs no | top leaf@2 | manifest torn | edited | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs no | top leaf@2 | manifest torn | edited | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs no | top none | manifest torn | none | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs no | top none | manifest torn | none | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs no | top none | manifest torn | edited | node_modules | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+says nothing | needs no | top none | manifest torn | edited | file: directory | - | unlike 0 0 0 0 0 0 | missing 0 0 0 0 0 0
+234 forms: 163 unlike npm at some step, 63 miss a file npm has

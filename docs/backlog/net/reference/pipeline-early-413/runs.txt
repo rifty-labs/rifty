@@ -1,0 +1,86 @@
+# program.cjs, 2027-01-01, Node v24.16.0. where path size agent | the request's events | pipeline()'s callback
+## Node, runs 1 and 2 (C07 audit)
+same /close 1MB agent:false | finish,res 413,close | pipeline cb ok
+same /close 1MB keepAlive | finish,res 413,close | pipeline cb ok
+same /close 16MB agent:false | res 413,error EPIPE,close | pipeline cb EPIPE
+same /close 16MB keepAlive | res 413,error EPIPE,close | pipeline cb EPIPE
+same /keep 1MB agent:false | finish,res 413,close | pipeline cb ok
+same /keep 1MB keepAlive | finish,res 413,close | pipeline cb ok
+same /keep 16MB agent:false | res 413,error EPIPE,close | pipeline cb EPIPE
+same /keep 16MB keepAlive | res 413 | pipeline pending after 4s
+forked /close 1MB agent:false | finish,res 413,close | pipeline cb ok
+forked /close 1MB keepAlive | finish,res 413,close | pipeline cb ok
+forked /close 16MB agent:false | error EPIPE,close | pipeline cb EPIPE
+forked /close 16MB keepAlive | error EPIPE,close | pipeline cb EPIPE
+forked /keep 1MB agent:false | finish,res 413,close | pipeline cb ok
+forked /keep 1MB keepAlive | finish,res 413,close | pipeline cb ok
+forked /keep 16MB agent:false | error EPIPE,close | pipeline cb EPIPE
+forked /keep 16MB keepAlive | res 413 | pipeline pending after 4s
+-- run 2
+same /close 1MB agent:false | finish,res 413,close | pipeline cb ok
+same /close 1MB keepAlive | finish,res 413,close | pipeline cb ok
+same /close 16MB agent:false | res 413,error EPIPE,close | pipeline cb EPIPE
+same /close 16MB keepAlive | res 413,error EPIPE,close | pipeline cb EPIPE
+same /keep 1MB agent:false | finish,res 413,close | pipeline cb ok
+same /keep 1MB keepAlive | finish,res 413,close | pipeline cb ok
+same /keep 16MB agent:false | res 413,error EPIPE,close | pipeline cb EPIPE
+same /keep 16MB keepAlive | res 413 | pipeline pending after 4s
+forked /close 1MB agent:false | finish,res 413,close | pipeline cb ok
+forked /close 1MB keepAlive | finish,res 413,close | pipeline cb ok
+forked /close 16MB agent:false | error EPIPE,close | pipeline cb EPIPE
+forked /close 16MB keepAlive | error EPIPE,close | pipeline cb EPIPE
+forked /keep 1MB agent:false | finish,res 413,close | pipeline cb ok
+forked /keep 1MB keepAlive | finish,res 413,close | pipeline cb ok
+forked /keep 16MB agent:false | error EPIPE,close | pipeline cb EPIPE
+forked /keep 16MB keepAlive | res 413 | pipeline pending after 4s
+## Node, run 3
+same /close 1MB agent:false | finish,res 413,close | pipeline cb ok
+same /close 1MB keepAlive | finish,res 413,close | pipeline cb ok
+same /close 16MB agent:false | res 413,error EPIPE,close | pipeline cb EPIPE
+same /close 16MB keepAlive | res 413,error EPIPE,close | pipeline cb EPIPE
+same /keep 1MB agent:false | finish,res 413,close | pipeline cb ok
+same /keep 1MB keepAlive | finish,res 413,close | pipeline cb ok
+same /keep 16MB agent:false | res 413,error EPIPE,close | pipeline cb EPIPE
+same /keep 16MB keepAlive | res 413 | pipeline pending after 4s
+forked /close 1MB agent:false | finish,res 413,close | pipeline cb ok
+forked /close 1MB keepAlive | finish,res 413,close | pipeline cb ok
+forked /close 16MB agent:false | error EPIPE,close | pipeline cb EPIPE
+forked /close 16MB keepAlive | error EPIPE,close | pipeline cb EPIPE
+forked /keep 1MB agent:false | finish,res 413,close | pipeline cb ok
+forked /keep 1MB keepAlive | finish,res 413,close | pipeline cb ok
+forked /keep 16MB agent:false | error EPIPE,close | pipeline cb EPIPE
+forked /keep 16MB keepAlive | finish,res 413,close | pipeline cb ok
+## Node, run 4
+same /close 1MB agent:false | finish,res 413,close | pipeline cb ok
+same /close 1MB keepAlive | finish,res 413,close | pipeline cb ok
+same /close 16MB agent:false | res 413,error EPIPE,close | pipeline cb EPIPE
+same /close 16MB keepAlive | res 413,error EPIPE,close | pipeline cb EPIPE
+same /keep 1MB agent:false | finish,res 413,close | pipeline cb ok
+same /keep 1MB keepAlive | finish,res 413,close | pipeline cb ok
+same /keep 16MB agent:false | res 413,error EPIPE,close | pipeline cb EPIPE
+same /keep 16MB keepAlive | res 413 | pipeline pending after 4s
+forked /close 1MB agent:false | finish,res 413,close | pipeline cb ok
+forked /close 1MB keepAlive | finish,res 413,close | pipeline cb ok
+forked /close 16MB agent:false | error EPIPE,close | pipeline cb EPIPE
+forked /close 16MB keepAlive | error EPIPE,close | pipeline cb EPIPE
+forked /keep 1MB agent:false | finish,res 413,close | pipeline cb ok
+forked /keep 1MB keepAlive | finish,res 413,close | pipeline cb ok
+forked /keep 16MB agent:false | error EPIPE,close | pipeline cb EPIPE
+forked /keep 16MB keepAlive | finish,res 413,close | pipeline cb ok
+## rifty, Chromium: COI Workbench and no-COI SDK, main 821a0b47a4 (1 run each) and d6488c5f3f (2 each), all the same
+same /close 1MB agent:false | res 413,close | pipeline cb ERR_STREAM_PREMATURE_CLOSE
+same /close 1MB keepAlive | res 413,close | pipeline cb ERR_STREAM_PREMATURE_CLOSE
+same /close 16MB agent:false | res 413,close | pipeline cb ERR_STREAM_PREMATURE_CLOSE
+same /close 16MB keepAlive | res 413,close | pipeline cb ERR_STREAM_PREMATURE_CLOSE
+same /keep 1MB agent:false | res 413,close | pipeline cb ERR_STREAM_PREMATURE_CLOSE
+same /keep 1MB keepAlive | res 413,finish,close | pipeline cb ok
+same /keep 16MB agent:false | res 413,close | pipeline cb ERR_STREAM_PREMATURE_CLOSE
+same /keep 16MB keepAlive | res 413,finish,close | pipeline cb ok
+forked /close 1MB agent:false | finish,res 413,close | pipeline cb ok
+forked /close 1MB keepAlive | finish,res 413,close | pipeline cb ok
+forked /close 16MB agent:false | res 413,close | pipeline cb ERR_STREAM_PREMATURE_CLOSE
+forked /close 16MB keepAlive | res 413,close | pipeline cb ERR_STREAM_PREMATURE_CLOSE
+forked /keep 1MB agent:false | finish,res 413,close | pipeline cb ok
+forked /keep 1MB keepAlive | finish,res 413,close | pipeline cb ok
+forked /keep 16MB agent:false | res 413,close | pipeline cb ERR_STREAM_PREMATURE_CLOSE
+forked /keep 16MB keepAlive | res 413,finish,close | pipeline cb ok

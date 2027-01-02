@@ -1,0 +1,243 @@
+-r ./none.cjs --import ./loud.mjs bad
+  node: [0,"replaced /bad\n"]
+  main: [0,"pre\nreplaced /bad\n"]
+  130b4626f5: [0,"pre\nreplaced /bad\n"]
+  1a90ff6ba4: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+-r ./none.cjs --import ./loud.mjs nested
+  node: [0,"replaced /nested\n"]
+  main: [0,"pre\nreplaced /nested\n"]
+  130b4626f5: [0,"pre\nreplaced /nested\n"]
+  1a90ff6ba4: [0,"pre\nreplaced /nested/sub/app.js\n"]
+-r ./none.cjs --import ./loud.mjs good
+  node: [0,"replaced /good\n"]
+  main: [0,"pre\nreplaced /good/app.js\n"]
+  130b4626f5: [0,"pre\nreplaced /good\n"]
+  1a90ff6ba4: [0,"pre\nreplaced /good/app.js\n"]
+-r ./none.cjs --import ./loud.mjs f.js
+  node: [0,"replaced /f.js\n"]
+  main: [0,"pre\nreplaced /f.js\n"]
+  130b4626f5: [0,"pre\nreplaced /f.js\n"]
+  1a90ff6ba4: [0,"pre\nreplaced /f.js\n"]
+-r ./none.cjs --import ./loud.mjs m.mjs
+  node: [0,"replaced /m.mjs\n"]
+  main: [0,"pre\nreplaced /m.mjs\n"]
+  130b4626f5: [0,"pre\nreplaced /m.mjs\n"]
+  1a90ff6ba4: [0,"pre\nreplaced /m.mjs\n"]
+-r ./none.cjs --import ./loud.mjs absent.js
+  node: [0,"replaced /absent.js\n"]
+  main: [0,"pre\nreplaced /absent.js\n"]
+  130b4626f5: [0,"pre\nreplaced /absent.js\n"]
+  1a90ff6ba4: [0,"pre\nreplaced /absent.js\n"]
+-r ./none.cjs --import ./quiet.mjs bad
+  node: [0,"replaced /bad\n"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+-r ./none.cjs --import ./quiet.mjs nested
+  node: [0,"replaced /nested\n"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: [0,"replaced /nested/sub/app.js\n"]
+-r ./none.cjs --import ./quiet.mjs good
+  node: [0,"replaced /good\n"]
+  main: [0,"replaced /good/app.js\n"]
+  130b4626f5: as node
+  1a90ff6ba4: [0,"replaced /good/app.js\n"]
+-r ./none.cjs --import ./quiet.mjs f.js
+  node: [0,"replaced /f.js\n"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: as node
+-r ./none.cjs --import ./quiet.mjs m.mjs
+  node: [0,"replaced /m.mjs\n"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: as node
+-r ./none.cjs --import ./quiet.mjs absent.js
+  node: [0,"replaced /absent.js\n"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: as node
+-r ./silent.cjs --import ./loud.mjs bad
+  node: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/bad' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  130b4626f5: [1,"pre\n","Error: Directory import '<cwd>/bad' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./silent.cjs --import ./loud.mjs nested
+  node: [1,"pre\n","Error: Invalid package config <cwd>/nested/sub/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Directory import '<cwd>/nested' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  130b4626f5: [1,"pre\n","Error: Directory import '<cwd>/nested' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./silent.cjs --import ./loud.mjs good
+  node: [0,"pre\ngood object /good\n"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: as node
+-r ./silent.cjs --import ./loud.mjs f.js
+  node: [0,"pre\nf object /f.js\n"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: as node
+-r ./silent.cjs --import ./loud.mjs m.mjs
+  node: [0,"pre\nm undefined /m.mjs\n"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: as node
+-r ./silent.cjs --import ./loud.mjs absent.js
+  node: [1,"pre\n","Error: Cannot find module '<cwd>/absent.js' imported from <cwd>/","  code: 'ERR_MODULE_NOT_FOUND',"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: as node
+-r ./silent.cjs --import ./quiet.mjs bad
+  node: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"","Error: Directory import '<cwd>/bad' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  130b4626f5: [1,"","Error: Directory import '<cwd>/bad' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./silent.cjs --import ./quiet.mjs nested
+  node: [1,"","Error: Invalid package config <cwd>/nested/sub/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"","Error: Directory import '<cwd>/nested' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  130b4626f5: [1,"","Error: Directory import '<cwd>/nested' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./silent.cjs --import ./quiet.mjs good
+  node: [0,"good object /good\n"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: as node
+-r ./silent.cjs --import ./quiet.mjs f.js
+  node: [0,"f object /f.js\n"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: as node
+-r ./silent.cjs --import ./quiet.mjs m.mjs
+  node: [0,"m undefined /m.mjs\n"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: as node
+-r ./silent.cjs --import ./quiet.mjs absent.js
+  node: [1,"","Error: Cannot find module '<cwd>/absent.js' imported from <cwd>/","  code: 'ERR_MODULE_NOT_FOUND',"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: as node
+-r ./wrap.cjs --import ./loud.mjs bad
+  node: [1,"wrap /bad\n","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\nwrap /bad\n","Error: Directory import '<cwd>/bad' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  130b4626f5: [1,"pre\nwrap /bad\n","Error: Directory import '<cwd>/bad' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+-r ./wrap.cjs --import ./loud.mjs nested
+  node: [1,"wrap /nested\npre\n","Error: Invalid package config <cwd>/nested/sub/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\nwrap /nested\n","Error: Directory import '<cwd>/nested' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  130b4626f5: [1,"pre\nwrap /nested\n","Error: Directory import '<cwd>/nested' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: [1,"pre\nwrap /nested/sub/app.js\n","Error: Invalid package config <cwd>/nested/sub/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+-r ./wrap.cjs --import ./loud.mjs good
+  node: [0,"wrap /good\npre\ngood object /good\n"]
+  main: [0,"pre\nwrap /good/app.js\ngood object /good\n"]
+  130b4626f5: [0,"pre\nwrap /good\ngood object /good\n"]
+  1a90ff6ba4: [0,"pre\nwrap /good/app.js\ngood object /good\n"]
+-r ./wrap.cjs --import ./loud.mjs f.js
+  node: [0,"wrap /f.js\npre\nf object /f.js\n"]
+  main: [0,"pre\nwrap /f.js\nf object /f.js\n"]
+  130b4626f5: [0,"pre\nwrap /f.js\nf object /f.js\n"]
+  1a90ff6ba4: [0,"pre\nwrap /f.js\nf object /f.js\n"]
+-r ./wrap.cjs --import ./loud.mjs m.mjs
+  node: [0,"wrap /m.mjs\npre\nm undefined /m.mjs\n"]
+  main: [0,"pre\nwrap /m.mjs\nm undefined /m.mjs\n"]
+  130b4626f5: [0,"pre\nwrap /m.mjs\nm undefined /m.mjs\n"]
+  1a90ff6ba4: [0,"pre\nwrap /m.mjs\nm undefined /m.mjs\n"]
+-r ./wrap.cjs --import ./loud.mjs absent.js
+  node: [1,"wrap /absent.js\npre\n","Error: Cannot find module '<cwd>/absent.js' imported from <cwd>/","  code: 'ERR_MODULE_NOT_FOUND',"]
+  main: [1,"pre\nwrap /absent.js\n","Error: Cannot find module '<cwd>/absent.js' imported from <cwd>/","  code: 'ERR_MODULE_NOT_FOUND',"]
+  130b4626f5: [1,"pre\nwrap /absent.js\n","Error: Cannot find module '<cwd>/absent.js' imported from <cwd>/","  code: 'ERR_MODULE_NOT_FOUND',"]
+  1a90ff6ba4: [1,"pre\nwrap /absent.js\n","Error: Cannot find module '<cwd>/absent.js' imported from <cwd>/","  code: 'ERR_MODULE_NOT_FOUND',"]
+-r ./load.cjs --import ./loud.mjs bad
+  node: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  130b4626f5: [1,"pre\n","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  1a90ff6ba4: as node
+-r ./load.cjs --import ./loud.mjs nested
+  node: [1,"","Error: Invalid package config <cwd>/nested/sub/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: [1,"pre\n","Error: Invalid package config <cwd>/nested/sub/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  130b4626f5: [1,"pre\n","Error: Invalid package config <cwd>/nested/sub/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  1a90ff6ba4: [1,"pre\n","Error: Invalid package config <cwd>/nested/sub/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+-r ./load.cjs --import ./loud.mjs good
+  node: [0,"good object /good\n"]
+  main: [0,"pre\ngood object /good\n"]
+  130b4626f5: [0,"pre\ngood object /good\n"]
+  1a90ff6ba4: [0,"pre\ngood object /good\n"]
+-r ./load.cjs --import ./loud.mjs f.js
+  node: [0,"f object /f.js\n"]
+  main: [0,"pre\nf object /f.js\n"]
+  130b4626f5: [0,"pre\nf object /f.js\n"]
+  1a90ff6ba4: [0,"pre\nf object /f.js\n"]
+-r ./load.cjs --import ./loud.mjs m.mjs
+  node: [0,"pre\nm undefined /m.mjs\n"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: as node
+-r ./load.cjs --import ./loud.mjs absent.js
+  node: [1,"","Error: Cannot find module '<cwd>/absent.js'","  code: 'MODULE_NOT_FOUND',"]
+  main: [1,"pre\n","Error: Cannot find module '<cwd>/absent.js'","  code: 'MODULE_NOT_FOUND',"]
+  130b4626f5: [1,"pre\n","Error: Cannot find module '<cwd>/absent.js'","  code: 'MODULE_NOT_FOUND',"]
+  1a90ff6ba4: [1,"pre\n","Error: Cannot find module '<cwd>/absent.js'","  code: 'MODULE_NOT_FOUND',"]
+-r ./load.cjs --import ./quiet.mjs bad
+  node: [1,"","Error: Invalid package config <cwd>/bad/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: as node
+-r ./load.cjs --import ./quiet.mjs nested
+  node: [1,"","Error: Invalid package config <cwd>/nested/sub/package.json.","  code: 'ERR_INVALID_PACKAGE_CONFIG'"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: as node
+-r ./load.cjs --import ./quiet.mjs good
+  node: [0,"good object /good\n"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: as node
+-r ./load.cjs --import ./quiet.mjs f.js
+  node: [0,"f object /f.js\n"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: as node
+-r ./load.cjs --import ./quiet.mjs m.mjs
+  node: [0,"m undefined /m.mjs\n"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: as node
+-r ./load.cjs --import ./quiet.mjs absent.js
+  node: [1,"","Error: Cannot find module '<cwd>/absent.js'","  code: 'MODULE_NOT_FOUND',"]
+  main: as node
+  130b4626f5: as node
+  1a90ff6ba4: as node
+-r ./silent.cjs --import ./relink.mjs relink/l.js
+  node: [0,"pre\na object /relink/l.js\n"]
+  main: as node
+  130b4626f5: [0,"pre\nb object /relink/l.js\n"]
+  1a90ff6ba4: as node
+-r ./silent.cjs --import ./unlink.mjs unlink/l.js
+  node: [0,"pre\na object /unlink/l.js\n"]
+  main: as node
+  130b4626f5: [1,"pre\n","Error: Cannot find module '<cwd>/unlink/l.js' imported from <cwd>/","  code: 'ERR_MODULE_NOT_FOUND',"]
+  1a90ff6ba4: as node
+-r ./silent.cjs --import ./shadow.mjs shadow/a
+  node: [0,"pre\na object /shadow/a\n"]
+  main: as node
+  130b4626f5: [0,"pre\nshadow\n"]
+  1a90ff6ba4: as node
+-r ./silent.cjs --import ./setmain.mjs setmain
+  node: [0,"pre\na object /setmain\n"]
+  main: as node
+  130b4626f5: [0,"pre\nb object /setmain\n"]
+  1a90ff6ba4: as node
+-r ./silent.cjs --import ./breakdir.mjs breakdir
+  node: [0,"pre\na object /breakdir\n"]
+  main: as node
+  130b4626f5: [1,"pre\n","Error: Directory import '<cwd>/breakdir' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+-r ./silent.cjs --import ./rmdir.mjs rmdir
+  node: [0,"pre\na object /rmdir\n"]
+  main: as node
+  130b4626f5: [1,"pre\n","Error: Directory import '<cwd>/rmdir' is not supported resolving ES modules imported from <cwd>/","  code: 'ERR_UNSUPPORTED_DIR_IMPORT',"]
+  1a90ff6ba4: as node
+main: as node 26 of 48, better than main 0, worse 0
+130b4626f5: as node 21 of 48, better than main 1, worse 6
+1a90ff6ba4: as node 29 of 48, better than main 5, worse 2

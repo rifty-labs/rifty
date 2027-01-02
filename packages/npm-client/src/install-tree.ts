@@ -40,6 +40,8 @@ export interface InstallTree {
   readonly absent?: ReadonlySet<string>;
   /** Why the tree could not be made with them. */
   readonly unbound?: unknown;
+  /** Paths that got their archive URL from rifty: npm's tree has none there. */
+  readonly filled: readonly string[];
   readonly twins: TwinEdges;
   /** Paths the lock has and rifty leaves out: `leaveOutReplaced`. */
   readonly leftOut: ReadonlySet<string>;
@@ -128,12 +130,13 @@ export async function resolveInstallTree(
   );
   if (prior.frozen) assertInSync(await npm.lockedTree(lock!.text), root);
   const read = root.meta.commit() as Lockfile;
-  const filled = await fillBareEntries(npm, read, ownPlaces(root), prior.frozen);
-  if (filled.length > 0)
-    root = await npm.idealTree({ lock: JSON.stringify(read) }, { changed: filled });
+  const bare = await fillBareEntries(npm, read, ownPlaces(root), prior.frozen);
+  if (bare.length > 0)
+    root = await npm.idealTree({ lock: JSON.stringify(read) }, { changed: bare });
   const locked = prior.frozen ? read.packages : {};
   const first = await settled(npm, policy, root, locked, prior.frozen, filesOf);
   const { tree } = first;
+  const filled = [...bare, ...tree.filled];
   const bindings = unlistedBindings(first, policy);
   const there = (prior.isForeign ? undefined : prior.record?.packages) ?? {};
   // A link has no version, and no build either.
@@ -146,7 +149,7 @@ export async function resolveInstallTree(
   const wanted = new Map(
     [...bindings].filter(([, { name, version }]) => !absent.has(`${name}@${version}`)),
   );
-  if (wanted.size === 0) return { ...tree, bindings, absent };
+  if (wanted.size === 0) return { ...tree, filled, bindings, absent };
   try {
     const known = recordedBindings(tree.lockfile, wanted, there);
     const packages = known ?? withEdges(tree.lockfile.packages, wanted);
@@ -170,10 +173,11 @@ export async function resolveInstallTree(
     const pins = withEdges(locked, wanted);
     const { tree: whole } = await settled(npm, policy, next, pins, prior.frozen, filesOf);
     restoreOptional(whole.lockfile, tree.lockfile, wanted);
-    return { ...whole, saved: tree.lockfile, bindings, absent };
+    filled.push(...whole.filled);
+    return { ...whole, saved: tree.lockfile, filled, bindings, absent };
   } catch (error) {
     // The project installs without them, as npm has it.
-    return { ...tree, bindings, absent, unbound: error };
+    return { ...tree, filled, bindings, absent, unbound: error };
   }
 }
 
@@ -201,11 +205,13 @@ async function settled(
 ): Promise<Settled> {
   let root = start;
   const given = new Set<string>();
+  const filled: string[] = [];
   for (;;) {
     const lock = root.meta.commit() as Lockfile;
     const placed = ownPlaces(root);
     // What only a package for another platform needed, a twin may need too.
     const bare = await fillBareEntries(npm, lock, placed, frozen);
+    filled.push(...bare);
     const isMoved = holdLocked(locked, lock, root, policy);
     const optional = new Set(
       placed.filter((node) => node.optional).map(({ location }) => location),
@@ -250,7 +256,7 @@ async function settled(
         leftOut.clear();
         leaveOut();
       }
-      const own = { saved: lockfile, bindings: new Map() };
+      const own = { saved: lockfile, filled, bindings: new Map() };
       return {
         ...{ tree: { root: last, lockfile, twins, leftOut, leaveOut, ...own } },
         ...{ placed, files, npms },

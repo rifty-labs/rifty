@@ -94,7 +94,8 @@ export function signalWorld(): void {
       '../../packages/runtime-js/src/builtins/child_process-worker.ts'
     );
     // Of the machine's first process, not of this host's pid: in a container that is a small number, one
-    // rifty gives a program of its own too, and that one's end would end the children of both.
+    // rifty can give a program of its own while no child of the host lives (backlog
+    // `host-number-while-no-child-of-it-lives`), and that one's end would end the children of both.
     rifty = ((...args: Parameters<typeof spawn>) =>
       withChildParent(1, () => spawn(...args))) as unknown as typeof nodeSpawn;
     if (gitHttpBackendAvailable()) {

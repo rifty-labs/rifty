@@ -4,7 +4,7 @@ export type { RuntimeFs } from './host-fs.ts';
 import type { RuntimeEvent } from './runtime-event.ts';
 export type { RuntimeEvent } from './runtime-event.ts';
 import { NotImplementedError, type PageMemory, pageMemoryForWorker } from '@riftydev/io';
-import { applyRecoveryFsOperation, recoveryStart } from './host-fs-recovery.ts';
+import * as recovery from './host-fs-recovery.ts';
 import {
   projectFsOperation,
   validateCommandInput,
@@ -134,6 +134,8 @@ export interface ToolchainRuntimeController extends RuntimeController {
   readonly toolchainCapabilities: readonly NoCoiCapability[];
   snapshotToolchainState(): ToolchainActivationState | null;
   snapshotResidentRequest(): ToolchainStartBinRequest | null;
+  /** In memory storage: a resident was started here, and the page has not taken its files. */
+  residentUnvouched(): boolean;
   restoreToolchainState(state: ToolchainActivationState): Promise<void>;
   /** As after `dispose()`, calls reject and refuse; the Worker runs on for `ending` only. */
   close(): void;
@@ -221,9 +223,11 @@ function createRuntimeController(
   let readyAt = 0;
   let activationState: ToolchainActivationState | null = null;
   let residentRequest: ToolchainStartBinRequest | null = null;
+  /** Sent, not refused by a Worker that went on, files not taken: its program may have written. */
+  let residentStarts = 0;
   const recordFsOperation = (operation: FsOperation, changed?: FsChange): void => {
-    const known = activationState ?? recoveryStart(toolchainBackend);
-    activationState = applyRecoveryFsOperation(known, operation, changed);
+    const known = activationState ?? recovery.recoveryStart(toolchainBackend);
+    activationState = recovery.applyRecoveryFsOperation(known, operation, changed);
   };
 
   function toolchainHandshakeError(message: string): NotImplementedError {
@@ -419,6 +423,11 @@ function createRuntimeController(
         }
         case 'toolchain-terminal': {
           if (!toolchainMode) break;
+          if (msg.activationState !== undefined) {
+            const files = recovery.residentRecovery(msg.activationState, emit);
+            if (files !== null) residentStarts = 0;
+            activationState = files ?? activationState;
+          }
           terminateToolchainPeer(
             msg.error === undefined
               ? workerTerminatedError('Toolchain Worker closed')
@@ -661,8 +670,12 @@ function createRuntimeController(
     async startBin(input) {
       const validated = validateStartBinRequest(input);
       await toolchainReady;
+      if (worker !== null) residentStarts += 1;
       const result = await requestToolchain({ id: nextId++, op: 'start-bin', input: validated });
-      if (!result.ok) throw deserializeRuntimeError(result.error);
+      if (!result.ok) {
+        residentStarts -= 1;
+        throw deserializeRuntimeError(result.error);
+      }
       const value = exactInput(result.value, ['port'], 'toolchain start-bin response');
       if (value.port !== validated.port) {
         throw new Error('Invalid toolchain start-bin response');
@@ -748,21 +761,9 @@ function createRuntimeController(
       if (toolchainCapabilities === undefined) throw new Error('Toolchain is not ready');
       return toolchainCapabilities;
     },
-    snapshotToolchainState() {
-      return activationState === null
-        ? null
-        : Object.freeze({
-            ...activationState,
-            files: Object.freeze(
-              activationState.files.map((file) =>
-                Object.freeze({ path: file.path, data: new Uint8Array(file.data) }),
-              ),
-            ),
-          });
-    },
-    snapshotResidentRequest() {
-      return residentRequest;
-    },
+    snapshotToolchainState: () => activationState && recovery.detachedRecovery(activationState),
+    snapshotResidentRequest: () => residentRequest,
+    residentUnvouched: () => toolchainBackend === 'memory' && residentStarts > 0,
     close() {
       rejectPendingCalls(workerTerminatedError('Worker was disposed'));
       closed = true;

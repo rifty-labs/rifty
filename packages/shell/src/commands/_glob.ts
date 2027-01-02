@@ -132,7 +132,7 @@ function classAt(pattern: string, at: number): { name: string; length: number } 
  * Index of the unquoted `]` closing the class opened at `open` (`pattern[open] === '['`),
  * or -1 if none. A leading unquoted `]` (or right after unquoted `!`/`^`) is a literal member.
  */
-function findClassEnd(pattern: string, open: number): number {
+export function findClassEnd(pattern: string, open: number): number {
   let i = open + 1;
   if (i < pattern.length && (pattern[i] === '!' || pattern[i] === '^')) {
     i++;

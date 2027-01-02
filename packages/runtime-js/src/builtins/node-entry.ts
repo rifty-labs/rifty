@@ -25,7 +25,7 @@ import {
   drainProgramEntry,
   registerNodeEvalDrainLifecycle,
 } from '../internal/event-loop-keepalive.ts';
-import { groupHooks } from '../internal/group-hooks.ts';
+import { groupHooks, kernelWorkers } from '../internal/group-hooks.ts';
 import { nodeOptionGap } from '../internal/node-command-line.ts';
 import { startNodeProcessIpc } from '../internal/node-ipc-inbox.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
@@ -68,6 +68,7 @@ import {
   refuseInputType,
 } from './node-entry-main.ts';
 import { startNodeProcess } from './node-entry-options.ts';
+import { readNodeEntryBootstrapIfPresent } from './node-entry-runtime-config.ts';
 import { installPerformance } from './perf_hooks.ts';
 import { getBuiltinModule } from './process-get-builtin-module.ts';
 import {
@@ -92,7 +93,6 @@ interface NodeEvalTerminalProcess {
   printer(): (value: unknown) => void;
   /** The global console's options for stdout (a promise's `-p` line). */
   printOptions(): InspectOptions;
-  writeStderr(chunk: string): void;
   terminateFatal(reason: unknown): unknown;
 }
 
@@ -127,12 +127,10 @@ function captureNodeEvalTerminalProcess(): NodeEvalTerminalProcess {
       return (value) => reflectApplyPrimordial(log, undefined, [value]);
     },
     printOptions: () => autoInspectOptions(stdout),
-    writeStderr(chunk) {
-      reflectApplyPrimordial(writeStderr, stderr, [chunk]);
-    },
     terminateFatal(reason) {
       const completed = completeNodeProcessFatal(process, reason);
       if (completed !== null) return completed;
+      reflectApplyPrimordial(writeStderr, stderr, [fatalReportText(reason)]);
       return reflectApplyPrimordial(exit, process, [1]);
     },
   };
@@ -279,6 +277,10 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   forgetNodeProcessFatal();
   forgetEntryEvaluation();
   forgetUncountedSources();
+  // A thread's ports are its own before anything of its program runs: its end closes those it never took.
+  const launch = readNodeEntryBootstrapIfPresent()?.launch;
+  if (launch?.kind === 'worker-thread' && launch.ports !== undefined)
+    kernelWorkers().adoptThreadPorts(launch.ports);
   const watched = startNodeProcess(opts.vfs, opts.cwd);
   startNodeProcessIpc(process);
   resetCpuTime();
@@ -397,7 +399,6 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
           ),
         terminateUnhandled: (reason) => {
           try {
-            terminalProcess.writeStderr(fatalReportText(reason));
             const returned = terminalProcess.terminateFatal(reason);
             if (isRiftyProcessExit(returned)) return returned;
             throw new Error(`node eval process.exit(1) returned ${String(returned)}`);

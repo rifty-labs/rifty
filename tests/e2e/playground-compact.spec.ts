@@ -333,6 +333,11 @@ test('compact status identifies the storage at risk and formats the language nam
   page,
 }) => {
   await bootProjectFiles(page);
+  // The label names the model the editor shows (`syncActiveEditor`); Monaco mounts after the
+  // workspace, ~6 s later on a slow runner. Window before it: backlog status-language-before-editor.
+  await expect(page.getByTestId('editor').locator('.view-line').first()).toBeVisible({
+    timeout: 60_000,
+  });
   const label = page.locator('.rf-status__language');
   await expect.soft(label).toHaveText('JavaScript');
   const badge = page.locator('[data-storage-badge]');

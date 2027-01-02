@@ -1,0 +1,19 @@
+{
+  "versions": {
+    "node": "24.16.0",
+    "npm": "11.21.3",
+    "coreutils": "9.4"
+  },
+  "answers": {
+    "timeout -s TERM 12 npm run -s x": "124 | up | k: SIGTERM",
+    "timeout -s INT 12 npm run -s x": "124 | up | k: SIGINT",
+    "timeout -s HUP 12 npm run -s x": "124 | up | k: SIGHUP",
+    "timeout -s QUIT 12 npm run -s x": "124 | up | k: SIGQUIT",
+    "timeout -s HUP 12 npm run -s by-exec": "124 | up | k: SIGHUP",
+    "timeout -s TERM 25 node start.cjs x": "124 | up | k: SIGTERM",
+    "timeout -s INT 25 node start.cjs x": "124 | up | k: SIGINT",
+    "timeout -s QUIT 12 npm run -s by-exec": "124 | up | k: SIGQUIT",
+    "timeout -s TERM 25 node start.cjs by-exec": "124 | up | k: SIGTERM",
+    "timeout -s INT 25 node start.cjs by-exec": "124 | up | k: SIGINT"
+  }
+}

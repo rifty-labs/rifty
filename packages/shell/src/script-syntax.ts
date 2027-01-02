@@ -11,13 +11,16 @@ import {
   type Arm,
   type Branch,
   type Command,
+  type Condition,
   type Dialect,
   type Join,
   type Program,
   type Redirect,
   type Word,
   literalText,
+  writtenText,
 } from './script-tree.ts';
+import { BINARY, UNARY } from './test-expression.ts';
 import { checkBashTrap } from './traps.ts';
 import { ScriptSyntaxError, UnfinishedInput, WordSyntax } from './word-syntax.ts';
 
@@ -39,13 +42,13 @@ const closes = names('then elif else fi do done esac } ) ;;');
 /** A line's reserved words this shell refuses. */
 const COMPOUND: Readonly<Record<Dialect, ReadonlySet<string>>> = {
   sh: names('time'),
-  bash: names('select time coproc [['),
+  bash: names('select time coproc'),
 };
 /** Reserved as a literal first word of a typed command. */
 export const RESERVED_WORDS: ReadonlySet<string> = new Set([
   ...endings,
   ...COMPOUND.bash,
-  ...names('if case for while until function { ! ]]'),
+  ...names('if case for while until function { ! [[ ]]'),
 ]);
 /** dash's: `command -v` prints the name (measured). */
 export const DASH_KEYWORDS: ReadonlySet<string> = new Set([
@@ -142,7 +145,8 @@ class Parser extends WordSyntax {
     throw new ScriptSyntaxError(`shell: syntax error near unexpected token \`${token}'`, line);
   }
 
-  private lex(): Token {
+  /** To the next token: blanks, continuations and a comment. */
+  private blanks(): void {
     while (this.char) {
       if (this.char === ' ' || this.char === '\t') this.i++;
       else if (this.source.startsWith('\\\n', this.i)) this.continuations();
@@ -151,6 +155,10 @@ class Parser extends WordSyntax {
         this.i = end < 0 ? this.source.length : end;
       } else break;
     }
+  }
+
+  private lex(): Token {
+    this.blanks();
     const at = this.i;
     if (!this.char) return { at, raw: '' };
     // dash only consumes a single digit as an fd. 01>out retains the word 01.
@@ -332,10 +340,9 @@ class Parser extends WordSyntax {
               ? words.slice(1)
               : [];
           for (const word of vars) {
-            const key =
-              /^(HOSTNAME|OSTYPE|MACHTYPE|HOSTTYPE|BASH_EXECUTION_STRING|BASH_ARGV0)=/u.exec(
-                word.raw,
-              )?.[1];
+            const key = /^(HOSTNAME|MACHTYPE|HOSTTYPE|BASH_EXECUTION_STRING|BASH_ARGV0)=/u.exec(
+              word.raw,
+            )?.[1];
             if (key) known.add(key);
           }
         }
@@ -398,6 +405,12 @@ class Parser extends WordSyntax {
     const t = this.peek();
     const redirects: Redirect[] = [];
     if (COMPOUND[this.dialect].has(t.raw)) this.gap('compound', t.raw, t.at);
+    if (this.dialect === 'bash' && this.eat('[[')) {
+      const test = this.condition();
+      const at = this.ended;
+      this.need(']]');
+      return { kind: 'condition', test, at, redirects: this.redirects() };
+    }
     if (this.eat('if')) {
       const branches: Branch[] = [];
       do {
@@ -490,6 +503,81 @@ class Parser extends WordSyntax {
       this.checkBuiltin(words);
     }
     return { kind: 'simple', words, assignments, redirects };
+  }
+
+  /** Where the last condition read ended: bash counts the line of a whole `[[ … ]]` there. */
+  private ended = 0;
+  /** An operand of `[[ … ]]`: `]]` is none. */
+  private operand(): Word {
+    if (this.peek().raw === ']]') this.unexpected();
+    return this.readWord();
+  }
+  /** `[[ … ]]` has its own precedence; `=~` is refused. */
+  private condition(min = 0, depth = 0): Condition {
+    if (depth > 128) this.gap('nesting', '[[', this.i);
+    this.lines();
+    let node: Condition;
+    if (this.eat('!')) {
+      const test = this.condition(3, depth + 1);
+      // `! !` is none: the status stays as it is, 2 too.
+      node = test.kind === 'not' ? test.test : { kind: 'not', test };
+    } else if (this.eat('(')) {
+      node = { kind: 'group', test: this.condition(0, depth + 1) };
+      this.need(')');
+      this.ended = this.i;
+    } else {
+      node = this.primary();
+      this.ended = this.i;
+      // Only a whole test can end its line.
+      if (node.op === '') {
+        node = { ...node, op: '-n' };
+        if (!['&&', '||', ')', ']]'].includes(this.peek().raw)) this.unexpected();
+      }
+    }
+    for (;;) {
+      this.lines();
+      const op = this.peek().raw;
+      const precedence = op === '&&' ? 2 : op === '||' ? 1 : 0;
+      if (precedence <= min) return node;
+      this.take();
+      node = {
+        kind: op === '&&' ? 'and' : 'or',
+        left: node,
+        right: this.condition(precedence, depth + 1),
+      };
+      this.ended = this.i;
+    }
+  }
+  /** One test; `op` is '' for a word alone. */
+  private primary(): Extract<Condition, { kind: 'test' }> {
+    const first = this.operand();
+    if (UNARY.bash.has(first.raw)) {
+      const operand = this.operand();
+      if (first.raw === '-v') {
+        const name = writtenText(operand);
+        if (/^[a-zA-Z_]\w*\[.+\]$/su.test(name)) this.gap('array', `-v ${operand.raw}`, operand.at);
+        if (/^\w+$/u.test(name)) this.special(name, `-v ${name}`, operand.at, true);
+      }
+      return { kind: 'test', op: first.raw, operand };
+    }
+    const next = this.peek();
+    const op = next.raw;
+    if (op === '=~') this.gap('regex', op, next.at);
+    // `a 2> b`: a redirect's.
+    if (!BINARY.bash.has(op) || ('fd' in next && next.fd !== undefined))
+      return { kind: 'test', op: '', operand: first };
+    this.take();
+    if (!['==', '!=', '='].includes(op)) {
+      const right = this.operand();
+      if (/^-(?:eq|ne|lt|le|gt|ge)$/u.test(op))
+        for (const side of [first, right]) this.noElement(side, first.at, true);
+      return { kind: 'test', op, operand: first, right };
+    }
+    this.blanks();
+    const right = this.word({ kind: 'pattern', quoted: false, stops: ' \t\n;()|&<>' });
+    if (!right.raw) this.unexpected();
+    if (right.raw === ']]') this.unexpected('', right);
+    return { kind: 'test', op, operand: first, right };
   }
 
   private casePattern(): Word {

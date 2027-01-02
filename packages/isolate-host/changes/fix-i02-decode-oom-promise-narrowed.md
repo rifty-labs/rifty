@@ -1,0 +1,1 @@
+- Docs: a template decode out of heap usually rejects `ERR_WORKER_OUT_OF_MEMORY`, but V8's fatal OOM in the decode thread can end your process (`SIGABRT`): one 40 MiB module of small functions does at `--max-old-space-size=20`. The README used to promise the process always lives on; compat now marks it ⚠️. Behaviour unchanged.

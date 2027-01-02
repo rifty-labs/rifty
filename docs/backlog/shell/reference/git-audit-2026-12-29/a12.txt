@@ -1,0 +1,8 @@
+# git version 2.53.0, Node v24.16.0
+two clients: ["fulfilled","fulfilled"] | remote -v "two\turl2 (fetch)\ntwo\turl2 (push)\n"
+one client, two calls: ["fulfilled","fulfilled"] | remote -v "one\turl1 (fetch)\none\turl1 (push)\ntwo\turl2 (fetch)\ntwo\turl2 (push)\n"
+shell, three commands at once: [0,0,0] | remote -v "one\turl1 (fetch)\none\turl1 (push)\ntwo\turl2 (fetch)\ntwo\turl2 (push)\n" | t.x "1\n"
+
+.git/config.lock there, remote add one url1:
+ git   128 "error: could not lock config file .git/config: File exists\nfatal: could not set 'remote.one.url' to 'url1'" | remote ""
+ rifty 0 "" | remote "one\n"

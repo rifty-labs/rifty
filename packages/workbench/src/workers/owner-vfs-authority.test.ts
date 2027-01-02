@@ -237,11 +237,6 @@ describe.each(backends)('%s owner VFS revision authority', (_name, makeFs) => {
     ],
     ['utimes', (authority: OwnerVfsAuthority, stamp: string) => authority.utimes(stamp, 10, 20)],
     [
-      'copy source',
-      (authority: OwnerVfsAuthority, stamp: string) =>
-        authority.copyFileSync(stamp, '/saved-stamp.json'),
-    ],
-    [
       'copy target',
       (authority: OwnerVfsAuthority, stamp: string) =>
         authority.copyFileSync('/ordinary.txt', stamp),
@@ -270,6 +265,25 @@ describe.each(backends)('%s owner VFS revision authority', (_name, makeFs) => {
     expect(authority.readFileBytesSync(stamp)).toEqual(encoder.encode('authority claim'));
     expect(authority.readFileBytesSync('/ordinary.txt')).toEqual(encoder.encode('ordinary'));
     expect(authority.existsSync('/saved-stamp.json')).toBe(false);
+  });
+
+  // ADR-0261 correction 2027-01-01: copied from a claim, the bytes are an ordinary file.
+  it('copies a reserved claim to an ordinary path: the same bytes, the claim untouched', () => {
+    const raw = makeFs();
+    const stamp = installStampPath('/project');
+    raw.mkdirSync('/project/node_modules', { recursive: true });
+    raw.writeFileSync(stamp, encoder.encode('authority claim'));
+    const authority = createOwnerVfsAuthority(raw, { ownerEpoch: 'reserved-owner' });
+
+    authority.copyFileSync(stamp, '/saved-stamp.json');
+
+    expect(authority.readFileBytesSync('/saved-stamp.json')).toEqual(
+      encoder.encode('authority claim'),
+    );
+    expect(authority.readFileBytesSync(stamp)).toEqual(encoder.encode('authority claim'));
+    expect(() =>
+      authority.copyFileSync('/saved-stamp.json', installStampPath('/other')),
+    ).toThrowError(/EPERM/);
   });
 
   it('preflights every exact batch target before mutation', () => {
