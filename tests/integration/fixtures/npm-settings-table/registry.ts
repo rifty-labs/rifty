@@ -27,6 +27,7 @@ export type With =
   | 'a script'
   | 'an optional script'
   | 'a script of its own'
+  | 'a directory with a script'
   | 'development'
   | 'a peer conflict';
 export function manifestOf({
@@ -36,6 +37,8 @@ export function manifestOf({
   const { dependencies, ...rest } = requests(optional) as { dependencies: Record<string, string> };
   const fields: Record<string, object> = { dependencies, ...rest };
   if (more === 'a script') fields.dependencies = { ...dependencies, scripted: '1.0.0' };
+  if (more === 'a directory with a script')
+    fields.dependencies = { ...dependencies, dir: 'file:dir' };
   if (more === 'a peer conflict') fields.dependencies = { ...dependencies, peered: '1.0.0' };
   if (more === 'an optional script') fields.optionalDependencies = { scripted: '1.0.0' };
   if (more === 'a script of its own') fields.scripts = { postinstall: 'echo ran > ran' };

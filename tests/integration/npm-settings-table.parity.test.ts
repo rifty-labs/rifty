@@ -38,6 +38,7 @@ const byRifty = ({ error, ...rest }: Reading) => ({
 });
 
 const NPMJS = 'https://registry.npmjs.org/';
+const READ = ['asked', 'said', 'lock', 'fails', 'left'] as const;
 let eddy = 0;
 const network = createNetwork();
 beforeAll(() => vi.stubGlobal('fetch', network.fetch));
@@ -76,44 +77,72 @@ const INAPPLICABLE: Readonly<Record<Way, (id: string) => string | undefined>> = 
           : 'its environment is the login and PWD, no other',
 };
 
+const META = ['@acme%2fscoped', 'plain'].map((name) => `${NPMJS}${name} -`);
+const ALL = [
+  ...[META[0], `${NPMJS}@acme/scoped/-/scoped-1.0.0.tgz -`],
+  ...[META[1], `${NPMJS}plain/-/plain-1.0.0.tgz -`],
+];
+const REFUSED = /npm-client\.lifecycle\.postinstall/;
+const NOTHING = { asked: [], lock: [], left: [] };
 /**
- * Where rifty differs from npm and says so (`docs/public/compat/package-tooling.md`): the keys of the
- * reading that differ, and what the reading shows. Red once it is as npm.
+ * Where rifty differs from npm and says so (`docs/public/compat/package-tooling.md`): what its reading
+ * has in place of npm's, a text by what it says. Red once it is as npm.
  */
 const DECLARED: readonly {
   readonly ways: readonly Way[];
   readonly rows: RegExp;
-  readonly differs: readonly (keyof ReturnType<typeof byNpm>)[];
-  readonly shows: RegExp;
+  readonly shows: Readonly<Partial<Record<(typeof READ)[number], RegExp | readonly unknown[]>>>;
 }[] = [
   // Row "Package lifecycle scripts": `ensure` and `toolchain.install` run no scripts: a required
-  // package with one is refused, and so is the project's own; an optional one is left out, with a warning.
+  // package with one is refused, and so are a directory and the project's own; an optional one is left
+  // out, with a warning.
   {
     ways: ['opening', 'toolchain.install'],
-    rows: /^ignore-scripts \| (a script|a script of its own) \| -$/,
-    differs: ['asked', 'said', 'lock', 'fails', 'left'],
-    shows: /npm-client\.lifecycle\.postinstall/,
+    rows: /^ignore-scripts \| a script \| -$/,
+    shows: { ...NOTHING, asked: [...META, `${NPMJS}scripted -`], said: [], fails: REFUSED },
+  },
+  {
+    ways: ['opening', 'toolchain.install'],
+    rows: /^ignore-scripts \| a script of its own \| -$/,
+    shows: { ...NOTHING, fails: REFUSED },
+  },
+  {
+    ways: ['opening', 'toolchain.install'],
+    rows: /^ignore-scripts \| a directory with a script \| -$/,
+    shows: { lock: [], left: [], said: [], fails: REFUSED },
+  },
+  // Where scripts run, a directory's runs without a word: `backlog/npm-client/linked-directory-gaps.md`.
+  {
+    ways: ['typed', 'program'],
+    rows: /^ignore-scripts \| a directory with a script \| -$/,
+    shows: { said: [] },
   },
   {
     ways: ['opening', 'toolchain.install'],
     rows: /^ignore-scripts \| an optional script \| -$/,
-    differs: ['asked', 'said', 'left'],
-    shows: /npm warn optional scripted is left out/,
+    shows: {
+      asked: [...ALL, `${NPMJS}scripted -`],
+      said: /^npm warn optional scripted is left out: .*$/,
+      left: ['@acme', 'plain'],
+    },
   },
   // Row "npm's other settings": `omit` from `npm_config_*` or an `.npmrc` is refused by name; row "npm
   // commands beside rifty's install": `--omit` too.
   {
     ways: ['typed', 'program'],
-    rows: /^omit \| (?!-$)/,
-    differs: ['asked', 'lock', 'fails', 'left'],
-    shows: /does not do the setting '(?:omit|production)'|flag '--omit' not supported/,
+    rows: /^omit \| (?!-$|cli$)/,
+    shows: { ...NOTHING, fails: /does not do the setting '(?:omit|production)'/ },
+  },
+  {
+    ways: ['typed', 'program'],
+    rows: /^omit \| cli$/,
+    shows: { ...NOTHING, fails: /flag '--omit' not supported/ },
   },
   // Same row: `omit` is without effect where an open or `toolchain.install` installs.
   {
     ways: ['opening', 'toolchain.install'],
     rows: /^omit \| (?!-$)/,
-    differs: ['asked', 'left'],
-    shows: /"left":\["@acme","plain"\]/,
+    shows: { asked: ALL, left: ['@acme', 'plain'] },
   },
 ];
 const declared = (way: Way, id: string) =>
@@ -156,15 +185,18 @@ describe.each(WAYS)('%s', (way) => {
       if (network.resolved.length > 0 && npm.asked.some((one) => !one.startsWith(NPMJS)))
         differs.push(`${id}: asks Eddy`);
       eddy += network.resolved.length;
-      const gap = declared(way, id);
-      const keys = ['asked', 'said', 'lock', 'fails', 'left'] as const;
-      const apart = keys.filter((key) => JSON.stringify(ours[key]) !== JSON.stringify(npm[key]));
-      if (gap && apart.length === 0) differs.push(`${id}: as npm now, no gap to declare`);
-      if (gap && !gap.shows.test(JSON.stringify(ours)))
-        differs.push(`${id}: not what is declared (${gap.shows}): ${JSON.stringify(ours)}`);
-      for (const key of apart.filter((one) => !gap?.differs.includes(one))) {
-        const [mine, its] = [ours[key], npm[key]].map((one) => [one ?? []].flat().join('\n    '));
-        differs.push(`${id}: ${key}\n  rifty\n    ${mine}\n  npm\n    ${its}`);
+      const shows = declared(way, id)?.shows ?? {};
+      for (const key of READ) {
+        const due = key in shows ? shows[key] : npm[key];
+        const [mine, its, here] = [ours[key], npm[key], due].map((one) =>
+          one instanceof RegExp ? String(one) : [one ?? []].flat().join('\n    '),
+        );
+        if (key in shows && mine === its)
+          differs.push(`${id}: ${key} as npm now, no gap to declare`);
+        else if (due instanceof RegExp ? !due.test(mine!) : mine !== here)
+          differs.push(
+            `${id}: ${key}\n  rifty\n    ${mine}\n  due\n    ${here}\n  npm\n    ${its}`,
+          );
       }
     }
     expect(differs.join('\n')).toBe('');

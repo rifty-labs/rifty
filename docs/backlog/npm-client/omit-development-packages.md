@@ -18,8 +18,8 @@ scripts do not run.
 rifty: `npm install`, `npm ci` and `npm uninstall` refuse `omit` (and `production`, `only`,
 `optional=false`) by name, from a flag, `npm_config_*` or an `.npmrc`
 (`tests/integration/npm-install-settings.parity.test.ts`). Still without a word: `NODE_ENV=production`,
-whose `omit` default the bundled npm config does not take, and the install of an opened project, which
-refuses nothing.
+whose `omit` default the bundled npm config does not take, and `omit` where an opened project or
+no-COI `toolchain.install` installs, which refuse nothing.
 
 npm works `omit` out before it checks the values, rifty after. `npm install` of `plain`, a development `dev` and an
 optional `opt`, lines of one `.npmrc`, `npm_config_audit` unset, both tiers; `main` a581a2550b, 2027-01-01, npm 11.21.3,

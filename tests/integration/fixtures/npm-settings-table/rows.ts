@@ -141,9 +141,10 @@ const ADDRESSES = {
   'another port': 'own.test:8443/',
   'another host': 'other.test/',
 };
+const KEY = { env: { KEY: 'from-env' } };
 const KEYED = Object.entries(LOGINS).flatMap(([login, settings]) =>
   Object.entries(ADDRESSES).flatMap(([address, text]) =>
-    product(`a key: ${login} for ${address}`, { env: { KEY: 'from-env' } }, [
+    product(`a key: ${login} for ${address}`, /\$\{KEY\}/.test(settings.join()) ? KEY : {}, [
       placed(text, settings),
       {
         'a scope': file(PROJECT, '@acme:registry=https://own.test/npm/'),
@@ -389,11 +390,19 @@ const SOURCES = (line: string, variable: string, flag: string): Axis => ({
   env: { env: { [variable]: line.split('=')[1]! } },
   cli: { args: [flag] },
 });
+const DIRECTORY = JSON.stringify({
+  ...{ name: 'dir', version: '1.0.0' },
+  scripts: { postinstall: 'echo ran > "$INIT_CWD/ran"' },
+});
 const SCRIPTED = product('ignore-scripts', {}, [
   {
     'a script': { with: 'a script' },
     'an optional script': { with: 'an optional script' },
     'a script of its own': { with: 'a script of its own' },
+    'a directory with a script': {
+      ...file('<project>/dir/package.json', DIRECTORY),
+      with: 'a directory with a script',
+    },
   },
   SOURCES('ignore-scripts=true', 'npm_config_ignore_scripts', '--ignore-scripts'),
 ]);

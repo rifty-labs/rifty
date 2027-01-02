@@ -86,9 +86,10 @@ function writtenOver(fs: FsSync, row: Row, roots: Readonly<Record<string, string
     ),
   );
   const walk = (path: string): string[] =>
-    fs.readdirSync(path === '' ? '/' : path).flatMap(({ name }) => {
+    fs.readdirSync(path === '' ? '/' : path).flatMap(({ name, isDirectory, isSymbolicLink }) => {
       const at = `${path}/${name}`;
-      if (fs.statSync(at).isDirectory) return walk(at);
+      if (isSymbolicLink) return [];
+      if (isDirectory) return walk(at);
       const own = row.lock?.includes('@') && at.endsWith('/node_modules/.package-lock.json');
       return given.has(at) || own ? [] : [`${at}\n${decoder.decode(fs.readFileBytesSync(at))}`];
     });
