@@ -125,7 +125,7 @@ import {
   nextTickCoiNodeFilePrograms,
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
-import { openFileCoiPrograms, openFileInvariants, openFilePrograms } from './open-file-programs.ts';
+import { openFileCoiPrograms, openFilePrograms } from './open-file-programs.ts';
 import {
   lateListenerPrograms,
   signalListenerPrograms,
@@ -1705,7 +1705,6 @@ const nodeFileInvariants: ReadonlyMap<string, Invariant> = new Map([
   ),
   ...workerErrorInvariants,
   ...exitOutputSealInvariants,
-  ...openFileInvariants,
 ]);
 function invariantOf(program: NodeFileProgram): Invariant {
   const invariant = nodeFileInvariants.get(program.name);

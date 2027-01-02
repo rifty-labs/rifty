@@ -7,18 +7,20 @@ import type { ParityCase } from '../../src/types.ts';
  * own watcher's `rename` of its own name (Node: `IN_DELETE_SELF`) is left out: main reports none — its
  * difference, owner: manager npm.
  *
- * `watchFile`'s base is its first stat, which Node takes later, on the thread pool: the file's times
- * move until a poll reports the last move, then the tree is watched (a fixed wait let a loaded Node
- * take the base after the remove: `0>0 0`, #2348). The watchers close 800 ms after the remove, not
- * before `watchFile` reports the file gone (a loaded Node ran the timer first: no file event). A
- * product that never reports it fails by timeout. A poll's stat racing the unlink may see the file at
- * nlink 0 (`1>1 0` before `1>0 0`): Node's race, the browser rows' `nodeInvariant`.
+ * One pool thread (rifty does not read the variable), as `watchfile-edit-before-first-poll` (#2348):
+ * Node's first stat of the file is its base, taken before the zeroed call of a missing file watched
+ * after it (a 300 ms wait let a loaded Node take it after the remove: `0>0 0`), and no poll's stat
+ * meets an async form's unlink on another thread (the file at nlink 0: `1>1 0` before `1>0 0`).
+ * `rmSync` unlinks on the main thread: a poll would have to start between those two stats' answers.
+ * The watchers close 800 ms after the remove, not before `watchFile` reports the file gone (a loaded
+ * Node ran the timer first: no file event); a product that never reports it reds by timeout.
  */
 export default {
   cwd: '/project',
   drainCapMs: 30_000,
   stdin: [],
   code: `
+    process.env.UV_THREADPOOL_SIZE = '1';
     const fs = require('fs');
     process.removeAllListeners('warning'); process.on('warning', () => {});
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -36,25 +38,19 @@ export default {
         fs.writeFileSync('p/x/b/c', 'C');
         fs.writeFileSync('p/keep', 'K');
         const seen = { parent: new Set(), tree: new Set(), file: [] };
-        let moved = 0;
-        let reported = 0;
-        let wake = () => {};
-        let gone;
-        const removed = new Promise((resolve) => (gone = resolve));
-        fs.watchFile('p/x/a', { interval: 50 }, (cur, prev) => {
-          if (moved > 0 && reported === moved) {
-            seen.file.push(prev.size + '>' + cur.size + ' ' + cur.nlink);
-            if (cur.mtimeMs === 0) gone();
-            return;
-          }
-          reported = cur.mtimeMs / 1000;
-          wake();
-        });
-        while (reported === 0) await fs.promises.utimes('p/x/a', ++moved, moved);
-        while (reported !== moved) await new Promise((resolve) => (wake = resolve));
         const parent = fs.watch('p', (e, f) => seen.parent.add(e + ':' + f));
         const tree = fs.watch('p/x', (e, f) => f !== 'x' && seen.tree.add(e + ':' + f));
         tree.on('error', (e) => seen.tree.add('error:' + e.code));
+        let gone;
+        const removed = new Promise((resolve) => (gone = resolve));
+        fs.watchFile('p/x/a', { interval: 50 }, (cur, prev) => {
+          seen.file.push(prev.size + '>' + cur.size + ' ' + cur.nlink);
+          if (cur.mtimeMs === 0) gone();
+        });
+        // Node read it at its first pool job. Left set, it is the runner's own and every later case's.
+        delete process.env.UV_THREADPOOL_SIZE;
+        await new Promise((resolve) => fs.watchFile('p/missing', { interval: 50 }, resolve));
+        fs.unwatchFile('p/missing');
         await remove('p/x');
         await Promise.all([sleep(800), removed]);
         parent.close();
