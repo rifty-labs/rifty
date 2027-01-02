@@ -28,8 +28,8 @@ those tests):
 | dir in the way (4): `cp -r l ""`, `mv f ""`, `mv l ""`, `cp -r d e` (child `e/d/a` a dir) | `… cannot overwrite directory 'T' with non-directory`, 1 | `… with non-directory 'SRC'`, 1 |
 
 Not measured on 9.7: the other frozen 9.4 fixtures (`glob-pathname/linux.json`,
-`links-trailing-slash/linux.json`); the declared rows of the two tests (a reviewer's sample of 36
-matched 9.4 on 9.7).
+`links-trailing-slash/linux.json`, `stdin-readers/linux.json`, `bash/conditionals/linux.json`); the
+declared rows of the two tests (a reviewer's sample of 36 matched 9.4 on 9.7).
 
 Reproduce: 9.4 — `docker run ubuntu:24.04` (24.04.5), the recording command in
 `packages/shell/tests/_gnu-recorded.ts`; 9.7 — Ubuntu 26.04 host, `gnu*` first on `PATH`. Probe and
@@ -39,9 +39,12 @@ its output (host, 9.7 + bash 5.3.9, the recording, per row, with trees):
 Documents and fixtures name different versions:
 
 - coreutils 9.4: compat rows for same-entry `cp`/`mv`, the empty operand, `name/` operands and
-  globs; `cp-mv-diagnostics-name-operand.md` ("coreutils 9.4 wording"); CI.
+  globs; `cp-mv-diagnostics-name-operand.md` ("coreutils 9.4 wording"); the `stdin-readers`
+  recording (B42: `cat`, `wc`, `head`, `tail`, `sort`, `uniq`, `timeout`; with sed 4.9 and bash
+  5.2.21, not the named 5.3.9) and the `bash/conditionals` recording; CI.
 - coreutils 9.7: compat rows for `chmod`, `sort`/`uniq`, `head`/`tail`, `timeout`; `ls` fixtures.
-- grep / findutils: 3.11 / 4.9.0 in the empty-operand, cp-mv and links-trailing-slash recordings;
+- grep / findutils: 3.11 / 4.9.0 in the empty-operand, cp-mv, links-trailing-slash,
+  stdin-readers (`xargs`) and bash/conditionals recordings;
   3.12 / 4.10.0 in `fixtures/grep`, `fixtures/find`, `fixtures/xargs`.
 
 ## Question

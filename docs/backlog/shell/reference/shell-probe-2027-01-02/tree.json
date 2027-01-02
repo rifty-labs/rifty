@@ -1,0 +1,43 @@
+{
+ "x": [
+  "#!/no/such\necho x\n",
+  493
+ ],
+ "nox": [
+  "echo nox\n",
+  420
+ ],
+ "cre": [
+  "#!/bin/bash -e\r\necho crlf-e\r\n",
+  493
+ ],
+ "crsp": [
+  "#!/bin/bash \r\necho crsp\r\n",
+  493
+ ],
+ "cr": [
+  "#!/bin/bash\r\necho cr\r\n",
+  493
+ ],
+ "ok": [
+  "#!/bin/sh\necho ok\n",
+  493
+ ],
+ "d/": null,
+ "d2/": null,
+ "h/": null,
+ "bin/": null,
+ "bin/tool": [
+  "#!/bin/sh\necho tool\n",
+  493
+ ],
+ "bin/ls": [
+  "@/bin/ls"
+ ],
+ "bin/mytest": [
+  "@/usr/bin/test"
+ ],
+ "bin/mycat": [
+  "@/usr/bin/cat"
+ ]
+}

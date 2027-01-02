@@ -23,7 +23,7 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   `differs-spaced-subscript`.
 - **`cd` reads no `CDPATH`** (`bash-program.md`): `sh -c 'CDPATH=sub; cd ""'` goes to `sub` in dash 0.5.12
   and stays put in rifty; bash 5.3 refuses `""` either way (`null directory`), as rifty.
-- **`cd -P ""` in `sh`** (`-LP`, `HOME=; cd -P` too): `can't cd to `, 2; dash 0.5.12 stays, 0, with a physical `PWD`, and sets `OLDPWD`.
+- **`cd -P ""` in `sh`** (`-LP`, `HOME=; cd -P`, `OLDPWD=; cd -P -` too): `can't cd to `, 2; dash 0.5.12 stays, 0, with a physical `PWD`, and sets `OLDPWD` (`cd -P -` also prints the cwd). `unset HOME; cd` (`-P` too): 0 and stays in both; dash sets `OLDPWD` to the cwd, rifty keeps the old one (`reference/shell-probe-2027-01-02`).
 - **A syntax error in `eval`'s or `.`'s text**: none of its lines run; bash runs those before it.
 - **`. file x`** gives the file's `$1`… back after it, also where the file did `set -- …` (bash keeps
   the file's then).
@@ -50,7 +50,7 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   `differs-dev-stdout-reopens`.
 - **Globs match before a later word's `$(…)` runs** (`echo *.js $(touch out.js)`).
   `differs-glob-after-substitution`.
-- **Bash's other own variables** are empty as text (`[[ -z $BASH_VERSION ]]` is true) and `[ -v PPID ]` is false. At
+- **Bash's other own variables** are empty as text (`[[ -z $BASH_VERSION ]]` is true) and at the terminal `[ -v PPID ]` is false. At
   the terminal: `_`, `BASH`, `BASHOPTS`, `BASHPID`, `BASH_ARGC`, `BASH_ARGV0`, `BASH_COMMAND`,
   `BASH_ARGV` with positional parameters, `BASH_LINENO` in a function, `BASH_LOADABLES_PATH`, `BASH_MONOSECONDS`, `BASH_SUBSHELL`, `BASH_VERSINFO`,
   `BASH_VERSION`, `COMP_WORDBREAKS`, `DIRSTACK`, `EPOCHREALTIME`, `GROUPS`, `HISTCMD`, `HISTFILE`,
@@ -61,6 +61,22 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   (`shell.special-parameter`), `((…))` and `$((…))` those that are numbers, but for a terminal's `MAILCHECK`,
   `HISTSIZE`, `HISTFILESIZE`, `HISTCMD`, `BASH_ARGC` and `_`, which count as 0;
   `~+`, `~-` and `~user` stay text. `differs-shell-variables`.
+- **Common checks of them, not told** (probe on main `bbd24cd9be` against bash 5.3.9, terminal row as `bash -i`):
+  - At the terminal `[ -n "$BASH_VERSION" ] || echo not-bash` says `not-bash`; a `.bashrc`'s `[ -z "$PS1" ] && return`
+    takes the shell as non-interactive; `false | true; (exit $PIPESTATUS)` is 0 (bash 1); `[ "${BASH_VERSION%%.*}" -lt 4 ]`
+    and `[ "$PIPESTATUS" -eq 0 ]` are `integer expected`, 2 (bash 1). `${PIPESTATUS[0]}` is `shell.array`; in `bash -c`
+    and a file `$PIPESTATUS` is refused by name.
+  - `[ -v TERM ]` with no `TERM` in the environment: 1 at the terminal, in `bash -c` and a file (bash sets `dumb`: 0).
+  - `bash -c`, a file: `p=PPID; [ -v "$p" ]` is false, so `HOSTNAME`, `BASHPID`, `PIPESTATUS`, `SHELLOPTS`, `BASHOPTS`
+    (`UID`, `EUID`, `OSTYPE` answer as bash). A written name is refused at parse (`script-syntax.ts` `checkBash`), a
+    computed one reaches `test-expression.ts` `-v` unchecked; `[[ -v "$p" ]]` is refused by name. Slice D of
+    `bash-indexed-arrays.md`.
+  - Why: `word-syntax.ts` `special()` checks a name only in a bash program or `[[ -v … ]]` (a numeric `[[` operand:
+    `Expansion.lacks`); at the terminal any name a session may hold passes as empty (`bash-program.ts` `checkBashVariable`).
+  - Next, no code: one table — each own variable real scripts read (`bash` and `bash -i` 5.3.9, the corpus) × terminal /
+    `bash -c` / file today (empty, a value, refused) × bash's — with per name «hold a value» (the bash version rifty
+    answers as, ADR-0093 note 2026-12-23; the window's size; `UID` of rifty's user) or «refuse when read», and where a
+    value would lie. What rifty names itself (bash version, user) is an ADR decision.
 - **A wrong number, not told**:
   - At the terminal `${COLUMNS:-80}`, `${LINES:-24}` and their `:=` take the operand's word where bash has the window's size, and
     `:+` is empty where bash takes the word, in `[[ … -lt … ]]` and `$((…))`: `[[ ${COLUMNS:-80} -lt 100 ]]` is true
@@ -145,3 +161,18 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   reads `PATH` alone. A sh file's and a `sh -c` line's `exec` does too.
 - **`exec 2>&-; { exec 2>h; } >&f`** (`&>f` too): bash, its fd 2 closed before, keeps the inner `exec`'s;
   rifty closes it again, as both do for `>f 2>&1`.
+
+Found in review of #2335, probe on main `bbd24cd9be` against bash 5.3.9; terminal, `bash -c` and a file alike unless named:
+
+- **`~` after `=` in a `for` list or a `case` word** stays text: `for i in x=~` gives `x=~`, `case x=~ in x=$HOME)`
+  takes another arm; bash reads it as in `echo x=~`, which rifty does (`runner.ts` passes `tilde` for a simple
+  command's words, `Expansion.words` of `for` and `Expansion.text` of `case` get none).
+- **`!` before `&&` or `||`** (`! || echo a`) is a negated empty command: rifty runs `echo a`, `! && echo a` gives 1;
+  bash: `syntax error near unexpected token`, 2. `script-syntax.ts` `pipeline()` counts `&&`, `||` among the ends of
+  a lone `!`; bash a newline, `;` or the end only.
+- **A syntax error inside `$(…)`** in `bash -c`: 2; bash 5.3.9 127 (a file: 2 both). `x=$(fi)`: bash adds
+  `` while looking for matching `)' ``. `shell.ts` gives every syntax error 2.
+- **An error in an EXIT action** (`set -u` and `$nope`, `${x:?no}`): the status is 1 in a file, 127 in `bash -c`;
+  bash keeps the one EXIT began with (`(exit 3)` → 3). In a file's action `$BASH_SOURCE`, `${BASH_SOURCE[0]}` are
+  empty (bash: the file; a function the action calls has it), unbound under `set -u`. `traps.ts` lets the action's
+  `Exit` through; `runner.ts` `place` reads the action's own source, which has no file.

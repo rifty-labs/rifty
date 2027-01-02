@@ -3,7 +3,7 @@ area: shell
 status: draft
 title: Expansions a line refuses run as bash's
 created: 2026-06-08
-why: "`$'…'`, arrays, `${!x}`, `${x@Q}` and `$-` refuse the whole line by name"
+why: "`$'…'`, arrays (`bash-indexed-arrays.md`), `${!x}`, `${x@Q}` and `$-` refuse the whole line by name"
 user_story: As a developer at the rifty shell prompt, I want `IFS=$'\n'` and `files=(src/*.ts)` to work, but today the line throws `NotImplementedError`.
 sources: [packages/shell/fixtures/bash/command-lines-bash-5.json, docs/public/compat/shell.md]
 code: [packages/shell/src/word-syntax.ts, packages/shell/src/expansion.ts]
