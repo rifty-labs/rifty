@@ -35,8 +35,8 @@ export interface FsSync {
   openFileSync(path: string): OpenFile;
   /**
    * `false`: no mode outlives a reload here (the OPFS per-file layout, compat fs.md), so `which` and
-   * `command -v` find what a start finds (the execute bit counts for a bash script only); absent:
-   * modes are kept. Goes when that layout stores modes (`backlog/vfs/opfs-files-layout-modes-links`).
+   * `command -v` search as a start does, not by the execute bit; absent: modes are kept. Goes when
+   * that layout stores modes (`backlog/vfs/opfs-files-layout-modes-links`).
    */
   readonly modesKept?: boolean;
   existsSync(path: string): boolean;

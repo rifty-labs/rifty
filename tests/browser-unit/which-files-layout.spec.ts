@@ -1,6 +1,6 @@
 /**
  * B39: where the store keeps no modes across a reload (the OPFS per-file layout), `which` and
- * `command -v` do not read the execute bit — a launcher written 0o755 is still found after a reload,
+ * `command -v` search as a start does, not by the execute bit — a launcher written 0o755 is still found after a reload,
  * as before B39; `test -x` reads the 0o644 the reload gives (compat fs.md, shell «Finding a command»).
  */
 import { type Page, expect, test } from '@playwright/test';
