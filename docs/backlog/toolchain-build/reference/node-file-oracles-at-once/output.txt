@@ -1,0 +1,34 @@
+# node-file-oracles-at-once — probe output, 2027-01-02
+# Machine: WSL2 Ubuntu, kernel 6.18.33.2-microsoft-standard-WSL2, 20 CPUs; Node v24.16.0; tree 453ca8a6cb9166202ad3d499379c442924aa5e26 (#2358 head = main 080cf6650b + that PR).
+# Conditions: quiet = no limit (20 CPUs); ci-4 = 'taskset -c 0-3' on the probe (cpuset is not delegated to the user: systemd AllowedCPUs had no effect).
+
+## pnpm exec tsx docs/backlog/toolchain-build/reference/node-file-oracles-at-once/oracles.mts <N> <R> <out.json>   (N=0: all at once, as the no-COI spec)
+quiet: {"N":0,"R":5,"programs":581,"seconds":[11.840698948,9.45630876,6.395036510999998,6.079082267000005,6.093636772999998],"varying":[["esm-wasm-import-gap",[1,1,1,1,1]],["rejection-store-of-one-error-late",[1,1,1,1,1]]]}
+quiet: {"N":16,"R":5,"programs":581,"seconds":[7.289830257,6.979377375000002,6.972995494000003,6.787994655000002,6.873162405000003],"varying":[["esm-wasm-import-gap",[1,1,1,1,1]],["rejection-store-of-one-error-late",[1,1,1,1,1]]]}
+quiet: {"N":8,"R":5,"programs":581,"seconds":[8.277877883,8.317798762000002,8.19260957,8.320923504000001,8.455390378999997],"varying":[["esm-wasm-import-gap",[1,1,1,1,1]],["rejection-store-of-one-error-late",[1,1,1,1,1]]]}
+quiet: {"N":4,"R":5,"programs":581,"seconds":[12.403725279999998,11.803691298999999,11.912069908999998,19.236172304,18.13113831200001],"varying":[["esm-wasm-import-gap",[1,1,1,1,1]],["rejection-store-of-one-error-late",[1,1,1,1,1]]]}
+ci-4 (taskset -c 0-3): {"N":0,"R":1,"programs":581,"seconds":[7.534539562999999],"varying":[]}
+
+## pnpm exec tsx docs/backlog/toolchain-build/reference/node-file-oracles-at-once/verdicts.mts cell-quiet-N0.json cell-quiet-N16.json cell-quiet-N8.json cell-quiet-N4.json estimate-ci-N0.json   (on main 4fa6782312)
+left out: fs-rm-recursive-watch
+cell-quiet-N0.json N=all R=5 rows=580 median_s=6.4 rows_gt1_outcome=2 rows_gt1_outcome_pid_aside=0 rows_red_by_node=0 exact_pin_equals_node_rounds=0
+  esm-wasm-import-gap pin=exact gt1=true red_rounds=0 
+  rejection-store-of-one-error-late pin=exact gt1=true red_rounds=0 
+cell-quiet-N16.json N=16 R=5 rows=580 median_s=7.0 rows_gt1_outcome=2 rows_gt1_outcome_pid_aside=0 rows_red_by_node=0 exact_pin_equals_node_rounds=0
+  esm-wasm-import-gap pin=exact gt1=true red_rounds=0 
+  rejection-store-of-one-error-late pin=exact gt1=true red_rounds=0 
+cell-quiet-N8.json N=8 R=5 rows=580 median_s=8.3 rows_gt1_outcome=2 rows_gt1_outcome_pid_aside=0 rows_red_by_node=0 exact_pin_equals_node_rounds=0
+  esm-wasm-import-gap pin=exact gt1=true red_rounds=0 
+  rejection-store-of-one-error-late pin=exact gt1=true red_rounds=0 
+cell-quiet-N4.json N=4 R=5 rows=580 median_s=12.4 rows_gt1_outcome=2 rows_gt1_outcome_pid_aside=0 rows_red_by_node=0 exact_pin_equals_node_rounds=0
+  esm-wasm-import-gap pin=exact gt1=true red_rounds=0 
+  rejection-store-of-one-error-late pin=exact gt1=true red_rounds=0 
+estimate-ci-N0.json N=all R=1 rows=580 median_s=7.5 rows_gt1_outcome=0 rows_gt1_outcome_pid_aside=0 rows_red_by_node=0 exact_pin_equals_node_rounds=0
+
+## not measured (stopped 2027-01-02T04:33 for another series on the machine): quiet N=1; ci-4 N=16/8/4/1 and ci-4 N=all beyond 1 round; ci-4 + CPUQuota=30% (all N)
+
+## pnpm exec tsx docs/backlog/toolchain-build/reference/node-file-oracles-at-once/counts.mts   (on main 4fa6782312)
+{"programs":581,"node":440,"exact":140,"other":["timeout-state-clamped-order:host-delay-order"],"nodeStdout":50,"nodeInvariant":2}
+
+## CI reference: run 53212504827 job 164785666310 (no-coi-chromium (4), runs-on ubuntu-24.04), job log line:
+✘  357 [chromium] › tests/no-coi/node-file-parity.spec.ts:37:1 › node <file> matches Node (no-COI SDK) (2.0m)
