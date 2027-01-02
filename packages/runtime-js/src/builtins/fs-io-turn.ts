@@ -147,10 +147,10 @@ export function stillInFlight<T>(later: Promise<T>, ownTurn = false): Promise<T>
         return;
       }
       if (!apply(setHas, inFlight, [release])) return;
+      // No name: the request keeps its own until `release`.
       cancelCompletion = queueIoCompletion(() => {
-        cancelCompletion = null;
         if (release()) step();
-      }, FS_REQUEST);
+      });
     };
     later.then(
       (value) => settle(() => resolve(value)),

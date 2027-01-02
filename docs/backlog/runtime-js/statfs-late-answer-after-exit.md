@@ -20,8 +20,8 @@ kept the job.
   declared rows): `cb null; exit 3; cb null`, `marker2` written. Live Node 24.16.0: `cb null; exit 3`, no marker.
 - Not seen: Chromium, the SDK runtime Worker on OPFS — each estimate answers in a task of its own, the second is
   dropped at the end as Node's (browser-unit `fs-late-answer-exit.spec.ts`, equal on main and with B05).
-- Why no completion turn: the estimate answers a browser task later, behind the completion a `write` asked after
-  the `statfs` has queued, so the turn moves `statfs` behind it. Chromium, program `statfs; fsync; promises.statfs;
+- Why no completion turn: when the estimate answers, the completion of a `write` asked after the `statfs` is
+  queued and has not run; a turn queued then comes behind it. Chromium, program `statfs; fsync; promises.statfs;
   write`: with the turn `write | statfs | pstatfs | fsync`; without (main) `statfs | write | pstatfs | fsync`. Node
   24.16.0, 30 runs: `statfs` before `write` 30/30 (`statfs | write | pstatfs` 16, `statfs | pstatfs | write` 14).
 

@@ -244,7 +244,9 @@ an `'uncaughtException'` listener queues a tick, a promise job, an immediate (an
 races the immediate in both). Node 24.16.0, 30 runs: `after:tick | after:job | after:imm | cb 2` 20, `cb 2 |
 after:tick | after:job | after:imm` 10 — the second callback comes before the handler's ticks (its completion in
 the same poll) or after the immediate, never between. rifty, every store (in-process Memory and replica, COI
-kernel child, OPFS `files` since B05): `after:tick | after:job | cb 2 | after:imm`. The program (`log` =
+kernel child): `after:tick | after:job | cb 2 | after:imm`. OPFS `files` and `replica` after a failed save: the
+same since B05; before, `cb 2` came first, one of Node's two, by the shared job that also ran it after an
+`exit()`. The program (`log` =
 `fs.writeSync(1, s + '\n')`):
 
 ```js
