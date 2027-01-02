@@ -35,6 +35,7 @@ import {
   abTransfer,
   apply,
   dataProperty,
+  installWasmTracker,
   isArray,
   isProxy,
   nullList,
@@ -129,6 +130,7 @@ export function installStructuredClone(
   fileHandle: FileHandleHooks,
   isWasmBuffer: (v: unknown) => boolean,
 ): void {
+  installWasmTracker();
   let createObject: ((info: string) => object) | undefined;
   const host: Host = {
     modeOf: transferModeOf,

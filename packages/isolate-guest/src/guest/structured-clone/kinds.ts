@@ -6,7 +6,7 @@
  * (`proxyIdentity`). Declared (no side-effect-free brand in JS): a Promise, generator, iterator or
  * `Intl` object is told by its prototype chain, an `arguments` object by its `[[Class]]`.
  */
-import { proxyIdentity, unmaskSource } from '@riftydev/runtime-js/internal';
+import { maskSource, proxyIdentity, unmaskSource } from '@riftydev/runtime-js/internal';
 import { wasmMemoryKind } from '../web-shim.ts';
 import { parseFuncHeaderName } from './func-name.ts';
 
@@ -14,18 +14,34 @@ export { wasmMemoryKind };
 
 type Fn = (...args: never[]) => unknown;
 export const apply = Reflect.apply as (fn: Fn, self: unknown, args: readonly unknown[]) => unknown;
+const construct = Reflect.construct as (
+  target: Fn,
+  args: readonly unknown[],
+  newTarget: Fn,
+) => unknown;
 export const gopd = Object.getOwnPropertyDescriptor;
 export const hasOwn = Object.hasOwn;
 export const getProto = Object.getPrototypeOf as (o: object) => object | null;
 const setProto = Object.setPrototypeOf;
+const defineProperty = Object.defineProperty;
+const freeze = Object.freeze;
+const create = Object.create;
+const ObjectProto = Object.prototype;
+const ErrorLimit = Error as { stackTraceLimit?: unknown };
 const TypeErrorCtor = TypeError;
 const toStringTag = Symbol.toStringTag;
+const MapCtor = Map;
+const mapGet = Map.prototype.get as Fn;
 /** Null-prototype array: writes (`arr[arr.length] = v`) never invoke `Array.prototype` setters. */
 export const nullList = <T>(): T[] => setProto([], null) as T[];
+const EMPTY: readonly unknown[] = freeze(setProto([], null) as unknown[]);
+const PROBE: object = freeze(create(null) as object);
+const PROBE_ARGS: readonly unknown[] = freeze(setProto([PROBE], null) as unknown[]);
 const objToString = Object.prototype.toString as Fn;
 const errToString = Error.prototype.toString;
 const fnToString = Function.prototype.toString as Fn;
 export const isArray = Array.isArray;
+const isView = ArrayBuffer.isView;
 const isError = (Error as unknown as { isError: (v: unknown) => boolean }).isError;
 const getter = (o: object, k: PropertyKey): Fn => gopd(o, k)?.get as Fn;
 const maybeGetter = (o: object | undefined, k: PropertyKey): Fn | undefined =>
@@ -115,6 +131,8 @@ const wasmJsTag = WasmWithExn?.JSTag;
 const ownWasmTag =
   typeof WasmWithExn?.Tag === 'function' ? new WasmWithExn.Tag({ parameters: [] }) : undefined;
 const dummyWasmTag = ownWasmTag ?? wasmJsTag;
+const dummyWasmTagArgs: readonly unknown[] | undefined =
+  dummyWasmTag !== undefined ? freeze(setProto([dummyWasmTag], null) as unknown[]) : undefined;
 const dummyWasmExc =
   ownWasmTag !== undefined && typeof WasmWithExn?.Exception === 'function'
     ? new WasmWithExn.Exception(ownWasmTag, [])
@@ -151,10 +169,10 @@ export const BPE: Readonly<Record<string, number>> = {
 } as unknown as Readonly<Record<string, number>>;
 
 /** Prototypes of the instance types JS has no side-effect-free brand for (declared). */
-const intrinsicProtos: (readonly [string, object])[] = (() => {
-  const list: (readonly [string, object])[] = [];
+const intrinsicProtoMap: Map<object, string> = (() => {
+  const map = new MapCtor<object, string>();
   const add = (name: string, proto: object | null | undefined): void => {
-    if (proto) list.push([name, proto]);
+    if (proto) map.set(proto, name);
   };
   add('Promise', Promise.prototype);
   type WithPrototype = { prototype: object } | null;
@@ -206,8 +224,81 @@ const intrinsicProtos: (readonly [string, object])[] = (() => {
       add('Segmenter String Iterator', getProto(seg[Symbol.iterator]()));
     }
   }
-  return list;
+  return map;
 })();
+
+/**
+ * Starts `true` so direct unit callers without `installWasmTracker()` still classify Wasm values;
+ * `installWasmTracker()` (called by `installStructuredClone`) wraps the guest WebAssembly entry
+ * points and flips this to `false` until guest code actually constructs or compiles a Wasm value.
+ */
+let wasmChecksActive = true;
+let wasmTrackerInstalled = false;
+
+const WASM_CTORS = ['Module', 'Memory', 'Table', 'Global', 'Instance', 'Tag', 'Exception'] as const;
+const WASM_FACTORIES = ['compile', 'instantiate'] as const;
+
+/** Tracks guest WebAssembly object construction so isolates that never use Wasm skip its 7 checks. */
+export function installWasmTracker(): void {
+  if (wasmTrackerInstalled || Wasm === undefined) return;
+  wasmTrackerInstalled = true;
+  wasmChecksActive = false;
+  const identity = getProxyIdentity();
+  for (let i = 0; i < WASM_CTORS.length; i++) {
+    const name = WASM_CTORS[i] as string;
+    const desc = gopd(Wasm, name);
+    if (desc === undefined || !hasOwn(desc, 'value') || typeof desc.value !== 'function') continue;
+    const orig = desc.value as Fn;
+    const wrapped = identity.wrap(orig, {
+      construct(target, args, newTarget) {
+        const res = construct(target, args, newTarget as Fn);
+        wasmChecksActive = true;
+        return res as object;
+      },
+    });
+    maskSource(wrapped, unmaskSource(orig) as object);
+    defineProperty(Wasm, name, {
+      __proto__: null,
+      value: wrapped,
+      writable: desc.writable,
+      enumerable: desc.enumerable,
+      configurable: desc.configurable,
+    } as PropertyDescriptor);
+    const proto = (orig as unknown as { prototype?: object }).prototype;
+    if (proto !== undefined) {
+      const cDesc = gopd(proto, 'constructor');
+      if (cDesc?.configurable) {
+        defineProperty(proto, 'constructor', {
+          __proto__: null,
+          value: wrapped,
+          writable: cDesc.writable,
+          enumerable: cDesc.enumerable,
+          configurable: cDesc.configurable,
+        } as PropertyDescriptor);
+      }
+    }
+  }
+  for (let i = 0; i < WASM_FACTORIES.length; i++) {
+    const name = WASM_FACTORIES[i] as string;
+    const desc = gopd(Wasm, name);
+    if (desc === undefined || !hasOwn(desc, 'value') || typeof desc.value !== 'function') continue;
+    const orig = desc.value as Fn;
+    const wrapped = identity.wrap(orig, {
+      apply(target, self, args) {
+        wasmChecksActive = true;
+        return apply(target, self, args);
+      },
+    });
+    maskSource(wrapped, unmaskSource(orig) as object);
+    defineProperty(Wasm, name, {
+      __proto__: null,
+      value: wrapped,
+      writable: desc.writable,
+      enumerable: desc.enumerable,
+      configurable: desc.configurable,
+    } as PropertyDescriptor);
+  }
+}
 
 export function tries(fn: Fn | undefined, self: unknown, args: readonly unknown[]): boolean {
   if (fn === undefined) return false;
@@ -241,25 +332,21 @@ export function dataProperty(o: object, key: PropertyKey): unknown {
 }
 
 function isIntrinsicProto(o: object): boolean {
-  for (let i = 0; i < intrinsicProtos.length; i++)
-    if ((intrinsicProtos[i] as readonly [string, object])[1] === o) return true;
-  return false;
+  return apply(mapHas, intrinsicProtoMap, [o]) as boolean;
 }
 function protoKind(o: object): string | undefined {
   let hops = 0;
   for (let at = getProto(o); at !== null; at = getProto(at)) {
+    if (at === ObjectProto) return undefined;
     hops++;
     if (isProxy(at)) return undefined;
-    for (let i = 0; i < intrinsicProtos.length; i++) {
-      const entry = intrinsicProtos[i] as readonly [string, object];
-      if (at === entry[1]) {
-        // Generator / AsyncGenerator function `.prototype` objects inherit directly from
-        // %GeneratorPrototype% / %AsyncGeneratorPrototype% (1 hop) and are cloneable plain objects;
-        // real generator instances sit at >= 2 hops (gen → fn.prototype → %GeneratorPrototype%).
-        if (hops === 1 && (entry[0] === 'Generator' || entry[0] === 'AsyncGenerator'))
-          return undefined;
-        return entry[0];
-      }
+    const match = apply(mapGet, intrinsicProtoMap, [at]) as string | undefined;
+    if (match !== undefined) {
+      // Generator / AsyncGenerator function `.prototype` objects inherit directly from
+      // %GeneratorPrototype% / %AsyncGeneratorPrototype% (1 hop) and are cloneable plain objects;
+      // real generator instances sit at >= 2 hops (gen → fn.prototype → %GeneratorPrototype%).
+      if (hops === 1 && (match === 'Generator' || match === 'AsyncGenerator')) return undefined;
+      return match;
     }
   }
   return undefined;
@@ -275,7 +362,7 @@ export function hasPropertyInChain(o: object, key: PropertyKey): boolean {
 
 /** Never invokes any `Symbol.toStringTag` getter or Proxy trap along the chain. */
 const isArguments = (o: object): boolean =>
-  !hasPropertyInChain(o, toStringTag) && apply(objToString, o, []) === '[object Arguments]';
+  !hasPropertyInChain(o, toStringTag) && apply(objToString, o, EMPTY) === '[object Arguments]';
 
 export type Kind =
   | 'Array'
@@ -294,50 +381,203 @@ export type Kind =
   | 'Exotic'
   | 'Object';
 
+/** Fast path for built-ins carrying their standard `Symbol.toStringTag`: verifies the slot directly with zero throws. */
+function kindByTagHint(o: object, tag: string): Kind | undefined {
+  switch (tag) {
+    case 'Map':
+      return tries(mapHas, o, EMPTY) ? 'Map' : undefined;
+    case 'Set':
+      return tries(setHas, o, EMPTY) ? 'Set' : undefined;
+    case 'ArrayBuffer':
+      return tries(abByteLength, o, EMPTY) ? 'ArrayBuffer' : undefined;
+    case 'SharedArrayBuffer':
+      return tries(sabGetter, o, EMPTY) ? 'SharedArrayBuffer' : undefined;
+    case 'BigInt':
+      return tries(bigintValue, o, EMPTY) ? 'Wrapper' : undefined;
+    case 'Symbol':
+      return tries(symbolValue, o, EMPTY) ? 'Wrapper' : undefined;
+    case 'WeakMap':
+      return tries(wmHas, o, PROBE_ARGS) ? 'Exotic' : undefined;
+    case 'WeakSet':
+      return tries(wsHas, o, PROBE_ARGS) ? 'Exotic' : undefined;
+    case 'WeakRef':
+      return tries(wrDeref, o, EMPTY) ? 'Exotic' : undefined;
+    case 'FinalizationRegistry':
+      return tries(frUnregister, o, PROBE_ARGS) ? 'Exotic' : undefined;
+    case 'DisposableStack':
+      return tries(disposableDisposed, o, EMPTY) ? 'Exotic' : undefined;
+    case 'AsyncDisposableStack':
+      return tries(asyncDisposableDisposed, o, EMPTY) ? 'Exotic' : undefined;
+    case 'WebAssembly.Module':
+      return wasmChecksActive && tries(wasmModuleExports, undefined, [o])
+        ? 'WasmModule'
+        : undefined;
+    case 'WebAssembly.Memory':
+      return wasmChecksActive && wasmMemoryKind(o) !== 'none' ? 'WasmMemory' : undefined;
+    case 'WebAssembly.Table':
+      return wasmChecksActive && tries(wasmTableLength, o, EMPTY) ? 'Exotic' : undefined;
+    case 'WebAssembly.Global':
+      return wasmChecksActive && tries(wasmGlobalValue, o, EMPTY) ? 'Exotic' : undefined;
+    case 'WebAssembly.Instance':
+      return wasmChecksActive && tries(wasmInstanceExports, o, EMPTY) ? 'Exotic' : undefined;
+    case 'WebAssembly.Tag':
+      return (wasmJsTag !== undefined && o === wasmJsTag) ||
+        (wasmChecksActive &&
+          wasmExceptionIs !== undefined &&
+          dummyWasmExc !== undefined &&
+          tries(wasmExceptionIs, dummyWasmExc, [o]))
+        ? 'Exotic'
+        : undefined;
+    case 'WebAssembly.Exception':
+      return wasmChecksActive &&
+        wasmExceptionIs !== undefined &&
+        dummyWasmTagArgs !== undefined &&
+        tries(wasmExceptionIs, o, dummyWasmTagArgs)
+        ? 'Exotic'
+        : undefined;
+    default:
+      return undefined;
+  }
+}
+
 /** The serializer's switch on the instance type (`ValueSerializer::WriteJSReceiver`). */
 export function kindOf(o: object): Kind {
   if (isArray(o)) return 'Array';
-  if (tries(abByteLength, o, [])) return 'ArrayBuffer';
-  if (tries(sabByteLength, o, [])) return 'SharedArrayBuffer';
-  if (apply(taTag, o, []) !== undefined) return 'TypedArray';
-  if (tries(dvBuffer, o, [])) return 'DataView';
-  if (tries(dateValue, o, [])) return 'Date';
-  if (o !== RegExpProto && tries(reGlobal, o, [])) return 'RegExp';
-  if (tries(mapHas, o, [])) return 'Map';
-  if (tries(setHas, o, [])) return 'Set';
-  if (
-    tries(numberValue, o, []) ||
-    tries(stringValue, o, []) ||
-    tries(booleanValue, o, []) ||
-    tries(bigintValue, o, []) ||
-    tries(symbolValue, o, [])
-  )
-    return 'Wrapper';
+  if (isView(o)) return apply(taTag, o, EMPTY) !== undefined ? 'TypedArray' : 'DataView';
   if (isError(o)) return 'Error';
-  if (
-    tries(wmHas, o, [{}]) ||
-    tries(wsHas, o, [{}]) ||
-    tries(wrDeref, o, []) ||
-    tries(frUnregister, o, [{}]) ||
-    tries(disposableDisposed, o, []) ||
-    tries(asyncDisposableDisposed, o, [])
-  )
-    return 'Exotic';
-  if (tries(wasmModuleExports, undefined, [o])) return 'WasmModule';
-  if (wasmMemoryKind(o) !== 'none') return 'WasmMemory';
-  if (
-    tries(wasmTableLength, o, []) ||
-    tries(wasmGlobalValue, o, []) ||
-    tries(wasmInstanceExports, o, []) ||
-    (wasmJsTag !== undefined && o === wasmJsTag) ||
-    (wasmExceptionIs !== undefined &&
-      ((dummyWasmTag !== undefined && tries(wasmExceptionIs, o, [dummyWasmTag])) ||
-        (dummyWasmExc !== undefined && tries(wasmExceptionIs, dummyWasmExc, [o]))))
-  )
-    return 'Exotic';
   if (o === realm) return 'Exotic';
-  if (protoKind(o) !== undefined && !isIntrinsicProto(o)) return 'Exotic';
-  if (isArguments(o)) return 'Exotic';
+
+  // Single side-effect-free chain inspection: checks for `Symbol.toStringTag` (or a Proxy),
+  // extracts a non-accessor string tag hint, and checks `intrinsicProtoMap`.
+  let hasTag = false;
+  let tagHint: string | undefined;
+  let protoMatched: string | undefined;
+  const ownTag = gopd(o, toStringTag);
+  if (ownTag !== undefined) {
+    hasTag = true;
+    if (hasOwn(ownTag, 'value') && typeof ownTag.value === 'string') tagHint = ownTag.value;
+  }
+  const proto = getProto(o);
+  if (proto === ObjectProto) {
+    if (!hasTag) {
+      const objTag = gopd(ObjectProto, toStringTag);
+      if (objTag !== undefined) {
+        hasTag = true;
+        if (hasOwn(objTag, 'value') && typeof objTag.value === 'string') tagHint = objTag.value;
+      }
+    }
+  } else if (proto !== null) {
+    let protoResolved = false;
+    for (let at: object | null = proto, hops = 1; at !== null; at = getProto(at), hops++) {
+      if (at === ObjectProto) {
+        if (!hasTag) {
+          const objTag = gopd(ObjectProto, toStringTag);
+          if (objTag !== undefined) {
+            hasTag = true;
+            if (hasOwn(objTag, 'value') && typeof objTag.value === 'string') tagHint = objTag.value;
+          }
+        }
+        break;
+      }
+      if (isProxy(at)) {
+        hasTag = true;
+        break;
+      }
+      if (!protoResolved) {
+        const match = apply(mapGet, intrinsicProtoMap, [at]) as string | undefined;
+        if (match !== undefined) {
+          protoResolved = true;
+          if (!(hops === 1 && (match === 'Generator' || match === 'AsyncGenerator')))
+            protoMatched = match;
+        }
+      }
+      if (!hasTag) {
+        const d = gopd(at, toStringTag);
+        if (d !== undefined) {
+          hasTag = true;
+          if (hasOwn(d, 'value') && typeof d.value === 'string') tagHint = d.value;
+        }
+      }
+    }
+  }
+
+  // ECMA-262 §20.1.3.6: with no `Symbol.toStringTag` or Proxy on the chain, `Object.prototype.toString`
+  // checks `[[DateValue]]`, `[[RegExpMatcher]]`, `[[NumberData]]`, `[[StringData]]`, `[[BooleanData]]`,
+  // and `[[ParameterMap]]` (`Arguments`) without throwing or running guest code.
+  if (!hasTag) {
+    switch (apply(objToString, o, EMPTY) as string) {
+      case '[object Date]':
+        return 'Date';
+      case '[object RegExp]':
+        return 'RegExp';
+      case '[object Number]':
+      case '[object String]':
+      case '[object Boolean]':
+        return 'Wrapper';
+      case '[object Arguments]':
+        return 'Exotic';
+      default:
+        break;
+    }
+  } else if (tagHint !== undefined) {
+    const hinted = kindByTagHint(o, tagHint);
+    if (hinted !== undefined) return hinted;
+  }
+
+  if (wasmJsTag !== undefined && o === wasmJsTag) return 'Exotic';
+
+  // Remaining slots have no non-throwing JS predicate; suppress V8 stack-trace capture while
+  // probing when `Error.stackTraceLimit` is an own writable data property (no guest code runs here).
+  const limDesc = gopd(ErrorLimit, 'stackTraceLimit');
+  const suppress =
+    limDesc !== undefined &&
+    hasOwn(limDesc, 'value') &&
+    limDesc.writable === true &&
+    limDesc.value !== 0;
+  if (suppress) ErrorLimit.stackTraceLimit = 0;
+  try {
+    if (tries(abByteLength, o, EMPTY)) return 'ArrayBuffer';
+    if (tries(sabGetter, o, EMPTY)) return 'SharedArrayBuffer';
+    if (hasTag) {
+      if (tries(dateValue, o, EMPTY)) return 'Date';
+      if (o !== RegExpProto && tries(reGlobal, o, EMPTY)) return 'RegExp';
+      if (
+        tries(numberValue, o, EMPTY) ||
+        tries(stringValue, o, EMPTY) ||
+        tries(booleanValue, o, EMPTY)
+      )
+        return 'Wrapper';
+    }
+    if (tries(mapHas, o, EMPTY)) return 'Map';
+    if (tries(setHas, o, EMPTY)) return 'Set';
+    if (tries(bigintValue, o, EMPTY) || tries(symbolValue, o, EMPTY)) return 'Wrapper';
+    if (
+      tries(wmHas, o, PROBE_ARGS) ||
+      tries(wsHas, o, PROBE_ARGS) ||
+      tries(wrDeref, o, EMPTY) ||
+      tries(frUnregister, o, PROBE_ARGS) ||
+      tries(disposableDisposed, o, EMPTY) ||
+      tries(asyncDisposableDisposed, o, EMPTY)
+    )
+      return 'Exotic';
+    if (wasmChecksActive) {
+      if (tries(wasmModuleExports, undefined, [o])) return 'WasmModule';
+      if (wasmMemoryKind(o) !== 'none') return 'WasmMemory';
+      if (
+        tries(wasmTableLength, o, EMPTY) ||
+        tries(wasmGlobalValue, o, EMPTY) ||
+        tries(wasmInstanceExports, o, EMPTY) ||
+        (wasmExceptionIs !== undefined &&
+          ((dummyWasmTagArgs !== undefined && tries(wasmExceptionIs, o, dummyWasmTagArgs)) ||
+            (dummyWasmExc !== undefined && tries(wasmExceptionIs, dummyWasmExc, [o]))))
+      )
+        return 'Exotic';
+    }
+  } finally {
+    if (suppress) ErrorLimit.stackTraceLimit = limDesc.value;
+  }
+
+  if (protoMatched !== undefined && !isIntrinsicProto(o)) return 'Exotic';
   return 'Object';
 }
 
@@ -345,37 +585,43 @@ export function kindOf(o: object): Kind {
 function className(o: object): string {
   if (typeof o === 'function') return 'Function';
   if (isArray(o)) return 'Array';
-  if (tries(abByteLength, o, [])) return 'ArrayBuffer';
-  if (tries(sabByteLength, o, [])) return 'SharedArrayBuffer';
-  if (tries(dateValue, o, [])) return 'Date';
   if (isError(o)) return 'Error';
-  if (tries(mapHas, o, [])) return 'Map';
-  if (tries(setHas, o, [])) return 'Set';
-  if (tries(reGlobal, o, []) && o !== RegExpProto) return 'RegExp';
-  const ta = apply(taTag, o, []) as string | undefined;
-  if (ta !== undefined) {
-    const b = apply(taBuffer, o, []);
-    if (tries(abResizable, b, []) && apply(abResizable, b, [])) return 'Object';
-    if (sabGrowable !== undefined && tries(sabGrowable, b, []) && apply(sabGrowable, b, [])) {
-      // V8 uses ordinary elements for fixed-length GSAB views and RAB_GSAB elements for tracking
-      // GSAB views. Without mutating the SAB, a view is provably fixed only when room remains for
-      // at least one more whole element (`off + byteLen + bpe <= sabLen`).
-      const sabLen = apply(sabByteLength, b, []) as number;
-      const off = apply(taByteOffset, o, []) as number;
-      const byteLen = apply(taByteLength, o, []) as number;
-      const bpe = BPE[ta] ?? 1;
-      return off + byteLen + bpe <= sabLen ? ta : 'Object';
-    }
-    return ta;
-  }
-  if (tries(numberValue, o, [])) return 'Number';
-  if (tries(stringValue, o, [])) return 'String';
-  if (tries(booleanValue, o, [])) return 'Boolean';
-  if (tries(bigintValue, o, [])) return 'BigInt';
-  if (tries(symbolValue, o, [])) return 'Symbol';
-  if (tries(wmHas, o, [{}])) return 'WeakMap';
-  if (tries(wsHas, o, [{}])) return 'WeakSet';
   if (o === realm) return 'global';
+  if (isView(o)) {
+    const ta = apply(taTag, o, EMPTY) as string | undefined;
+    if (ta !== undefined) {
+      const b = apply(taBuffer, o, EMPTY);
+      if (tries(abResizable, b, EMPTY) && apply(abResizable, b, EMPTY)) return 'Object';
+      if (
+        sabGrowable !== undefined &&
+        tries(sabGrowable, b, EMPTY) &&
+        apply(sabGrowable, b, EMPTY)
+      ) {
+        // V8 uses ordinary elements for fixed-length GSAB views and RAB_GSAB elements for tracking
+        // GSAB views. Without mutating the SAB, a view is provably fixed only when room remains for
+        // at least one more whole element (`off + byteLen + bpe <= sabLen`).
+        const sabLen = apply(sabByteLength, b, EMPTY) as number;
+        const off = apply(taByteOffset, o, EMPTY) as number;
+        const byteLen = apply(taByteLength, o, EMPTY) as number;
+        const bpe = BPE[ta] ?? 1;
+        return off + byteLen + bpe <= sabLen ? ta : 'Object';
+      }
+      return ta;
+    }
+  }
+  if (tries(abByteLength, o, EMPTY)) return 'ArrayBuffer';
+  if (tries(sabGetter, o, EMPTY)) return 'SharedArrayBuffer';
+  if (tries(dateValue, o, EMPTY)) return 'Date';
+  if (tries(mapHas, o, EMPTY)) return 'Map';
+  if (tries(setHas, o, EMPTY)) return 'Set';
+  if (tries(reGlobal, o, EMPTY) && o !== RegExpProto) return 'RegExp';
+  if (tries(numberValue, o, EMPTY)) return 'Number';
+  if (tries(stringValue, o, EMPTY)) return 'String';
+  if (tries(booleanValue, o, EMPTY)) return 'Boolean';
+  if (tries(bigintValue, o, EMPTY)) return 'BigInt';
+  if (tries(symbolValue, o, EMPTY)) return 'Symbol';
+  if (tries(wmHas, o, PROBE_ARGS)) return 'WeakMap';
+  if (tries(wsHas, o, PROBE_ARGS)) return 'WeakSet';
   const p = protoKind(o);
   if (p === 'Generator' || p === 'AsyncGenerator') return 'Generator';
   if (p === 'Array Iterator' || p === 'Map Iterator' || p === 'Set Iterator') return p;
