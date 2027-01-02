@@ -635,21 +635,80 @@ it('an unreading client still acknowledges receipt so a closing server never han
   expect(frames).toContain('received');
 });
 
-it('a client that cancels mid-stream releases the server loop hold immediately via reset', async () => {
+it('a client that cancels while `end` is still in flight releases `delivered()` immediately via reset', async () => {
   createPortTable();
   const before = new Set(openHandles());
+  const { postMessage } = BroadcastChannel.prototype;
+  const held: (() => void)[] = [];
+  const spy = vi.spyOn(BroadcastChannel.prototype, 'postMessage');
+  onTestFinished(() => spy.mockRestore());
+  spy.mockImplementation(function (this: BroadcastChannel, frame) {
+    if (Object(frame).type === 'end') {
+      held.push(() => postMessage.call(this, frame));
+      return;
+    }
+    postMessage.call(this, frame);
+  });
+  let closed = false;
   const server = createServer((_req, res) => {
-    res.writeHead(200);
-    res.write('part-1');
-    server.close();
+    server.close(() => {
+      closed = true;
+    });
+    res.end('part-1');
   });
   server.listen(++port);
   onTestFinished(() => void server.close());
   await once(server as never, 'listening');
 
   const response = await send(port);
+  await vi.waitFor(() => expect(held).toHaveLength(1));
+  await vi.waitFor(() => expect(closed).toBe(true));
   expect(portsHoldLoop(before)).toBe(true);
   await response.body?.cancel();
+  await vi.waitFor(() => expect(portsHoldLoop(before)).toBe(false));
+});
+
+it('a net.Server that closes before replying still holds its loop until the framed reply is acknowledged', async () => {
+  createPortTable();
+  const before = new Set(openHandles());
+  const { postMessage } = BroadcastChannel.prototype;
+  const held: (() => void)[] = [];
+  const spy = vi.spyOn(BroadcastChannel.prototype, 'postMessage');
+  onTestFinished(() => spy.mockRestore());
+  spy.mockImplementation(function (this: BroadcastChannel, frame) {
+    if (Object(frame).type === 'end') {
+      held.push(() => postMessage.call(this, frame));
+      return;
+    }
+    postMessage.call(this, frame);
+  });
+  let closed = false;
+  let reply: (() => void) | undefined;
+  const server = net.createServer((socket) => {
+    server.close(() => {
+      closed = true;
+    });
+    reply = () => {
+      socket.end('HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nnet');
+    };
+  });
+  server.listen(++port);
+  onTestFinished(() => void server.close());
+  await once(server as never, 'listening');
+
+  const response = send(port);
+  await vi.waitFor(() => expect(closed).toBe(true));
+  // Before the raw socket replies, ADR-0644 §2 does not hold the loop on `net.Server.close()`.
+  expect(portsHoldLoop(before)).toBe(false);
+  // Once the reply is produced and in flight, the delivery hold keeps the loop alive until acked.
+  reply?.();
+  await vi.waitFor(() => expect(held).toHaveLength(1));
+  expect(portsHoldLoop(before)).toBe(true);
+
+  for (const flush of held.splice(0)) flush();
+  const res = await response;
+  expect(res.status).toBe(200);
+  expect(await res.text()).toBe('net');
   await vi.waitFor(() => expect(portsHoldLoop(before)).toBe(false));
 });
 
@@ -670,11 +729,14 @@ it.each(['received', 'end'])(
     drop(({ type }) => type === dropped);
 
     const response = await send(port);
+    if (dropped === 'end') onTestFinished(() => void response.body?.cancel());
     if (dropped === 'received') expect(await response.text()).toBe('done');
     else expect(response.status).toBe(200);
     expect(portsHoldLoop(before)).toBe(true);
 
-    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(portsHoldLoop(before)).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
     await vi.waitFor(() => expect(portsHoldLoop(before)).toBe(false));
   },
 );

@@ -425,7 +425,7 @@ class RealmExchange {
           this.onAnswered();
           return;
         }
-        if (this.#socket) this.post({ type: 'received' });
+        if (this.#socket !== undefined) this.post({ type: 'received' });
         this.received();
         this.#arrived?.();
         break;
@@ -611,6 +611,7 @@ async function answer(
   const interim = target === undefined ? undefined : (early: PortHead) => head(early, false);
   const { signal } = connection;
   let request: PortRequest | undefined;
+  let deliver: (() => void) | undefined;
   try {
     // Awaits nothing before the handler: called in a promise job, `res.end(x, () => process.exit())`
     // loses the answer, the thread's end cuts that job.
@@ -621,6 +622,10 @@ async function answer(
     request = arriving({ url, method, headers, body, signal, target, interim });
     bridgeHold.set(request, out);
     const answer = await askHandler(handler, request);
+    // `net.Server.close()` may have released `bridgeHold` before the reply was given: hold the loop
+    // through `head`, `send`, and `delivered` once an answer exists.
+    deliver = holdLoop(undefined, '');
+    out();
     head(answer, answer.body !== null);
     unanswered.delete(frame.requestId);
     await exchange.send(answer.body);
@@ -630,6 +635,7 @@ async function answer(
   } finally {
     unanswered.delete(frame.requestId);
     out();
+    deliver?.();
     // The client may leave until then.
     const closed = request && connectionClosed.get(request);
     await closed;
