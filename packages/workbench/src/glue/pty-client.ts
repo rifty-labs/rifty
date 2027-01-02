@@ -90,8 +90,8 @@ type SessionState = {
   /** Initial-open/admission/close outcome unknown; close is the only recovery operation. */
   fence?: Error;
   close?: PendingClose;
-  /** Last admitted run authorized to deliver output after its exit. */
-  trailing?: { readonly rid: string; readonly sink: ExecOptions['onChunk'] };
+  /** Admitted runs' sinks: a job of a line prints under that line's `rid` after its exit. */
+  readonly trailing: Map<string, ExecOptions['onChunk']>;
 };
 
 export interface PtyClientDeps {
@@ -184,6 +184,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
         activeRid: null,
         opened: false,
         closed: false,
+        trailing: new Map(),
       };
       sessions.set(sid, s);
     }
@@ -192,7 +193,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
 
   function fenceSession(s: SessionState, error: Error): Error {
     s.fence ??= error;
-    s.trailing = undefined;
+    s.trailing.clear();
     return s.fence;
   }
 
@@ -222,15 +223,11 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
     return !disconnected && state !== undefined && !state.closed && state.fence === undefined;
   }
 
-  function retireTrailing(state: SessionState, rid?: string): void {
-    if (rid === undefined || state.trailing?.rid === rid) state.trailing = undefined;
-  }
-
   function runSid(rid: string): string | undefined {
     const active = runs.get(rid);
     if (active && acceptsRunCorrelation(sessions.get(active.sid))) return active.sid;
     for (const [sid, state] of sessions) {
-      if (acceptsRunCorrelation(state) && state.trailing?.rid === rid) return sid;
+      if (acceptsRunCorrelation(state) && state.trailing.has(rid)) return sid;
     }
     return undefined;
   }
@@ -470,7 +467,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
         if (runs.get(rid) !== run || run.admitted) return;
         runs.delete(rid);
         if (s.activeRid === rid) s.activeRid = null;
-        retireTrailing(s, rid);
+        s.trailing.delete(rid);
         const fence = fenceSession(s, error);
         run.stdinEnded = true;
         rejectStdin(run, fence);
@@ -497,7 +494,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
       } catch (error) {
         runs.delete(rid);
         if (s.activeRid === rid) s.activeRid = null;
-        retireTrailing(s, rid);
+        s.trailing.delete(rid);
         disarmDeadline(run);
         reject(error instanceof Error ? error : new Error(String(error)));
         return;
@@ -812,7 +809,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
           }
           disarmDeadline(run);
           run.admitted = true;
-          s.trailing = { rid: run.rid, sink: run.onChunk };
+          s.trailing.set(run.rid, run.onChunk);
           try {
             run.onStart?.(frame.rid);
           } catch (error) {
@@ -834,8 +831,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
           const run = runs.get(frame.rid);
           const state = sessions.get(frame.sid);
           const sink = acceptsRunCorrelation(state)
-            ? (run?.onChunk ??
-              (state.trailing?.rid === frame.rid ? state.trailing.sink : undefined))
+            ? (run?.onChunk ?? state.trailing.get(frame.rid))
             : undefined;
           sink?.(dec.decode(frame.data), frame.stream);
           return;
@@ -857,7 +853,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
               s.env = frame.env;
               run.resolve(result);
             } catch (caught) {
-              retireTrailing(s, frame.rid);
+              s.trailing.delete(frame.rid);
               run.reject(caught instanceof Error ? caught : new Error(String(caught)));
             }
           }
@@ -904,7 +900,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
           if (frame.ok) {
             s.closed = true;
             s.activeRid = null;
-            retireTrailing(s);
+            s.trailing.clear();
             s.cwd = '/';
             s.env = {};
             const error = new Error(`ClosedHandleError: pty session ${frame.sid} is closed`);
@@ -983,7 +979,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
         }
         s.activeRid = null;
         s.closed = true;
-        retireTrailing(s);
+        s.trailing.clear();
       }
       for (const [id, pending] of devConfigs) {
         devConfigs.delete(id);

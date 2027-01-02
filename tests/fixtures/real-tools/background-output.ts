@@ -1,6 +1,6 @@
 // What a background job prints, shown against the next line typed on its terminal: interactive bash
-// on a pty (`background-output.py`). Cells by the axes of the record's table (backlog
-// terminal/background-output-after-next-line): when the job prints × stream × one job or two.
+// on a pty (`background-output.py`). Cells by the axes of H93's table (backlog
+// terminal/reference/background-output-kept/table.txt): when the job prints × stream × one job or two.
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';

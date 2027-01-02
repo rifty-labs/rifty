@@ -303,7 +303,7 @@ describe('pty-client', () => {
     expect(chunks).toEqual([]);
   });
 
-  it('retires stale output authority when a newer run is admitted', async () => {
+  it("keeps an earlier run's output authority when a newer run is admitted", async () => {
     const { client, sent } = harness();
     const firstChunks: string[] = [];
     const secondChunks: string[] = [];
@@ -318,7 +318,7 @@ describe('pty-client', () => {
     deliverExit(client, second.frame);
     await second.promise;
 
-    expect(firstChunks).toEqual([]);
+    expect(firstChunks).toEqual(['stale']);
     expect(secondChunks).toEqual([]);
   });
 

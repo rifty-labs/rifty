@@ -7,7 +7,14 @@
 import { type Page, expect, test } from '@playwright/test';
 import { CELLS, type Cell, rows, shown } from '../fixtures/real-tools/background-output.ts';
 import { reference } from '../fixtures/real-tools/index.ts';
-import { bootOwner, closeOwner, gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
+import {
+  bootOwner,
+  closeOwner,
+  execLine,
+  execLineKeys,
+  gotoHarness,
+  sealedWorkbenchFixtureUrl,
+} from './fixtures.ts';
 
 interface Seen {
   readonly text: string;
@@ -99,4 +106,17 @@ test('a job’s output stays on its own terminal, and goes nowhere once that is 
   const [closed] = await onRifty(page, [cell], 'closed');
   expect(closed?.text).toMatch(/^\[1\] \d+\n$/);
   expect(shown(closed?.other ?? '', [0, Number.POSITIVE_INFINITY])).toEqual(['NEXT_1 while']);
+});
+
+// Declared (compat shell.md `cmd &`): a reader attached for one line's time gets what a live job of the
+// terminal prints meanwhile, as the terminal shows it; `$(…)` and a redirect take the line's own.
+test('a line’s capture holds what a live job prints during it', async ({ page }) => {
+  const job = '(sleep 1; echo LATE) &';
+  await execLineKeys(page, job, []);
+  expect((await execLine(page, 'sleep 2; echo own')).out).toBe('LATE\nown\n');
+  await execLineKeys(page, job, []);
+  expect((await execLine(page, 'X=$(sleep 2; echo own); echo "[$X]"')).out).toBe('LATE\n[own]\n');
+  await execLineKeys(page, job, []);
+  await execLine(page, 'sleep 2; echo own > own.txt');
+  expect((await execLine(page, 'cat own.txt')).out).toBe('own\n');
 });
