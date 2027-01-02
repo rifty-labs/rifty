@@ -8,7 +8,7 @@
  * Node side again, 100 runs a point, 20-core WSL2, 2027-01-02: `CPUQuota` 25/50/100/200 %, 1/2/4 cores,
  * no limit 16 at once: a live cell with a second answer became a `race` of 800 runs; `spawn pair before
  * wbig` gave none, declared from CI. Frequencies are those of the machine and load taken: under a quota
- * or on fewer cores the most frequent is at times another (the PR that closes #2381 lists them).
+ * or on fewer cores the most frequent is at times another (listed in PR #2387).
  * A row: `cell | state | Node's runs | Node's answer[ | main's answer]`.
  * - `race`: Node gave more than one answer; its most frequent is declared, rifty must give it.
  * - otherwise a known difference of `main` (kinds joined by `+`): rifty must give `main`'s answer,
