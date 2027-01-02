@@ -651,6 +651,33 @@ describe('modes and links (ADR-0596)', () => {
       ['/d/f', 0o644],
     ]);
   });
+
+  // E60: npm writes a bin 0o755 (as the vfs replica reads one stored before modes); v2 keeps its own.
+  carrier('a v1 blob restores a node_modules/.bin entry 0o755, a v2 one as recorded', () => {
+    const tree = [
+      root,
+      dir('/p'),
+      dir('/p/node_modules'),
+      dir('/p/node_modules/.bin'),
+      file('/p/node_modules/.bin/eslint', '#!/usr/bin/env node\n'),
+      dir('/p/node_modules/.bin/sub'),
+      file('/p/node_modules/.bin/sub/x'),
+      file('/p/node_modules/eslint.js'),
+    ];
+    const modes = (version: number) => {
+      const fs = target();
+      restoreFs(fs, encode(tree, { version }), OPTIONS);
+      return listFs(fs)
+        .filter((r) => r.kind === 'file')
+        .map((r) => [r.path, r.mode]);
+    };
+    expect(modes(1)).toEqual([
+      ['/p/node_modules/.bin/eslint', 0o755],
+      ['/p/node_modules/.bin/sub/x', 0o644],
+      ['/p/node_modules/eslint.js', 0o644],
+    ]);
+    expect(modes(2).map(([, mode]) => mode)).toEqual([0o644, 0o644, 0o644]);
+  });
 });
 
 describe('a restore failing while writing, in the consumer realm (ADR-0567 §6)', () => {
