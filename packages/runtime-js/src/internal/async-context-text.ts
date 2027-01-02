@@ -17,7 +17,7 @@ const INSERTED = new RegExp(
     ' new\\(ª\\.w\\)\\(void 0,ªc,1\\)\\.ª',
     ' (?:new\\(ª\\.[wq]\\)|ª\\.i)\\((?:\\/\\*ª\\*\\/\\()?',
     '(?:\\(\\/\\*ª\\*\\/0,)?new\\(ª\\??\\.[ae]\\)\\((?:\\/\\*ª\\*\\/\\()?',
-    // `/*ª*/,"__import"`: what a direct `eval` gives for its text's `import()`.
+    // `/*ª*/,"ªmport"`: what a direct `eval` gives for its text's `import()`.
     '(?:\\)\\/\\*ª\\*\\/)?\\/\\*ª\\*\\/,"[\\w$\\xaa]+"\\)\\.ª',
     `\\)\\/\\*ª\\*\\/(?:${DONE}|${TEXT})`,
     `\\/\\*ª\\*\\/${DONE}`,
@@ -49,9 +49,9 @@ const INSERTED = new RegExp(
  * An arrow's text ends inside the last one. */
 const COUNTERS = /\f\v\[\([^"\f]*"([^"\f]*)"\)\]\f\v|\f\v[^\f]*(?:\f\v|$)/g;
 const HEX = '[\\da-fA-F]';
-/** Space as a string literal spells it: an `eval` text. */
-const ESCAPE = String.raw`\\(?:[fnrtv]|x${HEX}{2}|u000b|u202[89])`;
-const SPACE = String.raw`(?:\s|${ESCAPE}|\\[\n\r])*`;
+/** Space as `stringLiteral` spells it: an `eval` text. */
+const ESCAPE = String.raw`\\(?:[fnrt]|u000b|u202[89])`;
+const SPACE = String.raw`(?:\s|${ESCAPE})*`;
 const END = String.raw`(?![\p{ID_Continue}$\\])`;
 /**
  * The loader's names for `import` and `Function` (`SourceHelperNames.sourceWord`): `import` of a call,

@@ -34,6 +34,7 @@ const functions = String.raw`
       'import("node:path")').then((m) => m.sep),
     inner: () => eval('() => import("node:path")').toString(),
     strings: () => ['import(', "Function", ${'`'}import.meta${'`'}, /import\(|Function/.source].join(),
+    column: () => { try { Function('1'); import('node:path'); null.x; } catch (e) { return /:(\d+)\)?$/.exec(e.stack.split('\n')[1])[1]; } },
     waits: async () => { try { await null; } catch { await 1; } return await import('node:path').then((m) => m.sep); },
   };
 `;
@@ -58,6 +59,8 @@ const words = String.raw`
       + 1; },
     member: () => { const ªmport = { metal: 1, other: 2 }; return ªmport.other + ªmport . metal; },
     escaped: () => { const ªunction\u0061 = 1, \u{61}ªunction = 2; return ªunction\u0061 + \u{61}ªunction; },
+    // An escape that is no space: a letter of the program's.
+    hex: () => ['\x61ªunction', 'ªmport\x61('].join(),
     // A text without the mark is left alone: the tails of the words stay.
     tails: () => { const unction = 1, o = { mport: (x) => x + unction }; return o.mport(1) + o . mport (2); },
   };
@@ -141,6 +144,7 @@ const c: ParityCase = {
         }
       const crlf = require('./crlf.cjs');
       console.log('crlf', JSON.stringify(crlf.toString()), await crlf());
+      console.log('globals', Object.getOwnPropertyNames(globalThis).filter((name) => /\\u00aa(?:mport|unction)/.test(name)).join());
       const mine = new Error('ªunction ªmport(1)');
       console.log(mine.stack.split('\\n')[0], mine.message);
     })();

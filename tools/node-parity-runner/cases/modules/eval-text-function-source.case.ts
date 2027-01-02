@@ -10,6 +10,8 @@ const ROWS = `{
   call: () => eval(text)(),
   text: () => eval(text).toString(),
   'built from its text': () => new Function('return ' + eval(text))()(),
+  // Nested: the inner text stays the engine's, as an indirect eval's. Declared.
+  nested: () => eval("const inner = \\"import('./dep.mjs')\\"; eval(inner)"),
   'data: call': () => eval(dataText)(),
   'data: built from its text': () => new Function('return ' + eval(dataText))()(),
   'data: an indirect eval of its text': () => (0, eval)('(' + eval(dataText) + ')')(),
@@ -49,7 +51,10 @@ const c: ParityCase = {
     })();
   `,
   nodeDeclared: (stdout) =>
-    stdout.replace("given import('./dep.mjs')", "given ªmport('./dep.mjs')"),
+    stdout
+      .replace("given import('./dep.mjs')", "given ªmport('./dep.mjs')")
+      // The engine's own answer: here the runner's Node looks beside rifty's file, a browser gives its `TypeError`.
+      .replaceAll('"nested":"dep"', '"nested":"ERR_MODULE_NOT_FOUND"'),
 };
 
 export default c;

@@ -179,8 +179,10 @@ call is a `TypeError`. A named import links. Checked: `tests/conformance/builtin
   `Function.prototype.toString` gives the words back, a column after them is the source's. ⚠️ Not the source's: in an
   ES module a name bound by `import` shows as rifty's read of it, `(__m0().sep)` for `sep`
   (`docs/backlog/runtime-js/esm-import-binding-message-names.md`), and `import.meta` as `import_meta`
-  (`docs/backlog/runtime-js/import-in-function-source-text.md`); V8's messages that quote such a call name
-  `ªmport` (`ªmport(...).b is not a function`, Node `import(...).b …`). ❌ Silently: a source's own `ªmport` before `(`
+  (`docs/backlog/runtime-js/import-in-function-source-text.md`); V8's messages that quote such a call or
+  such a function's text name `ªmport` and `ªunction` (`ªmport(...).b is not a function`, Node `import(...).b …`;
+  `structuredClone(f)`). ⚠️ `toString()` of such a function resets `RegExp.$1` and `RegExp.lastMatch`, as an async
+  one's does. ❌ Silently: a source's own `ªmport` before `(`
   or a comment, and its own `ªunction`, in code, a string or a comment, read as `import` and `Function` in a
   function's text (`const ªmport = f; ªmport(1)` shows `import(1)`; parity `modules/function-source-text`, rows
   `words`). ❌ Silently: that text run by an indirect `eval` (`(0, eval)('(' + f + ')')()`) or by
@@ -192,7 +194,7 @@ call is a `TypeError`. A named import links. Checked: `tests/conformance/builtin
   (make-synchronous 3 given a string; 2026-12-31; parity `modules/eval-composed-text-import`, browser spec
   `make-synchronous`). A text without the substring `import` runs as written; around an `eval` of text built at run
   time, V8's message that quotes a function over 128 characters cuts it sooner, and a column after it in a
-  `new Function` body is 28 more too big.
+  `new Function` body is 14 more too big.
   ⚠️ A text built at run time where a parenthesis follows the word `import`, comments between them too, is parsed at
   every call, nothing is kept: a few µs for a short one, more with its length. That resets `RegExp.$1` and
   `RegExp.lastMatch`, also where it is no call (`// import ()`, a method named `import`).
