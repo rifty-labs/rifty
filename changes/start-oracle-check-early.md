@@ -1,0 +1,1 @@
+- Start the test oracle scan alongside typecheck so it no longer waits behind short static checks.
