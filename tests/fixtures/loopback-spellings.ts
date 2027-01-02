@@ -11,6 +11,7 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf
 export const loopbackSpellings = {
   files: {
     'main.cjs': read('./loopback-spellings/main.cjs'),
+    'hosts.cjs': read('./loopback-spellings/hosts.cjs'),
     'websocket.cjs': websocketServer,
     ...certificates('agent1-key', 'agent1-cert'),
   },
