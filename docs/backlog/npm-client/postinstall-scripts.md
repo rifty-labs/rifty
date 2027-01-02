@@ -18,7 +18,7 @@ Oracle: npm 11.21.3, Node 24.16.0, 2026-12-23.
 | husky 9 `prepare` without COI | writes `.husky/_`, sets `core.hooksPath` | refused: no synchronous start of a command there (compat process.md). With COI as npm |
 | settings from `.npmrc` and flags | `npm_config_<name>` of each one that is not the default | `registry`, `ignore-scripts`, `loglevel`, the peer settings and `force` alone |
 | `allow-scripts` in `.npmrc` | as `allowScripts` | not read |
-| `ensure`, `toolchain.install` | — | no script host: a package with a script is refused by name, one bundled in a tarball passes in silence: `bundled-install-scripts-without-a-host.md` |
+| `ensure`, `toolchain.install` | — | no script host: a required package with a script is refused by name, an optional one of the registry is left out, an optional `file:` directory may refuse the whole install: `optional-directory-script-without-a-host.md`; an optional package of the registry that is there with its script run may be taken away, a required one may refuse the install: `scripted-package-taken-away-without-a-host.md`; one bundled in a tarball passes in silence: `bundled-install-scripts-without-a-host.md` |
 | the project's `predependencies`, `dependencies`, `postdependencies` | run when an install changed the tree, before `preinstall` | not run, by `install`, `ci` or `uninstall` |
 | `npm rebuild` | runs the scripts again | refused |
 | a package's script installs elsewhere with an emptied environment | installs | waits for the outer install, until Ctrl+C: `npm_package_optional` tells whose it is |

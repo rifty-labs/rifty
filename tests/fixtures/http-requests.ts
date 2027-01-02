@@ -116,6 +116,7 @@ export const OUTSIDE: Record<string, string> = {
   ...each(['body end DELETE', 'body write DELETE'], '200 "OK" "DELETE ~ / ~  ~ body"'),
   ...each(['body end OPTIONS', 'body write OPTIONS'], '200 "OK" "OPTIONS ~ / ~  ~ body"'),
   expect: refused('http.request.expect'),
+  'expect information': refused('http.request.expect'),
   'expect goes on': '200 "OK" "POST ~ / ~  ~ body"',
   // Its preflight fails on a method the server's parser does not know.
   ...each(

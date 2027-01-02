@@ -211,11 +211,6 @@ describe('COI: a program removes the install record', () => {
       (o: FsSync) => o.copyFileSync(`${ROOT}/package.json`, RECORD),
     ],
     [
-      'copy from',
-      [{ kind: 'copy', sourcePath: RECORD, targetPath: '/saved.json' }],
-      (o: FsSync) => o.copyFileSync(RECORD, '/saved.json'),
-    ],
-    [
       'rename to',
       [{ kind: 'rename', sourcePath: `${ROOT}/package.json`, targetPath: RECORD }],
       (o: FsSync) => o.renameSync(`${ROOT}/package.json`, RECORD),
@@ -256,6 +251,59 @@ describe('COI: a program removes the install record', () => {
     expect(owner.existsSync(RECORD)).toBe(true);
     await expect(trusted(stamps)).resolves.toBe('trusted');
   });
+
+  // ADR-0261 correction 2027-01-01: a copy forges only at its target.
+  it('copy from the record to an ordinary path: ok, the same bytes, the claim stays trusted', async () => {
+    const { owner, stamps, program } = await coi();
+    await program([{ kind: 'copy', sourcePath: RECORD, targetPath: '/saved.json' }], () =>
+      owner.copyFileSync(RECORD, '/saved.json'),
+    );
+    expect(owner.readFileBytesSync('/saved.json')).toEqual(owner.readFileBytesSync(RECORD));
+    await expect(trusted(stamps)).resolves.toBe('trusted');
+  });
+
+  it('a copy of the record vouches for nothing: edited and removed as any file', async () => {
+    const { owner, stamps, program } = await coi();
+    const copy = () =>
+      program([{ kind: 'copy', sourcePath: RECORD, targetPath: '/saved.json' }], () =>
+        owner.copyFileSync(RECORD, '/saved.json'),
+      );
+    await copy();
+    await program([{ kind: 'write', path: '/saved.json' }], () =>
+      owner.writeFileSync('/saved.json', enc.encode('edited')),
+    );
+    expect(dec.decode(owner.readFileBytesSync('/saved.json'))).toBe('edited');
+    await program([{ kind: 'rm', path: '/saved.json' }], () => owner.rmSync('/saved.json', {}));
+    expect(owner.existsSync('/saved.json')).toBe(false);
+    await expect(trusted(stamps)).resolves.toBe('trusted');
+    await copy();
+    await program([{ kind: 'rm', path: RECORD }], () => owner.rmSync(RECORD, {}));
+    expect(owner.existsSync('/saved.json')).toBe(true);
+    await expect(trusted(stamps)).resolves.not.toBe('trusted');
+  });
+
+  it.each(COPY_BACK)(
+    'a copy of the record (%s) %s onto its place stays EPERM, record %s',
+    async (made, how, record) => {
+      const { owner, stamps, program } = await coi();
+      await makeCopy(owner, made, (intents, apply) => program(intents, apply));
+      if (record === 'removed')
+        await program([{ kind: 'rm', path: RECORD }], () => owner.rmSync(RECORD, {}));
+      const before = owner.existsSync(RECORD) ? owner.readFileBytesSync(RECORD) : null;
+      await expect(program(...back(owner, how))).rejects.toThrowError(RESERVED);
+      const after = owner.existsSync(RECORD) ? owner.readFileBytesSync(RECORD) : null;
+      if (how === 'moved with its directory' && record === 'kept') {
+        // Known divergence, not pinned (backlog/npm-client/refused-rename-onto-tree-drops-record):
+        // this refusal loses the record. What holds either way: the copy's bytes never land there,
+        // and the project is trusted with its own record only.
+        if (after !== null) expect(after).toEqual(before);
+        expect((await trusted(stamps)) === 'trusted').toBe(after !== null);
+        return;
+      }
+      expect(after).toEqual(before);
+      if (record === 'kept') await expect(trusted(stamps)).resolves.toBe('trusted');
+    },
+  );
 
   it.each(BELOW_RECORD)(
     '%s below the record answers as Node and keeps the claim',
@@ -368,6 +416,59 @@ describe('COI: typed in the terminal', () => {
   });
 });
 
+/** The text main gives for any ingress at the record (`reservedInstallClaimError`). */
+const RESERVED = `EPERM: reserved install-stamp authority claim path: ${RECORD}`;
+
+/** A copy of the record at `/saved.json`: by `copyFileSync` (ADR-0261 correction 2027-01-01), or its
+ * bytes read and written (main's way too); `edited` then changed. */
+const COPY_BACK = (['copied', 'written', 'copied, edited', 'written, edited'] as const).flatMap(
+  (made) =>
+    (['renamed', 'copied', 'moved with its directory'] as const).flatMap((how) =>
+      (['kept', 'removed'] as const).map((record) => [made, how, record] as const),
+    ),
+);
+
+type Program = (intents: readonly VfsMutationIntent[], apply: () => void) => Promise<unknown>;
+
+async function makeCopy(fs: FsSync, made: (typeof COPY_BACK)[number][0], program: Program) {
+  await program([{ kind: 'mkdir', path: '/saved' }], () => fs.mkdirSync('/saved', {}));
+  const to = '/saved/.rifty-install-stamp.json';
+  if (made.startsWith('copied'))
+    await program([{ kind: 'copy', sourcePath: RECORD, targetPath: to }], () =>
+      fs.copyFileSync(RECORD, to),
+    );
+  else {
+    const bytes = fs.readFileBytesSync(RECORD);
+    await program([{ kind: 'write', path: to }], () => fs.writeFileSync(to, bytes));
+  }
+  if (made.endsWith('edited'))
+    await program([{ kind: 'write', path: to }], () => fs.writeFileSync(to, enc.encode('{}')));
+}
+
+/** The intents and the call that put the copy back at the record's place. */
+function back(
+  fs: FsSync,
+  how: (typeof COPY_BACK)[number][1],
+): [readonly VfsMutationIntent[], () => void] {
+  const from = '/saved/.rifty-install-stamp.json';
+  if (how === 'renamed')
+    return [
+      [{ kind: 'rename', sourcePath: from, targetPath: RECORD }],
+      () => fs.renameSync(from, RECORD),
+    ];
+  if (how === 'copied')
+    return [
+      [{ kind: 'copy', sourcePath: from, targetPath: RECORD }],
+      () => fs.copyFileSync(from, RECORD),
+    ];
+  // A directory holding the copy renamed to `node_modules`.
+  const tree = `${ROOT}/node_modules`;
+  return [
+    [{ kind: 'rename', sourcePath: '/saved', targetPath: tree }],
+    () => fs.renameSync('/saved', tree),
+  ];
+}
+
 function noCoi() {
   const { vfs, fsSync: memory } = createMemoryFs();
   const { fs, claims } = createInstallClaimFs(memory);
@@ -418,7 +519,6 @@ describe('no-COI: a program removes the install record', () => {
     ['mkdir', (fs: FsSync) => fs.mkdirSync(RECORD, {})],
     ['utimes', (fs: FsSync) => fs.utimes(RECORD, 1, 2)],
     ['copy to', (fs: FsSync) => fs.copyFileSync(`${ROOT}/package.json`, RECORD)],
-    ['copy from', (fs: FsSync) => fs.copyFileSync(RECORD, '/saved.json')],
     ['rename to', (fs: FsSync) => fs.renameSync(`${ROOT}/package.json`, RECORD)],
     ['rename from', (fs: FsSync) => fs.renameSync(RECORD, '/saved.json')],
     ['symlink', (fs: FsSync) => fs.symlinkSync('../package.json', RECORD)],
@@ -431,6 +531,44 @@ describe('no-COI: a program removes the install record', () => {
     expect(fs.existsSync('/saved.json')).toBe(false);
     await expect(trusted(stamps)).resolves.toBe('trusted');
   });
+
+  // ADR-0261 correction 2027-01-01: a copy forges only at its target.
+  it('copy from the record to an ordinary path: ok, the same bytes, the claim stays trusted', async () => {
+    const { fs, stamps } = noCoi();
+    await install(fs, stamps);
+    fs.copyFileSync(RECORD, '/saved.json');
+    expect(fs.readFileBytesSync('/saved.json')).toEqual(fs.readFileBytesSync(RECORD));
+    await expect(trusted(stamps)).resolves.toBe('trusted');
+  });
+
+  it('a copy of the record vouches for nothing: edited and removed as any file', async () => {
+    const { fs, stamps } = noCoi();
+    await install(fs, stamps);
+    fs.copyFileSync(RECORD, '/saved.json');
+    fs.writeFileSync('/saved.json', enc.encode('edited'));
+    expect(dec.decode(fs.readFileBytesSync('/saved.json'))).toBe('edited');
+    fs.rmSync('/saved.json', {});
+    await expect(trusted(stamps)).resolves.toBe('trusted');
+    fs.copyFileSync(RECORD, '/saved.json');
+    fs.rmSync(RECORD, {});
+    expect(fs.existsSync('/saved.json')).toBe(true);
+    await expect(trusted(stamps)).resolves.not.toBe('trusted');
+  });
+
+  it.each(COPY_BACK)(
+    'a copy of the record (%s) %s onto its place stays EPERM, record %s',
+    async (made, how, record) => {
+      const { fs, stamps } = noCoi();
+      await install(fs, stamps);
+      await makeCopy(fs, made, (_intents, apply) => Promise.resolve(apply()));
+      if (record === 'removed') fs.rmSync(RECORD, {});
+      const before = fs.existsSync(RECORD) ? fs.readFileBytesSync(RECORD) : null;
+      const [, apply] = back(fs, how);
+      expect(apply).toThrowError(RESERVED);
+      expect(fs.existsSync(RECORD) ? fs.readFileBytesSync(RECORD) : null).toEqual(before);
+      if (record === 'kept') await expect(trusted(stamps)).resolves.toBe('trusted');
+    },
+  );
 
   it.each(BELOW_RECORD)(
     '%s below the record answers as Node and keeps the claim',
