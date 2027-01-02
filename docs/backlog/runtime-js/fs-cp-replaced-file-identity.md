@@ -49,9 +49,7 @@ A spiked direction, run green over every store and dropped from that unit (a sto
   one (fresh `ino`, `birthtime`, `atime`; the strictly monotonic `mtime` of ADR-0167 kept). The store
   swaps the identity when it writes: no unlink, so no window where the path is absent, and a copy that
   fails leaves the old file whole (Node has unlinked it already: a declared difference).
-- Why in the store: a plain tree is one store call, and a per-file walk from `fs.ts` meets the
-  install-stamp claims the owner's `copyPlan` silently excludes (`install-claim-guard.ts`): working
-  copies of a tree with `node_modules` would become `EPERM`. A walk also costs 3–4 sync-RPCs a file.
+- Why in the store: a plain tree is one store call; a per-file walk from `fs.ts` costs 3–4 sync-RPCs a file.
 - Where it sat: `MemoryBackend.copyFile/cpRecursive` (memory, isolate), `OpfsFsSync` (a private
   `copyFile`), the `fs.cp` RPC payload and handler, `OwnerVfsAuthority` (the same one mutation per file,
   no removal event), `InstallClaimFs`. Forwarders that pass the options on as they are:

@@ -34,8 +34,8 @@ Left:
 - rename *from* it → EPERM (transfer, ADR-0261), so moving every entry leaves it behind. Copy from it is
   done (ADR-0261 corrections 2027-01-01, 2027-01-02): a copy of `node_modules` or of a whole project, to any
   place, holds every entry; where the record's copy would land at a record's place (a place named
-  `node_modules`, a project copied anywhere) it is left out, all else copied (`fs.cp*` ok, `cp -r` exit 0).
-  Left of it, each printed by `tests/{browser-unit,no-coi}/*project-copy.spec.ts` (124 cells against
+  `node_modules`, not a link; a project copied anywhere) it is left out, all else copied (`fs.cp*` ok, `cp -r` exit 0).
+  Left of it, the first three printed by `tests/{browser-unit,no-coi}/*project-copy.spec.ts` (124 cells against
   Node 24.16.0 and GNU coreutils 9.4, numbers in its first line; the forge probe beside them):
   - the copy lacks the record its source lists (`ls -a`);
   - a program's own walk by file (`copyFile`, streams) at a record's place stops there with EPERM, a
