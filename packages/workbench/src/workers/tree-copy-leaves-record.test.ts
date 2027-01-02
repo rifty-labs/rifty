@@ -15,6 +15,7 @@ import {
   createMemoryFs,
   resetSyncMirror,
   setSyncMirror,
+  syncMirror,
 } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import { installArtifactIdentity } from '../glue/install-artifact-identity.ts';
@@ -256,6 +257,20 @@ for (const host of ['coi', 'no-coi'] as const) {
       await expect(trusted(stamps)).resolves.toBe('trusted');
     });
 
+    // A place named `node_modules` is a record's by its name, a link there too: all else is copied.
+    it.each(TREE_WAYS)(
+      '%s into a link named node_modules: every entry but the record',
+      async (_way, copy) => {
+        const { fs, owner } = await guest(host);
+        for (const at of ['store', 'a']) owner.mkdirSync(`${ROOT}/${at}`, {});
+        owner.symlinkSync(`${P}/store`, `${ROOT}/a/node_modules`);
+        expect(await codeOf(() => copy(fs, `${P}/node_modules/.`, `${P}/a/node_modules/.`))).toBe(
+          'ok',
+        );
+        expect(names(owner, `${ROOT}/store`)).toEqual(['.bin/', 'pkg/', 'pkg/index.js']);
+      },
+    );
+
     // Where the copy goes and what it reads are places on disk, whatever links name them.
     it.each([
       ['through a link', 'nm', 'x/node_modules', { dereference: true }],
@@ -406,6 +421,28 @@ for (const host of ['coi', 'no-coi'] as const) {
       expect(names(owner, `${ROOT}/x/node_modules`)).toEqual(['.bin/', 'pkg/', 'pkg/index.js']);
     });
 
+    it('cp -r node_modules/. whose record goes while it waits for its turn: exit 0, the rest copied', async () => {
+      const { owner, guard } = await guest(host);
+      owner.mkdirSync(`${ROOT}/x/node_modules`, { recursive: true });
+      const waits: VfsMutationGuard = async (batch, run) => {
+        owner.rmSync(RECORD, { force: true });
+        return guard ? await guard(batch, run) : await run();
+      };
+      const namespace = createProjectTerminalNamespace({
+        layout: createGuestLayout(P, ROOT),
+        fileSystem: owner,
+        mutationGuard: waits,
+      });
+      const shell = new Shell({
+        cwd: P,
+        fileSystem: namespace.fileSystem,
+        ...(namespace.mutationGuard ? { mutationGuard: namespace.mutationGuard } : {}),
+      });
+      const { exitCode, stderr } = await shell.run('cp -r node_modules/. x/node_modules');
+      expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: '' });
+      expect(names(owner, `${ROOT}/x/node_modules`)).toEqual(['.bin/', 'pkg/', 'pkg/index.js']);
+    });
+
     it('cp -r of a plain copy by a link named node_modules: refused as the directory itself', async () => {
       const { exitCode, owner } = await typed('cp -r a/node_modules/. x/node_modules', (o) => {
         for (const at of ['plain', 'a', 'x/node_modules'])
@@ -479,6 +516,16 @@ describe('a store that refuses the record itself', () => {
     };
     setSyncMirror(fs);
   }
+
+  it('an error with no path: that error', async () => {
+    store('EPERM', '/');
+    syncMirror().copyFileSync = () => {
+      throw Object.assign(new Error('denied'), { code: 'EPERM' });
+    };
+    const fs = loadBuiltin('fs') as unknown as Guest['fs'];
+    for (const [, copy] of TREE_WAYS)
+      expect(await codeOf(() => copy(fs, FROM, TO))).toBe('EPERM copyfile');
+  });
 
   it.each(answers)('%s at %s: the error of fs.cp* and cp -r', async (code, at) => {
     store(code, at);
