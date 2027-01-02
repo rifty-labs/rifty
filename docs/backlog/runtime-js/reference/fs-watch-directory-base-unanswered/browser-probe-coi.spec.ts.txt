@@ -1,7 +1,9 @@
 // Browser probe. Copy to tests/browser-unit/e91-probe-coi.spec.ts (and browser-probe-program.ts.txt to tests/no-coi/e91-probe-program.ts).
 import { expect, test } from '@playwright/test';
-import { program } from '../no-coi/e91-probe-program.ts';
+import { program as source } from '../no-coi/e91-probe-program.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
+
+const program = source.replace('__VARIANTS__', process.env.E91_VARIANTS ?? 'dir,recursive,file,late');
 
 test('E91 probe: fs.watch in a child, owner busy (COI Workbench)', async ({ page }) => {
   test.setTimeout(900_000);

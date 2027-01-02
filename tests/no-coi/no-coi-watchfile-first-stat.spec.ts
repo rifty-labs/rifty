@@ -69,6 +69,7 @@ const ROWS = [
       "fs.writeFileSync(file, '22')",
     ),
     told: '1->2',
+    waited: SYNC_FS_TIMEOUT_MS,
   },
   {
     title: 'the owner is blocked at a child’s recursive fs.watch: an entry made at once is told',
@@ -77,6 +78,7 @@ const ROWS = [
       "fs.writeFileSync(path.join(__dirname, 'tree', 'new'), '1')",
     ),
     told: 'rename new',
+    waited: SYNC_FS_TIMEOUT_MS,
   },
   {
     title:
@@ -92,10 +94,11 @@ const ROWS = [
       LONG_BLOCK_MS,
     ),
     told: 'child filesystem transport failed (504); mutation outcome unknown',
+    waited: 2 * SYNC_FS_TIMEOUT_MS,
   },
 ];
 
-for (const { title, program, told: expected } of ROWS)
+for (const { title, program, told: expected, waited } of ROWS)
   test(title, async ({ page }) => {
     test.setTimeout(RUN_WITHIN_MS + 60_000);
     const root = process.cwd().replaceAll('\\', '/');
@@ -137,8 +140,8 @@ for (const { title, program, told: expected } of ROWS)
         expect(result, seen).toMatchObject({ status: 'exited', exitCode: 0, stderr: '' });
         const { told, took } = JSON.parse(result.stdout);
         expect(told, seen).toBe(expected);
-        // The first stat's wait ran out: an answered one passes without the repeat too.
-        expect(took, seen).toBeGreaterThanOrEqual(SYNC_FS_TIMEOUT_MS);
+        // The first stat's wait ran out (the throw: the repeat's too): an answered one passes without the repeat.
+        expect(took, seen).toBeGreaterThanOrEqual(waited);
       }
     } finally {
       await page.evaluate(() => {
