@@ -1,0 +1,1 @@
+- `node:sqlite` decodes column names once per execution for object rows in `StatementSync.all()` and `iterate()`.
