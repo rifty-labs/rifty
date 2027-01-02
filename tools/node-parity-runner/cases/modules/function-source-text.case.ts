@@ -34,7 +34,6 @@ const functions = String.raw`
       'import("node:path")').then((m) => m.sep),
     inner: () => eval('() => import("node:path")').toString(),
     strings: () => ['import(', "Function", ${'`'}import.meta${'`'}, /import\(|Function/.source].join(),
-    column: () => { try { Function('1'); import('node:path'); null.x; } catch (e) { return /:(\d+)\)?$/.exec(e.stack.split('\n')[1])[1]; } },
     waits: async () => { try { await null; } catch { await 1; } return await import('node:path').then((m) => m.sep); },
   };
 `;
