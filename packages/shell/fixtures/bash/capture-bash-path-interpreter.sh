@@ -1,6 +1,8 @@
 #!/bin/sh
 # Records bash-path-interpreter-5.3.9.json: the host rows of tests/bash-path-interpreter.test.ts,
-# answered by GNU bash 5.3.9 on CI's userland (ubuntu 24.04: dash, GNU env, which).
+# answered by GNU bash 5.3.9 on CI's userland (ubuntu 24.04 as runner image ubuntu24/20261129.29:
+# dash 0.5.12-6ubuntu5, coreutils 9.4-3ubuntu6.3, findutils 4.9.0-5build1, debianutils 5.17build1).
+# The versions are the fixture's `#versions`.
 # Re-capture is a reviewed act.
 #   packages/shell/fixtures/bash/capture-bash-path-interpreter.sh /path/to/bash-5.3.9
 # The binary runs in the container as its /usr/bin/bash (/bin/bash); it needs glibc <= 2.39.

@@ -10,7 +10,7 @@ code: [packages/shell/src/command-resolver.ts, packages/shell/src/sh-file.ts]
 
 ## Context
 
-bash 5.3.9 beside rifty: rows `declared: …` and `a name with a slash` of
+bash 5.3.9 beside rifty: rows `declared: …` of
 `packages/shell/tests/bash-path-interpreter.test.ts`, `PATH=first:second:…` but for `~`. The hash and
 `~` are measured with a broken and a good first file, the rest with the one file named.
 
@@ -22,6 +22,9 @@ bash 5.3.9 beside rifty: rows `declared: …` and `a name with a slash` of
   | `pick; cd sub; pick` | `sub/second/pick` | stops at `first/pick`, 126 | runs `sub/first/pick` |
   | `pick; chmod +x first/pick; pick` | `second/pick` | stops at `first/pick`, 126 | runs `first/pick` |
 
+  A relative entry's broken file named again (`pick; pick`): bash's second message says `./first/pick`,
+  rifty's `first/pick`, 126 both (probe 2027-01-01, no test row).
+
 - **A literal `~` of `PATH`** (`PATH='~/bin':second:/bin`), `pick` in a directory named `~`: bash reads
   `HOME` there and runs `second/pick`; rifty stops at the broken `~/bin/pick`, 126, or runs the good
   one. The other half, a file in `$HOME/bin` not found: `path-tilde-search.md`.
@@ -29,9 +32,9 @@ bash 5.3.9 beside rifty: rows `declared: …` and `a name with a slash` of
   interpreter; rifty says `bad interpreter: No such file or directory`, 126. Others are not measured.
 - **`which` of `echo`, `printf`, `pwd`, `true`, `false`, `cd`, `kill`** with a broken file of that name in
   `first`: Linux's `which` prints `first/echo`, rifty's the name `echo`; `env which echo` the same.
-- **`bash -c './first/pick a'`, `#!/usr/bin/no-such-interp`**: bash says `bash: ./first/pick: … bad
-  interpreter: …`, 126; rifty the same without `bash: `, 127. `#!/bin/bash` with CRLF: as bash. In a
-  bash file it is not measured.
+- **An empty entry of `PATH` and one that ends with `/`** (`PATH=:/bin`, `PATH=first/:/bin`): bash names
+  the file `./pick` and `first/pick` in `command -v` and `$0`, rifty `pick` and `first//pick`. Same
+  file, same status (probe 2027-01-01, no test row). `bad interpreter` names it as bash.
 
 ## Challenge
 
