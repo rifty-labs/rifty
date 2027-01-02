@@ -3,7 +3,7 @@ area: npm-client
 status: draft
 title: "With COI, calls that leave `node_modules` as it is drop the install record, and the next open replaces the tree"
 created: 2027-01-01
-why: "`mkdir -p node_modules`, `touch` or a refused rename changes nothing of the tree, as on Node; here its record goes, and the next open puts a new tree in its place, the user's edits gone, healthy"
+why: "`mkdir -p node_modules`, `touch` or a refused rename changes nothing of the tree, as on Node; here its record goes, and the next open puts a new tree in its place, the user's edits gone, and the project stays healthy"
 user_story: As a developer whose script starts with `mkdir -p node_modules`, I want my edits in `node_modules` to be there when I open the project again, as on Node, but today they are gone
 sources: [docs/backlog/npm-client/reference/calls-that-leave-the-tree-drop-the-record/main.txt, docs/backlog/npm-client/reference/calls-that-leave-the-tree-drop-the-record/attempts.txt, docs/adr/playground/0261-root-bound-serialized-install-trust-claims-and-non-transferable-claim-ingress.md, docs/adr/playground/0307-install-trust-is-an-install-protocol-commit-not-tree-surveillance.md, PR #2342]
 code: [packages/workbench/src/glue/package-mutation-executor.ts, packages/workbench/src/workers/install-claim-guard.ts, packages/workbench/src/workers/owner-vfs-authority.ts]
@@ -88,5 +88,5 @@ Dedup: `guest-mkdir-node-modules-revokes-readiness.md` is about a `node_modules`
 
 ## Next
 
-Whether an open may replace a tree without a word is the question of `scripted-package-taken-away-without-a-host.md`, "The question
+Whether an open may replace a tree and stay healthy is the question of `scripted-package-taken-away-without-a-host.md`, "The question
 above it".
