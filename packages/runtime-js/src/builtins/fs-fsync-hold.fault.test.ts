@@ -97,11 +97,13 @@ it('FileHandle.sync and datasync hold it', async () => {
   await handle.close();
 });
 
+/** The fs requests `process.getActiveResourcesInfo()` names. */
+const requests = (): number =>
+  (root as unknown as NodeJS.Process)
+    .getActiveResourcesInfo()
+    .filter((name) => name === 'FSReqCallback').length;
+
 it('each wait one drain answers is one request by name until its own callback', async () => {
-  const requests = (): number =>
-    (root as unknown as NodeJS.Process)
-      .getActiveResourcesInfo()
-      .filter((name) => name === 'FSReqCallback').length;
   const before = activeRefs();
   const fd = openSync('/f', 'r+');
   const left: number[] = [];
@@ -131,6 +133,21 @@ it('a late callback is a poll-phase one: its immediate runs before its timer, ri
   store.waits[0]?.resolve();
   await both;
   expect(heard).toEqual(['immediate', 'timer']);
+});
+
+it('nor are two named for a wait the store answers at once', async () => {
+  const before = activeRefs();
+  store.syncFile = () => Promise.resolve() as unknown as undefined;
+  const fd = openSync('/f', 'r+');
+  const left: number[] = [];
+  await Promise.all(
+    [1, 2, 3].map(
+      () => new Promise<void>((done) => fs.fsync(fd, () => done(void left.push(requests())))),
+    ),
+  );
+  expect(left).toEqual([2, 1, 0]);
+  expect(activeRefs()).toBe(before);
+  closeSync(fd);
 });
 
 it('the process end lets go of the wait, and its callback never runs', async () => {
@@ -248,6 +265,23 @@ for (const [name, open, sync] of [
     expect(await closed).toEqual([0, null]);
     expect(out()).toBe('synced');
   });
+
+it('a child lives from the answer to its turn', async () => {
+  const { closed, out } = child(CHILD);
+  await waiting();
+  await new Promise<void>((resolve) =>
+    globalThis.setImmediate(() => {
+      store.waits[0]?.resolve();
+      void (async () => {
+        for (let job = 0; job < 100; job++) await null; // the answer is heard, its turn queued
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10); // what the child's end waits for is due
+        resolve();
+      })();
+    }),
+  );
+  expect(await closed).toEqual([0, null]);
+  expect(out()).toBe('synced null true');
+});
 
 for (const [name, source] of [
   ['fs.fsync', "const fd = fs.openSync('/f', 'r+'); fs.fsync(fd, heard); fs.fsync(fd, heard);"],

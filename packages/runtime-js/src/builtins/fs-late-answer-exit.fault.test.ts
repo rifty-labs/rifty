@@ -61,7 +61,7 @@ const programs: Record<string, string> = {
  * A throw an `'uncaughtException'` listener hears, which queues a tick, a job and an immediate: not Node's,
  * declared (`backlog/runtime-js/loop-phase-of-current-turn`, "A throw in an fs callback"). Node has the second
  * callback before the three or after them (118 and 182 of 300 runs, v24.16.0); rifty's every store and fs call
- * between the job and the immediate. Before B05 these two layouts gave Node's first.
+ * between the job and the immediate. Before B05 these two layouts gave Node's first, nearly always.
  */
 const HEARD = `const fd = fs.openSync(P('f'), 'w'); fs.writeSync(fd, 'x'); let n = 0;
 process.on('uncaughtException', (e) => { log('heard ' + e.message); process.nextTick(() => log('tick'));

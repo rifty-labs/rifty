@@ -270,7 +270,7 @@ races the immediate in both, and the `write` line, a race of its own in Node). N
 after:tick | after:job | after:imm` 10 — the second callback comes before the handler's ticks (its completion in
 the same poll) or after the immediate, never between. rifty, every store (in-process Memory and replica, COI
 kernel child): `after:tick | after:job | cb 2 | after:imm`. Changed by B05 for fsync/fdatasync waits one drain
-answers, on OPFS `files` (the SDK without `storage`) and on `replica` after a failed save: before, `cb 2 | after:tick |
+answers, on OPFS `files` (the SDK without `storage`) and on `replica` after a failed save: before (9 of 10 runs each), `cb 2 | after:tick |
 after:job | after:imm`, one of Node's two, given by the shared job that also ran `cb 2` after an `exit()`; since,
 as every other store and call here. What a program sees: after a throw its listener heard, the listener's ticks
 and promise jobs run before the next fsync callback, its immediates after. Accepted as B05's cost (2027-01-02);
