@@ -271,6 +271,7 @@ function resolveOpaqueStarExports(
   importNamespaces: ReadonlyMap<string, Record<string, unknown>>,
 ): void {
   const linked = prepared.transformed.linkedExports;
+  if (linked.starSpecifiers.length === 0) return;
   const origins = new Map<string, Record<string, unknown> | null>();
   for (const specifier of linked.starSpecifiers) {
     const dependency = prepared.dependencies.find((candidate) => candidate.specifier === specifier);
@@ -378,7 +379,6 @@ function instantiateSyncJob(job: EsmJob, deps: EsmLoaderDeps): void {
     throw new Error(`Internal: ESM instantiation did not yield for ${job.resolved.id}`);
   }
   job.evaluationIterator = iterator;
-  rebuildExports(job.record);
 }
 
 function instantiateAsyncJob(job: EsmJob, deps: EsmLoaderDeps): void {
@@ -391,10 +391,7 @@ function instantiateAsyncJob(job: EsmJob, deps: EsmLoaderDeps): void {
   primeImportNamespaces(job, deps);
   const importNamespaces = job.importNamespaces;
   if (!importNamespaces) throw new Error(`Missing import namespaces: ${job.resolved.id}`);
-  if (!factory) {
-    rebuildExports(job.record);
-    return;
-  }
+  if (!factory) return;
   const iterator = factory(...factoryArguments(job, prepared, deps, importNamespaces))();
   const firstOrPromise = iterator.next();
   if (firstOrPromise instanceof Promise) {
@@ -409,7 +406,6 @@ function instantiateAsyncJob(job: EsmJob, deps: EsmLoaderDeps): void {
     throw new Error(`Internal: ESM instantiation did not yield for ${job.resolved.id}`);
   }
   job.evaluationIterator = iterator;
-  rebuildExports(job.record);
 }
 
 export function instantiateSyncGraph(root: EsmJob, deps: EsmLoaderDeps): EsmJob[] {

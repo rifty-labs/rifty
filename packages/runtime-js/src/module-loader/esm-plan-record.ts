@@ -41,6 +41,10 @@ const objectHasOwn = Object.hasOwn;
 const jsonStringify = JSON.stringify;
 const jsonParse = JSON.parse;
 const isArray = Array.isArray;
+const isSafeInteger = Number.isSafeInteger;
+const SetCtor = Set;
+const setAdd = Set.prototype.add;
+const reflectApply = Reflect.apply;
 
 export function encodeEsmPlanRecord(record: EsmPlanRecord): string {
   const { plan } = record;
@@ -75,45 +79,53 @@ export function encodeEsmPlanRecord(record: EsmPlanRecord): string {
   ]);
 }
 
-const isString = (value: unknown): value is string => typeof value === 'string';
 const isIndex = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+  typeof value === 'number' &&
+  value >= 0 &&
+  (value <= 0x7fffffff ? (value | 0) === value : isSafeInteger(value));
 
-function strings(value: unknown, width?: number): readonly string[] | null {
-  if (!isArray(value) || (width !== undefined && value.length !== width)) return null;
-  for (const item of value) if (!isString(item)) return null;
-  return value as string[];
+function isStringArray(value: unknown, width?: number): value is string[] {
+  if (!isArray(value)) return false;
+  const len = value.length;
+  if (width !== undefined && len !== width) return false;
+  for (let i = 0; i < len; i++) {
+    if (typeof value[i] !== 'string') return false;
+  }
+  return true;
 }
 
-function rows(value: unknown, width: number): (readonly string[])[] | null {
-  if (!isArray(value)) return null;
-  const out: (readonly string[])[] = [];
-  for (const row of value) {
-    const fields = strings(row, width);
-    if (fields === null) return null;
-    out.push(fields);
+/** Validate and convert a producer's edit tuples in place on the freshly JSON-parsed array. */
+function decodeEditsInPlace(value: unknown): value is EsmEdit[] {
+  if (!isArray(value)) return false;
+  for (let i = 0, len = value.length; i < len; i++) {
+    const tuple = value[i];
+    if (!isArray(tuple)) return false;
+    const tlen = tuple.length;
+    if (tlen < 3 || tlen > 5) return false;
+    const start = tuple[0];
+    const end = tuple[1];
+    const third = tuple[2];
+    if (!isIndex(start) || !isIndex(end) || typeof third !== 'string') return false;
+    if (tlen === 3) {
+      value[i] = { start, end, text: third };
+    } else if (tlen === 4) {
+      const fourth = tuple[3];
+      if (isIndex(fourth)) value[i] = { start, end, text: third, read: fourth };
+      else if (typeof fourth === 'string') value[i] = { start, end, open: third, close: fourth };
+      else return false;
+    } else {
+      const fourth = tuple[3];
+      const fifth = tuple[4];
+      if (isIndex(fourth) && isIndex(fifth)) {
+        value[i] = { start, end, text: third, read: fourth, call: fifth };
+      } else if (typeof fourth === 'string' && fifth === 1) {
+        value[i] = { start, end, open: third, close: fourth, value: true };
+      } else {
+        return false;
+      }
+    }
   }
-  return out;
-}
-
-function edits(value: unknown): EsmEdit[] | null {
-  if (!isArray(value)) return null;
-  const out: EsmEdit[] = [];
-  for (const tuple of value) {
-    if (!isArray(tuple) || !isIndex(tuple[0]) || !isIndex(tuple[1]) || !isString(tuple[2]))
-      return null;
-    if (tuple.length === 3) out.push({ start: tuple[0], end: tuple[1], text: tuple[2] });
-    else if (tuple.length === 4 && isIndex(tuple[3]))
-      out.push({ start: tuple[0], end: tuple[1], text: tuple[2], read: tuple[3] });
-    else if (tuple.length === 5 && isIndex(tuple[3]) && isIndex(tuple[4]))
-      out.push({ start: tuple[0], end: tuple[1], text: tuple[2], read: tuple[3], call: tuple[4] });
-    else if (tuple.length === 4 && isString(tuple[3]))
-      out.push({ start: tuple[0], end: tuple[1], open: tuple[2], close: tuple[3] });
-    else if (tuple.length === 5 && isString(tuple[3]) && tuple[4] === 1)
-      out.push({ start: tuple[0], end: tuple[1], open: tuple[2], close: tuple[3], value: true });
-    else return null;
-  }
-  return out;
+  return true;
 }
 
 /** The record, or `null` for text that is not one this code wrote. */
@@ -125,83 +137,126 @@ export function decodeEsmPlanRecord(text: string): EsmPlanRecord | null {
     return null;
   }
   if (!isArray(value) || value.length !== 9) return null;
-  const [
-    rawProducers,
-    rawImports,
-    tla,
-    rawLinked,
-    instantiation,
-    generator,
-    rawHelpers,
-    fn,
-    rawContext,
-  ] = value as unknown[];
-  if (!isArray(rawProducers) || rawProducers.length !== 5) return null;
-  const producers: EsmEdit[][] = [];
-  for (const raw of rawProducers) {
-    const list = edits(raw);
-    if (list === null) return null;
-    producers.push(list);
-  }
-  const staticImports = strings(rawImports);
-  const helperValues = strings(rawHelpers, HELPER_KEYS.length);
-  const context = strings(rawContext);
+  const rawProducers = value[0];
+  const rawImports = value[1];
+  const tla = value[2];
+  const rawLinked = value[3];
+  const instantiation = value[4];
+  const generator = value[5];
+  const rawHelpers = value[6];
+  const fn = value[7];
+  const rawContext = value[8];
   if (
-    staticImports === null ||
-    helperValues === null ||
-    context === null ||
-    (context.length !== 0 && context.length !== 2) ||
     typeof tla !== 'boolean' ||
     typeof generator !== 'boolean' ||
-    !isString(instantiation) ||
-    !isString(fn) ||
+    typeof instantiation !== 'string' ||
+    typeof fn !== 'string' ||
+    !isArray(rawProducers) ||
+    rawProducers.length !== 5 ||
     !isArray(rawLinked) ||
-    rawLinked.length !== 6
-  )
+    rawLinked.length !== 6 ||
+    !isStringArray(rawImports) ||
+    !isStringArray(rawHelpers, HELPER_KEYS.length) ||
+    !isStringArray(rawContext) ||
+    (rawContext.length !== 0 && rawContext.length !== 2)
+  ) {
     return null;
-  const explicit = strings(rawLinked[0]);
-  const local = rows(rawLinked[1], 2);
-  const bindings = rows(rawLinked[2], 3);
-  const named = rows(rawLinked[3], 3);
-  const namespaces = rows(rawLinked[4], 2);
-  const stars = strings(rawLinked[5]);
-  if (
-    explicit === null ||
-    local === null ||
-    bindings === null ||
-    named === null ||
-    namespaces === null ||
-    stars === null
-  )
-    return null;
-  const helpers = {} as Record<keyof TransformHelperNames, string>;
-  HELPER_KEYS.forEach((name, at) => {
-    helpers[name] = helperValues[at] as string;
-  });
+  }
+  for (let p = 0; p < 5; p++) {
+    if (!decodeEditsInPlace(rawProducers[p])) return null;
+  }
+
+  const rawExplicit = rawLinked[0];
+  if (!isArray(rawExplicit)) return null;
+  const explicitNames = new SetCtor<string>();
+  for (let i = 0, len = rawExplicit.length; i < len; i++) {
+    const item = rawExplicit[i];
+    if (typeof item !== 'string') return null;
+    reflectApply(setAdd, explicitNames, [item]);
+  }
+
+  const rawLocal = rawLinked[1];
+  if (!isArray(rawLocal)) return null;
+  for (let i = 0, len = rawLocal.length; i < len; i++) {
+    const row = rawLocal[i];
+    if (!isArray(row) || row.length !== 2) return null;
+    const local = row[0];
+    const exported = row[1];
+    if (typeof local !== 'string' || typeof exported !== 'string') return null;
+    rawLocal[i] = { local, exported };
+  }
+
+  const rawBindings = rawLinked[2];
+  if (!isArray(rawBindings)) return null;
+  for (let i = 0, len = rawBindings.length; i < len; i++) {
+    const row = rawBindings[i];
+    if (!isArray(row) || row.length !== 3) return null;
+    const specifier = row[0];
+    const imported = row[1];
+    const local = row[2];
+    if (typeof specifier !== 'string' || typeof imported !== 'string' || typeof local !== 'string')
+      return null;
+    rawBindings[i] = { specifier, imported, local };
+  }
+
+  const rawNamed = rawLinked[3];
+  if (!isArray(rawNamed)) return null;
+  for (let i = 0, len = rawNamed.length; i < len; i++) {
+    const row = rawNamed[i];
+    if (!isArray(row) || row.length !== 3) return null;
+    const specifier = row[0];
+    const imported = row[1];
+    const exported = row[2];
+    if (
+      typeof specifier !== 'string' ||
+      typeof imported !== 'string' ||
+      typeof exported !== 'string'
+    )
+      return null;
+    rawNamed[i] = { specifier, imported, exported };
+  }
+
+  const rawNamespaces = rawLinked[4];
+  if (!isArray(rawNamespaces)) return null;
+  for (let i = 0, len = rawNamespaces.length; i < len; i++) {
+    const row = rawNamespaces[i];
+    if (!isArray(row) || row.length !== 2) return null;
+    const specifier = row[0];
+    const exported = row[1];
+    if (typeof specifier !== 'string' || typeof exported !== 'string') return null;
+    rawNamespaces[i] = { specifier, exported };
+  }
+
+  const rawStars = rawLinked[5];
+  if (!isStringArray(rawStars)) return null;
+
+  const helpers: TransformHelperNames = {
+    dynamicImport: rawHelpers[0] as string,
+    importStatic: rawHelpers[1] as string,
+    slots: rawHelpers[2] as string,
+    importMeta: rawHelpers[3] as string,
+    importMetaUrl: rawHelpers[4] as string,
+    metaDirname: rawHelpers[5] as string,
+    metaFilename: rawHelpers[6] as string,
+    metaMain: rawHelpers[7] as string,
+    assetPath: rawHelpers[8] as string,
+    metaResolve: rawHelpers[9] as string,
+    runtimeObject: rawHelpers[10] as string,
+    topLevelAwait: rawHelpers[11] as string,
+  };
   return {
     plan: {
-      producers,
-      staticImports,
+      producers: rawProducers as EsmEdit[][],
+      staticImports: rawImports,
       hasTopLevelAwait: tla,
-      asyncContext: context.length === 0 ? undefined : (context as [string, string]),
+      asyncContext: rawContext.length === 0 ? undefined : (rawContext as [string, string]),
       linkedExports: {
-        explicitNames: new Set(explicit),
-        localExports: local.map(([l, exported]) => ({ local: l!, exported: exported! })),
-        importBindings: bindings.map(([specifier, imported, l]) => ({
-          specifier: specifier!,
-          imported: imported!,
-          local: l!,
-        })),
-        namedReexports: named.map(([specifier, imported, exported]) => ({
-          specifier: specifier!,
-          imported: imported!,
-          exported: exported!,
-        })),
-        namespaceReexports: namespaces.map(([specifier, exported]) => ({
-          specifier: specifier!,
-          exported: exported!,
-        })),
-        starSpecifiers: stars,
+        explicitNames,
+        localExports: rawLocal,
+        importBindings: rawBindings,
+        namedReexports: rawNamed,
+        namespaceReexports: rawNamespaces,
+        starSpecifiers: rawStars,
       },
       instantiationBody: instantiation,
       needsGeneratorInstantiation: generator,

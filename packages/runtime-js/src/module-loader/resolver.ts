@@ -15,7 +15,8 @@ import {
   mainNotFound,
 } from './not-found-errors.ts';
 import { type ExportsField, type PackageJson, readWhole } from './package-config.ts';
-import { atCwd, nodeModulesPaths, readGlobalPaths } from './package-dirs.ts';
+import { nodeModulesPaths, readGlobalPaths, resolveGlobalDir } from './package-dirs.ts';
+import { resolveExports, resolveImports } from './package-exports.ts';
 import {
   type PkgCache,
   createPkgCache,
@@ -31,13 +32,13 @@ import {
   type PackageScopeRecord,
   type ResolvedModule,
   readResolvedModule,
+  safeEndsWith,
 } from './resolved-module-read.ts';
 import {
   type FileDirResolutionOrder,
   IMPORT_RESOLUTION,
   REQUIRE_EXTENSIONS,
   TSCONFIG_RESOLUTION,
-  activeConditions,
   conditionsImposed,
   requireResolutionOrder,
 } from './resolver-profile.ts';
@@ -48,12 +49,6 @@ import type { TwinSubstitution } from './twin-substitution.ts';
 
 const { SafeMap, StringPrototypeIncludes } = primordials;
 const objectCreate = Object.create;
-const safeReflectApply = Reflect.apply.bind(Reflect);
-const stringEndsWithPrimordial = String.prototype.endsWith;
-
-function safeEndsWith(value: string, suffix: string): boolean {
-  return safeReflectApply(stringEndsWithPrimordial, value, [suffix]) as boolean;
-}
 
 export type { ModuleKind, ResolvedModule };
 
@@ -157,10 +152,13 @@ export function createResolver(
   const resolveCache = new SafeMap<string, string>();
   const askedFrom = new SafeMap<string, true>();
   const modules = new SafeMap<string, true>();
+  const esmScopeCache = new SafeMap<string, PackageScopeRecord>();
+  const nodeModulesCache = new SafeMap<string, readonly string[]>();
   const forgetProgram = () => {
     stats.clear();
     pkgCache.absent.clear();
     askedFrom.clear();
+    esmScopeCache.clear();
   };
   let canonicalPathCache = objectCreate(null) as Record<string, string>;
   let esmCanonicalPathCache = objectCreate(null) as Record<string, string>;
@@ -173,8 +171,25 @@ export function createResolver(
   // Read once, before guest code: a guest's later `Object.prototype.precomputedAnalysis` is none.
   const precomputed = resolverOpts.precomputedAnalysis;
   const findScope = (filePath: string) => findPackageScope(vfs, pkgCache, filePath);
+  const findEsmScopeByDir = (dir: string): PackageScopeRecord | null => {
+    const hit = esmScopeCache.get(dir);
+    if (hit !== undefined) return hit;
+    const scope = findPackageScope(vfs, pkgCache, joinPath(dir, 'package.json'));
+    if (scope !== null && !scope.broken) esmScopeCache.set(dir, scope);
+    return scope;
+  };
+  const findEsmScope = (filePath: string) => findEsmScopeByDir(dirname(filePath));
+  const nodeModulesOf = (fromDir: string): readonly string[] => {
+    let hit = nodeModulesCache.get(fromDir);
+    if (hit === undefined) {
+      hit = nodeModulesPaths(fromDir);
+      nodeModulesCache.set(fromDir, hit);
+    }
+    return hit;
+  };
   const finish = (p: string, route: ModuleRoute = 'require'): ResolvedModule => {
-    const resolved = readResolvedModule(vfs, p, findScope, twinHook, route, false, precomputed);
+    const scopeFor = route === 'import' ? findEsmScope : findScope;
+    const resolved = readResolvedModule(vfs, p, scopeFor, twinHook, route, false, precomputed);
     modules.set(resolved.id, true);
     if (!resolved.twinCandidate) {
       if (route === 'require') canonicalPathCache[p] = resolved.id;
@@ -189,9 +204,18 @@ export function createResolver(
     return { kind: 'file', path: id ?? p, canonical: id !== undefined };
   };
   const dirOf = (file: string): string =>
-    isAbsolute(file) && vfs.statSyncOrNull(file)?.isDirectory ? file : dirname(file);
+    modules.has(file) || !isAbsolute(file) || !vfs.statSyncOrNull(file)?.isDirectory
+      ? dirname(file)
+      : file;
   const resolveFile = (specifier: string, opts: ResolveOptions, byUrl = false): ResolvedPath => {
-    if (specifier.startsWith('node:') || isBuiltinSpecifier(specifier)) {
+    const first = specifier.charCodeAt(0);
+    const relative = first === 46 && isRelativeSpecifier(specifier);
+    const absolute = first === 47;
+    if (
+      !relative &&
+      !absolute &&
+      (specifier.startsWith('node:') || isBuiltinSpecifier(specifier))
+    ) {
       const prefixed = specifier.startsWith('node:');
       const name = prefixed ? specifier.slice(5) : specifier;
       // `node:` names Node's builtins only, never an embedder's own module (`rifty:host`).
@@ -207,41 +231,43 @@ export function createResolver(
     }
 
     const tree = opts.esm ? vfs : stats.tree;
-    const itself = specifier === opts.fromFile && isAbsolute(specifier);
-    const isFile = itself || (opts.byModule && modules.has(opts.fromFile));
-    const fromDir = isFile ? dirname(opts.fromFile) : dirOf(opts.fromFile);
-    if (opts.exact && isAbsolute(specifier)) {
+    const itself = absolute && specifier === opts.fromFile;
+    const fromDir = itself ? dirname(opts.fromFile) : dirOf(opts.fromFile);
+    if (opts.exact && absolute) {
       if (resolveExactPackageTarget(vfs, specifier)) return fileTarget(specifier, opts.esm);
       throw importNotFound(vfs, pkgCache, specifier, opts.fromFile, fromDir);
     }
 
-    if (specifier.startsWith('#')) {
-      const order = orderFor(opts.esm);
-      const filePath = resolveImportsSpecifier(
-        tree,
-        pkgCache,
-        specifier,
-        fromDir,
-        opts.esm,
-        order,
-        opts.fromFile,
-      );
-      if (filePath === null) {
-        throw new ModuleLoadError(
-          'MODULE_NOT_FOUND',
+    const scopeByDir = opts.esm ? findEsmScopeByDir : undefined;
+    if (!relative && !absolute) {
+      if (first === 35) {
+        const order = orderFor(opts.esm);
+        const filePath = resolveImportsSpecifier(
+          tree,
+          pkgCache,
           specifier,
-          `Cannot find package import '${specifier}' (imported from '${opts.fromFile}')`,
+          fromDir,
+          opts.esm,
+          order,
           opts.fromFile,
+          nodeModulesOf,
+          scopeByDir,
         );
+        if (filePath === null) {
+          throw new ModuleLoadError(
+            'MODULE_NOT_FOUND',
+            specifier,
+            `Cannot find package import '${specifier}' (imported from '${opts.fromFile}')`,
+            opts.fromFile,
+          );
+        }
+        return fileTarget(filePath, opts.esm);
       }
-      return fileTarget(filePath, opts.esm);
-    }
 
-    // tsconfig-style path aliases (ADR-0066): only for bare specifiers and
-    // only when a pattern matches — so real `@scope/pkg` packages are untouched.
-    // A pattern match that resolves no file skips `baseUrl` (matching TypeScript),
-    // then falls through to the bare node_modules walk.
-    if (!isRelativeSpecifier(specifier) && !isAbsolute(specifier)) {
+      // tsconfig-style path aliases (ADR-0066): only for bare specifiers and
+      // only when a pattern matches — so real `@scope/pkg` packages are untouched.
+      // A pattern match that resolves no file skips `baseUrl` (matching TypeScript),
+      // then falls through to the bare node_modules walk.
       const tsconfigResolution = resolutionFor(fromDir);
       if (tsconfigResolution !== undefined) {
         const aliased: PathAliasResolution =
@@ -267,9 +293,9 @@ export function createResolver(
 
     // Resolution memo (perf #15): a HIT skips the node_modules walk, and a cached CJS require hits
     // `require.cache` without re-reading source bytes. Only successes: a later-created file resolves.
-    const resolveKey = `${opts.esm ? 1 : 0}\0${fromDir}\0${specifier}`;
     // A new URL of a deleted file is not found: a memo would answer for it.
     const memo = !byUrl && !opts.lookup && !conditionsImposed();
+    const resolveKey = memo ? `${opts.esm ? 1 : 0}\0${fromDir}\0${specifier}` : '';
     const cached = memo ? resolveCache.get(resolveKey) : undefined;
     // Node's `require` reads the asking package first.
     if (!opts.esm && !opts.main && !itself && !askedFrom.has(fromDir)) {
@@ -293,6 +319,8 @@ export function createResolver(
       opts.lookup,
       answer,
       opts.esm ? undefined : globalPaths,
+      nodeModulesOf,
+      scopeByDir,
     );
     if (filePath === null) {
       const entry =
@@ -337,6 +365,7 @@ export function createResolver(
       pkgCache.parsed.clear();
       resolveCache.clear();
       modules.clear();
+      nodeModulesCache.clear();
       canonicalPathCache = objectCreate(null) as Record<string, string>;
       esmCanonicalPathCache = objectCreate(null) as Record<string, string>;
       nearestTsconfigCache.clear();
@@ -431,13 +460,16 @@ function importFindsNone(path: string, fromFile: string, directory: boolean | un
 
 /** A relative specifier (`./x`, `../x`, `.`, `..`) — never alias- or bare-resolved. */
 export function isRelativeSpecifier(specifier: string): boolean {
-  return (
-    specifier.startsWith('./') ||
-    specifier.startsWith('../') ||
-    specifier === '.' ||
-    specifier === '..'
-  );
+  if (specifier.charCodeAt(0) !== 46) return false;
+  const len = specifier.length;
+  if (len === 1) return true;
+  const c1 = specifier.charCodeAt(1);
+  if (c1 === 47) return true;
+  return c1 === 46 && (len === 2 || specifier.charCodeAt(2) === 47);
 }
+
+type NodeModulesOf = (fromDir: string) => readonly string[];
+type ScopeByDir = (dir: string) => PackageScopeRecord | null;
 
 function resolveSpecifierToFile(
   vfs: ModuleTree,
@@ -450,6 +482,8 @@ function resolveSpecifierToFile(
   lookup?: Iterable<string>,
   answer?: { exported: boolean },
   behind: readonly string[] = [],
+  nodeModulesOf: NodeModulesOf = nodeModulesPaths,
+  scopeByDir?: ScopeByDir,
 ): string | null {
   // Node `_findPath`: `./x/`, `.` and `..` name a directory only.
   const find = (base: string) =>
@@ -459,7 +493,8 @@ function resolveSpecifierToFile(
         ? resolveAsDirectory(vfs, pkgCache, base, order)
         : null;
   if (isRelativeSpecifier(specifier)) {
-    for (const dir of lookup ?? [fromDir]) {
+    if (lookup === undefined) return find(joinPath(fromDir, specifier));
+    for (const dir of lookup) {
       const found = find(joinPath(dir, specifier));
       if (found !== null) return found;
     }
@@ -477,6 +512,8 @@ function resolveSpecifierToFile(
     lookup,
     answer,
     behind,
+    nodeModulesOf,
+    scopeByDir,
   );
 }
 
@@ -644,20 +681,21 @@ function resolveBareSpecifier(
   lookup?: Iterable<string>,
   answer?: { exported: boolean },
   behind: readonly string[] = [],
+  nodeModulesOf: NodeModulesOf = nodeModulesPaths,
+  scopeByDir?: ScopeByDir,
 ): string | null {
   // The asking package's own name, whatever directories `lookup` gives (Node `trySelf`).
-  const self = resolveOwnName(vfs, pkgCache, specifier, fromDir, fromFile, esm);
+  const self = resolveOwnName(vfs, pkgCache, specifier, fromDir, fromFile, esm, scopeByDir);
   if (self !== null) return self;
   const trailingDirectorySegment = hasTrailingDirectorySegment(specifier);
   const climbs = StringPrototypeIncludes(specifier, '/..');
-  for (const nodeModulesDir of lookup ?? [...nodeModulesPaths(fromDir), ...atCwd(behind)]) {
-    if (!climbs && !vfs.statSyncOrNull(nodeModulesDir)?.isDirectory) continue;
+  const tryDir = (nodeModulesDir: string): string | null => {
+    if (!climbs && !vfs.statSyncOrNull(nodeModulesDir)?.isDirectory) return null;
     const exported = resolvePackageExports(vfs, pkgCache, nodeModulesDir, specifier, fromFile, esm);
     if (exported !== null) {
       if (answer) answer.exported = true;
       return exported;
     }
-
     const candidate = joinPath(nodeModulesDir, specifier);
     const candidateStat = vfs.statSyncOrNull(candidate);
     if (!trailingDirectorySegment) {
@@ -671,9 +709,26 @@ function resolveBareSpecifier(
       const pkgPath = joinPath(candidate, 'package.json');
       const pkg = vfs.existsSync(pkgPath) ? readPackageJson(vfs, pkgCache, pkgPath) : {};
       const main = pickMainEntry(pkg, order.useModuleField);
-      if (main && esm) return null;
+      if (main && esm) return '';
       if (main) throw mainNotFound(joinPath(candidate, main), candidate, specifier);
     }
+    return null;
+  };
+  if (lookup !== undefined) {
+    for (const dir of lookup) {
+      const hit = tryDir(dir);
+      if (hit !== null) return hit === '' ? null : hit;
+    }
+    return null;
+  }
+  const nmPaths = nodeModulesOf(fromDir);
+  for (let i = 0; i < nmPaths.length; i++) {
+    const hit = tryDir(nmPaths[i] as string);
+    if (hit !== null) return hit === '' ? null : hit;
+  }
+  for (let i = 0; i < behind.length; i++) {
+    const hit = tryDir(resolveGlobalDir(behind[i] as string));
+    if (hit !== null) return hit === '' ? null : hit;
   }
   return null;
 }
@@ -711,8 +766,11 @@ function resolveOwnName(
   fromDir: string,
   fromFile: string,
   esm: boolean,
+  scopeByDir?: ScopeByDir,
 ): string | null {
-  const scope = findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'));
+  const scope = scopeByDir
+    ? scopeByDir(fromDir)
+    : findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'));
   if (scope?.broken) throw scope.broken;
   if (scope && esm) readWhole(scope.pkg);
   const { name, exports } = scope?.pkg ?? {};
@@ -800,8 +858,12 @@ function resolveImportsSpecifier(
   esm: boolean,
   order: FileDirResolutionOrder,
   fromFile: string,
+  nodeModulesOf: NodeModulesOf = nodeModulesPaths,
+  scopeByDir?: ScopeByDir,
 ): string | null {
-  const scope = findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'));
+  const scope = scopeByDir
+    ? scopeByDir(fromDir)
+    : findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'));
   if (scope === null) return null;
   if (scope.broken) throw scope.broken;
   readWhole(scope.pkg);
@@ -819,130 +881,24 @@ function resolveImportsSpecifier(
     return target;
   }
   // Bare specifier — recurse through the normal bare resolver.
-  const found = resolveBareSpecifier(vfs, pkgCache, resolved, dir, fromFile, esm, order);
+  const found = resolveBareSpecifier(
+    vfs,
+    pkgCache,
+    resolved,
+    dir,
+    fromFile,
+    esm,
+    order,
+    undefined,
+    undefined,
+    undefined,
+    nodeModulesOf,
+    scopeByDir,
+  );
   if (found === null && esm) {
     throw importNotFound(vfs, pkgCache, resolved, fromFile, dir, joinPath(dir, 'package.json'));
   }
   return found;
-}
-
-function resolveImports(field: ExportsField, specifier: string, esm: boolean): string | null {
-  if (field === null || typeof field !== 'object' || Array.isArray(field)) return null;
-  return resolveMapKey(field as { [key: string]: ExportsField | null }, specifier, esm);
-}
-
-/** The target of `key`: its exact entry, else the best pattern; `null` = no entry, or a block (`null`). */
-function resolveMapKey(
-  obj: { [key: string]: ExportsField | null },
-  key: string,
-  esm: boolean,
-): string | null {
-  const direct = safeEndsWith(key, '/') ? undefined : obj[key];
-  const target = direct === undefined ? findWildcard(obj, key) : direct;
-  return target === undefined ? null : (resolveConditionTree(target, esm) ?? null);
-}
-
-function resolveExports(field: ExportsField, subpath: string, esm: boolean): string | null {
-  if (typeof field === 'string') return subpath === '.' ? field : null;
-  if (field === null || typeof field !== 'object') return null;
-
-  const obj = field as { [key: string]: ExportsField | null };
-  const keys = Object.keys(obj);
-  const hasSubpaths = keys.some((k) => k.startsWith('.'));
-
-  if (hasSubpaths) return resolveMapKey(obj, subpath, esm);
-  if (subpath !== '.') return null;
-  return resolveConditionTree(field, esm) ?? null;
-}
-
-/** `undefined` = no condition matched, the next one is tried; `null` = a block, nothing after it is. */
-function resolveConditionTree(node: ExportsField, esm: boolean): string | null | undefined {
-  if (typeof node === 'string') return node;
-  if (Array.isArray(node)) {
-    let last = node.length === 0 ? null : undefined;
-    for (const item of node) {
-      const r = resolveConditionTree(item, esm);
-      if (typeof r === 'string') return r;
-      if (r === null) last = null;
-    }
-    return last;
-  }
-  if (node === null || typeof node !== 'object') return null;
-  const conditions = activeConditions(esm);
-  const conditional = node as Record<string, ExportsField | null>;
-  // Node walks conditional-object keys in declaration order. `conditions` is a
-  // membership set, not a priority list: an earlier `default` intentionally
-  // shadows a later `module-sync`, and import/require use this same chokepoint.
-  for (const cond of Object.keys(conditional)) {
-    if (!conditions.includes(cond)) continue;
-    const sub = conditional[cond];
-    const r = sub === undefined ? undefined : resolveConditionTree(sub, esm);
-    if (r !== undefined) return r;
-  }
-  return undefined;
-}
-
-/**
- * Resolve a `*`-pattern key against `subpath`, picking the MOST-SPECIFIC match
- * per Node's `PACKAGE_IMPORTS_EXPORTS_RESOLVE` (not first-by-insertion-order):
- * longest pattern base (before `*`) wins, ties broken on longest trailer (after
- * `*`). effect@4 declares a catch-all `./*` alongside more-specific null blocks
- * (`./internal/*`); a first-match scan would leak `effect/internal/x` through
- * `./*` instead of letting the block deny it.
- *
- * A winning target of `null`/`undefined` is a deliberate BLOCK: return `null`
- * so the caller throws `ERR_PACKAGE_PATH_NOT_EXPORTED`, never falling through to a
- * less-specific non-null pattern.
- *
- * @returns `undefined` = no pattern matched (vs blocked); substituted target
- * when a non-null pattern wins; `null` when the winner is a block.
- */
-function findWildcard(
-  obj: { [key: string]: ExportsField | null },
-  subpath: string,
-): ExportsField | null | undefined {
-  let bestKey: string | null = null;
-  let bestStar = '';
-  let bestBaseLen = -1;
-  let bestTrailerLen = -1;
-  for (const key of Object.keys(obj)) {
-    if (!key.includes('*')) continue;
-    const [prefix, suffix] = key.split('*');
-    if (prefix === undefined || suffix === undefined) continue;
-    // Matches when subpath carries prefix+suffix and at least one character for `*`.
-    if (
-      subpath.length > prefix.length + suffix.length &&
-      subpath.startsWith(prefix) &&
-      safeEndsWith(subpath, suffix)
-    ) {
-      // Specificity: longer base wins, tie → longer trailer.
-      if (
-        prefix.length > bestBaseLen ||
-        (prefix.length === bestBaseLen && suffix.length > bestTrailerLen)
-      ) {
-        bestKey = key;
-        bestStar = subpath.slice(prefix.length, subpath.length - suffix.length);
-        bestBaseLen = prefix.length;
-        bestTrailerLen = suffix.length;
-      }
-    }
-  }
-  if (bestKey === null) return undefined;
-  const tmpl = obj[bestKey];
-  if (tmpl === undefined || tmpl === null) return null;
-  return substituteStar(tmpl, bestStar);
-}
-
-function substituteStar(node: ExportsField, star: string): ExportsField {
-  if (typeof node === 'string') return node.replace(/\*/g, star);
-  if (Array.isArray(node))
-    return node.map((n) => substituteStar(n, star)) as readonly ExportsField[];
-  if (node === null || typeof node !== 'object') return node;
-  const out: { [key: string]: ExportsField | null } = {};
-  for (const [k, v] of Object.entries(node as { [key: string]: ExportsField | null })) {
-    out[k] = v === null ? null : substituteStar(v, star);
-  }
-  return out;
 }
 
 function pickMainEntry(pkg: PackageJson, useModuleField: boolean): string | null {
