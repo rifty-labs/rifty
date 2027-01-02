@@ -1,0 +1,49 @@
+## terminal: cp -rp a/node_modules/. node_modules [record in the source 1]
+copy: exit 1 cp: EPERM: reserved install-stamp authority claim path: /home/project/node_modules/.rifty-install-stamp.json
+after the copy: line edited in the source: 0, package only the source had: 0, record: 1
+opened, registry requests 0, health {"disposition":"healthy","issues":[],"projectOpen":{"projectId":"open-rp-0"}} {"disposition":"healthy","issues":[]}
+after opening: line edited in the source: 0, package only the source had: 0, record: 1
+Run: ready; its lines: ["  VITE v7.3.6  ready in 958 ms","  ➜  Local:   http://localhost:5173/","  ➜  Network: use --host to expose","(!) Failed to run dependency scan. Skipping dependency pre-bundling. Error: The service was stopped","    at /home/project/node_modules/esbuild-wasm/lib/main.js:1224:34","    at responseCallbacks.<computed> (/home/project/node_modules/esbuild-wasm/lib/main.js:876:9)","    at Duplex.afterClose (/home/project/node_modules/esbuild-wasm/lib/main.js:867:28)","    at Duplex.emit (node:internal/rifty:4:1440)","    at endReadableNT (node:internal/rifty:1:125249)","    at runTicks (node:internal/rifty:25:1692)","    at EventTarget.onCall (node:internal/rifty:11:241)","    at callNoting (node:internal/rifty:10:5123)"]
+after Run: line edited in the source: 0, package only the source had: 0, record: 1
+## terminal: cp -rp a/node_modules/. node_modules (installOnRun) [record in the source 1]
+copy: exit 1 cp: EPERM: reserved install-stamp authority claim path: /home/project/node_modules/.rifty-install-stamp.json
+after the copy: line edited in the source: 0, package only the source had: 0, record: 1
+opened, registry requests 0, health {"disposition":"healthy","issues":[],"projectOpen":{"projectId":"open-rp-1"}} {"disposition":"healthy","issues":[]}
+after opening: line edited in the source: 0, package only the source had: 0, record: 1
+Run: ready; its lines: ["  VITE v7.3.6  ready in 806 ms","  ➜  Local:   http://localhost:5173/","  ➜  Network: use --host to expose"]
+after Run: line edited in the source: 0, package only the source had: 0, record: 1
+## terminal: cp -r a/node_modules/. node_modules [record in the source 1]
+copy: exit 1 cp: EPERM: reserved install-stamp authority claim path: /home/project/node_modules/.rifty-install-stamp.json
+after the copy: line edited in the source: 0, package only the source had: 0, record: 1
+opened, registry requests 0, health {"disposition":"healthy","issues":[],"projectOpen":{"projectId":"open-rp-2"}} {"disposition":"healthy","issues":[]}
+after opening: line edited in the source: 0, package only the source had: 0, record: 1
+## terminal: cp -r a/node_modules . [record in the source 1]
+copy: exit 1 cp: Permission denied
+after the copy: line edited in the source: 1, package only the source had: 1, record: 0
+opened, registry requests 0, health {"disposition":"healthy","issues":[],"projectOpen":{"projectId":"open-rp-3"}} {"disposition":"healthy","issues":[]}
+after opening: line edited in the source: 0, package only the source had: 0, record: 1
+## execSync: cp -r a/node_modules . [record in the source 1]
+copy: exit 1 cp: Permission denied
+after the copy: line edited in the source: 1, package only the source had: 1, record: 0
+opened, registry requests 0, health {"disposition":"healthy","issues":[],"projectOpen":{"projectId":"open-rp-4"}} {"disposition":"healthy","issues":[]}
+after opening: line edited in the source: 0, package only the source had: 0, record: 1
+## spawn: cp -r a/node_modules . [record in the source 1]
+copy: exit 1 cp: Permission denied
+after the copy: line edited in the source: 1, package only the source had: 1, record: 1
+opened, registry requests 0, health {"disposition":"healthy","issues":[],"projectOpen":{"projectId":"open-rp-5"}} {"disposition":"healthy","issues":[]}
+after opening: line edited in the source: 1, package only the source had: 1, record: 1
+## spawn: cp -rp a/node_modules/. node_modules [record in the source 1]
+copy: exit 1 cp: Permission denied
+after the copy: line edited in the source: 1, package only the source had: 1, record: 0
+opened, registry requests 0, health {"disposition":"healthy","issues":[],"projectOpen":{"projectId":"open-rp-6"}} {"disposition":"healthy","issues":[]}
+after opening: line edited in the source: 0, package only the source had: 0, record: 1
+## cpSync: 'a/node_modules', 'node_modules', { recursive: true } [record in the source 1]
+copy: EPERM
+after the copy: line edited in the source: 0, package only the source had: 0, record: 0
+opened, registry requests 0, health {"disposition":"healthy","issues":[],"projectOpen":{"projectId":"open-rp-7"}} {"disposition":"healthy","issues":[]}
+after opening: line edited in the source: 0, package only the source had: 0, record: 1
+## promises.cp: 'a/node_modules', 'node_modules', { recursive: true } [record in the source 1]
+copy: EPERM
+after the copy: line edited in the source: 0, package only the source had: 0, record: 1
+opened, registry requests 0, health {"disposition":"healthy","issues":[],"projectOpen":{"projectId":"open-rp-8"}} {"disposition":"healthy","issues":[]}
+after opening: line edited in the source: 0, package only the source had: 0, record: 1

@@ -345,9 +345,12 @@ for (const host of ['coi', 'no-coi'] as const) {
 
   describe(`${host}: the shell's cp of a tree leaves the record out`, () => {
     /** `line` typed in the project, over the guest's namespace (COI: the package FIFO). */
-    async function typed(line: string, prep?: (owner: FsSync) => void) {
+    async function typed(
+      line: string,
+      prep?: (owner: FsSync, stamps: InstallStampAuthority) => void | Promise<void>,
+    ) {
       const { owner, stamps, guard } = await guest(host);
-      prep?.(owner);
+      await prep?.(owner, stamps);
       const namespace = createProjectTerminalNamespace({
         layout: createGuestLayout(P, ROOT),
         fileSystem: owner,
@@ -452,6 +455,80 @@ for (const host of ['coi', 'no-coi'] as const) {
       expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: '' });
       expect(names(owner, `${ROOT}/x/node_modules`)).toEqual(['.bin/', 'pkg/', 'pkg/index.js']);
     });
+
+    // cp takes the directory the link names (`fs.cp*` above judge the link's name too): no record's place.
+    it('cp -r node_modules/. into a link named node_modules: every entry, the record an ordinary file', async () => {
+      const { exitCode, stderr, owner } = await typed(
+        'cp -r node_modules/. a/node_modules',
+        (o) => {
+          for (const at of ['store', 'a']) o.mkdirSync(`${ROOT}/${at}`, {});
+          o.symlinkSync(`${P}/store`, `${ROOT}/a/node_modules`);
+        },
+      );
+      expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: '' });
+      expect(names(owner, `${ROOT}/store`)).toEqual(names(owner, `${ROOT}/node_modules`));
+    });
+
+    it('cp -r nm/. whose link moves to a plain copy while it waits: that copy is refused, not left out', async () => {
+      const { owner, guard } = await guest(host);
+      for (const at of ['x/node_modules', 'plain/.bin', 'plain/pkg'])
+        owner.mkdirSync(`${ROOT}/${at}`, { recursive: true });
+      owner.writeFileSync(
+        `${ROOT}/plain/.rifty-install-stamp.json`,
+        owner.readFileBytesSync(RECORD),
+      );
+      owner.symlinkSync(`${P}/node_modules`, `${ROOT}/nm`);
+      const waits: VfsMutationGuard = async (batch, run) => {
+        owner.rmSync(`${ROOT}/nm`, {});
+        owner.symlinkSync(`${P}/plain`, `${ROOT}/nm`);
+        return guard ? await guard(batch, run) : await run();
+      };
+      const namespace = createProjectTerminalNamespace({
+        layout: createGuestLayout(P, ROOT),
+        fileSystem: owner,
+        mutationGuard: waits,
+      });
+      const shell = new Shell({
+        cwd: P,
+        fileSystem: namespace.fileSystem,
+        ...(namespace.mutationGuard ? { mutationGuard: namespace.mutationGuard } : {}),
+      });
+      const { exitCode, stderr } = await shell.run('cp -r nm/. x/node_modules');
+      expect(exitCode).toBe(1);
+      expect(stderr).toMatch(/EPERM|Permission denied/);
+      expect(owner.existsSync(`${ROOT}/x/node_modules/.rifty-install-stamp.json`)).toBe(false);
+    });
+
+    // Known difference from before this rule (main ed02364895): with COI the batch was refused whole, exit
+    // 1, nothing copied, the record kept. `-p` sets the time of `node_modules` itself: a change of the tree.
+    it.each([
+      ['-r', 'trusted'],
+      ['-rp', host === 'coi' ? 'absent' : 'trusted'],
+    ])(
+      'cp %s of another installed node_modules/. over the installed one: copied, then %s',
+      async (flags, left) => {
+        const { exitCode, stderr, owner, stamps } = await typed(
+          `cp ${flags} a/node_modules/. node_modules`,
+          async (o, records) => {
+            const other = { projectId: `${ROOT}/a`, root: `${ROOT}/a`, slug: `${ROOT}/a` };
+            o.mkdirSync(`${ROOT}/a/node_modules/pkg`, { recursive: true });
+            o.writeFileSync(`${ROOT}/a/node_modules/pkg/index.js`, enc.encode('other'));
+            const identity = { ...other, identity: installArtifactIdentity };
+            const { epoch } = await records.demote(identity);
+            await records.promote(
+              { ...identity, packageJsonText: PACKAGE_JSON },
+              { epoch, packages: 1 },
+            );
+            expect(o.existsSync(`${ROOT}/a/node_modules/.rifty-install-stamp.json`)).toBe(true);
+          },
+        );
+        expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: '' });
+        expect(owner.readFileBytesSync(`${ROOT}/node_modules/pkg/index.js`)).toEqual(
+          enc.encode('other'),
+        );
+        expect(await trusted(stamps)).toBe(left);
+      },
+    );
 
     it('cp -r of another node_modules in the place of the installed one: COI ends the install, as before', async () => {
       const { exitCode, owner, stamps } = await typed('cp -r a/node_modules .', (o) => {
