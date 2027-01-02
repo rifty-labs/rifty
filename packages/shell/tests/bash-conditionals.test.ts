@@ -3,91 +3,12 @@
  * where the host's bash is that version: `_gnu-recorded.ts`). Each row runs three ways: typed at the
  * terminal, `bash -c`, a bash file. Refused and declared rows are pinned both ways: a fix reds them.
  */
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
-import { gnuRecorded } from './_gnu-recorded.ts';
+import { ENV, MODES, type Rifty, UTF8, recordedBash, rifty, same } from './_bash-three-ways.ts';
 
-interface Row {
-  readonly stdout: string;
-  readonly stderr: string;
-  readonly status: number | null;
-}
-type Mode = 'line' | 'bash' | 'file';
-const MODES: readonly Mode[] = ['line', 'bash', 'file'];
-const ENV = { PATH: '/usr/bin:/bin', HOME: '/home/web', LC_ALL: 'C' };
-const UTF8 = { LC_ALL: 'C.UTF-8' };
-
-const reference = gnuRecorded<Row>('bash/conditionals');
-
-/** bash's answer to `line` run as `bash -c` or as the file `s.sh`, in a directory holding `file`. */
-function bash(line: string, mode: Mode, env: Record<string, string>): Row {
-  const cwd = mkdtempSync(join(tmpdir(), 'bash-conditionals-'));
-  try {
-    writeFileSync(join(cwd, 'file'), '');
-    if (mode === 'file') writeFileSync(join(cwd, 's.sh'), line);
-    const args = mode === 'file' ? ['s.sh'] : ['-c', line];
-    const r = spawnSync('bash', args, {
-      argv0: 'bash',
-      cwd,
-      env: { ...ENV, ...env },
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return { stdout: r.stdout, stderr: r.stderr, status: r.status };
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
-}
-
-const context = (mode: Mode, env: Record<string, string>): string =>
-  [mode === 'file' ? 'file' : '', ...Object.entries(env).map(([k, v]) => `${k}=${v}`)]
-    .filter(Boolean)
-    .join(' ');
-const answer = (line: string, mode: Mode, env: Record<string, string> = {}): Row =>
-  reference.row(line, () => bash(line, mode === 'line' ? 'bash' : mode, env), context(mode, env));
-
-type Thrown = { readonly name: string; readonly feature?: string; readonly message?: string };
-type Rifty = Row | { readonly thrown: Thrown };
-async function rifty(
-  line: string,
-  mode: Mode,
-  env: Record<string, string> = {},
-  fileSystem = new MemoryFsSync(),
-): Promise<Rifty> {
-  fileSystem.loadFixture({ '/work/file': '', ...(mode === 'file' ? { '/work/s.sh': line } : {}) });
-  const sh = new Shell({ cwd: '/work', fileSystem, env: { ...ENV, ...env } });
-  const typed =
-    mode === 'line'
-      ? line
-      : mode === 'file'
-        ? 'bash s.sh'
-        : `bash -c '${line.replaceAll("'", "'\\''")}'`;
-  try {
-    const { stdout, stderr, exitCode } = await sh.run(typed);
-    return { stdout, stderr, status: exitCode };
-  } catch (error) {
-    const { name, feature, message } = error as Thrown;
-    return { thrown: { name, feature, message } };
-  }
-}
-
-/** As bash: the same answer; at the terminal a syntax error is thrown, in bash's words. */
-function same(got: Rifty, bash: Row, mode: Mode): void {
-  if (!('thrown' in got)) return void expect(plain(got, mode)).toEqual(plain(bash, mode));
-  expect([mode, got.thrown.name, bash.status]).toEqual(['line', 'SyntaxError', 2]);
-  expect(bash.stderr).toContain(got.thrown.message!.replace(/^shell: /u, ''));
-}
-
-/** A terminal names no line: `bash: x` for `bash -c`'s `bash: line 1: x` (fixture's plainStderr). */
-const plain = (row: Row, mode: Mode): Row =>
-  mode === 'line'
-    ? { ...row, stderr: row.stderr.replace(/^bash: (?:-c: )?(?:line \d+: )?/gmu, '') }
-    : row;
+const { answer, named } = recordedBash('bash/conditionals');
 
 const AS_BASH = [
   // Operators, grouping, short circuit
@@ -312,6 +233,14 @@ const AS_BASH = [
   'set -x; p=\'\\a\\(\'; [[ a == $p ]]; [[ a == "$p" ]]',
   "set -x; g='(a)'; [[ a == '@b+'$g ]]; [[ a == '@'b ]]; [[ a == @('+'(a)|'@'c) ]]",
   'set -o pipefail; [[ -d nope ]] | :; echo $?',
+  // Elements (bash-arrays.test.ts has the rest)
+  'x=(a); [[ -v "x[0]" ]]; echo $?',
+  '[[ -v x[0] ]]; echo $?',
+  "i=1; [[ -v x[$i] ]]; [[ -v 'x[1]' ]]; echo $?",
+  '[[ x[0] -eq 1 ]]; echo $?',
+  '[[ -v "x"[0] ]]; echo $?',
+  '[[ 1 -eq x"[0]" ]]; echo $?',
+  "p='x[0]'; [[ -v $p ]]; echo $?",
 ];
 /** The terminal never exits: its EXIT trap waits for that. */
 const NOT_TYPED = ['trap "[[ -d . ]] && echo trapped" EXIT; :'];
@@ -328,16 +257,10 @@ type Refusal = readonly [line: string, feature: string];
 const REFUSED: readonly Refusal[] = [
   ['[[ a =~ a ]] && echo match', 'shell.conditional-regex'],
   ['if false; then [[ a =~ (a) ]]; fi', 'shell.conditional-regex'],
-  ['x=(a); [[ -v "x[0]" ]]; echo $?', 'shell.array'],
-  ['[[ -v x[0] ]]; echo $?', 'shell.array'],
-  ["i=1; [[ -v x[$i] ]]; [[ -v 'x[1]' ]]; echo $?", 'shell.array'],
-  ['[[ x[0] -eq 1 ]]; echo $?', 'shell.array'],
   ['[[ -v BASH_VERSINFO ]]; echo $?', 'shell.array'],
   ['[[ BASH_VERSINFO -eq 0 ]]; echo $?', 'shell.array'],
   ['[[ -v PPID ]]; echo $?', 'shell.special-parameter'],
   ['[[ 1 -eq PPID ]]; echo $?', 'shell.special-parameter'],
-  ['[[ -v "x"[0] ]]; echo $?', 'shell.array'],
-  ['[[ 1 -eq x"[0]" ]]; echo $?', 'shell.array'],
   ['[[ P"PID" -eq 1 ]]; echo $?', 'shell.special-parameter'],
   ['[[ $PPID -gt 0 ]]; echo $?', 'shell.special-parameter'],
   ['[[ 0 -lt "${BASH_SUBSHELL}" ]]; echo $?', 'shell.special-parameter'],
@@ -366,7 +289,6 @@ const KEPT_IN_SUMS = [
 /** Known only when it is reached. */
 const REACHED: readonly Refusal[] = [
   ['[[ -N file ]]; echo $?', 'shell.test'],
-  ["p='x[0]'; [[ -v $p ]]; echo $?", 'shell.test'],
   ["p='@(x'; [[ '@(x' == $p ]]; echo $?", 'shell.pattern'],
   ["p='*(a'; [[ aa == $p ]]; echo $?", 'shell.pattern'],
   // Computed names bash keeps: refused as the literal spelling is, never "unset", never 0.
@@ -436,7 +358,7 @@ const STAR_NOT: readonly (readonly [line: string, rifty: string])[] = [
   ['[[ a == *!(a) ]]; echo $?; [[ a == *@(b|) ]]; echo $?', '0\n0\n'],
 ];
 
-describe(`[[ … ]] and OSTYPE as ${reference.named}`, () => {
+describe(`[[ … ]] and OSTYPE as ${named}`, () => {
   for (const mode of MODES) {
     it.each(mode === 'line' ? AS_BASH : [...AS_BASH, ...NOT_TYPED])(`${mode}: %s`, async (line) => {
       same(await rifty(line, mode), answer(line, mode), mode);
