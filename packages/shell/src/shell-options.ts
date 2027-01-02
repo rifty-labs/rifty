@@ -43,7 +43,7 @@ export interface ShellOptions {
   binSh?: boolean;
   /**
    * True: this Shell is one command started as a program (child_process `spawn('which', …)`): the
-   * command itself is given, not searched; `which` reports what `execvp` finds on `PATH`.
+   * command itself is given, not searched; `which` knows no builtin and searches `PATH` alone.
    */
   program?: boolean;
   /**

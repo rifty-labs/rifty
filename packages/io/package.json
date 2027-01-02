@@ -28,7 +28,8 @@
     "./internal/primitives": "./src/primitives.ts",
     "./internal/web-streams": "./src/streams/web-streams.ts",
     "./internal/web-classes": "./src/util/realm-web-classes.ts",
-    "./internal/timers": "./src/util/realm-timers.ts"
+    "./internal/timers": "./src/util/realm-timers.ts",
+    "./internal/install-record": "./src/install-record-name.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -68,6 +69,10 @@
       "./internal/timers": {
         "types": "./dist/internal/timers.d.ts",
         "import": "./dist/internal/timers.js"
+      },
+      "./internal/install-record": {
+        "types": "./dist/internal/install-record.d.ts",
+        "import": "./dist/internal/install-record.js"
       }
     }
   },

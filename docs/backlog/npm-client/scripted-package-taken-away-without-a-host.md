@@ -5,7 +5,7 @@ title: An install where nobody runs scripts takes away an optional package whose
 created: 2027-01-01
 why: the package was there and its script had run; after an edit of package.json the next open of the project leaves it out, healthy and without a word, and the first sign is `Cannot find module`
 user_story: As a developer who ran `npm install` in the terminal, I want the packages it installed to be there when I open the project again, but today an optional one with an install script is gone
-sources: [docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/table.mts, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/probe.spec.ts, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/works.spec.ts, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/main.txt, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/prototypes.txt, docs/adr/playground/0635-a-project-opens-without-its-packages-and-the-user-restores-them.md, docs/public/compat/package-tooling.md, PR #2327]
+sources: [docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/table.mts, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/probe.spec.ts, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/works.spec.ts, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/main.txt, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/prototypes.txt, docs/backlog/npm-client/reference/scripted-package-taken-away-without-a-host/copied-tree.txt, docs/adr/playground/0635-a-project-opens-without-its-packages-and-the-user-restores-them.md, docs/public/compat/package-tooling.md, PR #2327]
 code: [packages/npm-client/src/install-packages.ts, packages/npm-client/src/project-tree.ts, packages/npm-client/src/installed-tree-record.ts, packages/workbench/src/workers/owner-package-state.ts]
 ---
 
@@ -85,21 +85,35 @@ item's table. With prototype 1 under it 108 are left, all of them `npm ci`, whic
 
 ## The question above it
 
-"When a project opens, the Workbench changes the tree without a word and stays healthy." By ADR-0635
-an open of a project whose last install does not match `package.json` replaces its tree, also while npm's record of it,
-`node_modules/.package-lock.json`, is there; an install that is refused, as for a required package here, leaves the old tree.
-Does that stay? Yes: as now. No: the open goes by that record, as prototype 1 does
-in the same session; not measured at an open.
-The answer is about the two rows of this item. The other three are what else goes unsaid around an open; whether the answer
-changes them was not measured. A cell says what its item measured.
+"When a project opens, the Workbench changes the tree without a word and stays healthy." ADR-0635: "An old `node_modules` is
+replaced at the installer's `beforeLink`: everything resolved, fetched and checked, only writes left. An install that fails
+before that, at open or in the terminal, leaves the old tree."
 
-| | what happens | what the user sees | how often | what it runs into |
+Two files: npm's record, `node_modules/.package-lock.json`, and rifty's install record, `node_modules/.rifty-install-stamp.json`.
+Today an open replaces the tree where the install record is gone (rows 2, 6 and 7), or where `package.json` (row 3) or
+`package-lock.json` (`refused-rename-onto-tree-drops-record.md`, `npm install` with nothing to do) has changed since the install; npm's
+record is not asked. Where the install is refused, the tree stays (row 5).
+
+| item | what happens | what the user sees | how often | what it runs into |
 |---|---|---|---|---|
-| `../playground/structured-execution-diagnostics.md`, `reference/ensure-output-unseen/` there | a warning of the install at open is written and goes nowhere | "DevTools console 0 messages"; "the terminal nothing until typed" | not measured | "ADR before `ready`": a new owner-to-page mechanism |
-| `refused-rename-onto-tree-drops-record.md` | a refused rename onto `node_modules` loses the install record, `.rifty-install-stamp.json`; the next open replaces the tree, the user's edits in it are gone. With COI the record goes at 14 refused operations, and at 8 that pass, where Node keeps it: on `node_modules` `mkdirSync` with `recursive`, `mkdir -p`, `touch`, `utimesSync`, `cpSync` of a directory; on the project's root `mkdir -p`, `touch`, `utimesSync`; no-COI 0 and 0 (measured on `main` ef7d00636f in the step-1 probe of that item, not in this PR's reference) | "health still healthy" | not measured | ADR-0261, and the open that replaces the tree |
-| this item, optional | a package whose script has run is gone after an edit of package.json; one call of each, before that, worked in 15 of 15 | `healthy`, no issue, no line with its name, skipped platform packages aside | an optional one in 21 of 187 (not a random sample) and 4 of 192 lock files; in 16 and 2 one that goes when put alone into a Vite project; the projects themselves were not run | ADR-0635, and the record is not asked in `refusal()`; no-COI the second alone |
-| `hand-patch-without-trusted-record.md`, `reference/hand-patch-after-open/` | the tree installed at an open has no `node_modules/.package-lock.json`; an edit by hand in a package is lost at the first `npm install` in the terminal; npm keeps it | exit 0, the lines of any `npm install`, none of the edit | not measured | whether the tree installed at an open gets npm's record: ADR-0635 "Its own are `node_modules` and the install claim", ADR-0261 "This is not a `node_modules` content hash" |
-| this item, required | all is there, and the install is refused after an edit of package.json | `degraded`, the refusal | such a package in 70 of 187 (not a random sample) and 17 of 192 lock files; none of them was run | ADR-0635, and the record is not asked in `refusal()`; no-COI the second alone |
+| 1. `../playground/structured-execution-diagnostics.md`, `reference/ensure-output-unseen/` there | a warning of the install at open is written and goes nowhere | "DevTools console 0 messages"; "the terminal nothing until typed" | not measured | "ADR before `ready`": a new owner-to-page mechanism |
+| 2. `refused-rename-onto-tree-drops-record.md` | with COI a call that leaves `node_modules` as it is (`mkdir -p node_modules`, `touch`, a refused rename) drops the install record, `.rifty-install-stamp.json`; the next open replaces the tree, the user's edits in it are gone. Of 34 calls after which Node has its tree `.rifty-install-stamp.json` is gone at 20 (`reference/calls-that-leave-the-tree-drop-the-record/main.txt`). Three attempts were not merged | `healthy` | not measured | ADR-0261; after a cut npm the same `mkdir` of `node_modules` is what brings the package back at the next open |
+| 3. this item, optional | a package whose script has run is gone after an edit of package.json; one call of each, before that, worked in 15 of 15 | `healthy`, no issue, no line with its name, skipped platform packages aside | an optional one in 21 of 187 (not a random sample) and 4 of 192 lock files; in 16 and 2 one that goes when put alone into a Vite project; the projects themselves were not run | ADR-0635, and npm's record, `node_modules/.package-lock.json`, is not asked in `refusal()`; no-COI: only that npm's record is not asked |
+| 4. `hand-patch-without-trusted-record.md`, `reference/hand-patch-after-open/` | the tree installed at an open has no `node_modules/.package-lock.json`; an edit by hand in a package is lost at the first `npm install` in the terminal; npm keeps it | exit 0, the lines of any `npm install`, none of the edit | not measured | whether the tree installed at an open gets npm's record: ADR-0635 "Its own are `node_modules` and the install claim" (the claim is `.rifty-install-stamp.json`), ADR-0261 "This is not a `node_modules` content hash" |
+| 5. this item, required | all is there, and the install is refused after an edit of package.json | `degraded`, the refusal | such a package in 70 of 187 (not a random sample) and 17 of 192 lock files; none of them was run | ADR-0635, and npm's record, `node_modules/.package-lock.json`, is not asked in `refusal()`; no-COI: only that npm's record is not asked |
+| 6. `pnpm-tree-replaced-at-open.md` | after `pnpm install` the next open puts rifty's tree in place of pnpm's; 14 paths not as on Node, with a dependency added 21; an edit in a package does not load ("none, Node: loads"), its file stays in `node_modules/.pnpm`; a file of one's own, `node_modules/mine.txt`, is gone ("absent, Node: there") | `healthy`; the next `pnpm install`: exit 0, "Already up to date", and the 14 stay | not measured | ADR-0635, and the install record, `.rifty-install-stamp.json`, is gone after `pnpm install` |
+| 7. `install-record-visible-in-node-modules.md`, `reference/scripted-package-taken-away-without-a-host/copied-tree.txt` | with COI the `node_modules` of another installed project, `a`, is copied over the project's own: `cp -r a/node_modules .`, typed in the terminal or by a program's `execSync`, ends with exit 0, the edit and the package of `a` are there and the install record, `.rifty-install-stamp.json`, is gone; after the next open the edit and the package of `a` are gone. `fs.cpSync` of the same: ok, both are there, the install record gone too; after the next open both are gone. By `spawn` of `cp`, no shell: the install record stays, and both are there after the open too. By `fs.promises.cp`: ok, both are there, the install record stays, and both are there after the open too | `healthy`, issues 0 | not measured | ADR-0261, ADR-0307 |
+
+The question: when an open replaces `node_modules`, what does it go by, and is the user told? Three answers, and which of the seven
+rows each settles by what was measured:
+
+- (a) The open trusts npm's record, `node_modules/.package-lock.json`. Settles none by what was measured: no such open was run.
+  Prototype 1 is not that: it asks the file while an install is resolved, and left the optional package of this item gone at a
+  Workbench's open. The tree installed at an open has no such file (`reference/hand-patch-after-open/main.txt`).
+- (b) The tree is replaced, and the user is told. Settles none by what was measured: not run. It is about rows 2, 3, 6 and 7, where an open
+  changes the tree and the user sees `healthy`. In row 5 all is there, and the user sees `degraded`, the refusal, today. A warning of
+  the install at open goes nowhere today (row 1).
+- (c) As now. Settles none: all seven stay as in the table.
 
 ## Beside it
 

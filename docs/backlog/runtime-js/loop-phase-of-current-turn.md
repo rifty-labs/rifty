@@ -262,6 +262,32 @@ no `end()` Node lets through.
 throws; `'uncaughtException'` hears it, a second immediate waits. Node: heard, second immediate, tick, job.
 Chromium, both hosts: heard, tick, job, second immediate.
 
+### A throw in an fs callback: the handler's ticks against the next completion
+
+2027-01-01, B05 (`t3/fix-b05-fsync-callback-after-exit`). Two `fs.fsync` on one fd; the first callback throws,
+an `'uncaughtException'` listener queues a tick, a promise job, an immediate (left out below: a 0 ms timer, it
+races the immediate in both, and the `write` line, a race of its own in Node). Node 24.16.0, 30 runs: `after:tick | after:job | after:imm | cb 2` 20, `cb 2 |
+after:tick | after:job | after:imm` 10 — the second callback comes before the handler's ticks (its completion in
+the same poll) or after the immediate, never between. rifty, every store (in-process Memory and replica, COI
+kernel child): `after:tick | after:job | cb 2 | after:imm`. Changed by B05 for fsync/fdatasync waits one drain
+answers, on OPFS `files` (the SDK without `storage`) and on `replica` after a failed save: before (9 of 10 runs each), `cb 2 | after:tick |
+after:job | after:imm`, one of Node's two, given by the shared job that also ran `cb 2` after an `exit()`; since,
+as every other store and call here. What a program sees: after a throw its listener heard, the listener's ticks
+and promise jobs run before the next fsync callback, its immediates after. Accepted as B05's cost (2027-01-02);
+pinned in `fs-late-answer-exit.fault.test.ts` with Node's two (118 and 182 of 300). Of 64 programs (throw in the
+callback or in a `.then` of `FileHandle.sync` × `uncaughtException`/`unhandledRejection` × what the listener does ×
+`exitCode` × 2–3 waits) only this form left Node's set. The program (`log` =
+`fs.writeSync(1, s + '\n')`):
+
+```js
+const fd = fs.openSync('g', 'w'); let n = 0;
+process.on('uncaughtException', (e) => { log('uncaught ' + e.message);
+  setImmediate(() => log('after:imm')); process.nextTick(() => log('after:tick'));
+  Promise.resolve().then(() => log('after:job')); });
+const cb = () => { const i = ++n; log('cb ' + i); if (i === 1) throw new Error('boom'); };
+fs.fsync(fd, cb); fs.fsync(fd, cb); fs.write(fd, 'x', () => log('write'));
+```
+
 ### Stdin and an immediate pause
 
 Work on #814, 2026-12-16. Start a data listener with `abc` ready and

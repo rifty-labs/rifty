@@ -289,10 +289,10 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
       );
       expect(run).toMatchObject({ exitCode: 0, stderr: '' });
       const cached = split(run?.stdout ?? '');
-      // `ES_MODULES` are two of the misses; the import in each reads its package's `index.js` once
-      // more (a hit each).
+      // `ES_MODULES` and `.json` files skip `precomputedAnalysis` (0 misses); the import in each
+      // of the two `ES_MODULES` reads its package's `index.js` once more (a hit each).
       expect(cached).toEqual({ hits: 800, misses: 17 });
-      expect(records).toEqual({ hits: cached.hits + 2, misses: cached.misses });
+      expect(records).toEqual({ hits: cached.hits + 2, misses: 0 });
     },
     LONG,
   );
@@ -353,6 +353,29 @@ describe('template module analysis (ADR-0572 Corrections 2026-12-21)', () => {
       // Node v24.16.0 prints `own`.
       expect(run).toMatchObject({ exitCode: 0, stdout: 'own\n', stderr: '' });
       expect(records).toEqual({ hits: 0, misses: 1 });
+
+      // Same invariant when a guest hooks `String.prototype.endsWith` during `findScope`.
+      const byEndsWith = await lookups(
+        `const fs = require('fs');
+         fs.mkdirSync('/workspace/sub', { recursive: true });
+         fs.writeFileSync('/workspace/sub/package.json', '{}');
+         fs.writeFileSync('/workspace/sub/a.js', "module.exports = 'own';\\n");
+         const endsWith = String.prototype.endsWith;
+         let armed = true;
+         String.prototype.endsWith = function (s, end) {
+           if (armed && String(this) === '/workspace/sub/package.json') {
+             armed = false;
+             fs.renameSync(${JSON.stringify(main)}, '/workspace/sub/a.js');
+           }
+           return endsWith.call(this, s, end);
+         };
+         let r;
+         try { r = require('/workspace/sub/a.js'); } catch (e) { r = 'threw ' + e.message.split('\\n')[0]; }
+         String.prototype.endsWith = endsWith;
+         console.log(r, armed);`,
+      );
+      expect(byEndsWith.run).toMatchObject({ exitCode: 0, stdout: 'own false\n', stderr: '' });
+      expect(byEndsWith.records).toEqual({ hits: 0, misses: 1 });
     },
     LONG,
   );

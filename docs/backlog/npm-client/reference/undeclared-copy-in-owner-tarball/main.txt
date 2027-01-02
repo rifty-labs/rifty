@@ -1,0 +1,66 @@
+both small | leaf@2 on top | 1 install() | install() with no script host | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | resolves | 1x
+both small | leaf@2 on top | 1 npm install | coi | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+both small | leaf@2 on top | 1 npm install | no-coi | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+both small | leaf@2 on top | 1 npm install | npm | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 5x
+both small | leaf@2 on top | 2 install() | install() with no script host | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | resolves | 1x
+both small | leaf@2 on top | 2 npm install | coi | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+both small | leaf@2 on top | 2 npm install | no-coi | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+both small | leaf@2 on top | 2 npm install | npm | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 5x
+both small | leaf@2 on top | 3 npm ci | coi | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+both small | leaf@2 on top | 3 npm ci | no-coi | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+both small | leaf@2 on top | 3 npm ci | npm | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 5x
+both small | nothing on top | 1 install() | install() with no script host | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | resolves | 1x
+both small | nothing on top | 1 npm install | coi | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+both small | nothing on top | 1 npm install | no-coi | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+both small | nothing on top | 1 npm install | npm | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 5x
+both small | nothing on top | 2 install() | install() with no script host | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | resolves | 1x
+both small | nothing on top | 2 npm install | coi | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+both small | nothing on top | 2 npm install | no-coi | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+both small | nothing on top | 2 npm install | npm | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 5x
+both small | nothing on top | 3 npm ci | coi | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+both small | nothing on top | 3 npm ci | no-coi | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+both small | nothing on top | 3 npm ci | npm | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 5x
+leaf of the registry 400 files | leaf@2 on top | 1 install() | install() with no script host | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | resolves | 1x
+leaf of the registry 400 files | leaf@2 on top | 1 npm install | coi | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+leaf of the registry 400 files | leaf@2 on top | 1 npm install | no-coi | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+leaf of the registry 400 files | leaf@2 on top | 1 npm install | npm | require gives: code 1.1.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 5x
+leaf of the registry 400 files | leaf@2 on top | 2 install() | install() with no script host | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | resolves | 1x
+leaf of the registry 400 files | leaf@2 on top | 2 npm install | coi | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+leaf of the registry 400 files | leaf@2 on top | 2 npm install | no-coi | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+leaf of the registry 400 files | leaf@2 on top | 2 npm install | npm | require gives: code 1.1.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 5x
+leaf of the registry 400 files | leaf@2 on top | 3 npm ci | coi | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+leaf of the registry 400 files | leaf@2 on top | 3 npm ci | no-coi | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+leaf of the registry 400 files | leaf@2 on top | 3 npm ci | npm | require gives: code 1.1.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 5x
+leaf of the registry 400 files | nothing on top | 1 install() | install() with no script host | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | resolves | 1x
+leaf of the registry 400 files | nothing on top | 1 npm install | coi | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+leaf of the registry 400 files | nothing on top | 1 npm install | no-coi | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+leaf of the registry 400 files | nothing on top | 1 npm install | npm | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 5x
+leaf of the registry 400 files | nothing on top | 2 install() | install() with no script host | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | resolves | 1x
+leaf of the registry 400 files | nothing on top | 2 npm install | coi | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+leaf of the registry 400 files | nothing on top | 2 npm install | no-coi | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+leaf of the registry 400 files | nothing on top | 2 npm install | npm | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 5x
+leaf of the registry 400 files | nothing on top | 3 npm ci | coi | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+leaf of the registry 400 files | nothing on top | 3 npm ci | no-coi | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+leaf of the registry 400 files | nothing on top | 3 npm ci | npm | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 5x
+owner 400 files | leaf@2 on top | 1 install() | install() with no script host | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | resolves | 1x
+owner 400 files | leaf@2 on top | 1 npm install | coi | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+owner 400 files | leaf@2 on top | 1 npm install | no-coi | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+owner 400 files | leaf@2 on top | 1 npm install | npm | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 5x
+owner 400 files | leaf@2 on top | 2 install() | install() with no script host | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | resolves | 1x
+owner 400 files | leaf@2 on top | 2 npm install | coi | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+owner 400 files | leaf@2 on top | 2 npm install | no-coi | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+owner 400 files | leaf@2 on top | 2 npm install | npm | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 5x
+owner 400 files | leaf@2 on top | 3 npm ci | coi | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+owner 400 files | leaf@2 on top | 3 npm ci | no-coi | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+owner 400 files | leaf@2 on top | 3 npm ci | npm | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 5x
+owner 400 files | nothing on top | 1 install() | install() with no script host | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | resolves | 1x
+owner 400 files | nothing on top | 1 npm install | coi | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+owner 400 files | nothing on top | 1 npm install | no-coi | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+owner 400 files | nothing on top | 1 npm install | npm | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 5x
+owner 400 files | nothing on top | 2 install() | install() with no script host | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | resolves | 1x
+owner 400 files | nothing on top | 2 npm install | coi | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+owner 400 files | nothing on top | 2 npm install | no-coi | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+owner 400 files | nothing on top | 2 npm install | npm | require gives: code 1.1.0, manifest 1.1.0 | lock 1.1.0 | exit 0 | no word of leaf | 5x
+owner 400 files | nothing on top | 3 npm ci | coi | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+owner 400 files | nothing on top | 3 npm ci | no-coi | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 1x
+owner 400 files | nothing on top | 3 npm ci | npm | require gives: code 1.0.0, manifest 1.0.0 | lock 1.1.0 | exit 0 | no word of leaf | 5x

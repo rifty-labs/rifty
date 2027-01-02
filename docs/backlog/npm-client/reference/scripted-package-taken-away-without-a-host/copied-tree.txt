@@ -1,0 +1,8 @@
+#2347 merged with main 3b44a6bb6e (bb5f627d74), 2027-01-02, Node v24.16.0, Linux x64, Chromium of Playwright 1.60
+
+# copied-tree.spec.ts
+terminal: cp -r a/node_modules . | before: the edit absent, the package of a absent, the record there | exit 0 | the edit there, the package of a there, the record absent | opened: the edit absent, the package of a absent, the record there, healthy, issues 0
+execSync: cp -r a/node_modules . | before: the edit absent, the package of a absent, the record there | exit 0 | the edit there, the package of a there, the record absent | opened: the edit absent, the package of a absent, the record there, healthy, issues 0
+spawn: cp -r a/node_modules . | before: the edit absent, the package of a absent, the record there | exit 0 | the edit there, the package of a there, the record there | opened: the edit there, the package of a there, the record there, healthy, issues 0
+fs.cpSync: 'a/node_modules', 'node_modules', { recursive: true } | before: the edit absent, the package of a absent, the record there | ok | the edit there, the package of a there, the record absent | opened: the edit absent, the package of a absent, the record there, healthy, issues 0
+fs.promises.cp: 'a/node_modules', 'node_modules', { recursive: true } | before: the edit absent, the package of a absent, the record there | ok | the edit there, the package of a there, the record there | opened: the edit there, the package of a there, the record there, healthy, issues 0

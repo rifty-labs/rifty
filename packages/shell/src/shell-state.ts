@@ -96,6 +96,10 @@ type Options = Pick<State, Flag>;
 /** An assignment the shell does not make; the message is its diagnostic. */
 export class Unassignable extends Error {}
 
+/** bash refuses to unset these, or makes them again. */
+const STAYS =
+  /^(?:_|BASH_(?:ARGC|ARGV|LINENO|SOURCE|VERSINFO)|BASHOPTS|E?UID|PIPESTATUS|PPID|SHELLOPTS)$/u;
+
 export class State {
   /** The invoking shell's pid, unchanged in ( ) and substitutions. */
   pid: () => number = () => 1;
@@ -260,6 +264,8 @@ export class State {
   private computed: ReadonlySet<string> = new Set();
   private numbers?: BashNumbers;
   readonly: ReadonlySet<string> = new Set();
+  /** Names `unset` took. */
+  private readonly dropped = new Set<string>();
   constructor(
     readonly vars: Map<string, string>,
     readonly exported: Set<string>,
@@ -287,6 +293,8 @@ export class State {
     for (const name of ['RANDOM', 'EPOCHSECONDS']) this.vars.delete(name);
     const ids = ['UID', 'EUID'].filter((name) => !this.vars.has(name));
     if (uid !== undefined) for (const name of ids) this.vars.set(name, String(uid));
+    // bash 5.3 on Linux; an inherited one stays.
+    if (!this.vars.has('OSTYPE')) this.vars.set('OSTYPE', 'linux-gnu');
     this.readonly = new Set(uid === undefined ? ['PPID'] : [...ids, 'PPID']);
     return this;
   }
@@ -359,7 +367,7 @@ export class State {
       const variables = {
         get: (from: string) => {
           const number = this.get(from);
-          refuseKept(from, number);
+          refuseKept(from, number, false, this.zero(from));
           return number;
         },
         set: (to: string, text: string) => this.assign(to, text),
@@ -427,6 +435,7 @@ export class State {
     const path = this.upTo(({ hidden }) => hidden.has(name));
     const holder = path.at(-1);
     const known = holder !== undefined || this.vars.has(name) || this.computed.has(name);
+    if (!holder) this.dropped.add(name);
     if (!holder || holder === this.called.at(-1)) {
       this.plain(name);
       this.vars.delete(name);
@@ -438,6 +447,19 @@ export class State {
     hidden.delete(name);
     this.change(path, { hidden });
     return true;
+  }
+
+  /** The line itself left it unset, by `unset` or as a function's own: bash holds it no more. */
+  gone(name: string): boolean {
+    if (STAYS.test(name)) return false;
+    const own = this.upTo(({ assigned, hidden }) => !assigned && hidden.has(name));
+    // bash takes no `local GROUPS`.
+    return this.dropped.has(name) || (own.length > 0 && name !== 'GROUPS');
+  }
+
+  /** In an expression it is 0 to bash too. */
+  zero(name: string): boolean {
+    return name === 'BASH_LINENO' ? this.returns === 0 : this.gone(name);
   }
 
   private restore(hidden: Iterable<readonly [string, Variable]>): void {
@@ -546,6 +568,7 @@ export class State {
     const { vars, exported, cwd, params, jobs } = this;
     const own = new State(new Map(vars), new Set(exported), cwd, params, here ? jobs : jobs.copy());
     for (const [name, each] of this.functions) own.functions.set(name, each);
+    for (const name of this.dropped) own.dropped.add(name);
     const { exit, tested, loops, returns, running, depth, level, frame, options } = this;
     const { owner, top, self, deaf, bash } = this;
     Object.assign(own, { owner, top, self, deaf, bash });

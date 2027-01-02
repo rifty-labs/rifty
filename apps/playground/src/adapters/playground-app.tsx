@@ -1592,6 +1592,7 @@ export function App(props: AppProps) {
                 branch={scmSnapshot().branch}
                 changes={scmSnapshot().changes}
                 history={scmSnapshot().history}
+                degraded={healthUi.issues().some(({ scope }) => scope === 'scm')}
                 onOpenChange={(row) => void openScmDiff(scmChange(row))}
                 onStage={(row) =>
                   runScm(() => bound()?.context.tools.scm.stage(row.path) ?? Promise.resolve())
