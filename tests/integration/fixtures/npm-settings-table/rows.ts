@@ -1,5 +1,5 @@
 /** Combinations of npm's settings: each source of a registry and of a key with each other one. */
-import { requests } from './registry.ts';
+import { type With, requests } from './registry.ts';
 
 /** `<project>`, `<home>`, `<usr>` in any text are the directories of whoever runs it. */
 export interface Row {
@@ -15,6 +15,8 @@ export interface Row {
   readonly fromScratch?: boolean;
   /** node_modules was written an hour ago. */
   readonly isOld?: boolean;
+  /** What else the project has; its reading tells what is left in node_modules. */
+  readonly with?: With;
 }
 type Part = Partial<Omit<Row, 'files'>> & { readonly files?: Readonly<Record<string, string>> };
 type Axis = Readonly<Record<string, Part>>;
@@ -139,9 +141,10 @@ const ADDRESSES = {
   'another port': 'own.test:8443/',
   'another host': 'other.test/',
 };
+const KEY = { env: { KEY: 'from-env' } };
 const KEYED = Object.entries(LOGINS).flatMap(([login, settings]) =>
   Object.entries(ADDRESSES).flatMap(([address, text]) =>
-    product(`a key: ${login} for ${address}`, { env: { KEY: 'from-env' } }, [
+    product(`a key: ${login} for ${address}`, /\$\{KEY\}/.test(settings.join()) ? KEY : {}, [
       placed(text, settings),
       {
         'a scope': file(PROJECT, '@acme:registry=https://own.test/npm/'),
@@ -378,6 +381,46 @@ const WORDS = product('words', { args: [] }, [
   { '-': {}, 'project registry': file(PROJECT, 'registry=https://project.test/') },
 ]);
 
+/** npm's settings of what an install does, from each source, over what they act on. */
+const SOURCES = (line: string, variable: string, flag: string): Axis => ({
+  '-': {},
+  project: file(PROJECT, line),
+  user: file(USER, line),
+  global: file(GLOBAL, line),
+  env: { env: { [variable]: line.split('=')[1]! } },
+  cli: { args: [flag] },
+});
+const DIRECTORY = JSON.stringify({
+  ...{ name: 'dir', version: '1.0.0' },
+  scripts: { postinstall: 'echo ran > "$INIT_CWD/ran"' },
+});
+const SCRIPTED = product('ignore-scripts', {}, [
+  {
+    'a script': { with: 'a script' },
+    'an optional script': { with: 'an optional script' },
+    'a script of its own': { with: 'a script of its own' },
+    'a directory with a script': {
+      ...file('<project>/dir/package.json', DIRECTORY),
+      with: 'a directory with a script',
+    },
+  },
+  SOURCES('ignore-scripts=true', 'npm_config_ignore_scripts', '--ignore-scripts'),
+]);
+const OMITTED = product('omit', { with: 'development' }, [
+  {
+    ...SOURCES('omit=dev', 'npm_config_omit', '--omit=dev'),
+    'production in the project': file(PROJECT, 'production=true'),
+    'optional in the project': { ...file(PROJECT, 'omit=optional'), optional: true },
+  },
+]);
+// Without the setting npm's report of the conflict names a file of that run: no reading to keep.
+const { '-': _, ...LEGACY_PEERS } = SOURCES(
+  'legacy-peer-deps=true',
+  'npm_config_legacy_peer_deps',
+  '--legacy-peer-deps',
+);
+const PEERS = product('peers', { with: 'a peer conflict' }, [LEGACY_PEERS]);
+
 export const ROWS: Readonly<Record<string, Row>> = Object.fromEntries([
   ...COMMON,
   ...SCOPED,
@@ -392,4 +435,7 @@ export const ROWS: Readonly<Record<string, Row>> = Object.fromEntries([
   ...OPTIONAL,
   ...WRONG,
   ...WORDS,
+  ...SCRIPTED,
+  ...OMITTED,
+  ...PEERS,
 ]);

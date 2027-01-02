@@ -21,7 +21,7 @@ import { createOwnerPackageState } from '../../../../packages/workbench/src/work
 import { createOwnerVfsAuthorityComposition } from '../../../../packages/workbench/src/workers/owner-vfs-authority.ts';
 import { ProjectTerminalFsSync } from '../../../../packages/workbench/src/workers/project-terminal-namespace.ts';
 import { createWorkbenchProjectRuntime } from '../../../../packages/workbench/src/workers/workbench-project-runtime.ts';
-import { type Reading, answer, manifestOf, reading } from './registry.ts';
+import { type Reading, answer, leftOf, manifestOf, reading } from './registry.ts';
 import { type Row, SECRETS, TERMINAL } from './rows.ts';
 
 const PUBLIC = '/home/project';
@@ -65,8 +65,9 @@ function write(fs: FsSync, path: string, text: string) {
   fs.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
   fs.writeFileSync(path, encoder.encode(text));
 }
-function fill(fs: FsSync, { files, cwd = '', lock, optional, isOld }: Row) {
-  write(fs, `${PUBLIC}/package.json`, manifestOf({ optional }));
+function fill(fs: FsSync, row: Row) {
+  const { files, cwd = '', lock, isOld } = row;
+  write(fs, `${PUBLIC}/package.json`, manifestOf(row));
   if (lock !== undefined) write(fs, `${PUBLIC}/package-lock.json`, lock);
   for (const [path, text] of Object.entries(files)) write(fs, guest(path), guest(text));
   fs.mkdirSync(`${PUBLIC}/${cwd}`, { recursive: true });
@@ -85,9 +86,10 @@ function writtenOver(fs: FsSync, row: Row, roots: Readonly<Record<string, string
     ),
   );
   const walk = (path: string): string[] =>
-    fs.readdirSync(path === '' ? '/' : path).flatMap(({ name }) => {
+    fs.readdirSync(path === '' ? '/' : path).flatMap(({ name, isDirectory, isSymbolicLink }) => {
       const at = `${path}/${name}`;
-      if (fs.statSync(at).isDirectory) return walk(at);
+      if (isSymbolicLink) return [];
+      if (isDirectory) return walk(at);
       const own = row.lock?.includes('@') && at.endsWith('/node_modules/.package-lock.json');
       return given.has(at) || own ? [] : [`${at}\n${decoder.decode(fs.readFileBytesSync(at))}`];
     });
@@ -97,17 +99,23 @@ const lockIn = (fs: FsSync, root: string) => {
   const path = `${root}/package-lock.json`;
   return fs.existsSync(path) ? decoder.decode(fs.readFileBytesSync(path)) : null;
 };
+const leftIn = (fs: FsSync, root: string, { with: more }: Row) => {
+  if (more === undefined) return undefined;
+  const tree = `${root}/node_modules`;
+  const names = fs.existsSync(tree) ? fs.readdirSync(tree).map(({ name }) => name) : [];
+  return leftOf(names, fs.existsSync(`${root}/ran`));
+};
 
 export type Way = 'typed' | 'program' | 'opening' | 'toolchain.install';
 
 /** `asked`: what the network of `createNetwork` got. */
 export async function riftyReading(way: Way, row: Row, asked: string[]): Promise<Reading> {
-  const { output, lock, error, written } = await run(way, row, asked);
+  const { output, lock, error, written, left } = await run(way, row, asked);
   for (const one of SECRETS) {
     if (output.includes(one)) throw new Error(`${way} printed ${one}: ${output}`);
     if (written.includes(one)) throw new Error(`${way} wrote ${one}: ${written}`);
   }
-  return reading(asked, output, error === undefined ? lock : null, error);
+  return reading(asked, output, error === undefined ? lock : null, error, left);
 }
 
 interface Run {
@@ -115,6 +123,7 @@ interface Run {
   readonly lock: string | null;
   readonly written: string;
   readonly error?: string;
+  readonly left?: readonly string[];
 }
 async function run(way: Way, row: Row, asked: string[]): Promise<Run> {
   // As every worker entry does.
@@ -149,7 +158,8 @@ async function run(way: Way, row: Row, asked: string[]): Promise<Run> {
       resetSyncMirror();
     }
     const written = writtenOver(fsSync, row, {});
-    return { output: named(output), lock: lockIn(fsSync, PUBLIC), written, error };
+    const left = leftIn(fsSync, PUBLIC, row);
+    return { output: named(output), lock: lockIn(fsSync, PUBLIC), written, error, left };
   }
 
   const memory = createMemoryFs();
@@ -250,11 +260,12 @@ async function run(way: Way, row: Row, asked: string[]): Promise<Run> {
   }
   await packageState.quiesce();
   const lock = lockIn(authority, ROOT);
+  const left = leftIn(authority, ROOT, row);
   const written = writtenOver(authority, row, {
     [GUEST.project]: ROOT,
     [GUEST.home]: '/projects/app/guest/home',
     [GUEST.usr]: '/projects/app/guest/usr/local',
   });
   resetSyncMirror();
-  return { output: named(output), lock, written, error };
+  return { output: named(output), lock, written, error, left };
 }

@@ -1,4 +1,4 @@
-import type { NpmTreeOptions } from '@riftydev/npm-client';
+import type { InstallOptions, NpmTreeOptions } from '@riftydev/npm-client';
 import type { CommandContext } from '@riftydev/shell';
 import type { Vfs } from '@riftydev/vfs';
 import type { NpmConfig, NpmConfigModules } from './npm-config/generated/npm-config.js';
@@ -145,4 +145,15 @@ export function npmTreeOptions(config: NpmSettings): NpmTreeOptions | undefined 
     force: !!config.get('force'),
   };
   return Object.values(options).includes(true) ? options : undefined;
+}
+
+/** What npm's settings make of an install, however it starts. */
+export function installSettings(
+  config: NpmSettings,
+): Pick<InstallOptions, 'ignoreScripts' | 'npmOptions'> {
+  const npmOptions = npmTreeOptions(config);
+  return {
+    ...(config.get('ignore-scripts') ? { ignoreScripts: true } : {}),
+    ...(npmOptions ? { npmOptions } : {}),
+  };
 }

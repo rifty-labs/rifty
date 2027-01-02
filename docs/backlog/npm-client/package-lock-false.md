@@ -18,7 +18,7 @@ Oracle: npm 11.21.3. The setting from an `.npmrc`, `npm_config_package_lock` or 
   `node_modules` and asks for each version anew (`Shrinkwrap.reset` sets `loadedFromDisk` by the file alone);
 - `node_modules/.package-lock.json` is written each time.
 
-rifty ignores it from a file or the environment, in the terminal and at the open of a project;
+rifty ignores it from a file or the environment, in the terminal, at the open of a project and in no-COI `toolchain.install`;
 `--no-package-lock` is refused by name.
 
 ### Work that is there

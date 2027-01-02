@@ -38,6 +38,7 @@ const byRifty = ({ error, ...rest }: Reading) => ({
 });
 
 const NPMJS = 'https://registry.npmjs.org/';
+const READ = ['asked', 'said', 'lock', 'fails', 'left'] as const;
 let eddy = 0;
 const network = createNetwork();
 beforeAll(() => vi.stubGlobal('fetch', network.fetch));
@@ -52,33 +53,155 @@ const isOf = (id: string, session: Row['env']) => {
     ? own && Object.keys(env).length === Object.keys(session).length
     : own;
 };
-const isTyped = (id: string) => isOf(id, TERMINAL) || !/by a variable/.test(id);
-const WAYS: Readonly<Record<Way, readonly string[]>> = {
-  typed: ids.filter(isTyped),
-  program: ids,
-  opening: ids.filter((id) => isInstall(ROWS[id]!) && isOf(id, TERMINAL)),
-  'toolchain.install': ids.filter((id) => isInstall(ROWS[id]!) && isOf(id, { PWD: TERMINAL.PWD })),
+/** Why a row is not one of this way; undefined: it is. */
+const INAPPLICABLE: Readonly<Record<Way, (id: string) => string | undefined>> = {
+  typed: (id) =>
+    isOf(id, TERMINAL) || !/by a variable/.test(id) ? undefined : 'a terminal has its PWD and LANG',
+  program: (id) =>
+    ROWS[id]!.with === 'a script of its own' && npmDid(id).left?.includes('ran')
+      ? "a program's npm starts the project's scripts as processes, and this table starts none"
+      : undefined,
+  opening: (id) =>
+    !isInstall(ROWS[id]!)
+      ? 'an open is `npm install` in the root: no words, no directory below'
+      : isOf(id, TERMINAL)
+        ? undefined
+        : "an open has a terminal's environment, no other",
+  'toolchain.install': (id) =>
+    ROWS[id]!.args.join() !== 'install'
+      ? 'its input is {cwd, registryUrl}: no words'
+      : ROWS[id]!.cwd !== undefined
+        ? 'ENOENT below the root, npm looks above (backlog/npm-client/toolchain-install-below-the-root)'
+        : isOf(id, { PWD: TERMINAL.PWD })
+          ? undefined
+          : 'its environment is the login and PWD, no other',
 };
+
+const META = ['@acme%2fscoped', 'plain'].map((name) => `${NPMJS}${name} -`);
+const ALL = [
+  ...[META[0], `${NPMJS}@acme/scoped/-/scoped-1.0.0.tgz -`],
+  ...[META[1], `${NPMJS}plain/-/plain-1.0.0.tgz -`],
+];
+const REFUSED = /npm-client\.lifecycle\.postinstall/;
+const NOTHING = { asked: [], lock: [], left: [] };
+/**
+ * Where rifty differs from npm and says so (`docs/public/compat/package-tooling.md`): what its reading
+ * has in place of npm's, a text by what it says. Red once it is as npm.
+ */
+const DECLARED: readonly {
+  readonly ways: readonly Way[];
+  readonly rows: RegExp;
+  readonly shows: Readonly<Partial<Record<(typeof READ)[number], RegExp | readonly unknown[]>>>;
+}[] = [
+  // Row "Package lifecycle scripts": `ensure` and `toolchain.install` run no scripts: a required
+  // package with one is refused, and so are a directory and the project's own; an optional one is left
+  // out, with a warning.
+  {
+    ways: ['opening', 'toolchain.install'],
+    rows: /^ignore-scripts \| a script \| -$/,
+    shows: { ...NOTHING, asked: [...META, `${NPMJS}scripted -`], said: [], fails: REFUSED },
+  },
+  {
+    ways: ['opening', 'toolchain.install'],
+    rows: /^ignore-scripts \| a script of its own \| -$/,
+    shows: { ...NOTHING, fails: REFUSED },
+  },
+  {
+    ways: ['opening', 'toolchain.install'],
+    rows: /^ignore-scripts \| a directory with a script \| -$/,
+    shows: { lock: [], left: [], said: [], fails: REFUSED },
+  },
+  // Where scripts run, a directory's runs without a word: `backlog/npm-client/linked-directory-gaps.md`.
+  {
+    ways: ['typed', 'program'],
+    rows: /^ignore-scripts \| a directory with a script \| -$/,
+    shows: { said: [] },
+  },
+  {
+    ways: ['opening', 'toolchain.install'],
+    rows: /^ignore-scripts \| an optional script \| -$/,
+    shows: {
+      asked: [...ALL, `${NPMJS}scripted -`],
+      said: /^npm warn optional scripted is left out: .*npm-client\.lifecycle\.postinstall.*$/,
+      left: ['@acme', 'plain'],
+    },
+  },
+  // Row "npm's other settings": `omit` from `npm_config_*` or an `.npmrc` is refused by name; row "npm
+  // commands beside rifty's install": `--omit` too.
+  {
+    ways: ['typed', 'program'],
+    rows: /^omit \| (?!-$|cli$|production )/,
+    shows: { ...NOTHING, fails: /does not do the setting 'omit'/ },
+  },
+  {
+    ways: ['typed', 'program'],
+    rows: /^omit \| production /,
+    shows: { ...NOTHING, fails: /does not do the setting 'production'/ },
+  },
+  {
+    ways: ['typed', 'program'],
+    rows: /^omit \| cli$/,
+    shows: { ...NOTHING, fails: /flag '--omit' not supported/ },
+  },
+  // Same row: `omit` is without effect where an open or `toolchain.install` installs.
+  {
+    ways: ['opening', 'toolchain.install'],
+    rows: /^omit \| (?!-$)/,
+    shows: { asked: ALL, left: ['@acme', 'plain'] },
+  },
+];
+const declared = (way: Way, id: string) =>
+  DECLARED.find(({ ways, rows }) => ways.includes(way) && rows.test(id));
+
+it('declares only what the table has', () => {
+  for (const { ways, rows } of DECLARED) {
+    const cells = ways.flatMap((way) =>
+      ids.filter((id) => !INAPPLICABLE[way](id) && rows.test(id)),
+    );
+    expect(cells.length, String(rows)).toBeGreaterThan(0);
+  }
+});
 
 it('npm’s readings are of these rows', () => {
   expect(Object.keys(recorded.rows)).toEqual(ids);
 });
 
-describe.each(Object.entries(WAYS))('%s', (way, rows) => {
-  const groups = Map.groupBy(rows, (id) => id.split(/ \||:/)[0]!);
+const WAYS = Object.keys(INAPPLICABLE) as Way[];
+describe.each(WAYS)('%s', (way) => {
+  const reasons = Map.groupBy(
+    ids.filter((id) => INAPPLICABLE[way](id)),
+    (id) => INAPPLICABLE[way](id)!,
+  );
+  it.each([...reasons].map(([reason, members]) => [members.length, reason] as const))(
+    'not of it: %i rows, %s',
+    (count) => expect(count).toBeGreaterThan(0),
+  );
+  const groups = Map.groupBy(
+    ids.filter((id) => !INAPPLICABLE[way](id)),
+    (id) => id.split(/ \||:/)[0]!,
+  );
   it.each([...groups])('%s', async (_group, members) => {
     const differs: string[] = [];
     for (const id of members) {
       network.resolved.length = 0;
-      const ours = byRifty(await riftyReading(way as Way, ROWS[id]!, network.asked));
+      const ours = byRifty(await riftyReading(way, ROWS[id]!, network.asked));
       const npm = byNpm(npmDid(id));
       // Eddy knows the common registry alone.
       if (network.resolved.length > 0 && npm.asked.some((one) => !one.startsWith(NPMJS)))
         differs.push(`${id}: asks Eddy`);
       eddy += network.resolved.length;
-      for (const key of ['asked', 'said', 'lock', 'fails'] as const) {
-        const [mine, its] = [ours[key], npm[key]].map((one) => [one].flat().join('\n    '));
-        if (mine !== its) differs.push(`${id}: ${key}\n  rifty\n    ${mine}\n  npm\n    ${its}`);
+      const shows = declared(way, id)?.shows ?? {};
+      for (const key of READ) {
+        const due = key in shows ? shows[key] : npm[key];
+        const [mine, its, here] = [ours[key], npm[key], due].map((one) =>
+          one instanceof RegExp ? String(one) : JSON.stringify(one, null, 1),
+        );
+        if (key in shows && mine === its)
+          differs.push(`${id}: ${key} as npm now, no gap to declare`);
+        else if (due instanceof RegExp ? !due.test([ours[key]].flat().join('\n')) : mine !== here)
+          differs.push(
+            `${id}: ${key}\n  rifty\n    ${mine}\n  due\n    ${here}\n  npm\n    ${its}`,
+          );
       }
     }
     expect(differs.join('\n')).toBe('');

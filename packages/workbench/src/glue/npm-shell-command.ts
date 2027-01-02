@@ -1,4 +1,4 @@
-import { type NpmContext, npmTreeOptions, savesExact } from './npm-config.ts';
+import { type NpmContext, installSettings, savesExact } from './npm-config.ts';
 import { installNotKeptReason, reportInstallError } from './npm-install-report.ts';
 import {
   type PackageScriptStarter,
@@ -469,8 +469,7 @@ export async function executeNpmInstallOperation(
     return { ...pkg, raw, ...maps };
   };
 
-  const ignoreScripts = !!config.get('ignore-scripts');
-  const npmOptions = npmTreeOptions(config);
+  const settings = installSettings(config);
   const nothingToInstall =
     !request.ci &&
     pkgSpecs.length === 0 &&
@@ -545,8 +544,7 @@ export async function executeNpmInstallOperation(
       cwd: ctx.cwd,
       registry: deps.registry,
       ...(additions.length ? { updateNames: additions.map(({ name }) => name) } : {}),
-      ...(ignoreScripts ? { ignoreScripts } : {}),
-      ...(npmOptions ? { npmOptions } : {}),
+      ...settings,
       ...(deps.packageScripts === undefined
         ? {}
         : {
@@ -704,7 +702,7 @@ export async function executeNpmInstallOperation(
       `${done} ${result.packages.length} package(s) in ${formatInstallDuration(elapsedMs)}${via}\n`,
     );
     const unreviewed = unreviewedScripts(result.installScripts ?? [], pkg.raw.allowScripts);
-    if (unreviewed && !ignoreScripts) log.warn(unreviewed);
+    if (unreviewed && !settings.ignoreScripts) log.warn(unreviewed);
     return { result, packageJsonText: packageJsonTextAtInstall };
   } catch (err) {
     if (pkgSpecs.length > 0) {

@@ -36,7 +36,7 @@ export async function installToolchainPackages(
   let packageJsonText: string | undefined;
   if (npm === undefined) {
     const { projectRegistry } = await import('../glue/npm-registries.ts');
-    const { npmTreeOptions } = await import('../glue/npm-config.ts');
+    const { installSettings } = await import('../glue/npm-config.ts');
     const { npmLog } = await import('../glue/npm-log.ts');
     const { untypedInstall } = await import('../glue/npm-scripts.ts');
     const { cwd } = input;
@@ -44,11 +44,10 @@ export async function installToolchainPackages(
     // As `project.run` has it: on pipes there is no terminal (ADR-0624).
     const ctx = await untypedInstall({ vfs }, cwd, RIFTY_LOGIN_ENV, say, registryOrigin);
     const { registry: own } = projectRegistry(ctx.config, registry);
-    const npmOptions = npmTreeOptions(ctx.config);
     result = await install({
       ...{ vfs, cwd, registry: own, runtimeTier: 'no-coi' },
       onWarning: (line) => npmLog(ctx).warn(`npm warn ${line}`),
-      ...(npmOptions && { npmOptions }),
+      ...installSettings(ctx.config),
     });
   } else {
     // The project command that parsed the request loaded this module: no request here.

@@ -1,0 +1,6 @@
+probe.no-coi.spec.ts, product of main 3b44a6bb6e, Node v24.16.0, npm 11.21.3, Chromium of Playwright 1.60.0, Linux x64, 2027-01-02
+
+<project> | npm 11.21.3: exit 0, plain in <project>
+<project> | toolchain.install: resolves, plain in <project>
+<project>/src | npm 11.21.3: exit 0, plain in <project>
+<project>/src | toolchain.install: rejects with "ENOENT: <project>/src/package.json", plain in no directory
