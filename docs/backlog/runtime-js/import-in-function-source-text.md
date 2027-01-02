@@ -78,12 +78,6 @@ Silent rows of the change:
 2. a source's own `ªmport(` and `ªunction` read as `import(` and `Function` in a function's text;
 3. the first and third rows of the table above.
 
-Also: `toString()` of a function with `import()` or `Function` resets `RegExp.$1` and `RegExp.lastMatch` (on main an async
-one's does).
-
-Cost, Node host, per call: a text with `import()` 15–30 → 460–530 ns, an async one with it 440–670 → 710–770 ns; a text
-without the mark 20–29 ns, as on main. Bundle +108 B gzip (611 781 → 611 889, limit 616 000).
-
 To return: give the words back and keep what a direct `eval` of a function's text does on main, at every level of
 nesting. Proof: the set below with no cell where main = Node and the change is not. One condition in
 `function-construct-sites.ts` (rewrite a nested direct `eval`'s literal when the text itself came from an `eval`) was
@@ -96,30 +90,11 @@ rerun on 2027-01-02: the same.
 
 ## Beside it on main
 
-Found by #2336's review (main `1ae6bf0512`), Node v24.16.0; "silent": the program is not told. Rerun in the parity runner
-on main `6221840470` (CommonJS): 2, 3, 5, 7, 8, 10.
+Found by #2336's review (main `1ae6bf0512`), rerun in the parity runner on main `6221840470` (CommonJS), Node v24.16.0;
+silent, the program is not told:
 
-1. `node -e`, `-p`, stdin and a `new Worker(text, { eval: true })` text: a function's text shows `$rimp0`
-   (`node -p 'String(() => import("x"))'`: `() => $rimp0("x")`; `internal/node-process-globals.ts` `NODE_EVAL_IMPORT`).
-   Silent; code built from such a text in another Worker throws `ReferenceError` (read, not run). Chromium COI.
-2. V8 messages and `DataCloneError` quote rifty's names where Node quotes the source: `structuredClone(() =>
-   import('node:path'))`, `v8.serialize(f)`, `port.postMessage(f)`, `class X extends f {}` (`__riftyDynamicImport(…)`),
-   `Function('return 1')()()` (`$r000000(...)(...)`), the async-context insertions. Loud, only the text is wrong.
-3. The program's own text that looks like an async-context insertion leaves `toString()`: `() => ({ ª: 1 }).ª` loses `).ª`;
-   so do `ªc.r;` and `new(ª.e)(` in a string or comment. Silent. Of 4060 generated texts 140 wrong alike on main and
-   #2336, 350 more wrong on both, differently.
-4. The `toString()` mask is quadratic on a long run of `ª`: 20 000 characters about 3 s (a loaded machine: the growth, not
-   the number). Silent.
-5. `toString()` of an async function resets `RegExp.$1` and `RegExp.lastMatch`: `/(z)/.exec('z'); String(async () => {
-   await 0 }); RegExp.$1` → Node `z`, main empty. Silent.
-6. `Promise.reject(f)` unhandled: `rejection-reason-text.ts` takes `Function.prototype.toString` before the mask is set, the
-   text has rifty's names. Loud. Read, not run.
-7. `Object.getOwnPropertyNames(globalThis)` holds `ª` (and `ªª` when the module itself holds `ª`; main `6221840470`: both).
-   Silent.
-8. The second frame of an error `Function` throws (`new Function('a b')`, `Function(Symbol())`,
-   `Function.prototype.toString.call({})`) is rifty's file (`function-import-routing.ts`, `host-async-hold.ts`), Node's
-   the program's line. Loud, only the stack.
-9. `CallSite#getFunction()` in strict code gives the function, Node `undefined`. Silent. Claimed by a reviewer, not checked.
-10. An HTML comment between `import` and `(`: `() => import<!--c\n('./dep.mjs')` in CommonJS and in a direct `eval`'s
-    text: the call works, `toString()` keeps the helper's name (`__riftyDynamicImport<!--c`), code built from the text
-    throws `ReferenceError` (the call, the `eval` text and the error: a reviewer's run). Loud.
+- the program's own text that looks like an async-context insertion leaves `toString()`: `String(() => ({ ª: 1 }).ª)` →
+  Node `() => ({ ª: 1 }).ª`, rifty `() => ({ ª: 1 }`; so do `ªc.r;` and `new(ª.e)(` in a string or comment (of 4060
+  generated texts at least 140 wrong on main);
+- `toString()` of an async function resets `RegExp.$1` and `RegExp.lastMatch`: `/(z)/.exec('z'); String(async () => {
+  await 0 }); RegExp.$1` → Node `z`, rifty `''`.

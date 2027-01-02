@@ -67,5 +67,19 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
      is answered, the leaving is not matched to it, and the host's next one goes to the program: ten seconds at most;
    - a page of the program and a page nested in it, each sending a blank frame at once.
 5. By reading: a forged `entries: [null]` rejects in the SW's message handler; `#arrives` saves twice.
+6. C18, from the audit of 2026-12-29, graded read (the reviewers of #1819, #1875, #1910 ran Chromium 148 with the real
+   page script and `PreviewFrames` in a service worker; the grader did not). Silent, the wrong page shows:
+   - `<a target="_blank">` with no `href`, its click handler sets one (`onclick="this.href='/late'"`): the new window
+     is the host's page (`GET /late` with an empty client id, `identify` → host);
+   - a link or form with `target="_blank"` whose handler changes `href`/`action`, the caller putting the old value back
+     right after `click()`/`requestSubmit()`: the window is the host's, a POST goes to the host;
+   - a blank frame of the program sent to an address answered 204 while another blank frame holds the same `src`: for
+     10 s the host's own next frame there gets the program's page;
+   - a cancelled click on a link with `download` or a `target` to an absolute `http://localhost:<port>`, then
+     `location.assign` of that address: a download or a new window instead of the navigation;
+   - the host embedded at `localhost:<port>` where a second server of the project listens, a form with an absolute
+     `action` to that port: the POST reaches the wrong server of the project.
+   By reading (`preview-address-script.ts`): a link counts only with an `href` at capture; the address is read at the
+   event, on a timer and when asked, not in between; an unused `left` entry answers any frame address for 10 s.
 
 Declared in `docs/public/compat/http.md`, "Address of a page in the preview".
