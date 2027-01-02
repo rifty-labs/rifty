@@ -1,0 +1,1 @@
+- `dns.lookup` answers `LOCALHOST`, `localhost.` and the IPv4 numbers `getaddrinfo` reads (`127.1`, `0x7f.1`, `2130706433`), and `dns.resolve4`/`resolve6` `localhost` in any case or with its dot, as Node: mail by nodemailer to such a host is delivered.

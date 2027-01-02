@@ -132,6 +132,7 @@ async function compare(file: string, testCase: ParityCase): Promise<CaseRun> {
       nodeStdout: a,
       riftyStdout: b,
       match,
+      declared: testCase.nodeDeclared !== undefined,
       diff: match ? undefined : diff(a, b),
     };
   } catch (e) {

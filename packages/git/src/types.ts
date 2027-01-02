@@ -109,6 +109,9 @@ export type GitAuthProvider = (url: string) => { username: string; password?: st
 export interface MakeGitOptions {
   /** Appended to configuration reads only, never a source for writes. */
   commandConfig?: string;
+  /** HOME and PWD of the command, for the files `[include]` names. */
+  home?: string;
+  pwd?: string;
   fs: import('./fs-adapter.ts').GitFs;
   dir: string;
   http?: import('./http-plugin.ts').GitHttp;

@@ -11,7 +11,16 @@
  */
 import { NotImplementedError, VfsError } from './errors.ts';
 import type { FsSync, OpenFile } from './fs-sync.ts';
+import {
+  type LinkMount,
+  type LinkRealm,
+  type LinkViewOptions,
+  mappedDotDot,
+  mountedLinkRealm,
+} from './links-realm.ts';
 import { type AskedPath, dirnameNormalized, normalizeAbsolute, splitSlashArray } from './path.ts';
+
+export { type LinkMount, type LinkRealm, type LinkViewOptions, mountedLinkRealm };
 import { isSocketTarget, socketStat, socketTarget } from './socket-file.ts';
 import { type FsStat, LINK_HOPS, PERMISSION_BITS } from './stat-metadata.ts';
 import type { VfsDirent } from './types.ts';
@@ -65,88 +74,7 @@ const namesDirectory = (target: string): boolean =>
 
 const join = (dir: string, name: string): string => (dir === '/' ? `/${name}` : `${dir}/${name}`);
 
-/**
- * The namespace a link's target was written in, when it is not the store's own: a Workbench
- * owner reads links a guest wrote (ADR-0596 §2). `path` is the store directory in that namespace.
- */
-export interface LinkRealm {
-  readonly path: string;
-  /** A path of that namespace → the store's; throws (by name) for one no store entry backs. */
-  toStore(path: string): string;
-  /** A store path that namespace does not show (reached through its link: `ENOENT`). */
-  hides?(storePath: string): boolean;
-}
-
-export interface LinkViewOptions {
-  /** The namespace of the links under a store directory, or `null`: the store's own. */
-  readonly realm?: (directory: string) => LinkRealm | null;
-}
-
-/** One mount of a realm's namespace over a store directory (a Workbench guest mount, ADR-0531). */
-export interface LinkMount {
-  /** Absolute, normalized: the realm path. */
-  readonly guest: string;
-  /** Absolute, normalized: the store directory under it. */
-  readonly owner: string;
-  /** Names directly under the mount the realm does not show (a Workbench project's `.rifty`). */
-  readonly reserved?: readonly string[];
-}
-
-const within = (ancestor: string, path: string): boolean =>
-  ancestor === '/' || path === ancestor || path.startsWith(`${ancestor}/`);
-
-const longest = (mounts: readonly LinkMount[], path: string, side: 'guest' | 'owner') => {
-  let best: LinkMount | null = null;
-  for (const mount of mounts)
-    if (within(mount[side], path) && (best === null || mount[side].length > best[side].length))
-      best = mount;
-  return best;
-};
-
-const rebase = (path: string, from: string, to: string): string => {
-  const rest = from === '/' ? path : path.slice(from.length);
-  return to === '/' ? rest || '/' : `${to}${rest === '/' ? '' : rest}`;
-};
-
-/**
- * Links under `mounts`' store directories were written in the realm the mounts make: a target is
- * read there and mapped back. A realm path no mount covers, or under a mount's reserved name, is
- * `ENOENT` (the realm has nothing there), unless it is an ancestor of a mount — a realm directory
- * with no store entry: refused.
- */
-export function mountedLinkRealm(
-  mounts: readonly LinkMount[],
-): NonNullable<LinkViewOptions['realm']> {
-  const toStore = (path: string): string => {
-    const mount = longest(mounts, path, 'guest');
-    if (mount !== null) return rebase(path, mount.guest, mount.owner);
-    if (mounts.some((m) => within(path, m.guest)))
-      throw new NotImplementedError(
-        'vfs.links.realm-target-unbacked',
-        `link target ${path} is a directory above the mounts; the store has no entry for it`,
-      );
-    throw new VfsError('ENOENT', path);
-  };
-  const hidden = mounts.flatMap((m) =>
-    (m.reserved ?? []).map((name) => (m.owner === '/' ? `/${name}` : `${m.owner}/${name}`)),
-  );
-  const hides = (storePath: string): boolean => hidden.some((h) => within(h, storePath));
-  return (directory) => {
-    const mount = longest(mounts, directory, 'owner');
-    return mount === null
-      ? null
-      : { path: rebase(directory, mount.owner, mount.guest), toStore, hides };
-  };
-}
-
 type Fixtures = Readonly<Record<string, string>>;
-
-/** A target's `..` that a realm mapping could not take exactly (it would climb a mapped name). */
-const mappedDotDot = (target: string): NotImplementedError =>
-  new NotImplementedError(
-    'vfs.links.realm-target-dotdot',
-    `link target ${target}: '..' after a name, read outside the namespace it was written in`,
-  );
 
 export class LinkResolvingFsSync implements FsSync {
   /** The store's own `loadFixture` (an editor save), when it has one. */
@@ -331,15 +259,17 @@ export class LinkResolvingFsSync implements FsSync {
   }
 
   /** `path` with each `..` after a name taken physically; a path without one is returned as is. */
-  physical(path: string, walk: Walk = newWalk()): string {
+  physical(path: string, walk?: Walk): string {
     // A final `.`: the directory the walk reached, its name gone through (it must be one). A
     // directory the store reaches with no link and no `..` on the way is that already.
     if (path.endsWith('/.')) {
       const dir = path.slice(0, -2) || '/';
       if (!(dir.includes('..') && dotDotAfterName(dir)) && this.#storeDirectory(dir)) return dir;
-      return this.canonical(path, true, false, walk);
+      return this.canonical(path, true, false, walk ?? newWalk());
     }
-    return path.includes('..') && dotDotAfterName(path) ? this.#collapse(path, walk) : path;
+    return path.includes('..') && dotDotAfterName(path)
+      ? this.#collapse(path, walk ?? newWalk())
+      : path;
   }
 
   /** `path` with `link` (the store's `ELINK`, a prefix of `path` or itself) replaced by its target; one more hop on `walk`. */
@@ -475,6 +405,26 @@ export class LinkResolvingFsSync implements FsSync {
     return follow ? this.statSync(asked.entry) : this.lstatSync(asked.entry);
   }
 
+  /** Non-throwing {@link lookup} for `throwIfNoEntry: false` (`ELOOP` and `lstat`'s `ENOTDIR` still throw). */
+  lookupOrNull(asked: AskedPath, follow: boolean): FsStat | null {
+    if (follow) {
+      const st = this.#statOrNull(asked.entry, false);
+      return st !== null && asked.slashed && !st.isDirectory ? null : st;
+    }
+    const st = this.lstatSyncOrNull(asked.entry);
+    if (!asked.slashed || st === null) return st;
+    if (!st.isSymbolicLink) {
+      if (!st.isDirectory) throw new VfsError('ENOTDIR', asked.entry);
+      return st;
+    }
+    try {
+      return this.lookup(asked, false);
+    } catch (error) {
+      if (error instanceof VfsError && error.code === 'ENOENT') return null;
+      throw error;
+    }
+  }
+
   /**
    * `unlink(2)`, the final name not followed: a directory (the root, a final `.`/`..`) `EISDIR`
    * once the walk holds; a slashed non-directory (a link to one too) `ENOTDIR`.
@@ -572,6 +522,38 @@ export class LinkResolvingFsSync implements FsSync {
     }
   }
 
+  #lstatRawOrNull(p: string): FsStat | null {
+    const stat =
+      this.store.lstatSyncOrNull !== undefined
+        ? this.store.lstatSyncOrNull(p)
+        : this.store.lstatSync(p);
+    if (stat === null) return null;
+    return stat.isSymbolicLink ? socketStat(stat, this.store.readlinkSync(p)) : stat;
+  }
+
+  #statOrNull(path: string, swallowLoop: boolean): FsStat | null {
+    let err: unknown;
+    try {
+      return this.store.statSyncOrNull(this.physical(path));
+    } catch (error) {
+      if (isLink(error)) {
+        try {
+          return this.#run([path], (p) => this.store.statSyncOrNull(p as string));
+        } catch (inner) {
+          err = inner;
+        }
+      } else err = error;
+    }
+    const entry = socketEntry(err);
+    if (entry !== null) return this.lstatSync(entry);
+    if (
+      err instanceof VfsError &&
+      (err.code === 'ENOENT' || err.code === 'ENOTDIR' || (swallowLoop && err.code === 'ELOOP'))
+    )
+      return null;
+    throw err;
+  }
+
   /**
    * `mkdir -p` meets a link: one to a directory is gone through, a dangling one (or a loop) is
    * `ENOENT` naming `path` — never its target made (Node's `MKDirpSync` `stat`s what exists).
@@ -598,13 +580,21 @@ export class LinkResolvingFsSync implements FsSync {
   }
 
   existsSync(path: string): boolean {
+    let err: unknown;
     try {
-      return this.#one(path, (p) => this.store.existsSync(p));
+      return this.store.existsSync(this.physical(path));
     } catch (error) {
-      if (socketEntry(error) !== null) return true;
-      if (isMiss(error)) return false;
-      throw error;
+      if (isLink(error)) {
+        try {
+          return this.#run([path], (p) => this.store.existsSync(p as string));
+        } catch (inner) {
+          err = inner;
+        }
+      } else err = error;
     }
+    if (socketEntry(err) !== null) return true;
+    if (isMiss(err)) return false;
+    throw err;
   }
   readFileBytesSync(path: string): Uint8Array {
     return this.#one(path, (p) => this.store.readFileBytesSync(p));
@@ -676,14 +666,7 @@ export class LinkResolvingFsSync implements FsSync {
     );
   }
   statSyncOrNull(path: string): FsStat | null {
-    try {
-      return this.#one(path, (p) => this.store.statSyncOrNull(p));
-    } catch (error) {
-      const entry = socketEntry(error);
-      if (entry !== null) return this.lstatSync(entry);
-      if (isMiss(error)) return null;
-      throw error;
-    }
+    return this.#statOrNull(path, true);
   }
   utimes(path: string, atimeMs: number, mtimeMs: number): void {
     this.#orSocket(
@@ -736,6 +719,22 @@ export class LinkResolvingFsSync implements FsSync {
       const stat = this.store.lstatSync(p);
       return stat.isSymbolicLink ? socketStat(stat, this.store.readlinkSync(p)) : stat;
     });
+  }
+  lstatSyncOrNull(path: string): FsStat | null {
+    let err: unknown;
+    try {
+      return this.#lstatRawOrNull(this.physical(path));
+    } catch (error) {
+      if (isLink(error)) {
+        try {
+          return this.#run([path], (p) => this.#lstatRawOrNull(p as string));
+        } catch (inner) {
+          err = inner;
+        }
+      } else err = error;
+    }
+    if (err instanceof VfsError && err.code === 'ENOENT') return null;
+    throw err;
   }
   readlinkSync(path: string): string {
     return this.#one(path, (p) => this.store.readlinkSync(p));

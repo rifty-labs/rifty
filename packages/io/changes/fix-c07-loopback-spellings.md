@@ -1,0 +1,1 @@
+- `isLoopbackHost` reads a host as Node's `getaddrinfo` does: an IPv4 number in any of `inet_aton`'s spellings (`127.1`, `0x7f.1`, `2130706433`, `0`) and `localhost` in IDNA's spellings are loopback; digits and dots that are no address (`127.0.0.256`) are not.

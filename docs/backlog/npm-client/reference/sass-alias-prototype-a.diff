@@ -1,0 +1,23 @@
+diff --git a/packages/npm-client/src/install-tree.ts b/packages/npm-client/src/install-tree.ts
+index a860ce7f45..eb796b7eb5 100644
+--- a/packages/npm-client/src/install-tree.ts
++++ b/packages/npm-client/src/install-tree.ts
+@@ -596,11 +596,16 @@ function addTwins(
+       throw new NotImplementedError('npm-client.bundled-twin', `${path} brings its own ${bundled}`);
+     twins.set(path, wanted);
+     entry.dependencies = { ...entry.dependencies, ...wanted };
+-    for (const [name, version] of Object.entries(wanted))
+-      if (pinnedEntryForParent(lock, name, path)?.entry.version !== version)
++    for (const [name, version] of Object.entries(wanted)) {
++      const pin = pinnedEntryForParent(lock, name, path)?.entry;
++      // PROTOTYPE D83 (a), not for commit: an alias of another package holds the twin's place; the twin goes below.
++      if (pin && pin.version === version && (pin.name ?? name) !== name)
++        lock.packages[`${path}/node_modules/${name}`] ??= { version };
++      if (pin?.version !== version || (pin.name ?? name) !== name)
+         missing.push({
+           ...{ at: path, of, name, version, recipe },
+         });
++    }
+   }
+   return { twins, missing };
+ }

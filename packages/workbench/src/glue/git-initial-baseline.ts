@@ -2,11 +2,11 @@ import {
   type GitIdentity,
   type LogEntry,
   isGitNotFound,
-  makeGit,
   requireSupportedStatusEntries,
-  vfsToGitFs,
 } from '@riftydev/git';
 import type { FsSync } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
+import { projectGit, projectHome } from './project-git.ts';
 
 const INITIAL_COMMIT_MESSAGE = 'Initial commit';
 const GENERATED_BASELINE_FILE = 'package-lock.json';
@@ -21,11 +21,11 @@ function initialCommitAuthor(): GitIdentity {
 }
 
 /**
- * HEAD's commit OID, or null when HEAD is genuinely unborn. Trustworthy under
+ * HEAD's commit OID, or null when HEAD names none (missing or broken ref). Trustworthy under
  * ADR-0357: the facade surfaces a storage read failure as the exact `VfsError`,
  * so git absence is proven, never inferred from a swallowed failure.
  */
-async function headCommitOid(g: ReturnType<typeof makeGit>): Promise<string | null> {
+async function headCommitOid(g: ReturnType<typeof projectGit>): Promise<string | null> {
   try {
     return await g.resolveRef('HEAD');
   } catch (error) {
@@ -43,7 +43,7 @@ async function resetInterruptedStarterIndex(fs: FsSync, root: string): Promise<v
   fs.rmSync(`${root}/.git/index`, { force: true });
 }
 
-async function stageInitialTree(g: ReturnType<typeof makeGit>): Promise<boolean> {
+async function stageInitialTree(g: ReturnType<typeof projectGit>): Promise<boolean> {
   const changed = requireSupportedStatusEntries(
     (await g.status()).filter((entry) => !isInsideNodeModules(entry.filepath)),
   );
@@ -63,8 +63,17 @@ function isRiftyInitialIdentity(identity: GitIdentity): boolean {
   );
 }
 
+function isStarterCommit(commit: LogEntry): boolean {
+  return (
+    commit.parents.length === 0 &&
+    commit.message.trim() === INITIAL_COMMIT_MESSAGE &&
+    isRiftyInitialIdentity(commit.author) &&
+    isRiftyInitialIdentity(commit.committer)
+  );
+}
+
 async function matchingRiftyInitialCommit(
-  g: ReturnType<typeof makeGit>,
+  g: ReturnType<typeof projectGit>,
   expectedOid: string,
 ): Promise<LogEntry | null> {
   const log = await g.log({ depth: 2 });
@@ -73,10 +82,7 @@ async function matchingRiftyInitialCommit(
     log.length !== 1 ||
     commit === undefined ||
     commit.oid !== expectedOid ||
-    commit.parents.length !== 0 ||
-    commit.message.trim() !== INITIAL_COMMIT_MESSAGE ||
-    !isRiftyInitialIdentity(commit.author) ||
-    !isRiftyInitialIdentity(commit.committer)
+    !isStarterCommit(commit)
   ) {
     return null;
   }
@@ -88,7 +94,7 @@ function isPackageManifest(filepath: string): boolean {
 }
 
 async function generatedBaselineBlobOid(
-  g: ReturnType<typeof makeGit>,
+  g: ReturnType<typeof projectGit>,
   treeOid: string,
 ): Promise<string | null> {
   const shown = await g.show(treeOid);
@@ -100,14 +106,75 @@ async function generatedBaselineBlobOid(
 }
 
 /**
+ * An object the starter did not leave: another commit, one git cannot read, or anything beside the
+ * loose objects (a pack, an alternate). Read on the unborn path alone.
+ */
+async function hasOthersObjects(
+  fs: FsSync,
+  objects: string,
+  g: ReturnType<typeof projectGit>,
+): Promise<boolean> {
+  for (const fan of fs.readdirSync(objects)) {
+    if (!fan.isDirectory) return true;
+    const loose = /^[0-9a-f]{2}$/.test(fan.name);
+    for (const { name } of fs.readdirSync(`${objects}/${fan.name}`)) {
+      if (!loose) return true;
+      const shown = await g.show(fan.name + name).catch((error: unknown) => {
+        // The disk's failure (ADR-0357), not git's answer.
+        if (error instanceof VfsError) throw error;
+        return null;
+      });
+      if (shown === null || (shown.type === 'commit' && !isStarterCommit(shown.commit)))
+        return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * HEAD names no commit: only what a starter leaves is its to commit — files and directories of its
+ * own (a link or a `.git` file is none), no HEAD yet or HEAD on a branch, no ref made, no object of
+ * others. Any other repository stays as it is (git 2.53 commits nothing by itself; on a broken ref:
+ * `your current branch appears to be broken`).
+ */
+async function unbornAsStarterLeavesIt(
+  fs: FsSync,
+  root: string,
+  g: ReturnType<typeof projectGit>,
+): Promise<boolean> {
+  const dotgit = `${root}/.git`;
+  // `readdirSync` names a link as a link, not as what it leads to.
+  const entriesOf = (dir: string) => new Map(fs.readdirSync(dir).map((e) => [e.name, e]));
+  const git = entriesOf(root).get('.git');
+  if (git === undefined) return true;
+  if (!git.isDirectory) return false;
+  const made = entriesOf(dotgit);
+  const [head, refs, objects] = ['HEAD', 'refs', 'objects'].map((name) => made.get(name));
+  if (made.has('packed-refs') || refs?.isDirectory === false || objects?.isDirectory === false)
+    return false;
+  if (head !== undefined) {
+    if (!head.isFile) return false;
+    const text = new TextDecoder().decode(fs.readFileBytesSync(`${dotgit}/HEAD`));
+    if (!/^ref: refs\/heads\/\S+\n?$/.test(text)) return false;
+  }
+  const heads = refs && entriesOf(`${dotgit}/refs`).get('heads');
+  if (heads && (!heads.isDirectory || entriesOf(`${dotgit}/refs/heads`).size > 0)) return false;
+  return objects === undefined || !(await hasOthersObjects(fs, `${dotgit}/objects`, g));
+}
+
+/**
  * Make a freshly-seeded Starter look like a normal project checkout: one real
  * root commit on `main`; ignored files and dependency trees stay outside it.
  */
 export async function ensureStarterInitialCommit(fs: FsSync, root: string): Promise<string | null> {
   // The sync adapter: git sees links (120000) and the x bit (100755), ADR-0596.
-  const g = makeGit({ fs: vfsToGitFs(fs), dir: root });
-  if (!fs.existsSync(`${root}/.git/HEAD`)) await g.init();
-  if ((await headCommitOid(g)) !== null) return null;
+  // The terminal makes it at its first use; git stops at `gitdir:~/` where its parent is not there.
+  fs.mkdirSync(projectHome(root), { recursive: true });
+  const g = projectGit(fs, root);
+  const hasHead = fs.existsSync(`${root}/.git/HEAD`);
+  if (hasHead && (await headCommitOid(g)) !== null) return null;
+  if (!(await unbornAsStarterLeavesIt(fs, root, g))) return null;
+  if (!hasHead) await g.init();
   await resetInterruptedStarterIndex(fs, root);
 
   const hasChanges = await stageInitialTree(g);
@@ -128,7 +195,7 @@ export async function amendStarterGeneratedBaseline(
   expectedInitialOid: string,
   lockfile: Uint8Array,
 ): Promise<boolean> {
-  const g = makeGit({ fs: vfsToGitFs(fs), dir: root });
+  const g = projectGit(fs, root);
   if ((await g.currentBranch()) !== 'main') return false;
   if ((await headCommitOid(g)) !== expectedInitialOid) return false;
 

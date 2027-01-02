@@ -624,6 +624,7 @@ superseded.
 | ADR | corrected by | note |
 |---|---|---|
 | 0362 §Decision «two entry points», «`which` … query this module» | note 2027-01-02 (§Corrections) | `which` and `command -v` answer by the file's execute bit (`locate`), not by what a start finds |
+| 0676 §1 «Every spelling of loopback … names the project» | note 2027-01-01 (§Corrections) | of a host a URL has written out; a bare host is read as `getaddrinfo` reads it, and one only its URL makes loopback reaches no page `fetch` (C07) |
 | 0665 «Asked again when an optional package fails» | note 2027-01-01 (§Corrections) | can come too late: where that package and a dependency Arborist still has required fail in one download loop, the install can fail, as npm's |
 | 0643 Proof «`beforeClose`: reads started before `closeAll()` in the same turn complete» | note 2027-01-01 (§Corrections) | proved for a direct path with nothing pending only; behind a barrier or through a link: `EPERM` |
 | 0429 «closeAll waits for admitted reads» | note 2027-01-01 (§Corrections) | not for a replica read behind a §7 barrier or through a link: `EPERM` |

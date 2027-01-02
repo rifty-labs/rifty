@@ -1,0 +1,71 @@
+// Browser probe. Copy to tests/no-coi/e91-probe-watch-dir.spec.ts, browser-probe-program.ts.txt to tests/no-coi/e91-probe-program.ts.
+import { execFile } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
+import { test } from './fixtures/test.ts';
+import { program as source } from './e91-probe-program.ts';
+
+const program = source.replace('__VARIANTS__', process.env.E91_VARIANTS ?? 'dir,recursive,file,late');
+
+const coiPort = Number(process.env.RIFTY_NO_COI_ORACLE_PORT ?? 5412);
+// dir / recursive / file: the owner blocks in the turn it sends `go`; the child then calls fs.watch and
+// edits in the same turn (before the first poll). late: the child watched (answered), the parent
+// edits, then blocks: the child's next polls meet the busy owner.
+
+const WORKERS = [
+  'packages/workbench/src/workers/no-coi-toolchain-worker.ts',
+  'tests/no-coi/fixtures/no-coi-toolchain-worker-without-unsafe-handles.ts',
+];
+
+for (const coi of [false, true]) {
+  test(`E91 probe: fs.watch in a child, owner busy (${coi ? 'COI' : 'no-COI'})`, async ({ page }) => {
+    test.setTimeout(900_000);
+    const root = process.cwd().replaceAll('\\', '/');
+    const directory = await mkdtemp(join(tmpdir(), 'rifty-e91-probe-'));
+    try {
+      await writeFile(join(directory, 'probe.cjs'), program);
+      const oracle = coi
+        ? Promise.resolve(null)
+        : promisify(execFile)(process.execPath, ['probe.cjs'], {
+            cwd: directory,
+            timeout: 600_000,
+            env: { NO_COLOR: '1', PATH: dirname(process.execPath) },
+          });
+      await page.goto(coi ? `http://localhost:${coiPort}/unit-harness.html` : '/no-coi-harness.html');
+      const rifty = page.evaluate(
+        async ({ root, program, workers }) => {
+          const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+          const sandboxes: { dispose(): void }[] = [];
+          Reflect.set(globalThis, 'e91Sandboxes', sandboxes);
+          const run = async (worker: string) => {
+            const sandbox = await createSandbox({
+              requireCrossOriginIsolation: false,
+              serviceWorkerUrl: '/sw.js',
+              storage: { persistence: 'preferred', namespace: `e91-${worker.replace(/\W/g, '-')}` },
+              toolchain: { workerUrl: `/@fs${root}/${worker}` },
+            });
+            sandboxes.push(sandbox);
+            await sandbox.fs.writeFile('/e91/probe.cjs', program);
+            return await sandbox.project({ root: '/e91' }).run('node probe.cjs').completion;
+          };
+          return {
+            coi: crossOriginIsolated,
+            sab: typeof SharedArrayBuffer,
+            runs: await Promise.all(workers.map(async (worker) => ({ worker, result: await run(worker) }))),
+          };
+        },
+        { root, program, workers: coi ? WORKERS.slice(0, 1) : WORKERS },
+      );
+      const [node, observed] = await Promise.all([oracle, rifty]);
+      console.log('E91-NODE', process.version, JSON.stringify(node));
+      console.log('E91-RIFTY', JSON.stringify(observed));
+    } finally {
+      await page.evaluate(() => {
+        for (const s of Reflect.get(globalThis, 'e91Sandboxes') ?? []) s.dispose();
+      });
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+}

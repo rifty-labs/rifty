@@ -71,9 +71,7 @@ const branchesIn = (refs: ReadonlyMap<string, RefValue>): string[] =>
 
 export async function changeBranch(repo: BranchRepo, input: BranchInput): Promise<BranchResult> {
   // A config git refuses stops the command before it changes a ref.
-  const entries = configEntries(await configText(repo.fs, repo.dir));
-  // A remote may be in the other file.
-  if (input.op === 'follow' || (input.op === 'create' && input.track)) assertWhole(entries);
+  configEntries(await configText(repo.fs, repo.dir));
   if (input.op === 'create') return create(repo, input);
   if (input.op === 'follow') return setUpstream(repo, input);
   return input.op === 'rename' ? rename(repo, input) : remove(repo, input);
@@ -393,8 +391,7 @@ export async function branchUpstream(
   repo: Repo,
   name: string,
 ): Promise<BranchUpstream | undefined> {
-  // An `[include]` does not stop `git status`. TODO(backlog: shell/git-status-other-forms)
-  const upstream = await upstreamOf(repo, name, false);
+  const upstream = await upstreamOf(repo, name);
   if (upstream === undefined) return undefined;
   const refs = await readRefs(repo);
   return standingOf({ ...repo, refs, cache: {} }, refs.get(`${HEADS}${name}`)?.oid, upstream);
@@ -423,24 +420,13 @@ export function byBytes(a: string, b: string): number {
   return at < 0 ? x.length - y.length : (x[at] as number) - (y[at] ?? -1);
 }
 
-/** rifty does not read the file an `[include]` names. */
-function assertWhole(entries: readonly { section: string }[]): void {
-  if (entries.some(({ section }) => /^include(if)?($|\.)/.test(section))) {
-    throw new NotImplementedError('git.config', '[include] in .git/config');
-  }
-}
-
-/**
- * The ref a branch follows, by its config and what the remote fetches. `included`: a config that
- * takes in another file, which rifty does not read, is refused.
- */
-async function upstreamOf(repo: Repo, name: string, included = true): Promise<string | undefined> {
+/** The ref a branch follows, by its config and what the remote fetches. */
+async function upstreamOf(repo: Repo, name: string): Promise<string | undefined> {
   const entries = linkEntries(await configText(repo.fs, repo.dir)).map((entry) => ({
     ...entry,
     section: sectionOf(entry),
     value: entry.value ?? '',
   }));
-  if (included) assertWhole(entries);
   const own = (key: string) =>
     entries.filter((entry) => entry.section === `branch.${name}` && entry.name === key);
   const remote = own('remote').at(-1)?.value;

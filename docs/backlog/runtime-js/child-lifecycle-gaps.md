@@ -273,6 +273,34 @@ A program from stdin or `-p` gets a message before it listens, then calls `proce
 `'message'` listener. Node 24.16.0 throws `TypeError: Cannot set properties of null (setting
 'Symbol(kPendingMessages)')`, exit 1; rifty exits 0 (20/20 each, PR #1954 review). A `fork` child that listens after 75 ms does the same.
 
+### B13(a): a child's death, and its table
+
+Acceptance: the facets table `tools/node-parity-runner/facets/` (347 cells, action × moment × scenario ×
+`spawn`/`fork`, kinds 4 and 5 as rows; CI matrix `parity-facets`; `pnpm test:parity '' tools/node-parity-runner/facets`).
+Four cells of kind 4 (`fork` after 2 or 4 `setImmediate`) are in no gate, `tools/node-parity-runner/facets-races/`:
+`main` raced itself in the two of one child (1 of 55 runs each), the two of a pair wait on the same timer
+(55 of 55 alike); once they give one answer they belong in the table.
+Its declared cells (`child-death-facets-declared.ts`) name `main`'s known differences by kind; a change
+that makes a cell Node's reds its row: the row goes, or becomes a `race` where Node gave several answers.
+Already on `main` (`pid-gone-first`): a killed fork's pid is `ESRCH` while
+`signalCode` is `null` and its channel open (`fork one`/`pair` × `micro`/`imm read`).
+
+What the table does not judge:
+- a real signal: in and after `'exit'` `kill()` and `kill(pid)` send 0;
+- a symbol on `ChildProcess` other than `Symbol.dispose`, and a field that appears at the death;
+- `fork one`/`pair end-t2 read` are judged, but wait on the same host timers of `main` as the four cells out of the
+  gate (one answer in 125 of 125 runs).
+
+#### Not a death by a signal
+
+Declared in the same table, `main` 080cf6650b, 40 of 40 runs in-process (`own-end-at-once`, `no-dispose`,
+`members`). In the `helper` rows a sibling is killed beside it:
+- a `spawn`ed child that ends by itself is heard by the parent's next microtask after the `child.stdin.write('go')`
+  that ended it: `'exit'` has come, `kill()` is `false`; Node: `true`, `'exit'` later (`spawn helper micro kill`);
+- `child[Symbol.dispose]` is absent: calling it throws TypeError, Node kills the child (`spawn helper before dispose`);
+- `handle`, `ownerProcess`, `ownerBootstrap`, `inboundIpc`, `finishIpc`, `emitToOwner`, `cwd` are public on a
+  child, Node has none of them (`members spawn`/`fork`).
+
 ## Next
 
 Owner runtime-js (same-realm child lifecycle). RED first: the 8b rows.

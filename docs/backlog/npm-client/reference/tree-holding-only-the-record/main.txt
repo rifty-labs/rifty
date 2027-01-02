@@ -1,0 +1,21 @@
+# rifty, coi, HEAD 3b44a6bb6e39bd160a12bf2a28ea5a46f56a817b, 2027-01-02
+all but the record removed, node fs.rmdirSync: [install exit 0 | lists 16 entries, the record there] lists .rifty-install-stamp.json | rmdirSync ok | node_modules gone
+all but the record removed, node fs.renameSync of an empty directory onto it: [install exit 0 | lists 16 entries, the record there] lists .rifty-install-stamp.json | renameSync ok | node_modules there
+all but the record removed, typed rmdir: [install exit 0 | lists 16 entries, the record there] lists .rifty-install-stamp.json | rmdir exit 127 rmdir: command not found | node_modules there
+all but the record removed, typed mv -T of an empty directory onto it: [install exit 0 | lists 16 entries, the record there] lists .rifty-install-stamp.json | mv -T exit 1 mv: Not implemented: shell.mv.-T (flag -T not implemented) | node_modules there
+
+# rifty, no-coi, HEAD 3b44a6bb6e39bd160a12bf2a28ea5a46f56a817b, 2027-01-02
+all but the record removed, node fs.rmdirSync: [install exit 0 | lists 6 entries, the record there] lists .rifty-install-stamp.json | rmdirSync ENOTEMPTY rmdir | node_modules there
+all but the record removed, node fs.renameSync of an empty directory onto it: [install exit 0 | lists 6 entries, the record there] lists .rifty-install-stamp.json | renameSync ENOTEMPTY rename | node_modules there
+all but the record removed, typed rmdir: [install exit 0 | lists 6 entries, the record there] lists .rifty-install-stamp.json | rmdir exit 127 rmdir: command not found | node_modules there
+all but the record removed, typed mv -T of an empty directory onto it: [install exit 0 | lists 6 entries, the record there] lists .rifty-install-stamp.json | mv -T exit 1 mv: Not implemented: shell.mv.-T (flag -T not implemented) | node_modules there
+
+# Node v24.16.0, cp (GNU coreutils) 9.7, bash, on disk
+npm's tree (no record of rifty's), all removed, node fs.rmdirSync: lists nothing | rmdirSync ok | node_modules gone
+npm's tree (no record of rifty's), all removed, node fs.renameSync of an empty directory onto it: lists nothing | renameSync ok | node_modules there
+npm's tree (no record of rifty's), all removed, typed rmdir: lists nothing | rmdir exit 0  | node_modules gone
+npm's tree (no record of rifty's), all removed, typed mv -T of an empty directory onto it: lists nothing | mv -T exit 0  | node_modules there
+a file named .rifty-install-stamp.json kept, node fs.rmdirSync: lists .rifty-install-stamp.json | rmdirSync ENOTEMPTY rmdir | node_modules there
+a file named .rifty-install-stamp.json kept, node fs.renameSync of an empty directory onto it: lists .rifty-install-stamp.json | renameSync ENOTEMPTY rename | node_modules there
+a file named .rifty-install-stamp.json kept, typed rmdir: lists .rifty-install-stamp.json | rmdir exit 1 rmdir: failed to remove 'node_modules': Directory not empty | node_modules there
+a file named .rifty-install-stamp.json kept, typed mv -T of an empty directory onto it: lists .rifty-install-stamp.json | mv -T exit 1 mv: cannot overwrite 'node_modules': Directory not empty | node_modules there

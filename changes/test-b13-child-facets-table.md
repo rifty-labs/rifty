@@ -1,0 +1,1 @@
+- Tests: a child's death by a signal as seen by its parent, a parity table of 347 cells against Node 24.16.0 (`tools/node-parity-runner/facets/`, CI matrix `parity-facets`); `main`'s known differences are declared by kind, and a row reds when `main` starts answering as Node.

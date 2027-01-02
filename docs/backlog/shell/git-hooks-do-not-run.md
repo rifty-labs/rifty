@@ -18,7 +18,7 @@ and the owner's queue are free then. Check HEAD again afterwards.
 running it, no warning (2027-01-01, git 2.53 runs it; Ctrl-C there ends git 2.53 with no commit).
 `post-index-change`, `reference-transaction` and `post-rewrite` on amend get a warning only. Silent: a commit
 from the Source Control panel (`playground-session-tools-owner.ts`), and a `core.hooksPath` set in
-`~/.gitconfig` or an `[include]`d file.
+`~/.gitconfig`.
 
 A `pre-push` that appears while a push without one reads the remote's refs: git 2.53 runs it. In Workbench the
 owner's queue puts that write after the push; without a queue (`createSandbox` no-COI, a bare `Shell`) the push

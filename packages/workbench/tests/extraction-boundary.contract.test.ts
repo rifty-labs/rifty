@@ -470,7 +470,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 256 → 257 (ADR-0697): workers/no-coi-owner-stop.ts, the owner's turn at the page's stop.
     // 257 → 258: workers/guest-namespace-errors.ts, the owner's errors in the guest's names, out of
     // project-terminal-namespace.ts (≤ 800).
-    expect(packageProductionFiles).toHaveLength(258);
+    // 258 → 259: glue/project-git.ts, one git over a project, with HOME, for the panel and the first commit.
+    expect(packageProductionFiles).toHaveLength(259);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

@@ -1,0 +1,11 @@
+# main 3b44a6bb6e39bd160a12bf2a28ea5a46f56a817b (isolate-host dist built from it), 2027-01-02, v24.16.0
+== node
+under.destroy() ["close"] destroyed true
+under.destroy(error) ["close"] destroyed true
+socket.end() ["under finish","finish"] destroyed false
+
+== isolate exit 0
+under.destroy() [] destroyed false
+under.destroy(error) [] destroyed false
+socket.end() ["finish"] destroyed false
+

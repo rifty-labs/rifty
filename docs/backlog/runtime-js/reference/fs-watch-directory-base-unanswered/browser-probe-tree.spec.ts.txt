@@ -1,0 +1,16 @@
+// Browser probe. Copy to tests/no-coi/e91-tree-probe.spec.ts; E91_PROGRAM = the path of browser-probe-tree-program.cjs.txt, E91_LINE = 'node program.cjs 1200 45000 500,1000,2000', E91_OUT = a file for the output.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { expect, test } from './fixtures/test.ts';
+test('E91 tree probe', async ({ page }) => {
+  test.setTimeout(400_000);
+  const root = process.cwd(); const program = readFileSync(process.env.E91_PROGRAM!, 'utf8');
+  await page.goto('/no-coi-harness.html');
+  const r = await page.evaluate(async ({ root, program, process_line }) => {
+    const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+    const s = await createSandbox({ requireCrossOriginIsolation: false, serviceWorkerUrl: '/sw.js', storage: { persistence: 'preferred', namespace: 'e91-tree' }, toolchain: { workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts` } });
+    try { await s.fs.writeFile('/e91t/program.cjs', program); return { coi: crossOriginIsolated, ua: navigator.userAgent, ...(await s.project({ root: '/e91t' }).run(process_line).completion) }; }
+    finally { s.dispose(); }
+  }, { root, program, process_line: process.env.E91_LINE! });
+  writeFileSync(process.env.E91_OUT!, JSON.stringify(r, null, 1) + '\n' + r.stdout);
+  expect(r.exitCode).toBe(0);
+});

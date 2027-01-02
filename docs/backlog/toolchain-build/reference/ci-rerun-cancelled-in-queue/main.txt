@@ -1,0 +1,4 @@
+# main 3b44a6bb6e39bd160a12bf2a28ea5a46f56a817b, 2027-01-02, node v24.16.0
+attempt 2 green on a runner: the re-run job test true, runner GitHub Actions 1 | re-roll signals: none | journaled: run 1 attempt 2
+attempt 2 cancelled on its runner (after 5 min): the re-run job test true, runner GitHub Actions 1 | re-roll signals: none | journaled: run 1 attempt 2
+attempt 2 cancelled while queued (no runner): the re-run job test false, runner none | re-roll signals: run 1 attempt 2 | journaled: none

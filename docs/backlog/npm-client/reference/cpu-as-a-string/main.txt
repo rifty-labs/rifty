@@ -1,0 +1,30 @@
+# main 3b44a6bb6e39bd160a12bf2a28ea5a46f56a817b, 2027-01-02, npm 11.21.3. Lines 'npm: skipped …' are rifty's warnings, printed before the cell they belong to.
+# npm's host: linux x64, Node v24.16.0
+cpu "x64" | dependencies | npm | exit 0 | placed | -
+cpu "x64" | dependencies | rifty coi | exit 1 | not placed | npm: install failed: EBADPLATFORM Unsupported platform for p0@1.0.0: wanted {"cpu":"x64"} (current: {"os":"linux","cpu":"wasm32","libc":"glibc"})
+cpu "x64" | dependencies | rifty no-coi | exit 1 | not placed | npm: install failed: EBADPLATFORM Unsupported platform for p0@1.0.0: wanted {"cpu":"x64"} (current: {"os":"linux","cpu":"wasm32","libc":"glibc"})
+cpu "x64" | optionalDependencies | npm | exit 0 | placed | -
+npm: skipped optional dependency p0@1.0.0 (os: undefined)
+cpu "x64" | optionalDependencies | rifty coi | exit 0 | not placed | -
+npm: skipped optional dependency p0@1.0.0 (os: undefined)
+cpu "x64" | optionalDependencies | rifty no-coi | exit 0 | not placed | -
+cpu ["x64"] | dependencies | npm | exit 0 | placed | -
+cpu ["x64"] | dependencies | rifty coi | exit 1 | not placed | npm: install failed: ENATIVEUNSUPPORTED: 'p1@1.0.0' ships a native binary (cpu: ["x64"], os: null) that cannot run in rifty's JS+WASI runtime, and no shadow-registry substitution is registered for it.
+cpu ["x64"] | dependencies | rifty no-coi | exit 1 | not placed | npm: install failed: ENATIVEUNSUPPORTED: 'p1@1.0.0' ships a native binary (cpu: ["x64"], os: null) that cannot run in rifty's JS+WASI runtime, and no shadow-registry substitution is registered for it.
+cpu ["x64"] | optionalDependencies | npm | exit 0 | placed | -
+npm: skipped optional native dependency p1@1.0.0 (expected — rifty runs JS+WASI only, ADR-0051)
+cpu ["x64"] | optionalDependencies | rifty coi | exit 0 | not placed | -
+npm: skipped optional native dependency p1@1.0.0 (expected — rifty runs JS+WASI only, ADR-0051)
+cpu ["x64"] | optionalDependencies | rifty no-coi | exit 0 | not placed | -
+cpu "wasm32" | dependencies | npm | exit 1 | not placed | npm error code EBADPLATFORM
+cpu "wasm32" | dependencies | rifty coi | exit 0 | placed | -
+cpu "wasm32" | dependencies | rifty no-coi | exit 0 | placed | -
+cpu "wasm32" | optionalDependencies | npm | exit 0 | not placed | -
+cpu "wasm32" | optionalDependencies | rifty coi | exit 0 | placed | -
+cpu "wasm32" | optionalDependencies | rifty no-coi | exit 0 | placed | -
+cpu ["wasm32"] | dependencies | npm | exit 1 | not placed | npm error code EBADPLATFORM
+cpu ["wasm32"] | dependencies | rifty coi | exit 0 | placed | -
+cpu ["wasm32"] | dependencies | rifty no-coi | exit 0 | placed | -
+cpu ["wasm32"] | optionalDependencies | npm | exit 0 | not placed | -
+cpu ["wasm32"] | optionalDependencies | rifty coi | exit 0 | placed | -
+cpu ["wasm32"] | optionalDependencies | rifty no-coi | exit 0 | placed | -

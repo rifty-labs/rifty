@@ -1,0 +1,18 @@
+diff --git a/packages/runtime-js/src/builtins/fs-watch.ts b/packages/runtime-js/src/builtins/fs-watch.ts
+index 039c065109..a7299aaa86 100644
+--- a/packages/runtime-js/src/builtins/fs-watch.ts
++++ b/packages/runtime-js/src/builtins/fs-watch.ts
+@@ -517,11 +517,11 @@ export function watch(
+   let watched: Watched;
+   if (own.isDirectory) {
+     const recursive = opts.recursive ?? false;
+-    let prev = answered(() => snapshotDir(target, recursive));
++    let prev = answered(() => snapshotDir(target, recursive)) ?? snapshotDir(target, recursive);
+     watched = {
+       take(entry) {
+         const next = snapshotDir(target, recursive, entry);
+-        const old = prev ?? next;
++        const old = prev;
+         const reports: WatchReport[] = [];
+         // additions / deletions
+         for (const name of next.keys()) {
