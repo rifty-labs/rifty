@@ -50,13 +50,18 @@ git config user.name                     # terminal: Inc
 ```
 
 A commit from the panel is by `Own`, without a word of it. What the panel takes from settings:
-`user.name`, `user.email` (`owner-git-commit-identity.ts`), `core.filemode`, `core.symlinks`, `core.autocrlf`
-(status, stage, discard, commit). Before A32 it read no included file at all.
+`user.name`, `user.email` (`owner-git-commit-identity.ts`), `core.filemode`, `core.autocrlf` (status,
+stage, discard, commit). Before A32 it read no included file at all.
 
 **An include that stops git, in the panel.** `git config include.path config` (a cycle), a directory, `~bob/x`: each
 git command stops. The project opens, Source Control shows the refusal and is back after an edit of `.git/config`
 in the terminal (`tests/e2e/scm-broken-git-config.spec.ts`). Not where the project has no commit yet: the first
 commit of a starter stops the open (`playground/starter-initial-commit-git-refusal-keeps-project-closed`).
+
+**The panel can be behind after an edit of an included file.** Read in the code, not run: `scm-revision-reach.ts`
+takes a path outside the project (`~/id`), or one git ignores, for one that cannot change what the panel shows. So an
+edit of such an included file in the terminal (`core.filemode`, a bad line) shows at the next write in the
+project that counts, or when the GIT tab is opened. Nothing is lost.
 
 **Not in scope.** Includes in files rifty does not read at all: global and system files (compat `config`).
 

@@ -34,6 +34,8 @@ const ROWS: Record<string, { BREAK: string; REPAIR: string; says: string }> = {
   },
 };
 
+// One after another: each boots a dev server twice.
+test.describe.configure({ mode: 'default' });
 for (const [name, { BREAK, REPAIR, says }] of Object.entries(ROWS)) {
   test(`${name}: a .git/config git refuses keeps the project open; Source Control names it and recovers after repair`, async ({
     page,
@@ -76,10 +78,14 @@ for (const [name, { BREAK, REPAIR, says }] of Object.entries(ROWS)) {
     await expect(warning).toContainText('Source control refresh failed', { timeout: 90_000 });
     const refusal = page.locator('.rf-toast[data-tone="error"]');
     await git.click();
-    await expect(refusal).toContainText(new RegExp(`Could not open Git: .*${says}`));
+    await expect(refusal).toContainText(new RegExp(`Could not open Git: .*${says}`), {
+      timeout: 30_000,
+    });
     await expect(files).toHaveAttribute('aria-selected', 'true');
     await warning.getByRole('button', { name: 'Retry scm' }).click();
-    await expect(refusal).toContainText(new RegExp(`scm recovery failed: .*${says}`));
+    await expect(refusal).toContainText(new RegExp(`scm recovery failed: .*${says}`), {
+      timeout: 30_000,
+    });
 
     // Repaired in the terminal, without a reload.
     shell = await openShellTerminal(page);
