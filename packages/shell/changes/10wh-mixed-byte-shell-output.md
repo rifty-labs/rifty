@@ -1,0 +1,1 @@
+- `grep -a` and `sed` encode stretches of UTF-8 together when output also contains non-UTF-8 bytes.
