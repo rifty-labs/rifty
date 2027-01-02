@@ -21,6 +21,13 @@ on:
 permissions:
   contents: read
 
+# Chromium 148 adds a 2nd env name at start-up with its threads running (FC_FONTATIONS); glibc 2.39
+# then reallocs `environ` under a getenv → SIGSEGV at launch (#2328, trap chromium-startup-setenv).
+# Preset to Chromium's own value: its setenv swaps one pointer. System fontconfig (2.15) reads none.
+# Workflow-wide: any job may launch Chromium (unit-and-conformance via agent-bench).
+env:
+  FC_FONTATIONS: '1'
+
 # A new push to a PR, or its ready mark, cancels that PR's unfinished run; a new probe of a branch cancels that
 # branch's unfinished probe (17 runners for a head no one reads). A candidate gets a per-run
 # group: never cancelled, never queued behind another run. Pushes to main share one, not cancelled

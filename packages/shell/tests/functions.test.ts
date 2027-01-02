@@ -153,11 +153,11 @@ describe('a text that is no syntax', () => {
   });
 
   it('what rifty lacks in it is refused by name', async () => {
-    const { sh } = shell({}, { '/w/lib.sh': 'echo first\n[[ a = a ]]\n' });
+    const { sh } = shell({}, { '/w/lib.sh': 'echo first\nselect x in a; do :; done\n' });
     await expect(sh.run("eval 'umask 022'")).rejects.toMatchObject({ feature: 'shell.builtin' });
     await expect(sh.run('. ./lib.sh')).rejects.toMatchObject({
       feature: 'shell.compound-command',
-      message: expect.stringContaining('./lib.sh: line 2: `[[`'),
+      message: expect.stringContaining('./lib.sh: line 2: `select`'),
     });
   });
 

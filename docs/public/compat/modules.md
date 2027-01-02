@@ -182,7 +182,7 @@ call is a `TypeError`. A named import links. Checked: `tests/conformance/builtin
   time, V8's message that quotes a function over 128 characters cuts it sooner, and a column after it in a
   `new Function` body is 28 more too big.
   ⚠️ A text built at run time where a parenthesis follows the word `import`, comments between them too, is parsed at
-  every call, nothing is kept: 2.5 µs for a short one, more with its length. That resets `RegExp.$1` and
+  every call, nothing is kept: a few µs for a short one, more with its length. That resets `RegExp.$1` and
   `RegExp.lastMatch`, also where it is no call (`// import ()`, a method named `import`).
   ❌ A text with `import(` runs with rifty's name for `import` (`__import`, `__riftyDynamicImport` in CommonJS).
   `const f = eval(t)` with `t = "(function f() { return import('./x.mjs') })"`: `f()` loads, `f.toString()` shows

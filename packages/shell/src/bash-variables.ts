@@ -3,17 +3,30 @@ import { dateNow } from '@riftydev/io/internal';
 import { NotImplementedError } from '@riftydev/io/internal/primitives';
 
 /** Those this shell does not keep, a value given to them or not. */
-const KEPT = /^(?:BASHPID|BASH_SUBSHELL|EPOCHREALTIME|LINENO|PIPESTATUS|PPID|SRANDOM)$/u;
+const KEPT =
+  /^(?:BASHPID|BASH_(?:SUBSHELL|VERSINFO)|EPOCHREALTIME|LINENO|PIPESTATUS|PPID|SRANDOM)$/u;
+/** The same until `gone`: by `unset`; `BASH_LINENO` is 0 outside functions and sourced files. */
+const LOSES = /^(?:BASH_(?:LINENO|MONOSECONDS)|GROUPS)$/u;
 /** Those bash starts with, a line's own from then on; `UID` where the host names no account. */
 const GIVEN = /^(?:COLUMNS|E?UID|LINES|OPTIND|SHLVL)$/u;
 
 /** Asked for in an expression: they would count as 0, or stand still. `program`: a bash that is no terminal's has no `COLUMNS`. */
-export function refuseKept(name: string, value: string | undefined, program = false): void {
-  if (KEPT.test(name) || (!program && value === undefined && GIVEN.test(name)))
-    throw new NotImplementedError(
-      'shell.special-parameter',
-      `\`${name}\`: bash keeps this variable itself, rifty does not yet — use a name of your own, or a node script`,
-    );
+export function refuseKept(
+  name: string,
+  value: string | undefined,
+  program = false,
+  gone = false,
+): void {
+  const given = name === 'OPTERR' || (!program && GIVEN.test(name));
+  if (KEPT.test(name) || (!gone && (LOSES.test(name) || (value === undefined && given))))
+    keptByBash(name);
+}
+
+export function keptByBash(name: string): never {
+  throw new NotImplementedError(
+    'shell.special-parameter',
+    `\`${name}\`: bash keeps this variable itself, rifty does not yet — use a name of your own, or a node script`,
+  );
 }
 
 /** Each of them, until `unset` or a command's own assignment makes it an ordinary variable. */

@@ -5,7 +5,7 @@ title: "`npm install` from a program: the not-saved warning reaches it"
 created: 2026-12-24
 why: the warning that browser storage did not keep the packages is written after the exit code, when the program's npm is gone
 user_story: As a developer whose scaffolder installs in a full browser storage, I want to be told that a reload loses the packages, but today only a typed install says so
-sources: [docs/adr/distribution/0650-rifty-npm-first-the-original-npm-answers-the-rest.md]
+sources: [docs/adr/distribution/0650-rifty-npm-first-the-original-npm-answers-the-rest.md, docs/backlog/npm-client/reference/directory-command-place/probe.mts]
 code: [packages/workbench/src/workers/npm-install-route.ts, packages/workbench/src/glue/npm-shell-command.ts]
 ---
 
@@ -40,8 +40,13 @@ code: [packages/workbench/src/workers/npm-install-route.ts, packages/workbench/s
     its link there. A directory with files instead of `mine`: npm leaves it; rifty fails and keeps it, or, beside
     `file:libs/d` with a `prepare`, puts its link there.
   - Of a `file:` directory without the command's file. A link of the user's to nothing at the command: npm's first
-    install leaves it, the second takes it away; rifty leaves it. The command was of another package or directory, which
+    install leaves it, the second takes it away; rifty (`install()`, with a script or without) leaves one past the
+    directory (`../nowhere`) and takes one into the directory itself (`../d/none.js`) away at the first
+    (`reference/directory-command-place/`, `main` a2e57ba5bf). The command was of another package or directory, which
     leaves or whose next version has no such command, no script: npm takes its link away, rifty leaves it.
+  - A file of the user's at the command, the directory has the command's file and a `postinstall` that exits 3, first
+    install (the same `main.txt`): npm `exit 3, .bin/a ../d/cli.js, node_modules: d`; rifty's `npm` shell command in Node
+    `exit 3, .bin/a mine, node_modules: empty`.
 
 ## Next
 
