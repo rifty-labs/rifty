@@ -34,7 +34,7 @@ Node's line (`cp-replaced-fd-program.ts`, node-file rows on every host; `fs-cp.f
 | `fs.fstat(1)` of a thread running when the main thread made a `cpSync` over the program's stdout (`fstat-stdio.spec.ts`, `thread-output.cjs`) | the old file | the new file; the main thread `NotImplementedError` |
 | the same bytes copied again over a file an fd reads | `SAME` | `ENOENT` |
 | a copy the store refuses or fails (quota, a claim path's `EPERM`, a refused single file, a tree stopped midway, an owner that applied and then failed) | the fd keeps the old bytes (the files not reached: their fds) | every held fd `ENOENT` (main: kept reading the untouched file) |
-| an install-stamp file a tree's copy leaves out (`promises.cp`, `cpSync` with a `filter`), held by a guest fd | fd kept (no claims in Node) | `ENOENT` |
+| an install-stamp file a tree's copy leaves out (`promises.cp`; no-COI `cpSync` with a `filter`), held by a guest fd | fd kept (no claims in Node) | `ENOENT` |
 | the old fd, another process (`cpOtherProcess`) or worker realm | the old bytes | the new file |
 | a failed copy | has unlinked the destination | leaves the old file |
 | a file only a running child holds as its output, closed here (`holders`, `fs-fd.ts`; not marked) | the child writes the old file | the child writes the new file |

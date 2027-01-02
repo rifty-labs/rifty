@@ -35,7 +35,7 @@ Left:
   done (ADR-0261 corrections 2027-01-01, 2027-01-02): a copy of `node_modules` or of a whole project, to any
   place, holds every entry; where the record's copy would land at a record's place (a place named
   `node_modules`, a project copied anywhere) it is left out, all else copied (`fs.cp*` ok, `cp -r` exit 0;
-  `cp -r X/. T`, T a link of that name to a directory of another name, copies it too).
+  `cp -r node_modules/. T`, T a link of that name to a directory of another name, copies it too).
   Left of it, the first three printed by `tests/{browser-unit,no-coi}/*project-copy.spec.ts` (124 cells against
   Node 24.16.0 and GNU coreutils 9.4, numbers in its first line; the forge probe beside them):
   - the copy lacks the record its source lists (`ls -a`);
