@@ -75,6 +75,10 @@ function modeValue(value: unknown, kind: 'dir' | 'file'): number {
   return value;
 }
 
+/** npm writes a bin 0o755: a direct entry of a `node_modules/.bin`, at any depth. */
+const NPM_BIN_MODE = 0o755;
+const npmBin = (path: string) => dirnameNormalized(path).endsWith('/node_modules/.bin');
+
 function linkTarget(value: unknown): string {
   if (typeof value !== 'string' || value === '' || value.includes('\0'))
     corrupt('Invalid replica link target');
@@ -281,7 +285,9 @@ export async function decodeSegment(
         const times = { atime: finite(value.atime), mtime: finite(value.mtime) };
         record = { kind: 'link', path, ...times, target: linkTarget(value.target) };
       } else if (value.kind === 'dir' || value.kind === 'file') {
-        const mode = modeValue(value.mode, value.kind);
+        // Stored before modes: a `.bin` entry as npm writes it (E60), the rest the defaults.
+        const bin = value.mode === null && value.kind === 'file' && npmBin(path);
+        const mode = bin ? NPM_BIN_MODE : modeValue(value.mode, value.kind);
         const times = { atime: finite(value.atime), mtime: finite(value.mtime), mode };
         if (value.kind === 'dir') record = { kind: 'dir', path, ...times };
         else {
