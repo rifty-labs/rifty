@@ -1,0 +1,577 @@
+{
+  "git": "git version 2.53.0",
+  "cases": {
+    "config no, HEAD absent, objects+refs no | git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/main\n",
+      "userName": "1 ",
+      "symbolicHead": "0 refs/heads/main",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config no, HEAD absent, objects+refs no | git init -b x": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/x\n",
+      "userName": "1 ",
+      "symbolicHead": "0 refs/heads/x",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config no, HEAD absent, objects+refs no | git init; git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/main\n",
+      "userName": "1 ",
+      "symbolicHead": "0 refs/heads/main",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config no, HEAD absent, objects+refs yes | git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/main\n",
+      "userName": "1 ",
+      "symbolicHead": "0 refs/heads/main",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config no, HEAD absent, objects+refs yes | git init -b x": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/x\n",
+      "userName": "1 ",
+      "symbolicHead": "0 refs/heads/x",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config no, HEAD absent, objects+refs yes | git init; git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/main\n",
+      "userName": "1 ",
+      "symbolicHead": "0 refs/heads/main",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config no, HEAD garbage, objects+refs no | git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "garbage\n",
+      "userName": "128 ",
+      "symbolicHead": "128 ",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config no, HEAD garbage, objects+refs no | git init -b x": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": "warning: re-init: ignored --initial-branch=x\n"
+        }
+      ],
+      "head": "garbage\n",
+      "userName": "128 ",
+      "symbolicHead": "128 ",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config no, HEAD garbage, objects+refs no | git init; git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "garbage\n",
+      "userName": "128 ",
+      "symbolicHead": "128 ",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config no, HEAD garbage, objects+refs yes | git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "garbage\n",
+      "userName": "128 ",
+      "symbolicHead": "128 ",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config no, HEAD garbage, objects+refs yes | git init -b x": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": "warning: re-init: ignored --initial-branch=x\n"
+        }
+      ],
+      "head": "garbage\n",
+      "userName": "128 ",
+      "symbolicHead": "128 ",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config no, HEAD garbage, objects+refs yes | git init; git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "garbage\n",
+      "userName": "128 ",
+      "symbolicHead": "128 ",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config no, HEAD other, objects+refs no | git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/other\n",
+      "userName": "1 ",
+      "symbolicHead": "0 refs/heads/other",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config no, HEAD other, objects+refs no | git init -b x": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": "warning: re-init: ignored --initial-branch=x\n"
+        }
+      ],
+      "head": "ref: refs/heads/other\n",
+      "userName": "1 ",
+      "symbolicHead": "0 refs/heads/other",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config no, HEAD other, objects+refs no | git init; git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/other\n",
+      "userName": "1 ",
+      "symbolicHead": "0 refs/heads/other",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config no, HEAD other, objects+refs yes | git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/other\n",
+      "userName": "1 ",
+      "symbolicHead": "0 refs/heads/other",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config no, HEAD other, objects+refs yes | git init -b x": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": "warning: re-init: ignored --initial-branch=x\n"
+        }
+      ],
+      "head": "ref: refs/heads/other\n",
+      "userName": "1 ",
+      "symbolicHead": "0 refs/heads/other",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config no, HEAD other, objects+refs yes | git init; git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/other\n",
+      "userName": "1 ",
+      "symbolicHead": "0 refs/heads/other",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config yes, HEAD absent, objects+refs no | git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/main\n",
+      "userName": "0 Keep",
+      "symbolicHead": "0 refs/heads/main",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config yes, HEAD absent, objects+refs no | git init -b x": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/x\n",
+      "userName": "0 Keep",
+      "symbolicHead": "0 refs/heads/x",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config yes, HEAD absent, objects+refs no | git init; git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/main\n",
+      "userName": "0 Keep",
+      "symbolicHead": "0 refs/heads/main",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config yes, HEAD absent, objects+refs yes | git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/main\n",
+      "userName": "0 Keep",
+      "symbolicHead": "0 refs/heads/main",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config yes, HEAD absent, objects+refs yes | git init -b x": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/x\n",
+      "userName": "0 Keep",
+      "symbolicHead": "0 refs/heads/x",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config yes, HEAD absent, objects+refs yes | git init; git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/main\n",
+      "userName": "0 Keep",
+      "symbolicHead": "0 refs/heads/main",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config yes, HEAD garbage, objects+refs no | git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "garbage\n",
+      "userName": "128 ",
+      "symbolicHead": "128 ",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config yes, HEAD garbage, objects+refs no | git init -b x": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": "warning: re-init: ignored --initial-branch=x\n"
+        }
+      ],
+      "head": "garbage\n",
+      "userName": "128 ",
+      "symbolicHead": "128 ",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config yes, HEAD garbage, objects+refs no | git init; git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "garbage\n",
+      "userName": "128 ",
+      "symbolicHead": "128 ",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config yes, HEAD garbage, objects+refs yes | git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "garbage\n",
+      "userName": "128 ",
+      "symbolicHead": "128 ",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config yes, HEAD garbage, objects+refs yes | git init -b x": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": "warning: re-init: ignored --initial-branch=x\n"
+        }
+      ],
+      "head": "garbage\n",
+      "userName": "128 ",
+      "symbolicHead": "128 ",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config yes, HEAD garbage, objects+refs yes | git init; git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "garbage\n",
+      "userName": "128 ",
+      "symbolicHead": "128 ",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config yes, HEAD other, objects+refs no | git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/other\n",
+      "userName": "0 Keep",
+      "symbolicHead": "0 refs/heads/other",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config yes, HEAD other, objects+refs no | git init -b x": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": "warning: re-init: ignored --initial-branch=x\n"
+        }
+      ],
+      "head": "ref: refs/heads/other\n",
+      "userName": "0 Keep",
+      "symbolicHead": "0 refs/heads/other",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config yes, HEAD other, objects+refs no | git init; git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/other\n",
+      "userName": "0 Keep",
+      "symbolicHead": "0 refs/heads/other",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config yes, HEAD other, objects+refs yes | git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/other\n",
+      "userName": "0 Keep",
+      "symbolicHead": "0 refs/heads/other",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config yes, HEAD other, objects+refs yes | git init -b x": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": "warning: re-init: ignored --initial-branch=x\n"
+        }
+      ],
+      "head": "ref: refs/heads/other\n",
+      "userName": "0 Keep",
+      "symbolicHead": "0 refs/heads/other",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "config yes, HEAD other, objects+refs yes | git init; git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/other\n",
+      "userName": "0 Keep",
+      "symbolicHead": "0 refs/heads/other",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "no .git | git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/main\n",
+      "userName": "1 ",
+      "symbolicHead": "0 refs/heads/main",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "no .git | git init -b x": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/x\n",
+      "userName": "1 ",
+      "symbolicHead": "0 refs/heads/x",
+      "dirs": "objects refs/heads refs/tags"
+    },
+    "no .git | git init; git init": {
+      "said": [
+        {
+          "code": 0,
+          "out": "Initialized empty Git repository in /r/.git/\n",
+          "err": ""
+        },
+        {
+          "code": 0,
+          "out": "Reinitialized existing Git repository in /r/.git/\n",
+          "err": ""
+        }
+      ],
+      "head": "ref: refs/heads/main\n",
+      "userName": "1 ",
+      "symbolicHead": "0 refs/heads/main",
+      "dirs": "objects refs/heads refs/tags"
+    }
+  }
+}
