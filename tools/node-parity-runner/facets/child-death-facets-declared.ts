@@ -34,7 +34,7 @@ spawn pair end-t2 read | race | 57/58 | end; exit null SIGTERM; close null SIGTE
 spawn one end-imm4 read | race | 54/58 | end; exit null SIGTERM; close null SIGTERM; ACT pid ESRCH killed false code null sig SIGTERM conn false chan false
 spawn pair end-imm2 read | race | 55/58 | end; exit null SIGTERM; close null SIGTERM; ACT pid ESRCH killed false code null sig SIGTERM conn false chan false
 spawn pair end-imm4 read | race | 54/58 | end; exit null SIGTERM; close null SIGTERM; ACT pid ESRCH killed false code null sig SIGTERM conn false chan false
-spawn helper turns15 order | own-end-order | 55/55 | kid; own 5; timer50 | kid; own 5; timer50
+spawn helper turns15 order | own-end-order | 55/55 | kid; own 5; timer50 | own 5; kid; timer50
 fork one end-t2 read | pid-gone-first | 55/55 | disconnect; end; exit null SIGTERM; close null SIGTERM; ACT pid ESRCH killed false code null sig SIGTERM conn false chan false | end; disconnect; ACT pid ESRCH killed false code null sig null conn false chan false; exit null SIGTERM; close null SIGTERM
 fork pair end-t2 read | pid-gone-first | 55/55 | disconnect; end; exit null SIGTERM; close null SIGTERM; ACT pid ESRCH killed false code null sig SIGTERM conn false chan false | end; disconnect; ACT pid ESRCH killed false code null sig null conn false chan false; exit null SIGTERM; close null SIGTERM
 spawn one before dispose | no-dispose | 50/50 | ACT undefined; exit null SIGTERM; close null SIGTERM | ACT threw TypeError; exit null SIGTERM; close null SIGTERM
