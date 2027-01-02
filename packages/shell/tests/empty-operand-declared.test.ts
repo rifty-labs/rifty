@@ -1,7 +1,7 @@
 /**
  * The empty operand names nothing (path_resolution(7): `ENOENT`), in every shell command and
  * construct that takes a path: each cell against GNU bash 5.3.9 / coreutils 9.4 / grep 3.11 /
- * findutils 4.9.0 / git 2.53.0 as recorded (`fixtures/empty-operand/linux.json`; live where the
+ * findutils 4.9.0 / git 2.53.0 (`sh -c`: dash 0.5.12) as recorded (`fixtures/empty-operand/linux.json`; live where the
  * row's tools are those versions, `_gnu-recorded.ts`; bash in a temp dir, `LC_ALL=C`): exit status,
  * stdout, stderr, the tree after.
  * GNU's own per-command answers stay theirs (`rm -f ""` 0, `wc` its zero-length check, `cd ""`
@@ -113,6 +113,18 @@ const CELLS = [
   'basename -a "" f',
   'dirname ""',
   'cd "" && pwd',
+  'cd -- "" && pwd',
+  'cd -P "" && pwd',
+  'cd -L "" && pwd',
+  'cd "$UNSET" && pwd',
+  'cd ""; echo "$? $PWD ${OLDPWD-unset}"',
+  'cd d; cd ""; echo "$? $PWD $OLDPWD"',
+  'cd "" d; echo "$? $PWD"',
+  'HOME=; cd; echo "$? $PWD"',
+  // dash's `cd ""` stays put and sets OLDPWD.
+  `sh -c 'cd ""; echo "$? $PWD \${OLDPWD-unset}"'`,
+  `sh -c 'cd d; cd ""; echo "$? $PWD $OLDPWD"'`,
+  `sh -c 'cd -- "" && pwd'`,
   'echo x > ""',
   'echo x >> ""',
   'cat < ""',
@@ -179,15 +191,11 @@ const CP_DIAG =
   'cp diagnostic names absolute paths / -n warning / same-file wording differs (backlog shell/cp-mv-diagnostics-name-operand)';
 const CP_EMPTY_DEST_DIR =
   'GNU merges directory children into cwd (copy.c reads `""` as `.`); honest delivery needs per-child intents and -n/-p semantics (backlog shell/cp-empty-dest-directory)';
-const CD_EMPTY =
-  'bash 5.3 refuses `cd ""` (`cd: null directory`, 1); rifty stays in the cwd as bash 5.2, so `cd "" && rm -rf *` empties it (audit B46; backlog shell/bash-line-differences)';
 const CP_EMPTY_DEST_DIR_STDERR =
   'cp: Not implemented: shell.cp.empty-dest-directory (merging a directory into the cwd ("") needs per-child intent planning and -n/-p semantics; backlog shell/cp-empty-dest-directory)\n';
 
 /** Rifty's row where it is not GNU's, with why. */
 const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
-  'cd "" && pwd': { why: CD_EMPTY, row: { exit: 0, stdout: '/t\n', stderr: '', tree: TREE } },
-  'cd "" && rm -rf *': { why: CD_EMPTY, row: { exit: 0, stdout: '', stderr: '', tree: '' } },
   'cp -r d ""': { why: CP_EMPTY_DEST_DIR, row: failed(CP_EMPTY_DEST_DIR_STDERR) },
   'cp -rn d ""': { why: CP_EMPTY_DEST_DIR, row: failed(CP_EMPTY_DEST_DIR_STDERR) },
   'cp -rp d ""': { why: CP_EMPTY_DEST_DIR, row: failed(CP_EMPTY_DEST_DIR_STDERR) },

@@ -108,6 +108,25 @@ function machine(tree: Files) {
   };
 }
 
+/** `tree` in rifty's terminal: a typed line. */
+function terminal(tree: Files) {
+  const fs = fileSystem(tree);
+  const execBin = async () => {
+    throw new Error('unexpected node');
+  };
+  return async (line: string): Promise<Result> => {
+    const shell = new Shell({ cwd: '/work', env: ENV, fileSystem: fs, execBin });
+    const { stdout, stderr, exitCode } = await shell.run(line);
+    return { stdout, stderr, status: exitCode };
+  };
+}
+
+/** As rifty's terminal words it: no line, as bash's prompt, and no `bash: `, which bash's prints. */
+const typed = (answer: Result): Result => ({
+  ...answer,
+  stderr: answer.stderr.replace(/^bash: (line \d+: )?/gmu, ''),
+});
+
 /** Each row's answer in rifty is the recorded one. */
 async function same(name: string, tree: Files, rows: readonly (readonly string[])[], also = true) {
   const live = host(tree);
@@ -348,8 +367,7 @@ describe.runIf(process.platform === 'linux')('a PATH hit whose interpreter does 
     }
   });
 
-  // No search: a name with `/` is told as by sh (compat «Running a file»), bash 126 after `bash: `;
-  // with CRLF as bash.
+  // No search: bash tells the file as named, 126 after `bash: `.
   it('a name with a slash', async () => {
     const args = ['-c', './first/pick a'];
     await same('slash, crlf', { 'first/pick': [CRLF, 0o755] }, [['bash', ...args]]);
@@ -360,9 +378,126 @@ describe.runIf(process.platform === 'linux')('a PATH hit whose interpreter does 
         './first/pick: /usr/bin/no-such-interp: bad interpreter: No such file or directory\n';
       const answer = recorded('slash|bash -c ./first/pick a', () => live.run('bash', args));
       expect(answer).toEqual({ stdout: '', stderr: `bash: ${said}`, status: 126 });
-      expect(await machine(tree)('bash', args)).toEqual({ stdout: '', stderr: said, status: 127 });
+      expect(await machine(tree)('bash', args)).toEqual(answer);
     } finally {
       live.dispose();
     }
   });
+
+  for (const [kind, text] of Object.entries(FIRST))
+    it(`a name with a slash, in bash and its file, by exec: ${kind}`, async () => {
+      const tree: Files = {
+        ...AROUND,
+        'first/pick': [text, 0o755],
+        'slash.sh': ['#!/bin/bash\n./first/pick a\n', 0o755],
+      };
+      const rows = [
+        ['bash', '-c', './first/pick a'],
+        ['bash', '-c', 'exec ./first/pick a'],
+        ['./slash.sh'],
+      ];
+      await same(`slash|${kind}`, tree, rows, GNU_ENV || !kind.startsWith('env'));
+    });
+
+  // `exec` names the file from the cwd, as written: no `..`, `.` or `//` of it is resolved.
+  it('by exec, a name that is no plain path', async () => {
+    const tree: Files = {
+      ...AROUND,
+      'first/pick': [FIRST.absent!, 0o755],
+      deep: { link: 'real/deep' },
+      'real/deep/.keep': ['', 0o644],
+      'real/pick': [FIRST.absent!, 0o755],
+    };
+    const lines = [
+      'exec ./idir/../first/pick',
+      'exec idir/../first/pick',
+      'exec .//first/pick',
+      'exec ././first/pick',
+      'exec deep/../pick',
+      'exec /work/idir/../first/pick',
+      'cd idir; exec ../first/pick',
+      'cd /; exec ./work/first/pick',
+      'PATH=./idir/../first:/bin; exec pick',
+    ];
+    await same(
+      'exec, as written',
+      tree,
+      lines.map((line) => ['bash', '-c', line]),
+    );
+  });
+
+  // bash puts no second `/` after an entry that ends with one, and reads an empty one as `.`.
+  it('found by an entry of PATH that is empty or ends with a slash', async () => {
+    const tree: Files = {
+      ...AROUND,
+      'first/pick': [FIRST.absent!, 0o755],
+      pick: [FIRST.absent!, 0o755],
+    };
+    const lines = ['first/', 'first//', './first/', '/work/first/', '', './', '/work/'].flatMap(
+      (entry) => ['pick', 'exec pick'].map((line) => `PATH=${entry}:/bin; ${line}`),
+    );
+    await same(
+      'an entry with a slash',
+      tree,
+      lines.map((line) => ['bash', '-c', line]),
+    );
+  });
+
+  // Its words are not dash's: status and stdout.
+  it.each(['./first/pick a', './first/pick; echo $?'])(
+    'a Shell of `binSh` without a name, a name with a slash: %s',
+    async (line) => {
+      const tree: Files = { ...AROUND, 'first/pick': [FIRST.absent!, 0o755] };
+      const live = host(tree);
+      try {
+        const { stdout, status } = recorded(`binSh|sh -c ${line}`, () =>
+          live.run('sh', ['-c', line]),
+        );
+        const shell = new Shell({
+          cwd: '/work',
+          env: ENV,
+          fileSystem: fileSystem(tree),
+          execBin: async () => {
+            throw new Error('unexpected node');
+          },
+          binSh: true,
+        });
+        const answer = await shell.run(line);
+        expect({ stdout: answer.stdout, status: answer.exitCode }).toEqual({ stdout, status });
+      } finally {
+        live.dispose();
+      }
+    },
+  );
+
+  // The terminal stops where `bash -c` does, with its status and words (`typed`).
+  for (const [kind, text] of Object.entries(FIRST))
+    for (const second of [true, false])
+      it(`typed in the terminal: first pick: ${kind}; a second pick on PATH: ${second}`, async () => {
+        const tree: Files = {
+          ...AROUND,
+          'first/pick': [text, 0o755],
+        };
+        if (second) tree['second/pick'] = SECOND;
+        const live = host(tree);
+        try {
+          const rifty = terminal(tree);
+          const lines = [
+            'pick a',
+            'pick; echo "after $?"',
+            'set -e; pick; echo no',
+            'x=$(pick); echo "$? $x"',
+            './first/pick a',
+          ];
+          const also = GNU_ENV || !kind.startsWith('env');
+          for (const line of lines) {
+            // The rows of `bash -c` above where they are the same line.
+            const row = `${LINES.includes(line) ? '' : 'typed|'}${kind}|${second}|bash -c ${line}`;
+            const answer = recorded(row, () => live.run('bash', ['-c', line]), also);
+            expect.soft(await rifty(line), line).toEqual(typed(answer));
+          }
+        } finally {
+          live.dispose();
+        }
+      });
 });

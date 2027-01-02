@@ -21,9 +21,9 @@ Measured 2026-11-22 (PR #416), `node -e` v24.16.0 runs none of it. Who dispatche
 - rifty: a timer ripe before the drain's first tick, a timer an `'exit'` listener arms. (`setImmediate` and fs
   callbacks no longer: since PR #468 a process already ending runs no queued immediate and the process end
   settles no fs request — no-COI `no-coi-process-exit-status.spec.ts` rows `immediate`/`fs-callback` = Node.)
-  Dispatch points left: `KeepaliveTimerHandle` (`fireTimeout`, `shouldRunInterval`) and `fs-streams.ts`'s
-  `queueMicrotask` — shared with kernel children. A queued
-  `nextTick` after an exit in `nextTick` already does not run.
+  Both dispatch points named here then are gone: the timers' (2026-12-07 below) and `fs-streams.ts`'s
+  `queueMicrotask` (`deferPool` since d1b821c31b; 2027-01-01 below). A queued `nextTick` after an exit in
+  `nextTick` already does not run.
 - Checked dead end for one point: settling `awaitDrain` at once (`tick()` without the macrotask hop) when a
   terminal already exists stops the isolate host's ripe timers but breaks no-COI `setImmediate` ordering
   (PR #416 external review probe).
@@ -92,7 +92,7 @@ the parent on the frame); the isolate (one thread; above), `-p` with a promise v
 callback runs nothing once the process is ending (`isActiveProcessExiting()`: `exit()`, a fatal; Node's
 `listOnTimeout`), so a timer due beside `exit()` or armed by an `'exit'` listener runs nothing on every host:
 no-COI rows `ripe-timer`/`exit-listener-timer` = Node, isolate corpus `throw-in-timer-queued-exit-zero`, sandbox
-`a timer due beside an exit() never runs`. Left here: V8 microtasks (above) and `fs-streams.ts`'s `queueMicrotask`.
+`a timer due beside an exit() never runs`. Left here: V8 microtasks (above).
 
 2026-12-24 (ADR-0666): a kernel child with children or threads blocks in `exit()` like any other; the
 unwinding path of such a realm (#614, #763) is gone with the Workers it held. `-p` with a promise value
@@ -110,6 +110,59 @@ listener (a `MessagePort`'s too) Node runs the tick before `'exit'`, the job nev
 
 2026-12-27 (ADR-0691 review): a no-COI `startBin` server. After `process.exit()` in a request a `finally` and a promise job
 of an `'exit'` listener still write files, which are saved; their output is dropped. Node 24.16.0 writes neither.
+
+2027-01-01 (B05, `t3/fix-b05-fsync-callback-after-exit`): an fsync a store answers later (`stillInFlight`:
+fsync/fdatasync/`FileHandle.sync` on OPFS `files` — the SDK runtime Worker without `storage` — or on `replica`
+after a failed save) settled in the drain's microtask, so one drain answering two let the second callback run
+and write after an `exit()` or fatal error in the first. It now settles in a completion turn of its own, which
+the end drops (`fs-late-answer-exit.fault.test.ts`, browser-unit `fs-late-answer-exit.spec.ts`, no-COI
+`no-coi-persistence.fault.spec.ts`). `statfs` keeps the estimate's job: `statfs-late-answer-after-exit`.
+`fs-streams.ts`: two writes before the open, `exit()` in the first callback — Node 24.16.0 `cb 1; exit 3`, file
+`ab`, no second callback (20/20); rifty in process the same.
+
+2027-01-01: a `node main.cjs` that has ended can overwrite a project file. Chromium, no-COI SDK, main 93c2a836ff,
+Node v24.16.0, 3 of 3 each: exit status, `data.json` after it (`original` before). The programs, by name:
+`docs/backlog/distribution/reference/no-coi-page-and-command-matrix.probe.ts`. "Row": also in
+`tests/no-coi/no-coi-shared-with-page.spec.ts`.
+
+| Cell | Observed | Node | |
+|---|---|---|---|
+| `writes/test-throw` | 7, changed | 7, original | row |
+| `writes/test-throw-module` | 7, changed | 7, original | row |
+| `writes/test-throw-module-await-behind` | 1, changed | 1, changed | no row |
+| `writes/test-missing-module` | 7, changed | 7, original | row |
+| `writes/test-broken-module` | 7, changed | 7, original | no row |
+| `writes/test-exit` | 3, changed | 3, original | row |
+| `writes/job-throw` | 1, changed | 1, original | row |
+| `writes/job-exit` | 3, changed | 3, original | row |
+| `writes/job-exit-in-timer` | 3, changed | 3, original | no row |
+| `writes/job-throw-in-timer` | 1, changed | 1, original | no row |
+| `writes/job-of-exit-listener` | 3, changed | 3, original | no row |
+
+#2172 (closed, not merged) made `assertGuestAlive` throw from the command's terminal on. Chromium, no-COI, memory storage,
+2026-12-31, load 20–40, #2172 at 253faa2074 against its merge base 646d7f41be. `exit.js`: `process.exit(3)` in a 20 ms timer;
+`throw.js`: a throw in a timer; `sync.js`: `process.exit(3)` at once; `natural.js` ends by itself.
+
+| The page, by `runtime.eval` | Commands | Base | #2172 |
+|---|---|---|---|
+| a server whose handler writes a file with no `try`; one client, 50 ms between requests | 15 of each | 0 failures, Worker never replaced | Worker replaced at the 4th `exit.js`: 502, then 503 to the end |
+| writes a file at each `MessagePort` message, no pause | 10 of each | 0 writes lost | lost: `exit.js` 3365, `throw.js` 2061, `sync.js` 10, `natural.js` 0 |
+
+A program that writes again when its write fails, by name in the same file. "Never ends": until a Stop, which replaced the Worker;
+`runtime.eval`, file reads and the page's server did not answer. `Base` and `#2172` are of 2026-12-31 (the file was `data.txt`,
+the text it wrote `x`).
+
+| Cell | Base | #2172 | Main 93c2a836ff, 2027-01-01, 3 of 3 | Node |
+|---|---|---|---|---|
+| `writes/again-loop` | 0, changed | never ends | 0, changed | 0, original |
+| `writes/again-await-loop` | 0, changed | never ends | 0, changed | 0, original |
+| `writes/again-catch` | 0, changed | never ends | 0, changed | 0, original |
+| `writes/again-fs-promises` | 0, original | ends, 0 | 0, original | 0, original |
+| `writes/again-nextTick` | 0, changed | ends, 0 | 0, changed | 0, original |
+| `writes/again-timer` | 0, changed | ends, 0 | 0, changed | 0, original |
+| `writes/again-three-times` | 0, changed | ends, 0 | 0, changed | 0, original |
+
+Acceptance for the next attempt: both rows of the page's table and the seven programs.
 
 ## Challenge
 

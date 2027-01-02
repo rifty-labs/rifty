@@ -58,6 +58,11 @@ export const cd =
       ctx.stderr.write(`${ctx.diagnosticPrefix ?? ''}cd: too many arguments\n`);
       return 2;
     }
+    // bash 5.3: an empty operand is refused, nothing moves (dash: stays put, 0). An empty `$HOME` is not.
+    if (bash && args[0] === '') {
+      ctx.stderr.write(`${ctx.diagnosticPrefix ?? ''}cd: null directory\n`);
+      return 1;
+    }
     const back = args[0] === '-';
     const previous = back ? shell.previous(ctx) : undefined;
     const target = back ? (previous ?? (bash ? undefined : ctx.cwd)) : (args[0] ?? shell.home(ctx));

@@ -1,0 +1,44 @@
+{
+  "page": "http://localhost:5391/unit-harness.html",
+  "results": [
+    {
+      "line": "npm install",
+      "exit": 0,
+      "out": "$ npm install\nnpm: installing all from package.json…\nnpm warn optional @priv/secret is left out: Failed to fetch packument @priv/secret: 404: the key of npm's settings for https://registry.npmjs.org/ was not sent: the request goes through the registry proxy\nnpm: installed 1 package(s) in 2.2s\n"
+    },
+    {
+      "line": "ls node_modules node_modules/@acme",
+      "exit": 2,
+      "out": "ls: cannot access 'node_modules/@acme': No such file or directory\nnode_modules:\nlocal\n"
+    },
+    {
+      "line": "npm install ./local",
+      "exit": 0,
+      "out": "$ npm install ./local\nnpm: installing ./local…\nnpm warn optional @priv/secret is left out: Failed to fetch packument @priv/secret: 404: the key of npm's settings for https://registry.npmjs.org/ was not sent: the request goes through the registry proxy\nnpm: installed 1 package(s) in 2.1s\n"
+    },
+    {
+      "line": "ls node_modules node_modules/@acme",
+      "exit": 2,
+      "out": "ls: cannot access 'node_modules/@acme': No such file or directory\nnode_modules:\nlocal\n"
+    }
+  ],
+  "consoleLines": [
+    "page debug: [vite] connecting...",
+    "page debug: [vite] connected.",
+    "worker warning: optional dependency local@file:./local of app could not be installed: http://127.0.0.1:35841/ is down, or does not let this page read it (CORS)",
+    "page warning: optional dependency local@file:./local of app could not be installed: http://127.0.0.1:35841/ is down, or does not let this page read it (CORS)",
+    "worker warning: optional dependency local@file:local of app could not be installed: http://127.0.0.1:35841/ is down, or does not let this page read it (CORS)",
+    "page warning: optional dependency local@file:local of app could not be installed: http://127.0.0.1:35841/ is down, or does not let this page read it (CORS)"
+  ],
+  "registryWithoutCors": [
+    "GET /@acme/closed",
+    "GET /@acme/closed",
+    "GET /@acme/closed",
+    "GET /@acme/closed",
+    "GET /@acme/closed",
+    "GET /@acme/closed",
+    "GET /@acme/closed",
+    "GET /@acme/closed"
+  ],
+  "proxied": ["/npm-registry/@priv/secret", "/npm-registry/@priv/secret"]
+}

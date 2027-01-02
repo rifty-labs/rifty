@@ -16,6 +16,7 @@ function script(name,text,mode=0o755) {
 }
 script('scripts/build.sh', '#!/bin/bash\\nset -euo pipefail\\nsource scripts/lib.sh\\necho "$0:$BASH_SOURCE:\${1-default}" {1..2}\\n')
 script('scripts/lib.sh','echo "lib:$BASH_SOURCE"\\n',0o644)
+script('scripts/when.sh','#!/bin/bash\\nfor f in a.js b.ts c.md; do [[ $f == *.@(js|ts) && ! -d $f ]] && echo "$f"; done\\nif [[ -f $1 || \${#1} -gt 2+1 ]]; then echo "$OSTYPE"; fi\\n')
 script('node_modules/.bin/x','#!/usr/bin/env bash\\necho "tool:$1" {a,b}\\n')
 script('x.sh','#!/usr/bin/env -S bash -e\\necho "$0:$1" {1..2}\\n')
 script('disabled','#!/bin/bash\\nexit 42\\n',0o644)
@@ -55,6 +56,13 @@ export function checks(coi: boolean): Check[] {
     ['npm run build', 'lib:scripts/lib.sh\nscripts/build.sh:scripts/build.sh:default 1 2\n'],
     ['npm run direct', 'lib:scripts/lib.sh\n./scripts/build.sh:./scripts/build.sh:default 1 2\n'],
     ['npm run tool', 'tool:package a b\n'],
+    ['./scripts/when.sh package.json', 'a.js\nb.ts\nlinux-gnu\n'],
+    [
+      '[[ $OSTYPE == linux* && -d scripts ]] && node -p "String(process.env.OSTYPE) + 1"',
+      'undefined1\n',
+    ],
+    ["bash -c 'echo > made; [[ a =~ b ]]'", 'Not implemented: shell.conditional-regex', 1],
+    ['[[ ! -e made ]]'],
     [
       'node children.mjs',
       JSON.stringify([
