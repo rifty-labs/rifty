@@ -9,6 +9,7 @@ import { bridge } from './host-bridge.ts';
 import { notImplemented } from './loud.ts';
 import { installNavigator } from './navigator.ts';
 import { TextDecoder, TextEncoder, bindSharedArrayBuffer } from './node-encoding.ts';
+import { codes as errors } from './node-errors.ts';
 import { jsTransferable } from './node-internal.ts';
 import { encodeUtf8 } from './text-codec.ts';
 import { bindWebIdlSharedArrayBuffer } from './web-crypto-webidl.ts';
@@ -320,46 +321,114 @@ define('DOMException', DOMException);
 
 // --- base64 (forgiving-base64, HTML) ---
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-const invalidCharacter = (): DOMException =>
-  new DOMException('Invalid character', 'InvalidCharacterError');
-function missing(name: string): TypeError {
-  return Object.assign(new TypeError(`The "${name}" argument must be specified`), {
-    code: 'ERR_MISSING_ARGS',
-  });
+const digits = new Int8Array(128).fill(-1);
+const alphabet = new Uint8Array(64);
+for (let i = 0; i < B64.length; i++) {
+  const code = B64.charCodeAt(i);
+  digits[code] = i;
+  alphabet[i] = code;
 }
-define('atob', function atob(...args: unknown[]): string {
-  if (args.length === 0) throw missing('input');
-  let s = String(args[0]).replace(/[\t\n\f\r ]/g, '');
-  if (s.length % 4 === 0) s = s.replace(/={1,2}$/, '');
-  if (s.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(s)) throw invalidCharacter();
+const PAD = 61; // '='
+const SPACE = -2;
+for (const code of [9, 10, 12, 13, 32]) digits[code] = SPACE;
+
+const codeAt: (s: string, i: number) => number = Function.prototype.call.bind(
+  String.prototype.charCodeAt,
+);
+const fromCharCode = String.fromCharCode;
+const invalidCharacter = (message = 'Invalid character'): DOMException =>
+  new DOMException(message, 'InvalidCharacterError');
+function base64Input(value: unknown, argc: number): string {
+  if (!argc) throw new errors.ERR_MISSING_ARGS('input' as never);
+  return `${value}`;
+}
+
+// Coercion precedes scratch use. No guest callbacks through flush, even with indexed setters.
+const CHUNK = 3072; // whole triples and quartets
+const codes: number[] = setPrototypeOfPrimordial([], null);
+function flush(count: number): string {
+  codes.length = count;
+  return reflectApplyPrimordial(fromCharCode, null, codes);
+}
+
+define('atob', function atob(input: unknown): string {
+  // biome-ignore lint/style/noArguments: Node exposes length 1 and distinguishes omission from undefined.
+  const s = base64Input(input, arguments.length);
+  // Validate before allocating output. Only the suffix after the first gap needs whitespace handling.
+  let prefix = 0;
+  while (prefix < s.length && (digits[codeAt(s, prefix)] ?? -1) >= 0) prefix++;
+  let length = prefix;
+  let padding = 0;
+  for (let i = prefix; i < s.length; i++) {
+    const code = codeAt(s, i);
+    const digit = digits[code] ?? -1;
+    if (digit === SPACE) continue;
+    if (code === PAD && padding < 2) {
+      padding++;
+      continue;
+    }
+    if (digit < 0 || padding) throw invalidCharacter();
+    length++;
+  }
+  if (length % 4 === 1)
+    throw invalidCharacter('The string to be decoded is not correctly encoded.');
+  if (padding && (length + padding) % 4 !== 0) throw invalidCharacter();
+
   let out = '';
-  let buffer = 0;
+  let count = 0;
+  let i = 0;
+  for (; i + 3 < prefix; i += 4) {
+    const a = digits[codeAt(s, i)] as number;
+    const b = digits[codeAt(s, i + 1)] as number;
+    const c = digits[codeAt(s, i + 2)] as number;
+    const d = digits[codeAt(s, i + 3)] as number;
+    codes[count++] = (a << 2) | (b >> 4);
+    codes[count++] = ((b & 15) << 4) | (c >> 2);
+    codes[count++] = ((c & 3) << 6) | d;
+    if (count === CHUNK) {
+      out += flush(count);
+      count = 0;
+    }
+  }
+  // Incomplete quartet or whitespace interleaved with digits.
   let bits = 0;
-  for (const ch of s) {
-    buffer = (buffer << 6) | B64.indexOf(ch);
+  let buffer = 0;
+  for (; i < s.length; i++) {
+    const digit = digits[codeAt(s, i)] as number;
+    if (digit < 0) continue;
+    buffer = (buffer << 6) | digit;
     bits += 6;
     if (bits >= 8) {
       bits -= 8;
-      out += String.fromCharCode((buffer >> bits) & 0xff);
+      codes[count++] = (buffer >> bits) & 255;
+      if (count === CHUNK) {
+        out += flush(count);
+        count = 0;
+      }
     }
   }
-  return out;
+  return count ? out + flush(count) : out;
 });
-define('btoa', function btoa(...args: unknown[]): string {
-  if (args.length === 0) throw missing('input');
-  const s = String(args[0]);
+define('btoa', function btoa(input: unknown): string {
+  // biome-ignore lint/style/noArguments: Node exposes length 1 and distinguishes omission from undefined.
+  const s = base64Input(input, arguments.length);
   let out = '';
+  let count = 0;
   for (let i = 0; i < s.length; i += 3) {
-    const a = s.charCodeAt(i);
-    const b = i + 1 < s.length ? s.charCodeAt(i + 1) : -1;
-    const c = i + 2 < s.length ? s.charCodeAt(i + 2) : -1;
-    if (a > 0xff || b > 0xff || c > 0xff) throw invalidCharacter();
-    out += B64[a >> 2];
-    out += B64[((a & 3) << 4) | (b < 0 ? 0 : b >> 4)];
-    out += b < 0 ? '=' : B64[((b & 15) << 2) | (c < 0 ? 0 : c >> 6)];
-    out += c < 0 ? '=' : B64[c & 63];
+    const a = codeAt(s, i);
+    const b = i + 1 < s.length ? codeAt(s, i + 1) : 0;
+    const c = i + 2 < s.length ? codeAt(s, i + 2) : 0;
+    if ((a | b | c) > 255) throw invalidCharacter();
+    codes[count++] = alphabet[a >> 2] as number;
+    codes[count++] = alphabet[((a & 3) << 4) | (b >> 4)] as number;
+    codes[count++] = i + 1 < s.length ? (alphabet[((b & 15) << 2) | (c >> 6)] as number) : PAD;
+    codes[count++] = i + 2 < s.length ? (alphabet[c & 63] as number) : PAD;
+    if (count === CHUNK) {
+      out += flush(count);
+      count = 0;
+    }
   }
-  return out;
+  return count ? out + flush(count) : out;
 });
 
 define('TextEncoder', TextEncoder);
