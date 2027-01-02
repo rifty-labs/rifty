@@ -54,7 +54,18 @@ gh api graphql -f query='mutation($id:ID!,$sha:GitObjectID!){enqueuePullRequest(
   -f id="$(gh pr view <N> --json id -q .id)" -f sha=<reviewed head SHA>
 ```
 
-This is the one route: `gh pr merge` and the T3 merge tool refuse here. Then
+A PR of a GitHub stack is refused there (`This pull request is part of a stack and must be enqueued using
+the asynchronous merge REST API`). The stack's lower PR first, each by:
+
+```sh
+gh api -X PUT repos/<owner>/<repo>/pulls/<N>/merge-async -f sha=<reviewed head SHA> -f merge_action=merge_queue
+```
+
+`sha` is its `expectedHeadOid`: a moved head cancels the merge. It answers `status: pending` and a `uuid`, and the PR
+shows in the queue. The base of such a PR cannot be changed (`Cannot change the base branch because the pull request
+is part of a stack`): the upper one moves to `main` by itself once the lower has merged, and still goes by `merge-async`.
+
+These are the routes: `gh pr merge` and the T3 merge tool refuse here. Then
 `watch_pull_request`: it wakes you when the PR merges or leaves the queue.
 
 ## Ejected
