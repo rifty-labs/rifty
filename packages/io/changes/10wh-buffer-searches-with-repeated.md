@@ -1,0 +1,1 @@
+- Speed up Buffer `indexOf`, `lastIndexOf` and `includes` on repeated prefixes and absent bytes. Match Node for fractional and NaN offsets, empty needles and reverse searches before the buffer.
