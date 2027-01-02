@@ -1,0 +1,8 @@
+pnpm install: + vite 7.3.6 (8.4.6 is available)
+  node_modules/vite: link to .pnpm/vite@7.3.6/node_modules/vite; vite build: exit 1 NotImplementedError: Not implemented: twin-catalogue.rollup@4.71.1.delivery (@rollup/wasm-node@4.71.1: Error: no connected HTTP registry: set registryOrigin, or run rifty's npm install) {
+npm install: exit 0, npm: installed 11 package(s) in 10.5s
+  node_modules/vite: link to .pnpm/vite@7.3.6/node_modules/vite; vite build: exit 1 NotImplementedError: Not implemented: twin-catalogue.rollup@4.71.1.delivery (@rollup/wasm-node@4.71.1: Error: no connected HTTP registry: set registryOrigin, or run rifty's npm install) {
+pnpm install: + vite 7.3.6 (8.4.6 is available)
+  node_modules/vite: link to .pnpm/vite@7.3.6/node_modules/vite; vite build: exit 1 NotImplementedError: Not implemented: twin-catalogue.rollup@4.71.1.delivery (@rollup/wasm-node@4.71.1: Error: no connected HTTP registry: set registryOrigin, or run rifty's npm install) {
+rm -rf node_modules package-lock.json && npm install: exit 0, npm: installed 12 package(s) in 3.1s
+  node_modules/vite: a directory; vite build: exit 0 

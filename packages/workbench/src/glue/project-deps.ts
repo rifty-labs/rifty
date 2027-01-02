@@ -14,26 +14,32 @@ import { isSegmentContained } from './project-seed-paths.ts';
 import { lstatOrNull } from './vfs-entries.ts';
 import type { WorkspaceArchiveFs } from './workspace-archive.ts';
 
-/** `node_modules` holds anything but rifty's install record and the definition's own files
- * (`seedFiles`), which an open puts there before packages. Not a directory, or unreadable: the user's,
- * as it stands (ADR-0635, Corrections 2027-01-02). */
+/** `node_modules` holds anything but rifty's install record and the definition's own files as it has
+ * them (`seedFiles`), which an open puts there before packages. Not a directory, or unreadable: the
+ * user's, as it stands (ADR-0635, Corrections 2027-01-02). */
 export function hasDependencyTree(
   fsSync: FsSync,
   root: string,
-  seedFiles: Readonly<Record<string, unknown>>,
+  seedFiles: Readonly<Record<string, string | Uint8Array>>,
 ): boolean {
   const modules = joinPath(root, 'node_modules');
   const stat = lstatOrNull(fsSync, modules);
   if (!stat?.isDirectory) return stat !== null;
-  const own = [
-    joinPath(modules, INSTALL_RECORD_NAME),
-    ...Object.keys(seedFiles).map(normalizePath),
-  ];
+  const record = joinPath(modules, INSTALL_RECORD_NAME);
+  const own = new Map(Object.entries(seedFiles).map(([path, file]) => [normalizePath(path), file]));
+  const isAsDefined = (path: string, file: string | Uint8Array): boolean => {
+    const defined = typeof file === 'string' ? new TextEncoder().encode(file) : file;
+    const bytes = fsSync.readFileBytesSync(path);
+    return bytes.length === defined.length && bytes.every((byte, at) => byte === defined[at]);
+  };
   const holdsMore = (dir: string): boolean =>
-    fsSync.readdirSync(dir).some(({ name, isDirectory }) => {
+    fsSync.readdirSync(dir).some(({ name, isFile, isDirectory }) => {
       const path = joinPath(dir, name);
-      if (own.includes(path)) return false;
-      return !isDirectory || !own.some((file) => file.startsWith(`${path}/`)) || holdsMore(path);
+      if (path === record) return false;
+      const file = own.get(path);
+      if (isFile && file !== undefined) return !isAsDefined(path, file);
+      if (!isDirectory) return true;
+      return ![...own.keys()].some((at) => at.startsWith(`${path}/`)) || holdsMore(path);
     });
   try {
     return holdsMore(modules);

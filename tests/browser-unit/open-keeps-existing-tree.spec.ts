@@ -4,6 +4,7 @@
  * project, its tree from the first open or from `npm install`; an edit in a package and a file of one's own in
  * `node_modules`; one state made in the terminal; the page loaded again and the project opened.
  */
+import { execFileSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import { registryLockFile } from '../registry-locks/locks.ts';
 import { gotoHarness } from './fixtures.ts';
@@ -122,6 +123,7 @@ async function reopened(
   return { before, after: await run('after') };
 }
 
+const LOCK = () => registryLockFile('/package-lock.json', 'bu-vite-7.3.6-dev');
 const name = () => `keep-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 // Node runs a program over the tree on disk; nothing reads it at an open. Each state: the tree stays byte for byte.
@@ -262,9 +264,10 @@ test('a new project whose definition puts a file in node_modules is installed, a
         const seen = JSON.parse(await typed(LOOK));
         const acme = await typed('cat node_modules/@acme/types/index.d.ts');
         await typed(call);
+        const left = JSON.parse(await typed(LOOK)).picocolors;
         await session.close();
         await workbench.close();
-        return { disposition, picocolors: seen.picocolors, record: seen.record, acme };
+        return { disposition, picocolors: seen.picocolors, record: seen.record, acme, left };
       },
       { id, call, LOOK, lock: registryLockFile('/package-lock.json', 'bu-vite-7.3.6-dev') },
     );
@@ -278,17 +281,13 @@ test('a new project whose definition puts a file in node_modules is installed, a
   // As an install of the open that failed leaves it: the definition's file, no package.
   const alone =
     'mv node_modules/@acme /tmp/acme && rm -rf node_modules && mkdir node_modules && mv /tmp/acme node_modules/@acme';
-  expect(await open(alone)).toEqual(installed);
+  expect(await open(alone)).toEqual({ ...installed, left: 'MODULE_NOT_FOUND' });
   await gotoHarness(page);
-  expect(await open('true')).toEqual(installed);
+  expect(await open('true')).toEqual({ ...installed, left: 'loads' });
 });
 
-test('npm install whose packages storage refused says to run it again; the next open installs nothing', async ({
-  page,
-}) => {
-  test.setTimeout(240_000);
-  const storage = await page.context().newCDPSession(page);
-  const id = name();
+/** The project `id` opened in this page, and a line typed in a terminal of it. */
+function terminals(page: import('@playwright/test').Page, id: string) {
   const open = () =>
     page.evaluate(
       async ({ id, lock }) => {
@@ -340,6 +339,16 @@ test('npm install whose packages storage refused says to run it again; the next 
         ).typed(line!, until),
       [line, until] as const,
     );
+  return { open, typed };
+}
+
+test('npm install whose packages storage refused says to run it again; the next open installs nothing', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const storage = await page.context().newCDPSession(page);
+  const id = name();
+  const { open, typed } = terminals(page, id);
   const seen = async () => JSON.parse((await typed(LOOK)).text.split('\n').at(-1) ?? '') as Seen;
 
   await gotoHarness(page);
@@ -349,7 +358,7 @@ test('npm install whose packages storage refused says to run it again; the next 
   const { usage } = await storage.send('Storage.getUsageAndQuota', { origin });
   // Room for the install's claim, none for the packages.
   await storage.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: usage + 3_000_000 });
-  const install = await typed('npm install', 'WARNING');
+  const install = await typed('npm install', 'install stamp (');
   expect(install.code, install.text).toBe(0);
   expect((await seen()).picocolors).toBe('loads');
 
@@ -359,4 +368,35 @@ test('npm install whose packages storage refused says to run it again; the next 
   expect(await open()).toBe('healthy');
   expect((await seen()).picocolors).toBe('MODULE_NOT_FOUND');
   expect(install.text).toMatch(/NOT durable; skipping the install stamp \(run npm install again\)/);
+});
+
+test('a tree without rollup’s WebAssembly build, as npm’s of Linux x64, no registryOrigin: the open leaves it, the build names npm install, which repairs it', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const { open, typed } = terminals(page, name());
+  const REFUSED =
+    /NotImplementedError: Not implemented: twin-catalogue\.rollup@4\.\d+\.\d+\.delivery \(@rollup\/wasm-node@4\.\d+\.\d+: Error: no connected HTTP registry: set registryOrigin, or run rifty's npm install\)/;
+  await gotoHarness(page);
+  await open();
+  // The lane's registry has no native packages: rifty's tree made npm's in what the build meets, the published
+  // `rollup/dist/native.js` and no WebAssembly build beside it.
+  const lock = JSON.parse(Object.values(LOCK())[0]!);
+  const { version } = lock.packages['node_modules/rollup'];
+  const tarball = await page.request.get(`/npm-registry/rollup/-/rollup-${version}.tgz`);
+  const published = execFileSync('tar', ['-xzO', 'package/dist/native.js'], {
+    input: await tarball.body(),
+  });
+  const made = await typed(
+    `node -e "fs.writeFileSync('node_modules/rollup/dist/native.js', Buffer.from('${published.toString('base64')}', 'base64'))" && rm -rf node_modules/@rollup node_modules/esbuild-wasm && rm node_modules/.rifty-install-stamp.json`,
+  );
+  expect(made.code, made.text).toBe(0);
+  await gotoHarness(page);
+  expect(await open()).toBe('healthy');
+  const refused = await typed('npx vite build');
+  expect(refused.code).toBe(1);
+  expect(refused.text).toMatch(REFUSED);
+  expect((await typed('npm install')).code).toBe(0);
+  const built = await typed('npx vite build');
+  expect(built.code, built.text).toBe(0);
 });

@@ -70,7 +70,7 @@ companion's saved projects.
 ## Corrections (active)
 
 2027-01-02 — owner's decision of 2027-01-02, verbatim: «мне кажется эта штука по истории проекта всплывает раз в десятый. Я не понимаю откуда взялось вот это "нужно все перепроверить чтобы точно ничего не сломалось" это же гарантия выше обычной системы. Если я закрою терминал с npm install на реальной машине там будет непонятно что в итоге (вроде бы). Такое допустимо только на уровне проектов и только как опция аля "я открываю этот проект и хочу чтобы точно зависимости проверились" но я бы не делал.» An open leaves a `node_modules` that holds
-anything but rifty's install record and the definition's own files as it is, as on a machine: it installs nothing, asks no registry, says
+anything but rifty's install record and the definition's own files, unedited, as it is, as on a machine: it installs nothing, asks no registry, says
 nothing, touches no claim; the user installs (`npm install`). It installs only where there is no `node_modules`, or
 an empty one. Over such a standing tree no longer true: Context «installed on a missing or outdated install stamp»
 (on a missing or empty `node_modules`); «A failed restore also leaves the old `node_modules`. The claim is demoted,
