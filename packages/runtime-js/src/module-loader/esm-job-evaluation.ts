@@ -324,7 +324,11 @@ function factoryArguments(
   const dynamicImport = createDynamicImport(resolved.id, deps, resolved);
   // Where a file is, never what it holds: no types are stripped.
   const locate = (specifier: string, fromFile: string) =>
-    deps.resolver.resolve(specifier, { fromFile, esm: true });
+    deps.resolver.resolve(specifier, {
+      fromFile,
+      esm: true,
+      byModule: fromFile === resolved.id,
+    });
   const assetPath = (specifier: string): string => locate(specifier, resolved.id).id;
   const metaResolve = (given: string, ...parent: unknown[]): string => {
     const specifier = `${given}`;

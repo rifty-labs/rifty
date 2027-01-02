@@ -70,19 +70,78 @@ describe('ESM resolver dirOf, scope caching, and bare-specifier optimizations', 
     // never again when acting as `fromFile` for its 5 static imports (including `?q=1`).
     expect(stats.get('/app/importer.mjs')).toBe(1);
 
-    // Subsequent resolvePath calls (resolveCache hits + marked URLs) from the loaded module
-    // perform zero VFS stats on `fromFile` (and zero VFS stats at all on cache hits).
+    // Subsequent byModule resolvePath calls (resolveCache hits + marked URLs) from the loaded
+    // module perform zero VFS stats on `fromFile` (and zero VFS stats at all on cache hits).
     stats.clear();
     for (let i = 0; i < 5; i++) {
-      loader.resolver.resolvePath('./d1.mjs', { fromFile: '/app/importer.mjs', esm: true });
-      loader.resolver.resolvePath('./d2.mjs', { fromFile: '/app/importer.mjs', esm: true });
-      loader.resolver.resolvePath('dep', { fromFile: '/app/importer.mjs', esm: true });
+      loader.resolver.resolvePath('./d1.mjs', {
+        fromFile: '/app/importer.mjs',
+        esm: true,
+        byModule: true,
+      });
+      loader.resolver.resolvePath('./d2.mjs', {
+        fromFile: '/app/importer.mjs',
+        esm: true,
+        byModule: true,
+      });
+      loader.resolver.resolvePath('dep', {
+        fromFile: '/app/importer.mjs',
+        esm: true,
+        byModule: true,
+      });
     }
     expect(stats.size).toBe(0);
 
     // Even a marked URL (`byUrl = true`, bypassing resolveCache) does not stat `fromFile`.
-    loader.resolver.resolvePath('./d1.mjs?q=2', { fromFile: '/app/importer.mjs', esm: true });
+    loader.resolver.resolvePath('./d1.mjs?q=2', {
+      fromFile: '/app/importer.mjs',
+      esm: true,
+      byModule: true,
+    });
     expect(stats.get('/app/importer.mjs')).toBeUndefined();
+  });
+
+  it('re-stats fromFile when a previously required file is replaced by a directory and resolved externally or via hooks', async () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({
+      '/workspace/t': 'module.exports = 1;\n',
+      '/workspace/x.mjs': "export default 'outer';\n",
+    });
+    const loader = createModuleLoader(fs, { cwd: '/workspace' });
+    expect(loader.require('./t', '/workspace/run.cjs')).toBe(1);
+
+    // Replace the previously loaded file `/workspace/t` with a directory of the same path.
+    fs.rmSync('/workspace/t', { recursive: false });
+    fs.loadFixture({ '/workspace/t/x.mjs': "export default 'inner';\n" });
+
+    // External caller (no `byModule`) must see `/workspace/t` is now a directory.
+    expect((await loader.import('./x.mjs', '/workspace/t')).default).toBe('inner');
+
+    // Hooked resolution with `parentURL` pointing at `/workspace/t/` (file-to-directory parity).
+    fs.loadFixture({
+      '/workspace/hook-check.cjs': [
+        "const { registerHooks } = require('node:module');",
+        "const { pathToFileURL } = require('node:url');",
+        "const parentURL = pathToFileURL('/workspace/t/').href;",
+        'const h = registerHooks({ resolve: (s, c, next) => next(s, { ...c, parentURL }) });',
+        "module.exports = import('./x.mjs').then((m) => m.default).finally(() => h.deregister());",
+      ].join('\n'),
+    });
+    const hooked = loader.require('./hook-check.cjs', '/workspace/run.cjs') as Promise<string>;
+    expect(await hooked).toBe('inner');
+  });
+
+  it('does not cache package.json scope on .mjs loads before it is deleted (parity with Node)', async () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({
+      '/app/package.json': JSON.stringify({ type: 'module' }),
+      '/app/lib.js': "module.exports = 'cjs';\n",
+      '/app/run.mjs': 'export const ok = 1;\n',
+    });
+    const loader = createModuleLoader(fs, { cwd: '/app' });
+    expect((await loader.import('./run.mjs', '/app/__boot.mjs')).ok).toBe(1);
+    fs.rmSync('/app/package.json', { recursive: false });
+    expect((await loader.import('./lib.js', '/app/run.mjs')).default).toBe('cjs');
   });
 
   it('resolves from an actual directory path when fromFile is a directory, not its parent', async () => {

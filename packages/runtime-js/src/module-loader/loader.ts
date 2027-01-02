@@ -362,8 +362,13 @@ function createModuleLoaderCore(
     specifier: string,
     fromFile: string,
     esm: boolean,
+    byModule = false,
   ): ResolvedModule => {
-    const found = resolver.resolve(specifier, { fromFile, esm }, esm ? loadedEsm : undefined);
+    const found = resolver.resolve(
+      specifier,
+      byModule ? { fromFile, esm, byModule: true } : { fromFile, esm },
+      esm ? loadedEsm : undefined,
+    );
     if (!esm || found.kind === 'builtin') return found;
     return imported(found) ?? typeScript.read(found, 'import');
   };
@@ -372,7 +377,7 @@ function createModuleLoaderCore(
     const found =
       esm && hooks.active
         ? hooks.loading.import(specifier, url(), attributes)
-        : resolveModuleUnhooked(specifier, from, esm);
+        : resolveModuleUnhooked(specifier, from, esm, importer !== undefined);
     // Node takes a builtin's names as the graph loads: one that then fails to has settled them.
     if (esm && found.kind === 'builtin') loadBuiltinForLoader(found.id);
     return found;

@@ -32,6 +32,7 @@ import {
   type PackageScopeRecord,
   type ResolvedModule,
   readResolvedModule,
+  readsPackageType,
   safeEndsWith,
 } from './resolved-module-read.ts';
 import {
@@ -70,7 +71,7 @@ export interface ResolveOptions {
   readonly exact?: boolean;
   /** The module that asks: a miss names it and its parents. */
   readonly requiredBy?: Requirer | undefined;
-  /** A module's own `require`, as Node gave it: `fromFile` is its file. */
+  /** A module's own `require` or `import`: `fromFile` is its file. */
   readonly byModule?: boolean;
 }
 
@@ -178,7 +179,10 @@ export function createResolver(
     if (scope !== null && !scope.broken) esmScopeCache.set(dir, scope);
     return scope;
   };
-  const findEsmScope = (filePath: string) => findEsmScopeByDir(dirname(filePath));
+  const findEsmScope = (filePath: string) =>
+    readsPackageType(filePath, 'import')
+      ? findEsmScopeByDir(dirname(filePath))
+      : findScope(filePath);
   const nodeModulesOf = (fromDir: string): readonly string[] => {
     let hit = nodeModulesCache.get(fromDir);
     if (hit === undefined) {
@@ -203,8 +207,8 @@ export function createResolver(
     const id = esm ? esmCanonicalPathCache[p] : canonicalPathCache[p];
     return { kind: 'file', path: id ?? p, canonical: id !== undefined };
   };
-  const dirOf = (file: string): string =>
-    modules.has(file) || !isAbsolute(file) || !vfs.statSyncOrNull(file)?.isDirectory
+  const dirOf = (file: string, byModule?: boolean): string =>
+    (byModule && modules.has(file)) || !isAbsolute(file) || !vfs.statSyncOrNull(file)?.isDirectory
       ? dirname(file)
       : file;
   const resolveFile = (specifier: string, opts: ResolveOptions, byUrl = false): ResolvedPath => {
@@ -232,7 +236,7 @@ export function createResolver(
 
     const tree = opts.esm ? vfs : stats.tree;
     const itself = absolute && specifier === opts.fromFile;
-    const fromDir = itself ? dirname(opts.fromFile) : dirOf(opts.fromFile);
+    const fromDir = itself ? dirname(opts.fromFile) : dirOf(opts.fromFile, opts.byModule);
     if (opts.exact && absolute) {
       if (resolveExactPackageTarget(vfs, specifier)) return fileTarget(specifier, opts.esm);
       throw importNotFound(vfs, pkgCache, specifier, opts.fromFile, fromDir);
@@ -339,7 +343,11 @@ export function createResolver(
     if (!opts.esm || opts.main || specifier === opts.fromFile) return resolveFile(specifier, opts);
     const marked = isMarkedPath(specifier);
     if (!marked && !hasURLScheme(specifier, 'file')) return resolveFile(specifier, opts);
-    const url = importUrl(specifier, opts.fromFile, marked ? dirOf(opts.fromFile) : undefined);
+    const url = importUrl(
+      specifier,
+      opts.fromFile,
+      marked ? dirOf(opts.fromFile, opts.byModule) : undefined,
+    );
     const suffix = url.search + url.hash;
     try {
       // A path's URL names its file alone: no suffix or index tried (Node `finalizeResolution`).
