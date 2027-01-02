@@ -1,0 +1,1 @@
+- Speed up bulk copies and replacements by checking each written path and its ancestors against the batch’s intents.

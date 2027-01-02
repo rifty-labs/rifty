@@ -9,6 +9,51 @@ import {
 const encoder = new TextEncoder();
 
 describe('owner VFS authority faults', () => {
+  it('publishes resets at the last applied write per path when a batch fails', async () => {
+    const fs = new MemoryFsSync();
+    fs.mkdirSync('/dst/nested', { recursive: true });
+    fs.mkdirSync('/dst2', {});
+    fs.writeFileSync('/source', encoder.encode('data'));
+    const ownerEpoch = 'partial-owner';
+    const { authority, appliedMutations } = createOwnerVfsAuthorityComposition(fs, { ownerEpoch });
+    const cursor = appliedMutations.openCursor();
+    const nested = '/dst/nested/file';
+    await expect(
+      appliedMutations.withSemanticReplacements(
+        [
+          { kind: 'replace-contents', path: '/dst/nested' },
+          { kind: 'copy', sourcePath: '/source', targetPath: '/dst' },
+          { kind: 'replace', path: '/' },
+        ],
+        async () => {
+          authority.writeFileSync(nested, encoder.encode('first'));
+          authority.copyFileSync('/source', '/dst/file');
+          await Promise.resolve();
+          authority.writeFileSync('/dst2/file', encoder.encode('sibling'));
+          authority.writeFileSync(nested, encoder.encode('last'));
+          authority.copyFileSync('/missing', nested);
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(cursor.peek()).toEqual([
+      { ownerEpoch, treeRevision: 1, paths: [nested], mutations: [] },
+      { ownerEpoch, treeRevision: 2, paths: ['/dst/file'], mutations: [] },
+      {
+        ownerEpoch,
+        treeRevision: 3,
+        paths: ['/dst2/file'],
+        mutations: [{ kind: 'reset', rootPath: '/dst2/file' }],
+      },
+      {
+        ownerEpoch,
+        treeRevision: 4,
+        paths: [nested],
+        mutations: [{ kind: 'reset', rootPath: nested }],
+      },
+    ]);
+    cursor.close();
+  });
+
   it('retains no duplicate admission ledger: CAS alone orders two independently admitted frames', async () => {
     const authority = createOwnerVfsAuthority(new MemoryFsSync(), {
       ownerEpoch: 'fault-owner',
