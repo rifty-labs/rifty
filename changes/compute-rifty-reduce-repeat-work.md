@@ -1,0 +1,1 @@
+- CI and Netlify check out only the files used by change scope, the CI gate and flake-sentry. Both classifiers keep the merge-base history.
