@@ -23,7 +23,7 @@ import {
 import { IndexLocked } from '../index-lock.ts';
 import { physicalCwd } from '../program-dirs.ts';
 import { RepositoryBusyError, queuedRepositoryTurn, repositoryTurn } from '../repository-lock.ts';
-import type { CommandContext } from '../types.ts';
+import type { CommandContext, ShellCommandResult } from '../types.ts';
 import { branchMayWrite, doBranch } from './_git-branch.ts';
 import {
   type PathspecMapper,
@@ -43,6 +43,7 @@ import { configWrites, doConfig } from './_git-config.ts';
 import { throwIfStorageFailure } from './_git-errors.ts';
 import { GitfileError, findRepoRoot, withoutRepository } from './_git-gitfile.ts';
 import { globalOptions, refuseOtherRepository, version } from './_git-global.ts';
+import { Killed } from './_git-hooks.ts';
 import { bothFrom, committerFrom } from './_git-identity.ts';
 import { type InitPlan, doInit, parseInit } from './_git-init.ts';
 import { doLog, parseLog, prettyFor, showNames, writeEntries } from './_git-log.ts';
@@ -1795,7 +1796,7 @@ export async function git(
   line: string[],
   outer: CommandContext,
   programs?: EnvPrograms,
-): Promise<number> {
+): Promise<ShellCommandResult> {
   let args: string[];
   let ctx: CommandContext & { commandConfig: string };
   try {
@@ -1830,6 +1831,7 @@ export async function git(
     };
     return await repositoryTurn(at(ctx, root), verb, ctx.signal);
   } catch (error) {
+    if (error instanceof Killed) return { code: null, signal: error.signal };
     if (ctx.signal?.aborted) return 130;
     if (error instanceof GitfileError) {
       ctx.stderr.write(`${error.message}\n`);

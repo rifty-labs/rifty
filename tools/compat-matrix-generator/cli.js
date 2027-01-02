@@ -555,7 +555,7 @@ const matrices = [
       [
         'A killed git (`kill()`, `timeout`, Ctrl-C)',
         '⚠️',
-        'The process ends for its parent; the verb finishes its writes, and a push can still be sent. Ctrl-C during `pre-push` stops the send. The next git waits until it has stopped ([backlog](../../backlog/shell/killed-git-goes-on.md)).',
+        "The process ends for its parent; the verb finishes its writes, and a push can still be sent. Ctrl-C while a hook runs ends git once the hook has ended: no commit, no send (at `post-commit` the commit is made already). ⚠️ The commit or the push is made in a `#!/bin/sh` file or a program's `sh -c` or `bash -c` that traps INT, over a bash hook whose program catches the key; under `trap '' INT` a bash hook's own INT trap does not run. The next git waits until it has stopped ([backlog](../../backlog/shell/killed-git-goes-on.md)).",
       ],
       [
         '`git push` with `pre-push`',

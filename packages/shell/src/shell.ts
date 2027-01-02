@@ -657,6 +657,7 @@ export class Shell {
       ...(options.terminalInput && stdin?.tty ? { terminalInput: options.terminalInput } : {}),
       signal,
       foreground: (becomes && foreground?.outer) || foreground,
+      ignoresInt: state.ignoresInt,
       ...process,
       hostRun: options.hostRun,
       fileSystem: this.fileSystem,
@@ -692,9 +693,8 @@ export class Shell {
       if (err instanceof Interrupted || err instanceof Replaced) throw err;
       if (isShellCommandLifecycleFailure(err)) throw err;
       if (signal.aborted && err === signal.reason) throw new Interrupted();
-      // Clean shell diagnostic — never dump a JS stack trace to the terminal.
-      // Commands throw NotImplementedError for unsupported flags/features; its
-      // message ("Not implemented: shell.X.flag (…)") is the right altitude.
+      // Never a JS stack trace on the terminal; a refusal's own words say enough
+      // ("Not implemented: shell.X.flag (…)").
       stderr.write(`${cmd}: ${(err as Error).message}\n`);
       return 1;
     }

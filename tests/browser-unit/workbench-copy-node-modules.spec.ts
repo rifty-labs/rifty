@@ -80,10 +80,9 @@ test('copying installed node_modules elsewhere copies every entry, the install r
   expect(copies).toEqual(node);
 });
 
-// Declared (ADR-0261 correction 2027-01-01, compat package-tooling): a copy whose target holds the
-// record's place (another `node_modules`) is refused at the record. Node's `fs.cp*` walk stops there,
-// leaving what it copied before it (`.bin`); `cp -r` copies the rest and exits 1. Node copies all.
-test('copying installed node_modules into another node_modules stops at the install record, declared', async ({
+// Declared (ADR-0261, compat package-tooling): a copy whose target holds the record's place (another
+// `node_modules`) leaves the record out, all else copied; Node copies all.
+test('copying installed node_modules into another node_modules copies every entry but the install record, declared', async ({
   page,
 }) => {
   test.setTimeout(180_000);
@@ -91,29 +90,22 @@ test('copying installed node_modules into another node_modules stops at the inst
   const node = nodeCopies(shape, 'node_modules');
   expect(node.program).toMatchObject({ cpSync: 'ok', cp: 'ok', promisesCp: 'ok' });
   expect(node.shell).toEqual({ exit: 0, held: { missing: [], extra: [], record: true } });
-  const refused = { code: 'EPERM', syscall: 'copyfile' };
-  const program = node.program as Record<string, { missing: string[]; extra: string[] }>;
-  const source = shape.entries.map(([name, kind, target]) =>
-    kind === 'dir' ? `${name}/` : kind === 'link' ? `${name} -> ${target}` : name,
-  );
-  const partial = (copy: { extra: string[] }) => ({
-    missing: source.filter((name) => name !== '.bin/').sort(),
-    extra: copy.extra,
+  // The record's copy would land at a record's place: a tree's copy leaves it out (ADR-0261); all
+  // else as Node's copy.
+  type Held = { missing: string[]; extra: string[]; record: boolean | string };
+  const without = (held: Held): Held => ({
+    ...held,
+    missing: [...held.missing, '.rifty-install-stamp.json'].sort(),
     record: 'absent',
   });
+  const program = node.program as Record<string, unknown>;
   expect(copies).toEqual({
-    program: {
-      cpSync: refused,
-      cpSyncCopy: partial(program.cpSyncCopy!),
-      copyFileSync: true,
-      cp: refused,
-      cpCopy: partial(program.cpCopy!),
-      promisesCp: refused,
-      promisesCpCopy: partial(program.promisesCpCopy!),
-    },
-    shell: {
-      exit: 1,
-      held: { missing: ['.rifty-install-stamp.json'], extra: [], record: 'absent' },
-    },
+    program: Object.fromEntries(
+      Object.entries(program).map(([way, got]) => [
+        way,
+        way.endsWith('Copy') ? without(got as Held) : got,
+      ]),
+    ),
+    shell: { exit: 0, held: without(node.shell.held as Held) },
   });
 });

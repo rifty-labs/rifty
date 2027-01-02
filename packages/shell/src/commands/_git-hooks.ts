@@ -5,10 +5,11 @@ import {
   configBoolean,
   type makeGit,
 } from '@riftydev/git';
-import { NotImplementedError, SIGNALS, shellCommandExitCode } from '@riftydev/io';
+import { NotImplementedError, SIGNALS, type SignalName, shellCommandExitCode } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs/internal';
 import { executable, lacksInterpreter } from '../executable-file.ts';
 import { textFd } from '../fds.ts';
+import { inGroup } from '../foreground-sh.ts';
 import { runFile } from '../sh-file.ts';
 import type { CommandContext } from '../types.ts';
 import { dateFormatter } from './_git-date.ts';
@@ -108,6 +109,13 @@ export async function prePushHook(
   };
 }
 
+/** git died of a signal: no verb tells of it or goes on. */
+export class Killed extends Error {
+  constructor(readonly signal: SignalName) {
+    super(`git died of ${signal}`);
+  }
+}
+
 async function runHook(
   verb: 'commit' | 'push',
   file: { spelled: string; path: string },
@@ -155,17 +163,20 @@ async function runHook(
     (async () => {
       throw new NotImplementedError(`git.${verb}.node-hook`);
     });
-  const result = await runFile(
-    fs,
-    execBin,
-    programs.execSh,
-    { node, sh, bash: programs.shell('bash')! },
-    spelled,
-    file,
-    args,
-    io,
-    !programs.shell('npx'),
-  );
+  const start = (io: CommandContext) =>
+    runFile(
+      fs,
+      execBin,
+      programs.execSh,
+      { node, sh, bash: programs.shell('bash')! },
+      spelled,
+      file,
+      args,
+      io,
+      !programs.shell('npx'),
+    );
+  const { result, died } = await inGroup(io, start, ctx.ignoresInt ? ['SIGINT'] : []);
+  if (died) throw new Killed(died);
   if (typeof result !== 'number' && result.signal)
     ctx.stderr.write(`error: ${spelled} died of signal ${SIGNALS[result.signal]}\n`);
   return shellCommandExitCode(result) === 0;
