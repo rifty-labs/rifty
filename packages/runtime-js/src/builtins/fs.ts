@@ -358,7 +358,7 @@ function statImpl(
   if (options?.throwIfNoEntry === false) {
     const raw = typeof p === 'string' && !p.includes('\0') ? p : validatedPath(p);
     if (raw === '') return undefined;
-    const vs = withSyscall('stat', p, () => linked().lookupOrNull(asked(raw), true));
+    const vs = withSyscall('stat', raw, () => linked().lookupOrNull(asked(raw), true));
     return vs === null ? undefined : shapeStats(new Stats(vs), options);
   }
   const vs = withSyscall('stat', p, () => linked().lookup(asked(p), true));

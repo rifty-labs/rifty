@@ -318,10 +318,7 @@ export function makeTemplateNode(
   e: LayeredTemplateEntry,
   state: Pick<LayeredTreeState, 'bytes' | 'origin' | 'lazy' | 'inos'>,
 ): Node {
-  const cachedIno =
-    state.inos !== undefined && lowerPath.length <= 16_383
-      ? VFS_P.mapGet(state.inos, lowerPath)
-      : undefined;
+  const cachedIno = state.inos !== undefined ? VFS_P.mapGet(state.inos, lowerPath) : undefined;
   const ino = cachedIno ?? createStatMetadata(0).ino;
   const ownMeta = cloneStatMetadata(ino, e.birthtimeMs, e.ctimeMs);
   if (e.link !== undefined) {

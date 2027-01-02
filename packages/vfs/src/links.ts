@@ -47,9 +47,14 @@ export const isMiss = (error: unknown): boolean =>
  * A refusal the open's own rules may explain (a walk's, a store's for a path it cannot create);
  * any other (a closed store's `EPERM`, `EIO`, quota) is the store's and stands.
  */
-const PATH_REFUSALS = new Set(['EINVAL', 'EISDIR', 'ENOTDIR', 'ENOENT', 'ELOOP', 'EEXIST']);
 const pathRefusal = (error: unknown): boolean =>
-  error instanceof VfsError && PATH_REFUSALS.has(error.code);
+  error instanceof VfsError &&
+  (error.code === 'EINVAL' ||
+    error.code === 'EISDIR' ||
+    error.code === 'ENOTDIR' ||
+    error.code === 'ENOENT' ||
+    error.code === 'ELOOP' ||
+    error.code === 'EEXIST');
 
 /** A `..` segment after a name: lexical collapse would skip a link the name may be. */
 function dotDotAfterName(path: string): boolean {

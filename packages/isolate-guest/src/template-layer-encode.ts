@@ -38,7 +38,6 @@ function capturePrimordials() {
     Math: { max: MathMax },
     Number: { isSafeInteger: NumberIsSafeInteger },
     Object: {
-      defineProperty: ObjectDefineProperty,
       freeze: ObjectFreeze,
       getOwnPropertyDescriptor: ObjectGetOwnPropertyDescriptor,
       getPrototypeOf: ObjectGetPrototypeOf,
@@ -76,7 +75,6 @@ function capturePrimordials() {
     MathMax,
     NullArray,
     NumberIsSafeInteger,
-    ObjectDefineProperty,
     ObjectFreeze,
     ObjectHasOwn,
     ObjectSetPrototypeOf,
@@ -293,42 +291,46 @@ function analysisText(a: ModuleAnalysis | undefined): string {
   return P.JSONStringify([a.syntax ?? '', cjs === undefined ? null : cjs.helpers, flat]) as string;
 }
 
-/** Edits from their flat record: defined, not assigned (an assignment to a missing index calls a setter on `Array.prototype`). */
+/** An array with no prototype: a guest's `Array.prototype` setters miss its stores. Not a `NullArray`: V8 13.6 writes its elements several times slower. */
+const bare = <T>(): T[] => P.ObjectSetPrototypeOf([], null) as T[];
+
+/** Edits from their flat record: written to a null-proto array (never reaches `Array.prototype` setters), then restored and frozen. */
 function editsOf(flat: Readonly<Flat> | null): Edit[] | undefined {
   if (flat === null) return undefined;
-  const out: Edit[] = new P.Array<Edit>();
+  const out = bare<Edit>();
   for (let i = 0, n = 0; i < flat.length; n++) {
     const kind = flat[i++];
     const start = flat[i++];
     const end = flat[i++];
     const text = flat[i++];
-    P.ObjectDefineProperty(out, n, {
-      __proto__: null,
-      value:
-        kind === 0
-          ? { __proto__: null, start, end, text }
-          : { __proto__: null, start, end, open: text, close: flat[i++], value: kind === 2 },
-      writable: true,
-      enumerable: true,
-      configurable: true,
-    } as PropertyDescriptor);
+    out[n] = P.ObjectFreeze(
+      kind === 0
+        ? { __proto__: null, start, end, text }
+        : { __proto__: null, start, end, open: text, close: flat[i++], value: kind === 2 },
+    ) as unknown as Edit;
   }
-  return out;
+  P.ObjectSetPrototypeOf(out, P.ArrayPrototype);
+  return P.ObjectFreeze(out) as Edit[];
 }
 
-/**
- * {@link analysisText} read back: own properties only (every field set, `undefined` too, so a
- * guest's `Object.prototype` lends none), no intrinsic read past load.
- */
+/** {@link analysisText} read back: own properties only, deeply frozen so cached results cannot be poisoned. */
 function analysisOf(text: string): ModuleAnalysis {
   const record = P.JSONParse(text) as ['' | 'cjs' | 'esm', [string, string] | null, Flat | null];
   const syntax = record[0];
   const helpers = record[1];
-  return {
+  const cjs =
+    helpers === null
+      ? undefined
+      : P.ObjectFreeze({
+          __proto__: null,
+          helpers: P.ObjectFreeze(helpers),
+          edits: editsOf(record[2]),
+        });
+  return P.ObjectFreeze({
     __proto__: null,
     syntax: syntax === '' ? undefined : syntax,
-    cjs: helpers === null ? undefined : { __proto__: null, helpers, edits: editsOf(record[2]) },
-  } as unknown as ModuleAnalysis;
+    cjs,
+  }) as unknown as ModuleAnalysis;
 }
 
 const byPath = (x: PackEntry, y: PackEntry): number => cmpCodeUnits(x.path, y.path);
@@ -450,31 +452,30 @@ export function packTemplate(given: readonly PackEntry[]): Uint8Array {
   return out;
 }
 
-/** Scratch code units for {@link readUtf16}: one view per string, never a per-unit array. */
-let utf16Scratch = new P.Uint16Array(1024);
+/** Fixed 8 KiB chunk scratch for {@link readUtf16}: never grows or pins large record buffers. */
+const UTF16_CHUNK = 4096;
+const utf16Scratch = new P.Uint16Array(UTF16_CHUNK);
 
-/** UTF-16 code units (little-endian) at byte `o` of `view` as a string, in chunks (no spread of a long path). */
+/** UTF-16 code units (little-endian) at byte `o` of `view` as a string, in 4,096-unit chunks. */
 export function readUtf16(view: DataView, o: number, units: number): string {
   if (units === 0) return '';
-  // The view's bounds checked at both ends as `getUint16` would, before the scratch grows; then its bytes, several times faster.
+  // The view's bounds checked at both ends as `getUint16` would; then its bytes in fixed chunks.
   P.dvGetUint16(view, o, true);
   P.dvGetUint16(view, o + 2 * units - 2, true);
-  if (2 * units > P.taByteLength(utf16Scratch)) utf16Scratch = new P.Uint16Array(units);
   const bytes = new P.Uint8Array(P.dvBuffer(view), P.dvByteOffset(view) + o, 2 * units);
-  for (let j = 0, at = 0; j < units; j++, at += 2)
-    utf16Scratch[j] = (bytes[at] as number) | ((bytes[at + 1] as number) << 8);
   let s = '';
-  // A view by the captured constructor (`subarray` reads the species).
-  for (let at = 0; at < units; at += 4096) {
-    const n = units - at < 4096 ? units - at : 4096;
-    const part = new P.Uint16Array(P.taBuffer(utf16Scratch), 2 * at, n) as unknown as number[];
+  for (let at = 0; at < units; at += UTF16_CHUNK) {
+    const n = units - at < UTF16_CHUNK ? units - at : UTF16_CHUNK;
+    for (let j = 0, bi = 2 * at; j < n; j++, bi += 2)
+      utf16Scratch[j] = (bytes[bi] as number) | ((bytes[bi + 1] as number) << 8);
+    // A view by the captured constructor (`subarray` reads the species).
+    const part = (n === UTF16_CHUNK
+      ? utf16Scratch
+      : new P.Uint16Array(P.taBuffer(utf16Scratch), 0, n)) as unknown as number[];
     s += P.reflectApply(P.StringFromCharCode, undefined, part) as string;
   }
   return s;
 }
-
-/** An array with no prototype: a guest's `Array.prototype` setters miss its stores. Not a `NullArray`: V8 13.6 writes its elements several times slower. */
-const bare = <T>(): T[] => P.ObjectSetPrototypeOf([], null) as T[];
 
 /**
  * The index of a pack its own consumer built. File bytes are views into `pack` built via the

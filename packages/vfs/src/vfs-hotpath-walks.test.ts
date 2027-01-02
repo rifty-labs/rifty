@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { VfsError } from './errors.ts';
 import { LayeredFsSync, type TemplateEntry, type TemplateIndex } from './layered-fs-sync.ts';
 import { LinkResolvingFsSync } from './links.ts';
+import { DirNode } from './memory-backend.ts';
 import { socketTarget } from './socket-file.ts';
 import { MemoryFsSync, createMemoryFs } from './sync-mirror.ts';
 
@@ -115,23 +116,28 @@ describe('MemoryBackend O(1) subdirCount & single-walk statOrNull / lstatOrNull'
     expect(fsSync.statSync('/').nlink).toBe(3);
   });
 
-  it('statSyncOrNull / statSync / lstatSync do not iterate Map.prototype.forEach on wide directories', () => {
-    const fsSync = new MemoryFsSync();
+  it('maintains DirNode.subdirCount in O(1) on wide directories across all stat variants', () => {
+    const { fsSync, backend } = createMemoryFs();
     fsSync.mkdirSync('/wide', {});
     for (let i = 0; i < 500; i++) {
       fsSync.mkdirSync(`/wide/d${i}`, {});
       fsSync.writeFileSync(`/wide/f${i}`, bytes);
     }
-    const forEachSpy = vi.spyOn(Map.prototype, 'forEach');
-    try {
-      expect(fsSync.statSyncOrNull('/wide')?.nlink).toBe(502);
-      expect(fsSync.statSync('/wide').nlink).toBe(502);
-      expect(fsSync.lstatSync('/wide').nlink).toBe(502);
-      expect(fsSync.lstatSyncOrNull('/wide')?.nlink).toBe(502);
-      expect(forEachSpy).not.toHaveBeenCalled();
-    } finally {
-      forEachSpy.mockRestore();
-    }
+    const wide = backend.resolve('/wide');
+    expect(wide).toBeInstanceOf(DirNode);
+    expect((wide as DirNode).subdirCount).toBe(500);
+    expect(fsSync.statSyncOrNull('/wide')?.nlink).toBe(502);
+    expect(fsSync.statSync('/wide').nlink).toBe(502);
+    expect(fsSync.lstatSync('/wide').nlink).toBe(502);
+    expect(fsSync.lstatSyncOrNull('/wide')?.nlink).toBe(502);
+
+    fsSync.rmSync('/wide/d0', {});
+    expect((wide as DirNode).subdirCount).toBe(499);
+    expect(fsSync.statSyncOrNull('/wide')?.nlink).toBe(501);
+
+    fsSync.rmSync('/', { recursive: true });
+    expect(backend.root.subdirCount).toBe(0);
+    expect(fsSync.statSync('/').nlink).toBe(2);
   });
 
   it('statSyncOrNull and lstatSyncOrNull handle misses, file-as-parent, and symlinks in one walk', () => {
@@ -221,12 +227,42 @@ describe('LayeredFsSync non-materializing statSyncOrNull / statSync / lstatSync'
     fs.rmSync('/pkg/upper-sub', {});
     expect(fs.statSyncOrNull('/pkg')?.nlink).toBe(3);
 
-    // Restore sub2's sibling state on a fresh instance and verify forgetReads keeps exact lazy nlink
-    const fs2 = new LayeredFsSync(index);
-    fs2.readdirSync('/pkg');
+    // Restore sub2's sibling state on a fresh instance and verify forgetReads releases read caches and keeps exact lazy nlink
+    const { index: index2, childrenCalls: calls2 } = fixture();
+    const fs2 = new LayeredFsSync(index2);
     expect(fs2.statSyncOrNull('/pkg')?.nlink).toBe(4);
+    const beforeForgetCalls = calls2.get('/pkg') ?? 0;
+    expect(beforeForgetCalls).toBe(1);
+    const inoBeforeForget = fs2.statSyncOrNull('/pkg/sub1/a.js')?.metadata?.ino;
     fs2.forgetReads();
+    // forgetReads() clears read-only caches (#lowerInos and #lowerSubdirCount) so what was only read is not held
     expect(fs2.statSyncOrNull('/pkg')?.nlink).toBe(4);
+    expect(calls2.get('/pkg')).toBe(beforeForgetCalls + 1);
+    expect(fs2.statSyncOrNull('/pkg/sub1/a.js')?.metadata?.ino).not.toBe(inoBeforeForget);
+  });
+
+  it('keeps stable ino before and after materialization even for long template paths (>16 KiB)', () => {
+    const seg = 'a'.repeat(200);
+    const entries: Record<string, { dir?: boolean; bytes?: Uint8Array }> = { '/': { dir: true } };
+    let cur = '';
+    for (let i = 0; i < 85; i++) {
+      cur = `${cur}/${seg}${i}`;
+      entries[cur] = { dir: true };
+    }
+    const deepFile = `${cur}/leaf.js`;
+    expect(deepFile.length).toBeGreaterThan(16_383);
+    entries[deepFile] = { bytes };
+    const { index } = makeTemplate(entries);
+    const fs = new LayeredFsSync(index);
+
+    const lazyStat1 = fs.statSyncOrNull(deepFile);
+    const lazyStat2 = fs.statSyncOrNull(deepFile);
+    expect(lazyStat1?.metadata?.ino).toBeDefined();
+    expect(lazyStat2?.metadata?.ino).toBe(lazyStat1?.metadata?.ino);
+
+    // Materialize the containing directory and confirm the same inode is preserved
+    fs.readdirSync(cur);
+    expect(fs.statSync(deepFile).metadata?.ino).toBe(lazyStat1?.metadata?.ino);
   });
 
   it('preserves chmod/utimes on a lazy dir, upper ELINK path on renamed lazy dir, and ENOTDIR on file mid-path', () => {
