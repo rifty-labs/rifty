@@ -1,0 +1,1 @@
+- `Buffer.fill` and `Buffer.alloc` repeat patterns in bulk. An overlapping view repeats its original bytes. Fill ranges and encoding overloads follow Node, including reversed ranges and `ERR_OUT_OF_RANGE`.

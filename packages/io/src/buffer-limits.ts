@@ -81,9 +81,13 @@ export function memoryAllocationFailed(): RangeError {
   return error;
 }
 
-/** Node's `ERR_BUFFER_OUT_OF_BOUNDS` for a named argument. */
-export function bufferOutOfBounds(name: 'offset' | 'length'): RangeError {
-  const error = new RangeErrorCtor(`"${name}" is outside of buffer bounds`) as RangeError & {
+/** Node's `ERR_BUFFER_OUT_OF_BOUNDS` for a named argument or an access past the store. */
+export function bufferOutOfBounds(name?: 'offset' | 'length'): RangeError {
+  const error = new RangeErrorCtor(
+    name === undefined
+      ? 'Attempt to access memory outside buffer bounds'
+      : `"${name}" is outside of buffer bounds`,
+  ) as RangeError & {
     code: string;
   };
   error.code = 'ERR_BUFFER_OUT_OF_BOUNDS';
