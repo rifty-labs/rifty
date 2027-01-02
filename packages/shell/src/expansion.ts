@@ -4,7 +4,9 @@
  */
 import type { FsSync } from '@riftydev/vfs';
 import { ArithmeticError, evaluate } from './arithmetic.ts';
-import { refuseKept } from './bash-variables.ts';
+import { unknownBashVariable } from './bash-program.ts';
+import { keptByBash, refuseKept } from './bash-variables.ts';
+import { expandBraces } from './brace-expand.ts';
 import type { Fds } from './fds.ts';
 import { type Field, expandGlob } from './glob-expand.ts';
 import { matches, replace, trim } from './pattern.ts';
@@ -18,6 +20,10 @@ import {
 } from './script-tree.ts';
 import { type State, Unassignable } from './shell-state.ts';
 
+/** What bash escapes in a pattern of `[[ … ]]`: `set -x` shows it so. */
+const CONDITION_QUOTES = /[!#%()*\-.:=?[\]^|\\]/gu;
+export const BASH_ASSIGNMENT = /^[a-zA-Z_]\w*\+?=/u;
+
 /** Where a word stands. */
 export interface Reading {
   readonly state: State;
@@ -26,8 +32,8 @@ export interface Reading {
   readonly at: number;
   /** Set by a substitution. */
   readonly track?: { status: number };
-  /** In an expression. */
-  readonly sum?: true;
+  /** In an expression; `test`: an operand of `[[ … -eq … ]]`. */
+  readonly sum?: true | 'test';
 }
 
 export interface ExpansionHost {
@@ -101,10 +107,27 @@ export class Expansion {
     return this.fields(await this.read(word, from), from.state);
   }
 
+  /** The fields of a `for`'s words. */
+  async words(words: readonly Word[], from: Reading): Promise<string[]> {
+    const fields: string[] = [];
+    for (const word of this.bash ? words.flatMap(expandBraces) : words)
+      for (const field of await this.split(word, from)) fields.push(field);
+    return fields;
+  }
+
   /** `subject` against a `case` pattern. */
   async matches(subject: string, pattern: Word, from: Reading): Promise<boolean> {
     const pieces = await this.read(pattern, from);
     return matches(subject, this.pattern(pieces, from.state), { dash: !this.bash });
+  }
+
+  /** An operand of `[[ … ]]`, as text and as a pattern with its quoted parts literal. */
+  async operandOf(word: Word, from: Reading): Promise<Field> {
+    const assigns = BASH_ASSIGNMENT.test(word.raw);
+    const pieces = await this.read(word, from);
+    const fields = this.expand(pieces, from.state, false, assigns, CONDITION_QUOTES);
+    const all = (part: keyof Field) => fields.map((field) => field[part]).join('');
+    return { value: all('value'), pattern: all('pattern') };
   }
 
   /** The value of an expression; what is wrong with it throws `ArithmeticError`. */
@@ -125,14 +148,23 @@ export class Expansion {
   }
 
   private evaluate(pieces: readonly Piece[], from: Reading): bigint {
-    return evaluate(this.join(pieces, from.state), this.bash, {
+    return this.integer(this.join(pieces, from.state), from);
+  }
+
+  /** An expression given as text: an operand of `[[ … -eq … ]]`. */
+  integer(text: string, from: Reading): bigint {
+    return evaluate(text, this.bash, {
       get: (name) => {
         const value = this.value(name, from);
-        this.lacks(name, value);
+        this.lacks(name, value, from);
         // dash reads an unset name as 0 under `set -u` too.
         return value ?? (from.state.nounset && this.bash ? this.unset(name, from) : undefined);
       },
-      set: (name, value) => from.state.assign(name, value),
+      set: (name, value) => {
+        // bash ends a `set -e` shell on a readonly name, in a condition too.
+        if (this.bash && from.state.errexit) this.assign(name, value, from);
+        else from.state.assign(name, value);
+      },
     });
   }
 
@@ -183,7 +215,7 @@ export class Expansion {
       ifs ? (state.vars.get('IFS') ?? ' ').slice(0, 1) : ' ';
     // `${COLUMNS:-80}` has its answer.
     const asks = op?.kind === 'default' && /^(?:COLUMNS|LINES)$/u.test(name);
-    if (from.sum && !list && !asks) this.lacks(name, value);
+    if (from.sum && !list && !asks) this.lacks(name, value, from);
     if (op?.kind === 'default') {
       const text = list ? list.join(joint(name === '*')) : value;
       const set = list ? list.length > 0 : value !== undefined;
@@ -334,8 +366,14 @@ export class Expansion {
   }
 
   /** Asked for in an expression. */
-  private lacks(name: string, value: string | undefined): void {
-    if (this.bash && !PLACE.test(name)) refuseKept(name, value, this.host.bashProgram);
+  private lacks(name: string, value: string | undefined, { state, sum }: Reading): void {
+    if (!this.bash || PLACE.test(name)) return;
+    const { bashProgram } = this.host;
+    const gone = state.zero(name);
+    // `[[ ${BASH_VERSION%%.*} -lt 4 ]]`: no value of bash's here, and an empty one reads as 0.
+    if (sum === 'test' && value === undefined && !gone && unknownBashVariable(name, !bashProgram))
+      keptByBash(name);
+    refuseKept(name, value, bashProgram, gone);
   }
 
   /** `undefined`: unset. */
@@ -363,7 +401,14 @@ export class Expansion {
   }
 
   /** Quoted text stays whole, unquoted expansions split on `IFS`. */
-  private expand(pieces: readonly Piece[], state: State, split: boolean, assigns = false): Field[] {
+  private expand(
+    pieces: readonly Piece[],
+    state: State,
+    split: boolean,
+    assigns = false,
+    /** The characters of a quoted text that its pattern escapes. */
+    quotes = /[^/]/gsu,
+  ): Field[] {
     const fields: Field[] = [];
     let value = '';
     let pattern = '';
@@ -376,11 +421,16 @@ export class Expansion {
       pattern = '';
       kept = false;
     };
+    /** The pattern ends in a quoted `+` or `@`, bare: it opens no group. */
+    let inert = false;
     const quoted = (text: string): void => {
       value += text;
-      pattern += text.replace(/[^/]/gsu, '\\$&');
+      pattern += text.replace(quotes, '\\$&');
+      if (text) inert = quotes === CONDITION_QUOTES && /[+@]$/u.test(text);
     };
     const plain = (text: string): void => {
+      if (inert && text.startsWith('(')) pattern = pattern.replace(/.$/u, '\\$&');
+      if (text) inert = false;
       value += text;
       pattern += text;
     };

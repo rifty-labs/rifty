@@ -318,9 +318,6 @@ export class Shell {
    * Execute one shell input: a line, or several with their heredocs, after a login bash's profiles.
    * What the shell lacks and what is no syntax, in any of them, is told before anything runs; in a
    * login bash's file, which it opens after the profiles, before the file runs.
-   *
-   * @param options per-call hooks (`onChunk` for live streaming — see {@link RunOptions})
-   * @returns exit code of the last executed command plus captured stdout/stderr
    */
   async run(line: string, options: RunOptions = {}): Promise<RunResult> {
     const { state } = this;
@@ -455,6 +452,7 @@ export class Shell {
       fs: this.activeFileSystem(),
       ...(this.mutationGuard ? { guard: this.mutationGuard } : {}),
       special: (name) => SPECIAL.has(name),
+      program: (path) => this.builtinHost(scope, this.bash, this.state).program(path),
       check: (name, args) => this.assertCommand?.(name, args),
       run: (call) =>
         interruptibleCommand(call, this.bash, scope, (inner) => this.execute(call, inner)),

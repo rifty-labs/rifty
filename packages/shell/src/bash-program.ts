@@ -49,6 +49,14 @@ export const shellopts = (
   { shellopts: kept }: BashStart,
 ): string => [...kept, ...[...SET_NAMES].filter((name) => on[name as Flag])].sort().join(':');
 
+/** `-o name` of `test` and `[[`; `bash`: none at a terminal. */
+export const optionOn = (
+  name: string,
+  on: Readonly<Record<Flag, boolean>>,
+  bash?: BashStart,
+): boolean =>
+  SET_NAMES.has(name) ? on[name as Flag] : (bash?.shellopts ?? SET_START).includes(name);
+
 /** bash's `extract_colon_unit`: a leading `:` is an empty name and the separator after it. */
 function colonUnits(value: string): string[] {
   const units: string[] = [];
@@ -210,14 +218,27 @@ export function loginProfiles(fs: FsSync, home: string | undefined): Source[] {
 const dynamic =
   /^(?:BASHPID|BASH_ARGC|BASH_ARGV|BASH_LINENO|BASH_SUBSHELL|BASH_COMMAND|BASHOPTS|SHELLOPTS|EPOCHREALTIME|SRANDOM|PPID|PIPESTATUS)$/u;
 const initial =
-  /^(?:UID|EUID|HOSTNAME|OSTYPE|MACHTYPE|HOSTTYPE|GROUPS|DIRSTACK|BASH_ARGV0|BASH_EXECUTION_STRING|_)$/u;
+  /^(?:UID|EUID|HOSTNAME|MACHTYPE|HOSTTYPE|GROUPS|DIRSTACK|BASH_ARGV0|BASH_EXECUTION_STRING|_)$/u;
 export interface BashRead {
   readonly locale: BashStart['locale'];
   readonly known: Set<string>;
 }
 
-export function checkBashVariable(name: string, { known }: BashRead): void {
-  if (dynamic.test(name) || (initial.test(name) && !known.has(name)))
+/** `$NAME` of these reads as empty where rifty or its environment has none. */
+const held =
+  /^(?:BASH|BASH_(?:LOADABLES_PATH|MONOSECONDS|VERSION)|COMP_WORDBREAKS|HISTCMD|OPTERR|OPTIND|SHELL|SHLVL|TERM)$/u;
+/** An interactive bash's besides. */
+const interactive = /^(?:COLUMNS|HIST(?:FILE|FILESIZE|SIZE)|LINES|MAILCHECK|PS[12])$/u;
+/** bash always holds it; unset here, rifty lacks its value. */
+export const unknownBashVariable = (name: string, terminal: boolean): boolean =>
+  dynamic.test(name) ||
+  initial.test(name) ||
+  held.test(name) ||
+  (terminal && interactive.test(name));
+
+/** Without `read` (a terminal's line) a name its session may hold passes. */
+export function checkBashVariable(name: string, read?: BashRead): void {
+  if (dynamic.test(name) || (read && initial.test(name) && !read.known.has(name)))
     throw new NotImplementedError('shell.special-parameter', name);
 }
 
