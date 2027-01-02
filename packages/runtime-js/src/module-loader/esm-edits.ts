@@ -80,6 +80,7 @@ const arrayPrototype = Array.prototype;
  * `Array.prototype`, has no part in it.
  */
 const list = <T>(): T[] => setPrototypeOf([], null);
+const EMPTY_UNDO: Undo = Object.freeze(list<number | string>());
 const asArray = <T>(built: T[]): T[] => setPrototypeOf(built, arrayPrototype);
 const isWrap = (edit: EsmEdit): edit is EsmWrap => objectHasOwn(edit, 'open');
 
@@ -87,10 +88,11 @@ function describe(edit: EsmEdit): string {
   return `[${edit.start}, ${edit.end}) ${JSON.stringify(isWrap(edit) ? [edit.open, edit.close] : edit.text)}`;
 }
 
-/** `producers`: edit lists, outermost rank first. */
+/** `producers`: edit lists, outermost rank first. `trackUndo`: false skips building `undo`. */
 export function applyEdits(
   source: string,
   producers: readonly (readonly EsmEdit[])[],
+  trackUndo = true,
 ): AppliedEdits {
   const ranked = list<Ranked>();
   for (let rank = 0; rank < producers.length; rank++) {
@@ -112,7 +114,7 @@ export function applyEdits(
       a.seq - b.seq,
   );
 
-  const out = new Output(source);
+  const out = new Output(source, trackUndo);
   let open: Open | undefined;
   const closeTop = (): void => {
     const { edit: top, outer } = open as Open;
@@ -139,7 +141,7 @@ export function applyEdits(
   return {
     body: out.body,
     columnShifts: asArray(out.columnShifts),
-    undo: out.undo,
+    undo: out.undo ?? EMPTY_UNDO,
   };
 }
 
@@ -167,7 +169,7 @@ class Output {
   /** `body` ends in a CR. Kept, not read off it: an index would flatten the growing string. */
   private afterCR = false;
   readonly columnShifts = list<number>();
-  readonly undo = list<number | string>();
+  readonly undo: (number | string)[] | undefined;
   private cursor = 0;
   /** The current line, 1-based, the same in the body and in the source, and where each starts it. */
   private line = 1;
@@ -177,7 +179,11 @@ class Output {
   /** The source's next one, found once: a bundle's line can be long and its edits many. */
   private lineEnd: RegExpExecArray | null;
 
-  constructor(private readonly text: string) {
+  constructor(
+    private readonly text: string,
+    trackUndo: boolean,
+  ) {
+    this.undo = trackUndo ? list<number | string>() : undefined;
     this.lineEnd = lineEndFrom(text, 0);
   }
 
@@ -208,7 +214,7 @@ class Output {
   /** `text` where the source has `source`. */
   private put(text: string, source: string): void {
     const { undo } = this;
-    if (text !== '' || source !== '') {
+    if (undo !== undefined && (text !== '' || source !== '')) {
       undo[undo.length] = this.body.length;
       undo[undo.length] = text.length;
       undo[undo.length] = source;
@@ -226,7 +232,7 @@ class Output {
 
   /** `text` in place of the range. */
   replace({ start, end: to, text, read, call }: EsmReplacement): void {
-    this.put('', this.text.slice(start, to));
+    if (this.undo !== undefined) this.put('', this.text.slice(start, to));
     this.generated(text.slice(0, read));
     if (read !== undefined) {
       this.shiftTo(start, 0);

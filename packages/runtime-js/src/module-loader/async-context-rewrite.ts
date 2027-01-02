@@ -40,7 +40,8 @@
 // its own suspension and the next statement (`docs/public/compat`).
 import { primordials } from '@riftydev/io';
 import { asyncContext } from '@riftydev/io/internal';
-import { type Options, Parser, type Program } from 'acorn';
+import type { Options, Program } from 'acorn';
+import { LinearParser } from '../internal/linear-acorn.ts';
 import { type EsmEdit, type EsmWrap, stringLiteral } from './esm-edits.ts';
 
 interface Node {
@@ -90,7 +91,7 @@ export const asyncToken =
  * acorn's parser that also notes the async functions and any top-level await, so the rewrite walks
  * those and nothing else.
  */
-const AsyncParser = Parser.extend(
+const AsyncParser = LinearParser.extend(
   (Base) =>
     class extends (Base as unknown as new (...args: unknown[]) => InternalParser) {
       override parseFunctionBody(node: Node, a: unknown, b: unknown, c: unknown): void {
