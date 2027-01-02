@@ -45,11 +45,11 @@ Left:
   - the copied project is not installed: opened, or at its next `npm install`, its packages are written
     anew, a hand edit in them lost (`backlog/npm-client/hand-patch-without-trusted-record`, "the tree is
     copied in");
-  - another project's `node_modules` copied over an installed project's own replaces its packages, as on Node.
+  - another installed project's `node_modules` copied over an installed project's own replaces its packages, as on Node.
     After `cp -r X/node_modules/. node_modules` the record stays trusted (ADR-0307); with COI `-p` ends that: it
     sets the time of `node_modules` itself, a change of the tree. Without COI the record stays with `-p` too (unit
-    row; the opening not measured). Chromium, Workbench (COI), the project closed and opened after each copy; one
-    changed line and one added package looked at (`reference/open-after-copy/`, `main` ed02364895):
+    row; the opening not measured). Chromium, Workbench (COI), the project closed and opened after each copy. Two
+    things looked at, a changed line and an added package: "copied" is both, "not copied" neither (`reference/open-after-copy/`, `main` ed02364895):
 
     | copy | by | main | now | opened again, now |
     |---|---|---|---|---|
@@ -59,8 +59,8 @@ Left:
     | the same | `spawn` | exit 1, copied, record gone | exit 0, the same | what was copied gone, record there |
     | `cp -r X/node_modules .` | terminal, `execSync` | exit 1, copied, record gone | exit 0, the same | what was copied gone, record there |
     | the same | `spawn` | exit 1, copied, record there | exit 0, the same | the copied packages |
-    | `fs.cpSync`, `recursive` | a Node process | EPERM, not copied, record gone | ok, copied, record gone | what was copied gone, record there |
-    | `fs.promises.cp`, `recursive` | a Node process | EPERM, not copied, record there | ok, copied, record there | the copied packages |
+    | `fs.cpSync`, `recursive` | a Node process | EPERM, neither of the two copied, record gone | ok, copied, record gone | what was copied gone, record there |
+    | `fs.promises.cp`, `recursive` | a Node process | EPERM, neither of the two copied, record there | ok, copied, record there | the copied packages |
 
     What the user sees at an opening that installs again: health `healthy`, no issue; Run's lines are Vite's, none
     about the install. One more way in to "when a project opens, the Workbench changes the tree without a word and
