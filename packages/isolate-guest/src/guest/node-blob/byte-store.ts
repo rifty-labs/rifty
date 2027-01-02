@@ -16,6 +16,7 @@ const getter = (proto: object, key: string) =>
   Object.getOwnPropertyDescriptor(proto, key)?.get as Fn;
 const TypedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype) as object;
 const Uint8ArrayPrimordial = Uint8Array;
+const Float64ArrayPrimordial = Float64Array;
 const subarray = Uint8Array.prototype.subarray;
 const setBytes = Uint8Array.prototype.set;
 const byteLengthOf = getter(TypedArrayPrototype, 'byteLength');
@@ -31,6 +32,7 @@ const push = Array.prototype.push;
 const pop = Array.prototype.pop;
 const MathMax = Math.max;
 const MathMin = Math.min;
+const MathFloor = Math.floor;
 
 const STATUS_EOS = 0;
 const STATUS_CONTINUE = 1;
@@ -53,17 +55,28 @@ export function asFileBacked<T>(build: () => T): T {
 
 let isHandle: (value: unknown) => value is BlobHandle;
 let entriesOf: (handle: BlobHandle) => readonly Entry[];
+let endsOf: (handle: BlobHandle) => Float64Array | undefined;
 let lengthOf: (entry: Entry) => number;
 let makeHandle: (entries: readonly Entry[]) => BlobHandle;
+
+// One byte offset per 16 entries (0.5 B/entry). Nested handles can total more than 4 GiB.
+const BLOCK = 16;
 
 /** A blob's entries; never mutated after construction, never handed to guest code. */
 class BlobHandle {
   readonly #entries: readonly Entry[];
+  readonly #ends: Float64Array | undefined;
   readonly #length: number;
   constructor(entries: readonly Entry[]) {
+    const ends =
+      entries.length >= 64 ? new Float64ArrayPrimordial(entries.length / BLOCK) : undefined;
     let length = 0;
-    for (let i = 0; i < entries.length; i++) length += lengthOf(entries[i] as Entry);
+    for (let i = 0; i < entries.length; i++) {
+      length += lengthOf(entries[i] as Entry);
+      if (ends && (i + 1) % BLOCK === 0) ends[(i + 1) / BLOCK - 1] = length;
+    }
     this.#entries = entries;
+    this.#ends = ends;
     this.#length = length;
   }
   /** Node's handle `slice(start, end)`: bounds already clamped by `blob.js`. Iterative: a slice
@@ -78,6 +91,7 @@ class BlobHandle {
     isHandle = (value): value is BlobHandle =>
       typeof value === 'object' && value !== null && #entries in value;
     entriesOf = (handle) => handle.#entries;
+    endsOf = (handle) => handle.#ends;
     makeHandle = (entries) => new BlobHandle(entries);
     lengthOf = (entry) =>
       isHandle(entry) ? entry.#length : (apply(byteLengthOf, entry, []) as number);
@@ -96,11 +110,27 @@ interface Cut {
   readonly slot: number;
 }
 
+function beginCut(handle: BlobHandle, start: number, end: number, slot: number): Cut {
+  const entries = entriesOf(handle);
+  const ends = endsOf(handle);
+  let block = 0;
+  let at = 0;
+  if (ends && start > 0) {
+    // Skip only blocks ending strictly before start. Equal ends still contribute reads.
+    let high = MathFloor(entries.length / BLOCK);
+    while (block < high) {
+      const mid = (block + high) >>> 1;
+      if ((ends[mid] as number) < start) block = mid + 1;
+      else high = mid;
+    }
+    if (block > 0) at = ends[block - 1] as number;
+  }
+  return { entries, start, end, out: [], next: block * BLOCK, at, slot };
+}
+
 function sliceHandle(handle: BlobHandle, start: number, end: number): BlobHandle {
   if (end <= start) return makeHandle([]);
-  const stack: Cut[] = [
-    { entries: entriesOf(handle), start, end, out: [], next: 0, at: 0, slot: -1 },
-  ];
+  const stack: Cut[] = [beginCut(handle, start, end, -1)];
   for (;;) {
     const cut = stack[stack.length - 1] as Cut;
     if (cut.next >= cut.entries.length || cut.at >= cut.end) {
@@ -126,17 +156,7 @@ function sliceHandle(handle: BlobHandle, start: number, end: number): BlobHandle
       apply(push, cut.out, [makeHandle([])]);
     } else {
       const slot = apply(push, cut.out, [undefined]) as number;
-      apply(push, stack, [
-        {
-          entries: entriesOf(entry),
-          start: from,
-          end: to,
-          out: [],
-          next: 0,
-          at: 0,
-          slot: slot - 1,
-        },
-      ]);
+      apply(push, stack, [beginCut(entry, from, to, slot - 1)]);
     }
   }
 }

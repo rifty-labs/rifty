@@ -29,6 +29,10 @@ the Blob's `text()` rejects `NotReadableError`; rifty's eager read refuses the o
 — skipped in `link-walk-async-{dir,chain}`, pinned both ways in
 `tools/node-parity-runner/cases/fs/open-as-blob-directory-declared.test.ts`.
 
+An isolate guest slice also settles early. `pnpm exec vitest run packages/isolate-host/tests/blob-file.test.ts`
+(`fs.openAsBlob multipart slice settle order`, 2026-12-26) races its `text()` against four in-memory
+parts. Node v24.16.0 gives `abcd,bc`, guest `exec` and `runCode` give `bc,abcd`.
+
 ## Challenge
 
 challenge: 2026-11-25 — not run (factual capture)
