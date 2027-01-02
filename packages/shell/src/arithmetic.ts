@@ -13,6 +13,8 @@ export interface Variables {
   get(name: string, index?: bigint): string | undefined;
   /** `written`: the subscript as the expression spells it. */
   set(name: string, value: string, index?: bigint, written?: string): void;
+  /** An element of `name` is next: bash asks for the name first (`set -u` tells of it). */
+  named?(name: string): void;
   /** A diagnostic the expression goes on past; `failed`: a `set -e` shell ends on it. */
   warn?(message: string, failed?: boolean): void;
 }
@@ -165,7 +167,7 @@ class Evaluation {
     }
     if (!live) return 0n;
     // bash asks for the name before its subscript: `set -u` tells of an unset one first.
-    if (!quiet) this.variables.get(name);
+    if (!quiet) this.variables.named?.(name);
     try {
       return new Evaluation(inner, true, this.variables, this.depth + 1).run();
     } catch (error) {

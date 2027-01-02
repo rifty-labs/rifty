@@ -57,6 +57,7 @@ export async function assignArray(
   const { expansion, xtrace } = runner;
   const told = word.raw.slice(0, word.raw.search(/\+?=/u));
   const key = /^\w+/u.exec(word.raw)![0];
+  if (command === undefined) from.state.checkArray(key);
   const { state } = from;
   // bash shows `a=(…)` with its words spaced once.
   const spelled =

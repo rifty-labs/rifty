@@ -388,8 +388,7 @@ export abstract class WordSyntax {
     if (keys || length) this.i++;
     const name = this.lexeme(NAME);
     // A terminal's bash holds none of these; main refused every element by name.
-    if (!this.bashProgram && unknownBashVariable(name))
-      throw new NotImplementedError('shell.special-parameter', name);
+    if (!this.bashProgram) checkBashVariable(name, { locale: 'C', known: new Set() });
     this.special(name, name, start, true);
     // `${FUNCNAME[0]}`: the one element of these there is.
     const place = PLACE.test(name);

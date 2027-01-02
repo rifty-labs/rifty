@@ -112,6 +112,9 @@ const unset: Builtin = async (call, { bash }) => {
     const element = bash && /^([a-zA-Z_]\w*)\[(.+)\]$/su.exec(name);
     if (parsed.flags.has('f')) state.functions.delete(name);
     else if (element) status = Math.max(status, await unsetElement(call, element[1]!, element[2]!));
+    // bash's own arrays it will not unset: rifty holds none of them to answer as bash.
+    else if (bash && /^(?:BASH_(?:ARGC|ARGV|LINENO|SOURCE|VERSINFO)|PIPESTATUS)$/u.test(name))
+      throw new NotImplementedError('shell.special-parameter', name);
     else if (state.readonly.has(name)) {
       call.report(`unset: ${name}: cannot unset: readonly variable`);
       status = 1;
@@ -131,6 +134,7 @@ async function unsetElement({ state, report, index }: Call, name: string, sub: s
     report(`unset: ${name}: cannot unset: readonly variable`);
     return 1;
   }
+  state.checkArray(name);
   // No such name: bash reads no subscript.
   if (!state.has(name)) return 0;
   if (sub === '@' || sub === '*') {

@@ -234,6 +234,7 @@ export class Expansion {
       index !== undefined && index !== EMPTY && state.index(name, index) < 0n;
     return evaluate(text, this.bash, {
       get: (name, index) => {
+        if (index !== undefined) state.checkArray(name);
         // `a[]`: no element; under `set -u` no name either.
         if (index === EMPTY) return state.nounset ? this.unset('(null)', from) : undefined;
         if (index !== undefined && state.nounset && !state.has(name)) this.unset(name, from);
@@ -247,6 +248,7 @@ export class Expansion {
         return value ?? (lacking ? this.unset(name, from) : undefined);
       },
       set: (name, value, given, written) => {
+        if (given !== undefined) state.checkArray(name);
         // No array: bash writes past a scalar's one element, `a[-1]` is it.
         const scalar = given !== undefined && given < 0n && !state.isArray(name);
         const index = scalar ? given + BigInt(state.has(name)) : given;
@@ -257,6 +259,10 @@ export class Expansion {
         else state.assign(name, value, index);
       },
       warn: (message, failed) => this.host.warn(message, from, failed),
+      named: (name) => {
+        state.checkArray(name);
+        if (this.bash && state.nounset && !state.has(name)) this.unset(name, from);
+      },
     });
   }
 
@@ -314,6 +320,7 @@ export class Expansion {
     /** What a diagnostic names: `a[@]`. */
     let shown = name;
     if (element) {
+      if (this.bash) state.checkArray(name);
       const array = state.elements(name);
       // bash: a scalar's `${a[@]:1}` is its substring.
       whole = typeof element === 'string' && !state.isArray(name) && op?.kind === 'substring';
@@ -368,6 +375,11 @@ export class Expansion {
       if (op.test === '-' || op.test === '+') return yield* this.operand(op.word, quoted, from);
       return [{ quoted, text: yield* this.assignOrFail(list ? shown : name, op, from) }];
     }
+    // bash: `${#BASH_SOURCE[0]}` of its array is a count; `FUNCNAME` outside a function and
+    // `LINENO`, no array, are unbound under `set -u`.
+    if (op?.kind === 'length' && name === 'BASH_SOURCE[0]') counted = true;
+    if (op?.kind === 'length' && name === 'LINENO[0]' && state.nounset && this.bash)
+      this.unset(name, from);
     if (!list && value === undefined && state.nounset && !counted)
       this.unset(name, from, op === undefined);
     if (op?.kind === 'length') {
@@ -527,6 +539,8 @@ export class Expansion {
   value(name: string, from: Pick<Reading, 'state' | 'at'>): string | undefined {
     const { state } = from;
     const [, place] = (this.bash && PLACE.exec(name)) || [];
+    // After `unset LINENO` it is a name like any.
+    if (place && state.gone(place)) return state.get(place);
     if (place) return this.host.place(place, from);
     if (name === '$') return String(state.owner.pid());
     if (name === '?') return String(state.status);

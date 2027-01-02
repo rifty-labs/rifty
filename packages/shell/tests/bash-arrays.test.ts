@@ -358,6 +358,9 @@ const AS_BASH = [
   'a=str; echo $((a[-1]++)) $((a[-1])) $a',
   'a=str; unset "a[@]"; echo $? $a',
   'unset "nope[1/0]"; echo $?',
+  'echo ${#HOME[@]} ${!HOME[@]}; HOME[1]=x; echo "${HOME[1]}" ${#HOME[@]}',
+  'unset LINENO; echo "[${LINENO[0]-unset}]"',
+  'set -u; f() { echo ${#FUNCNAME[0]}; }; f; echo ${#BASH_SOURCE[0]}',
 ];
 const AS_BASH_UTF8 = [
   'a=(é ü); echo ${#a[0]} ${#a[@]} "${a[1]:0:1}"',
@@ -382,6 +385,20 @@ const REFUSED: readonly (readonly [line: string, feature: string])[] = [
   ['echo ${BASH_VERSINFO[0]}', 'shell.array'],
   ['echo ${#GROUPS[@]}', 'shell.special-parameter'],
 ];
+/** bash's own names in an array form, where rifty has not bash's value (live bash 5.3.9's names): reached. */
+const OWNED: readonly string[] = [
+  'v=${GROUPS[0]}; echo ${v:+set}',
+  'echo ${#BASH_ARGV[@]}',
+  'echo $((BASH_ARGC[0] == 0))',
+  '[[ -v DIRSTACK[0] ]]; echo $?',
+  'BASH_LOADABLES_PATH+=(x); echo ${#BASH_LOADABLES_PATH[@]}',
+  'RANDOM[1]=4; echo $?',
+  'OPTIND+=(x); echo $?',
+  'unset BASH_SOURCE; echo $?',
+  "unset 'BASH_ALIASES[0]'; echo $?",
+  'v=${PIPESTATUS[@]}; echo ${v:+set}',
+];
+
 /** Known only when reached. */
 const REACHED: readonly (readonly [line: string, feature: string])[] = [
   ['echo $((a[PPID]))', 'shell.special-parameter'],
@@ -422,6 +439,10 @@ describe(`indexed arrays as ${named}`, () => {
       const got = await rifty(`echo ran > made; ${line}`, mode, {}, fileSystem);
       refused(got, feature);
       expect(fileSystem.existsSync('/work/made')).toBe(false);
+    });
+    it.each(OWNED)(`${mode}: %s is refused by name (shell.special-parameter)`, async (line) => {
+      answer(line, mode);
+      refused(await rifty(line, mode), 'shell.special-parameter');
     });
     it.each(REACHED)(`${mode}: %s is refused by name (%s)`, async (line, feature) => {
       answer(line, mode);

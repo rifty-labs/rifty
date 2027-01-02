@@ -43,6 +43,7 @@ export async function condition(
   };
   /** `-v a[i]`: that element is set; `a[@]`: any. */
   async function has(name: string, sub: string): Promise<number> {
+    state.checkArray(name);
     if (!state.has(name)) context.variable(name);
     const array = state.elements(name);
     if (sub === '@' || sub === '*') return Number(!array.size);

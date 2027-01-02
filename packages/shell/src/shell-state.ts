@@ -1,9 +1,9 @@
 /** What a (sub)shell owns, and the ways a running program leaves its place. */
-import { shellCommandExitCode } from '@riftydev/io/internal/primitives';
+import { NotImplementedError, shellCommandExitCode } from '@riftydev/io/internal/primitives';
 import type { FsSync } from '@riftydev/vfs';
 import { normalizePath } from '@riftydev/vfs/internal';
 import { ArithmeticError, evaluate } from './arithmetic.ts';
-import { type BashStart, shellopts } from './bash-program.ts';
+import { type BashStart, ownArrayRefused, shellopts } from './bash-program.ts';
 import { BashNumbers, COMPUTED, bashNumber, refuseKept } from './bash-variables.ts';
 import type { Flag } from './builtin-options.ts';
 import { Jobs } from './jobs.ts';
@@ -317,6 +317,11 @@ export class State {
     const array = { values, next: old?.next ?? BigInt(values.size), shared: false };
     this.arrays.set(name, array);
     return array;
+  }
+  /** An array form of a name bash holds itself without rifty having bash's value: refused by name. */
+  checkArray(name: string): void {
+    if (!this.gone(name) && ownArrayRefused(name, this.has(name), !this.bash))
+      throw new NotImplementedError('shell.special-parameter', name);
   }
   /** A scalar is element 0. */
   elements(name: string): ReadonlyMap<bigint, string> {

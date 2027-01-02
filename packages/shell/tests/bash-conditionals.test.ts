@@ -241,6 +241,7 @@ const AS_BASH = [
   '[[ -v "x"[0] ]]; echo $?',
   '[[ 1 -eq x"[0]" ]]; echo $?',
   "p='x[0]'; [[ -v $p ]]; echo $?",
+  "p='++x[0]'; [[ $p -eq 1 ]]; echo $?",
 ];
 /** The terminal never exits: its EXIT trap waits for that. */
 const NOT_TYPED = ['trap "[[ -d . ]] && echo trapped" EXIT; :'];
@@ -298,7 +299,6 @@ const REACHED: readonly Refusal[] = [
   ['p=BASH_VERSINFO; [[ -v $p ]]; echo $?', 'shell.array'],
   ['p=GROUPS; [[ $p -eq 0 ]]; echo $?', 'shell.special-parameter'],
   ['p=OPTERR; [[ $p -eq 0 ]]; echo $?', 'shell.special-parameter'],
-  ["p='++x[0]'; [[ $p -eq 1 ]]; echo $?", 'shell.array'],
   ['[[ $OPTERR -eq 0 ]]; echo $?', 'shell.special-parameter'],
   ['[[ 1 -lt "${OPTERR}" ]]; echo $?', 'shell.special-parameter'],
   // `unset` takes none of these from bash.

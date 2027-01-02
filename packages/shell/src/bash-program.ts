@@ -236,6 +236,21 @@ export const unknownBashVariable = (name: string, terminal: boolean): boolean =>
   held.test(name) ||
   (terminal && interactive.test(name));
 
+/** bash's own arrays (live `bash`, `bash -i` 5.3.9: `compgen -A arrayvar`, and those a run sets). */
+const BASH_ARRAYS =
+  /^(?:BASH_ALIASES|BASH_ARGC|BASH_ARGV|BASH_CMDS|BASH_LINENO|BASH_REMATCH|BASH_SOURCE|BASH_VERSINFO|COMP_WORDS|COPROC|DIRSTACK|FUNCNAME|GROUPS|PIPESTATUS)$/u;
+/** Names bash computes on each read; `OPTIND` reads its writes as arithmetic. */
+const COMPUTED_NAMES =
+  /^(?:BASHPID|BASH_COMMAND|BASH_MONOSECONDS|BASH_SUBSHELL|EPOCHREALTIME|EPOCHSECONDS|HISTCMD|LINENO|OPTIND|RANDOM|SECONDS|SRANDOM)$/u;
+/**
+ * An array form (`x[i]`, `x[@]`, `x+=(…)`) of a name bash holds itself, where rifty has not bash's
+ * value: one of bash's arrays, a computed name, or one rifty holds no value of (`held`: it does).
+ */
+export const ownArrayRefused = (name: string, held: boolean, terminal: boolean): boolean =>
+  BASH_ARRAYS.test(name) ||
+  COMPUTED_NAMES.test(name) ||
+  (!held && (unknownBashVariable(name, terminal) || /^(?:HISTFILE|MAILCHECK|PS[12])$/u.test(name)));
+
 /** Without `read` (a terminal's line) a name its session may hold passes. */
 export function checkBashVariable(name: string, read?: BashRead): void {
   if (dynamic.test(name) || (read && initial.test(name) && !read.known.has(name)))
