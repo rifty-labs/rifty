@@ -1,0 +1,1 @@
+- Resolving exact package exports skips scanning the other keys, speeding up imports from packages with many subpaths.
