@@ -713,12 +713,14 @@ export function watchFile(
   };
   // Missing at the first stat: Node's zeroed call comes after it, not at the first interval. Armed
   // before the poll: an interval of 0 or 1 is due as soon.
-  if (!initial.exists)
-    setTimeout(() => {
+  if (!initial.exists) {
+    const first = setTimeout(() => {
       if (pollers.get(target) !== entry) return;
       entry.missing = true;
       tell(initial, initial);
     }, 0);
+    nameTimer(first, undefined); // the `StatWatcher` is the one resource, as Node's
+  }
   const entry: PollEntry = {
     timer: setInterval(() => {
       const looked = unwritten();
