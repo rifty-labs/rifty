@@ -18,6 +18,22 @@ child.stderr.on('data', (d) => process.stderr.write(d));
 child.stdout.once('data', async (d) => { console.log('child: ' + String(d).trim()); ${talk} });
 child.on('close', (code, signal) => console.log('child ended', code, signal));
 `;
+/** Runs a server child that closes itself; prints HTTP replies before the child's close output. */
+const closingParent = (port: number, server: string, talk: string) => `${ask(port)}
+const { spawn } = require('node:child_process');
+const child = spawn('node', ['${server}']);
+let rest = '';
+child.stderr.on('data', (d) => process.stderr.write(d));
+child.stdout.on('data', (d) => { rest += d; });
+const closed = new Promise((done) => child.on('close', (code, signal) => done([code, signal])));
+child.stdout.once('data', async (d) => {
+  console.log('child: ' + String(d).trim());
+  ${talk}
+  const [code, signal] = await closed;
+  console.log('child ended', code, signal);
+  process.stdout.write(rest);
+});
+`;
 
 export const childServerFiles: Readonly<Record<string, string>> = {
   'server.js': `const http = require('node:http');
@@ -54,17 +70,15 @@ process.on('message', () => server.close(() => process.disconnect()));`,
     "console.log(await ask('/a')); await new Promise((r) => setTimeout(r, 1000)); console.log(await ask('/b')); child.kill();",
   ),
   // The child ends by itself once its server closed.
-  'close.cjs': `${parent(4572, "spawn('node', ['closing-server.js'])", "console.log(await ask('/a')); console.log(await ask('/close'));")}
-child.stdout.on('data', (d) => { rest += d; });
-child.on('close', () => process.stdout.write(rest));
-let rest = '';`,
+  'close.cjs': closingParent(
+    4572,
+    'closing-server.js',
+    "console.log(await ask('/a')); console.log(await ask('/close'));",
+  ),
   ...Object.fromEntries(
     ['now', 'late'].map((path) => [
       `close-${path}.cjs`,
-      `${parent(4575, "spawn('node', ['closing-now-server.js'])", `console.log(await ask('/${path}'));`)}
-child.stdout.on('data', (d) => { rest += d; });
-child.on('close', () => process.stdout.write(rest));
-let rest = '';`,
+      closingParent(4575, 'closing-now-server.js', `console.log(await ask('/${path}'));`),
     ]),
   ),
   'net.cjs': parent(

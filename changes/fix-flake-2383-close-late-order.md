@@ -1,0 +1,1 @@
+- Test: `tests/no-coi/fixtures/child-server-programs.ts` prints HTTP replies before child-close output in `close.cjs`, `close-now.cjs`, and `close-late.cjs` instead of racing the two channels (#2383).
