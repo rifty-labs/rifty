@@ -51,6 +51,23 @@ codec of 6a93cbc97), the format unchanged; 0o755 reaches the disk at the next wh
 (compaction), each open derives it till then. Isolate snapshot v1 and workspace/playground archive v1
 readers would each take the same rule separately; the per-file layout is another matter.
 
+That migration (E60) built and stopped 2027-01-02, not merged (user: record, do not fix; draft #2361
+closed unreviewed). Branch `t3/fix-e60-bin-mode-for-trees-without-modes`, head 099a57f9dd, on main
+4fa6782312; its code, test and changelog files are unchanged on main at bbd24cd9be (compat shell.md and
+package-tooling.md moved since: a rebase merges their lines).
+- Done: red rows 53fa6318c8 (`opfs-replica-bin-modes.test.ts` on bytes of the codec of 6a93cbc97:
+  a direct entry of any `node_modules/.bin` 0o755, not `.bin/sub/x`, `.binx`, `x/.bin`; a record with
+  a mode keeps it; browser-unit `replica-pre-change-bin.spec.ts`, the replica opened as the Workbench
+  opens a project: main red — mode 420, `which eslint` 1 —, head green) and 1ab35764e3 (isolate
+  snapshot v1); fixes 35e2660827 (`decodeSegment` at the `modeValue` call, `opfs-replica-codec.ts`
+  +7/−1) and d1e2100b18 (`packages/isolate-guest/src/snapshot.ts` +3/−1, the same rule); which-by-mode's
+  row «declared: a launcher of a tree saved without modes» becomes an ordinary one. Product +10/−2.
+  Cost, paired, 20 000 records: a segment of today's codec 0.95×, one stored before modes 1.09×.
+- Not done: draft gate, toolchain size, review.
+- Left by it: a workspace archive v1 is still written when every mode is a default, so an old one cannot
+  be told from a new one (its `.bin`, dep snapshots only, opens 0o644); a playground archive holds no
+  `node_modules`; the per-file layout keeps no mode.
+
 ## Challenge
 
 challenge: 2026-12-09 — finding capture; no premise critic (README §Challenge)
