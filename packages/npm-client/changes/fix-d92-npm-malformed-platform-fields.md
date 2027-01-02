@@ -1,0 +1,1 @@
+- `npm install` and `npm ci`: an optional package whose `cpu` list holds an entry that is not a string (`[1]`, `[null]`, `[["x64"]]`) is left out and the install goes on, as npm 11.21.3. Before, the install failed with `c.startsWith is not a function`. A required one still fails as in npm; under `--force` it is refused with `ENATIVEUNSUPPORTED` instead of the `TypeError`.

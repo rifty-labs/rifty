@@ -2,17 +2,23 @@
  * Native-dependency gate (ADR-0051, D-005 source #6). rifty runs JS + WASI WASM
  * only — never `.node` addons or native binaries. `cpu` (not `os`) is the
  * signal: pure-JS rarely pins it, every real native does; `os`-only is a soft
- * warning many JS packages use. One predicate, three readers: lockfile-entry
- * resolve (fail-before-fetch), the live tarball-manifest backstop, and the
- * lock-lane prefetch (`tools/registry`, ADR-0586). Type-only imports: Node
- * loads this file as source in the lane's Vite config.
+ * warning many JS packages use. One predicate, read where the installer refuses
+ * a placed package, explains npm's `EBADPLATFORM`, and tells why an optional one
+ * is left out, and by the lock-lane prefetch (`tools/registry`, ADR-0586). A
+ * non-string entry excludes nothing (npm's `checkList` throws on it; Arborist
+ * leaves such an optional package out). Type-only imports: Node loads this file
+ * as source in the lane's Vite config.
  */
 import type { VersionManifest } from './registry.ts';
 
 export function nativeSupported(platform: Pick<VersionManifest, 'cpu'>): boolean {
   const cpu = platform.cpu;
   if (!Array.isArray(cpu) || cpu.length === 0) return true;
-  return cpu.includes('wasm') || cpu.includes('wasm32') || cpu.some((c) => c.startsWith('!'));
+  return (
+    cpu.includes('wasm') ||
+    cpu.includes('wasm32') ||
+    cpu.some((c) => typeof c === 'string' && c.startsWith('!'))
+  );
 }
 
 export function assertNativeSupported(
