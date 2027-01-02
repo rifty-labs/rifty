@@ -6,6 +6,12 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const CLAIM_FILE = '.rifty-install-stamp.json';
+/** The name's constants: a file importing one (renamed or not) holds the claim's path. */
+const CLAIM_NAMES = new Set([
+  'INSTALL_RECORD_NAME',
+  'INSTALL_RECORD_SUFFIX',
+  'INSTALL_STAMP_BASENAME',
+]);
 const AUTHORITY = 'packages/workbench/src/glue/install-stamp-authority.ts';
 const OWNER_AUTHORITY = 'packages/workbench/src/workers/owner-vfs-authority.ts';
 const CLAIM_FS = 'packages/workbench/src/workers/install-claim-fs.ts';
@@ -184,8 +190,17 @@ function returnExpressions(fn) {
   return expressions;
 }
 
+function importedClaimNames(sourceFile) {
+  const names = new Set();
+  visit(sourceFile, (node) => {
+    if (ts.isImportSpecifier(node) && CLAIM_NAMES.has((node.propertyName ?? node.name).text))
+      names.add(node.name.text);
+  });
+  return names;
+}
+
 function buildClaimFlow(sourceFile, functions, file) {
-  const tainted = new Set();
+  const tainted = importedClaimNames(sourceFile);
   const producers = new Set();
   let changed = true;
   while (changed) {

@@ -1,7 +1,8 @@
 /**
  * io in the Workbench's worker graphs, built from sources in memory (ADR-0620):
  * - the no-COI owner's start graph, the static closure of `NO_COI_START_ENTRIES`, reaches no io module
- *   but `NO_COI_START_IO` (`@riftydev/io/internal/primitives` and what it re-exports): `EventEmitter`,
+ *   but `NO_COI_START_IO` (`@riftydev/io/internal/primitives` and what it re-exports, and
+ *   `internal/install-record`): `EventEmitter`,
  *   `Buffer`, primordials, Node's streams and the rest come with what runs a program;
  * - in the no-COI and the COI graph, an entry or `import()` target whose static closure takes no
  *   stream value from io imports none of it from the root: a bundler would split io there, one more

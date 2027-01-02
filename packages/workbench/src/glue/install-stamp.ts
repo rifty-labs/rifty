@@ -16,8 +16,6 @@
  */
 
 import { INSTALL_RECORD_NAME, isInstallRecordPath } from '@riftydev/io/internal/install-record';
-
-export { INSTALL_RECORD_SUFFIX } from '@riftydev/io/internal/install-record';
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
 import type { PersistFailure, PersistFailureReport, Vfs } from '@riftydev/vfs';
 import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
@@ -60,6 +58,7 @@ export function installTreeDir(root: string): string {
 }
 
 export const INSTALL_STAMP_BASENAME = INSTALL_RECORD_NAME;
+export { INSTALL_RECORD_SUFFIX } from '@riftydev/io/internal/install-record';
 
 export function lockfilePath(root: string): string {
   return joinPath(root, 'package-lock.json');

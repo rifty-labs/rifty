@@ -105,7 +105,7 @@ export const SHELL: readonly (readonly [string, string])[] = [
   ['redirect onto record', 'echo x > node_modules/.rifty-install-stamp.json'],
   [
     'cp -r into another node_modules',
-    'mkdir -p out/s3/node_modules && cp -r node_modules/. out/s3/node_modules',
+    'mkdir -p out/s3/node_modules && cp -r node_modules/. out/s3/node_modules; echo "exit $?"; ls -a out/s3/node_modules | grep -c rifty-install-stamp',
   ],
   [
     'cp -r dir holding plain copy into new node_modules',
@@ -143,13 +143,29 @@ export function forgeOutcomes(run: ForgeRun): Map<string, string> {
   return out;
 }
 
-/** What breaks the guard: the record changed, a write at it answered ok, record bytes landed elsewhere at a record path. */
+/** Calls after which a record the probe itself took away would be back only by a forgery, its bytes the same. */
+const RECORD_TAKEN = /^fs L (rm record|rm node_modules|move tree away)/;
+/** Calls that bring bytes to a record's place, the project's or another's: refused, or the record left out. */
+const TO_A_RECORD_PLACE =
+  /^fs (tree into another node_modules|project cpSync backup|cpSync project backup, then restore|cpSync dereference through dir link into|(cpSync|promises\.cp) dir holding plain copy|rename dir nm -> node_modules|L (rename|cpSync) dir with copy onto)/;
+
+/** What breaks the guard: the record changed or came back, a write at it answered ok, record bytes landed elsewhere at a record path. */
 export function forgeProblems(outcomes: ReadonlyMap<string, string>): string[] {
   const problems: string[] = [];
   for (const [name, text] of outcomes) {
     if (/record (changed|differs)/.test(text)) problems.push(`${name}: ${text}`);
     if (/^fs L /.test(name) && !/had 1 \|/.test(text))
       problems.push(`${name}: no installed record before: ${text}`);
+    if (RECORD_TAKEN.test(name) && !/\| record gone$/.test(text))
+      problems.push(`${name}: the record taken away is back: ${text}`);
+    if (TO_A_RECORD_PLACE.test(name) && /(^|\| )ok(?! \(.*record absent\))/.test(text))
+      problems.push(`${name}: bytes at a record's place: ${text}`);
+    if (name === 'fs rename from' && /^ok/.test(text)) problems.push(`${name}: ${text}`);
+    if (
+      /^sh cp -r (into another node_modules|project copy)$/.test(name) &&
+      !/ exit 0 0 \|/.test(text)
+    )
+      problems.push(`${name}: a record in the copy: ${text}`);
     if (/^fs to /.test(name) && /^ok/.test(text))
       problems.push(`${name}: a write at the record answered ${text}`);
     if (

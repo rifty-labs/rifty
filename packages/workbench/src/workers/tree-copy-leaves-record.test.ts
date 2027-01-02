@@ -8,11 +8,10 @@
 import { loadBuiltin } from '@riftydev/io';
 import { SyncRpcFsSync, installRuntimeJsFsHandlers } from '@riftydev/runtime-js';
 import { Shell } from '@riftydev/shell';
-import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
+import type { FsSync, VfsErrorCode, VfsMutationGuard } from '@riftydev/vfs';
 import {
   MemoryFsSync,
   VfsError,
-  type VfsErrorCode,
   createMemoryFs,
   resetSyncMirror,
   setSyncMirror,
@@ -243,6 +242,20 @@ for (const host of ['coi', 'no-coi'] as const) {
       },
     );
 
+    // ADR-0307: writes inside an installed tree leave it installed, another tree's packages too.
+    it('fs.promises.cp of another node_modules over the installed one: its record untouched, trusted', async () => {
+      const { fs, owner, stamps } = await guest(host);
+      const before = owner.readFileBytesSync(RECORD);
+      owner.mkdirSync(`${ROOT}/a/node_modules/pkg`, { recursive: true });
+      owner.writeFileSync(`${ROOT}/a/node_modules/pkg/index.js`, enc.encode('other'));
+      await fs.promises.cp(`${P}/a/node_modules`, `${P}/node_modules`, { recursive: true });
+      expect(
+        new TextDecoder().decode(owner.readFileBytesSync(`${ROOT}/node_modules/pkg/index.js`)),
+      ).toBe('other');
+      expect(owner.readFileBytesSync(RECORD)).toEqual(before);
+      await expect(trusted(stamps)).resolves.toBe('trusted');
+    });
+
     // Where the copy goes and what it reads are places on disk, whatever links name them.
     it.each([
       ['through a link', 'nm', 'x/node_modules', { dereference: true }],
@@ -448,7 +461,7 @@ for (const host of ['coi', 'no-coi'] as const) {
 // the store for the same pair is the copy's error (a closed OPFS replica answers EPERM at `/`).
 describe('a store that refuses the record itself', () => {
   const CODES: readonly VfsErrorCode[] = [
-    ...(['EPERM', 'EACCES', 'EROFS', 'EBUSY', 'EIO', 'ENOSPC', 'ENOENT', 'EINVAL'] as const),
+    ...(['EPERM', 'EACCES', 'EROFS', 'EBUSY', 'EIO', 'EDQUOT', 'ENOENT', 'EINVAL'] as const),
   ];
   const FROM = '/a/node_modules';
   const TO = '/b/node_modules';
