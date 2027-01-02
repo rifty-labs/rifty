@@ -1,0 +1,17 @@
+# main 3b44a6bb6e39bd160a12bf2a28ea5a46f56a817b (isolate-host dist built from it), 2027-01-02, Node v24.16.0
+== node
+cpSync {"recursive":true,"force":false}: EINVAL | t = {sub:{}}
+cpSync {"recursive":true,"force":true}: EINVAL | t = {sub:{}}
+cpSync filter {"recursive":true,"force":false}: ok | t = {sub:{}}
+cpSync filter {"recursive":true,"force":true}: ok | t = {sub:"new"}
+cp {"recursive":true}: ERR_FS_CP_NON_DIR_TO_DIR | t = {sub:{}}
+promises.cp {"recursive":true}: ERR_FS_CP_NON_DIR_TO_DIR | t = {sub:{}}
+promises.cp {"recursive":true,"force":true}: ERR_FS_CP_NON_DIR_TO_DIR | t = {sub:{}}
+== isolate exit 0
+cpSync {"recursive":true,"force":false}: ok | t = {sub:{}}
+cpSync {"recursive":true,"force":true}: EISDIR | t = {sub:{}}
+cpSync filter {"recursive":true,"force":false}: ok | t = {sub:{}}
+cpSync filter {"recursive":true,"force":true}: EISDIR | t = {sub:{}}
+cp {"recursive":true}: ERR_FS_CP_NON_DIR_TO_DIR | t = {sub:{}}
+promises.cp {"recursive":true}: ERR_FS_CP_NON_DIR_TO_DIR | t = {sub:{}}
+promises.cp {"recursive":true,"force":true}: ERR_FS_CP_NON_DIR_TO_DIR | t = {sub:{}}
