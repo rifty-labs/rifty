@@ -59,10 +59,14 @@ code: [packages/shell/src/runner.ts, packages/shell/src/fds.ts, packages/shell/s
   (`shell.special-parameter`), `((…))` and `$((…))` those that are numbers, but for a terminal's `MAILCHECK`,
   `HISTSIZE`, `HISTFILESIZE`, `HISTCMD`, `BASH_ARGC` and `_`, which count as 0;
   `~+`, `~-` and `~user` stay text. `differs-shell-variables`.
-- **A wrong number, not told** (to fix: `expansion.ts`, `asks` and `number`): at the terminal `${COLUMNS:-80}`, `${LINES:-24}`
-  and their `:+`, `:=`, `:?` take the operand's word where bash has the window's size, in `[[ … -lt … ]]` and `$((…))`;
-  `$((…))` and `${x:…:…}` inside an operand of `[[ … -lt … ]]` read a name bash holds as empty
-  (`[[ $((${BASH_VERSION%%.*})) -lt 4 ]]` is true at the terminal).
+- **A wrong number, not told**, at the terminal:
+  - `${COLUMNS:-80}`, `${LINES:-24}` and their `:+`, `:=`, `:?` take the operand's word where bash has the window's
+    size, in `[[ … -lt … ]]` and `$((…))`: `[[ ${COLUMNS:-80} -lt 100 ]]` is true in a window of 120 (`asks` in
+    `expansion.ts`).
+  - `$((…))` and `${x:…:…}` inside an operand of `[[ … -lt … ]]` read a name bash holds as empty, so in `bash -c`
+    a `TERM` or `SHELL` the environment lacks: `[[ $((${BASH_VERSION%%.*})) -lt 4 ]]` is true, bash: false.
+    Proposed: `sum: from.sum ?? true` in `Expansion.number`, which now drops the operand's `'test'`. Tried on this
+    line alone: it is refused by name then.
 - **Assigning a name bash keeps to itself** makes an ordinary variable: `SHELLOPTS=3`, `BASHOPTS=3` (bash:
   readonly, the line ends), `BASH_ARGC=3`, `BASH_ARGV=3`, `BASH_LINENO=3`, `BASH_COMMAND=3`, `HISTCMD=3`,
   `DIRSTACK=3`, `((GROUPS = 3))`, `_=3` (bash: no effect).
