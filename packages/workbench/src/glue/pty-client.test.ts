@@ -322,6 +322,53 @@ describe('pty-client', () => {
     expect(secondChunks).toEqual([]);
   });
 
+  it('delivers late output of each admitted run to its own sink, never to another run or session', async () => {
+    const { client, sent } = harness();
+    const chunks: Record<string, string[]> = { first: [], second: [], other: [] };
+    const finished = async (sid: string, name: string) => {
+      const run = startRun(client, sent, sid, (chunk) => chunks[name]?.push(chunk));
+      client.onFrame({ type: 'pty:run-ready', sid: run.frame.sid, rid: run.frame.rid });
+      deliverExit(client, run.frame);
+      await run.promise;
+      return run.frame;
+    };
+    const first = await finished('s1', 'first');
+    const second = await finished('s1', 'second');
+    const other = await finished('s2', 'other');
+
+    deliverChunk(client, 's1', first.rid, 'job of first');
+    deliverChunk(client, 's1', second.rid, 'job of second');
+    deliverChunk(client, 's2', other.rid, 'job of other');
+
+    expect(chunks).toEqual({
+      first: ['job of first'],
+      second: ['job of second'],
+      other: ['job of other'],
+    });
+    // A frame of another session under this rid is a broken owner, not another terminal's output.
+    expectCorrelationMismatch(
+      captureThrown(() => deliverChunk(client, 's2', first.rid, 'misrouted')),
+      'pty:chunk',
+      `s2/${first.rid}`,
+    );
+
+    const closing = client.closeSession('s1');
+    const close = sent.find(
+      (frame): frame is Extract<PageToOwnerFrame, { type: 'pty:close' }> =>
+        frame.type === 'pty:close',
+    )!;
+    client.onFrame({ type: 'pty:close-ack', sid: close.sid, opId: close.opId, ok: true });
+    await closing;
+    deliverChunk(client, 's1', first.rid, 'after close');
+    deliverChunk(client, 's1', second.rid, 'after close');
+    deliverChunk(client, 's2', other.rid, 'still open');
+    expect(chunks).toEqual({
+      first: ['job of first'],
+      second: ['job of second'],
+      other: ['job of other', 'still open'],
+    });
+  });
+
   it.each(['close', 'disconnect'] as const)(
     'retires admitted output authority on %s',
     async (settlement) => {
