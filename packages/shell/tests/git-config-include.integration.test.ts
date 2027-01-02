@@ -390,16 +390,16 @@ it.each(Object.keys(PLACES))('%s', async (name) => {
 });
 
 it.each([
-  ['include.path', '~someone/x'],
-  ['include.path', '%(prefix)/x'],
-  ['includeIf.gitdir:~someone/.path', 'x'],
-  ['includeIf.gitdir:%(prefix)/.path', 'x'],
-])('%s = %s is refused by name', async (key, path) => {
+  ['include.path', '~someone/x', 'user'],
+  ['include.path', '%(prefix)/x', 'prefix'],
+  ['includeIf.gitdir:~someone/.path', 'x', 'user'],
+  ['includeIf.gitdir:%(prefix)/.path', 'x', 'prefix'],
+])('%s = %s is refused by name', async (key, path, by) => {
   const { rifty } = await both({ setup: (r) => r.git('config', key, path), lines: ASKED });
   for (const { code, err } of rifty.said)
     expect([code, err]).toEqual([
       128,
-      expect.stringContaining('Not implemented: git.config.include.'),
+      expect.stringContaining(`Not implemented: git.config.include.${by}`),
     ]);
 });
 
