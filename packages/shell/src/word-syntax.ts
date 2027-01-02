@@ -279,9 +279,9 @@ export abstract class WordSyntax {
   /** No arrays: `a[0]` in an expression bash reads. `start`: of what the refusal names. */
   protected noElement(expression: Word, start: number, typed = false): Word {
     const text = writtenText(expression);
-    // `36#PPID` is a number, `64#a@PPID` too.
+    // `36#PPID` is a number, `64#a@PPID` too; `${x}PPID` is another name.
     if (this.bashProgram || typed)
-      for (const [name] of text.matchAll(/(?<![\w#@])[a-zA-Z_]\w*/gu))
+      for (const [name] of text.matchAll(/(?<![\w#@\0])[a-zA-Z_]\w*(?![\w\0])/gu))
         this.special(name, name, start, typed);
     if (this.dialect === 'bash' && /[a-zA-Z_]\w*\[/u.test(text))
       this.gap('array', this.source.slice(start, this.i), start);

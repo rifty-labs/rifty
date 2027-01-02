@@ -227,9 +227,14 @@ export interface BashRead {
 /** `$NAME` of these reads as empty where rifty or its environment has none. */
 const held =
   /^(?:BASH|BASH_(?:LOADABLES_PATH|MONOSECONDS|VERSION)|COMP_WORDBREAKS|HISTCMD|OPTERR|OPTIND|SHELL|SHLVL|TERM)$/u;
+/** An interactive bash's besides. */
+const interactive = /^(?:COLUMNS|HIST(?:FILE|FILESIZE|SIZE)|LINES|MAILCHECK|PS[12])$/u;
 /** bash always holds it; unset here, rifty lacks its value. */
-export const unknownBashVariable = (name: string): boolean =>
-  dynamic.test(name) || initial.test(name) || held.test(name);
+export const unknownBashVariable = (name: string, terminal: boolean): boolean =>
+  dynamic.test(name) ||
+  initial.test(name) ||
+  held.test(name) ||
+  (terminal && interactive.test(name));
 
 /** Without `read` (a terminal's line) a name its session may hold passes. */
 export function checkBashVariable(name: string, read?: BashRead): void {

@@ -35,7 +35,7 @@ export async function condition(
     variable: (name) => {
       const value = expand.value(name, from);
       // A name bash keeps itself answers as its literal spelling does: refused, never unset.
-      if (value === undefined && !state.gone(name) && unknownBashVariable(name))
+      if (value === undefined && !state.gone(name) && unknownBashVariable(name, !state.bash))
         throw new NotImplementedError('shell.special-parameter', name);
       if (name === 'BASH_VERSINFO') throw new NotImplementedError('shell.array', name);
       return value !== undefined;

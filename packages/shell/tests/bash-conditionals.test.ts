@@ -201,7 +201,8 @@ const AS_BASH = [
   'set -e; [[ -t x ]]; echo leaked',
   "p='PPID=2'; set -e; [[ $p -eq 2 ]] || echo on; echo leaked",
   "p='PPID=2'; set -e; if [[ $p -eq 2 ]]; then :; fi; echo leaked",
-  'set -u; [[ 1 -eq a#b ]]; echo $?',
+  'set -u; [[ 1 -eq a#b ]]; echo $?; [[ ++a#b -eq 1 ]]; echo $? ${a-unset}',
+  'x=my_; my_PPID=1; [[ ${x}PPID -eq 1 ]]; echo $?; x=_x; PPID_x=1; [[ PPID$x -eq 1 ]]; echo $?',
   // The line of an error, and `$LINENO`: where the whole condition ends
   '[[ a &&\n-t x ]]; echo $?',
   '[[ (\n-t x\n)\n]]',
@@ -352,6 +353,7 @@ const REACHED: readonly Refusal[] = [
   ['p=BASH_VERSINFO; [[ -v $p ]]; echo $?', 'shell.array'],
   ['p=GROUPS; [[ $p -eq 0 ]]; echo $?', 'shell.special-parameter'],
   ['p=OPTERR; [[ $p -eq 0 ]]; echo $?', 'shell.special-parameter'],
+  ["p='++x[0]'; [[ $p -eq 1 ]]; echo $?", 'shell.array'],
   ['[[ $OPTERR -eq 0 ]]; echo $?', 'shell.special-parameter'],
   ['[[ 1 -lt "${OPTERR}" ]]; echo $?', 'shell.special-parameter'],
   // `unset` takes none of these from bash.
@@ -486,15 +488,28 @@ describe(`[[ … ]] and OSTYPE as ${reference.named}`, () => {
   }
 });
 
-it.each(['BASH', 'BASH_VERSION', 'OPTIND', 'SHLVL'])(
-  'a terminal refuses -v %s: bash holds it, rifty does not there',
-  async (name) => {
-    const sh = new Shell({ fileSystem: new MemoryFsSync(), env: ENV });
-    await expect(sh.run(`[[ -v ${name} ]]`)).rejects.toMatchObject({
-      feature: 'shell.special-parameter',
-    });
-  },
-);
+/** `bash --norc -i` at a terminal holds them, `bash -c` only the first four. */
+it.each(
+  'BASH BASH_VERSION OPTIND SHLVL COLUMNS HISTFILE HISTFILESIZE HISTSIZE LINES MAILCHECK PS1 PS2'.split(
+    ' ',
+  ),
+)('a terminal refuses -v %s: bash holds it, rifty does not there', async (name) => {
+  const sh = new Shell({ fileSystem: new MemoryFsSync(), env: ENV });
+  await expect(sh.run(`[[ -v ${name} ]]`)).rejects.toMatchObject({
+    feature: 'shell.special-parameter',
+  });
+  expect(await sh.run(`${name}=x; [[ -v ${name} ]]`)).toMatchObject({ exitCode: 0 });
+  expect(await sh.run(`unset ${name}; [[ -v ${name} ]]`)).toMatchObject({ exitCode: 1 });
+});
+
+it('BASH_LINENO in an expression: 0 at the top, refused in a function and a sourced file', async () => {
+  const fileSystem = new MemoryFsSync();
+  fileSystem.loadFixture({ '/work/l.sh': 'n=BASH_LINENO; [[ n -gt 0 ]]' });
+  const sh = new Shell({ cwd: '/work', fileSystem, env: ENV });
+  expect(await sh.run('n=BASH_LINENO; [[ n -eq 0 ]]')).toMatchObject({ exitCode: 0 });
+  for (const line of ['f() { [[ n -gt 0 ]]; }; f', '. ./l.sh'])
+    await expect(sh.run(line)).rejects.toMatchObject({ feature: 'shell.special-parameter' });
+});
 
 it.each('BASHPID BASH_SUBSHELL COLUMNS GROUPS OPTIND PIPESTATUS PPID SHLVL UID'.split(' '))(
   'a terminal refuses $%s in an arithmetic operand: it would count as 0',

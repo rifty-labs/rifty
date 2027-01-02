@@ -367,7 +367,7 @@ export class Expansion {
   /** Asked for in an expression. */
   private lacks(name: string, value: string | undefined, state: State): void {
     if (!this.bash || PLACE.test(name)) return;
-    const gone = name === 'BASH_LINENO' ? !state.inFunction : state.gone(name);
+    const gone = name === 'BASH_LINENO' ? state.returns === 0 : state.gone(name);
     refuseKept(name, value, this.host.bashProgram, gone);
   }
 

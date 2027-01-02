@@ -2157,6 +2157,16 @@
       "stderr": "",
       "status": 0
     },
+    "p='++x[0]'; [[ $p -eq 1 ]]; echo $?": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "p='++x[0]'; [[ $p -eq 1 ]]; echo $? file": {
+      "stdout": "0\n",
+      "stderr": "",
+      "status": 0
+    },
     "p='@(a|[)])'; [[ ')' == $p ]]; echo $?; p='@([|]|b)'; [[ '|' == $p ]]; echo $?": {
       "stdout": "0\n0\n",
       "stderr": "",
@@ -2567,6 +2577,16 @@
       "stderr": "s.sh: line 1: [[: a#b: arithmetic syntax error: invalid arithmetic operator (error token is \"#b\")\n",
       "status": 0
     },
+    "set -u; [[ 1 -eq a#b ]]; echo $?; [[ ++a#b -eq 1 ]]; echo $? ${a-unset}": {
+      "stdout": "1\n1 unset\n",
+      "stderr": "bash: line 1: [[: a#b: arithmetic syntax error: invalid arithmetic operator (error token is \"#b\")\nbash: line 1: [[: ++a#b: arithmetic syntax error: invalid arithmetic operator (error token is \"#b\")\n",
+      "status": 0
+    },
+    "set -u; [[ 1 -eq a#b ]]; echo $?; [[ ++a#b -eq 1 ]]; echo $? ${a-unset} file": {
+      "stdout": "1\n1 unset\n",
+      "stderr": "s.sh: line 1: [[: a#b: arithmetic syntax error: invalid arithmetic operator (error token is \"#b\")\ns.sh: line 1: [[: ++a#b: arithmetic syntax error: invalid arithmetic operator (error token is \"#b\")\n",
+      "status": 0
+    },
     "set -x; [[ ! ( a ) ]]; [[ ! ( ! a ) ]]; [[ ! ! a ]]; [[ ! ( a && \"\" ) ]]": {
       "stdout": "",
       "stderr": "+ [[ -n a ]]\n+ [[ ! -n a ]]\n+ [[ -n a ]]\n+ [[ -n a ]]\n+ [[ -n '' ]]\n",
@@ -2914,6 +2934,16 @@
     },
     "x=[[; echo $x file": {
       "stdout": "[[\n",
+      "stderr": "",
+      "status": 0
+    },
+    "x=my_; my_PPID=1; [[ ${x}PPID -eq 1 ]]; echo $?; x=_x; PPID_x=1; [[ PPID$x -eq 1 ]]; echo $?": {
+      "stdout": "0\n0\n",
+      "stderr": "",
+      "status": 0
+    },
+    "x=my_; my_PPID=1; [[ ${x}PPID -eq 1 ]]; echo $?; x=_x; PPID_x=1; [[ PPID$x -eq 1 ]]; echo $? file": {
+      "stdout": "0\n0\n",
       "stderr": "",
       "status": 0
     },

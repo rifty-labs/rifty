@@ -187,6 +187,7 @@ class Evaluation {
     const step = this.bash ? /^(\+\+|--)\s*([a-zA-Z_]\w*)/u.exec(this.rest) : null;
     if (step) {
       this.advance(step[0].length);
+      this.named(step[2]!);
       return live ? this.step(step[2]!, step[1]!) : 0n;
     }
     if (this.eat('-')) return wrap(-this.unary(live));
@@ -194,6 +195,15 @@ class Evaluation {
     if (this.eat('~')) return ~this.unary(live);
     if (this.eat('!')) return bit(this.unary(live) === 0n);
     return this.primary(live);
+  }
+
+  /** Past a name: bash sees what follows before it asks for the value. */
+  private named(name: string): void {
+    if (!this.bash) return;
+    if (this.rest.startsWith('['))
+      throw new NotImplementedError('shell.array', `\`${name}[\`: arrays are not supported yet`);
+    if (/^[^\w\s()+\-*/%<>=!&|^~?:,]/u.test(this.rest))
+      this.fail('arithmetic syntax error: invalid arithmetic operator');
   }
 
   private step(name: string, op: string, from = this.value(name)): bigint {
@@ -220,11 +230,7 @@ class Evaluation {
     if (name === undefined)
       this.fail(this.bash ? 'arithmetic syntax error: operand expected' : 'expecting primary');
     this.advance(name.length);
-    if (this.bash && this.rest.startsWith('['))
-      throw new NotImplementedError('shell.array', `\`${name}[\`: arrays are not supported yet`);
-    // bash sees what follows a name before it asks for the value.
-    if (this.bash && /^[^\w\s()+\-*/%<>=!&|^~?:,]/u.test(this.rest))
-      this.fail('arithmetic syntax error: invalid arithmetic operator');
+    this.named(name);
     if (!live) {
       if (this.bash && !this.eat('++')) this.eat('--');
       return 0n;

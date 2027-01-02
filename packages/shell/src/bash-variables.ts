@@ -5,7 +5,7 @@ import { NotImplementedError } from '@riftydev/io/internal/primitives';
 /** Those this shell does not keep, a value given to them or not. */
 const KEPT =
   /^(?:BASHPID|BASH_(?:SUBSHELL|VERSINFO)|EPOCHREALTIME|LINENO|PIPESTATUS|PPID|SRANDOM)$/u;
-/** The same until `gone`: by `unset`; `BASH_LINENO` is 0 outside a function. */
+/** The same until `gone`: by `unset`; `BASH_LINENO` is 0 outside functions and sourced files. */
 const LOSES = /^(?:BASH_(?:LINENO|MONOSECONDS)|GROUPS)$/u;
 /** Those bash starts with, a line's own from then on; `UID` where the host names no account. */
 const GIVEN = /^(?:COLUMNS|E?UID|LINES|OPTIND|SHLVL)$/u;
