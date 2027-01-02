@@ -1,0 +1,1 @@
+- The Git panel of a repository git refuses says `Git status unavailable` and `History unavailable`, not `Working tree clean` and `No commits`.
