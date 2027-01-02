@@ -49,19 +49,19 @@ moments and its parent saw it neither alive nor dead between them. The rule:
 Until its term the child is alive for its parent in every facet. Measured in closed #2308 (not
 properties of `main`): the term is `REAP_AFTER_MS = 3` from the death, and not before
 `REAP_AFTER_TURNS = 5` turns of the parent's loop (the longest `setImmediate` chain Node holds by
-majority in the gate, 4, plus one; with turns of `t` the child is heard no earlier than `5t`); only a
+majority in #2308's rows, 4, plus one; with turns of `t` the child is heard no earlier than `5t`); only a
 program with a loop hears its child later, the host's glue at once; a zombie is in no
 `snapshot()`/`list()`, `kill(pid[, 0])` answers it. Open: kind 5 — the child's own end would wait for a
 killed sibling's floor, where Node and `main` do not delay it (hold it only behind a sibling whose term
-came, or declare it); the row `timeout -s TERM|INT 25 node start.cjs x` of `tests/no-coi/no-coi-stop.spec.ts`,
-whose expectation the work that mends the child's death changes.
+came, or declare it); the rows `timeout -s TERM|INT 25 node start.cjs x` of `tests/no-coi/no-coi-stop.spec.ts`:
+on closed #2308 the script heard the signal (one run each), which the spec declares unheard.
 
 Acceptance: the facets table `tools/node-parity-runner/facets/` (347 cells, action × moment × scenario ×
 `spawn`/`fork`, kinds 4 and 5 as rows; CI matrix `parity-facets`; `pnpm test:parity '' tools/node-parity-runner/facets`).
 Four cells of kind 4 (`fork` after 2 or 4 `setImmediate`) race in `main` itself (1 of 55 runs), in no gate:
 `tools/node-parity-runner/facets-races/`; once they give one answer they belong in the table.
-Its declared cells (`child-death-facets-declared.ts`) name `main`'s known differences by kind; the work
-that mends the child's death takes out each row it makes Node's. Already on `main`, not only on the closed branch (`pid-gone-first`):
+Its declared cells (`child-death-facets-declared.ts`) name `main`'s known differences by kind; a change
+that makes a cell Node's reds its row and takes it out. Already on `main`, not only on the closed branch (`pid-gone-first`):
 a killed fork's pid is `ESRCH` while `signalCode` is `null` and its channel open.
 
 In-process, Node 24.16.0 vs main `650a7269c` and PR #803

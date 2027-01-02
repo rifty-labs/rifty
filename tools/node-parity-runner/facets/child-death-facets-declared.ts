@@ -2,23 +2,27 @@
  * The declared cells of the child-death facets (`child-death-facets-program.ts`); any cell not here
  * is compared live with Node 24.16.0. Node 24.16.0: 50 runs a cell (55–58 for kinds 4 and 5), `main`
  * 080cf6650b: 40 (55); 8 cores at load 10–50, 2027-01-02. One declaration for every line: Node's
- * order of a killed fork's `'exit'` and `'disconnect'` is a race, `'exit'` first in 56 of 6769 lines
- * that have both (39 cells); its majority, `'disconnect'` first, is declared (`main`: always).
+ * order of a fork's `'exit'` and `'disconnect'` is a race, `'exit'` first in 56 of the 6769 lines where
+ * one follows the other (39 cells); its majority, `'disconnect'` first, is declared (`main`: always).
  * A row: `cell | state | Node's runs | Node's answer[ | main's answer]`.
- * - `race`: Node gave more than one answer; its majority is declared, rifty must give it.
+ * - `race`: Node gave more than one answer; its most frequent is declared, rifty must give it.
  * - otherwise a known difference of `main` (kinds joined by `+`): rifty must give `main`'s answer,
  *   so the row reds when `main` starts answering as Node, and the change must take it out. Node's live
  *   answer is not checked here: a cell unanimous in 25 runs gave another at load 40.
  *   `main's m/N`: how often Node gave `main`'s answer, where Node gave more than one.
- * Kinds of a child's death by a signal (B13(a), `docs/backlog/runtime-js/child-lifecycle-gaps.md`):
+ * Most frequent is not always over half (12 rows), and a near tie is not settled: `fork one exit`
+ * `send`, `wsmall`, `wbig`, `end` (the callback before or after `'close'`) are one race of two answers,
+ * 52/38, 46/44, 44/46, 52/38 in 90 runs (these and 40 later): `race` or `dead-*` there is chance.
+ * Kinds of a child's death by a signal (B13(a), `docs/backlog/runtime-js/child-lifecycle-gaps.md`); in
+ * 38 `helper` rows with one of them the signal kills the sibling, and the child read ends by itself:
  * - `heard-at-once`: a killed child is heard in its kill's turn: `'exit'` before the parent's next
  *   microtask, the pid `ESRCH`, `kill()` false, the codes set; Node: later, as an event of its own.
  * - `sibling-in-exit`: two killed together; in the first one's `'exit'` the second is still alive.
- * - `pid-gone-first`: a killed fork's pid is `ESRCH` while its codes are `null` and its channel open
+ * - `pid-gone-first`: a dead fork's pid is `ESRCH` while its codes are `null` and its channel open
  *   (kind 4 for `fork`): neither alive nor dead.
- * - `dead-stdin`, `dead-ipc`: a write, `end()` or `send()` to a killed child: code or callback time.
+ * - `dead-stdin`, `dead-ipc`: a write, `end()` or `send()` to a dead child: code or callback time.
  * - `output-ends`: the ends of its output and of stdin against `'exit'`/`'close'`/`'disconnect'`.
- * - `disconnect-close`: `disconnect()` of a killed fork: Node gives no `'close'` in 1.5 s.
+ * - `disconnect-close`: `disconnect()` of a dead fork: Node gives no `'close'` in 1.5 s.
  * - `own-end-order`: a sibling killed, the child ends by itself: its end heard first (kind 5).
  * Kinds that are not a death by a signal:
  * - `own-end-at-once`: a child that ends by itself (`'go'` on stdin or IPC) is heard in the turn

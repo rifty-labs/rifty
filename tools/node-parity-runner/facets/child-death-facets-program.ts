@@ -3,7 +3,8 @@
  * moment × scenario × `spawn`/`fork`. A line `<cell> => <what the parent saw>`; the whole line is
  * judged: the return, the callback, `'error'`, and `'disconnect'`/`'exit'`/`'close'` around the act.
  * Declared cells: `child-death-facets-declared.ts`. Every kid ends by its own timer (4 s): Node
- * leaves no orphan; real signals go only to the program's own children, by the pid `spawn` gave.
+ * leaves no orphan; real signals go only to pids `spawn`/`fork` gave this program (`pidkill` in and 10 ms
+ * past `'exit'`: to one just gone).
  */
 export const FILES = {
   'project/kid.js': `process.stdout.write('up'); if (process.send) process.on('message', () => {}); setTimeout(() => process.exit(0), 4000);`,
@@ -74,7 +75,7 @@ const settle = async (kids, more = []) => {
   const closes = kids.map((c) => new Promise((r) => c.on('close', r)));
   return Promise.race([Promise.all([...closes, ...more]).then(() => ''), wait(1500).then(() => 'NO-CLOSE')]);
 };
-const reapHung = async (log, done, kids) => { await wait(15); if (done) { log.push(done); for (const c of kids) probe(c.pid, 'SIGKILL'); } };
+const reapHung = async (log, done, kids) => { await wait(15); if (done) { log.push(done); for (const c of kids) c.kill('SIGKILL'); } };
 async function cell(api, scen, action, moment) {
   const log = []; const a = scen === 'one' ? null : await start(api, 'kid.js'); const t = await start(api, scen === 'helper' ? 'ends.js' : 'kid.js'); await wait(70);
   const kids = [a, t].filter(Boolean); const settled = settle(kids);
@@ -150,7 +151,8 @@ export function forkAfterImmediatesCase() {
 }
 
 /**
- * The list is closed: public members and events of `ChildProcess` no row judges; the loop a killed
+ * The list is closed: rifty's public members of `ChildProcess`, and the events a child emits from its
+ * start through `kill()` to `'close'`, that no row judges; the loop a killed
  * child holds (`holder.js`); the child in `ps` before its death and after `'close'`.
  */
 export function membersCase() {
