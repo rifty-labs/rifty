@@ -71,7 +71,7 @@ const INAPPLICABLE: Readonly<Record<Way, (id: string) => string | undefined>> = 
     ROWS[id]!.args.join() !== 'install'
       ? 'its input is {cwd, registryUrl}: no words'
       : ROWS[id]!.cwd !== undefined
-        ? 'it installs the package.json of its cwd (ENOENT below the root): npm looks above'
+        ? 'ENOENT below the root, npm looks above (backlog/npm-client/toolchain-install-below-the-root)'
         : isOf(id, { PWD: TERMINAL.PWD })
           ? undefined
           : 'its environment is the login and PWD, no other',
