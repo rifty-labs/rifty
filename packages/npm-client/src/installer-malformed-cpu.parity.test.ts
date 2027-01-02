@@ -19,8 +19,8 @@ import { RegistryClient } from './registry.ts';
 import { computeIntegrity } from './tarball-cache.ts';
 
 // A `cpu` list with an entry that is no string, against npm 11.21.3. npm-install-checks `checkList`
-// calls `entry.charAt` on each entry it reaches: a required package fails the install on both
-// sides; Arborist leaves an optional one out, the lock keeping the field.
+// calls `entry.charAt` on each entry it reaches: a required package from the registry fails the
+// install on both sides; Arborist leaves an optional one out, the lock keeping the field.
 const exec = promisify(execFile);
 const vendored = new URL(
   '../../../tools/node-parity-runner/fixtures/npm/vendor/npm-11.21.3.tgz',
@@ -183,8 +183,9 @@ it.each([false, true])(
   },
 );
 
-// Declared divergence: under `--force` npm asks no platform and installs it; rifty refuses a `cpu`
-// list with neither a WebAssembly target nor a `!` entry as native (ADR-0051).
+// Declared divergence: under `--force` npm asks no platform and installs it; rifty refuses a package
+// from the registry whose non-empty `cpu` list has neither a WebAssembly target nor a `!` entry, as
+// native (ADR-0051).
 it.each([[1], [null], ['x64', 1], [1, 'x64'], [['!x64']]].map((cpu) => [JSON.stringify(cpu), cpu]))(
   'a required `cpu: %s` under --force: npm installs it, rifty refuses it as native',
   async (_, cpu) => {
