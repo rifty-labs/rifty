@@ -70,6 +70,14 @@ Residuals:
    2000-star barrel several times slower (`b32cf15284`); a table that
    remembers the names disputed further down, and asks the stars for those
    alone, costs about as main (`5158fb8511`).
+   Beside it, K asking for `x` that Node gives (C's) and main refuses with
+   `SyntaxError` (rerun on Node v24.16.0 twice and main `378cd93797`,
+   `reference/esm-star-conflict-order/neighbours.mts`):
+   - ABC linked by `import * as`, not yet evaluated, as the link of another
+     module fails: `Promise.all` of it, a failing module and K; or `import()`
+     of it, a failing `require()`, `import(K)`;
+   - no earlier load: `import(K)` and, in the same turn, `require()` of a
+     module `import * as` ABC.
    Back only with random graphs against live Node that also load at once
    (`--at-once`), and with `--deep`, not in turn alone: the second try broke
    0 of 26405 loads in turn, 127 at once. Generator, programs, numbers:

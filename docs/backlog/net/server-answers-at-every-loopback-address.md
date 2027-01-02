@@ -43,6 +43,12 @@ connects, by the address itself and since C07 by its other spellings (`127.16777
 Under a program's own `net.Socket.prototype.connect`, `'lookup'` and `'connectionAttempt'` say `127.0.0.1` for `127.2`
 and `0` too (Node: `127.0.0.2`, `0.0.0.0`), and come before the error of a lookup that fails.
 
+A program's own `lookup` that puts IPv6 first (C26, from the audit of 2026-12-29, graded reproduced; rerun on main
+`378cd93797`): `net.connect({ host: 'localhost', port, lookup })` answering `[::1, 127.0.0.1]`, a server at `listen(0)`
+→ Node's server sees `::1` `IPv6`, rifty's `127.0.0.1` `IPv4`; a server that lets in by the client's address (smtp-server
+in `onConnect`, a reviewer's run) refuses it. `[::1]` alone agrees. Repro: `r-net-1/cases/c26/lookup.case.ts` of the
+audit (`socket-peer.ts` takes the first IPv4 of the list).
+
 ## Question
 
 Is the bind address worth a wider cell, with `address()`, `EADDRINUSE` at one address of two, the

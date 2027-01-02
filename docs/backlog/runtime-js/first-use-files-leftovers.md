@@ -36,6 +36,14 @@ Review of PR #1089, 2026-12-23, Chromium 148:
   `keepNames`' `__name` reads `Object.defineProperty` from the realm or from `host.Object`, the live constructor.
 - One generated script served under another's name (`fs-cp.js` as `node-comparisons.js`) sets its own export and is kept
   until the page reloads: `… is not a function`, no file name. A page, a cut file, a foreign script are named and read again.
+- Another valid CommonJS file served as `fs-cp.js` or `module-hooks.js` (F02, from the audit of 2026-12-29; reproduced
+  on main `378cd93797`, `F02/` of the fixes-3 evidence, real `MemoryFsSync` and `loadAsset`, only the served bytes
+  replaced): `ms@2.1.3`'s `index.js` as `fs-cp.js` → `cpSync` returns `undefined`, `promises.cp` resolves, `cp` calls back
+  `null`, nothing is copied; with its own file served again, the same (the function kept). As `module-hooks.js` (`ms`, or
+  `fs-cp.js`) → `registerHooks` throws the other file's error, with no file name, also after its own file is back, until the
+  Worker starts again. HTML or `module-hooks.js` as `fs-cp.js` is named and read again. By reading, every JS asset
+  `loadScript` reads (14 names with these two: `node-glob.js`, `vm-engine.js`, `node-assert.js`, …) takes any file that sets
+  `module.exports`.
 - A Vite 5 build needs `build.target: 'es2022'` too (before #1089 as well); README names only the
   dev server's option.
 
