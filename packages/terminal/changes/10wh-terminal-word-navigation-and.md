@@ -1,0 +1,1 @@
+- Word movement and deletion scan the line once for word boundaries, keeping Ctrl+W and Alt+B/F/D responsive on long pasted tokens.
