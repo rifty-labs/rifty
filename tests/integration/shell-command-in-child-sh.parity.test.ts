@@ -4,7 +4,8 @@
  * fixture's `differs`: `backlog/shell/git-hook-signals-in-a-program-sh` and the records it names. Live
  * bash, dash, git and Node in a process group of their own, against rifty's in-process host
  * (`child_process.spawn('sh', …)`; the signal through the kernel, its group is the pid's tree).
- * The rows of hooks under a trap are PR #2299's (B43's review), moved here.
+ * The rows of hooks under a trap are from PR #2299 (B43's review); its three of `#!/bin/sh` are in
+ * `exec-in-git-hook.parity.test.ts` too.
  */
 import { spawn as nodeSpawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -418,8 +419,8 @@ beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'child-sh-signal-'));
   await import('../../packages/runtime-js/src/builtins/index.ts');
   await import('../../packages/runtime-js/src/module-loader/loader.ts');
-  // As a host does: a child's parent is this Node, whose own pid the table would reach counting from 2
-  // (a process its own parent).
+  // As the Workbench does: the table counts from the clock, so no process of it gets the pid of this Node,
+  // its children's parent (`backlog/kernel/host-number-while-no-child-of-it-lives`).
   globalProcessManager.startPidsAt(Date.now());
   setSyncMirror(view);
   installChildCommandExecutor(
