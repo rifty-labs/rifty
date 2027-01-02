@@ -131,7 +131,73 @@ describe('ESM resolver dirOf, scope caching, and bare-specifier optimizations', 
     expect(await hooked).toBe('inner');
   });
 
+  it('matches live Node when a loaded ES module file is replaced by a directory before import() or import.meta.resolve()', async () => {
+    const files: Record<string, string> = {
+      '/x.mjs': "export default 'outer';\n",
+      '/t.mjs': [
+        "import fs from 'node:fs';",
+        "import { fileURLToPath } from 'node:url';",
+        'const self = fileURLToPath(import.meta.url);',
+        'fs.rmSync(self);',
+        'fs.mkdirSync(self);',
+        "fs.writeFileSync(self + '/x.mjs', \"export default 'inner';\\n\");",
+        "export const dyn = (await import('./x.mjs')).default;",
+        "export const dynQuery = (await import('./x.mjs?a')).default;",
+        "export const resolved = import.meta.resolve('./x.mjs');",
+      ].join('\n'),
+      '/driver.mjs': [
+        "import * as t from './t.mjs';",
+        "import { fileURLToPath } from 'node:url';",
+        'console.log(JSON.stringify({',
+        '  dyn: t.dyn,',
+        '  dynQuery: t.dynQuery,',
+        "  resolvedEndsWithOuter: fileURLToPath(t.resolved).endsWith('/x.mjs') && !fileURLToPath(t.resolved).endsWith('/t.mjs/x.mjs'),",
+        '}));',
+      ].join('\n'),
+    };
+    const expected = JSON.parse(runLiveNode(files, '/driver.mjs')) as Record<string, unknown>;
+
+    const fs = new MemoryFsSync();
+    fs.loadFixture({
+      '/x.mjs': "export default 'outer';\n",
+      '/t.mjs': [
+        "export const dyn = () => import('./x.mjs');",
+        "export const dynQuery = () => import('./x.mjs?a');",
+        "export const metaResolve = () => import.meta.resolve('./x.mjs');",
+      ].join('\n'),
+    });
+    const loader = createModuleLoader(fs, { cwd: '/' });
+    const mod = (await loader.import('./t.mjs', '/__boot.mjs')) as {
+      dyn: () => Promise<{ default: string }>;
+      dynQuery: () => Promise<{ default: string }>;
+      metaResolve: () => string;
+    };
+    fs.rmSync('/t.mjs', { recursive: false });
+    fs.loadFixture({ '/t.mjs/x.mjs': "export default 'inner';\n" });
+
+    const actual = {
+      dyn: (await mod.dyn()).default,
+      dynQuery: (await mod.dynQuery()).default,
+      resolvedEndsWithOuter:
+        mod.metaResolve().endsWith('/x.mjs') && !mod.metaResolve().endsWith('/t.mjs/x.mjs'),
+    };
+    expect(actual).toEqual(expected);
+    expect(actual).toEqual({ dyn: 'outer', dynQuery: 'outer', resolvedEndsWithOuter: true });
+  });
+
   it('does not cache package.json scope on .mjs loads before it is deleted (parity with Node)', async () => {
+    const files: Record<string, string> = {
+      '/package.json': JSON.stringify({ type: 'module' }),
+      '/lib.js': "module.exports = 'cjs';\n",
+      '/run.mjs': [
+        "import fs from 'node:fs';",
+        "import { fileURLToPath } from 'node:url';",
+        "fs.rmSync(fileURLToPath(new URL('./package.json', import.meta.url)));",
+        "console.log((await import('./lib.js')).default);",
+      ].join('\n'),
+    };
+    const expected = runLiveNode(files, '/run.mjs');
+
     const fs = new MemoryFsSync();
     fs.loadFixture({
       '/app/package.json': JSON.stringify({ type: 'module' }),
@@ -141,7 +207,65 @@ describe('ESM resolver dirOf, scope caching, and bare-specifier optimizations', 
     const loader = createModuleLoader(fs, { cwd: '/app' });
     expect((await loader.import('./run.mjs', '/app/__boot.mjs')).ok).toBe(1);
     fs.rmSync('/app/package.json', { recursive: false });
-    expect((await loader.import('./lib.js', '/app/run.mjs')).default).toBe('cjs');
+    expect((await loader.import('./lib.js', '/app/run.mjs')).default).toBe(expected);
+  });
+
+  it('matches live Node when a closer package.json is written mid-process after an ESM scope lookup, and clears on forgetProgram()', async () => {
+    const files: Record<string, string> = {
+      '/outer-esm/package.json': JSON.stringify({ type: 'module' }),
+      '/outer-esm/sub/a.js': 'export const a = 1;\n',
+      '/outer-esm/sub/b.js': "module.exports = 'cjs';\n",
+      '/outer-cjs/package.json': JSON.stringify({}),
+      '/outer-cjs/out/a.js': 'module.exports = 1;\n',
+      '/outer-cjs/out/b.js': 'module.exports = 2;\n',
+      '/driver.mjs': [
+        "import fs from 'node:fs';",
+        "import { fileURLToPath } from 'node:url';",
+        "await import('./outer-esm/sub/a.js');",
+        "fs.writeFileSync(fileURLToPath(new URL('./outer-esm/sub/package.json', import.meta.url)), JSON.stringify({ type: 'commonjs' }));",
+        'let esmErr = null;',
+        "try { await import('./outer-esm/sub/b.js'); } catch (e) { esmErr = e.name; }",
+        "await import('./outer-cjs/out/a.js');",
+        "fs.writeFileSync(fileURLToPath(new URL('./outer-cjs/out/package.json', import.meta.url)), JSON.stringify({ type: 'module' }));",
+        "const cjsVal = (await import('./outer-cjs/out/b.js')).default;",
+        'console.log(JSON.stringify({ esmErr, cjsVal }));',
+      ].join('\n'),
+    };
+    const expected = JSON.parse(runLiveNode(files, '/driver.mjs')) as Record<string, unknown>;
+
+    const fs = new MemoryFsSync();
+    fs.loadFixture({
+      '/outer-esm/package.json': JSON.stringify({ type: 'module' }),
+      '/outer-esm/sub/a.js': 'export const a = 1;\n',
+      '/outer-esm/sub/b.js': "module.exports = 'cjs';\n",
+      '/outer-esm/sub/c.js': "module.exports = 'after-forget';\n",
+      '/outer-cjs/package.json': JSON.stringify({}),
+      '/outer-cjs/out/a.js': 'module.exports = 1;\n',
+      '/outer-cjs/out/b.js': 'module.exports = 2;\n',
+    });
+    const loader = createModuleLoader(fs, { cwd: '/' });
+
+    await loader.import('./outer-esm/sub/a.js', '/__boot.mjs');
+    fs.loadFixture({ '/outer-esm/sub/package.json': JSON.stringify({ type: 'commonjs' }) });
+    let esmErr: string | null = null;
+    try {
+      await loader.import('./outer-esm/sub/b.js', '/__boot.mjs');
+    } catch (e) {
+      esmErr = (e as Error).name;
+    }
+
+    await loader.import('./outer-cjs/out/a.js', '/__boot.mjs');
+    fs.loadFixture({ '/outer-cjs/out/package.json': JSON.stringify({ type: 'module' }) });
+    const cjsVal = (await loader.import('./outer-cjs/out/b.js', '/__boot.mjs')).default;
+
+    expect({ esmErr, cjsVal }).toEqual(expected);
+    expect({ esmErr, cjsVal }).toEqual({ esmErr: 'ReferenceError', cjsVal: 2 });
+
+    // forgetProgram() clears esmScopeCache so the next program sees the new closer package.json.
+    loader.resolver.forgetProgram();
+    expect((await loader.import('./outer-esm/sub/c.js', '/__boot.mjs')).default).toBe(
+      'after-forget',
+    );
   });
 
   it('resolves from an actual directory path when fromFile is a directory, not its parent', async () => {

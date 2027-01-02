@@ -377,7 +377,7 @@ function createModuleLoaderCore(
     const found =
       esm && hooks.active
         ? hooks.loading.import(specifier, url(), attributes)
-        : resolveModuleUnhooked(specifier, from, esm, importer !== undefined);
+        : resolveModuleUnhooked(specifier, from, esm, importer?.id === from);
     // Node takes a builtin's names as the graph loads: one that then fails to has settled them.
     if (esm && found.kind === 'builtin') loadBuiltinForLoader(found.id);
     return found;

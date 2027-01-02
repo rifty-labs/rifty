@@ -18,9 +18,6 @@ export function readGlobalPaths(): string[] {
 export const resolveGlobalDir = (dir: string): string =>
   dir.charCodeAt(0) === 47 ? dir : joinPath(getProcessCwd(), dir);
 
-/** Those directories from the cwd of the moment. */
-export const atCwd = (paths: readonly string[]): string[] => paths.map(resolveGlobalDir);
-
 export function nodeModulesPaths(fromDir: string): readonly string[] {
   const paths: string[] = [];
   let dir = normalizePath(fromDir);

@@ -171,7 +171,8 @@ export function createResolver(
     esm ? IMPORT_RESOLUTION : requireResolutionOrder(requireExtensions());
   // Read once, before guest code: a guest's later `Object.prototype.precomputedAnalysis` is none.
   const precomputed = resolverOpts.precomputedAnalysis;
-  const findScope = (filePath: string) => findPackageScope(vfs, pkgCache, filePath);
+  const findScope = (filePath: string) =>
+    esmScopeCache.get(dirname(filePath)) ?? findPackageScope(vfs, pkgCache, filePath);
   const findEsmScopeByDir = (dir: string): PackageScopeRecord | null => {
     const hit = esmScopeCache.get(dir);
     if (hit !== undefined) return hit;
@@ -191,6 +192,8 @@ export function createResolver(
     }
     return hit;
   };
+  const esmBareCaches: BareResolverCaches = { nodeModulesOf, scopeByDir: findEsmScopeByDir };
+  const cjsBareCaches: BareResolverCaches = { nodeModulesOf };
   const finish = (p: string, route: ModuleRoute = 'require'): ResolvedModule => {
     const scopeFor = route === 'import' ? findEsmScope : findScope;
     const resolved = readResolvedModule(vfs, p, scopeFor, twinHook, route, false, precomputed);
@@ -242,7 +245,7 @@ export function createResolver(
       throw importNotFound(vfs, pkgCache, specifier, opts.fromFile, fromDir);
     }
 
-    const scopeByDir = opts.esm ? findEsmScopeByDir : undefined;
+    const bareCaches = opts.esm ? esmBareCaches : cjsBareCaches;
     if (!relative && !absolute) {
       if (first === 35) {
         const order = orderFor(opts.esm);
@@ -254,8 +257,7 @@ export function createResolver(
           opts.esm,
           order,
           opts.fromFile,
-          nodeModulesOf,
-          scopeByDir,
+          bareCaches,
         );
         if (filePath === null) {
           throw new ModuleLoadError(
@@ -323,8 +325,7 @@ export function createResolver(
       opts.lookup,
       answer,
       opts.esm ? undefined : globalPaths,
-      nodeModulesOf,
-      scopeByDir,
+      bareCaches,
     );
     if (filePath === null) {
       const entry =
@@ -478,6 +479,12 @@ export function isRelativeSpecifier(specifier: string): boolean {
 
 type NodeModulesOf = (fromDir: string) => readonly string[];
 type ScopeByDir = (dir: string) => PackageScopeRecord | null;
+interface BareResolverCaches {
+  readonly nodeModulesOf: NodeModulesOf;
+  readonly scopeByDir?: ScopeByDir;
+}
+
+const DEFAULT_BARE_CACHES: BareResolverCaches = { nodeModulesOf: nodeModulesPaths };
 
 function resolveSpecifierToFile(
   vfs: ModuleTree,
@@ -490,8 +497,7 @@ function resolveSpecifierToFile(
   lookup?: Iterable<string>,
   answer?: { exported: boolean },
   behind: readonly string[] = [],
-  nodeModulesOf: NodeModulesOf = nodeModulesPaths,
-  scopeByDir?: ScopeByDir,
+  caches: BareResolverCaches = DEFAULT_BARE_CACHES,
 ): string | null {
   // Node `_findPath`: `./x/`, `.` and `..` name a directory only.
   const find = (base: string) =>
@@ -520,8 +526,7 @@ function resolveSpecifierToFile(
     lookup,
     answer,
     behind,
-    nodeModulesOf,
-    scopeByDir,
+    caches,
   );
 }
 
@@ -689,16 +694,16 @@ function resolveBareSpecifier(
   lookup?: Iterable<string>,
   answer?: { exported: boolean },
   behind: readonly string[] = [],
-  nodeModulesOf: NodeModulesOf = nodeModulesPaths,
-  scopeByDir?: ScopeByDir,
+  caches: BareResolverCaches = DEFAULT_BARE_CACHES,
 ): string | null {
   // The asking package's own name, whatever directories `lookup` gives (Node `trySelf`).
-  const self = resolveOwnName(vfs, pkgCache, specifier, fromDir, fromFile, esm, scopeByDir);
+  const self = resolveOwnName(vfs, pkgCache, specifier, fromDir, fromFile, esm, caches.scopeByDir);
   if (self !== null) return self;
   const trailingDirectorySegment = hasTrailingDirectorySegment(specifier);
   const climbs = StringPrototypeIncludes(specifier, '/..');
-  const tryDir = (nodeModulesDir: string): string | null => {
-    if (!climbs && !vfs.statSyncOrNull(nodeModulesDir)?.isDirectory) return null;
+  // `undefined` = keep searching; `null` = stop and return null (ESM missing `main`).
+  const tryDir = (nodeModulesDir: string): string | null | undefined => {
+    if (!climbs && !vfs.statSyncOrNull(nodeModulesDir)?.isDirectory) return undefined;
     const exported = resolvePackageExports(vfs, pkgCache, nodeModulesDir, specifier, fromFile, esm);
     if (exported !== null) {
       if (answer) answer.exported = true;
@@ -717,26 +722,26 @@ function resolveBareSpecifier(
       const pkgPath = joinPath(candidate, 'package.json');
       const pkg = vfs.existsSync(pkgPath) ? readPackageJson(vfs, pkgCache, pkgPath) : {};
       const main = pickMainEntry(pkg, order.useModuleField);
-      if (main && esm) return '';
+      if (main && esm) return null;
       if (main) throw mainNotFound(joinPath(candidate, main), candidate, specifier);
     }
-    return null;
+    return undefined;
   };
   if (lookup !== undefined) {
     for (const dir of lookup) {
       const hit = tryDir(dir);
-      if (hit !== null) return hit === '' ? null : hit;
+      if (hit !== undefined) return hit;
     }
     return null;
   }
-  const nmPaths = nodeModulesOf(fromDir);
+  const nmPaths = caches.nodeModulesOf(fromDir);
   for (let i = 0; i < nmPaths.length; i++) {
     const hit = tryDir(nmPaths[i] as string);
-    if (hit !== null) return hit === '' ? null : hit;
+    if (hit !== undefined) return hit;
   }
   for (let i = 0; i < behind.length; i++) {
     const hit = tryDir(resolveGlobalDir(behind[i] as string));
-    if (hit !== null) return hit === '' ? null : hit;
+    if (hit !== undefined) return hit;
   }
   return null;
 }
@@ -866,11 +871,10 @@ function resolveImportsSpecifier(
   esm: boolean,
   order: FileDirResolutionOrder,
   fromFile: string,
-  nodeModulesOf: NodeModulesOf = nodeModulesPaths,
-  scopeByDir?: ScopeByDir,
+  caches: BareResolverCaches = DEFAULT_BARE_CACHES,
 ): string | null {
-  const scope = scopeByDir
-    ? scopeByDir(fromDir)
+  const scope = caches.scopeByDir
+    ? caches.scopeByDir(fromDir)
     : findPackageScope(vfs, pkgCache, joinPath(fromDir, 'package.json'));
   if (scope === null) return null;
   if (scope.broken) throw scope.broken;
@@ -900,8 +904,7 @@ function resolveImportsSpecifier(
     undefined,
     undefined,
     undefined,
-    nodeModulesOf,
-    scopeByDir,
+    caches,
   );
   if (found === null && esm) {
     throw importNotFound(vfs, pkgCache, resolved, fromFile, dir, joinPath(dir, 'package.json'));

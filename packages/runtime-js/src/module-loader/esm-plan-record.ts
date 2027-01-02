@@ -230,6 +230,7 @@ export function decodeEsmPlanRecord(text: string): EsmPlanRecord | null {
   const rawStars = rawLinked[5];
   if (!isStringArray(rawStars)) return null;
 
+  // Positional indices must stay aligned with `HELPER_KEYS` above.
   const helpers: TransformHelperNames = {
     dynamicImport: rawHelpers[0] as string,
     importStatic: rawHelpers[1] as string,
