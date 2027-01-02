@@ -31,7 +31,7 @@ describe('fs/rm-recursive-watch: Node output read as the usual', () => {
     ]),
   ])('%s with %j stays as printed', (form, column) => {
     const node = output(form, column);
-    expect(rmWatch.nodeDeclared(node)).not.toBe(usual);
+    expect(rmWatch.nodeDeclared(node)).toBe(node);
   });
 });
 

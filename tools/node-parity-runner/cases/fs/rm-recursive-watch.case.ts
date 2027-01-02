@@ -7,14 +7,14 @@ import type { ParityCase } from '../../src/types.ts';
  * own watcher's `rename` of its own name (Node: `IN_DELETE_SELF`) is left out: main reports none — its
  * difference, owner: manager npm.
  *
- * One pool thread (rifty does not read the variable), as `watchfile-edit-before-first-poll` (#2348):
- * Node's first stat of the file is its base, taken before the zeroed call of a missing file watched
- * after it (a 300 ms wait let a loaded Node take it after the remove: `0>0 0`), and no poll's stat
- * meets an async form's unlink on another thread (the file at nlink 0: `1>1 0` before `1>0 0`).
- * `rmSync` unlinks on the main thread, a poll's stat may already be in the pool: no arming removes that
- * race. Node v24.16.0, 40 at once: 1 of 2000 runs under CPUQuota=30%, 0 of 2000 under 15% (the async
- * forms: 0 and 0). Node's line alone, `rmSync` alone, is read without it (`nodeDeclared`).
- * The 300 ms let rifty's `fs.watch` poll find nothing once before the remove; no answer waits on them.
+ * Before the remove the program only gained lines (#2348): the 300 ms of polls that find nothing stay.
+ * One pool thread (rifty does not read the variable), as `watchfile-edit-before-first-poll`: a missing
+ * file's zeroed call comes after the watched file's first stat, its base (a loaded Node took the base
+ * after the remove: `0>0 0`), and no poll's stat meets an async form's unlink on another thread (the
+ * file at nlink 0: `1>1 0` before `1>0 0`). `rmSync` unlinks on the main thread, a poll's stat may
+ * already be in the pool: rare, not gone. Node v24.16.0: 5 of 3000 with a poll made due at the remove;
+ * 40 at once under CPUQuota=30%, 1 of 2000 with the 300 ms before `watchFile`, 0 of 2000 as here. Node's
+ * line alone, `rmSync` alone, is read without it (`nodeDeclared`).
  * The watchers close 800 ms after the remove, not before `watchFile` reports the file gone (a loaded
  * Node ran the timer first: no file event); a product that never reports it reds by timeout.
  */
@@ -44,17 +44,13 @@ export default {
         const parent = fs.watch('p', (e, f) => seen.parent.add(e + ':' + f));
         const tree = fs.watch('p/x', (e, f) => f !== 'x' && seen.tree.add(e + ':' + f));
         tree.on('error', (e) => seen.tree.add('error:' + e.code));
+        fs.watchFile('p/x/a', { interval: 50 }, (cur, prev) => seen.file.push(prev.size + '>' + cur.size + ' ' + cur.nlink));
         await sleep(300);
-        let gone;
-        const removed = new Promise((resolve) => (gone = resolve));
-        fs.watchFile('p/x/a', { interval: 50 }, (cur, prev) => {
-          seen.file.push(prev.size + '>' + cur.size + ' ' + cur.nlink);
-          if (cur.mtimeMs === 0) gone();
-        });
+        const gone = new Promise((resolve) => fs.watchFile('p/x/a', (cur) => cur.mtimeMs === 0 && resolve()));
         await new Promise((resolve) => fs.watchFile('p/missing', { interval: 50 }, resolve));
         fs.unwatchFile('p/missing');
         await remove('p/x');
-        await Promise.all([sleep(800), removed]);
+        await Promise.all([sleep(800), gone]);
         parent.close();
         tree.close();
         fs.unwatchFile('p/x/a');
