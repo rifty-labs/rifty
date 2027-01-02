@@ -10,6 +10,13 @@
  */
 
 import { Buffer, NotImplementedError } from '@riftydev/io';
+import {
+  bufferOf,
+  byteLengthOf,
+  copyBytes,
+  isArrayBuffer,
+  isUint8Array,
+} from '@riftydev/io/internal';
 
 export type AdvancedIpcPayload = readonly [value: unknown, buffers: readonly Uint8Array[]];
 
@@ -339,6 +346,13 @@ function viewBytes(view: ArrayBufferView): Uint8Array {
 
 /** Encodes one validated message for `serialization: 'advanced'`. */
 export function encodeAdvancedIpcMessage(message: unknown): AdvancedIpcPayload {
+  // Detached and out-of-bounds views report zero. Leave those and shared
+  // storage to native clone. No guest code can resize between check and copy.
+  if (isUint8Array(message) && byteLengthOf(message) !== 0 && isArrayBuffer(bufferOf(message))) {
+    // Snapshot before constructor lookup, as on the graph path (ADR-0480).
+    const bytes = copyBytes(message);
+    return [bytes, isBufferClass(viewConstructor(message)) ? [bytes] : []];
+  }
   let clone: unknown;
   try {
     clone = nativeStructuredClone(message);

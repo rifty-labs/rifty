@@ -141,6 +141,11 @@ function childValues() {
   ];
 }
 process.on('message', (message) => {
+  if (ArrayBuffer.isView(message)) {
+    process.send(message);
+    message[0] = 0;
+    return;
+  }
   if (message && message.command === 'child-refusals') {
     const refusals = childRefusals();
     process.send({ label: 'child-refusals', refusals });
