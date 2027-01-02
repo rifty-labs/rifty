@@ -3,7 +3,7 @@ area: npm-client
 status: draft
 title: "With COI, calls that leave `node_modules` as it is drop the install record, and the next open replaces the tree"
 created: 2027-01-01
-why: "`mkdir -p node_modules`, `touch` or a refused rename changes nothing of the tree, as on Node; here its record goes, and the next open puts a new tree in its place, the user's edits gone, healthy and without a word"
+why: "`mkdir -p node_modules`, `touch` or a refused rename changes nothing of the tree, as on Node; here its record goes, and the next open puts a new tree in its place, the user's edits gone, healthy"
 user_story: As a developer whose script starts with `mkdir -p node_modules`, I want my edits in `node_modules` to be there when I open the project again, as on Node, but today they are gone
 sources: [docs/backlog/npm-client/reference/calls-that-leave-the-tree-drop-the-record/main.txt, docs/backlog/npm-client/reference/calls-that-leave-the-tree-drop-the-record/attempts.txt, docs/adr/playground/0261-root-bound-serialized-install-trust-claims-and-non-transferable-claim-ingress.md, docs/adr/playground/0307-install-trust-is-an-install-protocol-commit-not-tree-surveillance.md, PR #2342]
 code: [packages/workbench/src/glue/package-mutation-executor.ts, packages/workbench/src/workers/install-claim-guard.ts, packages/workbench/src/workers/owner-vfs-authority.ts]
@@ -51,7 +51,7 @@ PR #2342, three attempts, three review rounds; each round found an input after w
 rifty did not install and `main` drops it. The code: branch `t3/e80-attempt-kept-aside`; here `attempt-1.diff` to
 `attempt-3.diff` over `main`, output in `<ref>/attempts.txt`.
 
-| | `main` | 1 | 2 | 3 |
+| | `main` | attempt 1 | attempt 2 | attempt 3 |
 |---|---|---|---|---|
 | of 34 calls after which Node has its tree, the record gone | 20 | 1 | 1 | 10 |
 | npm ended after it moved `top` aside, opened again | `top 1` | MODULE_NOT_FOUND | MODULE_NOT_FOUND | MODULE_NOT_FOUND |

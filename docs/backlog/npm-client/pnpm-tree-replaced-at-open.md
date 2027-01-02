@@ -1,7 +1,7 @@
 ---
 area: npm-client
 status: draft
-title: After `pnpm install` the next open of the project replaces pnpm's tree with rifty's, without a word
+title: After `pnpm install` the next open of the project replaces pnpm's tree with rifty's
 created: 2027-01-02
 why: the links of pnpm's tree are gone after an open, an edit in a package does not load and a file of one's own in `node_modules` is gone, the project stays healthy, and the next `pnpm install` says "Already up to date" over a tree that is not its own
 user_story: As a developer who uses pnpm in the Workbench, I want the tree `pnpm install` left to be there when I open the project again, but today rifty's is in its place
