@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { offsetToPosition, positionToOffset } from './position.ts';
+import { createPositionLookup, offsetToPosition, positionToOffset } from './position.ts';
 
 // Multi-line text; "\n" separators at offsets 5 and 11.
 //   line 0: "hello"  offsets 0..4, "\n" at 5
@@ -48,4 +48,14 @@ describe('offsetToPosition / positionToOffset (0-based, LSP)', () => {
     expect(positionToOffset(TEXT, { line: 1, character: 0 })).toBe(6);
     expect(positionToOffset(TEXT, { line: 2, character: 1 })).toBe(13);
   });
+});
+
+it('batch positions match the scalar scan in any order, including LF boundaries and overshoots', () => {
+  for (const text of ['', '🌍\r\n\nA\rB\u2028C\u2029D', 'x\n']) {
+    const positionAt = createPositionLookup(text);
+    for (let offset = text.length + 2; offset >= -1; offset--) {
+      expect(positionAt(offset)).toEqual(offsetToPosition(text, offset));
+    }
+    expect(positionAt(text.length)).toEqual(offsetToPosition(text, text.length));
+  }
 });

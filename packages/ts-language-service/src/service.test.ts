@@ -1,6 +1,6 @@
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
-import { DiagnosticSeverity } from './lsp-types.ts';
+import { DiagnosticSeverity, SymbolKind } from './lsp-types.ts';
 import { createTsLanguageService } from './service.ts';
 import { writeRealWorkspaceTypeScript } from './test-workspace-typescript.ts';
 
@@ -104,4 +104,53 @@ describe('createTsLanguageService → LSP diagnostics', () => {
       [],
     );
   });
+});
+
+it('maps nested symbols and formatting edits against each open document version', async () => {
+  const { fsSync } = createMemoryFs();
+  const path = '/proj/a.ts';
+  const text = 'export class Z {\r\n  /*🌍*/ z= 1;\n  a= 2;\n}\n';
+  writeFile(fsSync, path, '');
+  writeRealWorkspaceTypeScript(fsSync, '/proj');
+  const svc = await createTsLanguageService({ fsSync, projectRoot: '/proj' });
+  try {
+    svc.openDocument(path, text);
+    for (const shift of [0, 1]) {
+      if (shift) svc.updateDocument(path, `\n${text}`);
+      const range = (line: number, start: number, end: number) => ({
+        start: { line: line + shift, character: start },
+        end: { line: line + shift, character: end },
+      });
+      // TypeScript orders the children alphabetically, the edits by offset.
+      expect(svc.getDocumentSymbols(path)).toEqual([
+        {
+          name: 'Z',
+          kind: SymbolKind.Class,
+          detail: 'export',
+          range: { start: { line: shift, character: 0 }, end: { line: shift + 3, character: 1 } },
+          selectionRange: range(0, 13, 14),
+          children: [
+            {
+              name: 'a',
+              kind: SymbolKind.Field,
+              range: range(2, 2, 7),
+              selectionRange: range(2, 2, 3),
+            },
+            {
+              name: 'z',
+              kind: SymbolKind.Field,
+              range: range(1, 9, 14),
+              selectionRange: range(1, 9, 10),
+            },
+          ],
+        },
+      ]);
+      expect(svc.getFormattingEdits(path, { tabSize: 2, insertSpaces: true })).toEqual([
+        { range: range(1, 10, 10), newText: ' ' },
+        { range: range(2, 3, 3), newText: ' ' },
+      ]);
+    }
+  } finally {
+    svc.dispose();
+  }
 });

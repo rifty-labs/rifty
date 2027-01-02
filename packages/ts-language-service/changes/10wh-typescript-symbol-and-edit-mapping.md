@@ -1,0 +1,1 @@
+- Speed up document symbols and formatting by indexing line breaks once per symbol tree or batch of text edits.

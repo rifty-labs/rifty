@@ -42,7 +42,7 @@ import {
   type TodoComment,
   type WorkspaceEdit,
 } from './lsp-types.ts';
-import { offsetToPosition } from './position.ts';
+import { createPositionLookup, offsetToPosition } from './position.ts';
 
 type TypeScriptApi = typeof ts;
 
@@ -52,6 +52,14 @@ export function spanToRange(text: string, span: ts.TextSpan): Range {
     start: offsetToPosition(text, span.start),
     end: offsetToPosition(text, span.start + span.length),
   };
+}
+
+function createRangeLookup(text: string): (span: ts.TextSpan) => Range {
+  const positionAt = createPositionLookup(text);
+  return (span) => ({
+    start: positionAt(span.start),
+    end: positionAt(span.start + span.length),
+  });
 }
 
 /** Flatten `SymbolDisplayPart[]` to its text (tsc's own `displayPartsToString`). */
@@ -329,7 +337,9 @@ export function textChangesToTextEdits(
   changes: readonly ts.TextChange[],
   text: string,
 ): TextEdit[] {
-  return changes.map((c) => ({ range: spanToRange(text, c.span), newText: c.newText }));
+  const rangeOf =
+    changes.length > 1 ? createRangeLookup(text) : (span: ts.TextSpan) => spanToRange(text, span);
+  return changes.map((c) => ({ range: rangeOf(c.span), newText: c.newText }));
 }
 
 /**
@@ -446,9 +456,17 @@ export function scriptElementKindToSymbolKind(kind: ts.ScriptElementKind): Symbo
   }
 }
 
+export function navigationTreeToDocumentSymbols(
+  tree: ts.NavigationTree,
+  text: string,
+): DocumentSymbol[] {
+  const rangeOf = createRangeLookup(text);
+  return (tree.childItems ?? [tree]).map((item) => navigationTreeToDocumentSymbol(item, rangeOf));
+}
+
 export function navigationTreeToDocumentSymbol(
   node: ts.NavigationTree,
-  text: string,
+  rangeOf: (span: ts.TextSpan) => Range,
 ): DocumentSymbol {
   const fallback = node.spans[0] ?? { start: 0, length: 0 };
   const selection = node.nameSpan ?? fallback;
@@ -462,12 +480,12 @@ export function navigationTreeToDocumentSymbol(
   } = {
     name: node.text,
     kind: scriptElementKindToSymbolKind(node.kind),
-    range: spanToRange(text, fallback),
-    selectionRange: spanToRange(text, selection),
+    range: rangeOf(fallback),
+    selectionRange: rangeOf(selection),
   };
   if (node.kindModifiers) out.detail = node.kindModifiers;
   if (node.childItems && node.childItems.length > 0) {
-    out.children = node.childItems.map((child) => navigationTreeToDocumentSymbol(child, text));
+    out.children = node.childItems.map((child) => navigationTreeToDocumentSymbol(child, rangeOf));
   }
   return out;
 }

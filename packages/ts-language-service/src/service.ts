@@ -79,7 +79,7 @@ import {
   linkedEditingInfoToLsp,
   navigateToItemToSymbolInformation,
   navigationBarItemToLsp,
-  navigationTreeToDocumentSymbol,
+  navigationTreeToDocumentSymbols,
   outgoingCallToLsp,
   outliningSpanToFoldingRange,
   partsToString,
@@ -922,9 +922,7 @@ export async function createTsLanguageService(
     getDocumentSymbols: (path) => {
       if (!inProgram(path)) return [];
       requireLanguageServiceMethod('getNavigationTree');
-      const tree = service.getNavigationTree(path);
-      const text = readText(path);
-      return (tree.childItems ?? [tree]).map((item) => navigationTreeToDocumentSymbol(item, text));
+      return navigationTreeToDocumentSymbols(service.getNavigationTree(path), readText(path));
     },
     getNavigationBarItems: (path) => {
       if (!inProgram(path)) return [];

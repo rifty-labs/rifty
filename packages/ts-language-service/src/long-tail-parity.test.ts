@@ -304,7 +304,7 @@ describe('parity: remaining achievable ts.LanguageService surface', () => {
       const goldNavigationTree = gold.service.getNavigationTree(abs(root, 'impl.ts'));
       expect(svc.getDocumentSymbols(`${RIFTY_ROOT}/impl.ts`)).toEqual(
         (goldNavigationTree.childItems ?? [goldNavigationTree]).map((item) =>
-          navigationTreeToDocumentSymbol(item, implText),
+          navigationTreeToDocumentSymbol(item, (span) => spanToRange(implText, span)),
         ),
       );
       expect(svc.getNavigationBarItems(`${RIFTY_ROOT}/impl.ts`)).toEqual(
