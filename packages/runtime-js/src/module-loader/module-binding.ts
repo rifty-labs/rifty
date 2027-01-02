@@ -68,11 +68,14 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
       } else if (format !== 'module' && format !== 'commonjs')
         esmText = !nodeModule.patched && seams.isEsmText(content, this);
       if (esmText) {
+        const esmSource = text.replace(/^\uFEFF?(?:#!.*)?/, '');
+        const esmPlan = seams.deps().precomputedEsm?.(esmSource);
         const esm: ResolvedModule = {
           id: pathModule.resolve(filename),
           kind: 'esm',
-          source: text.replace(/^\uFEFF?(?:#!.*)?/, ''),
+          source: esmSource,
           packageRoot: null,
+          ...(esmPlan !== undefined && { esmPlan }),
         };
         if (seams.importCompiledMain(this, esm)) return undefined;
         // `Module._cache` keeps the file's CommonJS record, the ES module takes the name in the

@@ -97,21 +97,101 @@ export function decodeArtifact(c: Codec, artifact: Uint8Array): Decoded {
   }
 }
 
+const utf8Decoder = new TextDecoder('utf-8');
+
+type NearestPkgType = 'module' | 'commonjs' | 'none' | 'broken';
+
+function dirOf(path: string): string {
+  const slash = path.lastIndexOf('/');
+  return slash <= 0 ? '/' : path.slice(0, slash);
+}
+
+function isNodeModulesDir(dir: string): boolean {
+  return dir === '/node_modules' || dir.endsWith('/node_modules');
+}
+
+/**
+ * Resolve nearest `package.json` `"type"` for a directory in `fs`, stopping at `node_modules`
+ * boundaries and at the first `package.json` encountered (matching Node's `getPackageScopeConfig`
+ * and runtime-js `findPackageScope`). Memoized per directory.
+ */
+function createPackageTypeLookup(c: Codec, fs: MemoryFs): (dir: string) => NearestPkgType {
+  const view = c.linkView(fs);
+  const cache = new Map<string, NearestPkgType>();
+  const lookup = (dir: string): NearestPkgType => {
+    const hit = cache.get(dir);
+    if (hit !== undefined) return hit;
+    if (dir === '/' || isNodeModulesDir(dir)) {
+      cache.set(dir, 'none');
+      return 'none';
+    }
+    const candidate = `${dir}/package.json`;
+    let isFile = false;
+    try {
+      isFile = view.existsSync(candidate) && view.statSync(candidate).isFile;
+    } catch {
+      isFile = false;
+    }
+    let result: NearestPkgType;
+    if (isFile) {
+      try {
+        const parsed = JSON.parse(utf8Decoder.decode(view.readFileBytesSync(candidate))) as {
+          type?: unknown;
+        };
+        if (parsed !== null && typeof parsed === 'object') {
+          result =
+            parsed.type === 'module' ? 'module' : parsed.type === 'commonjs' ? 'commonjs' : 'none';
+        } else {
+          result = 'none';
+        }
+      } catch {
+        result = 'broken';
+      }
+    } else {
+      result = lookup(dirOf(dir));
+    }
+    cache.set(dir, result);
+    return result;
+  };
+  return lookup;
+}
+
 /**
  * Every entry of `fs`, a directory before its children, with its times and mode (the pack's input),
- * a file with the loader's analysis of it (ADR-0572 Corrections 2026-12-21: computed here once, not
- * in each run).
+ * a file with the loader's analysis of it (ADR-0572 Corrections 2026-12-21) and precomputed ESM
+ * transform plan where loaded as ESM (pack v5: `.mjs`, `.js` under `"type": "module"`, and
+ * type-less `.js` with detected `syntax === 'esm'`).
  */
 function packEntries(c: Codec, fs: MemoryFs): PackEntry[] {
   const out: PackEntry[] = [];
+  const packageTypeOf = createPackageTypeLookup(c, fs);
   fs.describe((node) => {
     const { path, times } = node;
     if (node.kind === 'link') out.push({ path, dir: false, link: node.target, times });
     else if (node.kind === 'dir') out.push({ path, dir: true, mode: node.mode, times });
     else {
-      const analysis = c.analyzeModule(path, node.bytes);
-      const file = { path, dir: false, bytes: node.bytes, mode: node.mode, times };
-      out.push(analysis === undefined ? file : { ...file, analysis });
+      const analysis = c.analyzeModule(path, node.bytes) as
+        | ({ readonly syntax?: 'cjs' | 'esm' } & Record<string, unknown>)
+        | undefined;
+      let esmPlanBytes: Uint8Array | undefined;
+      if (path.endsWith('.mjs')) {
+        esmPlanBytes = c.planEsmModule(node.bytes, true);
+      } else if (path.endsWith('.js')) {
+        const pkgType = packageTypeOf(dirOf(path));
+        if (pkgType === 'module' || (pkgType === 'none' && analysis?.syntax === 'esm')) {
+          esmPlanBytes = c.planEsmModule(node.bytes, true);
+        }
+      }
+      const file: PackEntry = {
+        path,
+        dir: false,
+        bytes: node.bytes,
+        mode: node.mode,
+        times,
+        ...(analysis === undefined ? {} : { analysis }),
+        ...(esmPlanBytes === undefined ? {} : { esmPlanBytes }),
+      };
+      out.push(file);
     }
   });
   return out;

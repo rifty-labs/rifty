@@ -1,4 +1,5 @@
 import type { TransformResult } from './esm-ast.ts';
+import type { EsmPlanRecord } from './esm-plan-record.ts';
 import type { ImportAttributes } from './module-hooks.ts';
 import type { NamespaceBox } from './namespace-box.ts';
 import type { ModuleRecord, ModuleRegistry } from './registry.ts';
@@ -35,7 +36,13 @@ export interface EsmLoaderDeps {
     /** The module's own `resolve`. */
     resolveUrl(specifier: string, importer: ResolvedModule, parent: unknown): string;
   };
-  readonly prepareEsmTransform: (source: string, id: string) => PreparedEsmTransform;
+  readonly prepareEsmTransform: (
+    source: string,
+    id: string,
+    precomputedPlan?: EsmPlanRecord | (() => EsmPlanRecord | undefined),
+  ) => PreparedEsmTransform;
+  /** Precomputed ESM plan staged by the default `.js` hook for `require(esm)` of `source`. */
+  precomputedEsm?(source: string): ResolvedModule['esmPlan'];
 }
 
 export interface EsmEvaluationIterator {

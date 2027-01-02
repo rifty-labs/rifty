@@ -94,6 +94,8 @@ export interface PackEntry {
   readonly link?: string;
   /** A file's {@link Codec.analyzeModule}. */
   readonly analysis?: ModuleAnalysis;
+  /** A file's UTF-8 encoded ESM transform plan record ({@link Codec.planEsmModule}). */
+  readonly esmPlanBytes?: Uint8Array;
 }
 /** runtime-js `ModuleAnalysis`: what the guest's loader computes of a file's bytes; opaque here. */
 export type ModuleAnalysis = object;
@@ -103,6 +105,8 @@ export interface Codec {
   packTemplate(entries: readonly PackEntry[]): Uint8Array;
   /** The loader's analyses of a template file, computed ahead (ADR-0572 Corrections 2026-12-21). */
   analyzeModule(path: string, bytes: Uint8Array): ModuleAnalysis | undefined;
+  /** The loader's ESM transform plan record as UTF-8 JSON bytes, computed ahead (pack v5). */
+  planEsmModule(bytes: Uint8Array, markTopLevelAwaits?: boolean): Uint8Array | undefined;
   templateIndex(pack: Uint8Array): TemplateIndex;
   /** The state cap's count of a layered sandbox: `snapshotBudget` of the same tree without a template. */
   layeredStateBudget(fs: Fs, index: TemplateIndex): number;

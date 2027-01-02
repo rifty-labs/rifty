@@ -21,6 +21,13 @@ export type Step =
       readonly wait?: false;
       readonly holdRejections?: true;
     }
+  | {
+      readonly op: 'runFile';
+      readonly path: string;
+      readonly args?: readonly string[];
+      readonly wait?: false;
+      readonly holdRejections?: true;
+    }
   | { readonly op: 'settle' }
   | { readonly op: 'snapshot'; readonly options: unknown }
   | {
@@ -51,8 +58,13 @@ export interface StepResult {
   readonly ms?: number;
   /** `holdRejections`: the reports held, and what `run` settled with before they were delivered. */
   readonly held?: { readonly count: number; readonly settled: unknown };
-  /** `records`: the loader's record lookups since the isolate's load. */
-  readonly records?: { readonly hits: number; readonly misses: number };
+  /** `records`: the loader's record lookups and ESM transform outcomes since the isolate's load. */
+  readonly records?: {
+    readonly hits: number;
+    readonly misses: number;
+    readonly esmPlanHits: number;
+    readonly liveEsmTransforms: number;
+  };
 }
 
 /** Run `steps` in one embedder process over real isolated-vm (`snapshot-driver.mjs`). */

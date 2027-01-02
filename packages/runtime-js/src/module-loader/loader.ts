@@ -46,6 +46,8 @@ import type {
   ModuleLoaderCore,
   ModuleLoaderOptions,
   NodeEvalScriptRunner,
+  NodeEvalScriptRunnerOptions,
+  PendingPrecomputedRecord,
 } from './loader-types.ts';
 import {
   type MainClaim,
@@ -68,13 +70,12 @@ import { createLoaderModule } from './module-binding.ts';
 import { filenameToUrl, moduleUrl } from './module-url.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import { installNodeEvalCjsBindings } from './node-eval-cjs-bindings.ts';
-import { type NodeEvalName, projectNodeEvalError } from './node-eval-error.ts';
+import { projectNodeEvalError } from './node-eval-error.ts';
 import { nodeEvalModule } from './node-eval-module.ts';
 import { rewriteNodeEvalScript } from './node-eval-script-rewrite.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
 import { type RequireResolveSeams, createAsked, createRequireResolve } from './require-resolve.ts';
 import {
-  type ModuleAnalysisLookup,
   formatOf,
   hasUnmappedExtension,
   isJsonOfUrl,
@@ -86,7 +87,6 @@ import {
 } from './resolved-module-read.ts';
 import { detectJavaScriptKind, isBrokenEsModule } from './resolver-profile.ts';
 import { type ResolvedModule, createResolver } from './resolver.ts';
-import type { TwinSubstitution } from './twin-substitution.ts';
 import {
   compiledTypeScript,
   importedTypeScriptDeps,
@@ -307,7 +307,12 @@ function createModuleLoaderCore(
     if (!resolved.twinCandidate) pendingResolved = resolved;
   };
   // What the default `.js` hook read with the text it compiles: valid for that text only.
-  let pendingAnalysis: { readonly source: string; readonly analysis: CjsAnalysis } | undefined;
+  let pendingRecord: PendingPrecomputedRecord | undefined;
+  const takePending = (source: string) => {
+    const p = pendingRecord;
+    pendingRecord = undefined;
+    return p?.source === source ? p : undefined;
+  };
   const defaultJsExtension: CjsExtensionHook = (module, filename) => {
     if (hooks.active) {
       const { source, format } = hooks.loading.loadSource(module, filename);
@@ -330,9 +335,11 @@ function createModuleLoaderCore(
     // The read has looked for ES module syntax where nothing names the format: no second parse.
     const looked = format === undefined && viaJsHook(filename);
     detected = looked ? { ...resolved, source: text } : undefined;
-    // Own only: a guest's `Object.prototype.analysis` is no record.
+    // Own only: a guest's `Object.prototype.analysis`/`esmPlan` is no record.
     const analysis = objectHasOwnPrimordial(resolved, 'analysis') ? resolved.analysis : undefined;
-    if (analysis !== undefined) pendingAnalysis = { source: resolved.source, analysis };
+    const esmPlan = objectHasOwnPrimordial(resolved, 'esmPlan') ? resolved.esmPlan : undefined;
+    if (analysis !== undefined || esmPlan !== undefined)
+      pendingRecord = { source: resolved.source, analysis, esmPlan };
     module._compile(text, filename, format);
   };
   const defaultJsonExtension: CjsExtensionHook = (module, filename) => {
@@ -346,7 +353,10 @@ function createModuleLoaderCore(
   cjsExtensions['.json'] = defaultJsonExtension;
   cjsExtensions['.node'] = refuseNativeAddon;
   const cwd = opts.cwd ?? STUB_FROM_FILE_DEFAULT;
-  const transforms = createEsmTransformCache(opts.esmTransformStore);
+  const onEsmTransform = objectHasOwnPrimordial(opts, 'onEsmTransform')
+    ? opts.onEsmTransform
+    : undefined;
+  const transforms = createEsmTransformCache(opts.esmTransformStore, onEsmTransform);
   /** What a URL has loaded is its module, whatever its file holds since. */
   const imported = (found: ResolvedModule): ResolvedModule | undefined => {
     const key = moduleKey(found);
@@ -419,11 +429,8 @@ function createModuleLoaderCore(
     },
     published: cjsInterop.published,
     nodeModulePaths: (dir: string): string[] | undefined => nodeModule.Module._nodeModulePaths(dir),
-    precomputedCjs(source: string): CjsAnalysis | undefined {
-      const pending = pendingAnalysis;
-      pendingAnalysis = undefined;
-      return pending?.source === source ? pending.analysis : undefined;
-    },
+    precomputedCjs: (source: string): CjsAnalysis | undefined => takePending(source)?.analysis,
+    precomputedEsm: (source: string): ResolvedModule['esmPlan'] => takePending(source)?.esmPlan,
     // Node's `new Module`: the current `Module.prototype`, `Object.prototype` when not an object.
     get modulePrototype(): object {
       const proto: unknown = nodeModule.Module.prototype;
@@ -768,21 +775,16 @@ export function createModuleLoaderWithBuiltinOverrides(
 }
 
 /** Package-internal Node CLI eval seam; intentionally absent from `module-loader/index.ts`. */
-export function createNodeEvalScriptRunner(opts: {
-  readonly vfs: FsSync;
-  readonly cwd: string;
-  readonly name?: NodeEvalName;
-  /** `import()` in the source loads through this loader; else it is the host's own. */
-  readonly imports?: boolean;
-  readonly twinSubstitution?: TwinSubstitution;
-  readonly precomputedAnalysis?: ModuleAnalysisLookup;
-}): NodeEvalScriptRunner {
+export function createNodeEvalScriptRunner(
+  opts: NodeEvalScriptRunnerOptions,
+): NodeEvalScriptRunner {
   const core = createModuleLoaderCore(opts.vfs, {
     cwd: opts.cwd,
-    ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
-    ...(opts.precomputedAnalysis === undefined
-      ? {}
-      : { precomputedAnalysis: opts.precomputedAnalysis }),
+    ...(opts.twinSubstitution !== undefined && { twinSubstitution: opts.twinSubstitution }),
+    ...(opts.precomputedAnalysis !== undefined && {
+      precomputedAnalysis: opts.precomputedAnalysis,
+    }),
+    ...(opts.onEsmTransform !== undefined && { onEsmTransform: opts.onEsmTransform }),
   });
   return {
     registry: core.loader.registry,

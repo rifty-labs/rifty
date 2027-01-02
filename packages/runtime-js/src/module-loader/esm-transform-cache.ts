@@ -1,14 +1,23 @@
 import { isSharedRealm } from '../internal/pending-imports.ts';
 import { coverage } from './coverage-edits.ts';
-import { type EsmTransformPlan, renderEsmTransform, transformEsm } from './esm-ast.ts';
+import {
+  type EsmTransformPlan,
+  esmRoutingOnParsed,
+  renderEsmTransform,
+  transformEsm,
+} from './esm-ast.ts';
 import type { PreparedEsmTransform } from './esm-job-types.ts';
+import type { EsmPlanRecord } from './esm-plan-record.ts';
 import type { EsmTransformStore } from './esm-transform-store.ts';
-import { collectRoutingEdits } from './function-construct-sites.ts';
 
-const routingToken = /\b(?:Function|eval)\b/;
+export type EsmTransformSource = 'precomputed' | 'store' | 'live';
 
 export interface EsmTransformCache {
-  prepare(source: string, id: string): PreparedEsmTransform;
+  prepare(
+    source: string,
+    id: string,
+    precomputedPlan?: EsmPlanRecord | (() => EsmPlanRecord | undefined),
+  ): PreparedEsmTransform;
   /** One file's, or every one. */
   forget(id?: string): void;
 }
@@ -18,7 +27,10 @@ export interface EsmTransformCache {
  * per-module CPU step. Kept by id and checked against the text, so a changed source at the same
  * path cannot reuse a stale plan.
  */
-export function createEsmTransformCache(store: EsmTransformStore | undefined): EsmTransformCache {
+export function createEsmTransformCache(
+  store: EsmTransformStore | undefined,
+  onTransform?: (source: EsmTransformSource) => void,
+): EsmTransformCache {
   const cache = new Map<
     string,
     {
@@ -27,18 +39,43 @@ export function createEsmTransformCache(store: EsmTransformStore | undefined): E
       readonly covered: unknown;
     }
   >();
-  const cachedTransformEsm = (source: string, id: string): PreparedEsmTransform => {
+  const cachedTransformEsm = (
+    source: string,
+    id: string,
+    precomputedPlan?: EsmPlanRecord | (() => EsmPlanRecord | undefined),
+  ): PreparedEsmTransform => {
     const hit = cache.get(id);
     if (hit?.source === source && hit.covered === coverage.edits) return hit.prepared;
     const markTopLevelAwaits = !isSharedRealm();
-    const stored = store?.get(id, source, markTopLevelAwaits);
     let prepared: PreparedEsmTransform | undefined;
-    if (stored !== undefined) {
+    // Precomputed template plans are compiled with `markTopLevelAwaits = true`.
+    if (markTopLevelAwaits && precomputedPlan !== undefined) {
+      let record: EsmPlanRecord | undefined;
       try {
-        const transformed = renderEsmTransform(source, stored.plan, id);
-        prepared = { transformed, functionHelper: stored.functionHelper };
+        record = typeof precomputedPlan === 'function' ? precomputedPlan() : precomputedPlan;
       } catch {
-        // A stored plan that does not render over this source is a miss.
+        record = undefined;
+      }
+      if (record !== undefined) {
+        try {
+          const transformed = renderEsmTransform(source, record.plan, id);
+          prepared = { transformed, functionHelper: record.functionHelper };
+          onTransform?.('precomputed');
+        } catch {
+          // A precomputed plan that does not render over this source is a miss.
+        }
+      }
+    }
+    if (prepared === undefined) {
+      const stored = store?.get(id, source, markTopLevelAwaits);
+      if (stored !== undefined) {
+        try {
+          const transformed = renderEsmTransform(source, stored.plan, id);
+          prepared = { transformed, functionHelper: stored.functionHelper };
+          onTransform?.('store');
+        } catch {
+          // A stored plan that does not render over this source is a miss.
+        }
       }
     }
     if (prepared === undefined) {
@@ -48,22 +85,16 @@ export function createEsmTransformCache(store: EsmTransformStore | undefined): E
         source,
         id,
         markTopLevelAwaits,
-        (program, helperNames, helpers) => {
-          functionHelper = helperNames.sameLength('Function'.length);
-          if (!routingToken.test(source)) return [];
-          return collectRoutingEdits(program, {
-            functionConstructor: functionHelper,
-            evalIn: source,
-            evalImport: helpers.dynamicImport,
-            sloppy: false,
-          });
-        },
+        esmRoutingOnParsed(source, (name) => {
+          functionHelper = name;
+        }),
         store &&
           ((planned) => {
             plan = planned;
           }),
       );
       prepared = { transformed, functionHelper };
+      onTransform?.('live');
       if (plan !== undefined) store?.put(id, source, markTopLevelAwaits, { plan, functionHelper });
     }
     cache.set(id, { source, prepared, covered: coverage.edits });
