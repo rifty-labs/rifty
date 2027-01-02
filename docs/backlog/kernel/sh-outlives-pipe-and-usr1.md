@@ -12,8 +12,9 @@ code: [packages/kernel/src/process-signals.ts]
 
 A program runs `sh -c 'git commit -q -m second; echo st=$?'` (or with `trap 'echo trapped' INT`) and
 sends SIGPIPE or SIGUSR1 to the line's group while git's hook runs. Live dash 0.5.12 dies of either
-(the default action), so does git 2.53: `ended SIGPIPE`, no commit. rifty's sh goes on: `st=141`
-(`st=138`), or `on` under the trap. git dies of it as live (A33 step 2), so no commit either way.
+(the default action), so does git 2.53: `ended SIGPIPE`, no commit. rifty's sh goes on:
+`st=1`, or `on` under the trap. No commit either way: git lives on too (`shell/git-hook-signals-in-a-program-sh`), the hook
+of these rows fails by itself.
 
 The kernel's default for a process with no listener is Node's (`IGNORED` in
 `process-signals.ts`: SIGPIPE, SIGXFSZ, SIGUSR1 besides Linux's own), and a `sh` started through

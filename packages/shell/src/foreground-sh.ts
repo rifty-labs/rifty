@@ -1,7 +1,7 @@
 /** What the terminal's shell runs in its own realm. */
 import { SIGNALS, type SignalName } from '@riftydev/io';
 import { eitherSignal } from './abort-race.ts';
-import { IGNORED, type ShellProcesses, type Waited, machineOf } from './processes.ts';
+import { IGNORED, type ShellProcesses } from './processes.ts';
 import type { State } from './shell-state.ts';
 import type { Shell } from './shell.ts';
 import type { CommandContext, ForegroundSignals, ProcessExit, RunOptions } from './types.ts';
@@ -23,9 +23,6 @@ type ShScope = Pick<
 > &
   Pick<RunOptions, 'listenInt'> & {
     readonly process?: number;
-    readonly machine?: number;
-    readonly waited?: Waited;
-    readonly beside: boolean;
     readonly awaitAbortSettlement: true;
   };
 
@@ -52,9 +49,6 @@ export async function runForegroundSh(
     terminal: ctx.terminal,
     ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
     ...(ctx.process ? { process: ctx.process.pid } : {}),
-    ...(ctx.process?.machine !== undefined && { machine: ctx.process.machine }),
-    ...(ctx.process?.waited && { waited: ctx.process.waited }),
-    beside: ctx.table !== undefined || ctx.process?.waited !== undefined,
     hostRun: ctx.hostRun,
     awaitAbortSettlement: true,
   };
@@ -116,55 +110,35 @@ const STOPS = new Set<SignalName>(['SIGSTOP', 'SIGTSTP', 'SIGTTIN', 'SIGTTOU']);
 
 /**
  * A command that waits for a program is of the program's group: a signal the line's foreground gives
- * the program meanwhile, or the machine gives the command's process, is the command's own end,
- * whatever the program makes of it. The program loses nothing by that: the command ends (`died`) once
- * it has. `survives`: what else does not end it (each signal: `shell-command-signals.parity.test.ts`);
- * `name`: the command's, as `ps` shows it.
+ * the program meanwhile is the command's own end, whatever the program makes of it. The program
+ * loses nothing by that: the command ends (`died`) once it has. `survives`: what else does not end it
+ * (each signal: `shell-command-signals.parity.test.ts`).
  */
 export async function inGroup<T>(
   ctx: CommandContext,
   wait: (ctx: CommandContext) => Promise<T>,
-  survives: readonly SignalName[],
-  name: string,
+  survives: readonly SignalName[] = [],
 ): Promise<{ readonly result: T; readonly died?: SignalName }> {
-  const { foreground, process } = ctx;
+  const { foreground } = ctx;
+  if (!foreground) return { result: await wait(ctx) };
   let died: SignalName | undefined;
-  const heard = (sent: SignalName): void => {
-    if (!IGNORED.has(sent) && !STOPS.has(sent) && !survives.includes(sent)) died ??= sent;
-  };
-  // Where the table makes it a process of the machine's (a program's sh): the program under it.
-  const own =
-    process && !process.replace ? ctx.table?.command?.(name, machineOf(process), heard) : undefined;
-  try {
-    const result = await wait({
-      ...ctx,
-      // A bash it runs has that process for its own, as `$$`.
-      ...(process && {
-        process: own
-          ? { pid: own.pid, replace: true, waited: 'process' as const }
-          : { ...process, waited: 'place' as const },
-      }),
-      // `timeout` signals what it runs here, in a program's sh too.
-      ...(foreground && {
-        foreground: {
-          get ending() {
-            return foreground.ending;
-          },
-          join: (deliver) =>
-            foreground.join((sent) => {
-              heard(sent);
-              deliver(sent);
-            }),
-        },
-      }),
-    });
-    if (died === undefined) return { result };
-    // The group hears of it as of a program's end: of Ctrl-C a typed line ends too.
-    foreground?.join(() => {})(died);
-    return { result, died };
-  } finally {
-    own?.close();
-  }
+  const result = await wait({
+    ...ctx,
+    foreground: {
+      get ending() {
+        return foreground.ending;
+      },
+      join: (deliver) =>
+        foreground.join((sent) => {
+          if (!IGNORED.has(sent) && !STOPS.has(sent) && !survives.includes(sent)) died ??= sent;
+          deliver(sent);
+        }),
+    },
+  });
+  if (died === undefined) return { result };
+  // The group hears of it as of a program's end: of Ctrl-C a typed line ends too.
+  foreground.join(() => {})(died);
+  return { result, died };
 }
 
 /** A sh started here has its own PID unless it takes the caller's place. */
@@ -184,8 +158,7 @@ export async function runShellProcess(
       : processes.start(ctx.executable ? 'bash' : 'sh', ctx.process?.pid, (sent) =>
           stop.abort(sent),
         );
-  const inherited = ctx.process?.waited === 'process' ? undefined : caller?.top.listen;
-  const listenInt = own ? own.listenInt : inherited;
+  const listenInt = own ? own.listenInt : caller?.top.listen;
   const signal = ctx.signal && eitherSignal(ctx.signal, stop.signal);
   try {
     const exit = await runForegroundSh(
@@ -195,7 +168,6 @@ export async function runShellProcess(
           onOutput: (bytes, stream) => (stream === 'stdout' ? ctx.stdout : ctx.stderr).write(bytes),
           ...scope,
           ...(own && { process: own.pid }),
-          ...(own && ctx.process && { machine: machineOf(ctx.process) }),
         });
         return result.exit;
       },

@@ -12,7 +12,6 @@ import type { FsSync } from '@riftydev/vfs';
 import { syncMirror } from '@riftydev/vfs/internal';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import { DEFAULT_PATH, envMissMessage, programDirName, startFile } from './executable-file.ts';
-import type { ShellProcesses } from './processes.ts';
 import { physicalCwd, reach, spellings } from './program-dirs.ts';
 import type {
   ForegroundSignals,
@@ -47,8 +46,6 @@ export interface ChildCommandStdio {
   readonly foreground?: Pick<ForegroundSignals, 'join'>;
   /** `exec`: the program stands for this process from its start on, signals and status. */
   readonly replaces?: boolean;
-  /** The machine's process it is a child of (a command's, {@link ChildCommandIo.command}); absent: this one. */
-  readonly parent?: number;
   /** stdout is the terminal (ADR-0619): its size. */
   readonly terminal?: TerminalResizeSource;
   /** stderr is the terminal. */
@@ -69,8 +66,6 @@ export interface ChildCommandIo extends ChildCommandStdio {
   readonly listenInt?: (listener: (() => void) | undefined) => void;
   /** INT is ignored where it starts. */
   readonly deaf?: boolean;
-  /** What makes a command a process of the machine (ShellProcesses `command`). */
-  readonly command?: ShellProcesses['command'];
   /** Start `file <argv>` as a child of this process, as it found it (`found`: no search again); resolves its exit. */
   spawn(
     file: string,

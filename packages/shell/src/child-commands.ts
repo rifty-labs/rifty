@@ -104,9 +104,6 @@ async function runSh(
       runNode([entry, ...argv], ctx);
   const npxEntry = nodeProgram(nodePrograms, 'npx');
   const admission = writes?.();
-  // A command waiting for its program is a process of the machine's, the program under it.
-  const table =
-    processes || io.command ? { ...ownProcesses(), ...processes, command: io.command } : undefined;
   const shell = new Shell({
     cwd: physicalCwd(fs, io.cwd), // getcwd's: through a link, git's repository is the target's
     env: { ...io.env },
@@ -117,7 +114,7 @@ async function runSh(
     assertPortablePaths: admission?.assertPortablePaths,
     // A background job would outlive this sh; the kernel ends sh's tree with it.
     allowBackground: false,
-    ...(table && { processes: table }),
+    ...(processes ? { processes: { ...ownProcesses(), ...processes } } : {}),
     // A program is not looked up again, nor read as sh reads its builtins (dash's `echo`).
     ...(command
       ? { program: true }

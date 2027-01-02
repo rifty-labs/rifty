@@ -38,9 +38,7 @@ import {
   commandStartError,
   cwdStartFailure,
   lookupChildCommand,
-  parentOf,
   startHostCommand,
-  waitingCommand,
 } from './child_process-commands.ts';
 import {
   type ExecFileOptions,
@@ -303,7 +301,7 @@ const inputOf = (inherited: InheritedStdin): ChildCommandStdinReader => ({
 
 /** This process as a program of its own (a sh file, ADR-0618): its stdio, its children under its pid. */
 export function processCommandIo(): ChildCommandIo {
-  const { pid, cwd, env, federated } = activeChildProcessContext();
+  const { pid, cwd, env } = activeChildProcessContext();
   const own = resolveWorkerStdio('inherit', activeProcessStdio(), false);
   const { stdout, stderr } = own;
   const stdin = inheritedStdin(own.stdin);
@@ -327,8 +325,6 @@ export function processCommandIo(): ChildCommandIo {
     ...(stdin ? { stdin: inputOf(stdin) } : {}),
     stdout: { write: (chunk) => void stdout!.write(chunk) },
     stderr: { write: (chunk) => void stderr!.write(chunk) },
-    command: (line, parent, end) =>
-      waitingCommand(line, parentOf(pid, { parent }), end, nodeChildSpawnOptions(cwd, federated)),
     spawn: (file, argv, found, stdio) =>
       start(pid, file, argv, found, stdio, host.childTerminal(stdio)),
     programs: MACHINE_PROGRAMS,

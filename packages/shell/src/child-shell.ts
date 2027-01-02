@@ -7,7 +7,6 @@ import {
   type ChildCommandStdio,
   Replaced,
 } from './exec-commands.ts';
-import { machineOf } from './processes.ts';
 import type { CommandContext, ProcessExit } from './types.ts';
 export { Shell, ownProcesses } from './shell.ts';
 export { bashInvocation } from './bash-program.ts';
@@ -48,8 +47,5 @@ export async function start(
   const node = found.kind === 'node' ? found.argv : /(?:^|\/)node$/u.test(name) ? argv : undefined;
   if (ctx.replaces === 'process' && (found.kind === 'sh' || (node && becomes?.(node))))
     throw new Replaced(found, node ?? argv, { cwd: ctx.cwd, env: ctx.env });
-  const stdio = stdioOf(ctx);
-  // Under a command that waits (git's hook): its process's child, and an `exec` there takes no one's place.
-  const waited = ctx.process?.waited && { parent: machineOf(ctx.process), replaces: false };
-  return shellExit(await io.spawn(name, argv, found, { ...stdio, ...waited }));
+  return shellExit(await io.spawn(name, argv, found, stdioOf(ctx)));
 }

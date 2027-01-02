@@ -23,15 +23,6 @@ export interface JobProcess {
 }
 
 export interface ShellProcesses {
-  /**
-   * The process of the machine's a command is while it waits for a program (git over its hook), under
-   * `parent`, the program under it: `end` tells of each signal it got. Absent, or no answer (`parent` is dead): it is none.
-   */
-  command?(
-    line: string,
-    parent: number,
-    end: (signal: SignalName) => void,
-  ): Pick<JobProcess, 'pid' | 'close'> | undefined;
   /** Hostless shell: reserve a PID on first observation. The Workbench root is PID 1. */
   rootPid?(): number;
   /**
@@ -50,34 +41,7 @@ export interface CommandProcess {
   readonly pid: number;
   /** The command is all of it: the program it starts becomes this process, as after execve. */
   readonly replace: boolean;
-  /** The machine's process it runs in, where its own is the shell's alone (a bash of this realm). */
-  readonly machine?: number;
-  /** Under a command that waits for it (git's hook): what it starts is that machine's process's, in no one's place. */
-  readonly waited?: Waited;
 }
-
-/** `process`: that command has one of its own; `place`: it is its shell's. */
-export type Waited = 'process' | 'place';
-
-/** A command's `process`: `pid`'s, in the machine's process `machine` where that is another. */
-export const commandProcess = (
-  pid: number | undefined,
-  replace: boolean,
-  { machine, waited }: Pick<CommandProcess, 'machine' | 'waited'>,
-) =>
-  pid === undefined
-    ? {}
-    : {
-        process: {
-          pid,
-          replace,
-          ...(machine !== undefined && { machine }),
-          ...(waited && { waited }),
-        },
-      };
-
-/** The machine's process a command's programs go under. */
-export const machineOf = (process: CommandProcess): number => process.machine ?? process.pid;
 
 /** A shell with no host's table: its jobs are all the processes there are. */
 export function ownProcesses(): ShellProcesses {

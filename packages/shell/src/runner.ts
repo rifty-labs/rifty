@@ -628,16 +628,17 @@ export class Runner {
           state.call(name, args, assigned, run, this.bash),
         );
       }
+      state.exit = exactExit(whole ? 0 : await this.host.run(callOn(redirected)));
       // Only a final unredirected simple program can take bash's place.
-      const last =
+      if (
+        state.exit.signal &&
         command === this.lastProgram &&
         forks &&
         !command.redirects.length &&
         state.onExit === undefined &&
-        !state.onInt;
-      const call = callOn(redirected);
-      state.exit = exactExit(whole ? 0 : await this.host.run(last ? { ...call, last } : call));
-      if (last && state.exit.signal) throw new Exit(state.status, true, state.exit);
+        !state.onInt
+      )
+        throw new Exit(state.status, true, state.exit);
     } finally {
       // So does a call, `eval` and `.`.
       if (redirected !== fds) keep(fds, redirected, changed);

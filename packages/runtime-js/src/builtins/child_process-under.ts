@@ -1,11 +1,10 @@
 import { globalProcessManager } from '@riftydev/kernel';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import { type ChildProcess, releaseOwnerLoop } from './child_process-child.ts';
-import {
-  type ChildCommandExit,
-  type ChildCommandStdinReader,
-  type ChildCommandStdio,
-  parentOf,
+import type {
+  ChildCommandExit,
+  ChildCommandStdinReader,
+  ChildCommandStdio,
 } from './child_process-commands.ts';
 import type { SpawnOptions } from './child_process-exec-file-args.ts';
 import type { ChildTerminal } from './child_process-terminal.ts';
@@ -14,8 +13,7 @@ import { withChildParent } from './child_process-worker.ts';
 import { ownForwardedStdin } from './process-stdin-inherit.ts';
 
 /**
- * `file <argv>` started by a host program (`ppid`) as its own child, or under `stdio.parent` (its
- * command waiting for it): fd 0 the program's own,
+ * `file <argv>` started by a host program as its own child (`ppid`): fd 0 the program's own,
  * inherited (read on the child's demand, the rest stays for the program's next command), fds 1/2
  * piped into the program's.
  */
@@ -34,11 +32,10 @@ export function spawnUnder(
   const copied =
     stdio.stdin && !program && !nodeWorkerRouteAvailable() && !isSandboxToolchainRealm();
   // Its stdio is the program's: on the terminal when the program's is (ADR-0619).
-  const parent = parentOf(ppid, stdio);
   let child: ChildProcess;
   try {
     child = withChildParent(
-      parent,
+      ppid,
       () =>
         spawn(file, [...argv], {
           cwd: stdio.cwd,
