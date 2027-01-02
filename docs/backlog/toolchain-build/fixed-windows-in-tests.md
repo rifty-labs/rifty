@@ -33,7 +33,7 @@ P = `tools/node-parity-runner/cases`, B = `tests/browser-unit`, N = `tests/no-co
 | B/`fixtures/host-async-keepalive-cases`:491; `message-port-ref-cases`:133, :144; `worker-thread-host-programs`:28, :30; `terminal-signals/held.cjs`:114–122 | | green at /10, /40 not run |
 | B/`worker-end-at-process-exit.fault.spec`:292; N/`no-coi-process-exit-status.spec`:556; N/`no-coi-resident-start-failure.spec`:70 | | green at /10, /40 not run |
 | B/`fixtures/next-tick-order-programs`:234, :273; `port-owner.mjs`:114; `port-start.mjs`:75; `port-thread.mjs`:75; `http-servers/shutdown.mjs`:10; `process-ends.cjs`:72; `spawn-host-programs`:191, :204 | | green at /40 |
-| B/`fetch-loopback.spec`:245, :251; `esbuild-node-surfaces.spec`:14, :29, :73, :89; `file-stdout.spec`:17, :34, :38, :59, :62; `kernel-process-terminal-drain.spec`:28, :142; `runtime-host-worker-error-containment.fault.spec`:63 | | green at /40 |
+| B/`fetch-loopback.spec`:245, :251; `esbuild-node-surfaces.spec`:14, :29, :73, :89; `file-stdout.spec`:17, :34, :38, :59, :62; `kernel-process-terminal-drain.spec`:28; `runtime-host-worker-error-containment.fault.spec`:63 | | green at /40 |
 | N/`no-coi-blocked-owner.spec`:26, :32; N/`fixtures/child-process-programs`:237; B/`fixtures/npm-fallback/scripts`:147; B/`fixtures/npm-fallback/install`:54, :85; B/`terminal-signals.spec`:693 | | read only: margin unknown |
 | U/`kernel/worker-terminal-drain.fault`:297 | 50 ms (`closesWithin`) | red once beside 13 test processes (2026-12-28), green in 8 of 8 suites after |
 
