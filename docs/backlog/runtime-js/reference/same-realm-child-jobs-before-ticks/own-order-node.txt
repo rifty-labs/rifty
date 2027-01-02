@@ -1,0 +1,84 @@
+own [tick, job] spawn from-job {"\"body tick job\"":10}
+own [tick, job] spawn from-timer {"\"body tick job\"":10}
+own [tick, job] fork from-job {"\"body tick job\"":10}
+own [tick, job] fork from-timer {"\"body tick job\"":10}
+own [tick, job] execFile from-job {"\"body tick job\"":10}
+own [tick, job] execFile from-timer {"\"body tick job\"":10}
+own [tick, job] grandchild from-job {"\"body tick job\"":10}
+own [tick, job] grandchild from-timer {"\"body tick job\"":10}
+own [job, tick] spawn from-job {"\"body tick job\"":10}
+own [job, tick] spawn from-timer {"\"body tick job\"":10}
+own [job, tick] fork from-job {"\"body tick job\"":10}
+own [job, tick] fork from-timer {"\"body tick job\"":10}
+own [job, tick] execFile from-job {"\"body tick job\"":10}
+own [job, tick] execFile from-timer {"\"body tick job\"":10}
+own [job, tick] grandchild from-job {"\"body tick job\"":10}
+own [job, tick] grandchild from-timer {"\"body tick job\"":10}
+own [tick, await] spawn from-job {"\"body tick await\"":10}
+own [tick, await] spawn from-timer {"\"body tick await\"":10}
+own [tick, await] fork from-job {"\"body tick await\"":10}
+own [tick, await] fork from-timer {"\"body tick await\"":10}
+own [tick, await] execFile from-job {"\"body tick await\"":10}
+own [tick, await] execFile from-timer {"\"body tick await\"":10}
+own [tick, await] grandchild from-job {"\"body tick await\"":10}
+own [tick, await] grandchild from-timer {"\"body tick await\"":10}
+own [tick, queueMicrotask] spawn from-job {"\"body tick micro\"":10}
+own [tick, queueMicrotask] spawn from-timer {"\"body tick micro\"":10}
+own [tick, queueMicrotask] fork from-job {"\"body tick micro\"":10}
+own [tick, queueMicrotask] fork from-timer {"\"body tick micro\"":10}
+own [tick, queueMicrotask] execFile from-job {"\"body tick micro\"":10}
+own [tick, queueMicrotask] execFile from-timer {"\"body tick micro\"":10}
+own [tick, queueMicrotask] grandchild from-job {"\"body tick micro\"":10}
+own [tick, queueMicrotask] grandchild from-timer {"\"body tick micro\"":10}
+own [two ticks, two jobs] spawn from-job {"\"body tick tick2 job job2\"":10}
+own [two ticks, two jobs] spawn from-timer {"\"body tick tick2 job job2\"":10}
+own [two ticks, two jobs] fork from-job {"\"body tick tick2 job job2\"":10}
+own [two ticks, two jobs] fork from-timer {"\"body tick tick2 job job2\"":10}
+own [two ticks, two jobs] execFile from-job {"\"body tick tick2 job job2\"":10}
+own [two ticks, two jobs] execFile from-timer {"\"body tick tick2 job job2\"":10}
+own [two ticks, two jobs] grandchild from-job {"\"body tick tick2 job job2\"":10}
+own [two ticks, two jobs] grandchild from-timer {"\"body tick tick2 job job2\"":10}
+own [in a timer: tick, job] spawn from-job {"\"body tick job\"":10}
+own [in a timer: tick, job] spawn from-timer {"\"body tick job\"":10}
+own [in a timer: tick, job] fork from-job {"\"body tick job\"":10}
+own [in a timer: tick, job] fork from-timer {"\"body tick job\"":10}
+own [in a timer: tick, job] execFile from-job {"\"body tick job\"":10}
+own [in a timer: tick, job] execFile from-timer {"\"body tick job\"":10}
+own [in a timer: tick, job] grandchild from-job {"\"body tick job\"":10}
+own [in a timer: tick, job] grandchild from-timer {"\"body tick job\"":10}
+own [in an immediate: tick, job] spawn from-job {"\"body tick job\"":10}
+own [in an immediate: tick, job] spawn from-timer {"\"body tick job\"":10}
+own [in an immediate: tick, job] fork from-job {"\"body tick job\"":10}
+own [in an immediate: tick, job] fork from-timer {"\"body tick job\"":10}
+own [in an immediate: tick, job] execFile from-job {"\"body tick job\"":10}
+own [in an immediate: tick, job] execFile from-timer {"\"body tick job\"":10}
+own [in an immediate: tick, job] grandchild from-job {"\"body tick job\"":10}
+own [in an immediate: tick, job] grandchild from-timer {"\"body tick job\"":10}
+own [in a stat callback: tick, job] spawn from-job {"\"body tick job\"":10}
+own [in a stat callback: tick, job] spawn from-timer {"\"body tick job\"":10}
+own [in a stat callback: tick, job] fork from-job {"\"body tick job\"":10}
+own [in a stat callback: tick, job] fork from-timer {"\"body tick job\"":10}
+own [in a stat callback: tick, job] execFile from-job {"\"body tick job\"":10}
+own [in a stat callback: tick, job] execFile from-timer {"\"body tick job\"":10}
+own [in a stat callback: tick, job] grandchild from-job {"\"body tick job\"":10}
+own [in a stat callback: tick, job] grandchild from-timer {"\"body tick job\"":10}
+
+END
+read [tick, job] spawn from-job {"[\"body tick job\",\"body tick job\"]":10}
+read [tick, job] spawn from-timer {"[\"body tick job\",\"body tick job\"]":10}
+read [job, tick] spawn from-job {"[\"body tick job\",\"body tick job\"]":10}
+read [job, tick] spawn from-timer {"[\"body tick job\",\"body tick job\"]":10}
+read [tick, await] spawn from-job {"[\"body tick await\",\"body tick await\"]":10}
+read [tick, await] spawn from-timer {"[\"body tick await\",\"body tick await\"]":10}
+read [tick, queueMicrotask] spawn from-job {"[\"body tick micro\",\"body tick micro\"]":10}
+read [tick, queueMicrotask] spawn from-timer {"[\"body tick micro\",\"body tick micro\"]":10}
+read [two ticks, two jobs] spawn from-job {"[\"body tick tick2 job job2\",\"body tick tick2 job job2\"]":10}
+read [two ticks, two jobs] spawn from-timer {"[\"body tick tick2 job job2\",\"body tick tick2 job job2\"]":10}
+read [in a timer: tick, job] spawn from-job {"[\"body tick job\",\"body tick job\"]":10}
+read [in a timer: tick, job] spawn from-timer {"[\"body tick job\",\"body tick job\"]":10}
+read [in an immediate: tick, job] spawn from-job {"[\"body tick job\",\"body tick job\"]":10}
+read [in an immediate: tick, job] spawn from-timer {"[\"body tick job\",\"body tick job\"]":10}
+read [in a stat callback: tick, job] spawn from-job {"[\"body tick job\",\"body tick job\"]":10}
+read [in a stat callback: tick, job] spawn from-timer {"[\"body tick job\",\"body tick job\"]":10}
+
+END

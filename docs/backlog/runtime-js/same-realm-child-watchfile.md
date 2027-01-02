@@ -25,3 +25,17 @@ Linux Node v24.16.0 prints `ready`, `seen true`. In-process rifty prints `ready`
 `watchFile` arms the realm's `setInterval`, so nothing holds the child. `pollers` is one map per realm:
 two processes watching one path share an entry, armed by the first. #1084 fixed the same for `fs.watch`
 (`WatchPoll` is keyed by the process's timers).
+
+No-COI, the page and a command in one realm: the realm watches `watched` by `fs.watchFile`, as the page's `runtime.eval` code does, then
+`node w.cjs`:
+
+```js
+const fs = require('node:fs');
+fs.watchFile('watched', { interval: 50, persistent: false }, () => { fs.writeFileSync('marker', String(process._exiting)); process.exitCode = 42; });
+process.on('exit', () => { fs.writeFileSync('watched', 'changed'); const t = Date.now(); while (Date.now() - t < 85); });
+setTimeout(() => {}, 120);
+```
+
+Node v24.16.0: exit 0, no `marker`. rifty (`runNoCoiProjectCommand` run in Node, `main` 3bf532dad0, 3 runs, 2027-01-02): exit 42,
+`marker` holds `true`: the listener ran while the command exited. As Node: no page watcher, one on another path, an `'exit'` listener
+that is not busy.

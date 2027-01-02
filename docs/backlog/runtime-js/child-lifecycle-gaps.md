@@ -35,6 +35,10 @@ In-process, Node 24.16.0 vs PR #1046 (2026-12-23), signals to a same-realm child
 - A caught signal with only a `setImmediate` left can go unheard.
 - `process.on('SIGKILL', …)` in the child is accepted. Node throws `uv_signal_start EINVAL`.
 
+Chromium, SDK without `toolchain`, main `6fbe4324a0`, 3 of 3 runs, 2027-01-01: a child whose body calls `process.stdin.read()` and then listens to
+`'data'`, given `child.stdin.end(Buffer.alloc(300000))` at once, does not end (Node: reads all, 20 of 20). By reading: the rest of a write over the
+pipe's capacity waits for a turn of the parent's (`child_process-same-realm-stdin.ts` `#pump`), and nothing wakes the child's read after it.
+
 In-process, Node 24.16.0 vs main `650a7269c` and PR #803
 (`child_process-retirement.test.ts`):
 
@@ -284,12 +288,19 @@ Its declared cells (`child-death-facets-declared.ts`) name `main`'s known differ
 that makes a cell Node's reds its row: the row goes, or becomes a `race` where Node gave several answers.
 Already on `main` (`pid-gone-first`): a killed fork's pid is `ESRCH` while
 `signalCode` is `null` and its channel open (`fork one`/`pair` × `micro`/`imm read`).
+A parent that checks it by `process.kill(pid, 0)` reads it gone, by `signalCode`/`connected` alive. SIGTERM by pid, read a microtask
+or a `setImmediate` later: Node 24.16.0 pid answers, `null`, connected, 120 of 120 (after `setImmediate` 119, 1 `'exit'` already heard);
+`main` `ESRCH`, `null`, connected, 120 of 120 each (`main` 080cf6650b 70 runs, 3b44a6bb6e 10, 2490aa86ed 30, 1727b2566e 10; in-process).
+The same fork read 2 or 4 `setImmediate` after its stdout's `'end'` (`facets-races/`; program without the table:
+[fork-killed-after-immediates.js](reference/child-lifecycle-gaps/fork-killed-after-immediates.js)): `main` 1727b2566e,
+in-process, 20 runs each: 2 immediates 19 connected, 1 not; 4 immediates 20 connected. Node's answer there: the cells' (`facets-races/` header).
 
 What the table does not judge:
 - a real signal: in and after `'exit'` `kill()` and `kill(pid)` send 0;
 - a symbol on `ChildProcess` other than `Symbol.dispose`, and a field that appears at the death;
 - `fork one`/`pair end-t2 read` are judged, but wait on the same host timers of `main` as the four cells out of the
-  gate (one answer in 125 of 125 runs).
+  gate (one answer in 125 of 125 runs). On 2 cores (PR #2387 at a758374d73, its `src` that of `main` 6e47ce9153) 1 of 30 runs of the
+  table gave another for `fork pair`: `'exit'` and `'close'` before the read, `signalCode` `SIGTERM`.
 
 #### Not a death by a signal
 
@@ -297,6 +308,12 @@ Declared in the same table, `main` 080cf6650b, 40 of 40 runs in-process (`own-en
 `members`). In the `helper` rows a sibling is killed beside it:
 - a `spawn`ed child that ends by itself is heard by the parent's next microtask after the `child.stdin.write('go')`
   that ended it: `'exit'` has come, `kill()` is `false`; Node: `true`, `'exit'` later (`spawn helper micro kill`);
+  a `fork`ed one, ended by `send('go')`, with a `kill()` after one microtask: `kill()` `true`, then `exit 5` (Node: `exit null SIGTERM`;
+  `fork helper micro kill`); 120 of 120 each side, `main` 080cf6650b (70 runs),
+  3b44a6bb6e (10), 2490aa86ed (30), 1727b2566e (10). Without a sibling ([own-end.js](reference/child-lifecycle-gaps/own-end.js)), Node 24.16.0
+  and `main` 1727b2566e, 20 runs each: Node pid answers, `exitCode` `null` after a microtask and after a `setImmediate`, `spawn` and `fork`;
+  `main` `spawn`: `'exit'` before the microtask, `ESRCH`, `exitCode` 5; `fork`: pid answers after the microtask, `ESRCH` and `null`
+  after the `setImmediate`, `'exit'` not yet heard;
 - `child[Symbol.dispose]` is absent: calling it throws TypeError, Node kills the child (`spawn helper before dispose`);
 - `handle`, `ownerProcess`, `ownerBootstrap`, `inboundIpc`, `finishIpc`, `emitToOwner`, `cwd` are public on a
   child, Node has none of them (`members spawn`/`fork`).

@@ -27,3 +27,8 @@ reads `childCwd`. `fs-path.ts` reads the realm's `getProcessCwd()`.
 Revisit with child process ownership. Distinct from the default cwd in
 [parity cjs mode](parity-cjs-same-realm-child-host-cwd.md) and [renames](cwd-held-directory.md).
 No matching explicit-cwd item in the epic maps, traps or declined concepts.
+
+WASI too, through a preopen `'.'`: the parent and `sub` each hold `w-self`, `spawn('node', ['guest.cjs'], { cwd: sub })`, the child
+writes `w-self` by `new WASI({ version: 'preview1', preopens: { '/': '.' } })`. Node v24.16.0: the parent's stays `keep-this`, `sub`'s is
+written. In-process rifty, `main` 3bf532dad0, 3 runs, 2027-01-02: the parent's is overwritten, `sub`'s untouched, exit 0 (a relative
+`fs.writeFileSync` there the same).

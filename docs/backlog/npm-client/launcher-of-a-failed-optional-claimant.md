@@ -36,6 +36,11 @@ Where a third package names the claimant as an optional peer, npm keeps the comm
 | `rollup` + such a package for `@rollup/wasm-node`; the tarball of the optional package fails | `@rollup/wasm-node` | `rollup` |
 | `aa-tool` + such a package for `zz-tool`; the tarball of the optional package fails; the second install | `aa-tool` | `zz-tool` |
 
+The package comes back by `npm install --ignore-scripts`. `plain`, required, and `zz-x-command`, optional, have the command `plain`, the second's `install`
+exits 1; a program runs `npm install`, then the shell `npm install --ignore-scripts` (rifty without COI, `main` 4fa6782312; 5 runs of both, the same
+each time, 2027-01-02): npm gives the command to `plain`, rifty to `zz-x-command`, and after one more `npm install` both are so still. A rifty gap in that
+script, where Node passes it, ends the same: `optional-script-gap-undoes-install`, case 2, also for the order of the names.
+
 Where a claimant went in `preinstall`, npm has the launcher on the survivor while other packages' `install` and
 `postinstall` run, and drops it at the end of the install. rifty chose the holder before the scripts:
 
