@@ -546,4 +546,33 @@ import('/node_modules/edge/hooked.mjs').then((m) => {
     expect(queryHash.records?.esmPlanHits).toBe(1);
     expect(queryHash.records?.liveEsmTransforms).toBe(1);
   }, 120_000);
+
+  it('scopes package.json "type" inheritance across nested packages, node_modules boundaries, and malformed package.json', async () => {
+    const files: Record<string, string> = {
+      'outer-mod/package.json': JSON.stringify({ name: 'outer-mod', type: 'module' }),
+      // Sorts before `package.json` (`a/` < `package.json`) to verify Pass 1 collects package.json before Pass 2.
+      'outer-mod/a/inherited.js': 'const x = 1;\n',
+      // Nested package.json without `type` stops outer `"type": "module"` inheritance -> ambiguous CJS gets no ESM plan.
+      'outer-mod/nested-none/package.json': JSON.stringify({ name: 'nested-none' }),
+      'outer-mod/nested-none/ambiguous.js': 'const x = 1;\n',
+      'outer-mod/nested-none/explicit-esm.js': 'export const y = 2;\n',
+      // Nested node_modules boundary resets scope to `'none'`.
+      'outer-mod/node_modules/inner/ambiguous.js': 'const x = 1;\n',
+      // Malformed nested package.json stops inheritance (`'broken'`) -> no ESM plan precomputed.
+      'outer-mod/broken/package.json': '{not valid json',
+      'outer-mod/broken/mod.js': 'export const z = 3;\n',
+    };
+    const template = await registerTemplate(smallArtifact(files, 'esm-plans-pkg-scope'));
+    const index = registeredTemplate(template).index as FullIndex;
+    const hasPlan = (rel: string) => {
+      const entry = index.get(`/node_modules/${rel}`);
+      expect(entry, rel).toBeDefined();
+      return index.esmPlanBytes(entry!.bytes) !== undefined;
+    };
+    expect(hasPlan('outer-mod/a/inherited.js')).toBe(true);
+    expect(hasPlan('outer-mod/nested-none/ambiguous.js')).toBe(false);
+    expect(hasPlan('outer-mod/nested-none/explicit-esm.js')).toBe(true);
+    expect(hasPlan('outer-mod/node_modules/inner/ambiguous.js')).toBe(false);
+    expect(hasPlan('outer-mod/broken/mod.js')).toBe(false);
+  }, 120_000);
 });

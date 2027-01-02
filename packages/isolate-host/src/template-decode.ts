@@ -110,50 +110,16 @@ function isNodeModulesDir(dir: string): boolean {
   return dir === '/node_modules' || dir.endsWith('/node_modules');
 }
 
-/**
- * Resolve nearest `package.json` `"type"` for a directory in `fs`, stopping at `node_modules`
- * boundaries and at the first `package.json` encountered (matching Node's `getPackageScopeConfig`
- * and runtime-js `findPackageScope`). Memoized per directory.
- */
-function createPackageTypeLookup(c: Codec, fs: MemoryFs): (dir: string) => NearestPkgType {
-  const view = c.linkView(fs);
-  const cache = new Map<string, NearestPkgType>();
-  const lookup = (dir: string): NearestPkgType => {
-    const hit = cache.get(dir);
-    if (hit !== undefined) return hit;
-    if (dir === '/' || isNodeModulesDir(dir)) {
-      cache.set(dir, 'none');
-      return 'none';
+function parsePackageType(bytes: Uint8Array): NearestPkgType {
+  try {
+    const parsed = JSON.parse(utf8Decoder.decode(bytes)) as { type?: unknown };
+    if (parsed !== null && typeof parsed === 'object') {
+      return parsed.type === 'module' ? 'module' : parsed.type === 'commonjs' ? 'commonjs' : 'none';
     }
-    const candidate = `${dir}/package.json`;
-    let isFile = false;
-    try {
-      isFile = view.existsSync(candidate) && view.statSync(candidate).isFile;
-    } catch {
-      isFile = false;
-    }
-    let result: NearestPkgType;
-    if (isFile) {
-      try {
-        const parsed = JSON.parse(utf8Decoder.decode(view.readFileBytesSync(candidate))) as {
-          type?: unknown;
-        };
-        if (parsed !== null && typeof parsed === 'object') {
-          result =
-            parsed.type === 'module' ? 'module' : parsed.type === 'commonjs' ? 'commonjs' : 'none';
-        } else {
-          result = 'none';
-        }
-      } catch {
-        result = 'broken';
-      }
-    } else {
-      result = lookup(dirOf(dir));
-    }
-    cache.set(dir, result);
-    return result;
-  };
-  return lookup;
+    return 'none';
+  } catch {
+    return 'broken';
+  }
 }
 
 /**
@@ -161,38 +127,71 @@ function createPackageTypeLookup(c: Codec, fs: MemoryFs): (dir: string) => Neare
  * a file with the loader's analysis of it (ADR-0572 Corrections 2026-12-21) and precomputed ESM
  * transform plan where loaded as ESM (pack v5: `.mjs`, `.js` under `"type": "module"`, and
  * type-less `.js` with detected `syntax === 'esm'`).
+ *
+ * Resolves nearest `package.json` `"type"` in two linear `fs.describe` passes (O(N), zero recursion,
+ * zero per-directory path-addressed FS calls on directories without a symlinked `package.json`),
+ * stopping at `node_modules` boundaries and the first `package.json` encountered.
  */
 function packEntries(c: Codec, fs: MemoryFs): PackEntry[] {
-  const out: PackEntry[] = [];
-  const packageTypeOf = createPackageTypeLookup(c, fs);
+  const ownPkgType = new Map<string, NearestPkgType>();
+  let view: ReturnType<Codec['linkView']> | undefined;
   fs.describe((node) => {
-    const { path, times } = node;
-    if (node.kind === 'link') out.push({ path, dir: false, link: node.target, times });
-    else if (node.kind === 'dir') out.push({ path, dir: true, mode: node.mode, times });
-    else {
-      const analysis = c.analyzeModule(path, node.bytes) as
-        | ({ readonly syntax?: 'cjs' | 'esm' } & Record<string, unknown>)
-        | undefined;
-      let esmPlanBytes: Uint8Array | undefined;
-      if (path.endsWith('.mjs')) {
-        esmPlanBytes = c.planEsmModule(node.bytes, true);
-      } else if (path.endsWith('.js')) {
-        const pkgType = packageTypeOf(dirOf(path));
-        if (pkgType === 'module' || (pkgType === 'none' && analysis?.syntax === 'esm')) {
-          esmPlanBytes = c.planEsmModule(node.bytes, true);
-        }
-      }
-      const file: PackEntry = {
-        path,
-        dir: false,
-        bytes: node.bytes,
-        mode: node.mode,
-        times,
-        ...(analysis === undefined ? {} : { analysis }),
-        ...(esmPlanBytes === undefined ? {} : { esmPlanBytes }),
-      };
-      out.push(file);
+    if (node.kind === 'dir' || !node.path.endsWith('/package.json')) return;
+    const dir = dirOf(node.path);
+    if (dir === '/' || isNodeModulesDir(dir)) return;
+    if (node.kind === 'file') {
+      ownPkgType.set(dir, parsePackageType(node.bytes));
+      return;
     }
+    view ??= c.linkView(fs);
+    try {
+      if (view.existsSync(node.path) && view.statSync(node.path).isFile) {
+        ownPkgType.set(dir, parsePackageType(view.readFileBytesSync(node.path)));
+      }
+    } catch {
+      // Broken or cyclic symlink: ignored so lookup continues to enclosing scope.
+    }
+  });
+
+  const out: PackEntry[] = [];
+  const typeAtDepth: NearestPkgType[] = ['none'];
+  fs.describe((node, depth) => {
+    const { path, times } = node;
+    if (node.kind === 'dir') {
+      const dirType: NearestPkgType =
+        path === '/' || isNodeModulesDir(path)
+          ? 'none'
+          : (ownPkgType.get(path) ?? typeAtDepth[depth - 1] ?? 'none');
+      typeAtDepth[depth] = dirType;
+      out.push({ path, dir: true, mode: node.mode, times });
+      return;
+    }
+    if (node.kind === 'link') {
+      out.push({ path, dir: false, link: node.target, times });
+      return;
+    }
+    const analysis = c.analyzeModule(path, node.bytes) as
+      | ({ readonly syntax?: 'cjs' | 'esm' } & Record<string, unknown>)
+      | undefined;
+    let esmPlanBytes: Uint8Array | undefined;
+    if (path.endsWith('.mjs')) {
+      esmPlanBytes = c.planEsmModule(node.bytes, true);
+    } else if (path.endsWith('.js')) {
+      const pkgType = typeAtDepth[depth - 1] ?? 'none';
+      if (pkgType === 'module' || (pkgType === 'none' && analysis?.syntax === 'esm')) {
+        esmPlanBytes = c.planEsmModule(node.bytes, true);
+      }
+    }
+    const file: PackEntry = {
+      path,
+      dir: false,
+      bytes: node.bytes,
+      mode: node.mode,
+      times,
+      ...(analysis === undefined ? {} : { analysis }),
+      ...(esmPlanBytes === undefined ? {} : { esmPlanBytes }),
+    };
+    out.push(file);
   });
   return out;
 }
