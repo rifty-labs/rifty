@@ -62,24 +62,23 @@ Seen 2026-12-27, Chromium 148, a `node:http` program at 5173 in a preview frame.
 4. A blank window that leaves tells no address, so it stands for the first navigation asked about (review of PR 1819):
    - `src='/file'` on one blank frame and another blank one sent to `/file` too: the host's next frame goes to the
      program (not before PR 1819: there the frame with the `src` used the evidence up). With a page instead of a file, only until it loads;
+     with a 204, the one after the other too, at any address (run on main `378cd93797`, C18);
    - a frame of the host, or of a second program, at the moment a blank frame of the program leaves;
    - a `target` the page's handler gives and takes back at once, or a window renamed right after the click: the address
      is answered, the leaving is not matched to it, and the host's next one goes to the program: ten seconds at most;
    - a page of the program and a page nested in it, each sending a blank frame at once.
 5. By reading: a forged `entries: [null]` rejects in the SW's message handler; `#arrives` saves twice.
-6. C18, from the audit of 2026-12-29, graded read (the reviewers of #1819, #1875, #1910 ran Chromium 148 with the real
-   page script and `PreviewFrames` in a service worker; the grader did not). Silent, the wrong page shows:
-   - `<a target="_blank">` with no `href`, its click handler sets one (`onclick="this.href='/late'"`): the new window
-     is the host's page (`GET /late` with an empty client id, `identify` → host);
-   - a link or form with `target="_blank"` whose handler changes `href`/`action`, the caller putting the old value back
-     right after `click()`/`requestSubmit()`: the window is the host's, a POST goes to the host;
-   - a blank frame of the program sent to an address answered 204 while another blank frame holds the same `src`: for
-     10 s the host's own next frame there gets the program's page;
-   - a cancelled click on a link with `download` or a `target` to an absolute `http://localhost:<port>`, then
-     `location.assign` of that address: a download or a new window instead of the navigation;
-   - the host embedded at `localhost:<port>` where a second server of the project listens, a form with an absolute
-     `action` to that port: the POST reaches the wrong server of the project.
+6. C18, from the audit of 2026-12-29 (reviews of PR 1875 and 1910); run on main `378cd93797`, Chromium 148 COI, the real preview
+   (`docs-records-0102/verify/c18.spec.ts`, `c18.txt` in the fixes-3 evidence). No error tells of it:
+   - `<a target="_blank">` with no `href`, its click handler sets one (`onclick="this.href='/late'"`): the new window is the
+     host's page; with an `href` before the handler, the program's;
+   - a link or form with `target="_blank"` whose handler changes `href`/`action`, the caller putting the old value back right
+     after `click()`/`requestSubmit()`: the window and the form's POST go to the host, the program hears nothing;
+   - a cancelled click on a link to `http://localhost:<port>/…` with `download` or `target="_blank"`, then `location.assign`
+     of that address: a download, or a new window with the host's page, and the frame stays where it was;
+   - the host page itself at `localhost:<port>` and a second server of the project at that port: a form with that absolute
+     `action` is sent to the server of the page, not to the second one.
    By reading (`preview-address-script.ts`): a link counts only with an `href` at capture; the address is read at the
-   event, on a timer and when asked, not in between; an unused `left` entry answers any frame address for 10 s.
+   event, on a timer and when asked, not in between; a cancelled click still lends its attributes (`sourceOf`).
 
 Declared in `docs/public/compat/http.md`, "Address of a page in the preview".

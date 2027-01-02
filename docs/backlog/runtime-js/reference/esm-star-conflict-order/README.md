@@ -11,7 +11,8 @@ node_modules/.bin/tsx $here/compare.mts 201 202 203 204 {301..312} --main <insta
 ```
 
 `node_modules/.bin/tsx $here/neighbours.mts [<tree>]`: rows beside residual 3 that `programs.mjs` cannot write (an entry module,
-a CommonJS cycle, loads around a failed one), `row | Node | rifty`; on main `6221840470` each differs from Node, but the timer row.
+a CommonJS cycle, loads around a failed one), `row | Node | rifty`; on main `378cd93797` each differs from Node, but the timer row:
+three refuse what Node loads (residual 3), the others run what Node refuses or give another error.
 
 Run them in the tree of a fix (copy this folder there if it lacks it). `--deep` puts the dispute further down, `--count` is
 programs a seed (300). `broken`, listed, and exit 1: a load Node and main answer alike and this tree does not. `repeated`, only

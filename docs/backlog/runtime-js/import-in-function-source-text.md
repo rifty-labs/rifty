@@ -75,8 +75,7 @@ merged in, gives the same answer in every cell: the change brings it, not the me
 
 Silent rows of the change:
 1. a text with `import()` run by `(0, eval)` or `vm.runInThisContext`: code 0, no output (main: `ReferenceError`);
-2. a source's own `ªmport(` and `ªunction` read as `import(` and `Function` in a function's text;
-3. the first and third rows of the table above.
+2. the first and third rows of the table above.
 
 To return: give the words back and keep what a direct `eval` of a function's text does on main, at every level of
 nesting. Proof: the set below with no cell where main = Node and the change is not. One condition in
@@ -90,11 +89,6 @@ rerun on 2027-01-02: the same.
 
 ## Beside it on main
 
-Found by #2336's review (main `1ae6bf0512`), rerun in the parity runner on main `6221840470` (CommonJS), Node v24.16.0;
-silent, the program is not told:
-
-- the program's own text that looks like an async-context insertion leaves `toString()`: `String(() => ({ ª: 1 }).ª)` →
-  Node `() => ({ ª: 1 }).ª`, rifty `() => ({ ª: 1 }`; so do `ªc.r;` and `new(ª.e)(` in a string or comment (of 4060
-  generated texts at least 140 wrong on main);
-- `toString()` of an async function resets `RegExp.$1` and `RegExp.lastMatch`: `/(z)/.exec('z'); String(async () => {
-  await 0 }); RegExp.$1` → Node `z`, rifty `''`.
+Found by #2336's review, rerun in the parity runner on main `378cd93797` (CommonJS), Node v24.16.0; silent: `toString()` of an
+async function resets `RegExp.$1` and `RegExp.lastMatch`. `/(z)/.exec('z'); String(async () => { await 0 }); RegExp.$1` →
+Node `z`, rifty `''`.
