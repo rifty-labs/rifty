@@ -13,6 +13,7 @@ code: [packages/npm-client/src/install-tree.ts, packages/npm-client/src/install-
 
 Finding (audit D16 probe, F12; manager's task D83, step 1 on main ef7d00636f). Probes, not lane tests; every table
 below is printed by its script from the probe's output.
+Rerun 2027-01-02 on main b49c186d69: the output is the same (install times and the order of the `npm: +` lines aside).
 
 ### The alias alone (F12e): installs with npm's lock, does not run
 
