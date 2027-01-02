@@ -9,6 +9,8 @@
  * no limit 16 at once: a live cell with a second answer became a `race` of 800 runs; `spawn pair before
  * wbig` gave none, declared from CI. Frequencies are those of the machine and load taken: under a quota
  * or on fewer cores the most frequent is at times another (listed in PR #2387).
+ * `fork pair end-t2 read` (declared): rifty itself answered another way in 1 of 30 runs on 2 cores (the
+ * same host timers as the `facets-races/` cells); the table run by command can red on it.
  * A row: `cell | state | Node's runs | Node's answer[ | main's answer]`.
  * - `race`: Node gave more than one answer; its most frequent is declared, rifty must give it.
  * - otherwise a known difference of `main` (kinds joined by `+`): rifty must give `main`'s answer,
