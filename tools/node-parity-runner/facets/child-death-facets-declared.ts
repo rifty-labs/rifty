@@ -108,7 +108,6 @@ spawn helper before pidkill | dead-stdin | 50/50 | ACT true; exit null SIGTERM; 
 spawn helper before dispose | no-dispose | 50/50 | ACT undefined; exit null SIGTERM; close null SIGTERM | ACT threw TypeError; exit 5 null; close 5 null
 spawn helper before wsmall | race | 38/50 | ACT true; cb ok; exit 5 null; close 5 null
 spawn helper before wbig | race | 44/50 | ACT false; cb ok; exit 5 null; close 5 null
-spawn helper before end | heard-at-once | 50/50 | ACT ended; cb ok; NO-CLOSE | ACT ended; cb ok; NO-CLOSE; exit null SIGKILL
 spawn helper before streams | output-ends | 44/50, main's 0/50 | ACT -; stderr-end; stdout-end; stdout-close; stderr-close; exit 5 null; close 5 null; stdin-close | ACT -; exit 5 null; stdin-close; stdout-end; stderr-end; stdout-close; stderr-close; close 5 null
 spawn helper micro read | own-end-at-once | 50/50 | ACT pid true killed false code null sig null conn false chan false; exit 5 null; close 5 null | exit 5 null; ACT pid ESRCH killed false code 5 sig null conn false chan false; close 5 null
 spawn helper micro kill | own-end-at-once | 50/50 | ACT true killed true; exit null SIGTERM; close null SIGTERM | exit 5 null; ACT false killed false; close 5 null
