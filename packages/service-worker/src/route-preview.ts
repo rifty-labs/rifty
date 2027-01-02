@@ -264,5 +264,6 @@ export async function routePreview(
     };
     post(serialised, channel.port2);
   });
-  return intoPreview(response, serialised.url);
+  // At the address the page asked, the browser follows a redirect as its server sent it: here again.
+  return match.address ? response : intoPreview(response, serialised.url);
 }

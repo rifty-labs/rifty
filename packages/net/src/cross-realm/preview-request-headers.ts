@@ -54,13 +54,20 @@ export function browserHeaders(
   }
   const own = `http://localhost:${from}`;
   const across = from !== port || !named;
-  if (referrer && !(across && policy === 'same-origin')) {
-    const { pathname, search } = new URL(referrer);
+  const source = referrer ? new URL(referrer) : undefined;
+  if (source && source.origin !== site) {
+    // A style sheet or a module of another origin asks: its address, which the browser cut by its policy.
+    headers.referer = source.href;
+  } else if (source && !(across && policy === 'same-origin')) {
+    const { pathname, search } = source;
     const root = buildPreviewPath(from, prefix);
     const path = `${pathname}/`.startsWith(root)
       ? pathname.slice(root.length - 1) || '/'
       : pathname;
-    headers.referer = own + (across && !FULL_ACROSS.includes(policy ?? '') ? '/' : path + search);
+    const bare = across
+      ? !FULL_ACROSS.includes(policy ?? '')
+      : /^(strict-)?origin$/.test(policy ?? '');
+    headers.referer = own + (bare ? '/' : path + search);
   }
   // `sent`: a form, a module, whatever an element asks for by CORS says it itself, `null` where its page
   // shows no referrer. A `fetch` has it from the network, below the Service Worker.

@@ -105,6 +105,13 @@ export class FirstWindowOwnerBinding implements PreviewOwnerBinding {
     }
   }
 
+  mayServe(scope: ServiceWorkerGlobalScope, port: number): boolean {
+    return (
+      (this.#isSettling?.() ?? false) ||
+      (this.#registries.get(scope)?.readyOwnersOfPort(port).length ?? 0) > 0
+    );
+  }
+
   async #resolveNow(
     scope: ServiceWorkerGlobalScope,
     request: Request,

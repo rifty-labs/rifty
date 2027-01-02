@@ -47,6 +47,7 @@
 import {
   DEFAULT_PREVIEW_PREFIX,
   PREVIEW_ADDRESS_TIMING,
+  PREVIEW_TRANSPORT_ERROR_HEADER,
   buildPreviewPath,
   isLoopbackUrl,
   normalizePreviewPrefix,
@@ -255,13 +256,15 @@ export function createPreviewInterceptor(
     const file = downloadUrl(request);
     const url = file ?? new URL(request.url);
     const scopeOrigin = getScopeOrigin(scope, url);
+    const loopbackPort = Number(url.port || 80);
     // A program's page names its project's ports by their loopback address, as it would on localhost.
     const loopback =
       url.origin !== scopeOrigin &&
       url.protocol === 'http:' &&
       isLoopbackUrl(url) &&
       !frames.none &&
-      frames.get(clientId) !== 'host';
+      frames.get(clientId) !== 'host' &&
+      (binding.mayServe?.(scope, loopbackPort) ?? true);
     if (url.origin !== scopeOrigin && !loopback) return;
     const direct = loopback ? null : matchPreviewUrl(url.pathname, previewPrefix);
     const navigates = request.mode === 'navigate';
@@ -283,8 +286,6 @@ export function createPreviewInterceptor(
           binding,
           transportErrorToken,
           (port, path, relative) => {
-            // Its server's address is the one the page asked: the browser follows it here again.
-            if (loopback) return null;
             const names = matchPreviewUrl(path, previewPrefix) !== null;
             if (!file && direct && relative && (names || (navigates && wholeOrigin))) return null;
             // A page gets no prefix it can do without: a tab, or a CSP, keeps it from taking it off.
@@ -347,9 +348,9 @@ export function createPreviewInterceptor(
     };
 
     if (loopback) {
-      const port = Number(url.port || 80);
+      const port = loopbackPort;
       const asking = frames.get(clientId);
-      // Another port the page's project does not listen on, and a page of the host, go where they went.
+      // A port of another project, and a page of the host, go where they went.
       const answer = async (): Promise<Response> => {
         const frame = typeof asking === 'object' ? asking : await frames.identify(event);
         const owner = frame && (await binding.resolveOwner(scope, request, '', frame.port));
@@ -363,9 +364,11 @@ export function createPreviewInterceptor(
             ? (await scope.clients.get(clientId))?.url
             : undefined;
         const referrer = dropped?.startsWith(`${scopeOrigin}/`) ? dropped : undefined;
-        return route({ port, path: url.pathname, address: request.url, referrer }, () =>
-          frame.copiedTopLevel ? null : '',
-        );
+        const match = { port, path: url.pathname, address: request.url, referrer };
+        const answered = await route(match, () => owner.id);
+        // On localhost a server that ends the connection, or is gone, is no answer.
+        const failed = answered.headers.get(PREVIEW_TRANSPORT_ERROR_HEADER) === transportErrorToken;
+        return failed ? Response.error() : answered;
       };
       event.respondWith(answer());
       return;
