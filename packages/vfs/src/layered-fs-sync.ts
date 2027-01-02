@@ -30,15 +30,16 @@ import {
   materializeLayeredDir,
   untouchedLayeredDir,
 } from './describe-tree.ts';
+import { VfsError, linkAt } from './errors.ts';
 import type { FsSync, OpenFile } from './fs-sync.ts';
-import { type DirNode, MemoryBackend, type Node } from './memory-backend.ts';
+import { type DirNode, MemoryBackend, type Node, statOf } from './memory-backend.ts';
 import { MemoryVfs } from './memory.ts';
 import { OpenNode } from './open-file/node.ts';
 import { normalizeAbsolute } from './path.ts';
-import type { FsStat } from './stat-metadata.ts';
+import { type FsStat, LINK_MODE, PERMISSION_BITS, createStatMetadata } from './stat-metadata.ts';
 import { MemoryFsSync } from './sync-mirror.ts';
 import type { VfsDirent } from './types.ts';
-import { VFS_P, place } from './vfs-nodes.ts';
+import { VFS_P, clearChildren, place } from './vfs-nodes.ts';
 
 export interface EntryTimes {
   readonly mtimeMs: number;
@@ -89,6 +90,11 @@ export interface LayerRow {
   readonly times: EntryTimes;
 }
 
+const { apply } = Reflect;
+const encoder = new TextEncoder();
+const textEncodeFn = TextEncoder.prototype.encode;
+const utf8ByteLength = (s: string): number => VFS_P.taByteLength(apply(textEncodeFn, encoder, [s]));
+
 const join = (d: string, n: string): string => (d === '/' ? `/${n}` : `${d}/${n}`);
 const parentOf = (p: string): string => VFS_P.strSlice(p, 0, VFS_P.strLastIndexOf(p, '/')) || '/';
 const under = (p: string, root: string): boolean =>
@@ -112,6 +118,10 @@ export class LayeredFsSync implements FsSync {
   readonly #dirty = new VFS_P.WeakSet<DirNode>();
   /** A template file's bytes, by reference → that file. */
   readonly #bytes = new VFS_P.WeakMap<Uint8Array, string>();
+  /** Cached subdirectory counts for immutable template directories (O(1) lazy nlink). */
+  readonly #lowerSubdirCount = new VFS_P.Map<string, number>();
+  /** Stable session inodes for template entries statted before materialization. */
+  readonly #lowerInos = new VFS_P.Map<string, number>();
   readonly #treeState: LayeredTreeState;
 
   /** A sandbox holding exactly the template (`/` its root); `fresh` false: an empty upper. */
@@ -125,6 +135,7 @@ export class LayeredFsSync implements FsSync {
       lazy: this.#lazy,
       dirty: this.#dirty,
       bytes: this.#bytes,
+      inos: this.#lowerInos,
     } as unknown as LayeredTreeState);
     const root = lower.get('/');
     if (!fresh || root === undefined) return;
@@ -140,6 +151,178 @@ export class LayeredFsSync implements FsSync {
   /** Its children are there; the directory itself, its times included, is as it was. */
   #materialize(dir: DirNode): void {
     materializeLayeredDir(dir, this.#treeState);
+  }
+  #templateSubdirCount(origin: string): number {
+    const cacheable = origin.length <= 16_383;
+    const cached = cacheable ? VFS_P.mapGet(this.#lowerSubdirCount, origin) : undefined;
+    if (cached !== undefined) return cached;
+    const kids = this.#lower.children(origin);
+    let dirs = 0;
+    for (let i = 0; i < kids.length; i++) {
+      if (this.#lower.get(join(origin, kids[i] as string))?.dir) dirs++;
+    }
+    if (cacheable) VFS_P.mapSet(this.#lowerSubdirCount, origin, dirs);
+    return dirs;
+  }
+  #lowerIno(lowerPath: string): number {
+    const cacheable = lowerPath.length <= 16_383;
+    const cached = cacheable ? VFS_P.mapGet(this.#lowerInos, lowerPath) : undefined;
+    if (cached !== undefined) return cached;
+    const ino = createStatMetadata(0).ino;
+    if (cacheable) VFS_P.mapSet(this.#lowerInos, lowerPath, ino);
+    return ino;
+  }
+  #statOfNode(node: Node): FsStat {
+    if (node.kind === 'dir' && VFS_P.weakSetHas(this.#lazy, node)) {
+      const origin = VFS_P.weakMapGet(this.#origin, node) as string;
+      return {
+        isFile: false,
+        isDirectory: true,
+        isSymbolicLink: false,
+        size: 0,
+        mtime: node.mtime,
+        atime: node.atime,
+        mode: node.mode,
+        nlink: 2 + this.#templateSubdirCount(origin),
+        metadata: {
+          ino: node.metadata.ino,
+          birthtime: node.metadata.birthtime,
+          ctime: node.metadata.ctime,
+        },
+      };
+    }
+    return statOf(node);
+  }
+  #statOfTemplateEntry(lowerPath: string, entry: TemplateEntry): FsStat {
+    const metadata = {
+      ino: this.#lowerIno(lowerPath),
+      birthtime: entry.birthtimeMs,
+      ctime: entry.ctimeMs,
+    };
+    if (entry.link !== undefined) {
+      return {
+        isFile: false,
+        isDirectory: false,
+        isSymbolicLink: true,
+        size: utf8ByteLength(entry.link),
+        mtime: entry.mtimeMs,
+        atime: entry.atimeMs,
+        mode: LINK_MODE,
+        nlink: 1,
+        metadata,
+      };
+    }
+    if (entry.dir) {
+      return {
+        isFile: false,
+        isDirectory: true,
+        isSymbolicLink: false,
+        size: 0,
+        mtime: entry.mtimeMs,
+        atime: entry.atimeMs,
+        mode: entry.mode & PERMISSION_BITS,
+        nlink: 2 + this.#templateSubdirCount(lowerPath),
+        metadata,
+      };
+    }
+    return {
+      isFile: true,
+      isDirectory: false,
+      isSymbolicLink: false,
+      size: VFS_P.taByteLength(entry.bytes),
+      mtime: entry.mtimeMs,
+      atime: entry.atimeMs,
+      mode: entry.mode,
+      nlink: 1,
+      metadata,
+    };
+  }
+  /** Single-walk stat without materializing untouched lazy directories. */
+  #statLookup(path: string, follow: boolean, strict: boolean): FsStat | null {
+    const n = normalizeAbsolute(path);
+    let node: Node = this.#backend.root;
+    if (n === '/') return this.#statOfNode(node);
+    const end = n.length;
+    let at = '/';
+    let start = 1;
+    for (;;) {
+      if (node.kind === 'dir' && VFS_P.weakSetHas(this.#lazy, node)) {
+        let lowerAt = VFS_P.weakMapGet(this.#origin, node) as string;
+        for (;;) {
+          const slash = VFS_P.strIndexOf(n, '/', start);
+          const part = VFS_P.strSlice(n, start, slash === -1 ? end : slash);
+          lowerAt = join(lowerAt, part);
+          at = join(at, part);
+          const entry = this.#lower.get(lowerAt);
+          if (entry === undefined) return null;
+          if (slash === -1) {
+            if (follow && entry.link !== undefined) throw linkAt(at);
+            return this.#statOfTemplateEntry(lowerAt, entry);
+          }
+          if (entry.link !== undefined) throw linkAt(at);
+          if (!entry.dir) {
+            if (strict) throw new VfsError('ENOTDIR', n);
+            return null;
+          }
+          start = slash + 1;
+        }
+      }
+      if (node.kind === 'link') throw linkAt(at);
+      if (node.kind !== 'dir') {
+        if (strict) throw new VfsError('ENOTDIR', n);
+        return null;
+      }
+      const slash = VFS_P.strIndexOf(n, '/', start);
+      const part = VFS_P.strSlice(n, start, slash === -1 ? end : slash);
+      const next: Node | undefined = VFS_P.mapGet(node.children, part);
+      if (!next) return null;
+      at = join(at, part);
+      if (slash === -1) {
+        if (follow && next.kind === 'link') throw linkAt(at);
+        return this.#statOfNode(next);
+      }
+      node = next;
+      start = slash + 1;
+    }
+  }
+  /** Single-walk existence check without materializing untouched lazy directories. */
+  #existsLookup(path: string): boolean {
+    const n = normalizeAbsolute(path);
+    let node: Node = this.#backend.root;
+    if (n === '/') return true;
+    const end = n.length;
+    let at = '/';
+    let start = 1;
+    for (;;) {
+      if (node.kind === 'dir' && VFS_P.weakSetHas(this.#lazy, node)) {
+        let lowerAt = VFS_P.weakMapGet(this.#origin, node) as string;
+        for (;;) {
+          const slash = VFS_P.strIndexOf(n, '/', start);
+          const part = VFS_P.strSlice(n, start, slash === -1 ? end : slash);
+          lowerAt = join(lowerAt, part);
+          at = join(at, part);
+          const entry = this.#lower.get(lowerAt);
+          if (entry === undefined) return false;
+          if (entry.link !== undefined) throw linkAt(at);
+          if (slash === -1) return true;
+          if (!entry.dir) return false;
+          start = slash + 1;
+        }
+      }
+      if (node.kind === 'link') throw linkAt(at);
+      if (node.kind !== 'dir') return false;
+      const slash = VFS_P.strIndexOf(n, '/', start);
+      const part = VFS_P.strSlice(n, start, slash === -1 ? end : slash);
+      const next: Node | undefined = VFS_P.mapGet(node.children, part);
+      if (!next) return false;
+      at = join(at, part);
+      if (slash === -1) {
+        if (next.kind === 'link') throw linkAt(at);
+        return true;
+      }
+      node = next;
+      start = slash + 1;
+    }
   }
   /** Every existing directory above `p` materialized, `/` always; each handed to `visit`. */
   #touch(p: string, visit?: (dir: DirNode) => void): void {
@@ -205,7 +388,7 @@ export class LayeredFsSync implements FsSync {
     return new OpenNode(this.#backend.open(this.#self(path)), this.#backend, mark);
   }
   existsSync(path: string): boolean {
-    return this.#upper.existsSync(this.#at(path));
+    return this.#existsLookup(path);
   }
   readFileBytesSync(path: string): Uint8Array {
     return this.#upper.readFileBytesSync(this.#at(path));
@@ -214,10 +397,12 @@ export class LayeredFsSync implements FsSync {
     return this.#upper.readFileRangeSync(this.#at(path), position, length);
   }
   statSync(path: string): FsStat {
-    return this.#upper.statSync(this.#self(path));
+    const st = this.#statLookup(path, true, true);
+    if (!st) throw new VfsError('ENOENT', normalizeAbsolute(path));
+    return st;
   }
   statSyncOrNull(path: string): FsStat | null {
-    return this.#upper.statSyncOrNull(this.#self(path));
+    return this.#statLookup(path, true, false);
   }
   readdirSync(path: string): readonly VfsDirent[] {
     return this.#upper.readdirSync(this.#self(path));
@@ -252,7 +437,12 @@ export class LayeredFsSync implements FsSync {
     this.#upper.utimes(this.#marked(path), atimeMs, mtimeMs);
   }
   lstatSync(path: string): FsStat {
-    return this.#upper.lstatSync(this.#self(path));
+    const st = this.#statLookup(path, false, true);
+    if (!st) throw new VfsError('ENOENT', normalizeAbsolute(path));
+    return st;
+  }
+  lstatSyncOrNull(path: string): FsStat | null {
+    return this.#statLookup(path, false, true);
   }
   readlinkSync(path: string): string {
     return this.#upper.readlinkSync(this.#at(path));
@@ -337,8 +527,7 @@ export class LayeredFsSync implements FsSync {
         n !== this.#backend.root &&
         untouchedLayeredDir(n, judged, this.#treeState) !== undefined
       ) {
-        VFS_P.mapClear(n.children);
-        n.sortedDirents = null;
+        clearChildren(n);
         VFS_P.weakSetDelete(this.#dirty, n);
         VFS_P.weakSetAdd(this.#lazy, n);
       } else {

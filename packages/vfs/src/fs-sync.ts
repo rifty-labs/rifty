@@ -122,6 +122,8 @@ export interface FsSync {
   renameSync(src: string, dst: string): void;
   /** The entry itself, a link not followed (`lstat(2)`): a link reports `isSymbolicLink`. */
   lstatSync(path: string): FsStat;
+  /** Non-throwing `lstatSync` for a missing entry (`ENOENT` → `null`; `ENOTDIR`/`ELINK` still throw). */
+  lstatSyncOrNull?(path: string): FsStat | null;
   /** A link's target, verbatim. @throws `EINVAL` not a link, `ENOENT` missing. */
   readlinkSync(path: string): string;
   /** Create link `path` holding `target` verbatim. @throws `EEXIST` when `path` exists (a link too). */

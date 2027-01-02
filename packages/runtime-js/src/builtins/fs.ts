@@ -355,16 +355,14 @@ function statImpl(
   p: string,
   options: { throwIfNoEntry?: boolean; bigint?: boolean } | undefined,
 ): Stats | BigIntStats | undefined {
-  try {
-    const vs = withSyscall('stat', p, () => linked().lookup(asked(p), true));
-    return shapeStats(new Stats(vs), options);
-  } catch (err) {
-    const code = (err as { code?: string } | null)?.code;
-    if (options?.throwIfNoEntry === false && (code === 'ENOENT' || code === 'ENOTDIR')) {
-      return undefined;
-    }
-    throw err;
+  if (options?.throwIfNoEntry === false) {
+    const raw = typeof p === 'string' && !p.includes('\0') ? p : validatedPath(p);
+    if (raw === '') return undefined;
+    const vs = withSyscall('stat', p, () => linked().lookupOrNull(asked(raw), true));
+    return vs === null ? undefined : shapeStats(new Stats(vs), options);
   }
+  const vs = withSyscall('stat', p, () => linked().lookup(asked(p), true));
+  return shapeStats(new Stats(vs), options);
 }
 
 export function statSync(p: string): Stats;

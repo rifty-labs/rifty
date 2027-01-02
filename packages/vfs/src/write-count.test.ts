@@ -29,6 +29,7 @@ const STORE = {
   statSync: 'read',
   statSyncOrNull: 'read',
   lstatSync: 'read',
+  lstatSyncOrNull: 'read',
   readlinkSync: 'read',
   realpathSync: 'read',
   describe: 'read',
@@ -126,6 +127,7 @@ describe('the count of a store', () => {
     fs.existsSync('/f');
     fs.statSync('/f');
     fs.lstatSync('/f');
+    fs.lstatSyncOrNull?.('/x');
     fs.statSyncOrNull('/x');
     fs.readdirSync('/');
     fs.readFileBytesSync('/f');

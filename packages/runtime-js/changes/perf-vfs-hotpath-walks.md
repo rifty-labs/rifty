@@ -1,0 +1,1 @@
+- `fs.statSync(p, { throwIfNoEntry: false })` and `fs.lstatSync(p, { throwIfNoEntry: false })` route through non-throwing VFS lookup (`lookupOrNull`), constructing zero `Error` objects on missing paths while preserving exact Node error behavior (`ELOOP`, `lstat`'s `ENOTDIR`, invalid path types, NUL bytes, and `bigint: true`).

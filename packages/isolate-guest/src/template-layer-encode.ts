@@ -331,14 +331,6 @@ function analysisOf(text: string): ModuleAnalysis {
   } as unknown as ModuleAnalysis;
 }
 
-/** Little-endian UTF-16 units of a record: a unit at a time, no array (its holes and writes reach `Array.prototype`). */
-function recordText(pack: Uint8Array, o: number, units: number): string {
-  let s = '';
-  for (let at = o, end = o + 2 * units; at < end; at += 2)
-    s += P.StringFromCharCode((pack[at] as number) | ((pack[at + 1] as number) << 8));
-  return s;
-}
-
 const byPath = (x: PackEntry, y: PackEntry): number => cmpCodeUnits(x.path, y.path);
 const sortEntries = P.arraySort as unknown as (
   list: PackEntry[],
@@ -534,6 +526,7 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
   const empty = new P.Uint8Array(0);
   // A file's analysis by its bytes view: the embedder looks one up by the view its own read returns.
   const analyses = new P.WeakMap<Uint8Array, number>();
+  const parsedAnalyses = new P.WeakMap<Uint8Array, ModuleAnalysis>();
   for (let i = 0; i < count; i++) {
     const path = paths[i] as string;
     const kind = kinds[i] as number;
@@ -607,12 +600,15 @@ export function templateIndex(pack: Uint8Array): TemplateIndex {
     longest: P.dvGetFloat64(view, 16, true),
     slack: P.dvGetFloat64(view, 24, true),
     analysis(bytes: Uint8Array) {
+      const cached = P.weakMapGet(parsedAnalyses, bytes);
+      if (cached !== undefined) return cached;
       const i = P.weakMapGet(analyses, bytes);
-      return i === undefined
-        ? undefined
-        : analysisOf(
-            recordText(pack, data + (records[i * 2] as number), records[i * 2 + 1] as number),
-          );
+      if (i === undefined) return undefined;
+      const found = analysisOf(
+        readUtf16(view, data + (records[i * 2] as number), records[i * 2 + 1] as number),
+      );
+      P.weakMapSet(parsedAnalyses, bytes, found);
+      return found;
     },
   } as unknown as TemplateIndex;
 }
