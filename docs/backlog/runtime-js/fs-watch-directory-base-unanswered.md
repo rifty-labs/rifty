@@ -31,7 +31,9 @@ Where reached:
   ```
 
   Node, owner blocked 1 s: `"took":26,"seen":["rename first","rename later"]`. The window grows with the
-  tree: about 3 ms a file (`perf/no-coi-child-watch-reads-tree-per-file`, `@parcel/watcher`).
+  tree; how long the first snapshot takes with an owner that answers: not measured for `fs.watch` (at
+  lead 2000 it still ran; `@parcel/watcher` takes about 3 ms a file,
+  `perf/no-coi-child-watch-reads-tree-per-file`).
 - **Browser, no-COI child, a directory of no or one entry, owner busy before the call** (45 s): not
   reached. The first call without an answer is the target's own stat; since PR #2366 its repeat is
   answered and the snapshot too.
@@ -56,9 +58,11 @@ proto-p1 none 16`. Silent losses go 24 → 0. The 16 are all `reg-readdir2`: own
 waits for the listing (60 s); main keeps a watcher that tells the edits after its first answered poll,
 the repeat throws the 504 instead. For a file (`fs.watchFile`, PR #2255) the same trade was taken.
 
-Coordinator (agent, reversible) 2027-01-02: (a) for now, (b) replaces a working late watcher with a
-throw ("No throw for working behavior"). That was before the browser reached the window; against (a):
-"No silent lie is allowed at any tier" (backlog README §Tier). Open again with the numbers above.
+E91, S3: the loss needs an owner busy for tens of seconds just as the child starts to watch.
+Coordinator (agent, reversible) 2027-01-02: (a), this record; (c) is not opened. It was first decided on
+"a browser probe does not reach the window", which was wrong: the tree of 1 200 files reached it 3 of 3
+(above). For (a): (b) replaces a working late watcher with a throw ("No throw for working behavior").
+Against: "No silent lie is allowed at any tier" (backlog README §Tier).
 
 Beside it, `fs.watchFile` of a missing path whose error changes (`ENOENT`, then the parent replaced by
 a file: `ENOTDIR`): Node makes a second zeroed call, rifty none (parity runner: `- call 2 0 0`), as `missing`
