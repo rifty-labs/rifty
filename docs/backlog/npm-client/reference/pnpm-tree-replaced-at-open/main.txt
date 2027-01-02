@@ -1,0 +1,41 @@
+main ca27583546, 2027-01-02, Node v24.16.0, Linux x64, npm 11.21.3, Chromium of Playwright 1.60, pnpm 11.5.2
+
+# probe.spec.ts
+step | record | tree: paths not as on Node | the edit in a package | the rest
+npm install | trusted | 0 | none | as Node
+pnpm install | absent | 0 | none | as Node
+edit a package | absent | 0 | loads | as Node
+open again | trusted | 14 | none, Node: loads | as Node; health healthy
+pnpm install | trusted | 14 | none, Node: loads | as Node
+npm install | trusted | 0 | none | as Node
+
+step | record | tree: paths not as on Node | the edit in a package | the rest
+npm install | trusted | 0 | none | as Node
+pnpm install | absent | 0 | none | as Node
+edit a package | absent | 0 | loads | as Node
+open again | trusted | 14 | none, Node: loads | as Node; health healthy
+npm install | trusted | 0 | none | as Node
+pnpm install | trusted | 0 | none | as Node
+
+step | record | tree: paths not as on Node | the edit in a package | the rest
+npm install | trusted | 0 | none | as Node
+add a dependency to package.json | pending | 0 | none | as Node
+pnpm install | absent | 0 | none | as Node
+edit a package | absent | 0 | loads | as Node
+open again | trusted | 21 | none, Node: loads | as Node; health healthy
+npm install | trusted | 0 | none | as Node
+pnpm install | trusted | 0 | none | as Node
+
+step | record | tree: paths not as on Node | the edit in a package | the rest
+npm install | trusted | 0 | none | as Node
+pnpm add added@1.0.0 | absent | 0 | none | as Node
+edit a package | absent | 0 | loads | as Node
+open again | trusted | 21 | none, Node: loads | as Node; health healthy
+npm install | trusted | 0 | none | as Node
+pnpm install | trusted | 0 | none | as Node
+
+step | record | tree: paths not as on Node | the edit in a package | the rest
+npm install | trusted | 0 | none | as Node
+pnpm install, typed | absent | 0 | none | as Node
+edit a package | absent | 0 | loads | as Node
+open again | trusted | 14 | none, Node: loads | as Node; health healthy
