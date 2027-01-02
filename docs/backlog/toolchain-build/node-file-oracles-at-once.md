@@ -40,7 +40,7 @@ real `nodeFileVerdict` (rifty's side: its exact pin, else the row's modal Node o
 machine: `reference/node-file-oracles-at-once/output.txt`. 2027-01-02, WSL2 Ubuntu, 20 CPUs, Node v24.16.0, oracles run on tree `453ca8a6cb`
 (main `080cf6650b` + #2358), judged with the pins of main `4fa6782312`. `fs-rm-recursive-watch` is left out of every number (its case and
 pin change in #2358).
-The review of this record (#2360) ran neither again, only `counts.mts`. `verdicts.mts` needs the `<out.json>` files of
+The review of this record (#2360) ran `counts.mts` again, not `oracles.mts` or `verdicts.mts`. `verdicts.mts` needs the `<out.json>` files of
 `oracles.mts` (`cell-quiet-N0.json`, `cell-quiet-N16.json`, `cell-quiet-N8.json`, `cell-quiet-N4.json`,
 `estimate-ci-N0.json`); they are not committed.
 
