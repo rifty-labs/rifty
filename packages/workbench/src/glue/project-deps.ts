@@ -3,15 +3,28 @@
  * clearing before install and template-owned node_modules seeding. Dependency
  * arrival itself is the package acquisition authority's: Playground first
  * materialization (snapshot restore or deferred install, ADR-0394), Workbench
- * SDK open (`activate-and-ensure`: stamp reuse, else install when a registry is
- * configured; a failure opens the project without them, ADR-0635) and explicit npm install. No open path restores a snapshot on a
- * stamp miss (ADR-0415).
+ * SDK open (`activate-and-ensure`: an existing tree stays as it is; with none, or an empty one, an
+ * install when a registry is configured; a failure opens the project without them, ADR-0635) and explicit
+ * npm install. No open path restores a snapshot on a stamp miss (ADR-0415).
  */
+import { INSTALL_RECORD_NAME } from '@riftydev/io/internal/install-record';
 import type { FsSync, VfsMutationIntent } from '@riftydev/vfs';
 import { dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { isSegmentContained } from './project-seed-paths.ts';
 import { lstatOrNull } from './vfs-entries.ts';
 import type { WorkspaceArchiveFs } from './workspace-archive.ts';
+
+/** `node_modules` holds anything but rifty's install record. Not a directory, or unreadable: the
+ * user's, as it stands (ADR-0635, Corrections 2027-01-02). */
+export function hasDependencyTree(fsSync: FsSync, root: string): boolean {
+  const modules = joinPath(root, 'node_modules');
+  if (lstatOrNull(fsSync, modules) === null) return false;
+  try {
+    return fsSync.readdirSync(modules).some(({ name }) => name !== INSTALL_RECORD_NAME);
+  } catch {
+    return true;
+  }
+}
 
 /** Drop a foreign/stale node_modules + lockfile so a from-scratch install starts
  *  clean (best-effort: a fresh boot has nothing to remove). */

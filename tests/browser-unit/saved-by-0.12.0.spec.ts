@@ -143,8 +143,8 @@ async function visit(input: {
   readonly sdk: 'published' | 'this tree';
   readonly viteVersion: string;
   readonly edit?: string;
-  /** Type the command the health summary names. */
-  readonly recover?: true;
+  /** Type this command: README's for a lock of another catalog (the open says nothing over a tree). */
+  readonly recover?: string;
 }) {
   const published = (name: string) => `/published/${name}`;
   const load = async () => {
@@ -226,16 +226,32 @@ async function visit(input: {
     }
   };
   let recovery:
-    | { command: string; blocked: unknown; code: number | null; out: string; health: unknown }
+    | {
+        command: string;
+        blocked: unknown;
+        named: { code: number | null; out: string };
+        code: number | null;
+        out: string;
+        health: unknown;
+      }
     | undefined;
   if (input.recover !== undefined) {
     const blocked = await serve();
+    // What the refusal names first: rifty's `npm install`.
+    const first = project.terminals.open();
+    let firstOut = '';
+    first.attach((chunk) => {
+      firstOut += chunk;
+    });
+    const named = { code: (await first.run('npm install').exited).code, out: '' };
+    await first.close();
+    named.out = firstOut;
     const terminal = project.terminals.open();
     let out = '';
     terminal.attach((chunk) => {
       out += chunk;
     });
-    const command = /In the terminal: (.+?) \(/.exec(openedHealth.issues[0]!.summary)![1]!;
+    const command = input.recover;
     const { code } = await terminal.run(command).exited;
     await terminal.close();
     // The command exits before storage has kept the tree; the notice clears once it has.
@@ -244,7 +260,7 @@ async function visit(input: {
         if (snapshot.issues.length === 0) resolve(snapshot);
       });
     });
-    recovery = { command, blocked, code, out, health };
+    recovery = { command, blocked, named, code, out, health };
   }
   const preview = await serve();
   const after = await read();
@@ -254,7 +270,7 @@ async function visit(input: {
 }
 
 for (const viteVersion of VERSIONS) {
-  test(`a Vite ${viteVersion} project saved by the published 0.12.0 opens with the user's files, says why its packages are stale, and serves after the command it names`, async ({
+  test(`a Vite ${viteVersion} project saved by the published 0.12.0 opens with the user's files and its tree as they are, and serves after rm -f package-lock.json && npm install`, async ({
     page,
     baseURL,
   }) => {
@@ -268,28 +284,34 @@ for (const viteVersion of VERSIONS) {
       expect(old.openedHealth.issues).toEqual([]);
       expect(old.preview.served).toContain('user edit');
 
-      const upgraded = await open({ sdk: 'this tree', recover: true });
-      expect(upgraded.saved).toEqual(old.after);
-      // The old tree is whole; only its claim to be a completed install is gone.
-      expect(old.packages).toContain(INSTALL_STAMP);
-      expect(upgraded.packages).toEqual(old.packages.filter((path) => path !== INSTALL_STAMP));
-      expect(upgraded.openedHealth).toMatchObject({
-        disposition: 'degraded',
-        issues: [
-          {
-            scope: 'packages',
-            recovery: 'none',
-            summary: expect.stringMatching(
-              /npm-client\.lockfile\.earlier-rifty .*In the terminal: rm -f package-lock\.json && npm install \(installed versions may change\)\.$/,
-            ),
-          },
-        ],
+      const upgraded = await open({
+        sdk: 'this tree',
+        recover: 'rm -f package-lock.json && npm install',
       });
+      expect(upgraded.saved).toEqual(old.after);
+      // The old tree stands: the open leaves it, its claim too, and says nothing (ADR-0635,
+      // Corrections 2027-01-02); the claim of another catalog vouches for nothing here.
+      expect(old.packages).toContain(INSTALL_STAMP);
+      expect(upgraded.packages).toEqual(old.packages);
+      expect(upgraded.openedHealth).toMatchObject({ disposition: 'healthy', issues: [] });
       expect(upgraded.recovery).toMatchObject({
         command: 'rm -f package-lock.json && npm install',
-        blocked: {
-          failed: expect.stringContaining('code 1'),
-          out: expect.stringContaining('npm-client.lockfile.earlier-rifty'),
+        // Run installs nothing before the dev server over a tree that stands: Vite 8.0.16 serves the
+        // old tree; Vite 7.3.6's stand-in for rollup of the old catalog is not here, a loud refusal
+        // that names the way out.
+        blocked:
+          viteVersion === '8.0.16'
+            ? { served: expect.stringContaining('user edit') }
+            : {
+                failed: expect.stringContaining('code 1'),
+                out: expect.stringMatching(
+                  /twin-catalogue\.rollup@4\.71\.1\.delivery.*run rifty's npm install/,
+                ),
+              },
+        // That `npm install` names the next step, which repairs the project.
+        named: {
+          code: 1,
+          out: expect.stringMatching(/earlier-rifty .*delete it and run npm install/),
         },
         code: 0,
         health: { disposition: 'healthy', issues: [] },

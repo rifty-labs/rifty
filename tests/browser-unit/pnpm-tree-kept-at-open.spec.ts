@@ -1,8 +1,7 @@
 // After `pnpm install` over a tree rifty installed, an open leaves pnpm's tree as it is, as a machine does (owner's
 // decision, 2027-01-02; ADR-0635 Corrections): a COI Workbench, pnpm 11.5.2 (a guest), an edit by hand in a package, a
 // file of one's own in `node_modules`, the page loaded again, the project opened; beside it the same commands on Node
-// with the same pnpm. The public Workbench opens Vite projects only: a stand-in package of that name. Was
-// `docs/backlog/npm-client/reference/pnpm-tree-replaced-at-open/probe.spec.ts`.
+// with the same pnpm. The public Workbench opens Vite projects only: a stand-in package of that name.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

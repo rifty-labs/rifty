@@ -959,14 +959,18 @@ it('fault: binds back-to-back activation manifests to their FIFO registration sl
   });
 
   const first = state.activateAndEnsure(firstConfig);
-  // An open writes no manifest (ADR-0635): the user's edit takes the slot between the two.
+  // An open writes no manifest (ADR-0635): the user's edit takes the slot between the two. It
+  // removes the tree too: one that stands, the next open leaves as it is (Corrections 2027-01-02).
   const edit = state.mutations.guardedMutation(
     () => [],
-    async () =>
+    async () => {
+      installStampClaims.remove(root);
+      authority.rmSync(`${root}/node_modules`, { recursive: true, force: true });
       authority.writeFileSync(
         `${root}/package.json`,
         new TextEncoder().encode(secondConfig.cfg.packageJson),
-      ),
+      );
+    },
   );
   const second = state.activateAndEnsure(secondConfig);
   await expect(first).resolves.toMatchObject({ outcome: 'installed' });

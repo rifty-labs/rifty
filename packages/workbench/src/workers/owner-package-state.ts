@@ -35,6 +35,7 @@ import {
 import {
   clearInstalledTree,
   clearProjectTree,
+  hasDependencyTree,
   prepareProjectInstallTree,
   seedTemplateNodeModulesFiles,
   templateNodeModulesSeedMutationIntents,
@@ -318,7 +319,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           return;
         }
         if (command.fallback === 'install') {
-          // An open: the project's files are the user's (ADR-0635); only the tree is replaced, later.
+          // An open over no tree: the project's files are the user's (ADR-0635).
           assertInputsNotLinks(options.fsSync, root);
           staleTrees.set(
             root,
@@ -652,6 +653,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           to: packageProject(config),
           packageJsonText: config.cfg.packageJson,
           replaceTreeOnMiss: true,
+          treeStands: () => hasDependencyTree(options.fsSync, root),
           onPromotion: (result) => {
             notKept = installNotKeptReason(result, root)?.replaceAll(root, '');
           },
