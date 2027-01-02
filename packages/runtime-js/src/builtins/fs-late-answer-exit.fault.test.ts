@@ -27,6 +27,7 @@ import {
 } from './process-bootstrap-identity.ts';
 import { resetNodeProcessExit } from './process-lifecycle-events.ts';
 import { NodeProcess } from './process.ts';
+import { setImmediate as guestSetImmediate } from './timers.ts';
 
 const OPEN = `const fd = fs.openSync(P('f'), 'w'); fs.writeSync(fd, 'x'); let n = 0;
 process.on('exit', (c) => log('exit ' + c));`;
@@ -39,6 +40,7 @@ const THROW = "throw new Error('first')";
 const programs: Record<string, string> = {
   'fsync twice, exit()': `${OPEN} ${cb(EXIT)} fs.fsync(fd, cb); fs.fsync(fd, cb);`,
   'fsync and fdatasync, exit()': `${OPEN} ${cb(EXIT)} fs.fsync(fd, cb); fs.fdatasync(fd, cb);`,
+  'fdatasync twice, exit()': `${OPEN} ${cb(EXIT)} fs.fdatasync(fd, cb); fs.fdatasync(fd, cb);`,
   'fsync three times, exit()': `${OPEN} ${cb(EXIT)} fs.fsync(fd, cb); fs.fsync(fd, cb); fs.fsync(fd, cb);`,
   'fsync twice, a throw': `${OPEN} ${cb(THROW)} fs.fsync(fd, cb); fs.fsync(fd, cb);`,
   'FileHandle.sync twice, exit()': `let n = 0; process.on('exit', (c) => log('exit ' + c));
@@ -55,6 +57,22 @@ const programs: Record<string, string> = {
       fs.writeFileSync(P('marker' + i), 'late'); };
     fs.promises.statfs(P('.')).then(then); fs.promises.statfs(P('.')).then(then);`,
 };
+/**
+ * A throw an `'uncaughtException'` listener hears, which queues a tick, a job and an immediate: not Node's,
+ * declared (`backlog/runtime-js/loop-phase-of-current-turn`, "A throw in an fs callback"). Node has the second
+ * callback before the three or after them (118 and 182 of 300 runs, v24.16.0); rifty's every store and fs call
+ * between the job and the immediate. Before B05 these two layouts gave Node's first.
+ */
+const HEARD = `const fd = fs.openSync(P('f'), 'w'); fs.writeSync(fd, 'x'); let n = 0;
+process.on('uncaughtException', (e) => { log('heard ' + e.message); process.nextTick(() => log('tick'));
+  Promise.resolve().then(() => log('job')); setImmediate(() => log('imm')); });
+const cb = () => { const i = ++n; log('cb ' + i); if (i === 1) throw new Error('first'); };
+fs.fsync(fd, cb); fs.fsync(fd, cb);`;
+const HEARD_IN_NODE = [
+  'cb 1; heard first; cb 2; tick; job; imm',
+  'cb 1; heard first; tick; job; imm; cb 2',
+];
+const HEARD_HERE = 'cb 1; heard first; tick; job; cb 2; imm';
 const MARKERS = ['marker1', 'marker2', 'marker3'];
 type OpfsOptions = NonNullable<ConstructorParameters<typeof OpfsFsSync>[2]>;
 type PairedAsyncSurface = NonNullable<ConstructorParameters<typeof OpfsFsSync>[1]>;
@@ -232,12 +250,15 @@ async function inRifty(body: string, layout: () => Disk | Promise<Disk>): Promis
   const { disk, gates, store } = await layout();
   setSyncMirror(store);
   const lines: string[] = [];
-  const run = new Function('fs', 'process', 'log', 'P', body) as (...args: unknown[]) => void;
+  const run = new Function('fs', 'process', 'log', 'P', 'setImmediate', body) as (
+    ...args: unknown[]
+  ) => void;
   run(
     fs,
     root,
     (s: string) => lines.push(s),
     (n: string) => `/${n}`,
+    guestSetImmediate,
   );
   for (let i = 0; i < 5; i++) await turn();
   const early = lines.length;
@@ -270,4 +291,8 @@ for (const [layout, open] of layouts)
         // Nothing settles before the store answers: the later answer, not one in the call.
         expect(await inRifty(body, open)).toEqual({ early: 0, ...declared });
       });
+    it("fsync twice, a throw 'uncaughtException' hears: declared, the second callback between the job and the immediate", async () => {
+      expect(HEARD_IN_NODE).toContain(inNode(HEARD).lines.join('; '));
+      expect((await inRifty(HEARD, open)).lines.join('; ')).toBe(HEARD_HERE);
+    });
   });

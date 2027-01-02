@@ -21,9 +21,9 @@ Measured 2026-11-22 (PR #416), `node -e` v24.16.0 runs none of it. Who dispatche
 - rifty: a timer ripe before the drain's first tick, a timer an `'exit'` listener arms. (`setImmediate` and fs
   callbacks no longer: since PR #468 a process already ending runs no queued immediate and the process end
   settles no fs request — no-COI `no-coi-process-exit-status.spec.ts` rows `immediate`/`fs-callback` = Node.)
-  Dispatch points left: `KeepaliveTimerHandle` (`fireTimeout`, `shouldRunInterval`) — shared with kernel
-  children (`fs-streams.ts`'s `queueMicrotask`: gone, `deferPool` since d1b821c31b; 2027-01-01 below). A queued
-  `nextTick` after an exit in `nextTick` already does not run.
+  Both dispatch points named here then are gone: the timers' (2026-12-07 below) and `fs-streams.ts`'s
+  `queueMicrotask` (`deferPool` since d1b821c31b; 2027-01-01 below). A queued `nextTick` after an exit in
+  `nextTick` already does not run.
 - Checked dead end for one point: settling `awaitDrain` at once (`tick()` without the macrotask hop) when a
   terminal already exists stops the isolate host's ripe timers but breaks no-COI `setImmediate` ordering
   (PR #416 external review probe).

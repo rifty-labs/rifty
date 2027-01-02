@@ -265,13 +265,18 @@ Chromium, both hosts: heard, tick, job, second immediate.
 ### A throw in an fs callback: the handler's ticks against the next completion
 
 2027-01-01, B05 (`t3/fix-b05-fsync-callback-after-exit`). Two `fs.fsync` on one fd; the first callback throws,
-an `'uncaughtException'` listener queues a tick, a promise job, an immediate (and a 0 ms timer, left out: it
-races the immediate in both). Node 24.16.0, 30 runs: `after:tick | after:job | after:imm | cb 2` 20, `cb 2 |
+an `'uncaughtException'` listener queues a tick, a promise job, an immediate (left out below: a 0 ms timer, it
+races the immediate in both, and the `write` line, a race of its own in Node). Node 24.16.0, 30 runs: `after:tick | after:job | after:imm | cb 2` 20, `cb 2 |
 after:tick | after:job | after:imm` 10 — the second callback comes before the handler's ticks (its completion in
 the same poll) or after the immediate, never between. rifty, every store (in-process Memory and replica, COI
-kernel child): `after:tick | after:job | cb 2 | after:imm`. OPFS `files` and `replica` after a failed save: the
-same since B05; before, `cb 2` came first, one of Node's two, by the shared job that also ran it after an
-`exit()`. The program (`log` =
+kernel child): `after:tick | after:job | cb 2 | after:imm`. Changed by B05 for fsync/fdatasync waits one drain
+answers, on OPFS `files` (the SDK without `storage`) and on `replica` after a failed save: before, `cb 2 | after:tick |
+after:job | after:imm`, one of Node's two, given by the shared job that also ran `cb 2` after an `exit()`; since,
+as every other store and call here. What a program sees: after a throw its listener heard, the listener's ticks
+and promise jobs run before the next fsync callback, its immediates after. Accepted as B05's cost (2027-01-02);
+pinned in `fs-late-answer-exit.fault.test.ts` with Node's two (118 and 182 of 300). Of 64 programs (throw in the
+callback or in a `.then` of `FileHandle.sync` × `uncaughtException`/`unhandledRejection` × what the listener does ×
+`exitCode` × 2–3 waits) only this form left Node's set. The program (`log` =
 `fs.writeSync(1, s + '\n')`):
 
 ```js

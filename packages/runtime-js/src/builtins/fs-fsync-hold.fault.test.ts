@@ -2,6 +2,7 @@ import { VfsError } from '@riftydev/vfs';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import './index.ts';
 import { activeRefs } from '../internal/event-loop-keepalive.ts';
+import { handleRealmUnhandledRejection } from '../internal/realm-error-traps.ts';
 import { fork } from './child_process.ts';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from './fs-sync-mirror.ts';
 import fs, { closeSync, openSync, promises, writeFileSync } from './fs.ts';
@@ -11,6 +12,7 @@ import {
 } from './process-bootstrap-identity.ts';
 import { resetNodeProcessExit } from './process-lifecycle-events.ts';
 import { NodeProcess } from './process.ts';
+import { setTimeout as guestSetTimeout, setImmediate } from './timers.ts';
 
 /** A store whose durability comes later, as OPFS's drain: `drained()` answers every wait. */
 class LaterStore extends MemoryFsSync {
@@ -113,6 +115,22 @@ it('each wait one drain answers is one request by name until its own callback', 
   expect(left).toEqual([2, 1, 0]);
   expect(activeRefs()).toBe(before);
   closeSync(fd);
+});
+
+it('a late callback is a poll-phase one: its immediate runs before its timer, ripe or not, as in Node', async () => {
+  const heard: string[] = [];
+  const both = new Promise<void>((done) => {
+    const hear = (name: string) => () => void (heard.push(name) === 2 && done());
+    fs.fsync(openSync('/f', 'r+'), () => {
+      guestSetTimeout(hear('timer'), 0);
+      setImmediate(hear('immediate'));
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); // the timer is due
+    });
+  });
+  await waiting();
+  store.waits[0]?.resolve();
+  await both;
+  expect(heard).toEqual(['immediate', 'timer']);
 });
 
 it('the process end lets go of the wait, and its callback never runs', async () => {
@@ -239,17 +257,26 @@ for (const [name, source] of [
   ],
 ])
   it(`a child that exits in the first of two ${name} one drain answers hears no second`, async () => {
-    const { closed, out } = child(`
-      const fs = require('node:fs'); let n = 0;
-      const heard = () => { fs.writeFileSync('/heard' + ++n, ''); process.stdout.write('heard '); process.exit(3); };
-      ${source}
-    `);
-    await waiting(2);
-    for (const wait of store.waits) wait.resolve();
-    expect(await closed).toEqual([3, null]);
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(out()).toBe('heard ');
-    expect([store.existsSync('/heard1'), store.existsSync('/heard2')]).toEqual([true, false]);
+    // An `exit()` in a `.then` rejects it: the realm's trap, absent in this host, hears the exit's signal.
+    const rejection = (reason: unknown, promise: Promise<unknown>): void => {
+      if (!handleRealmUnhandledRejection(reason, promise)) throw reason;
+    };
+    process.on('unhandledRejection', rejection);
+    try {
+      const { closed, out } = child(`
+        const fs = require('node:fs'); let n = 0;
+        const heard = () => { fs.writeFileSync('/heard' + ++n, ''); process.stdout.write('heard '); process.exit(3); };
+        ${source}
+      `);
+      await waiting(2);
+      for (const wait of store.waits) wait.resolve();
+      expect(await closed).toEqual([3, null]);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(out()).toBe('heard ');
+      expect([store.existsSync('/heard1'), store.existsSync('/heard2')]).toEqual([true, false]);
+    } finally {
+      process.off('unhandledRejection', rejection);
+    }
   });
 
 it('a killed child hears nothing of its wait', async () => {

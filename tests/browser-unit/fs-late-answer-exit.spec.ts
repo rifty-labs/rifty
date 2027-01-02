@@ -24,6 +24,7 @@ const EXIT = 'process.exit(3)';
 const bodies: Record<string, string> = {
   'fsync twice, exit()': `${OPEN}${cb(EXIT)}fs.fsync(fd, cb); fs.fsync(fd, cb);`,
   'fsync and fdatasync, exit()': `${OPEN}${cb(EXIT)}fs.fsync(fd, cb); fs.fdatasync(fd, cb);`,
+  'fdatasync twice, exit()': `${OPEN}${cb(EXIT)}fs.fdatasync(fd, cb); fs.fdatasync(fd, cb);`,
   'fsync three times, exit()': `${OPEN}${cb(EXIT)}fs.fsync(fd, cb); fs.fsync(fd, cb); fs.fsync(fd, cb);`,
   'fsync twice, a throw': `${OPEN}${cb("throw new Error('first')")}fs.fsync(fd, cb); fs.fsync(fd, cb);`,
   'FileHandle.sync twice, exit()': `${then}fs.promises.open(P('f'), 'w').then(async (file) => {
